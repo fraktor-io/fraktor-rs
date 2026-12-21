@@ -14,6 +14,10 @@ use crate::{
 };
 
 pub const CHECK_JOB_NAME: &str = "Run CI / check";
+pub const CHECK_LINTS_JOB_NAME: &str = "Run CI / check-lints";
+pub const CHECK_TESTS_JOB_NAME: &str = "Run CI / check-tests";
+pub const CHECK_TOOLS_JOB_NAME: &str = "Run CI / check-tools";
+pub const MERGE_GROUP_PREFLIGHT_JOB_NAME: &str = "Run CI / merge-group-preflight";
 pub const SYN_CHECKER_STEP: &str = "syn checker";
 pub const QUINT_SHARDS_STEP: &str = "quint shards domain (#2620)";
 
@@ -70,6 +74,7 @@ impl<'a> NormalizedRow<'a> {
 
 fn map_simple_name(name: &str) -> Option<&'static str> {
   match name {
+    | CHECK_JOB_NAME | "check" => Some("check"),
     | "Run CI / fast-gates" | "fast-gates" => Some("fast-gates"),
     | "Run CI / docs-check" | "docs-check" => Some("docs-check"),
     | "Run CI / windows" | "windows" => Some("windows"),
@@ -121,17 +126,88 @@ fn parse_quint_label(label: &str) -> Option<(&str, u8, u8)> {
   valid_part.then_some((trimmed, 1, 1))
 }
 
-fn push_check_job<'a>(job: &Job<'a>, binding: RunBinding<'a>, passed: bool, out: &mut Vec<NormalizedRow<'a>>) {
-  out.push(NormalizedRow { obligation: "check".to_string(), binding, passed });
+fn is_syn_checker_job(name: &str) -> bool {
+  matches!(name, CHECK_LINTS_JOB_NAME | "check-lints" | MERGE_GROUP_PREFLIGHT_JOB_NAME | "merge-group-preflight")
+}
+
+fn is_quint_shards_job(name: &str) -> bool {
+  matches!(name, CHECK_TOOLS_JOB_NAME | "check-tools" | CHECK_TESTS_JOB_NAME | "check-tests")
+}
+
+fn push_step_job<'a>(
+  job: &Job<'a>,
+  binding: RunBinding<'a>,
+  passed: bool,
+  syn_checker: bool,
+  quint_shards: bool,
+  out: &mut Vec<NormalizedRow<'a>>,
+) {
+  let mut emitted_failed_step = false;
   for step in &job.steps {
     let step_passed = passed && step.conclusion == "success";
-    if step.name == SYN_CHECKER_STEP {
+    if syn_checker && step.name == SYN_CHECKER_STEP {
+      emitted_failed_step |= !step_passed;
       out.push(NormalizedRow { obligation: "syn_checker".to_string(), binding, passed: step_passed });
-    } else if step.name == QUINT_SHARDS_STEP {
+    } else if quint_shards && step.name == QUINT_SHARDS_STEP {
+      emitted_failed_step |= !step_passed;
       for ob in QUINT_SHARDS_OBLIGATIONS {
         out.push(NormalizedRow { obligation: ob.to_string(), binding, passed: step_passed });
       }
     }
+  }
+  if !passed && !emitted_failed_step {
+    out.push(NormalizedRow { obligation: job.name.to_string(), binding, passed: false });
+  }
+}
+
+struct QuintTracking {
+  saw_shard:    bool,
+  all_passed:   bool,
+  explicit_end: bool,
+}
+
+fn normalize_job<'a>(
+  job: &Job<'a>,
+  base_binding: RunBinding<'a>,
+  quint: &mut QuintTracking,
+  rows: &mut Vec<NormalizedRow<'a>>,
+) {
+  if job.conclusion == "skipped" {
+    return;
+  }
+  let binding = RunBinding { head: job.head, run: job.run, attempt: job.attempt, ..base_binding };
+  let passed = job.conclusion == "success";
+  let syn_job = is_syn_checker_job(job.name);
+  let shards_job = is_quint_shards_job(job.name);
+  if syn_job || shards_job {
+    push_step_job(job, binding, passed, syn_job, shards_job, rows);
+    return;
+  }
+  if let Some(platform) =
+    strip_parens(job.name, &["Run CI / execution-host-link-check (", "execution-host-link-check ("])
+  {
+    let ok = passed && EXECUTION_HOST_PLATFORMS.contains(&platform);
+    rows.push(NormalizedRow { obligation: format!("{EXECUTION_HOST_PREFIX}{platform}"), binding, passed: ok });
+    return;
+  }
+  if let Some(label) = strip_parens(job.name, &["Run CI / quint (", "quint ("]) {
+    quint.saw_shard = true;
+    if let Some((part, k, n)) = parse_quint_label(label) {
+      quint.all_passed &= passed;
+      rows.push(NormalizedRow { obligation: format!("{QUINT_SHARD_PREFIX}{part}:{k}/{n}"), binding, passed });
+    } else {
+      quint.all_passed = false;
+      rows.push(NormalizedRow { obligation: format!("{QUINT_SHARD_PREFIX}invalid:{label}"), binding, passed: false });
+    }
+    return;
+  }
+  if let Some(ob) = map_simple_name(job.name) {
+    if ob == "quint-end" {
+      quint.explicit_end = true;
+    }
+    rows.push(NormalizedRow { obligation: ob.to_string(), binding, passed });
+  } else if !passed {
+    rows.push(NormalizedRow { obligation: job.name.to_string(), binding, passed: false });
   }
 }
 
@@ -140,55 +216,24 @@ pub fn normalize<'a>(capture: &Capture<'a>) -> Result<Vec<NormalizedRow<'a>>, Ve
     return Err(VerifyError::InvalidBinding);
   }
   let mut rows = Vec::new();
-  let mut saw_quint_shard = false;
-  let mut all_quint_passed = true;
-  let mut explicit_quint_end = false;
+  let mut quint = QuintTracking { saw_shard: false, all_passed: true, explicit_end: false };
 
   for job in &capture.jobs {
-    let binding = RunBinding { head: job.head, run: job.run, attempt: job.attempt, ..capture.binding };
-    let passed = job.conclusion == "success";
-
-    if job.name == CHECK_JOB_NAME || job.name == "check" {
-      push_check_job(job, binding, passed, &mut rows);
-      continue;
-    }
-    if let Some(platform) =
-      strip_parens(job.name, &["Run CI / execution-host-link-check (", "execution-host-link-check ("])
-    {
-      let ok = passed && EXECUTION_HOST_PLATFORMS.contains(&platform);
-      rows.push(NormalizedRow { obligation: format!("{EXECUTION_HOST_PREFIX}{platform}"), binding, passed: ok });
-      continue;
-    }
-    if let Some(label) = strip_parens(job.name, &["Run CI / quint (", "quint ("]) {
-      saw_quint_shard = true;
-      if let Some((part, k, n)) = parse_quint_label(label) {
-        all_quint_passed &= passed;
-        rows.push(NormalizedRow { obligation: format!("{QUINT_SHARD_PREFIX}{part}:{k}/{n}"), binding, passed });
-      } else {
-        all_quint_passed = false;
-        rows.push(NormalizedRow { obligation: format!("{QUINT_SHARD_PREFIX}invalid:{label}"), binding, passed: false });
-      }
-      continue;
-    }
-    if let Some(ob) = map_simple_name(job.name) {
-      if ob == "quint-end" {
-        explicit_quint_end = true;
-      }
-      rows.push(NormalizedRow { obligation: ob.to_string(), binding, passed });
-    } else if !passed {
-      rows.push(NormalizedRow { obligation: job.name.to_string(), binding, passed: false });
-    }
+    normalize_job(job, capture.binding, &mut quint, &mut rows);
   }
 
-  if saw_quint_shard && !explicit_quint_end {
+  if quint.saw_shard && !quint.explicit_end {
     rows.push(NormalizedRow {
       obligation: "quint-end".to_string(),
       binding:    capture.binding,
-      passed:     all_quint_passed,
+      passed:     quint.all_passed,
     });
   }
 
   for check in &capture.checks {
+    if check.conclusion == "skipped" {
+      continue;
+    }
     let binding = RunBinding { head: check.head, ..capture.binding };
     let passed = check.conclusion == "success";
     if let Some(ob) = map_simple_name(check.name) {

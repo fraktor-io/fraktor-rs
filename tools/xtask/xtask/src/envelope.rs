@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #[path = "augment.rs"]
 mod augment;
-use std::{collections::BTreeMap, io, process::Command};
+use std::{collections::BTreeMap, fmt, io, process::Command};
 
 use serde::Deserialize;
 use xtask_domain::{
@@ -125,6 +125,37 @@ fn inventory<'a>(g: &'a Graph, map: &'a BTreeMap<String, String>) -> Inventory<'
   Inventory { revision: &g.revision, nodes, complete }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PlanError {
+  InvalidBinding,
+  InvalidInventoryRevision,
+  InvalidGitParents,
+  UnreadableGitDiff,
+  InvalidGitDiff,
+  UnreadableGitTree,
+  InvalidSelection,
+}
+
+impl PlanError {
+  pub(crate) fn code(self) -> &'static str {
+    match self {
+      | Self::InvalidBinding => "invalid-binding",
+      | Self::InvalidInventoryRevision => "invalid-inventory-revision",
+      | Self::InvalidGitParents => "invalid-git-parents",
+      | Self::UnreadableGitDiff => "unreadable-git-diff",
+      | Self::InvalidGitDiff => "invalid-git-diff",
+      | Self::UnreadableGitTree => "unreadable-git-tree",
+      | Self::InvalidSelection => "invalid-selection",
+    }
+  }
+}
+
+impl fmt::Display for PlanError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.code())
+  }
+}
+
 pub(crate) fn plan_for_trees(
   event: &str,
   base: &str,
@@ -132,29 +163,37 @@ pub(crate) fn plan_for_trees(
   context: &Event,
   old: &mut Graph,
   new: &mut Graph,
-) -> Option<xtask_domain::selection::Plan> {
+) -> Result<xtask_domain::selection::Plan, PlanError> {
   let binding = context.run_binding();
-  if !bound(binding, RunBinding { event, base, head, ..binding }) || old.revision != base || new.revision != head {
-    return None;
+  if !bound(binding, RunBinding { event, base, head, ..binding }) {
+    return Err(PlanError::InvalidBinding);
+  }
+  if old.revision != base || new.revision != head {
+    return Err(PlanError::InvalidInventoryRevision);
   }
   let raw = read_diff(event, base, head, binding.source)?;
-  let changes = parse(std::str::from_utf8(&raw).ok()?)?;
-  let a = blobs(base)?;
-  let b = blobs(head)?;
+  if raw.is_empty() {
+    return Err(PlanError::InvalidSelection);
+  }
+  let raw_str = std::str::from_utf8(&raw).map_err(|_| PlanError::InvalidGitDiff)?;
+  let changes = parse(raw_str).ok_or(PlanError::InvalidGitDiff)?;
+  let a = blobs(base).ok_or(PlanError::UnreadableGitTree)?;
+  let b = blobs(head).ok_or(PlanError::UnreadableGitTree)?;
   augment::augment(old, &a);
   augment::augment(new, &b);
-  let (mut plan, _complete) = combined(&changes, &inventory(old, &a), &inventory(new, &b))?;
+  let (mut plan, _complete) =
+    combined(&changes, &inventory(old, &a), &inventory(new, &b)).ok_or(PlanError::InvalidSelection)?;
   plan.apply_stage(
     binding.stage,
     b.contains_key("website/scripts/build_site.py"),
     b.contains_key("tools/doc-semantic-verify/scripts/run_tests.sh"),
   );
-  Some(plan)
+  Ok(plan)
 }
 
 pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<String> {
   let mut input: Input = serde_json::from_reader(io::stdin().lock()).ok()?;
-  let plan = plan_for_trees(event, base, head, &input.context, &mut input.old, &mut input.new)?;
+  let plan = plan_for_trees(event, base, head, &input.context, &mut input.old, &mut input.new).ok()?;
   let binding = input.context.run_binding();
   let summary = format!(
     "{} {} {} {} {} {} {} {}",

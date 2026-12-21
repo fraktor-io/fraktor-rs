@@ -50,13 +50,18 @@ fn oid(s: &str) -> bool {
   s.len() == 40 && s.bytes().all(|x| x.is_ascii_hexdigit()) && !s.bytes().all(|x| x == b'0')
 }
 
-fn read_diff(event: &str, base: &str, head: &str, source: Option<&str>) -> Option<Vec<u8>> {
+fn read_diff(event: &str, base: &str, head: &str, source: Option<&str>) -> Result<Vec<u8>, envelope::PlanError> {
+  use envelope::PlanError;
   if !oid(base) || !oid(head) || base == head {
-    return None;
+    return Err(PlanError::InvalidBinding);
   }
   if event == "pull_request" {
-    let p = Command::new("git").args(["--no-replace-objects", "rev-list", "--parents", "-1", head]).output().ok()?;
-    let fields: Vec<_> = from_utf8(&p.stdout).ok()?.split_whitespace().collect();
+    let p = Command::new("git")
+      .args(["--no-replace-objects", "rev-list", "--parents", "-1", head])
+      .output()
+      .map_err(|_| PlanError::InvalidGitParents)?;
+    let stdout = from_utf8(&p.stdout).map_err(|_| PlanError::InvalidGitParents)?;
+    let fields: Vec<_> = stdout.split_whitespace().collect();
     if !p.status.success()
       || fields.len() != 3
       || fields[1] != base
@@ -64,18 +69,19 @@ fn read_diff(event: &str, base: &str, head: &str, source: Option<&str>) -> Optio
       || Some(fields[2]) != source
       || fields[2] == base
     {
-      return None;
+      return Err(PlanError::InvalidGitParents);
     }
   } else {
     if source.is_some() {
-      return None;
+      return Err(PlanError::InvalidBinding);
     }
     let history = Command::new("git")
       .args(["--no-replace-objects", "rev-list", "--first-parent", "--skip=1", head])
       .output()
-      .ok()?;
-    if !history.status.success() || !from_utf8(&history.stdout).ok()?.lines().any(|s| s == base) {
-      return None;
+      .map_err(|_| PlanError::InvalidGitParents)?;
+    let stdout = from_utf8(&history.stdout).map_err(|_| PlanError::InvalidGitParents)?;
+    if !history.status.success() || !stdout.lines().any(|s| s == base) {
+      return Err(PlanError::InvalidGitParents);
     }
   }
   let out = Command::new("git")
@@ -94,8 +100,8 @@ fn read_diff(event: &str, base: &str, head: &str, source: Option<&str>) -> Optio
       "--",
     ])
     .output()
-    .ok()?;
-  out.status.success().then_some(out.stdout)
+    .map_err(|_| PlanError::UnreadableGitDiff)?;
+  out.status.success().then_some(out.stdout).ok_or(PlanError::UnreadableGitDiff)
 }
 
 fn parse(raw: &str) -> Option<Vec<Change<'_>>> {

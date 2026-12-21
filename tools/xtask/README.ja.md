@@ -27,7 +27,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 ## Stage 1b 証跡監査コマンド（#821）
 
-- `xtask capture <pull_request|merge_group> <base> <head>`: Git の親コミットと識別子束縛（`event` / `base` / `head` / `source` / `run` / `attempt` / `stage`）を検証し、ワークフロージョブ、`Run CI / check` のステップ（`syn checker` / `quint shards domain (#2620)`）、execution-host プラットフォーム（`ubuntu-latest` / `macos-15-intel`）、Quint マトリックスシャード、独立チェックを正規化証跡行へ変換します（`xtask_domain::audit::normalize`）。
+- `xtask capture <pull_request|merge_group> <base> <head>`: Git の親コミットと識別子束縛（`event` / `base` / `head` / `source` / `run` / `attempt` / `stage`）を検証し、`skipped` なワークフロージョブ・チェックを除外した上で、実行済みワークフロージョブ、`Run CI / check-lints` / `Run CI / merge-group-preflight` の `syn checker` ステップ、`Run CI / check-tools` / `Run CI / check-tests` の `quint shards domain (#2620)` ステップ、execution-host プラットフォーム（`ubuntu-latest` / `macos-15-intel`）、Quint マトリックスシャード、独立チェックを正規化証跡行へ変換します（`xtask_domain::audit::normalize`）。
 - `xtask audit <pull_request|merge_group> <base> <head>`: base / head インベントリを Git と照合し、生のワークフロー・ジョブ・チェック入力を正規化して、必須義務・ステップ結果・execution-host プラットフォーム・マトリックスパート数・必須シャード数を検証します（`xtask_domain::audit::audit`）。
 - `xtask verify <pull_request|merge_group> <base> <head>`: base / head インベントリを Git と照合し、正規化済み証跡行を検証します（`xtask_domain::evidence::verified`）。`xtask/tests/selection_mbt.rs` が `specs/selection.qnt` を `audit` / `capture` / `verify` で再生します。
 

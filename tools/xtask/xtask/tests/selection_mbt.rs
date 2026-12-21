@@ -10,7 +10,10 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use xtask_domain::{
-  audit::{CHECK_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP},
+  audit::{
+    CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME, CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME,
+    QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+  },
   evidence::{binding_valid, RunBinding},
 };
 
@@ -157,11 +160,20 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
 
   if case.route == "docs" {
     jobs.push(job("Run CI / docs-check", head, run, attempt, fg_conclusion, json!([])));
+    jobs.push(job("Run CI / fast-gates", head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
     return jobs;
   }
 
   jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
   if case.stage == "draft" {
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / execution-host-link-check (macos-15-intel)", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "skipped", json!([])));
     return jobs;
   }
 
@@ -176,17 +188,32 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     ] {
       jobs.push(job(name, head, run, attempt, "success", json!([])));
     }
+    if case.route == "tools" {
+      jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+      jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
+    }
   }
 
   if case.route == "product" || case.route == "both" {
-    let mut steps = Vec::new();
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "success", json!([])));
+    let mut syn_steps = Vec::new();
     if case.syn_checker_ok && mutant != Mutant::DropSynChecker {
-      steps.push(json!({ "name": SYN_CHECKER_STEP, "conclusion": "success" }));
+      syn_steps.push(json!({ "name": SYN_CHECKER_STEP, "conclusion": "success" }));
     }
+    if case.stage == "group" {
+      jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+      jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
+    } else {
+      jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
+      jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    }
+    let mut shards_steps = Vec::new();
     if case.quint_shards_step_ok && mutant != Mutant::DropQuintShardsStep {
-      steps.push(json!({ "name": QUINT_SHARDS_STEP, "conclusion": "success" }));
+      shards_steps.push(json!({ "name": QUINT_SHARDS_STEP, "conclusion": "success" }));
     }
-    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "success", Value::Array(steps)));
+    jobs.push(job(CHECK_TESTS_JOB_NAME, head, run, attempt, "success", json!([])));
+    jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "success", Value::Array(shards_steps)));
+    jobs.push(job("Run CI / docs-check", head, run, attempt, "skipped", json!([])));
     for name in [
       "Run CI / windows",
       "Run CI / id-allocator",
@@ -308,7 +335,10 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
   });
   let jobs = build_jobs(case, &head, mutant);
   let checks = if case.route == "docs" {
-    json!([{ "name": "Docs public hygiene", "conclusion": "success", "head": head }])
+    json!([
+      { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+      { "name": "Website check", "conclusion": "skipped", "head": head },
+    ])
   } else {
     json!([])
   };
@@ -427,4 +457,67 @@ fn mismatched_run_attempt_diverges() {
     actual:   "unbound-row".to_owned(),
   };
   assert_eq!(replay(Mutant::MismatchRunAttempt), Err(expected));
+}
+
+#[test]
+fn plan_failures_report_distinct_error_codes() {
+  let tmp = tempdir().unwrap();
+  let dir = tmp.path();
+  git(dir, &["init", "--template=", "-q"]);
+
+  let base = commit_files(dir, &["README.md"], &[]);
+  let tip = commit_files(dir, &[PRODUCT_FILE], &[&base]);
+  let head = commit_files(dir, &[PRODUCT_FILE], &[&base, &tip]);
+  let context = json!({
+    "event": "pull_request",
+    "base": base,
+    "head": head,
+    "source": tip,
+    "parts": 2,
+    "shards": 3,
+    "run": 17,
+    "attempt": 1,
+    "stage": "ready",
+  });
+  let bad_old = json!({ "revision": tip, "complete": true, "nodes": [] });
+  let new = json!({ "revision": head, "complete": true, "nodes": [node(PRODUCT_FILE)] });
+
+  // Inventory revision mismatch reports invalid-inventory-revision, not invalid-git-parents.
+  let audit_rev = json!({ "context": context, "old": bad_old, "new": new, "jobs": [], "checks": [] });
+  let audit_out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_rev);
+  assert!(!audit_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&audit_out.stderr).trim(), "invalid-inventory-revision");
+
+  let verify_rev = json!({ "context": context, "old": bad_old, "new": new, "rows": [] });
+  let verify_out = run_cmd(dir, "verify", "pull_request", &base, &head, &verify_rev);
+  assert!(!verify_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&verify_out.stderr).trim(), "invalid-inventory-revision");
+
+  // Empty diff with valid parents reports invalid-selection, not invalid-git-parents.
+  let base_tree = git(dir, &["rev-parse", &format!("{base}^{{tree}}")]);
+  let empty_tip = git(dir, &["commit-tree", &base_tree, "-m", "noop-tip", "-p", &base]);
+  let empty_head = git(dir, &["commit-tree", &base_tree, "-m", "noop-merge", "-p", &base, "-p", &empty_tip]);
+  let empty_ctx = json!({
+    "event": "pull_request",
+    "base": base,
+    "head": empty_head,
+    "source": empty_tip,
+    "parts": 2,
+    "shards": 3,
+    "run": 17,
+    "attempt": 1,
+    "stage": "ready",
+  });
+  let empty_old = json!({ "revision": base, "complete": true, "nodes": [] });
+  let empty_new = json!({ "revision": empty_head, "complete": true, "nodes": [] });
+
+  let audit_empty = json!({ "context": empty_ctx, "old": empty_old, "new": empty_new, "jobs": [], "checks": [] });
+  let audit_empty_out = run_cmd(dir, "audit", "pull_request", &base, &empty_head, &audit_empty);
+  assert!(!audit_empty_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&audit_empty_out.stderr).trim(), "invalid-selection");
+
+  let verify_empty = json!({ "context": empty_ctx, "old": empty_old, "new": empty_new, "rows": [] });
+  let verify_empty_out = run_cmd(dir, "verify", "pull_request", &base, &empty_head, &verify_empty);
+  assert!(!verify_empty_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&verify_empty_out.stderr).trim(), "invalid-selection");
 }

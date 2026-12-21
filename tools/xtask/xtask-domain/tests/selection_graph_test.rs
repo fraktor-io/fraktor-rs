@@ -291,7 +291,10 @@ fn config_crates_selection_skips_heavy_jobs_and_unknown_prefix_fails_closed() {
 #[test]
 fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   use xtask_domain::{
-    audit::{audit, normalize, Capture, Check, Job, Step, CHECK_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP},
+    audit::{
+      audit, normalize, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME,
+      CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+    },
     evidence::{verified, Row, VerifyError},
   };
 
@@ -318,16 +321,19 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
     attempt: 1,
     steps,
   };
+  let skipped_job = |name: &'static str| Job { name, conclusion: "skipped", head, run: 42, attempt: 1, steps: vec![] };
   let full_capture = || Capture {
     binding,
     jobs: vec![
       job("Run CI / trusted-base", vec![]),
       job("Run CI / candidate", vec![]),
       job("Run CI / fast-gates", vec![]),
-      job(CHECK_JOB_NAME, vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }, Step {
-        name:       QUINT_SHARDS_STEP,
-        conclusion: "success",
-      }]),
+      job(CHECK_JOB_NAME, vec![]),
+      job(CHECK_LINTS_JOB_NAME, vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }]),
+      job(CHECK_TESTS_JOB_NAME, vec![]),
+      job(CHECK_TOOLS_JOB_NAME, vec![Step { name: QUINT_SHARDS_STEP, conclusion: "success" }]),
+      skipped_job(MERGE_GROUP_PREFLIGHT_JOB_NAME),
+      skipped_job("Run CI / docs-check"),
       job("Run CI / windows", vec![]),
       job("Run CI / id-allocator", vec![]),
       job("Run CI / no-std-reentry", vec![]),
@@ -348,20 +354,59 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   let borrowed: Vec<Row<'_>> = rows.iter().map(|r| r.as_row()).collect();
   assert_eq!(verified(&plan, binding, &borrowed), Ok(()));
 
-  // Missing syn checker step fails.
+  // Legacy layout with quint shards domain (#2620) on check-tests also passes.
+  let mut legacy_tests = full_capture();
+  legacy_tests.jobs.retain(|j| j.name != CHECK_TOOLS_JOB_NAME);
+  legacy_tests
+    .jobs
+    .iter_mut()
+    .find(|j| j.name == CHECK_TESTS_JOB_NAME)
+    .unwrap()
+    .steps
+    .push(Step { name: QUINT_SHARDS_STEP, conclusion: "success" });
+  assert!(audit(&plan, &legacy_tests).is_ok());
+
+  // Steps placed only on Run CI / check do not satisfy check-lints / check-tools obligations.
+  let mut wrong_job_steps = full_capture();
+  wrong_job_steps.jobs.retain(|j| j.name != CHECK_LINTS_JOB_NAME && j.name != CHECK_TOOLS_JOB_NAME);
+  wrong_job_steps.jobs.iter_mut().find(|j| j.name == CHECK_JOB_NAME).unwrap().steps =
+    vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }, Step {
+      name:       QUINT_SHARDS_STEP,
+      conclusion: "success",
+    }];
+  assert_eq!(audit(&plan, &wrong_job_steps), Err(VerifyError::MissingObligation("syn_checker".into())));
+
+  // Missing syn checker step on check-lints fails.
   let mut no_syn = full_capture();
-  no_syn.jobs[3].steps.retain(|s| s.name != SYN_CHECKER_STEP);
+  no_syn.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().steps.clear();
   assert_eq!(audit(&plan, &no_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
 
-  // Failed quint shards domain (#2620) step fails.
+  // Failed quint shards domain (#2620) step on check-tools fails.
   let mut bad_qsd = full_capture();
-  bad_qsd.jobs[3].steps[1].conclusion = "failure";
+  bad_qsd.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_JOB_NAME).unwrap().steps[0].conclusion = "failure";
   assert_eq!(audit(&plan, &bad_qsd), Err(VerifyError::FailedObligation("quint-shards".into())));
+
+  // Failed check-lints job without steps still fails audit.
+  let mut failed_lints = full_capture();
+  let lints = failed_lints.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap();
+  lints.conclusion = "failure";
+  lints.steps.clear();
+  assert_eq!(audit(&plan, &failed_lints), Err(VerifyError::FailedObligation(CHECK_LINTS_JOB_NAME.into())));
 
   // Missing macOS execution-host platform fails.
   let mut no_mac = full_capture();
   no_mac.jobs.retain(|j| j.name != "Run CI / execution-host-link-check (macos-15-intel)");
   assert_eq!(audit(&plan, &no_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15-intel")));
+
+  // Skipped required macOS execution-host platform still fails.
+  let mut skipped_mac = full_capture();
+  skipped_mac
+    .jobs
+    .iter_mut()
+    .find(|j| j.name == "Run CI / execution-host-link-check (macos-15-intel)")
+    .unwrap()
+    .conclusion = "skipped";
+  assert_eq!(audit(&plan, &skipped_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15-intel")));
 
   // Missing shard fails shard count check.
   let mut missing_shard = full_capture();
@@ -393,4 +438,119 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   let normalized = normalize(&bad_docs).unwrap();
   let borrowed: Vec<Row<'_>> = normalized.iter().map(|r| r.as_row()).collect();
   assert_eq!(verified(&docs_plan, binding, &borrowed), Err(VerifyError::UnboundRow("docs-ci/hygiene".into())));
+}
+
+#[test]
+fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_unrequired() {
+  use xtask_domain::{
+    audit::{
+      audit, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TOOLS_JOB_NAME,
+      MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+    },
+    evidence::VerifyError,
+  };
+
+  let base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  let head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  let source = "cccccccccccccccccccccccccccccccccccccccc";
+  let mk_job = |name: &'static str, conclusion: &'static str, steps: Vec<Step<'static>>| Job {
+    name,
+    conclusion,
+    head,
+    run: 99,
+    attempt: 1,
+    steps,
+  };
+
+  // Draft PR with skipped heavy/check/quint/unmapped jobs passes.
+  let draft_binding = RunBinding {
+    event: "pull_request",
+    base,
+    head,
+    source: Some(source),
+    parts: 2,
+    shards: 3,
+    run: 99,
+    attempt: 1,
+    stage: "draft",
+  };
+  let mut draft_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
+  draft_plan.apply_stage("draft", false, false);
+  let draft_capture = Capture {
+    binding: draft_binding,
+    jobs:    vec![
+      mk_job("Run CI / trusted-base", "success", vec![]),
+      mk_job("Run CI / candidate", "success", vec![]),
+      mk_job("Run CI / fast-gates", "success", vec![]),
+      mk_job(CHECK_JOB_NAME, "skipped", vec![]),
+      mk_job(CHECK_LINTS_JOB_NAME, "skipped", vec![]),
+      mk_job(CHECK_TOOLS_JOB_NAME, "skipped", vec![]),
+      mk_job("Run CI / windows", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check (macos-15-intel)", "skipped", vec![]),
+      mk_job("Run CI / quint (mbt 1/2)", "skipped", vec![]),
+      mk_job("Run CI / bug-pr-mbt", "skipped", vec![]),
+    ],
+    checks:  vec![Check { name: "Website check", conclusion: "skipped", head }],
+  };
+  assert!(audit(&draft_plan, &draft_capture).is_ok());
+
+  // Skipped required fast-gates on draft PR fails.
+  let mut draft_skipped_fg = draft_capture.clone();
+  draft_skipped_fg.jobs[2].conclusion = "skipped";
+  assert_eq!(audit(&draft_plan, &draft_skipped_fg), Err(VerifyError::MissingObligation("fast-gates".into())));
+
+  // Failed unrequired job on draft PR still fails.
+  let mut draft_failed_extra = draft_capture;
+  draft_failed_extra.jobs[3].conclusion = "failure";
+  assert_eq!(audit(&draft_plan, &draft_failed_extra), Err(VerifyError::FailedObligation("check".into())));
+
+  // Path-filtered config crate PR with skipped heavy jobs passes.
+  let ready_binding = RunBinding { stage: "ready", ..draft_binding };
+  let config_plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+  let config_capture = Capture {
+    binding: ready_binding,
+    jobs:    vec![
+      mk_job("Run CI / trusted-base", "success", vec![]),
+      mk_job("Run CI / candidate", "success", vec![]),
+      mk_job("Run CI / fast-gates", "success", vec![]),
+      mk_job(CHECK_JOB_NAME, "success", vec![]),
+      mk_job(CHECK_LINTS_JOB_NAME, "success", vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }]),
+      mk_job(CHECK_TOOLS_JOB_NAME, "success", vec![Step { name: QUINT_SHARDS_STEP, conclusion: "success" }]),
+      mk_job("Run CI / windows", "success", vec![]),
+      mk_job("Run CI / id-allocator", "success", vec![]),
+      mk_job("Run CI / no-std-reentry", "skipped", vec![]),
+      mk_job("Run CI / kernel-no-std", "skipped", vec![]),
+      mk_job("Run CI / embedded-link-check", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check (ubuntu-latest)", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check (macos-15-intel)", "skipped", vec![]),
+      mk_job("Run CI / fsm-timer-scan-coverage", "skipped", vec![]),
+      mk_job("Run CI / condition-one-coverage", "skipped", vec![]),
+      mk_job("Run CI / quint (mbt 1/2)", "success", vec![]),
+      mk_job("Run CI / quint (mbt 2/2)", "success", vec![]),
+      mk_job("Run CI / quint (mutants)", "success", vec![]),
+    ],
+    checks:  vec![],
+  };
+  assert!(audit(&config_plan, &config_capture).is_ok());
+
+  // merge_group run reading syn checker from merge-group-preflight with check-lints skipped passes.
+  let group_binding = RunBinding {
+    event: "merge_group",
+    base,
+    head,
+    source: None,
+    parts: 2,
+    shards: 3,
+    run: 99,
+    attempt: 1,
+    stage: "group",
+  };
+  let mut group_capture = config_capture;
+  group_capture.binding = group_binding;
+  group_capture.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().conclusion = "skipped";
+  group_capture.jobs.push(mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "success", vec![Step {
+    name:       SYN_CHECKER_STEP,
+    conclusion: "success",
+  }]));
+  assert!(audit(&config_plan, &group_capture).is_ok());
 }

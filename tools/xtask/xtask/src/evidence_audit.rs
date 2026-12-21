@@ -106,9 +106,7 @@ fn run_capture(event: &str, base: &str, head: &str) -> Result<(), String> {
   if !bound(binding, RunBinding { event, base, head, ..binding }) || !binding_valid(binding) {
     return Err("invalid-binding".to_owned());
   }
-  if read_diff(event, base, head, binding.source).is_none() {
-    return Err("invalid-git-parents".to_owned());
-  }
+  read_diff(event, base, head, binding.source).map_err(|e| e.to_string())?;
   let capture = build_capture(&input.context, &input.jobs, &input.checks);
   let normalized = normalize(&capture).map_err(|e| e.to_string())?;
   let rows = normalized
@@ -127,8 +125,8 @@ fn run_audit(event: &str, base: &str, head: &str) -> Result<(), String> {
   if !bound(binding, RunBinding { event, base, head, ..binding }) || !binding_valid(binding) {
     return Err("invalid-binding".to_owned());
   }
-  let plan = plan_for_trees(event, base, head, &input.context, &mut input.old, &mut input.new)
-    .ok_or_else(|| "invalid-git-parents".to_owned())?;
+  let plan =
+    plan_for_trees(event, base, head, &input.context, &mut input.old, &mut input.new).map_err(|e| e.to_string())?;
   let capture = build_capture(&input.context, &input.jobs, &input.checks);
   let normalized = audit(&plan, &capture).map_err(|e| e.to_string())?;
   println!(
@@ -151,8 +149,8 @@ fn run_verify(event: &str, base: &str, head: &str) -> Result<(), String> {
   if !bound(binding, RunBinding { event, base, head, ..binding }) || !binding_valid(binding) {
     return Err("invalid-binding".to_owned());
   }
-  let plan = plan_for_trees(event, base, head, &input.context, &mut input.old, &mut input.new)
-    .ok_or_else(|| "invalid-git-parents".to_owned())?;
+  let plan =
+    plan_for_trees(event, base, head, &input.context, &mut input.old, &mut input.new).map_err(|e| e.to_string())?;
   let rows: Vec<Row<'_>> = input
     .rows
     .iter()

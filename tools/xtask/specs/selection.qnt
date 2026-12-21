@@ -71,11 +71,11 @@ module selection {
     mkCase("product", "ready", false, true, true, true, true, true, true, true, true),
     // 6: Commit parents do not match Git history.
     mkCase("product", "ready", true, false, true, true, true, true, true, true, true),
-    // 7: An obligation failed, skipped, or was cancelled.
+    // 7: A required obligation failed or was cancelled.
     mkCase("product", "ready", true, true, true, true, true, true, true, true, false),
-    // 8: Run CI / check is missing the syn checker step.
+    // 8: check-lints / merge-group-preflight is missing the syn checker step.
     mkCase("product", "ready", true, true, false, true, true, true, true, true, true),
-    // 9: Run CI / check is missing the quint shards domain (#2620) step.
+    // 9: check-tools / check-tests is missing the quint shards domain (#2620) step.
     mkCase("product", "ready", true, true, true, false, true, true, true, true, true),
     // 10: Execution-host link check is missing the macOS platform row.
     mkCase("product", "ready", true, true, true, true, true, false, true, true, true),

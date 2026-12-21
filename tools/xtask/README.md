@@ -27,7 +27,7 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 ## Stage 1b Evidence Audit Commands (#821)
 
-- `xtask capture <pull_request|merge_group> <base> <head>`: validates Git commit parents and identity binding (`event`, `base`, `head`, `source`, `run`, `attempt`, `stage`), normalizes workflow jobs, `Run CI / check` steps (`syn checker`, `quint shards domain (#2620)`), execution-host platforms (`ubuntu-latest`, `macos-15-intel`), quint matrix shards, and independent checks into normalized evidence rows (`xtask_domain::audit::normalize`).
+- `xtask capture <pull_request|merge_group> <base> <head>`: validates Git commit parents and identity binding (`event`, `base`, `head`, `source`, `run`, `attempt`, `stage`), omits `skipped` workflow jobs/checks, and normalizes executed workflow jobs, `Run CI / check-lints` / `Run CI / merge-group-preflight` steps (`syn checker`), `Run CI / check-tools` / `Run CI / check-tests` steps (`quint shards domain (#2620)`), execution-host platforms (`ubuntu-latest`, `macos-15-intel`), quint matrix shards, and independent checks into normalized evidence rows (`xtask_domain::audit::normalize`).
 - `xtask audit <pull_request|merge_group> <base> <head>`: evaluates base/head inventories against Git, normalizes raw workflow/job/check capture inputs, and verifies required obligations, step conclusions, execution-host platforms, matrix part counts, and required shards (`xtask_domain::audit::audit`).
 - `xtask verify <pull_request|merge_group> <base> <head>`: evaluates base/head inventories against Git and verifies normalized evidence rows (`xtask_domain::evidence::verified`). `xtask/tests/selection_mbt.rs` replays `specs/selection.qnt` through `audit`, `capture`, and `verify`.
 
