@@ -4,14 +4,17 @@
 
 Subcommands:
   aeneas-pins   Read the pinned Aeneas release tag and archive SHA-256 hashes from lean-verify.yml.
-  clean-verify  Wipe tools/lean/.lake/build, rebuild all registered targets, run leanchecker and
-                lean4lean (independent Apache-2.0 Lean 4 kernel) over the exported environment,
-                and verify all theorem axioms against Lean's three standard axioms.
+  clean-verify  Wipe tools/lean/.lake/build, rebuild all registered targets, and verify every target
+                with an axiom audit, `leanexport`, `leanchecker --from-export` (C++ kernel replay),
+                and `lean4lean --import` (independent Apache-2.0 Lean 4 kernel).
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
+from dataclasses import dataclass
 import json
 import os
 import re
@@ -20,6 +23,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -31,11 +35,12 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import lean_verify_ci  # noqa: E402
+import lean_verify_ci
 
 ROOT = Path(__file__).resolve().parent.parent
 LEAN_VERIFY_WORKFLOW = Path(".github/workflows/lean-verify.yml")
 DEFAULT_STACK_LIMIT_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_JOBS = 3
 REQUIRED_AENEAS_PINS = (
     "AENEAS_RELEASE_TAG",
     "AENEAS_SHA256",
@@ -45,7 +50,7 @@ REQUIRED_AENEAS_PINS = (
 )
 SORRY_RE = re.compile(r"declaration uses .sorry.")
 
-AXIOM_AUDIT_LEAN = """import Lean
+AUDIT_AND_COLLECT_LEAN = """import Lean
 
 open Lean
 
@@ -53,16 +58,17 @@ def allowedAxioms : Array Name := #[`propext, `Classical.choice, `Quot.sound]
 
 def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  let [configPath] := args
+  let [configPath, declsPath] := args
     | do
-        IO.eprintln "error: expected path to axiom-audit config JSON"
+        IO.eprintln "error: expected <config.json> <decls.txt>"
         return 2
   let json ← IO.ofExcept <| Json.parse (← IO.FS.readFile configPath)
+  let targetName ← IO.ofExcept <| json.getObjValAs? String "target"
   let rootStrs ← IO.ofExcept <| json.getObjValAs? (Array String) "roots"
   let projectStrs ← IO.ofExcept <| json.getObjValAs? (Array String) "project_modules"
   let roots := rootStrs.map String.toName
   if roots.isEmpty then
-    IO.eprintln "error: no target root modules provided"
+    IO.eprintln s!"error: no root modules provided for {targetName}"
     return 2
   let mut projectMods : Std.HashSet Name := {}
   for modStr in projectStrs do
@@ -75,30 +81,64 @@ def main (args : List String) : IO UInt32 := do
     if projectMods.contains modName || roots.any (fun r => r.isPrefixOf modName || r == modName) then
       targetIdxs := targetIdxs.insert idx
   if targetIdxs.isEmpty then
-    IO.eprintln "error: no matching target modules loaded"
+    IO.eprintln s!"error: no matching project modules loaded for {targetName}"
     return 1
   let mut thmCount : Nat := 0
   let mut errors : Array String := #[]
+  let mut decls : Array String := #[]
   for (name, info) in env.constants.map₁.toList do
     if let some modIdx := env.getModuleIdxFor? name then
       if targetIdxs.contains modIdx.toNat then
         match info with
         | .axiomInfo _ =>
-          errors := errors.push s!"custom axiom declared in project module: {name}"
+          errors := errors.push s!"{targetName}: custom axiom declared in project module: {name}"
         | .thmInfo _ =>
           thmCount := thmCount + 1
           let (axs, _) ← Core.CoreM.toIO (Lean.collectAxioms name) { fileName := "<audit>", fileMap := default } { env := env }
           for ax in axs do
             if !allowedAxioms.contains ax then
-              errors := errors.push s!"{name}: unexpected axiom {ax}"
+              errors := errors.push s!"{targetName}: {name}: unexpected axiom {ax}"
+          let s := name.toString
+          if Syntax.decodeNameLit ("`" ++ s) == some name then
+            decls := decls.push s
+          else
+            errors := errors.push s!"{targetName}: theorem name cannot be exported: {name}"
+        | .defnInfo _ | .inductInfo _ | .opaqueInfo _ =>
+          if !info.isUnsafe && !info.isPartial && !name.isInternal then
+            let s := name.toString
+            if Syntax.decodeNameLit ("`" ++ s) == some name then
+              decls := decls.push s
         | _ => pure ()
   if !errors.isEmpty then
     for err in errors do
       IO.eprintln s!"::error::{err}"
     return 1
-  IO.println s!"axiom-audit: verified {thmCount} theorems across {targetIdxs.size} modules (0 unexpected axioms)"
+  if decls.isEmpty then
+    IO.eprintln s!"error: no exportable project declarations found for {targetName}"
+    return 1
+  let sorted := decls.qsort (· < ·)
+  IO.FS.writeFile declsPath ("\\n".intercalate sorted.toList ++ "\\n")
+  IO.println s!"axiom-audit({targetName}): verified {thmCount} theorems across {targetIdxs.size} modules ({sorted.size} decls, 0 unexpected axioms)"
   return 0
 """
+
+
+@dataclass(frozen=True)
+class LogSink:
+    path: Path
+    header: str | None = None
+    append: bool = False
+    lock: threading.Lock | None = None
+
+
+@dataclass(frozen=True)
+class VerifyContext:
+    lean_dir: Path
+    env: dict[str, str]
+    out_dir: Path
+    project_modules: list[str]
+    audit_script: Path
+    io_lock: threading.Lock
 
 
 def load_aeneas_pins(workflow_path: Path) -> dict[str, str]:
@@ -193,9 +233,11 @@ def describe_exit_code(returncode: int) -> str:
     return f"exit code {returncode}"
 
 
-def _report_failure(label: str, returncode: int) -> tuple[int, str]:
+def _report_failure(label: str, returncode: int, lock: threading.Lock | None = None) -> tuple[int, str]:
     line = f"::error::{label}: {describe_exit_code(returncode)}\n"
-    sys.stderr.write(line)
+    with lock or nullcontext():
+        sys.stderr.write(line)
+        sys.stderr.flush()
     return normalize_exit_code(returncode), line
 
 
@@ -214,176 +256,270 @@ def raise_stack_limit(target_bytes: int = DEFAULT_STACK_LIMIT_BYTES) -> None:
         return
 
 
-def _run_logged(
-    cmd: list[str], cwd: Path, env: dict[str, str], log_path: Path, header: str | None = None
-) -> tuple[int, str, float]:
-    """Run cmd while streaming merged stdout/stderr incrementally to stdout and log_path."""
+def _write_line(log_handle, text: str, lock: threading.Lock | None) -> None:
+    with lock or nullcontext():
+        log_handle.write(text)
+        log_handle.flush()
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+
+def _run_logged(cmd: list[str], cwd: Path, env: dict[str, str], sink: LogSink) -> tuple[int, str, float]:
+    """Run cmd while streaming merged stdout/stderr incrementally to stdout and sink.path."""
     start = time.monotonic()
     chunks: list[str] = []
-    with log_path.open("w", encoding="utf-8") as log_handle:
-        if header:
-            log_handle.write(header)
-            log_handle.flush()
-            sys.stdout.write(header)
-            sys.stdout.flush()
+    mode = "a" if sink.append else "w"
+    with sink.path.open(mode, encoding="utf-8") as log_handle:
+        if sink.header:
+            _write_line(log_handle, sink.header, sink.lock)
         with subprocess.Popen(
-            cmd,
-            cwd=cwd,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
+            cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
         ) as proc:
             if proc.stdout is not None:
                 for line in proc.stdout:
                     chunks.append(line)
-                    log_handle.write(line)
-                    log_handle.flush()
-                    sys.stdout.write(line)
-                    sys.stdout.flush()
+                    _write_line(log_handle, line, sink.lock)
             rc = proc.wait()
     return rc, "".join(chunks), time.monotonic() - start
 
 
 def _run_export(
-    roots: list[str], lean_dir: Path, env: dict[str, str], export_path: Path, stderr_log: Path
+    cmd: list[str], cwd: Path, env: dict[str, str], export_path: Path, stderr_sink: LogSink
 ) -> tuple[int, float]:
-    """Run leanexport writing NDJSON to export_path while streaming stderr to stderr_log."""
+    """Run leanexport writing NDJSON to export_path while streaming stderr to stderr_sink."""
     start = time.monotonic()
+    mode = "a" if stderr_sink.append else "w"
     with (
         export_path.open("wb") as export_handle,
-        stderr_log.open("w", encoding="utf-8") as err_handle,
+        stderr_sink.path.open(mode, encoding="utf-8") as err_handle,
         subprocess.Popen(
-            ["lake", "env", "leanexport", *roots],
-            cwd=lean_dir,
-            env=env,
-            stdout=export_handle,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
+            cmd, cwd=cwd, env=env, stdout=export_handle, stderr=subprocess.PIPE, text=True, bufsize=1
         ) as proc,
     ):
         if proc.stderr is not None:
             for line in proc.stderr:
-                err_handle.write(line)
-                err_handle.flush()
-                sys.stderr.write(line)
-                sys.stderr.flush()
+                with stderr_sink.lock or nullcontext():
+                    err_handle.write(line)
+                    err_handle.flush()
+                    sys.stderr.write(line)
+                    sys.stderr.flush()
         rc = proc.wait()
     return rc, time.monotonic() - start
 
 
-def _run_kernel_stage(
-    cmd: list[str], lean_dir: Path, env: dict[str, str], log_path: Path, header: str
-) -> tuple[int, float]:
-    rc, _, elapsed = _run_logged(cmd, lean_dir, env, log_path, header=header)
+def _tool_cmd(env: dict[str, str], tool: str, *args: str) -> list[str]:
+    resolved = shutil.which(tool, path=env.get("PATH"))
+    return [resolved or tool, *args]
+
+
+def _resolve_lake_env(lean_dir: Path, base_env: dict[str, str]) -> dict[str, str]:
+    """Capture the Lake toolchain environment once so per-target commands avoid repeated `lake env` overhead."""
+    cmd = ["lake", "env", sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"]
+    with subprocess.Popen(cmd, cwd=lean_dir, env=base_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        stdout, stderr = proc.communicate()
+        rc = proc.returncode
     if rc != 0:
-        fail_label = f"{' '.join(cmd[2:4])} failed" if cmd[2:3] == ["leanchecker"] else f"{cmd[2]} failed"
-        norm_rc, err_line = _report_failure(fail_label, rc)
-        with log_path.open("a", encoding="utf-8") as handle:
+        raise ValueError(f"lake env resolution failed ({describe_exit_code(rc)}): {stderr.strip()}")
+    try:
+        parsed = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"lake env returned invalid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("lake env returned non-mapping environment")
+    return {str(k): str(v) for k, v in parsed.items()}
+
+
+def _check_axioms_file(target: dict, ctx: VerifyContext) -> tuple[int, float]:
+    axioms_file = target.get("axioms_file")
+    if not axioms_file:
+        return 0, 0.0
+    name = target["name"]
+    rc, output, elapsed = _run_logged(
+        _tool_cmd(ctx.env, "lean", axioms_file),
+        ctx.lean_dir,
+        ctx.env,
+        LogSink(ctx.out_dir / f"{name}_axioms.txt", lock=ctx.io_lock),
+    )
+    if rc != 0:
+        return _report_failure(f"{name} axioms check failed", rc, ctx.io_lock)[0], elapsed
+    errors = lean_verify_ci.check_axioms_output(output)
+    if errors:
+        with ctx.io_lock:
+            sys.stderr.write(f"::error::{name} axioms check failed: {'; '.join(errors)}\n")
+            sys.stderr.flush()
+        return 1, elapsed
+    return 0, elapsed
+
+
+def _audit_and_export_decls(target: dict, target_roots: list[str], ctx: VerifyContext) -> tuple[int, list[str], float]:
+    name = target["name"]
+    with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as cfg_handle:
+        json.dump({"target": name, "roots": target_roots, "project_modules": ctx.project_modules}, cfg_handle)
+        cfg_path = Path(cfg_handle.name)
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", encoding="utf-8", delete=False) as decl_handle:
+        decls_path = Path(decl_handle.name)
+    try:
+        rc, _, elapsed = _run_logged(
+            _tool_cmd(ctx.env, "lean", "--run", str(ctx.audit_script), str(cfg_path), str(decls_path)),
+            ctx.lean_dir,
+            ctx.env,
+            LogSink(ctx.out_dir / "axiom_audit.log", append=True, lock=ctx.io_lock),
+        )
+        if rc != 0:
+            return _report_failure(f"{name} axiom audit failed", rc, ctx.io_lock)[0], [], elapsed
+        decls = [line.strip() for line in decls_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if not decls:
+            return _report_failure(f"{name} exported declaration list is empty", 1, ctx.io_lock)[0], [], elapsed
+        return 0, decls, elapsed
+    finally:
+        cfg_path.unlink(missing_ok=True)
+        decls_path.unlink(missing_ok=True)
+
+
+def _run_kernel_check(stage: str, cmd: list[str], log_path: Path, header: str, ctx: VerifyContext) -> tuple[int, float]:
+    rc, _, elapsed = _run_logged(cmd, ctx.lean_dir, ctx.env, LogSink(log_path, header=header, append=True, lock=ctx.io_lock))
+    if rc != 0:
+        norm_rc, err_line = _report_failure(f"{stage} failed", rc, ctx.io_lock)
+        with ctx.io_lock, log_path.open("a", encoding="utf-8") as handle:
             handle.write(err_line)
             handle.flush()
         return norm_rc, elapsed
     return 0, elapsed
 
 
-def _run_export_and_kernels(
-    roots: list[str], lean_dir: Path, env: dict[str, str], out_dir: Path
-) -> tuple[int, str | None, dict[str, float]]:
-    """Export all target roots once and replay the NDJSON through both leanchecker and lean4lean.
-
-    Using `leanchecker --from-export` replays every exported constant from an empty kernel
-    environment without calling `.olean` `replayFromImports` / `Environment.freeRegions`,
-    avoiding the Lean v4.36.0 `findOLean` root-cache use-after-free SIGSEGV (leanprover/lean4#16267, #2089).
-    """
-    if not roots:
-        raise ValueError("no target root modules to export")
-    export_path = out_dir / "exported.ndjson"
-    timings: dict[str, float] = {}
+def _replay_target_export(
+    tag: str, name: str, target_roots: list[str], decls: list[str], ctx: VerifyContext
+) -> tuple[int, str | None, dict[str, float], float]:
+    export_path = ctx.out_dir / f".{name}.exported.ndjson"
+    times = {"leanexport": 0.0, "leanchecker": 0.0, "lean4lean": 0.0}
     try:
-        rc, export_sec = _run_export(roots, lean_dir, env, export_path, out_dir / "leanexport.stderr.log")
-        timings["`leanexport` (NDJSON export)"] = export_sec
+        rc, exp_sec = _run_export(
+            _tool_cmd(ctx.env, "leanexport", *target_roots, "--", *decls),
+            ctx.lean_dir,
+            ctx.env,
+            export_path,
+            LogSink(ctx.out_dir / "leanexport.stderr.log", append=True, lock=ctx.io_lock),
+        )
+        times["leanexport"] = exp_sec
         if rc != 0:
-            norm_rc, _ = _report_failure(f"leanexport failed ({len(roots)} roots)", rc)
-            return norm_rc, "leanexport", timings
+            norm_rc, _ = _report_failure(f"leanexport failed for {name} ({tag})", rc, ctx.io_lock)
+            return norm_rc, "leanexport", times, 0.0
         size_mib = export_path.stat().st_size / (1024 * 1024) if export_path.exists() else 0.0
-        sys.stdout.write(f"leanexport: wrote {size_mib:.1f} MiB ({len(roots)} roots)\n")
-        sys.stdout.flush()
-
-        stages = (
+        checks = (
             (
                 "leanchecker",
-                "`leanchecker` (C++ kernel replay, `--from-export`)",
-                ["lake", "env", "leanchecker", "--from-export", str(export_path)],
-                out_dir / "leanchecker.log",
-                f"=== leanchecker --from-export ({len(roots)} roots) ===\n",
+                f"leanchecker --from-export ({name})",
+                _tool_cmd(ctx.env, "leanchecker", "--from-export", str(export_path)),
+                ctx.out_dir / "leanchecker.log",
+                f"=== [{tag}] leanchecker --from-export {name} ({len(decls)} decls) ===\n",
             ),
             (
                 "lean4lean",
-                "`lean4lean` (independent Lean 4 kernel)",
-                ["lake", "env", "lean4lean", "--import", str(export_path)],
-                out_dir / "lean4lean.log",
-                f"=== lean4lean --import ({len(roots)} roots) ===\n",
+                f"lean4lean --import ({name})",
+                _tool_cmd(ctx.env, "lean4lean", "--import", str(export_path)),
+                ctx.out_dir / "lean4lean.log",
+                f"=== [{tag}] lean4lean --import {name} ({len(decls)} decls) ===\n",
             ),
         )
-        for stage, label, cmd, log_path, header in stages:
-            rc, elapsed = _run_kernel_stage(cmd, lean_dir, env, log_path, header)
-            timings[label] = elapsed
+        for stage, label, cmd, log_path, header in checks:
+            rc, elapsed = _run_kernel_check(label, cmd, log_path, header, ctx)
+            times[stage] = elapsed
             if rc != 0:
-                return rc, stage, timings
-        return 0, None, timings
+                return rc, stage, times, size_mib
+        return 0, None, times, size_mib
     finally:
         export_path.unlink(missing_ok=True)
 
 
-def _run_axiom_checks(
-    targets: list[dict], roots: list[str], lean_dir: Path, env: dict[str, str], out_dir: Path
-) -> tuple[int, float]:
-    start = time.monotonic()
-    for target in targets:
-        axioms_file = target.get("axioms_file")
-        if not axioms_file:
-            continue
-        rc, output, _ = _run_logged(
-            ["lake", "env", "lean", axioms_file], lean_dir, env, out_dir / f"{target['name']}_axioms.txt"
-        )
-        if rc != 0:
-            norm_rc, _ = _report_failure(f"{target['name']} axioms check failed", rc)
-            return norm_rc, time.monotonic() - start
-        errors = lean_verify_ci.check_axioms_output(output)
-        if errors:
-            sys.stderr.write(f"::error::{target['name']} axioms check failed: {'; '.join(errors)}\n")
-            return 1, time.monotonic() - start
+def _verify_single_target(
+    index: int, total: int, target: dict, ctx: VerifyContext
+) -> tuple[int, str | None, dict[str, float]]:
+    """Audit axioms, export project decls + transitive closure, and replay via leanchecker and lean4lean.
 
-    project_modules = collect_project_modules(targets, lean_dir)
-    with tempfile.NamedTemporaryFile("w", suffix=".lean", encoding="utf-8", delete=False) as handle:
-        handle.write(AXIOM_AUDIT_LEAN)
-        audit_script = Path(handle.name)
-    with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as cfg_handle:
-        json.dump({"roots": roots, "project_modules": project_modules}, cfg_handle)
-        config_path = Path(cfg_handle.name)
-    try:
-        rc, _, _ = _run_logged(
-            ["lake", "env", "lean", "--run", str(audit_script), str(config_path)],
-            lean_dir,
-            env,
-            out_dir / "axiom_audit.log",
+    Using per-target `leanexport <roots> -- <decls>` + `leanchecker --from-export` avoids both
+    cross-target Aeneas `FunsExternal` name collisions and the Lean v4.36.0 `findOLean` root-cache
+    use-after-free SIGSEGV in multi-module `.olean` `replayFromImports` (leanprover/lean4#16267, #2089).
+    """
+    name, tag = target["name"], f"{index}/{total}"
+    target_roots = target.get("roots", [name])
+    stage_times = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "lean4lean": 0.0}
+
+    rc, ax_file_sec = _check_axioms_file(target, ctx)
+    stage_times["axioms"] += ax_file_sec
+    if rc != 0:
+        return rc, "axioms", stage_times
+
+    rc, decls, audit_sec = _audit_and_export_decls(target, target_roots, ctx)
+    stage_times["axioms"] += audit_sec
+    if rc != 0:
+        return rc, "axioms", stage_times
+
+    rc, failed_stage, replay_times, size_mib = _replay_target_export(tag, name, target_roots, decls, ctx)
+    stage_times.update(replay_times)
+    if rc != 0:
+        return rc, failed_stage, stage_times
+
+    with ctx.io_lock:
+        sys.stdout.write(
+            f"[{tag}] {name}: OK (export={size_mib:.1f} MiB/{stage_times['leanexport']:.1f}s, "
+            f"leanchecker={stage_times['leanchecker']:.1f}s, lean4lean={stage_times['lean4lean']:.1f}s, "
+            f"axioms={stage_times['axioms']:.1f}s)\n"
         )
-        if rc != 0:
-            norm_rc, _ = _report_failure("global axiom audit failed", rc)
-            return norm_rc, time.monotonic() - start
-        return 0, time.monotonic() - start
-    finally:
-        audit_script.unlink(missing_ok=True)
-        config_path.unlink(missing_ok=True)
+        sys.stdout.flush()
+    return 0, None, stage_times
+
+
+def _verify_all_targets(
+    targets: list[dict], ctx: VerifyContext, jobs: int
+) -> tuple[int, str | None, dict[str, float]]:
+    if not targets:
+        raise ValueError("no registered Lean targets to verify")
+    for log_name in ("axiom_audit.log", "leanexport.stderr.log", "leanchecker.log", "lean4lean.log"):
+        (ctx.out_dir / log_name).write_text("", encoding="utf-8")
+    total = len(targets)
+    totals = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "lean4lean": 0.0}
+    workers = max(1, min(jobs, total))
+    failed_rc, failed_stage = 0, None
+    t_wall = time.monotonic()
+
+    if workers == 1:
+        for index, target in enumerate(targets, start=1):
+            rc, stage, times = _verify_single_target(index, total, target, ctx)
+            for key, sec in times.items():
+                totals[key] += sec
+            if rc != 0:
+                failed_rc, failed_stage = rc, stage
+                break
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(_verify_single_target, index, total, target, ctx): target["name"]
+                for index, target in enumerate(targets, start=1)
+            }
+            for future in as_completed(futures):
+                rc, stage, times = future.result()
+                for key, sec in times.items():
+                    totals[key] += sec
+                if rc != 0 and failed_rc == 0:
+                    failed_rc, failed_stage = rc, stage
+                    for pending in futures:
+                        pending.cancel()
+
+    wall = time.monotonic() - t_wall
+    timings = {
+        f"`leanexport` (NDJSON export, sum across {total} targets)": totals["leanexport"],
+        f"`leanchecker` (C++ kernel `--from-export`, sum across {total} targets)": totals["leanchecker"],
+        f"`lean4lean` (independent Lean 4 kernel, sum across {total} targets)": totals["lean4lean"],
+        f"Axiom audit (all {total} targets + theorems, sum)": totals["axioms"],
+        f"Verification wall-clock ({workers} worker{'s' if workers != 1 else ''})": wall,
+    }
+    return failed_rc, failed_stage, timings
 
 
 def format_summary(
     target_count: int, root_count: int, timings: dict[str, float], timeout_minutes: int, status: str
 ) -> str:
     """Render a concise Markdown summary table for GITHUB_STEP_SUMMARY."""
-    total = sum(timings.values())
     rows = [
         "## Lean Clean-Cache Rebuild & Independent Kernel Check",
         "",
@@ -396,7 +532,6 @@ def format_summary(
     ]
     for label, seconds in timings.items():
         rows.append(f"| {label} | {seconds:.1f} |")
-    rows.append(f"| **Total** | **{total:.1f}** |")
     return "\n".join(rows) + "\n"
 
 
@@ -434,7 +569,7 @@ def cmd_clean_verify(args: argparse.Namespace) -> int:
     raise_stack_limit()
     ensure_clean_build_dir(lean_dir)
     rc, build_out, build_sec = _run_logged(
-        ["lake", "-R", "build", *[t["name"] for t in targets]], lean_dir, env, out_dir / "lake_build.log"
+        ["lake", "-R", "build", *[t["name"] for t in targets]], lean_dir, env, LogSink(out_dir / "lake_build.log")
     )
     timings["Clean `lake -R build`"] = build_sec
     if rc != 0 or SORRY_RE.search(build_out):
@@ -444,14 +579,18 @@ def cmd_clean_verify(args: argparse.Namespace) -> int:
         norm_rc, _ = _report_failure("lake -R build failed", rc)
         return finish("FAILED (build)", norm_rc)
 
-    rc, failed_stage, kernel_timings = _run_export_and_kernels(roots, lean_dir, env, out_dir)
-    timings.update(kernel_timings)
-    if rc != 0:
-        return finish(f"FAILED ({failed_stage})", rc)
-
-    rc, axiom_sec = _run_axiom_checks(targets, roots, lean_dir, env, out_dir)
-    timings["Axiom audit (all targets + theorems)"] = axiom_sec
-    return finish("PASSED" if rc == 0 else "FAILED (axioms)", rc)
+    lake_env = _resolve_lake_env(lean_dir, env)
+    project_modules = collect_project_modules(targets, lean_dir)
+    with tempfile.NamedTemporaryFile("w", suffix=".lean", encoding="utf-8", delete=False) as handle:
+        handle.write(AUDIT_AND_COLLECT_LEAN)
+        audit_script = Path(handle.name)
+    try:
+        ctx = VerifyContext(lean_dir, lake_env, out_dir, project_modules, audit_script, threading.Lock())
+        rc, failed_stage, verify_timings = _verify_all_targets(targets, ctx, args.jobs)
+        timings.update(verify_timings)
+        return finish("PASSED" if rc == 0 else f"FAILED ({failed_stage})", rc)
+    finally:
+        audit_script.unlink(missing_ok=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -466,6 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify = sub.add_parser("clean-verify")
     p_verify.add_argument("--out-dir", type=Path, required=True)
     p_verify.add_argument("--timeout-minutes", type=int, default=120)
+    p_verify.add_argument("--jobs", type=int, default=min(DEFAULT_MAX_JOBS, os.cpu_count() or 1))
     p_verify.add_argument("--github-step-summary", type=Path)
     p_verify.set_defaults(func=cmd_clean_verify)
 
