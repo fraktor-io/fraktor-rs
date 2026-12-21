@@ -743,6 +743,7 @@ pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::new(f
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::counts(watching: usize, watching_nodes: usize) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching_nodes(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::default_address(&self) -> Option<&Address>	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::limits(&self) -> CompressionLimits	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::new(system: WeakActorSystem) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::with_config(system: WeakActorSystem, identifier: SerializerId, limits: CompressionLimits) -> Self	data-value
@@ -2267,6 +2268,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_status
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_timeout<M: Any + Send + Sync>(&self, message: M, timeout: Timeout) -> AskFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::compare_to(&self, other: &ActorRef) -> cmp::Ordering	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::downgrade(&self) -> WeakActorRef	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::for_remote_path(path: ActorPath) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::forward(&self, message: Message, context: &mut ActorContext<'_>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_closed(&self) -> bool	gap-actor-executor
@@ -4604,7 +4606,10 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::trigger_fir
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::unwatch_remote(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> (ReentrancyDecision, bool, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::watch_remote(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> (ReentrancyDecision, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::manifest_for(&self, message: &Message) -> Result<&'static str, SerializationError>	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::with_default_address(mut self, address: Address) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::setup() -> SerializationSetup	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_config(limits: CompressionLimits, default_address: Address) -> SerializationSetup	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_default_address(default_address: Address) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_limits(limits: CompressionLimits) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement::entries(&self) -> &[(ActorRef, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorSystemTerminating::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-connection-transfer

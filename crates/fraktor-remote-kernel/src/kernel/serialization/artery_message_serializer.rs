@@ -20,14 +20,14 @@
 use alloc::{format, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
+  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem, address::AddressDisplay},
   message::Message,
   serialization::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, SerializationExtension,
     Serializer, SerializerId, SerializerWithStringManifest, Serializers,
   },
 };
-use fraktor_actor_kernel_domain::actor::ActorPathUid;
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, WireType};
 
 use super::{
@@ -54,6 +54,7 @@ pub struct ArteryMessageSerializer {
   system: WeakActorSystem,
   identifier: SerializerId,
   limits: CompressionLimits,
+  default_address: Option<Address>,
 }
 
 impl ArteryMessageSerializer {
@@ -108,7 +109,23 @@ impl ArteryMessageSerializer {
   /// Creates a serializer with explicit identifier and compression entry limits.
   #[must_use]
   pub const fn with_config(system: WeakActorSystem, identifier: SerializerId, limits: CompressionLimits) -> Self {
-    Self { system, identifier, limits }
+    Self { system, identifier, limits, default_address: None }
+  }
+
+  /// Sets the default transport address filled in when serializing hostless local actor paths.
+  #[must_use]
+  pub fn with_default_address(mut self, address: Address) -> Self {
+    self.default_address = Some(address);
+    self
+  }
+
+  /// Returns the configured default transport address, if any.
+  #[must_use]
+  pub const fn default_address(&self) -> Option<&Address> {
+    match &self.default_address {
+      | Some(address) => Some(address),
+      | None => None,
+    }
   }
 
   /// Returns the configured compression limits.
@@ -212,39 +229,60 @@ impl ArteryMessageSerializer {
 
   fn serialize_actor_ref(&self, reference: &ActorRef) -> String {
     if *reference == self.system.dead_letters() {
-      String::from(Self::DEAD_LETTERS_REPRESENTATION)
-    } else {
-      reference.path().to_serialization_format()
+      return String::from(Self::DEAD_LETTERS_REPRESENTATION);
     }
+    let address = self.serialization_address(reference);
+    let base = reference.path().to_string_with_address(&address);
+    let uid = reference.uid();
+    if uid == 0 {
+      base
+    } else {
+      format!("{base}#{uid}")
+    }
+  }
+
+  fn serialization_address(&self, reference: &ActorRef) -> Address {
+    if let Some(origin) = self.system.foreign_cell_origin_address(reference) {
+      return origin;
+    }
+    self.default_address.clone().unwrap_or_else(|| self.local_root_address())
+  }
+
+  fn local_root_address(&self) -> Address {
+    self.system.dead_letters().path().root().address().clone()
+  }
+
+  fn with_local_root(path: &ActorPath, local_root_address: &Address) -> Option<ActorPath> {
+    let mut rebuilt = format!("{}{}", AddressDisplay::new(local_root_address), path.to_string_without_address());
+    if let Some((_, fragment)) = path.to_serialization_format().rsplit_once('#') {
+      rebuilt.push('#');
+      rebuilt.push_str(fragment);
+    }
+    ActorPath::from_string(&rebuilt)
   }
 
   fn deserialize_actor_ref(&self, text: &str) -> ActorRef {
     if text == Self::DEAD_LETTERS_REPRESENTATION {
       return self.system.dead_letters();
     }
-    let (path_part, expected_uid) = match text.split_once('#') {
-      | Some((path, fragment)) => match ActorPathUid::parse(fragment) {
-        | Some(uid) => (path, Some(uid.get())),
-        | None => return self.system.dead_letters(),
-      },
-      | None => (text, None),
-    };
-    let Some(path) = ActorPath::from_string(path_part) else {
+    let Some(path) = ActorPath::from_string(text) else {
       return self.system.dead_letters();
     };
-    let resolved = self.system.resolve_actor_ref(&path);
-    if let Some(uid) = expected_uid {
-      let resolved_uid = resolved
-        .path()
-        .to_serialization_format()
-        .rsplit_once('#')
-        .and_then(|(_, fragment)| ActorPathUid::parse(fragment))
-        .map_or(0, ActorPathUid::get);
-      if uid != 0 && resolved_uid != uid {
-        return self.system.dead_letters();
-      }
+    let local_root_address = self.local_root_address();
+    let path_address = path.root().address();
+    if *path_address == local_root_address {
+      return self.system.resolve_actor_ref(&path);
     }
-    resolved
+    if self.default_address.as_ref() == Some(path_address) {
+      return match Self::with_local_root(&path, &local_root_address) {
+        | Some(local_path) => self.system.resolve_actor_ref(&local_path),
+        | None => self.system.dead_letters(),
+      };
+    }
+    if path_address.host().is_some() {
+      return ActorRef::for_remote_path(path);
+    }
+    self.system.dead_letters()
   }
 
   fn encode_compression_advertisement<T>(

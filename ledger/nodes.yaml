@@ -25412,6 +25412,13 @@ nodes:
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/fraktor-remote-kernel/tests/artery_message_serializer_spec.rs
+    tests_not_counted:
+    - test: local_actor_ref_advertisement_includes_host_address_and_uid_on_the_wire
+      kind: auxiliary
+      reason: 'Regression test verifying local ActorRef compression advertisements include the configured system host address and incarnation UID (#2043).'
+    - test: remote_and_unresolved_actor_refs_preserve_identity_and_uid_in_compression_advertisement
+      kind: auxiliary
+      reason: 'Regression test verifying remote ActorRefs and unresolved local ActorRefs preserve identity and UID instead of collapsing to dead letters (#2043).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ArteryMultiNodeSpec.scala

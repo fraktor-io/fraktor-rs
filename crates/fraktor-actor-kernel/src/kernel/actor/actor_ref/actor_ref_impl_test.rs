@@ -232,3 +232,23 @@ fn compare_to_breaks_a_tie_of_paths_with_the_signed_uid() {
   let same = reference_at(3, "S", &["user", "a"], 3);
   assert_eq!(later.compare_to(&same), Ordering::Equal, "the handle identity does not take part");
 }
+
+#[test]
+fn for_remote_path_preserves_remote_address_and_uid() {
+  let path = ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("valid remote path");
+  let remote = ActorRef::for_remote_path(path.clone());
+  assert_eq!(remote.path(), path);
+  assert_eq!(remote.uid(), 77);
+  assert_eq!(remote.path().to_serialization_format(), "pekko://peer@10.0.0.2:2552/user/worker#77");
+  assert_eq!(remote.to_string(), "Actor[pekko://peer@10.0.0.2:2552/user/worker#77]");
+  assert!(!remote.is_terminated());
+  assert!(!remote.is_dead_letters());
+  assert!(!remote.is_empty_local());
+}
+
+#[test]
+#[should_panic(expected = "remote actor ref path must carry a host address")]
+fn for_remote_path_rejects_hostless_local_path() {
+  let local = ActorPath::from_string("pekko://local/user/a").expect("valid local path");
+  let _ = ActorRef::for_remote_path(local);
+}

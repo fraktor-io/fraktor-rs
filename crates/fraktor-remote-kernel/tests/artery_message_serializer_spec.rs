@@ -27,7 +27,10 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_path::ActorPath, actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup,
+    supervision::ActorError, Actor, ActorContext, Props,
+  },
   executor::ShardBoundary,
   message::{Envelope, Message},
   serialization::{
@@ -39,7 +42,7 @@ use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
 };
 use fraktor_remote_kernel::kernel::{
-  control::{HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
+  control::{ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
   serialization::{
     artery::{
       ActorRefCompressionAdvertisement, ActorRefCompressionAdvertisementAck, ActorSystemTerminating,
@@ -50,6 +53,7 @@ use fraktor_remote_kernel::kernel::{
     ArteryMessageSerializer, ArterySerializationSetup, CompressionLimits,
   },
 };
+use fraktor_remote_kernel_domain::envelope_header::WireType;
 
 struct TestHost;
 
@@ -121,9 +125,17 @@ impl Actor for EmptyActor {
   }
 }
 
+fn default_address() -> Address {
+  Address::with_host_port("pekko", "artery-serializer-spec", "127.0.0.1", 25520)
+}
+
 fn start_system(limits: CompressionLimits) -> ActorSystem {
-  let setup = ArterySerializationSetup::with_limits(limits).prepend_to(ActorSystemSetup::empty());
+  let setup = ArterySerializationSetup::with_config(limits, default_address()).prepend_to(ActorSystemSetup::empty());
   ActorSystem::with_setup("artery-serializer-spec", Arc::new(TestBoundary::default()), setup)
+}
+
+fn new_serializer(system: &ActorSystem) -> ArteryMessageSerializer {
+  ArteryMessageSerializer::new(system.downgrade()).with_default_address(default_address())
 }
 
 fn unique_address() -> UniqueAddress {
@@ -209,7 +221,7 @@ fn resolve_serializer_for_all_artery_control_messages() {
 fn serialize_and_deserialize_all_artery_control_messages() {
   let mut system = start_system(CompressionLimits::default());
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
-  let serializer = ArteryMessageSerializer::new(system.downgrade());
+  let serializer = new_serializer(&system);
   let actor_a = system.actor_of(Props::new(|| EmptyActor));
   let actor_b = system.actor_of(Props::new(|| EmptyActor));
 
@@ -435,5 +447,138 @@ fn reject_deserialization_with_invalid_manifest() {
     .deserialize(&[], ArteryMessageSerializer::DEFAULT_ID, "INVALID")
     .expect_err("invalid manifest must fail");
   assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
+  system.terminate();
+}
+
+#[test]
+fn local_actor_ref_advertisement_includes_host_address_and_uid_on_the_wire() {
+  let mut system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = new_serializer(&system);
+  assert_eq!(serializer.default_address(), Some(&default_address()));
+
+  let actor_a = system.actor_of_named(Props::new(|| EmptyActor), "local-worker").expect("spawn local-worker");
+  let adv = ActorRefCompressionAdvertisement::new(
+    unique_address(),
+    17,
+    1,
+    vec![(actor_a.clone(), 10), (system.dead_letters(), 0)],
+  );
+  let bytes = serializer.to_binary(&Message::new(adv.clone())).expect("encode advertisement");
+
+  let mut wire_keys = Vec::new();
+  ControlPayload::Message(&bytes)
+    .for_each_field(|field, message| {
+      if field.key.field() == 4 && field.key.wire_type() == WireType::LengthDelimited {
+        wire_keys.push(String::from_utf8_lossy(&message[field.value_start..field.value_end]).into_owned());
+      }
+    })
+    .expect("scan protobuf fields");
+
+  let expected_key = format!("pekko://artery-serializer-spec@127.0.0.1:25520/user/local-worker#{}", actor_a.uid());
+  assert_eq!(wire_keys, vec![expected_key, String::new()]);
+
+  let decoded = serialization
+    .deserialize(
+      &bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("decode advertisement");
+  let decoded = decoded.downcast_ref::<ActorRefCompressionAdvertisement>().expect("ActorRefCompressionAdvertisement");
+  assert_eq!(*decoded, adv);
+  system.terminate();
+}
+
+#[test]
+fn remote_and_unresolved_actor_refs_preserve_identity_and_uid_in_compression_advertisement() {
+  let mut system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = new_serializer(&system);
+
+  let live_actor = system.actor_of_named(Props::new(|| EmptyActor), "reborn").expect("spawn reborn");
+  let stale_uid = if live_actor.uid() == 1 { 2 } else { 1 };
+
+  let remote_with_uid = "pekko://peer@10.0.0.2:2552/user/remote-worker#77";
+  let remote_without_uid = "pekko://peer@10.0.0.2:2552/user/remote-plain";
+  let stopped_local = "pekko://artery-serializer-spec@127.0.0.1:25520/user/stopped#42";
+  let stale_local = format!("pekko://artery-serializer-spec@127.0.0.1:25520/user/reborn#{stale_uid}");
+  let foreign_hostless = "pekko://other-local/user/unreachable#9";
+
+  let mut writer = ProtoWriter::new();
+  writer.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+  writer.varint::<2>(17);
+  writer.varint::<3>(2);
+  for (index, key) in
+    [remote_with_uid, remote_without_uid, stopped_local, stale_local.as_str(), foreign_hostless].into_iter().enumerate()
+  {
+    writer.bytes::<4>(key.as_bytes());
+    writer.varint::<5>(index as u64);
+  }
+  let bytes = writer.finish();
+
+  let decoded = serialization
+    .deserialize(
+      &bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("decode advertisement");
+  let decoded = decoded.downcast_ref::<ActorRefCompressionAdvertisement>().expect("ActorRefCompressionAdvertisement");
+  let entries = decoded.entries();
+  assert_eq!(entries.len(), 5);
+
+  let (ref remote_a, _) = entries[0];
+  assert_ne!(*remote_a, system.dead_letters());
+  assert!(!remote_a.is_terminated());
+  assert_eq!(remote_a.uid(), 77);
+  assert_eq!(remote_a.path(), ActorPath::from_string(remote_with_uid).expect("remote path"));
+  assert_eq!(remote_a.path().to_serialization_format(), remote_with_uid);
+
+  let (ref remote_b, _) = entries[1];
+  assert_ne!(*remote_b, system.dead_letters());
+  assert!(!remote_b.is_terminated());
+  assert_eq!(remote_b.uid(), 0);
+  assert_eq!(remote_b.path().to_serialization_format(), remote_without_uid);
+
+  let (ref stopped_ref, _) = entries[2];
+  assert_ne!(*stopped_ref, system.dead_letters());
+  assert!(stopped_ref.is_terminated());
+  assert_eq!(stopped_ref.uid(), 42);
+  assert_eq!(stopped_ref.path().to_string_without_address(), "/user/stopped");
+
+  let (ref stale_ref, _) = entries[3];
+  assert_ne!(*stale_ref, live_actor);
+  assert_ne!(*stale_ref, system.dead_letters());
+  assert!(stale_ref.is_terminated());
+  assert_eq!(stale_ref.uid(), stale_uid);
+  assert_eq!(stale_ref.path().to_string_without_address(), "/user/reborn");
+
+  let (ref foreign_ref, _) = entries[4];
+  assert_eq!(*foreign_ref, system.dead_letters());
+
+  let reencoded = serializer
+    .to_binary(&Message::new(ActorRefCompressionAdvertisement::new(
+      unique_address(),
+      17,
+      2,
+      vec![
+        (ActorRef::for_remote_path(ActorPath::from_string(remote_with_uid).expect("path")), 0),
+        (stopped_ref.clone(), 1),
+        (stale_ref.clone(), 2),
+      ],
+    )))
+    .expect("re-encode decoded refs");
+
+  let mut roundtripped_keys = Vec::new();
+  ControlPayload::Message(&reencoded)
+    .for_each_field(|field, message| {
+      if field.key.field() == 4 && field.key.wire_type() == WireType::LengthDelimited {
+        roundtripped_keys.push(String::from_utf8_lossy(&message[field.value_start..field.value_end]).into_owned());
+      }
+    })
+    .expect("scan re-encoded protobuf fields");
+  assert_eq!(roundtripped_keys, vec![String::from(remote_with_uid), String::from(stopped_local), stale_local]);
+
   system.terminate();
 }

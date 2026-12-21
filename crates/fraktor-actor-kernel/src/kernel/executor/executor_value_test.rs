@@ -11392,3 +11392,31 @@ fn a_time_read_before_a_clock_switch_does_not_fire_a_moved_receive_timeout() {
   executor.fire_due_timers();
   assert_eq!(executor.inner.with(|s| s.receive_timeout_index.len()), 1);
 }
+
+#[test]
+fn resolve_actor_ref_checks_path_uid_and_preserves_uid_on_empty_ref() {
+  let mut system = ActorSystem::new("ResolveUidSpec", Arc::new(ChannelBoundary::new()));
+  let live = system.actor_of_named(Props::empty(), "target").expect("spawn target");
+  let live_uid = live.uid();
+  assert_ne!(live_uid, 0);
+
+  let matching = ActorPath::from_string(&format!("pekko://ResolveUidSpec/user/target#{live_uid}")).expect("path");
+  assert_eq!(system.resolve_actor_ref(&matching), live);
+
+  let stale_uid = if live_uid == 1 { 2 } else { 1 };
+  let mismatched = ActorPath::from_string(&format!("pekko://ResolveUidSpec/user/target#{stale_uid}")).expect("path");
+  let resolved_mismatched = system.resolve_actor_ref(&mismatched);
+  assert_ne!(resolved_mismatched, live);
+  assert_ne!(resolved_mismatched, system.dead_letters());
+  assert!(resolved_mismatched.is_terminated());
+  assert_eq!(resolved_mismatched.uid(), stale_uid);
+  assert_eq!(resolved_mismatched.path(), mismatched);
+
+  let missing = ActorPath::from_string("pekko://ResolveUidSpec/user/gone#42").expect("path");
+  let resolved_missing = system.resolve_actor_ref(&missing);
+  assert_ne!(resolved_missing, system.dead_letters());
+  assert!(resolved_missing.is_terminated());
+  assert_eq!(resolved_missing.uid(), 42);
+  assert_eq!(resolved_missing.path().to_serialization_format(), "pekko://ResolveUidSpec/user/gone#42");
+  system.terminate();
+}

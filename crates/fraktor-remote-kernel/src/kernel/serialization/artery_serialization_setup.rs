@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::Arc,
 };
+use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
   artery::{
@@ -47,18 +48,36 @@ impl ArterySerializationSetup {
   /// Returns a [`SerializationSetup`] using default [`CompressionLimits`].
   #[must_use]
   pub fn setup() -> SerializationSetup {
-    Self::with_limits(CompressionLimits::default())
+    Self::build_setup(CompressionLimits::default(), None)
   }
 
   /// Returns a [`SerializationSetup`] with explicit [`CompressionLimits`].
   #[must_use]
   pub fn with_limits(limits: CompressionLimits) -> SerializationSetup {
+    Self::build_setup(limits, None)
+  }
+
+  /// Returns a [`SerializationSetup`] with default [`CompressionLimits`] and an explicit transport
+  /// address for hostless local actor refs.
+  #[must_use]
+  pub fn with_default_address(default_address: Address) -> SerializationSetup {
+    Self::build_setup(CompressionLimits::default(), Some(default_address))
+  }
+
+  /// Returns a [`SerializationSetup`] with explicit [`CompressionLimits`] and transport address.
+  #[must_use]
+  pub fn with_config(limits: CompressionLimits, default_address: Address) -> SerializationSetup {
+    Self::build_setup(limits, Some(default_address))
+  }
+
+  fn build_setup(limits: CompressionLimits, default_address: Option<Address>) -> SerializationSetup {
     SerializationSetup::new(move |cx: &mut SerializerFactoryContext<'_>| {
       let id = cx.identifier_from_config(ArteryMessageSerializer::NAME).unwrap_or(ArteryMessageSerializer::DEFAULT_ID);
-      let serializer: Arc<dyn Serializer> =
-        Arc::from(
-          Box::new(ArteryMessageSerializer::with_config(cx.system().downgrade(), id, limits)) as Box<dyn Serializer>
-        );
+      let mut artery = ArteryMessageSerializer::with_config(cx.system().downgrade(), id, limits);
+      if let Some(address) = default_address.clone() {
+        artery = artery.with_default_address(address);
+      }
+      let serializer: Arc<dyn Serializer> = Arc::from(Box::new(artery) as Box<dyn Serializer>);
       let bindings = Self::register_types(cx);
       vec![SerializerDetails::new("pekko-artery", serializer, bindings)]
     })

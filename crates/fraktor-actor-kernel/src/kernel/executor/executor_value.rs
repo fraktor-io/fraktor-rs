@@ -2919,24 +2919,30 @@ impl SharedTables {
       });
       return self.dead_letters.as_ref().clone();
     }
-    if let Some(guardian) = self.guardian_for_path(path) {
+    let expected_uid = path.uid();
+    let uid_matches = |reference: &ActorRef| expected_uid == 0 || reference.uid() == expected_uid;
+    if let Some(guardian) = self.guardian_for_path(path).filter(uid_matches) {
       return guardian;
     }
     let listener = self.inner.with(|s| s.dead_letter_listener.clone());
-    if let Some(listener) = listener.filter(|listener| listener.has_path(path) && self.is_live(listener)) {
+    if let Some(listener) =
+      listener.filter(|listener| listener.has_path(path) && self.is_live(listener) && uid_matches(listener))
+    {
       return listener;
     }
-    if let Some(reference) = self.live_actor_at(path) {
+    if let Some(reference) = self.live_actor_at(path).filter(uid_matches) {
       return reference;
     }
-    if let Some(reference) = self.inner.with(|s| s.function_refs.iter().find(|r| r.has_path(path)).cloned()) {
+    if let Some(reference) =
+      self.inner.with(|s| s.function_refs.iter().find(|r| r.has_path(path) && uid_matches(r)).cloned())
+    {
       return reference;
     }
     // The root guardian answers `temp` with the container of the temporary
     // actors (`ActorRefProvider.scala:554-556`), whose child is looked up by
     // its name (`VirtualPathContainer.getChild`, `ActorRef.scala:805`).
     if path.parent() == self.root.with_child("temp") {
-      if let Some(reference) = self.tree.temp_actor(path.name()) {
+      if let Some(reference) = self.tree.temp_actor(path.name()).filter(uid_matches) {
         return reference;
       }
     }
@@ -2947,6 +2953,7 @@ impl SharedTables {
       )
     });
     next_actor_ref(path.clone(), self.boundary.clone())
+      .with_uid(expected_uid)
       .with_boundary_gate(self.boundary_gate())
       .with_kind(ActorRefKind::Empty)
   }

@@ -136,6 +136,23 @@ impl ActorRef {
       .clone()
   }
 
+  /// Creates an unresolved remote actor handle carrying `path` and its parsed
+  /// incarnation `uid`.
+  ///
+  /// Used by remoting serializers when decoding a foreign remote path that
+  /// carries a host address, preserving the remote identity rather than
+  /// collapsing it to local dead letters.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `path` has no host address.
+  #[must_use]
+  pub fn for_remote_path(path: ActorPath) -> Self {
+    assert!(path.root().address().host().is_some(), "remote actor ref path must carry a host address: [{path}]");
+    let uid = path.uid();
+    next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>)).with_uid(uid).minimal()
+  }
+
   /// Returns a handle that names this actor without keeping where its
   /// messages go alive.
   ///
