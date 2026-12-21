@@ -99,19 +99,27 @@ def rustFilterMatches (f : FilterKind) (e : EventKind) : Result Bool := do
 
 theorem rust_filter_matches_refines (f : FilterKind) (e : EventKind) :
     rustFilterMatches f e = ok (Spec.filterMatches f e) := by
-  cases f <;> cases e <;> rfl
+  cases f <;> cases e <;>
+    simp [rustFilterMatches, Spec.filterMatches,
+      EventFilterDecision.cause_name_matches, EventFilterDecision.matches_event,
+      filterHasCauseName, filterIsNoCause, causeIsInstance, levelMatches,
+      filterIsError, eventIsError, eventIsWarning, bind_ok]
 
 theorem rust_typed_error_rejects_no_cause :
-    rustFilterMatches .typedAnError .errorNoCause = ok false := rfl
+    rustFilterMatches .typedAnError .errorNoCause = ok false :=
+  rust_filter_matches_refines .typedAnError .errorNoCause
 
 theorem rust_typed_error_rejects_unrelated_cause :
-    rustFilterMatches .typedAnError .errorAnotherError = ok false := rfl
+    rustFilterMatches .typedAnError .errorAnotherError = ok false :=
+  rust_filter_matches_refines .typedAnError .errorAnotherError
 
 theorem rust_no_cause_error_accepts_typed_cause :
-    rustFilterMatches .noCauseError .errorAnError = ok true := rfl
+    rustFilterMatches .noCauseError .errorAnError = ok true :=
+  rust_filter_matches_refines .noCauseError .errorAnError
 
 theorem rust_classic_warning_rejects_error :
-    rustFilterMatches .classicWarning .errorNoCause = ok false := rfl
+    rustFilterMatches .classicWarning .errorNoCause = ok false :=
+  rust_filter_matches_refines .classicWarning .errorNoCause
 
 /-! ## Refinement: extracted `EventFilterSource` dead-letter routing and counting -/
 
@@ -150,9 +158,11 @@ theorem stream_rejects_other_system_and_sink_filters (u1 u2 : Std.I64) :
     EventFilterSource.counts_for (EventFilterSource.EventStream u1) EventFilterSource.Sink = ok false ∧
     EventFilterSource.accepts_filter (EventFilterSource.EventStream u1) (EventFilterSource.EventStream u2) =
       ok (decide (u1 = u2)) := by
-  refine ⟨rfl, rfl, ?_⟩
-  unfold EventFilterSource.accepts_filter EventFilterSource.counts_for
-  simp [bind_ok]
+  refine ⟨?_, rfl, ?_⟩
+  · unfold EventFilterSource.accepts_filter EventFilterSource.counts_for
+    simp [bind_ok]
+  · unfold EventFilterSource.accepts_filter EventFilterSource.counts_for
+    simp [bind_ok]
 
 theorem sink_accepts_all_but_counts_only_sink (armed : EventFilterSource) :
     EventFilterSource.accepts_filter EventFilterSource.Sink armed = ok true ∧
@@ -200,13 +210,15 @@ theorem publishDirect_preserves_invariant (s : Subscription) (hinv : Spec.invari
     Spec.invariant (Spec.publishDirect s) := by
   obtain ⟨hdir, hrou, hrem, hdec, hcnt⟩ := hinv
   refine ⟨?_, hrou, hrem, hdec, hcnt⟩
-  simp [Spec.directWarningsMatch, Spec.publishDirect, hdir]
+  simp [Spec.directWarningsMatch, Spec.publishDirect]
+  exact hdir
 
 theorem publishRouted_preserves_invariant (s : Subscription) (hinv : Spec.invariant s) :
     Spec.invariant (Spec.publishRouted s) := by
   obtain ⟨hdir, hrou, hrem, hdec, hcnt⟩ := hinv
   refine ⟨hdir, ?_, hrem, hdec, hcnt⟩
-  simp [Spec.routedWarningsMatch, Spec.publishRouted, hrou]
+  simp [Spec.routedWarningsMatch, Spec.publishRouted]
+  exact hrou
 
 theorem armFilterKind_preserves_invariant (s : Subscription) (f : FilterKind)
     (hinv : Spec.invariant s) :
