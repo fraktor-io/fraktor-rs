@@ -7,4 +7,5 @@
 
 #![no_std]
 
+pub mod literal;
 pub mod text;

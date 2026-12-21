@@ -1,0 +1,25 @@
+{
+  "rust_paths": [
+    "crates/fraktor-config-domain/src/literal/escape_decoding.rs",
+    "crates/fraktor-config-domain/src/literal/keyword_prefix.rs",
+    "crates/fraktor-config-domain/src/literal/number_shape.rs",
+    "crates/fraktor-config-domain/src/literal/unquoted_rule.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ConfigLiteral.lean",
+    "tools/lean/ConfigLiteral/*"
+  ],
+  "axioms_file": "ConfigLiteral/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-config-domain",
+    "start_from": "crate::literal::number_shape::NumberShape::is_number_start,crate::literal::number_shape::NumberShape::scan,crate::literal::escape_decoding::EscapeDecoding::decode_simple,crate::literal::escape_decoding::EscapeDecoding::combine_surrogate_pair,crate::literal::escape_decoding::EscapeDecoding::decode_code_unit,crate::literal::keyword_prefix::KeywordPrefix::detect,crate::literal::unquoted_rule::UnquotedRule::can_start,crate::literal::unquoted_rule::UnquotedRule::scan",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ConfigLiteral.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/ConfigLiteral/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/ConfigLiteral/Funs.lean"}
+    ]
+  }
+}

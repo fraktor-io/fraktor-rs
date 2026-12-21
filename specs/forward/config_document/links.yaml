@@ -36,3 +36,18 @@ scenarios:
     rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::nesting_budget_enforces_depth_bytes_and_tokens]
     lean_theorems: [fraktor_config_domain.nesting_depth_le_max, fraktor_config_domain.nesting_enter_leave_id, fraktor_config_domain.nesting_consume_monotone, fraktor_config_domain.nesting_exhaust_err]
     upstream_sources: []
+  SCN-CDOC-007:
+    quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::number_shape_accepts_json_and_rejects_leading_zeros_and_bare_dots]
+    lean_theorems: [fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.number_shape_rejects_leading_zero, fraktor_config_domain.number_shape_rejects_bare_dot, fraktor_config_domain.number_shape_len_le_input]
+    upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9]
+  SCN-CDOC-008:
+    quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::escape_decoding_decodes_escapes_combines_surrogates_and_rejects_lone_surrogates]
+    lean_theorems: [fraktor_config_domain.escape_decodes_documented, fraktor_config_domain.escape_surrogate_pair_combines, fraktor_config_domain.escape_lone_surrogate_rejected]
+    upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9]
+  SCN-CDOC-009:
+    quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::keyword_prefix_and_unquoted_rule_follow_hocon_spec]
+    lean_theorems: [fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.unquoted_never_starts_with_digit_or_minus, fraktor_config_domain.double_slash_stops_unquoted]
+    upstream_sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#comments@v1.4.9]

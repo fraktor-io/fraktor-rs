@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ConfigLiteral
+
+#print axioms fraktor_config_domain.number_shape_accepts_json_int
+#print axioms fraktor_config_domain.number_shape_rejects_leading_zero
+#print axioms fraktor_config_domain.number_shape_rejects_bare_dot
+#print axioms fraktor_config_domain.number_shape_len_le_input
+#print axioms fraktor_config_domain.escape_decodes_documented
+#print axioms fraktor_config_domain.escape_surrogate_pair_combines
+#print axioms fraktor_config_domain.escape_lone_surrogate_rejected
+#print axioms fraktor_config_domain.keyword_prefix_exact
+#print axioms fraktor_config_domain.unquoted_never_starts_with_digit_or_minus
+#print axioms fraktor_config_domain.double_slash_stops_unquoted

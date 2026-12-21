@@ -1,0 +1,236 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ConfigLiteral.Funs
+
+/-! Formal proofs for `fraktor-config-domain::literal` (`NumberShape`, `EscapeDecoding`, `KeywordPrefix`, `UnquotedRule`, #1005). -/
+
+open Aeneas Aeneas.Std Result
+
+namespace fraktor_config_domain
+open literal.escape_decoding literal.keyword_prefix literal.number_shape literal.unquoted_rule text.char_class
+
+private theorem idx_ok (s : Slice Std.U8) (i : Std.Usize) (h : i.val < s.val.length) : Slice.index_usize s i = ok (s.val[i.val]'h) := by simp [Slice.index_usize, h]
+private theorem idx_ok_nat (s : Slice Std.U8) (i : Std.Usize) (n : Nat) (heq : i.val = n) (h : n < s.val.length) : Slice.index_usize s i = ok (s.val[n]'h) := by subst heq; simp [Slice.index_usize, h]
+private theorem is_ascii_digit_spec (b : Std.U8) : ∃ r : Bool, NumberShape.is_ascii_digit b = ok r ∧ (r = true ↔ 48 ≤ b.val ∧ b.val ≤ 57) := by
+  unfold NumberShape.is_ascii_digit; by_cases h1 : 48#u8 <= b
+  · by_cases h2 : b <= 57#u8
+    · exact ⟨true, by simp only [h1, h2, ↓reduceIte], ⟨fun _ => ⟨by scalar_tac, by scalar_tac⟩, fun _ => rfl⟩⟩
+    · exact ⟨false, by simp only [h1, h2, ↓reduceIte], ⟨fun h => by cases h, fun ⟨_, hb⟩ => by exfalso; scalar_tac⟩⟩
+  · exact ⟨false, by simp only [h1, ↓reduceIte], ⟨fun h => by cases h, fun ⟨ha, _⟩ => by exfalso; scalar_tac⟩⟩
+private theorem is_ascii_digit_true (b : Std.U8) (h1 : 48 ≤ b.val) (h2 : b.val ≤ 57) : NumberShape.is_ascii_digit b = ok true := by obtain ⟨r, hr, hiff⟩ := is_ascii_digit_spec b; rw [hiff.mpr ⟨h1, h2⟩] at hr; exact hr
+private theorem is_ascii_digit_false (b : Std.U8) (h : b.val < 48 ∨ 57 < b.val) : NumberShape.is_ascii_digit b = ok false := by obtain ⟨r, hr, hiff⟩ := is_ascii_digit_spec b; cases r with | false => exact hr | true => exfalso; have := hiff.mp rfl; rcases h with h | h <;> scalar_tac
+private theorem is_number_start_total (b : Std.U8) : ∃ r : Bool, NumberShape.is_number_start b = ok r := by
+  unfold NumberShape.is_number_start; by_cases hm : b = 45#u8
+  · exact ⟨true, by simp only [hm, ↓reduceIte]⟩
+  · obtain ⟨r, hr, _⟩ := is_ascii_digit_spec b; exact ⟨r, by simp only [hm, ↓reduceIte, hr]⟩
+private theorem scan_digits_loop_le (input : Slice Std.U8) : ∀ (k : Nat) (idx : Std.Usize), idx.val + k = input.val.length → NumberShape.scan_digits_loop input idx ⦃ r => idx.val ≤ r.val ∧ r.val ≤ input.val.length ⦄ := by
+  intro k; induction k with
+  | zero => intro idx hi; rw [NumberShape.scan_digits_loop]; have hnot : ¬ (idx < Slice.len input) := by scalar_tac; simp only [hnot, ↓reduceIte, WP.spec_ok]; exact ⟨Nat.le_refl _, by scalar_tac⟩
+  | succ k ih => intro idx hi; rw [NumberShape.scan_digits_loop]; have hlt : idx < Slice.len input := by scalar_tac; have hlt_nat : idx.val < input.val.length := by scalar_tac; obtain ⟨b, hb, _⟩ := is_ascii_digit_spec (input.val[idx.val]'hlt_nat); simp only [hlt, ↓reduceIte, idx_ok input idx hlt_nat, bind_ok, hb]; cases b with | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]; exact ⟨Nat.le_refl _, by scalar_tac⟩ | true => simp only [↓reduceIte]; step as ⟨idx1, hidx1⟩; refine WP.spec_mono (ih idx1 (by scalar_tac)) ?_; intro r hr; have hr1 := hr.1; exact ⟨by scalar_tac, hr.2⟩
+private theorem scan_digits_nonempty_le (input : Slice Std.U8) (start : Std.Usize) : NumberShape.scan_digits_nonempty input start ⦃ o => match o with | some n => n.val ≤ input.val.length | none => True ⦄ := by
+  unfold NumberShape.scan_digits_nonempty; by_cases hge : start >= Slice.len input
+  · simp only [hge, ↓reduceIte, WP.spec_ok]
+  · have hlt : start.val < input.val.length := by scalar_tac; obtain ⟨b, hb, _⟩ := is_ascii_digit_spec (input.val[start.val]'hlt); simp only [hge, ↓reduceIte, idx_ok input start hlt, bind_ok, hb]; cases b with | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] | true => simp only [↓reduceIte]; step as ⟨i2, hi2⟩; refine WP.spec_bind (scan_digits_loop_le input (input.val.length - i2.val) i2 (by scalar_tac)) ?_; intro r hr; simp only [WP.spec_ok]; exact hr.2
+private theorem scan_int_le (input : Slice Std.U8) (start : Std.Usize) : NumberShape.scan_int input start ⦃ o => match o with | some n => n.val ≤ input.val.length | none => True ⦄ := by
+  unfold NumberShape.scan_int; by_cases hge : start >= Slice.len input
+  · simp only [hge, ↓reduceIte, WP.spec_ok]
+  · have hlt : start.val < input.val.length := by scalar_tac; obtain ⟨b, hb, _⟩ := is_ascii_digit_spec (input.val[start.val]'hlt); simp only [hge, ↓reduceIte, idx_ok input start hlt, bind_ok, hb]
+    cases b with | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] | true =>
+      simp only [↓reduceIte]; step as ⟨next, hnext⟩; by_cases hz : input.val[start.val]'hlt = 48#u8
+      · simp only [hz, ↓reduceIte]; by_cases hnlt : next < Slice.len input
+        · have hnlt_nat : next.val < input.val.length := by scalar_tac; obtain ⟨b1, hb1, _⟩ := is_ascii_digit_spec (input.val[next.val]'hnlt_nat); simp only [hnlt, ↓reduceIte, idx_ok input next hnlt_nat, bind_ok, hb1]; cases b1 with | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]; scalar_tac | true => simp only [↓reduceIte, WP.spec_ok]
+        · simp only [hnlt, ↓reduceIte, WP.spec_ok]; scalar_tac
+      · simp only [hz, ↓reduceIte]; refine WP.spec_bind (scan_digits_loop_le input (input.val.length - next.val) next (by scalar_tac)) ?_; intro r hr; simp only [WP.spec_ok]; exact hr.2
+private theorem scan_exp_tail_le (input : Slice Std.U8) (idx : Std.Usize) (is_dec : Bool) (hle : idx.val ≤ input.val.length) : NumberShape.scan_exp_tail input idx is_dec ⦃ s => match s with | .Integer n => n.val ≤ input.val.length | .Decimal n => n.val ≤ input.val.length | _ => True ⦄ := by
+  unfold NumberShape.scan_exp_tail; by_cases hlt : idx < Slice.len input
+  · have hlt_nat : idx.val < input.val.length := by scalar_tac; simp only [hlt, ↓reduceIte, idx_ok input idx hlt_nat, bind_ok]
+    have hexp_branch : (do let o ← NumberShape.scan_exp input idx; match o with | none => ok .Invalid | some e => ok (.Decimal e)) ⦃ s => match s with | .Integer n => n.val ≤ input.val.length | .Decimal n => n.val ≤ input.val.length | _ => True ⦄ := by
+      have hexp : NumberShape.scan_exp input idx ⦃ o => match o with | some n => n.val ≤ input.val.length | none => True ⦄ := by
+        unfold NumberShape.scan_exp; step as ⟨ae, hae⟩; by_cases hge : ae >= Slice.len input
+        · simp only [hge, ↓reduceIte, WP.spec_ok]
+        · have hlt2 : ae.val < input.val.length := by scalar_tac; simp only [hge, ↓reduceIte, idx_ok input ae hlt2, bind_ok]; by_cases hp : input.val[ae.val]'hlt2 = 43#u8
+          · simp only [hp, ↓reduceIte]; step as ⟨ds, _⟩; exact scan_digits_nonempty_le input ds
+          · simp only [hp, ↓reduceIte]; by_cases hm : input.val[ae.val]'hlt2 = 45#u8
+            · simp only [hm, ↓reduceIte]; step as ⟨ds, _⟩; exact scan_digits_nonempty_le input ds
+            · simp only [hm, ↓reduceIte, bind_ok]; exact scan_digits_nonempty_le input ae
+      refine WP.spec_bind hexp ?_; intro o ho; cases o with | none => simp only [WP.spec_ok] | some e => simp only [WP.spec_ok]; exact ho
+    by_cases he : input.val[idx.val]'hlt_nat = 101#u8
+    · simp only [he, ↓reduceIte, bind_ok]; exact hexp_branch
+    · simp only [he, ↓reduceIte, bind_ok]; by_cases hE : input.val[idx.val]'hlt_nat = 69#u8
+      · simp only [hE, decide_true, ↓reduceIte]; exact hexp_branch
+      · simp only [hE, decide_false, Bool.false_eq_true, ↓reduceIte]; cases is_dec <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] <;> exact hle
+  · simp only [hlt, ↓reduceIte]; cases is_dec <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] <;> exact hle
+private theorem scan_int_zero (input : Slice Std.U8) (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length) (h0 : input.val[0]'h0lt = 48#u8) (b : Bool) (hb : NumberShape.is_ascii_digit (input.val[1]'h1lt) = ok b) :
+    NumberShape.scan_int input 0#usize ⦃ o => o = if b then none else some 1#usize ⦄ := by
+  have hdig0 := is_ascii_digit_true 48#u8 (by scalar_tac) (by scalar_tac); unfold NumberShape.scan_int; have hnge : ¬ (0#usize >= Slice.len input) := by scalar_tac
+  simp only [hnge, idx_ok_nat input 0#usize 0 rfl h0lt, h0, hdig0, ↓reduceIte, bind_ok]; step as ⟨next, hnext⟩; have hnext1 : next = 1#usize := by scalar_tac; subst hnext1; have h1u : 1#usize < Slice.len input := by scalar_tac
+  simp only [eq_self, ↓reduceIte, h1u, idx_ok_nat input 1#usize 1 rfl h1lt, bind_ok, hb]; cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, eq_self]
+private theorem scan_zero_prefix (input : Slice Std.U8) (h0lt : 0 < input.val.length) (h0 : input.val[0]'h0lt = 48#u8) :
+    NumberShape.scan input = (do let o ← NumberShape.scan_int input 0#usize; match o with | none => ok .Invalid | some after_int => NumberShape.scan_tail input after_int) := by
+  have hdig0 := is_ascii_digit_true 48#u8 (by scalar_tac) (by scalar_tac); unfold NumberShape.scan NumberShape.is_number_start; have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac; have h48ne45 : ¬ (48#u8 = 45#u8) := by decide
+  simp only [hne, h48ne45, idx_ok_nat input 0#usize 0 rfl h0lt, h0, hdig0, ↓reduceIte, bind_ok]
+
+/-- A non-empty ASCII integer `[1-9][0-9]*` is accepted as `NumberShape.Integer(input.len())`. -/
+theorem number_shape_accepts_json_int (input : Slice Std.U8) (hlen : 0 < input.val.length) (hfirst : 49 ≤ (input.val[0]'hlen).val ∧ (input.val[0]'hlen).val ≤ 57)
+    (hall : ∀ j (hj : j < input.val.length), 48 ≤ (input.val[j]'hj).val ∧ (input.val[j]'hj).val ≤ 57) : NumberShape.scan input ⦃ s => s = .Integer (Slice.len input) ⦄ := by
+  have hall_loop : ∀ (k : Nat) (idx : Std.Usize), idx.val + k = input.val.length → NumberShape.scan_digits_loop input idx ⦃ r => r = Slice.len input ⦄ := by
+    intro k; induction k with
+    | zero => intro idx hi; rw [NumberShape.scan_digits_loop]; have hnot : ¬ (idx < Slice.len input) := by scalar_tac; simp only [hnot, ↓reduceIte, WP.spec_ok]; scalar_tac
+    | succ k ih => intro idx hi; rw [NumberShape.scan_digits_loop]; have hlt : idx < Slice.len input := by scalar_tac; have hlt_nat : idx.val < input.val.length := by scalar_tac; have hd := hall idx.val hlt_nat; simp only [hlt, ↓reduceIte, idx_ok input idx hlt_nat, bind_ok, is_ascii_digit_true _ hd.1 hd.2]; step as ⟨idx1, hidx1⟩; exact ih idx1 (by scalar_tac)
+  have hsi : NumberShape.scan_int input 0#usize ⦃ o => o = some (Slice.len input) ⦄ := by
+    unfold NumberShape.scan_int; have hnge : ¬ (0#usize >= Slice.len input) := by scalar_tac; have hnz : ¬ (input.val[0]'hlen = 48#u8) := by scalar_tac
+    simp only [hnge, idx_ok_nat input 0#usize 0 rfl hlen, is_ascii_digit_true _ (by scalar_tac) hfirst.2, ↓reduceIte, bind_ok]; step as ⟨next, hnext⟩; simp only [hnz, ↓reduceIte]
+    refine WP.spec_bind (hall_loop (input.val.length - next.val) next (by scalar_tac)) ?_; intro r hr; subst hr; simp only [WP.spec_ok, eq_self]
+  unfold NumberShape.scan NumberShape.is_number_start; have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac; have hnm : ¬ (input.val[0]'hlen = 45#u8) := by scalar_tac
+  simp only [hne, hnm, idx_ok_nat input 0#usize 0 rfl hlen, is_ascii_digit_true _ (by scalar_tac) hfirst.2, ↓reduceIte, bind_ok]
+  refine WP.spec_bind hsi ?_; intro o ho; subst ho; unfold NumberShape.scan_tail NumberShape.scan_exp_tail; have hnlt : ¬ (Slice.len input < Slice.len input) := by scalar_tac; simp only [hnlt, ↓reduceIte, Bool.false_eq_true, WP.spec_ok, eq_self]
+/-- A leading zero followed by another ASCII digit (e.g. `00`, `01`) is rejected with `Invalid`. -/
+theorem number_shape_rejects_leading_zero (input : Slice Std.U8) (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length) (h0 : input.val[0]'h0lt = 48#u8)
+    (h1 : 48 ≤ (input.val[1]'h1lt).val ∧ (input.val[1]'h1lt).val ≤ 57) : NumberShape.scan input ⦃ s => s = .Invalid ⦄ := by
+  rw [scan_zero_prefix input h0lt h0]; refine WP.spec_bind (scan_int_zero input h0lt h1lt h0 true (is_ascii_digit_true _ h1.1 h1.2)) ?_; intro o ho; simp only [↓reduceIte] at ho; subst ho; simp only [WP.spec_ok, eq_self]
+/-- A bare leading `.` is rejected as `NoNumber`, and a bare trailing `.` (e.g. `0.`) is rejected as `Invalid`. -/
+theorem number_shape_rejects_bare_dot :
+    (∀ (input : Slice Std.U8) (hlen : 0 < input.val.length), input.val[0]'hlen = 46#u8 → NumberShape.scan input = ok .NoNumber) ∧
+    (∀ (input : Slice Std.U8) (hlen : input.val.length = 2), input.val[0]'(by scalar_tac) = 48#u8 → input.val[1]'(by scalar_tac) = 46#u8 → NumberShape.scan input ⦃ s => s = .Invalid ⦄) := by
+  have hdigdot : NumberShape.is_ascii_digit 46#u8 = ok false := is_ascii_digit_false 46#u8 (Or.inl (by scalar_tac))
+  refine ⟨?_, ?_⟩
+  · intro input hlen hdot; unfold NumberShape.scan NumberShape.is_number_start; have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac; have h46ne45 : ¬ (46#u8 = 45#u8) := by decide; simp only [hne, h46ne45, idx_ok_nat input 0#usize 0 rfl hlen, hdot, hdigdot, Bool.false_eq_true, ↓reduceIte, bind_ok]
+  · intro input hlen h0 h1; have h0lt : 0 < input.val.length := by scalar_tac; have h1lt : 1 < input.val.length := by scalar_tac; have h1u : 1#usize < Slice.len input := by scalar_tac
+    rw [scan_zero_prefix input h0lt h0]; refine WP.spec_bind (scan_int_zero input h0lt h1lt h0 false (by rw [h1]; exact hdigdot)) ?_; intro o ho; simp only [Bool.false_eq_true, ↓reduceIte] at ho; subst ho
+    unfold NumberShape.scan_tail; simp only [h1u, idx_ok_nat input 1#usize 1 rfl h1lt, h1, eq_self, ↓reduceIte, bind_ok]; step as ⟨i2, hi2⟩; have ha2 : i2 = 2#usize := by scalar_tac; subst ha2
+    have hne2 : NumberShape.scan_digits_nonempty input 2#usize = ok none := by unfold NumberShape.scan_digits_nonempty; have hge2 : 2#usize >= Slice.len input := by scalar_tac; simp only [hge2, ↓reduceIte]
+    simp only [hne2, bind_ok, WP.spec_ok, eq_self]
+/-- The consumed byte length of any scanned number never exceeds `input.len()`. -/
+theorem number_shape_len_le_input (input : Slice Std.U8) : NumberShape.scan input ⦃ s => match s with | .Integer n => n.val ≤ input.val.length | .Decimal n => n.val ≤ input.val.length | _ => True ⦄ := by
+  unfold NumberShape.scan; by_cases hempty : Slice.len input = 0#usize
+  · simp only [hempty, ↓reduceIte, WP.spec_ok]
+  · have h0lt : 0 < input.val.length := by scalar_tac; obtain ⟨b, hb⟩ := is_number_start_total (input.val[0]'h0lt); simp only [hempty, idx_ok_nat input 0#usize 0 rfl h0lt, hb, ↓reduceIte, bind_ok]
+    cases b with | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] | true =>
+      simp only [↓reduceIte]; have his : (if input.val[0]'h0lt = 45#u8 then ok 1#usize else ok 0#usize) ⦃ _ => True ⦄ := by by_cases hm : input.val[0]'h0lt = 45#u8 <;> simp only [hm, ↓reduceIte, WP.spec_ok]
+      refine WP.spec_bind his ?_; intro int_start _; refine WP.spec_bind (scan_int_le input int_start) ?_; intro o ho
+      cases o with | none => simp only [WP.spec_ok] | some af =>
+        unfold NumberShape.scan_tail; by_cases hlt : af < Slice.len input
+        · have hlt_nat : af.val < input.val.length := by scalar_tac; simp only [hlt, ↓reduceIte, idx_ok input af hlt_nat, bind_ok]
+          by_cases hd : input.val[af.val]'hlt_nat = 46#u8
+          · simp only [hd, ↓reduceIte]; step as ⟨i2, hi2⟩; refine WP.spec_bind (scan_digits_nonempty_le input i2) ?_; intro o2 ho2; cases o2 with | none => simp only [WP.spec_ok] | some a2 => exact scan_exp_tail_le input a2 true ho2
+          · simp only [hd, ↓reduceIte]; exact scan_exp_tail_le input af false ho
+        · simp only [hlt, ↓reduceIte]; exact scan_exp_tail_le input af false ho
+/-- All eight RFC 8259 single-character JSON escapes decode to their documented code points. -/
+theorem escape_decodes_documented :
+    EscapeDecoding.decode_simple 34#u8 = ok (some 34#u32) ∧ EscapeDecoding.decode_simple 92#u8 = ok (some 92#u32) ∧ EscapeDecoding.decode_simple 47#u8 = ok (some 47#u32) ∧ EscapeDecoding.decode_simple 98#u8 = ok (some 8#u32) ∧
+    EscapeDecoding.decode_simple 102#u8 = ok (some 12#u32) ∧ EscapeDecoding.decode_simple 110#u8 = ok (some 10#u32) ∧ EscapeDecoding.decode_simple 114#u8 = ok (some 13#u32) ∧ EscapeDecoding.decode_simple 116#u8 = ok (some 9#u32) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+/-- Any valid UTF-16 high/low surrogate pair combines to a supplementary scalar in `[0x10000, 0x10FFFF]`. -/
+theorem escape_surrogate_pair_combines (high low : Std.U16) (hhi : 55296 ≤ high.val ∧ high.val ≤ 56319) (hlo : 56320 ≤ low.val ∧ low.val ≤ 57343) :
+    EscapeDecoding.combine_surrogate_pair high low ⦃ o => match o with | some cp => cp.val = 65536 + (high.val - 55296) * 1024 + (low.val - 56320) ∧ 65536 ≤ cp.val ∧ cp.val ≤ 1114111 | none => False ⦄ := by
+  obtain ⟨hhi1, hhi2⟩ := hhi; obtain ⟨hlo1, hlo2⟩ := hlo; unfold EscapeDecoding.combine_surrogate_pair EscapeDecoding.is_high_surrogate EscapeDecoding.is_low_surrogate
+  have h1 : 55296#u16 <= high := by scalar_tac; have h2 : high <= 56319#u16 := by scalar_tac; have h3 : 56320#u16 <= low := by scalar_tac; have h4 : low <= 57343#u16 := by scalar_tac
+  simp only [h1, h2, h3, h4, ↓reduceIte, bind_ok]; step as ⟨i, hi⟩; simp only [lift, bind_ok]; have hc1 : (UScalar.cast .U32 i).val = i.val := UScalar.cast_val_mod_pow_greater_numBits_eq _ _ (by decide); have hmul : (UScalar.cast .U32 i).val * 1024 ≤ U32.max := by rw [hc1]; scalar_tac
+  step as ⟨i2, hi2⟩; step as ⟨i3, hi3⟩; step as ⟨i4, hi4⟩; simp only [lift, bind_ok]; have hc2 : (UScalar.cast .U32 i4).val = i4.val := UScalar.cast_val_mod_pow_greater_numBits_eq _ _ (by decide); step as ⟨i6, hi6⟩; exact ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
+/-- Any lone low surrogate or unpaired high surrogate is rejected with `EscapeDecoding.LoneSurrogate`. -/
+theorem escape_lone_surrogate_rejected (first : Std.U16) (second : Option Std.U16)
+    (hlone : (56320 ≤ first.val ∧ first.val ≤ 57343) ∨ ((55296 ≤ first.val ∧ first.val ≤ 56319) ∧ match second with | none => True | some low => ¬ (56320 ≤ low.val ∧ low.val ≤ 57343))) :
+    EscapeDecoding.decode_code_unit first second = ok .LoneSurrogate := by
+  unfold EscapeDecoding.decode_code_unit EscapeDecoding.combine_surrogate_pair EscapeDecoding.is_low_surrogate EscapeDecoding.is_high_surrogate
+  rcases hlone with ⟨hlo1, hlo2⟩ | ⟨⟨hhi1, hhi2⟩, hsec⟩
+  · have a : 56320#u16 <= first := by scalar_tac; have b : first <= 57343#u16 := by scalar_tac; simp only [a, b, ↓reduceIte, bind_ok]
+  · have hnlo : ¬ (56320#u16 <= first) := by scalar_tac; have ha : 55296#u16 <= first := by scalar_tac; have hb : first <= 56319#u16 := by scalar_tac
+    cases second with | none => simp only [hnlo, ha, hb, Bool.false_eq_true, ↓reduceIte, bind_ok] | some low =>
+      by_cases c1 : 56320#u16 <= low
+      · have c2 : ¬ (low <= 57343#u16) := fun h => hsec ⟨by scalar_tac, by scalar_tac⟩; simp only [hnlo, ha, hb, c1, c2, Bool.false_eq_true, ↓reduceIte, bind_ok]
+      · simp only [hnlo, ha, hb, c1, Bool.false_eq_true, ↓reduceIte, bind_ok]
+private theorem matches_tail3_spec (input : Slice Std.U8) (b1 b2 b3 : Std.U8) :
+    ∃ r : Bool, KeywordPrefix.matches_tail3 input b1 b2 b3 = ok r ∧ (r = true ↔ ∃ h : 4 ≤ input.val.length, input.val[1]'(by scalar_tac) = b1 ∧ input.val[2]'(by scalar_tac) = b2 ∧ input.val[3]'(by scalar_tac) = b3) := by
+  unfold KeywordPrefix.matches_tail3; by_cases hlen : Slice.len input < 4#usize
+  · exact ⟨false, by simp only [hlen, ↓reduceIte], ⟨fun h => by cases h, fun ⟨h, _⟩ => by exfalso; scalar_tac⟩⟩
+  · have h4 : 4 ≤ input.val.length := by scalar_tac; have h1lt : 1 < input.val.length := by scalar_tac; have h2lt : 2 < input.val.length := by scalar_tac; have h3lt : 3 < input.val.length := by scalar_tac
+    simp only [hlen, ↓reduceIte, idx_ok_nat input 1#usize 1 rfl h1lt, bind_ok]; by_cases c1 : input.val[1]'h1lt = b1
+    · have hne1 : (input.val[1]'h1lt != b1) = false := by rw [c1]; exact bne_self_eq_false b1
+      simp only [hne1, Bool.false_eq_true, ↓reduceIte, idx_ok_nat input 2#usize 2 rfl h2lt, bind_ok]; by_cases c2 : input.val[2]'h2lt = b2
+      · simp only [c2, ↓reduceIte, idx_ok_nat input 3#usize 3 rfl h3lt, bind_ok]; by_cases c3 : input.val[3]'h3lt = b3
+        · exact ⟨true, by simp only [c3, decide_true], ⟨fun _ => ⟨h4, c1, c2, c3⟩, fun _ => rfl⟩⟩
+        · exact ⟨false, by simp only [c3, decide_false], ⟨fun h => by cases h, fun ⟨_, _, _, h3⟩ => c3 h3⟩⟩
+      · exact ⟨false, by simp only [c2, ↓reduceIte], ⟨fun h => by cases h, fun ⟨_, _, h2, _⟩ => c2 h2⟩⟩
+    · have c1' : (input.val[1]'h1lt != b1) = true := bne_iff_ne.mpr c1; exact ⟨false, by simp only [c1', ↓reduceIte], ⟨fun h => by cases h, fun ⟨_, h1, _, _⟩ => c1 h1⟩⟩
+private theorem keyword_prefix_spec (input : Slice Std.U8) :
+    ∃ kp : KeywordPrefix, KeywordPrefix.detect input = ok kp ∧
+      (kp = .True ↔ ∃ h : 4 ≤ input.val.length, input.val[0]'(by scalar_tac) = 116#u8 ∧ input.val[1]'(by scalar_tac) = 114#u8 ∧ input.val[2]'(by scalar_tac) = 117#u8 ∧ input.val[3]'(by scalar_tac) = 101#u8) ∧
+      (kp = .False ↔ ∃ h : 5 ≤ input.val.length, input.val[0]'(by scalar_tac) = 102#u8 ∧ input.val[1]'(by scalar_tac) = 97#u8 ∧ input.val[2]'(by scalar_tac) = 108#u8 ∧ input.val[3]'(by scalar_tac) = 115#u8 ∧ input.val[4]'(by scalar_tac) = 101#u8) ∧
+      (kp = .Null ↔ ∃ h : 4 ≤ input.val.length, input.val[0]'(by scalar_tac) = 110#u8 ∧ input.val[1]'(by scalar_tac) = 117#u8 ∧ input.val[2]'(by scalar_tac) = 108#u8 ∧ input.val[3]'(by scalar_tac) = 108#u8) := by
+  unfold KeywordPrefix.detect; by_cases hempty : Slice.len input = 0#usize
+  · exact ⟨.None, by simp only [hempty, ↓reduceIte], ⟨fun h => by cases h, fun ⟨h, _⟩ => by exfalso; scalar_tac⟩, ⟨fun h => by cases h, fun ⟨h, _⟩ => by exfalso; scalar_tac⟩, ⟨fun h => by cases h, fun ⟨h, _⟩ => by exfalso; scalar_tac⟩⟩
+  · have h0lt : 0 < input.val.length := by scalar_tac; obtain ⟨bt, hbt, hbt_iff⟩ := matches_tail3_spec input 114#u8 117#u8 101#u8; obtain ⟨bf, hbf, hbf_iff⟩ := matches_tail3_spec input 97#u8 108#u8 115#u8; obtain ⟨bn, hbn, hbn_iff⟩ := matches_tail3_spec input 117#u8 108#u8 108#u8
+    by_cases ht : input.val[0]'h0lt = 116#u8
+    · have hfne : ¬ (116#u8 = 102#u8) := by decide; have hnne : ¬ (116#u8 = 110#u8) := by decide; cases bt with
+      | true => obtain ⟨h4, h1, h2, h3⟩ := hbt_iff.mp rfl; exact ⟨.True, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hbt], ⟨fun _ => ⟨h4, ht, h1, h2, h3⟩, fun _ => rfl⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hfne (ht.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hnne (ht.symm.trans h0)⟩⟩
+      | false => exact ⟨.None, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hbt, Bool.false_eq_true], ⟨fun h => by cases h, fun ⟨h4, _, h1, h2, h3⟩ => Bool.noConfusion (hbt_iff.mpr ⟨h4, h1, h2, h3⟩)⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hfne (ht.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hnne (ht.symm.trans h0)⟩⟩
+    · by_cases hf : input.val[0]'h0lt = 102#u8
+      · have htne : ¬ (102#u8 = 116#u8) := by decide; have hnne : ¬ (102#u8 = 110#u8) := by decide; by_cases h5u : Slice.len input >= 5#usize
+        · have h5 : 5 ≤ input.val.length := by scalar_tac; have h4lt : 4 < input.val.length := by scalar_tac; by_cases he : input.val[4]'h4lt = 101#u8
+          · cases bf with
+            | true => obtain ⟨_, h1, h2, h3⟩ := hbf_iff.mp rfl; exact ⟨.False, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hf, h5u, idx_ok_nat input 4#usize 4 rfl h4lt, he, hbf], ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0)⟩, ⟨fun _ => ⟨h5, hf, h1, h2, h3, he⟩, fun _ => rfl⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hnne (hf.symm.trans h0)⟩⟩
+            | false => exact ⟨.None, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hf, h5u, idx_ok_nat input 4#usize 4 rfl h4lt, he, hbf, Bool.false_eq_true], ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨h5', _, h1, h2, h3, _⟩ => Bool.noConfusion (hbf_iff.mpr ⟨by scalar_tac, h1, h2, h3⟩)⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hnne (hf.symm.trans h0)⟩⟩
+          · exact ⟨.None, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hf, h5u, idx_ok_nat input 4#usize 4 rfl h4lt, he], ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨_, _, _, _, _, h4⟩ => he h4⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hnne (hf.symm.trans h0)⟩⟩
+        · exact ⟨.None, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hf, h5u], ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨h5, _⟩ => by exfalso; scalar_tac⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hnne (hf.symm.trans h0)⟩⟩
+      · by_cases hn : input.val[0]'h0lt = 110#u8
+        · have htne : ¬ (110#u8 = 116#u8) := by decide; have hfne : ¬ (110#u8 = 102#u8) := by decide; cases bn with
+          | true => obtain ⟨h4, h1, h2, h3⟩ := hbn_iff.mp rfl; exact ⟨.Null, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hf, hn, hbn], ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => htne (hn.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hfne (hn.symm.trans h0)⟩, ⟨fun _ => ⟨h4, hn, h1, h2, h3⟩, fun _ => rfl⟩⟩
+          | false => exact ⟨.None, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hf, hn, hbn, Bool.false_eq_true], ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => htne (hn.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hfne (hn.symm.trans h0)⟩, ⟨fun h => by cases h, fun ⟨h4, _, h1, h2, h3⟩ => Bool.noConfusion (hbn_iff.mpr ⟨h4, h1, h2, h3⟩)⟩⟩
+        · exact ⟨.None, by simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 rfl h0lt, bind_ok, ht, hf, hn], ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => ht h0⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hf h0⟩, ⟨fun h => by cases h, fun ⟨_, h0, _⟩ => hn h0⟩⟩
+/-- `KeywordPrefix.detect` matches `true`, `false`, and `null` iff `input` starts with those exact bytes. -/
+theorem keyword_prefix_exact (input : Slice Std.U8) :
+    (KeywordPrefix.detect input = ok .True ↔ ∃ h : 4 ≤ input.val.length, input.val[0]'(by scalar_tac) = 116#u8 ∧ input.val[1]'(by scalar_tac) = 114#u8 ∧ input.val[2]'(by scalar_tac) = 117#u8 ∧ input.val[3]'(by scalar_tac) = 101#u8) ∧
+    (KeywordPrefix.detect input = ok .False ↔ ∃ h : 5 ≤ input.val.length, input.val[0]'(by scalar_tac) = 102#u8 ∧ input.val[1]'(by scalar_tac) = 97#u8 ∧ input.val[2]'(by scalar_tac) = 108#u8 ∧ input.val[3]'(by scalar_tac) = 115#u8 ∧ input.val[4]'(by scalar_tac) = 101#u8) ∧
+    (KeywordPrefix.detect input = ok .Null ↔ ∃ h : 4 ≤ input.val.length, input.val[0]'(by scalar_tac) = 110#u8 ∧ input.val[1]'(by scalar_tac) = 117#u8 ∧ input.val[2]'(by scalar_tac) = 108#u8 ∧ input.val[3]'(by scalar_tac) = 108#u8) := by
+  obtain ⟨kp, hkp, ht, hf, hn⟩ := keyword_prefix_spec input
+  rw [hkp]; exact ⟨⟨fun h => ht.mp (by cases h; rfl), fun h => congrArg ok (ht.mpr h)⟩, ⟨fun h => hf.mp (by cases h; rfl), fun h => congrArg ok (hf.mpr h)⟩, ⟨fun h => hn.mp (by cases h; rfl), fun h => congrArg ok (hn.mpr h)⟩⟩
+/-- An unquoted string never begins with an ASCII digit (`0..=9`) or `-` (`0x2D`). -/
+theorem unquoted_never_starts_with_digit_or_minus (input : Slice Std.U8) (hlen : 0 < input.val.length) (hlead : input.val[0]'hlen = 45#u8 ∨ (48 ≤ (input.val[0]'hlen).val ∧ (input.val[0]'hlen).val ≤ 57)) :
+    UnquotedRule.can_start input = ok false ∧ UnquotedRule.scan input = ok 0#usize := by
+  have hcan : UnquotedRule.can_start input = ok false := by
+    unfold UnquotedRule.can_start; have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac
+    have hstart : NumberShape.is_number_start (input.val[0]'hlen) = ok true := by
+      unfold NumberShape.is_number_start; rcases hlead with hm | ⟨hlo, hhi⟩
+      · simp only [hm, ↓reduceIte]
+      · have hnm : ¬ (input.val[0]'hlen = 45#u8) := by scalar_tac; simp only [hnm, ↓reduceIte, is_ascii_digit_true _ hlo hhi]
+    simp only [hne, idx_ok_nat input 0#usize 0 rfl hlen, hstart, ↓reduceIte, bind_ok]
+  exact ⟨hcan, by unfold UnquotedRule.scan; simp only [hcan, bind_ok, Bool.false_eq_true, ↓reduceIte]⟩
+private theorem is_stop_at_total (input : Slice Std.U8) (index : Std.Usize) : UnquotedRule.is_stop_at input index ⦃ _ => True ⦄ := by
+  have hds : UnquotedRule.is_double_slash_at input index ⦃ _ => True ⦄ := by
+    unfold UnquotedRule.is_double_slash_at; by_cases hge : index >= Slice.len input
+    · simp only [hge, ↓reduceIte, WP.spec_ok]
+    · simp only [hge, ↓reduceIte]; step as ⟨rem, hrem⟩; by_cases hr2 : rem >= 2#usize
+      · have hlt : index.val < input.val.length := by scalar_tac; simp only [hr2, idx_ok input index hlt, ↓reduceIte, bind_ok]; by_cases hs : input.val[index.val]'hlt = 47#u8
+        · simp only [hs, ↓reduceIte]; step as ⟨i3, hi3⟩; have hlt2 : i3.val < input.val.length := by scalar_tac; simp only [idx_ok input i3 hlt2, bind_ok, WP.spec_ok]
+        · simp only [hs, ↓reduceIte, WP.spec_ok]
+      · simp only [hr2, ↓reduceIte, WP.spec_ok]
+  unfold UnquotedRule.is_stop_at; by_cases hge : index >= Slice.len input
+  · simp only [hge, ↓reduceIte, WP.spec_ok]
+  · simp only [hge, ↓reduceIte]; refine WP.spec_bind hds ?_; intro b _; cases b with | true => simp only [↓reduceIte, WP.spec_ok] | false =>
+      have hlt : index.val < input.val.length := by scalar_tac; simp only [Bool.false_eq_true, ↓reduceIte, idx_ok input index hlt, bind_ok]; by_cases h128 : input.val[index.val]'hlt < 128#u8
+      · simp only [h128, ↓reduceIte, lift, bind_ok]; have hcc : ∃ c : CharClass, CharClass.classify (UScalar.cast .U32 (input.val[index.val]'hlt)) = ok c := by unfold CharClass.classify; split <;> exact ⟨_, rfl⟩
+        obtain ⟨c, hc⟩ := hcc; simp only [hc, bind_ok]; cases c <;> simp [CharClass.can_appear_in_unquoted, WP.spec_ok]
+      · simp only [h128, ↓reduceIte, WP.spec_ok]
+/-- A `//` sequence at `pos` always stops unquoted scanning at or before `pos`. -/
+theorem double_slash_stops_unquoted (input : Slice Std.U8) (pos : Std.Usize) (hpos2 : pos.val + 1 < input.val.length) (hs0 : input.val[pos.val]'(by scalar_tac) = 47#u8) (hs1 : input.val[pos.val + 1]'hpos2 = 47#u8) :
+    UnquotedRule.scan input ⦃ n => n.val ≤ pos.val ⦄ := by
+  have hds_pos : UnquotedRule.is_double_slash_at input pos ⦃ b => b = true ⦄ := by
+    unfold UnquotedRule.is_double_slash_at; have hnge : ¬ (pos >= Slice.len input) := by scalar_tac; simp only [hnge, ↓reduceIte]; step as ⟨rem, hrem⟩; have hr2 : rem >= 2#usize := by scalar_tac; have hlt0 : pos.val < input.val.length := by scalar_tac; simp only [hr2, idx_ok input pos hlt0, hs0, eq_self, ↓reduceIte, bind_ok]; step as ⟨i3, hi3⟩; have hidx1 : Slice.index_usize input i3 = ok 47#u8 := by rw [idx_ok_nat input i3 (pos.val + 1) (by scalar_tac) hpos2, hs1]
+    simp only [hidx1, bind_ok, eq_self, decide_true, WP.spec_ok]
+  have hstop : UnquotedRule.is_stop_at input pos ⦃ b => b = true ⦄ := by unfold UnquotedRule.is_stop_at; have hnge : ¬ (pos >= Slice.len input) := by scalar_tac; simp only [hnge, ↓reduceIte]; refine WP.spec_bind hds_pos ?_; intro b hb; subst hb; simp only [↓reduceIte, WP.spec_ok, eq_self]
+  have hloop : ∀ (k : Nat) (idx : Std.Usize), idx.val + k = pos.val → UnquotedRule.scan_loop input idx ⦃ r => r.val ≤ pos.val ⦄ := by
+    intro k; induction k with
+    | zero => intro idx hi; rw [UnquotedRule.scan_loop]; have heq : idx = pos := by scalar_tac; subst heq; have hlt : idx < Slice.len input := by scalar_tac; simp only [hlt, ↓reduceIte]; refine WP.spec_bind hstop ?_; intro b hb; subst hb; simp only [↓reduceIte, WP.spec_ok]; exact Nat.le_refl _
+    | succ k ih => intro idx hi; rw [UnquotedRule.scan_loop]; have hlt : idx < Slice.len input := by scalar_tac; simp only [hlt, ↓reduceIte]; refine WP.spec_bind (is_stop_at_total input idx) ?_; intro b _; cases b with | true => simp only [↓reduceIte, WP.spec_ok]; scalar_tac | false => simp only [Bool.false_eq_true, ↓reduceIte]; step as ⟨idx1, hidx1⟩; exact ih idx1 (by scalar_tac)
+  unfold UnquotedRule.scan; by_cases hp0 : pos = 0#usize
+  · subst hp0; have h0lt : 0 < input.val.length := by scalar_tac; have hs0' : input.val[0]'h0lt = 47#u8 := hs0
+    have hcan : UnquotedRule.can_start input ⦃ b => b = false ⦄ := by
+      unfold UnquotedRule.can_start; have hne0 : ¬ (Slice.len input = 0#usize) := by scalar_tac; have hns : NumberShape.is_number_start 47#u8 = ok false := by unfold NumberShape.is_number_start; have hne : ¬ (47#u8 = 45#u8) := by decide; simp only [hne, ↓reduceIte, is_ascii_digit_false 47#u8 (Or.inl (by scalar_tac))]
+      have hkp : KeywordPrefix.detect input = ok .None := by unfold KeywordPrefix.detect; have ht : ¬ (47#u8 = 116#u8) := by decide; have hf : ¬ (47#u8 = 102#u8) := by decide; have hn : ¬ (47#u8 = 110#u8) := by decide; simp only [hne0, idx_ok_nat input 0#usize 0 rfl h0lt, hs0', ht, hf, hn, ↓reduceIte, bind_ok]
+      simp only [hne0, idx_ok_nat input 0#usize 0 rfl h0lt, hs0', hns, hkp, Bool.false_eq_true, ↓reduceIte, bind_ok]; refine WP.spec_bind hstop ?_; intro b hb; subst hb; simp only [WP.spec_ok]; rfl
+    refine WP.spec_bind hcan ?_; intro b hb; subst hb; simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]; scalar_tac
+  · have hct : UnquotedRule.can_start input ⦃ _ => True ⦄ := by
+      unfold UnquotedRule.can_start; have hne0 : ¬ (Slice.len input = 0#usize) := by scalar_tac; have h0lt : 0 < input.val.length := by scalar_tac; obtain ⟨b, hb⟩ := is_number_start_total (input.val[0]'h0lt); simp only [hne0, idx_ok_nat input 0#usize 0 rfl h0lt, hb, ↓reduceIte, bind_ok]
+      cases b with | true => simp only [↓reduceIte, WP.spec_ok] | false => obtain ⟨kp, hkp, _⟩ := keyword_prefix_spec input; simp only [Bool.false_eq_true, ↓reduceIte, hkp, bind_ok]; cases kp with | True | False | Null => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] | None => simp only [↓reduceIte]; refine WP.spec_bind (is_stop_at_total input 0#usize) ?_; intro _ _; simp only [WP.spec_ok]
+    refine WP.spec_bind hct ?_; intro b _; cases b with | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]; scalar_tac | true => simp only [↓reduceIte]; exact hloop (pos.val - 1) 1#usize (by scalar_tac)
+
+end fraktor_config_domain
