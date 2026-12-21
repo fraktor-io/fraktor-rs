@@ -38,10 +38,17 @@ use fraktor_actor_kernel::kernel::{
   message::Envelope,
   sync::Arc as KernelArc,
 };
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
 };
-use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
+use fraktor_remote_kernel::kernel::{
+  artery::artery_settings::ArterySettings,
+  association::{AssociationRegistry, HandshakeInboundOutcome},
+  control::{HandshakeReq, UniqueAddress},
+  handshake::HandshakeTransportSettings,
+};
+use fraktor_remote_kernel_domain::{association_state::UidRegistrationDecision, framing::StreamId};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
@@ -113,6 +120,9 @@ fn artery_value(settings: &ArterySettings) -> Value {
     settings.accepts_protocol("pekko") == accepted.contains(&"pekko"),
     "accepts_protocol(pekko) must agree with accept_protocol_names"
   );
+  let from_strings = ArterySettings::default().with_accept_protocol_name_strings(&accepted);
+  assert_eq!(from_strings.accept_protocol_names(), settings.accept_protocol_names());
+  assert_handshake_admission_matches(settings, &accepted);
   json!({
     "tag": "Valid",
     "value": {
@@ -120,6 +130,32 @@ fn artery_value(settings: &ArterySettings) -> Value {
       "accepted": accepted,
     }
   })
+}
+
+fn handshake_req(from_protocol: &str, to_protocol: &str, uid: u64) -> HandshakeReq {
+  let peer = UniqueAddress::new(Address::with_host_port(from_protocol, "peer", "127.0.0.1", 2551), uid);
+  let target = Address::with_host_port(to_protocol, "local", "127.0.0.1", 2552);
+  HandshakeReq::new(peer, target)
+}
+
+fn assert_handshake_admission_matches(settings: &ArterySettings, accepted: &[&str]) {
+  let local = UniqueAddress::new(Address::with_host_port(settings.protocol().as_str(), "local", "127.0.0.1", 2552), 99);
+  let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+  let mut registry: AssociationRegistry<()> = AssociationRegistry::new(local, hs).with_artery_settings(settings);
+  let fraktor_outcome = registry.receive_handshake_req(&handshake_req("fraktor", "fraktor", 101), 0);
+  assert_eq!(
+    matches!(fraktor_outcome, HandshakeInboundOutcome::AcceptedRequest { .. }),
+    accepted.contains(&"fraktor"),
+    "fraktor handshake admission must follow accept_protocol_names"
+  );
+  let pekko_outcome = registry.receive_handshake_req(&handshake_req("pekko", "pekko", 102), 1);
+  assert_eq!(
+    matches!(pekko_outcome, HandshakeInboundOutcome::AcceptedRequest { .. }),
+    accepted.contains(&"pekko"),
+    "pekko handshake admission must follow accept_protocol_names"
+  );
+  let akka_outcome = registry.receive_handshake_req(&handshake_req("akka", "akka", 103), 2);
+  assert_eq!(akka_outcome, HandshakeInboundOutcome::DeniedUnknownLocalAddress);
 }
 
 struct NoOpTestBoundary;
@@ -291,4 +327,71 @@ fn default_protocol_is_fraktor_and_supports_pekko_override_and_dual_accept() {
 #[should_panic(expected = "accept-protocol-names must not be empty")]
 fn reject_empty_accept_protocol_names() {
   let _settings = ArterySettings::default().with_accept_protocol_names(&[]);
+}
+
+#[test]
+#[should_panic(expected = "unsupported actor protocol name [akka]")]
+fn reject_unsupported_accept_protocol_name_string() {
+  let _settings = ArterySettings::default().with_accept_protocol_name_strings(&["akka"]);
+}
+
+#[test]
+fn association_registry_enforces_default_pekko_only_and_dual_protocol_policies() {
+  let local = UniqueAddress::new(Address::with_host_port("fraktor", "local", "127.0.0.1", 2552), 99);
+  let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+
+  let mut default_reg: AssociationRegistry<()> =
+    AssociationRegistry::new(local.clone(), hs).with_artery_settings(&ArterySettings::default());
+  assert!(matches!(
+    default_reg.receive_handshake_req(&handshake_req("fraktor", "fraktor", 11), 0),
+    HandshakeInboundOutcome::AcceptedRequest { .. }
+  ));
+  assert_eq!(
+    default_reg.receive_handshake_req(&handshake_req("pekko", "pekko", 12), 1),
+    HandshakeInboundOutcome::DeniedUnknownLocalAddress
+  );
+  assert_eq!(
+    default_reg.receive_handshake_req(&handshake_req("pekko", "fraktor", 13), 2),
+    HandshakeInboundOutcome::DeniedUnknownLocalAddress
+  );
+
+  let pekko_only = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Pekko]);
+  let mut pekko_reg: AssociationRegistry<()> =
+    AssociationRegistry::new(local.clone(), hs).with_artery_settings(&pekko_only);
+  assert!(matches!(
+    pekko_reg.receive_handshake_req(&handshake_req("pekko", "pekko", 21), 0),
+    HandshakeInboundOutcome::AcceptedRequest { .. }
+  ));
+  assert_eq!(
+    pekko_reg.receive_handshake_req(&handshake_req("fraktor", "fraktor", 22), 1),
+    HandshakeInboundOutcome::DeniedUnknownLocalAddress
+  );
+  assert_eq!(
+    pekko_reg.receive_handshake_req(&handshake_req("fraktor", "pekko", 23), 2),
+    HandshakeInboundOutcome::DeniedUnknownLocalAddress
+  );
+
+  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let mut dual_reg: AssociationRegistry<()> = AssociationRegistry::new(local, hs).with_artery_settings(&dual);
+  assert!(matches!(
+    dual_reg.receive_handshake_req(&handshake_req("fraktor", "fraktor", 31), 0),
+    HandshakeInboundOutcome::AcceptedRequest { .. }
+  ));
+  assert!(matches!(
+    dual_reg.receive_handshake_req(&handshake_req("pekko", "pekko", 32), 1),
+    HandshakeInboundOutcome::AcceptedRequest { .. }
+  ));
+  assert_eq!(
+    dual_reg.receive_handshake_req(&handshake_req("akka", "akka", 33), 2),
+    HandshakeInboundOutcome::DeniedUnknownLocalAddress
+  );
+  let self_alias = HandshakeReq::new(
+    UniqueAddress::new(Address::with_host_port("pekko", "local", "127.0.0.1", 2552), 99),
+    Address::with_host_port("pekko", "local", "127.0.0.1", 2552),
+  );
+  assert!(matches!(
+    dual_reg.receive_handshake_req(&self_alias, 3),
+    HandshakeInboundOutcome::Rejected { completion }
+      if completion.registration() == UidRegistrationDecision::RejectedSelfAddress
+  ));
 }

@@ -91,7 +91,7 @@ fn signal_failure_when_target_actor_is_terminated() {
   assert_eq!(watched.target(), &target);
   assert!(
     error.to_string().starts_with(
-      "Actor watched by [Watch] has terminated! Was: Actor[pekko://FlowWatchSpec-terminated/user/wanna-fail#"
+      "Actor watched by [Watch] has terminated! Was: Actor[fraktor://FlowWatchSpec-terminated/user/wanna-fail#"
     ),
     "unexpected message: {error}"
   );

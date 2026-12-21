@@ -97,6 +97,34 @@ impl ArterySettings {
     self
   }
 
+  /// Overrides the accepted inbound protocol names (`accept-protocol-names`) from string
+  /// protocol names (`"fraktor"` or `"pekko"`), preserving configuration order while dropping
+  /// duplicate entries.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `protocols` is empty or contains an unsupported protocol name.
+  #[must_use]
+  pub fn with_accept_protocol_name_strings(mut self, protocols: &[&str]) -> Self {
+    assert!(!protocols.is_empty(), "accept-protocol-names must not be empty");
+    let mut stored = [ActorProtocol::Fraktor; 2];
+    let mut len = 0;
+    for &raw in protocols {
+      let candidate = match raw {
+        | "fraktor" => ActorProtocol::Fraktor,
+        | "pekko" => ActorProtocol::Pekko,
+        | other => panic!("unsupported actor protocol name [{other}]"),
+      };
+      if !stored[..len].contains(&candidate) {
+        stored[len] = candidate;
+        len += 1;
+      }
+    }
+    self.accept_protocol_names = stored;
+    self.accept_protocol_len = len;
+    self
+  }
+
   /// Validated `pekko.remote.artery.advanced` settings.
   #[must_use]
   pub const fn advanced(&self) -> &AdvancedSettings {

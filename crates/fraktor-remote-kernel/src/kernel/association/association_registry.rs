@@ -28,6 +28,7 @@ use fraktor_remote_kernel_domain::{
 
 use super::{HandshakeCompletion, HandshakeInboundOutcome, OutboundDispatch, RemoteAssociation, TickOutcome};
 use crate::kernel::{
+  artery::artery_settings::ArterySettings,
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeSettings,
 };
@@ -37,6 +38,7 @@ use crate::kernel::{
 pub struct AssociationRegistry<M> {
   local: UniqueAddress,
   settings: HandshakeSettings,
+  artery_settings: Option<ArterySettings>,
   next_id: u32,
   associations: BTreeMap<u32, RemoteAssociation<M>>,
   address_to_id: BTreeMap<Address, u32>,
@@ -45,16 +47,40 @@ pub struct AssociationRegistry<M> {
 
 impl<M> AssociationRegistry<M> {
   /// Creates an empty registry for `local` with outbound handshake `settings`.
+  ///
+  /// Without explicit [`ArterySettings`] (see [`Self::with_artery_settings`]), inbound handshake
+  /// admission accepts only `local.address().protocol()`.
   #[must_use]
   pub const fn new(local: UniqueAddress, settings: HandshakeSettings) -> Self {
     Self {
       local,
       settings,
+      artery_settings: None,
       next_id: 1,
       associations: BTreeMap::new(),
       address_to_id: BTreeMap::new(),
       uid_owners: BTreeMap::new(),
     }
+  }
+
+  /// Configures inbound handshake protocol admission from validated [`ArterySettings`].
+  #[must_use]
+  pub fn with_artery_settings(mut self, artery_settings: &ArterySettings) -> Self {
+    self.artery_settings = Some(artery_settings.clone());
+    self
+  }
+
+  fn accepts_protocol(&self, protocol: &str) -> bool {
+    match &self.artery_settings {
+      | Some(artery) => artery.accepts_protocol(protocol),
+      | None => self.local.address().protocol() == protocol,
+    }
+  }
+
+  fn matches_local_endpoint(&self, address: &Address) -> bool {
+    address.system() == self.local.address().system()
+      && address.host() == self.local.address().host()
+      && address.port() == self.local.address().port()
   }
 
   /// Ensures a [`RemoteAssociation`] exists for `remote`, returning its monotonic ID (`>= 1`).
@@ -113,14 +139,15 @@ impl<M> AssociationRegistry<M> {
     (HandshakeCompletion::new(registration, None), Vec::new())
   }
 
-  /// Admits an inbound `HandshakeReq`, verifying target address, UID ownership, and returning
-  /// a `HandshakeRsp` plus any flushed outbound messages on success.
+  /// Admits an inbound `HandshakeReq`, verifying target address, accepted protocol names,
+  /// UID ownership, and returning a `HandshakeRsp` plus any flushed outbound messages on success.
   pub fn receive_handshake_req(&mut self, req: &HandshakeReq, now_nanos: u64) -> HandshakeInboundOutcome<M> {
-    let targets_local = req.to() == self.local.address();
-    let from_peer = req.from().address() != self.local.address();
-    if !targets_local {
+    let targets_local = self.matches_local_endpoint(req.to()) && self.accepts_protocol(req.to().protocol());
+    let from_protocol_accepted = self.accepts_protocol(req.from().address().protocol());
+    if !targets_local || !from_protocol_accepted {
       return HandshakeInboundOutcome::DeniedUnknownLocalAddress;
     }
+    let from_peer = !self.matches_local_endpoint(req.from().address());
     if !HandshakeAcceptance::completes(HandshakeKind::Request, true, targets_local, from_peer) {
       let (completion, _) = self.complete_handshake_by_id(0, req.from().uid(), now_nanos);
       return HandshakeInboundOutcome::Rejected { completion };
@@ -137,7 +164,9 @@ impl<M> AssociationRegistry<M> {
   /// Admits an inbound `HandshakeRsp`, completing the peer association and flushing buffered
   /// outbound messages when UID registration succeeds.
   pub fn receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M> {
-    if rsp.from().address() == self.local.address() {
+    let from_local = rsp.from().address() == self.local.address()
+      || (self.matches_local_endpoint(rsp.from().address()) && self.accepts_protocol(rsp.from().address().protocol()));
+    if from_local {
       let (completion, _) = self.complete_handshake_by_id(0, rsp.from().uid(), now_nanos);
       return HandshakeInboundOutcome::Rejected { completion };
     }

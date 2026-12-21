@@ -290,7 +290,7 @@ fn signal_ask_timeout_failure() {
   let error = probe.expect_error();
   assert!(error.downcast_ref::<AskTimeoutException>().is_some(), "expected AskTimeoutException, got {error}");
   assert!(
-    error.to_string().starts_with("Ask timed out on [Actor[pekko://FlowAskSpec-timeout/user/dontReply#"),
+    error.to_string().starts_with("Ask timed out on [Actor[fraktor://FlowAskSpec-timeout/user/dontReply#"),
     "unexpected message: {error}"
   );
 }
@@ -326,7 +326,7 @@ fn signal_failure_when_target_actor_is_terminated() {
   assert_eq!(watched.target(), &target);
   assert!(
     error.to_string().starts_with(
-      "Actor watched by [ask()] has terminated! Was: Actor[pekko://FlowAskSpec-terminated/user/wanna-fail#"
+      "Actor watched by [ask()] has terminated! Was: Actor[fraktor://FlowAskSpec-terminated/user/wanna-fail#"
     ),
     "unexpected message: {error}"
   );

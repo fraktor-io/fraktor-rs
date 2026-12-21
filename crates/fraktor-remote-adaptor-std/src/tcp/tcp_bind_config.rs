@@ -27,12 +27,14 @@ pub struct TcpBindConfig {
   pub(crate) bind_host: Option<String>,
   pub(crate) bind_port: Option<u16>,
   pub(crate) accepted_magic: Vec<[u8; 4]>,
+  pub(crate) accepted_protocols: Vec<String>,
   pub(crate) max_frame_size: usize,
   pub(crate) max_large_frame_size: usize,
 }
 
 impl TcpBindConfig {
-  /// Creates a plain Artery TCP configuration with Pekko defaults (256 KiB / 2 MiB limits).
+  /// Creates a plain Artery TCP configuration with Pekko defaults (256 KiB / 2 MiB limits)
+  /// and the default `"fraktor"` accepted protocol.
   #[must_use]
   pub fn new(canonical_host: impl Into<String>, canonical_port: u16) -> Self {
     Self {
@@ -42,6 +44,7 @@ impl TcpBindConfig {
       bind_host: None,
       bind_port: None,
       accepted_magic: vec![*b"PEKK", *b"AKKA"],
+      accepted_protocols: vec![String::from("fraktor")],
       max_frame_size: 256 * 1024,
       max_large_frame_size: 2 * 1024 * 1024,
     }
@@ -77,6 +80,31 @@ impl TcpBindConfig {
     assert!(!magic.is_empty(), "accepted tcp-magic list must not be empty");
     self.accepted_magic = magic;
     self
+  }
+
+  /// Overrides the accepted inbound URI protocol names (`accept-protocol-names`), preserving
+  /// configuration order while dropping duplicate entries.
+  ///
+  /// # Panics
+  /// Panics if `protocols` is empty or contains an empty protocol name.
+  #[must_use]
+  pub fn with_accepted_protocols(mut self, protocols: Vec<String>) -> Self {
+    assert!(!protocols.is_empty(), "accepted protocol list must not be empty");
+    let mut deduped = Vec::with_capacity(protocols.len());
+    for protocol in protocols {
+      assert!(!protocol.is_empty(), "accepted protocol name must not be empty");
+      if !deduped.contains(&protocol) {
+        deduped.push(protocol);
+      }
+    }
+    self.accepted_protocols = deduped;
+    self
+  }
+
+  /// Returns the configured accepted inbound URI protocol names in configuration order.
+  #[must_use]
+  pub fn accepted_protocols(&self) -> &[String] {
+    &self.accepted_protocols
   }
 
   /// Overrides the ordinary and large lane maximum frame sizes in bytes.

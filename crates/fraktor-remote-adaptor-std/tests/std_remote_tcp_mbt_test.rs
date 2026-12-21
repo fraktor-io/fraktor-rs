@@ -288,3 +288,24 @@ fn adaptor_edge_cases_and_reentrancy() {
 fn empty_accepted_magic_panics() {
   drop(TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(Vec::new()));
 }
+
+#[test]
+fn tcp_bind_config_defaults_and_deduplicates_accepted_protocols() {
+  let default_cfg = TcpBindConfig::new("127.0.0.1", 0);
+  assert_eq!(default_cfg.accepted_protocols(), &["fraktor".to_owned()]);
+
+  let custom = default_cfg.with_accepted_protocols(vec!["pekko".to_owned(), "fraktor".to_owned(), "pekko".to_owned()]);
+  assert_eq!(custom.accepted_protocols(), &["pekko".to_owned(), "fraktor".to_owned()]);
+}
+
+#[test]
+#[should_panic(expected = "accepted protocol list must not be empty")]
+fn empty_accepted_protocols_panics() {
+  drop(TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(Vec::new()));
+}
+
+#[test]
+#[should_panic(expected = "accepted protocol name must not be empty")]
+fn blank_accepted_protocol_name_panics() {
+  drop(TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(vec![String::new()]));
+}
