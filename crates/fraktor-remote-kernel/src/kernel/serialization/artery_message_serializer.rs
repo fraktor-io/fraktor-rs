@@ -404,11 +404,7 @@ impl ArteryMessageSerializer {
     payload: &ControlPayload<'_>,
     field: u32,
   ) -> Result<UniqueAddress, SerializationError> {
-    let bytes = payload
-      .bytes(field)
-      .map_err(Self::map_envelope_decode_error)?
-      .ok_or_else(|| SerializationError::new(SerializationErrorKind::NotSerializable, "Missing UniqueAddress field"))?;
-    UniqueAddress::decode(bytes).map_err(Self::map_envelope_decode_error)
+    UniqueAddress::decode_message(&payload.nested(field)).map_err(Self::map_envelope_decode_error)
   }
 
   fn encode_system_message_envelope(

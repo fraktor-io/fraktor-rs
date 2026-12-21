@@ -70,7 +70,7 @@ impl SystemMessageDeliveryNack {
   pub fn decode(message: &[u8]) -> Result<Self, EnvelopeError> {
     let payload = ControlPayload::Message(message);
     let seq_no = payload.varint(1)?.ok_or(EnvelopeError::InvalidControlPayload)?;
-    let from = UniqueAddress::decode(payload.bytes(2)?.ok_or(EnvelopeError::InvalidControlPayload)?)?;
+    let from = UniqueAddress::decode_message(&payload.nested(2))?;
     Ok(Self { seq_no, from })
   }
 }

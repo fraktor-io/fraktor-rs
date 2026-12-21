@@ -582,3 +582,234 @@ fn remote_and_unresolved_actor_refs_preserve_identity_and_uid_in_compression_adv
 
   system.terminate();
 }
+
+fn split_unique_address_parts(expected: &UniqueAddress) -> (Vec<u8>, Vec<u8>) {
+  let addr = expected.address();
+  let mut addr_first = ProtoWriter::new();
+  addr_first.bytes::<1>(addr.protocol().as_bytes());
+  addr_first.bytes::<2>(b"stale-system");
+  let mut addr_second = ProtoWriter::new();
+  addr_second.bytes::<2>(addr.system().as_bytes());
+  addr_second.bytes::<3>(addr.host().expect("host").as_bytes());
+  addr_second.varint::<4>(u64::from(addr.port().expect("port")));
+
+  let mut first = ProtoWriter::new();
+  first.bytes::<1>(&addr_first.finish());
+  first.varint::<2>(expected.uid().wrapping_add(99));
+
+  let mut second = ProtoWriter::new();
+  second.bytes::<1>(&addr_second.finish());
+  second.varint::<2>(expected.uid());
+  (first.finish(), second.finish())
+}
+
+fn split_unique_address_then_uid(expected: &UniqueAddress) -> (Vec<u8>, Vec<u8>) {
+  let mut first = ProtoWriter::new();
+  first.bytes::<1>(&UniqueAddress::encode_address(expected.address()).expect("encode address"));
+  let mut second = ProtoWriter::new();
+  second.varint::<2>(expected.uid());
+  (first.finish(), second.finish())
+}
+
+#[test]
+fn merges_repeated_embedded_unique_addresses_in_lifecycle_and_delivery_messages() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = new_serializer(&system);
+  let from = unique_address();
+  let to = UniqueAddress::new(Address::with_host_port("pekko", "peer", "10.0.0.5", 25521), 9876);
+  let (from_a, from_b) = split_unique_address_parts(&from);
+  let (to_a, to_b) = split_unique_address_then_uid(&to);
+
+  let mut quarantined = ProtoWriter::new();
+  quarantined.bytes::<1>(&from_a);
+  quarantined.bytes::<2>(&to_a);
+  quarantined.bytes::<1>(&from_b);
+  quarantined.bytes::<2>(&to_b);
+  let decoded_q = serialization
+    .deserialize(
+      &quarantined.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::QUARANTINED_MANIFEST,
+    )
+    .expect("decode split Quarantined");
+  assert_eq!(decoded_q.downcast_ref::<Quarantined>(), Some(&Quarantined::new(from.clone(), to)));
+
+  let mut terminating = ProtoWriter::new();
+  terminating.bytes::<1>(&from_a);
+  terminating.bytes::<1>(&from_b);
+  let terminating_bytes = terminating.finish();
+  let decoded_term = serialization
+    .deserialize(
+      &terminating_bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_SYSTEM_TERMINATING_MANIFEST,
+    )
+    .expect("decode split ActorSystemTerminating");
+  assert_eq!(decoded_term.downcast_ref::<ActorSystemTerminating>(), Some(&ActorSystemTerminating::new(from.clone())));
+
+  let decoded_term_ack = serialization
+    .deserialize(
+      &terminating_bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_SYSTEM_TERMINATING_ACK_MANIFEST,
+    )
+    .expect("decode split ActorSystemTerminatingAck");
+  assert_eq!(
+    decoded_term_ack.downcast_ref::<ActorSystemTerminatingAck>(),
+    Some(&ActorSystemTerminatingAck::new(from.clone()))
+  );
+
+  let (addr_only, uid_only) = split_unique_address_then_uid(&from);
+  let mut ack = ProtoWriter::new();
+  ack.bytes::<2>(&addr_only);
+  ack.varint::<1>(42);
+  ack.bytes::<2>(&uid_only);
+  let ack_bytes = ack.finish();
+  let decoded_ack = serialization
+    .deserialize(
+      &ack_bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::SYSTEM_MESSAGE_DELIVERY_ACK_MANIFEST,
+    )
+    .expect("decode split SystemMessageDeliveryAck");
+  assert_eq!(
+    decoded_ack.downcast_ref::<SystemMessageDeliveryAck>(),
+    Some(&SystemMessageDeliveryAck::new(42, from.clone()))
+  );
+
+  let decoded_nack = serialization
+    .deserialize(
+      &ack_bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::SYSTEM_MESSAGE_DELIVERY_NACK_MANIFEST,
+    )
+    .expect("decode split SystemMessageDeliveryNack");
+  assert_eq!(
+    decoded_nack.downcast_ref::<SystemMessageDeliveryNack>(),
+    Some(&SystemMessageDeliveryNack::new(42, from.clone()))
+  );
+
+  let enclosed = serializer.to_binary(&Message::new(FlushAck::new(5))).expect("encode nested FlushAck");
+  let mut envelope = ProtoWriter::new();
+  envelope.bytes::<1>(&enclosed);
+  envelope.varint::<2>(i64::from(ArteryMessageSerializer::DEFAULT_ID.value()) as u64);
+  envelope.bytes::<3>(ArteryMessageSerializer::FLUSH_ACK_MANIFEST.as_bytes());
+  envelope.varint::<4>(77);
+  envelope.bytes::<5>(&addr_only);
+  envelope.bytes::<5>(&uid_only);
+  let decoded_env = serialization
+    .deserialize(
+      &envelope.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST,
+    )
+    .expect("decode split SystemMessageDeliveryEnvelope");
+  let env = decoded_env.downcast_ref::<SystemMessageDeliveryEnvelope>().expect("SystemMessageDeliveryEnvelope");
+  assert_eq!(env.seq_no(), 77);
+  assert_eq!(env.ack_reply_to(), &from);
+  assert_eq!(env.message().downcast_ref::<FlushAck>(), Some(&FlushAck::new(5)));
+
+  let mut incomplete = ProtoWriter::new();
+  incomplete.bytes::<1>(&addr_only);
+  let err = serialization
+    .deserialize(
+      &incomplete.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_SYSTEM_TERMINATING_MANIFEST,
+    )
+    .expect_err("split UniqueAddress missing uid must fail");
+  assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
+
+  system.terminate();
+}
+
+#[test]
+fn merges_repeated_embedded_unique_addresses_in_compression_messages() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let from = unique_address();
+  let (addr_only, uid_only) = split_unique_address_then_uid(&from);
+  let (from_a, from_b) = split_unique_address_parts(&from);
+
+  let mut ref_adv = ProtoWriter::new();
+  ref_adv.bytes::<1>(&addr_only);
+  ref_adv.varint::<2>(17);
+  ref_adv.varint::<3>(5);
+  ref_adv.bytes::<1>(&uid_only);
+  ref_adv.bytes::<4>(b"");
+  ref_adv.varint::<5>(0);
+  let decoded_ref_adv = serialization
+    .deserialize(
+      &ref_adv.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("decode split ActorRefCompressionAdvertisement");
+  assert_eq!(
+    decoded_ref_adv.downcast_ref::<ActorRefCompressionAdvertisement>(),
+    Some(&ActorRefCompressionAdvertisement::new(from.clone(), 17, 5, vec![(system.dead_letters(), 0)]))
+  );
+
+  let mut manifest_adv = ProtoWriter::new();
+  manifest_adv.bytes::<1>(&from_a);
+  manifest_adv.varint::<2>(19);
+  manifest_adv.varint::<3>(6);
+  manifest_adv.bytes::<4>(b"m");
+  manifest_adv.varint::<5>(1);
+  manifest_adv.bytes::<1>(&from_b);
+  let decoded_manifest_adv = serialization
+    .deserialize(
+      &manifest_adv.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("decode split ClassManifestCompressionAdvertisement");
+  assert_eq!(
+    decoded_manifest_adv.downcast_ref::<ClassManifestCompressionAdvertisement>(),
+    Some(&ClassManifestCompressionAdvertisement::new(from.clone(), 19, 6, vec![(String::from("m"), 1)]))
+  );
+
+  let mut ack = ProtoWriter::new();
+  ack.bytes::<1>(&addr_only);
+  ack.varint::<2>(9);
+  ack.bytes::<1>(&uid_only);
+  let ack_bytes = ack.finish();
+  let decoded_ref_ack = serialization
+    .deserialize(
+      &ack_bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_ACK_MANIFEST,
+    )
+    .expect("decode split ActorRefCompressionAdvertisementAck");
+  assert_eq!(
+    decoded_ref_ack.downcast_ref::<ActorRefCompressionAdvertisementAck>(),
+    Some(&ActorRefCompressionAdvertisementAck::new(from.clone(), 9))
+  );
+
+  let decoded_manifest_ack = serialization
+    .deserialize(
+      &ack_bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_ACK_MANIFEST,
+    )
+    .expect("decode split ClassManifestCompressionAdvertisementAck");
+  assert_eq!(
+    decoded_manifest_ack.downcast_ref::<ClassManifestCompressionAdvertisementAck>(),
+    Some(&ClassManifestCompressionAdvertisementAck::new(from, 9))
+  );
+
+  let mut incomplete_ack = ProtoWriter::new();
+  incomplete_ack.bytes::<1>(&uid_only);
+  incomplete_ack.varint::<2>(9);
+  let err = serialization
+    .deserialize(
+      &incomplete_ack.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_ACK_MANIFEST,
+    )
+    .expect_err("split UniqueAddress missing address must fail");
+  assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
+
+  system.terminate();
+}

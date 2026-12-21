@@ -61,7 +61,7 @@ impl ActorSystemTerminating {
   /// malformed.
   pub fn decode(message: &[u8]) -> Result<Self, EnvelopeError> {
     let payload = ControlPayload::Message(message);
-    let from = UniqueAddress::decode(payload.bytes(1)?.ok_or(EnvelopeError::InvalidControlPayload)?)?;
+    let from = UniqueAddress::decode_message(&payload.nested(1))?;
     Ok(Self { from })
   }
 }
