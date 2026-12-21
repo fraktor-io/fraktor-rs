@@ -1381,31 +1381,22 @@ jobs:
         run: |
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "wasm browser host verify (#765)" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
           cargo build -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
+      - name: Stage browser Wasm artifact (#1718)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wasm-browser-prototype"
+          cp "${CARGO_TARGET_DIR:-tools/wasm-browser-prototype/target}/wasm32-unknown-unknown/debug/wasm_browser_prototype.wasm" \
+            "$RUNNER_TEMP/wasm-browser-prototype/wasm_browser_prototype.wasm"
+      - name: Upload browser Wasm artifact (#1718)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wasm-browser-prototype
+          path: ${{ runner.temp }}/wasm-browser-prototype/wasm_browser_prototype.wasm
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
-      - name: Set up pinned Chrome (#1718)
-        id: chrome
-        if: ${{ !cancelled() }}
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: "159.0.8154.112"
-          install-dependencies: true
-      # Run the #765 browser Wasm artifact in Node and pinned headless Chrome, then verify both
-      # reports with `xtask wasm check-reports` (#1718).
-      - name: wasm browser runtime verify (#1718)
-        if: ${{ !cancelled() }}
-        env:
-          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
-          CHROME_VERSION: ${{ steps.chrome.outputs.chrome-version }}
-        run: RESULTS="$RUNNER_TEMP/wasm-browser-reports" bash tools/wasm-browser-prototype/verify.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: ${{ always() }}
-        with:
-          name: wasm-browser-reports
-          if-no-files-found: ignore
-          overwrite: true
-          path: ${{ runner.temp }}/wasm-browser-reports/*.json
       # The #751 regression for named Wasm extension registration, at both LTO settings (#1718).
       - name: wasm registration replay (#751)
         if: ${{ !cancelled() }}
@@ -1432,6 +1423,57 @@ jobs:
             merge_parent=(--prefer-merge-parent)
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job no-std-reentry | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Run the #765 browser Wasm artifact built by `no-std-reentry` in Node and pinned headless
+  # Chrome on GitHub-hosted `ubuntu-latest`, where Chrome runtime dependencies are available (#1718).
+  # Keeping Chrome setup off the self-hosted NixOS `fraktor-pr` pool avoids missing `sudo`/`apt-get`
+  # and frees self-hosted runner slots while still verifying both reports with `xtask wasm check-reports`.
+  wasm-browser-runtime:
+    needs: no-std-reentry
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.no-std-reentry.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: wasm-browser-runtime-${{ runner.arch }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          workspaces: tools/xtask
+      - name: Download browser Wasm artifact (#1718)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: wasm-browser-prototype
+          path: ${{ runner.temp }}/wasm-browser-prototype
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - name: Set up pinned Chrome (#1718)
+        id: chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          chrome-version: "159.0.8154.112"
+          install-dependencies: true
+      # Run the #765 browser Wasm artifact in Node and pinned headless Chrome, then verify both
+      # reports with `xtask wasm check-reports` (#1718).
+      - name: wasm browser runtime verify (#1718)
+        env:
+          WASM_ARTIFACT: ${{ runner.temp }}/wasm-browser-prototype/wasm_browser_prototype.wasm
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_VERSION: ${{ steps.chrome.outputs.chrome-version }}
+        run: RESULTS="$RUNNER_TEMP/wasm-browser-reports" bash tools/wasm-browser-prototype/verify.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ always() }}
+        with:
+          name: wasm-browser-reports
+          if-no-files-found: ignore
+          overwrite: true
+          path: ${{ runner.temp }}/wasm-browser-reports/*.json
 
   # The kernel's unit tests without the std feature (#964). The kernel's source
   # is built as the library of tools/kernel-source-tests, a workspace of its

@@ -9,7 +9,7 @@ chrome_path="${CHROME_PATH:?set CHROME_PATH to the Chrome binary}"
 chrome_version="${CHROME_VERSION:-}"
 mkdir -p "$out"
 
-wasm="${CARGO_TARGET_DIR:-tools/wasm-browser-prototype/target}/wasm32-unknown-unknown/debug/wasm_browser_prototype.wasm"
+wasm="${WASM_ARTIFACT:-${CARGO_TARGET_DIR:-tools/wasm-browser-prototype/target}/wasm32-unknown-unknown/debug/wasm_browser_prototype.wasm}"
 inventory="tools/wasm-browser-prototype/extensions.json"
 
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
