@@ -74,8 +74,7 @@ impl NumberShape {
   fn scan_exp_tail(input: &[u8], idx: usize, is_decimal: bool) -> Self {
     if idx < input.len() {
       let b = input[idx];
-      let is_exp = b == b'e' || b == b'E';
-      if is_exp {
+      if b == b'e' || b == b'E' {
         return match Self::scan_exp(input, idx) {
           | Some(end) => Self::Decimal(end),
           | None => Self::Invalid,

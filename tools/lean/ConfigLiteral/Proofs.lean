@@ -44,10 +44,10 @@ private theorem scan_exp_tail_le (input : Slice Std.U8) (idx : Std.Usize) (is_de
           · simp only [hm, ↓reduceIte, bind_ok]; exact scan_digits_nonempty_le input ae
       refine WP.spec_bind hexp ?_; intro o ho; cases o with | none => simp only [WP.spec_ok] | some e => simp only [WP.spec_ok]; exact ho
     by_cases he : input.val[idx.val]'hlt_nat = 101#u8
-    · simp only [he, ↓reduceIte, bind_ok]; exact hexp_branch
-    · simp only [he, ↓reduceIte, bind_ok]; by_cases hE : input.val[idx.val]'hlt_nat = 69#u8
-      · simp only [hE, decide_true, ↓reduceIte]; exact hexp_branch
-      · simp only [hE, decide_false, Bool.false_eq_true, ↓reduceIte]; cases is_dec <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] <;> exact hle
+    · simp only [he, ↓reduceIte]; exact hexp_branch
+    · simp only [he, ↓reduceIte]; by_cases hE : input.val[idx.val]'hlt_nat = 69#u8
+      · simp only [hE, ↓reduceIte]; exact hexp_branch
+      · simp only [hE, ↓reduceIte]; cases is_dec <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] <;> exact hle
   · simp only [hlt, ↓reduceIte]; cases is_dec <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok] <;> exact hle
 private theorem scan_int_zero (input : Slice Std.U8) (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length) (h0 : input.val[0]'h0lt = 48#u8) (b : Bool) (hb : NumberShape.is_ascii_digit (input.val[1]'h1lt) = ok b) : NumberShape.scan_int input 0#usize ⦃ o => o = if b then none else some 1#usize ⦄ := by
   have hdig0 := is_ascii_digit_true 48#u8 (by scalar_tac) (by scalar_tac); unfold NumberShape.scan_int; have hnge : ¬ (0#usize >= Slice.len input) := by scalar_tac; simp only [hnge, idx_ok_nat input 0#usize 0 rfl h0lt, h0, hdig0, ↓reduceIte, bind_ok]; step as ⟨next, hnext⟩; have hnext1 : next = 1#usize := by scalar_tac; subst hnext1; have h1u : 1#usize < Slice.len input := by scalar_tac; simp only [eq_self, ↓reduceIte, h1u, idx_ok_nat input 1#usize 1 rfl h1lt, bind_ok, hb]; cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, eq_self]
