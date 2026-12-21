@@ -1,0 +1,26 @@
+{
+  "rust_paths": [
+    "tools/xtask/xtask-domain/src/evidence_policy.rs",
+    "tools/xtask/xtask-domain/src/evidence.rs",
+    "tools/xtask/xtask-domain/src/selection.rs",
+    "tools/xtask/xtask-domain/src/audit.rs",
+    "tools/xtask/specs/selection.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/EvidenceAudit.lean",
+    "tools/lean/EvidenceAudit/*"
+  ],
+  "axioms_file": "EvidenceAudit/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/xtask-domain",
+    "start_from": "crate::evidence_policy::event_stage_valid,crate::evidence_policy::is_bound,crate::evidence_policy::is_binding_valid,crate::evidence_policy::check_row,crate::evidence_policy::check_execution_host,crate::evidence_policy::check_merge_group_tests,crate::evidence_policy::shard_index_valid,crate::evidence_policy::part_shards_complete,crate::evidence_policy::check_quint_shards,crate::evidence_policy::retain_independent,crate::evidence_policy::retain_required,crate::evidence_policy::adds_merge_group_pipeline",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "EvidenceAudit.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/EvidenceAudit/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/EvidenceAudit/Funs.lean"}
+    ]
+  }
+}

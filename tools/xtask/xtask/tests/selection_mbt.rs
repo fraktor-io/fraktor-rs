@@ -92,6 +92,7 @@ enum Mutant {
   DropQuintShard,
   DropMergeGroupPreflight,
   DropMergeGroupTestsShard,
+  DropDocsHygiene,
   MismatchRunAttempt,
 }
 
@@ -107,6 +108,7 @@ struct Divergence {
 struct CaseInput {
   route:                    String,
   stage:                    String,
+  attempt:                  u32,
   binding_ok:               bool,
   parents_ok:               bool,
   syn_checker_ok:           bool,
@@ -117,26 +119,30 @@ struct CaseInput {
   shards_ok:                bool,
   merge_group_preflight_ok: bool,
   merge_group_tests_ok:     bool,
+  docs_hygiene_ok:          bool,
   all_rows_passed:          bool,
 }
 
 fn read_case(state: &Value) -> CaseInput {
   let c = &state["current"];
   let flag = |k: &str| c[k].as_bool().unwrap();
+  let attempt = c["attempt"]["#bigint"].as_str().unwrap().parse::<u32>().unwrap();
   CaseInput {
-    route:                    c["route"].as_str().unwrap().to_owned(),
-    stage:                    c["stage"].as_str().unwrap().to_owned(),
-    binding_ok:               flag("bindingOk"),
-    parents_ok:               flag("parentsOk"),
-    syn_checker_ok:           flag("synCheckerOk"),
-    quint_shards_step_ok:     flag("quintShardsStepOk"),
-    exec_host_linux_ok:       flag("execHostLinuxOk"),
-    exec_host_mac_ok:         flag("execHostMacOk"),
-    parts_ok:                 flag("partsOk"),
-    shards_ok:                flag("shardsOk"),
+    route: c["route"].as_str().unwrap().to_owned(),
+    stage: c["stage"].as_str().unwrap().to_owned(),
+    attempt,
+    binding_ok: flag("bindingOk"),
+    parents_ok: flag("parentsOk"),
+    syn_checker_ok: flag("synCheckerOk"),
+    quint_shards_step_ok: flag("quintShardsStepOk"),
+    exec_host_linux_ok: flag("execHostLinuxOk"),
+    exec_host_mac_ok: flag("execHostMacOk"),
+    parts_ok: flag("partsOk"),
+    shards_ok: flag("shardsOk"),
     merge_group_preflight_ok: flag("mergeGroupPreflightOk"),
-    merge_group_tests_ok:     flag("mergeGroupTestsOk"),
-    all_rows_passed:          flag("allRowsPassed"),
+    merge_group_tests_ok: flag("mergeGroupTestsOk"),
+    docs_hygiene_ok: flag("docsHygieneOk"),
+    all_rows_passed: flag("allRowsPassed"),
   }
 }
 
@@ -193,7 +199,7 @@ fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u3
 }
 
 fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) -> Vec<Value> {
-  let base_attempt = if mutant == Mutant::MismatchRunAttempt { 2 } else { attempt };
+  let base_attempt = if mutant == Mutant::MismatchRunAttempt { attempt + 1 } else { attempt };
   let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
   let mut jobs = vec![
     job("Run CI / trusted-base", head, run, base_attempt, "success", json!([])),
@@ -233,11 +239,11 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
 }
 
 fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
-  let (run, attempt) = (17_u64, 1_u32);
+  let (run, attempt) = (17_u64, case.attempt);
   if case.stage == "group" {
     return build_group_jobs(case, head, run, attempt, mutant);
   }
-  let base_attempt = if mutant == Mutant::MismatchRunAttempt { 2 } else { attempt };
+  let base_attempt = if mutant == Mutant::MismatchRunAttempt { attempt + 1 } else { attempt };
   let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
   let mut jobs = vec![
     job("Run CI / trusted-base", head, run, base_attempt, "success", json!([])),
@@ -329,6 +335,8 @@ fn map_cli_outcome(output: &Output) -> String {
     "missing-syn-checker".to_owned()
   } else if line == "missing-obligation: quint-shards" {
     "missing-quint-shards-step".to_owned()
+  } else if line == "missing-obligation: docs-ci/hygiene" {
+    "missing-docs-hygiene".to_owned()
   } else if line.starts_with("missing-execution-host-platform:") {
     "missing-execution-host-platform".to_owned()
   } else if line.starts_with("invalid-matrix-parts:") {
@@ -390,7 +398,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
     parts,
     shards,
     run: run_id,
-    attempt: 1,
+    attempt: case.attempt,
     stage: &case.stage,
   };
   assert_eq!(binding_valid(domain_binding), case.binding_ok);
@@ -402,7 +410,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
     "parts": parts,
     "shards": shards,
     "run": run_id,
-    "attempt": 1,
+    "attempt": case.attempt,
     "stage": case.stage,
   });
   let old = json!({ "revision": base, "complete": true, "nodes": [] });
@@ -413,8 +421,10 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
   });
   let jobs = build_jobs(case, &head, mutant);
   let checks = if case.route == "docs" {
+    let hygiene_conclusion =
+      if case.docs_hygiene_ok && mutant != Mutant::DropDocsHygiene { "success" } else { "skipped" };
     json!([
-      { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+      { "name": "Docs public hygiene", "conclusion": hygiene_conclusion, "head": head },
       { "name": "Website check", "conclusion": "skipped", "head": head },
     ])
   } else {
@@ -456,7 +466,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/selection.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 16);
+  assert_eq!(states.len(), 20);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["result"].as_str().unwrap().to_owned();
@@ -547,6 +557,18 @@ fn missing_merge_group_tests_diverges() {
     actual:   "missing-merge-group-tests".to_owned(),
   };
   assert_eq!(replay(Mutant::DropMergeGroupTestsShard), Err(expected));
+}
+
+#[test]
+fn missing_docs_hygiene_diverges() {
+  let expected = Divergence {
+    step:     3,
+    action:   "step",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-docs-hygiene".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropDocsHygiene), Err(expected));
 }
 
 #[test]

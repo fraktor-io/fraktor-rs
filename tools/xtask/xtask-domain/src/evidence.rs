@@ -3,10 +3,16 @@ use alloc::{
   collections::{BTreeMap, BTreeSet},
   fmt,
   string::{String, ToString},
-  vec::Vec,
 };
 
-use crate::selection::Plan;
+use crate::{
+  evidence_policy::{
+    check_execution_host, check_merge_group_tests, check_quint_shards, check_row, classify_event, classify_stage,
+    is_binding_valid, is_bound, part_shards_complete, shard_index_valid, BindingFacts, ExecutionHostVerdict,
+    MergeGroupTestsVerdict, QuintShardsVerdict, RowVerdict, SourceKind,
+  },
+  selection::Plan,
+};
 
 pub const EXECUTION_HOST_PLATFORMS: [&str; 2] = ["ubuntu-latest", "macos-15-intel"];
 pub const EXECUTION_HOST_OBLIGATION: &str = "heavy/execution-host-link-check";
@@ -92,23 +98,33 @@ impl fmt::Display for VerifyError {
   }
 }
 
+fn classify_source(b: RunBinding<'_>) -> SourceKind {
+  match b.source {
+    | None => SourceKind::Absent,
+    | Some("") => SourceKind::Empty,
+    | Some(s) if s != b.base && s != b.head => SourceKind::DistinctFromBaseAndHead,
+    | Some(_) => SourceKind::CollidesWithBaseOrHead,
+  }
+}
+
+fn binding_facts(a: RunBinding<'_>, b: RunBinding<'_>) -> BindingFacts {
+  BindingFacts {
+    equal:              a == b,
+    event:              classify_event(a.event),
+    stage:              classify_stage(a.stage),
+    run:                a.run,
+    attempt:            a.attempt,
+    base_distinct_head: a.base != a.head,
+    source:             classify_source(a),
+  }
+}
+
 pub fn bound(a: RunBinding<'_>, b: RunBinding<'_>) -> bool {
-  a == b
-    && a.run != 0
-    && a.attempt != 0
-    && a.base != a.head
-    && matches!((a.event, a.stage), ("pull_request", "ready" | "draft") | ("merge_group", "group"))
+  is_bound(binding_facts(a, b))
 }
 
 pub fn binding_valid(b: RunBinding<'_>) -> bool {
-  if !bound(b, b) {
-    return false;
-  }
-  match b.event {
-    | "pull_request" => b.source.is_some_and(|s| !s.is_empty() && s != b.base && s != b.head),
-    | "merge_group" => b.source.is_none(),
-    | _ => false,
-  }
+  is_binding_valid(binding_facts(b, b))
 }
 
 fn parse_shard_row(rest: &str) -> Option<(&str, u8, u8)> {
@@ -119,50 +135,54 @@ fn parse_shard_row(rest: &str) -> Option<(&str, u8, u8)> {
   let (index, total) = frac.split_once('/')?;
   let k: u8 = index.parse().ok()?;
   let n: u8 = total.parse().ok()?;
-  (n > 0 && k >= 1 && k <= n).then_some((part, k, n))
+  shard_index_valid(k, n).then_some((part, k, n))
 }
 
 fn verify_execution_host(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+  let mut unknown: Option<&str> = None;
   for ob in seen {
     if let Some(platform) = ob.strip_prefix(EXECUTION_HOST_PREFIX) {
       if !EXECUTION_HOST_PLATFORMS.contains(&platform) {
-        return Err(VerifyError::UnknownExecutionHostPlatform(platform.to_string()));
+        unknown = Some(platform);
+        break;
       }
     }
   }
-  for platform in EXECUTION_HOST_PLATFORMS {
-    let mut full = String::from(EXECUTION_HOST_PREFIX);
-    full.push_str(platform);
-    if !seen.contains(full.as_str()) {
-      return Err(VerifyError::MissingExecutionHostPlatform(platform));
-    }
+  let has_linux = seen.contains("heavy/execution-host-link-check:ubuntu-latest");
+  let has_macos = seen.contains("heavy/execution-host-link-check:macos-15-intel");
+  match check_execution_host(unknown.is_some(), has_linux, has_macos) {
+    | ExecutionHostVerdict::Ok => Ok(()),
+    | ExecutionHostVerdict::UnknownPlatform => {
+      Err(VerifyError::UnknownExecutionHostPlatform(unknown.unwrap_or_default().to_string()))
+    },
+    | ExecutionHostVerdict::MissingLinux => Err(VerifyError::MissingExecutionHostPlatform(EXECUTION_HOST_PLATFORMS[0])),
+    | ExecutionHostVerdict::MissingMacos => Err(VerifyError::MissingExecutionHostPlatform(EXECUTION_HOST_PLATFORMS[1])),
   }
-  Ok(())
 }
 
 fn verify_merge_group_tests(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+  let mut unknown: Option<&str> = None;
   for ob in seen {
     if let Some(shard) = ob.strip_prefix(MERGE_GROUP_TESTS_PREFIX) {
       if !MERGE_GROUP_TESTS_SHARDS.contains(&shard) {
-        return Err(VerifyError::MalformedShard((*ob).to_string()));
+        unknown = Some(*ob);
+        break;
       }
     }
   }
-  let mut missing = Vec::new();
-  for shard in MERGE_GROUP_TESTS_SHARDS {
-    let mut full = String::from(MERGE_GROUP_TESTS_PREFIX);
-    full.push_str(shard);
-    if !seen.contains(full.as_str()) {
-      missing.push(full);
-    }
+  let has_shard_1 = seen.contains("merge-group-tests:1");
+  let has_shard_2 = seen.contains("merge-group-tests:2");
+  match check_merge_group_tests(unknown.is_some(), has_shard_1, has_shard_2) {
+    | MergeGroupTestsVerdict::Ok => Ok(()),
+    | MergeGroupTestsVerdict::MalformedShard => {
+      Err(VerifyError::MalformedShard(unknown.unwrap_or_default().to_string()))
+    },
+    | MergeGroupTestsVerdict::MissingAll => {
+      Err(VerifyError::MissingObligation(MERGE_GROUP_TESTS_OBLIGATION.to_string()))
+    },
+    | MergeGroupTestsVerdict::MissingShard1 => Err(VerifyError::MissingObligation("merge-group-tests:1".to_string())),
+    | MergeGroupTestsVerdict::MissingShard2 => Err(VerifyError::MissingObligation("merge-group-tests:2".to_string())),
   }
-  if missing.len() == MERGE_GROUP_TESTS_SHARDS.len() {
-    return Err(VerifyError::MissingObligation(MERGE_GROUP_TESTS_OBLIGATION.to_string()));
-  }
-  if let Some(first) = missing.into_iter().next() {
-    return Err(VerifyError::MissingObligation(first));
-  }
-  Ok(())
 }
 
 fn verify_quint_shards(expected: RunBinding<'_>, seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
@@ -183,18 +203,23 @@ fn verify_quint_shards(expected: RunBinding<'_>, seen: &BTreeSet<&str>) -> Resul
     entry.1.insert(k);
   }
   let actual_parts = u8::try_from(parts.len()).unwrap_or(u8::MAX);
-  if expected.parts == 0 || actual_parts != expected.parts {
-    return Err(VerifyError::InvalidMatrixParts { expected: expected.parts, actual: actual_parts });
+  let incomplete_part = parts.into_iter().find_map(|(part, (n, indices))| {
+    let unique_count = u8::try_from(indices.len()).unwrap_or(u8::MAX);
+    let all_in_range = (1..=n).all(|i| indices.contains(&i));
+    (!part_shards_complete(n, unique_count, all_in_range)).then_some(part)
+  });
+  match check_quint_shards(expected.parts, actual_parts, expected.shards, total_shards, incomplete_part.is_none()) {
+    | QuintShardsVerdict::Ok => Ok(()),
+    | QuintShardsVerdict::InvalidMatrixParts => {
+      Err(VerifyError::InvalidMatrixParts { expected: expected.parts, actual: actual_parts })
+    },
+    | QuintShardsVerdict::InvalidShardCount => {
+      Err(VerifyError::InvalidShardCount { expected: expected.shards, actual: total_shards })
+    },
+    | QuintShardsVerdict::IncompletePartShards => {
+      Err(VerifyError::IncompletePartShards(incomplete_part.unwrap_or_default().to_string()))
+    },
   }
-  if expected.shards == 0 || total_shards != expected.shards {
-    return Err(VerifyError::InvalidShardCount { expected: expected.shards, actual: total_shards });
-  }
-  for (part, (n, indices)) in parts {
-    if indices.len() != usize::from(n) || !(1..=n).all(|i| indices.contains(&i)) {
-      return Err(VerifyError::IncompletePartShards(part.to_string()));
-    }
-  }
-  Ok(())
 }
 
 pub fn verified(plan: &Plan, expected: RunBinding<'_>, rows: &[Row<'_>]) -> Result<(), VerifyError> {
@@ -203,14 +228,13 @@ pub fn verified(plan: &Plan, expected: RunBinding<'_>, rows: &[Row<'_>]) -> Resu
   }
   let mut seen = BTreeSet::new();
   for row in rows {
-    if !bound(expected, row.binding) {
-      return Err(VerifyError::UnboundRow(row.obligation.to_string()));
-    }
-    if !row.passed {
-      return Err(VerifyError::FailedObligation(row.obligation.to_string()));
-    }
-    if !seen.insert(row.obligation) {
-      return Err(VerifyError::DuplicateObligation(row.obligation.to_string()));
+    let is_row_bound = bound(expected, row.binding);
+    let inserted = if is_row_bound && row.passed { seen.insert(row.obligation) } else { false };
+    match check_row(is_row_bound, row.passed, inserted) {
+      | RowVerdict::Accept => {},
+      | RowVerdict::Unbound => return Err(VerifyError::UnboundRow(row.obligation.to_string())),
+      | RowVerdict::Failed => return Err(VerifyError::FailedObligation(row.obligation.to_string())),
+      | RowVerdict::Duplicate => return Err(VerifyError::DuplicateObligation(row.obligation.to_string())),
     }
   }
   for req in plan.required.iter().chain(&plan.independent) {

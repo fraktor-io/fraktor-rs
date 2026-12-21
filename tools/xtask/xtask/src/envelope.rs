@@ -185,6 +185,7 @@ pub(crate) fn plan_for_trees(
     combined(&changes, &inventory(old, &a), &inventory(new, &b)).ok_or(PlanError::InvalidSelection)?;
   plan.apply_stage(
     binding.stage,
+    binding.attempt,
     b.contains_key("website/scripts/build_site.py"),
     b.contains_key("tools/doc-semantic-verify/scripts/run_tests.sh"),
   );

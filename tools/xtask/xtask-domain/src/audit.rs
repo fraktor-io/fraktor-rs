@@ -10,6 +10,7 @@ use crate::{
     binding_valid, verified, Row, RunBinding, VerifyError, EXECUTION_HOST_PLATFORMS, EXECUTION_HOST_PREFIX,
     MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_PREFIX, MERGE_GROUP_TESTS_SHARDS, QUINT_SHARD_PREFIX,
   },
+  evidence_policy::shard_index_valid,
   selection::Plan,
 };
 
@@ -121,7 +122,7 @@ fn parse_quint_label(label: &str) -> Option<(&str, u8, u8)> {
     let k: u8 = k.parse().ok()?;
     let n: u8 = n.parse().ok()?;
     let valid_part = !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    return (valid_part && n > 0 && k >= 1 && k <= n).then_some((part, k, n));
+    return (valid_part && shard_index_valid(k, n)).then_some((part, k, n));
   }
   let valid_part = trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
   valid_part.then_some((trimmed, 1, 1))

@@ -236,29 +236,22 @@ impl Plan {
     self.required.iter().chain(&self.independent).copied().collect::<Vec<_>>().join(" ")
   }
 
-  pub fn apply_stage(&mut self, stage: &str, website: bool, semantic: bool) {
-    self.independent.retain(|s| match *s {
-      | "docs-ci/website" => website,
-      | "docs-ci/semantic" => semantic,
-      | _ => true,
+  pub fn apply_stage(&mut self, stage: &str, attempt: u32, website: bool, semantic: bool) {
+    let stage_kind = crate::evidence_policy::classify_stage(stage);
+    let route_kind = crate::evidence_policy::classify_route(self.route);
+    self.independent.retain(|s| {
+      crate::evidence_policy::retain_independent(
+        crate::evidence_policy::classify_independent(s),
+        stage_kind,
+        attempt,
+        website,
+        semantic,
+      )
     });
-    if stage == "draft" {
-      self.required.retain(|s| matches!(*s, "trusted-base" | "candidate" | "docs-check" | "fast-gates"));
-    } else if stage == "group" && self.route != "docs" {
-      self.required.retain(|s| {
-        matches!(
-          *s,
-          "trusted-base"
-            | "candidate"
-            | "fast-gates"
-            | "tools-locked"
-            | "tools-quint"
-            | "tools-cli-mbt"
-            | "tools-negative"
-            | "tools-lean"
-            | "tools-axioms"
-        )
-      });
+    self.required.retain(|s| {
+      crate::evidence_policy::retain_required(crate::evidence_policy::classify_required(s), route_kind, stage_kind)
+    });
+    if crate::evidence_policy::adds_merge_group_pipeline(route_kind, stage_kind) {
       self.required.extend(["merge-group-preflight", "syn_checker", "merge-group-tests"]);
     }
   }

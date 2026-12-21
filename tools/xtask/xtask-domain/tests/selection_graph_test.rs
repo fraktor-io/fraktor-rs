@@ -27,8 +27,15 @@ fn shared_selector_core_does_not_depend_on_tool_targets() {
     "xtask-domain must stay zero-dependency so the Shared selector core cannot depend on Tool crates"
   );
 
-  let core_files =
-    ["src/lib.rs", "src/selection.rs", "src/graph.rs", "src/derive.rs", "src/evidence.rs", "src/audit.rs"];
+  let core_files = [
+    "src/lib.rs",
+    "src/selection.rs",
+    "src/graph.rs",
+    "src/derive.rs",
+    "src/evidence.rs",
+    "src/evidence_policy.rs",
+    "src/audit.rs",
+  ];
   let forbidden_imports =
     ["mod release", "mod merge_line", "crate::release", "crate::merge_line", "use release", "use merge_line"];
   for rel in core_files {
@@ -50,6 +57,7 @@ fn shared_selector_files_route_to_both_while_tool_targets_route_to_tools() {
     "tools/xtask/xtask-domain/src/graph.rs",
     "tools/xtask/xtask-domain/src/derive.rs",
     "tools/xtask/xtask-domain/src/evidence.rs",
+    "tools/xtask/xtask-domain/src/evidence_policy.rs",
     "tools/xtask/xtask-domain/src/audit.rs",
     "tools/xtask/xtask/Cargo.toml",
     "tools/xtask/xtask/src/main.rs",
@@ -265,9 +273,89 @@ fn evidence_run_binding_and_stage_filtering() {
   assert!(!bound(binding, RunBinding { stage: "group", ..binding }));
 
   let mut plan = select(&[added("tools/xtask/xtask-domain/src/release.rs")]).unwrap();
-  plan.apply_stage("draft", false, false);
+  plan.apply_stage("draft", 1, false, false);
   assert!(plan.required.contains(&"fast-gates"));
   assert!(!plan.required.contains(&"tools-locked"));
+}
+
+#[test]
+fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
+  use xtask_domain::{
+    audit::{audit, Capture, Check, Job},
+    evidence::{verified, Row, VerifyError},
+  };
+
+  let base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  let head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  let source = "cccccccccccccccccccccccccccccccccccccccc";
+  let binding = |stage: &'static str, attempt: u32| RunBinding {
+    event: "pull_request",
+    base,
+    head,
+    source: Some(source),
+    parts: 0,
+    shards: 0,
+    run: 77,
+    attempt,
+    stage,
+  };
+  let mk_job =
+    |name: &'static str, attempt: u32| Job { name, conclusion: "success", head, run: 77, attempt, steps: vec![] };
+
+  // Draft PR attempt 1 with Markdown changes omits docs-ci/hygiene (skipped by docs-ci.yml).
+  let mut draft_a1_plan = select(&[added("docs/guide.md")]).unwrap();
+  draft_a1_plan.apply_stage("draft", 1, false, false);
+  assert!(!draft_a1_plan.independent.contains(&"docs-ci/hygiene"));
+  let draft_a1_capture = Capture {
+    binding: binding("draft", 1),
+    jobs:    vec![
+      mk_job("Run CI / trusted-base", 1),
+      mk_job("Run CI / candidate", 1),
+      mk_job("Run CI / docs-check", 1),
+    ],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head }],
+  };
+  let rows = audit(&draft_a1_plan, &draft_a1_capture).unwrap();
+  let borrowed: Vec<Row<'_>> = rows.iter().map(|r| r.as_row()).collect();
+  assert_eq!(verified(&draft_a1_plan, binding("draft", 1), &borrowed), Ok(()));
+
+  // Mixed product + Markdown draft PR attempt 1 also omits docs-ci/hygiene.
+  let mut mixed_a1_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs"), added("README.md")]).unwrap();
+  mixed_a1_plan.apply_stage("draft", 1, false, false);
+  assert!(!mixed_a1_plan.independent.contains(&"docs-ci/hygiene"));
+
+  // Draft PR attempt 2 retains docs-ci/hygiene and rejects skipped check.
+  let mut draft_a2_plan = select(&[added("docs/guide.md")]).unwrap();
+  draft_a2_plan.apply_stage("draft", 2, false, false);
+  assert!(draft_a2_plan.independent.contains(&"docs-ci/hygiene"));
+  let draft_a2_skipped = Capture {
+    binding: binding("draft", 2),
+    jobs:    vec![
+      mk_job("Run CI / trusted-base", 2),
+      mk_job("Run CI / candidate", 2),
+      mk_job("Run CI / docs-check", 2),
+    ],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head }],
+  };
+  assert_eq!(audit(&draft_a2_plan, &draft_a2_skipped), Err(VerifyError::MissingObligation("docs-ci/hygiene".into())));
+  let mut draft_a2_ok = draft_a2_skipped;
+  draft_a2_ok.checks[0].conclusion = "success";
+  assert!(audit(&draft_a2_plan, &draft_a2_ok).is_ok());
+
+  // Ready PR attempt 1 retains docs-ci/hygiene and rejects skipped check.
+  let mut ready_a1_plan = select(&[added("docs/guide.md")]).unwrap();
+  ready_a1_plan.apply_stage("ready", 1, false, false);
+  assert!(ready_a1_plan.independent.contains(&"docs-ci/hygiene"));
+  let ready_a1_skipped = Capture {
+    binding: binding("ready", 1),
+    jobs:    vec![
+      mk_job("Run CI / trusted-base", 1),
+      mk_job("Run CI / candidate", 1),
+      mk_job("Run CI / docs-check", 1),
+    ],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head }],
+  };
+  assert_eq!(audit(&ready_a1_plan, &ready_a1_skipped), Err(VerifyError::MissingObligation("docs-ci/hygiene".into())));
 }
 
 #[test]
@@ -425,7 +513,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
 
   // Independent Docs CI check with mismatched head fails.
   let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
-  docs_plan.apply_stage("ready", false, false);
+  docs_plan.apply_stage("ready", 1, false, false);
   let bad_docs = Capture {
     binding,
     jobs: vec![
@@ -475,7 +563,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
     stage: "draft",
   };
   let mut draft_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
-  draft_plan.apply_stage("draft", false, false);
+  draft_plan.apply_stage("draft", 1, false, false);
   let draft_capture = Capture {
     binding: draft_binding,
     jobs:    vec![
@@ -576,7 +664,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   };
 
   let mut product_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
-  product_plan.apply_stage("group", false, false);
+  product_plan.apply_stage("group", 1, false, false);
   assert_eq!(product_plan.required, vec![
     "trusted-base",
     "candidate",
@@ -587,7 +675,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   ]);
 
   let mut both_plan = select(&[added("tools/xtask/xtask-domain/src/selection.rs")]).unwrap();
-  both_plan.apply_stage("group", false, false);
+  both_plan.apply_stage("group", 1, false, false);
   assert!(both_plan.required.contains(&"tools-locked"));
   assert!(both_plan.required.contains(&"merge-group-preflight"));
   assert!(both_plan.required.contains(&"merge-group-tests"));
@@ -681,7 +769,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
 
   // Docs-only merge_group requires docs-check and omits merge-group pipeline jobs.
   let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
-  docs_plan.apply_stage("group", false, false);
+  docs_plan.apply_stage("group", 1, false, false);
   assert_eq!(docs_plan.required, vec!["trusted-base", "candidate", "docs-check"]);
   let docs_capture = Capture {
     binding: group_binding,

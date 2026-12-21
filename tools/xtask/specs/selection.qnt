@@ -5,6 +5,7 @@ module selection {
   type Case = {
     route: str,
     stage: str,
+    attempt: int,
     bindingOk: bool,
     parentsOk: bool,
     synCheckerOk: bool,
@@ -15,6 +16,7 @@ module selection {
     shardsOk: bool,
     mergeGroupPreflightOk: bool,
     mergeGroupTestsOk: bool,
+    docsHygieneOk: bool,
     allRowsPassed: bool,
   }
 
@@ -27,6 +29,9 @@ module selection {
   pure def needsSynChecker(c: Case): bool =
     needsPrProductFull(c) or needsMergeGroupPipeline(c)
 
+  pure def needsDocsHygiene(c: Case): bool =
+    c.route == "docs" and not(c.stage == "draft" and c.attempt == 1)
+
   pure def verdict(c: Case): str =
     if (not(c.bindingOk)) "invalid-binding"
     else if (not(c.parentsOk)) "invalid-git-parents"
@@ -38,11 +43,13 @@ module selection {
     else if (needsPrProductFull(c) and (not(c.execHostLinuxOk) or not(c.execHostMacOk))) "missing-execution-host-platform"
     else if (needsPrProductFull(c) and not(c.partsOk)) "invalid-matrix-parts"
     else if (needsPrProductFull(c) and not(c.shardsOk)) "invalid-shard-count"
+    else if (needsDocsHygiene(c) and not(c.docsHygieneOk)) "missing-docs-hygiene"
     else "ok"
 
   pure def mkCase(
     route: str,
     stage: str,
+    attempt: int,
     bindingOk: bool,
     parentsOk: bool,
     synCheckerOk: bool,
@@ -53,10 +60,12 @@ module selection {
     shardsOk: bool,
     mergeGroupPreflightOk: bool,
     mergeGroupTestsOk: bool,
+    docsHygieneOk: bool,
     allRowsPassed: bool
   ): Case = {
     route: route,
     stage: stage,
+    attempt: attempt,
     bindingOk: bindingOk,
     parentsOk: parentsOk,
     synCheckerOk: synCheckerOk,
@@ -67,42 +76,51 @@ module selection {
     shardsOk: shardsOk,
     mergeGroupPreflightOk: mergeGroupPreflightOk,
     mergeGroupTestsOk: mergeGroupTestsOk,
+    docsHygieneOk: docsHygieneOk,
     allRowsPassed: allRowsPassed,
   }
 
   pure val cases = [
     // 0: Full product ready PR with all steps, execution-host platforms, parts and shards.
-    mkCase("product", "ready", true, true, true, true, true, true, true, true, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, false, false, false, true),
     // 1: Combined both route on merge_group using the two-stage merge-group pipeline (PR-only jobs skipped).
-    mkCase("both", "group", true, true, true, false, false, false, false, false, true, true, true),
+    mkCase("both", "group", 1, true, true, true, false, false, false, false, false, true, true, false, true),
     // 2: Isolated tools ready PR.
-    mkCase("tools", "ready", true, true, false, false, false, false, false, false, false, false, true),
+    mkCase("tools", "ready", 1, true, true, false, false, false, false, false, false, false, false, false, true),
     // 3: Docs-only ready PR.
-    mkCase("docs", "ready", true, true, false, false, false, false, false, false, false, false, true),
+    mkCase("docs", "ready", 1, true, true, false, false, false, false, false, false, false, false, true, true),
     // 4: Draft PR skips product check, platforms and shards.
-    mkCase("product", "draft", true, true, false, false, false, false, false, false, false, false, true),
+    mkCase("product", "draft", 1, true, true, false, false, false, false, false, false, false, false, false, true),
     // 5: Invalid run/attempt/event/stage identity binding.
-    mkCase("product", "ready", false, true, true, true, true, true, true, true, false, false, true),
+    mkCase("product", "ready", 1, false, true, true, true, true, true, true, true, false, false, false, true),
     // 6: Commit parents do not match Git history.
-    mkCase("product", "ready", true, false, true, true, true, true, true, true, false, false, true),
+    mkCase("product", "ready", 1, true, false, true, true, true, true, true, true, false, false, false, true),
     // 7: A required obligation failed or was cancelled.
-    mkCase("product", "ready", true, true, true, true, true, true, true, true, false, false, false),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, false, false, false, false),
     // 8: check-lints on ready PR is missing the syn checker step.
-    mkCase("product", "ready", true, true, false, true, true, true, true, true, false, false, true),
+    mkCase("product", "ready", 1, true, true, false, true, true, true, true, true, false, false, false, true),
     // 9: check-tools / check-tests on ready PR is missing the quint shards domain (#2620) step.
-    mkCase("product", "ready", true, true, true, false, true, true, true, true, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, false, true, true, true, true, false, false, false, true),
     // 10: Execution-host link check on ready PR is missing the macOS platform row.
-    mkCase("product", "ready", true, true, true, true, true, false, true, true, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, true, true, false, true, true, false, false, false, true),
     // 11: Matrix part count on ready PR does not match binding.parts.
-    mkCase("product", "ready", true, true, true, true, true, true, false, true, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, false, true, false, false, false, true),
     // 12: Required quint shard count on ready PR does not match binding.shards.
-    mkCase("product", "ready", true, true, true, true, true, true, true, false, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, true, false, false, false, false, true),
     // 13: Non-docs merge_group is missing merge-group-preflight.
-    mkCase("product", "group", true, true, false, false, false, false, false, false, false, true, true),
+    mkCase("product", "group", 1, true, true, false, false, false, false, false, false, false, true, false, true),
     // 14: Non-docs merge_group is missing a required merge-group-tests shard.
-    mkCase("product", "group", true, true, true, false, false, false, false, false, true, false, true),
+    mkCase("product", "group", 1, true, true, true, false, false, false, false, false, true, false, false, true),
     // 15: Docs-only merge_group runs docs-check and skips merge-group pipeline and PR-only jobs.
-    mkCase("docs", "group", true, true, false, false, false, false, false, false, false, false, true),
+    mkCase("docs", "group", 1, true, true, false, false, false, false, false, false, false, false, true, true),
+    // 16: Docs-only draft PR attempt 1 omits docs-ci/hygiene (skipped by docs-ci.yml).
+    mkCase("docs", "draft", 1, true, true, false, false, false, false, false, false, false, false, false, true),
+    // 17: Docs-only draft PR attempt 2 requires docs-ci/hygiene and passes when present.
+    mkCase("docs", "draft", 2, true, true, false, false, false, false, false, false, false, false, true, true),
+    // 18: Docs-only draft PR attempt 2 rejects missing docs-ci/hygiene.
+    mkCase("docs", "draft", 2, true, true, false, false, false, false, false, false, false, false, false, true),
+    // 19: Docs-only ready PR attempt 1 rejects missing docs-ci/hygiene.
+    mkCase("docs", "ready", 1, true, true, false, false, false, false, false, false, false, false, false, true),
   ]
 
   var index: int
@@ -134,6 +152,7 @@ module selection {
       current.partsOk,
       current.shardsOk,
     },
+    not(needsDocsHygiene(current)) or current.docsHygieneOk,
   }
 
   val allOutcomes = Set(
@@ -147,7 +166,8 @@ module selection {
     "missing-quint-shards-step",
     "missing-execution-host-platform",
     "invalid-matrix-parts",
-    "invalid-shard-count"
+    "invalid-shard-count",
+    "missing-docs-hygiene"
   )
 
   val covered = allOutcomes.forall(o => cases.indices().exists(i => verdict(cases[i]) == o))
@@ -173,4 +193,8 @@ module selection {
     .then(step).expect(result == "missing-merge-group-preflight")
     .then(step).expect(result == "missing-merge-group-tests")
     .then(step).expect(result == "ok")
+    .then(step).expect(result == "ok")
+    .then(step).expect(result == "ok")
+    .then(step).expect(result == "missing-docs-hygiene")
+    .then(step).expect(result == "missing-docs-hygiene")
 }
