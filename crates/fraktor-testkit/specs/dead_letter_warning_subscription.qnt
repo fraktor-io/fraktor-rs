@@ -211,13 +211,15 @@ module dead_letter_warning_subscription {
     (subscription.lastEvent != NoEvent and not(subscription.lastMatched)) implies subscription.filterPassed > 0,
   }
 
-  val invariant = and {
+  val subscriptionInvariant = and {
     directWarningsMatch,
     routedWarningsMatch,
     removedOnStop,
     filterDecisionMatchesSpec,
     filterCountsConsistent,
   }
+
+  val invariant = subscriptionInvariant
 
   val listening = subscription.phase == Listening
   val directObserved = subscription.directWarnings > 0

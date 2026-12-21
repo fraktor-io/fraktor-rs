@@ -105,9 +105,9 @@ pub fn name(text: &[u8]) -> bool {
 }
 
 /// A spec path that Quint reads as its input, never as an option: it ends in `.qnt`, and its first
-/// byte is not `-`.
+/// byte is neither `-` nor ASCII whitespace.
 pub fn spec_path(text: &[u8]) -> bool {
-  text.first().is_some_and(|byte| *byte != b'-') && text.ends_with(b".qnt")
+  text.first().is_some_and(|byte| *byte != b'-' && !byte.is_ascii_whitespace()) && text.ends_with(b".qnt")
 }
 
 /// The event that started a workflow run, as the hourly Veil run reads it.

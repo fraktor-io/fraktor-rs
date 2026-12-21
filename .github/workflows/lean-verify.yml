@@ -309,6 +309,79 @@ jobs:
           name: lean-verify
           path: out
 
+  veil-verify:
+    name: Veil spec checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+
+      # Decide on the exact ref and event name (GitHub's `==` ignores case and
+      # would admit `refs/heads/Main`, #1353).
+      - name: Decide whether Veil runs on this ref and event
+        id: hourly
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil hourly
+
+      - name: Setup Node.js
+        if: steps.hourly.outputs.veil == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: npm ci
+        if: steps.hourly.outputs.veil == 'true'
+        run: npm ci
+
+      - name: Cache elan and Veil workspace
+        if: steps.hourly.outputs.veil == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.elan
+            ~/.quint/veil
+          key: lean-veil-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'tools/lean-veil/lean-toolchain') }}
+          restore-keys: |
+            lean-veil-${{ runner.arch }}-
+
+      - name: Install Veil build prerequisites
+        if: steps.hourly.outputs.veil == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libc++-dev libc++abi-dev unzip
+
+      - name: Install elan
+        if: steps.hourly.outputs.veil == 'true'
+        run: |
+          set -euo pipefail
+          if ! command -v elan >/dev/null 2>&1 && [ ! -x "$HOME/.elan/bin/elan" ]; then
+            case "$(uname -m)" in
+              x86_64)
+                arch=x86_64
+                sha256=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+                ;;
+              aarch64|arm64)
+                arch=aarch64
+                sha256=bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695
+                ;;
+              *) echo "::error::Unsupported architecture for elan" >&2; exit 1 ;;
+            esac
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-$arch-unknown-linux-gnu.tar.gz" -o "$tmp/elan.tar.gz"
+            echo "$sha256  $tmp/elan.tar.gz" | sha256sum --check -
+            tar -xzf "$tmp/elan.tar.gz" -C "$tmp" elan-init
+            "$tmp/elan-init" -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Veil spec checks
+        if: steps.hourly.outputs.veil == 'true'
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil run
+
   gate:
     name: Lean Verify Gate
     needs: [changes, verify]

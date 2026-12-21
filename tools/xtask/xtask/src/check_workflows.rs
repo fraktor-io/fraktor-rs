@@ -819,6 +819,7 @@ fn lean_proofs(doc: &Value) -> Check {
   if !steps_match(job, LEAN_PROOFS) {
     return Err("Lean proofs steps changed".into());
   }
+  structural::veil_verify_structural(doc)?;
   Ok(())
 }
 
@@ -871,6 +872,9 @@ fn events(name: &str, doc: &Value) -> bool {
   let mut rows = Map::new();
   for (id, job) in jobs {
     if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-lints" | "check-tools") {
+      continue;
+    }
+    if name == "lean-verify.yml" && id == "veil-verify" {
       continue;
     }
     if expected.is_none() && crate::workflow_route::job_uses_hosted_runner_only(job) {
