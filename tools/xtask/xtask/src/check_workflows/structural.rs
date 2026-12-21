@@ -277,7 +277,7 @@ pub(super) fn mq_concurrency_structural(
     );
   }
   if doc["permissions"] != json!({})
-    || doc["concurrency"] != json!({"group": "mq-concurrency", "cancel-in-progress": false})
+    || doc["concurrency"] != json!({"group": "mq-concurrency", "queue": "max", "cancel-in-progress": false})
   {
     return Err("mq-concurrency.yml top-level permissions or concurrency block changed (#2118)".into());
   }

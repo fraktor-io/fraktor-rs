@@ -46,8 +46,12 @@ on:
 
 permissions: {}
 
+# Serialize runs in one concurrency group with `queue: max` so `MQ_CONCURRENCY_UP_STREAK` and
+# ruleset updates never race and frequent `workflow_run` completions cannot evict a queued
+# `schedule` tick (only `schedule` advances `MQ_CONCURRENCY_UP_STREAK`).
 concurrency:
   group: mq-concurrency
+  queue: max
   cancel-in-progress: false
 
 jobs:

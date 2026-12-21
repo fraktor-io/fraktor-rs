@@ -4621,7 +4621,9 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(load("merge-line.yml")["name"], "Merge Line")
         self.assertEqual(load("main-smoke.yml")["name"], "Main Smoke")
         self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
-        self.assertEqual(workflow["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False})
+        self.assertEqual(
+            workflow["concurrency"], {"group": "mq-concurrency", "queue": "max", "cancel-in-progress": False}
+        )
         self.assertEqual(workflow["permissions"], {})
 
         job = workflow["jobs"]["tune"]
