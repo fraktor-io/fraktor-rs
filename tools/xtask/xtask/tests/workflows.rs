@@ -1658,6 +1658,185 @@ fn workflow_and_local_drift_are_rejected() {
   fs::write(target, original).unwrap();
 }
 
+fn copy_workflow_repo(repo: &Path) -> tempfile::TempDir {
+  let root = tempdir().unwrap();
+  let dir = root.path().join(".github/workflows");
+  fs::create_dir_all(&dir).unwrap();
+  for entry in fs::read_dir(repo.join(".github/workflows")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.path().is_file() {
+      fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+  }
+  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
+  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
+  fs::create_dir(root.path().join("scripts")).unwrap();
+  symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
+  for file in ["scripts/check_pr.sh", "scripts/syn_check.sh", "scripts/check_fast_gates.sh", "Cargo.lock"] {
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
+  for entry in fs::read_dir(repo.join("crates")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.path().is_dir() {
+      fs::create_dir_all(root.path().join("crates").join(entry.file_name())).unwrap();
+    }
+  }
+  root
+}
+
+fn mutate_lint_step(
+  base_ci: &serde_json::Value,
+  id: &str,
+  mutate: impl FnOnce(&mut serde_json::Value),
+) -> serde_json::Value {
+  let mut ci = base_ci.clone();
+  let steps = ci["jobs"]["check-lints"]["steps"].as_array_mut().unwrap();
+  let step = steps.iter_mut().find(|s| s["id"] == id).unwrap_or_else(|| panic!("missing step {id}"));
+  mutate(step);
+  ci
+}
+
+fn assert_lint_mutation_rejected(
+  root: &Path,
+  base_ci: &serde_json::Value,
+  id: &str,
+  label: &str,
+  mutate: impl FnOnce(&mut serde_json::Value),
+) {
+  let ci_path = root.join(".github/workflows/ci.yml");
+  fs::write(&ci_path, mutate_lint_step(base_ci, id, mutate).to_string()).unwrap();
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root).arg("check-workflows").output().unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    !output.status.success()
+      && stderr.contains(&format!("expected reviewed step: {id}"))
+      && stderr.contains("layout=false"),
+    "{id} ({label}): {stderr}"
+  );
+}
+
+enum LintMutation {
+  RemoveEnv,
+  SetRustflags(&'static str),
+  ReplaceRun(&'static str, &'static str),
+  PrependRun(&'static str),
+  AppendRun(&'static str),
+  SetShell(&'static str),
+  SetWorkdir(&'static str),
+}
+
+fn apply_lint_mutation(step: &mut serde_json::Value, mutation: LintMutation) {
+  match mutation {
+    | LintMutation::RemoveEnv => {
+      step.as_object_mut().unwrap().remove("env");
+    },
+    | LintMutation::SetRustflags(val) => {
+      step["env"]["RUSTFLAGS"] = serde_json::json!(val);
+    },
+    | LintMutation::ReplaceRun(from, to) => {
+      let run = step["run"].as_str().unwrap().to_owned();
+      assert!(run.contains(from), "{from}");
+      step["run"] = serde_json::json!(run.replacen(from, to, 1));
+    },
+    | LintMutation::PrependRun(prefix) => {
+      step["run"] = serde_json::json!(format!("{prefix}{}", step["run"].as_str().unwrap()));
+    },
+    | LintMutation::AppendRun(suffix) => {
+      step["run"] = serde_json::json!(format!("{}{suffix}", step["run"].as_str().unwrap().trim()));
+    },
+    | LintMutation::SetShell(shell) => {
+      step["shell"] = serde_json::json!(shell);
+    },
+    | LintMutation::SetWorkdir(dir) => {
+      step["working-directory"] = serde_json::json!(dir);
+    },
+  }
+}
+
+#[test]
+fn check_lints_rejects_missing_commands_and_attributes() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let ci_path = root.path().join(".github/workflows/ci.yml");
+  let base_ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(&ci_path).unwrap()).unwrap();
+
+  for id in [
+    "Thumb",
+    "Blocking",
+    "Clippy",
+    "KernelClippy",
+    "Architecture",
+    "Dependencies",
+    "Hosts",
+    "Manifest",
+    "Suppression",
+    "BaseSyn",
+  ] {
+    assert_lint_mutation_rejected(root.path(), &base_ci, id, "noop run", |step| {
+      step["run"] = serde_json::json!(":");
+    });
+  }
+
+  let cases = [
+    ("Thumb", "missing env", LintMutation::RemoveEnv),
+    ("Thumb", "empty RUSTFLAGS", LintMutation::SetRustflags("")),
+    (
+      "Thumb",
+      "dropped port check",
+      LintMutation::ReplaceRun("cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf", ""),
+    ),
+    ("Thumb", "set +e bypass", LintMutation::PrependRun("set +e\n")),
+    ("Blocking", "or true bypass", LintMutation::AppendRun(" || true")),
+    (
+      "Clippy",
+      "dropped tokio clippy",
+      LintMutation::ReplaceRun("--features tokio --test port_contract -- -D warnings", "--features tokio"),
+    ),
+    (
+      "KernelClippy",
+      "dropped blocking-api clippy",
+      LintMutation::ReplaceRun("--features test-support,blocking-api -- -D warnings", "--features test-support"),
+    ),
+    (
+      "Dependencies",
+      "dropped crate-boundary",
+      LintMutation::ReplaceRun(
+        "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- crate-boundary",
+        ":",
+      ),
+    ),
+    ("Architecture", "unexpected working-directory", LintMutation::SetWorkdir("/tmp")),
+    (
+      "Hosts",
+      "dropped hosts script",
+      LintMutation::ReplaceRun("python3 scripts/check_execution_host_definers.py", ":"),
+    ),
+    (
+      "Manifest",
+      "dropped manifest script",
+      LintMutation::ReplaceRun("python3 scripts/check_kernel_source_tests_manifest.py", ":"),
+    ),
+    ("Suppression", "wrong shell", LintMutation::SetShell("sh")),
+    ("Suppression", "dropped exit 1", LintMutation::ReplaceRun("exit 1", ":")),
+    ("BaseSyn", "wrong shell", LintMutation::SetShell("sh")),
+    ("BaseSyn", "dropped driver exec", LintMutation::ReplaceRun("bash \"$driver\" \"$base\"", ":")),
+  ];
+  for (id, label, mutation) in cases {
+    assert_lint_mutation_rejected(root.path(), &base_ci, id, label, |step| apply_lint_mutation(step, mutation));
+  }
+
+  // Structural check accepts benign comment edits without whole-step digests (#1983).
+  let commented = mutate_lint_step(&base_ci, "Thumb", |step| {
+    step["run"] = serde_json::json!(format!("# structural comment\n{}", step["run"].as_str().unwrap()));
+  });
+  fs::write(&ci_path, commented.to_string()).unwrap();
+  let output =
+    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
 #[test]
 fn workflow_selection_uses_real_git_and_cli() {
   let root = tempdir().unwrap();

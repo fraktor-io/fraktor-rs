@@ -117,6 +117,159 @@ fn check_lints_unique_and_unskipped(steps: &[Value]) -> bool {
   LINTS.iter().all(|id| ids.contains(*id)) && ids.contains("receipt")
 }
 
+struct LintStepContract {
+  id: &'static str,
+  shell: Option<&'static str>,
+  env: &'static [(&'static str, Option<&'static str>)],
+  commands: &'static [&'static str],
+}
+
+const LINT_STEP_CONTRACTS: &[LintStepContract] = &[
+  LintStepContract {
+    id:       "Dependencies",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "python3 scripts/check_crate_dependencies_test.py",
+      "python3 scripts/check_crate_dependencies.py",
+      "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- crate-boundary",
+    ],
+  },
+  LintStepContract {
+    id:       "Architecture",
+    shell:    None,
+    env:      &[],
+    commands: &["cargo test --locked --manifest-path tools/actor-architecture/Cargo.toml"],
+  },
+  LintStepContract {
+    id:       "Hosts",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "python3 scripts/check_execution_host_definers_test.py",
+      "python3 scripts/check_execution_host_definers.py",
+    ],
+  },
+  LintStepContract {
+    id:       "Manifest",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "python3 scripts/check_kernel_source_tests_manifest_test.py",
+      "python3 scripts/check_kernel_source_tests_manifest.py",
+    ],
+  },
+  LintStepContract {
+    id:       "Clippy",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy --workspace --all-targets -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings",
+    ],
+  },
+  LintStepContract {
+    id:       "KernelClippy",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy -p fraktor-actor-kernel --all-targets -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
+    ],
+  },
+  LintStepContract {
+    id:       "Thumb",
+    shell:    None,
+    env:      &[("RUSTFLAGS", Some("-D warnings"))],
+    commands: &[
+      "cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor-typed --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf",
+    ],
+  },
+  LintStepContract {
+    id:       "Blocking",
+    shell:    None,
+    env:      &[],
+    commands: &["cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf"],
+  },
+  LintStepContract {
+    id:       "Suppression",
+    shell:    Some("bash"),
+    env:      &[],
+    commands: &[
+      "if git grep -n -I -i -E '(//[/!]?|/\\*[*!]?)[[:space:]]*syn-check:|^[[:space:]]*(\\*[[:space:]]*)?syn-check:' -- 'crates/*.rs' 'crates/**/*.rs'; then",
+      "exit 1",
+    ],
+  },
+  LintStepContract {
+    id:       "BaseSyn",
+    shell:    Some("bash"),
+    env:      &[("BASE_SHA", None)],
+    commands: &[
+      "base=\"$BASE_SHA\"",
+      "driver=\"$RUNNER_TEMP/syn_check_at_base.sh\"",
+      "git show \"${base}:scripts/syn_check_at_base.sh\" > \"$driver\"",
+      "bash \"$driver\" \"$base\"",
+    ],
+  },
+];
+
+fn normalized_command_lines(run: &str) -> Vec<String> {
+  run
+    .replace("\\\r\n", " ")
+    .replace("\\\n", " ")
+    .lines()
+    .map(str::trim)
+    .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+    .collect()
+}
+
+fn disables_errexit(line: &str) -> bool {
+  let tokens: Vec<&str> = line.split_whitespace().collect();
+  tokens == ["exit", "0"]
+    || (tokens.first() == Some(&"set") && (tokens.contains(&"+e") || tokens.windows(2).any(|w| w == ["+o", "errexit"])))
+}
+
+fn matches_lint_contract(step: &Value, contract: &LintStepContract) -> bool {
+  if step.get("working-directory").is_some() {
+    return false;
+  }
+  if let Some(shell) = contract.shell {
+    if step["shell"] != shell {
+      return false;
+    }
+  }
+  let env_ok = contract.env.iter().all(|(key, expected)| match expected {
+    | Some(value) => step["env"][*key] == *value,
+    | None => step["env"][*key].as_str().is_some_and(|v| !v.trim().is_empty()),
+  });
+  let Some(run) = step["run"].as_str() else { return false };
+  let lines = normalized_command_lines(run);
+  env_ok
+    && !lines.iter().any(|line| disables_errexit(line))
+    && contract.commands.iter().all(|cmd| lines.iter().any(|line| line == cmd))
+}
+
+fn check_lints_contracts(steps: &[Value], rust_idx: Option<usize>) -> bool {
+  let Some(rust_idx) = rust_idx else { return false };
+  for contract in LINT_STEP_CONTRACTS {
+    let idx = steps.iter().position(|s| s["id"] == contract.id);
+    let ok = idx.is_some_and(|i| i > rust_idx && i + 1 < steps.len() && matches_lint_contract(&steps[i], contract));
+    if !ok {
+      eprintln!("expected reviewed step: {}", contract.id);
+      return false;
+    }
+  }
+  true
+}
+
 fn check_lints_steps(steps: &[Value]) -> bool {
   let checkout_idx = steps.iter().position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")));
   let rust_idx = steps.iter().position(|s| {
@@ -128,8 +281,6 @@ fn check_lints_steps(steps: &[Value]) -> bool {
         has_thumb && has_wasm
       })
   });
-  let thumb_idx = steps.iter().position(|s| s["id"] == "Thumb");
-  let blocking_idx = steps.iter().position(|s| s["id"] == "Blocking");
   let wasm32_cmd = "cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check";
   let wasm32_idx = steps
     .iter()
@@ -138,7 +289,7 @@ fn check_lints_steps(steps: &[Value]) -> bool {
     eprintln!("expected reviewed step: wasm32 compile gate (#1711)");
     return false;
   }
-  if !check_lints_parallelism(steps) {
+  if !check_lints_contracts(steps, rust_idx) || !check_lints_parallelism(steps) {
     return false;
   }
   let syn_ok = steps.iter().any(|s| {
@@ -166,8 +317,8 @@ fn check_lints_steps(steps: &[Value]) -> bool {
       && s["run"]
         == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt lints"
   });
-  let ordered = match (checkout_idx, rust_idx, thumb_idx, blocking_idx, wasm32_idx) {
-    | (Some(c), Some(r), Some(t), Some(b), Some(w)) => c < r && r < t && r < b && r < w && w + 1 < steps.len(),
+  let ordered = match (checkout_idx, rust_idx, wasm32_idx) {
+    | (Some(c), Some(r), Some(w)) => c < r && r < w && w + 1 < steps.len(),
     | _ => false,
   };
   check_lints_unique_and_unskipped(steps) && ordered && fmt_ok && tree_ok && docs_ok && receipt_ok
