@@ -118,9 +118,9 @@ impl RemoteSerializerPort<String> for StrictSerializer {
 fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   let clock = FakeClock::new(0);
   let settings = HandshakeSettings {
-    timeout:                 Duration::from_secs(10),
-    retry_interval:          Duration::from_secs(1),
-    inject_interval:         Duration::from_secs(60),
+    timeout: Duration::from_secs(10),
+    retry_interval: Duration::from_secs(1),
+    inject_interval: Duration::from_secs(60),
     liveness_probe_interval: None,
   };
   let addr_a = Address::with_host_port("pekko", "test", "127.0.0.1", 2601);

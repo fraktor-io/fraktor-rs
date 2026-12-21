@@ -59,8 +59,8 @@ enum DomainMessage {
 #[derive(Serialize, Deserialize)]
 struct OrderPayload {
   order_id: u64,
-  sku:      String,
-  qty:      u32,
+  sku: String,
+  qty: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,20 +145,20 @@ impl RemoteTransportPort for SharedTransport {
 
 struct RecordedEnvelope {
   serializer_id: u32,
-  manifest:      String,
-  origin_uid:    u64,
-  payload_len:   usize,
-  message:       DomainMessage,
+  manifest: String,
+  origin_uid: u64,
+  payload_len: usize,
+  message: DomainMessage,
 }
 
 type OutboundLane = ControlConnection<DomainMessage, SharedTransport, DomainSerializerRegistry>;
 
 struct EnvelopeNode {
-  association:     ArteryAssociation<DomainMessage, OutboundLane, FakeTimer, FakeClock>,
-  transport:       SharedTransport,
-  inbound:         InboundConnection<DomainSerializerRegistry>,
-  manifests:       InboundCompression<String>,
-  received:        Vec<RecordedEnvelope>,
+  association: ArteryAssociation<DomainMessage, OutboundLane, FakeTimer, FakeClock>,
+  transport: SharedTransport,
+  inbound: InboundConnection<DomainSerializerRegistry>,
+  manifests: InboundCompression<String>,
+  received: Vec<RecordedEnvelope>,
   dropped_inbound: Vec<EnvelopeError>,
 }
 
