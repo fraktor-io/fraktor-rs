@@ -332,6 +332,7 @@ theorem evaluate_spec
     intro _ h
     cases h
   | some desired =>
+    dsimp only at ho ⊢
     by_cases hth0 : config.scale_up_threshold = 0#u32
     · refine WP.spec_mono (decide_hysteresis_spec current desired up_streak config.scale_up_threshold) ?_
       intro r hr dec hsome
@@ -401,15 +402,19 @@ theorem schedule_gate_non_scheduled_spec (dec : Decision) (prev_streak : U32) :
   cases action with
   | ScaleDown target =>
     rw [schedule_gate_preserves_scale_down, WP.spec_ok]
+    dsimp only
     exact ⟨rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun _ h => nomatch h, fun _ _ => rfl, fun h => nomatch h⟩
   | ScaleUp target =>
     rw [schedule_gate_holds_scale_up, WP.spec_ok]
+    dsimp only
     exact ⟨rfl, fun _ h => nomatch h, fun _ _ => rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun h => nomatch h⟩
   | HoldForScaleUp s =>
     rw [schedule_gate_holds_streak, WP.spec_ok]
+    dsimp only
     exact ⟨rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun _ _ => rfl, fun _ h => nomatch h, fun h => nomatch h⟩
   | NoOp =>
     rw [schedule_gate_preserves_noop, WP.spec_ok]
+    dsimp only
     exact ⟨rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun _ h => nomatch h, fun _ h => nomatch h, fun _ => rfl⟩
 
 /-- Scheduled runs (`is_scheduled = true`) pass every `evaluate` result through unchanged. -/
@@ -443,10 +448,12 @@ theorem evaluate_with_schedule_non_scheduled_spec
   step with evaluate_spec config online current up_streak as ⟨o, ho⟩
   cases o with
   | none =>
+    dsimp only
     rw [WP.spec_ok]
     intro _ h
     cases h
   | some raw =>
+    dsimp only
     have ⟨_, _, _, hdown_raw, _, hup_raw⟩ := ho raw rfl
     step with schedule_gate_non_scheduled_spec raw up_streak as ⟨d, hd⟩
     have ⟨hdes, hno_up, hgate_up, hgate_hold, hgate_down, _⟩ := hd
