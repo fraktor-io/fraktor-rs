@@ -68,4 +68,20 @@ inductive admission.Verdict where
 | Backpressure : admission.Verdict
 | InvalidCap : admission.Verdict
 
+/-- [draft_ready_domain::skip_policy::ci_success_tag_kind::CiSuccessTagKind]
+    Source: 'src/skip_policy/ci_success_tag_kind.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive skip_policy.ci_success_tag_kind.CiSuccessTagKind where
+| Unexpanded : skip_policy.ci_success_tag_kind.CiSuccessTagKind
+| Expanded : skip_policy.ci_success_tag_kind.CiSuccessTagKind
+
+/-- [draft_ready_domain::skip_policy::workflow_origin_counts::WorkflowOriginCounts]
+    Source: 'src/skip_policy/workflow_origin_counts.rs', lines 5:0-12:1
+    Visibility: public -/
+structure skip_policy.workflow_origin_counts.WorkflowOriginCounts where
+  lean_verify : Std.U32
+  pr_readiness_tests : Std.U32
+  other : Std.U32
+
 end draft_ready_domain

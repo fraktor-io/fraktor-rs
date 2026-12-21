@@ -800,4 +800,164 @@ theorem partial_denial (hasNode hasPath : Bool) :
 theorem global_denial (hasNode hasPath : Bool) :
     admission.isolate_forbidden false hasNode hasPath = ok false := rfl
 
+theorem veil_spec_skip_iff (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
+    skip_policy.allow_veil_spec_skip counts = ok true ↔
+      counts.lean_verify > 0#u32 ∧ counts.pr_readiness_tests = 0#u32 ∧ counts.other = 0#u32 := by
+  unfold skip_policy.allow_veil_spec_skip
+  by_cases hl : counts.lean_verify > 0#u32
+  · by_cases hr : counts.pr_readiness_tests = 0#u32
+    · simp [hl, hr]
+    · simp [hl, hr]
+  · simp [hl]
+
+theorem veil_spec_skip_allows_lean_only (lean : U32) (hl : lean > 0#u32) :
+    skip_policy.allow_veil_spec_skip
+      { lean_verify := lean, pr_readiness_tests := 0#u32, other := 0#u32 } = ok true := by
+  simp [skip_policy.allow_veil_spec_skip, hl]
+
+theorem veil_spec_skip_rejects_empty (readiness other : U32) :
+    skip_policy.allow_veil_spec_skip
+      { lean_verify := 0#u32, pr_readiness_tests := readiness, other := other } = ok false := by
+  have h0 : ¬ (0#u32 > 0#u32) := by decide
+  simp [skip_policy.allow_veil_spec_skip, h0]
+
+theorem veil_spec_skip_rejects_readiness (lean readiness other : U32) (hr : readiness ≠ 0#u32) :
+    skip_policy.allow_veil_spec_skip
+      { lean_verify := lean, pr_readiness_tests := readiness, other := other } = ok false := by
+  unfold skip_policy.allow_veil_spec_skip
+  by_cases hl : lean > 0#u32 <;> simp [hl, hr]
+
+theorem veil_spec_skip_rejects_other (lean readiness other : U32) (ho : other ≠ 0#u32) :
+    skip_policy.allow_veil_spec_skip
+      { lean_verify := lean, pr_readiness_tests := readiness, other := other } = ok false := by
+  unfold skip_policy.allow_veil_spec_skip
+  by_cases hl : lean > 0#u32
+  · by_cases hr : readiness = 0#u32 <;> simp [hl, hr, ho]
+  · simp [hl]
+
+theorem ci_tag_skip_rejects_other
+    (kind : skip_policy.ci_success_tag_kind.CiSuccessTagKind) (ready : Bool)
+    (lean readiness other : U32) (ho : other ≠ 0#u32) :
+    skip_policy.allow_ci_success_tag_skip kind ready
+      { lean_verify := lean, pr_readiness_tests := readiness, other := other } = ok false := by
+  simp [skip_policy.allow_ci_success_tag_skip, ho]
+
+theorem ci_tag_skip_rejects_empty
+    (kind : skip_policy.ci_success_tag_kind.CiSuccessTagKind) (ready : Bool) :
+    skip_policy.allow_ci_success_tag_skip kind ready
+      { lean_verify := 0#u32, pr_readiness_tests := 0#u32, other := 0#u32 } = ok false := by
+  have h0 : ¬ (0#u32 > 0#u32) := by decide
+  have h0le : 0#u32 ≤ 1#u32 := by decide
+  cases kind with
+  | Unexpanded => simp [skip_policy.allow_ci_success_tag_skip, h0, h0le]
+  | Expanded => cases ready <;> simp [skip_policy.allow_ci_success_tag_skip, h0]
+
+theorem unexpanded_ci_tag_skip_iff (ready : Bool)
+    (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded ready counts = ok true ↔
+      counts.other = 0#u32 ∧
+      (counts.lean_verify > 0#u32 ∨ counts.pr_readiness_tests > 0#u32) ∧
+      counts.lean_verify ≤ 1#u32 ∧ counts.pr_readiness_tests ≤ 1#u32 := by
+  unfold skip_policy.allow_ci_success_tag_skip
+  by_cases ho : counts.other = 0#u32
+  · by_cases hl1 : counts.lean_verify ≤ 1#u32
+    · by_cases hr1 : counts.pr_readiness_tests ≤ 1#u32
+      · by_cases hl0 : counts.lean_verify > 0#u32
+        · simp [ho, hl1, hr1, hl0]
+        · simp [ho, hl1, hr1, hl0]
+      · simp [ho, hl1, hr1]
+    · simp [ho, hl1]
+  · simp [ho]
+
+theorem unexpanded_ci_tag_allows_single_and_paired (ready : Bool) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded ready
+      { lean_verify := 1#u32, pr_readiness_tests := 0#u32, other := 0#u32 } = ok true ∧
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded ready
+      { lean_verify := 0#u32, pr_readiness_tests := 1#u32, other := 0#u32 } = ok true ∧
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded ready
+      { lean_verify := 1#u32, pr_readiness_tests := 1#u32, other := 0#u32 } = ok true := by
+  have h0 : ¬ (0#u32 > 0#u32) := by decide
+  have h1 : 1#u32 > 0#u32 := by decide
+  have h0le : 0#u32 ≤ 1#u32 := by decide
+  have h1le : 1#u32 ≤ 1#u32 := by decide
+  simp [skip_policy.allow_ci_success_tag_skip, h0, h1, h0le, h1le]
+
+theorem unexpanded_ci_tag_rejects_duplicate_lean (ready : Bool) (lean readiness other : U32)
+    (hl : lean > 1#u32) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded ready
+      { lean_verify := lean, pr_readiness_tests := readiness, other := other } = ok false := by
+  have hnotle : ¬ (lean ≤ 1#u32) := by intro hle; scalar_tac
+  unfold skip_policy.allow_ci_success_tag_skip
+  by_cases ho : other = 0#u32 <;> simp [ho, hnotle]
+
+theorem unexpanded_ci_tag_rejects_duplicate_readiness (ready : Bool) (lean readiness other : U32)
+    (hr : readiness > 1#u32) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded ready
+      { lean_verify := lean, pr_readiness_tests := readiness, other := other } = ok false := by
+  have hnotle : ¬ (readiness ≤ 1#u32) := by intro hle; scalar_tac
+  unfold skip_policy.allow_ci_success_tag_skip
+  by_cases ho : other = 0#u32
+  · by_cases hl : lean ≤ 1#u32 <;> simp [ho, hl, hnotle]
+  · simp [ho]
+
+theorem expanded_ci_tag_skip_iff (ready : Bool)
+    (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Expanded ready counts = ok true ↔
+      ready = false ∧ counts.other = 0#u32 ∧
+      ((counts.lean_verify > 0#u32 ∧ counts.pr_readiness_tests = 0#u32) ∨
+       (counts.pr_readiness_tests > 0#u32 ∧ counts.lean_verify = 0#u32)) := by
+  unfold skip_policy.allow_ci_success_tag_skip
+  by_cases ho : counts.other = 0#u32
+  · cases ready with
+    | true => simp [ho]
+    | false =>
+      by_cases hl : counts.lean_verify > 0#u32
+      · have hl_ne : counts.lean_verify ≠ 0#u32 := by
+          intro h
+          rw [h] at hl
+          exact (by decide : ¬ (0#u32 > 0#u32)) hl
+        simp [ho, hl, hl_ne]
+      · have hl_eq : counts.lean_verify = 0#u32 := UScalar.eq_of_val_eq (by scalar_tac)
+        have h0 : ¬ (0#u32 > 0#u32) := by decide
+        simp [ho, hl_eq, h0]
+  · simp [ho]
+
+theorem expanded_ci_tag_rejects_ready
+    (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Expanded true counts = ok false := by
+  unfold skip_policy.allow_ci_success_tag_skip
+  by_cases ho : counts.other = 0#u32 <;> simp [ho]
+
+theorem expanded_ci_tag_allows_homogeneous_draft (n : U32) (hn : n > 0#u32) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Expanded false
+      { lean_verify := n, pr_readiness_tests := 0#u32, other := 0#u32 } = ok true ∧
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Expanded false
+      { lean_verify := 0#u32, pr_readiness_tests := n, other := 0#u32 } = ok true := by
+  have h0 : ¬ (0#u32 > 0#u32) := by decide
+  simp [skip_policy.allow_ci_success_tag_skip, hn, h0]
+
+theorem expanded_ci_tag_rejects_mixed_provenance (ready : Bool) (lean readiness other : U32)
+    (hl : lean > 0#u32) (hr : readiness > 0#u32) :
+    skip_policy.allow_ci_success_tag_skip
+      skip_policy.ci_success_tag_kind.CiSuccessTagKind.Expanded ready
+      { lean_verify := lean, pr_readiness_tests := readiness, other := other } = ok false := by
+  have hr_ne : readiness ≠ 0#u32 := by
+    intro h
+    rw [h] at hr
+    exact (by decide : ¬ (0#u32 > 0#u32)) hr
+  unfold skip_policy.allow_ci_success_tag_skip
+  by_cases ho : other = 0#u32
+  · cases ready <;> simp [ho, hl, hr_ne]
+  · simp [ho]
+
 end DraftReady
