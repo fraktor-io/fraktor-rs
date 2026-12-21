@@ -228,7 +228,7 @@ private theorem scan_int_zero (input : Slice Std.U8)
   have hnext1 : next = 1#usize := by scalar_tac
   subst hnext1
   have h1u : 1#usize < Slice.len input := by scalar_tac
-  simp only [eq_self, ↓reduceIte, h1u, idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt, bind_ok, hb]
+  simp only [↓reduceIte, h1u, idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt, bind_ok, hb]
   cases b with
   | true =>
     simp only [↓reduceIte, WP.spec_ok, eq_self]
@@ -248,6 +248,7 @@ private theorem scan_zero_prefix (input : Slice Std.U8) (h0lt : 0 < input.val.le
   have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac
   have h48ne45 : ¬ (48#u8 = 45#u8) := by decide
   simp only [hne, h48ne45, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt, h0, hdig0, ↓reduceIte, bind_ok]
+  exact congrArg (Bind.bind (NumberShape.scan_int input 0#usize)) (funext fun o => by cases o <;> rfl)
 
 /-- A non-empty ASCII integer `[1-9][0-9]*` is accepted as `NumberShape.Integer(input.len())`. -/
 theorem number_shape_accepts_json_int (input : Slice Std.U8) (hlen : 0 < input.val.length)
@@ -558,14 +559,14 @@ private theorem keyword_prefix_spec (input : Slice Std.U8) :
               refine ⟨.False, ?_, ?_, ⟨fun _ => ⟨h5, hf, h1, h2, h3, he⟩, fun _ => rfl⟩, ?_⟩
               · unfold KeywordPrefix.detect
                 simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
-                  bind_ok, ht, hf, h5u, idx_ok_nat input 4#usize 4 (by scalar_tac) h4lt, he, hbf]
+                  bind_ok, htne, hf, h5u, idx_ok_nat input 4#usize 4 (by scalar_tac) h4lt, he, hbf]
               · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0))
               · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => hnne (hf.symm.trans h0))
             | false =>
               refine ⟨.None, ?_, ?_, ?_, ?_⟩
               · unfold KeywordPrefix.detect
                 simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
-                  bind_ok, ht, hf, h5u, idx_ok_nat input 4#usize 4 (by scalar_tac) h4lt,
+                  bind_ok, htne, hf, h5u, idx_ok_nat input 4#usize 4 (by scalar_tac) h4lt,
                   he, hbf, Bool.false_eq_true]
               · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0))
               · exact iff_of_impossible (fun h => by cases h)
@@ -574,14 +575,14 @@ private theorem keyword_prefix_spec (input : Slice Std.U8) :
           · refine ⟨.None, ?_, ?_, ?_, ?_⟩
             · unfold KeywordPrefix.detect
               simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
-                bind_ok, ht, hf, h5u, idx_ok_nat input 4#usize 4 (by scalar_tac) h4lt, he]
+                bind_ok, htne, hf, h5u, idx_ok_nat input 4#usize 4 (by scalar_tac) h4lt, he]
             · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0))
             · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, _, _, _, _, h4⟩ => he h4)
             · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => hnne (hf.symm.trans h0))
         · refine ⟨.None, ?_, ?_, ?_, ?_⟩
           · unfold KeywordPrefix.detect
             simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
-              bind_ok, ht, hf, h5u]
+              bind_ok, htne, hf, h5u]
           · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => htne (hf.symm.trans h0))
           · exact iff_of_impossible (fun h => by cases h) (fun ⟨h5, _⟩ => by scalar_tac)
           · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => hnne (hf.symm.trans h0))
@@ -594,14 +595,14 @@ private theorem keyword_prefix_spec (input : Slice Std.U8) :
             refine ⟨.Null, ?_, ?_, ?_, ⟨fun _ => ⟨h4, hn, h1, h2, h3⟩, fun _ => rfl⟩⟩
             · unfold KeywordPrefix.detect
               simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
-                bind_ok, ht, hf, hn, hbn]
+                bind_ok, htne, hfne, hn, hbn]
             · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => htne (hn.symm.trans h0))
             · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => hfne (hn.symm.trans h0))
           | false =>
             refine ⟨.None, ?_, ?_, ?_, ?_⟩
             · unfold KeywordPrefix.detect
               simp only [hempty, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
-                bind_ok, ht, hf, hn, hbn, Bool.false_eq_true]
+                bind_ok, htne, hfne, hn, hbn, Bool.false_eq_true]
             · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => htne (hn.symm.trans h0))
             · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h0, _⟩ => hfne (hn.symm.trans h0))
             · exact iff_of_impossible (fun h => by cases h)
@@ -672,10 +673,9 @@ private theorem decode_utf8_at_loop_total (input : Slice Std.U8) (index len : St
     step as ⟨i, hi⟩
     have hlt_nat : i.val < input.val.length := by scalar_tac
     simp only [idx_ok input i hlt_nat, lift, bind_ok]
-    by_cases hcont : ((input.val[i.val]'hlt_nat &&& 192#u8) != 128#u8) = true
-    · simp only [hcont, ↓reduceIte, WP.spec_ok]
-    · simp only [hcont, ↓reduceIte]
-      step as ⟨i2, _⟩
+    split
+    · simp only [WP.spec_ok]
+    · step as ⟨i2, _⟩
       step as ⟨off1, hoff1⟩
       exact ih _ off1 (by scalar_tac)
 
@@ -689,41 +689,36 @@ private theorem decode_utf8_at_total (input : Slice Std.U8) (index : Std.Usize)
   · split
     · simp only [WP.spec_ok]; right; scalar_tac
     · split
-      · simp only [WP.spec_ok]; left; rfl
+      · simp only [WP.spec_ok]; left; trivial
       · split
         · simp only [WP.spec_ok]; right; scalar_tac
         · split
           · simp only [WP.spec_ok]; right; scalar_tac
           · split
             · simp only [WP.spec_ok]; right; scalar_tac
-            · simp only [WP.spec_ok]; left; rfl
+            · simp only [WP.spec_ok]; left; trivial
   · intro ⟨len, cp, min_cp⟩ hlen1
-    dsimp only at hlen1 ⊢
+    dsimp only at hlen1
     by_cases hl0 : len = 0#usize
-    · simp only [hl0, ↓reduceIte, WP.spec_ok]
-    · simp only [hl0, ↓reduceIte]
+    · simp [hl0]
+    · simp [hl0]
       have hge1 : 1 ≤ len.val := hlen1.resolve_left hl0
       step as ⟨rem, hrem⟩
-      by_cases hshort : rem < len
-      · simp only [hshort, ↓reduceIte, WP.spec_ok]
-      · simp only [hshort, ↓reduceIte]
+      split
+      · simp
+      · rename_i hshort
         refine WP.spec_bind
           (decode_utf8_at_loop_total input index len (by scalar_tac) (len.val - 1) cp 1#usize (by scalar_tac)) ?_
         intro ⟨cp1, ok1⟩ _
-        dsimp only
         cases ok1 with
-        | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+        | false => simp
         | true =>
-          simp only [↓reduceIte]
-          by_cases h1 : cp1 < min_cp
-          · simp only [h1, ↓reduceIte, WP.spec_ok]
-          · simp only [h1, ↓reduceIte]
-            by_cases h2 : cp1 > 1114111#u32
-            · simp only [h2, ↓reduceIte, WP.spec_ok]
-            · simp only [h2, ↓reduceIte]
-              by_cases h3 : (cp1 &&& 63488#u32) = 55296#u32
-              · simp only [h3, ↓reduceIte, WP.spec_ok]
-              · simp only [h3, ↓reduceIte, WP.spec_ok]
+          simp
+          split
+          · simp
+          · split
+            · simp
+            · split <;> simp
 
 private theorem char_class_total (cp : Std.U32) : ∃ c : CharClass, CharClass.classify cp = ok c := by
   unfold CharClass.classify
@@ -784,7 +779,8 @@ theorem double_slash_stops_unquoted (input : Slice Std.U8) (pos : Std.Usize)
     simp only [hr2, idx_ok input pos hlt0, hs0, eq_self, ↓reduceIte, bind_ok]
     step as ⟨i3, hi3⟩
     rw [idx_ok_nat input i3 (pos.val + 1) (by scalar_tac) hpos2, hs1, bind_ok]
-    simp only [decide_eq_true (rfl : (47#u8 : Std.U8) = 47#u8), WP.spec_ok, eq_self]
+    simp only [WP.spec_ok]
+    decide
   have hstop : UnquotedRule.is_stop_at input pos ⦃ b => b = true ⦄ := by
     unfold UnquotedRule.is_stop_at
     have hnge : ¬ (pos >= Slice.len input) := by scalar_tac
