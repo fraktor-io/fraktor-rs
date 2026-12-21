@@ -11,7 +11,7 @@ requirements:
   - id: EARS-CDOC-002
     parent: SRS-CDOC-002
     pattern: unwanted
-    text: If a code point is forbidden in unquoted text or is a newline, then the character classifier shall reject it as an unquoted text character.
+    text: If a code point is forbidden in unquoted text, whitespace, or a newline, then the character classifier shall reject it as an unquoted text character.
     status: forward-draft
     sources: [HOCON.md#unquoted-strings@v1.4.9]
   - id: EARS-CDOC-003

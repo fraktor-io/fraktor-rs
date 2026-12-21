@@ -18,7 +18,7 @@ fn char_class_definition_of_whitespace() {
   for &cp in ws {
     let c = CharClass::classify(cp);
     assert_eq!(c, CharClass::Whitespace, "U+{cp:04X}");
-    assert!(c.is_hocon_whitespace() && !c.is_newline() && !c.is_forbidden_in_unquoted() && c.can_appear_in_unquoted());
+    assert!(c.is_hocon_whitespace() && !c.is_newline() && !c.is_forbidden_in_unquoted() && !c.can_appear_in_unquoted());
   }
   for &cp in &[0x0000_u32, 0x0008, 0x000E, 0x001B, 0x0085, 0x180E, 0x200B, 0x200C, 0x200D] {
     assert_eq!(CharClass::classify(cp), CharClass::Ordinary, "U+{cp:04X}");

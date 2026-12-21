@@ -49,8 +49,9 @@ impl CharClass {
 
   /// Returns `true` when a code point of this class may appear inside an unquoted string.
   ///
-  /// Both `ForbiddenInUnquoted` and `Newline` terminate or forbid unquoted text.
+  /// Only `Ordinary` code points may appear in an unquoted string; `ForbiddenInUnquoted`,
+  /// `Whitespace`, and `Newline` are excluded per `HOCON.md`.
   pub fn can_appear_in_unquoted(self) -> bool {
-    matches!(self, Self::Ordinary | Self::Whitespace)
+    matches!(self, Self::Ordinary)
   }
 }

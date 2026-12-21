@@ -242,7 +242,9 @@ theorem scan_segments_le_max_depth (input : Slice Std.U8) (out : Slice SegmentSp
 /-- Empty input is rejected with `PathError::EmptySegment`. -/
 theorem scan_rejects_empty_segment (input : Slice Std.U8) (out : Slice SegmentSpan)
     (hempty : input.val.length = 0) : PathExpr.scan input out = ok (.Err .EmptySegment, out) := by
-  unfold PathExpr.scan; have hlen : Slice.len input = 0#usize := by scalar_tac; simp [hlen]
+  unfold PathExpr.scan
+  have hlen : Slice.len input = 0#usize := by scalar_tac
+  simp [hlen]
 /-- A `.` byte inside double quotes (`mode = 1`) is never a separator. -/
 theorem scan_quoted_dot_not_separator (input : Slice Std.U8) (i : Std.Usize)
     (hlt : i.val < input.val.length) (hdot : input.val[i.val]'hlt = 46#u8) :
@@ -265,7 +267,9 @@ theorem nesting_enter_leave_id (b : NestingBudget) (hlt : b.depth.val < b.max_de
   simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [bind_ok]
   unfold NestingBudget.leave; have hne : ¬ (i = 0#u32) := by scalar_tac
   simp only [hne, ↓reduceIte]; step as ⟨ j, hj ⟩; simp only [spec_ok]
-  have hjb : j = b.depth := by scalar_tac; cases b; simp_all
+  have hjb : j = b.depth := by scalar_tac
+  cases b
+  simp_all
 /-- Consuming bytes and tokens is monotone and never exceeds `max_bytes` or `max_tokens`. -/
 theorem nesting_consume_monotone (b : NestingBudget) (added_bytes added_tokens : Std.U64) :
     NestingBudget.consume b added_bytes added_tokens ⦃ r => match r with

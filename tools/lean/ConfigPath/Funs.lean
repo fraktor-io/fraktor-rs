@@ -111,12 +111,12 @@ def text.char_class.CharClass.is_forbidden_in_unquoted
   | text.char_class.CharClass.Ordinary => ok false
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::can_appear_in_unquoted]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 53:2-55:3
+    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 54:2-56:3
     Visibility: public -/
 def text.char_class.CharClass.can_appear_in_unquoted
   (self : text.char_class.CharClass) : Result Bool := do
   match self with
-  | text.char_class.CharClass.Whitespace => ok true
+  | text.char_class.CharClass.Whitespace => ok false
   | text.char_class.CharClass.Newline => ok false
   | text.char_class.CharClass.ForbiddenInUnquoted => ok false
   | text.char_class.CharClass.Ordinary => ok true
