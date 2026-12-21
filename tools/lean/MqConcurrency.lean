@@ -307,6 +307,226 @@ theorem schedule_gate_preserves_noop (desired next prev_streak : U32) :
 theorem schedule_gate_scheduled_identity (dec : Decision) (prev_streak : U32) :
     Decision.apply_schedule_gate dec prev_streak true = ok dec := rfl
 
+/-- Total specification of `evaluate`: never panics, and whenever it returns `some dec`,
+`dec.desired` is clamped to `[min_concurrency, max_concurrency]` and `dec` satisfies the full
+asymmetric hysteresis contract across all three capacity regimes (`<`, `=`, `>`). -/
+theorem evaluate_spec
+    (config : PolicyConfig) (online current up_streak : U32) :
+    evaluate config online current up_streak ⦃ r =>
+      ∀ dec, r = some dec →
+        1 ≤ config.scale_up_threshold.val ∧
+        config.min_concurrency.val ≤ dec.desired.val ∧
+        dec.desired.val ≤ config.max_concurrency.val ∧
+        (dec.desired.val < current.val →
+          dec = { desired := dec.desired, action := .ScaleDown dec.desired, next_up_streak := 0#u32 }) ∧
+        (dec.desired = current →
+          dec = { desired := dec.desired, action := .NoOp, next_up_streak := 0#u32 }) ∧
+        (current.val < dec.desired.val →
+          (∃ target, dec = { desired := dec.desired, action := .ScaleUp target, next_up_streak := 0#u32 }) ∨
+          (∃ next, dec = { desired := dec.desired, action := .HoldForScaleUp next, next_up_streak := next })) ⦄ := by
+  unfold evaluate
+  step with compute_desired_spec online config.slots_per_entry config.min_concurrency config.max_concurrency as ⟨o, ho⟩
+  cases o with
+  | none =>
+    rw [WP.spec_ok]
+    intro _ h
+    cases h
+  | some desired =>
+    dsimp only at ho ⊢
+    by_cases hth0 : config.scale_up_threshold = 0#u32
+    · refine WP.spec_mono (decide_hysteresis_spec current desired up_streak config.scale_up_threshold) ?_
+      intro r hr dec hsome
+      subst hsome
+      have ⟨hth1, _, _, _, _⟩ := hr
+      scalar_tac
+    · have hth1 : 1 ≤ config.scale_up_threshold.val := by scalar_tac
+      by_cases hdown : desired.val < current.val
+      · rw [scale_down_immediate current desired up_streak config.scale_up_threshold hth1 hdown, WP.spec_ok]
+        intro dec hsome
+        cases hsome
+        refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, fun _ => rfl, ?_, ?_⟩
+        · intro heq
+          subst heq
+          scalar_tac
+        · intro hup
+          scalar_tac
+      · by_cases heq : desired = current
+        · rw [steady_noop current desired up_streak config.scale_up_threshold hth1 heq, WP.spec_ok]
+          intro dec hsome
+          cases hsome
+          refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, fun _ => rfl, ?_⟩
+          · intro hlt
+            subst heq
+            scalar_tac
+          · intro hup
+            subst heq
+            scalar_tac
+        · have hup : current.val < desired.val := by scalar_tac
+          by_cases hdamp : up_streak.val + 1 < config.scale_up_threshold.val
+          · refine WP.spec_mono (scale_up_damped current desired up_streak config.scale_up_threshold hth1 hup hdamp) ?_
+            intro r ⟨next, hr, _, _⟩ dec hsome
+            rw [hr] at hsome
+            cases hsome
+            refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, ?_, fun _ => Or.inr ⟨next, rfl⟩⟩
+            · intro hlt
+              scalar_tac
+            · intro hdeq
+              subst hdeq
+              scalar_tac
+          · have hready : config.scale_up_threshold.val ≤ up_streak.val + 1 := by scalar_tac
+            refine WP.spec_mono (scale_up_fires current desired up_streak config.scale_up_threshold hth1 hup hready) ?_
+            intro r ⟨target, hr, _, _, _⟩ dec hsome
+            rw [hr] at hsome
+            cases hsome
+            refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, ?_, fun _ => Or.inl ⟨target, rfl⟩⟩
+            · intro hlt
+              scalar_tac
+            · intro hdeq
+              subst hdeq
+              scalar_tac
+
+/-- Non-scheduled runs (`is_scheduled = false`, such as `workflow_run` or `workflow_dispatch`)
+never emit `Action.ScaleUp`, hold `prev_streak` whenever the raw action was `ScaleUp` or
+`HoldForScaleUp`, and preserve `ScaleDown` and `NoOp` unchanged (#2118). -/
+theorem schedule_gate_non_scheduled_spec (dec : Decision) (prev_streak : U32) :
+    Decision.apply_schedule_gate dec prev_streak false ⦃ d =>
+      d.desired = dec.desired ∧
+      (∀ target, d.action ≠ .ScaleUp target) ∧
+      (∀ target, dec.action = .ScaleUp target →
+        d = { desired := dec.desired, action := .HoldForScaleUp prev_streak, next_up_streak := prev_streak }) ∧
+      (∀ s, dec.action = .HoldForScaleUp s →
+        d = { desired := dec.desired, action := .HoldForScaleUp prev_streak, next_up_streak := prev_streak }) ∧
+      (∀ target, dec.action = .ScaleDown target → d = dec) ∧
+      (dec.action = .NoOp → d = dec) ⦄ := by
+  rcases dec with ⟨desired, action, next⟩
+  cases action with
+  | ScaleDown target =>
+    rw [schedule_gate_preserves_scale_down, WP.spec_ok]
+    dsimp only
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ _ => rfl), (fun h => nomatch h)⟩
+  | ScaleUp target =>
+    rw [schedule_gate_holds_scale_up, WP.spec_ok]
+    dsimp only
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ _ => rfl), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun h => nomatch h)⟩
+  | HoldForScaleUp s =>
+    rw [schedule_gate_holds_streak, WP.spec_ok]
+    dsimp only
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ _ => rfl), (fun _ h => nomatch h), (fun h => nomatch h)⟩
+  | NoOp =>
+    rw [schedule_gate_preserves_noop, WP.spec_ok]
+    dsimp only
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ => rfl)⟩
+
+/-- Scheduled runs (`is_scheduled = true`) pass every `evaluate` result through unchanged. -/
+theorem evaluate_with_schedule_scheduled_eq
+    (config : PolicyConfig) (online current up_streak : U32) (o : Option Decision)
+    (heval : evaluate config online current up_streak = ok o) :
+    evaluate_with_schedule config online current up_streak true = ok o := by
+  unfold evaluate_with_schedule
+  rw [heval, bind_ok]
+  cases o with
+  | none => rfl
+  | some dec =>
+    simp only [schedule_gate_scheduled_identity, bind_ok]
+
+/-- End-to-end non-scheduled safety (#2118): any non-scheduled `evaluate_with_schedule` run
+(such as `workflow_run` or `workflow_dispatch`) never emits `Action.ScaleUp`, holds `up_streak`
+unchanged without mutating the ruleset whenever `current < desired`, and executes immediate
+`Action.ScaleDown desired` (resetting `next_up_streak` to `0`) whenever `desired < current`. -/
+theorem evaluate_with_schedule_non_scheduled_spec
+    (config : PolicyConfig) (online current up_streak : U32) :
+    evaluate_with_schedule config online current up_streak false ⦃ r =>
+      ∀ dec, r = some dec →
+        (∀ target, dec.action ≠ .ScaleUp target) ∧
+        (current.val < dec.desired.val →
+          dec = { desired := dec.desired, action := .HoldForScaleUp up_streak, next_up_streak := up_streak } ∧
+          Action.mutates_ruleset dec.action = ok false) ∧
+        (dec.desired.val < current.val →
+          dec = { desired := dec.desired, action := .ScaleDown dec.desired, next_up_streak := 0#u32 } ∧
+          Action.mutates_ruleset dec.action = ok true) ⦄ := by
+  unfold evaluate_with_schedule
+  step with evaluate_spec config online current up_streak as ⟨o, ho⟩
+  cases o with
+  | none =>
+    dsimp only
+    rw [WP.spec_ok]
+    intro _ h
+    cases h
+  | some raw =>
+    dsimp only
+    have ⟨_, _, _, hdown_raw, _, hup_raw⟩ := ho raw rfl
+    rcases raw with ⟨desired, action, next⟩
+    cases action with
+    | ScaleDown target =>
+      simp only [schedule_gate_preserves_scale_down, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), ?_, ?_⟩
+      · intro hup
+        rcases hup_raw hup with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
+      · intro hdown
+        exact ⟨hdown_raw hdown, rfl⟩
+    | ScaleUp target =>
+      simp only [schedule_gate_holds_scale_up, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
+      · intro hdown
+        cases hdown_raw hdown
+    | HoldForScaleUp s =>
+      simp only [schedule_gate_holds_streak, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
+      · intro hdown
+        cases hdown_raw hdown
+    | NoOp =>
+      simp only [schedule_gate_preserves_noop, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), ?_, ?_⟩
+      · intro hup
+        rcases hup_raw hup with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
+      · intro hdown
+        cases hdown_raw hdown
+
+/-- Iterated streak state across `n` consecutive non-scheduled event-driven ticks (#2118). -/
+def non_scheduled_burst_streak
+    (raw_steps : Nat → Decision) (initial_streak : U32) : Nat → Result U32
+  | 0 => ok initial_streak
+  | n + 1 => do
+    let s ← non_scheduled_burst_streak raw_steps initial_streak n
+    let d ← Decision.apply_schedule_gate (raw_steps n) s false
+    ok d.next_up_streak
+
+/-- Burst-invariance (#2118): applying any number `n` of consecutive non-scheduled
+`Decision.apply_schedule_gate` steps while `current < desired` (raw action is `ScaleUp` or
+`HoldForScaleUp`) leaves the persisted `up_streak` identically equal to `initial_streak`. -/
+theorem non_scheduled_burst_preserves_streak
+    (raw_steps : Nat → Decision) (initial_streak : U32)
+    (hup : ∀ k, (∃ target, (raw_steps k).action = .ScaleUp target) ∨
+      (∃ s, (raw_steps k).action = .HoldForScaleUp s)) :
+    ∀ n, non_scheduled_burst_streak raw_steps initial_streak n = ok initial_streak := by
+  intro n
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    unfold non_scheduled_burst_streak
+    rw [ih, bind_ok]
+    rcases hup k with ⟨target, hact⟩ | ⟨s, hact⟩
+    · cases hdec : raw_steps k with
+      | mk desired action next =>
+        rw [hdec] at hact
+        dsimp only at hact
+        subst hact
+        simp only [schedule_gate_holds_scale_up, bind_ok]
+    · cases hdec : raw_steps k with
+      | mk desired action next =>
+        rw [hdec] at hact
+        dsimp only at hact
+        subst hact
+        simp only [schedule_gate_holds_streak, bind_ok]
+
 /-- `PolicyConfig.validate` succeeds iff every bound invariant holds. -/
 theorem policy_config_validate_ok_iff (cfg : PolicyConfig) :
     PolicyConfig.validate cfg = ok (core.result.Result.Ok cfg) ↔

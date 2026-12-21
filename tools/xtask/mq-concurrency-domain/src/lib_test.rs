@@ -89,6 +89,38 @@ fn schedule_gate_holds_scale_up_and_preserves_scale_down() {
 }
 
 #[test]
+fn evaluate_with_schedule_holds_streak_under_non_scheduled_bursts_and_scales_down_immediately() {
+  let cfg = PolicyConfig::defaults();
+  for initial_streak in [0, 1, 2, 3, u32::MAX] {
+    let mut streak = initial_streak;
+    for _ in 0..10 {
+      let d = evaluate_with_schedule(cfg, 8, 1, streak, false).unwrap();
+      assert_eq!(
+        d,
+        Decision {
+          desired: 4,
+          action: Action::HoldForScaleUp { next_streak: initial_streak },
+          next_up_streak: initial_streak
+        }
+      );
+      assert!(!d.action.mutates_ruleset());
+      streak = d.next_up_streak;
+    }
+    assert_eq!(streak, initial_streak);
+  }
+
+  let scale_down = evaluate_with_schedule(cfg, 2, 4, 2, false).unwrap();
+  assert_eq!(scale_down, Decision { desired: 1, action: Action::ScaleDown { target: 1 }, next_up_streak: 0 });
+  assert!(scale_down.action.mutates_ruleset());
+
+  let scheduled_scale_up = evaluate_with_schedule(cfg, 8, 1, 2, true).unwrap();
+  assert_eq!(scheduled_scale_up, Decision { desired: 4, action: Action::ScaleUp { target: 2 }, next_up_streak: 0 });
+
+  let invalid = PolicyConfig { slots_per_entry: 0, min_concurrency: 1, max_concurrency: 4, scale_up_threshold: 3 };
+  assert_eq!(evaluate_with_schedule(invalid, 8, 1, 0, false), None);
+}
+
+#[test]
 fn policy_config_new_and_parse_fail_closed() {
   assert_eq!(PolicyConfig::parse("", " ", "", "", ""), Ok((PolicyConfig::defaults(), 0)));
   assert_eq!(PolicyConfig::parse("3", "2", "6", "4", "2"), Ok((PolicyConfig::new(3, 2, 6, 4).unwrap(), 2)));

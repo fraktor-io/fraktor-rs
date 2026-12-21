@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Real-path replay of `tools/xtask/specs/mq_concurrency.qnt` (#2104).
+//! Real-path replay of `tools/xtask/specs/mq_concurrency.qnt` (#2104, #2118).
 //!
-//! Each trace state is replayed through `mq_concurrency_domain::evaluate` and through the real
-//! `xtask mq-concurrency` CLI against realistic GitHub runners and Merge Queue ruleset payloads.
+//! Each trace state is replayed through `mq_concurrency_domain::evaluate_with_schedule` and through
+//! the real `xtask mq-concurrency` CLI against realistic GitHub runners and Merge Queue ruleset
+//! payloads (across scheduled ticks and non-scheduled `workflow_run`/`workflow_dispatch` events).
 //! Negative-control mutants assert the exact diverging step, action, field, and expected/actual
-//! values (delayed scale-down, premature scale-up, mutating unrelated ruleset fields, and shadow
-//! mode mutating the ruleset).
+//! values (delayed scale-down, premature scale-up, mutating unrelated ruleset fields, shadow
+//! mode mutating the ruleset, and non-scheduled event bursts scaling up, advancing streak, or
+//! skipping immediate scale-down).
 use std::{
   fs,
   path::{Path, PathBuf},
@@ -13,7 +15,7 @@ use std::{
   sync::OnceLock,
 };
 
-use mq_concurrency_domain::{evaluate, Action, PolicyConfig};
+use mq_concurrency_domain::{evaluate_with_schedule, Action, PolicyConfig};
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
@@ -140,7 +142,14 @@ struct CliObservation {
   preserves_unrelated: bool,
 }
 
-fn observe_cli(cfg: PolicyConfig, online: u32, current: u32, up_streak: u32, mode: &str) -> CliObservation {
+fn observe_cli(
+  cfg: PolicyConfig,
+  online: u32,
+  current: u32,
+  up_streak: u32,
+  mode: &str,
+  event_name: &str,
+) -> CliObservation {
   let dir = tempdir().unwrap();
   let runners_path = dir.path().join("runners.json");
   let ruleset_path = dir.path().join("ruleset.json");
@@ -156,7 +165,7 @@ fn observe_cli(cfg: PolicyConfig, online: u32, current: u32, up_streak: u32, mod
       "--mode",
       mode,
       "--event-name",
-      "schedule",
+      event_name,
       "--slots-per-entry",
       &cfg.slots_per_entry.to_string(),
       "--min-concurrency",
@@ -182,9 +191,22 @@ fn observe_cli(cfg: PolicyConfig, online: u32, current: u32, up_streak: u32, mod
     .unwrap();
   assert_eq!(output.status.code(), Some(0), "mq-concurrency failed: {}", String::from_utf8_lossy(&output.stderr));
   let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report from mq-concurrency");
+  assert_eq!(report["event_name"].as_str(), Some(event_name), "reported event_name must match input");
+  assert_eq!(
+    report["scheduled"].as_bool(),
+    Some(event_name == "schedule"),
+    "only exact schedule event may report scheduled=true"
+  );
   let wrote_ruleset = out_ruleset.is_file();
   let mutates = report["mutated_ruleset"].as_bool().unwrap();
   assert_eq!(wrote_ruleset, mutates, "written ruleset file presence must match mutated_ruleset");
+  let next_up_streak = report["next_up_streak"].as_u64().unwrap() as u32;
+  let expected_streak_write = mode == "act" && next_up_streak != up_streak;
+  assert_eq!(
+    out_streak.is_file(),
+    expected_streak_write,
+    "streak file write must occur iff mode==act and next_up_streak changed"
+  );
   let target = report["target"].as_u64().unwrap() as u32;
   let preserves_unrelated = if wrote_ruleset {
     let patched: Value = serde_json::from_str(&fs::read_to_string(&out_ruleset).unwrap()).unwrap();
@@ -196,7 +218,7 @@ fn observe_cli(cfg: PolicyConfig, online: u32, current: u32, up_streak: u32, mod
     desired: report["desired"].as_u64().unwrap() as u32,
     decision: report["action"].as_str().unwrap().to_owned(),
     target,
-    next_up_streak: report["next_up_streak"].as_u64().unwrap() as u32,
+    next_up_streak,
     mutates_ruleset: mutates,
     preserves_unrelated,
   }
@@ -244,8 +266,10 @@ fn replay(trace: &str) -> Result<(), Divergence> {
     let current = input["current"].as_u64().unwrap() as u32;
     let up_streak = input["upStreak"].as_u64().unwrap() as u32;
     let mode = input["mode"].as_str().unwrap();
+    let event_name = input["eventName"].as_str().unwrap();
+    let is_scheduled = event_name == "schedule";
 
-    let domain = evaluate(cfg, online, current, up_streak).expect("valid config in trace");
+    let domain = evaluate_with_schedule(cfg, online, current, up_streak, is_scheduled).expect("valid config in trace");
     let domain_decision = action_label(domain.action);
     let domain_target = domain.action.target().unwrap_or(current);
     let domain_mutates = mode == "act" && domain.action.mutates_ruleset();
@@ -256,7 +280,7 @@ fn replay(trace: &str) -> Result<(), Divergence> {
     check_field(step, action, "nextUpStreak", expected["nextUpStreak"].as_u64().unwrap(), domain.next_up_streak)?;
     check_field(step, action, "mutatesRuleset", expected["mutatesRuleset"].as_bool().unwrap(), domain_mutates)?;
 
-    let cli = observe_cli(cfg, online, current, up_streak, mode);
+    let cli = observe_cli(cfg, online, current, up_streak, mode, event_name);
     check_field(step, action, "cli.desired", expected["desired"].as_u64().unwrap(), cli.desired)?;
     check_field(step, action, "cli.decision", expected["decision"].as_str().unwrap(), &cli.decision)?;
     check_field(step, action, "cli.target", expected["target"].as_u64().unwrap(), cli.target)?;
@@ -392,6 +416,48 @@ fn steady_increments_streak_diverges() {
       field: "nextUpStreak".into(),
       expected: "1".into(),
       actual: "0".into(),
+    })
+  );
+}
+
+#[test]
+fn non_scheduled_scales_up_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_non_scheduled_scales_up_traces.json")),
+    Err(Divergence {
+      step: 10,
+      action: "step".into(),
+      field: "decision".into(),
+      expected: "scale_up".into(),
+      actual: "hold_for_scale_up".into(),
+    })
+  );
+}
+
+#[test]
+fn non_scheduled_increments_streak_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_non_scheduled_increments_streak_traces.json")),
+    Err(Divergence {
+      step: 10,
+      action: "step".into(),
+      field: "nextUpStreak".into(),
+      expected: "3".into(),
+      actual: "2".into(),
+    })
+  );
+}
+
+#[test]
+fn non_scheduled_skips_scale_down_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_non_scheduled_skips_scale_down_traces.json")),
+    Err(Divergence {
+      step: 12,
+      action: "step".into(),
+      field: "decision".into(),
+      expected: "hold_for_scale_up".into(),
+      actual: "scale_down".into(),
     })
   );
 }

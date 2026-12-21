@@ -18,5 +18,10 @@ import MqConcurrency
 #print axioms mq_concurrency_domain.schedule_gate_preserves_scale_down
 #print axioms mq_concurrency_domain.schedule_gate_preserves_noop
 #print axioms mq_concurrency_domain.schedule_gate_scheduled_identity
+#print axioms mq_concurrency_domain.evaluate_spec
+#print axioms mq_concurrency_domain.schedule_gate_non_scheduled_spec
+#print axioms mq_concurrency_domain.evaluate_with_schedule_scheduled_eq
+#print axioms mq_concurrency_domain.evaluate_with_schedule_non_scheduled_spec
+#print axioms mq_concurrency_domain.non_scheduled_burst_preserves_streak
 #print axioms mq_concurrency_domain.policy_config_validate_ok_iff
 #print axioms mq_concurrency_domain.policy_config_new_eq_validate

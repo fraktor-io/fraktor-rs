@@ -1,13 +1,13 @@
 {
   "issue": 2104,
-  "behavior": "Merge Queue concurrency auto-tuner computes desired concurrency clamped to [min, max], scales down immediately on the first capacity drop, damps scale-up until scale_up_threshold consecutive runs stepping by +1, stays idempotent on steady state and shadow mode, and patches only max_entries_to_build and max_entries_to_merge while preserving every unrelated ruleset field.",
+  "behavior": "Merge Queue concurrency auto-tuner computes desired concurrency clamped to [min, max], scales down immediately on the first capacity drop across scheduled and event-driven (workflow_run/workflow_dispatch) runs, damps scale-up until scale_up_threshold consecutive scheduled runs stepping by +1 while holding up_streak unchanged on non-scheduled event bursts, stays idempotent on steady state and shadow mode, and patches only max_entries_to_build and max_entries_to_merge while preserving every unrelated ruleset field.",
   "spec": "tools/xtask/specs/mq_concurrency.qnt",
   "module": "mq_concurrency",
   "run": "verdictsTest",
   "replay": "mq-concurrency",
   "evidence": {
-    "operation": "Replay every Quint trace state through mq_concurrency_domain::evaluate and the real xtask mq-concurrency CLI with realistic GitHub runners and ruleset JSON files, asserting every decision field and strict preservation of unrelated ruleset fields.",
-    "observation": "The positive trace passes end-to-end; the delayed_scale_down, premature_scale_up, mutates_unrelated_fields, and shadow_mutates_ruleset negative controls each diverge at the exact step, action, field, and expected vs actual value.",
+    "operation": "Replay every Quint trace state (including scheduled and non-scheduled workflow_run/workflow_dispatch events) through mq_concurrency_domain::evaluate_with_schedule and the real xtask mq-concurrency CLI with realistic GitHub runners and ruleset JSON files, asserting every decision field, streak persistence gating, and strict preservation of unrelated ruleset fields.",
+    "observation": "The positive trace passes end-to-end; all eleven negative controls (including non_scheduled_scales_up, non_scheduled_increments_streak, and non_scheduled_skips_scale_down) each diverge at the exact step, action, field, and expected vs actual value.",
     "pending": {
       "reach": "CI job for mq_concurrency verdictsTest has not run on the PR yet.",
       "quint": "CI job for mq_concurrency Apalache verification has not run on the PR yet.",

@@ -158,6 +158,23 @@ def evaluate
   | some desired =>
     decide_hysteresis current desired up_streak config.scale_up_threshold
 
+/-- [mq_concurrency_domain::evaluate_with_schedule]:
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 112:0-123:1
+    Visibility: public -/
+def evaluate_with_schedule
+  (config : policy_config.PolicyConfig) (online_mq_runners : Std.U32)
+  (current : Std.U32) (up_streak : Std.U32) (is_scheduled : Bool) :
+  Result (Option decision.Decision)
+  := do
+  let o ← evaluate config online_mq_runners current up_streak
+  match o with
+  | none => ok none
+  | some base_decision =>
+    let d ←
+      decision.Decision.apply_schedule_gate base_decision up_streak
+        is_scheduled
+    ok (some d)
+
 /-- [mq_concurrency_domain::policy_config::{mq_concurrency_domain::policy_config::PolicyConfig}::validate]:
     Source: 'mq-concurrency-domain/src/policy_config.rs', lines 44:2-58:3
     Visibility: public -/

@@ -519,3 +519,77 @@ fn veil_verify_steps(job: &Value) -> Result<(), String> {
   }
   Ok(())
 }
+
+/// Structural contract for `mq-concurrency.yml` (#2104, #2118, #1983).
+/// Enforces default-branch-only `workflow_run` + `schedule` + `workflow_dispatch` triggers (never
+/// `merge_group` or `pull_request_target`), coalescing concurrency group, pinned `refs/heads/main`
+/// checkout, same-repo `workflow_run` guard, and least-privilege per-mode App token scopes.
+pub(super) fn mq_concurrency_structural(
+  doc: &Value,
+  merge_line_name: &str,
+  main_smoke_name: &str,
+) -> Result<(), String> {
+  let on = &doc["on"];
+  if on.get("merge_group").is_some() || on.get("pull_request_target").is_some() {
+    return Err("mq-concurrency.yml must never trigger on merge_group or pull_request_target (#2118)".into());
+  }
+  let expected_on = json!({
+    "workflow_run": {
+      "workflows": [merge_line_name, main_smoke_name],
+      "types": ["completed"],
+      "branches": ["main"]
+    },
+    "schedule": [{"cron": "*/5 * * * *"}],
+    "workflow_dispatch": null
+  });
+  if on != &expected_on {
+    return Err(
+      "mq-concurrency.yml triggers must stay default-branch workflow_run + schedule + workflow_dispatch (#2118)".into(),
+    );
+  }
+  if doc["permissions"] != json!({})
+    || doc["concurrency"] != json!({"group": "mq-concurrency", "queue": "max", "cancel-in-progress": false})
+  {
+    return Err("mq-concurrency.yml top-level permissions or concurrency block changed (#2118)".into());
+  }
+  mq_concurrency_tune_job(&doc["jobs"]["tune"])
+}
+
+fn mq_concurrency_tune_job(job: &Value) -> Result<(), String> {
+  let cond = job["if"].as_str().unwrap_or("");
+  if job["runs-on"] != "ubuntu-latest"
+    || job["permissions"] != json!({"contents": "read"})
+    || !cond.contains("github.ref == 'refs/heads/main'")
+    || !cond.contains("github.repository == 'fraktor-io/fraktor-rs'")
+    || !cond.contains("github.event.workflow_run.head_repository.full_name == github.repository")
+  {
+    return Err("mq-concurrency.yml tune job runner, permissions, or main/same-repo guard changed (#2118)".into());
+  }
+  let steps = job["steps"].as_array().ok_or("mq-concurrency.yml tune job missing steps (#2118)")?;
+  let checkout = steps
+    .iter()
+    .find(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")))
+    .ok_or("mq-concurrency.yml missing actions/checkout step (#2118)")?;
+  if checkout["with"]["ref"] != "refs/heads/main" || checkout["with"]["persist-credentials"] != false {
+    return Err(
+      "mq-concurrency.yml checkout must pin ref: refs/heads/main with persist-credentials: false (#2118)".into(),
+    );
+  }
+  let shadow =
+    steps.iter().find(|s| s["id"] == "app_shadow").ok_or("mq-concurrency.yml missing app_shadow token step (#2118)")?;
+  let act =
+    steps.iter().find(|s| s["id"] == "app_act").ok_or("mq-concurrency.yml missing app_act token step (#2118)")?;
+  if shadow["with"]["permission-administration"] != "read"
+    || shadow["with"]["permission-actions"] != "read"
+    || shadow["env"].as_object().is_some_and(|m| m.keys().any(|k| k.starts_with("INPUT_PERMISSION-")))
+  {
+    return Err("mq-concurrency.yml app_shadow token scopes drifted from read-only least privilege (#2118)".into());
+  }
+  if act["with"]["permission-administration"] != "write"
+    || act["with"]["permission-actions"] != "read"
+    || act["env"]["INPUT_PERMISSION-ACTIONS-VARIABLES"] != "write"
+  {
+    return Err("mq-concurrency.yml app_act token scopes drifted from least privilege (#2118)".into());
+  }
+  Ok(())
+}

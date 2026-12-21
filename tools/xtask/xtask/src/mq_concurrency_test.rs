@@ -307,6 +307,96 @@ fn workflow_dispatch_holds_scale_up_streak_but_allows_immediate_scale_down() {
 }
 
 #[test]
+fn is_scheduled_event_accepts_only_exact_schedule() {
+  assert!(is_scheduled_event("schedule"));
+  assert!(is_scheduled_event(" schedule "));
+  for non_scheduled in ["workflow_run", "workflow_dispatch", "merge_group", "push", "Schedule", "SCHEDULE", ""] {
+    assert!(!is_scheduled_event(non_scheduled), "expected non-scheduled for `{non_scheduled}`");
+  }
+}
+
+#[test]
+fn workflow_run_burst_holds_scale_up_streak_and_scales_down_immediately() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(8, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(1, 1, "active")).unwrap()).unwrap();
+
+  // Rapid burst of workflow_run events with excess capacity at streaks 0, 1, and 2 (threshold - 1)
+  // must neither increment MQ_CONCURRENCY_UP_STREAK nor mutate the ruleset.
+  for initial_streak in [0u32, 1, 2] {
+    let mut streak = initial_streak;
+    for _ in 0..5 {
+      let burst_args: Vec<String> = [
+        "--mode",
+        "act",
+        "--event-name",
+        "workflow_run",
+        "--runners-file",
+        runners_path.to_str().unwrap(),
+        "--ruleset-file",
+        ruleset_path.to_str().unwrap(),
+        "--out-ruleset-file",
+        out_ruleset.to_str().unwrap(),
+        "--out-streak-file",
+        out_streak.to_str().unwrap(),
+        "--up-streak",
+        &streak.to_string(),
+      ]
+      .into_iter()
+      .map(str::to_owned)
+      .collect();
+      let report = run_with_report(&burst_args).unwrap().expect("report on workflow_run burst");
+      assert_eq!(report["event_name"], json!("workflow_run"));
+      assert_eq!(report["scheduled"], json!(false));
+      assert_eq!(report["action"], json!("hold_for_scale_up"));
+      assert_eq!(report["next_up_streak"], json!(initial_streak));
+      assert_eq!(report["mutated_ruleset"], json!(false));
+      assert_eq!(report["updated_streak"], json!(false));
+      assert!(!out_ruleset.exists(), "workflow_run burst must never scale up");
+      assert!(!out_streak.exists(), "workflow_run burst must never persist streak");
+      streak = report["next_up_streak"].as_u64().unwrap() as u32;
+    }
+  }
+
+  // On capacity drop during Merge Queue activity, workflow_run must immediately ScaleDown and reset streak to 0.
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
+  let down_args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_run",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+    "--up-streak",
+    "2",
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let down_report = run_with_report(&down_args).unwrap().expect("scale-down report on workflow_run");
+  assert_eq!(down_report["event_name"], json!("workflow_run"));
+  assert_eq!(down_report["scheduled"], json!(false));
+  assert_eq!(down_report["action"], json!("scale_down"));
+  assert_eq!(down_report["target"], json!(1));
+  assert_eq!(down_report["next_up_streak"], json!(0));
+  assert_eq!(down_report["mutated_ruleset"], json!(true));
+  assert_eq!(down_report["updated_streak"], json!(true));
+  assert!(out_ruleset.exists());
+  assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+}
+
+#[test]
 fn act_mode_aborts_before_put_when_ruleset_changed_concurrently() {
   let inspected = sample_ruleset(2, 2, "active");
   let info = inspect_ruleset(&inspected).unwrap();

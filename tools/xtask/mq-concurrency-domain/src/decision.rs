@@ -15,9 +15,9 @@ pub struct Decision {
 }
 
 impl Decision {
-  /// Prevents non-scheduled runs (such as manual `workflow_dispatch`) from advancing
-  /// `up_streak` or firing `ScaleUp`, while preserving immediate safety `ScaleDown` and
-  /// steady-state `NoOp`.
+  /// Prevents non-scheduled runs (such as event-driven `workflow_run` or manual
+  /// `workflow_dispatch`) from advancing `up_streak` or firing `ScaleUp`, while preserving
+  /// immediate safety `ScaleDown` and steady-state `NoOp`.
   pub const fn apply_schedule_gate(self, prev_streak: u32, is_scheduled: bool) -> Self {
     if is_scheduled {
       return self;
