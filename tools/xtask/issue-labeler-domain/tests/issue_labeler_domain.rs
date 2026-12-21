@@ -105,7 +105,7 @@ fn pr_fixture_parity_including_overlapping_matches() {
 
   for (path, expected) in cases {
     let got: BTreeSet<String> =
-      classify_issue(&rules, &input("Investigate file", &format!("See `{path}` for details."), None))
+      classify_issue(&rules, &input("Investigate file", &format!("See `{path}` for details."), None), &[])
         .into_iter()
         .collect();
     assert_eq!(got, set(expected), "path={path}");
@@ -116,23 +116,23 @@ fn pr_fixture_parity_including_overlapping_matches() {
 fn classic_vs_typed_and_ambiguous_actor_text() {
   let rules = repo_rules();
   assert_eq!(
-    classify_issue(&rules, &input("actor lifecycle question", "An actor stops unexpectedly.", None)),
+    classify_issue(&rules, &input("actor lifecycle question", "An actor stops unexpectedly.", None), &[]),
     Vec::<String>::new()
   );
   assert_eq!(
-    classify_issue(&rules, &input("アクターの停止順序", "アクターのライフサイクルを確認したい。", None)),
+    classify_issue(&rules, &input("アクターの停止順序", "アクターのライフサイクルを確認したい。", None), &[]),
     Vec::<String>::new()
   );
   assert_eq!(
-    classify_issue(&rules, &input("Classic actor mailbox issue", "In fraktor-actor-kernel", None)),
+    classify_issue(&rules, &input("Classic actor mailbox issue", "In fraktor-actor-kernel", None), &[]),
     vec!["area:actor-classic"]
   );
   assert_eq!(
-    classify_issue(&rules, &input("型付きアクターの挙動", "BehaviorTestKit の動作について", None)),
+    classify_issue(&rules, &input("型付きアクターの挙動", "BehaviorTestKit の動作について", None), &[]),
     vec!["area:actor-typed"]
   );
   assert_eq!(
-    classify_issue(&rules, &input("クラシックアクターと型付きアクターの両方", "", None)),
+    classify_issue(&rules, &input("クラシックアクターと型付きアクターの両方", "", None), &[]),
     vec!["area:actor-classic", "area:actor-typed"]
   );
 }
@@ -141,20 +141,20 @@ fn classic_vs_typed_and_ambiguous_actor_text() {
 fn english_and_japanese_module_cues_and_multi_label_matches() {
   let rules = repo_rules();
   assert_eq!(
-    classify_issue(&rules, &input("ストリームとArteryの連携", "Quint 仕様とワークフローも更新する。", None)),
+    classify_issue(&rules, &input("ストリームとArteryの連携", "Quint 仕様とワークフローも更新する。", None), &[]),
     vec!["area:formal-verification", "area:remote", "area:stream", "ci"]
   );
   // Upstream/downstream in Japanese must not false-trigger area:stream; remote branch must not trigger area:remote.
   assert_eq!(
-    classify_issue(&rules, &input("アップストリームとの差分確認", "リモートブランチから取得する。", None)),
+    classify_issue(&rules, &input("アップストリームとの差分確認", "リモートブランチから取得する。", None), &[]),
     Vec::<String>::new()
   );
   assert_eq!(
-    classify_issue(&rules, &input("ベンチマークとドキュメント", "CodSpeed の手順書を更新する。", None)),
+    classify_issue(&rules, &input("ベンチマークとドキュメント", "CodSpeed の手順書を更新する。", None), &[]),
     vec!["area:benchmarks", "documentation"]
   );
   assert_eq!(
-    classify_issue(&rules, &input("リリースゲートとサンプルコード", "crates.io 公開前の実行例を確認", None)),
+    classify_issue(&rules, &input("リリースゲートとサンプルコード", "crates.io 公開前の実行例を確認", None), &[]),
     vec!["area:examples", "area:release"]
   );
 }
@@ -165,18 +165,25 @@ fn explicit_bug_and_enhancement_only_and_never_infer_severity_points_or_queue() 
 
   // Explicit GitHub Issue Type
   assert_eq!(
-    classify_issue(&rules, &input("Investigate mailbox", "See crates/fraktor-actor-kernel/src/lib.rs", Some("Bug"))),
+    classify_issue(
+      &rules,
+      &input("Investigate mailbox", "See crates/fraktor-actor-kernel/src/lib.rs", Some("Bug")),
+      &[]
+    ),
     vec!["area:actor-classic", "bug"]
   );
   assert_eq!(
-    classify_issue(&rules, &input("Add helper", "See crates/fraktor-stream/src/lib.rs", Some("Enhancement"))),
+    classify_issue(&rules, &input("Add helper", "See crates/fraktor-stream/src/lib.rs", Some("Enhancement")), &[]),
     vec!["area:stream", "enhancement"]
   );
 
   // Explicit title prefixes
-  assert_eq!(classify_issue(&rules, &input("fix(remote): handle reconnect", "", None)), vec!["area:remote", "bug"]);
   assert_eq!(
-    classify_issue(&rules, &input("feat(actor-typed): add adapter", "", None)),
+    classify_issue(&rules, &input("fix(remote): handle reconnect", "", None), &[]),
+    vec!["area:remote", "bug"]
+  );
+  assert_eq!(
+    classify_issue(&rules, &input("feat(actor-typed): add adapter", "", None), &[]),
     vec!["area:actor-typed", "enhancement"]
   );
 
@@ -184,12 +191,13 @@ fn explicit_bug_and_enhancement_only_and_never_infer_severity_points_or_queue() 
   assert_eq!(
     classify_issue(
       &rules,
-      &input("Something is broken or maybe an enhancement?", "Maybe a bug, maybe a feature.", None)
+      &input("Something is broken or maybe an enhancement?", "Maybe a bug, maybe a feature.", None),
+      &[],
     ),
     Vec::<String>::new()
   );
   assert_eq!(
-    classify_issue(&rules, &input("fix(stream): add feature", "Type: Enhancement", None)),
+    classify_issue(&rules, &input("fix(stream): add feature", "Type: Enhancement", None), &[]),
     vec!["area:stream"]
   );
 
@@ -201,6 +209,7 @@ fn explicit_bug_and_enhancement_only_and_never_infer_severity_points_or_queue() 
       "Needs severity:major, points:5, inprogress, needs-approval",
       None,
     ),
+    &[],
   );
   assert_eq!(labels, vec!["ci"]);
 }
@@ -231,7 +240,66 @@ It hangs.
 - Check to add at that stage (categories 1–3 must feed back into `.qnt`, `*-domain` + Lean 4, or real-path MBT in the fixing PR; see `docs/design/bug-shift-left.md` and `docs/guides/testing-and-verification.md`):
 "#;
 
-  assert_eq!(classify_issue(&rules, &input("Actor stop hangs", body, None)), vec!["area:actor-classic", "bug"]);
+  assert_eq!(classify_issue(&rules, &input("Actor stop hangs", body, None), &[]), vec!["area:actor-classic", "bug"]);
+}
+
+#[test]
+fn existing_issue_type_labels_suppress_conflicting_inferred_types() {
+  let rules = repo_rules();
+
+  // Enhancement Request already labeled `enhancement` with a `fix(...)` title must NOT receive `bug`.
+  let checker_hardening = IssueSnapshot {
+    number: 1001,
+    is_open: true,
+    is_pull_request: false,
+    input: input(
+      "fix(xtask): harden checker against theoretical edge cases",
+      "# Trigger\nImprove internal checker coverage.",
+      None,
+    ),
+    existing_labels: vec!["enhancement".to_string()],
+  };
+  assert_eq!(plan_issue_write(&rules, &checker_hardening), vec!["ci"]);
+
+  // Already carrying both `enhancement` and `ci` requires no write at all.
+  let already_labeled =
+    IssueSnapshot { existing_labels: vec!["ENHANCEMENT".to_string(), "ci".to_string()], ..checker_hardening.clone() };
+  assert_eq!(plan_issue_write(&rules, &already_labeled), Vec::<String>::new());
+
+  // Existing `bug` label (case-insensitive) suppresses inferred `enhancement`.
+  let bug_with_feat_title = IssueSnapshot {
+    number: 1002,
+    is_open: true,
+    is_pull_request: false,
+    input: input("feat(stream): tighten backpressure guard", "Type: Enhancement", None),
+    existing_labels: vec!["Bug".to_string()],
+  };
+  assert_eq!(plan_issue_write(&rules, &bug_with_feat_title), vec!["area:stream"]);
+
+  // Conflicting explicit API type vs existing issue-type label suppresses adding the conflicting label.
+  let api_conflicts_existing = IssueSnapshot {
+    input: input("fix(xtask): harden checker", "", Some("Bug")),
+    existing_labels: vec!["enhancement".to_string(), "ci".to_string()],
+    ..checker_hardening.clone()
+  };
+  assert_eq!(plan_issue_write(&rules, &api_conflicts_existing), Vec::<String>::new());
+
+  // Existing `documentation` label is additive and does not suppress explicit issue-type detection.
+  let doc_bug = IssueSnapshot {
+    number: 1003,
+    is_open: true,
+    is_pull_request: false,
+    input: input("fix(docs): broken link in README.md", "", None),
+    existing_labels: vec!["documentation".to_string()],
+  };
+  assert_eq!(plan_issue_write(&rules, &doc_bug), vec!["bug"]);
+
+  // Concurrent triage adding `enhancement` before recheck suppresses `bug`.
+  let triaged_before_recheck = IssueSnapshot {
+    existing_labels: vec!["enhancement".to_string()],
+    ..IssueSnapshot { existing_labels: Vec::new(), ..checker_hardening }
+  };
+  assert_eq!(reconcile_after_recheck(&rules, &triaged_before_recheck), vec!["ci"]);
 }
 
 #[test]
@@ -269,14 +337,23 @@ fn reconcile_preserves_existing_excludes_prs_and_closed_and_rechecks() {
 
 #[test]
 fn pure_decision_helpers_and_glob_negative_controls() {
-  // Explicit issue-type precedence: API type overrides conflicting cues.
-  assert_eq!(select_explicit_issue_type(Some(ExplicitIssueType::Bug), false, true), Some(ExplicitIssueType::Bug));
+  // Explicit issue-type precedence: API type and existing labels override conflicting cues;
+  // conflicting explicit sources emit none.
   assert_eq!(
-    select_explicit_issue_type(Some(ExplicitIssueType::Enhancement), true, false),
+    select_explicit_issue_type(Some(ExplicitIssueType::Bug), false, false, false, true),
+    Some(ExplicitIssueType::Bug)
+  );
+  assert_eq!(
+    select_explicit_issue_type(Some(ExplicitIssueType::Enhancement), false, false, true, false),
     Some(ExplicitIssueType::Enhancement)
   );
-  assert_eq!(select_explicit_issue_type(None, true, true), None);
-  assert_eq!(select_explicit_issue_type(None, false, false), None);
+  assert_eq!(select_explicit_issue_type(None, false, true, true, false), Some(ExplicitIssueType::Enhancement));
+  assert_eq!(select_explicit_issue_type(None, true, false, false, true), Some(ExplicitIssueType::Bug));
+  assert_eq!(select_explicit_issue_type(Some(ExplicitIssueType::Bug), false, true, true, false), None);
+  assert_eq!(select_explicit_issue_type(Some(ExplicitIssueType::Enhancement), true, false, false, true), None);
+  assert_eq!(select_explicit_issue_type(None, true, true, true, false), None);
+  assert_eq!(select_explicit_issue_type(None, false, false, true, true), None);
+  assert_eq!(select_explicit_issue_type(None, false, false, false, false), None);
 
   // Rule admission vs explicit type bypass.
   assert!(should_emit_label(false, false, false, true));

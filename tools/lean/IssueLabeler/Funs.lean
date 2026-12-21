@@ -22,28 +22,73 @@ set_option maxRecDepth 2048
 namespace issue_labeler_domain
 
 /-- [issue_labeler_domain::classify::select_explicit_issue_type]:
-    Source: 'issue-labeler-domain/src/classify.rs', lines 283:0-296:1
+    Source: 'issue-labeler-domain/src/classify.rs', lines 285:0-306:1
     Visibility: public -/
 def classify.select_explicit_issue_type
   (api_type : Option explicit_issue_type.ExplicitIssueType)
+  (has_existing_bug : Bool) (has_existing_enhancement : Bool)
   (has_bug_signal : Bool) (has_enhancement_signal : Bool) :
   Result (Option explicit_issue_type.ExplicitIssueType)
   := do
-  match api_type with
-  | none =>
-    if has_bug_signal
+  let (api_type1, explicit_bug) ←
+    if has_existing_bug
+    then ok (api_type, true)
+    else
+      match api_type with
+      | none => ok (none, false)
+      | some eit =>
+        do
+        let b ←
+          match eit with
+          | explicit_issue_type.ExplicitIssueType.Bug => ok true
+          | explicit_issue_type.ExplicitIssueType.Enhancement => ok false
+        ok (api_type, b)
+  let explicit_enhancement ←
+    if has_existing_enhancement
+    then ok true
+    else
+      match api_type1 with
+      | none => ok false
+      | some eit =>
+        match eit with
+        | explicit_issue_type.ExplicitIssueType.Bug => ok false
+        | explicit_issue_type.ExplicitIssueType.Enhancement => ok true
+  if explicit_bug
+  then
+    if explicit_bug
     then
-      if has_enhancement_signal
+      if explicit_enhancement
       then ok none
       else ok (some explicit_issue_type.ExplicitIssueType.Bug)
     else
-      if has_enhancement_signal
+      if explicit_enhancement
       then ok (some explicit_issue_type.ExplicitIssueType.Enhancement)
       else ok none
-  | some _ => ok api_type
+  else
+    if explicit_enhancement
+    then
+      if explicit_bug
+      then
+        if explicit_enhancement
+        then ok none
+        else ok (some explicit_issue_type.ExplicitIssueType.Bug)
+      else
+        if explicit_enhancement
+        then ok (some explicit_issue_type.ExplicitIssueType.Enhancement)
+        else ok none
+    else
+      if has_bug_signal
+      then
+        if has_enhancement_signal
+        then ok none
+        else ok (some explicit_issue_type.ExplicitIssueType.Bug)
+      else
+        if has_enhancement_signal
+        then ok (some explicit_issue_type.ExplicitIssueType.Enhancement)
+        else ok none
 
 /-- [issue_labeler_domain::classify::should_emit_label]:
-    Source: 'issue-labeler-domain/src/classify.rs', lines 304:0-311:1
+    Source: 'issue-labeler-domain/src/classify.rs', lines 314:0-321:1
     Visibility: public -/
 def classify.should_emit_label
   (in_allowed_rules : Bool) (path_matched : Bool) (cue_matched : Bool)

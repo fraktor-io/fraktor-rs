@@ -7,6 +7,7 @@ use crate::explicit_issue_type::ExplicitIssueType;
 use crate::issue_input::IssueInput;
 use crate::label_rule::LabelRule;
 use crate::paths::{extract_candidate_paths, match_rules_for_paths, strip_untrusted_boilerplate};
+use crate::reconcile::eq_ignore_ascii_case_bytes;
 
 fn is_ascii_ident(byte: u8) -> bool {
   byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
@@ -275,18 +276,27 @@ fn classify_ops_and_docs_cues(lower: &str, raw: &str, labels: &mut BTreeSet<Stri
 }
 
 /// Selects the explicit issue type (`bug` or `enhancement`) with deterministic precedence:
-/// 1. An explicit GitHub Issue Type API value (`api_type`) always takes precedence over
-///    title/body cues.
-/// 2. Otherwise, emits `Bug` iff only bug signals are present, `Enhancement` iff only
-///    enhancement signals are present, and `None` when signals are absent or conflicting.
+/// 1. Explicit evidence from GitHub Issue Type API metadata (`api_type`) and existing
+///    issue-type labels (`has_existing_bug`, `has_existing_enhancement`) takes strict
+///    precedence over inferred title/body cues; conflicting explicit evidence yields `None`.
+/// 2. Otherwise, emits `Bug` iff only bug cues are present, `Enhancement` iff only
+///    enhancement cues are present, and `None` when cues are absent or conflicting.
 #[must_use]
 pub fn select_explicit_issue_type(
   api_type: Option<ExplicitIssueType>,
+  has_existing_bug: bool,
+  has_existing_enhancement: bool,
   has_bug_signal: bool,
   has_enhancement_signal: bool,
 ) -> Option<ExplicitIssueType> {
-  if let Some(kind) = api_type {
-    return Some(kind);
+  let explicit_bug = has_existing_bug || matches!(api_type, Some(ExplicitIssueType::Bug));
+  let explicit_enhancement = has_existing_enhancement || matches!(api_type, Some(ExplicitIssueType::Enhancement));
+  if explicit_bug || explicit_enhancement {
+    return match (explicit_bug, explicit_enhancement) {
+      | (true, false) => Some(ExplicitIssueType::Bug),
+      | (false, true) => Some(ExplicitIssueType::Enhancement),
+      | _ => None,
+    };
   }
   match (has_bug_signal, has_enhancement_signal) {
     | (true, false) => Some(ExplicitIssueType::Bug),
@@ -319,10 +329,29 @@ fn explicit_type_from_api(issue_type: Option<&str>) -> Option<ExplicitIssueType>
   }
 }
 
-fn detect_explicit_issue_type(input: &IssueInput, cleaned_body: &str) -> Option<ExplicitIssueType> {
+fn detect_existing_issue_types(existing_labels: &[String]) -> (bool, bool) {
+  let mut has_bug = false;
+  let mut has_enhancement = false;
+  for label in existing_labels {
+    let bytes = label.as_bytes();
+    if eq_ignore_ascii_case_bytes(bytes, b"bug") {
+      has_bug = true;
+    } else if eq_ignore_ascii_case_bytes(bytes, b"enhancement") {
+      has_enhancement = true;
+    }
+  }
+  (has_bug, has_enhancement)
+}
+
+fn detect_explicit_issue_type(
+  input: &IssueInput,
+  existing_labels: &[String],
+  cleaned_body: &str,
+) -> Option<ExplicitIssueType> {
   let api_type = explicit_type_from_api(input.issue_type.as_deref());
-  if api_type.is_some() {
-    return select_explicit_issue_type(api_type, false, false);
+  let (has_existing_bug, has_existing_enhancement) = detect_existing_issue_types(existing_labels);
+  if api_type.is_some() || has_existing_bug || has_existing_enhancement {
+    return select_explicit_issue_type(api_type, has_existing_bug, has_existing_enhancement, false, false);
   }
   let mut has_bug = false;
   let mut has_enhancement = false;
@@ -369,13 +398,14 @@ fn detect_explicit_issue_type(input: &IssueInput, cleaned_body: &str) -> Option<
     }
   }
 
-  select_explicit_issue_type(None, has_bug, has_enhancement)
+  select_explicit_issue_type(None, false, false, has_bug, has_enhancement)
 }
 
 /// Classifies an issue using shared `.github/labeler.yml` `rules`, explicit module/EN/JA cues,
-/// and explicit issue types (`bug` / `enhancement`). Never infers severity, points, or queue controls.
+/// existing issue-type labels, and explicit issue types (`bug` / `enhancement`). Never infers
+/// severity, points, or queue controls.
 #[must_use]
-pub fn classify_issue(rules: &[LabelRule], input: &IssueInput) -> Vec<String> {
+pub fn classify_issue(rules: &[LabelRule], input: &IssueInput, existing_labels: &[String]) -> Vec<String> {
   let cleaned_body = strip_untrusted_boilerplate(&input.body);
   let mut combined = String::with_capacity(input.title.len() + cleaned_body.len() + 1);
   combined.push_str(&input.title);
@@ -400,7 +430,7 @@ pub fn classify_issue(rules: &[LabelRule], input: &IssueInput) -> Vec<String> {
     }
   }
 
-  if let Some(kind) = detect_explicit_issue_type(input, &cleaned_body) {
+  if let Some(kind) = detect_explicit_issue_type(input, existing_labels, &cleaned_body) {
     if should_emit_label(false, false, false, true) {
       labels.insert(kind.as_label().to_string());
     }

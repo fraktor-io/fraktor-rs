@@ -4,7 +4,8 @@ import IssueLabeler.Spec
 
 /-! Proofs for `issue-labeler-domain` (#748):
     1. Pure classifier & reconcile decisions extracted from `classify.rs` and `reconcile.rs`:
-       - Explicit issue-type precedence (`api_type` over title/body cues; conflict -> `none`).
+       - Explicit issue-type precedence (`api_type` and existing `bug`/`enhancement` labels
+         over title/body cues; conflicting explicit evidence or ambiguous cues -> `none`).
        - Rule-allowlist admission & explicit-type bypass (`should_emit_label`).
        - Case-insensitive ASCII byte folding & slice equality (`ascii_lower_byte`,
          `eq_ignore_ascii_case_bytes`: reflexivity, symmetry, transitivity, length mismatch).
@@ -37,42 +38,100 @@ private theorem getElem_idx_eq {α : Type} (l : List α) {i j : Nat}
 
 /-! ### 1. Classifier: explicit issue-type selection & cue/rule admission -/
 
-/-- GitHub Issue Type API metadata takes strict precedence over any title/body cues. -/
+/-- GitHub Issue Type API metadata takes strict precedence over any title/body cues when
+    no existing issue-type label conflicts. -/
 theorem select_explicit_issue_type_api_precedence
     (kind : ExplicitIssueType) (hasBug hasEnh : Bool) :
-    classify.select_explicit_issue_type (some kind) hasBug hasEnh = ok (some kind) := rfl
+    classify.select_explicit_issue_type (some kind) false false hasBug hasEnh = ok (some kind) := by
+  cases kind <;> simp [classify.select_explicit_issue_type]
 
-/-- Unambiguous bug cues select `Bug` when no API issue type is set. -/
+/-- An existing `enhancement` label is treated as explicit evidence and suppresses inferred
+    `bug` cues (for example, a `fix(...)` title on an Enhancement Request). -/
+theorem select_explicit_issue_type_existing_enhancement_suppresses_inferred
+    (hasBug hasEnh : Bool) :
+    classify.select_explicit_issue_type none false true hasBug hasEnh = ok (some .Enhancement) := by
+  simp [classify.select_explicit_issue_type]
+
+/-- An existing `bug` label is treated as explicit evidence and suppresses inferred
+    `enhancement` cues. -/
+theorem select_explicit_issue_type_existing_bug_suppresses_inferred
+    (hasBug hasEnh : Bool) :
+    classify.select_explicit_issue_type none true false hasBug hasEnh = ok (some .Bug) := by
+  simp [classify.select_explicit_issue_type]
+
+/-- Conflicting explicit evidence (both existing labels, or API type disagreeing with an
+    existing issue-type label) suppresses emitting any conflicting type. -/
+theorem select_explicit_issue_type_explicit_conflict_none
+    (api : Option ExplicitIssueType) (hasBug hasEnh : Bool) :
+    classify.select_explicit_issue_type api true true hasBug hasEnh = ok none ∧
+    classify.select_explicit_issue_type (some .Bug) false true hasBug hasEnh = ok none ∧
+    classify.select_explicit_issue_type (some .Enhancement) true false hasBug hasEnh = ok none := by
+  simp [classify.select_explicit_issue_type]
+
+/-- Negative control: an issue already carrying `enhancement` never emits `Bug`. -/
+theorem select_explicit_issue_type_existing_enhancement_never_bug
+    (api : Option ExplicitIssueType) (exBug hasBug hasEnh : Bool) :
+    classify.select_explicit_issue_type api exBug true hasBug hasEnh ≠ ok (some .Bug) := by
+  cases api with
+  | none =>
+    cases exBug <;> simp [classify.select_explicit_issue_type]
+  | some k =>
+    cases k <;> cases exBug <;> simp [classify.select_explicit_issue_type]
+
+/-- Negative control: an issue already carrying `bug` never emits `Enhancement`. -/
+theorem select_explicit_issue_type_existing_bug_never_enhancement
+    (api : Option ExplicitIssueType) (exEnh hasBug hasEnh : Bool) :
+    classify.select_explicit_issue_type api true exEnh hasBug hasEnh ≠ ok (some .Enhancement) := by
+  cases api with
+  | none =>
+    cases exEnh <;> simp [classify.select_explicit_issue_type]
+  | some k =>
+    cases k <;> cases exEnh <;> simp [classify.select_explicit_issue_type]
+
+/-- Unambiguous bug cues select `Bug` when no explicit API type or existing type label is set. -/
 theorem select_explicit_issue_type_bug_only :
-    classify.select_explicit_issue_type none true false = ok (some .Bug) := rfl
+    classify.select_explicit_issue_type none false false true false = ok (some .Bug) := by
+  simp [classify.select_explicit_issue_type]
 
-/-- Unambiguous enhancement cues select `Enhancement` when no API issue type is set. -/
+/-- Unambiguous enhancement cues select `Enhancement` when no explicit API type or existing type
+    label is set. -/
 theorem select_explicit_issue_type_enhancement_only :
-    classify.select_explicit_issue_type none false true = ok (some .Enhancement) := rfl
+    classify.select_explicit_issue_type none false false false true = ok (some .Enhancement) := by
+  simp [classify.select_explicit_issue_type]
 
 /-- Conflicting or absent title/body cues emit `none` (negative control for ambiguity). -/
 theorem select_explicit_issue_type_conflict_and_absent_none :
-    classify.select_explicit_issue_type none true true = ok none ∧
-    classify.select_explicit_issue_type none false false = ok none :=
-  ⟨rfl, rfl⟩
+    classify.select_explicit_issue_type none false false true true = ok none ∧
+    classify.select_explicit_issue_type none false false false false = ok none := by
+  simp [classify.select_explicit_issue_type]
 
 /-- Exact characterization of when `select_explicit_issue_type` emits `Bug`. -/
 theorem select_explicit_issue_type_bug_iff
-    (api : Option ExplicitIssueType) (hasBug hasEnh : Bool) :
-    classify.select_explicit_issue_type api hasBug hasEnh = ok (some .Bug) ↔
-      api = some .Bug ∨ (api = none ∧ hasBug = true ∧ hasEnh = false) := by
+    (api : Option ExplicitIssueType) (exBug exEnh hasBug hasEnh : Bool) :
+    classify.select_explicit_issue_type api exBug exEnh hasBug hasEnh = ok (some .Bug) ↔
+      ((api = some .Bug ∨ exBug = true) ∧ api ≠ some .Enhancement ∧ exEnh = false) ∨
+      (api = none ∧ exBug = false ∧ exEnh = false ∧ hasBug = true ∧ hasEnh = false) := by
   cases api with
-  | none => cases hasBug <;> cases hasEnh <;> simp [classify.select_explicit_issue_type]
-  | some k => cases k <;> simp [classify.select_explicit_issue_type]
+  | none =>
+    cases exBug <;> cases exEnh <;> cases hasBug <;> cases hasEnh <;>
+      simp [classify.select_explicit_issue_type]
+  | some k =>
+    cases k <;> cases exBug <;> cases exEnh <;>
+      simp [classify.select_explicit_issue_type]
 
 /-- Exact characterization of when `select_explicit_issue_type` emits `Enhancement`. -/
 theorem select_explicit_issue_type_enhancement_iff
-    (api : Option ExplicitIssueType) (hasBug hasEnh : Bool) :
-    classify.select_explicit_issue_type api hasBug hasEnh = ok (some .Enhancement) ↔
-      api = some .Enhancement ∨ (api = none ∧ hasBug = false ∧ hasEnh = true) := by
+    (api : Option ExplicitIssueType) (exBug exEnh hasBug hasEnh : Bool) :
+    classify.select_explicit_issue_type api exBug exEnh hasBug hasEnh = ok (some .Enhancement) ↔
+      ((api = some .Enhancement ∨ exEnh = true) ∧ api ≠ some .Bug ∧ exBug = false) ∨
+      (api = none ∧ exBug = false ∧ exEnh = false ∧ hasBug = false ∧ hasEnh = true) := by
   cases api with
-  | none => cases hasBug <;> cases hasEnh <;> simp [classify.select_explicit_issue_type]
-  | some k => cases k <;> simp [classify.select_explicit_issue_type]
+  | none =>
+    cases exBug <;> cases exEnh <;> cases hasBug <;> cases hasEnh <;>
+      simp [classify.select_explicit_issue_type]
+  | some k =>
+    cases k <;> cases exBug <;> cases exEnh <;>
+      simp [classify.select_explicit_issue_type]
 
 /-- Exact admission condition for `should_emit_label`: explicit issue types are emitted
     directly, while rule-governed labels require membership in `.github/labeler.yml` plus
@@ -109,20 +168,20 @@ theorem ascii_lower_byte_spec (byte : U8) :
     rw [WP.spec_ok]
     unfold Spec.lowerAsciiNat
     have hnot : ¬ (65 ≤ byte.val ∧ byte.val ≤ 90) := by scalar_tac
-    rw [if_neg hnot]
+    rw [ite_eq_right hnot]
   · rename_i hnlt
     split
     · rename_i hle
       step as ⟨res, hres⟩
       unfold Spec.lowerAsciiNat
       have hcond : 65 ≤ byte.val ∧ byte.val ≤ 90 := by scalar_tac
-      rw [if_pos hcond]
+      rw [ite_eq_left hcond]
       scalar_tac
     · rename_i hnle
       rw [WP.spec_ok]
       unfold Spec.lowerAsciiNat
       have hnot : ¬ (65 ≤ byte.val ∧ byte.val ≤ 90) := by scalar_tac
-      rw [if_neg hnot]
+      rw [ite_eq_right hnot]
 
 /-- Folding an ASCII byte to lowercase is idempotent. -/
 theorem ascii_lower_byte_idempotent (byte : U8) :
@@ -139,7 +198,7 @@ theorem ascii_lower_byte_idempotent (byte : U8) :
   refine WP.spec_mono (ascii_lower_byte_spec r) ?_
   intro r2 hr2
   unfold Spec.lowerAsciiNat at hr2
-  rw [if_neg hnot] at hr2
+  rw [ite_eq_right hnot] at hr2
   exact UScalar.eq_of_val_eq hr2
 
 /-- Loop invariant for `eq_ignore_ascii_case_bytes_loop`. -/
@@ -155,9 +214,8 @@ theorem eq_ignore_ascii_case_bytes_loop_spec
   | zero =>
     intro i allMatch hn
     rw [reconcile.eq_ignore_ascii_case_bytes_loop]
-    dsimp only
     have hnot : ¬ (i < Slice.len left) := by scalar_tac
-    rw [if_neg hnot, WP.spec_ok]
+    simp only [hnot, ↓reduceIte, WP.spec_ok]
     constructor
     · intro h
       exact ⟨h, fun j hj hlt => by scalar_tac⟩
@@ -166,16 +224,15 @@ theorem eq_ignore_ascii_case_bytes_loop_spec
   | succ k ih =>
     intro i allMatch hn
     rw [reconcile.eq_ignore_ascii_case_bytes_loop]
-    dsimp only
     have hlt : i < Slice.len left := by scalar_tac
-    rw [if_pos hlt]
+    simp only [hlt, ↓reduceIte]
     step as ⟨x, hx⟩
     step with ascii_lower_byte_spec x as ⟨lx, hlx⟩
     step as ⟨y, hy⟩
     step with ascii_lower_byte_spec y as ⟨ly, hly⟩
     by_cases heq : lx = ly
-    · have hb : (lx != ly) = false := by simp [heq]
-      simp only [hb, Bool.false_eq_true, ↓reduceIte]
+    · have hnb : ¬ ((lx != ly) = true) := by simp [heq]
+      rw [ite_eq_right hnb, bind_ok]
       step as ⟨i1, hi1⟩
       refine WP.spec_mono (ih i1 allMatch (by scalar_tac)) ?_
       intro r hr
@@ -193,7 +250,7 @@ theorem eq_ignore_ascii_case_bytes_loop_spec
       · rintro ⟨hprev, hall⟩
         exact ⟨hprev, fun j hji hjl => hall j (by scalar_tac) hjl⟩
     · have hb : (lx != ly) = true := by simp [heq]
-      rw [if_pos hb]
+      rw [ite_eq_left hb, bind_ok]
       step as ⟨i1, hi1⟩
       refine WP.spec_mono (ih i1 false (by scalar_tac)) ?_
       intro r hr
@@ -203,7 +260,7 @@ theorem eq_ignore_ascii_case_bytes_loop_spec
       apply heq
       apply UScalar.eq_of_val_eq
       rw [hlx, hly, hx, hy]
-      exact hall i.val (le_refl _) (by scalar_tac)
+      exact hall i.val (Nat.le_refl i.val) (by scalar_tac)
 
 /-- Total specification of `eq_ignore_ascii_case_bytes`: succeeds without panic and returns
     `true` iff both byte slices have identical ASCII-lowercased byte lists. -/
@@ -274,8 +331,7 @@ theorem eq_ignore_ascii_case_bytes_trans (a b c : Slice U8) :
   refine WP.spec_mono (eq_ignore_ascii_case_bytes_spec a b) ?_
   intro rab hrab
   refine WP.spec_mono (eq_ignore_ascii_case_bytes_spec b c) ?_
-  intro rbc hrbc
-  intro hab hbc
+  intro rbc hrbc hab hbc
   refine WP.spec_mono (eq_ignore_ascii_case_bytes_spec a c) ?_
   intro rac hrac
   exact hrac.mpr ((hrab.mp hab).trans (hrbc.mp hbc))
@@ -291,7 +347,7 @@ theorem eq_ignore_ascii_case_bytes_length_mismatch
     apply hne
     have hv := congrArg UScalar.val h
     simpa using hv
-  rw [if_neg hne_usize]
+  rw [ite_eq_right hne_usize]
 
 /-- A computed label is added iff it is not already present (case-insensitively). -/
 theorem should_add_missing_label_iff (alreadyPresentCi : Bool) :
@@ -326,7 +382,7 @@ theorem next_glob_token_at_end (pattern : Slice U8) (idx : Usize)
   unfold glob.next_glob_token
   dsimp only
   have h : idx >= Slice.len pattern := by scalar_tac
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 /-- `**/` takes strict precedence over `**` and `*`, advancing by 3 bytes. -/
 theorem next_glob_token_double_star_slash
@@ -340,25 +396,25 @@ theorem next_glob_token_double_star_slash
   unfold glob.next_glob_token
   dsimp only
   have hnotge : ¬ (idx >= Slice.len pattern) := by scalar_tac
-  rw [if_neg hnotge]
+  rw [ite_eq_right hnotge]
   step as ⟨b0, hb0⟩
   have hb0_eq : b0 = 42#u8 := hb0.trans h0
-  rw [if_pos hb0_eq]
+  rw [ite_eq_left hb0_eq]
   step as ⟨rem, hrem_val⟩
   have hrem2 : rem >= 2#usize := by scalar_tac
-  rw [if_pos hrem2]
+  rw [ite_eq_left hrem2]
   step as ⟨i1, hi1⟩
   step as ⟨b1, hb1⟩
   have hb1_eq : b1 = 42#u8 :=
     hb1.trans ((getElem_idx_eq pattern.val _ _ (by scalar_tac)).trans h1)
-  rw [if_pos hb1_eq]
+  rw [ite_eq_left hb1_eq]
   have hrem3 : rem >= 3#usize := by scalar_tac
-  rw [if_pos hrem3]
+  rw [ite_eq_left hrem3]
   step as ⟨i2, hi2⟩
   step as ⟨b2, hb2⟩
   have hb2_eq : b2 = 47#u8 :=
     hb2.trans ((getElem_idx_eq pattern.val _ _ (by scalar_tac)).trans h2)
-  rw [if_pos hb2_eq]
+  rw [ite_eq_left hb2_eq]
   step as ⟨i3, hi3⟩
   exact ⟨i3, rfl, by scalar_tac⟩
 
@@ -373,20 +429,20 @@ theorem next_glob_token_double_star_at_end
   unfold glob.next_glob_token
   dsimp only
   have hnotge : ¬ (idx >= Slice.len pattern) := by scalar_tac
-  rw [if_neg hnotge]
+  rw [ite_eq_right hnotge]
   step as ⟨b0, hb0⟩
   have hb0_eq : b0 = 42#u8 := hb0.trans h0
-  rw [if_pos hb0_eq]
+  rw [ite_eq_left hb0_eq]
   step as ⟨rem, hrem_val⟩
   have hrem2 : rem >= 2#usize := by scalar_tac
-  rw [if_pos hrem2]
+  rw [ite_eq_left hrem2]
   step as ⟨i1, hi1⟩
   step as ⟨b1, hb1⟩
   have hb1_eq : b1 = 42#u8 :=
     hb1.trans ((getElem_idx_eq pattern.val _ _ (by scalar_tac)).trans h1)
-  rw [if_pos hb1_eq]
+  rw [ite_eq_left hb1_eq]
   have hnotrem3 : ¬ (rem >= 3#usize) := by scalar_tac
-  rw [if_neg hnotrem3]
+  rw [ite_eq_right hnotrem3]
   step as ⟨i2, hi2⟩
   exact ⟨i2, rfl, by scalar_tac⟩
 
@@ -401,20 +457,20 @@ theorem next_glob_token_star_before_other
   unfold glob.next_glob_token
   dsimp only
   have hnotge : ¬ (idx >= Slice.len pattern) := by scalar_tac
-  rw [if_neg hnotge]
+  rw [ite_eq_right hnotge]
   step as ⟨b0, hb0⟩
   have hb0_eq : b0 = 42#u8 := hb0.trans h0
-  rw [if_pos hb0_eq]
+  rw [ite_eq_left hb0_eq]
   step as ⟨rem, hrem_val⟩
   have hrem2 : rem >= 2#usize := by scalar_tac
-  rw [if_pos hrem2]
+  rw [ite_eq_left hrem2]
   step as ⟨i1, hi1⟩
   step as ⟨b1, hb1⟩
   have hb1_ne : b1 ≠ 42#u8 := by
     intro hEq
     apply h1
     exact ((getElem_idx_eq pattern.val _ _ (by scalar_tac)).symm.trans (hb1.symm.trans hEq))
-  rw [if_neg hb1_ne, WP.spec_ok]
+  rw [ite_eq_right hb1_ne, WP.spec_ok]
   exact ⟨i1, rfl, by scalar_tac⟩
 
 /-- Any non-`*` byte emits `Literal b` and advances by 1 byte. -/
@@ -428,12 +484,12 @@ theorem next_glob_token_literal
   unfold glob.next_glob_token
   dsimp only
   have hnotge : ¬ (idx >= Slice.len pattern) := by scalar_tac
-  rw [if_neg hnotge]
+  rw [ite_eq_right hnotge]
   step as ⟨b0, hb0⟩
   have hb0_ne : b0 ≠ 42#u8 := by
     intro hEq
     exact h0 (hb0.symm.trans hEq)
-  rw [if_neg hb0_ne]
+  rw [ite_eq_right hb0_ne]
   step as ⟨i1, hi1⟩
   exact ⟨i1, by rw [hb0], by scalar_tac⟩
 
@@ -486,7 +542,7 @@ theorem step_double_star_slash_rejects_non_slash
   cases seen with
   | false =>
     cases dp_j with
-    | false => rfl
+    | false => simp [glob.step_double_star_slash]
     | true => simp [glob.step_double_star_slash, hne]
   | true =>
     cases dp_j <;> simp [glob.step_double_star_slash, hne]

@@ -112,6 +112,20 @@ fn single_issue_edit_repeated_events_and_recheck_before_write() {
   client.push_live(make_issue(12, "ci(labeler): fix", "", &["ci"]));
   assert_eq!(sync_single_issue(&mut client, &rules, 12).unwrap(), Vec::<String>::new());
   assert!(client.writes.is_empty());
+
+  // Existing `enhancement` label suppresses inferred `bug` from a `fix(...)` title.
+  client.live.clear();
+  client.push_live(make_issue(13, "fix(xtask): harden checker against theoretical edge cases", "", &["enhancement"]));
+  assert_eq!(sync_single_issue(&mut client, &rules, 13).unwrap(), vec!["ci"]);
+  assert_eq!(client.writes, vec![(13, vec!["ci".to_string()])]);
+
+  // Concurrent triage adding `enhancement` before recheck suppresses `bug`.
+  client.live.clear();
+  client.writes.clear();
+  client.push_live(make_issue(14, "fix(xtask): harden checker against theoretical edge cases", "", &[]));
+  client.push_live(make_issue(14, "fix(xtask): harden checker against theoretical edge cases", "", &["enhancement"]));
+  assert_eq!(sync_single_issue(&mut client, &rules, 14).unwrap(), vec!["ci"]);
+  assert_eq!(client.writes, vec![(14, vec!["ci".to_string()])]);
 }
 
 #[test]

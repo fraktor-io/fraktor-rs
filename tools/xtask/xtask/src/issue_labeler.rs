@@ -24,6 +24,8 @@ struct StdinIssue {
   body: String,
   #[serde(default)]
   issue_type: Option<String>,
+  #[serde(default)]
+  existing_labels: Vec<String>,
 }
 
 /// Parses `.github/labeler.yml` (JSON subset of YAML with `#` line comments) into `LabelRule`s.
@@ -238,8 +240,11 @@ fn run_classify(args: &[String]) -> Result<(), String> {
   let mut buf = String::new();
   io::stdin().read_to_string(&mut buf).map_err(|e| format!("failed to read stdin: {e}"))?;
   let parsed: StdinIssue = serde_json::from_str(&buf).map_err(|e| format!("invalid input JSON: {e}"))?;
-  let labels =
-    classify_issue(&rules, &IssueInput { title: parsed.title, body: parsed.body, issue_type: parsed.issue_type });
+  let labels = classify_issue(
+    &rules,
+    &IssueInput { title: parsed.title, body: parsed.body, issue_type: parsed.issue_type },
+    &parsed.existing_labels,
+  );
   let out = serde_json::to_string(&labels).map_err(|e| format!("failed to encode output JSON: {e}"))?;
   println!("{out}");
   Ok(())

@@ -89,7 +89,7 @@ pub fn plan_issue_write(rules: &[LabelRule], snapshot: &IssueSnapshot) -> Vec<St
   if decide_issue_write(snapshot.is_open, snapshot.is_pull_request, true) != WriteDecision::AddLabels {
     return Vec::new();
   }
-  let computed = classify_issue(rules, &snapshot.input);
+  let computed = classify_issue(rules, &snapshot.input, &snapshot.existing_labels);
   let missing = missing_labels(&computed, &snapshot.existing_labels);
   if decide_issue_write(snapshot.is_open, snapshot.is_pull_request, !missing.is_empty()) == WriteDecision::AddLabels {
     missing
