@@ -38,8 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -85,10 +84,19 @@ jobs:
             esac
           done <<< "$changed"
 
+      - name: Create GitHub App token for release PR
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Push release branch and open pull request
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           TARGET_VERSION: ${{ inputs.version }}
           OPEN_DRAFT: ${{ inputs.draft }}
         run: |
@@ -116,7 +124,8 @@ jobs:
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "chore(release): bump workspace version to v${TARGET_VERSION}"
 
-          git -c credential.helper= push --force-with-lease "$remote" "HEAD:refs/heads/${branch}"
+          remote_sha=$(git -c credential.helper= ls-remote --heads "$remote" "refs/heads/${branch}" | awk '{ print $1 }')
+          git -c credential.helper= push "--force-with-lease=refs/heads/${branch}:${remote_sha}" "$remote" "HEAD:refs/heads/${branch}"
 
           title="chore(release): bump workspace version to v${TARGET_VERSION}"
           mode_label="Ready"
@@ -199,6 +208,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
 
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git rev-list --parents -n 1 "$CANDIDATE_SHA" | awk '{ print NF - 1 }' > "$work/parents.txt"
           git show "${CANDIDATE_SHA}^1:Cargo.toml" > "$work/parent-Cargo.toml" 2>/dev/null || rm -f "$work/parent-Cargo.toml"
           git show "${CANDIDATE_SHA}:Cargo.toml" > "$work/current-Cargo.toml" 2>/dev/null || rm -f "$work/current-Cargo.toml"

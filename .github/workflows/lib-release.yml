@@ -125,7 +125,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
 
-          git fetch --no-tags origin main
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git rev-list --parents -n 1 "$RELEASE_SHA" | awk '{ print NF - 1 }' > "$work/parents.txt"
           git show "${RELEASE_SHA}^1:Cargo.toml" > "$work/parent-Cargo.toml" 2>/dev/null || rm -f "$work/parent-Cargo.toml"
           git show "${RELEASE_SHA}:Cargo.toml" > "$work/current-Cargo.toml" 2>/dev/null || rm -f "$work/current-Cargo.toml"
@@ -290,7 +290,7 @@ jobs:
           echo "$bin_dir" >> "$GITHUB_PATH"
           "$bin_dir/cargo-semver-checks" --version
 
-      - name: Run cargo-semver-checks (--default-features and --no-default-features)
+      - name: Run cargo-semver-checks (--default-features and --only-explicit-features)
         shell: bash
         env:
           CURRENT_TAG: ${{ needs.package.outputs.tag }}
@@ -307,7 +307,7 @@ jobs:
 
           {
             printf "## SemVer checks (non-blocking 0.x vs \`%s\`)\n\n" "$prev_tag"
-            printf "| Crate | \`--default-features\` | \`--no-default-features\` |\n"
+            printf "| Crate | \`--default-features\` | \`--only-explicit-features\` |\n"
             printf "|---|---|---|\n"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -318,7 +318,7 @@ jobs:
               default_status="warn"
             fi
             no_default_status="pass"
-            if ! cargo semver-checks check-release --baseline-rev "$prev_tag" --package "$crate" --no-default-features; then
+            if ! cargo semver-checks check-release --baseline-rev "$prev_tag" --package "$crate" --only-explicit-features; then
               no_default_status="warn"
             fi
             printf "| \`%s\` | %s | %s |\n" "$crate" "$default_status" "$no_default_status" >> "$GITHUB_STEP_SUMMARY"

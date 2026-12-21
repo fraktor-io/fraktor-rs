@@ -944,9 +944,15 @@ jobs:
         self.assertTrue(semver_job, "lib-release.yml missing semver-checks job")
         self.assertIn("continue-on-error: true", semver_job)
         self.assertIn("--default-features", semver_job)
-        self.assertIn("--no-default-features", semver_job)
+        self.assertIn("--only-explicit-features", semver_job)
+        self.assertNotIn("--no-default-features", semver_job)
         self.assertIn("sha256sum --check --strict", semver_job)
         self.assertIn("package", _parse_job_needs(semver_job))
+
+        self.assertIn("actions/create-github-app-token@", bump_text)
+        self.assertIn("git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main", bump_text)
+        self.assertIn("git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main", release_text)
+        self.assertIn('--force-with-lease=refs/heads/${branch}:${remote_sha}', bump_text)
 
         docs_job = jobs.get("docs-deploy", "")
         self.assertTrue(docs_job, "lib-release.yml missing docs-deploy job")
