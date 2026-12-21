@@ -12,9 +12,12 @@ use fraktor_actor_kernel::kernel::bytes::{byte_iterator::ByteOrder, byte_string:
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   framing::{LengthFieldFramingStage, SimpleFramingProtocolEncoderStage},
-  graph_ops::{Balance, Broadcast, GraphDsl, GraphStage, Inlet, Merge, Outlet, TypedFlow},
+  graph_ops::{
+    junction::{Balance, Broadcast, Merge},
+    GraphDsl, GraphStage, TypedFlow,
+  },
   operators::MapStage,
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 
