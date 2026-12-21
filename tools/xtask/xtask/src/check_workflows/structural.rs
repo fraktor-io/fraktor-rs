@@ -11,6 +11,37 @@ fn has_step_run(job: &Value, needle: &str) -> bool {
     .is_some_and(|steps| steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle))))
 }
 
+fn check_tests_shard_steps(steps: &[Value]) -> bool {
+  let inventory_arg = "\"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json\"";
+  let download_idx = steps.iter().position(|step| {
+    step.get("if").is_none()
+      && step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@"))
+      && step["with"]["pattern"] == "check-tests-shard-*"
+      && step["with"]["path"] == "${{ runner.temp }}/check-tests-shards"
+  });
+  let expected_inventory = format!(
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --verify-record \
+     {inventory_arg}"
+  );
+  let inventory_idx = steps.iter().position(|step| {
+    step["id"].as_str() == Some("Inventory")
+      && step.get("if").is_none()
+      && step["run"].as_str() == Some(expected_inventory.as_str())
+  });
+  let expected_nextest = format!(
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory \
+     {inventory_arg} \"$RUNNER_TEMP/mbt-test-lists/workspace.json\" \
+     \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json\" \
+     \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json\""
+  );
+  let nextest_idx = steps.iter().position(|step| {
+    step["id"].as_str() == Some("Nextest")
+      && step.get("if").is_none()
+      && step["run"].as_str() == Some(expected_nextest.as_str())
+  });
+  matches!((download_idx, inventory_idx, nextest_idx), (Some(d), Some(i), Some(n)) if d < i && i < n)
+}
+
 pub(super) fn check_tests_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   let ids: BTreeSet<&str> = steps.iter().filter_map(|s| s["id"].as_str()).collect();
@@ -18,8 +49,6 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
   let no_hidden_continue = steps.iter().all(|step| {
     step.get("continue-on-error").is_none() || step["name"].as_str() == Some("Report candidate MBT replay selection")
   });
-  let downloads_shards =
-    steps.iter().any(|step| step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@")));
   let loom_ok = steps.iter().any(|step| {
     step["name"].as_str() == Some("kernel loom tests (#1915)")
       && step["run"]
@@ -56,8 +85,7 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && all_required_ids
     && no_hidden_continue
-    && downloads_shards
-    && has_step_run(job, "check-run --merge-shards")
+    && check_tests_shard_steps(steps)
     && has_step_run(job, "elapsed * 2 > limit")
     && has_step_run(job, "git rev-list --first-parent")
     && steps.last().is_some_and(|s| {
@@ -341,16 +369,55 @@ pub(super) fn check_lints_structural(job: &Value) -> bool {
 }
 
 pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  let no_continue = steps.iter().all(|s| s.get("continue-on-error").is_none());
+  let partition_idx = steps.iter().position(|s| {
+    s.get("if").is_none()
+      && s["run"].as_str()
+        == Some(
+          "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --partition \"${{ \
+           matrix.shard }}/2\" --shard-report \"$RUNNER_TEMP/shard-${{ matrix.shard }}.json\"",
+        )
+  });
+  let inventory_idx = steps.iter().position(|s| {
+    s["if"].as_str() == Some("${{ matrix.shard == 1 }}")
+      && s["run"].as_str()
+        == Some(
+          "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --write-record \
+           \"$RUNNER_TEMP/cargo-inventory.json\"",
+        )
+  });
+  let upload_shard1_idx = steps.iter().position(|s| {
+    s["if"].as_str() == Some("${{ matrix.shard == 1 }}")
+      && s["uses"].as_str().is_some_and(|u| u.starts_with("actions/upload-artifact@"))
+      && s["with"]["name"] == "check-tests-shard-1"
+      && s["with"]["if-no-files-found"] == "error"
+      && s["with"]["path"].as_str().is_some_and(|p| {
+        let lines: BTreeSet<&str> = p.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        lines.len() == 2
+          && lines.contains("${{ runner.temp }}/shard-1.json")
+          && lines.contains("${{ runner.temp }}/cargo-inventory.json")
+      })
+  });
+  let upload_shard2_idx = steps.iter().position(|s| {
+    s["if"].as_str() == Some("${{ matrix.shard == 2 }}")
+      && s["uses"].as_str().is_some_and(|u| u.starts_with("actions/upload-artifact@"))
+      && s["with"]["name"] == "check-tests-shard-2"
+      && s["with"]["if-no-files-found"] == "error"
+      && s["with"]["path"].as_str().is_some_and(|p| p.trim() == "${{ runner.temp }}/shard-2.json")
+  });
+  let steps_ordered = matches!(
+    (partition_idx, inventory_idx, upload_shard1_idx, upload_shard2_idx),
+    (Some(p), Some(i), Some(u1), Some(u2)) if p < i && i < u1 && p < u2
+  );
   job["needs"] == "pr-ci-jobs"
     && job["if"] == SELECT
     && job["permissions"] == json!({"contents":"read"})
     && job["continue-on-error"].is_null()
     && job["strategy"]["fail-fast"] == false
     && job["strategy"]["matrix"]["shard"] == json!([1, 2])
-    && has_step_run(job, "check-run --partition")
-    && job["steps"].as_array().is_some_and(|steps| {
-      steps.iter().any(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/upload-artifact@")))
-    })
+    && no_continue
+    && steps_ordered
 }
 
 pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {

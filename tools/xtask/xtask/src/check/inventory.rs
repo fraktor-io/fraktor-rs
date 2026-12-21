@@ -21,6 +21,7 @@ use std::{
 type Tests = BTreeMap<TestIdentity<String>, Presence>;
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Record {
   job: String,
   step: String,
@@ -165,8 +166,15 @@ fn compare(record: &Record, list: &Value) -> Result<()> {
   Ok(())
 }
 
-fn report(record: &Record, text: &str) -> Result<()> {
-  let tests = baseline(record)?;
+fn read_verified_record(path: &Path) -> Result<(Record, Tests)> {
+  let raw = fs::read_to_string(path)?;
+  let value = unique::parse(&raw)?;
+  let record: Record = serde_json::from_value(value)?;
+  let tests = baseline(&record)?;
+  Ok((record, tests))
+}
+
+fn selected_and_ignored_names(tests: Tests) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
   let mut expected = BTreeSet::new();
   let mut ignored = BTreeSet::new();
   for (id, presence) in tests {
@@ -180,6 +188,12 @@ fn report(record: &Record, text: &str) -> Result<()> {
       ignored.insert(name);
     }
   }
+  Ok((expected, ignored))
+}
+
+fn report(record: &Record, text: &str) -> Result<()> {
+  let tests = baseline(record)?;
+  let (mut expected, mut ignored) = selected_and_ignored_names(tests)?;
   let mut started = BTreeSet::new();
   // Nextest can emit several partial suite summaries per binary. Only terminal
   // per-test events establish coverage. Ignored cases may have only a start.
@@ -229,14 +243,33 @@ fn write_record(dest: &Path, record: &Record) -> Result<()> {
   Ok(())
 }
 
-pub(super) fn live(path: Option<&Path>) -> Result<()> {
-  if path.is_some_and(Path::exists) {
-    return Err("evidence path already exists".into());
-  }
+fn collect_and_compare() -> Result<Record> {
   let record = collect()?;
   let list =
     output(Command::new("cargo").args(["nextest", "list", "--locked", "--workspace", "--message-format", "json"]))?;
   compare(&record, &unique::parse(&list)?)?;
+  Ok(record)
+}
+
+pub(super) fn write_live_record(dest: &Path) -> Result<()> {
+  if dest.exists() {
+    return Err("evidence path already exists".into());
+  }
+  let record = collect_and_compare()?;
+  write_record(dest, &record)
+}
+
+pub(super) fn verify_record(path: &Path) -> Result<()> {
+  let (_record, tests) = read_verified_record(path)?;
+  let _ = selected_and_ignored_names(tests)?;
+  Ok(())
+}
+
+pub(super) fn live(path: Option<&Path>) -> Result<()> {
+  if path.is_some_and(Path::exists) {
+    return Err("evidence path already exists".into());
+  }
+  let record = collect_and_compare()?;
   if let Some(dest) = path {
     if CheckPlan::lane(Obligation::Nextest) != LaneAssignment::Tests {
       return Err("wrong lane".into());
@@ -260,6 +293,7 @@ pub(super) fn live(path: Option<&Path>) -> Result<()> {
   Ok(())
 }
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ShardReport {
   shard:   u32,
   total:   u32,
@@ -391,8 +425,10 @@ pub(super) fn run_shard(part: &str, report_path: &Path) -> Result<()> {
 }
 
 /// Verifies that all workspace nextest shards succeeded and their merged passed tests cover
-/// every selected test in the Cargo workspace inventory, then writes the MBT selection record (#2070).
-pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path]) -> Result<()> {
+/// every selected test in the Cargo workspace inventory, then writes the MBT selection record
+/// (#2070, #2146). When `inventory_path` is provided, reuses the verified inventory record from
+/// shard 1 instead of rebuilding the workspace.
+pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path], inventory_path: Option<&Path>) -> Result<()> {
   if dest.exists() {
     return Err("evidence path already exists".into());
   }
@@ -402,23 +438,26 @@ pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path]) -> Result<()> {
   if shard_paths.len() != 2 {
     return Err("expected exactly 2 shard reports".into());
   }
-  let record = collect()?;
-  let list =
-    output(Command::new("cargo").args(["nextest", "list", "--locked", "--workspace", "--message-format", "json"]))?;
-  compare(&record, &unique::parse(&list)?)?;
-  let tests = baseline(&record)?;
-  let mut expected: BTreeSet<String> = tests
-    .into_iter()
-    .filter_map(|(id, p)| (p == Presence::Selected).then(|| format!("{}::{}${}", id.package, id.target, id.name)))
-    .collect();
+  let (record, tests) = match inventory_path {
+    | Some(path) => read_verified_record(path)?,
+    | None => {
+      let record = collect_and_compare()?;
+      let tests = baseline(&record)?;
+      (record, tests)
+    },
+  };
+  let (mut expected, _ignored) = selected_and_ignored_names(tests)?;
   let mut seen_shards = BTreeSet::new();
   for path in shard_paths {
-    let report: ShardReport = serde_json::from_slice(&fs::read(path)?)?;
+    let raw = fs::read_to_string(path)?;
+    let report: ShardReport = serde_json::from_value(unique::parse(&raw)?)?;
     if report.total != 2 || report.shard == 0 || report.shard > 2 || !seen_shards.insert(report.shard) {
       return Err(format!("invalid or duplicate shard report {}", path.display()).into());
     }
     for name in report.passed {
-      expected.remove(&name);
+      if !expected.remove(&name) {
+        return Err(format!("unexpected or duplicate passed test {name}").into());
+      }
     }
   }
   let s1 = if seen_shards.contains(&1) { JobOutcome::Success } else { JobOutcome::Skipped };
@@ -592,5 +631,153 @@ mod tests {
     assert!(!merge_group_needs_feature_tests(1, "selected", "fraktor-config-domain"));
     assert!(!merge_group_needs_feature_tests(2, "full", ""));
     assert!(!merge_group_needs_feature_tests(2, "selected", "fraktor-actor"));
+  }
+
+  fn sample_record() -> Record {
+    Record {
+      job:      "check".into(),
+      step:     "cargo test".into(),
+      command:  vec!["cargo".into(), "test".into(), "--locked".into(), "--workspace".into()],
+      error:    Value::Null,
+      binaries: vec![Binary {
+        package:  "demo".into(),
+        manifest: "crates/demo/Cargo.toml".into(),
+        target:   "demo".into(),
+        kinds:    ["lib".into()],
+        listed:   true,
+        mode:     "normal".into(),
+        compiled: vec!["t1".into(), "t2".into(), "t3".into(), "ign".into()],
+        ignored:  vec!["ign".into()],
+        selected: vec!["t1".into(), "t2".into(), "t3".into()],
+      }],
+    }
+  }
+
+  fn write_shard(path: &Path, shard: u32, total: u32, passed: &[&str], ignored: &[&str]) {
+    let report = ShardReport {
+      shard,
+      total,
+      passed: passed.iter().map(|s| (*s).to_owned()).collect(),
+      ignored: ignored.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    fs::write(path, serde_json::to_vec(&report).unwrap()).unwrap();
+  }
+
+  fn mutate_record(valid: &Record, patch: impl FnOnce(&mut Value)) -> Value {
+    let mut v = serde_json::to_value(valid).unwrap();
+    patch(&mut v);
+    v
+  }
+
+  #[test]
+  fn verify_record_accepts_valid_record_and_rejects_invalid_variants() {
+    let dir = tempdir().unwrap();
+    let valid_path = dir.path().join("valid.json");
+    let valid = sample_record();
+    write_record(&valid_path, &valid).unwrap();
+    verify_record(&valid_path).unwrap();
+
+    assert!(verify_record(&dir.path().join("missing.json")).is_err());
+
+    let dup_key = dir.path().join("dup_key.json");
+    let raw = fs::read_to_string(&valid_path).unwrap();
+    fs::write(&dup_key, raw.replacen("\"job\":\"check\"", "\"job\":\"check\",\"job\":\"check\"", 1)).unwrap();
+    assert!(verify_record(&dup_key).unwrap_err().to_string().contains("duplicate key"));
+
+    let unknown_field = dir.path().join("unknown_field.json");
+    let with_extra = mutate_record(&valid, |v| v["extra"] = json!(true));
+    fs::write(&unknown_field, with_extra.to_string()).unwrap();
+    assert!(verify_record(&unknown_field).unwrap_err().to_string().contains("unknown field"));
+
+    let ambiguous = {
+      let mut r = sample_record();
+      r.binaries.push(Binary {
+        package:  "demo".into(),
+        manifest: "crates/demo/Cargo.toml".into(),
+        target:   "demo".into(),
+        kinds:    ["bin".into()],
+        listed:   true,
+        mode:     "normal".into(),
+        compiled: vec!["t1".into()],
+        ignored:  vec![],
+        selected: vec!["t1".into()],
+      });
+      serde_json::to_value(&r).unwrap()
+    };
+    let cases = [
+      ("bad_job", mutate_record(&valid, |v| v["job"] = json!("other")), "wrong Cargo evidence"),
+      ("bad_step", mutate_record(&valid, |v| v["step"] = json!("other")), "wrong Cargo evidence"),
+      ("bad_cmd", mutate_record(&valid, |v| v["command"] = json!(["cargo", "test"])), "wrong Cargo evidence"),
+      ("non_null_err", mutate_record(&valid, |v| v["error"] = json!("failed")), "wrong Cargo evidence"),
+      ("empty_binaries", mutate_record(&valid, |v| v["binaries"] = json!([])), "empty selection"),
+      (
+        "only_ignored",
+        mutate_record(&valid, |v| {
+          v["binaries"][0]["compiled"] = json!(["ign"]);
+          v["binaries"][0]["selected"] = json!([]);
+        }),
+        "empty selection",
+      ),
+      ("ambiguous_identity", ambiguous, "ambiguous report identity"),
+    ];
+    for (name, val, expected_err) in cases {
+      let p = dir.path().join(format!("{name}.json"));
+      fs::write(&p, val.to_string()).unwrap();
+      let err = verify_record(&p).unwrap_err().to_string();
+      assert!(err.contains(expected_err), "{name}: expected `{expected_err}`, got `{err}`");
+    }
+  }
+
+  #[test]
+  fn merge_shards_with_inventory_round_trips_and_fails_closed() {
+    let dir = tempdir().unwrap();
+    let inv = dir.path().join("cargo-inventory.json");
+    write_record(&inv, &sample_record()).unwrap();
+
+    let s1 = dir.path().join("shard-1.json");
+    let s2 = dir.path().join("shard-2.json");
+    write_shard(&s1, 1, 2, &["demo::demo$t1", "demo::demo$t2"], &["demo::demo$ign"]);
+    write_shard(&s2, 2, 2, &["demo::demo$t3"], &[]);
+
+    let dest = dir.path().join("workspace.json");
+    merge_shards(&dest, &[&s1, &s2], Some(&inv)).unwrap();
+    assert_eq!(
+      serde_json::from_slice::<Value>(&fs::read(&dest).unwrap()).unwrap(),
+      serde_json::from_slice::<Value>(&fs::read(&inv).unwrap()).unwrap(),
+    );
+
+    let err = merge_shards(&dest, &[&s1, &s2], Some(&inv)).unwrap_err().to_string();
+    assert!(err.contains("evidence path already exists"), "got: {err}");
+    assert!(
+      merge_shards(&dir.path().join("missing-inv.json"), &[&s1, &s2], Some(&dir.path().join("nope.json"))).is_err()
+    );
+
+    let incomplete = dir.path().join("incomplete-s2.json");
+    write_shard(&incomplete, 2, 2, &[], &[]);
+    let bad_total = dir.path().join("bad-total.json");
+    write_shard(&bad_total, 2, 3, &["demo::demo$t3"], &[]);
+    let overlap = dir.path().join("overlap-s2.json");
+    write_shard(&overlap, 2, 2, &["demo::demo$t2", "demo::demo$t3"], &[]);
+    let extra = dir.path().join("extra-s2.json");
+    write_shard(&extra, 2, 2, &["demo::demo$t3", "demo::demo$ghost"], &[]);
+    let ignored_pass = dir.path().join("ignored-pass.json");
+    write_shard(&ignored_pass, 2, 2, &["demo::demo$t3", "demo::demo$ign"], &[]);
+
+    for (idx, (second, expected_err)) in [
+      (&incomplete, "incomplete shard merge: 1 missing passes"),
+      (&s1, "invalid or duplicate shard report"),
+      (&bad_total, "invalid or duplicate shard report"),
+      (&overlap, "unexpected or duplicate passed test demo::demo$t2"),
+      (&extra, "unexpected or duplicate passed test demo::demo$ghost"),
+      (&ignored_pass, "unexpected or duplicate passed test demo::demo$ign"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+      let out = dir.path().join(format!("out-{idx}.json"));
+      let err = merge_shards(&out, &[&s1, second], Some(&inv)).unwrap_err().to_string();
+      assert!(err.contains(expected_err), "case {idx}: expected `{expected_err}`, got `{err}`");
+      assert!(!out.exists(), "case {idx}: failed merge must not write destination");
+    }
   }
 }

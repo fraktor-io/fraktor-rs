@@ -239,3 +239,164 @@ fn workflow_adapters_propagate_failures_and_stage_only_the_archive() {
   assert!(!run("--download", dir.join("curl").to_str().unwrap()).status.success());
   fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+fn setup_fake_inventory_workspace(dir: &std::path::Path) -> (PathBuf, PathBuf) {
+  let bin_dir = dir.join("bin");
+  let empty_bin = dir.join("empty-bin");
+  fs::create_dir(&bin_dir).unwrap();
+  fs::create_dir(&empty_bin).unwrap();
+  fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
+
+  let test_bin = dir.join("demo-test-bin");
+  fs::write(
+    &test_bin,
+    "#!/bin/sh\nif [ \"$1\" = --ignored ]; then\n  printf 'ign: test\\n'\nelse\n  printf 'a: test\\nb: test\\nign: \
+     test\\n'\nfi\n",
+  )
+  .unwrap();
+  assert!(Command::new("chmod").args(["755"]).arg(&test_bin).status().unwrap().success());
+
+  let manifest_path = dir.canonicalize().unwrap().join("Cargo.toml");
+  let compiler_msg = json!({
+    "reason": "compiler-artifact",
+    "manifest_path": manifest_path,
+    "target": {"name": "demo", "kind": ["test"]},
+    "profile": {"test": true},
+    "executable": test_bin.canonicalize().unwrap(),
+  });
+  let nextest_list = json!({
+    "test-count": 3,
+    "rust-suites": {
+      "demo::demo": {
+        "package-name": "demo",
+        "binary-name": "demo",
+        "kind": "test",
+        "status": "listed",
+        "testcases": {
+          "a": {"kind": "test", "ignored": false, "filter-match": {"status": "matches"}},
+          "b": {"kind": "test", "ignored": false, "filter-match": {"status": "matches"}},
+          "ign": {"kind": "test", "ignored": true, "filter-match": {"status": "mismatch", "reason": "ignored"}}
+        }
+      }
+    }
+  });
+  fs::write(dir.join("cargo-build.jsonl"), format!("{compiler_msg}\n")).unwrap();
+  fs::write(dir.join("nextest-list.json"), nextest_list.to_string()).unwrap();
+
+  let cargo_shim = bin_dir.join("cargo");
+  fs::write(
+    &cargo_shim,
+    "#!/bin/sh\nif [ \"$1\" = test ]; then\n  cat cargo-build.jsonl\nelif [ \"$1\" = nextest ] && [ \"$2\" = list ]; \
+     then\n  cat nextest-list.json\nelse\n  exit 1\nfi\n",
+  )
+  .unwrap();
+  assert!(Command::new("chmod").args(["755"]).arg(&cargo_shim).status().unwrap().success());
+  (bin_dir, empty_bin)
+}
+
+#[cfg(unix)]
+#[test]
+fn inventory_record_round_trip_reuses_record_without_rebuilding() {
+  let dir = scratch("inventory-reuse");
+  let (bin_dir, empty_bin) = setup_fake_inventory_workspace(&dir);
+
+  let inv = dir.join("cargo-inventory.json");
+  let write_out = cli()
+    .current_dir(&dir)
+    .env("PATH", format!("{}:/usr/bin:/bin", bin_dir.display()))
+    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert!(write_out.status.success(), "write-record failed: {}", String::from_utf8_lossy(&write_out.stderr));
+  assert!(inv.is_file());
+
+  let overwrite = cli()
+    .current_dir(&dir)
+    .env("PATH", format!("{}:/usr/bin:/bin", bin_dir.display()))
+    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(overwrite.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&overwrite.stderr).contains("evidence path already exists"));
+
+  // Verify and merge with empty PATH so any Cargo invocation fails immediately.
+  let verify_ok = cli()
+    .current_dir(&dir)
+    .env("PATH", &empty_bin)
+    .args(["check-inventory", "--verify-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert!(verify_ok.status.success(), "verify-record failed: {}", String::from_utf8_lossy(&verify_ok.stderr));
+
+  let s1 = dir.join("shard-1.json");
+  let s2 = dir.join("shard-2.json");
+  fs::write(
+    &s1,
+    json!({"shard": 1, "total": 2, "passed": ["demo::demo$a"], "ignored": ["demo::demo$ign"]}).to_string(),
+  )
+  .unwrap();
+  fs::write(&s2, json!({"shard": 2, "total": 2, "passed": ["demo::demo$b"], "ignored": []}).to_string()).unwrap();
+
+  let dest = dir.join("mbt-test-lists/workspace.json");
+  let merge_ok = cli()
+    .current_dir(&dir)
+    .env("PATH", &empty_bin)
+    .args([
+      "check-run",
+      "--merge-shards",
+      "--inventory",
+      inv.to_str().unwrap(),
+      dest.to_str().unwrap(),
+      s1.to_str().unwrap(),
+      s2.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+  assert!(merge_ok.status.success(), "merge-shards failed: {}", String::from_utf8_lossy(&merge_ok.stderr));
+  assert_eq!(
+    serde_json::from_slice::<Value>(&fs::read(&dest).unwrap()).unwrap(),
+    serde_json::from_slice::<Value>(&fs::read(&inv).unwrap()).unwrap(),
+  );
+
+  let tampered = dir.join("tampered.json");
+  let mut bad_inv: Value = serde_json::from_slice(&fs::read(&inv).unwrap()).unwrap();
+  bad_inv["step"] = json!("tampered");
+  fs::write(&tampered, bad_inv.to_string()).unwrap();
+  let verify_bad = cli()
+    .current_dir(&dir)
+    .env("PATH", &empty_bin)
+    .args(["check-inventory", "--verify-record", tampered.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(verify_bad.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&verify_bad.stderr).contains("wrong Cargo evidence"));
+
+  let s2_missing = dir.join("shard-2-missing.json");
+  fs::write(&s2_missing, json!({"shard": 2, "total": 2, "passed": [], "ignored": []}).to_string()).unwrap();
+  for (out_name, second, expected_err) in [
+    ("out-incomplete.json", &s2_missing, "incomplete shard merge: 1 missing passes"),
+    ("out-dup.json", &s1, "invalid or duplicate shard report"),
+  ] {
+    let out_path = dir.join(out_name);
+    let out = cli()
+      .current_dir(&dir)
+      .env("PATH", &empty_bin)
+      .args([
+        "check-run",
+        "--merge-shards",
+        "--inventory",
+        inv.to_str().unwrap(),
+        out_path.to_str().unwrap(),
+        s1.to_str().unwrap(),
+        second.to_str().unwrap(),
+      ])
+      .output()
+      .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(expected_err));
+    assert!(!out_path.exists());
+  }
+
+  fs::remove_dir_all(dir).unwrap();
+}
