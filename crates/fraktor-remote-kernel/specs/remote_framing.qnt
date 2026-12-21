@@ -94,6 +94,9 @@ module remote_framing {
   action init = connection' = open(false)
   action initCustom = connection' = open(true)
 
+  pure def magicChunkSize(received: int, magicSize: int): int =
+    if (received + magicSize <= 4) magicSize else 4 - received
+
   // `acceptDefault` allows defaultMagic in addition to customAccepted when mutated for negative control.
   action readMagicCodeWith(n: int, mCode: int, check: bool, acceptDefault: bool): bool = {
     val total = connection.magicBytes + n
@@ -112,9 +115,7 @@ module remote_framing {
   action readMagicWith(n: int, magic: str, check: bool, acceptDefault: bool): bool =
     readMagicCodeWith(n, magicCode(magic), check, acceptDefault)
 
-  action readMagicCode(n: int, mCode: int): bool = readMagicCodeWith(n, mCode, true, false)
-
-  action readMagic(n: int, magic: str): bool = readMagicCode(n, magicCode(magic))
+  action readMagic(n: int, magic: str): bool = readMagicCodeWith(n, magicCode(magic), true, false)
 
   action readStreamId(lane: int): bool = all {
     connection.phase == StreamId,
@@ -159,18 +160,18 @@ module remote_framing {
   action readLength(chunk: List[int]): bool =
     readLengthWith(chunk, effectiveLimit(connection.lane))
 
-  // Scalar encoding of the 11 length-prefix test chunks for Apalache without List allocations.
-  pure def chunkLen(k: int): int =
-    if (k <= 1) 1 else if (k == 2) 2 else if (k == 3) 3 else 4
-  pure def chunkB0(k: int): int =
-    if (k == 1 or k == 8 or k == 10) 1 else if (k == 5) 5 else if (k == 6) 255 else 0
-  pure def chunkB1(k: int): int = if (k == 6) 255 else 0
-  pure def chunkB2(k: int): int =
-    if (k == 6) 255 else if (k == 7 or k == 8) 4 else if (k == 9 or k == 10) 32 else 0
-  pure def chunkB3(k: int): int = if (k == 6) 255 else 0
-
-  action readLengthSample(k: int): bool =
-    readLengthFlat(chunkLen(k), chunkB0(k), chunkB1(k), chunkB2(k), chunkB3(k), effectiveLimit(connection.lane))
+  pure def sampleChunk(k: int): List[int] =
+    if (k == 0) List(0)
+    else if (k == 1) List(1)
+    else if (k == 2) List(0, 0)
+    else if (k == 3) List(0, 0, 0)
+    else if (k == 4) List(0, 0, 0, 0)
+    else if (k == 5) List(5, 0, 0, 0)
+    else if (k == 6) List(255, 255, 255, 255)
+    else if (k == 7) List(0, 0, 4, 0)
+    else if (k == 8) List(1, 0, 4, 0)
+    else if (k == 9) List(0, 0, 32, 0)
+    else List(1, 0, 32, 0)
 
   // The last body bytes of a frame and `behind` arrive in one chunk.
   action readBodyThen(n: int, behind: int): bool = all {
@@ -281,34 +282,27 @@ module remote_framing {
     }
   }
 
-  action step = any {
-    { nondet mCode = Set(MAGIC_PEKK, MAGIC_AKKA, MAGIC_TEST, MAGIC_WRON).oneOf()
-      nondet magicSize = 1.to(4).oneOf()
-      val n = if (connection.magicBytes + magicSize <= 4) magicSize else 4 - connection.magicBytes
-      readMagicCode(n, mCode) },
-    { nondet lane = Set(1, 2, 3, 4).oneOf()
-      readStreamId(lane) },
-    { nondet k = 0.to(10).oneOf()
-      readLengthSample(k) },
-    { nondet choice = 0.to(4).oneOf()
-      val c = connection
-      val part = choice == 4 and c.fReceived + 1 < c.fDeclared
-      all {
-        c.phase == Body,
-        connection' = {
-          ...c,
-          phase: if (part) Body else Ready,
-          fReceived: if (part) c.fReceived + 1 else c.fDeclared,
-          behind: if (part) c.behind else if (choice < 4) choice else NothingBehind,
-        },
-      } },
-    beginEmit,
-    finishEmit,
-    readDuringEmit,
-    endInput,
-    endInputLater,
-    cancelConnection,
-    reopen,
+  action step = {
+    nondet magic = Set("PEKK", "AKKA", "TEST", "WRON").oneOf()
+    nondet magicSize = 1.to(4).oneOf()
+    nondet lane = Set(1, 2, 3, 4).oneOf()
+    nondet k = 0.to(10).oneOf()
+    nondet n = Set(1, connection.fDeclared - connection.fReceived).oneOf()
+    nondet behind = Set(NothingBehind, PrefixBehind, BodyBehind, CompleteBehind).oneOf()
+    any {
+      readMagic(magicChunkSize(connection.magicBytes, magicSize), magic),
+      readStreamId(lane),
+      readLength(sampleChunk(k)),
+      readBody(n),
+      readBodyThen(connection.fDeclared - connection.fReceived, behind),
+      beginEmit,
+      finishEmit,
+      readDuringEmit,
+      endInput,
+      endInputLater,
+      cancelConnection,
+      reopen,
+    }
   }
 
   val acceptedConnectionMagic =

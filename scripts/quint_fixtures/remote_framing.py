@@ -62,15 +62,25 @@ FIXTURE = Fixture(
         ),
         Mutant(
             name="unconfigured_magic",
-            edits=(("readMagicCodeWith(n, mCode, true, false)", "readMagicCodeWith(n, mCode, false, false)"),),
+            edits=(
+                (
+                    "readMagicCodeWith(n, magicCode(magic), true, false)",
+                    "readMagicCodeWith(n, magicCode(magic), false, false)",
+                ),
+            ),
             runs=("rejectsWrongHeaderTest",),
-            violates=("acceptedConnectionMagic", "readMagicCode"),
+            violates=("acceptedConnectionMagic", "readMagic"),
         ),
         Mutant(
             name="default_magic_over_configured",
-            edits=(("readMagicCodeWith(n, mCode, true, false)", "readMagicCodeWith(n, mCode, true, true)"),),
+            edits=(
+                (
+                    "readMagicCodeWith(n, magicCode(magic), true, false)",
+                    "readMagicCodeWith(n, magicCode(magic), true, true)",
+                ),
+            ),
             runs=("legacyAndCustomMagicTest",),
-            violates=("acceptedConnectionMagic", "readMagicCode"),
+            violates=("acceptedConnectionMagic", "readMagic"),
         ),
         Mutant(name="unknown_stream", edits=(), runs=("bugRouteUnknownStreamTest",)),
         Mutant(name="discard_complete_at_eof", edits=(), runs=("bugDiscardCompleteAtEofTest",)),
@@ -83,7 +93,7 @@ FIXTURE = Fixture(
                 ),
             ),
             runs=("frameLimitsTest",),
-            violates=("boundedFrame", "readLengthSample"),
+            violates=("boundedFrame", "readLength"),
         ),
         Mutant(
             name="keep_input",

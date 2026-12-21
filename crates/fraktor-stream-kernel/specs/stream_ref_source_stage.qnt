@@ -428,93 +428,23 @@ module stream_ref_source_stage {
     keepDefects,
   }
 
-  // Single flat-scalar symbolic transition covering all 16 stage actions (with downstreamFinish
-  // failure=false/true) without 16-way transition disjunctions or nested 27-field record spreads.
-  action step: bool = {
-    nondet op = 0.to(16).oneOf()
-    val f0 = op == 0 and isReady and not(outAvail) and not(downCancelled)
-    val f1 = op == 1 and isReady and (st == AWAITING_PARTNER or (st == AWAITING_SUBSCRIPTION and cumDemand > 0))
-    val f2 = op == 2 and isReady and not(partnerFinal) and partnerSent < cumDemand and partnerSent < MAX_ELEMS and
-             (st == AWAITING_SUBSCRIPTION or st == RUNNING or st == WAITING_CANCEL_ACK or st == UPSTREAM_TERMINATED) and
-             not(isInvalidSequenceNr(partnerSent, expSeq))
-    val f3 = op == 3 and not(isTerminal(st)) and holding
-    val f4 = op == 4 and isReady and not(partnerFinal) and st != AWAITING_PARTNER
-    val f5 = op == 5 and isReady and not(partnerFinal) and
-             (st == RUNNING or st == WAITING_CANCEL_ACK or st == UPSTREAM_TERMINATED) and
-             not(isInvalidSequenceNr(partnerSent, expSeq))
-    val f6 = op == 6 and isReady and not(partnerFinal) and
-             (st == AWAITING_SUBSCRIPTION or st == RUNNING or st == WAITING_CANCEL_ACK or st == UPSTREAM_TERMINATED)
-    val f7 = op == 7 and isReady and knowsPartner(st)
-    val f8 = op == 8 and isReady and st == WAITING_CANCEL_ACK and cancelSent and not(partnerFinal)
-    val f9 = op == 9 and isReady and watching and not(partnerDead) and knowsPartner(st)
-    val f10 = (op == 10 or op == 11) and isReady and not(downCancelled)
-    val dfFail = op == 11
-    val f12 = op == 12 and isReady and subTimer
-    val f13 = op == 13 and isReady and redeliveryTimer
-    val f14 = op == 14 and isReady and termTimer
-    val f15 = op == 15 and isReady and cancelTimer and st == WAITING_CANCEL_ACK
-    // Derived intermediate flags for compound transitions f0 (pull), f3 (completeElement), f5 (remoteCompleted), f10 (downstreamFinish)
-    val pullPush = f0 and bufUsed > 0
-    val pullComplete = f0 and bufUsed == 0 and st == UPSTREAM_COMPLETED
-    val pullBuf = if (pullPush) bufUsed - 1 else bufUsed
-    val pullSt = if (pullComplete) COMPLETED else st
-    val pullAdd = if (f0 and sendsDemand(pullSt)) demandToAdd(pullBuf, remaining) else 0
-    val hsAdd = if (f1) demandToAdd(bufUsed, remaining) else 0
-    val ceCancel = f3 and st == WAITING_CANCEL_ACK
-    val ceEmit = f3 and not(ceCancel) and bufUsed == 0 and outAvail
-    val ceOver = f3 and not(ceCancel) and not(ceEmit) and bufUsed == CAP
-    val ceBuf = if (f3 and not(ceCancel) and not(ceEmit) and not(ceOver)) bufUsed + 1 else bufUsed
-    val ceSt = if (ceOver) FAILED else st
-    val ceRem = if (f3 and not(ceCancel)) remaining - 1 else remaining
-    val ceAdd = if (f3 and st == RUNNING and sendsDemand(ceSt)) demandToAdd(ceBuf, ceRem) else 0
-    val rcRun = f5 and st == RUNNING
-    val rcPush = rcRun and bufUsed > 0 and outAvail
-    val rcDone = rcRun and bufUsed == 0
-    val dfWait = f10 and (st == RUNNING or st == AWAITING_SUBSCRIPTION)
-    val dfPartner = f10 and st == AWAITING_PARTNER
-    val dfUpDone = f10 and st == UPSTREAM_COMPLETED
-    val add = pullAdd + hsAdd + ceAdd
-    all {
-      st' = if (pullComplete or rcDone) COMPLETED
-            else if (f1 or (f2 and st == AWAITING_SUBSCRIPTION)) RUNNING
-            else if (ceOver or f4 or f6 or f7 or f14) FAILED
-            else if (rcRun) UPSTREAM_COMPLETED
-            else if (f5 and st == UPSTREAM_TERMINATED) FAILED
-            else if (f8 or f15 or dfPartner) CANCELLED
-            else if (f9) UPSTREAM_TERMINATED
-            else if (dfWait) WAITING_CANCEL_ACK
-            else if (dfUpDone) (if (dfFail) FAILED else COMPLETED)
-            else if (f10 and bufUsed == 0) FAILED
-            else if (f12 and (st == AWAITING_PARTNER or st == AWAITING_SUBSCRIPTION)) FAILED
-            else st,
-      expSeq' = if (f2 or f5) expSeq + 1 else expSeq,
-      partnerSent' = if (f2) partnerSent + 1 else partnerSent,
-      cumDemand' = cumDemand + add,
-      remaining' = ceRem + add,
-      bufUsed' = if (pullPush or rcPush) bufUsed - 1
-                 else if (f3 and not(ceCancel) and not(ceEmit) and not(ceOver)) bufUsed + 1
-                 else if (dfUpDone) 0
-                 else bufUsed,
-      outAvail' = if (f0) not(pullPush)
-                  else if (ceEmit or rcPush or f10) false
-                  else outAvail,
-      emitted' = if (pullPush or ceEmit or rcPush) emitted + 1 else emitted,
-      dropped' = if (ceCancel or ceOver) dropped + 1
-                 else if (dfUpDone) dropped + bufUsed
-                 else dropped,
-      holding' = if (f2) true else if (f3) false else holding,
-      subTimer' = if (f1 or f6 or dfPartner or f12) false else subTimer,
-      termTimer' = if (f9) true else if (dfPartner or f14) false else termTimer,
-      cancelTimer' = if (dfWait) true else if (f8 or f15) false else cancelTimer,
-      redeliveryTimer' = if (f13) (st == RUNNING) else (redeliveryTimer or add > 0),
-      watching' = if (f1) true else if (rcRun or dfWait) false else watching,
-      partnerFinal' = (partnerFinal or f5 or f6),
-      partnerDead' = (partnerDead or f9),
-      downCancelled' = (downCancelled or f10),
-      cancelSent' = (cancelSent or dfWait),
-      cancelWithFailure' = if (f10) dfFail else cancelWithFailure,
-      keepDefects,
-    }
+  action step: bool = any {
+    downstreamPull,
+    deliverHandshake,
+    deliverElement,
+    completeElement,
+    deliverSequenceGap,
+    deliverRemoteCompleted,
+    deliverRemoteFailure,
+    deliverImpostor,
+    deliverAck,
+    deliverTerminated,
+    { nondet failure = Set(true, false).oneOf() downstreamFinish(failure) },
+    subTimerFires,
+    redeliverDemand,
+    termTimerFires,
+    cancelTimerFires,
+    lateMessageDropped,
   }
 
   // --- Invariants ---

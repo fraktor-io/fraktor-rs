@@ -487,137 +487,43 @@ module hub {
 
   action idle: bool = all { keepMerge, keepBroadcast, keepPartition }
 
-  // MergeHub, BroadcastHub, and PartitionHub share no state or invariant terms; stepping all three
-  // independently as flat scalars in one symbolic transition explores a strict superset of
-  // interleaved 6-step states without 36-way transition disjunctions or record-spread overhead.
-  action step: bool = {
-    nondet mOp = 0.to(9).oneOf()
-    nondet bOp = 0.to(14).oneOf()
-    nondet pOp = 0.to(12).oneOf()
-    val m0 = mOp == 0 and mp0 == 0
-    val m1 = mOp == 1 and mp1 == 0
-    val m2 = mOp == 2 and not(mStopped) and (mp0 == 1 or mp1 == 1)
-    val m3 = mOp == 3 and not(mStopped) and (mp0 == 2 or mp1 == 2) and mBuf < BOUND
-    val m4 = mOp == 4 and not(mStopped) and mBuf > 0 and mDelivered < BOUND
-    val m5 = mOp == 5 and not(mStopped) and (mp0 == 2 or mp1 == 2)
-    val m6 = mOp == 6 and not(mStopped) and not(mDraining)
-    val m7 = mOp == 7 and mDraining and not(mStopped) and mBuf == 0 and
-             mp0 != 1 and mp0 != 2 and mp1 != 1 and mp1 != 2
-    val m8 = mOp == 8 and not(mStopped)
-    val unlocked = not(bLockHeld) and not(bInCallback)
-    val b0 = bOp == 0 and bc0 == 0 and unlocked
-    val b1 = bOp == 1 and bc1 == 0 and unlocked
-    val b2 = bOp == 2 and bLockHeld
-    val b3 = bOp == 3 and bClosed == 0 and unlocked and (bc0 == 1 or bc1 == 1)
-    val b4 = bOp == 4 and bInCallback
-    val b5 = bOp == 5 and bClosed == 0 and not(bUpstreamDone) and
-             bTail - bHead < BROADCAST_BUF and bTail < BOUND
-    val b6 = bOp == 6 and bc0 == 2 and bo0 < bTail
-    val b7 = bOp == 7 and bc1 == 2 and bo1 < bTail
-    val b8 = bOp == 8 and bc0 == 2
-    val b9 = bOp == 9 and bc1 == 2
-    val b10 = bOp == 10 and bClosed == 0 and not(bUpstreamDone)
-    val b11 = bOp == 11 and bUpstreamDone and
-              ((bc0 == 2 and bo0 == bTail) or (bc1 == 2 and bo1 == bTail))
-    val b11_0 = b11 and bc0 == 2 and bo0 == bTail
-    val b12 = bOp == 12 and bClosed == 0 and unlocked
-    val b13 = bOp == 13 and bClosed == 0 and unlocked
-    val bClose = b12 or b13
-    val p0 = pOp == 0 and pc0 == 0 and pClosed != 1
-    val p1 = pOp == 1 and pc1 == 0 and pClosed != 1
-    val p2 = pOp == 2 and partitionCanPublish and pc0 != 1 and pc1 != 1
-    val p3 = pOp == 3 and partitionCanPublish and pc0 == 1
-    val p4 = pOp == 4 and partitionCanPublish and pc1 == 1
-    val p5 = pOp == 5 and partitionCanPublish and (pc0 == 1 or pc1 == 1) and pDropped < BOUND
-    val p6 = pOp == 6 and (pq0 > 0 or pq1 > 0)
-    val p7 = pOp == 7 and pc0 == 1
-    val p8 = pOp == 8 and pc1 == 1
-    val p9 = pOp == 9 and pClosed == 0
-    val p10 = pOp == 10 and pClosed == 1 and ((pc0 == 1 and pq0 == 0) or (pc1 == 1 and pq1 == 0))
-    val p10_0 = p10 and pc0 == 1 and pq0 == 0
-    val p11 = pOp == 11 and pClosed == 0
-    all {
-      mp0' = if (m0) (if (mergeGateOpen) 1 else 3)
-             else if (m2 and mp0 == 1) 2
-             else if (m5 and mp0 == 2) 4
-             else if (m8) cancelIfLive(mp0)
-             else mp0,
-      mp1' = if (m1) (if (mergeGateOpen) 1 else 3)
-             else if (m2 and mp0 != 1) 2
-             else if (m5 and mp0 != 2) 4
-             else if (m8) cancelIfLive(mp1)
-             else mp1,
-      mBuf' = if (m3) mBuf + 1 else if (m4) mBuf - 1 else if (m8) 0 else mBuf,
-      mDelivered' = if (m4) mDelivered + 1 else mDelivered,
-      mDraining' = (mDraining or m6),
-      mStopped' = (mStopped or m7 or m8),
-      mCompleted' = (mCompleted or m7),
-      mAtDrain0' = if (m6) mergeLiveProducer(mp0) else mAtDrain0,
-      mAtDrain1' = if (m6) mergeLiveProducer(mp1) else mAtDrain1,
-      bc0' = if (b0) (if (bClosed == 0) 1 else 3)
-             else if (b3 and bc0 == 1) 2
-             else if (b8) 4
-             else if (b11_0) 3
-             else if (bClose) completeIfLive(bc0)
-             else bc0,
-      bc1' = if (b1) (if (bClosed == 0) 1 else 3)
-             else if (b3 and bc0 != 1) 2
-             else if (b9) 4
-             else if (b11 and not(b11_0)) 3
-             else if (bClose) completeIfLive(bc1)
-             else bc1,
-      bo0' = if (b3 and bc0 == 1) bHead else if (b6) bo0 + 1 else bo0,
-      bo1' = if (b3 and bc0 != 1) bHead else if (b7) bo1 + 1 else bo1,
-      bHead' = if (b6) minActive(2, bo0 + 1, bc1, bo1, bHead)
-               else if (b7) minActive(bc0, bo0, 2, bo1 + 1, bHead)
-               else if (b8) minActive(4, bo0, bc1, bo1, bo0)
-               else if (b9) minActive(bc0, bo0, 4, bo1, bo1)
-               else bHead,
-      bTail' = if (b5) bTail + 1 else bTail,
-      bUpstreamDone' = (bUpstreamDone or b10),
-      bClosed' = if (b12) 2 else if (b13) 1 else bClosed,
-      bLockHeld' = if (b2 or bClose) false else if (b0 or b1) (bClosed == 0) else bLockHeld,
-      bInCallback' = if (b4) false else if (b3) true else bInCallback,
-      pc0' = if (p0) (if (pClosed == 0) 1 else 3)
-             else if (p7) 2
-             else if (p10_0) 3
-             else if (p11) partitionCompleteIfLive(pc0)
-             else pc0,
-      pc1' = if (p1) (if (pClosed == 0) 1 else 3)
-             else if (p8) 2
-             else if (p10 and not(p10_0)) 3
-             else if (p11) partitionCompleteIfLive(pc1)
-             else pc1,
-      pq0' = if (p0 and pClosed == 0) pq0 + pPend
-             else if (p3) pq0 + 1
-             else if (p6 and pq0 > 0) pq0 - 1
-             else if (p7 or p11) 0
-             else pq0,
-      pq1' = if (p1 and pClosed == 0) pq1 + pPend
-             else if (p4) pq1 + 1
-             else if (p6 and pq0 == 0) pq1 - 1
-             else if (p8 or p11) 0
-             else pq1,
-      pPend' = if ((p0 or p1) and pClosed == 0) 0
-               else if (p2) pPend + 1
-               else if ((p9 and pc0 != 1 and pc1 != 1) or p11) 0
-               else pPend,
-      pDropped' = if (p5) pDropped + 1 else pDropped,
-      pClosed' = if (p7 and pClosed == 1 and pc1 != 1) 3
-                 else if (p8 and pClosed == 1 and pc0 != 1) 3
-                 else if (p9) (if (pc0 != 1 and pc1 != 1) 3 else 1)
-                 else if (p10_0 and pc1 != 1) 3
-                 else if (p10 and not(p10_0) and pc0 != 1) 3
-                 else if (p11) 2
-                 else pClosed,
-      pOutstanding' = if (p2 or p3 or p4) pOutstanding + 1
-                      else if (p6) pOutstanding - 1
-                      else if (p7) pOutstanding - pq0
-                      else if (p8) pOutstanding - pq1
-                      else if (p9 and pc0 != 1 and pc1 != 1) pOutstanding - pPend
-                      else if (p11) 0
-                      else pOutstanding,
-    }
+  action step: bool = any {
+    mergeProducerStart0,
+    mergeProducerStart1,
+    mergeProcessRegister,
+    mergeProducerPush,
+    mergeConsumerPull,
+    mergeProducerFinish,
+    mergeStartDraining,
+    mergeDrainComplete,
+    mergeConsumerCancel,
+    broadcastRegister0,
+    broadcastRegister1,
+    broadcastReleaseLock,
+    broadcastInitialize,
+    broadcastExitCallback,
+    broadcastPublish,
+    broadcastConsume0,
+    broadcastConsume1,
+    broadcastConsumerCancel0,
+    broadcastConsumerCancel1,
+    broadcastUpstreamFinish,
+    broadcastConsumerReachesEnd,
+    broadcastUpstreamFail,
+    broadcastHubStop,
+    partitionRegister0,
+    partitionRegister1,
+    partitionPublishPending,
+    partitionPublishTo0,
+    partitionPublishTo1,
+    partitionPublishDrop,
+    partitionConsume,
+    partitionUnregister0,
+    partitionUnregister1,
+    partitionUpstreamFinish,
+    partitionConsumerCompletes,
+    partitionUpstreamFail,
+    idle,
   }
 
   // --- Invariants ---
