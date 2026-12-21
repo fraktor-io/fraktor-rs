@@ -117,7 +117,7 @@ pub fn evaluate_with_schedule(
   is_scheduled: bool,
 ) -> Option<Decision> {
   match evaluate(config, online_mq_runners, current, up_streak) {
-    | Some(decision) => Some(decision.apply_schedule_gate(up_streak, is_scheduled)),
+    | Some(base_decision) => Some(base_decision.apply_schedule_gate(up_streak, is_scheduled)),
     | None => None,
   }
 }

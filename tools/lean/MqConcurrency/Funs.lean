@@ -169,9 +169,10 @@ def evaluate_with_schedule
   let o ← evaluate config online_mq_runners current up_streak
   match o with
   | none => ok none
-  | some decision =>
+  | some base_decision =>
     let d ←
-      decision.Decision.apply_schedule_gate decision up_streak is_scheduled
+      decision.Decision.apply_schedule_gate base_decision up_streak
+        is_scheduled
     ok (some d)
 
 /-- [mq_concurrency_domain::policy_config::{mq_concurrency_domain::policy_config::PolicyConfig}::validate]:
