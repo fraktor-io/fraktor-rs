@@ -20,10 +20,11 @@ use alloc::boxed::Box;
 use alloc::string::String;
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::ShutdownLog;
-use crate::kernel::actor::actor_system::coordinated_shutdown::{CoordinatedShutdown, CoordinatedShutdownSettings};
-use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown;
+use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId};
 use crate::kernel::actor::logging::{Debug, Info, LogLevel, Warning};
+use crate::kernel::executor::Executor;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 
 /// The source the log lines of the coordinated shutdown name.
@@ -57,23 +58,32 @@ impl ExtensionId for CoordinatedShutdownId {
 
 impl CoordinatedShutdownId {
   pub(crate) fn create(system: &ActorSystem) -> CoordinatedShutdown {
-    let settings = system.setup().get::<CoordinatedShutdownSettings>().cloned().unwrap_or_default();
-    let stream = system.event_stream().downgrade();
-    let log: ShutdownLog = Arc::from(Box::new(move |level: LogLevel, message: String| match level {
-      | LogLevel::Warning => stream.publish(Warning::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
-      | LogLevel::Debug => stream.publish(Debug::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
-      | _ => stream.publish(Info::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
+    Self::create_from_weak(&system.downgrade(), &system.executor)
+  }
+
+  pub(crate) fn create_from_weak(system: &WeakActorSystem, executor: &Executor) -> CoordinatedShutdown {
+    let settings = executor.coordinated_shutdown_settings().cloned().unwrap_or_default();
+    let stream = executor.event_stream().map(|stream| stream.downgrade());
+    let log: ShutdownLog = Arc::from(Box::new(move |level: LogLevel, message: String| {
+      let Some(stream) = &stream else {
+        return;
+      };
+      match level {
+        | LogLevel::Warning => stream.publish(Warning::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
+        | LogLevel::Debug => stream.publish(Debug::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
+        | _ => stream.publish(Info::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
+      }
     }) as Box<dyn Fn(LogLevel, String) + Send + Sync>);
     let coordinated = CoordinatedShutdown::new(
       settings,
       system.scheduler(),
-      system.internal_task_executor(),
+      executor.internal_task_executor(),
       log,
-      system.downgrade(),
-      system.platform.clone(),
+      system.clone(),
+      executor.platform().clone(),
       &SpinLockFactory,
     );
-    coordinated.init(system);
+    coordinated.init(executor);
     coordinated
   }
 }

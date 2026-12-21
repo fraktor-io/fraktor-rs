@@ -301,8 +301,20 @@ impl dyn ExtensionRegistry {
       .map_or_else(|| Err(ExtensionError::not_registered()), Self::result::<E>)
   }
 
-  pub(super) fn lookup_non_waiting<E: ExtensionId>(&self) -> Result<Arc<E::Ext>, ExtensionError> {
-    self.get(TypeId::of::<E>()).map_or_else(|| Err(ExtensionError::not_registered()), Self::result::<E>)
+  pub(super) fn get_or_publish_coordinated_shutdown(
+    &self,
+    create: impl FnOnce() -> CoordinatedShutdown,
+  ) -> Option<Arc<CoordinatedShutdown>> {
+    // Each candidate initializes only its own tasks. Publishing a ready
+    // coordinator lets terminate race with registration without bypassing
+    // coordinated shutdown or waiting for another caller.
+    match self.get(TypeId::of::<CoordinatedShutdownId>()) {
+      | Some(ExtensionEntry::Created(extension)) => {
+        Some(extension.downcast::<CoordinatedShutdown>().expect("the registry stores the type the id created"))
+      },
+      | Some(ExtensionEntry::Failed(_)) => None,
+      | Some(ExtensionEntry::Creating { .. }) | None => self.record::<CoordinatedShutdownId>(Ok(create())).ok(),
+    }
   }
 
   fn record<E: ExtensionId>(&self, result: Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError> {
@@ -425,14 +437,7 @@ impl ActorSystem {
   }
 
   pub(super) fn coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>> {
-    let extensions = self.extensions.registry()?;
-    // Each candidate initializes only its own tasks. Publishing a ready
-    // coordinator lets terminate race with registration without bypassing
-    // coordinated shutdown or waiting for another caller.
-    extensions
-      .lookup_non_waiting::<CoordinatedShutdownId>()
-      .or_else(|_| extensions.record::<CoordinatedShutdownId>(Ok(CoordinatedShutdownId::create(self))))
-      .ok()
+    self.extensions.registry()?.get_or_publish_coordinated_shutdown(|| CoordinatedShutdownId::create(self))
   }
 
   /// Gets or installs the typed adapter for this system.

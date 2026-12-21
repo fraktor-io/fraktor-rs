@@ -93,7 +93,8 @@ use crate::kernel::{
     },
     actor_selection::{ActorSelection, ActorSelectionMessage},
     actor_system::{
-      FatalErrorSettings, RejectedExecutionException, TerminationFailure, TerminationFuture, TerminationOutcome,
+      coordinated_shutdown::CoordinatedShutdownSettings, FatalErrorSettings, RejectedExecutionException,
+      ShutdownHooksSettings, SystemPlatform, TerminationFailure, TerminationFuture, TerminationOutcome,
     },
     address::{ActorPathExtractor, RelativeActorPath},
     dead_letter::{AnyDeadLetter, DeadLetter, DeadLetterSettings, DeadLettersShared},
@@ -1236,6 +1237,9 @@ pub(crate) struct SharedTables {
   unsubscriber_debug_waiting: AtomicBool,
   fatal: AtomicBool,
   fatal_error_settings: FatalErrorSettings,
+  platform: SystemPlatform,
+  coordinated_shutdown_settings: Option<CoordinatedShutdownSettings>,
+  jvm_shutdown_hooks: bool,
   failure_descriptions: FailureDescriptions,
   #[cfg(target_has_atomic = "64")]
   next_delivery: AtomicU64,
@@ -1494,6 +1498,9 @@ impl Executor {
         });
       }
     }));
+    let platform = SystemPlatform::read(&Arc::downgrade(&boundary), root.root().address().system());
+    let coordinated_shutdown_settings = setup.get::<CoordinatedShutdownSettings>().cloned();
+    let jvm_shutdown_hooks = setup.get::<ShutdownHooksSettings>().copied().unwrap_or_default().jvm_shutdown_hooks();
     let shared = Arc::new_cyclic(|weak_shared| {
       owner.call_once(|| weak_shared.clone());
       let log_owner = weak_shared.clone();
@@ -1532,6 +1539,9 @@ impl Executor {
         unsubscriber_debug_waiting: AtomicBool::new(false),
         fatal: AtomicBool::new(false),
         fatal_error_settings,
+        platform,
+        coordinated_shutdown_settings,
+        jvm_shutdown_hooks,
         failure_descriptions: setup.get::<FailureDescriptions>().cloned().unwrap_or_default(),
         #[cfg(target_has_atomic = "64")]
         next_delivery: AtomicU64::new(0),
@@ -1582,6 +1592,22 @@ impl Executor {
 impl SharedTables {
   pub(crate) fn extension_registry(&self) -> Option<Arc<dyn ExtensionRegistry>> {
     self.extensions.as_ref().and_then(Weak::upgrade)
+  }
+
+  pub(crate) fn platform(&self) -> &SystemPlatform {
+    &self.platform
+  }
+
+  pub(crate) fn coordinated_shutdown_settings(&self) -> Option<&CoordinatedShutdownSettings> {
+    self.coordinated_shutdown_settings.as_ref()
+  }
+
+  pub(crate) fn run_by_actor_system_terminate(&self) -> bool {
+    self.coordinated_shutdown_settings.as_ref().is_none_or(CoordinatedShutdownSettings::run_by_actor_system_terminate)
+  }
+
+  pub(crate) fn jvm_shutdown_hooks(&self) -> bool {
+    self.jvm_shutdown_hooks
   }
 
   /// Returns the root guardian's handle.

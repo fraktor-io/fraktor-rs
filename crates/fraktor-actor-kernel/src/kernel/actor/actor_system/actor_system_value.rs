@@ -38,12 +38,9 @@ use crate::kernel::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
     actor_system::{
-      actor_name_arg::ActorNameArg,
-      coordinated_shutdown::{ActorSystemTerminateReason, CoordinatedShutdownSettings},
-      extensions::ExtensionAccess,
-      termination_future::TerminationFuture,
-      weak_actor_system::WeakActorSystem,
-      RejectedExecutionException, SystemPlatform,
+      actor_name_arg::ActorNameArg, coordinated_shutdown::ActorSystemTerminateReason, extensions::ExtensionAccess,
+      termination_future::TerminationFuture, weak_actor_system::WeakActorSystem, RejectedExecutionException,
+      SystemPlatform,
     },
     dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings, DeadLetterSuppression},
     logging::EventSink,
@@ -593,10 +590,7 @@ impl ActorSystem {
   /// again answers the same handle, as in Pekko.
   pub fn terminate(&self) -> TerminationFuture {
     if !self.is_terminated() {
-      let run_by_terminate = self
-        .setup
-        .get::<CoordinatedShutdownSettings>()
-        .is_none_or(CoordinatedShutdownSettings::run_by_actor_system_terminate);
+      let run_by_terminate = self.executor.run_by_actor_system_terminate();
       let coordinated = if run_by_terminate { self.coordinated_shutdown() } else { None };
       match coordinated.filter(|coordinated| coordinated.terminates_system()) {
         | Some(coordinated) => {

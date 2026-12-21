@@ -741,18 +741,23 @@ impl WeakActorSystem {
   /// Mirrors
   /// [`ActorSystem::terminate`](crate::kernel::actor::actor_system::ActorSystem::terminate)
   /// reached through a non-owning handle, such as a scheduled task or an
-  /// actor's `context.system()`. If `CoordinatedShutdown` is registered and
-  /// configured to run on `ActorSystem::terminate`, it runs that coordinator;
-  /// otherwise it starts the end directly. Calling it again answers the same
-  /// handle.
+  /// actor's `context.system()`. When `run-by-actor-system-terminate` is on,
+  /// it looks up or publishes the system's [`CoordinatedShutdown`] and runs it
+  /// with [`ActorSystemTerminateReason`], whose last phase terminates the
+  /// system. Otherwise, or when the shutdown's phases leave out
+  /// `actor-system-terminate`, it starts the end directly. Calling it again
+  /// answers the same handle.
   pub fn terminate(&self) -> TerminationFuture {
     let executor = self.upgrade();
     if !executor.is_terminated() {
-      let coordinated = executor
-        .extension_registry()
-        .and_then(|extensions| extensions.lookup_non_waiting::<CoordinatedShutdownId>().ok())
-        .filter(|coordinated| coordinated.run_by_actor_system_terminate() && coordinated.terminates_system());
-      match coordinated {
+      let coordinated = if executor.run_by_actor_system_terminate() {
+        executor.extension_registry().and_then(|extensions| {
+          extensions.get_or_publish_coordinated_shutdown(|| CoordinatedShutdownId::create_from_weak(self, &executor))
+        })
+      } else {
+        None
+      };
+      match coordinated.filter(|coordinated| coordinated.terminates_system()) {
         | Some(coordinated) => {
           let (_future, started) = coordinated.run_from_reporting_start(ActorSystemTerminateReason, None);
           if started {

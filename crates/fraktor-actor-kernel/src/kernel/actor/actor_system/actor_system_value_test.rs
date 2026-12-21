@@ -44,6 +44,7 @@ use super::ActorSystem;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings,
 };
+use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::tests::ChannelBoundary;
 
@@ -3448,5 +3449,67 @@ fn weak_actor_system_terminate_skips_coordinated_shutdown_when_disabled_by_setti
   assert_eq!(ran.load(Ordering::SeqCst), 0, "coordinated shutdown must not run when disabled by settings");
   assert!(co.shutdown_reason().is_none());
   assert!(future.is_completed());
+  assert!(system.is_terminated());
+}
+
+#[test]
+fn weak_actor_system_terminate_creates_and_runs_default_coordinated_shutdown_when_unregistered() {
+  let mut system = system("WeakTerminateDefaultCoordinated");
+  assert!(!system.has_extension(&CoordinatedShutdownId));
+
+  let future = system.downgrade().terminate();
+  system.run_until_idle();
+
+  assert!(
+    system.has_extension(&CoordinatedShutdownId),
+    "WeakActorSystem::terminate must publish default CoordinatedShutdown"
+  );
+  let co = system.extension(&CoordinatedShutdownId).expect("default CoordinatedShutdown must be registered");
+  let reason = co.shutdown_reason().expect("default CoordinatedShutdown must run and record a reason");
+  assert!((&*reason as &dyn Any).is::<ActorSystemTerminateReason>());
+  assert!(future.is_completed());
+  assert!(system.is_terminated());
+}
+
+#[test]
+fn weak_actor_system_terminate_does_not_create_coordinated_shutdown_when_disabled_by_settings() {
+  let config =
+    CoordinatedShutdownConfig { run_by_actor_system_terminate: false, ..CoordinatedShutdownConfig::default() };
+  let setup = ActorSystemSetup::empty()
+    .with_setup(CoordinatedShutdownSettings::try_from(config).expect("valid coordinated shutdown settings"));
+  let mut system =
+    ActorSystem::with_setup("WeakTerminateDisabledUnregistered", Arc::new(ChannelBoundary::new()), setup);
+  assert!(!system.has_extension(&CoordinatedShutdownId));
+
+  let future = system.downgrade().terminate();
+  system.run_until_idle();
+
+  assert!(
+    !system.has_extension(&CoordinatedShutdownId),
+    "WeakActorSystem::terminate must not create CoordinatedShutdown when disabled"
+  );
+  let co = system.register_extension(&CoordinatedShutdownId).expect("CoordinatedShutdown registers afterwards");
+  assert!(co.shutdown_reason().is_none());
+  assert!(future.is_completed());
+  assert!(system.is_terminated());
+}
+
+#[test]
+fn weak_actor_system_terminate_publishes_and_runs_coordinated_shutdown_while_registration_in_progress() {
+  let mut system = system("WeakTerminateCoordinatedCreating");
+  let weak = system.downgrade();
+  let mut future = None;
+
+  let co = weak
+    .register_extension_with(&CoordinatedShutdownId, |inner_weak| {
+      future = Some(inner_weak.terminate());
+      Err(ExtensionError::new("Test", "superseded by weak terminate"))
+    })
+    .expect("weak terminate publishes ready coordinator while registration is in progress");
+  system.run_until_idle();
+
+  let reason = co.shutdown_reason().expect("published coordinated shutdown must run");
+  assert!((&*reason as &dyn Any).is::<ActorSystemTerminateReason>());
+  assert!(future.expect("terminate returned future").is_completed());
   assert!(system.is_terminated());
 }
