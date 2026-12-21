@@ -22,9 +22,11 @@
 // Design: docs/design/issue-198-fsm-timing-actor-ref.md. Of the twelve cases,
 // ten are ported here:
 //   - Case 3 ("be serializable using Java Serialization on local node") and case 4 ("throw an
-//     exception on deserialize if no system in scope") are left to the serialization design (design
-//     section 1.5, decisions 1 and 2), because they test `java.io.ObjectOutputStream` and
-//     `JavaSerializer.currentSystem`, which the port does not have.
+//     exception on deserialize if no system in scope") are recorded as owner-approved exclusions
+//     in `ledger/nodes.yaml` (#4), because they test JVM-specific `java.io.ObjectOutputStream` /
+//     `ObjectInputStream` and `JavaSerializer.currentSystem` (not ported per
+//     `docs/design/serialization-port-plan.md`, with classic `ActorRef` serialization deferred to
+//     remote per E11).
 //   - Case 5 ("return EmptyLocalActorRef ...") is ported without the byte round trip (decision 3):
 //     the case checks the four observable facts of an unresolved path instead of `==`.
 //

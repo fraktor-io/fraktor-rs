@@ -22,9 +22,15 @@
 // Design: docs/design/issue-198-fsm-timing-actor-ref.md. Eight of the ten
 // cases are ported here. "correctly cancel a named timer" (`:102-113`,
 // `:237-251`) and "not get confused between named and state timers"
-// (`:115-129`, `:262-277`) wait on `ActorCell.mailbox.hasMessages`, which
-// arrives with issue #234 stage 6 (#257), and are not in this file (design
-// sections 1.2 and 1.4).
+// (`:115-129`, `:262-277`) depend on in-handler `ActorCell.mailbox.hasMessages`
+// polling and external `ActorRefWithCell.suspend`/`resume` test-harness hooks,
+// and are recorded as owner-approved exclusions in `ledger/nodes.yaml` (#4)
+// without adding test-only APIs to production `ActorRef`. Their runtime
+// behavior (discarding queued stale named/state timer marks) is verified via
+// public API + `ManualClock` tests in `fsm_timing_property_test.rs`
+// (`named_timer_cancel_discards_queued_mark_and_resubmits`,
+// `named_timer_cancels_queued_state_timeout_without_confusion`) and Quint
+// specification `quint test` runs in `crates/fraktor-actor/specs/fsm_timing.qnt`.
 //
 // The original shares one `StateMachine` (and, for case 3, one
 // `StoppingActor`) across the ten cases of the suite. Rust runs tests in
