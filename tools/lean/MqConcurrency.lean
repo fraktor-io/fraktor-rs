@@ -184,14 +184,14 @@ theorem decide_hysteresis_spec (current desired up_streak threshold : U32) :
   · split
     · rename_i hth hlt
       rw [WP.spec_ok]; dsimp only
-      refine ⟨by scalar_tac, rfl, fun _ h => nomatch h, ?_, fun h => nomatch h⟩
+      refine ⟨by scalar_tac, rfl, (fun _ h => nomatch h), ?_, (fun h => nomatch h)⟩
       intro target h
       cases h
       exact ⟨rfl, by scalar_tac, rfl⟩
     · split
       · rename_i hth _ heq
         rw [WP.spec_ok]; dsimp only
-        refine ⟨by scalar_tac, rfl, fun _ h => nomatch h, fun _ h => nomatch h, ?_⟩
+        refine ⟨by scalar_tac, rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), ?_⟩
         intro _
         exact ⟨heq, rfl⟩
       · rename_i hth hnlt hneq
@@ -200,22 +200,22 @@ theorem decide_hysteresis_spec (current desired up_streak threshold : U32) :
         · simp only [bind_ok]
           split
           · step as ⟨target, htarget⟩
-            refine ⟨by scalar_tac, rfl, ?_, fun _ h => nomatch h, fun h => nomatch h⟩
+            refine ⟨by scalar_tac, ?_, (fun _ h => nomatch h), (fun h => nomatch h)⟩
             intro t h
             cases h
-            exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, rfl⟩
+            exact ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
           · rw [WP.spec_ok]; dsimp only
-            exact ⟨by scalar_tac, rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun h => nomatch h⟩
+            exact ⟨by scalar_tac, rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun h => nomatch h)⟩
         · rename_i hnot_max
           step as ⟨candidate, hcand⟩
           split
           · step as ⟨target, htarget⟩
-            refine ⟨by scalar_tac, rfl, ?_, fun _ h => nomatch h, fun h => nomatch h⟩
+            refine ⟨by scalar_tac, ?_, (fun _ h => nomatch h), (fun h => nomatch h)⟩
             intro t h
             cases h
-            exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, rfl⟩
+            exact ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
           · rw [WP.spec_ok]; dsimp only
-            exact ⟨by scalar_tac, rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun h => nomatch h⟩
+            exact ⟨by scalar_tac, rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun h => nomatch h)⟩
 
 /-- End-to-end scale-up safety on `evaluate`: whenever `Action.ScaleUp target` fires,
 `current < target ≤ desired ≤ max_concurrency` and `next_up_streak = 0`. -/
@@ -253,7 +253,6 @@ theorem evaluate_invalid_config_none
   cases o with
   | none =>
     rw [WP.spec_ok]
-    rfl
   | some desired =>
     refine WP.spec_mono (decide_hysteresis_spec current desired up_streak config.scale_up_threshold) ?_
     intro r hr
