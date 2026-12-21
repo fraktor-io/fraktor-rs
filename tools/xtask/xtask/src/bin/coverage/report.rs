@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{hashes, reconcile, Path, Result};
+use super::{hashes, reconcile, summary, Path, Result};
 use coverage_domain::{accept, union};
 use serde_json::Value;
 use std::{collections::BTreeMap, env, fs, io::Write, panic, process::Command, result};
@@ -101,18 +101,20 @@ fn escape(s: &str) -> String {
   s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub(super) fn write(lines: &Coverage) -> Result<()> {
+pub(super) fn write(lines: &Coverage, collect_seconds: u64) -> Result<()> {
+  let metadata: Value = serde_json::from_slice(&fs::read("diagnostics/metadata.json")?)?;
+  let workspace_root = env::current_dir()?;
+  let meta = summary::load_run_meta();
+  let (headline, markdown) =
+    summary::render_success(lines, &metadata, &workspace_root, &meta, collect_seconds, EXCLUDE)?;
+
   let mut lcov = fs::File::create("llvm.info")?;
   fs::create_dir("html")?;
   let mut html = fs::File::create("html/index.html")?;
-  let mut total = 0;
-  let mut covered = 0;
   writeln!(html,"<!doctype html><meta charset=utf-8><title>Linux line coverage</title><style>mark{{background:#ffd4d4}}body{{font:14px monospace}}</style>")?;
   for (file, rows) in lines {
     let text = fs::read_to_string(file)?;
     let hits = rows.values().filter(|&&hit| hit).count();
-    total += rows.len();
-    covered += hits;
     writeln!(lcov, "SF:{file}")?;
     writeln!(html, "<details><summary>{} {hits}/{}</summary><pre>", escape(file), rows.len())?;
     for (i, line) in text.lines().enumerate() {
@@ -130,15 +132,10 @@ pub(super) fn write(lines: &Coverage) -> Result<()> {
     }
     writeln!(lcov, "LF:{}\nLH:{hits}\nend_of_record", rows.len())?;
   }
-  if total == 0 {
-    return Err("empty line inventory".into());
-  }
-  let summary =
-    format!("Linux line coverage: {covered}/{total} distinct lines ({:.2}%)", covered as f64 * 100.0 / total as f64);
-  writeln!(html, "<p>{summary}</p>")?;
-  fs::write("diagnostics/summary.txt", &summary)?;
+  writeln!(html, "<p>{headline}</p>")?;
+  fs::write("diagnostics/summary.txt", &markdown)?;
   if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
-    writeln!(fs::OpenOptions::new().append(true).create(true).open(path)?, "{summary}")?
+    write!(fs::OpenOptions::new().append(true).create(true).open(path)?, "{markdown}")?;
   }
   Ok(())
 }

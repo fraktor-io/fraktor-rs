@@ -246,6 +246,20 @@ mod replay {
         assert!(lines.contains("DA:2,0\n"));
         assert_eq!(lines.matches("DA:").count(), 14);
         assert!(lines.contains("LF:14\nLH:13"));
+        let summary = fs::read_to_string(dir.join("diagnostics/summary.txt")).unwrap();
+        assert!(summary.contains("| `demo` | 13 | 14 | 92.86% |"));
+        assert!(summary.contains("| **Total** | **13** | **14** | **92.86%** |"));
+        assert!(summary.contains("### Largest uncovered areas"));
+        assert!(summary.contains("### Scope, exclusions, and omitted crates"));
+      } else {
+        let summary = fs::read_to_string(dir.join("diagnostics/summary.txt")).unwrap();
+        assert!(summary.contains("## Linux line coverage baseline (FAILED)"));
+        assert!(summary.contains("linux-coverage-evidence"));
+        if fault == "abort" {
+          assert!(summary.contains("| Per-object LLVM export | `failed` |"));
+          assert!(summary.contains("| Reconciliation & workspace scope | `incomplete` |"));
+          assert!(summary.contains("aaaa: lcov signal: 6"));
+        }
       }
     }
     rejects_swapped_profile(&root);
