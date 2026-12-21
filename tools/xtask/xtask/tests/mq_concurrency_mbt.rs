@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Real-path replay of `tools/xtask/specs/mq_concurrency.qnt` (#2104).
+//!
+//! Each trace state is replayed through `mq_concurrency_domain::evaluate` and through the real
+//! `xtask mq-concurrency` CLI against realistic GitHub runners and Merge Queue ruleset payloads.
+//! Negative-control mutants assert the exact diverging step, action, field, and expected/actual
+//! values (delayed scale-down, premature scale-up, mutating unrelated ruleset fields, and shadow
+//! mode mutating the ruleset).
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+  sync::OnceLock,
+};
+
+use mq_concurrency_domain::{action_target, evaluate, mutates_ruleset, Action, PolicyConfig};
+use serde_json::{json, Value};
+use tempfile::tempdir;
+
+fn xtask() -> &'static Path {
+  static CLI: OnceLock<PathBuf> = OnceLock::new();
+  CLI.get_or_init(|| {
+    if let Some(path) = option_env!("CARGO_BIN_EXE_xtask") {
+      return PathBuf::from(path);
+    }
+    let output = Command::new(env!("CARGO"))
+      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout)
+      .unwrap()
+      .lines()
+      .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+      .find_map(|row| row["executable"].as_str().map(PathBuf::from))
+      .expect("built xtask CLI")
+  })
+}
+
+fn action_label(action: Action) -> &'static str {
+  match action {
+    | Action::ScaleDown { .. } => "scale_down",
+    | Action::ScaleUp { .. } => "scale_up",
+    | Action::HoldForScaleUp { .. } => "hold_for_scale_up",
+    | Action::NoOp => "noop",
+  }
+}
+
+fn runners_fixture(online_mq: u32) -> Value {
+  let mut list = Vec::new();
+  for i in 0..online_mq {
+    list.push(json!({
+      "id": 1000 + i,
+      "name": format!("fraktor-mq-{i}"),
+      "status": "online",
+      "labels": [{ "name": "self-hosted" }, { "name": "linux" }, { "name": "fraktor-mq" }]
+    }));
+  }
+  // Distractors: offline fraktor-mq runner and online fraktor-pr runner must not be counted.
+  list.push(json!({
+    "id": 9001,
+    "name": "fraktor-mq-offline",
+    "status": "offline",
+    "labels": [{ "name": "self-hosted" }, { "name": "fraktor-mq" }]
+  }));
+  list.push(json!({
+    "id": 9002,
+    "name": "fraktor-pr-online",
+    "status": "online",
+    "labels": [{ "name": "self-hosted" }, { "name": "fraktor-pr" }]
+  }));
+  json!({ "total_count": list.len(), "runners": list })
+}
+
+fn ruleset_fixture(current: u32) -> Value {
+  json!({
+    "id": 29422058,
+    "name": "main merge queue",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "fraktor-io/fraktor-rs",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": { "exclude": [], "include": ["~DEFAULT_BRANCH"] }
+    },
+    "bypass_actors": [
+      { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }
+    ],
+    "rules": [
+      { "type": "non_fast_forward" },
+      {
+        "type": "merge_queue",
+        "parameters": {
+          "merge_method": "SQUASH",
+          "max_entries_to_build": current,
+          "min_entries_to_merge": 1,
+          "max_entries_to_merge": current,
+          "min_entries_to_merge_wait_minutes": 1,
+          "grouping_strategy": "ALLGREEN",
+          "check_response_timeout_minutes": 90
+        }
+      }
+    ],
+    "node_id": "RRS_mbt",
+    "_links": { "self": { "href": "https://api.github.com/repos/fraktor-io/fraktor-rs/rulesets/29422058" } }
+  })
+}
+
+fn patched_preserves_unrelated(original: &Value, patched: &Value, target: u32) -> bool {
+  let top_same = ["name", "target", "enforcement", "conditions", "bypass_actors"]
+    .iter()
+    .all(|k| patched.get(*k) == original.get(*k));
+  if !top_same {
+    return false;
+  }
+  let (Some(o_rules), Some(p_rules)) = (original["rules"].as_array(), patched["rules"].as_array()) else {
+    return false;
+  };
+  if o_rules.len() != p_rules.len() || o_rules[0] != p_rules[0] {
+    return false;
+  }
+  let (Some(o_params), Some(p_params)) = (o_rules[1]["parameters"].as_object(), p_rules[1]["parameters"].as_object())
+  else {
+    return false;
+  };
+  o_rules[1]["type"] == p_rules[1]["type"]
+    && o_params.len() == p_params.len()
+    && o_params.iter().all(|(k, v)| match k.as_str() {
+      | "max_entries_to_build" | "max_entries_to_merge" => p_params.get(k) == Some(&json!(target)),
+      | _ => p_params.get(k) == Some(v),
+    })
+}
+
+struct CliObservation {
+  desired: u32,
+  decision: String,
+  target: u32,
+  next_up_streak: u32,
+  mutates_ruleset: bool,
+  preserves_unrelated: bool,
+}
+
+fn observe_cli(cfg: PolicyConfig, online: u32, current: u32, up_streak: u32, mode: &str) -> CliObservation {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("patched_ruleset.json");
+  let out_streak = dir.path().join("next_streak.txt");
+  let original_ruleset = ruleset_fixture(current);
+  fs::write(&runners_path, serde_json::to_vec(&runners_fixture(online)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&original_ruleset).unwrap()).unwrap();
+
+  let output = Command::new(xtask())
+    .args([
+      "mq-concurrency",
+      "--mode",
+      mode,
+      "--slots-per-entry",
+      &cfg.slots_per_entry.to_string(),
+      "--min-concurrency",
+      &cfg.min_concurrency.to_string(),
+      "--max-concurrency",
+      &cfg.max_concurrency.to_string(),
+      "--scale-up-threshold",
+      &cfg.scale_up_threshold.to_string(),
+      "--up-streak",
+      &up_streak.to_string(),
+      "--runners-file",
+      runners_path.to_str().unwrap(),
+      "--ruleset-file",
+      ruleset_path.to_str().unwrap(),
+      "--out-ruleset-file",
+      out_ruleset.to_str().unwrap(),
+      "--out-streak-file",
+      out_streak.to_str().unwrap(),
+    ])
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .output()
+    .unwrap();
+  assert_eq!(output.status.code(), Some(0), "mq-concurrency failed: {}", String::from_utf8_lossy(&output.stderr));
+  let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report from mq-concurrency");
+  let wrote_ruleset = out_ruleset.is_file();
+  let mutates = report["mutated_ruleset"].as_bool().unwrap();
+  assert_eq!(wrote_ruleset, mutates, "written ruleset file presence must match mutated_ruleset");
+  let target = report["target"].as_u64().unwrap() as u32;
+  let preserves_unrelated = if wrote_ruleset {
+    let patched: Value = serde_json::from_str(&fs::read_to_string(&out_ruleset).unwrap()).unwrap();
+    patched_preserves_unrelated(&original_ruleset, &patched, target)
+  } else {
+    true
+  };
+  CliObservation {
+    desired: report["desired"].as_u64().unwrap() as u32,
+    decision: report["action"].as_str().unwrap().to_owned(),
+    target,
+    next_up_streak: report["next_up_streak"].as_u64().unwrap() as u32,
+    mutates_ruleset: mutates,
+    preserves_unrelated,
+  }
+}
+
+#[derive(Debug, PartialEq)]
+struct Divergence {
+  step: usize,
+  action: String,
+  field: String,
+  expected: String,
+  actual: String,
+}
+
+fn check_field(
+  step: usize,
+  action: &str,
+  field: &str,
+  expected: impl ToString,
+  actual: impl ToString,
+) -> Result<(), Divergence> {
+  let e = expected.to_string();
+  let a = actual.to_string();
+  if e != a {
+    return Err(Divergence { step, action: action.into(), field: field.into(), expected: e, actual: a });
+  }
+  Ok(())
+}
+
+fn replay(trace: &str) -> Result<(), Divergence> {
+  let trace: Value = serde_json::from_str(trace).expect("expected a Quint mq_concurrency trace");
+  let states = trace["verdictsTest"].as_array().unwrap();
+  for (step, state) in states.iter().enumerate() {
+    let action = state["action"].as_str().unwrap();
+    let input = &state["current"];
+    let expected = &state["result"];
+
+    let cfg = PolicyConfig {
+      slots_per_entry: input["slotsPerEntry"].as_u64().unwrap() as u32,
+      min_concurrency: input["minConcurrency"].as_u64().unwrap() as u32,
+      max_concurrency: input["maxConcurrency"].as_u64().unwrap() as u32,
+      scale_up_threshold: input["scaleUpThreshold"].as_u64().unwrap() as u32,
+    };
+    let online = input["onlineRunners"].as_u64().unwrap() as u32;
+    let current = input["current"].as_u64().unwrap() as u32;
+    let up_streak = input["upStreak"].as_u64().unwrap() as u32;
+    let mode = input["mode"].as_str().unwrap();
+
+    let domain = evaluate(cfg, online, current, up_streak).expect("valid config in trace");
+    let domain_decision = action_label(domain.action);
+    let domain_target = action_target(domain.action).unwrap_or(current);
+    let domain_mutates = mode == "act" && mutates_ruleset(domain.action);
+
+    check_field(step, action, "desired", expected["desired"].as_u64().unwrap(), domain.desired)?;
+    check_field(step, action, "decision", expected["decision"].as_str().unwrap(), domain_decision)?;
+    check_field(step, action, "target", expected["target"].as_u64().unwrap(), domain_target)?;
+    check_field(step, action, "nextUpStreak", expected["nextUpStreak"].as_u64().unwrap(), domain.next_up_streak)?;
+    check_field(step, action, "mutatesRuleset", expected["mutatesRuleset"].as_bool().unwrap(), domain_mutates)?;
+
+    let cli = observe_cli(cfg, online, current, up_streak, mode);
+    check_field(step, action, "cli.desired", expected["desired"].as_u64().unwrap(), cli.desired)?;
+    check_field(step, action, "cli.decision", expected["decision"].as_str().unwrap(), &cli.decision)?;
+    check_field(step, action, "cli.target", expected["target"].as_u64().unwrap(), cli.target)?;
+    check_field(step, action, "cli.nextUpStreak", expected["nextUpStreak"].as_u64().unwrap(), cli.next_up_streak)?;
+    check_field(
+      step,
+      action,
+      "cli.mutatesRuleset",
+      expected["mutatesRuleset"].as_bool().unwrap(),
+      cli.mutates_ruleset,
+    )?;
+    check_field(
+      step,
+      action,
+      "cli.preservesUnrelated",
+      expected["preservesUnrelated"].as_bool().unwrap(),
+      cli.preserves_unrelated,
+    )?;
+  }
+  Ok(())
+}
+
+#[test]
+fn replays_mq_concurrency_trace() {
+  assert_eq!(replay(include_str!("data/mq_concurrency_traces.json")), Ok(()));
+}
+
+#[test]
+fn delayed_scale_down_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_delayed_scale_down_traces.json")),
+    Err(Divergence {
+      step: 5,
+      action: "step".into(),
+      field: "decision".into(),
+      expected: "hold_for_scale_up".into(),
+      actual: "scale_down".into(),
+    })
+  );
+}
+
+#[test]
+fn premature_scale_up_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_premature_scale_up_traces.json")),
+    Err(Divergence {
+      step: 1,
+      action: "step".into(),
+      field: "decision".into(),
+      expected: "scale_up".into(),
+      actual: "hold_for_scale_up".into(),
+    })
+  );
+}
+
+#[test]
+fn mutates_unrelated_fields_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_mutates_unrelated_fields_traces.json")),
+    Err(Divergence {
+      step: 3,
+      action: "step".into(),
+      field: "cli.preservesUnrelated".into(),
+      expected: "false".into(),
+      actual: "true".into(),
+    })
+  );
+}
+
+#[test]
+fn shadow_mutates_ruleset_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_shadow_mutates_ruleset_traces.json")),
+    Err(Divergence {
+      step: 7,
+      action: "step".into(),
+      field: "mutatesRuleset".into(),
+      expected: "true".into(),
+      actual: "false".into(),
+    })
+  );
+}

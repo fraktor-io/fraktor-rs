@@ -4595,5 +4595,53 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertEqual(jobs["docs-deploy"]["permissions"], {"contents": "read"})
 
 
+class MqConcurrencyTriggers(unittest.TestCase):
+    def test_mq_concurrency_is_scoped_and_privilege_separated(self):
+        workflow = load("mq-concurrency.yml")
+        events = workflow["on"]
+        self.assertEqual(set(events), {"schedule", "workflow_dispatch"})
+        self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
+        self.assertEqual(workflow["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False})
+        self.assertEqual(workflow["permissions"], {})
+
+        job = workflow["jobs"]["tune"]
+        self.assertEqual(job["runs-on"], "ubuntu-latest")
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertIn("github.ref == 'refs/heads/main'", job["if"])
+        self.assertIn("github.repository == 'fraktor-io/fraktor-rs'", job["if"])
+
+        uses_steps = [step for step in job["steps"] if "uses" in step]
+        self.assertEqual(len(uses_steps), 3)
+        checkout, shadow_token, act_token = uses_steps
+        for step in uses_steps:
+            self.assertRegex(step["uses"], r"@[a-f0-9]{40}$")
+        self.assertEqual(checkout["with"]["ref"], "refs/heads/main")
+        self.assertFalse(checkout["with"]["persist-credentials"])
+
+        self.assertEqual(shadow_token["if"], "${{ vars.MQ_CONCURRENCY_MODE != 'act' }}")
+        self.assertTrue(shadow_token.get("continue-on-error"))
+        self.assertEqual(shadow_token["with"]["app-id"], "${{ vars.MERGE_LINE_APP_ID }}")
+        self.assertEqual(shadow_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
+        shadow_perms = {k: v for k, v in shadow_token["with"].items() if k.startswith("permission-")}
+        self.assertEqual(shadow_perms, {"permission-administration": "read", "permission-actions": "read"})
+
+        self.assertEqual(act_token["if"], "${{ vars.MQ_CONCURRENCY_MODE == 'act' }}")
+        self.assertNotIn("continue-on-error", act_token)
+        self.assertEqual(act_token["with"]["app-id"], "${{ vars.MERGE_LINE_APP_ID }}")
+        self.assertEqual(act_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
+        act_perms = {k: v for k, v in act_token["with"].items() if k.startswith("permission-")}
+        self.assertEqual(act_perms, {"permission-administration": "write", "permission-actions": "write"})
+
+        run_step = job["steps"][-1]
+        self.assertEqual(run_step["run"], "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mq-concurrency")
+        self.assertEqual(run_step["env"]["MQ_CONCURRENCY_MODE"], "${{ vars.MQ_CONCURRENCY_MODE }}")
+        self.assertEqual(run_step["env"]["MQ_CONCURRENCY_UP_STREAK"], "${{ vars.MQ_CONCURRENCY_UP_STREAK }}")
+
+        # Sibling workflows sharing the same GitHub App must never request administration scope.
+        for sibling in ("merge-line.yml", "draft-ready.yml"):
+            text = (WORKFLOWS / sibling).read_text(encoding="utf-8")
+            self.assertNotIn("permission-administration", text, sibling)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,25 @@
+{
+  "spec": "tools/xtask/specs/mq_concurrency.qnt",
+  "source": "tools/xtask/xtask/tests/mq_concurrency_mbt.rs",
+  "layer": "domain",
+  "target_crate": "mq-concurrency-domain",
+  "target_files": [
+    "tools/xtask/mq-concurrency-domain/src/lib.rs",
+    "tools/xtask/xtask/src/mq_concurrency.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "mq_concurrency_mbt",
+  "test": "replays_mq_concurrency_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": [
+    "mq-concurrency-delayed-scale-down",
+    "mq-concurrency-premature-scale-up",
+    "mq-concurrency-mutates-unrelated-fields",
+    "mq-concurrency-shadow-mutates-ruleset"
+  ],
+  "fixture": "tools/xtask/xtask/tests/data/mq_concurrency_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

@@ -1,0 +1,78 @@
+name: Merge Queue Concurrency
+run-name: ${{ format('Merge Queue Concurrency ({0}, {1})', vars.MQ_CONCURRENCY_MODE == 'act' && 'act' || 'shadow', github.event_name) }}
+
+# Auto-tunes the `main` Merge Queue ruleset concurrency (`max_entries_to_build` and
+# `max_entries_to_merge`) from online `fraktor-mq` self-hosted runners using asymmetric
+# hysteresis (#2104):
+# - Fast / immediate scale-down on the first observation when `desired < current`.
+# - Slow / damped scale-up stepping by `+1` only after `scale_up_threshold` consecutive
+#   observations when `desired > current`.
+# - Strict ruleset preservation: updates only `max_entries_to_build` and `max_entries_to_merge`
+#   inside the unique active `merge_queue` rule; every unrelated field is preserved verbatim.
+#
+# Reuses the existing repository GitHub App (`MERGE_LINE_APP_ID` / `MERGE_LINE_APP_PRIVATE_KEY`)
+# with per-mode least-privilege installation token scopes:
+# - Shadow mode (default, any `MQ_CONCURRENCY_MODE != 'act'`): requests read-only
+#   `administration: read` + `actions: read` (and exits cleanly with a notice if not yet granted).
+# - Act mode (`MQ_CONCURRENCY_MODE == 'act'`): requests `administration: write` + `actions: write`
+#   and fails closed if token creation or any API call fails.
+# `merge-line.yml` and `draft-ready.yml` stay untouched and never request `administration`.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mq-concurrency
+  cancel-in-progress: false
+
+jobs:
+  tune:
+    if: github.ref == 'refs/heads/main' && github.repository == 'fraktor-io/fraktor-rs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: |
+            tools/xtask
+            tools/quint-shards-domain
+            rust-toolchain.toml
+      - name: Install Rust toolchain
+        run: rustup toolchain install --no-self-update --profile minimal
+      - name: Create read-only App token (shadow)
+        id: app_shadow
+        if: ${{ vars.MQ_CONCURRENCY_MODE != 'act' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-administration: read
+          permission-actions: read
+      - name: Create write App token (act)
+        id: app_act
+        if: ${{ vars.MQ_CONCURRENCY_MODE == 'act' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-administration: write
+          permission-actions: write
+      - name: Tune Merge Queue concurrency
+        env:
+          GH_TOKEN: ${{ vars.MQ_CONCURRENCY_MODE == 'act' && steps.app_act.outputs.token || steps.app_shadow.outputs.token }}
+          MQ_CONCURRENCY_MODE: ${{ vars.MQ_CONCURRENCY_MODE }}
+          MQ_CONCURRENCY_RULESET_ID: ${{ vars.MQ_CONCURRENCY_RULESET_ID }}
+          MQ_CONCURRENCY_SLOTS_PER_ENTRY: ${{ vars.MQ_CONCURRENCY_SLOTS_PER_ENTRY }}
+          MQ_CONCURRENCY_MIN_CONCURRENCY: ${{ vars.MQ_CONCURRENCY_MIN_CONCURRENCY }}
+          MQ_CONCURRENCY_MAX_CONCURRENCY: ${{ vars.MQ_CONCURRENCY_MAX_CONCURRENCY }}
+          MQ_CONCURRENCY_SCALE_UP_THRESHOLD: ${{ vars.MQ_CONCURRENCY_SCALE_UP_THRESHOLD }}
+          MQ_CONCURRENCY_UP_STREAK: ${{ vars.MQ_CONCURRENCY_UP_STREAK }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mq-concurrency
