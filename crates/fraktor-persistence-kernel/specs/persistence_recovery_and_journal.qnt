@@ -43,6 +43,9 @@ module persistence_recovery_and_journal {
   var stashedCount: int
   var totalStashed: int
   var deliveredCommands: List[str]
+  var lastRecommendedSeq: int
+  var lastSavedSnapshotSeq: int
+  var snapshotRecommended: bool
   var lastOutcome: str
 
   action init = all {
@@ -68,6 +71,9 @@ module persistence_recovery_and_journal {
     stashedCount' = 0,
     totalStashed' = 0,
     deliveredCommands' = [],
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
     lastOutcome' = "init",
   }
 
@@ -97,6 +103,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
     lastOutcome' = if (noneMode) "readHighest" else "loadSnapshot",
   }
 
@@ -126,6 +135,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "snapshotAccepted",
   }
 
@@ -155,6 +167,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "snapshotIgnored",
   }
 
@@ -190,6 +205,9 @@ module persistence_recovery_and_journal {
       stashedCount' = stashedCount,
       totalStashed' = totalStashed,
       deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
       lastOutcome' = if (skipReplay) "recoveryCompleted" else "replayStarted",
     }
   }
@@ -228,6 +246,9 @@ module persistence_recovery_and_journal {
       stashedCount' = stashedCount,
       totalStashed' = totalStashed,
       deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
       lastOutcome' = "pageReceived",
     }
   }
@@ -257,6 +278,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "batchAcked",
   }
 
@@ -291,6 +315,9 @@ module persistence_recovery_and_journal {
       stashedCount' = stashedCount,
       totalStashed' = totalStashed,
       deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
       lastOutcome' = "recoveryCompleted",
     }
   }
@@ -328,6 +355,9 @@ module persistence_recovery_and_journal {
       stashedCount' = stashedCount,
       totalStashed' = totalStashed,
       deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
       lastOutcome' = "recoveryFailed",
     }
   }
@@ -359,6 +389,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount + 1,
     totalStashed' = totalStashed + 1,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "commandStashed",
   }
 
@@ -388,6 +421,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount - 1,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands.append(stashedCommands.head()),
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "commandPopped",
   }
 
@@ -416,6 +452,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "stopRequested",
   }
 
@@ -444,34 +483,44 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "persistStarted",
   }
 
   action commitWrite = all {
     phase == "persisting",
-    phase' = if (stopPending) "stopping" else "ready",
-    recoveryNone' = recoveryNone,
-    awaitingSnapshot' = awaitingSnapshot,
-    highestRead' = highestRead,
-    sessionId' = sessionId,
-    batchId' = batchId,
-    snapshotAccepted' = snapshotAccepted,
-    journalHighest' = journalHighest,
-    lastSeq' = lastSeq + 1,
-    replayFrom' = replayFrom,
-    pagesRead' = pagesRead,
-    page2Read' = page2Read,
-    awaitingAck' = false,
-    stopPending' = stopPending,
-    staleAccepted' = staleAccepted,
-    bufferedEvents' = bufferedEvents,
-    recoveredEvents' = recoveredEvents,
-    survivingCount' = survivingCount,
-    stashedCommands' = stashedCommands,
-    stashedCount' = stashedCount,
-    totalStashed' = totalStashed,
-    deliveredCommands' = deliveredCommands,
-    lastOutcome' = "persisted",
+    val nextSeq = lastSeq + 1
+    val recommends = nextSeq % 2 == 0
+    all {
+      phase' = if (stopPending) "stopping" else "ready",
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = awaitingSnapshot,
+      highestRead' = highestRead,
+      sessionId' = sessionId,
+      batchId' = batchId,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = journalHighest,
+      lastSeq' = nextSeq,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead,
+      page2Read' = page2Read,
+      awaitingAck' = false,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = bufferedEvents,
+      recoveredEvents' = recoveredEvents,
+      survivingCount' = survivingCount,
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = if (recommends) nextSeq else lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = if (recommends) true else snapshotRecommended,
+      lastOutcome' = "persisted",
+    }
   }
 
   // Per-batch rejection keeps the actor alive (ready or stopping) without advancing lastSeq.
@@ -499,6 +548,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "rejected",
   }
 
@@ -527,6 +579,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "writeTimeout",
   }
 
@@ -555,7 +610,80 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
     lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot",
+  }
+
+  // Successful snapshot save clears snapshotRecommended only when seq covers lastRecommendedSeq.
+  action snapshotSavedOk(seq: int): bool = all {
+    phase != "idle",
+    seq > 0,
+    seq <= lastSeq,
+    val nextSaved = if (seq > lastSavedSnapshotSeq) seq else lastSavedSnapshotSeq
+    val cleared = seq >= lastRecommendedSeq
+    all {
+      phase' = phase,
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = awaitingSnapshot,
+      highestRead' = highestRead,
+      sessionId' = sessionId,
+      batchId' = batchId,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = journalHighest,
+      lastSeq' = lastSeq,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead,
+      page2Read' = page2Read,
+      awaitingAck' = awaitingAck,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = bufferedEvents,
+      recoveredEvents' = recoveredEvents,
+      survivingCount' = survivingCount,
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = nextSaved,
+      snapshotRecommended' = if (cleared) false else snapshotRecommended,
+      lastOutcome' = "snapshotSaved",
+    }
+  }
+
+  // Failed snapshot save preserves any outstanding snapshot recommendation.
+  action snapshotSavedFailed(seq: int): bool = all {
+    phase != "idle",
+    seq > 0,
+    seq <= lastSeq,
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "snapshotSaveFailed",
   }
 
   // Stale reply or late commit from an older sessionId is rejected without changing actor state.
@@ -584,6 +712,9 @@ module persistence_recovery_and_journal {
     stashedCount' = stashedCount,
     totalStashed' = totalStashed,
     deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
     lastOutcome' = "staleIgnored",
   }
 
@@ -609,6 +740,10 @@ module persistence_recovery_and_journal {
     rejectWrite,
     timeoutWrite,
     backoffElapsed,
+    snapshotSavedOk(2),
+    snapshotSavedOk(4),
+    snapshotSavedOk(16),
+    snapshotSavedFailed(16),
     staleOrLateReply,
   }
 
@@ -626,6 +761,8 @@ module persistence_recovery_and_journal {
   val pendingStopStopsOnDone = not(phase == "ready" and stopPending)
   val rejectionKeepsAlive =
     (lastOutcome == "rejected") implies (phase == "ready" or phase == "stopping")
+  val snapshotRecommendationMatchesCoverage =
+    snapshotRecommended == (lastRecommendedSeq > lastSavedSnapshotSeq)
   val invariant =
     positionAtLeastHighest
       and noPageOnEmptySnapshot
@@ -635,6 +772,7 @@ module persistence_recovery_and_journal {
       and staleNeverMutates
       and pendingStopStopsOnDone
       and rejectionKeepsAlive
+      and snapshotRecommendationMatchesCoverage
 
   run snapshotFourReplayTest =
     init.then(start(false)).then(acceptSnapshot(4)).then(receiveHighest(15))
@@ -705,4 +843,15 @@ module persistence_recovery_and_journal {
       .then(receiveHighest(15))
       .then(popStashed).then(popStashed)
       .expect(invariant and phase == "ready" and stashedCount == 0 and deliveredCommands == ["c1", "c2"])
+
+  run overlappingSnapshotRecommendationTest =
+    init.then(start(true)).then(receiveHighest(0))
+      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite)
+      .then(snapshotSavedOk(2))
+      .then(snapshotSavedFailed(4))
+      .then(snapshotSavedOk(4))
+      .expect(invariant and lastSeq == 4 and not(snapshotRecommended))
 }

@@ -521,6 +521,134 @@ fn snapshot_saved_after_session_bump_still_emits_retention_deletes() {
   let (outcomes, cmds) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
   assert_eq!(outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
   assert!(cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 2, .. })));
+  assert!(!actor.snapshot_recommended());
+}
+
+#[test]
+fn overlapping_snapshot_save_preserves_newer_recommendation_until_covered() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let (_, start_cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+
+  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_write_result(s1, b1, Ok(vec![Ok(())]));
+  assert!(actor.snapshot_recommended());
+
+  let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_write_result(s2, b2, Ok(vec![Ok(())]));
+  assert_eq!(actor.last_sequence_nr(), 4);
+  assert!(actor.snapshot_recommended());
+
+  let (old_outcomes, old_cmds) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
+  assert_eq!(old_outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  assert!(old_cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 2, .. })));
+  assert!(actor.snapshot_recommended());
+
+  let (new_outcomes, new_cmds) = actor.on_snapshot_saved(s2, 4, Ok(()), true);
+  assert_eq!(new_outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 4 }]);
+  assert!(new_cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 4, .. })));
+  assert!(!actor.snapshot_recommended());
+}
+
+#[test]
+fn snapshot_save_failure_preserves_recommendation_and_emits_no_deletes() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let (_, start_cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+
+  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_write_result(s1, b1, Ok(vec![Ok(())]));
+  assert!(actor.snapshot_recommended());
+
+  let (fail_outcomes, fail_cmds) =
+    actor.on_snapshot_saved(s1, 2, Err(SnapshotError::IoFailure("disk full".into())), true);
+  assert!(matches!(fail_outcomes.as_slice(), [PersistenceOutcome::SnapshotSaveFailed(_)]));
+  assert!(fail_cmds.is_empty());
+  assert!(actor.snapshot_recommended());
+
+  let (ok_outcomes, _) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
+  assert_eq!(ok_outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  assert!(!actor.snapshot_recommended());
+}
+
+#[test]
+fn snapshot_save_clears_recommendation_after_non_triggering_event_and_ignores_stale_lower_save() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let (_, start_cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id, .. }] = start_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let _ = actor.on_highest_sequence_nr(*session_id, Ok(0));
+
+  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_write_result(s1, b1, Ok(vec![Ok(())]));
+  let PersistenceCommand::WriteBatch { session_id: s1_next, batch_id: b1_next, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_write_result(s1_next, b1_next, Ok(vec![Ok(())]));
+  assert_eq!(actor.last_sequence_nr(), 3);
+  assert!(actor.snapshot_recommended());
+
+  let (ok2, _) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
+  assert_eq!(ok2, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  assert!(!actor.snapshot_recommended());
+
+  let PersistenceCommand::WriteBatch { session_id: s_fail, batch_id: b_fail, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_timeout(s_fail, b_fail);
+  let (_, retry_cmds) = actor.on_backoff_elapsed();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: s2, .. }] = retry_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let _ = actor.on_highest_sequence_nr(*s2, Ok(3));
+  let PersistenceCommand::WriteBatch { session_id: s2_w, batch_id: b2_w, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_write_result(s2_w, b2_w, Ok(vec![Ok(())]));
+  assert_eq!(actor.last_sequence_nr(), 4);
+  assert!(actor.snapshot_recommended());
+
+  let (stale_outcomes, _) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
+  assert_eq!(stale_outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  assert!(actor.snapshot_recommended());
 }
 
 #[test]

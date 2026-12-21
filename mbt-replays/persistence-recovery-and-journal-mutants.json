@@ -11,7 +11,9 @@
     "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_BugRejectionStopsActor_traces.json",
     "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_BugDroppedFinalFlush_traces.json",
     "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_BugRecoveryNoneSkipsHighest_traces.json",
-    "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_BugBackoffClearsStash_traces.json"
+    "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_BugBackoffClearsStash_traces.json",
+    "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_BugOlderSnapshotClearsNewerRecommendation_traces.json",
+    "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_BugFailedSnapshotClearsRecommendation_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-persistence-kernel",

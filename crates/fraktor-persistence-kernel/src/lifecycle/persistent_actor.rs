@@ -64,7 +64,7 @@ pub struct PersistentActor<M> {
   in_flight_write: Option<InFlightWrite>,
   write_retries: u32,
   awaiting_backoff: bool,
-  snapshot_recommended: bool,
+  snapshot_recommended_at: Option<u64>,
 }
 
 impl<M> PersistentActor<M> {
@@ -87,7 +87,7 @@ impl<M> PersistentActor<M> {
       in_flight_write: None,
       write_retries: 0,
       awaiting_backoff: false,
-      snapshot_recommended: false,
+      snapshot_recommended_at: None,
     }
   }
 
@@ -122,10 +122,10 @@ impl<M> PersistentActor<M> {
   }
 
   /// Returns `true` if [`RetentionCriteria`](fraktor_persistence_domain::event_sourcing::RetentionCriteria)
-  /// recommends saving a snapshot after the last persisted event.
+  /// recommends saving a snapshot for an as-yet unsnapshotted persisted event.
   #[must_use]
   pub const fn snapshot_recommended(&self) -> bool {
-    self.snapshot_recommended
+    self.snapshot_recommended_at.is_some()
   }
 
   /// Starts recovery, emitting initial storage commands.
@@ -393,7 +393,7 @@ impl<M> PersistentActor<M> {
     self.active_recovery_batch_id = None;
     self.filter = ReplayFilter::new(self.config.replay_filter_mode, self.config.replay_window_size, 10);
     self.in_flight_write = None;
-    self.snapshot_recommended = false;
+    self.snapshot_recommended_at = None;
     self.start()
   }
 
@@ -408,10 +408,10 @@ impl<M> PersistentActor<M> {
     if session_id == 0 || session_id > self.session_id {
       return (Vec::new(), Vec::new());
     }
-    if session_id == self.session_id || sequence_nr >= self.last_sequence_nr.value() {
-      self.snapshot_recommended = false;
-    }
     let Err(err) = result else {
+      if self.snapshot_recommended_at.is_some_and(|recommended| sequence_nr >= recommended) {
+        self.snapshot_recommended_at = None;
+      }
       let mut cmds = Vec::new();
       let snap_upper = self.config.retention.delete_upper_sequence_nr(sequence_nr);
       if snap_upper > 0 {
@@ -567,7 +567,7 @@ impl<M> PersistentActor<M> {
           let seq = record.sequence_nr;
           self.last_sequence_nr = SequenceNr::new(seq);
           if self.config.retention.snapshot_when(seq) {
-            self.snapshot_recommended = true;
+            self.snapshot_recommended_at = Some(self.snapshot_recommended_at.map_or(seq, |prev| prev.max(seq)));
           }
           outcomes.push(PersistenceOutcome::Persisted { sequence_nr: seq, record });
         }

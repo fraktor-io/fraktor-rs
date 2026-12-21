@@ -17,6 +17,7 @@
     "recoveredEvents",
     "stashedCount",
     "deliveredCommands",
+    "snapshotRecommended",
     "lastOutcome"
   ],
   "projection": {"bigint": "integer"},
@@ -29,13 +30,14 @@
     "pendingStopDeferredTest",
     "backoffRestartRetryTest",
     "recoveryNoneBackoffTest",
-    "backoffPreservesStashTest"
+    "backoffPreservesStashTest",
+    "overlappingSnapshotRecommendationTest"
   ],
   "mutants": [
     {
       "name": "BugStaleAccepted",
       "runs": ["timeoutLateCommitTest"],
-      "edits": [{"before": "    staleAccepted' = false,\n    bufferedEvents' = bufferedEvents,\n    recoveredEvents' = recoveredEvents,\n    survivingCount' = survivingCount,\n    stashedCommands' = stashedCommands,\n    stashedCount' = stashedCount,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastOutcome' = \"staleIgnored\",", "after": "    staleAccepted' = true,\n    bufferedEvents' = bufferedEvents,\n    recoveredEvents' = recoveredEvents,\n    survivingCount' = survivingCount,\n    stashedCommands' = stashedCommands,\n    stashedCount' = stashedCount,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastOutcome' = \"staleIgnored\","}],
+      "edits": [{"before": "    staleAccepted' = false,\n    bufferedEvents' = bufferedEvents,\n    recoveredEvents' = recoveredEvents,\n    survivingCount' = survivingCount,\n    stashedCommands' = stashedCommands,\n    stashedCount' = stashedCount,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastRecommendedSeq' = lastRecommendedSeq,\n    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,\n    snapshotRecommended' = snapshotRecommended,\n    lastOutcome' = \"staleIgnored\",", "after": "    staleAccepted' = true,\n    bufferedEvents' = bufferedEvents,\n    recoveredEvents' = recoveredEvents,\n    survivingCount' = survivingCount,\n    stashedCommands' = stashedCommands,\n    stashedCount' = stashedCount,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastRecommendedSeq' = lastRecommendedSeq,\n    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,\n    snapshotRecommended' = snapshotRecommended,\n    lastOutcome' = \"staleIgnored\","}],
       "violates": ["staleNeverMutates", "staleOrLateReply"]
     },
     {
@@ -65,8 +67,20 @@
     {
       "name": "BugBackoffClearsStash",
       "runs": ["backoffStashRetainedTest"],
-      "edits": [{"before": "    stashedCommands' = stashedCommands,\n    stashedCount' = stashedCount,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastOutcome' = if (recoveryNone) \"backoffReadHighest\" else \"backoffLoadSnapshot\",", "after": "    stashedCommands' = [],\n    stashedCount' = 0,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastOutcome' = if (recoveryNone) \"backoffReadHighest\" else \"backoffLoadSnapshot\","}],
+      "edits": [{"before": "    stashedCommands' = stashedCommands,\n    stashedCount' = stashedCount,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastRecommendedSeq' = 0,\n    lastSavedSnapshotSeq' = 0,\n    snapshotRecommended' = false,\n    lastOutcome' = if (recoveryNone) \"backoffReadHighest\" else \"backoffLoadSnapshot\",", "after": "    stashedCommands' = [],\n    stashedCount' = 0,\n    totalStashed' = totalStashed,\n    deliveredCommands' = deliveredCommands,\n    lastRecommendedSeq' = 0,\n    lastSavedSnapshotSeq' = 0,\n    snapshotRecommended' = false,\n    lastOutcome' = if (recoveryNone) \"backoffReadHighest\" else \"backoffLoadSnapshot\","}],
       "violates": ["stashConserved", "backoffElapsed"]
+    },
+    {
+      "name": "BugOlderSnapshotClearsNewerRecommendation",
+      "runs": ["overlappingSnapshotRecommendationTest"],
+      "edits": [{"before": "      snapshotRecommended' = if (cleared) false else snapshotRecommended,\n      lastOutcome' = \"snapshotSaved\",", "after": "      snapshotRecommended' = false,\n      lastOutcome' = \"snapshotSaved\","}],
+      "violates": ["snapshotRecommendationMatchesCoverage", "snapshotSavedOk"]
+    },
+    {
+      "name": "BugFailedSnapshotClearsRecommendation",
+      "runs": ["overlappingSnapshotRecommendationTest"],
+      "edits": [{"before": "    snapshotRecommended' = snapshotRecommended,\n    lastOutcome' = \"snapshotSaveFailed\",", "after": "    snapshotRecommended' = false,\n    lastOutcome' = \"snapshotSaveFailed\","}],
+      "violates": ["snapshotRecommendationMatchesCoverage", "snapshotSavedFailed"]
     }
   ]
 }

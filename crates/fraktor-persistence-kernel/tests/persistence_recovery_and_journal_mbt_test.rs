@@ -18,13 +18,16 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_persistence_domain::{effector::EffectorPhase, event_sourcing::Recovery};
+use fraktor_persistence_domain::{
+  effector::EffectorPhase,
+  event_sourcing::{Recovery, RetentionCriteria},
+};
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, ReplayFailure},
-  snapshot::SnapshotRecord,
+  snapshot::{SnapshotError, SnapshotRecord},
 };
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +50,7 @@ struct Frame {
   recovered_events: Vec<String>,
   stashed_count: u64,
   delivered_commands: Vec<String>,
+  snapshot_recommended: bool,
   last_outcome: String,
 }
 
@@ -131,6 +135,7 @@ fn snapshot_frame(driver: &Driver, action: &str, stale_accepted: bool, last_outc
       recovered_events: driver.recovered_events.clone(),
       stashed_count: 0,
       delivered_commands: driver.delivered_commands.clone(),
+      snapshot_recommended: false,
       last_outcome,
     },
     | Some(actor) => Frame {
@@ -150,6 +155,7 @@ fn snapshot_frame(driver: &Driver, action: &str, stale_accepted: bool, last_outc
       recovered_events: driver.recovered_events.clone(),
       stashed_count: actor.stashed_len() as u64,
       delivered_commands: driver.delivered_commands.clone(),
+      snapshot_recommended: actor.snapshot_recommended(),
       last_outcome,
     },
   }
@@ -182,6 +188,7 @@ fn record_replay_outcomes(driver: &mut Driver, outcomes: &[PersistenceOutcome<St
 fn step_start(driver: &mut Driver, recovery_none: bool) -> String {
   let mut config = PersistenceConfig::new("p-1".into(), "writer-b".into());
   config.recovery = if recovery_none { Recovery::None } else { Recovery::Default };
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   config.replay_page_size = 2;
   config.stash_capacity = 2;
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
@@ -385,6 +392,22 @@ fn apply_action(driver: &mut Driver, action: &str) -> Frame {
     | "stashCommand" | "popStashed" | "requestStop" => step_command_and_stop(driver, name, arg),
     | "startPersist" | "commitWrite" | "rejectWrite" | "timeoutWrite" => step_write_phase(driver, name),
     | "backoffElapsed" => step_backoff_elapsed(driver),
+    | "snapshotSavedOk" => {
+      let seq: u64 = arg.trim().parse().unwrap();
+      let session = actor_mut(driver).session_id();
+      let (outcomes, _cmds) = actor_mut(driver).on_snapshot_saved(session, seq, Ok(()), true);
+      assert_eq!(outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: seq }]);
+      "snapshotSaved".into()
+    },
+    | "snapshotSavedFailed" => {
+      let seq: u64 = arg.trim().parse().unwrap();
+      let session = actor_mut(driver).session_id();
+      let (outcomes, cmds) =
+        actor_mut(driver).on_snapshot_saved(session, seq, Err(SnapshotError::IoFailure("disk full".into())), true);
+      assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::SnapshotSaveFailed(_)]));
+      assert!(cmds.is_empty());
+      "snapshotSaveFailed".into()
+    },
     | "staleOrLateReply" => {
       let stale_session = actor_mut(driver).session_id().saturating_sub(1);
       let batch_id = driver.batch_id;
@@ -434,7 +457,7 @@ fn replay(json: &str) -> Result<(), String> {
 fn persistent_actor_replays_all_runs() {
   let traces = include_str!("persistence_recovery_and_journal_traces.json");
   let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 9);
+  assert_eq!(runs.len(), 10);
   assert_eq!(replay(traces), Ok(()));
 }
 
@@ -466,5 +489,16 @@ fn persistent_actor_rejects_broken_traces() {
   assert_eq!(
     replay(include_str!("persistence_recovery_and_journal_BugBackoffClearsStash_traces.json")),
     Err("backoffStashRetainedTest step 7 backoffElapsed.stashedCount: expected 0, got 2".into())
+  );
+  assert_eq!(
+    replay(include_str!("persistence_recovery_and_journal_BugOlderSnapshotClearsNewerRecommendation_traces.json")),
+    Err(
+      "overlappingSnapshotRecommendationTest step 11 snapshotSavedOk(2).snapshotRecommended: expected false, got true"
+        .into()
+    )
+  );
+  assert_eq!(
+    replay(include_str!("persistence_recovery_and_journal_BugFailedSnapshotClearsRecommendation_traces.json")),
+    Err("overlappingSnapshotRecommendationTest step 12 snapshotSavedFailed(4).snapshotRecommended: expected false, got true".into())
   );
 }

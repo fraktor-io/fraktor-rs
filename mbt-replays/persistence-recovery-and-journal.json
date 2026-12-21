@@ -29,7 +29,9 @@
       "persist",
       "on_write_result",
       "on_timeout",
-      "on_backoff_elapsed"
+      "on_backoff_elapsed",
+      "on_snapshot_saved",
+      "snapshot_recommended"
     ],
     "comparators": [
       "replay"
