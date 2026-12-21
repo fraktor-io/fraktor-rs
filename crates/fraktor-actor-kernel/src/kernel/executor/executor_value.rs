@@ -36,7 +36,7 @@ use fraktor_actor_kernel_domain::{
   executor::{
     CallingThreadLockDecision, FatalDeliveryState, PoolDrainDecision, TerminationSettleDecision, TerminationSettleInput,
   },
-  supervision::{RestartHistory, RetryLimit, StrategySelection, StrategySelectionInput},
+  supervision::{RestartHistory, RetryLimit, StrategySelection, StrategySelectionInput, SupervisionDirective},
 };
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
@@ -577,6 +577,17 @@ enum LocalDirective {
   Restart,
   /// Stop the child and tell its watchers.
   Stop,
+}
+
+impl LocalDirective {
+  /// Converts this local directive into its pure domain representation.
+  const fn to_domain(self) -> SupervisionDirective {
+    match self {
+      | Self::Resume => SupervisionDirective::Resume,
+      | Self::Restart => SupervisionDirective::Restart,
+      | Self::Stop => SupervisionDirective::Stop,
+    }
+  }
 }
 
 /// The function of one callback that the executor runs with the handle of a
@@ -8608,17 +8619,9 @@ impl SharedTables {
     }
     match decision {
       | Decision::Apply(directive, strategy, all_for_one) => {
-        let local = match directive {
-          | Directive::Escalate => {
-            self.guardian_failed_with_failure(self.user_guardian(), &failure);
-            return;
-          },
-          | Directive::Resume => LocalDirective::Resume,
-          | Directive::Restart => LocalDirective::Restart,
-          | Directive::Stop => LocalDirective::Stop,
-        };
-        match self.should_log_supervision_failure_catching(&strategy, &failure) {
-          | Ok(true) => self.log_supervision_failure(&failure, local),
+        let domain_directive = directive.to_domain();
+        match self.should_log_supervision_failure_catching(&strategy, &failure, domain_directive) {
+          | Ok(true) => self.log_supervision_failure(&failure, domain_directive),
           | Ok(false) => {},
           | Err((message, cause_type, payload)) => {
             self.guardian_failed(
@@ -8630,6 +8633,15 @@ impl SharedTables {
             return;
           },
         }
+        let local = match directive {
+          | Directive::Escalate => {
+            self.guardian_failed_with_failure(self.user_guardian(), &failure);
+            return;
+          },
+          | Directive::Resume => LocalDirective::Resume,
+          | Directive::Restart => LocalDirective::Restart,
+          | Directive::Stop => LocalDirective::Stop,
+        };
         if self.can_decide_user_failure(child, table_parent) {
           self.apply_directive(table_parent, &failure, local, &strategy, all_for_one, RestartCause::of(&failure));
         }
@@ -8671,23 +8683,9 @@ impl SharedTables {
     let inputs = self.decision_inputs(&self_ref, &failure, cell.parent().is_some());
     match self.choose_decision(&failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
-        let local = match directive {
-          | Directive::Escalate => {
-            // The deciding parent takes no local action and logs nothing,
-            // as Pekko's `handleFailure` returns `false` for `Escalate`
-            // before `logFailure` is reached. It fails in this run so the
-            // child's original cause reaches its own parent unchanged.
-            let original_actor = Some(failure.original_actor.unwrap_or_else(|| failure.child.path()));
-            let escalated = Failure { child: self_ref, original_actor, ..failure };
-            self.handle_invoke_failure(cell, mailbox, escalated, &[]);
-            return;
-          },
-          | Directive::Resume => LocalDirective::Resume,
-          | Directive::Restart => LocalDirective::Restart,
-          | Directive::Stop => LocalDirective::Stop,
-        };
-        match self.should_log_supervision_failure_catching(&strategy, &failure) {
-          | Ok(true) => self.log_supervision_failure(&failure, local),
+        let domain_directive = directive.to_domain();
+        match self.should_log_supervision_failure_catching(&strategy, &failure, domain_directive) {
+          | Ok(true) => self.log_supervision_failure(&failure, domain_directive),
           | Ok(false) => {},
           | Err((message, cause_type, payload)) => {
             let own_failure = Failure {
@@ -8706,6 +8704,21 @@ impl SharedTables {
             return;
           },
         }
+        let local = match directive {
+          | Directive::Escalate => {
+            // The deciding parent takes no local action and logs nothing,
+            // as Pekko's `handleFailure` returns `false` for `Escalate`
+            // before `logFailure` is reached. It fails in this run so the
+            // child's original cause reaches its own parent unchanged.
+            let original_actor = Some(failure.original_actor.unwrap_or_else(|| failure.child.path()));
+            let escalated = Failure { child: self_ref, original_actor, ..failure };
+            self.handle_invoke_failure(cell, mailbox, escalated, &[]);
+            return;
+          },
+          | Directive::Resume => LocalDirective::Resume,
+          | Directive::Restart => LocalDirective::Restart,
+          | Directive::Stop => LocalDirective::Stop,
+        };
         let cause = RestartCause::of(&failure);
         self.apply_directive(Some(&self_ref), &failure, local, &strategy, all_for_one, cause);
       },
@@ -8745,6 +8758,23 @@ impl SharedTables {
     let inputs = self.decision_inputs(&parent, &failure, parent_is_fn);
     match self.choose_decision(&failure, &inputs) {
       | Decision::Apply(directive, strategy, all_for_one) => {
+        let domain_directive = directive.to_domain();
+        match self.should_log_supervision_failure_catching(&strategy, &failure, domain_directive) {
+          | Ok(true) => self.log_supervision_failure(&failure, domain_directive),
+          | Ok(false) => {},
+          | Err((message, cause_type, payload)) => {
+            self.publish_child_failure(
+              &failure.child,
+              cause_type,
+              message.as_deref(),
+              payload.map(ErrorCause::from_payload),
+            );
+            if cell.is_created() {
+              self.send_all(SupervisionSends::resume_failed(&failure.child, RestartCause::of(&failure)));
+            }
+            return;
+          },
+        }
         let local = match directive {
           | Directive::Escalate => {
             if Self::same_watch_target(&parent, &self.system_guardian)
@@ -8760,22 +8790,6 @@ impl SharedTables {
           | Directive::Restart => LocalDirective::Restart,
           | Directive::Stop => LocalDirective::Stop,
         };
-        match self.should_log_supervision_failure_catching(&strategy, &failure) {
-          | Ok(true) => self.log_supervision_failure(&failure, local),
-          | Ok(false) => {},
-          | Err((message, cause_type, payload)) => {
-            self.publish_child_failure(
-              &failure.child,
-              cause_type,
-              message.as_deref(),
-              payload.map(ErrorCause::from_payload),
-            );
-            if cell.is_created() {
-              self.send_all(SupervisionSends::resume_failed(&failure.child, RestartCause::of(&failure)));
-            }
-            return;
-          },
-        }
         let cause = RestartCause::of(&failure);
         self.apply_directive(Some(&parent), &failure, local, &strategy, all_for_one, cause);
       },
@@ -8826,33 +8840,25 @@ impl SharedTables {
       spawn_is_all_for_one: inputs.spawn_strategy.as_ref().is_some_and(SupervisorStrategy::is_all_for_one),
       spawn_has_custom_decider: inputs.spawn_strategy.as_ref().is_some_and(SupervisorStrategy::has_custom_decider),
     });
+    let strategy = if selection.uses_spawn_strategy() {
+      inputs.spawn_strategy.clone()
+    } else if selection == StrategySelection::DefaultPolicy {
+      None
+    } else {
+      inputs.governing.clone()
+    }
+    .unwrap_or_else(SupervisorStrategy::default_strategy);
     match selection {
       | StrategySelection::SpawnDeciderAllForOne => {
-        let strategy = inputs.spawn_strategy.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
         self.decide_with_catcher(strategy, child, &cause, AllForOne::Spawned)
       },
-      | StrategySelection::SpawnDeciderOneForOne => {
-        let strategy = inputs.spawn_strategy.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
-        self.decide_with_catcher(strategy, child, &cause, AllForOne::None)
-      },
       | StrategySelection::GoverningDeciderAllForOne => {
-        let strategy = inputs.governing.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
         self.decide_with_catcher(strategy, child, &cause, AllForOne::Governing)
       },
-      | StrategySelection::GoverningDeciderOneForOne => {
-        let strategy = inputs.governing.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
+      | StrategySelection::SpawnDeciderOneForOne | StrategySelection::GoverningDeciderOneForOne => {
         self.decide_with_catcher(strategy, child, &cause, AllForOne::None)
       },
-      | StrategySelection::SpawnPolicy => {
-        let strategy = inputs.spawn_strategy.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
-        Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
-      },
-      | StrategySelection::GoverningPolicy => {
-        let strategy = inputs.governing.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
-        Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
-      },
-      | StrategySelection::DefaultPolicy => {
-        let strategy = SupervisorStrategy::default_strategy();
+      | StrategySelection::SpawnPolicy | StrategySelection::GoverningPolicy | StrategySelection::DefaultPolicy => {
         Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
       },
     }
@@ -8897,18 +8903,16 @@ impl SharedTables {
     cause: RestartCause,
   ) {
     let child = &failure.child;
-    let restart = match directive {
-      | LocalDirective::Resume => {
-        self.send_all(SupervisionSends::resume_failed(child, cause));
-        return;
-      },
-      | LocalDirective::Restart => true,
-      | LocalDirective::Stop => false,
-    };
+    let domain_directive = directive.to_domain();
+    let consumes_budget = domain_directive.consumes_restart_budget();
+    if !consumes_budget && domain_directive.resolve_with_permission(false) == SupervisionDirective::Resume {
+      self.send_all(SupervisionSends::resume_failed(child, cause));
+      return;
+    }
     let user_decision = table_parent.is_none() || table_parent == self.builtin_user_guardian();
     if all_for_one == AllForOne::Governing && user_decision {
       let siblings = self.top_level_actors();
-      let granted = if restart {
+      let permitted = if consumes_budget {
         match strategy.restart_permission() {
           | Some((limit, window)) => {
             let mut granted = true;
@@ -8940,12 +8944,15 @@ impl SharedTables {
           .map(|sibling| (sibling.path().name().to_string(), sibling))
           .collect(),
       );
-      if granted {
-        self.send_all(children.restart_sends(child, &cause));
-      } else {
-        for sibling in children.iter() {
-          self.stop(sibling);
-        }
+      match domain_directive.resolve_with_permission(permitted) {
+        | SupervisionDirective::Restart => self.send_all(children.restart_sends(child, &cause)),
+        | SupervisionDirective::Stop => {
+          for sibling in children.iter() {
+            self.stop(sibling);
+          }
+        },
+        | SupervisionDirective::Resume => self.send_all(SupervisionSends::resume_failed(child, cause)),
+        | SupervisionDirective::Escalate => {},
       }
       return;
     }
@@ -8955,7 +8962,7 @@ impl SharedTables {
           .map(|entry| entry.children.iter().map(|record| (record.name.clone(), record.child.clone())).collect())
           .unwrap_or_default()
       }));
-      let granted = if restart {
+      let permitted = if consumes_budget {
         match strategy.restart_permission() {
           | Some((limit, window)) => {
             let now = self.restart_permission_time(limit, window);
@@ -8989,17 +8996,20 @@ impl SharedTables {
       } else {
         false
       };
-      if granted {
-        self.send_all(children.restart_sends(child, &cause));
-      } else {
-        for sibling in children.iter() {
-          self.stop_from_context(parent, sibling);
-        }
+      match domain_directive.resolve_with_permission(permitted) {
+        | SupervisionDirective::Restart => self.send_all(children.restart_sends(child, &cause)),
+        | SupervisionDirective::Stop => {
+          for sibling in children.iter() {
+            self.stop_from_context(parent, sibling);
+          }
+        },
+        | SupervisionDirective::Resume => self.send_all(SupervisionSends::resume_failed(child, cause)),
+        | SupervisionDirective::Escalate => {},
       }
       return;
     }
-    if restart {
-      let permitted = match strategy.restart_permission() {
+    let permitted = if consumes_budget {
+      match strategy.restart_permission() {
         | Some((limit, window)) => {
           let now = self.restart_permission_time(limit, window);
           if user_decision && !self.can_decide_user_failure(child, table_parent) {
@@ -9013,23 +9023,23 @@ impl SharedTables {
           }
           true
         },
-      };
-      if permitted {
+      }
+    } else {
+      false
+    };
+    match domain_directive.resolve_with_permission(permitted) {
+      | SupervisionDirective::Restart => {
         self.send_system(child, SystemMessage::Recreate { cause });
         if let Some(mailbox) = self.mailbox_of(child).filter(|_| user_decision && !self.children_of(child).is_empty()) {
           self.manual.prioritize_run(&mailbox);
         }
-      } else {
-        match table_parent {
-          | Some(parent) => self.stop_from_context(parent, child),
-          | None => self.stop(child),
-        }
-      }
-    } else {
-      match table_parent {
+      },
+      | SupervisionDirective::Stop => match table_parent {
         | Some(parent) => self.stop_from_context(parent, child),
         | None => self.stop(child),
-      }
+      },
+      | SupervisionDirective::Resume => self.send_all(SupervisionSends::resume_failed(child, cause)),
+      | SupervisionDirective::Escalate => {},
     }
   }
 
@@ -9430,14 +9440,16 @@ impl SharedTables {
     self.publish_as_cell(event);
   }
 
-  /// Returns whether `strategy` should publish a supervision log for `failure`,
-  /// running any custom log filter under the system's `FailureCatcher`.
+  /// Returns whether `strategy` should publish a supervision log for `failure`
+  /// under `directive`, running any custom log filter under the system's
+  /// `FailureCatcher`.
   fn should_log_supervision_failure_catching(
     &self,
     strategy: &SupervisorStrategy,
     failure: &Failure,
+    directive: SupervisionDirective,
   ) -> Result<bool, DeciderFailure> {
-    if !strategy.is_logging_enabled() {
+    if !directive.publishes_local_log() || !strategy.is_logging_enabled() {
       return Ok(false);
     }
     if !strategy.has_log_filter() {
@@ -9460,23 +9472,26 @@ impl SharedTables {
 
   /// Publishes the failure a chosen `directive` answers for.
   ///
-  /// A resume carries Pekko's warning level, so it is published as a warning;
-  /// a restart and a stop carry the error level. Both go through
-  /// `SupervisorStrategy.publish` (FaultHandling.scala:404-427).
-  fn log_supervision_failure(&self, failure: &Failure, directive: LocalDirective) {
-    match directive {
-      | LocalDirective::Resume => {
-        let warning =
-          Warning::without_cause(failure.child.path().to_string(), ACTOR_LOG_CLASS, failure.message.as_deref());
-        self.publish_as_cell(warning);
-      },
-      | LocalDirective::Restart | LocalDirective::Stop => self.publish_supervision_failure(&failure.child, failure),
+  /// Delegates local publication and log-level classification to the proved
+  /// [`SupervisionDirective`] helpers: a resume publishes a warning, a restart
+  /// or stop publishes an error, and an escalation publishes nothing locally.
+  /// Both go through `SupervisorStrategy.publish` (FaultHandling.scala:404-427).
+  fn log_supervision_failure(&self, failure: &Failure, directive: SupervisionDirective) {
+    if !directive.publishes_local_log() {
+      return;
+    }
+    if directive.is_warning_log() {
+      let warning =
+        Warning::without_cause(failure.child.path().to_string(), ACTOR_LOG_CLASS, failure.message.as_deref());
+      self.publish_as_cell(warning);
+    } else if directive.is_error_log() {
+      self.publish_supervision_failure(&failure.child, failure);
     }
   }
 
   /// Publishes the failure a parent decides for, as `handle_failed` does.
   fn publish_supervision_failure(&self, target: &ActorRef, failure: &Failure) {
-    if failure.kind == FailureKind::PostRestart {
+    if failure.kind.to_domain().is_post_restart() {
       self.publish_post_restart_failure(target, failure);
       return;
     }

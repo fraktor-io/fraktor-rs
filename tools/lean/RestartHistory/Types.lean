@@ -754,7 +754,7 @@ structure supervision.restart_history.RestartHistory where
 def supervision.retry_limit.RetryLimit := Option Std.U32
 
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 28:0-43:1
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 30:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.strategy_selection.StrategySelection where
@@ -767,7 +767,7 @@ inductive supervision.strategy_selection.StrategySelection where
 | DefaultPolicy : supervision.strategy_selection.StrategySelection
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 27:0-40:1
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 29:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervision_failure_kind.SupervisionFailureKind where

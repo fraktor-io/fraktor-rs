@@ -1,4 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+import RestartHistory.Funs
+import SupervisionDecision.Spec
+
 /-!
 Proofs for pure supervision decision logic extracted from `fraktor-actor-kernel-domain`
 (`crates/fraktor-actor-kernel-domain/src/supervision/`):
@@ -21,8 +24,6 @@ Source of specifications (Quint master):
 | `crates/fraktor-actor/specs/post_restart_supervision.qnt` | `decide` | `post_restart_never_uses_spawn_strategy`, `post_restart_default_stops_and_ignores_spawn_strategy` |
 | `crates/fraktor-actor/specs/post_restart_supervision.qnt` | `retryHistoryCountsRefusedAttempts` | `post_restart_retry_refusal_stops_and_counts` |
 -/
-import RestartHistory.Funs
-import SupervisionDecision.Spec
 
 namespace SupervisionDecision.Proofs
 
@@ -93,6 +94,12 @@ private theorem is_initialization_refines (k : RustFailureKind) :
     supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization k =
       ok (SupervisionDecision.Spec.isInitialization (absFailureKind k)) := by
   cases k <;> rfl
+
+/-- Helper: `uses_spawn_strategy` refines `Spec.usesSpawnStrategy`. -/
+private theorem uses_spawn_strategy_refines (s : RustSelection) :
+    supervision.strategy_selection.StrategySelection.uses_spawn_strategy s =
+      ok (SupervisionDecision.Spec.usesSpawnStrategy (absSelection s)) := by
+  cases s <;> rfl
 
 /- Informal: case split on all 6 `SupervisionFailureKind` variants; each maps to the
 exact directive of `Spec.defaultDirective`. -/
@@ -234,11 +241,19 @@ theorem non_top_parent_selects_spawn_strategy_on_kill
           spawn_is_all_for_one := spawnIsAfo
           spawn_has_custom_decider := spawnHasCustom } = ok s ∧
       supervision.strategy_selection.StrategySelection.uses_spawn_strategy s = ok true := by
-  cases spawnIsAfo <;>
-    exact ⟨_, by simp [supervision.strategy_selection.StrategySelection.select,
-      supervision.supervision_failure_kind.SupervisionFailureKind.is_post_restart,
-      supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization,
-      bind_tc_ok, bind_ok, bind_ite_ok], rfl⟩
+  obtain ⟨s, hs, habs⟩ := strategy_select_refines
+    { failure_kind := .Killed
+      parent_not_top := true
+      escalation := escalation
+      has_governing := hasGoverning
+      governing_is_all_for_one := governingIsAfo
+      governing_has_custom_decider := governingHasCustom
+      has_spawn := true
+      spawn_is_all_for_one := spawnIsAfo
+      spawn_has_custom_decider := spawnHasCustom }
+  refine ⟨s, hs, ?_⟩
+  rw [uses_spawn_strategy_refines, habs]
+  cases spawnIsAfo <;> rfl
 
 /- Informal: for any `PostRestart` failure, `effective_has_spawn` is `false`, so every
 branch of `StrategySelection::select` returns a non-spawn selection
@@ -258,11 +273,19 @@ theorem post_restart_never_uses_spawn_strategy
           spawn_is_all_for_one := spawnIsAfo
           spawn_has_custom_decider := spawnHasCustom } = ok s ∧
       supervision.strategy_selection.StrategySelection.uses_spawn_strategy s = ok false := by
-  cases hasGoverning <;> cases governingIsAfo <;> cases governingHasCustom <;>
-    exact ⟨_, by simp [supervision.strategy_selection.StrategySelection.select,
-      supervision.supervision_failure_kind.SupervisionFailureKind.is_post_restart,
-      supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization,
-      bind_tc_ok, bind_ok, bind_ite_ok], rfl⟩
+  obtain ⟨s, hs, habs⟩ := strategy_select_refines
+    { failure_kind := .PostRestart
+      parent_not_top := parentNotTop
+      escalation := escalation
+      has_governing := hasGoverning
+      governing_is_all_for_one := governingIsAfo
+      governing_has_custom_decider := governingHasCustom
+      has_spawn := hasSpawn
+      spawn_is_all_for_one := spawnIsAfo
+      spawn_has_custom_decider := spawnHasCustom }
+  refine ⟨s, hs, ?_⟩
+  rw [uses_spawn_strategy_refines, habs]
+  cases parentNotTop <;> cases hasGoverning <;> cases governingIsAfo <;> cases governingHasCustom <;> rfl
 
 /- Informal: every built-in `SupervisionPolicy` maps `PostRestart` to `Stop`, and
 `StrategySelection::select` ignores any spawn-attached strategy on `PostRestart`

@@ -28,17 +28,6 @@ open fraktor_actor_kernel_domain
 @[rust_fun "core::cmp::impls::{core::cmp::PartialEq<bool, bool>}::ne"]
 axiom Bool.Insts.CoreCmpPartialEqBool.ne : Bool → Bool → Result Bool
 
-/-- [core::fmt::{core::fmt::Formatter<'a>}::debug_c_like_enum_write_str]:
-    Source: '/rustc/library/core/src/fmt/mod.rs', lines 2669:4-2673:15
-    Name pattern: [core::fmt::{core::fmt::Formatter<'a>}::debug_c_like_enum_write_str]
-    Visibility: public -/
-@[rust_fun
-  "core::fmt::{core::fmt::Formatter<'a>}::debug_c_like_enum_write_str"]
-axiom core.fmt.Formatter.debug_c_like_enum_write_str
-  :
-  core.fmt.Formatter → Str → Std.Usize → Result ((core.result.Result Unit
-    core.fmt.Error) × core.fmt.Formatter)
-
 /-- [core::fmt::{impl core::fmt::Display for &'_0 T}::fmt]:
     Source: '/rustc/library/core/src/fmt/mod.rs', lines 2873:12-2873:58; this code is generated from a macro invocation at: '/rustc/library/core/src/fmt/mod.rs', lines 2883:0-2883:83
     Name pattern: [core::fmt::{core::fmt::Display<&'0 @T>}::fmt]

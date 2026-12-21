@@ -16,6 +16,8 @@
 
 //! Pure classification of the failure kind a child raised.
 
+use core::fmt;
+
 #[cfg(test)]
 #[path = "supervision_failure_kind_test.rs"]
 mod tests;
@@ -23,7 +25,7 @@ mod tests;
 /// The kind of failure a child raised, as supervision policies distinguish it.
 ///
 /// Mirrors `org.apache.pekko.actor.SupervisorStrategy.defaultDecider`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SupervisionFailureKind {
   /// Failure during actor creation or `preStart` (`ActorInitializationException`).
   Initialization,
@@ -37,6 +39,19 @@ pub enum SupervisionFailureKind {
   PostRestart,
   /// Non-exception failure (non-fatal `java.lang.Error` in Pekko).
   NonException,
+}
+
+impl fmt::Debug for SupervisionFailureKind {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::Initialization => f.write_str("Initialization"),
+      | Self::Killed => f.write_str("Killed"),
+      | Self::DeathPact => f.write_str("DeathPact"),
+      | Self::MessageHandling => f.write_str("MessageHandling"),
+      | Self::PostRestart => f.write_str("PostRestart"),
+      | Self::NonException => f.write_str("NonException"),
+    }
+  }
 }
 
 impl SupervisionFailureKind {

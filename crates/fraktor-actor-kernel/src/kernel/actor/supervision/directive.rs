@@ -16,6 +16,8 @@
 
 //! What a supervisor decides for a failed child.
 
+use fraktor_actor_kernel_domain::supervision::SupervisionDirective;
+
 /// The action a supervisor takes for a child that threw while handling a
 /// message.
 ///
@@ -39,4 +41,16 @@ pub enum Directive {
   /// Hand the child's failure to the deciding parent's own parent, which
   /// decides for the deciding parent with the child's original cause.
   Escalate,
+}
+
+impl Directive {
+  /// Converts this directive into its pure domain representation.
+  pub(crate) const fn to_domain(self) -> SupervisionDirective {
+    match self {
+      | Self::Resume => SupervisionDirective::Resume,
+      | Self::Restart => SupervisionDirective::Restart,
+      | Self::Stop => SupervisionDirective::Stop,
+      | Self::Escalate => SupervisionDirective::Escalate,
+    }
+  }
 }

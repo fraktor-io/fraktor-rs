@@ -10852,7 +10852,7 @@ def supervision.retry_limit.RetryLimit.maximum
   ok self
 
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::clone]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:9-27:14
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 29:9-29:14
     Visibility: public -/
 def supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone.clone
   (self : supervision.strategy_selection.StrategySelection) :
@@ -10861,7 +10861,7 @@ def supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:9-27:14 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 29:9-29:14 -/
 @[reducible]
 def supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone :
   core.clone.Clone supervision.strategy_selection.StrategySelection := {
@@ -10870,7 +10870,7 @@ def supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone :
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:16-27:20 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 29:16-29:20 -/
 @[reducible]
 def supervision.strategy_selection.StrategySelection.Insts.CoreMarkerCopy :
   core.marker.Copy supervision.strategy_selection.StrategySelection := {
@@ -10878,57 +10878,8 @@ def supervision.strategy_selection.StrategySelection.Insts.CoreMarkerCopy :
     supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone
 }
 
-/-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::fmt]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:22-27:27
-    Visibility: public -/
-def supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug.fmt
-  (self : supervision.strategy_selection.StrategySelection)
-  (f : core.fmt.Formatter) :
-  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
-  := do
-  match self with
-  | supervision.strategy_selection.StrategySelection.SpawnDeciderAllForOne =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
-      0#usize
-  | supervision.strategy_selection.StrategySelection.SpawnDeciderOneForOne =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
-      22#usize
-  | supervision.strategy_selection.StrategySelection.GoverningDeciderAllForOne
-    =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
-      44#usize
-  | supervision.strategy_selection.StrategySelection.GoverningDeciderOneForOne
-    =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
-      70#usize
-  | supervision.strategy_selection.StrategySelection.SpawnPolicy =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
-      96#usize
-  | supervision.strategy_selection.StrategySelection.GoverningPolicy =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
-      108#usize
-  | supervision.strategy_selection.StrategySelection.DefaultPolicy =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
-      124#usize
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:22-27:27 -/
-@[reducible]
-def supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug :
-  core.fmt.Debug supervision.strategy_selection.StrategySelection := {
-  fmt :=
-    supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug.fmt
-}
-
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection> for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::eq]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:29-27:38
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 29:22-29:31
     Visibility: public -/
 def
   supervision.strategy_selection.StrategySelection.Insts.CoreCmpPartialEqStrategySelection.eq
@@ -10941,7 +10892,7 @@ def
   ok (self1 = other1)
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection> for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:29-27:38 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 29:22-29:31 -/
 @[reducible]
 impl_def
   supervision.strategy_selection.StrategySelection.Insts.CoreCmpPartialEqStrategySelection
@@ -10954,7 +10905,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:29-27:38 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 29:22-29:31 -/
 @[reducible]
 def
   supervision.strategy_selection.StrategySelection.Insts.CoreMarkerStructuralPartialEq
@@ -10963,7 +10914,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:40-27:42 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 29:33-29:35 -/
 @[reducible]
 impl_def supervision.strategy_selection.StrategySelection.Insts.CoreCmpEq :
   core.cmp.Eq supervision.strategy_selection.StrategySelection := {
@@ -10973,8 +10924,43 @@ impl_def supervision.strategy_selection.StrategySelection.Insts.CoreCmpEq :
     supervision.strategy_selection.StrategySelection.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 48:2-58:3
+    Visibility: public -/
+def supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug.fmt
+  (self : supervision.strategy_selection.StrategySelection)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | supervision.strategy_selection.StrategySelection.SpawnDeciderAllForOne =>
+    core.fmt.Formatter.write_str f (toStr "SpawnDeciderAllForOne")
+  | supervision.strategy_selection.StrategySelection.SpawnDeciderOneForOne =>
+    core.fmt.Formatter.write_str f (toStr "SpawnDeciderOneForOne")
+  | supervision.strategy_selection.StrategySelection.GoverningDeciderAllForOne
+    =>
+    core.fmt.Formatter.write_str f (toStr "GoverningDeciderAllForOne")
+  | supervision.strategy_selection.StrategySelection.GoverningDeciderOneForOne
+    =>
+    core.fmt.Formatter.write_str f (toStr "GoverningDeciderOneForOne")
+  | supervision.strategy_selection.StrategySelection.SpawnPolicy =>
+    core.fmt.Formatter.write_str f (toStr "SpawnPolicy")
+  | supervision.strategy_selection.StrategySelection.GoverningPolicy =>
+    core.fmt.Formatter.write_str f (toStr "GoverningPolicy")
+  | supervision.strategy_selection.StrategySelection.DefaultPolicy =>
+    core.fmt.Formatter.write_str f (toStr "DefaultPolicy")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 47:0-59:1 -/
+@[reducible]
+def supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug :
+  core.fmt.Debug supervision.strategy_selection.StrategySelection := {
+  fmt :=
+    supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug.fmt
+}
+
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::is_initialization]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 54:2-59:3
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 69:2-74:3
     Visibility: public -/
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization
@@ -10998,7 +10984,7 @@ def
     ok false
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::is_post_restart]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 45:2-50:3
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 60:2-65:3
     Visibility: public -/
 def supervision.supervision_failure_kind.SupervisionFailureKind.is_post_restart
   (self : supervision.supervision_failure_kind.SupervisionFailureKind) :
@@ -11021,7 +11007,7 @@ def supervision.supervision_failure_kind.SupervisionFailureKind.is_post_restart
     ok false
 
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::select]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 56:2-86:3
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 72:2-102:3
     Visibility: public -/
 def supervision.strategy_selection.StrategySelection.select
   (input : supervision.strategy_selection_input.StrategySelectionInput) :
@@ -11104,7 +11090,7 @@ def supervision.strategy_selection.StrategySelection.select
                   supervision.strategy_selection.StrategySelection.DefaultPolicy
 
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::uses_spawn_strategy]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 90:2-98:3
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 106:2-114:3
     Visibility: public -/
 def supervision.strategy_selection.StrategySelection.uses_spawn_strategy
   (self : supervision.strategy_selection.StrategySelection) : Result Bool := do
@@ -11157,7 +11143,7 @@ def
 }
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::fmt]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:22-26:27
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 45:2-54:3
     Visibility: public -/
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreFmtDebug.fmt
@@ -11168,33 +11154,21 @@ def
   match self with
   | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
     =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
-      0#usize
+    core.fmt.Formatter.write_str f (toStr "Initialization")
   | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
-      15#usize
+    core.fmt.Formatter.write_str f (toStr "Killed")
   | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
-      22#usize
+    core.fmt.Formatter.write_str f (toStr "DeathPact")
   | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
     =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
-      32#usize
+    core.fmt.Formatter.write_str f (toStr "MessageHandling")
   | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
-      48#usize
+    core.fmt.Formatter.write_str f (toStr "PostRestart")
   | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
-    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
-      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
-      60#usize
+    core.fmt.Formatter.write_str f (toStr "NonException")
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:22-26:27 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 44:0-55:1 -/
 @[reducible]
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreFmtDebug
@@ -11248,7 +11222,7 @@ def
 }
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind> for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::eq]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:29-26:38
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 28:22-28:31
     Visibility: public -/
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind.eq
@@ -11522,7 +11496,7 @@ def supervision.supervision_directive.SupervisionDirective.is_error_log
   | supervision.supervision_directive.SupervisionDirective.Escalate => ok false
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::clone]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:9-26:14
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 28:9-28:14
     Visibility: public -/
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCloneClone.clone
@@ -11532,7 +11506,7 @@ def
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:9-26:14 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 28:9-28:14 -/
 @[reducible]
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCloneClone
@@ -11543,7 +11517,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:16-26:20 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 28:16-28:20 -/
 @[reducible]
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreMarkerCopy
@@ -11554,7 +11528,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind> for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:29-26:38 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 28:22-28:31 -/
 @[reducible]
 impl_def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind
@@ -11568,7 +11542,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:29-26:38 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 28:22-28:31 -/
 @[reducible]
 def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreMarkerStructuralPartialEq
@@ -11577,7 +11551,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:40-26:42 -/
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 28:33-28:35 -/
 @[reducible]
 impl_def
   supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpEq :

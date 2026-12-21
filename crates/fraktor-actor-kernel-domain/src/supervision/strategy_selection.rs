@@ -16,6 +16,8 @@
 
 //! Pure strategy-selection precedence for `Executor::choose_decision`.
 
+use core::fmt;
+
 use super::StrategySelectionInput;
 
 #[cfg(test)]
@@ -24,7 +26,7 @@ mod tests;
 
 /// Which supervision strategy and evaluation mode `Executor::choose_decision`
 /// applies to a child failure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum StrategySelection {
   /// Evaluate the spawn strategy's decider under the catcher with `AllForOne::Spawned`.
   SpawnDeciderAllForOne,
@@ -40,6 +42,20 @@ pub enum StrategySelection {
   GoverningPolicy,
   /// Apply `SupervisorStrategy::default_strategy().decide(kind)`.
   DefaultPolicy,
+}
+
+impl fmt::Debug for StrategySelection {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::SpawnDeciderAllForOne => f.write_str("SpawnDeciderAllForOne"),
+      | Self::SpawnDeciderOneForOne => f.write_str("SpawnDeciderOneForOne"),
+      | Self::GoverningDeciderAllForOne => f.write_str("GoverningDeciderAllForOne"),
+      | Self::GoverningDeciderOneForOne => f.write_str("GoverningDeciderOneForOne"),
+      | Self::SpawnPolicy => f.write_str("SpawnPolicy"),
+      | Self::GoverningPolicy => f.write_str("GoverningPolicy"),
+      | Self::DefaultPolicy => f.write_str("DefaultPolicy"),
+    }
+  }
 }
 
 impl StrategySelection {
