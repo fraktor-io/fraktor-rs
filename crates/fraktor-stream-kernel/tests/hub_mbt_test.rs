@@ -66,6 +66,7 @@ struct ModelState {
 #[derive(Deserialize)]
 struct TraceRow {
   action: String,
+  #[serde(flatten)]
   st: ModelState,
 }
 

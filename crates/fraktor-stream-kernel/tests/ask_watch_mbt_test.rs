@@ -87,7 +87,10 @@ const NAME_WATCH: i64 = 1;
 struct ModelState {
   seq0: i64,
   seq1: i64,
-  emitted: Vec<i64>,
+  emit_len: usize,
+  emit0: i64,
+  emit1: i64,
+  emit2: i64,
   phase: i64,
   fail_cause: i64,
   fail_name: i64,
@@ -96,8 +99,9 @@ struct ModelState {
 
 impl ModelState {
   fn observed(&self) -> Observed {
+    let slots = [self.emit0, self.emit1, self.emit2];
     Observed {
-      emitted: self.emitted.clone(),
+      emitted: slots[..self.emit_len].to_vec(),
       phase: self.phase,
       fail_cause: self.fail_cause,
       fail_name: self.fail_name,
@@ -108,6 +112,7 @@ impl ModelState {
 #[derive(Deserialize)]
 struct Row {
   action: String,
+  #[serde(flatten)]
   s: ModelState,
 }
 

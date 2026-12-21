@@ -33,29 +33,35 @@ module hub {
   // PartitionHub consumer: 0 = none, 1 = active, 2 = unregistered, 3 = completed or failed by hub
   // PartitionHub pClosed: 0 = open, 1 = upstream finished (consumers drain their queues),
   //                       2 = failed, 3 = stopped after completion
-  type State = {
-    mp0: int, mp1: int,
-    mBuf: int, mDelivered: int,
-    mDraining: bool, mStopped: bool, mCompleted: bool,
-    mAtDrain0: bool, mAtDrain1: bool,
-    bc0: int, bc1: int, bo0: int, bo1: int,
-    bHead: int, bTail: int,
-    bUpstreamDone: bool, bClosed: int,
-    bLockHeld: bool, bInCallback: bool,
-    pc0: int, pc1: int, pq0: int, pq1: int, pPend: int, pDropped: int, pClosed: int,
-    pOutstanding: int,
-  }
+  var mp0: int
+  var mp1: int
+  var mBuf: int
+  var mDelivered: int
+  var mDraining: bool
+  var mStopped: bool
+  var mCompleted: bool
+  var mAtDrain0: bool
+  var mAtDrain1: bool
 
-  var st: State
+  var bc0: int
+  var bc1: int
+  var bo0: int
+  var bo1: int
+  var bHead: int
+  var bTail: int
+  var bUpstreamDone: bool
+  var bClosed: int
+  var bLockHeld: bool
+  var bInCallback: bool
 
-  pure val initial: State = {
-    mp0: 0, mp1: 0, mBuf: 0, mDelivered: 0,
-    mDraining: false, mStopped: false, mCompleted: false, mAtDrain0: false, mAtDrain1: false,
-    bc0: 0, bc1: 0, bo0: 0, bo1: 0, bHead: 0, bTail: 0,
-    bUpstreamDone: false, bClosed: 0, bLockHeld: false, bInCallback: false,
-    pc0: 0, pc1: 0, pq0: 0, pq1: 0, pPend: 0, pDropped: 0, pClosed: 0,
-    pOutstanding: 0,
-  }
+  var pc0: int
+  var pc1: int
+  var pq0: int
+  var pq1: int
+  var pPend: int
+  var pDropped: int
+  var pClosed: int
+  var pOutstanding: int
 
   // Hub.scala:303 — MergeHub total buffer check (0 disables the limit).
   pure def mergeBufferFull(maxTotalBufferSize: int, buffered: int): bool =
@@ -67,78 +73,128 @@ module hub {
   // Hub.scala:1354 — a negative partition index drops the element.
   pure def partitionDrops(index: int): bool = index < 0
 
-  action init: bool = st' = initial
+  action init: bool = all {
+    mp0' = 0, mp1' = 0, mBuf' = 0, mDelivered' = 0,
+    mDraining' = false, mStopped' = false, mCompleted' = false,
+    mAtDrain0' = false, mAtDrain1' = false,
+    bc0' = 0, bc1' = 0, bo0' = 0, bo1' = 0, bHead' = 0, bTail' = 0,
+    bUpstreamDone' = false, bClosed' = 0, bLockHeld' = false, bInCallback' = false,
+    pc0' = 0, pc1' = 0, pq0' = 0, pq1' = 0, pPend' = 0, pDropped' = 0, pClosed' = 0,
+    pOutstanding' = 0,
+  }
+
+  action keepMerge: bool = all {
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+  }
+
+  action keepBroadcast: bool = all {
+    bc0' = bc0, bc1' = bc1, bo0' = bo0, bo1' = bo1, bHead' = bHead, bTail' = bTail,
+    bUpstreamDone' = bUpstreamDone, bClosed' = bClosed, bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+  }
+
+  action keepPartition: bool = all {
+    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
+    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed, pOutstanding' = pOutstanding,
+  }
 
   // ===== MergeHub =====
-  def mergeGateOpen(s: State): bool =
-    not(s.mDraining) and not(s.mStopped) and not(mergeBufferFull(MERGE_MAX_TOTAL, s.mBuf))
+  val mergeGateOpen =
+    not(mDraining) and not(mStopped) and not(mergeBufferFull(MERGE_MAX_TOTAL, mBuf))
+
+  pure def mergeLiveProducer(p: int): bool = p == 1 or p == 2
+  pure def cancelIfLive(p: int): int = if (p == 1 or p == 2) 3 else p
 
   // Hub.scala:384-398 — preStart enqueues Register only when not draining, not
   // shutting down and the total buffer is not full; otherwise completeStage.
   action mergeProducerStart0: bool = all {
-    st.mp0 == 0,
-    st' = { ...st, mp0: if (mergeGateOpen(st)) 1 else 3 },
+    mp0 == 0,
+    mp0' = if (mergeGateOpen) 1 else 3,
+    mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   action mergeProducerStart1: bool = all {
-    st.mp1 == 0,
-    st' = { ...st, mp1: if (mergeGateOpen(st)) 1 else 3 },
+    mp1 == 0,
+    mp0' = mp0, mp1' = if (mergeGateOpen) 1 else 3,
+    mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // Hub.scala:282-284 — the consumer processes a queued Register.
   action mergeProcessRegister: bool = all {
-    not(st.mStopped),
-    st.mp0 == 1 or st.mp1 == 1,
-    st' = if (st.mp0 == 1) { ...st, mp0: 2 } else { ...st, mp1: 2 },
+    not(mStopped), mp0 == 1 or mp1 == 1,
+    mp0' = if (mp0 == 1) 2 else mp0,
+    mp1' = if (mp0 == 1) mp1 else 2,
+    mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // Hub.scala:406-408, :306-310 — an admitted producer keeps enqueueing even
   // when the total buffer is full (its per-producer demand bounds it).
   action mergeProducerPush: bool = all {
-    not(st.mStopped),
-    st.mp0 == 2 or st.mp1 == 2,
-    st.mBuf < BOUND,
-    st' = { ...st, mBuf: st.mBuf + 1 },
+    not(mStopped), mp0 == 2 or mp1 == 2, mBuf < BOUND,
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf + 1, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // Hub.scala:263, :277-280 — onPull polls one element.
   action mergeConsumerPull: bool = all {
-    not(st.mStopped), st.mBuf > 0, st.mDelivered < BOUND,
-    st' = { ...st, mBuf: st.mBuf - 1, mDelivered: st.mDelivered + 1 },
+    not(mStopped), mBuf > 0, mDelivered < BOUND,
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf - 1, mDelivered' = mDelivered + 1,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // Hub.scala:401-404 — producer postStop enqueues Deregister.
   action mergeProducerFinish: bool = all {
-    not(st.mStopped),
-    st.mp0 == 2 or st.mp1 == 2,
-    st' = if (st.mp0 == 2) { ...st, mp0: 4 } else { ...st, mp1: 4 },
+    not(mStopped), mp0 == 2 or mp1 == 2,
+    mp0' = if (mp0 == 2) 4 else mp0,
+    mp1' = if (mp0 == 2) mp1 else 4,
+    mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
-
-  pure def mergeLiveProducer(p: int): bool = p == 1 or p == 2
 
   // Hub.scala:184-190, :244-251 — drainAndComplete; the producers live at this
   // point are the only ones that may still finish.
   action mergeStartDraining: bool = all {
-    not(st.mStopped), not(st.mDraining),
-    st' = { ...st, mDraining: true,
-            mAtDrain0: mergeLiveProducer(st.mp0), mAtDrain1: mergeLiveProducer(st.mp1) },
+    not(mStopped), not(mDraining),
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = true, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mergeLiveProducer(mp0), mAtDrain1' = mergeLiveProducer(mp1),
+    keepBroadcast, keepPartition,
   }
 
   // Hub.scala:257-261 — complete once no producer is registered and the queue is empty.
   action mergeDrainComplete: bool = all {
-    st.mDraining, not(st.mStopped), st.mBuf == 0,
-    st.mp0 != 1, st.mp0 != 2, st.mp1 != 1, st.mp1 != 2,
-    st' = { ...st, mCompleted: true, mStopped: true },
+    mDraining, not(mStopped), mBuf == 0,
+    mp0 != 1, mp0 != 2, mp1 != 1, mp1 != 2,
+    mp0' = mp0, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = true, mCompleted' = true,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
-
-  pure def cancelIfLive(p: int): int = if (p == 1 or p == 2) 3 else p
 
   // Hub.scala:346-362 — postStop sends Cancel to queued Register events and
   // closes every registered producer; buffered elements are discarded.
   action mergeConsumerCancel: bool = all {
-    not(st.mStopped),
-    st' = { ...st, mStopped: true, mBuf: 0,
-            mp0: cancelIfLive(st.mp0), mp1: cancelIfLive(st.mp1) },
+    not(mStopped),
+    mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // ===== BroadcastHub =====
@@ -148,193 +204,288 @@ module hub {
     else if (c1 == 2) o1
     else dflt
 
+  pure def completeIfLive(c: int): int = if (c == 1 or c == 2) 3 else c
+
   // Hub.scala:917-927 — register CASes the consumer into Open.registrations
   // (under the lock); a closed hub completes or fails the consumer at once.
   action broadcastRegister0: bool = all {
-    st.bc0 == 0, not(st.bLockHeld), not(st.bInCallback),
-    st' = if (st.bClosed == 0) { ...st, bc0: 1, bLockHeld: true } else { ...st, bc0: 3 },
+    bc0 == 0, not(bLockHeld), not(bInCallback),
+    bc0' = if (bClosed == 0) 1 else 3, bc1' = bc1, bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = (bClosed == 0), bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   action broadcastRegister1: bool = all {
-    st.bc1 == 0, not(st.bLockHeld), not(st.bInCallback),
-    st' = if (st.bClosed == 0) { ...st, bc1: 1, bLockHeld: true } else { ...st, bc1: 3 },
+    bc1 == 0, not(bLockHeld), not(bInCallback),
+    bc0' = bc0, bc1' = if (bClosed == 0) 1 else 3, bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = (bClosed == 0), bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   action broadcastReleaseLock: bool = all {
-    st.bLockHeld,
-    st' = { ...st, bLockHeld: false },
+    bLockHeld,
+    bc0' = bc0, bc1' = bc1, bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = false, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   // Hub.scala:655-674, :980-984 — RegistrationPending starts the consumer at head
   // and invokes its Initialize callback outside the lock.
   action broadcastInitialize: bool = all {
-    st.bClosed == 0, not(st.bLockHeld), not(st.bInCallback),
-    st.bc0 == 1 or st.bc1 == 1,
-    st' = if (st.bc0 == 1) { ...st, bc0: 2, bo0: st.bHead, bInCallback: true }
-          else { ...st, bc1: 2, bo1: st.bHead, bInCallback: true },
+    bClosed == 0, not(bLockHeld), not(bInCallback),
+    bc0 == 1 or bc1 == 1,
+    bc0' = if (bc0 == 1) 2 else bc0,
+    bc1' = if (bc0 == 1) bc1 else 2,
+    bo0' = if (bc0 == 1) bHead else bo0,
+    bo1' = if (bc0 == 1) bo1 else bHead,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = true,
+    keepMerge, keepPartition,
   }
 
   action broadcastExitCallback: bool = all {
-    st.bInCallback,
-    st' = { ...st, bInCallback: false },
+    bInCallback,
+    bc0' = bc0, bc1' = bc1, bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = false,
+    keepMerge, keepPartition,
   }
 
   // Hub.scala:623-626, :710, :854-861 — publish while the buffer is not full.
   action broadcastPublish: bool = all {
-    st.bClosed == 0, not(st.bUpstreamDone),
-    st.bTail - st.bHead < BROADCAST_BUF, st.bTail < BOUND,
-    st' = { ...st, bTail: st.bTail + 1 },
+    bClosed == 0, not(bUpstreamDone),
+    bTail - bHead < BROADCAST_BUF, bTail < BOUND,
+    bc0' = bc0, bc1' = bc1, bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail + 1, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   // Hub.scala:940-961, :636-643, :756-768 — a consumer reads its offset; head
   // advances to the slowest active consumer.
   action broadcastConsume0: bool = all {
-    st.bc0 == 2, st.bo0 < st.bTail,
-    st' = { ...st, bo0: st.bo0 + 1,
-            bHead: minActive(2, st.bo0 + 1, st.bc1, st.bo1, st.bHead) },
+    bc0 == 2, bo0 < bTail,
+    bc0' = bc0, bc1' = bc1, bo0' = bo0 + 1, bo1' = bo1,
+    bHead' = minActive(2, bo0 + 1, bc1, bo1, bHead),
+    bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   action broadcastConsume1: bool = all {
-    st.bc1 == 2, st.bo1 < st.bTail,
-    st' = { ...st, bo1: st.bo1 + 1,
-            bHead: minActive(st.bc0, st.bo0, 2, st.bo1 + 1, st.bHead) },
+    bc1 == 2, bo1 < bTail,
+    bc0' = bc0, bc1' = bc1, bo0' = bo0, bo1' = bo1 + 1,
+    bHead' = minActive(bc0, bo0, 2, bo1 + 1, bHead),
+    bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   // Hub.scala:965-973, :676-688 — a cancelled consumer unregisters; with no
   // active consumer left the head moves to the leaving consumer's offset.
   action broadcastConsumerCancel0: bool = all {
-    st.bc0 == 2,
-    st' = { ...st, bc0: 4, bHead: minActive(4, st.bo0, st.bc1, st.bo1, st.bo0) },
+    bc0 == 2,
+    bc0' = 4, bc1' = bc1, bo0' = bo0, bo1' = bo1,
+    bHead' = minActive(4, bo0, bc1, bo1, bo0),
+    bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   action broadcastConsumerCancel1: bool = all {
-    st.bc1 == 2,
-    st' = { ...st, bc1: 4, bHead: minActive(st.bc0, st.bo0, 4, st.bo1, st.bo1) },
+    bc1 == 2,
+    bc0' = bc0, bc1' = 4, bo0' = bo0, bo1' = bo1,
+    bHead' = minActive(bc0, bo0, 4, bo1, bo1),
+    bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   // Hub.scala:621, :801-811, :949-950 — upstream finish appends Completed; a
   // consumer completes when it reaches it.
   action broadcastUpstreamFinish: bool = all {
-    st.bClosed == 0, not(st.bUpstreamDone),
-    st' = { ...st, bUpstreamDone: true },
+    bClosed == 0, not(bUpstreamDone),
+    bc0' = bc0, bc1' = bc1, bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = true, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   action broadcastConsumerReachesEnd: bool = all {
-    st.bUpstreamDone,
-    (st.bc0 == 2 and st.bo0 == st.bTail) or (st.bc1 == 2 and st.bo1 == st.bTail),
-    st' = if (st.bc0 == 2 and st.bo0 == st.bTail) { ...st, bc0: 3 } else { ...st, bc1: 3 },
+    bUpstreamDone,
+    (bc0 == 2 and bo0 == bTail) or (bc1 == 2 and bo1 == bTail),
+    val end0 = bc0 == 2 and bo0 == bTail
+    all {
+      bc0' = if (end0) 3 else bc0,
+      bc1' = if (end0) bc1 else 3,
+      bo0' = bo0, bo1' = bo1, bHead' = bHead, bTail' = bTail,
+      bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+      bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+      keepMerge, keepPartition,
+    },
   }
-
-  pure def completeIfLive(c: int): int = if (c == 1 or c == 2) 3 else c
 
   // Hub.scala:712-723, :813-852 — failure or stop closes the state and sends
   // HubCompleted to pending registrations and registered consumers.
-  action broadcastClose(kind: int): bool =
-    st' = { ...st, bClosed: kind, bLockHeld: false,
-            bc0: completeIfLive(st.bc0), bc1: completeIfLive(st.bc1) }
+  action broadcastClose(kind: int): bool = all {
+    bc0' = completeIfLive(bc0), bc1' = completeIfLive(bc1), bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = kind,
+    bLockHeld' = false, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
+  }
 
   action broadcastUpstreamFail: bool = all {
-    st.bClosed == 0, not(st.bLockHeld), not(st.bInCallback),
+    bClosed == 0, not(bLockHeld), not(bInCallback),
     broadcastClose(2),
   }
 
   action broadcastHubStop: bool = all {
-    st.bClosed == 0, not(st.bLockHeld), not(st.bInCallback),
+    bClosed == 0, not(bLockHeld), not(bInCallback),
     broadcastClose(1),
   }
 
   // ===== PartitionHub =====
-  def partitionTotal(s: State): int = s.pq0 + s.pq1 + s.pPend
+  val partitionTotal = pq0 + pq1 + pPend
+  val partitionCanPublish = pClosed == 0 and partitionTotal < PARTITION_BUF
+  pure def partitionCompleteIfLive(c: int): int = if (c == 1) 3 else c
 
   // Hub.scala:1403-1418 — a registered consumer receives the pending elements;
   // a hub that has stopped completes or fails it at once (closed state).
   action partitionRegister0: bool = all {
-    st.pc0 == 0, st.pClosed != 1,
-    st' = if (st.pClosed == 0) { ...st, pc0: 1, pq0: st.pq0 + st.pPend, pPend: 0 } else { ...st, pc0: 3 },
+    pc0 == 0, pClosed != 1,
+    val open = pClosed == 0
+    all {
+      pc0' = if (open) 1 else 3, pc1' = pc1,
+      pq0' = if (open) pq0 + pPend else pq0, pq1' = pq1,
+      pPend' = if (open) 0 else pPend, pDropped' = pDropped,
+      pClosed' = pClosed, pOutstanding' = pOutstanding,
+      keepMerge, keepBroadcast,
+    },
   }
 
   action partitionRegister1: bool = all {
-    st.pc1 == 0, st.pClosed != 1,
-    st' = if (st.pClosed == 0) { ...st, pc1: 1, pq1: st.pq1 + st.pPend, pPend: 0 } else { ...st, pc1: 3 },
+    pc1 == 0, pClosed != 1,
+    val open = pClosed == 0
+    all {
+      pc0' = pc0, pc1' = if (open) 1 else 3,
+      pq0' = pq0, pq1' = if (open) pq1 + pPend else pq1,
+      pPend' = if (open) 0 else pPend, pDropped' = pDropped,
+      pClosed' = pClosed, pOutstanding' = pOutstanding,
+      keepMerge, keepBroadcast,
+    },
   }
-
-  def partitionCanPublish(s: State): bool =
-    s.pClosed == 0 and partitionTotal(s) < PARTITION_BUF
 
   // Hub.scala:1339-1359, :1344-1346 — publish while not full; with no consumer
   // the element waits in pending.
   action partitionPublishPending: bool = all {
-    partitionCanPublish(st), st.pc0 != 1, st.pc1 != 1,
-    st' = { ...st, pPend: st.pPend + 1, pOutstanding: st.pOutstanding + 1 },
+    partitionCanPublish, pc0 != 1, pc1 != 1,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
+    pPend' = pPend + 1, pDropped' = pDropped, pClosed' = pClosed,
+    pOutstanding' = pOutstanding + 1,
+    keepMerge, keepBroadcast,
   }
 
   action partitionPublishTo0: bool = all {
-    partitionCanPublish(st), st.pc0 == 1,
-    st' = { ...st, pq0: st.pq0 + 1, pOutstanding: st.pOutstanding + 1 },
+    partitionCanPublish, pc0 == 1,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1,
+    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed,
+    pOutstanding' = pOutstanding + 1,
+    keepMerge, keepBroadcast,
   }
 
   action partitionPublishTo1: bool = all {
-    partitionCanPublish(st), st.pc1 == 1,
-    st' = { ...st, pq1: st.pq1 + 1, pOutstanding: st.pOutstanding + 1 },
+    partitionCanPublish, pc1 == 1,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1 + 1,
+    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed,
+    pOutstanding' = pOutstanding + 1,
+    keepMerge, keepBroadcast,
   }
 
   // Hub.scala:1353-1357 — a negative partition index drops the element.
   action partitionPublishDrop: bool = all {
-    partitionCanPublish(st), st.pc0 == 1 or st.pc1 == 1, st.pDropped < BOUND,
-    st' = { ...st, pDropped: st.pDropped + 1 },
+    partitionCanPublish, pc0 == 1 or pc1 == 1, pDropped < BOUND,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
+    pPend' = pPend, pDropped' = pDropped + 1, pClosed' = pClosed,
+    pOutstanding' = pOutstanding,
+    keepMerge, keepBroadcast,
   }
 
   action partitionConsume: bool = all {
-    st.pq0 > 0 or st.pq1 > 0,
-    st' = if (st.pq0 > 0) { ...st, pq0: st.pq0 - 1, pOutstanding: st.pOutstanding - 1 }
-          else { ...st, pq1: st.pq1 - 1, pOutstanding: st.pOutstanding - 1 },
+    pq0 > 0 or pq1 > 0,
+    pc0' = pc0, pc1' = pc1,
+    pq0' = if (pq0 > 0) pq0 - 1 else pq0,
+    pq1' = if (pq0 > 0) pq1 else pq1 - 1,
+    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed,
+    pOutstanding' = pOutstanding - 1,
+    keepMerge, keepBroadcast,
   }
-
-  pure def partitionStopIfDrained(s: State): State =
-    if (s.pClosed == 1 and s.pc0 != 1 and s.pc1 != 1) { ...s, pClosed: 3 } else s
 
   // Hub.scala:1422-1429 — unregister removes the consumer's queue; with upstream
   // closed and no consumer left the hub completes.
   action partitionUnregister0: bool = all {
-    st.pc0 == 1,
-    st' = partitionStopIfDrained({ ...st, pc0: 2, pq0: 0, pOutstanding: st.pOutstanding - st.pq0 }),
+    pc0 == 1,
+    pc0' = 2, pc1' = pc1, pq0' = 0, pq1' = pq1,
+    pPend' = pPend, pDropped' = pDropped,
+    pClosed' = if (pClosed == 1 and pc1 != 1) 3 else pClosed,
+    pOutstanding' = pOutstanding - pq0,
+    keepMerge, keepBroadcast,
   }
 
   action partitionUnregister1: bool = all {
-    st.pc1 == 1,
-    st' = partitionStopIfDrained({ ...st, pc1: 2, pq1: 0, pOutstanding: st.pOutstanding - st.pq1 }),
+    pc1 == 1,
+    pc0' = pc0, pc1' = 2, pq0' = pq0, pq1' = 0,
+    pPend' = pPend, pDropped' = pDropped,
+    pClosed' = if (pClosed == 1 and pc0 != 1) 3 else pClosed,
+    pOutstanding' = pOutstanding - pq1,
+    keepMerge, keepBroadcast,
   }
-
-  pure def partitionCompleteIfLive(c: int): int = if (c == 1) 3 else c
 
   // Hub.scala:1370-1381 — upstream finish completes at once without consumers;
   // otherwise it queues Completed behind each consumer's elements.
   action partitionUpstreamFinish: bool = all {
-    st.pClosed == 0,
-    st' = if (st.pc0 != 1 and st.pc1 != 1)
-            { ...st, pClosed: 3, pPend: 0, pOutstanding: st.pOutstanding - st.pPend }
-          else { ...st, pClosed: 1 },
+    pClosed == 0,
+    val noneActive = pc0 != 1 and pc1 != 1
+    all {
+      pc0' = pc0, pc1' = pc1, pq0' = pq0, pq1' = pq1,
+      pPend' = if (noneActive) 0 else pPend,
+      pDropped' = pDropped,
+      pClosed' = if (noneActive) 3 else 1,
+      pOutstanding' = if (noneActive) pOutstanding - pPend else pOutstanding,
+      keepMerge, keepBroadcast,
+    },
   }
 
   // Hub.scala:1378-1381, :1537-1550 — a consumer that has read its queue reaches
   // Completed and completes.
   action partitionConsumerCompletes: bool = all {
-    st.pClosed == 1,
-    (st.pc0 == 1 and st.pq0 == 0) or (st.pc1 == 1 and st.pq1 == 0),
-    st' = partitionStopIfDrained(
-            if (st.pc0 == 1 and st.pq0 == 0) { ...st, pc0: 3 } else { ...st, pc1: 3 }),
+    pClosed == 1,
+    (pc0 == 1 and pq0 == 0) or (pc1 == 1 and pq1 == 0),
+    val done0 = pc0 == 1 and pq0 == 0
+    val nextPc0 = if (done0) 3 else pc0
+    val nextPc1 = if (done0) pc1 else 3
+    all {
+      pc0' = nextPc0, pc1' = nextPc1, pq0' = pq0, pq1' = pq1,
+      pPend' = pPend, pDropped' = pDropped,
+      pClosed' = if (nextPc0 != 1 and nextPc1 != 1) 3 else 1,
+      pOutstanding' = pOutstanding,
+      keepMerge, keepBroadcast,
+    },
   }
 
   // Hub.scala:1433-1475 — failure sends HubCompleted(Some(ex)) to every consumer,
   // which fails at once and skips its buffered elements.
   action partitionUpstreamFail: bool = all {
-    st.pClosed == 0,
-    st' = { ...st, pClosed: 2, pPend: 0, pq0: 0, pq1: 0,
-            pOutstanding: 0,
-            pc0: partitionCompleteIfLive(st.pc0), pc1: partitionCompleteIfLive(st.pc1) },
+    pClosed == 0,
+    pc0' = partitionCompleteIfLive(pc0), pc1' = partitionCompleteIfLive(pc1),
+    pq0' = 0, pq1' = 0, pPend' = 0, pDropped' = pDropped,
+    pClosed' = 2, pOutstanding' = 0,
+    keepMerge, keepBroadcast,
   }
 
-  action idle: bool = st' = st
+  action idle: bool = all { keepMerge, keepBroadcast, keepPartition }
 
   action step: bool = any {
     mergeProducerStart0,
@@ -376,27 +527,27 @@ module hub {
   }
 
   // --- Invariants ---
-  val mergeNoAdmissionWhileDraining = st.mDraining implies and {
-    mergeLiveProducer(st.mp0) implies st.mAtDrain0,
-    mergeLiveProducer(st.mp1) implies st.mAtDrain1,
+  val mergeNoAdmissionWhileDraining = mDraining implies and {
+    mergeLiveProducer(mp0) implies mAtDrain0,
+    mergeLiveProducer(mp1) implies mAtDrain1,
   }
   val mergeStopCancelsProducers =
-    st.mStopped implies (st.mp0 != 1 and st.mp0 != 2 and st.mp1 != 1 and st.mp1 != 2)
-  val mergeDrainCompletesWhenEmpty = st.mCompleted implies (st.mDraining and st.mBuf == 0)
-  val broadcastBufferBounded = st.bHead <= st.bTail and st.bTail - st.bHead <= BROADCAST_BUF
+    mStopped implies (mp0 != 1 and mp0 != 2 and mp1 != 1 and mp1 != 2)
+  val mergeDrainCompletesWhenEmpty = mCompleted implies (mDraining and mBuf == 0)
+  val broadcastBufferBounded = bHead <= bTail and bTail - bHead <= BROADCAST_BUF
   val broadcastNoGap = and {
-    st.bc0 == 2 implies (st.bHead <= st.bo0 and st.bo0 <= st.bTail),
-    st.bc1 == 2 implies (st.bHead <= st.bo1 and st.bo1 <= st.bTail),
+    bc0 == 2 implies (bHead <= bo0 and bo0 <= bTail),
+    bc1 == 2 implies (bHead <= bo1 and bo1 <= bTail),
   }
   val broadcastClosedNotifiesConsumers =
-    st.bClosed != 0 implies (st.bc0 != 1 and st.bc0 != 2 and st.bc1 != 1 and st.bc1 != 2)
-  val broadcastNoCallbackUnderLock = not(st.bLockHeld and st.bInCallback)
-  val partitionBufferBounded = st.pq0 + st.pq1 + st.pPend <= PARTITION_BUF
-  val partitionRoutesOnlyToActive = (st.pq0 > 0 implies st.pc0 == 1) and (st.pq1 > 0 implies st.pc1 == 1)
-  val partitionClosedNotifiesConsumers = (st.pClosed == 2 or st.pClosed == 3) implies (st.pc0 != 1 and st.pc1 != 1)
+    bClosed != 0 implies (bc0 != 1 and bc0 != 2 and bc1 != 1 and bc1 != 2)
+  val broadcastNoCallbackUnderLock = not(bLockHeld and bInCallback)
+  val partitionBufferBounded = pq0 + pq1 + pPend <= PARTITION_BUF
+  val partitionRoutesOnlyToActive = (pq0 > 0 implies pc0 == 1) and (pq1 > 0 implies pc1 == 1)
+  val partitionClosedNotifiesConsumers = (pClosed == 2 or pClosed == 3) implies (pc0 != 1 and pc1 != 1)
   // Elements published and not yet consumed, dropped by index or discarded
   // (unregister, failure) are exactly the ones still queued or pending.
-  val partitionElementsAccounted = st.pOutstanding == st.pq0 + st.pq1 + st.pPend
+  val partitionElementsAccounted = pOutstanding == pq0 + pq1 + pPend
 
   val invariant = and {
     mergeNoAdmissionWhileDraining,
@@ -415,70 +566,97 @@ module hub {
   // --- Negative-control bug actions ---
   // A producer is admitted although the hub is draining.
   action bugAdmitWhileDraining: bool = all {
-    st.mp0 == 0, st.mDraining, not(st.mStopped),
-    st' = { ...st, mp0: 1 },
+    mp0 == 0, mDraining, not(mStopped),
+    mp0' = 1, mp1' = mp1, mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = mStopped, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // postStop closes active producers but leaves a queued Register waiting.
   action bugStopLeavesQueuedRegister: bool = all {
-    not(st.mStopped), st.mp0 == 1,
-    st' = { ...st, mStopped: true, mBuf: 0, mp1: cancelIfLive(st.mp1) },
+    not(mStopped), mp0 == 1,
+    mp0' = mp0, mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // Draining completes while elements are still buffered.
   action bugDrainCompletesWithBuffered: bool = all {
-    st.mDraining, not(st.mStopped), st.mBuf > 0,
-    st' = { ...st, mCompleted: true, mStopped: true,
-            mp0: cancelIfLive(st.mp0), mp1: cancelIfLive(st.mp1) },
+    mDraining, not(mStopped), mBuf > 0,
+    mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = mBuf, mDelivered' = mDelivered,
+    mDraining' = mDraining, mStopped' = true, mCompleted' = true,
+    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
+    keepBroadcast, keepPartition,
   }
 
   // Publishes although the slowest consumer has not freed a slot.
   action bugPublishBeyondBuffer: bool = all {
-    st.bClosed == 0, st.bTail - st.bHead >= BROADCAST_BUF,
-    st' = { ...st, bTail: st.bTail + 1 },
+    bClosed == 0, bTail - bHead >= BROADCAST_BUF,
+    bc0' = bc0, bc1' = bc1, bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail + 1, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   // Head jumps to the fastest consumer and skips elements of the slower one.
   action bugHeadPassesSlowConsumer: bool = all {
-    st.bc0 == 2, st.bc1 == 2, st.bo0 < st.bTail,
-    st' = { ...st, bo0: st.bo0 + 1, bHead: st.bo0 + 1 },
+    bc0 == 2, bc1 == 2, bo0 < bTail,
+    bc0' = bc0, bc1' = bc1, bo0' = bo0 + 1, bo1' = bo1,
+    bHead' = bo0 + 1, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   // Closing the hub forgets a pending registration.
   action bugCloseSkipsPendingRegistration: bool = all {
-    st.bClosed == 0, st.bc0 == 1,
-    st' = { ...st, bClosed: 1, bLockHeld: false, bc1: completeIfLive(st.bc1) },
+    bClosed == 0, bc0 == 1,
+    bc0' = bc0, bc1' = completeIfLive(bc1), bo0' = bo0, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = 1,
+    bLockHeld' = false, bInCallback' = bInCallback,
+    keepMerge, keepPartition,
   }
 
   // Initialize is invoked while the registration lock is held.
   action bugInitializeUnderLock: bool = all {
-    st.bClosed == 0, st.bLockHeld, st.bc0 == 1,
-    st' = { ...st, bc0: 2, bo0: st.bHead, bInCallback: true },
+    bClosed == 0, bLockHeld, bc0 == 1,
+    bc0' = 2, bc1' = bc1, bo0' = bHead, bo1' = bo1,
+    bHead' = bHead, bTail' = bTail, bUpstreamDone' = bUpstreamDone, bClosed' = bClosed,
+    bLockHeld' = bLockHeld, bInCallback' = true,
+    keepMerge, keepPartition,
   }
 
   // Publishes although the partition buffer is full.
   action bugPartitionIgnoresBackpressure: bool = all {
-    partitionTotal(st) >= PARTITION_BUF, st.pc0 == 1,
-    st' = { ...st, pq0: st.pq0 + 1 },
+    partitionTotal >= PARTITION_BUF, pc0 == 1,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1,
+    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed, pOutstanding' = pOutstanding,
+    keepMerge, keepBroadcast,
   }
 
   // Routes an element to a consumer that has unregistered.
   action bugRouteToUnregistered: bool = all {
-    st.pc0 == 2,
-    st' = { ...st, pq0: st.pq0 + 1 },
+    pc0 == 2,
+    pc0' = pc0, pc1' = pc1, pq0' = pq0 + 1, pq1' = pq1,
+    pPend' = pPend, pDropped' = pDropped, pClosed' = pClosed, pOutstanding' = pOutstanding,
+    keepMerge, keepBroadcast,
   }
 
   // Closing the PartitionHub forgets a registered consumer.
   action bugPartitionCloseSkipsConsumer: bool = all {
-    st.pClosed == 0, st.pc0 == 1,
-    st' = { ...st, pClosed: 2, pc1: partitionCompleteIfLive(st.pc1),
-            pq0: 0, pq1: 0, pPend: 0, pOutstanding: 0 },
+    pClosed == 0, pc0 == 1,
+    pc0' = pc0, pc1' = partitionCompleteIfLive(pc1), pq0' = 0, pq1' = 0,
+    pPend' = 0, pDropped' = pDropped, pClosed' = 2, pOutstanding' = 0,
+    keepMerge, keepBroadcast,
   }
 
   // Normal upstream finish throws away elements the consumers have not read.
   action bugPartitionFinishDropsBuffered: bool = all {
-    st.pClosed == 0, st.pc0 == 1, st.pq0 > 0,
-    st' = { ...st, pClosed: 1, pq0: 0 },
+    pClosed == 0, pc0 == 1, pq0 > 0,
+    pc0' = pc0, pc1' = pc1, pq0' = 0, pq1' = pq1,
+    pPend' = pPend, pDropped' = pDropped, pClosed' = 1, pOutstanding' = pOutstanding,
+    keepMerge, keepBroadcast,
   }
 
   action mutantStep: bool = any { step, bugStopLeavesQueuedRegister }
@@ -493,7 +671,7 @@ module hub {
       .then(mergeProducerPush)
       .then(mergeConsumerPull)
       .then(mergeProducerFinish)
-      .expect(and { invariant, st.mp0 == 4, st.mp1 == 2, st.mDelivered == 1 })
+      .expect(and { invariant, mp0 == 4, mp1 == 2, mDelivered == 1 })
 
   run mergeAdmissionAndDrainingTest =
     init
@@ -507,7 +685,7 @@ module hub {
       .then(mergeConsumerPull)
       .then(mergeProducerFinish)
       .then(mergeDrainComplete)
-      .expect(and { invariant, st.mp1 == 3, st.mp0 == 4, st.mCompleted, st.mDelivered == 2,
+      .expect(and { invariant, mp1 == 3, mp0 == 4, mCompleted, mDelivered == 2,
                     mergeBufferFull(2, 2), not(mergeBufferFull(0, 5)), not(mergeBufferFull(2, 1)) })
 
   run mergeConsumerCancelTest =
@@ -517,7 +695,7 @@ module hub {
       .then(mergeProducerStart1)
       .then(mergeProducerPush)
       .then(mergeConsumerCancel)
-      .expect(and { invariant, st.mp0 == 3, st.mp1 == 3, st.mBuf == 0 })
+      .expect(and { invariant, mp0 == 3, mp1 == 3, mBuf == 0 })
 
   run broadcastSlowestControlsRateTest =
     init
@@ -535,7 +713,7 @@ module hub {
       .then(broadcastConsume0)
       .then(broadcastConsume1)
       .then(broadcastPublish)
-      .expect(and { invariant, st.bHead == 1, st.bTail == 3, st.bo0 == 2, st.bo1 == 1 })
+      .expect(and { invariant, bHead == 1, bTail == 3, bo0 == 2, bo1 == 1 })
 
   run broadcastCompletionTest =
     init
@@ -549,7 +727,7 @@ module hub {
       .then(broadcastConsumerReachesEnd)
       .then(broadcastHubStop)
       .then(broadcastRegister1)
-      .expect(and { invariant, st.bc0 == 3, st.bc1 == 3, st.bClosed == 1 })
+      .expect(and { invariant, bc0 == 3, bc1 == 3, bClosed == 1 })
 
   run broadcastFailureNotifiesPendingTest =
     init
@@ -560,7 +738,7 @@ module hub {
       .then(broadcastRegister1)
       .then(broadcastReleaseLock)
       .then(broadcastUpstreamFail)
-      .expect(and { invariant, st.bc0 == 3, st.bc1 == 3, st.bClosed == 2 })
+      .expect(and { invariant, bc0 == 3, bc1 == 3, bClosed == 2 })
 
   run broadcastUnregisterDuringRegistrationTest =
     init
@@ -574,7 +752,7 @@ module hub {
       .then(broadcastConsumerCancel0)
       .then(broadcastInitialize)
       .then(broadcastExitCallback)
-      .expect(and { invariant, st.bc0 == 4, st.bc1 == 2, st.bo1 == st.bHead })
+      .expect(and { invariant, bc0 == 4, bc1 == 2, bo1 == bHead })
 
   run partitionRoutingTest =
     init
@@ -584,7 +762,7 @@ module hub {
       .then(partitionPublishTo1)
       .then(partitionConsume)
       .then(partitionPublishDrop)
-      .expect(and { invariant, st.pq0 == 0, st.pq1 == 1, st.pDropped == 1,
+      .expect(and { invariant, pq0 == 0, pq1 == 1, pDropped == 1,
                     partitionDrops(-1), not(partitionDrops(0)),
                     partitionDemandThreshold(3) == 2, partitionDemandThreshold(4) == 2 })
 
@@ -597,7 +775,7 @@ module hub {
       .then(partitionUnregister0)
       .then(partitionConsume)
       .then(partitionUnregister1)
-      .expect(and { invariant, st.pc0 == 2, st.pc1 == 2, st.pq0 == 0, st.pq1 == 0 })
+      .expect(and { invariant, pc0 == 2, pc1 == 2, pq0 == 0, pq1 == 0 })
 
   run partitionCloseNotifiesConsumersTest =
     init
@@ -605,7 +783,7 @@ module hub {
       .then(partitionPublishTo0)
       .then(partitionUpstreamFail)
       .then(partitionRegister1)
-      .expect(and { invariant, st.pc0 == 3, st.pc1 == 3, st.pq0 == 0, st.pClosed == 2, st.pOutstanding == 0 })
+      .expect(and { invariant, pc0 == 3, pc1 == 3, pq0 == 0, pClosed == 2, pOutstanding == 0 })
 
   run partitionUpstreamFinishTest =
     init
@@ -615,13 +793,13 @@ module hub {
       .then(partitionConsume)
       .then(partitionConsumerCompletes)
       .then(partitionRegister1)
-      .expect(and { invariant, st.pc0 == 3, st.pc1 == 3, st.pClosed == 3,
-                    st.pOutstanding == 0 })
+      .expect(and { invariant, pc0 == 3, pc1 == 3, pClosed == 3,
+                    pOutstanding == 0 })
 
   run partitionUpstreamFinishWithoutConsumersTest =
     init
       .then(partitionUpstreamFinish)
-      .expect(and { invariant, st.pClosed == 3 })
+      .expect(and { invariant, pClosed == 3 })
 
   // --- Negative-control runs ---
   run bugAdmitWhileDrainingTest =

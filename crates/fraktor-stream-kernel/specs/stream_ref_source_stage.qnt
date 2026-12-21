@@ -46,112 +46,91 @@ module stream_ref_source_stage {
     if (remainingRequested < LOW_WATERMARK) HIGH_WATERMARK - remainingRequested else 0
 
   // SourceRefImpl.scala:483-489 — demand is only added while remaining capacity exceeds outstanding requests
-  pure def demandToAdd(bufUsed: int, remaining: int): int =
-    if ((CAP - bufUsed) - remaining > 0) requestDemand(bufUsed + remaining) else 0
+  pure def demandToAdd(used: int, rem: int): int =
+    if ((CAP - used) - rem > 0) requestDemand(used + rem) else 0
 
   // SourceRefImpl.scala:558-559
   pure def isInvalidSequenceNr(seqNr: int, expecting: int): bool = seqNr != expecting
 
-  pure def isTerminal(st: int): bool = st >= COMPLETED
+  pure def isTerminal(state: int): bool = state >= COMPLETED
 
   // SourceRefImpl.scala:88-103 — UpstreamTerminated is not a WeKnowPartner
-  pure def knowsPartner(st: int): bool = st >= AWAITING_SUBSCRIPTION and st <= UPSTREAM_COMPLETED
+  pure def knowsPartner(state: int): bool = state >= AWAITING_SUBSCRIPTION and state <= UPSTREAM_COMPLETED
 
   // SourceRefImpl.scala:497-510 — demand is sent only in Running and AwaitingSubscription
-  pure def sendsDemand(st: int): bool = st == RUNNING or st == AWAITING_SUBSCRIPTION
+  pure def sendsDemand(state: int): bool = state == RUNNING or state == AWAITING_SUBSCRIPTION
 
-  type SourceStage = {
-    st: int,
-    expSeq: int,
-    partnerSent: int,
-    cumDemand: int,
-    remaining: int,
-    bufUsed: int,
-    outAvail: bool,
-    emitted: int,
-    dropped: int,
-    holding: bool,
-    subTimer: bool,
-    termTimer: bool,
-    cancelTimer: bool,
-    redeliveryTimer: bool,
-    watching: bool,
-    partnerFinal: bool,
-    partnerDead: bool,
-    downCancelled: bool,
-    cancelSent: bool,
-    cancelWithFailure: bool,
-    gapAccepted: bool,
-    subTimeoutFailedRunning: bool,
-    timeoutIgnored: bool,
-    emittedWhileCancelling: bool,
-    impostorAccepted: bool,
-    appliedAfterTerminal: bool,
-    reentered: bool,
+  var st: int
+  var expSeq: int
+  var partnerSent: int
+  var cumDemand: int
+  var remaining: int
+  var bufUsed: int
+  var outAvail: bool
+  var emitted: int
+  var dropped: int
+  var holding: bool
+  var subTimer: bool
+  var termTimer: bool
+  var cancelTimer: bool
+  var redeliveryTimer: bool
+  var watching: bool
+  var partnerFinal: bool
+  var partnerDead: bool
+  var downCancelled: bool
+  var cancelSent: bool
+  var cancelWithFailure: bool
+  var gapAccepted: bool
+  var subTimeoutFailedRunning: bool
+  var timeoutIgnored: bool
+  var emittedWhileCancelling: bool
+  var impostorAccepted: bool
+  var appliedAfterTerminal: bool
+  var reentered: bool
+
+  val isReady = not(isTerminal(st)) and not(holding)
+
+  action keepDefects: bool = all {
+    gapAccepted' = gapAccepted,
+    subTimeoutFailedRunning' = subTimeoutFailedRunning,
+    timeoutIgnored' = timeoutIgnored,
+    emittedWhileCancelling' = emittedWhileCancelling,
+    impostorAccepted' = impostorAccepted,
+    appliedAfterTerminal' = appliedAfterTerminal,
+    reentered' = reentered,
   }
 
-  var s: SourceStage
-
-  pure def initial(origin: bool): SourceStage = {
-    st: if (origin) AWAITING_PARTNER else AWAITING_SUBSCRIPTION,
-    expSeq: 0,
-    partnerSent: 0,
-    cumDemand: 0,
-    remaining: 0,
-    bufUsed: 0,
-    outAvail: false,
-    emitted: 0,
-    dropped: 0,
-    holding: false,
+  action initWith(origin: bool): bool = all {
+    st' = if (origin) AWAITING_PARTNER else AWAITING_SUBSCRIPTION,
+    expSeq' = 0,
+    partnerSent' = 0,
+    cumDemand' = 0,
+    remaining' = 0,
+    bufUsed' = 0,
+    outAvail' = false,
+    emitted' = 0,
+    dropped' = 0,
+    holding' = false,
     // SourceRefImpl.scala:198-210 — subscription timer armed in preStart for both roles
-    subTimer: true,
-    termTimer: false,
-    cancelTimer: false,
-    redeliveryTimer: false,
+    subTimer' = true,
+    termTimer' = false,
+    cancelTimer' = false,
+    redeliveryTimer' = false,
     // SourceRefImpl.scala:179-187 — the remote role watches the partner immediately
-    watching: not(origin),
-    partnerFinal: false,
-    partnerDead: false,
-    downCancelled: false,
-    cancelSent: false,
-    cancelWithFailure: false,
-    gapAccepted: false,
-    subTimeoutFailedRunning: false,
-    timeoutIgnored: false,
-    emittedWhileCancelling: false,
-    impostorAccepted: false,
-    appliedAfterTerminal: false,
-    reentered: false,
+    watching' = not(origin),
+    partnerFinal' = false,
+    partnerDead' = false,
+    downCancelled' = false,
+    cancelSent' = false,
+    cancelWithFailure' = false,
+    gapAccepted' = false,
+    subTimeoutFailedRunning' = false,
+    timeoutIgnored' = false,
+    emittedWhileCancelling' = false,
+    impostorAccepted' = false,
+    appliedAfterTerminal' = false,
+    reentered' = false,
   }
-
-  // SourceRefImpl.scala:483-514 — triggerCumulativeDemand
-  pure def triggerDemand(x: SourceStage): SourceStage =
-    val add = demandToAdd(x.bufUsed, x.remaining)
-    if (add > 0 and sendsDemand(x.st))
-      { ...x, cumDemand: x.cumDemand + add, remaining: x.remaining + add, redeliveryTimer: true }
-    else x
-
-  // SourceRefImpl.scala:516-524 — tryPush
-  pure def tryPush(x: SourceStage): SourceStage =
-    if (x.bufUsed > 0 and x.outAvail)
-      { ...x, bufUsed: x.bufUsed - 1, emitted: x.emitted + 1, outAvail: false }
-    else if (x.bufUsed == 0 and x.st == UPSTREAM_COMPLETED)
-      { ...x, st: COMPLETED }
-    else x
-
-  // SourceRefImpl.scala:526-538 — onReceiveElement
-  pure def receiveElement(x: SourceStage): SourceStage =
-    val y = { ...x, remaining: x.remaining - 1, holding: false }
-    if (y.bufUsed == 0 and y.outAvail)
-      { ...y, emitted: y.emitted + 1, outAvail: false }
-    else if (y.bufUsed == CAP)
-      { ...y, st: FAILED, dropped: y.dropped + 1 }
-    else
-      { ...y, bufUsed: y.bufUsed + 1 }
-
-  pure def ready(x: SourceStage): bool = not(isTerminal(x.st)) and not(x.holding)
-
-  action initWith(origin: bool): bool = s' = initial(origin)
 
   action init: bool = {
     nondet origin = Set(true, false).oneOf()
@@ -160,159 +139,293 @@ module stream_ref_source_stage {
 
   // SourceRefImpl.scala:212-215 — onPull: tryPush then triggerCumulativeDemand
   action downstreamPull: bool = all {
-    ready(s),
-    not(s.outAvail),
-    not(s.downCancelled),
-    s' = triggerDemand(tryPush({ ...s, outAvail: true })),
+    isReady,
+    not(outAvail),
+    not(downCancelled),
+    val canPush = bufUsed > 0
+    val nextSt = if (not(canPush) and st == UPSTREAM_COMPLETED) COMPLETED else st
+    val nextBuf = if (canPush) bufUsed - 1 else bufUsed
+    val add = if (sendsDemand(nextSt)) demandToAdd(nextBuf, remaining) else 0
+    all {
+      st' = nextSt,
+      expSeq' = expSeq, partnerSent' = partnerSent,
+      cumDemand' = cumDemand + add, remaining' = remaining + add,
+      bufUsed' = nextBuf, outAvail' = not(canPush),
+      emitted' = if (canPush) emitted + 1 else emitted, dropped' = dropped,
+      holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+      cancelTimer' = cancelTimer, redeliveryTimer' = (redeliveryTimer or add > 0),
+      watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+      downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+      keepDefects,
+    },
   }
 
   // SourceRefImpl.scala:218-243 — OnSubscribeHandshake in AwaitingPartner / AwaitingSubscription
   action deliverHandshake: bool = all {
-    ready(s),
-    s.st == AWAITING_PARTNER or (s.st == AWAITING_SUBSCRIPTION and s.cumDemand > 0),
-    s' = triggerDemand({ ...s, st: RUNNING, subTimer: false, watching: true }),
+    isReady,
+    st == AWAITING_PARTNER or (st == AWAITING_SUBSCRIPTION and cumDemand > 0),
+    val add = demandToAdd(bufUsed, remaining)
+    all {
+      st' = RUNNING,
+      expSeq' = expSeq, partnerSent' = partnerSent,
+      cumDemand' = cumDemand + add, remaining' = remaining + add,
+      bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+      holding' = holding, subTimer' = false, termTimer' = termTimer,
+      cancelTimer' = cancelTimer, redeliveryTimer' = (redeliveryTimer or add > 0),
+      watching' = true, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+      downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+      keepDefects,
+    },
   }
 
   // SourceRefImpl.scala:245-259,264-270,277-280 — SequencedOnNext is validated before the state match,
   // so expectingSeqNr advances even for elements dropped while waiting for the cancel ack.
   // The popped element is held until completeElement finishes handling it.
   action deliverElement: bool = all {
-    ready(s),
-    not(s.partnerFinal),
-    s.partnerSent < s.cumDemand,
-    s.partnerSent < MAX_ELEMS,
-    s.st == AWAITING_SUBSCRIPTION or s.st == RUNNING or s.st == WAITING_CANCEL_ACK or s.st == UPSTREAM_TERMINATED,
-    not(isInvalidSequenceNr(s.partnerSent, s.expSeq)),
-    s' = { ...s,
-      st: if (s.st == AWAITING_SUBSCRIPTION) RUNNING else s.st,
-      expSeq: s.expSeq + 1,
-      partnerSent: s.partnerSent + 1,
-      holding: true,
-    },
+    isReady,
+    not(partnerFinal),
+    partnerSent < cumDemand,
+    partnerSent < MAX_ELEMS,
+    st == AWAITING_SUBSCRIPTION or st == RUNNING or st == WAITING_CANCEL_ACK or st == UPSTREAM_TERMINATED,
+    not(isInvalidSequenceNr(partnerSent, expSeq)),
+    st' = if (st == AWAITING_SUBSCRIPTION) RUNNING else st,
+    expSeq' = expSeq + 1, partnerSent' = partnerSent + 1,
+    cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = true, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:248-282 — finish handling the popped element
   action completeElement: bool = all {
-    not(isTerminal(s.st)),
-    s.holding,
-    s' = if (s.st == WAITING_CANCEL_ACK)
-           { ...s, holding: false, dropped: s.dropped + 1 }
-         else if (s.st == RUNNING)
-           triggerDemand(receiveElement(s))
-         else
-           receiveElement(s),
+    not(isTerminal(st)),
+    holding,
+    val cancelling = st == WAITING_CANCEL_ACK
+    val emitDirect = not(cancelling) and bufUsed == 0 and outAvail
+    val overflow = not(cancelling) and not(emitDirect) and bufUsed == CAP
+    val nextSt = if (overflow) FAILED else st
+    val nextBuf = if (cancelling or emitDirect or overflow) bufUsed else bufUsed + 1
+    val rem1 = if (cancelling) remaining else remaining - 1
+    val add = if (st == RUNNING and sendsDemand(nextSt)) demandToAdd(nextBuf, rem1) else 0
+    all {
+      st' = nextSt,
+      expSeq' = expSeq, partnerSent' = partnerSent,
+      cumDemand' = cumDemand + add, remaining' = rem1 + add,
+      bufUsed' = nextBuf, outAvail' = if (emitDirect) false else outAvail,
+      emitted' = if (emitDirect) emitted + 1 else emitted,
+      dropped' = if (cancelling or overflow) dropped + 1 else dropped,
+      holding' = false, subTimer' = subTimer, termTimer' = termTimer,
+      cancelTimer' = cancelTimer, redeliveryTimer' = (redeliveryTimer or add > 0),
+      watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+      downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+      keepDefects,
+    },
   }
 
   // SourceRefImpl.scala:550-556 — a gap in the sequence fails the stage with InvalidSequenceNumberException
   action deliverSequenceGap: bool = all {
-    ready(s),
-    not(s.partnerFinal),
-    s.st != AWAITING_PARTNER,
-    s' = { ...s, st: FAILED },
+    isReady,
+    not(partnerFinal),
+    st != AWAITING_PARTNER,
+    st' = FAILED,
+    expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:284-307 — RemoteStreamCompleted
   action deliverRemoteCompleted: bool = all {
-    ready(s),
-    not(s.partnerFinal),
-    s.st == RUNNING or s.st == WAITING_CANCEL_ACK or s.st == UPSTREAM_TERMINATED,
-    not(isInvalidSequenceNr(s.partnerSent, s.expSeq)),
-    val y = { ...s, expSeq: s.expSeq + 1, partnerFinal: true }
-    s' = if (s.st == RUNNING)
-           tryPush({ ...y, st: UPSTREAM_COMPLETED, watching: false })
-         else if (s.st == WAITING_CANCEL_ACK)
-           y
-         else
-           { ...y, st: FAILED },
+    isReady,
+    not(partnerFinal),
+    st == RUNNING or st == WAITING_CANCEL_ACK or st == UPSTREAM_TERMINATED,
+    not(isInvalidSequenceNr(partnerSent, expSeq)),
+    val wasRunning = st == RUNNING
+    val pushOne = wasRunning and bufUsed > 0 and outAvail
+    val doneNow = wasRunning and bufUsed == 0
+    all {
+      st' = if (doneNow) COMPLETED
+            else if (wasRunning) UPSTREAM_COMPLETED
+            else if (st == WAITING_CANCEL_ACK) st
+            else FAILED,
+      expSeq' = expSeq + 1, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+      bufUsed' = if (pushOne) bufUsed - 1 else bufUsed,
+      outAvail' = if (pushOne) false else outAvail,
+      emitted' = if (pushOne) emitted + 1 else emitted,
+      dropped' = dropped, holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+      cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+      watching' = if (wasRunning) false else watching,
+      partnerFinal' = true, partnerDead' = partnerDead,
+      downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+      keepDefects,
+    },
   }
 
   // SourceRefImpl.scala:95,309-321 — RemoteStreamFailure fails the stage in AwaitingSubscription/Running/WaitingForCancelAck/UpstreamTerminated
   action deliverRemoteFailure: bool = all {
-    ready(s),
-    not(s.partnerFinal),
-    s.st == AWAITING_SUBSCRIPTION or s.st == RUNNING or s.st == WAITING_CANCEL_ACK or s.st == UPSTREAM_TERMINATED,
-    s' = { ...s, st: FAILED, partnerFinal: true, subTimer: false },
+    isReady,
+    not(partnerFinal),
+    st == AWAITING_SUBSCRIPTION or st == RUNNING or st == WAITING_CANCEL_ACK or st == UPSTREAM_TERMINATED,
+    st' = FAILED,
+    expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = false, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = true, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:540-547 — verifyPartner
   action deliverImpostor: bool = all {
-    ready(s),
-    knowsPartner(s.st),
-    s' = { ...s, st: FAILED },
+    isReady,
+    knowsPartner(st),
+    st' = FAILED,
+    expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:323-331 — Ack completes the cancellation exchange
   action deliverAck: bool = all {
-    ready(s),
-    s.st == WAITING_CANCEL_ACK,
-    s.cancelSent,
-    not(s.partnerFinal),
-    s' = { ...s, st: CANCELLED, cancelTimer: false },
+    isReady,
+    st == WAITING_CANCEL_ACK,
+    cancelSent,
+    not(partnerFinal),
+    st' = CANCELLED,
+    expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = false, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:333-353 — Terminated(partner) starts the final termination deadline
   action deliverTerminated: bool = all {
-    ready(s),
-    s.watching,
-    not(s.partnerDead),
-    knowsPartner(s.st),
-    s' = { ...s, st: UPSTREAM_TERMINATED, termTimer: true, partnerDead: true },
+    isReady,
+    watching,
+    not(partnerDead),
+    knowsPartner(st),
+    st' = UPSTREAM_TERMINATED,
+    expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = true,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = true,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:421-481, GraphInterpreter.scala:663-673,752-762 — onDownstreamFinish
   // In AwaitingPartner, setKeepGoing(true) is not called, so GraphInterpreter finalizes the stage
   // (stopping the stage actor and cancelling all timers) as soon as the sole outlet closes.
   action downstreamFinish(failure: bool): bool = all {
-    ready(s),
-    not(s.downCancelled),
-    val y = { ...s, downCancelled: true, outAvail: false, cancelWithFailure: failure }
-    s' = if (s.st == RUNNING or s.st == AWAITING_SUBSCRIPTION)
-           { ...y, st: WAITING_CANCEL_ACK, cancelSent: true, watching: false, cancelTimer: true }
-         else if (s.st == AWAITING_PARTNER)
-           { ...y, st: CANCELLED, subTimer: false, termTimer: false }
-         else if (s.st == UPSTREAM_COMPLETED)
-           { ...y, st: if (failure) FAILED else COMPLETED, dropped: y.dropped + y.bufUsed, bufUsed: 0 }
-         else if (s.bufUsed == 0)
-           { ...y, st: FAILED }
-         else y,
+    isReady,
+    not(downCancelled),
+    val waitAck = st == RUNNING or st == AWAITING_SUBSCRIPTION
+    val beforePartner = st == AWAITING_PARTNER
+    val upDone = st == UPSTREAM_COMPLETED
+    all {
+      st' = if (waitAck) WAITING_CANCEL_ACK
+            else if (beforePartner) CANCELLED
+            else if (upDone) (if (failure) FAILED else COMPLETED)
+            else if (bufUsed == 0) FAILED
+            else st,
+      expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+      bufUsed' = if (upDone) 0 else bufUsed,
+      outAvail' = false, emitted' = emitted,
+      dropped' = if (upDone) dropped + bufUsed else dropped,
+      holding' = holding,
+      subTimer' = if (beforePartner) false else subTimer,
+      termTimer' = if (beforePartner) false else termTimer,
+      cancelTimer' = if (waitAck) true else cancelTimer,
+      redeliveryTimer' = redeliveryTimer,
+      watching' = if (waitAck) false else watching,
+      partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+      downCancelled' = true,
+      cancelSent' = if (waitAck) true else cancelSent,
+      cancelWithFailure' = failure,
+      keepDefects,
+    },
   }
 
   // SourceRefImpl.scala:360-372 — subscription timeout fails only before the partner subscribed
   action subTimerFires: bool = all {
-    ready(s),
-    s.subTimer,
-    s' = if (s.st == AWAITING_PARTNER or s.st == AWAITING_SUBSCRIPTION)
-           { ...s, st: FAILED, subTimer: false }
-         else { ...s, subTimer: false },
+    isReady,
+    subTimer,
+    st' = if (st == AWAITING_PARTNER or st == AWAITING_SUBSCRIPTION) FAILED else st,
+    expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = false, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:374-383 — demand redelivery resends the same cumulative value in Running only
   action redeliverDemand: bool = all {
-    ready(s),
-    s.redeliveryTimer,
-    s' = if (s.st == RUNNING) s else { ...s, redeliveryTimer: false },
+    isReady,
+    redeliveryTimer,
+    st' = st, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = (st == RUNNING),
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:385-402 — termination deadline
   action termTimerFires: bool = all {
-    ready(s),
-    s.termTimer,
-    s' = { ...s, termTimer: false, st: FAILED },
+    isReady,
+    termTimer,
+    st' = FAILED, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = false,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // SourceRefImpl.scala:404-416 — cancellation deadline (scheduled with subscriptionTimeout, line 479)
   action cancelTimerFires: bool = all {
-    ready(s),
-    s.cancelTimer,
-    s.st == WAITING_CANCEL_ACK,
-    s' = { ...s, st: CANCELLED, cancelTimer: false },
+    isReady,
+    cancelTimer,
+    st == WAITING_CANCEL_ACK,
+    st' = CANCELLED, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = false, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   // GraphStage.scala:1654-1658,1966-1975,1986-1992 — after the stage stopped its stage actor is removed and
   // its timers cancelled, so late protocol messages and stale timers are discarded without effect
   action lateMessageDropped: bool = all {
-    isTerminal(s.st),
-    s' = s,
+    isTerminal(st),
+    st' = st, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   action step: bool = any {
@@ -335,25 +448,25 @@ module stream_ref_source_stage {
   }
 
   // --- Invariants ---
-  val noSequenceGap = not(s.gapAccepted)
+  val noSequenceGap = not(gapAccepted)
   val elementsConserved =
-    s.emitted + s.bufUsed + s.dropped + (if (s.holding) 1 else 0) == s.partnerSent
+    emitted + bufUsed + dropped + (if (holding) 1 else 0) == partnerSent
   val demandBoundedByBuffer = and {
-    s.bufUsed >= 0,
-    s.bufUsed <= CAP,
-    s.remaining >= 0,
-    s.bufUsed + s.remaining <= CAP,
-    s.partnerSent <= s.cumDemand,
+    bufUsed >= 0,
+    bufUsed <= CAP,
+    remaining >= 0,
+    bufUsed + remaining <= CAP,
+    partnerSent <= cumDemand,
   }
-  val subscriptionTimeoutNeverFailsRunning = not(s.subTimeoutFailedRunning)
-  val subscriptionTimeoutFailsUnsubscribed = not(s.timeoutIgnored)
-  val cancellingNeverEmits = not(s.emittedWhileCancelling)
-  val cancelExchangeArmsDeadline = (s.st == WAITING_CANCEL_ACK) implies s.cancelTimer
-  val completionDrainsBuffer = (s.st == COMPLETED and not(s.downCancelled)) implies s.bufUsed == 0
-  val terminatedArmsDeadline = (s.st == UPSTREAM_TERMINATED) implies s.termTimer
-  val impostorRejected = not(s.impostorAccepted)
-  val noEffectAfterTerminal = not(s.appliedAfterTerminal)
-  val noNestedHandling = not(s.reentered)
+  val subscriptionTimeoutNeverFailsRunning = not(subTimeoutFailedRunning)
+  val subscriptionTimeoutFailsUnsubscribed = not(timeoutIgnored)
+  val cancellingNeverEmits = not(emittedWhileCancelling)
+  val cancelExchangeArmsDeadline = (st == WAITING_CANCEL_ACK) implies cancelTimer
+  val completionDrainsBuffer = (st == COMPLETED and not(downCancelled)) implies bufUsed == 0
+  val terminatedArmsDeadline = (st == UPSTREAM_TERMINATED) implies termTimer
+  val impostorRejected = not(impostorAccepted)
+  val noEffectAfterTerminal = not(appliedAfterTerminal)
+  val noNestedHandling = not(reentered)
 
   val invariant = and {
     noSequenceGap,
@@ -372,67 +485,142 @@ module stream_ref_source_stage {
 
   // --- Negative-control bug actions ---
   action bugAcceptSequenceGap: bool = all {
-    ready(s),
-    s.st == RUNNING,
-    s' = { ...s, expSeq: s.expSeq + 2, gapAccepted: true },
+    isReady,
+    st == RUNNING,
+    st' = st, expSeq' = expSeq + 2, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    gapAccepted' = true, subTimeoutFailedRunning' = subTimeoutFailedRunning, timeoutIgnored' = timeoutIgnored,
+    emittedWhileCancelling' = emittedWhileCancelling, impostorAccepted' = impostorAccepted,
+    appliedAfterTerminal' = appliedAfterTerminal, reentered' = reentered,
   }
 
   action bugDemandIgnoresBuffer: bool = all {
-    ready(s),
-    s.st == RUNNING,
-    s' = { ...s, cumDemand: s.cumDemand + CAP, remaining: s.remaining + CAP },
+    isReady,
+    st == RUNNING,
+    st' = st, expSeq' = expSeq, partnerSent' = partnerSent,
+    cumDemand' = cumDemand + CAP, remaining' = remaining + CAP,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   action bugSubscriptionTimeoutFailsRunning: bool = all {
-    ready(s),
-    s.st == RUNNING,
-    s' = { ...s, st: FAILED, subTimer: false, subTimeoutFailedRunning: true },
+    isReady,
+    st == RUNNING,
+    st' = FAILED, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = false, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    gapAccepted' = gapAccepted, subTimeoutFailedRunning' = true, timeoutIgnored' = timeoutIgnored,
+    emittedWhileCancelling' = emittedWhileCancelling, impostorAccepted' = impostorAccepted,
+    appliedAfterTerminal' = appliedAfterTerminal, reentered' = reentered,
   }
 
   action bugIgnoreSubscriptionTimeout: bool = all {
-    ready(s),
-    s.subTimer,
-    s.st == AWAITING_PARTNER or s.st == AWAITING_SUBSCRIPTION,
-    s' = { ...s, subTimer: false, timeoutIgnored: true },
+    isReady,
+    subTimer,
+    st == AWAITING_PARTNER or st == AWAITING_SUBSCRIPTION,
+    st' = st, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = false, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    gapAccepted' = gapAccepted, subTimeoutFailedRunning' = subTimeoutFailedRunning, timeoutIgnored' = true,
+    emittedWhileCancelling' = emittedWhileCancelling, impostorAccepted' = impostorAccepted,
+    appliedAfterTerminal' = appliedAfterTerminal, reentered' = reentered,
   }
 
   action bugEmitWhileCancelling: bool = all {
-    not(isTerminal(s.st)),
-    s.holding,
-    s.st == WAITING_CANCEL_ACK,
-    s' = { ...s, holding: false, emitted: s.emitted + 1, emittedWhileCancelling: true },
+    not(isTerminal(st)),
+    holding,
+    st == WAITING_CANCEL_ACK,
+    st' = st, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted + 1, dropped' = dropped,
+    holding' = false, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    gapAccepted' = gapAccepted, subTimeoutFailedRunning' = subTimeoutFailedRunning, timeoutIgnored' = timeoutIgnored,
+    emittedWhileCancelling' = true, impostorAccepted' = impostorAccepted,
+    appliedAfterTerminal' = appliedAfterTerminal, reentered' = reentered,
   }
 
   action bugCompleteWithBufferedElements: bool = all {
-    ready(s),
-    s.st == RUNNING,
-    s.bufUsed > 0,
-    s' = { ...s, st: COMPLETED, expSeq: s.expSeq + 1, partnerFinal: true },
+    isReady,
+    st == RUNNING,
+    bufUsed > 0,
+    st' = COMPLETED, expSeq' = expSeq + 1, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = true, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   action bugTerminatedWithoutDeadline: bool = all {
-    ready(s),
-    s.watching,
-    knowsPartner(s.st),
-    s' = { ...s, st: UPSTREAM_TERMINATED, termTimer: false, partnerDead: true },
+    isReady,
+    watching,
+    knowsPartner(st),
+    st' = UPSTREAM_TERMINATED, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand,
+    remaining' = remaining, bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = false,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = true,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    keepDefects,
   }
 
   action bugAcceptImpostor: bool = all {
-    ready(s),
-    knowsPartner(s.st),
-    s' = { ...s, impostorAccepted: true },
+    isReady,
+    knowsPartner(st),
+    st' = st, expSeq' = expSeq, partnerSent' = partnerSent, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    gapAccepted' = gapAccepted, subTimeoutFailedRunning' = subTimeoutFailedRunning, timeoutIgnored' = timeoutIgnored,
+    emittedWhileCancelling' = emittedWhileCancelling, impostorAccepted' = true,
+    appliedAfterTerminal' = appliedAfterTerminal, reentered' = reentered,
   }
 
   action bugApplyAfterTerminal: bool = all {
-    isTerminal(s.st),
-    s' = { ...s, emitted: s.emitted + 1, partnerSent: s.partnerSent + 1, appliedAfterTerminal: true },
+    isTerminal(st),
+    st' = st, expSeq' = expSeq, partnerSent' = partnerSent + 1, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted + 1, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    gapAccepted' = gapAccepted, subTimeoutFailedRunning' = subTimeoutFailedRunning, timeoutIgnored' = timeoutIgnored,
+    emittedWhileCancelling' = emittedWhileCancelling, impostorAccepted' = impostorAccepted,
+    appliedAfterTerminal' = true, reentered' = reentered,
   }
 
   action bugReenterWhileHolding: bool = all {
-    not(isTerminal(s.st)),
-    s.holding,
-    s.partnerSent < s.cumDemand,
-    s' = { ...s, expSeq: s.expSeq + 1, partnerSent: s.partnerSent + 1, reentered: true },
+    not(isTerminal(st)),
+    holding,
+    partnerSent < cumDemand,
+    st' = st, expSeq' = expSeq + 1, partnerSent' = partnerSent + 1, cumDemand' = cumDemand, remaining' = remaining,
+    bufUsed' = bufUsed, outAvail' = outAvail, emitted' = emitted, dropped' = dropped,
+    holding' = holding, subTimer' = subTimer, termTimer' = termTimer,
+    cancelTimer' = cancelTimer, redeliveryTimer' = redeliveryTimer,
+    watching' = watching, partnerFinal' = partnerFinal, partnerDead' = partnerDead,
+    downCancelled' = downCancelled, cancelSent' = cancelSent, cancelWithFailure' = cancelWithFailure,
+    gapAccepted' = gapAccepted, subTimeoutFailedRunning' = subTimeoutFailedRunning, timeoutIgnored' = timeoutIgnored,
+    emittedWhileCancelling' = emittedWhileCancelling, impostorAccepted' = impostorAccepted,
+    appliedAfterTerminal' = appliedAfterTerminal, reentered' = true,
   }
 
   action mutantStep: bool = any { step, bugDemandIgnoresBuffer }
@@ -451,10 +639,10 @@ module stream_ref_source_stage {
       .then(downstreamPull)
       .expect(and {
         invariant,
-        s.st == COMPLETED,
-        s.emitted == 2,
-        s.bufUsed == 0,
-        s.expSeq == 3,
+        st == COMPLETED,
+        emitted == 2,
+        bufUsed == 0,
+        expSeq == 3,
         lowWatermarkOf(HIGH_WATERMARK) == LOW_WATERMARK,
         lowWatermarkOf(32) == 16,
         requestDemand(0) == HIGH_WATERMARK,
@@ -476,10 +664,10 @@ module stream_ref_source_stage {
       .then(deliverAck)
       .expect(and {
         invariant,
-        s.st == CANCELLED,
-        s.emitted == 1,
-        s.dropped == 1,
-        s.expSeq == 2,
+        st == CANCELLED,
+        emitted == 1,
+        dropped == 1,
+        expSeq == 2,
       })
 
   run sourceCancelDeadlineTest =
@@ -489,19 +677,19 @@ module stream_ref_source_stage {
       .then(deliverRemoteCompleted)
       .then(cancelTimerFires)
       .then(lateMessageDropped)
-      .expect(and { invariant, s.st == CANCELLED, s.cancelWithFailure })
+      .expect(and { invariant, st == CANCELLED, cancelWithFailure })
 
   run sourceCancelBeforePartnerTest =
     initWith(true)
       .then(downstreamFinish(false))
       .then(lateMessageDropped)
-      .expect(and { invariant, s.st == CANCELLED, not(s.subTimer), not(s.termTimer), s.cumDemand == 0 })
+      .expect(and { invariant, st == CANCELLED, not(subTimer), not(termTimer), cumDemand == 0 })
 
   run sourceSubscriptionTimeoutTest =
     initWith(true)
       .then(subTimerFires)
       .then(lateMessageDropped)
-      .expect(and { invariant, s.st == FAILED })
+      .expect(and { invariant, st == FAILED })
 
   run sourceStaleSubscriptionTimerTest =
     initWith(false)
@@ -510,7 +698,7 @@ module stream_ref_source_stage {
       .then(completeElement)
       .then(subTimerFires)
       .then(redeliverDemand)
-      .expect(and { invariant, s.st == RUNNING, s.emitted == 1, not(s.subTimer) })
+      .expect(and { invariant, st == RUNNING, emitted == 1, not(subTimer) })
 
   run sourceTerminatedDeadlineTest =
     initWith(false)
@@ -521,40 +709,40 @@ module stream_ref_source_stage {
       .then(completeElement)
       .then(termTimerFires)
       .then(lateMessageDropped)
-      .expect(and { invariant, s.st == FAILED, s.emitted == 1 })
+      .expect(and { invariant, st == FAILED, emitted == 1 })
 
   run sourceLateFinalSignalAfterTerminatedTest =
     initWith(true)
       .then(deliverHandshake)
       .then(deliverTerminated)
       .then(deliverRemoteCompleted)
-      .expect(and { invariant, s.st == FAILED })
+      .expect(and { invariant, st == FAILED })
 
   run sourceRemoteFailureTest =
     initWith(true)
       .then(deliverHandshake)
       .then(deliverRemoteFailure)
       .then(lateMessageDropped)
-      .expect(and { invariant, s.st == FAILED })
+      .expect(and { invariant, st == FAILED })
 
   run sourceRemoteFailureBeforeHandshakeTest =
     initWith(false)
       .then(downstreamPull)
       .then(deliverRemoteFailure)
       .then(lateMessageDropped)
-      .expect(and { invariant, s.st == FAILED, not(s.subTimer) })
+      .expect(and { invariant, st == FAILED, not(subTimer) })
 
   run sourceImpostorTest =
     initWith(true)
       .then(deliverHandshake)
       .then(deliverImpostor)
-      .expect(and { invariant, s.st == FAILED })
+      .expect(and { invariant, st == FAILED })
 
   run sourceSequenceGapTest =
     initWith(true)
       .then(deliverHandshake)
       .then(deliverSequenceGap)
-      .expect(and { invariant, s.st == FAILED, s.emitted == 0 })
+      .expect(and { invariant, st == FAILED, emitted == 0 })
 
   // --- Negative-control runs ---
   run bugAcceptSequenceGapTest =

@@ -63,6 +63,7 @@ struct State {
 #[derive(Deserialize)]
 struct Row {
   action: String,
+  #[serde(flatten)]
   s: State,
 }
 type Traces = BTreeMap<String, Vec<Row>>;

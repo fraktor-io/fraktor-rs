@@ -5,6 +5,34 @@ from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
+PHASES = ("Magic", "StreamId", "Length", "Body", "Ready", "Emitting", "Closed", "Failed")
+BEHINDS = ("NothingBehind", "PrefixBehind", "BodyBehind", "CompleteBehind")
+MAGICS = ("", "PEKK", "AKKA", "TEST", "WRON")
+
+
+def project(field: str, value: object) -> object:
+    raw = project_stream_value(field, value)
+    if field != "connection" or not isinstance(raw, dict):
+        return raw
+    prefix = [raw["p0"], raw["p1"], raw["p2"]][: raw["pLen"]]
+    return {
+        "accepted": ["TEST", "AKKA"] if raw["customAccepted"] else ["PEKK", "AKKA"],
+        "behind": {"tag": BEHINDS[raw["behind"]], "value": {"#tup": []}},
+        "count": raw["count"],
+        "emitting": raw["emitting"],
+        "frame": {"declared": raw["fDeclared"], "lane": raw["fLane"], "received": raw["fReceived"]},
+        "inputEnded": raw["inputEnded"],
+        "lane": raw["lane"],
+        "lastFrame": {"declared": raw["lfDeclared"], "lane": raw["lfLane"], "received": raw["lfReceived"]},
+        "magic": MAGICS[raw["magic"]],
+        "magicBytes": raw["magicBytes"],
+        "ownsInput": raw["ownsInput"],
+        "phase": {"tag": PHASES[raw["phase"]], "value": {"#tup": []}},
+        "prefix": prefix,
+        "receivedByEof": raw["receivedByEof"],
+    }
+
+
 FIXTURE = Fixture(
     spec="crates/fraktor-remote-kernel/specs/remote_framing.qnt",
     out="crates/fraktor-remote-kernel/tests/remote_framing_traces.json",
@@ -34,7 +62,12 @@ FIXTURE = Fixture(
         ),
         Mutant(
             name="unconfigured_magic",
-            edits=(("readMagicWith(n, magic, true)", "readMagicWith(n, magic, false)"),),
+            edits=(
+                (
+                    "readMagicCodeWith(n, magicCode(magic), true, false)",
+                    "readMagicCodeWith(n, magicCode(magic), false, false)",
+                ),
+            ),
             runs=("rejectsWrongHeaderTest",),
             violates=("acceptedConnectionMagic", "readMagic"),
         ),
@@ -42,8 +75,8 @@ FIXTURE = Fixture(
             name="default_magic_over_configured",
             edits=(
                 (
-                    "readMagicWith(n, magic, true)",
-                    "readMagicAgainst(n, magic, connection.accepted.concat(defaultMagic))",
+                    "readMagicCodeWith(n, magicCode(magic), true, false)",
+                    "readMagicCodeWith(n, magicCode(magic), true, true)",
                 ),
             ),
             runs=("legacyAndCustomMagicTest",),
@@ -53,7 +86,12 @@ FIXTURE = Fixture(
         Mutant(name="discard_complete_at_eof", edits=(), runs=("bugDiscardCompleteAtEofTest",)),
         Mutant(
             name="large_limit",
-            edits=(("readLengthWith(chunk, frameLimit(connection.lane))", "readLengthWith(chunk, largeMax)"),),
+            edits=(
+                (
+                    "pure def effectiveLimit(lane: int): int = frameLimit(lane)",
+                    "pure def effectiveLimit(lane: int): int = largeMax",
+                ),
+            ),
             runs=("frameLimitsTest",),
             violates=("boundedFrame", "readLength"),
         ),
@@ -64,5 +102,5 @@ FIXTURE = Fixture(
             violates=("closedInputReleased", "endInput"),
         ),
     ),
-    project=project_stream_value,
+    project=project,
 )
