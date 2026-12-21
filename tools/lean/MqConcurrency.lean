@@ -455,27 +455,40 @@ theorem evaluate_with_schedule_non_scheduled_spec
   | some raw =>
     dsimp only
     have ⟨_, _, _, hdown_raw, _, hup_raw⟩ := ho raw rfl
-    step with schedule_gate_non_scheduled_spec raw up_streak as ⟨d, hd⟩
-    have ⟨hdes, hno_up, hgate_up, hgate_hold, hgate_down, _⟩ := hd
-    rw [WP.spec_ok]
-    intro dec hsome
-    cases hsome
-    refine ⟨hno_up, ?_, ?_⟩
-    · intro hup
-      rw [hdes] at hup
-      rcases hup_raw hup with ⟨target, hraw⟩ | ⟨next, hraw⟩
-      · have hd_eq := hgate_up target (congrArg Decision.action hraw)
-        rw [hd_eq]
-        exact ⟨rfl, rfl⟩
-      · have hd_eq := hgate_hold next (congrArg Decision.action hraw)
-        rw [hd_eq]
-        exact ⟨rfl, rfl⟩
-    · intro hdown
-      rw [hdes] at hdown
-      have hraw := hdown_raw hdown
-      have hd_eq := hgate_down raw.desired (congrArg Decision.action hraw)
-      rw [hd_eq]
-      exact ⟨hraw, by rw [congrArg Decision.action hraw]; rfl⟩
+    rcases raw with ⟨desired, action, next⟩
+    cases action with
+    | ScaleDown target =>
+      simp only [schedule_gate_preserves_scale_down, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), ?_, ?_⟩
+      · intro hup
+        rcases hup_raw hup with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
+      · intro hdown
+        exact ⟨hdown_raw hdown, rfl⟩
+    | ScaleUp target =>
+      simp only [schedule_gate_holds_scale_up, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
+      · intro hdown
+        cases hdown_raw hdown
+    | HoldForScaleUp s =>
+      simp only [schedule_gate_holds_streak, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
+      · intro hdown
+        cases hdown_raw hdown
+    | NoOp =>
+      simp only [schedule_gate_preserves_noop, bind_ok, WP.spec_ok]
+      intro dec hsome
+      cases hsome
+      refine ⟨(fun _ h => nomatch h), ?_, ?_⟩
+      · intro hup
+        rcases hup_raw hup with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
+      · intro hdown
+        cases hdown_raw hdown
 
 /-- Iterated streak state across `n` consecutive non-scheduled event-driven ticks (#2118). -/
 def non_scheduled_burst_streak
