@@ -66,6 +66,7 @@ workspace = true
 fraktor-actor = { workspace = true, features = ["test-support"] }
 fraktor-actor-adaptor-std = { workspace = true }
 fraktor-actor-kernel = { workspace = true, features = ["test-support"] }
+fraktor-actor-kernel-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
 spin = "0.9"
 hdrhistogram = { version = "=7.6.0", default-features = false }

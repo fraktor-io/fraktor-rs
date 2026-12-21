@@ -4772,6 +4772,332 @@ impl_def dispatch.shutdown_schedule.ShutdownSchedule.Insts.CoreCmpEq :
     dispatch.shutdown_schedule.ShutdownSchedule.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:9-25:14
+    Visibility: public -/
+def event.event_filter_decision.EventFilterDecision.Insts.CoreCloneClone.clone
+  (self : event.event_filter_decision.EventFilterDecision) :
+  Result event.event_filter_decision.EventFilterDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:9-25:14 -/
+@[reducible]
+def event.event_filter_decision.EventFilterDecision.Insts.CoreCloneClone :
+  core.clone.Clone event.event_filter_decision.EventFilterDecision := {
+  clone :=
+    event.event_filter_decision.EventFilterDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::marker::Copy for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:16-25:20 -/
+@[reducible]
+def event.event_filter_decision.EventFilterDecision.Insts.CoreMarkerCopy :
+  core.marker.Copy event.event_filter_decision.EventFilterDecision := {
+  cloneInst :=
+    event.event_filter_decision.EventFilterDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:22-25:27
+    Visibility: public -/
+def event.event_filter_decision.EventFilterDecision.Insts.CoreFmtDebug.fmt
+  (self : event.event_filter_decision.EventFilterDecision)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "EventFilterDecision")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:22-25:27 -/
+@[reducible]
+def event.event_filter_decision.EventFilterDecision.Insts.CoreFmtDebug :
+  core.fmt.Debug event.event_filter_decision.EventFilterDecision := {
+  fmt := event.event_filter_decision.EventFilterDecision.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision> for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:29-25:38
+    Visibility: public -/
+def
+  event.event_filter_decision.EventFilterDecision.Insts.CoreCmpPartialEqEventFilterDecision.eq
+  (self : event.event_filter_decision.EventFilterDecision)
+  (other : event.event_filter_decision.EventFilterDecision) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision> for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:29-25:38 -/
+@[reducible]
+impl_def
+  event.event_filter_decision.EventFilterDecision.Insts.CoreCmpPartialEqEventFilterDecision
+  : core.cmp.PartialEq event.event_filter_decision.EventFilterDecision
+  event.event_filter_decision.EventFilterDecision := {
+  eq :=
+    event.event_filter_decision.EventFilterDecision.Insts.CoreCmpPartialEqEventFilterDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    event.event_filter_decision.EventFilterDecision.Insts.CoreCmpPartialEqEventFilterDecision
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:29-25:38 -/
+@[reducible]
+def
+  event.event_filter_decision.EventFilterDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  event.event_filter_decision.EventFilterDecision := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::cmp::Eq for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 25:40-25:42 -/
+@[reducible]
+impl_def event.event_filter_decision.EventFilterDecision.Insts.CoreCmpEq :
+  core.cmp.Eq event.event_filter_decision.EventFilterDecision := {
+  partialEqInst :=
+    event.event_filter_decision.EventFilterDecision.Insts.CoreCmpPartialEqEventFilterDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    event.event_filter_decision.EventFilterDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::cause_name_matches]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 34:2-36:3
+    Visibility: public -/
+def event.event_filter_decision.EventFilterDecision.cause_name_matches
+  (has_filter_cause : Bool) (filter_is_no_cause : Bool) (is_instance : Bool) :
+  Result Bool
+  := do
+  if has_filter_cause
+  then if filter_is_no_cause
+       then ok true
+       else ok is_instance
+  else ok true
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::is_fast_throw]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 40:2-42:3
+    Visibility: public -/
+def event.event_filter_decision.EventFilterDecision.is_fast_throw
+  (message_missing : Bool) (cause_message_missing : Bool)
+  (is_no_stack_trace : Bool) :
+  Result Bool
+  := do
+  if message_missing
+  then if cause_message_missing
+       then ok is_no_stack_trace
+       else ok false
+  else ok false
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::text_matches]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 46:2-48:3
+    Visibility: public -/
+def event.event_filter_decision.EventFilterDecision.text_matches
+  (is_error_filter : Bool) (message_matches : Bool)
+  (cause_message_matches : Bool) :
+  Result Bool
+  := do
+  if message_matches
+  then ok true
+  else if is_error_filter
+       then ok cause_message_matches
+       else ok false
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::matches_event]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 52:2-71:3
+    Visibility: public -/
+def event.event_filter_decision.EventFilterDecision.matches_event
+  (level_matches : Bool) (is_error_filter : Bool) (cause_matches : Bool)
+  (fast_throw : Bool) (source_and_text_match : Bool) :
+  Result Bool
+  := do
+  if level_matches
+  then
+    if is_error_filter
+    then
+      if cause_matches
+      then if fast_throw
+           then ok true
+           else ok source_and_text_match
+      else ok false
+    else ok source_and_text_match
+  else ok false
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:9-25:14
+    Visibility: public -/
+def event.event_filter_source.EventFilterSource.Insts.CoreCloneClone.clone
+  (self : event.event_filter_source.EventFilterSource) :
+  Result event.event_filter_source.EventFilterSource
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:9-25:14 -/
+@[reducible]
+def event.event_filter_source.EventFilterSource.Insts.CoreCloneClone :
+  core.clone.Clone event.event_filter_source.EventFilterSource := {
+  clone :=
+    event.event_filter_source.EventFilterSource.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::marker::Copy for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:16-25:20 -/
+@[reducible]
+def event.event_filter_source.EventFilterSource.Insts.CoreMarkerCopy :
+  core.marker.Copy event.event_filter_source.EventFilterSource := {
+  cloneInst := event.event_filter_source.EventFilterSource.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::fmt::Debug for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:22-25:27
+    Visibility: public -/
+def event.event_filter_source.EventFilterSource.Insts.CoreFmtDebug.fmt
+  (self : event.event_filter_source.EventFilterSource) (f : core.fmt.Formatter)
+  :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | event.event_filter_source.EventFilterSource.Sink =>
+    core.fmt.Formatter.write_str f (toStr "Sink")
+  | event.event_filter_source.EventFilterSource.EventStream __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI64) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "EventStream")
+      __self_01
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::fmt::Debug for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:22-25:27 -/
+@[reducible]
+def event.event_filter_source.EventFilterSource.Insts.CoreFmtDebug :
+  core.fmt.Debug event.event_filter_source.EventFilterSource := {
+  fmt := event.event_filter_source.EventFilterSource.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource> for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:29-25:38
+    Visibility: public -/
+def
+  event.event_filter_source.EventFilterSource.Insts.CoreCmpPartialEqEventFilterSource.eq
+  (self : event.event_filter_source.EventFilterSource)
+  (other : event.event_filter_source.EventFilterSource) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | event.event_filter_source.EventFilterSource.Sink => ok true
+    | event.event_filter_source.EventFilterSource.EventStream __self_0 =>
+      match other with
+      | event.event_filter_source.EventFilterSource.Sink => ok true
+      | event.event_filter_source.EventFilterSource.EventStream __arg1_0 =>
+        lift (core.cmp.impls.PartialEqI64.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource> for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:29-25:38 -/
+@[reducible]
+impl_def
+  event.event_filter_source.EventFilterSource.Insts.CoreCmpPartialEqEventFilterSource
+  : core.cmp.PartialEq event.event_filter_source.EventFilterSource
+  event.event_filter_source.EventFilterSource := {
+  eq :=
+    event.event_filter_source.EventFilterSource.Insts.CoreCmpPartialEqEventFilterSource.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    event.event_filter_source.EventFilterSource.Insts.CoreCmpPartialEqEventFilterSource
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:29-25:38 -/
+@[reducible]
+def
+  event.event_filter_source.EventFilterSource.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq event.event_filter_source.EventFilterSource
+  := {
+}
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::cmp::Eq for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:40-25:42
+    Visibility: public -/
+def
+  event.event_filter_source.EventFilterSource.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : event.event_filter_source.EventFilterSource) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::event_filter_source::{impl core::cmp::Eq for fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 25:40-25:42 -/
+@[reducible]
+def event.event_filter_source.EventFilterSource.Insts.CoreCmpEq : core.cmp.Eq
+  event.event_filter_source.EventFilterSource := {
+  partialEqInst :=
+    event.event_filter_source.EventFilterSource.Insts.CoreCmpPartialEqEventFilterSource
+  assert_fields_are_eq :=
+    event.event_filter_source.EventFilterSource.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::for_registry]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 35:2-40:3
+    Visibility: public -/
+def event.event_filter_source.EventFilterSource.for_registry
+  (spec_stream : Option Std.I64) :
+  Result event.event_filter_source.EventFilterSource
+  := do
+  match spec_stream with
+  | none => ok event.event_filter_source.EventFilterSource.Sink
+  | some system_uid =>
+    ok (event.event_filter_source.EventFilterSource.EventStream system_uid)
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::handles_routed_dead_letters]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 44:2-46:3
+    Visibility: public -/
+def event.event_filter_source.EventFilterSource.handles_routed_dead_letters
+  (spec_stream : Option Std.I64) : Result Bool := do
+  ok (core.option.Option.is_none spec_stream)
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::owns_stream_dead_letter_output]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 50:2-55:3
+    Visibility: public -/
+def event.event_filter_source.EventFilterSource.owns_stream_dead_letter_output
+  (spec_stream : Option Std.I64) (system_uid : Std.I64) : Result Bool := do
+  match spec_stream with
+  | none => ok false
+  | some uid => ok (uid = system_uid)
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::counts_for]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 68:2-74:3
+    Visibility: public -/
+def event.event_filter_source.EventFilterSource.counts_for
+  (self : event.event_filter_source.EventFilterSource)
+  (armed : event.event_filter_source.EventFilterSource) :
+  Result Bool
+  := do
+  match self with
+  | event.event_filter_source.EventFilterSource.Sink =>
+    match armed with
+    | event.event_filter_source.EventFilterSource.Sink => ok true
+    | event.event_filter_source.EventFilterSource.EventStream _ => ok false
+  | event.event_filter_source.EventFilterSource.EventStream incoming =>
+    match armed with
+    | event.event_filter_source.EventFilterSource.Sink => ok false
+    | event.event_filter_source.EventFilterSource.EventStream expected =>
+      ok (incoming = expected)
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::accepts_filter]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 62:2-64:3
+    Visibility: public -/
+def event.event_filter_source.EventFilterSource.accepts_filter
+  (self : event.event_filter_source.EventFilterSource)
+  (armed : event.event_filter_source.EventFilterSource) :
+  Result Bool
+  := do
+  let b ←
+    match self with
+    | event.event_filter_source.EventFilterSource.Sink => ok true
+    | event.event_filter_source.EventFilterSource.EventStream _ => ok false
+  if b
+  then ok true
+  else event.event_filter_source.EventFilterSource.counts_for self armed
+
 /-- [fraktor_actor_kernel_domain::event::logger_init_reply::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::logger_init_reply::LoggerInitReply}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/event/logger_init_reply.rs', lines 25:9-25:14
     Visibility: public -/

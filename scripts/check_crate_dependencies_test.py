@@ -183,6 +183,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream-port is missing from Cargo metadata",
                 "fraktor-stream-testkit is missing from Cargo metadata",
                 "fraktor-stream-typed is missing from Cargo metadata",
+                "fraktor-testkit is missing from Cargo metadata",
                 "fraktor-testkit-pbt is missing from Cargo metadata",
                 "fraktor-testkit-typed is missing from Cargo metadata",
             ],
@@ -220,7 +221,7 @@ class CrateDependenciesTest(unittest.TestCase):
     def test_typed_crates_may_use_the_kernel_domain(self) -> None:
         metadata = workspace(package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None)))
         for entry in metadata["packages"]:
-            if entry["name"] in {"fraktor-actor-typed", "fraktor-testkit-typed"}:
+            if entry["name"] in {"fraktor-actor-typed", "fraktor-testkit", "fraktor-testkit-typed"}:
                 entry["dependencies"].append({"name": "fraktor-actor-kernel-domain", "kind": None})
         self.assertEqual(violations(metadata), [])
 
@@ -235,11 +236,10 @@ class CrateDependenciesTest(unittest.TestCase):
         for kind in (None, "dev", "build"):
             with self.subTest(kind=kind):
                 metadata = workspace(adaptor)
-                testkit = next(p for p in metadata["packages"] if p["name"] == "fraktor-testkit")
-                testkit["dependencies"].append({"name": "fraktor-actor-kernel-domain", "kind": kind})
+                metadata["packages"].append(package("unlisted-package", ("fraktor-actor-kernel-domain", kind)))
                 self.assertEqual(
                     violations(metadata),
-                    [f"fraktor-testkit depends on fraktor-actor-kernel-domain ({kind or 'normal'})"],
+                    [f"unlisted-package depends on fraktor-actor-kernel-domain ({kind or 'normal'})"],
                 )
 
     def test_the_kernel_source_copy_may_use_the_kernel_domain(self) -> None:

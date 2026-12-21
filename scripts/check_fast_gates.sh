@@ -116,7 +116,7 @@ if selected docs; then
   queue_task "docs" "scripts/check_pekko_differences.py" \
     uv run --with pyyaml python3 scripts/check_pekko_differences.py
   queue_task "docs" "scripts/quint_lean_inventory.py" \
-    uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
+    uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 4
   queue_task "docs" "scripts/check_lean_axioms_isolation.py" \
     uv run python3 scripts/check_lean_axioms_isolation.py
   queue_task "docs" "ledger/tools/spec_port_gaps_guard.py" \
@@ -156,7 +156,7 @@ if selected python; then
   done <<< "$python_tests"
   queue_task "python" "scripts/mbt_registry.py" uv run python3 scripts/mbt_registry.py check
   queue_task "python" "scripts/quint_lean_inventory.py" \
-    uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
+    uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 4
 fi
 
 if selected ledger; then

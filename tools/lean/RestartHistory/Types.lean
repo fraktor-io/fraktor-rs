@@ -299,6 +299,20 @@ inductive dispatch.push_timeout.PushTimeout where
 | Finite : core.time.Duration → dispatch.push_timeout.PushTimeout
 | Infinite : dispatch.push_timeout.PushTimeout
 
+/-- [fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 26:0-26:31
+    Visibility: public -/
+@[reducible]
+def event.event_filter_decision.EventFilterDecision := Unit
+
+/-- [fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource]
+    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 26:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.event_filter_source.EventFilterSource where
+| Sink : event.event_filter_source.EventFilterSource
+| EventStream : Std.I64 → event.event_filter_source.EventFilterSource
+
 /-- [fraktor_actor_kernel_domain::event::logger_init_reply::LoggerInitReply]
     Source: 'crates/fraktor-actor-kernel-domain/src/event/logger_init_reply.rs', lines 26:0-35:1
     Visibility: public -/

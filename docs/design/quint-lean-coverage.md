@@ -8,7 +8,7 @@
 
 ## 運用とマージキュー安全設計
 
-- 既定検査 `uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7` は `scripts/check_fast_gates.sh`（CI `Fast gates`）で実行する。
+- 既定検査 `uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 4` は `scripts/check_fast_gates.sh`（CI `Fast gates`）で実行する。
 - 既定 `--check` は**本表に記載された全エントリ**に対して以下を機械検査する。
   1. 形式整合（必須セクション・列数・種別 `val`/`action`/`def`・状態 `L`/`P`/`M`/`?`）と重複禁止（同一 `.qnt` + 種別 + 項目名の二重登録、同一 Lean 定理の二重登録を拒否）。
   2. 実在整合（`.qnt` ファイルと宣言、`L` 行の `.lean` ファイル・定理名・`sorry`/`admit` ゼロ、`P` 行および Quint 外 Lean モジュールの Rust/ツールパス実在）。
@@ -79,7 +79,7 @@
 | `crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt` | `action` | `tellStoppedSuppressed` | L | `tools/lean/MailboxRouting/Proofs.lean::tell_stopped_suppressed_refines` | Aeneas extraction and proof of suppressed-payload stopped-mailbox routing (`crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs`, #57) |
 | `crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt` | `action` | `drain` | M | - | Mailbox drain loop and dispatcher execution (`Mailbox::close`, `ManualExecutor`). Explicit non-goal in #57; verified by Quint Verify and MBT |
 | `crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt` | `action` | `stop` | M | - | Quiescent mailbox stop and concurrent close ordering. Explicit non-goal in #57; verified by Quint Verify and MBT; pure status-word transitions are proved in `tools/lean/MailboxRouting/Proofs.lean::status_*` |
-| `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` | `val` | `invariant` | P | `crates/fraktor-testkit/src` | #1399（Veil カーネル証明候補 legacy-2062） |
+| `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` | `val` | `invariant` | L | `tools/lean/DeadLetterWarningSubscription/Proofs.lean::rust_filter_matches_refines`, `tools/lean/DeadLetterWarningSubscription/Proofs.lean::spec_stream_delegates_routed_dead_letters`, `tools/lean/DeadLetterWarningSubscription/Proofs.lean::spec_stream_accepts_and_counts_own_filters`, `tools/lean/DeadLetterWarningSubscription/Proofs.lean::init_preserves_invariant`, `tools/lean/DeadLetterWarningSubscription/Proofs.lean::rust_publishLogEvent_preserves_invariant`, `tools/lean/DeadLetterWarningSubscription/Proofs.lean::stop_preserves_invariant` | Aeneas extraction of `EventFilterDecision` and `EventFilterSource` plus invariant preservation across all `step` transitions (#1399) |
 | `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` | `action` | `publishAfterStop` | M | - | ①テストキット実行時の購読・イベント配信順序（Quint/MBT で検証） |
 | `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `arrive` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::attach_refines` | Aeneas 抽出＋洗練証明 |
 | `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `leave` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::detach_refines`, `tools/lean/DispatcherLifecycle/Proofs.lean::on_idle_refines` | Aeneas 抽出＋洗練証明 |
