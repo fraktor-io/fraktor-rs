@@ -3,7 +3,8 @@
     "crates/fraktor-config-domain/src/literal/escape_decoding.rs",
     "crates/fraktor-config-domain/src/literal/keyword_prefix.rs",
     "crates/fraktor-config-domain/src/literal/number_shape.rs",
-    "crates/fraktor-config-domain/src/literal/unquoted_rule.rs"
+    "crates/fraktor-config-domain/src/literal/unquoted_rule.rs",
+    "crates/fraktor-config-domain/src/text/char_class.rs"
   ],
   "lean_paths": [
     "tools/lean/ConfigLiteral.lean",
