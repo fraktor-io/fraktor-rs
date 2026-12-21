@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/public_api_coverage.qnt",
+  "main": "public_api_coverage",
+  "invariant": "safe",
+  "max_steps": 9,
+  "timeout_sec": 30,
+  "full_max_steps": 10,
+  "full_timeout_sec": 60
+}

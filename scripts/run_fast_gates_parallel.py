@@ -28,8 +28,7 @@ TASK_WEIGHTS: dict[str, int] = {
     "ledger/tools/pekko_baseline_test.py": 25,
     "scripts/actor_internal_hook_test.py": 20,
     "scripts/select_fast_gates_audit_test.py": 20,
-    "scripts/check_public_api_verif_coverage.py": 15,
-    "scripts/check_public_api_verif_coverage_test.py": 15,
+    "xtask public-api-coverage": 15,
     "scripts/check_test_time_factor.py": 15,
     "scripts/check_test_time_factor_test.py": 15,
 }
@@ -37,8 +36,7 @@ TASK_WEIGHTS: dict[str, int] = {
 # Tasks that invoke real cargo/rustc and must not contend concurrently on target/ or Cargo locks.
 CARGO_TASKS: frozenset[str] = frozenset(
     {
-        "scripts/check_public_api_verif_coverage.py",
-        "scripts/check_public_api_verif_coverage_test.py",
+        "xtask public-api-coverage",
         "scripts/check_test_time_factor.py",
         "scripts/check_test_time_factor_test.py",
         "ledger/tools/verify_green_test.py",

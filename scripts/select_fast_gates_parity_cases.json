@@ -68,9 +68,7 @@
         "scripts/check_domain_lean_coverage.py",
         "scripts/check_domain_lean_coverage_test.py",
         "scripts/check_fast_gates_test.py",
-        "scripts/check_public_api_verif_coverage_test.py",
         "scripts/lean_proof_source.py",
-        "scripts/public_api_verif_evidence.py",
         "scripts/quint_lean_inventory.py",
         "scripts/quint_lean_inventory_test.py",
         "scripts/select_fast_gates.py"

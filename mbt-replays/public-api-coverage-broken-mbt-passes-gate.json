@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/public_api_coverage.qnt",
+  "source": "tools/xtask/xtask/tests/public_api_coverage_mbt.rs",
+  "layer": "domain",
+  "target_crate": "public-api-coverage-domain",
+  "target_files": [
+    "tools/xtask/public-api-coverage-domain/src/lib.rs",
+    "tools/xtask/xtask/src/public_api_coverage.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "public_api_coverage_mbt",
+  "test": "broken_mbt_passes_gate_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/public_api_coverage_broken_mbt_passes_gate_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

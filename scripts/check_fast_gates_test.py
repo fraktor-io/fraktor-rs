@@ -119,20 +119,16 @@ class FastGatesTest(unittest.TestCase):
                 "ledger/tools/goal_complete_gate_discovery_test.py",
                 "ledger/tools/goal_complete_gate_markdown_test.py",
             },
-            "scripts/public_api_verif_evidence.py": {"scripts/check_public_api_verif_coverage_test.py"},
             "scripts/lean_proof_source.py": {
-                "scripts/check_public_api_verif_coverage_test.py",
                 "scripts/select_fast_gates_audit_test.py",
             },
             "scripts/bug_pr_mbt_routes.py": {
                 "scripts/bug_pr_mbt_test.py",
-                "scripts/check_public_api_verif_coverage_test.py",
                 "scripts/select_fast_gates_audit_test.py",
             },
             "tools/syn-check/Cargo.toml": {
                 "ledger/tools/verify_red_test.py",
                 "ledger/tools/verify_green_test.py",
-                "scripts/check_public_api_verif_coverage_test.py",
                 "scripts/select_fast_gates_audit_test.py",
             },
         }
@@ -230,7 +226,7 @@ class ParallelRunnerTest(unittest.TestCase):
                 "active.unlink()\n"
             )
             cargo_labels = (
-                "scripts/check_public_api_verif_coverage.py",
+                "xtask public-api-coverage",
                 "scripts/check_test_time_factor.py",
                 "ledger/tools/verify_green_test.py",
             )
@@ -283,17 +279,15 @@ class ParallelRunnerTest(unittest.TestCase):
                 (task,) = parallel_runner.parse_tasks(f"python\t{label}\tpython3\t{label}")
                 self.assertEqual(task.resource, "cargo")
 
-    def test_parse_tasks_assigns_cargo_resource_to_public_api_verif_coverage_test(self) -> None:
+    def test_parse_tasks_assigns_cargo_resource_to_public_api_coverage(self) -> None:
         manifest = "\n".join(
             [
-                "python\tscripts/check_public_api_verif_coverage_test.py\tuv\trun\tpython3\tscripts/check_public_api_verif_coverage_test.py",
-                "public-api\tscripts/check_public_api_verif_coverage.py\tuv\trun\tpython3\tscripts/check_public_api_verif_coverage.py",
+                "public-api\txtask public-api-coverage\tcargo\trun\t--locked\t--manifest-path\ttools/xtask/Cargo.toml\t-p\txtask\t--\tpublic-api-coverage",
                 "python\tscripts/mbt_registry_test.py\tuv\trun\tpython3\tscripts/mbt_registry_test.py",
             ]
         )
         by_label = {task.label: task for task in parallel_runner.parse_tasks(manifest)}
-        self.assertEqual(by_label["scripts/check_public_api_verif_coverage_test.py"].resource, "cargo")
-        self.assertEqual(by_label["scripts/check_public_api_verif_coverage.py"].resource, "cargo")
+        self.assertEqual(by_label["xtask public-api-coverage"].resource, "cargo")
         self.assertIsNone(by_label["scripts/mbt_registry_test.py"].resource)
 
     def test_execute_task_handles_non_utf8_subprocess_output(self) -> None:
@@ -399,9 +393,6 @@ class DeclaredInputsTest(unittest.TestCase):
         for test in SLOW_TESTS:
             with self.subTest(test=test.path):
                 self.assert_covered(test.path, (test.path, *test.inputs))
-
-    def test_public_api_gate_declares_every_python_file_it_imports(self) -> None:
-        self.assert_covered("scripts/check_public_api_verif_coverage.py", GATE_INPUTS["public-api"])
 
     def test_python_gate_covers_crate_packaging_inputs(self) -> None:
         for path in (

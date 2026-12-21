@@ -68,3 +68,8 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask retry-backoff plan --initial-ms N --max-ms N --multiplier N --max-attempts N --attempt N [--max-total-ms N] [--waited-ms N] [--remaining-ms N]`: 共通の有界指数バックオフスケジュールを 1 ステップ評価し、`wait=<ms>` または `stop` を出力します（#2090）。
 - `retry-backoff-domain`: `BackoffPolicy`・`BackoffSchedule`・`clamp_delay`・`cap_to_remaining`・`next_step_delay`・`delay_for_attempt`・`plan_step_wait`・`plan_wait` を持つ外部依存ゼロの `#![no_std]` ライブラリです。`tools/xtask` 内の利用箇所（`pr-readiness-domain`・`pr-readiness`・`lean-lock`・`draft-ready`・`heavy-due`・`quint-net`）はバックオフ計算をここへ委譲します。`tools/lean/RetryBackoff.lean` が Aeneas 抽出結果の上で上限・単調性・下限・上限未満での厳密倍増・予算上限を証明し、`tests/retry_backoff_domain.rs` が境界試験を行い、`xtask/tests/retry_backoff_mbt.rs` が `specs/retry_backoff.qnt`（および負の対照ミュータント）を CLI 経由で再生します。
+
+## 公開 API の検証カバレッジ
+
+- `xtask public-api-coverage [--root DIR] [--inventory]`: `tools/syn-check` の `pub_api_list` から得た Rust 公開 API 一覧と `docs/verification/public-api-coverage.tsv`・`docs/verification/public-api-evidence.json` を照合し、`.qnt`・`.rs`・`.lean`・再生定義の読み込みをパスごとにメモ化したうえで、重複を除いたすべての MBT 登録を 1 回のインプロセス `trace-read` バッチで検証し、プロファイルごとの失敗帰属をそのまま報告します（#1909, #1741）。`scripts/check_fast_gates.sh` の `public-api` ゲートで実行されます。
+- `public-api-coverage-domain`: 除外・プロファイル形状検証、一覧と台帳の判定分類、MBT バッチ重複排除計画、バッチ対個別参照の判定集約、ベースラインスナップショット検証、全体ゲート判定を持つ外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/PublicApiCoverage.lean` が Aeneas 抽出結果の上で不変条件を証明し、`xtask/tests/public_api_coverage.rs` が CLI の互換試験を行い、`xtask/tests/public_api_coverage_mbt.rs` が `specs/public_api_coverage.qnt`（および負の対照ミュータント）を CLI 経由で再生します。

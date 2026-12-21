@@ -1,0 +1,26 @@
+{
+  "spec": "tools/xtask/specs/public_api_coverage.qnt",
+  "source": "tools/xtask/xtask/tests/public_api_coverage_mbt.rs",
+  "layer": "domain",
+  "target_crate": "public-api-coverage-domain",
+  "target_files": [
+    "tools/xtask/public-api-coverage-domain/src/lib.rs",
+    "tools/xtask/xtask/src/public_api_coverage.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "public_api_coverage_mbt",
+  "test": "replays_public_api_coverage_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": [
+    "public-api-coverage-unregistered-verified",
+    "public-api-coverage-invalid-exclusion-accepted",
+    "public-api-coverage-no-dedup",
+    "public-api-coverage-cross-profile-blame",
+    "public-api-coverage-broken-mbt-passes-gate"
+  ],
+  "fixture": "tools/xtask/xtask/tests/data/public_api_coverage_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

@@ -23,7 +23,7 @@ pub fn require_call(log: &str, call: &str) {
   assert!(log.lines().any(|line| line == call), "missing command: {call}\n{log}");
 }
 pub const GATES: [(&str, &str); 6] = [
-  ("public-api", "uv run python3 scripts/check_public_api_verif_coverage.py"),
+  ("public-api", "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage"),
   ("python", "uv run --with pyyaml python3 scripts/local_rust_pause_guard_test.py"),
   ("ledger", "uv run --with pyyaml python3 scripts/check_pekko_differences.py"),
   (
