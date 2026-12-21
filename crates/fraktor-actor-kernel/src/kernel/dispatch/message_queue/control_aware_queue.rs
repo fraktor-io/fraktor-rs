@@ -20,9 +20,9 @@ use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
+use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
+use crate::kernel::dispatch::message_queue::MessagePriority;
 use crate::kernel::dispatch::message_queue::MessageQueue;
-use crate::kernel::dispatch::ClassifiedEnvelope;
-use crate::kernel::dispatch::MessagePriority;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::LockCell;
@@ -37,7 +37,7 @@ use fraktor_actor_port::sync::LockFactory;
 ///
 /// The function must be a pure function of the message, as a Pekko
 /// `ControlMessage` test is. The queue calls it in
-/// [`classify`](super::message_queue::MessageQueue::classify), outside every lock.
+/// [`classify`](super::MessageQueue::classify), outside every lock.
 pub struct ControlAwareQueue {
   is_control: Box<dyn Fn(&Message) -> bool + Send + Sync>,
   queues: LockCell<Queues>,

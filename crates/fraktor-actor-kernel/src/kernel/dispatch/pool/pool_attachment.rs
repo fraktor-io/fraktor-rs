@@ -18,7 +18,8 @@
 
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{DispatcherPool, LazyDispatcherExecutor, MessageDispatcherInterceptor};
+use super::{DispatcherPool, LazyDispatcherExecutor};
+use crate::kernel::dispatch::MessageDispatcherInterceptor;
 use crate::kernel::sync::{Arc, Weak};
 
 /// A mailbox attached to the dispatcher of its pool slot, from the moment it

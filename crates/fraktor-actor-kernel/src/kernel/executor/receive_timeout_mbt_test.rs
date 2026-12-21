@@ -45,7 +45,10 @@ use crate::kernel::{
     timer::NotInfluenceReceiveTimeoutTimerMsg,
     Actor, ActorContext, Identify, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
   },
-  dispatch::{mailbox::Mailbox, message_queue::MessageQueue, ClassifiedEnvelope, MessageQueueFactory, UnboundedQueue},
+  dispatch::{
+    mailbox::Mailbox,
+    message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
+  },
   event::{EventClass, EventStreamBus},
   message::{Envelope, Message},
   sync::Arc,

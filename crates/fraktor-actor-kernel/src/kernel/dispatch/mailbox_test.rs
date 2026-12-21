@@ -29,13 +29,13 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::MailboxCell;
+use crate::kernel::dispatch::mailbox::Next;
+use crate::kernel::dispatch::mailbox::RunOutcome;
 use crate::kernel::dispatch::message_queue::MessageQueue;
-use crate::kernel::dispatch::Next;
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::RunLimits;
-use crate::kernel::dispatch::RunOutcome;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
-use crate::kernel::dispatch::UnboundedQueue;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
@@ -52,10 +52,10 @@ mod bounded_push_wait_mbt_test;
 mod mailbox_send_admission_mbt_test;
 
 // A cell that keeps the numbers of the messages it handled.
-use crate::kernel::dispatch;
 use crate::kernel::dispatch::message_queue::BoundedQueue;
-use crate::kernel::dispatch::MessagePriority;
-use crate::kernel::dispatch::PriorityQueue;
+use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
+use crate::kernel::dispatch::message_queue::MessagePriority;
+use crate::kernel::dispatch::message_queue::PriorityQueue;
 use crate::kernel::sync::Weak;
 use core::mem;
 use core::result;
@@ -323,7 +323,7 @@ struct HeldQueue {
 }
 
 impl MessageQueue for HeldQueue {
-  fn enqueue_classified(&self, envelope: dispatch::ClassifiedEnvelope) -> result::Result<(), Envelope> {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
     self.entered.lock().unwrap().send(()).expect("the test waits for the sender");
     self.release.lock().unwrap().recv().expect("the test lets the sender go");
     self.inner.enqueue_classified(envelope)

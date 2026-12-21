@@ -45,8 +45,8 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, ActorCreationError, ConfigurationException, Kill, PoolKind, Props, RouterConfig, Terminated,
   },
   dispatch::{
-    message_queue::MessageQueue, DispatcherPrerequisites, Dispatchers, MessageQueueFactory, Throughput,
-    DEFAULT_DISPATCHER_ID,
+    message_queue::{MessageQueue, MessageQueueFactory},
+    DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
   },
   message::Message,
 };

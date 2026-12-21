@@ -24,7 +24,7 @@ use fraktor_actor_port::{execution_host, sync::LockFactory, WakeSignal};
 
 use crate::kernel::{
   actor::dispatch_settings::PushTimeout,
-  dispatch::{message_queue::MessageQueue, ClassifiedEnvelope, PushWaitDecision},
+  dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, PushWaitDecision},
   message::Envelope,
   sync::{Arc, LockCell},
 };

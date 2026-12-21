@@ -34,8 +34,8 @@ use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
-  message_queue::MessageQueue, ClassifiedEnvelope, Dispatchers, MessageQueueFactory, UnboundedQueue,
-  DEFAULT_BLOCKING_IO_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+  message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
+  Dispatchers, DEFAULT_BLOCKING_IO_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::pattern::calculate_delay;

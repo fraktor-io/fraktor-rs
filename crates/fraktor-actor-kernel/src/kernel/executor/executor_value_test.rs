@@ -27,7 +27,10 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dispatch_settings::{MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID};
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::{fsm::FsmTimerMode, Actor, ReceiveTimeoutSetting, StashOverflowException};
-use crate::kernel::dispatch::{message_queue::BoundedQueue, message_queue::MessageQueue, AcquireCell};
+use crate::kernel::dispatch::{
+  mailbox::AcquireCell,
+  message_queue::{BoundedQueue, MessageQueue},
+};
 use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
@@ -1240,7 +1243,7 @@ fn unstash_all_accounts_for_partially_enqueued_terminated_when_reentrant_dead_le
 #[test]
 fn unstash_counts_terminated_accepted_by_a_custom_deque_that_refuses_the_newest() {
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
-  use crate::kernel::dispatch::{ClassifiedEnvelope, MessageQueueFactory};
+  use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueueFactory};
 
   struct NewestRefusingQueue(BoundedQueue);
 

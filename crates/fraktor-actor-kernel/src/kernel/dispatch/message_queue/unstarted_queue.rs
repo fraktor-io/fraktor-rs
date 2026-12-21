@@ -22,9 +22,9 @@ use core::time::Duration;
 
 use portable_atomic::{AtomicBool, Ordering};
 
+use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
-use crate::kernel::dispatch::ClassifiedEnvelope;
-use crate::kernel::dispatch::UnboundedQueue;
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;

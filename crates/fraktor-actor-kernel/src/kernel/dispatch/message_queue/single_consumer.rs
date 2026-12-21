@@ -18,7 +18,8 @@
 
 use super::MessageQueue;
 use crate::kernel::{
-  actor::dispatch_settings::CapacityLimit, dispatch::ClassifiedEnvelope, message::Envelope, sync::LockCell,
+  actor::dispatch_settings::CapacityLimit, dispatch::message_queue::ClassifiedEnvelope, message::Envelope,
+  sync::LockCell,
 };
 use alloc::{collections::VecDeque, vec::Vec};
 use core::mem;

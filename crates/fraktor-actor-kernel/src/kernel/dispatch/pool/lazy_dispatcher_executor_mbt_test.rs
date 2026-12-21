@@ -28,7 +28,7 @@ use fraktor_actor_kernel_domain::dispatch::ShutdownSchedule;
 use serde::Deserialize;
 
 use super::Rig;
-use crate::kernel::dispatch::PoolAttachment;
+use crate::kernel::dispatch::pool::PoolAttachment;
 
 #[derive(Deserialize, PartialEq, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -156,7 +156,7 @@ fn divergence(states: &[State]) -> Option<Divergence> {
 #[test]
 fn dispatcher_lifecycle_replays_on_the_dispatcher() {
   let traces =
-    itf::from_str::<Traces>(include_str!("../../../../fraktor-actor/tests/dispatcher_lifecycle_traces.json"))
+    itf::from_str::<Traces>(include_str!("../../../../../fraktor-actor/tests/dispatcher_lifecycle_traces.json"))
       .expect("decode the dispatcher lifecycle traces");
   for (name, states) in traces.runs() {
     if let Some(divergence) = divergence(&states) {
@@ -170,15 +170,15 @@ fn dispatcher_lifecycle_replays_on_the_dispatcher() {
 #[test]
 fn dispatcher_lifecycle_replay_rejects_each_broken_mode() {
   let no_recreate = itf::from_str::<NoRecreate>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_lifecycle_no_recreate_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_lifecycle_no_recreate_traces.json"
   ))
   .expect("decode the noRecreate traces");
   let ignore_inhabitants = itf::from_str::<IgnoreInhabitants>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_lifecycle_ignore_inhabitants_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_lifecycle_ignore_inhabitants_traces.json"
   ))
   .expect("decode the ignoreInhabitants traces");
   let forget_schedule = itf::from_str::<ForgetSchedule>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_lifecycle_forget_schedule_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_lifecycle_forget_schedule_traces.json"
   ))
   .expect("decode the forgetSchedule traces");
   // Not made again, the executor leaves the arriving inhabitant stranded.

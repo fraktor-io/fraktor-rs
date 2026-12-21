@@ -34,13 +34,13 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
-use crate::kernel::dispatch::Next;
+use crate::kernel::dispatch::mailbox::Next;
+use crate::kernel::dispatch::mailbox::RunOutcome;
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::RunLimits;
-use crate::kernel::dispatch::RunOutcome;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::dispatch::ThroughputDeadline;
-use crate::kernel::dispatch::UnboundedQueue;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
@@ -375,13 +375,13 @@ mod unwind {
   use crate::kernel::dispatch::mailbox::Mailbox;
   use crate::kernel::dispatch::mailbox::MailboxCell;
   use crate::kernel::dispatch::mailbox::MailboxRun;
-  use crate::kernel::dispatch::Next;
+  use crate::kernel::dispatch::mailbox::Next;
+  use crate::kernel::dispatch::mailbox::RunOutcome;
+  use crate::kernel::dispatch::message_queue::UnboundedQueue;
   use crate::kernel::dispatch::RestartCause;
   use crate::kernel::dispatch::RunLimits;
-  use crate::kernel::dispatch::RunOutcome;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::dispatch::Throughput;
-  use crate::kernel::dispatch::UnboundedQueue;
   use crate::kernel::executor::NoOpBoundary;
   use crate::kernel::message::Envelope;
   use crate::kernel::message::Message;
@@ -779,7 +779,9 @@ mod single_system_allocation {
   use std::thread_local;
 
   use crate::kernel::dispatch::{
-    mailbox::Mailbox, mailbox::MailboxCell, Next, RunLimits, RunOutcome, SystemMessage, Throughput, UnboundedQueue,
+    mailbox::{Mailbox, MailboxCell, Next, RunOutcome},
+    message_queue::UnboundedQueue,
+    RunLimits, SystemMessage, Throughput,
   };
   use crate::kernel::message::Envelope;
   use crate::kernel::sync::{Arc, SpinLockFactory};
@@ -969,7 +971,7 @@ mod close_cell_race {
   use std::vec::Vec;
 
   use super::*;
-  use crate::kernel::dispatch::{calling_thread::ManualExecutor, UnboundedQueue};
+  use crate::kernel::dispatch::{calling_thread::ManualExecutor, message_queue::UnboundedQueue};
   use crate::kernel::sync::SpinLockFactory;
   use fraktor_actor_port::sync::{LockFactory, RawLock};
   use std::thread;
@@ -1134,7 +1136,7 @@ mod close_cell_race {
 
   #[test]
   fn reservation_tracker_distinguishes_schedule_clone_from_again_move_and_drop() {
-    use crate::kernel::dispatch::ReservationTracker;
+    use crate::kernel::dispatch::mailbox::ReservationTracker;
 
     let tracker = Arc::new(ReservationTracker::new());
     let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
@@ -1197,12 +1199,12 @@ mod std_locks {
     use crate::kernel::dispatch::mailbox::Mailbox;
     use crate::kernel::dispatch::mailbox::MailboxCell;
     use crate::kernel::dispatch::mailbox::MailboxRun;
-    use crate::kernel::dispatch::Next;
+    use crate::kernel::dispatch::mailbox::Next;
+    use crate::kernel::dispatch::mailbox::RunOutcome;
+    use crate::kernel::dispatch::message_queue::UnboundedQueue;
     use crate::kernel::dispatch::RunLimits;
-    use crate::kernel::dispatch::RunOutcome;
     use crate::kernel::dispatch::SystemMessage;
     use crate::kernel::dispatch::Throughput;
-    use crate::kernel::dispatch::UnboundedQueue;
     use crate::kernel::executor::NoOpBoundary;
     use crate::kernel::message::Envelope;
     use crate::kernel::message::Message;

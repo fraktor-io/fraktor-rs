@@ -193,6 +193,12 @@
     ],
     "scope": "A real BehaviorTestKit replays the Quint runs of behavior_test_kit_effects.qnt: each command the behavior handles records, through StubbedActorContext, the Effect variant Pekko EffectfulActorContext records (Spawned with its child name, SpawnedAnonymous, Stopped, Watched, Unwatched, Scheduled, TimerScheduled with its key and overriding flag, TimerCancelled only for an active key, and one TimerCancelled per active key on cancel-all), checked step by step with negative controls."
   },
+  "blocking-bounded-queue": {
+    "mbt": [
+      "bounded-push-wait"
+    ],
+    "scope": "BlockingBoundedQueue constructed with new or with_push_timeout enforces capacity bounds, waits outside the mailbox gate for room up to push_time_out, and wakes waiting senders on dequeue or mailbox close."
+  },
   "bounded-control-aware-queue": {
     "mbt": [
       "control-aware-mailbox"
@@ -470,6 +476,15 @@
       "crates/fraktor-actor/specs/consistent_hashing_router.qnt#invariant"
     ],
     "scope": "ConsistentHashingRoutingLogic resolves a virtual nodes factor of 0 to the default, takes the hash key from the hash mapping, then a ConsistentHashableEnvelope, then a ConsistentHashable message, routes keyless messages and empty rings to dead letters, and the router strips the envelope before delivery; pool and group fallback keep the hash mapping. The router MBT replays this against the consistent-hashing router model."
+  },
+  "control-aware-queue": {
+    "mbt": [
+      "control-aware-mailbox"
+    ],
+    "pbt": [
+      "crates/fraktor-actor/tests/control_aware_mailbox_property_test.rs#numbered_messages_follow_control_priority_fifo_and_capacity"
+    ],
+    "scope": "ControlAwareQueue and the ControlMessage marker deliver control messages ahead of normal messages in FIFO order without starvation of control traffic."
   },
   "coordinated-shutdown-hook-policy": {
     "lean": [
@@ -1099,6 +1114,12 @@
     ],
     "scope": "LogMarkerAdapter::info publishes an Info event with the marker attached exactly when the default filter enables Info, and the tracing logger turns the marker's name and properties into fields. The logging-filter-marker MBT drives it at several stream levels; the tracing-logger-marker MBT drives it on the enabled path through TracingLogger."
   },
+  "logger-queue": {
+    "pbt": [
+      "crates/fraktor-actor-kernel/src/kernel/dispatch/message_queue_test.rs#logger_queue_clean_up_filters_random_sequences_within_log_level"
+    ],
+    "scope": "LoggerQueue buffers envelopes in FIFO order and clean_up drains every queued envelope while emitting only LogEvent messages at or below the active LogLevel to an installed EventSink."
+  },
   "logging-filter-marker": {
     "mbt": [
       "logging-filter-marker"
@@ -1182,6 +1203,13 @@
       "receive-timeout-schedule"
     ],
     "scope": "Mailbox::send_first calls MessageQueue::enqueue_first to place envelopes ahead of queued messages during the receive timeout replay."
+  },
+  "message-queue-factory": {
+    "mbt": [
+      "router-mailbox-selection",
+      "top-level-attach"
+    ],
+    "scope": "MessageQueueFactory::create_queue constructs per-actor MessageQueue instances during mailbox selection and deferred top-level attachment, including factory failure handling."
   },
   "message-shared-payload": {
     "mbt": [
@@ -1527,6 +1555,12 @@
       "crates/fraktor-actor/tests/pretty_duration_property_test.rs#pretty_duration_displayed_value_round_trips_within_rounding"
     ],
     "scope": "生成した時間値の表示単位と、丸めを考慮した往復誤差を調べる。"
+  },
+  "priority-queue": {
+    "mbt": [
+      "priority-mailbox"
+    ],
+    "scope": "PriorityQueue orders messages by MessagePriority rank and preserves FIFO arrival order within equal priorities when created in stable mode."
   },
   "push-timeout": {
     "lean": [
@@ -4699,6 +4733,12 @@
       "crates/fraktor-testkit-typed/specs/watch_with_failure_text.qnt#fromIsRegistered"
     ],
     "scope": "別の終了メッセージで二度登録したとき、利用者のメッセージの型名または Debug 表現を失敗文に出す。"
+  },
+  "unbounded-queue": {
+    "mbt": [
+      "mailbox-send-admission"
+    ],
+    "scope": "UnboundedQueue stores normal envelopes in FIFO order and supports gate-free admitted sends paired with sealed close draining."
   },
   "utc-from-epoch": {
     "lean": [

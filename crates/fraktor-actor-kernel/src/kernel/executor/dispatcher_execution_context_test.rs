@@ -36,7 +36,7 @@ use crate::kernel::{
     logging::{EventSink, LogEvent, LogLevel},
     scheduler::{TaskExecutor, WeakScheduler},
   },
-  dispatch::{LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT},
+  dispatch::{pool::LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT},
   execution_host::catch_unwind,
   sync::{Arc, LockCell, SpinLockFactory, Weak},
 };

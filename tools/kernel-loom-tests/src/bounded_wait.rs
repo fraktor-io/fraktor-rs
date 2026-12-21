@@ -19,9 +19,9 @@ use fraktor_actor_port::{execution_host, WakeSignal};
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::{
-  mailbox::{Mailbox, MailboxCell},
-  message_queue::MessageQueue,
-  BlockingBoundedQueue, ClassifiedEnvelope, Next, RunLimits, SystemMessage, Throughput,
+  mailbox::{Mailbox, MailboxCell, Next},
+  message_queue::{BlockingBoundedQueue, ClassifiedEnvelope, MessageQueue},
+  RunLimits, SystemMessage, Throughput,
 };
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
