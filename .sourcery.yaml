@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# Repository-level Sourcery configuration (#2088).
+# Aligns ignored generated/lock/cache paths with .coderabbit.yaml and enables
+# label-based opt-out (`sourcery-ignore`) when needed.
+# Plain-language review guidelines live in AGENTS.md (auto-read by Sourcery)
+# and in Sourcery's Review Settings dashboard.
+version: '1'
+
+ignore:
+  - .git
+  - .venv
+  - venv
+  - node_modules
+  - target
+  - '**/target'
+  - _apalache-out
+  - '**/Generated.lean'
+  - '**/Types.lean'
+  - '**/Funs.lean'
+  - '**/TypesExternal_Template.lean'
+  - '**/FunsExternal_Template.lean'
+  - tools/lean/syn-check/SynCheck/Judge.lean
+  - '**/lake-manifest.json'
+  - Cargo.lock
+  - '**/Cargo.lock'
+  - package-lock.json
+  - references
+  - docs/baseline
+  - .claude
+  - .codex*
+  - .gemini
+  - .cursor
+  - .opencode
+  - .kiro
+  - openspec
+
+github:
+  ignore_labels:
+    - sourcery-ignore
