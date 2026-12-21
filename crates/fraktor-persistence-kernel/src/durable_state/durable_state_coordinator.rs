@@ -31,8 +31,9 @@ use super::{DurableStateChange, DurableStateOutcome};
 
 #[derive(Clone, Debug)]
 enum PendingWriteKind {
-  Upsert(DurableStateRecord),
-  Delete { tag: String, timestamp_millis: u64 },
+  Upsert { next_revision: DurableStateRevision, record: DurableStateRecord },
+  CheckedDelete { next_revision: DurableStateRevision, tag: String, timestamp_millis: u64 },
+  UncheckedDelete { tag: String, timestamp_millis: u64 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -45,7 +46,6 @@ struct PendingGet {
 struct PendingWrite {
   incarnation: u64,
   request_id: u64,
-  next_revision: DurableStateRevision,
   kind: PendingWriteKind,
 }
 
@@ -207,16 +207,19 @@ impl DurableStateCoordinator {
     self.pending_write = Some(PendingWrite {
       incarnation: self.incarnation,
       request_id,
-      next_revision: proposed,
-      kind: PendingWriteKind::Upsert(record.clone()),
+      kind: PendingWriteKind::Upsert { next_revision: proposed, record: record.clone() },
     });
     Ok((self.incarnation, request_id, record))
   }
 
   /// Validates an optional revision check for a deletion and registers the pending write.
   ///
-  /// When `expected_revision` is `Some(rev)`, `rev` must equal `revision + 1`.
-  /// When `expected_revision` is `None`, the unchecked delete targets `revision + 1`.
+  /// When `expected_revision` is `Some(rev)`, `rev` must equal `revision + 1` and the write
+  /// completes via [`Self::on_write_result`]. When `expected_revision` is `None`, the store
+  /// deletes without a CAS check and may advance from a newer revision written by another
+  /// coordinator; after the store accepts the delete, reconcile the stored tombstone via
+  /// `get_object` and complete with [`Self::on_unchecked_delete_reconciled`] (or use
+  /// [`Self::execute_delete`] / [`Self::execute_delete_via_registry`]).
   ///
   /// # Errors
   ///
@@ -228,36 +231,38 @@ impl DurableStateCoordinator {
     expected_revision: Option<u64>,
   ) -> Result<(u64, u64, Option<u64>), DurableStateError> {
     self.ensure_writable()?;
-    let next_revision = match expected_revision {
+    let (tag, timestamp_millis) =
+      self.stored.as_ref().map_or_else(|| (String::new(), 0), |record| (record.tag.clone(), record.timestamp_millis));
+    let kind = match expected_revision {
       | Some(rev) => {
         let proposed = DurableStateRevision::new(rev);
         if !self.revision.accepts(proposed) {
           let expected = self.revision.next().map_or(u64::MAX, DurableStateRevision::value);
           return Err(DurableStateError::RevisionConflict { expected, actual: rev });
         }
-        proposed
+        PendingWriteKind::CheckedDelete { next_revision: proposed, tag, timestamp_millis }
       },
       | None => {
-        self.revision.next().ok_or_else(|| DurableStateError::Rejected("durable state revision exhausted".into()))?
+        if self.revision.next().is_none() {
+          return Err(DurableStateError::Rejected("durable state revision exhausted".into()));
+        }
+        PendingWriteKind::UncheckedDelete { tag, timestamp_millis }
       },
     };
-    let (tag, timestamp_millis) =
-      self.stored.as_ref().map_or_else(|| (String::new(), 0), |record| (record.tag.clone(), record.timestamp_millis));
     let request_id = self.alloc_request_id();
     self.pending_get = None;
-    self.pending_write = Some(PendingWrite {
-      incarnation: self.incarnation,
-      request_id,
-      next_revision,
-      kind: PendingWriteKind::Delete { tag, timestamp_millis },
-    });
+    self.pending_write = Some(PendingWrite { incarnation: self.incarnation, request_id, kind });
     Ok((self.incarnation, request_id, expected_revision))
   }
 
-  /// Completes a pending upsert or delete for `(incarnation, request_id)`.
+  /// Completes a pending upsert or checked delete for `(incarnation, request_id)`, or handles
+  /// a store error for any pending write.
   ///
   /// Late replies from older incarnations or superseded requests are ignored without mutating
-  /// state. Revision conflicts leave the revision unchanged and emit no change.
+  /// state. Revision conflicts leave the revision unchanged and emit no change. Completing an
+  /// unchecked delete with `Ok(())` without reconciling the stored tombstone revision sets
+  /// `settlement_required` instead of predicting a revision from stale local state; use
+  /// [`Self::on_unchecked_delete_reconciled`] with the reconciling `get_object` result.
   pub fn on_write_result(
     &mut self,
     incarnation: u64,
@@ -277,21 +282,27 @@ impl DurableStateCoordinator {
     };
     self.pending_get = None;
     match result {
-      | Ok(()) => {
-        self.revision = pending.next_revision;
-        let rev = pending.next_revision.value();
-        match pending.kind {
-          | PendingWriteKind::Upsert(record) => {
-            let change = DurableStateChange::from_upsert(&record);
-            self.stored = Some(record);
-            DurableStateOutcome::Upserted { revision: rev, change }
-          },
-          | PendingWriteKind::Delete { tag, timestamp_millis } => {
-            let change = DurableStateChange::for_delete(self.persistence_id.clone(), rev, tag, timestamp_millis);
-            self.stored = None;
-            DurableStateOutcome::Deleted { revision: rev, change }
-          },
-        }
+      | Ok(()) => match pending.kind {
+        | PendingWriteKind::Upsert { next_revision, record } => {
+          self.revision = next_revision;
+          let rev = next_revision.value();
+          let change = DurableStateChange::from_upsert(&record);
+          self.stored = Some(record);
+          DurableStateOutcome::Upserted { revision: rev, change }
+        },
+        | PendingWriteKind::CheckedDelete { next_revision, tag, timestamp_millis } => {
+          self.revision = next_revision;
+          let rev = next_revision.value();
+          let change = DurableStateChange::for_delete(self.persistence_id.clone(), rev, tag, timestamp_millis);
+          self.stored = None;
+          DurableStateOutcome::Deleted { revision: rev, change }
+        },
+        | PendingWriteKind::UncheckedDelete { .. } => {
+          self.settlement_required = true;
+          DurableStateOutcome::StoreFailed(DurableStateError::Unavailable(
+            "unchecked delete requires reconciling read to settle revision".into(),
+          ))
+        },
       },
       | Err(DurableStateError::RevisionConflict { expected, actual }) => {
         DurableStateOutcome::RevisionConflict { expected, actual }
@@ -300,6 +311,56 @@ impl DurableStateCoordinator {
         if matches!(err, DurableStateError::IoFailure(_) | DurableStateError::Unavailable(_)) {
           self.settlement_required = true;
         }
+        DurableStateOutcome::StoreFailed(err)
+      },
+    }
+  }
+
+  /// Completes a pending unchecked delete using the result of a reconciling `get_object` read.
+  ///
+  /// When the store reports a deletion tombstone `(None, actual_rev)`, advances the local
+  /// revision to `actual_rev` and emits [`DurableStateOutcome::Deleted`] with that actual
+  /// revision. If another writer overwrote the tombstone before reconciliation or the read
+  /// failed, requires settlement via a subsequent read instead of guessing a revision.
+  pub fn on_unchecked_delete_reconciled(
+    &mut self,
+    incarnation: u64,
+    request_id: u64,
+    result: Result<(Option<DurableStateRecord>, u64), DurableStateError>,
+  ) -> DurableStateOutcome {
+    let matches_active = incarnation == self.incarnation
+      && matches!(
+        self.pending_write,
+        Some(PendingWrite {
+          incarnation: pending_inc,
+          request_id: pending_req,
+          kind: PendingWriteKind::UncheckedDelete { .. },
+        }) if pending_inc == incarnation && pending_req == request_id
+      );
+    if !matches_active {
+      return DurableStateOutcome::StaleResultIgnored { incarnation, request_id };
+    }
+    let Some(PendingWrite { kind: PendingWriteKind::UncheckedDelete { tag, timestamp_millis }, .. }) =
+      self.pending_write.take()
+    else {
+      return DurableStateOutcome::StaleResultIgnored { incarnation, request_id };
+    };
+    self.pending_get = None;
+    match result {
+      | Ok((None, actual_rev)) => {
+        self.revision = DurableStateRevision::new(actual_rev);
+        self.stored = None;
+        let change = DurableStateChange::for_delete(self.persistence_id.clone(), actual_rev, tag, timestamp_millis);
+        DurableStateOutcome::Deleted { revision: actual_rev, change }
+      },
+      | Ok((Some(_), _)) => {
+        self.settlement_required = true;
+        DurableStateOutcome::StoreFailed(DurableStateError::Unavailable(
+          "unchecked delete tombstone superseded before reconciliation".into(),
+        ))
+      },
+      | Err(err) => {
+        self.settlement_required = true;
         DurableStateOutcome::StoreFailed(err)
       },
     }
@@ -407,6 +468,9 @@ impl DurableStateCoordinator {
   }
 
   /// Executes a direct [`DurableStateStorePort::delete_object`] call borrowing `store` via `&mut S`.
+  ///
+  /// When `expected_revision` is `None`, reconciles the actual tombstone revision via
+  /// [`DurableStateStorePort::get_object`] before reporting [`DurableStateOutcome::Deleted`].
   pub fn execute_delete<S: DurableStateStorePort, E>(
     &mut self,
     store: &mut S,
@@ -414,15 +478,25 @@ impl DurableStateCoordinator {
     waker: &Waker,
     wait: impl FnMut() -> Result<(), E>,
   ) -> DurableStateOutcome {
+    let mut wait = wait;
     let (incarnation, request_id, checked) = match self.prepare_delete(expected_revision) {
       | Ok(tuple) => tuple,
       | Err(err) => return Self::outcome_from_prepare_error(err),
     };
-    let driven = drive(store.delete_object(&self.persistence_id, checked), waker, wait);
-    self.finish_driven_write(incarnation, request_id, driven)
+    let driven = drive(store.delete_object(&self.persistence_id, checked), waker, &mut wait);
+    match driven {
+      | Ok(Ok(())) if checked.is_none() => match drive(store.get_object(&self.persistence_id), waker, &mut wait) {
+        | Ok(reconciled) => self.on_unchecked_delete_reconciled(incarnation, request_id, reconciled),
+        | Err(_) => self.on_write_timeout(incarnation, request_id),
+      },
+      | other => self.finish_driven_write(incarnation, request_id, other),
+    }
   }
 
   /// Executes a `delete_object` call through [`PersistencePluginRegistry`] using `ErasedDurableStateStore`.
+  ///
+  /// When `expected_revision` is `None`, reconciles the actual tombstone revision via
+  /// [`ErasedDurableStateStore::get_object_erased`] before reporting [`DurableStateOutcome::Deleted`].
   pub fn execute_delete_via_registry<R: PersistencePluginRegistry + ?Sized, E>(
     &mut self,
     registry: &mut R,
@@ -431,6 +505,7 @@ impl DurableStateCoordinator {
     waker: &Waker,
     wait: impl FnMut() -> Result<(), E>,
   ) -> DurableStateOutcome {
+    let mut wait = wait;
     let (incarnation, request_id, checked) = match self.prepare_delete(expected_revision) {
       | Ok(tuple) => tuple,
       | Err(err) => return Self::outcome_from_prepare_error(err),
@@ -442,8 +517,15 @@ impl DurableStateCoordinator {
         return DurableStateOutcome::StoreFailed(err);
       },
     };
-    let driven = drive(store.delete_object_erased(&self.persistence_id, checked), waker, wait);
-    self.finish_driven_write(incarnation, request_id, driven)
+    let driven = drive(store.delete_object_erased(&self.persistence_id, checked), waker, &mut wait);
+    match driven {
+      | Ok(Ok(())) if checked.is_none() => match drive(store.get_object_erased(&self.persistence_id), waker, &mut wait)
+      {
+        | Ok(reconciled) => self.on_unchecked_delete_reconciled(incarnation, request_id, reconciled),
+        | Err(_) => self.on_write_timeout(incarnation, request_id),
+      },
+      | other => self.finish_driven_write(incarnation, request_id, other),
+    }
   }
 
   fn alloc_request_id(&mut self) -> u64 {

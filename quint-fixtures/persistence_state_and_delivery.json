@@ -29,6 +29,7 @@
   "runs": [
     "directLifecycleAndDeleteTest",
     "registryConflictAndTombstoneTest",
+    "staleUncheckedDeleteReconcilesTest",
     "timeoutSettlementAndLateReplyTest",
     "staleGetFencingTest",
     "deliveryCapConfirmRedeliverTest",
@@ -56,6 +57,17 @@
         }
       ],
       "violates": ["staleGetNeverAccepted", "finishGet"]
+    },
+    {
+      "name": "BugUncheckedDeleteUsesStaleRev",
+      "runs": ["staleUncheckedDeleteStepTest"],
+      "edits": [
+        {
+          "before": "          coordPresent' = (pendingKind == \"upsert\"),\n          coordRev' = nextRev,",
+          "after": "          coordPresent' = (pendingKind == \"upsert\"),\n          coordRev' = pendingRev,"
+        }
+      ],
+      "violates": ["committedRevMatchesStore", "finishPendingWrite"]
     },
     {
       "name": "BugWakeAsSuccess",

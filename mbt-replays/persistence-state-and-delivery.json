@@ -19,6 +19,7 @@
     "operations": [
       "begin_get",
       "on_get_result",
+      "on_unchecked_delete_reconciled",
       "execute_get",
       "execute_get_via_registry",
       "prepare_upsert",

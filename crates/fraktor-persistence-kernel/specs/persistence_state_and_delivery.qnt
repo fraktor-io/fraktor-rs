@@ -724,6 +724,8 @@ module persistence_state_and_delivery {
     ((lastStateOutcome == "loadedMissing") implies (coordRev == 0 and not(coordPresent)))
     and ((lastStateOutcome == "loadedDeleted") implies (coordRev > 0 and not(coordPresent)))
     and (storePresent implies (storeRev > 0))
+  val committedRevMatchesStore =
+    (lastStateOutcome == "upserted" or lastStateOutcome == "deleted") implies (coordRev == storeRev)
   val deliveryWindowInvariant =
     delUnconfirmedCount <= DEL_MAX_UNCONFIRMED
     and delUnconfirmedCount <= delLastId
@@ -734,6 +736,7 @@ module persistence_state_and_delivery {
     and wakeIsNotSuccess
     and noUnsafeRetryBeforeSettlement
     and missingIsZeroAndTombstoneRetainsRev
+    and committedRevMatchesStore
     and deliveryWindowInvariant
 
   // --- Deterministic test runs exported to 1:1 Rust MBT fixtures ---
@@ -764,6 +767,20 @@ module persistence_state_and_delivery {
       .then(getState(true)).expect(invariant and lastStateOutcome == "loadedPresent" and coordRev == 2 and coordTag == "gamma")
       .then(startDelete(true, -1))
       .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and coordRev == 3 and not(coordPresent) and emittedChanges == 2)
+
+  run staleUncheckedDeleteStepTest =
+    init
+      .then(externalUpsert("writer-a"))
+      .then(startDelete(false, -1))
+      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and storeRev == 2 and coordRev == 2)
+
+  run staleUncheckedDeleteReconcilesTest =
+    init
+      .then(externalUpsert("writer-a")).expect(invariant and storeRev == 1 and coordRev == 0)
+      .then(startDelete(false, -1)).expect(invariant and pendingWrite and not(pendingChecked))
+      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and storeRev == 2 and coordRev == 2 and not(coordPresent) and emittedChanges == 1)
+      .then(startUpsert(false, 3, "writer-b"))
+      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "upserted" and storeRev == 3 and coordRev == 3 and coordPresent and emittedChanges == 2 and lastChangeTag == "writer-b")
 
   run timeoutSettlementAndLateReplyTest =
     init
