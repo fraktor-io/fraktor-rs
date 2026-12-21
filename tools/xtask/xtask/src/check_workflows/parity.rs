@@ -4,11 +4,12 @@
 use std::os::unix::fs::PermissionsExt;
 use std::{
   collections::BTreeSet,
-  env,
   error::Error,
-  fs::{self, OpenOptions, Permissions},
-  io::Write,
+  fmt::Write as _,
+  fs::{self, Permissions},
+  path::Path,
   process::Command,
+  thread,
 };
 
 use serde_json::Value;
@@ -33,41 +34,50 @@ fn normalize(words: &[String]) -> Vec<String> {
   out
 }
 
-// The isolated copy of check_pr.sh sees only recorders for build tools and script interpreters.
-pub(super) fn record(tool: &str, args: &[String]) -> Check {
-  let first = args.first().map(String::as_str).unwrap_or("");
-  let mut log = OpenOptions::new().append(true).open(env::var("WORKFLOW_CALLS")?)?;
-  let mut cargo = args;
-  match tool {
-    | "git" if first == "grep" => return Err("no suppression comments".into()),
-    | "git" => println!("{}", "0".repeat(40)),
-    | "rustup" => println!("thumbv7em-none-eabihf\nwasm32-unknown-unknown"),
-    | "jq" => println!("/bin/sh"),
-    | "python3" => {
-      if first.ends_with("select_check_pr_jobs.py") {
-        println!("{}", SELECTED.join(" "));
-      }
-      if first.ends_with("check_workflows_check_pr.py") {
-        return Err("not listed".into());
-      }
-      writeln!(log, "{first}")?;
-      if !first.ends_with("mbt_test_selection.py") {
-        return Ok(());
-      }
-      let Some(i) = args.iter().position(|s| s == "--") else { return Ok(()) };
-      cargo = args.get(i + 2..).ok_or("invalid MBT wrapper")?;
-    },
-    | "cargo" => {
-      if first == "tree" && !args.iter().any(|s| s == "--no-default-features" || s == "-i") {
-        println!("fraktor-actor-adaptor-std");
-      }
-    },
-    | _ => (),
-  }
-  if matches!(tool, "cargo" | "python3") {
-    writeln!(log, "{}\tcargo {}", env::var("RUSTFLAGS").unwrap_or_default(), normalize(cargo).join(" "))?;
-  }
+fn write_shim(bin: &Path, name: &str, script: &str) -> Check {
+  let file = bin.join(name);
+  fs::write(&file, script)?;
+  #[cfg(unix)]
+  fs::set_permissions(file, Permissions::from_mode(0o755))?;
   Ok(())
+}
+
+fn decode_recorded_calls(calls_dir: &Path) -> Result<String, Box<dyn Error>> {
+  let mut paths: Vec<_> = fs::read_dir(calls_dir)?.collect::<Result<Vec<_>, _>>()?.into_iter().map(|e| e.path()).collect();
+  paths.sort();
+  let mut out = String::new();
+  for path in paths {
+    let raw = fs::read(path)?;
+    let mut fields = raw.split(|&b| b == 0);
+    while let Some(tool_bytes) = fields.next() {
+      if tool_bytes.is_empty() {
+        break;
+      }
+      let tool = std::str::from_utf8(tool_bytes)?;
+      let rustflags = std::str::from_utf8(fields.next().ok_or("truncated recorded call rustflags")?)?;
+      let argc: usize = std::str::from_utf8(fields.next().ok_or("truncated recorded call argc")?)?.parse()?;
+      let mut args = Vec::with_capacity(argc);
+      for _ in 0..argc {
+        let arg = std::str::from_utf8(fields.next().ok_or("truncated recorded call arg")?)?;
+        args.push(arg.to_owned());
+      }
+      let cargo = match tool {
+        | "python3" => {
+          let first = args.first().map(String::as_str).unwrap_or("");
+          writeln!(out, "{first}")?;
+          if !first.ends_with("mbt_test_selection.py") {
+            continue;
+          }
+          let Some(i) = args.iter().position(|s| s == "--") else { continue };
+          args.get(i + 2..).ok_or("invalid MBT wrapper")?
+        },
+        | "cargo" => args.as_slice(),
+        | _ => continue,
+      };
+      writeln!(out, "{rustflags}\tcargo {}", normalize(cargo).join(" "))?;
+    }
+  }
+  Ok(out)
 }
 
 fn local_calls() -> Result<String, Box<dyn Error>> {
@@ -75,8 +85,10 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
   let root = tmp.path();
   let scripts = root.join("scripts");
   let bin = root.join("bin");
+  let calls = root.join("calls");
   fs::create_dir(&scripts)?;
   fs::create_dir(&bin)?;
+  fs::create_dir(&calls)?;
   fs::create_dir_all(root.join("crates/fraktor-actor"))?;
   fs::copy("scripts/check_pr.sh", scripts.join("check_pr.sh"))?;
   fs::copy("scripts/syn_check.sh", scripts.join("syn_check.sh"))?;
@@ -85,14 +97,36 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
   {
     fs::write(scripts.join(file), "")?;
   }
-  for tool in ["git", "cargo", "python3", "jq", "rustup", "rustc", "arm-linux-gnueabi-gcc", "qemu-arm"] {
-    let file = bin.join(tool);
-    fs::write(&file, format!("#!/bin/sh\nexec \"$XTASK\" check-workflows --record {tool} \"$@\"\n"))?;
-    #[cfg(unix)]
-    fs::set_permissions(file, Permissions::from_mode(0o755))?;
+  // Pure POSIX shell shims avoid spawning the xtask binary ~100 times per dry run (#2134).
+  // Each invocation writes to its own per-PID file so background jobs in check_pr.sh never interleave,
+  // and ignores SIGPIPE so pipelines like `rustup ... | grep -qx` under `set -o pipefail` cannot fail.
+  write_shim(
+    &bin,
+    "git",
+    "#!/bin/sh\ntrap '' PIPE\nif [ \"${1:-}\" = grep ]; then exit 1; fi\nprintf '0000000000000000000000000000000000000000\\n' 2>/dev/null || true\n",
+  )?;
+  write_shim(
+    &bin,
+    "rustup",
+    "#!/bin/sh\ntrap '' PIPE\nprintf 'thumbv7em-none-eabihf\\nwasm32-unknown-unknown\\n' 2>/dev/null || true\n",
+  )?;
+  write_shim(&bin, "jq", "#!/bin/sh\ntrap '' PIPE\nprintf '/bin/sh\\n' 2>/dev/null || true\n")?;
+  for noop in ["rustc", "arm-linux-gnueabi-gcc", "qemu-arm"] {
+    write_shim(&bin, noop, "#!/bin/sh\nexit 0\n")?;
   }
-  let log = root.join("calls");
-  fs::write(&log, "")?;
+  write_shim(
+    &bin,
+    "cargo",
+    "#!/bin/sh\ntrap '' PIPE\nif [ \"${1:-}\" = tree ]; then\n  no_default=0\n  for a in \"$@\"; do\n    case \"$a\" in --no-default-features|-i) no_default=1;; esac\n  done\n  [ \"$no_default\" = 0 ] && { printf 'fraktor-actor-adaptor-std\\n' 2>/dev/null || true; }\nfi\nprintf '%s\\0' 'cargo' \"${RUSTFLAGS:-}\" \"$#\" \"$@\" > \"$WORKFLOW_CALLS/$$\"\n",
+  )?;
+  let selected = SELECTED.join(" ");
+  write_shim(
+    &bin,
+    "python3",
+    &format!(
+      "#!/bin/sh\ntrap '' PIPE\ncase \"${{1:-}}\" in\n  *select_check_pr_jobs.py) printf '{selected}\\n' 2>/dev/null || true;;\n  *check_workflows_check_pr.py) exit 1;;\nesac\nprintf '%s\\0' 'python3' \"${{RUSTFLAGS:-}}\" \"$#\" \"$@\" > \"$WORKFLOW_CALLS/$$\"\n"
+    ),
+  )?;
   let output = Command::new("bash")
     .args(["scripts/check_pr.sh", "--all"])
     .current_dir(root)
@@ -100,13 +134,12 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
     .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
     .env("HOME", root)
     .env("CI", "true")
-    .env("XTASK", env::current_exe()?)
-    .env("WORKFLOW_CALLS", &log)
+    .env("WORKFLOW_CALLS", &calls)
     .output()?;
   if !output.status.success() {
     return Err(format!("check_pr dry run failed: {}", String::from_utf8_lossy(&output.stderr)).into());
   }
-  Ok(fs::read_to_string(log)?)
+  decode_recorded_calls(&calls)
 }
 
 fn compare_line(line: &str, flags: &str, log: &str, scripts: bool) -> Check {
@@ -172,14 +205,20 @@ fn matches_call(expected: &str, call: &str) -> bool {
 }
 
 pub(super) fn parity(ci: &Value) -> Check {
-  let selected = Command::new("python3").args(["scripts/select_check_pr_jobs.py", "--scope", "all"]).output()?;
+  let (selected, local) = thread::scope(|scope| {
+    let selected =
+      scope.spawn(|| Command::new("python3").args(["scripts/select_check_pr_jobs.py", "--scope", "all"]).output());
+    let local = local_calls();
+    (selected.join().expect("select_check_pr_jobs thread panicked"), local)
+  });
+  let selected = selected?;
   let names = String::from_utf8(selected.stdout)?;
   if !selected.status.success()
     || names.split_whitespace().collect::<BTreeSet<_>>() != SELECTED.iter().copied().collect()
   {
     return Err("local job selector differs from workflow inventory".into());
   }
-  let log = local_calls()?;
+  let log = local?;
   for name in LOCAL.iter().chain(SELECTED).chain(["check-tests", "check-lints", "check-tools"].iter()) {
     let job = &ci["jobs"][*name];
     for step in job["steps"].as_array().into_iter().flatten() {

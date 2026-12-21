@@ -93,7 +93,6 @@ pub(super) fn run(command: &[String]) -> Check {
     | [] => validate(None),
     | [mode, option, gates] if mode == "--if-needed" && option == "--gates" => validate_if_needed(gates),
     | [mode] if mode == "--needs" => validate(Some(serde_json::from_str(&env::var("CHECK_NEEDS")?)?)),
-    | [mode, tool, rest @ ..] if mode == "--record" => parity::record(tool, rest),
     | [mode, lane] if mode == "--receipt" => receipt(lane),
     | [mode] if mode == "--publish" => {
       let full = env::var("VERIFY_OUTCOME")? == "success" && env::var("FULL_CHECK")? == "true";

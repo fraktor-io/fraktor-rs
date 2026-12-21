@@ -5,7 +5,11 @@ use std::{
   fs,
   path::{Path, PathBuf},
   process::Command,
-  sync::OnceLock,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    OnceLock,
+  },
+  thread,
 };
 
 use serde_json::{json, Value};
@@ -510,32 +514,71 @@ fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: 
   &states.iter().find(|state| state["scenario"] == source).unwrap()[var]
 }
 
+struct StateOutcome {
+  actual:   bool,
+  observed: Option<String>,
+  expected: String,
+}
+
+fn evaluate_state(states: &[Value], state: &Value, mask: Option<(&str, &str)>) -> StateOutcome {
+  let case = state["scenario"].as_str().unwrap();
+  let root = tempfile::tempdir().unwrap();
+  fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+  let (actual, observed, expected) = if case.starts_with("cm-") && case != "cm-workflow" {
+    let (accepted, fault) = cargo_replay(root.path(), masked(states, case, mask, "cargo"));
+    (accepted, Some(fault), state["fault"].as_str().unwrap().to_owned())
+  } else if case.starts_with("cp-") {
+    let (accepted, printed) = plan_replay(root.path(), masked(states, case, mask, "plan"));
+    let expected = match state["planned"].as_str().unwrap() {
+      | "none" => format!("timeout={}", int(&state["timeout"])),
+      | fault => fault.to_owned(),
+    };
+    (accepted, Some(printed), expected)
+  } else {
+    let effective = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
+    (replay(root.path(), effective), None, String::new())
+  };
+  StateOutcome { actual, observed, expected }
+}
+
+fn baseline_outcomes(states: &[Value]) -> &'static [StateOutcome] {
+  static BASELINE: OnceLock<Vec<StateOutcome>> = OnceLock::new();
+  BASELINE
+    .get_or_init(|| {
+      let _ = xtask_binary();
+      let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8));
+      let next = AtomicUsize::new(0);
+      let results: Vec<OnceLock<StateOutcome>> = (0..states.len()).map(|_| OnceLock::new()).collect();
+      thread::scope(|scope| {
+        for _ in 0..workers {
+          scope.spawn(|| loop {
+            let idx = next.fetch_add(1, Ordering::Relaxed);
+            if idx >= states.len() {
+              break;
+            }
+            let outcome = evaluate_state(states, &states[idx], None);
+            assert!(results[idx].set(outcome).is_ok());
+          });
+        }
+      });
+      results.into_iter().map(|slot| slot.into_inner().unwrap()).collect()
+    })
+    .as_slice()
+}
+
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 83);
+  let baseline = baseline_outcomes(states);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
-    let root = tempfile::tempdir().unwrap();
-    fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
-    let (actual, observed, expected) = if case.starts_with("cm-") && case != "cm-workflow" {
-      let (accepted, fault) = cargo_replay(root.path(), masked(states, case, mask, "cargo"));
-      (accepted, Some(fault), state["fault"].as_str().unwrap().to_owned())
-    } else if case.starts_with("cp-") {
-      let (accepted, printed) = plan_replay(root.path(), masked(states, case, mask, "plan"));
-      let expected = match state["planned"].as_str().unwrap() {
-        | "none" => format!("timeout={}", int(&state["timeout"])),
-        | fault => fault.to_owned(),
-      };
-      (accepted, Some(printed), expected)
-    } else {
-      let effective = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
-      (replay(root.path(), effective), None, String::new())
-    };
-    if actual != state["accepted"].as_bool().unwrap() {
+    let fresh = mask.is_some_and(|(fault, _)| fault == case).then(|| evaluate_state(states, state, mask));
+    let outcome = fresh.as_ref().unwrap_or(&baseline[index]);
+    if outcome.actual != state["accepted"].as_bool().unwrap() {
       return Err(index);
     }
-    if observed.is_some_and(|observed| observed != expected) {
+    if outcome.observed.as_deref().is_some_and(|observed| observed != outcome.expected) {
       return Err(index);
     }
   }

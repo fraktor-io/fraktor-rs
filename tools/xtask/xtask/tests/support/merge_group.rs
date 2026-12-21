@@ -2,7 +2,16 @@
 // Replays tools/xtask/specs/pr_readiness_merge_group.qnt through the `pr-readiness merge-group`
 // binary. Each action is one merge group run; the state is what the run published on the group
 // head and how it exited.
-use std::{cell::RefCell, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::BTreeMap,
+  rc::Rc,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex, OnceLock,
+  },
+  thread,
+};
 
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -373,17 +382,62 @@ fn replay_from(
   run_test(Cli { mutant, seen, ..Cli::default() }, config_with(Some(init), action, max_steps, mutant))
 }
 
+type BaselineKey = (Option<String>, String, usize);
+type BaselineCache = Mutex<BTreeMap<BaselineKey, Arc<OnceLock<Wire>>>>;
+
+fn baseline_wire(init: Option<&str>, action: &str, max_steps: usize) -> Wire {
+  static BASELINE: OnceLock<BaselineCache> = OnceLock::new();
+  let key = (init.map(str::to_owned), action.to_owned(), max_steps);
+  let cell = {
+    let mut map = BASELINE.get_or_init(|| Mutex::new(BTreeMap::new())).lock().unwrap();
+    Arc::clone(map.entry(key).or_insert_with(|| Arc::new(OnceLock::new())))
+  };
+  cell
+    .get_or_init(|| {
+      let seen = Rc::default();
+      let result = match init {
+        | Some(from) => replay_from(from, action, max_steps, None, Rc::clone(&seen)),
+        | None => replay(action, None, Rc::clone(&seen)),
+      };
+      result.unwrap_or_else(|err| panic!("{init:?}->{action} baseline: {err:#}"));
+      let wire = seen.borrow().clone();
+      wire
+    })
+    .clone()
+}
+
+fn run_parallel<T: Sync>(items: &[T], f: impl Fn(&T) + Sync) {
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8)).min(items.len().max(1));
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        let Some(item) = items.get(idx) else {
+          break;
+        };
+        f(item);
+      });
+    }
+  });
+}
+
 #[test]
 fn replays_merge_group_decisions() {
+  // Schedule pendingQueued first so its real 14s backoff overlaps with the other replays.
+  let mut cases: Vec<(Option<&str>, &str, usize)> = vec![(None, "pendingQueued", 1)];
   for action in ACTIONS {
-    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
+    if action != "pendingQueued" {
+      cases.push((None, action, 1));
+    }
   }
   for action in REFRESH_ACTIONS {
-    replay_from("clearQueued", action, 1, None, Rc::default())
-      .unwrap_or_else(|err| panic!("clearQueued->{action}: {err}"));
+    cases.push((Some("clearQueued"), action, 1));
   }
-  replay_from("clearQueued", "refreshCycle", 2, None, Rc::default())
-    .unwrap_or_else(|err| panic!("clearQueued->refreshCycle: {err}"));
+  cases.push((Some("clearQueued"), "refreshCycle", 2));
+  run_parallel(&cases, |&(init, action, max_steps)| {
+    let _ = baseline_wire(init, action, max_steps);
+  });
 }
 
 /// The state of a run that read the queued PR and published on the group head.
@@ -420,115 +474,93 @@ fn refreshed(status: &str, verdict: &str, posted: bool) -> Wire {
 /// invariant, while the unmutated replay of the same action matches the model.
 #[test]
 fn rejects_merge_group_mutants() {
-  for (action, mutant, changed, expected) in [
-    ("invalidEvent", Mutant::RefuseWrites, "status and posted", Wire {
+  // Schedule pendingQueued first so its real 14s backoff overlaps with the other mutant checks.
+  let cases: Vec<(Option<&str>, &str, Mutant, &str, Wire)> = vec![
+    (None, "pendingQueued", Mutant::PendingPublished, "status", published("pending", "pending", 4, "fail", false)),
+    (None, "invalidEvent", Mutant::RefuseWrites, "status and posted", Wire {
       outcome: "refuse".into(),
       status: "error".into(),
       exit_ok: false,
       posted: true,
       ..Wire::idle()
     }),
-    ("unreadableEvidence", Mutant::ErrorSucceeds, "exitOk", Wire {
+    (None, "unreadableEvidence", Mutant::ErrorSucceeds, "exitOk", Wire {
       outcome: "publishError".into(),
       status: "error".into(),
       posted: true,
       event_valid: true,
       ..Wire::idle()
     }),
-    ("blockedQueued", Mutant::BlockedSucceeds, "status", published("success", "failure", 1, "publish", true)),
+    (None, "blockedQueued", Mutant::BlockedSucceeds, "status", published("success", "failure", 1, "publish", true)),
     (
+      None,
       "unknownMergeableQueued",
       Mutant::UnknownBlocksMergeGroup,
       "status and exitOk",
       published("error", "success", 1, "fail", false),
     ),
     (
+      None,
       "unknownMergeableBlockedQueued",
       Mutant::BlockedSucceeds,
       "status",
       published("success", "failure", 1, "publish", true),
     ),
-    ("clearQueued", Mutant::ClearFails, "exitOk", published("success", "success", 1, "publish", false)),
-    ("pendingQueued", Mutant::PendingPublished, "status", published("pending", "pending", 4, "fail", false)),
-    ("errorQueued", Mutant::ErrorVerdictSucceeds, "exitOk", published("error", "error", 1, "fail", true)),
-  ] {
-    let clean = Rc::default();
-    replay(action, None, Rc::clone(&clean)).unwrap_or_else(|err| panic!("{action} baseline: {err:#}"));
-    let seen = Rc::default();
-    let err = replay(action, Some(mutant), Rc::clone(&seen)).expect_err("mutant survived");
+    (None, "clearQueued", Mutant::ClearFails, "exitOk", published("success", "success", 1, "publish", false)),
+    (None, "errorQueued", Mutant::ErrorVerdictSucceeds, "exitOk", published("error", "error", 1, "fail", true)),
+    (
+      Some("clearQueued"),
+      "reviewOpenedAfterPublish",
+      Mutant::RefreshSkipsGroupHead,
+      "status and posted",
+      refreshed("success", "failure", false),
+    ),
+    (
+      Some("clearQueued"),
+      "conflictAfterPublish",
+      Mutant::RefreshSkipsGroupHead,
+      "status and posted",
+      refreshed("success", "failure", false),
+    ),
+    (
+      Some("clearQueued"),
+      "incompleteEvidenceAfterPublish",
+      Mutant::RefreshSkipsGroupHead,
+      "status and posted",
+      refreshed("success", "pending", false),
+    ),
+    (
+      Some("clearQueued"),
+      "unknownMergeableAfterPublish",
+      Mutant::UnknownBlocksMergeGroup,
+      "status",
+      refreshed("pending", "success", true),
+    ),
+  ];
+  run_parallel(&cases, |(init, action, mutant, changed, expected)| {
+    let (clean, (err, seen_wire)) = thread::scope(|scope| {
+      let base = scope.spawn(|| baseline_wire(*init, action, 1));
+      let seen = Rc::default();
+      let err = match init {
+        | Some(from) => replay_from(from, action, 1, Some(*mutant), Rc::clone(&seen)),
+        | None => replay(action, Some(*mutant), Rc::clone(&seen)),
+      }
+      .expect_err("mutant survived");
+      let seen_wire = seen.borrow().clone();
+      (base.join().unwrap(), (err, seen_wire))
+    });
     let text = err.to_string();
     assert!(
       text.contains("State invariant failed"),
-      "{action} mutant {mutant:?} must fail the safe invariant at field {changed}: {err:#}"
+      "{init:?}->{action} mutant {mutant:?} must fail the safe invariant at field {changed}: {err:#}"
     );
     assert_ne!(
-      *clean.borrow(),
-      expected,
-      "{action} mutant {mutant:?} must change field {changed} from the clean state"
+      clean, *expected,
+      "{init:?}->{action} mutant {mutant:?} must change field {changed} from the clean state"
     );
     assert_eq!(
-      *seen.borrow(),
-      expected,
-      "{action} mutant {mutant:?} reached {:?}, expected {expected:?} at field {changed}",
-      *seen.borrow()
+      seen_wire, *expected,
+      "{init:?}->{action} mutant {mutant:?} reached {seen_wire:?}, expected {expected:?} at field {changed}",
     );
-  }
-  for (action, verdict) in [
-    ("reviewOpenedAfterPublish", "failure"),
-    ("conflictAfterPublish", "failure"),
-    ("incompleteEvidenceAfterPublish", "pending"),
-  ] {
-    let clean = Rc::default();
-    replay_from("clearQueued", action, 1, None, Rc::clone(&clean))
-      .unwrap_or_else(|err| panic!("clearQueued->{action} baseline: {err}"));
-    let seen = Rc::default();
-    let err = replay_from("clearQueued", action, 1, Some(Mutant::RefreshSkipsGroupHead), Rc::clone(&seen))
-      .expect_err("refresh mutant survived");
-    let text = err.to_string();
-    let expected = refreshed("success", verdict, false);
-    assert!(
-      text.contains("State invariant failed"),
-      "clearQueued->{action} mutant RefreshSkipsGroupHead must fail the safe invariant at field status and posted: {text}"
-    );
-    assert_ne!(
-      *clean.borrow(),
-      expected,
-      "clearQueued->{action} mutant RefreshSkipsGroupHead must change field status and posted from the clean state"
-    );
-    assert_eq!(
-      *seen.borrow(),
-      expected,
-      "clearQueued->{action} mutant RefreshSkipsGroupHead reached {:?}, expected {expected:?} at field status and posted",
-      *seen.borrow()
-    );
-  }
-  let clean = Rc::default();
-  replay_from("clearQueued", "unknownMergeableAfterPublish", 1, None, Rc::clone(&clean))
-    .unwrap_or_else(|err| panic!("clearQueued->unknownMergeableAfterPublish baseline: {err}"));
-  let seen = Rc::default();
-  let err = replay_from(
-    "clearQueued",
-    "unknownMergeableAfterPublish",
-    1,
-    Some(Mutant::UnknownBlocksMergeGroup),
-    Rc::clone(&seen),
-  )
-  .expect_err("unknownMergeableAfterPublish mutant survived");
-  let text = err.to_string();
-  let expected = refreshed("pending", "success", true);
-  assert!(
-    text.contains("State invariant failed"),
-    "clearQueued->unknownMergeableAfterPublish mutant UnknownBlocksMergeGroup must fail the safe invariant at field status: {text}"
-  );
-  assert_ne!(
-    *clean.borrow(),
-    expected,
-    "clearQueued->unknownMergeableAfterPublish mutant UnknownBlocksMergeGroup must change field status from the clean state"
-  );
-  assert_eq!(
-    *seen.borrow(),
-    expected,
-    "clearQueued->unknownMergeableAfterPublish mutant UnknownBlocksMergeGroup reached {:?}, expected {expected:?} at field status",
-    *seen.borrow()
-  );
+  });
 }

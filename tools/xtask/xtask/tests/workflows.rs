@@ -4,6 +4,8 @@ use std::{
   os::unix::fs::symlink,
   path::Path,
   process::{id, Command},
+  sync::atomic::{AtomicUsize, Ordering},
+  thread,
 };
 
 use sha2::{Digest, Sha256};
@@ -785,50 +787,24 @@ const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue
 #[test]
 fn workflow_and_local_drift_are_rejected() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-  let root = tempdir().unwrap();
-  let dir = root.path().join(".github/workflows");
-  fs::create_dir_all(&dir).unwrap();
-  for entry in fs::read_dir(repo.join(".github/workflows")).unwrap() {
-    let entry = entry.unwrap();
-    if entry.path().is_file() {
-      fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-    }
-  }
-  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
-  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
-    fs::copy(repo.join(file), root.path().join(file)).unwrap();
-  }
-  fs::create_dir(root.path().join("scripts")).unwrap();
-  symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
+  let root = copy_workflow_repo(&repo);
   let script = "scripts/check_pr.sh";
   let ci = ".github/workflows/ci.yml";
   let draft = ".github/workflows/draft-ready.yml";
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
-  fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let syn = "scripts/syn_check.sh";
-  fs::copy(repo.join(syn), root.path().join(syn)).unwrap();
-  // The syn-check probe runs the script in this tree, so it gets the crates and Cargo.lock of the
-  // repository.
-  for entry in fs::read_dir(repo.join("crates")).unwrap() {
-    let entry = entry.unwrap();
-    if entry.path().is_dir() {
-      fs::create_dir_all(root.path().join("crates").join(entry.file_name())).unwrap();
-    }
-  }
-  fs::copy(repo.join("Cargo.lock"), root.path().join("Cargo.lock")).unwrap();
-  let gates = "scripts/check_fast_gates.sh";
-  fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
-  let run =
-    || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
-  let baseline = run();
+  let run_in = |dir: &Path| {
+    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(dir).arg("check-workflows").output().unwrap()
+  };
+  let baseline = run_in(root.path());
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
   let sonar = ".github/workflows/sonarqube-cloud.yml";
   let workflow = fs::read_to_string(repo.join(sonar)).unwrap();
   let revision = workflow.split_once("sonarqube-scan-action@").unwrap().1.split_whitespace().next().unwrap();
   let contract = "runner or event contract changed in sonarqube-cloud.yml";
   let step = |name| format!("expected reviewed step: {name}\n{contract}");
-  for (file, from, to, reason) in [
+  let cases = [
     (
       lean,
       "github.event.action == 'synchronize'",
@@ -1635,19 +1611,33 @@ fn workflow_and_local_drift_are_rejected() {
       "  :\n",
       "missing local command",
     ),
-  ] {
-    let target = root.path().join(file);
-    let original = fs::read_to_string(&target).unwrap();
-    assert!(original.contains(from), "{from}");
-    fs::write(&target, original.replacen(from, to, 1)).unwrap();
-    let output = run();
-    let error = String::from_utf8_lossy(&output.stderr);
-    if file == sonar {
-      assert_eq!(error, format!("{reason}\ninvalid diff or incomplete verification\n"));
+  ];
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8));
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| {
+        let worker_root = copy_workflow_repo(&repo);
+        loop {
+          let idx = next.fetch_add(1, Ordering::Relaxed);
+          let Some(&(file, from, to, reason)) = cases.get(idx) else {
+            break;
+          };
+          let target = worker_root.path().join(file);
+          let original = fs::read_to_string(&target).unwrap();
+          assert!(original.contains(from), "{from}");
+          fs::write(&target, original.replacen(from, to, 1)).unwrap();
+          let output = run_in(worker_root.path());
+          let error = String::from_utf8_lossy(&output.stderr);
+          if file == sonar {
+            assert_eq!(error, format!("{reason}\ninvalid diff or incomplete verification\n"));
+          }
+          assert!(!output.status.success() && error.contains(reason), "{from}: {error}");
+          fs::write(target, original).unwrap();
+        }
+      });
     }
-    assert!(!output.status.success() && error.contains(reason), "{from}: {error}");
-    fs::write(target, original).unwrap();
-  }
+  });
   let target = root.path().join(ci);
   let original = fs::read_to_string(&target).unwrap();
   let suppression = "      # Suppression comments are forbidden (#1044).";
@@ -1655,7 +1645,7 @@ fn workflow_and_local_drift_are_rejected() {
   let moved =
     original.replacen(SYN_CHECK_TESTS, "", 1).replacen(suppression, &format!("{SYN_CHECK_TESTS}{suppression}"), 1);
   fs::write(&target, moved).unwrap();
-  let output = run();
+  let output = run_in(root.path());
   let error = String::from_utf8_lossy(&output.stderr);
   assert!(!output.status.success() && error.contains("layout=false"), "{error}");
   fs::write(target, original).unwrap();
@@ -1720,7 +1710,9 @@ fn assert_lint_mutation_rejected(
   );
 }
 
+#[derive(Clone, Copy)]
 enum LintMutation {
+  NoopRun,
   RemoveEnv,
   SetRustflags(&'static str),
   ReplaceRun(&'static str, &'static str),
@@ -1732,6 +1724,9 @@ enum LintMutation {
 
 fn apply_lint_mutation(step: &mut serde_json::Value, mutation: LintMutation) {
   match mutation {
+    | LintMutation::NoopRun => {
+      step["run"] = serde_json::json!(":");
+    },
     | LintMutation::RemoveEnv => {
       step.as_object_mut().unwrap().remove("env");
     },
@@ -1765,7 +1760,7 @@ fn check_lints_rejects_missing_commands_and_attributes() {
   let ci_path = root.path().join(".github/workflows/ci.yml");
   let base_ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(&ci_path).unwrap()).unwrap();
 
-  for id in [
+  let mut cases: Vec<(&'static str, &'static str, LintMutation)> = [
     "Thumb",
     "Blocking",
     "Clippy",
@@ -1776,13 +1771,11 @@ fn check_lints_rejects_missing_commands_and_attributes() {
     "Manifest",
     "Suppression",
     "BaseSyn",
-  ] {
-    assert_lint_mutation_rejected(root.path(), &base_ci, id, "noop run", |step| {
-      step["run"] = serde_json::json!(":");
-    });
-  }
-
-  let cases = [
+  ]
+  .into_iter()
+  .map(|id| (id, "noop run", LintMutation::NoopRun))
+  .collect();
+  cases.extend([
     ("Thumb", "missing env", LintMutation::RemoveEnv),
     ("Thumb", "empty RUSTFLAGS", LintMutation::SetRustflags("")),
     (
@@ -1825,10 +1818,25 @@ fn check_lints_rejects_missing_commands_and_attributes() {
     ("Suppression", "dropped exit 1", LintMutation::ReplaceRun("exit 1", ":")),
     ("BaseSyn", "wrong shell", LintMutation::SetShell("sh")),
     ("BaseSyn", "dropped driver exec", LintMutation::ReplaceRun("bash \"$driver\" \"$base\"", ":")),
-  ];
-  for (id, label, mutation) in cases {
-    assert_lint_mutation_rejected(root.path(), &base_ci, id, label, |step| apply_lint_mutation(step, mutation));
-  }
+  ]);
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8));
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| {
+        let worker_root = copy_workflow_repo(&repo);
+        loop {
+          let idx = next.fetch_add(1, Ordering::Relaxed);
+          let Some(&(id, label, mutation)) = cases.get(idx) else {
+            break;
+          };
+          assert_lint_mutation_rejected(worker_root.path(), &base_ci, id, label, |step| {
+            apply_lint_mutation(step, mutation);
+          });
+        }
+      });
+    }
+  });
 
   // Structural check accepts benign comment edits without whole-step digests (#1983).
   let commented = mutate_lint_step(&base_ci, "Thumb", |step| {

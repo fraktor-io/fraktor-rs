@@ -705,7 +705,7 @@ mod ci_success;
 mod protection_pin;
 mod replay {
   use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
-  use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc};
+  use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc, thread};
 
   use quint_connect::*;
 
@@ -894,17 +894,19 @@ mod replay {
   }
   #[test]
   fn rejects_faulty_publications() {
-    for (phase, replacement, name) in [
-      (12, "error", "unknown"),
-      (15, "success", "partial"),
-      (16, "error", "429"),
-      (17, "error", "503"),
-      (18, "error", "secondary"),
-      (21, "error", "fourth"),
-      (22, "pending", "permission"),
-    ] {
-      reject_mutant(phase, replacement, name);
-    }
+    thread::scope(|scope| {
+      for (phase, replacement, name) in [
+        (12, "error", "unknown"),
+        (15, "success", "partial"),
+        (16, "error", "429"),
+        (17, "error", "503"),
+        (18, "error", "secondary"),
+        (21, "error", "fourth"),
+        (22, "pending", "permission"),
+      ] {
+        scope.spawn(move || reject_mutant(phase, replacement, name));
+      }
+    });
   }
 
   fn reject_mutant(phase: usize, replacement: &'static str, name: &str) {

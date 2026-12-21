@@ -6,7 +6,17 @@
 // already published. It reads the write. Each model leaves the other's workflows out, so the replay
 // adds them as passed runs on every head: Lean Verify and PR readiness tests to ci_success.qnt,
 // Main PR CI to ci_success_tag.qnt.
-use std::{cell::RefCell, fs, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::BTreeMap,
+  fs,
+  rc::Rc,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex, OnceLock,
+  },
+  thread,
+};
 
 use quint_connect::{
   runner::{run_test, Config as ReplayConfig, RunConfig},
@@ -349,6 +359,30 @@ fn checks_the_accepted_state_context_and_destination() {
   assert_eq!(accepted_status("", ""), Ok(None));
 }
 
+type StepKey = (bool, usize, &'static str);
+type PublishedStatus = (String, String);
+
+fn unmutated_cache() -> &'static Mutex<BTreeMap<StepKey, PublishedStatus>> {
+  static CACHE: OnceLock<Mutex<BTreeMap<StepKey, PublishedStatus>>> = OnceLock::new();
+  CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn run_parallel<T: Sync>(items: &[T], f: impl Fn(&T) + Sync) {
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8)).min(items.len().max(1));
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        let Some(item) = items.get(idx) else {
+          break;
+        };
+        f(item);
+      });
+    }
+  });
+}
+
 impl Cli {
   fn advance(&mut self, action: &'static str, suites: Vec<Suite>) {
     // These actions put the PR on a head that carries no published status yet.
@@ -419,7 +453,24 @@ impl Cli {
       | Some(Mutant::ThreadStillOpen) | None => {},
     }
     let open = self.threads || mutant == Some(Mutant::ThreadStillOpen);
-    let published = publish(self, &world, open, mutant == Some(Mutant::BranchProtectionView));
+    let key = (self.kind == Kind::Tag, phase, action);
+    let published = if self.mutant.is_some() && mutant.is_none() {
+      let cached = unmutated_cache().lock().unwrap().get(&key).cloned();
+      match cached {
+        | Some(status) => status,
+        | None => {
+          let status = publish(self, &world, open, false);
+          unmutated_cache().lock().unwrap().insert(key, status.clone());
+          status
+        },
+      }
+    } else {
+      let status = publish(self, &world, open, mutant == Some(Mutant::BranchProtectionView));
+      if self.mutant.is_none() {
+        unmutated_cache().lock().unwrap().insert(key, status.clone());
+      }
+      status
+    };
     self.state = StateView { phase, status: published.0.clone() };
     *self.observed.borrow_mut() = (self.state.clone(), action);
     self.published = Some(published);
@@ -673,8 +724,9 @@ fn rejects_success_while_the_ready_time_run_is_queued() {
 
 #[test]
 fn rejects_stale_or_early_ci_evidence() {
-  diverges(5, "readyRunning", Mutant::MainDone, "success");
-  diverges(10, "push", Mutant::PreviousHead, "success");
+  run_parallel(&[(5, "readyRunning", Mutant::MainDone, "success"), (10, "push", Mutant::PreviousHead, "success")], |&(phase, action, mutant, expected)| {
+    diverges(phase, action, mutant, expected);
+  });
 }
 
 #[test]
@@ -684,39 +736,51 @@ fn rejects_success_from_a_late_draft_time_run() {
 
 #[test]
 fn rejects_a_core_job_reported_in_a_state_it_is_not_in() {
-  diverges(36, "pushCheckMissing", Mutant::CheckReportedDone, "success");
-  diverges(37, "checkRuns", Mutant::CheckReportedDone, "success");
-  diverges(40, "mainJobFailsEarly", Mutant::FailedJobStillRunning, "pending");
-  diverges(47, "gateAbsent", Mutant::GateReportedDone, "success");
-  diverges(48, "gateInProgress", Mutant::GateReportedDone, "success");
-  diverges(49, "gateCancelled", Mutant::GateReportedDone, "success");
-  diverges(50, "gateSkipped", Mutant::GateReportedDone, "success");
+  let cases = [
+    (36, "pushCheckMissing", Mutant::CheckReportedDone, "success"),
+    (37, "checkRuns", Mutant::CheckReportedDone, "success"),
+    (40, "mainJobFailsEarly", Mutant::FailedJobStillRunning, "pending"),
+    (47, "gateAbsent", Mutant::GateReportedDone, "success"),
+    (48, "gateInProgress", Mutant::GateReportedDone, "success"),
+    (49, "gateCancelled", Mutant::GateReportedDone, "success"),
+    (50, "gateSkipped", Mutant::GateReportedDone, "success"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, expected)| diverges(phase, action, mutant, expected));
 }
 
 #[test]
 fn rejects_a_core_job_shape_reported_as_passed() {
-  diverges(52, "fastSkipped", Mutant::ShapeReportedPassed, "success");
-  diverges(53, "mixedTrio", Mutant::ShapeReportedPassed, "success");
-  diverges(54, "docsWithFast", Mutant::ShapeReportedPassed, "success");
+  let cases = [
+    (52, "fastSkipped", Mutant::ShapeReportedPassed, "success"),
+    (53, "mixedTrio", Mutant::ShapeReportedPassed, "success"),
+    (54, "docsWithFast", Mutant::ShapeReportedPassed, "success"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, expected)| diverges(phase, action, mutant, expected));
 }
 
 #[test]
 fn rejects_a_failure_that_outlives_its_rerun_or_its_blocker() {
-  diverges(43, "draftRerun", Mutant::StillCancelled, "failure");
-  diverges(46, "threadResolved", Mutant::ThreadStillOpen, "failure");
+  let cases = [
+    (43, "draftRerun", Mutant::StillCancelled, "failure"),
+    (46, "threadResolved", Mutant::ThreadStillOpen, "failure"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, expected)| diverges(phase, action, mutant, expected));
 }
 
 #[test]
 fn rejects_lean_verify_or_readiness_test_runs_reported_as_they_are_not() {
-  diverges_in(Kind::Tag, 3, "promote", Mutant::BranchProtectionView, "success");
-  diverges_in(Kind::Tag, 7, "leanLags", Mutant::LeanDone, "success");
-  diverges_in(Kind::Tag, 8, "readyLeanFails", Mutant::HideReadyTimeLean, "pending");
-  diverges_in(Kind::Tag, 10, "testsFail", Mutant::TestsGreen, "success");
-  diverges_in(Kind::Tag, 33, "leanSecondRun", Mutant::SuiteDone, "success");
-  diverges_in(Kind::Tag, 34, "leanTagFailed", Mutant::SuiteDone, "success");
-  diverges_in(Kind::Tag, 35, "leanSuiteFinished", Mutant::PreviousHead, "pending");
-  diverges_in(Kind::Tag, 36, "testsTagSkipped", Mutant::SuiteDone, "success");
-  diverges_in(Kind::Tag, 37, "testsSuiteFinished", Mutant::PreviousHead, "pending");
+  let cases = [
+    (3, "promote", Mutant::BranchProtectionView, "success"),
+    (7, "leanLags", Mutant::LeanDone, "success"),
+    (8, "readyLeanFails", Mutant::HideReadyTimeLean, "pending"),
+    (10, "testsFail", Mutant::TestsGreen, "success"),
+    (33, "leanSecondRun", Mutant::SuiteDone, "success"),
+    (34, "leanTagFailed", Mutant::SuiteDone, "success"),
+    (35, "leanSuiteFinished", Mutant::PreviousHead, "pending"),
+    (36, "testsTagSkipped", Mutant::SuiteDone, "success"),
+    (37, "testsSuiteFinished", Mutant::PreviousHead, "pending"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, expected)| diverges_in(Kind::Tag, phase, action, mutant, expected));
 }
 
 #[test]

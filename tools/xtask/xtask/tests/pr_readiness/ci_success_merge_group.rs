@@ -3,7 +3,17 @@
 // Exercises active GitHub Merge Queue (`merge_group`) commits alongside their queued PR head,
 // covering the two-stage fail-fast pipeline, docs-only shape, terminal gate jobs, review/conflict/
 // Draft invariants, recovery, event/file filtering, and suite isolation.
-use std::{cell::RefCell, fs, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::BTreeMap,
+  fs,
+  rc::Rc,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex, OnceLock,
+  },
+  thread,
+};
 
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -302,6 +312,29 @@ fn run_sweep(
   (pr_written, group_written)
 }
 
+type GroupStepOutcome = ((String, String), (String, String));
+
+fn unmutated_cache() -> &'static Mutex<BTreeMap<(usize, &'static str), GroupStepOutcome>> {
+  static CACHE: OnceLock<Mutex<BTreeMap<(usize, &'static str), GroupStepOutcome>>> = OnceLock::new();
+  CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn run_parallel<T: Sync>(items: &[T], f: impl Fn(&T) + Sync) {
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8)).min(items.len().max(1));
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        let Some(item) = items.get(idx) else {
+          break;
+        };
+        f(item);
+      });
+    }
+  });
+}
+
 impl Replay {
   fn advance(&mut self, action: &'static str, suites: Vec<GroupSuite>) {
     if matches!(
@@ -357,7 +390,24 @@ impl Replay {
       | Some(Mutant::UnknownPassesPrHead) => mergeable = "MERGEABLE",
       | Some(Mutant::UnknownBlocksMergeGroup) | None => {},
     }
-    let (pr_written, mut group_written) = run_sweep(self, &world, draft, threads, mergeable, self.readable, poison_pr);
+    let key = (phase, action);
+    let (pr_written, mut group_written) = if self.mutant.is_some() && mutant.is_none() {
+      let cached = unmutated_cache().lock().unwrap().get(&key).cloned();
+      match cached {
+        | Some(outcome) => outcome,
+        | None => {
+          let outcome = run_sweep(self, &world, draft, threads, mergeable, self.readable, poison_pr);
+          unmutated_cache().lock().unwrap().insert(key, outcome.clone());
+          outcome
+        },
+      }
+    } else {
+      let outcome = run_sweep(self, &world, draft, threads, mergeable, self.readable, poison_pr);
+      if self.mutant.is_none() {
+        unmutated_cache().lock().unwrap().insert(key, outcome.clone());
+      }
+      outcome
+    };
     if matches!(mutant, Some(Mutant::UnknownBlocksMergeGroup)) && mergeable == "UNKNOWN" {
       group_written = ("pending".into(), "#1 Mergeability pending (recalculating), 0 unresolved review threads".into());
     }
@@ -546,34 +596,43 @@ fn replays_ci_success_on_merge_group_commits() {
 
 #[test]
 fn rejects_merge_group_success_while_required_checks_wait_or_unexpanded() {
-  diverges(1, "enterQueue", Mutant::AllPassed, "success", "success");
-  diverges(4, "shard2Missing", Mutant::AllPassed, "success", "success");
-  diverges(5, "unexpandedTestsSucceeded", Mutant::AllPassed, "success", "success");
-  diverges(7, "leanGateMissing", Mutant::AllPassed, "success", "success");
+  let cases = [
+    (1, "enterQueue", Mutant::AllPassed, "success", "success"),
+    (4, "shard2Missing", Mutant::AllPassed, "success", "success"),
+    (5, "unexpandedTestsSucceeded", Mutant::AllPassed, "success", "success"),
+    (7, "leanGateMissing", Mutant::AllPassed, "success", "success"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, pr_st, group_st)| diverges(phase, action, mutant, pr_st, group_st));
 }
 
 #[test]
 fn rejects_merge_group_success_on_invalid_shapes_or_foreign_runs() {
-  diverges(20, "testsSkippedOutsideDocs", Mutant::AllPassed, "success", "success");
-  diverges(21, "allJobsSkipped", Mutant::AllPassed, "success", "success");
-  diverges(23, "leanGateSkipped", Mutant::AllPassed, "success", "success");
-  diverges(24, "readinessTestsSkipped", Mutant::AllPassed, "success", "success");
-  diverges(25, "pullRequestEventIgnored", Mutant::AcceptPullRequestEvent, "success", "success");
-  diverges(26, "foreignFileIgnored", Mutant::AcceptForeignFile, "success", "success");
+  let cases = [
+    (20, "testsSkippedOutsideDocs", Mutant::AllPassed, "success", "success"),
+    (21, "allJobsSkipped", Mutant::AllPassed, "success", "success"),
+    (23, "leanGateSkipped", Mutant::AllPassed, "success", "success"),
+    (24, "readinessTestsSkipped", Mutant::AllPassed, "success", "success"),
+    (25, "pullRequestEventIgnored", Mutant::AcceptPullRequestEvent, "success", "success"),
+    (26, "foreignFileIgnored", Mutant::AcceptForeignFile, "success", "success"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, pr_st, group_st)| diverges(phase, action, mutant, pr_st, group_st));
 }
 
 #[test]
 fn rejects_merge_group_success_when_pr_blocked_draft_or_unreadable() {
-  diverges(10, "reviewThreadOpens", Mutant::IgnorePrBlocker, "success", "success");
-  diverges(12, "conflictAppears", Mutant::IgnorePrBlocker, "success", "success");
-  diverges(14, "prBecomesDraft", Mutant::IgnoreDraft, "success", "success");
-  diverges(27, "unreadableGroupSuites", Mutant::PoisonPrHead, "pending", "pending");
-  diverges(28, "unknownMergeablePasses", Mutant::UnknownBlocksMergeGroup, "pending", "pending");
-  diverges(28, "unknownMergeablePasses", Mutant::UnknownPassesPrHead, "success", "success");
-  diverges(29, "unknownMergeableBlockedByThread", Mutant::IgnorePrBlocker, "pending", "success");
-  diverges(30, "unknownMergeableBlockedByDraft", Mutant::IgnoreDraft, "pending", "success");
-  diverges(31, "unknownMergeableWaitingOnCi", Mutant::AllPassed, "pending", "success");
-  diverges(32, "unknownMergeableFailedCi", Mutant::AllPassed, "pending", "success");
+  let cases = [
+    (10, "reviewThreadOpens", Mutant::IgnorePrBlocker, "success", "success"),
+    (12, "conflictAppears", Mutant::IgnorePrBlocker, "success", "success"),
+    (14, "prBecomesDraft", Mutant::IgnoreDraft, "success", "success"),
+    (27, "unreadableGroupSuites", Mutant::PoisonPrHead, "pending", "pending"),
+    (28, "unknownMergeablePasses", Mutant::UnknownBlocksMergeGroup, "pending", "pending"),
+    (28, "unknownMergeablePasses", Mutant::UnknownPassesPrHead, "success", "success"),
+    (29, "unknownMergeableBlockedByThread", Mutant::IgnorePrBlocker, "pending", "success"),
+    (30, "unknownMergeableBlockedByDraft", Mutant::IgnoreDraft, "pending", "success"),
+    (31, "unknownMergeableWaitingOnCi", Mutant::AllPassed, "pending", "success"),
+    (32, "unknownMergeableFailedCi", Mutant::AllPassed, "pending", "success"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, pr_st, group_st)| diverges(phase, action, mutant, pr_st, group_st));
 }
 
 #[test]

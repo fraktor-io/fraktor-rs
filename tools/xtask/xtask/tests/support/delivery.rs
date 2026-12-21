@@ -6,6 +6,8 @@ use std::{
   collections::BTreeSet,
   fs,
   rc::Rc,
+  sync::OnceLock,
+  thread,
 };
 
 use pr_readiness_domain::Delivery;
@@ -217,15 +219,37 @@ impl Driver for Head {
   }
 }
 
+type SeedBaseline = (Vec<(&'static str, Wire)>, BTreeSet<&'static str>);
+
+fn seed0_baseline() -> &'static SeedBaseline {
+  static BASELINE: OnceLock<SeedBaseline> = OnceLock::new();
+  BASELINE.get_or_init(|| {
+    let driver = Head::default();
+    let trail = Rc::clone(&driver.trail);
+    let covered = Rc::clone(&driver.covered);
+    run_test(driver, config(&format!("late overwrite {}", SEEDS[0]), SEEDS[0])).unwrap();
+    let trail = trail.borrow().clone();
+    let covered = covered.borrow().clone();
+    (trail, covered)
+  })
+}
+
 #[test]
 fn replays_late_overwrite() {
-  let covered = Rc::default();
-  for seed in SEEDS {
-    let driver = Head { covered: Rc::clone(&covered), ..Head::default() };
-    run_test(driver, config(&format!("late overwrite {seed}"), seed)).unwrap();
-  }
+  let (first_covered, second_covered) = thread::scope(|scope| {
+    let first = scope.spawn(|| seed0_baseline().1.clone());
+    let second = scope.spawn(|| {
+      let covered = Rc::default();
+      let driver = Head { covered: Rc::clone(&covered), ..Head::default() };
+      run_test(driver, config(&format!("late overwrite {}", SEEDS[1]), SEEDS[1])).unwrap();
+      let found = covered.borrow().clone();
+      found
+    });
+    (first.join().unwrap(), second.join().unwrap())
+  });
+  let covered: BTreeSet<&'static str> = first_covered.union(&second_covered).copied().collect();
   let expected = ["confirmedLoss", "init", "lateSuccess", "rejectedCorrection", "repair", "repair after late write"];
-  assert_eq!(covered.borrow().iter().copied().collect::<Vec<_>>(), expected);
+  assert_eq!(covered.into_iter().collect::<Vec<_>>(), expected);
 }
 
 fn config(name: &str, seed: &str) -> Config<RunConfig> {
@@ -245,9 +269,11 @@ fn config(name: &str, seed: &str) -> Config<RunConfig> {
 
 #[test]
 fn rejects_overwrite_mutants() {
-  for mutant in [Mutant::LateSuccessLast, Mutant::AckFirst, Mutant::UnobservedLoss] {
-    reject(mutant);
-  }
+  thread::scope(|scope| {
+    for mutant in [Mutant::LateSuccessLast, Mutant::AckFirst, Mutant::UnobservedLoss] {
+      scope.spawn(move || reject(mutant));
+    }
+  });
 }
 
 /// The `Wire` fields that differ between the model's state and the CLI's.
@@ -270,9 +296,7 @@ fn differing(want: &Wire, got: &Wire) -> Vec<&'static str> {
 /// expected state. Each mutant must first diverge at its injection step, on its own fields.
 fn reject(mutant: Mutant) {
   let name = format!("{mutant:?}");
-  let expected = Head::default();
-  let clean = Rc::clone(&expected.trail);
-  run_test(expected, config(&format!("{name} baseline"), SEEDS[0])).unwrap();
+  let clean = &seed0_baseline().0;
   let driver = Head { mutant: Some(mutant), ..Head::default() };
   let (injected, observed, trail) =
     (Rc::clone(&driver.injected), Rc::clone(&driver.observed), Rc::clone(&driver.trail));
@@ -280,7 +304,7 @@ fn reject(mutant: Mutant) {
   assert!(err.to_string().contains("State invariant failed"), "{name}: {err:#}");
   assert_ne!(injected.get(), 0, "{name} was never injected");
   assert_eq!(observed.get(), injected.get(), "{name} diverged at an unexpected step");
-  let (clean, trail) = (clean.borrow(), trail.borrow());
+  let trail = trail.borrow();
   let at = injected.get() - 1;
   assert_eq!(trail.len(), at + 1, "{name} replayed past its divergence");
   assert_eq!(trail[..at], clean[..at], "{name} diverged before its injection step");
