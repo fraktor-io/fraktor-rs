@@ -625,24 +625,25 @@ where
   verify_ruleset_snapshot_unchanged(ruleset, &latest)?;
 
   match decision.action {
-    | Action::ScaleUp { .. } => {
-      // Reset streak to 0 BEFORE mutating the ruleset: if streak persistence fails, abort
-      // without PUT so a stale qualifying streak is never left behind; if PUT fails afterwards,
-      // the streak simply restarts from 0 (fail-safe slow scale-up).
+    | Action::ScaleUp { .. } | Action::ScaleDown { .. } => {
+      // Invalidate streak to 0 BEFORE mutating the ruleset so neither ScaleUp nor ScaleDown can
+      // leave a stale qualifying streak if the process terminates after PUT. On ScaleDown, still
+      // apply the urgent safety reduction if streak persistence fails transiently, then surface the
+      // streak error.
       let mut updated_streak = false;
+      let mut streak_err: Option<String> = None;
       if needs_streak_write {
-        (io.write_streak)(decision.next_up_streak)?;
-        updated_streak = true;
+        match (io.write_streak)(decision.next_up_streak) {
+          | Ok(()) => updated_streak = true,
+          | Err(err) if matches!(decision.action, Action::ScaleDown { .. }) => {
+            streak_err = Some(err);
+          },
+          | Err(err) => return Err(err),
+        }
       }
       (io.write_ruleset)(&patch.payload)?;
-      Ok((true, updated_streak))
-    },
-    | Action::ScaleDown { .. } => {
-      (io.write_ruleset)(&patch.payload)?;
-      let mut updated_streak = false;
-      if needs_streak_write {
-        (io.write_streak)(decision.next_up_streak)?;
-        updated_streak = true;
+      if let Some(err) = streak_err {
+        return Err(err);
       }
       Ok((true, updated_streak))
     },

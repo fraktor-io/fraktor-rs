@@ -440,3 +440,49 @@ fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
   verify_unrelated_fields_preserved(&original, &written, 1).unwrap();
   assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
 }
+
+#[test]
+fn apply_act_mutations_invalidates_streak_before_scale_down_put() {
+  let inspected = sample_ruleset(4, 4, "active");
+  let info = inspect_ruleset(&inspected).unwrap();
+  let decision = Decision { desired: 1, action: Action::ScaleDown { target: 1 }, next_up_streak: 0 };
+  let patch = prepare_proposed_patch(&inspected, &info, "29422058", decision.action).unwrap();
+
+  let order = RefCell::new(Vec::<String>::new());
+  let io = ActIo {
+    refetch_ruleset: || {
+      order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |s| {
+      order.borrow_mut().push(format!("streak:{s}"));
+      Ok(())
+    },
+  };
+  let (mutated, updated_streak) = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io).unwrap();
+  assert!((mutated, updated_streak) == (true, true));
+  assert_eq!(*order.borrow(), vec!["refetch", "streak:0", "put"]);
+
+  let err_order = RefCell::new(Vec::<String>::new());
+  let io_streak_err = ActIo {
+    refetch_ruleset: || {
+      err_order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      err_order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |_| {
+      err_order.borrow_mut().push("streak_err".into());
+      Err("variables API unavailable".into())
+    },
+  };
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_streak_err).unwrap_err();
+  assert!(err.contains("variables API unavailable"), "unexpected error: {err}");
+  assert_eq!(*err_order.borrow(), vec!["refetch", "streak_err", "put"]);
+}
