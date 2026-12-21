@@ -82,6 +82,7 @@ struct Snapshot {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct State {
   signal: u8,
+  queried_signal: u8,
   signal_sets: usize,
   ignored_signals: usize,
   f0: u8,
@@ -290,13 +291,20 @@ impl Harness {
       |index: usize| self.flows[index].as_ref().is_some_and(|flow| !flow.interpreter.async_inputs().is_empty());
     let seen =
       |index: usize, f: fn(&Seen) -> usize| self.flows[index].as_ref().map_or(0, |flow| f(&flow.seen.lock().unwrap()));
+    let state = signal.state();
+    let queried_signal = match state.signal() {
+      | None => 0,
+      | Some(SignalKind::Shutdown) => 1,
+      | Some(SignalKind::Abort) => 2,
+    };
     Snapshot {
       st: State {
-        signal: match signal.state() {
+        signal: match state {
           | TerminationState::Open => 0,
           | TerminationState::Signaled(SignalKind::Shutdown) => 1,
           | TerminationState::Signaled(SignalKind::Abort) => 2,
         },
+        queried_signal,
         signal_sets: self.signal_sets,
         ignored_signals: self.ignored_signals,
         f0: if self.unstarted0.is_some() { 5 } else { phase(0) },
@@ -340,8 +348,13 @@ fn first_divergence(fixture: &str, run: &str) -> Divergence {
 fn kill_switch_rejects_broken_modes() {
   let (step, action, actual, expected) =
     first_divergence(include_str!("kill_switch_overwrite_signal_traces.json"), "uniqueShutdownCompletesFlowTest");
-  assert_eq!((step, action, actual.signal), (7, Action::IgnoredSignal, 1));
-  assert_eq!(expected, State { signal: 2, ..actual });
+  assert_eq!((step, action, actual.signal, actual.queried_signal), (7, Action::IgnoredSignal, 1, 1));
+  assert_eq!(expected, State { signal: 2, queried_signal: 2, ..actual });
+
+  let (step, action, actual, expected) =
+    first_divergence(include_str!("kill_switch_wrong_signal_query_traces.json"), "uniqueShutdownCompletesFlowTest");
+  assert_eq!((step, action, actual.signal, actual.queried_signal), (3, Action::TriggerShutdown, 1, 1));
+  assert_eq!(expected, State { queried_signal: 0, ..actual });
 
   let (step, action, actual, expected) = first_divergence(
     include_str!("kill_switch_late_materialize_runs_traces.json"),
