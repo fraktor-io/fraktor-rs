@@ -14,29 +14,31 @@ fi
 echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
 gh workflow run lean-verify.yml --ref main";
 
-const QUINT_DISPATCH_RUN: &str = "\
-runs=$(gh api \"repos/$GH_REPO/actions/workflows/quint-verify.yml/runs?branch=main&event=schedule&per_page=10\")
-for id in $(jq -r --argjson since \"$LAST_SCHEDULE_ID\" '.workflow_runs[] | select((.id | type == \"number\") and (.id > $since or .status != \"completed\")) | .id' <<<\"$runs\"); do
-  jobs=$(gh api \"repos/$GH_REPO/actions/runs/$id/jobs?per_page=100\")
-  if jq -e 'any(.jobs[]; (.name | startswith(\"Quint Verify (hourly \")) and .conclusion != \"skipped\")' <<<\"$jobs\" >/dev/null; then
+const QUINT_DISPATCH_RUN: &str = r#"runs=$(gh api "repos/$GH_REPO/actions/workflows/quint-verify.yml/runs?branch=main&event=schedule&per_page=10")
+candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | "\(.id)\t\(.status // "")"' <<<"$runs")
+while IFS=$'\t' read -r id status; do
+  [[ -n "$id" ]] || continue
+  jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
+  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; (.name | startswith("Quint Verify (hourly ")) and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
     exit 0
   fi
-done
-echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
+done <<<"$candidates"
+echo "attempted=true" >> "$GITHUB_OUTPUT"
 quint=$(gh workflow run quint-verify.yml --ref main)
-printf 'started=true\\nquint=%s\\n' \"$quint\" | tee -a \"$GITHUB_OUTPUT\"";
+printf 'started=true\nquint=%s\n' "$quint" | tee -a "$GITHUB_OUTPUT""#;
 
-const CI_DISPATCH_RUN: &str = "\
-runs=$(gh api \"repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=schedule&per_page=10\")
-for id in $(jq -r --argjson since \"$LAST_SCHEDULE_ID\" '.workflow_runs[] | select((.id | type == \"number\") and (.id > $since or .status != \"completed\")) | .id' <<<\"$runs\"); do
-  jobs=$(gh api \"repos/$GH_REPO/actions/runs/$id/jobs?per_page=100\")
-  if jq -e '(.jobs | length > 0) and (any(.jobs[]; (.name == \"windows\" or .name == \"id-allocator\" or .name == \"execution-host-link-check (macos-15-intel)\") and .conclusion != \"skipped\") | not)' <<<\"$jobs\" >/dev/null; then
+const CI_DISPATCH_RUN: &str = r#"runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=schedule&per_page=10")
+candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | "\(.id)\t\(.status // "")"' <<<"$runs")
+while IFS=$'\t' read -r id status; do
+  [[ -n "$id" ]] || continue
+  jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
+  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or ((.jobs | length > 0) and (any(.jobs[]; (.name == "windows" or .name == "id-allocator" or .name == "execution-host-link-check (macos-15-intel)") and .conclusion != "skipped") | not))' <<<"$jobs" >/dev/null; then
     exit 0
   fi
-done
-echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
+done <<<"$candidates"
+echo "attempted=true" >> "$GITHUB_OUTPUT"
 ci=$(gh workflow run ci.yml --ref main -f hourly=true)
-printf 'started=true\\nci=%s\\n' \"$ci\" | tee -a \"$GITHUB_OUTPUT\"";
+printf 'started=true\nci=%s\n' "$ci" | tee -a "$GITHUB_OUTPUT""#;
 
 fn only_keys(value: &Value, keys: &[&str]) -> bool {
   value.as_object().is_some_and(|map| map.keys().all(|key| keys.contains(&key.as_str())))

@@ -536,3 +536,78 @@ fn dispatch_script_skips_when_late_hourly_schedule_appears_but_not_for_weekly_or
   assert!(outputs.is_empty(), "{outputs}");
   assert!(!log.contains("workflow run"), "{log}");
 }
+
+#[test]
+fn non_completed_scheduled_runs_with_empty_jobs_defer_dispatch_until_classified() {
+  let now = epoch("2026-12-18T20:00:00Z").unwrap();
+  for status in ["queued", "in_progress", "waiting", "pending", "requested"] {
+    let mut env = FakeEnv::new(now);
+    env.push_runs(HourlyWorkflow::Ci, vec![cron_run(201, HEAD, status, None, "2026-12-18T19:59:00Z")]);
+    env.push_runs(HourlyWorkflow::Lean, vec![cron_run(202, HEAD, status, None, "2026-12-18T19:59:00Z")]);
+    env.push_runs(HourlyWorkflow::Quint, vec![cron_run(203, HEAD, status, None, "2026-12-18T19:59:00Z")]);
+
+    let snapshot = decide_snapshot(&mut env, HEAD).unwrap();
+    assert_eq!(
+      snapshot.verdicts,
+      HourlyVerdicts { ci: false, lean: false, quint: false },
+      "non-completed scheduled run with empty jobs ({status}) must defer dispatch",
+    );
+  }
+
+  // Completed scheduled or bot-dispatched runs with empty jobs remain non-hourly and do not
+  // suppress dispatch.
+  let mut env = FakeEnv::new(now);
+  env.push_runs(HourlyWorkflow::Ci, vec![cron_run(204, HEAD, "completed", Some("failure"), "2026-12-18T19:59:00Z")]);
+  env.push_runs(
+    HourlyWorkflow::Quint,
+    vec![
+      cron_run(205, HEAD, "completed", Some("success"), "2026-12-18T19:59:00Z"),
+      bot_dispatch(206, "Quint Verify", HEAD, "completed", Some("cancelled"), "2026-12-18T19:58:00Z"),
+    ],
+  );
+  assert_eq!(find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(), None);
+  assert_eq!(find_last_run(&mut env, HourlyWorkflow::Quint, HEAD, now).unwrap(), None);
+
+  // Once jobs materialize as daily CI platform / weekly Quint Full, the next round classifies them
+  // as non-hourly and dispatches.
+  env.set_jobs(201, ci_daily_platform_jobs());
+  env.set_jobs(203, quint_weekly_full_jobs());
+  env.push_runs(HourlyWorkflow::Ci, vec![cron_run(201, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
+  env.push_runs(HourlyWorkflow::Quint, vec![cron_run(203, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
+  assert_eq!(find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(), None);
+  assert_eq!(find_last_run(&mut env, HourlyWorkflow::Quint, HEAD, now).unwrap(), None);
+}
+
+#[test]
+fn dispatch_script_defers_for_non_completed_empty_job_schedules_but_not_completed_ones() {
+  let empty_jobs = r#"{"jobs":[]}"#;
+  for step_id in ["quint", "ci"] {
+    for status in ["queued", "in_progress", "waiting", "pending", "requested"] {
+      for run_id in [99, 105] {
+        let runs = json!({"workflow_runs": [{"id": run_id, "status": status}]}).to_string();
+        let (ok, outputs, log) = run_dispatch_script(step_id, "100", &runs, empty_jobs, 0);
+        assert!(ok, "{step_id} ({status}, id={run_id}) failed");
+        assert!(
+          outputs.is_empty(),
+          "{step_id} ({status}, id={run_id}) must defer without recording attempt: {outputs}",
+        );
+        assert!(!log.contains("workflow run"), "{step_id} ({status}, id={run_id}) must not dispatch: {log}");
+      }
+    }
+
+    // A newer completed schedule with empty jobs remains non-hourly and still dispatches.
+    let completed_empty = r#"{"workflow_runs":[{"id":105,"status":"completed"}]}"#;
+    let (ok, outputs, log) = run_dispatch_script(step_id, "100", completed_empty, empty_jobs, 0);
+    assert!(ok, "{step_id} completed empty run failed");
+    assert!(outputs.contains("attempted=true\n"), "{step_id} must dispatch for completed empty run: {outputs}");
+    assert!(outputs.contains("started=true\n"), "{step_id} must record started: {outputs}");
+    assert!(log.contains("workflow run"), "{step_id} must invoke gh workflow run: {log}");
+
+    // When a completed empty run precedes a queued empty run, the queued run still defers dispatch.
+    let mixed = r#"{"workflow_runs":[{"id":106,"status":"completed"},{"id":105,"status":"queued"}]}"#;
+    let (ok, outputs, log) = run_dispatch_script(step_id, "100", mixed, empty_jobs, 0);
+    assert!(ok, "{step_id} mixed runs failed");
+    assert!(outputs.is_empty(), "{step_id} mixed runs must defer: {outputs}");
+    assert!(!log.contains("workflow run"), "{step_id} mixed runs must not dispatch: {log}");
+  }
+}

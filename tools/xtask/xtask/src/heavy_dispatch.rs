@@ -197,10 +197,14 @@ fn is_quint_full_job(job: &Value) -> bool {
 /// - `ci.yml` distinguishes hourly `HEAVY_SCHEDULE` (`17 0-2,4-23 * * *`) from daily
 ///   `PLATFORM_SCHEDULE` (`17 3 * * *`) by checking that daily platform jobs (`windows`,
 ///   `id-allocator`, `execution-host-link-check (macos-15-intel)`) are skipped/absent; bot
-///   dispatches carry the `CI hourly ` title prefix.
+///   dispatches carry the `CI hourly ` title prefix. A non-completed scheduled run whose jobs have
+///   not appeared yet is treated conservatively as hourly so dispatch defers until classification
+///   is possible.
 /// - `quint-verify.yml` distinguishes hourly shards (`23 * * * *` / empty-spec bot dispatch) from
 ///   weekly Full (`0 18 * * 6` / spec-scoped dispatch) by checking its jobs for active
-///   `Quint Verify (hourly ...)` shards.
+///   `Quint Verify (hourly ...)` shards. A non-completed scheduled or bot-dispatched run whose jobs
+///   have not appeared yet is treated conservatively as hourly so dispatch defers until
+///   classification is possible.
 fn is_hourly_run(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, run: &Value) -> Result<bool, Box<dyn Error>> {
   if run["head_branch"] != "main" {
     return Ok(false);
@@ -211,6 +215,7 @@ fn is_hourly_run(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, run: &Value)
   if !is_schedule && !is_bot_dispatch {
     return Ok(false);
   }
+  let is_non_completed = run["status"].as_str() != Some("completed");
   match workflow {
     | HourlyWorkflow::Lean => Ok(true),
     | HourlyWorkflow::Ci => {
@@ -219,7 +224,10 @@ fn is_hourly_run(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, run: &Value)
       }
       let run_id = run["id"].as_u64().ok_or("scheduled ci run without an id")?;
       let jobs = env.run_jobs(run_id)?;
-      Ok(!jobs.is_empty() && !jobs.iter().any(is_ci_daily_platform_job))
+      if jobs.is_empty() {
+        return Ok(is_non_completed);
+      }
+      Ok(!jobs.iter().any(is_ci_daily_platform_job))
     },
     | HourlyWorkflow::Quint => {
       let run_id = run["id"].as_u64().ok_or("quint run without an id")?;
@@ -230,7 +238,7 @@ fn is_hourly_run(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, run: &Value)
       if jobs.iter().any(is_quint_full_job) {
         return Ok(false);
       }
-      Ok(is_bot_dispatch && run["status"].as_str() != Some("completed") && jobs.is_empty())
+      Ok(is_non_completed && jobs.is_empty())
     },
   }
 }
