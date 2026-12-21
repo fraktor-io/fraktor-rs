@@ -51,31 +51,30 @@ module ask_watch {
   pure val NAME_ASK = 0
   pure val NAME_WATCH = 1
 
-  type AskState = {
-    mode: int,
-    decider: int,
-    n: int,
-    seq0: int,
-    st0: int,
-    seq1: int,
-    st1: int,
-    nextSeq: int,
-    demand: int,
-    requested: int,
-    emitted: List[int],
-    upstreamDone: bool,
-    phase: int,
-    failCause: int,
-    failName: int,
-    emittedNonSuccess: bool,
-    skipped: int,
-    emittedAtStop: int,
-    terminationQueued: bool,
-    lateRepliesDropped: int,
-    continuing: bool,
-  }
-
-  var s: AskState
+  var mode: int
+  var decider: int
+  var n: int
+  var seq0: int
+  var st0: int
+  var seq1: int
+  var st1: int
+  var nextSeq: int
+  var demand: int
+  var requested: int
+  var emitLen: int
+  var emit0: int
+  var emit1: int
+  var emit2: int
+  var upstreamDone: bool
+  var phase: int
+  var failCause: int
+  var failName: int
+  var emittedNonSuccess: bool
+  var skipped: int
+  var emittedAtStop: int
+  var terminationQueued: bool
+  var lateRepliesDropped: int
+  var continuing: bool
 
   pure def isFailureReply(st: int): bool = st == REPLY_FAILURE or st == REPLY_TIMEOUT
 
@@ -84,139 +83,225 @@ module ask_watch {
     else if (st == REPLY_TIMEOUT) CAUSE_TIMEOUT
     else CAUSE_CLASS_CAST
 
-  // Ordered slots of MapAsync with parallelism 2: slot 0 is the head of the line
-  pure def popHead(st: AskState): AskState =
-    { ...st, n: st.n - 1, seq0: st.seq1, st0: st.st1, seq1: 0, st1: PENDING }
+  // Ops.scala:1457-1486 + Flow.scala:1522-1528: Stop decider fails on head reply failure or wrong type.
+  pure def stopsOnHeadFailure(d: int, headSt: int): bool = d == DECIDER_STOP
 
-  pure def stopStage(st: AskState, phase: int, cause: int, name: int): AskState =
-    { ...st, phase: phase, failCause: cause, failName: name, n: 0, seq0: 0, st0: PENDING, seq1: 0, st1: PENDING,
-      terminationQueued: false, emittedAtStop: st.emitted.length(), continuing: false }
-
-  pure def completeIfDone(st: AskState): AskState =
-    if (st.phase == RUNNING and st.upstreamDone and st.n == 0) stopStage(st, COMPLETED, CAUSE_NONE, NAME_NONE)
-    else st
-
-  // Ops.scala:1457-1486 pushNextIfPossible, plus the reply type check of Flow.scala:1522-1528.
-  // The type check runs in the `map` stage after mapAsync, so a wrong-type reply fails only when it
-  // reaches the head of the line and downstream demand pulls it; an earlier success is emitted first.
-  pure def pushHeadOnce(st: AskState): AskState =
-    if (st.phase != RUNNING or st.demand == 0 or st.n == 0 or st.st0 == PENDING) st
-    else if (st.st0 == REPLY_OK) { ...popHead(st), emitted: st.emitted.append(st.seq0), demand: st.demand - 1 }
-    else if (st.decider == DECIDER_STOP) stopStage(st, FAILED, causeOf(st.st0), NAME_NONE)
-    else { ...popHead(st), skipped: st.skipped + 1 }
-
-  pure def canPushHead(st: AskState): bool =
-    st.phase == RUNNING and st.demand > 0 and st.n > 0 and st.st0 != PENDING
-
-  // One step of the pushNextIfPossible loop. The loop recurses only after a resumed failure is
-  // dropped (a push consumes the single downstream demand), and the recursion stays inside the same
-  // callback: `continuing` blocks every external transition until `pushReady` finishes the loop.
-  pure def pushNext(st: AskState): AskState =
-    val stepped = completeIfDone(pushHeadOnce(st))
-    { ...stepped, continuing: canPushHead(stepped) }
-
-  pure def initial(mode: int, decider: int): AskState = {
-    mode: mode, decider: decider, n: 0, seq0: 0, st0: PENDING, seq1: 0, st1: PENDING, nextSeq: 1, demand: 0, requested: 0, emitted: List(),
-    upstreamDone: false, phase: RUNNING, failCause: CAUSE_NONE, failName: NAME_NONE, emittedNonSuccess: false,
-    skipped: 0, emittedAtStop: 0, terminationQueued: false, lateRepliesDropped: 0, continuing: false,
+  action stopTo(nextPhase: int, cause: int, name: int): bool = all {
+    mode' = mode, decider' = decider,
+    n' = 0, seq0' = 0, st0' = PENDING, seq1' = 0, st1' = PENDING,
+    nextSeq' = nextSeq, demand' = demand, requested' = requested,
+    emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+    upstreamDone' = upstreamDone,
+    phase' = nextPhase, failCause' = cause, failName' = name,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped,
+    emittedAtStop' = emitLen, terminationQueued' = false,
+    lateRepliesDropped' = lateRepliesDropped, continuing' = false,
   }
 
-  action initWith(mode: int, decider: int): bool = s' = initial(mode, decider)
+  // One step of pushNextIfPossible (Ops.scala:1457-1486) plus the reply type check of
+  // Flow.scala:1522-1528 and completion check when upstreamDone and n == 0.
+  action pushNextFrom(
+    curN: int, curSeq0: int, curSt0: int, curSeq1: int, curSt1: int,
+    curDemand: int, curRequested: int
+  ): bool = {
+    val canPush = curDemand > 0 and curN > 0 and curSt0 != PENDING
+    val emitOk = canPush and curSt0 == REPLY_OK
+    val failStop = canPush and curSt0 != REPLY_OK and stopsOnHeadFailure(decider, curSt0)
+    val skipHead = canPush and curSt0 != REPLY_OK and not(stopsOnHeadFailure(decider, curSt0))
+    val popped = emitOk or skipHead
+    val nextN = if (failStop) 0 else if (popped) curN - 1 else curN
+    val nextSeq0 = if (failStop) 0 else if (popped) curSeq1 else curSeq0
+    val nextSt0 = if (failStop) PENDING else if (popped) curSt1 else curSt0
+    val nextSeq1 = if (failStop or popped) 0 else curSeq1
+    val nextSt1 = if (failStop or popped) PENDING else curSt1
+    val nextDemand = if (emitOk) curDemand - 1 else curDemand
+    val nextEmitLen = if (emitOk) emitLen + 1 else emitLen
+    val completed = not(failStop) and upstreamDone and nextN == 0
+    all {
+      mode' = mode, decider' = decider,
+      n' = nextN, seq0' = nextSeq0, st0' = nextSt0, seq1' = nextSeq1, st1' = nextSt1,
+      nextSeq' = nextSeq, demand' = nextDemand, requested' = curRequested,
+      emitLen' = nextEmitLen,
+      emit0' = if (emitOk and emitLen == 0) curSeq0 else emit0,
+      emit1' = if (emitOk and emitLen == 1) curSeq0 else emit1,
+      emit2' = if (emitOk and emitLen == 2) curSeq0 else emit2,
+      upstreamDone' = upstreamDone,
+      phase' = if (failStop) FAILED else if (completed) COMPLETED else RUNNING,
+      failCause' = if (failStop) causeOf(curSt0) else failCause,
+      failName' = if (failStop or completed) NAME_NONE else failName,
+      emittedNonSuccess' = emittedNonSuccess,
+      skipped' = if (skipHead) skipped + 1 else skipped,
+      emittedAtStop' = if (failStop or completed) nextEmitLen else emittedAtStop,
+      terminationQueued' = if (failStop or completed) false else terminationQueued,
+      lateRepliesDropped' = lateRepliesDropped,
+      continuing' = (not(failStop) and not(completed) and nextDemand > 0 and nextN > 0 and nextSt0 != PENDING),
+    }
+  }
+
+  action initWith(initMode: int, initDecider: int): bool = all {
+    mode' = initMode, decider' = initDecider,
+    n' = 0, seq0' = 0, st0' = PENDING, seq1' = 0, st1' = PENDING,
+    nextSeq' = 1, demand' = 0, requested' = 0,
+    emitLen' = 0, emit0' = 0, emit1' = 0, emit2' = 0,
+    upstreamDone' = false, phase' = RUNNING, failCause' = CAUSE_NONE, failName' = NAME_NONE,
+    emittedNonSuccess' = false, skipped' = 0, emittedAtStop' = 0,
+    terminationQueued' = false, lateRepliesDropped' = 0, continuing' = false,
+  }
 
   action init: bool = {
-    nondet mode = Set(MODE_ASK, MODE_WATCH).oneOf()
-    nondet decider = Set(DECIDER_STOP, DECIDER_RESUME).oneOf()
-    initWith(mode, decider)
+    nondet initMode = Set(MODE_ASK, MODE_WATCH).oneOf()
+    nondet initDecider = Set(DECIDER_STOP, DECIDER_RESUME).oneOf()
+    initWith(initMode, initDecider)
   }
 
   // Ask: MapAsync pulls while fewer than `parallelism` slots are used (Ops.scala:1488-1492).
-  // Watch: onPull → pull, onPush → push (Ops.scala:1626-1630).
+  // Watch: onPull -> pull, onPush -> push (Ops.scala:1626-1630).
   action upstreamPush: bool = all {
-    s.phase == RUNNING,
-    not(s.continuing),
-    not(s.upstreamDone),
-    s.nextSeq <= MAX_ELEM,
-    if (s.mode == MODE_ASK) all {
-      s.n < PAR,
-      s' = if (s.n == 0) { ...s, n: 1, seq0: s.nextSeq, st0: PENDING, nextSeq: s.nextSeq + 1 }
-           else { ...s, n: 2, seq1: s.nextSeq, st1: PENDING, nextSeq: s.nextSeq + 1 },
+    phase == RUNNING,
+    not(continuing),
+    not(upstreamDone),
+    nextSeq <= MAX_ELEM,
+    if (mode == MODE_ASK) all {
+      n < PAR,
+      mode' = mode, decider' = decider,
+      n' = n + 1,
+      seq0' = if (n == 0) nextSeq else seq0,
+      st0' = if (n == 0) PENDING else st0,
+      seq1' = if (n == 0) seq1 else nextSeq,
+      st1' = if (n == 0) st1 else PENDING,
+      nextSeq' = nextSeq + 1, demand' = demand, requested' = requested,
+      emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+      upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+      emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+      terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+      continuing' = continuing,
     } else all {
-      s.demand > 0,
-      s' = { ...s, emitted: s.emitted.append(s.nextSeq), demand: s.demand - 1, nextSeq: s.nextSeq + 1 },
+      demand > 0,
+      mode' = mode, decider' = decider,
+      n' = n, seq0' = seq0, st0' = st0, seq1' = seq1, st1' = st1,
+      nextSeq' = nextSeq + 1, demand' = demand - 1, requested' = requested,
+      emitLen' = emitLen + 1,
+      emit0' = if (emitLen == 0) nextSeq else emit0,
+      emit1' = if (emitLen == 1) nextSeq else emit1,
+      emit2' = if (emitLen == 2) nextSeq else emit2,
+      upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+      emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+      terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+      continuing' = continuing,
     },
   }
 
   // Ops.scala:1399-1407 — reply callback; Stop decider fails fast on a failed future
   action reply(i: int, kind: int): bool = all {
-    s.phase == RUNNING,
-    not(s.continuing),
-    s.mode == MODE_ASK,
-    i < s.n,
-    (if (i == 0) s.st0 else s.st1) == PENDING,
-    val updated = if (i == 0) { ...s, st0: kind } else { ...s, st1: kind }
-    s' = if (isFailureReply(kind) and s.decider == DECIDER_STOP) stopStage(updated, FAILED, causeOf(kind), NAME_NONE)
-         else pushNext(updated),
+    phase == RUNNING,
+    not(continuing),
+    mode == MODE_ASK,
+    i < n,
+    (if (i == 0) st0 else st1) == PENDING,
+    if (isFailureReply(kind) and decider == DECIDER_STOP)
+      stopTo(FAILED, causeOf(kind), NAME_NONE)
+    else
+      pushNextFrom(n, seq0, if (i == 0) kind else st0, seq1, if (i == 0) st1 else kind, demand, requested),
   }
 
   // Ops.scala:1475-1482 — the loop of pushNextIfPossible continues after a resumed failure
   action pushReady: bool = all {
-    s.continuing,
-    s' = pushNext(s),
+    continuing,
+    pushNextFrom(n, seq0, st0, seq1, st1, demand, requested),
   }
 
   // Downstream pulls once and waits for the push (isAvailable(out) is a single flag)
   action requestDemand: bool = all {
-    s.phase == RUNNING,
-    not(s.continuing),
-    s.demand == 0,
-    s.requested < MAX_REQUESTED,
-    s' = pushNext({ ...s, demand: s.demand + 1, requested: s.requested + 1 }),
+    phase == RUNNING,
+    not(continuing),
+    demand == 0,
+    requested < MAX_REQUESTED,
+    pushNextFrom(n, seq0, st0, seq1, st1, demand + 1, requested + 1),
   }
 
   // Ops.scala:1455 — complete once every slot has been emitted or dropped. For ask, the Watch stage
   // in front of mapAsync completes on upstream finish and stops its stage actor (Flow.scala:1518-1523),
   // so a queued Terminated is dropped and no later termination fails the stream.
   action upstreamFinish: bool = all {
-    s.phase == RUNNING,
-    not(s.continuing),
-    not(s.upstreamDone),
-    s' = completeIfDone({ ...s, upstreamDone: true, terminationQueued: false }),
+    phase == RUNNING,
+    not(continuing),
+    not(upstreamDone),
+    val completed = n == 0
+    all {
+      mode' = mode, decider' = decider,
+      n' = if (completed) 0 else n,
+      seq0' = if (completed) 0 else seq0, st0' = if (completed) PENDING else st0,
+      seq1' = if (completed) 0 else seq1, st1' = if (completed) PENDING else st1,
+      nextSeq' = nextSeq, demand' = demand, requested' = requested,
+      emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+      upstreamDone' = true,
+      phase' = if (completed) COMPLETED else RUNNING,
+      failCause' = if (completed) CAUSE_NONE else failCause,
+      failName' = if (completed) NAME_NONE else failName,
+      emittedNonSuccess' = emittedNonSuccess, skipped' = skipped,
+      emittedAtStop' = if (completed) emitLen else emittedAtStop,
+      terminationQueued' = false,
+      lateRepliesDropped' = lateRepliesDropped,
+      continuing' = if (completed) false else continuing,
+    },
   }
 
   // DeathWatch delivers Terminated through the stage actor queue (deferred)
   action targetTerminates: bool = all {
-    s.phase == RUNNING,
-    not(s.upstreamDone),
-    not(s.terminationQueued),
-    s' = { ...s, terminationQueued: true },
+    phase == RUNNING,
+    not(upstreamDone),
+    not(terminationQueued),
+    mode' = mode, decider' = decider,
+    n' = n, seq0' = seq0, st0' = st0, seq1' = seq1, st1' = st1,
+    nextSeq' = nextSeq, demand' = demand, requested' = requested,
+    emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = true, lateRepliesDropped' = lateRepliesDropped, continuing' = continuing,
   }
 
   // Ops.scala:1619-1620 and Flow.scala:1530-1534 — the ask operator renames the stage to "ask()"
   action handleTermination: bool = all {
-    s.phase == RUNNING,
-    not(s.continuing),
-    s.terminationQueued,
-    s' = stopStage(s, FAILED, CAUSE_WATCHED_TERMINATED, s.mode),
+    phase == RUNNING,
+    not(continuing),
+    terminationQueued,
+    stopTo(FAILED, CAUSE_WATCHED_TERMINATED, mode),
   }
 
   action cancelDownstream: bool = all {
-    s.phase == RUNNING,
-    not(s.continuing),
-    s' = stopStage(s, CANCELLED, CAUSE_NONE, NAME_NONE),
+    phase == RUNNING,
+    not(continuing),
+    stopTo(CANCELLED, CAUSE_NONE, NAME_NONE),
   }
 
   // (2) a reply for a dropped slot arrives after the stage stopped
   action lateReply: bool = all {
-    s.phase != RUNNING,
-    s.lateRepliesDropped < MAX_LATE,
-    s' = { ...s, lateRepliesDropped: s.lateRepliesDropped + 1 },
+    phase != RUNNING,
+    lateRepliesDropped < MAX_LATE,
+    mode' = mode, decider' = decider,
+    n' = n, seq0' = seq0, st0' = st0, seq1' = seq1, st1' = st1,
+    nextSeq' = nextSeq, demand' = demand, requested' = requested,
+    emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped + 1,
+    continuing' = continuing,
   }
 
-  action idle: bool = s' = s
+  action idle: bool = all {
+    mode' = mode, decider' = decider,
+    n' = n, seq0' = seq0, st0' = st0, seq1' = seq1, st1' = st1,
+    nextSeq' = nextSeq, demand' = demand, requested' = requested,
+    emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+    continuing' = continuing,
+  }
 
   action step: bool = any {
     upstreamPush,
-    { nondet i = 0.to(PAR - 1).oneOf()
+    { nondet i = Set(0, 1).oneOf()
       nondet kind = Set(REPLY_OK, REPLY_FAILURE, REPLY_TIMEOUT, REPLY_WRONG_TYPE).oneOf()
       reply(i, kind) },
     requestDemand,
@@ -230,20 +315,20 @@ module ask_watch {
   }
 
   // --- Invariants ---
-  val inFlightWithinParallelism = s.n <= PAR
-  val emittedInUpstreamOrder = s.emitted.indices().forall(i => i == 0 or s.emitted[i - 1] < s.emitted[i])
+  val lastEmitted = if (emitLen == 1) emit0 else if (emitLen == 2) emit1 else emit2
+  val inFlightWithinParallelism = n <= PAR
+  val emittedInUpstreamOrder = (emitLen < 2 or emit0 < emit1) and (emitLen < 3 or emit1 < emit2)
   val noEmissionOvertakesPendingSlot =
-    s.emitted.length() == 0 or
-      ((s.n < 1 or s.seq0 > s.emitted[s.emitted.length() - 1]) and (s.n < 2 or s.seq1 > s.emitted[s.emitted.length() - 1]))
+    emitLen == 0 or ((n < 1 or seq0 > lastEmitted) and (n < 2 or seq1 > lastEmitted))
   // set when an element leaves the stage from a slot whose reply was not a success
-  val emittedOnlySuccessfulReplies = not(s.emittedNonSuccess)
-  val stopDeciderNeverSkips = s.decider == DECIDER_STOP implies s.skipped == 0
-  val terminationFailureNamesOperator = s.failCause == CAUSE_WATCHED_TERMINATED implies s.failName == s.mode
-  val emittedWithinDemand = s.emitted.length() <= s.requested
-  val noEmissionAfterStop = s.phase != RUNNING implies s.emitted.length() == s.emittedAtStop
+  val emittedOnlySuccessfulReplies = not(emittedNonSuccess)
+  val stopDeciderNeverSkips = decider == DECIDER_STOP implies skipped == 0
+  val terminationFailureNamesOperator = failCause == CAUSE_WATCHED_TERMINATED implies failName == mode
+  val emittedWithinDemand = emitLen <= requested
+  val noEmissionAfterStop = phase != RUNNING implies emitLen == emittedAtStop
   val watchTerminationOnlyBeforeUpstreamFinish =
-    (s.terminationQueued or s.failCause == CAUSE_WATCHED_TERMINATED) implies not(s.upstreamDone)
-  val stopDropsInFlightSlots = s.phase != RUNNING implies (s.n == 0 and not(s.terminationQueued))
+    (terminationQueued or failCause == CAUSE_WATCHED_TERMINATED) implies not(upstreamDone)
+  val stopDropsInFlightSlots = phase != RUNNING implies (n == 0 and not(terminationQueued))
 
   val invariant = and {
     inFlightWithinParallelism,
@@ -261,60 +346,113 @@ module ask_watch {
   // --- Negative-control bug actions ---
   // (3) a reply callback pushes its own element while an earlier slot is still pending
   action bugEmitCompletedReplyOutOfOrder: bool = all {
-    s.phase == RUNNING,
-    s.n == 2,
-    s.st0 == PENDING,
-    s' = { ...s, emitted: s.emitted.append(s.seq1), n: 1, seq1: 0, st1: PENDING, requested: s.requested + 1 },
+    phase == RUNNING,
+    n == 2,
+    st0 == PENDING,
+    mode' = mode, decider' = decider,
+    n' = 1, seq0' = seq0, st0' = st0, seq1' = 0, st1' = PENDING,
+    nextSeq' = nextSeq, demand' = demand, requested' = requested + 1,
+    emitLen' = emitLen + 1,
+    emit0' = if (emitLen == 0) seq1 else emit0,
+    emit1' = if (emitLen == 1) seq1 else emit1,
+    emit2' = if (emitLen == 2) seq1 else emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+    continuing' = continuing,
   }
 
   action bugKeepWatchNameInAsk: bool = all {
-    s.phase == RUNNING,
-    s.mode == MODE_ASK,
-    s.terminationQueued,
-    s' = stopStage(s, FAILED, CAUSE_WATCHED_TERMINATED, NAME_WATCH),
+    phase == RUNNING,
+    mode == MODE_ASK,
+    terminationQueued,
+    stopTo(FAILED, CAUSE_WATCHED_TERMINATED, NAME_WATCH),
   }
 
   action bugResumeUnderStopDecider: bool = all {
-    s.phase == RUNNING,
-    s.decider == DECIDER_STOP,
-    s.n > 0,
-    s' = { ...popHead(s), skipped: s.skipped + 1 },
+    phase == RUNNING,
+    decider == DECIDER_STOP,
+    n > 0,
+    mode' = mode, decider' = decider,
+    n' = n - 1, seq0' = seq1, st0' = st1, seq1' = 0, st1' = PENDING,
+    nextSeq' = nextSeq, demand' = demand, requested' = requested,
+    emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped + 1, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+    continuing' = continuing,
   }
 
   action bugExceedParallelism: bool = all {
-    s.phase == RUNNING,
-    s.mode == MODE_ASK,
-    s.n == PAR,
-    s' = { ...s, n: PAR + 1, nextSeq: s.nextSeq + 1 },
+    phase == RUNNING,
+    mode == MODE_ASK,
+    n == PAR,
+    mode' = mode, decider' = decider,
+    n' = PAR + 1, seq0' = seq0, st0' = st0, seq1' = seq1, st1' = st1,
+    nextSeq' = nextSeq + 1, demand' = demand, requested' = requested,
+    emitLen' = emitLen, emit0' = emit0, emit1' = emit1, emit2' = emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+    continuing' = continuing,
   }
 
   // (2) a late reply for a dropped slot is still emitted
   action bugEmitLateReplyAfterCancel: bool = all {
-    s.phase == CANCELLED,
-    s' = { ...s, emitted: s.emitted.append(s.nextSeq), requested: s.requested + 1, nextSeq: s.nextSeq + 1 },
+    phase == CANCELLED,
+    mode' = mode, decider' = decider,
+    n' = n, seq0' = seq0, st0' = st0, seq1' = seq1, st1' = st1,
+    nextSeq' = nextSeq + 1, demand' = demand, requested' = requested + 1,
+    emitLen' = emitLen + 1,
+    emit0' = if (emitLen == 0) nextSeq else emit0,
+    emit1' = if (emitLen == 1) nextSeq else emit1,
+    emit2' = if (emitLen == 2) nextSeq else emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+    continuing' = continuing,
   }
 
   action bugEmitFailedReply: bool = all {
-    s.phase == RUNNING,
-    s.n > 0,
-    s' = { ...popHead(s), emitted: s.emitted.append(s.seq0), emittedNonSuccess: s.st0 != REPLY_OK,
-           requested: s.requested + 1 },
+    phase == RUNNING,
+    n > 0,
+    mode' = mode, decider' = decider,
+    n' = n - 1, seq0' = seq1, st0' = st1, seq1' = 0, st1' = PENDING,
+    nextSeq' = nextSeq, demand' = demand, requested' = requested + 1,
+    emitLen' = emitLen + 1,
+    emit0' = if (emitLen == 0) seq0 else emit0,
+    emit1' = if (emitLen == 1) seq0 else emit1,
+    emit2' = if (emitLen == 2) seq0 else emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = (st0 != REPLY_OK), skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+    continuing' = continuing,
   }
 
   // Watch pushes an element without downstream demand
   action bugWatchPushesWithoutDemand: bool = all {
-    s.phase == RUNNING,
-    s.mode == MODE_WATCH,
-    s.demand == 0,
-    s.nextSeq <= MAX_ELEM,
-    s' = { ...s, emitted: s.emitted.append(s.nextSeq), nextSeq: s.nextSeq + 1 },
+    phase == RUNNING,
+    mode == MODE_WATCH,
+    demand == 0,
+    nextSeq <= MAX_ELEM,
+    mode' = mode, decider' = decider,
+    n' = n, seq0' = seq0, st0' = st0, seq1' = seq1, st1' = st1,
+    nextSeq' = nextSeq + 1, demand' = demand, requested' = requested,
+    emitLen' = emitLen + 1,
+    emit0' = if (emitLen == 0) nextSeq else emit0,
+    emit1' = if (emitLen == 1) nextSeq else emit1,
+    emit2' = if (emitLen == 2) nextSeq else emit2,
+    upstreamDone' = upstreamDone, phase' = phase, failCause' = failCause, failName' = failName,
+    emittedNonSuccess' = emittedNonSuccess, skipped' = skipped, emittedAtStop' = emittedAtStop,
+    terminationQueued' = terminationQueued, lateRepliesDropped' = lateRepliesDropped,
+    continuing' = continuing,
   }
 
   // Watch keeps watching after upstream finish and fails the stream with pending replies
   action bugTerminationAfterUpstreamFinish: bool = all {
-    s.phase == RUNNING,
-    s.upstreamDone,
-    s' = stopStage(s, FAILED, CAUSE_WATCHED_TERMINATED, s.mode),
+    phase == RUNNING,
+    upstreamDone,
+    stopTo(FAILED, CAUSE_WATCHED_TERMINATED, mode),
   }
 
   action mutantStep: bool = any { step, bugExceedParallelism }
@@ -325,35 +463,35 @@ module ask_watch {
       .then(upstreamPush).then(upstreamPush)
       .then(reply(1, REPLY_OK))
       .then(requestDemand)
-      .expect(and { invariant, s.emitted == [] })
+      .expect(and { invariant, emitLen == 0 })
       .then(reply(0, REPLY_OK))
-      .expect(and { invariant, s.emitted == [1] })
+      .expect(and { invariant, emitLen == 1, emit0 == 1 })
       .then(requestDemand)
-      .expect(and { invariant, s.emitted == [1, 2] })
+      .expect(and { invariant, emitLen == 2, emit0 == 1, emit1 == 2 })
       .then(upstreamPush)
       .then(upstreamFinish)
       .then(reply(0, REPLY_OK))
       .then(requestDemand)
-      .expect(and { invariant, s.emitted == [1, 2, 3], s.phase == COMPLETED })
+      .expect(and { invariant, emitLen == 3, emit0 == 1, emit1 == 2, emit2 == 3, phase == COMPLETED })
 
   run askFailureFailsFastUnderStopTest =
     initWith(MODE_ASK, DECIDER_STOP)
       .then(upstreamPush).then(upstreamPush)
       .then(reply(1, REPLY_FAILURE))
-      .expect(and { invariant, s.phase == FAILED, s.failCause == CAUSE_REPLY_FAILURE, s.n == 0 })
+      .expect(and { invariant, phase == FAILED, failCause == CAUSE_REPLY_FAILURE, n == 0 })
 
   run askTimeoutFailsStageTest =
     initWith(MODE_ASK, DECIDER_STOP)
       .then(upstreamPush)
       .then(reply(0, REPLY_TIMEOUT))
-      .expect(and { invariant, s.phase == FAILED, s.failCause == CAUSE_TIMEOUT })
+      .expect(and { invariant, phase == FAILED, failCause == CAUSE_TIMEOUT })
 
   run wrongReplyTypeFailsUnderStopTest =
     initWith(MODE_ASK, DECIDER_STOP)
       .then(upstreamPush)
       .then(requestDemand)
       .then(reply(0, REPLY_WRONG_TYPE))
-      .expect(and { invariant, s.phase == FAILED, s.failCause == CAUSE_CLASS_CAST })
+      .expect(and { invariant, phase == FAILED, failCause == CAUSE_CLASS_CAST })
 
   run resumeSkipsFailedReplyKeepsOrderTest =
     initWith(MODE_ASK, DECIDER_RESUME)
@@ -361,35 +499,35 @@ module ask_watch {
       .then(upstreamPush).then(upstreamPush)
       .then(reply(1, REPLY_OK))
       .then(reply(0, REPLY_FAILURE))
-      .expect(and { invariant, s.continuing, s.skipped == 1, s.emitted == [] })
+      .expect(and { invariant, continuing, skipped == 1, emitLen == 0 })
       .then(pushReady)
-      .expect(and { invariant, not(s.continuing), s.emitted == [2], s.skipped == 1 })
+      .expect(and { invariant, not(continuing), emitLen == 1, emit0 == 2, skipped == 1 })
       .then(upstreamPush)
       .then(upstreamFinish)
       .then(reply(0, REPLY_OK))
       .then(requestDemand)
-      .expect(and { invariant, s.emitted == [2, 3], s.phase == COMPLETED })
+      .expect(and { invariant, emitLen == 2, emit0 == 2, emit1 == 3, phase == COMPLETED })
 
   run wrongReplyTypeFailsOnlyAtHeadWithDemandTest =
     initWith(MODE_ASK, DECIDER_STOP)
       .then(upstreamPush).then(upstreamPush)
       .then(reply(1, REPLY_WRONG_TYPE))
       .then(requestDemand)
-      .expect(and { invariant, s.phase == RUNNING, s.emitted == [] })
+      .expect(and { invariant, phase == RUNNING, emitLen == 0 })
       .then(reply(0, REPLY_OK))
-      .expect(and { invariant, s.phase == RUNNING, s.emitted == [1] })
+      .expect(and { invariant, phase == RUNNING, emitLen == 1, emit0 == 1 })
       .then(requestDemand)
-      .expect(and { invariant, s.phase == FAILED, s.failCause == CAUSE_CLASS_CAST, s.emitted == [1] })
+      .expect(and { invariant, phase == FAILED, failCause == CAUSE_CLASS_CAST, emitLen == 1, emit0 == 1 })
 
   run askUpstreamFinishStopsWatchTest =
     initWith(MODE_ASK, DECIDER_STOP)
       .then(upstreamPush)
       .then(targetTerminates)
       .then(upstreamFinish)
-      .expect(and { invariant, s.phase == RUNNING, not(s.terminationQueued) })
+      .expect(and { invariant, phase == RUNNING, not(terminationQueued) })
       .then(reply(0, REPLY_OK))
       .then(requestDemand)
-      .expect(and { invariant, s.phase == COMPLETED, s.emitted == [1] })
+      .expect(and { invariant, phase == COMPLETED, emitLen == 1, emit0 == 1 })
 
   run askTargetTerminationNamesAskStageTest =
     initWith(MODE_ASK, DECIDER_RESUME)
@@ -397,36 +535,37 @@ module ask_watch {
       .then(targetTerminates)
       .then(handleTermination)
       .then(lateReply)
-      .expect(and { invariant, s.phase == FAILED, s.failCause == CAUSE_WATCHED_TERMINATED, s.failName == NAME_ASK,
-                    s.lateRepliesDropped == 1 })
+      .expect(and { invariant, phase == FAILED, failCause == CAUSE_WATCHED_TERMINATED, failName == NAME_ASK,
+                    lateRepliesDropped == 1 })
 
   run askCancelDropsInFlightTest =
     initWith(MODE_ASK, DECIDER_STOP)
       .then(upstreamPush).then(upstreamPush)
       .then(cancelDownstream)
       .then(lateReply)
-      .expect(and { invariant, s.phase == CANCELLED, s.n == 0, s.emitted == [] })
+      .expect(and { invariant, phase == CANCELLED, n == 0, emitLen == 0 })
 
   run watchPassesThroughUntilTerminationTest =
     initWith(MODE_WATCH, DECIDER_STOP)
       .then(requestDemand).then(upstreamPush)
       .then(requestDemand).then(upstreamPush)
-      .expect(and { invariant, s.emitted == [1, 2] })
+      .expect(and { invariant, emitLen == 2, emit0 == 1, emit1 == 2 })
       .then(targetTerminates)
       .then(requestDemand)
       .then(upstreamPush)
       .then(handleTermination)
-      .expect(and { invariant, s.emitted == [1, 2, 3], s.failCause == CAUSE_WATCHED_TERMINATED, s.failName == NAME_WATCH })
+      .expect(and { invariant, emitLen == 3, emit0 == 1, emit1 == 2, emit2 == 3,
+                    failCause == CAUSE_WATCHED_TERMINATED, failName == NAME_WATCH })
 
   run watchCompletesAndCancelsTest =
     initWith(MODE_WATCH, DECIDER_STOP)
       .then(requestDemand)
       .then(upstreamPush)
       .then(upstreamFinish)
-      .expect(and { invariant, s.phase == COMPLETED, s.emitted == [1] })
+      .expect(and { invariant, phase == COMPLETED, emitLen == 1, emit0 == 1 })
       .then(initWith(MODE_WATCH, DECIDER_STOP))
       .then(cancelDownstream)
-      .expect(and { invariant, s.phase == CANCELLED })
+      .expect(and { invariant, phase == CANCELLED })
 
   // --- Negative-control runs ---
   run bugEmitCompletedReplyOutOfOrderTest =

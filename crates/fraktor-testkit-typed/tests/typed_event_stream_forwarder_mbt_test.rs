@@ -70,42 +70,21 @@ impl From<Derived> for Got {
 }
 
 #[derive(Deserialize)]
-struct ItfBigInt {
-  #[serde(rename = "#bigint")]
-  value: String,
-}
-
-impl ItfBigInt {
-  fn as_i64(&self) -> i64 {
-    self.value.parse().expect("valid ITF bigint")
-  }
-}
-
-#[derive(Deserialize)]
-struct ItfMap<V> {
-  #[serde(rename = "#map")]
-  entries: Vec<(ItfBigInt, V)>,
-}
-
-#[derive(Deserialize)]
 struct Frame {
   action: String,
-  mailbox: ItfMap<Vec<serde_json::Value>>,
-  received: ItfMap<Vec<ItfBigInt>>,
+  mb0: Vec<i64>,
+  mb1: Vec<i64>,
+  recv0: Vec<i64>,
+  recv1: Vec<i64>,
 }
 
 impl Frame {
   fn mailbox_drained(&self) -> bool {
-    self.mailbox.entries.iter().all(|(_, queue)| queue.is_empty())
+    self.mb0.is_empty() && self.mb1.is_empty()
   }
 
   fn received_by_subscriber(&self) -> [Vec<i64>; 2] {
-    let mut out = [Vec::new(), Vec::new()];
-    for (subscriber, events) in &self.received.entries {
-      let index = usize::try_from(subscriber.as_i64()).expect("valid subscriber index");
-      out[index] = events.iter().map(ItfBigInt::as_i64).collect();
-    }
-    out
+    [self.recv0.clone(), self.recv1.clone()]
   }
 }
 
