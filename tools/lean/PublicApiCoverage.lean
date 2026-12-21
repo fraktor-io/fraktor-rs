@@ -12,43 +12,19 @@ theorem validate_exclusion_profile_baseline_gap_iff
     (has_reason has_keys : Bool) (priority : U8) :
     validate_exclusion_profile .BaselineGap has_reason has_keys priority = ok true ↔
       has_reason = true ∧ has_keys = true ∧ 1 ≤ priority.val ∧ priority.val ≤ 3 := by
-  unfold validate_exclusion_profile
   cases has_reason
-  · constructor
-    · intro h
-      simp at h
-    · rintro ⟨h, _⟩
-      cases h
+  · simp [validate_exclusion_profile]
   · cases has_keys
-    · constructor
-      · intro h
-        simp at h
-      · rintro ⟨_, h, _⟩
-        cases h
-    · dsimp only
+    · simp [validate_exclusion_profile]
+    · unfold validate_exclusion_profile
       by_cases hge : 1#u8 <= priority
+      · by_cases hle : priority <= 3#u8
+        · simp only [hge, hle, ↓reduceIte]
+          exact ⟨fun _ => ⟨trivial, trivial, by scalar_tac, by scalar_tac⟩, fun _ => trivial⟩
+        · simp only [hge, hle, ↓reduceIte]
+          exact ⟨fun h => by simp at h, fun h => by exfalso; have := h.2.2.2; scalar_tac⟩
       · simp only [hge, ↓reduceIte]
-        by_cases hle : priority <= 3#u8
-        · simp only [hle, ↓reduceIte]
-          constructor
-          · intro _
-            exact ⟨rfl, rfl, by scalar_tac, by scalar_tac⟩
-          · intro _
-            rfl
-        · simp only [hle, ↓reduceIte]
-          constructor
-          · intro h
-            simp at h
-          · rintro ⟨_, _, _, hle'⟩
-            exfalso
-            scalar_tac
-      · simp only [hge, ↓reduceIte]
-        constructor
-        · intro h
-          simp at h
-        · rintro ⟨_, _, hge', _⟩
-          exfalso
-          scalar_tac
+        exact ⟨fun h => by simp at h, fun h => by exfalso; have := h.2.2.1; scalar_tac⟩
 
 /-- Non-baseline exclusion profiles succeed iff both reason and keys are valid. -/
 theorem validate_exclusion_profile_non_baseline
@@ -70,92 +46,37 @@ theorem validate_evidence_profile_iff
   by_cases hge : axis_count >= 1#u32
   · simp only [hge, ↓reduceIte]
     cases has_scope
-    · constructor
-      · intro h
-        simp at h
-      · rintro ⟨_, h, _⟩
-        cases h
+    · simp
     · cases has_keys
-      · constructor
-        · intro h
-          simp at h
-        · rintro ⟨_, _, h, _⟩
-          cases h
+      · simp
       · cases all_non_empty
-        · constructor
-          · intro h
-            simp at h
-          · rintro ⟨_, _, _, h, _⟩
-            cases h
+        · simp
         · cases has_dups
-          · constructor
-            · intro _
-              exact ⟨by scalar_tac, rfl, rfl, rfl, rfl⟩
-            · intro _
-              rfl
-          · constructor
-            · intro h
-              simp at h
-            · rintro ⟨_, _, _, _, h⟩
-              cases h
+          · exact ⟨fun _ => ⟨by scalar_tac, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+          · simp
   · simp only [hge, ↓reduceIte]
-    constructor
-    · intro h
-      simp at h
-    · rintro ⟨hge', _⟩
-      exfalso
-      scalar_tac
+    exact ⟨fun h => by simp at h, fun h => by exfalso; have := h.1; scalar_tac⟩
 
 /-- `baseline-gap` is accepted for an API iff the API is present in the pinned initial snapshot. -/
 theorem validate_exclusion_for_api_baseline_gap (ctx : ExclusionContext) :
     validate_exclusion_for_api .BaselineGap ctx = ok none ↔ ctx.in_legacy_baseline = true := by
   cases ctx with
   | mk in_base is_ns is_tk =>
-    cases in_base
-    · constructor
-      · intro h
-        simp [validate_exclusion_for_api] at h
-      · intro h
-        cases h
-    · constructor
-      · intro _
-        rfl
-      · intro _
-        rfl
+    cases in_base <;> simp [validate_exclusion_for_api]
 
 /-- `reexport-facade` is accepted for an API iff it is a namespace or re-export declaration. -/
 theorem validate_exclusion_for_api_reexport_facade (ctx : ExclusionContext) :
     validate_exclusion_for_api .ReexportFacade ctx = ok none ↔ ctx.is_namespace_or_reexport = true := by
   cases ctx with
   | mk in_base is_ns is_tk =>
-    cases is_ns
-    · constructor
-      · intro h
-        simp [validate_exclusion_for_api] at h
-      · intro h
-        cases h
-    · constructor
-      · intro _
-        rfl
-      · intro _
-        rfl
+    cases is_ns <;> simp [validate_exclusion_for_api]
 
 /-- `test-harness` is accepted for an API iff it belongs to a testkit crate. -/
 theorem validate_exclusion_for_api_test_harness (ctx : ExclusionContext) :
     validate_exclusion_for_api .TestHarness ctx = ok none ↔ ctx.is_testkit_api = true := by
   cases ctx with
   | mk in_base is_ns is_tk =>
-    cases is_tk
-    · constructor
-      · intro h
-        simp [validate_exclusion_for_api] at h
-      · intro h
-        cases h
-    · constructor
-      · intro _
-        rfl
-      · intro _
-        rfl
+    cases is_tk <;> simp [validate_exclusion_for_api]
 
 /-- `pure-dto-accessor` and `pending-issue` exclusions apply unconditionally once profile-valid. -/
 theorem validate_exclusion_for_api_unconditional (ctx : ExclusionContext) :
@@ -169,11 +90,7 @@ theorem classify_entry_unregistered_iff (fact : EntryFact) :
       fact.in_inventory = true ∧ fact.in_ledger = false := by
   cases fact with
   | mk inv led prof excl val =>
-    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;>
-      first
-      | exact ⟨(fun _ => ⟨rfl, rfl⟩), (fun _ => rfl)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2)⟩
+    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;> simp [classify_entry]
 
 /-- Entry classification emits `StaleApi` iff the API is absent from inventory and present in ledger. -/
 theorem classify_entry_stale_iff (fact : EntryFact) :
@@ -181,11 +98,7 @@ theorem classify_entry_stale_iff (fact : EntryFact) :
       fact.in_inventory = false ∧ fact.in_ledger = true := by
   cases fact with
   | mk inv led prof excl val =>
-    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;>
-      first
-      | exact ⟨(fun _ => ⟨rfl, rfl⟩), (fun _ => rfl)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2)⟩
+    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;> simp [classify_entry]
 
 /-- Entry classification emits `Verified` iff present in both with a known non-excluded profile. -/
 theorem classify_entry_verified_iff (fact : EntryFact) :
@@ -194,13 +107,7 @@ theorem classify_entry_verified_iff (fact : EntryFact) :
       fact.profile_known = true ∧ fact.is_excluded = false := by
   cases fact with
   | mk inv led prof excl val =>
-    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;>
-      first
-      | exact ⟨(fun _ => ⟨rfl, rfl, rfl, rfl⟩), (fun _ => rfl)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.2)⟩
+    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;> simp [classify_entry]
 
 /-- Entry classification emits `Excluded` iff present in both with a known valid exclusion. -/
 theorem classify_entry_excluded_iff (fact : EntryFact) :
@@ -209,14 +116,7 @@ theorem classify_entry_excluded_iff (fact : EntryFact) :
       fact.profile_known = true ∧ fact.is_excluded = true ∧ fact.exclusion_valid = true := by
   cases fact with
   | mk inv led prof excl val =>
-    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;>
-      first
-      | exact ⟨(fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩), (fun _ => rfl)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.2.2)⟩
+    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;> simp [classify_entry]
 
 /-- Entry classification emits `InvalidExclusion` iff present in both with an invalid exclusion. -/
 theorem classify_entry_invalid_exclusion_iff (fact : EntryFact) :
@@ -225,14 +125,7 @@ theorem classify_entry_invalid_exclusion_iff (fact : EntryFact) :
       fact.profile_known = true ∧ fact.is_excluded = true ∧ fact.exclusion_valid = false := by
   cases fact with
   | mk inv led prof excl val =>
-    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;>
-      first
-      | exact ⟨(fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩), (fun _ => rfl)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2.2.2)⟩
+    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;> simp [classify_entry]
 
 /-- Entry classification emits `UnknownProfile` iff present in both and profile is missing. -/
 theorem classify_entry_unknown_profile_iff (fact : EntryFact) :
@@ -240,12 +133,7 @@ theorem classify_entry_unknown_profile_iff (fact : EntryFact) :
       fact.in_inventory = true ∧ fact.in_ledger = true ∧ fact.profile_known = false := by
   cases fact with
   | mk inv led prof excl val =>
-    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;>
-      first
-      | exact ⟨(fun _ => ⟨rfl, rfl, rfl⟩), (fun _ => rfl)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.1)⟩
-      | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2)⟩
+    cases inv <;> cases led <;> cases prof <;> cases excl <;> cases val <;> simp [classify_entry]
 
 /-- Deduplication planner enqueues unseen replay paths and reuses scheduled ones. -/
 theorem plan_replay_registration_deduplicates :
@@ -280,49 +168,21 @@ theorem batched_matches_per_ref_verdict
   · rfl
   · cases positive_passed
     · rfl
-    · dsimp only [batched_ref_verdict, per_ref_verdict]
-      by_cases h : failed_controls = 0#u32
-      · simp only [h, ↓reduceIte]
-        rfl
-      · simp only [h, ↓reduceIte]
-        rfl
+    · unfold batched_ref_verdict per_ref_verdict combine_outcomes
+      by_cases h : failed_controls = 0#u32 <;> simp [h]
 
 /-- Batched MBT reference passes iff schema is valid and both positive and control replays pass. -/
 theorem batched_ref_verdict_passed_iff
     (schema_valid : Bool) (pos ctrl : ReplayOutcome) :
     batched_ref_verdict schema_valid pos ctrl = ok .Passed ↔
       schema_valid = true ∧ pos = .Passed ∧ ctrl = .Passed := by
-  cases schema_valid <;> cases pos <;> cases ctrl <;>
-    first
-    | exact ⟨(fun _ => ⟨rfl, rfl, rfl⟩), (fun _ => rfl)⟩
-    | exact ⟨(fun h => nomatch h), (fun h => nomatch h.1)⟩
-    | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.1)⟩
-    | exact ⟨(fun h => nomatch h), (fun h => nomatch h.2.2)⟩
+  cases schema_valid <;> cases pos <;> cases ctrl <;> simp [batched_ref_verdict, combine_outcomes]
 
 /-- Baseline snapshot check passes iff the file is empty or matches the pinned SHA-256 digest. -/
 theorem baseline_snapshot_valid_iff (is_empty matches_hash : Bool) :
     baseline_snapshot_valid is_empty matches_hash = ok true ↔
       is_empty = true ∨ matches_hash = true := by
-  cases is_empty <;> cases matches_hash
-  · constructor
-    · intro h
-      simp [baseline_snapshot_valid] at h
-    · rintro (h | h) <;> cases h
-  · constructor
-    · intro _
-      exact Or.inr rfl
-    · intro _
-      rfl
-  · constructor
-    · intro _
-      exact Or.inl rfl
-    · intro _
-      rfl
-  · constructor
-    · intro _
-      exact Or.inl rfl
-    · intro _
-      rfl
+  cases is_empty <;> cases matches_hash <;> simp [baseline_snapshot_valid]
 
 /-- Overall gate verdict is `Pass` iff every violation category count is zero. -/
 theorem gate_verdict_pass_iff (counts : GateCounts) :
@@ -354,6 +214,6 @@ theorem gate_verdict_pass_iff (counts : GateCounts) :
       · simp at h
     · simp at h
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩
-    simp only [h1, h2, h3, h4, h5, h6, h7, ↓reduceIte]
+    simp [h1, h2, h3, h4, h5, h6, h7]
 
 end public_api_coverage_domain
