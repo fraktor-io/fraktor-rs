@@ -239,3 +239,345 @@ fn workflow_adapters_propagate_failures_and_stage_only_the_archive() {
   assert!(!run("--download", dir.join("curl").to_str().unwrap()).status.success());
   fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+fn git_in(dir: &std::path::Path, args: &[&str]) -> String {
+  let out = Command::new("git")
+    .current_dir(dir)
+    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    .env("GIT_CONFIG_NOSYSTEM", "1")
+    .env_remove("GIT_DIR")
+    .env_remove("GIT_WORK_TREE")
+    .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
+    .args(args)
+    .output()
+    .unwrap();
+  assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+  String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+#[cfg(unix)]
+fn find_git_binary() -> PathBuf {
+  let path = env::var_os("PATH").expect("PATH must be set");
+  env::split_paths(&path).map(|dir| dir.join("git")).find(|candidate| candidate.is_file()).expect("git on PATH")
+}
+
+#[cfg(unix)]
+fn setup_fake_inventory_workspace(dir: &std::path::Path) -> (PathBuf, PathBuf, String) {
+  let bin_dir = dir.join("bin");
+  let git_only_bin = dir.join("git-only-bin");
+  fs::create_dir(&bin_dir).unwrap();
+  fs::create_dir(&git_only_bin).unwrap();
+  std::os::unix::fs::symlink(find_git_binary(), git_only_bin.join("git")).unwrap();
+  fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
+  git_in(dir, &["init", "-q"]);
+  git_in(dir, &["add", "Cargo.toml"]);
+  git_in(dir, &["commit", "-q", "-m", "commit A"]);
+  let rev_a = git_in(dir, &["rev-parse", "--verify", "HEAD^{commit}"]);
+
+  let test_bin = dir.join("demo-test-bin");
+  fs::write(
+    &test_bin,
+    "#!/bin/sh\nif [ \"$1\" = --ignored ]; then\n  printf 'ign: test\\n'\nelse\n  printf 'a: test\\nb: test\\nign: \
+     test\\n'\nfi\n",
+  )
+  .unwrap();
+  assert!(Command::new("chmod").args(["755"]).arg(&test_bin).status().unwrap().success());
+
+  let manifest_path = dir.canonicalize().unwrap().join("Cargo.toml");
+  let compiler_msg = json!({
+    "reason": "compiler-artifact",
+    "manifest_path": manifest_path,
+    "target": {"name": "demo", "kind": ["test"]},
+    "profile": {"test": true},
+    "executable": test_bin.canonicalize().unwrap(),
+  });
+  let nextest_list = json!({
+    "test-count": 3,
+    "rust-suites": {
+      "demo::demo": {
+        "package-name": "demo",
+        "binary-name": "demo",
+        "kind": "test",
+        "status": "listed",
+        "testcases": {
+          "a": {"kind": "test", "ignored": false, "filter-match": {"status": "matches"}},
+          "b": {"kind": "test", "ignored": false, "filter-match": {"status": "matches"}},
+          "ign": {"kind": "test", "ignored": true, "filter-match": {"status": "mismatch", "reason": "ignored"}}
+        }
+      }
+    }
+  });
+  fs::write(dir.join("cargo-build.jsonl"), format!("{compiler_msg}\n")).unwrap();
+  fs::write(dir.join("nextest-list.json"), nextest_list.to_string()).unwrap();
+
+  let cargo_shim = bin_dir.join("cargo");
+  fs::write(
+    &cargo_shim,
+    "#!/bin/sh\nif [ \"$1\" = test ]; then\n  cat cargo-build.jsonl\nelif [ \"$1\" = nextest ] && [ \"$2\" = list ]; \
+     then\n  cat nextest-list.json\nelse\n  exit 1\nfi\n",
+  )
+  .unwrap();
+  assert!(Command::new("chmod").args(["755"]).arg(&cargo_shim).status().unwrap().success());
+  (bin_dir, git_only_bin, rev_a)
+}
+
+#[cfg(unix)]
+#[test]
+fn inventory_record_round_trip_reuses_record_without_rebuilding() {
+  let dir = scratch("inventory-reuse");
+  let (bin_dir, git_only_bin, rev_a) = setup_fake_inventory_workspace(&dir);
+
+  let inv = dir.join("cargo-inventory.json");
+  let write_out = cli()
+    .current_dir(&dir)
+    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
+    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert!(write_out.status.success(), "write-record failed: {}", String::from_utf8_lossy(&write_out.stderr));
+  assert!(inv.is_file());
+  let written: Value = serde_json::from_slice(&fs::read(&inv).unwrap()).unwrap();
+  assert_eq!(written["revision"], json!(rev_a));
+
+  let overwrite = cli()
+    .current_dir(&dir)
+    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
+    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(overwrite.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&overwrite.stderr).contains("evidence path already exists"));
+
+  // Verify and merge with git-only PATH (no cargo) so any Cargo invocation fails immediately.
+  let verify_ok = cli()
+    .current_dir(&dir)
+    .env("PATH", &git_only_bin)
+    .args(["check-inventory", "--verify-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert!(verify_ok.status.success(), "verify-record failed: {}", String::from_utf8_lossy(&verify_ok.stderr));
+
+  let s1 = dir.join("shard-1.json");
+  let s2 = dir.join("shard-2.json");
+  fs::write(
+    &s1,
+    json!({"revision": rev_a, "shard": 1, "total": 2, "passed": ["demo::demo$a"], "ignored": ["demo::demo$ign"]})
+      .to_string(),
+  )
+  .unwrap();
+  fs::write(
+    &s2,
+    json!({"revision": rev_a, "shard": 2, "total": 2, "passed": ["demo::demo$b"], "ignored": []}).to_string(),
+  )
+  .unwrap();
+
+  let dest = dir.join("mbt-test-lists/workspace.json");
+  let merge_ok = cli()
+    .current_dir(&dir)
+    .env("PATH", &git_only_bin)
+    .args([
+      "check-run",
+      "--merge-shards",
+      "--inventory",
+      inv.to_str().unwrap(),
+      dest.to_str().unwrap(),
+      s1.to_str().unwrap(),
+      s2.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+  assert!(merge_ok.status.success(), "merge-shards failed: {}", String::from_utf8_lossy(&merge_ok.stderr));
+  let workspace_record: Value = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
+  assert_eq!(workspace_record, written["record"]);
+  assert!(workspace_record.get("revision").is_none());
+
+  let tampered = dir.join("tampered.json");
+  let mut bad_inv = written.clone();
+  bad_inv["record"]["step"] = json!("tampered");
+  fs::write(&tampered, bad_inv.to_string()).unwrap();
+  let verify_bad = cli()
+    .current_dir(&dir)
+    .env("PATH", &git_only_bin)
+    .args(["check-inventory", "--verify-record", tampered.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(verify_bad.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&verify_bad.stderr).contains("wrong Cargo evidence"));
+
+  let s2_missing = dir.join("shard-2-missing.json");
+  fs::write(&s2_missing, json!({"revision": rev_a, "shard": 2, "total": 2, "passed": [], "ignored": []}).to_string())
+    .unwrap();
+  for (out_name, second, expected_err) in [
+    ("out-incomplete.json", &s2_missing, "incomplete shard merge: 1 missing passes"),
+    ("out-dup.json", &s1, "invalid or duplicate shard report"),
+  ] {
+    let out_path = dir.join(out_name);
+    let out = cli()
+      .current_dir(&dir)
+      .env("PATH", &git_only_bin)
+      .args([
+        "check-run",
+        "--merge-shards",
+        "--inventory",
+        inv.to_str().unwrap(),
+        out_path.to_str().unwrap(),
+        s1.to_str().unwrap(),
+        second.to_str().unwrap(),
+      ])
+      .output()
+      .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(expected_err));
+    assert!(!out_path.exists());
+  }
+
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn inventory_reuse_rejects_stale_and_unpinned_revisions() {
+  let dir = scratch("inventory-revision-binding");
+  let (bin_dir, git_only_bin, rev_a) = setup_fake_inventory_workspace(&dir);
+
+  let inv = dir.join("cargo-inventory.json");
+  let write_out = cli()
+    .current_dir(&dir)
+    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
+    .args(["check-inventory", "--write-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert!(write_out.status.success(), "write-record failed: {}", String::from_utf8_lossy(&write_out.stderr));
+  let written: Value = serde_json::from_slice(&fs::read(&inv).unwrap()).unwrap();
+
+  let s1 = dir.join("shard-1.json");
+  let s2 = dir.join("shard-2.json");
+  fs::write(
+    &s1,
+    json!({"revision": rev_a, "shard": 1, "total": 2, "passed": ["demo::demo$a"], "ignored": ["demo::demo$ign"]})
+      .to_string(),
+  )
+  .unwrap();
+  fs::write(
+    &s2,
+    json!({"revision": rev_a, "shard": 2, "total": 2, "passed": ["demo::demo$b"], "ignored": []}).to_string(),
+  )
+  .unwrap();
+
+  // Missing and empty revisions fail closed on both verify-record and merge-shards.
+  let mut missing_rev = written.clone();
+  missing_rev.as_object_mut().unwrap().remove("revision");
+  let missing_inv = dir.join("missing-rev.json");
+  fs::write(&missing_inv, missing_rev.to_string()).unwrap();
+
+  let mut empty_rev = written.clone();
+  empty_rev["revision"] = json!("");
+  let empty_inv = dir.join("empty-rev.json");
+  fs::write(&empty_inv, empty_rev.to_string()).unwrap();
+
+  for (path, expected_err) in
+    [(&missing_inv, "missing field `revision`"), (&empty_inv, "invalid inventory record revision")]
+  {
+    let v_out = cli()
+      .current_dir(&dir)
+      .env("PATH", &git_only_bin)
+      .args(["check-inventory", "--verify-record", path.to_str().unwrap()])
+      .output()
+      .unwrap();
+    assert_eq!(v_out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&v_out.stderr).contains(expected_err));
+
+    let out_path = dir.join(format!("out-{}.json", path.file_stem().unwrap().to_str().unwrap()));
+    let m_out = cli()
+      .current_dir(&dir)
+      .env("PATH", &git_only_bin)
+      .args([
+        "check-run",
+        "--merge-shards",
+        "--inventory",
+        path.to_str().unwrap(),
+        out_path.to_str().unwrap(),
+        s1.to_str().unwrap(),
+        s2.to_str().unwrap(),
+      ])
+      .output()
+      .unwrap();
+    assert_eq!(m_out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&m_out.stderr).contains(expected_err));
+    assert!(!out_path.exists());
+  }
+
+  // Advance checkout to commit B: commit A's inventory and shard reports must be rejected.
+  fs::write(dir.join("added.txt"), "commit B\n").unwrap();
+  git_in(&dir, &["add", "added.txt"]);
+  git_in(&dir, &["commit", "-q", "-m", "commit B"]);
+  let rev_b = git_in(&dir, &["rev-parse", "--verify", "HEAD^{commit}"]);
+  assert_ne!(rev_a, rev_b);
+
+  let verify_stale = cli()
+    .current_dir(&dir)
+    .env("PATH", &git_only_bin)
+    .args(["check-inventory", "--verify-record", inv.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(verify_stale.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&verify_stale.stderr).contains("inventory record revision mismatch"));
+
+  let stale_out = dir.join("out-stale-commit.json");
+  let merge_stale = cli()
+    .current_dir(&dir)
+    .env("PATH", &git_only_bin)
+    .args([
+      "check-run",
+      "--merge-shards",
+      "--inventory",
+      inv.to_str().unwrap(),
+      stale_out.to_str().unwrap(),
+      s1.to_str().unwrap(),
+      s2.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+  assert_eq!(merge_stale.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&merge_stale.stderr).contains("inventory record revision mismatch"));
+  assert!(!stale_out.exists());
+
+  // Inventory at commit B paired with a stale shard report from commit A is also rejected.
+  let inv_b = dir.join("cargo-inventory-b.json");
+  let write_b = cli()
+    .current_dir(&dir)
+    .env("PATH", format!("{}:{}:/usr/bin:/bin", bin_dir.display(), git_only_bin.display()))
+    .args(["check-inventory", "--write-record", inv_b.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert!(write_b.status.success(), "write-record B failed: {}", String::from_utf8_lossy(&write_b.stderr));
+
+  let s1_b = dir.join("shard-1-b.json");
+  fs::write(
+    &s1_b,
+    json!({"revision": rev_b, "shard": 1, "total": 2, "passed": ["demo::demo$a"], "ignored": ["demo::demo$ign"]})
+      .to_string(),
+  )
+  .unwrap();
+  let mixed_out = dir.join("out-mixed-shard.json");
+  let merge_mixed = cli()
+    .current_dir(&dir)
+    .env("PATH", &git_only_bin)
+    .args([
+      "check-run",
+      "--merge-shards",
+      "--inventory",
+      inv_b.to_str().unwrap(),
+      mixed_out.to_str().unwrap(),
+      s1_b.to_str().unwrap(),
+      s2.to_str().unwrap(),
+    ])
+    .output()
+    .unwrap();
+  assert_eq!(merge_mixed.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&merge_mixed.stderr).contains("shard report revision mismatch"));
+  assert!(!mixed_out.exists());
+
+  fs::remove_dir_all(dir).unwrap();
+}

@@ -233,17 +233,17 @@ jobs:
         run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
-      - name: check-inventory
-        id: Inventory
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory
       - name: Download workspace nextest shard reports
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: check-tests-shard-*
           path: ${{ runner.temp }}/check-tests-shards
+      - name: check-inventory
+        id: Inventory
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --verify-record "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json"
       - name: check-run
         id: Nextest
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json"
       - name: cargo test (port contracts with tokio)
         id: Port
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (port contracts with tokio)" -- cargo test --locked -p fraktor-actor --features tokio --test port_contract
@@ -333,10 +333,26 @@ jobs:
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
       - name: Run workspace nextest shard
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --partition "${{ matrix.shard }}/2" --shard-report "$RUNNER_TEMP/shard-${{ matrix.shard }}.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - name: Write workspace Cargo inventory (shard 1)
+        if: ${{ matrix.shard == 1 }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --write-record "$RUNNER_TEMP/cargo-inventory.json"
+      - name: Upload shard 1 report and Cargo inventory
+        if: ${{ matrix.shard == 1 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: check-tests-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shard-${{ matrix.shard }}.json
+          name: check-tests-shard-1
+          path: |
+            ${{ runner.temp }}/shard-1.json
+            ${{ runner.temp }}/cargo-inventory.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload shard 2 report
+        if: ${{ matrix.shard == 2 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: check-tests-shard-2
+          path: ${{ runner.temp }}/shard-2.json
+          if-no-files-found: error
           retention-days: 1
 
   check-lints:
