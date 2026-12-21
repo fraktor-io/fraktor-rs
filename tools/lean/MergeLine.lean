@@ -62,14 +62,14 @@ theorem owner_must_act_ok
     ∃ b : Bool, owner_must_act checks unresolved mergeable hold = ok b := by
   unfold owner_must_act
   cases checks <;> cases mergeable <;> by_cases hu : unresolved > 0#u32 <;>
-    simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, hu] <;>
+    simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, hu] <;>
     exact ⟨_, rfl⟩
 
 /-- `is_ejected` is total and always returns `ok b`. -/
 theorem is_ejected_ok (s : Stage) (ejected_head : Bool) :
     ∃ b : Bool, is_ejected s ejected_head = ok b := by
   unfold is_ejected
-  cases s <;> simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte] <;> exact ⟨_, rfl⟩
+  cases s <;> simp only [bind_ok, Bool.false_eq_true, ↓reduceIte] <;> exact ⟨_, rfl⟩
 
 /-- `is_skipped` is total and always returns `ok b`. -/
 theorem is_skipped_ok
@@ -79,7 +79,7 @@ theorem is_skipped_ok
   unfold is_skipped
   rcases owner_must_act_ok checks unresolved mergeable hold with ⟨b1, hb1⟩
   rcases is_ejected_ok s ejected_head with ⟨b2, hb2⟩
-  cases b1 <;> simp only [hb1, hb2, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte] <;> exact ⟨_, rfl⟩
+  cases b1 <;> simp only [hb1, hb2, bind_ok, Bool.false_eq_true, ↓reduceIte] <;> exact ⟨_, rfl⟩
 
 /-- `is_green` is total and always returns `ok b`. -/
 theorem is_green_ok
@@ -88,7 +88,7 @@ theorem is_green_ok
     ∃ b : Bool, is_green s checks unresolved mergeable hold ejected_head in_queue = ok b := by
   unfold is_green
   rcases is_skipped_ok s checks unresolved mergeable hold ejected_head with ⟨b1, hb1⟩
-  cases b1 <;> cases checks <;> simp only [hb1, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte] <;>
+  cases b1 <;> cases checks <;> simp only [hb1, bind_ok, Bool.false_eq_true, ↓reduceIte] <;>
     exact ⟨_, rfl⟩
 
 /-- `is_ready` is total and always returns `ok b`. -/
@@ -97,7 +97,7 @@ theorem is_ready_ok
     ∃ b : Bool, is_ready s contains_main mergeable merge_state = ok b := by
   unfold is_ready
   cases s <;> cases contains_main <;> cases mergeable <;> cases merge_state <;>
-    simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, MergeStateStatus.is_ready] <;>
+    simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, MergeStateStatus.is_ready] <;>
     exact ⟨_, rfl⟩
 
 /-- `decide_pull` is total and never panics. -/
@@ -107,8 +107,7 @@ theorem decide_pull_ok (evidence : SnapshotEvidence) (facts : PullFacts) :
   rcases evidence_is_complete_ok evidence with ⟨ev, hev⟩
   cases ev with
   | false =>
-    simp only [hev, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, PullDecision.none]
-    exact ⟨_, rfl⟩
+    simp [hev, PullDecision.none]
   | true =>
     cases facts with
     | mk s checks unresolved mergeable merge_state hold contains_main auto_merge in_queue
@@ -119,16 +118,13 @@ theorem decide_pull_ok (evidence : SnapshotEvidence) (facts : PullFacts) :
       | Serial =>
         cases any_in_queue with
         | true =>
-          simp only [hev, bind_tc_ok, bind_ok, ↓reduceIte, PullDecision.none]
-          exact ⟨_, rfl⟩
+          simp [hev, PullDecision.none]
         | false =>
           cases g <;> cases r <;> cases review_waiting <;>
-            simp only [hev, hg, hr, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte] <;>
-            exact ⟨_, rfl⟩
+            simp [hev, hg, hr]
       | Parallel =>
         cases g <;> cases r <;> cases review_waiting <;> cases ejected_head <;> cases mergeable <;>
-          simp only [hev, hg, hr, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte] <;>
-          exact ⟨_, rfl⟩
+          simp [hev, hg, hr]
 
 /-- Fail-closed: incomplete evidence always produces `PullDecision.none` with every action false. -/
 theorem incomplete_evidence_decide_none
@@ -144,7 +140,7 @@ theorem incomplete_evidence_decide_none
     } := by
   unfold decide_pull
   rw [h]
-  simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, PullDecision.none]
+  simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, PullDecision.none]
 
 /-- Fail-closed: incomplete evidence never authorizes enqueueing a PR. -/
 theorem incomplete_evidence_never_authorizes_enqueue
@@ -153,7 +149,7 @@ theorem incomplete_evidence_never_authorizes_enqueue
     authorize_enqueue m evidence facts revalidated = ok false := by
   unfold authorize_enqueue
   cases m <;> cases revalidated <;>
-    simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, incomplete_evidence_decide_none evidence facts h]
+    simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, incomplete_evidence_decide_none evidence facts h]
 
 /-- Fail-closed: incomplete evidence never authorizes any GitHub write mutation. -/
 theorem incomplete_evidence_never_authorizes_write
@@ -161,7 +157,7 @@ theorem incomplete_evidence_never_authorizes_write
     (h : evidence_is_complete evidence = ok false) :
     authorize_write m evidence requested revalidated = ok false := by
   unfold authorize_write
-  cases m <;> simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, h]
+  cases m <;> simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, h]
 
 /-- Shadow mode never authorizes enqueueing or any other GitHub write. -/
 theorem shadow_mode_never_authorizes
@@ -170,9 +166,9 @@ theorem shadow_mode_never_authorizes
     authorize_write .Shadow evidence requested revalidated = ok false := by
   constructor
   · unfold authorize_enqueue
-    simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
   · unfold authorize_write
-    simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
 
 /-- Unrevalidated heads never authorize enqueueing or any other GitHub write. -/
 theorem unrevalidated_head_never_authorizes
@@ -181,11 +177,11 @@ theorem unrevalidated_head_never_authorizes
     authorize_write m evidence requested false = ok false := by
   constructor
   · unfold authorize_enqueue
-    cases m <;> simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    cases m <;> simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
   · unfold authorize_write
     rcases evidence_is_complete_ok evidence with ⟨ev, hev⟩
     cases m <;> cases ev <;> cases requested <;>
-      simp only [hev, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+      simp only [hev, bind_ok, Bool.false_eq_true, ↓reduceIte]
 
 /-- Restricted or unreadable GraphQL / required-checks responses never authorize enqueueing. -/
 theorem unreadable_never_authorizes
@@ -287,16 +283,16 @@ theorem authorize_enqueue_false_of_decide
     authorize_enqueue m evidence facts revalidated = ok false := by
   unfold authorize_enqueue
   cases m with
-  | Shadow => simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+  | Shadow => simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
   | Act =>
     cases revalidated with
-    | false => simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    | false => simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
     | true =>
-      simp only [bind_tc_ok, bind_ok, ↓reduceIte]
+      simp only [bind_ok, ↓reduceIte]
       rcases decide_pull_ok evidence facts with ⟨pd, hpd⟩
       rw [hpd] at h ⊢
       rw [WP.spec_ok] at h
-      simp only [bind_tc_ok, bind_ok, h]
+      simp only [bind_ok, h]
 
 /-- Helper: whenever `is_green` returns `ok false`, `decide_pull` emits `should_arm = false`. -/
 theorem decide_pull_not_arm_of_not_green
@@ -317,10 +313,10 @@ theorem decide_pull_not_arm_of_not_green
       cases s with
       | Serial =>
         cases any_in_queue <;>
-          simp only [hev, hgreen, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, PullDecision.none, WP.spec_ok]
+          simp [hev, hgreen, PullDecision.none, WP.spec_ok]
       | Parallel =>
         cases ejected_head <;> cases mergeable <;>
-          simp only [hev, hgreen, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+          simp [hev, hgreen, WP.spec_ok]
 
 /-- Helper: whenever `is_ready` returns `ok false`, `decide_pull` emits `should_arm = false`. -/
 theorem decide_pull_not_arm_of_not_ready
@@ -341,10 +337,10 @@ theorem decide_pull_not_arm_of_not_ready
       cases s with
       | Serial =>
         cases any_in_queue <;> cases g <;>
-          simp only [hev, hg, hready, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, PullDecision.none, WP.spec_ok]
+          simp [hev, hg, hready, PullDecision.none, WP.spec_ok]
       | Parallel =>
         cases g <;> cases ejected_head <;> cases mergeable <;>
-          simp only [hev, hg, hready, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+          simp [hev, hg, hready, WP.spec_ok]
 
 /-- Non-green required checks (`Pending` or `Failure`) never authorize enqueueing. -/
 theorem non_green_checks_never_authorizes
@@ -360,12 +356,12 @@ theorem non_green_checks_never_authorizes
     unfold is_green
     rcases is_skipped_ok s checks unresolved mergeable hold ejected_head with ⟨sk, hsk⟩
     cases sk with
-    | true => simp only [hsk, bind_tc_ok, bind_ok, ↓reduceIte]
+    | true => simp only [hsk, bind_ok, ↓reduceIte]
     | false =>
       cases checks with
       | Success => exact False.elim (h rfl)
-      | Pending => simp only [hsk, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
-      | Failure => simp only [hsk, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+      | Pending => simp only [hsk, bind_ok, Bool.false_eq_true, ↓reduceIte]
+      | Failure => simp only [hsk, bind_ok, Bool.false_eq_true, ↓reduceIte]
 
 /-- Any unresolved review thread (`unresolved_threads ≠ 0`) never authorizes enqueueing. -/
 theorem unresolved_threads_never_authorizes
@@ -380,7 +376,7 @@ theorem unresolved_threads_never_authorizes
     dsimp only at h ⊢
     have hgt : unresolved > 0#u32 := by scalar_tac
     unfold is_green is_skipped owner_must_act
-    cases checks <;> simp only [hgt, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    cases checks <;> simp only [hgt, bind_ok, Bool.false_eq_true, ↓reduceIte]
 
 /-- A conflicting or unknown-mergeable PR never authorizes enqueueing. -/
 theorem non_mergeable_never_authorizes
@@ -396,8 +392,8 @@ theorem non_mergeable_never_authorizes
     unfold is_ready
     cases s <;> cases contains_main <;> cases mergeable with
     | Mergeable => exact False.elim (h rfl)
-    | Conflicting => simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
-    | Unknown => simp only [bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    | Conflicting => simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
+    | Unknown => simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
 
 /-- A PR carrying the `merge-hold` label never authorizes enqueueing. -/
 theorem hold_label_never_authorizes
@@ -413,7 +409,7 @@ theorem hold_label_never_authorizes
     subst h
     unfold is_green is_skipped owner_must_act
     cases checks <;> cases mergeable <;> by_cases hu : unresolved > 0#u32 <;>
-      simp only [hu, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+      simp only [hu, bind_ok, Bool.false_eq_true, ↓reduceIte]
 
 /-- An ejected head in Stage 2 never authorizes enqueueing until a new push clears `ejected_head`. -/
 theorem ejected_head_stage2_never_authorizes
@@ -430,7 +426,7 @@ theorem ejected_head_stage2_never_authorizes
     subst he
     unfold is_green is_skipped is_ejected
     rcases owner_must_act_ok checks unresolved mergeable hold with ⟨b, hb⟩
-    cases b <;> simp only [hb, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    cases b <;> simp only [hb, bind_ok, Bool.false_eq_true, ↓reduceIte]
 
 /-- A PR currently waiting on automated review bots never authorizes enqueueing. -/
 theorem review_wait_never_authorizes
@@ -454,10 +450,10 @@ theorem review_wait_never_authorizes
       cases s with
       | Serial =>
         cases any_in_queue <;> cases g <;> cases r <;>
-          simp only [hev, hg, hr, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, PullDecision.none, WP.spec_ok]
+          simp [hev, hg, hr, PullDecision.none, WP.spec_ok]
       | Parallel =>
         cases g <;> cases r <;> cases ejected_head <;> cases mergeable <;>
-          simp only [hev, hg, hr, bind_tc_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+          simp [hev, hg, hr, WP.spec_ok]
 
 /-- In Stage 1, nothing moves while any PR is held in the merge queue. -/
 theorem serial_queue_busy_decide_none
@@ -476,7 +472,7 @@ theorem serial_queue_busy_decide_none
   | false => exact incomplete_evidence_decide_none evidence facts hev
   | true =>
     unfold decide_pull
-    simp only [hev, hs, hq, bind_tc_ok, bind_ok, ↓reduceIte, PullDecision.none]
+    simp [hev, hs, hq, PullDecision.none]
 
 /-- Idempotence (duplicate events): a PR already carrying auto-merge never arms again. -/
 theorem arm_idempotent_when_already_armed
