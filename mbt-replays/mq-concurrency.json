@@ -18,7 +18,11 @@
     "mq-concurrency-delayed-scale-down",
     "mq-concurrency-premature-scale-up",
     "mq-concurrency-mutates-unrelated-fields",
-    "mq-concurrency-shadow-mutates-ruleset"
+    "mq-concurrency-shadow-mutates-ruleset",
+    "mq-concurrency-unclamped-desired",
+    "mq-concurrency-zero-runners-unclamped",
+    "mq-concurrency-scale-up-jumps-to-desired",
+    "mq-concurrency-steady-increments-streak"
   ],
   "fixture": "tools/xtask/xtask/tests/data/mq_concurrency_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"

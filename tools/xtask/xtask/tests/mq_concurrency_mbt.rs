@@ -13,7 +13,7 @@ use std::{
   sync::OnceLock,
 };
 
-use mq_concurrency_domain::{action_target, evaluate, mutates_ruleset, Action, PolicyConfig};
+use mq_concurrency_domain::{evaluate, Action, PolicyConfig};
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
@@ -155,6 +155,8 @@ fn observe_cli(cfg: PolicyConfig, online: u32, current: u32, up_streak: u32, mod
       "mq-concurrency",
       "--mode",
       mode,
+      "--event-name",
+      "schedule",
       "--slots-per-entry",
       &cfg.slots_per_entry.to_string(),
       "--min-concurrency",
@@ -174,6 +176,7 @@ fn observe_cli(cfg: PolicyConfig, online: u32, current: u32, up_streak: u32, mod
       "--out-streak-file",
       out_streak.to_str().unwrap(),
     ])
+    .env_remove("GITHUB_EVENT_NAME")
     .env_remove("GITHUB_STEP_SUMMARY")
     .output()
     .unwrap();
@@ -244,8 +247,8 @@ fn replay(trace: &str) -> Result<(), Divergence> {
 
     let domain = evaluate(cfg, online, current, up_streak).expect("valid config in trace");
     let domain_decision = action_label(domain.action);
-    let domain_target = action_target(domain.action).unwrap_or(current);
-    let domain_mutates = mode == "act" && mutates_ruleset(domain.action);
+    let domain_target = domain.action.target().unwrap_or(current);
+    let domain_mutates = mode == "act" && domain.action.mutates_ruleset();
 
     check_field(step, action, "desired", expected["desired"].as_u64().unwrap(), domain.desired)?;
     check_field(step, action, "decision", expected["decision"].as_str().unwrap(), domain_decision)?;
@@ -333,6 +336,62 @@ fn shadow_mutates_ruleset_diverges() {
       field: "mutatesRuleset".into(),
       expected: "true".into(),
       actual: "false".into(),
+    })
+  );
+}
+
+#[test]
+fn unclamped_desired_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_unclamped_desired_traces.json")),
+    Err(Divergence {
+      step: 9,
+      action: "step".into(),
+      field: "desired".into(),
+      expected: "10".into(),
+      actual: "4".into(),
+    })
+  );
+}
+
+#[test]
+fn zero_runners_unclamped_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_zero_runners_unclamped_traces.json")),
+    Err(Divergence {
+      step: 6,
+      action: "step".into(),
+      field: "desired".into(),
+      expected: "0".into(),
+      actual: "1".into(),
+    })
+  );
+}
+
+#[test]
+fn scale_up_jumps_to_desired_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_scale_up_jumps_to_desired_traces.json")),
+    Err(Divergence {
+      step: 3,
+      action: "step".into(),
+      field: "target".into(),
+      expected: "4".into(),
+      actual: "3".into(),
+    })
+  );
+}
+
+#[test]
+fn steady_increments_streak_diverges() {
+  assert_eq!(
+    replay(include_str!("data/mq_concurrency_steady_increments_streak_traces.json")),
+    Err(Divergence {
+      step: 0,
+      action: "init".into(),
+      field: "nextUpStreak".into(),
+      expected: "1".into(),
+      actual: "0".into(),
     })
   );
 }

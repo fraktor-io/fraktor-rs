@@ -20,31 +20,42 @@ set_option maxRecDepth 2048
 
 namespace mq_concurrency_domain
 
-/-- [mq_concurrency_domain::PolicyConfig]
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 31:0-40:1
+/-- [mq_concurrency_domain::action::Action]
+    Source: 'mq-concurrency-domain/src/action.rs', lines 6:0-15:1
     Visibility: public -/
-structure PolicyConfig where
+@[discriminant isize]
+inductive action.Action where
+| ScaleDown : Std.U32 → action.Action
+| ScaleUp : Std.U32 → action.Action
+| HoldForScaleUp : Std.U32 → action.Action
+| NoOp : action.Action
+
+/-- [mq_concurrency_domain::config_error::ConfigError]
+    Source: 'mq-concurrency-domain/src/config_error.rs', lines 8:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive config_error.ConfigError where
+| InvalidNumber : config_error.ConfigError
+| ZeroSlotsPerEntry : config_error.ConfigError
+| ZeroMinConcurrency : config_error.ConfigError
+| MinExceedsMax : config_error.ConfigError
+| ZeroScaleUpThreshold : config_error.ConfigError
+
+/-- [mq_concurrency_domain::decision::Decision]
+    Source: 'mq-concurrency-domain/src/decision.rs', lines 8:0-15:1
+    Visibility: public -/
+structure decision.Decision where
+  desired : Std.U32
+  action : action.Action
+  next_up_streak : Std.U32
+
+/-- [mq_concurrency_domain::policy_config::PolicyConfig]
+    Source: 'mq-concurrency-domain/src/policy_config.rs', lines 11:0-20:1
+    Visibility: public -/
+structure policy_config.PolicyConfig where
   slots_per_entry : Std.U32
   min_concurrency : Std.U32
   max_concurrency : Std.U32
   scale_up_threshold : Std.U32
-
-/-- [mq_concurrency_domain::Action]
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 78:0-87:1
-    Visibility: public -/
-@[discriminant isize]
-inductive Action where
-| ScaleDown : Std.U32 → Action
-| ScaleUp : Std.U32 → Action
-| HoldForScaleUp : Std.U32 → Action
-| NoOp : Action
-
-/-- [mq_concurrency_domain::Decision]
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 107:0-114:1
-    Visibility: public -/
-structure Decision where
-  desired : Std.U32
-  action : Action
-  next_up_streak : Std.U32
 
 end mq_concurrency_domain

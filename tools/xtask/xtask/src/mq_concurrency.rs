@@ -9,14 +9,20 @@ use std::{
   process::{Command, Stdio},
 };
 
-use mq_concurrency_domain::{action_target, evaluate, mutates_ruleset, parse_config, Action, Decision, PolicyConfig};
+use mq_concurrency_domain::{evaluate, Action, Decision, PolicyConfig};
 use serde_json::{json, Map, Value};
+
+#[cfg(test)]
+#[path = "mq_concurrency_test.rs"]
+mod tests;
 
 const DEFAULT_REPO: &str = "fraktor-io/fraktor-rs";
 const DEFAULT_RULESET_ID: &str = "29422058";
 const DEFAULT_RUNNER_LABEL: &str = "fraktor-mq";
+const DEFAULT_EVENT_NAME: &str = "schedule";
 const MAX_RUNNERS_PER_PAGE: u64 = 100;
 const STREAK_VAR_NAME: &str = "MQ_CONCURRENCY_UP_STREAK";
+const SHADOW_READ_ONLY_NOTE: &str = "Shadow mode is strictly read-only (no actions_variables: write permission) and does not persist MQ_CONCURRENCY_UP_STREAK across runs; consecutive scale-up observations are not accumulated until act mode is enabled.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -44,6 +50,7 @@ impl Mode {
 #[derive(Debug)]
 struct CliOptions {
   mode: Mode,
+  event_name: String,
   repo: String,
   ruleset_id: String,
   runner_label: String,
@@ -64,6 +71,7 @@ fn env_or(key: &str, default: &str) -> String {
 
 fn parse_args(args: &[String]) -> Result<CliOptions, String> {
   let mut mode_raw = env::var("MQ_CONCURRENCY_MODE").unwrap_or_default();
+  let mut event_name = env_or("GITHUB_EVENT_NAME", DEFAULT_EVENT_NAME);
   let mut repo = env::var("MQ_CONCURRENCY_REPO")
     .ok()
     .filter(|v| !v.trim().is_empty())
@@ -88,6 +96,7 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
     let val = args.get(i).ok_or_else(|| format!("missing value for {flag}"))?.clone();
     match flag {
       | "--mode" => mode_raw = val,
+      | "--event-name" => event_name = val,
       | "--repo" => repo = val,
       | "--ruleset-id" => ruleset_id = val,
       | "--runner-label" => runner_label = val,
@@ -105,13 +114,20 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
     i += 1;
   }
 
+  let repo = repo.trim().to_owned();
   validate_repo(&repo)?;
-  validate_ruleset_id(&ruleset_id)?;
-  if runner_label.trim().is_empty() {
+  let ruleset_id = validate_ruleset_id(&ruleset_id)?;
+  let runner_label = runner_label.trim().to_owned();
+  if runner_label.is_empty() {
     return Err("runner label must not be empty".into());
+  }
+  let event_name = event_name.trim().to_owned();
+  if event_name.is_empty() {
+    return Err("event name must not be empty".into());
   }
   Ok(CliOptions {
     mode: Mode::parse(&mode_raw)?,
+    event_name,
     repo,
     ruleset_id,
     runner_label,
@@ -143,7 +159,7 @@ fn validate_repo(repo: &str) -> Result<(), String> {
   Ok(())
 }
 
-fn validate_ruleset_id(id: &str) -> Result<(), String> {
+fn validate_ruleset_id(id: &str) -> Result<String, String> {
   let trimmed = id.trim();
   if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
     return Err(format!("invalid ruleset id `{id}`: expected positive integer"));
@@ -151,7 +167,7 @@ fn validate_ruleset_id(id: &str) -> Result<(), String> {
   if trimmed.parse::<u64>().ok().filter(|n| *n > 0).is_none() {
     return Err(format!("invalid ruleset id `{id}`: expected positive integer"));
   }
-  Ok(())
+  Ok(trimmed.to_owned())
 }
 
 /// Counts online self-hosted runners carrying `required_label`.
@@ -206,9 +222,35 @@ fn positive_u32(map: &Map<String, Value>, key: &str) -> Result<u32, String> {
   Ok(val)
 }
 
+fn verify_main_branch_conditions(conditions: &Map<String, Value>) -> Result<(), String> {
+  let ref_name =
+    conditions.get("ref_name").and_then(Value::as_object).ok_or("ruleset conditions missing ref_name object")?;
+  let include =
+    ref_name.get("include").and_then(Value::as_array).ok_or("ruleset conditions.ref_name missing include array")?;
+  if include.is_empty() {
+    return Err("ruleset conditions.ref_name.include must not be empty".into());
+  }
+  for entry in include {
+    let pattern = entry.as_str().ok_or("ruleset conditions.ref_name.include entries must be strings")?;
+    if !matches!(pattern, "~DEFAULT_BRANCH" | "refs/heads/main") {
+      return Err(format!(
+        "ruleset conditions.ref_name.include targets `{pattern}`, expected only `~DEFAULT_BRANCH` or `refs/heads/main`"
+      ));
+    }
+  }
+  if let Some(exclude_val) = ref_name.get("exclude") {
+    let exclude = exclude_val.as_array().ok_or("ruleset conditions.ref_name.exclude must be an array")?;
+    if !exclude.is_empty() {
+      return Err("ruleset conditions.ref_name.exclude must be empty for the main merge queue ruleset".into());
+    }
+  }
+  Ok(())
+}
+
 /// Validates a GitHub ruleset JSON document and extracts its active `merge_queue` concurrency.
-/// Fails closed if enforcement is not `"active"`, the `merge_queue` rule is missing or duplicated,
-/// or `max_entries_to_build` and `max_entries_to_merge` disagree or are invalid.
+/// Fails closed if enforcement is not `"active"`, the target is not `"branch"`, conditions do not
+/// exclusively target `main` (`~DEFAULT_BRANCH` or `refs/heads/main`), the `merge_queue` rule is
+/// missing or duplicated, or `max_entries_to_build` and `max_entries_to_merge` disagree or are invalid.
 pub(crate) fn inspect_ruleset(ruleset: &Value) -> Result<RulesetInfo, String> {
   let obj = ruleset.as_object().ok_or("ruleset payload must be a JSON object")?;
   let enforcement = obj.get("enforcement").and_then(Value::as_str).ok_or("ruleset missing enforcement")?;
@@ -218,12 +260,12 @@ pub(crate) fn inspect_ruleset(ruleset: &Value) -> Result<RulesetInfo, String> {
   if obj.get("name").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
     return Err("ruleset missing non-empty name".into());
   }
-  if obj.get("target").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
-    return Err("ruleset missing non-empty target".into());
+  let target = obj.get("target").and_then(Value::as_str).ok_or("ruleset missing target")?;
+  if target != "branch" {
+    return Err(format!("ruleset target is `{target}`, expected `branch`"));
   }
-  if !obj.get("conditions").is_some_and(Value::is_object) {
-    return Err("ruleset missing conditions object".into());
-  }
+  let conditions = obj.get("conditions").and_then(Value::as_object).ok_or("ruleset missing conditions object")?;
+  verify_main_branch_conditions(conditions)?;
   let rules = obj.get("rules").and_then(Value::as_array).ok_or("ruleset missing rules array")?;
   let mq_indices: Vec<usize> = rules
     .iter()
@@ -348,6 +390,16 @@ fn verify_merge_queue_rule_preserved(o_rule: &Value, n_rule: &Value, target_conc
   Ok(())
 }
 
+fn verify_ruleset_snapshot_unchanged(inspected: &Value, latest: &Value) -> Result<(), String> {
+  if inspected != latest {
+    return Err(
+      "ruleset changed concurrently between inspection and write; aborting PUT to avoid overwriting concurrent edits"
+        .into(),
+    );
+  }
+  Ok(())
+}
+
 fn gh_api_get(endpoint: &str) -> Result<Value, GhApiError> {
   let output = Command::new("gh")
     .args(["api", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28", endpoint])
@@ -443,7 +495,8 @@ fn emit_shadow_skip_notice(reason: &str) {
     "skipped": true,
     "reason": reason,
     "mutated_ruleset": false,
-    "updated_streak": false
+    "updated_streak": false,
+    "shadow_mode_note": SHADOW_READ_ONLY_NOTE
   });
   println!("{summary}");
 }
@@ -457,6 +510,7 @@ fn write_step_summary(report: &Value, cfg: PolicyConfig) -> Result<(), String> {
   writeln!(file, "### Merge Queue Concurrency Controller\n").map_err(|e| e.to_string())?;
   writeln!(file, "| Field | Value |\n|---|---|").map_err(|e| e.to_string())?;
   writeln!(file, "| Mode | `{}` |", report["mode"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+  writeln!(file, "| Event | `{}` |", report["event_name"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
   writeln!(file, "| Online `fraktor-mq` runners | `{}` |", report["online_mq_runners"]).map_err(|e| e.to_string())?;
   writeln!(
     file,
@@ -475,10 +529,25 @@ fn write_step_summary(report: &Value, cfg: PolicyConfig) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
   writeln!(
     file,
-    "| Mutated ruleset / Updated streak | `{} / {}` |\n",
+    "| Mutated ruleset / Updated streak | `{} / {}` |",
     report["mutated_ruleset"], report["updated_streak"]
   )
-  .map_err(|e| e.to_string())
+  .map_err(|e| e.to_string())?;
+  if let Some(diff) = report.get("proposed_diff").filter(|v| !v.is_null()) {
+    let build = &diff["changes"]["max_entries_to_build"];
+    let merge = &diff["changes"]["max_entries_to_merge"];
+    writeln!(
+      file,
+      "| Proposed ruleset diff | `max_entries_to_build: {} -> {}`, `max_entries_to_merge: {} -> {}` (unrelated fields preserved: `{}`) |",
+      build["from"], build["to"], merge["from"], merge["to"], diff["unchanged_fields_verified"]
+    )
+    .map_err(|e| e.to_string())?;
+  }
+  writeln!(file).map_err(|e| e.to_string())?;
+  if let Some(note) = report["shadow_mode_note"].as_str() {
+    writeln!(file, "> Note: {note}\n").map_err(|e| e.to_string())?;
+  }
+  Ok(())
 }
 
 fn persist_streak(opts: &CliOptions, next_streak: u32) -> Result<(), String> {
@@ -497,33 +566,116 @@ fn persist_streak(opts: &CliOptions, next_streak: u32) -> Result<(), String> {
   }
 }
 
+struct ProposedPatch {
+  payload: Value,
+  diff_summary: Value,
+}
+
+fn prepare_proposed_patch(
+  ruleset: &Value,
+  info: &RulesetInfo,
+  ruleset_id: &str,
+  action: Action,
+) -> Result<Option<ProposedPatch>, String> {
+  if !action.mutates_ruleset() {
+    return Ok(None);
+  }
+  let target = action.target().ok_or("mutating action missing target")?;
+  let payload = build_ruleset_put_payload(ruleset, target)?;
+  verify_unrelated_fields_preserved(ruleset, &payload, target)?;
+  let diff_summary = json!({
+    "ruleset_id": ruleset_id,
+    "merge_queue_rule_index": info.merge_queue_index,
+    "unchanged_fields_verified": true,
+    "changes": {
+      "max_entries_to_build": { "from": info.current, "to": target },
+      "max_entries_to_merge": { "from": info.current, "to": target }
+    }
+  });
+  Ok(Some(ProposedPatch { payload, diff_summary }))
+}
+
+struct ActIo<FRefetch, FPut, FStreak> {
+  refetch_ruleset: FRefetch,
+  write_ruleset: FPut,
+  write_streak: FStreak,
+}
+
+fn apply_act_mutations_with<FRefetch, FPut, FStreak>(
+  ruleset: &Value,
+  proposed: Option<&ProposedPatch>,
+  decision: Decision,
+  prev_streak: u32,
+  mut io: ActIo<FRefetch, FPut, FStreak>,
+) -> Result<(bool, bool), String>
+where
+  FRefetch: FnMut() -> Result<Value, String>,
+  FPut: FnMut(&Value) -> Result<(), String>,
+  FStreak: FnMut(u32) -> Result<(), String>,
+{
+  let needs_streak_write = decision.next_up_streak != prev_streak;
+  let Some(patch) = proposed else {
+    let mut updated_streak = false;
+    if needs_streak_write {
+      (io.write_streak)(decision.next_up_streak)?;
+      updated_streak = true;
+    }
+    return Ok((false, updated_streak));
+  };
+
+  let latest = (io.refetch_ruleset)()?;
+  verify_ruleset_snapshot_unchanged(ruleset, &latest)?;
+
+  match decision.action {
+    | Action::ScaleUp { .. } => {
+      // Reset streak to 0 BEFORE mutating the ruleset: if streak persistence fails, abort
+      // without PUT so a stale qualifying streak is never left behind; if PUT fails afterwards,
+      // the streak simply restarts from 0 (fail-safe slow scale-up).
+      let mut updated_streak = false;
+      if needs_streak_write {
+        (io.write_streak)(decision.next_up_streak)?;
+        updated_streak = true;
+      }
+      (io.write_ruleset)(&patch.payload)?;
+      Ok((true, updated_streak))
+    },
+    | Action::ScaleDown { .. } => {
+      (io.write_ruleset)(&patch.payload)?;
+      let mut updated_streak = false;
+      if needs_streak_write {
+        (io.write_streak)(decision.next_up_streak)?;
+        updated_streak = true;
+      }
+      Ok((true, updated_streak))
+    },
+    | Action::HoldForScaleUp { .. } | Action::NoOp => Err("unexpected non-mutating action with proposed patch".into()),
+  }
+}
+
 fn apply_act_mutations(
   opts: &CliOptions,
   ruleset: &Value,
+  proposed: Option<&ProposedPatch>,
   decision: Decision,
   prev_streak: u32,
-) -> Result<(bool, bool, bool), String> {
-  let mut mutated_ruleset = false;
-  let mut preserves_unrelated = true;
-  if mutates_ruleset(decision.action) {
-    let target = action_target(decision.action).ok_or("mutating action missing target")?;
-    let payload = build_ruleset_put_payload(ruleset, target)?;
-    preserves_unrelated = verify_unrelated_fields_preserved(ruleset, &payload, target).is_ok();
-    if let Some(path) = &opts.out_ruleset_file {
-      let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
-      fs::write(path, format!("{text}\n")).map_err(|e| format!("{}: {e}", path.display()))?;
-    } else {
-      let endpoint = format!("repos/{}/rulesets/{}", opts.repo, opts.ruleset_id);
-      gh_api_write("PUT", &endpoint, &payload).map_err(GhApiError::into_message)?;
-    }
-    mutated_ruleset = true;
-  }
-  let mut updated_streak = false;
-  if decision.next_up_streak != prev_streak {
-    persist_streak(opts, decision.next_up_streak)?;
-    updated_streak = true;
-  }
-  Ok((mutated_ruleset, updated_streak, preserves_unrelated))
+) -> Result<(bool, bool), String> {
+  let ruleset_ep = format!("repos/{}/rulesets/{}", opts.repo, opts.ruleset_id);
+  let io = ActIo {
+    refetch_ruleset: || match &opts.ruleset_file {
+      | Some(path) => read_json_file(path),
+      | None => gh_api_get(&ruleset_ep).map_err(GhApiError::into_message),
+    },
+    write_ruleset: |payload: &Value| {
+      if let Some(path) = &opts.out_ruleset_file {
+        let text = serde_json::to_string_pretty(payload).map_err(|e| e.to_string())?;
+        fs::write(path, format!("{text}\n")).map_err(|e| format!("{}: {e}", path.display()))
+      } else {
+        gh_api_write("PUT", &ruleset_ep, payload).map_err(GhApiError::into_message)
+      }
+    },
+    write_streak: |next_streak: u32| persist_streak(opts, next_streak),
+  };
+  apply_act_mutations_with(ruleset, proposed, decision, prev_streak, io)
 }
 
 fn load_inputs(opts: &CliOptions) -> Result<Option<(Value, Value)>, String> {
@@ -566,9 +718,9 @@ fn load_inputs(opts: &CliOptions) -> Result<Option<(Value, Value)>, String> {
   Ok(Some((runners, ruleset)))
 }
 
-pub fn execute(args: &[String]) -> Result<(), String> {
+fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
   let opts = parse_args(args)?;
-  let (cfg, prev_streak) = parse_config(
+  let (cfg, prev_streak) = PolicyConfig::parse(
     &opts.slots_per_entry,
     &opts.min_concurrency,
     &opts.max_concurrency,
@@ -578,20 +730,30 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   .map_err(|e| format!("invalid mq-concurrency config: {e}"))?;
 
   let Some((runners, ruleset)) = load_inputs(&opts)? else {
-    return Ok(());
+    return Ok(None);
   };
   let online = count_online_runners(&runners, &opts.runner_label)?;
   let info = inspect_ruleset(&ruleset)?;
-  let decision = evaluate(cfg, online, info.current, prev_streak)
+  let is_scheduled = opts.event_name == DEFAULT_EVENT_NAME;
+  let raw_decision = evaluate(cfg, online, info.current, prev_streak)
     .ok_or("mq-concurrency domain refused evaluation due to invalid invariants")?;
+  let decision = raw_decision.apply_schedule_gate(prev_streak, is_scheduled);
 
-  let (mutated_ruleset, updated_streak, preserves_unrelated) = match opts.mode {
-    | Mode::Shadow => (false, false, true),
-    | Mode::Act => apply_act_mutations(&opts, &ruleset, decision, prev_streak)?,
+  let proposed = prepare_proposed_patch(&ruleset, &info, &opts.ruleset_id, decision.action)?;
+  let (mutated_ruleset, updated_streak) = match opts.mode {
+    | Mode::Shadow => (false, false),
+    | Mode::Act => apply_act_mutations(&opts, &ruleset, proposed.as_ref(), decision, prev_streak)?,
   };
-  let target = action_target(decision.action).unwrap_or(info.current);
+  let target = decision.action.target().unwrap_or(info.current);
+  let proposed_diff = proposed.as_ref().map_or(Value::Null, |p| p.diff_summary.clone());
+  let shadow_note = match opts.mode {
+    | Mode::Shadow => Value::String(SHADOW_READ_ONLY_NOTE.into()),
+    | Mode::Act => Value::Null,
+  };
   let report = json!({
     "mode": opts.mode.as_str(),
+    "event_name": opts.event_name,
+    "scheduled": is_scheduled,
     "online_mq_runners": online,
     "current": info.current,
     "desired": decision.desired,
@@ -601,203 +763,17 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     "next_up_streak": decision.next_up_streak,
     "mutated_ruleset": mutated_ruleset,
     "updated_streak": updated_streak,
-    "preserves_unrelated_fields": preserves_unrelated,
+    "preserves_unrelated_fields": true,
+    "proposed_diff": proposed_diff,
+    "shadow_mode_note": shadow_note,
   });
   write_step_summary(&report, cfg)?;
-  println!("{report}");
-  Ok(())
+  Ok(Some(report))
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use tempfile::tempdir;
-
-  fn sample_ruleset(build: u32, merge: u32, enforcement: &str) -> Value {
-    json!({
-      "id": 29422058,
-      "name": "main merge queue",
-      "target": "branch",
-      "source_type": "Repository",
-      "source": "fraktor-io/fraktor-rs",
-      "enforcement": enforcement,
-      "conditions": {
-        "ref_name": { "exclude": [], "include": ["~DEFAULT_BRANCH"] }
-      },
-      "bypass_actors": [
-        { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }
-      ],
-      "rules": [
-        { "type": "non_fast_forward" },
-        {
-          "type": "merge_queue",
-          "parameters": {
-            "merge_method": "SQUASH",
-            "max_entries_to_build": build,
-            "min_entries_to_merge": 1,
-            "max_entries_to_merge": merge,
-            "min_entries_to_merge_wait_minutes": 1,
-            "grouping_strategy": "ALLGREEN",
-            "check_response_timeout_minutes": 90
-          }
-        }
-      ],
-      "node_id": "RRS_test",
-      "_links": { "self": { "href": "https://example.invalid" } }
-    })
+pub(crate) fn execute(args: &[String]) -> Result<(), String> {
+  if let Some(report) = run_with_report(args)? {
+    println!("{report}");
   }
-
-  fn sample_runners(online_mq: usize, offline_mq: usize, online_pr: usize) -> Value {
-    let mut list = Vec::new();
-    for i in 0..online_mq {
-      list.push(json!({
-        "id": 100 + i,
-        "status": "online",
-        "labels": [{ "name": "self-hosted" }, { "name": "fraktor-mq" }]
-      }));
-    }
-    for i in 0..offline_mq {
-      list.push(json!({
-        "id": 200 + i,
-        "status": "offline",
-        "labels": [{ "name": "self-hosted" }, { "name": "fraktor-mq" }]
-      }));
-    }
-    for i in 0..online_pr {
-      list.push(json!({
-        "id": 300 + i,
-        "status": "online",
-        "labels": [{ "name": "self-hosted" }, { "name": "fraktor-pr" }]
-      }));
-    }
-    json!({ "total_count": list.len(), "runners": list })
-  }
-
-  #[test]
-  fn patcher_preserves_every_unrelated_ruleset_field() {
-    let original = sample_ruleset(2, 2, "active");
-    let patched = build_ruleset_put_payload(&original, 3).unwrap();
-    verify_unrelated_fields_preserved(&original, &patched, 3).unwrap();
-    assert_eq!(patched["name"], original["name"]);
-    assert_eq!(patched["target"], original["target"]);
-    assert_eq!(patched["enforcement"], original["enforcement"]);
-    assert_eq!(patched["conditions"], original["conditions"]);
-    assert_eq!(patched["bypass_actors"], original["bypass_actors"]);
-    assert_eq!(patched["rules"][0], original["rules"][0]);
-    let params = &patched["rules"][1]["parameters"];
-    assert_eq!(params["max_entries_to_build"], json!(3));
-    assert_eq!(params["max_entries_to_merge"], json!(3));
-    assert_eq!(params["merge_method"], json!("SQUASH"));
-    assert_eq!(params["min_entries_to_merge"], json!(1));
-    assert_eq!(params["min_entries_to_merge_wait_minutes"], json!(1));
-    assert_eq!(params["grouping_strategy"], json!("ALLGREEN"));
-    assert_eq!(params["check_response_timeout_minutes"], json!(90));
-    assert!(patched.get("node_id").is_none());
-    assert!(patched.get("_links").is_none());
-  }
-
-  #[test]
-  fn verify_catches_unrelated_field_mutation() {
-    let original = sample_ruleset(2, 2, "active");
-    let mut mutated = build_ruleset_put_payload(&original, 3).unwrap();
-    mutated["rules"][1]["parameters"]["merge_method"] = json!("MERGE");
-    let err = verify_unrelated_fields_preserved(&original, &mutated, 3).unwrap_err();
-    assert!(err.contains("merge_method"), "unexpected error: {err}");
-
-    let mut mutated_cond = build_ruleset_put_payload(&original, 3).unwrap();
-    mutated_cond["conditions"]["ref_name"]["include"] = json!(["refs/heads/other"]);
-    let err = verify_unrelated_fields_preserved(&original, &mutated_cond, 3).unwrap_err();
-    assert!(err.contains("conditions"), "unexpected error: {err}");
-  }
-
-  #[test]
-  fn inspect_ruleset_fails_closed_on_inactive_missing_or_mismatched() {
-    assert!(inspect_ruleset(&sample_ruleset(2, 2, "disabled")).unwrap_err().contains("active"));
-    assert!(inspect_ruleset(&sample_ruleset(2, 3, "active")).unwrap_err().contains("!="));
-    let mut no_mq = sample_ruleset(2, 2, "active");
-    no_mq["rules"] = json!([{ "type": "non_fast_forward" }]);
-    assert!(inspect_ruleset(&no_mq).unwrap_err().contains("unique merge_queue"));
-    let mut dup_mq = sample_ruleset(2, 2, "active");
-    let mq = dup_mq["rules"][1].clone();
-    dup_mq["rules"].as_array_mut().unwrap().push(mq);
-    assert!(inspect_ruleset(&dup_mq).unwrap_err().contains("unique merge_queue"));
-  }
-
-  #[test]
-  fn count_online_runners_filters_and_rejects_truncation() {
-    assert_eq!(count_online_runners(&sample_runners(4, 2, 10), "fraktor-mq").unwrap(), 4);
-    let truncated = json!({
-      "total_count": 101,
-      "runners": [{ "id": 1, "status": "online", "labels": [{ "name": "fraktor-mq" }] }]
-    });
-    assert!(count_online_runners(&truncated, "fraktor-mq").unwrap_err().contains("pagination overflow"));
-    let malformed = json!({ "total_count": 1, "runners": [{ "status": "online" }] });
-    assert!(count_online_runners(&malformed, "fraktor-mq").unwrap_err().contains("labels"));
-  }
-
-  #[test]
-  fn shadow_mode_never_writes_ruleset_or_streak() {
-    let dir = tempdir().unwrap();
-    let runners_path = dir.path().join("runners.json");
-    let ruleset_path = dir.path().join("ruleset.json");
-    let out_ruleset = dir.path().join("out_ruleset.json");
-    let out_streak = dir.path().join("out_streak.txt");
-    fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
-    fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
-
-    let args: Vec<String> = [
-      "--mode",
-      "shadow",
-      "--runners-file",
-      runners_path.to_str().unwrap(),
-      "--ruleset-file",
-      ruleset_path.to_str().unwrap(),
-      "--out-ruleset-file",
-      out_ruleset.to_str().unwrap(),
-      "--out-streak-file",
-      out_streak.to_str().unwrap(),
-      "--up-streak",
-      "2",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect();
-    execute(&args).unwrap();
-    assert!(!out_ruleset.exists(), "shadow mode must never write ruleset");
-    assert!(!out_streak.exists(), "shadow mode must never write streak");
-  }
-
-  #[test]
-  fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
-    let dir = tempdir().unwrap();
-    let runners_path = dir.path().join("runners.json");
-    let ruleset_path = dir.path().join("ruleset.json");
-    let out_ruleset = dir.path().join("out_ruleset.json");
-    let out_streak = dir.path().join("out_streak.txt");
-    let original = sample_ruleset(4, 4, "active");
-    fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 5)).unwrap()).unwrap();
-    fs::write(&ruleset_path, serde_json::to_vec(&original).unwrap()).unwrap();
-
-    let args: Vec<String> = [
-      "--mode",
-      "act",
-      "--runners-file",
-      runners_path.to_str().unwrap(),
-      "--ruleset-file",
-      ruleset_path.to_str().unwrap(),
-      "--out-ruleset-file",
-      out_ruleset.to_str().unwrap(),
-      "--out-streak-file",
-      out_streak.to_str().unwrap(),
-      "--up-streak",
-      "2",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect();
-    execute(&args).unwrap();
-    let written: Value = serde_json::from_str(&fs::read_to_string(&out_ruleset).unwrap()).unwrap();
-    verify_unrelated_fields_preserved(&original, &written, 1).unwrap();
-    assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
-  }
+  Ok(())
 }

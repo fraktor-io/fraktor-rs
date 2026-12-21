@@ -4597,6 +4597,8 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
 
 class MqConcurrencyTriggers(unittest.TestCase):
     def test_mq_concurrency_is_scoped_and_privilege_separated(self):
+        import tomllib
+
         workflow = load("mq-concurrency.yml")
         events = workflow["on"]
         self.assertEqual(set(events), {"schedule", "workflow_dispatch"})
@@ -4618,7 +4620,70 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(checkout["with"]["ref"], "refs/heads/main")
         self.assertFalse(checkout["with"]["persist-credentials"])
 
-        self.assertEqual(shadow_token["if"], "${{ vars.MQ_CONCURRENCY_MODE != 'act' }}")
+        # Every local path dependency outside tools/xtask must be included in sparse-checkout
+        # (cone mode automatically includes root files like rust-toolchain.toml).
+        sparse = {line.strip() for line in checkout["with"]["sparse-checkout"].splitlines() if line.strip()}
+        self.assertIn("tools/xtask", sparse)
+        self.assertNotIn("rust-toolchain.toml", sparse)
+        visited: set[Path] = set()
+        external_deps: set[str] = set()
+
+        def scan_manifest(manifest: Path) -> None:
+            resolved = manifest.resolve()
+            if resolved in visited:
+                return
+            visited.add(resolved)
+            data = tomllib.loads(resolved.read_text(encoding="utf-8"))
+            base = resolved.parent
+            for member in data.get("workspace", {}).get("members", []):
+                scan_manifest(base / member / "Cargo.toml")
+            sections = [data] + list(data.get("target", {}).values())
+            for container in sections:
+                for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+                    for spec in container.get(key, {}).values():
+                        if isinstance(spec, dict) and "path" in spec:
+                            dep_dir = (base / spec["path"]).resolve()
+                            rel = dep_dir.relative_to(ROOT).as_posix()
+                            if not rel.startswith("tools/xtask"):
+                                external_deps.add(rel)
+                            scan_manifest(dep_dir / "Cargo.toml")
+
+        scan_manifest(ROOT / "tools/xtask/Cargo.toml")
+        for dep in sorted(external_deps):
+            self.assertIn(dep, sparse, f"external path dependency {dep} missing from mq-concurrency.yml sparse-checkout")
+
+        mode_step = next(step for step in job["steps"] if step.get("id") == "mode")
+        self.assertEqual(mode_step["env"]["RAW_MODE"], "${{ vars.MQ_CONCURRENCY_MODE }}")
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "output"
+            for raw_mode, expected in (
+                ("", "shadow"),
+                ("   ", "shadow"),
+                ("shadow", "shadow"),
+                (" shadow ", "shadow"),
+                ("act", "act"),
+                ("  act\t", "act"),
+            ):
+                out_file.write_text("", encoding="utf-8")
+                res = subprocess.run(
+                    ["bash", "-e", "-c", mode_step["run"]],
+                    env={**os.environ, "RAW_MODE": raw_mode, "GITHUB_OUTPUT": str(out_file)},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res.returncode, 0, f"{raw_mode!r}: {res.stderr}")
+                self.assertEqual(out_file.read_text(encoding="utf-8").strip(), f"value={expected}")
+            for bad_mode in ("typo", "ACT", "Shadow"):
+                out_file.write_text("", encoding="utf-8")
+                res = subprocess.run(
+                    ["bash", "-e", "-c", mode_step["run"]],
+                    env={**os.environ, "RAW_MODE": bad_mode, "GITHUB_OUTPUT": str(out_file)},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(res.returncode, 0, f"expected fail-closed on {bad_mode!r}")
+
+        self.assertEqual(shadow_token["if"], "${{ steps.mode.outputs.value == 'shadow' }}")
         self.assertTrue(shadow_token.get("continue-on-error"))
         self.assertEqual(shadow_token["with"]["app-id"], "${{ vars.MERGE_LINE_APP_ID }}")
         self.assertEqual(shadow_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
@@ -4627,7 +4692,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
         shadow_env_perms = {k: v for k, v in (shadow_token.get("env") or {}).items() if k.startswith("INPUT_PERMISSION-")}
         self.assertEqual(shadow_env_perms, {})
 
-        self.assertEqual(act_token["if"], "${{ vars.MQ_CONCURRENCY_MODE == 'act' }}")
+        self.assertEqual(act_token["if"], "${{ steps.mode.outputs.value == 'act' }}")
         self.assertNotIn("continue-on-error", act_token)
         self.assertEqual(act_token["with"]["app-id"], "${{ vars.MERGE_LINE_APP_ID }}")
         self.assertEqual(act_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
@@ -4638,7 +4703,12 @@ class MqConcurrencyTriggers(unittest.TestCase):
 
         run_step = job["steps"][-1]
         self.assertEqual(run_step["run"], "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mq-concurrency")
-        self.assertEqual(run_step["env"]["MQ_CONCURRENCY_MODE"], "${{ vars.MQ_CONCURRENCY_MODE }}")
+        self.assertEqual(
+            run_step["env"]["GH_TOKEN"],
+            "${{ steps.mode.outputs.value == 'act' && steps.app_act.outputs.token || steps.app_shadow.outputs.token }}",
+        )
+        self.assertEqual(run_step["env"]["GITHUB_EVENT_NAME"], "${{ github.event_name }}")
+        self.assertEqual(run_step["env"]["MQ_CONCURRENCY_MODE"], "${{ steps.mode.outputs.value }}")
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_UP_STREAK"], "${{ vars.MQ_CONCURRENCY_UP_STREAK }}")
 
         # Sibling workflows sharing the same GitHub App must never request administration or variables write scope.

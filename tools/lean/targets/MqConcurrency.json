@@ -11,7 +11,7 @@
   "axioms_file": "MqConcurrency/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/mq-concurrency-domain",
-    "start_from": "crate::compute_desired,crate::decide_hysteresis,crate::evaluate,crate::mutates_ruleset,crate::action_target",
+    "start_from": "crate::compute_desired,crate::decide_hysteresis,crate::evaluate,crate::action::Action::mutates_ruleset,crate::action::Action::target,crate::decision::Decision::apply_schedule_gate,crate::policy_config::PolicyConfig::validate,crate::policy_config::PolicyConfig::new",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "MqConcurrency.llbc",

@@ -1,0 +1,407 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::cell::RefCell;
+
+use super::*;
+use tempfile::tempdir;
+
+fn sample_ruleset(build: u32, merge: u32, enforcement: &str) -> Value {
+  json!({
+    "id": 29422058,
+    "name": "main merge queue",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "fraktor-io/fraktor-rs",
+    "enforcement": enforcement,
+    "updated_at": "2026-12-21T00:00:00Z",
+    "conditions": {
+      "ref_name": { "exclude": [], "include": ["~DEFAULT_BRANCH"] }
+    },
+    "bypass_actors": [
+      { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }
+    ],
+    "rules": [
+      { "type": "non_fast_forward" },
+      {
+        "type": "merge_queue",
+        "parameters": {
+          "merge_method": "SQUASH",
+          "max_entries_to_build": build,
+          "min_entries_to_merge": 1,
+          "max_entries_to_merge": merge,
+          "min_entries_to_merge_wait_minutes": 1,
+          "grouping_strategy": "ALLGREEN",
+          "check_response_timeout_minutes": 90
+        }
+      }
+    ],
+    "node_id": "RRS_test",
+    "_links": { "self": { "href": "https://example.invalid" } }
+  })
+}
+
+fn sample_runners(online_mq: usize, offline_mq: usize, online_pr: usize) -> Value {
+  let mut list = Vec::new();
+  for i in 0..online_mq {
+    list.push(json!({
+      "id": 100 + i,
+      "status": "online",
+      "labels": [{ "name": "self-hosted" }, { "name": "fraktor-mq" }]
+    }));
+  }
+  for i in 0..offline_mq {
+    list.push(json!({
+      "id": 200 + i,
+      "status": "offline",
+      "labels": [{ "name": "self-hosted" }, { "name": "fraktor-mq" }]
+    }));
+  }
+  for i in 0..online_pr {
+    list.push(json!({
+      "id": 300 + i,
+      "status": "online",
+      "labels": [{ "name": "self-hosted" }, { "name": "fraktor-pr" }]
+    }));
+  }
+  json!({ "total_count": list.len(), "runners": list })
+}
+
+#[test]
+fn mode_parse_trims_and_fails_closed() {
+  assert_eq!(Mode::parse("").unwrap(), Mode::Shadow);
+  assert_eq!(Mode::parse("   ").unwrap(), Mode::Shadow);
+  assert_eq!(Mode::parse("shadow").unwrap(), Mode::Shadow);
+  assert_eq!(Mode::parse(" shadow \n").unwrap(), Mode::Shadow);
+  assert_eq!(Mode::parse("act").unwrap(), Mode::Act);
+  assert_eq!(Mode::parse("  act\t").unwrap(), Mode::Act);
+  assert!(Mode::parse("ACT").is_err());
+  assert!(Mode::parse("typo").is_err());
+}
+
+#[test]
+fn parse_args_stores_trimmed_ruleset_id() {
+  let args: Vec<String> = ["--mode", " shadow ", "--ruleset-id", "  29422058 \n", "--event-name", "schedule"]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+  let opts = parse_args(&args).unwrap();
+  assert_eq!(opts.mode, Mode::Shadow);
+  assert_eq!(opts.ruleset_id, "29422058");
+}
+
+#[test]
+fn patcher_preserves_every_unrelated_ruleset_field() {
+  let original = sample_ruleset(2, 2, "active");
+  let patched = build_ruleset_put_payload(&original, 3).unwrap();
+  verify_unrelated_fields_preserved(&original, &patched, 3).unwrap();
+  assert_eq!(patched["name"], original["name"]);
+  assert_eq!(patched["target"], original["target"]);
+  assert_eq!(patched["enforcement"], original["enforcement"]);
+  assert_eq!(patched["conditions"], original["conditions"]);
+  assert_eq!(patched["bypass_actors"], original["bypass_actors"]);
+  assert_eq!(patched["rules"][0], original["rules"][0]);
+  let params = &patched["rules"][1]["parameters"];
+  assert_eq!(params["max_entries_to_build"], json!(3));
+  assert_eq!(params["max_entries_to_merge"], json!(3));
+  assert_eq!(params["merge_method"], json!("SQUASH"));
+  assert_eq!(params["min_entries_to_merge"], json!(1));
+  assert_eq!(params["min_entries_to_merge_wait_minutes"], json!(1));
+  assert_eq!(params["grouping_strategy"], json!("ALLGREEN"));
+  assert_eq!(params["check_response_timeout_minutes"], json!(90));
+  assert!(patched.get("node_id").is_none());
+  assert!(patched.get("_links").is_none());
+}
+
+#[test]
+fn verify_catches_unrelated_field_mutation() {
+  let original = sample_ruleset(2, 2, "active");
+  let mut mutated = build_ruleset_put_payload(&original, 3).unwrap();
+  mutated["rules"][1]["parameters"]["merge_method"] = json!("MERGE");
+  let err = verify_unrelated_fields_preserved(&original, &mutated, 3).unwrap_err();
+  assert!(err.contains("merge_method"), "unexpected error: {err}");
+
+  let mut mutated_cond = build_ruleset_put_payload(&original, 3).unwrap();
+  mutated_cond["conditions"]["ref_name"]["include"] = json!(["refs/heads/other"]);
+  let err = verify_unrelated_fields_preserved(&original, &mutated_cond, 3).unwrap_err();
+  assert!(err.contains("conditions"), "unexpected error: {err}");
+}
+
+#[test]
+fn inspect_ruleset_fails_closed_on_inactive_missing_or_mismatched() {
+  assert!(inspect_ruleset(&sample_ruleset(2, 2, "disabled")).unwrap_err().contains("active"));
+  assert!(inspect_ruleset(&sample_ruleset(2, 3, "active")).unwrap_err().contains("!="));
+  let mut no_mq = sample_ruleset(2, 2, "active");
+  no_mq["rules"] = json!([{ "type": "non_fast_forward" }]);
+  assert!(inspect_ruleset(&no_mq).unwrap_err().contains("unique merge_queue"));
+  let mut dup_mq = sample_ruleset(2, 2, "active");
+  let mq = dup_mq["rules"][1].clone();
+  dup_mq["rules"].as_array_mut().unwrap().push(mq);
+  assert!(inspect_ruleset(&dup_mq).unwrap_err().contains("unique merge_queue"));
+}
+
+#[test]
+fn inspect_ruleset_verifies_main_branch_target_and_conditions() {
+  let mut explicit_main = sample_ruleset(2, 2, "active");
+  explicit_main["conditions"]["ref_name"]["include"] = json!(["refs/heads/main"]);
+  assert_eq!(inspect_ruleset(&explicit_main).unwrap().current, 2);
+
+  let mut wrong_target = sample_ruleset(2, 2, "active");
+  wrong_target["target"] = json!("tag");
+  assert!(inspect_ruleset(&wrong_target).unwrap_err().contains("branch"));
+
+  let mut wrong_branch = sample_ruleset(2, 2, "active");
+  wrong_branch["conditions"]["ref_name"]["include"] = json!(["refs/heads/release"]);
+  assert!(inspect_ruleset(&wrong_branch).unwrap_err().contains("refs/heads/main"));
+
+  let mut wildcard = sample_ruleset(2, 2, "active");
+  wildcard["conditions"]["ref_name"]["include"] = json!(["~ALL"]);
+  assert!(inspect_ruleset(&wildcard).unwrap_err().contains("~DEFAULT_BRANCH"));
+
+  let mut mixed = sample_ruleset(2, 2, "active");
+  mixed["conditions"]["ref_name"]["include"] = json!(["~DEFAULT_BRANCH", "refs/heads/release"]);
+  assert!(inspect_ruleset(&mixed).unwrap_err().contains("refs/heads/release"));
+
+  let mut empty_include = sample_ruleset(2, 2, "active");
+  empty_include["conditions"]["ref_name"]["include"] = json!([]);
+  assert!(inspect_ruleset(&empty_include).unwrap_err().contains("must not be empty"));
+
+  let mut non_empty_exclude = sample_ruleset(2, 2, "active");
+  non_empty_exclude["conditions"]["ref_name"]["exclude"] = json!(["refs/heads/main"]);
+  assert!(inspect_ruleset(&non_empty_exclude).unwrap_err().contains("exclude must be empty"));
+}
+
+#[test]
+fn count_online_runners_filters_and_rejects_truncation() {
+  assert_eq!(count_online_runners(&sample_runners(4, 2, 10), "fraktor-mq").unwrap(), 4);
+  let truncated = json!({
+    "total_count": 101,
+    "runners": [{ "id": 1, "status": "online", "labels": [{ "name": "fraktor-mq" }] }]
+  });
+  assert!(count_online_runners(&truncated, "fraktor-mq").unwrap_err().contains("pagination overflow"));
+  let malformed = json!({ "total_count": 1, "runners": [{ "status": "online" }] });
+  assert!(count_online_runners(&malformed, "fraktor-mq").unwrap_err().contains("labels"));
+}
+
+#[test]
+fn shadow_mode_builds_validated_diff_preview_and_reports_read_only_streak() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
+
+  let args: Vec<String> = [
+    "--mode",
+    "shadow",
+    "--event-name",
+    "schedule",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+    "--up-streak",
+    "2",
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let report = run_with_report(&args).unwrap().expect("report in shadow mode");
+  assert!(!out_ruleset.exists(), "shadow mode must never write ruleset");
+  assert!(!out_streak.exists(), "shadow mode must never write streak");
+  assert_eq!(report["mutated_ruleset"], json!(false));
+  assert_eq!(report["updated_streak"], json!(false));
+  assert_eq!(report["preserves_unrelated_fields"], json!(true));
+  assert_eq!(report["proposed_diff"]["unchanged_fields_verified"], json!(true));
+  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_build"], json!({ "from": 4, "to": 1 }));
+  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_merge"], json!({ "from": 4, "to": 1 }));
+  let note = report["shadow_mode_note"].as_str().expect("shadow mode note");
+  assert!(note.contains("read-only") && note.contains("MQ_CONCURRENCY_UP_STREAK"), "unexpected note: {note}");
+}
+
+#[test]
+fn workflow_dispatch_holds_scale_up_streak_but_allows_immediate_scale_down() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(8, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(1, 1, "active")).unwrap()).unwrap();
+
+  let up_args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_dispatch",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+    "--up-streak",
+    "2",
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let up_report = run_with_report(&up_args).unwrap().expect("report on workflow_dispatch");
+  assert_eq!(up_report["action"], json!("hold_for_scale_up"));
+  assert_eq!(up_report["next_up_streak"], json!(2));
+  assert_eq!(up_report["mutated_ruleset"], json!(false));
+  assert_eq!(up_report["updated_streak"], json!(false));
+  assert!(!out_ruleset.exists(), "workflow_dispatch must never scale up");
+  assert!(!out_streak.exists(), "workflow_dispatch must never advance streak");
+
+  // Emergency scale-down must still execute immediately on workflow_dispatch.
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
+  let down_report = run_with_report(&up_args).unwrap().expect("scale-down report on workflow_dispatch");
+  assert_eq!(down_report["action"], json!("scale_down"));
+  assert_eq!(down_report["target"], json!(1));
+  assert_eq!(down_report["mutated_ruleset"], json!(true));
+  assert!(out_ruleset.exists());
+  assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+}
+
+#[test]
+fn act_mode_aborts_before_put_when_ruleset_changed_concurrently() {
+  let inspected = sample_ruleset(2, 2, "active");
+  let info = inspect_ruleset(&inspected).unwrap();
+  let decision = Decision { desired: 4, action: Action::ScaleUp { target: 3 }, next_up_streak: 0 };
+  let patch = prepare_proposed_patch(&inspected, &info, "29422058", decision.action).unwrap();
+
+  let mut concurrent = inspected.clone();
+  concurrent["updated_at"] = json!("2026-12-21T00:05:00Z");
+  concurrent["rules"][1]["parameters"]["merge_method"] = json!("REBASE");
+
+  let events = RefCell::new(Vec::<String>::new());
+  let io = ActIo {
+    refetch_ruleset: || {
+      events.borrow_mut().push("refetch".into());
+      Ok(concurrent.clone())
+    },
+    write_ruleset: |_: &Value| {
+      events.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |s| {
+      events.borrow_mut().push(format!("streak:{s}"));
+      Ok(())
+    },
+  };
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io).unwrap_err();
+  assert!(err.contains("concurrently"), "unexpected error: {err}");
+  assert_eq!(*events.borrow(), vec!["refetch"]);
+}
+
+#[test]
+fn act_mode_scale_up_resets_streak_before_put_and_aborts_on_streak_error() {
+  let inspected = sample_ruleset(2, 2, "active");
+  let info = inspect_ruleset(&inspected).unwrap();
+  let decision = Decision { desired: 4, action: Action::ScaleUp { target: 3 }, next_up_streak: 0 };
+  let patch = prepare_proposed_patch(&inspected, &info, "29422058", decision.action).unwrap();
+
+  // Happy path verifies ordering: refetch -> streak:0 -> put.
+  let order = RefCell::new(Vec::<String>::new());
+  let io_ok = ActIo {
+    refetch_ruleset: || {
+      order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |s| {
+      order.borrow_mut().push(format!("streak:{s}"));
+      Ok(())
+    },
+  };
+  let res = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_ok).unwrap();
+  assert_eq!(res, (true, true));
+  assert_eq!(*order.borrow(), vec!["refetch", "streak:0", "put"]);
+
+  // If streak reset fails, PUT must never be sent (no stale qualifying streak after scale-up).
+  let failed_order = RefCell::new(Vec::<String>::new());
+  let io_streak_err = ActIo {
+    refetch_ruleset: || {
+      failed_order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      failed_order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |_| {
+      failed_order.borrow_mut().push("streak_err".into());
+      Err("variables API unavailable".into())
+    },
+  };
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_streak_err).unwrap_err();
+  assert!(err.contains("variables API unavailable"), "unexpected error: {err}");
+  assert_eq!(*failed_order.borrow(), vec!["refetch", "streak_err"]);
+
+  // If PUT fails after streak reset, streak was already reset to 0 (fail-safe slow scale-up).
+  let put_err_order = RefCell::new(Vec::<String>::new());
+  let io_put_err = ActIo {
+    refetch_ruleset: || {
+      put_err_order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      put_err_order.borrow_mut().push("put_err".into());
+      Err("ruleset PUT failed".into())
+    },
+    write_streak: |s| {
+      put_err_order.borrow_mut().push(format!("streak:{s}"));
+      Ok(())
+    },
+  };
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_put_err).unwrap_err();
+  assert!(err.contains("ruleset PUT failed"), "unexpected error: {err}");
+  assert_eq!(*put_err_order.borrow(), vec!["refetch", "streak:0", "put_err"]);
+}
+
+#[test]
+fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  let original = sample_ruleset(4, 4, "active");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 5)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&original).unwrap()).unwrap();
+
+  let args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "schedule",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+    "--up-streak",
+    "2",
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  execute(&args).unwrap();
+  let written: Value = serde_json::from_str(&fs::read_to_string(&out_ruleset).unwrap()).unwrap();
+  verify_unrelated_fields_preserved(&original, &written, 1).unwrap();
+  assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+}

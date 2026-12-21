@@ -21,28 +21,58 @@ set_option maxRecDepth 2048
 
 namespace mq_concurrency_domain
 
-/-- [mq_concurrency_domain::mutates_ruleset]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 90:0-95:1
+/-- [mq_concurrency_domain::action::{mq_concurrency_domain::action::Action}::mutates_ruleset]:
+    Source: 'mq-concurrency-domain/src/action.rs', lines 19:2-24:3
     Visibility: public -/
-def mutates_ruleset (action : Action) : Result Bool := do
-  match action with
-  | Action.ScaleDown _ => ok true
-  | Action.ScaleUp _ => ok true
-  | Action.HoldForScaleUp _ => ok false
-  | Action.NoOp => ok false
+def action.Action.mutates_ruleset (self : action.Action) : Result Bool := do
+  match self with
+  | action.Action.ScaleDown _ => ok true
+  | action.Action.ScaleUp _ => ok true
+  | action.Action.HoldForScaleUp _ => ok false
+  | action.Action.NoOp => ok false
 
-/-- [mq_concurrency_domain::action_target]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 98:0-103:1
+/-- [mq_concurrency_domain::action::{mq_concurrency_domain::action::Action}::target]:
+    Source: 'mq-concurrency-domain/src/action.rs', lines 27:2-32:3
     Visibility: public -/
-def action_target (action : Action) : Result (Option Std.U32) := do
-  match action with
-  | Action.ScaleDown target => ok (some target)
-  | Action.ScaleUp target => ok (some target)
-  | Action.HoldForScaleUp _ => ok none
-  | Action.NoOp => ok none
+def action.Action.target (self : action.Action) : Result (Option Std.U32) := do
+  match self with
+  | action.Action.ScaleDown target => ok (some target)
+  | action.Action.ScaleUp target => ok (some target)
+  | action.Action.HoldForScaleUp _ => ok none
+  | action.Action.NoOp => ok none
+
+/-- [mq_concurrency_domain::decision::{mq_concurrency_domain::decision::Decision}::apply_schedule_gate]:
+    Source: 'mq-concurrency-domain/src/decision.rs', lines 21:2-33:3
+    Visibility: public -/
+def decision.Decision.apply_schedule_gate
+  (self : decision.Decision) (prev_streak : Std.U32) (is_scheduled : Bool) :
+  Result decision.Decision
+  := do
+  if is_scheduled
+  then ok self
+  else
+    match self.action with
+    | action.Action.ScaleDown _ => ok self
+    | action.Action.ScaleUp _ =>
+      ok
+        {
+          self
+            with
+            action := (action.Action.HoldForScaleUp prev_streak),
+            next_up_streak := prev_streak
+        }
+    | action.Action.HoldForScaleUp _ =>
+      ok
+        {
+          self
+            with
+            action := (action.Action.HoldForScaleUp prev_streak),
+            next_up_streak := prev_streak
+        }
+    | action.Action.NoOp => ok self
 
 /-- [mq_concurrency_domain::compute_desired]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 121:0-138:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 45:0-62:1
     Visibility: public -/
 def compute_desired
   (online_mq_runners : Std.U32) (slots_per_entry : Std.U32)
@@ -67,12 +97,12 @@ def compute_desired
           else ok (some raw)
 
 /-- [mq_concurrency_domain::decide_hysteresis]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 149:0-170:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 73:0-94:1
     Visibility: public -/
 def decide_hysteresis
   (current : Std.U32) (desired : Std.U32) (up_streak : Std.U32)
   (scale_up_threshold : Std.U32) :
-  Result (Option Decision)
+  Result (Option decision.Decision)
   := do
   if scale_up_threshold = 0#u32
   then ok none
@@ -82,13 +112,14 @@ def decide_hysteresis
       ok (some
         {
           desired,
-          action := (Action.ScaleDown desired),
+          action := (action.Action.ScaleDown desired),
           next_up_streak := 0#u32
         })
     else
       if desired = current
       then
-        ok (some { desired, action := Action.NoOp, next_up_streak := 0#u32 })
+        ok (some
+          { desired, action := action.Action.NoOp, next_up_streak := 0#u32 })
       else
         let candidate_streak ←
           if up_streak = core.num.U32.MAX
@@ -100,24 +131,24 @@ def decide_hysteresis
           ok (some
             {
               desired,
-              action := (Action.ScaleUp target),
+              action := (action.Action.ScaleUp target),
               next_up_streak := 0#u32
             })
         else
           ok (some
             {
               desired,
-              action := (Action.HoldForScaleUp candidate_streak),
+              action := (action.Action.HoldForScaleUp candidate_streak),
               next_up_streak := candidate_streak
             })
 
 /-- [mq_concurrency_domain::evaluate]:
-    Source: 'mq-concurrency-domain/src/lib.rs', lines 174:0-179:1
+    Source: 'mq-concurrency-domain/src/lib.rs', lines 98:0-103:1
     Visibility: public -/
 def evaluate
-  (config : PolicyConfig) (online_mq_runners : Std.U32) (current : Std.U32)
-  (up_streak : Std.U32) :
-  Result (Option Decision)
+  (config : policy_config.PolicyConfig) (online_mq_runners : Std.U32)
+  (current : Std.U32) (up_streak : Std.U32) :
+  Result (Option decision.Decision)
   := do
   let o ←
     compute_desired online_mq_runners config.slots_per_entry
@@ -126,5 +157,41 @@ def evaluate
   | none => ok none
   | some desired =>
     decide_hysteresis current desired up_streak config.scale_up_threshold
+
+/-- [mq_concurrency_domain::policy_config::{mq_concurrency_domain::policy_config::PolicyConfig}::validate]:
+    Source: 'mq-concurrency-domain/src/policy_config.rs', lines 44:2-58:3
+    Visibility: public -/
+def policy_config.PolicyConfig.validate
+  (self : policy_config.PolicyConfig) :
+  Result (core.result.Result policy_config.PolicyConfig
+    config_error.ConfigError)
+  := do
+  if self.slots_per_entry = 0#u32
+  then ok (core.result.Result.Err config_error.ConfigError.ZeroSlotsPerEntry)
+  else
+    if self.min_concurrency = 0#u32
+    then
+      ok (core.result.Result.Err config_error.ConfigError.ZeroMinConcurrency)
+    else
+      if self.min_concurrency > self.max_concurrency
+      then ok (core.result.Result.Err config_error.ConfigError.MinExceedsMax)
+      else
+        if self.scale_up_threshold = 0#u32
+        then
+          ok (core.result.Result.Err
+            config_error.ConfigError.ZeroScaleUpThreshold)
+        else ok (core.result.Result.Ok self)
+
+/-- [mq_concurrency_domain::policy_config::{mq_concurrency_domain::policy_config::PolicyConfig}::new]:
+    Source: 'mq-concurrency-domain/src/policy_config.rs', lines 34:2-41:3
+    Visibility: public -/
+def policy_config.PolicyConfig.new
+  (slots_per_entry : Std.U32) (min_concurrency : Std.U32)
+  (max_concurrency : Std.U32) (scale_up_threshold : Std.U32) :
+  Result (core.result.Result policy_config.PolicyConfig
+    config_error.ConfigError)
+  := do
+  policy_config.PolicyConfig.validate
+    { slots_per_entry, min_concurrency, max_concurrency, scale_up_threshold }
 
 end mq_concurrency_domain

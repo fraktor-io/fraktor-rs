@@ -13,7 +13,8 @@
           "before": "{ decision: \"scale_down\", target: desired, nextUpStreak: 0, wantsMutate: true }",
           "after": "{ decision: \"hold_for_scale_up\", target: c.current, nextUpStreak: c.upStreak + 1, wantsMutate: false }"
         }
-      ]
+      ],
+      "violates": ["scaleDownImmediate", "step"]
     },
     {
       "name": "premature_scale_up",
@@ -23,7 +24,8 @@
           "before": "if (candidateStreak >= c.scaleUpThreshold)",
           "after": "if (candidateStreak >= 1)"
         }
-      ]
+      ],
+      "violates": ["scaleUpDamped", "step"]
     },
     {
       "name": "mutates_unrelated_fields",
@@ -33,7 +35,8 @@
           "before": "preservesUnrelated: true,",
           "after": "preservesUnrelated: not(c.mode == \"act\" and step.wantsMutate),"
         }
-      ]
+      ],
+      "violates": ["preservesUnrelatedFields", "step"]
     },
     {
       "name": "shadow_mutates_ruleset",
@@ -43,7 +46,52 @@
           "before": "mutatesRuleset: c.mode == \"act\" and step.wantsMutate,",
           "after": "mutatesRuleset: step.wantsMutate,"
         }
-      ]
+      ],
+      "violates": ["shadowNeverMutates", "step"]
+    },
+    {
+      "name": "unclamped_desired",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "else if (raw > maxC) maxC",
+          "after": "else if (raw > maxC) raw"
+        }
+      ],
+      "violates": ["desiredInBounds", "step"]
+    },
+    {
+      "name": "zero_runners_unclamped",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "if (raw < minC) minC",
+          "after": "if (raw < minC) raw"
+        }
+      ],
+      "violates": ["zeroRunnersClampsToMin", "step"]
+    },
+    {
+      "name": "scale_up_jumps_to_desired",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "{ decision: \"scale_up\", target: c.current + 1, nextUpStreak: 0, wantsMutate: true }",
+          "after": "{ decision: \"scale_up\", target: desired, nextUpStreak: 0, wantsMutate: true }"
+        }
+      ],
+      "violates": ["scaleUpSafe", "step"]
+    },
+    {
+      "name": "steady_increments_streak",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "{ decision: \"noop\", target: c.current, nextUpStreak: 0, wantsMutate: false }",
+          "after": "{ decision: \"noop\", target: c.current, nextUpStreak: c.upStreak + 1, wantsMutate: false }"
+        }
+      ],
+      "violates": ["steadyNoOp", "init"]
     }
   ]
 }

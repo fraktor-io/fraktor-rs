@@ -152,6 +152,8 @@ module mq_concurrency {
     preservesUnrelatedFields,
   }
 
+  val invariant = safe
+
   run verdictsTest = init
     .expect(result.decision == "noop" and not(result.mutatesRuleset) and result.nextUpStreak == 0)
     .then(step).expect(result.decision == "hold_for_scale_up" and result.nextUpStreak == 1 and not(result.mutatesRuleset))
