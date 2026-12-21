@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Drive .github/workflows/lean-clean-check.yml for clean-cache Lean rebuilds and kernel re-checks (#1998).
+"""Drive .github/workflows/lean-clean-check.yml for clean-cache Lean rebuilds and kernel re-checks (#1998, #2094).
 
 Subcommands:
   aeneas-pins   Read the pinned Aeneas release tag and archive SHA-256 hashes from lean-verify.yml.
-  clean-verify  Wipe tools/lean/.lake/build, rebuild all registered targets, and verify every target
-                with an axiom audit, `leanexport`, `leanchecker --from-export` (C++ kernel replay),
-                and Lean FRO's formally-verified independent Apache-2.0 kernels (`con-leche` and
-                `con-ron` in `--verified` mode, falling back to `lean4lean --import` only on
-                exit-3 fixed-fuel exhaustion).
+  clean-verify  Wipe tools/lean/.lake/build, rebuild registered targets (all registered targets by
+                default, or only the deterministic round-robin subset selected by `--shard <i/N>`),
+                and verify each selected target with an axiom audit, `leanexport`,
+                `leanchecker --from-export` (C++ kernel replay), and Lean FRO's formally-verified
+                independent Apache-2.0 kernels (`con-leche` and `con-ron` in `--verified` mode,
+                falling back to `lean4lean --import` only on exit-3 fixed-fuel exhaustion).
+  gate          Validate the aggregated `clean-kernel-check` shard matrix result and append the
+                gate summary to `GITHUB_STEP_SUMMARY`.
 """
 
 from __future__ import annotations
@@ -21,8 +24,6 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lean_clean_check_runner as runner
@@ -40,6 +41,7 @@ REQUIRED_AENEAS_PINS = (
 )
 SORRY_RE = re.compile(r"declaration uses .sorry.")
 SHARD_SPEC_RE = re.compile(r"^([1-9][0-9]*)/([1-9][0-9]*)$")
+SHARD_COUNT_RE = re.compile(r"^[1-9][0-9]*$")
 
 AUDIT_SCRIPT_PATH = runner.AUDIT_SCRIPT_PATH
 LogSink = runner.LogSink
@@ -83,6 +85,13 @@ def parse_shard(raw: str) -> ShardSpec:
     return ShardSpec(index=index, total=total)
 
 
+def parse_shard_count(raw: str) -> int:
+    """Parse a positive integer shard count for the gate subcommand."""
+    if SHARD_COUNT_RE.fullmatch(raw) is None:
+        raise ValueError(f"invalid --shard-count {raw!r}: expected positive integer")
+    return int(raw)
+
+
 def select_shard_targets(targets: list[dict], shard: ShardSpec) -> list[dict]:
     """Deterministically partition targets across `shard.total` shards via round-robin over sorted names."""
     ordered = sorted(targets, key=lambda target: target["name"])
@@ -91,6 +100,8 @@ def select_shard_targets(targets: list[dict], shard: ShardSpec) -> list[dict]:
 
 def load_aeneas_pins(workflow_path: Path) -> dict[str, str]:
     """Read Aeneas release tag and SHA-256 pins from lean-verify.yml."""
+    import yaml
+
     if not workflow_path.is_file():
         raise ValueError(f"missing workflow file: {workflow_path}")
     data = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
@@ -174,10 +185,38 @@ def format_summary(report: SummaryReport) -> str:
     return "\n".join(rows) + "\n"
 
 
+def format_gate_summary(shard_count: int, shards_result: str) -> str:
+    """Render the gate job Markdown summary for GITHUB_STEP_SUMMARY."""
+    display = shards_result or "<missing>"
+    return f"## Lean Clean Kernel Check Gate\n\n- **Shards**: {shard_count}\n- **Matrix result**: `{display}`\n"
+
+
+def _optional_path(raw: str | None) -> Path | None:
+    if raw is None or not raw.strip():
+        return None
+    return Path(raw)
+
+
 def _write_summary(summary_path: Path | None, text: str) -> None:
     if summary_path is not None:
         with summary_path.open("a", encoding="utf-8") as handle:
             handle.write(text)
+
+
+def cmd_gate(args: argparse.Namespace) -> int:
+    raw_count = args.shard_count if args.shard_count is not None else os.environ.get("SHARD_COUNT", "")
+    shards_result = args.shards_result if args.shards_result is not None else os.environ.get("SHARDS_RESULT", "")
+    summary_raw = (
+        args.github_step_summary if args.github_step_summary is not None else os.environ.get("GITHUB_STEP_SUMMARY")
+    )
+    shard_count = parse_shard_count(raw_count)
+    _write_summary(_optional_path(summary_raw), format_gate_summary(shard_count, shards_result))
+    if shards_result != "success":
+        display = shards_result or "<missing>"
+        sys.stderr.write(f"::error::clean-kernel-check matrix did not succeed (result={display})\n")
+        return 1
+    print(f"Lean Clean Kernel Check Gate passed across all {shard_count} shards.")
+    return 0
 
 
 def cmd_aeneas_pins(args: argparse.Namespace) -> int:
@@ -256,6 +295,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify.add_argument("--shard", type=str, default=None, help="1-indexed shard spec <i/N> for parallel runs")
     p_verify.add_argument("--github-step-summary", type=Path)
     p_verify.set_defaults(func=cmd_clean_verify)
+
+    p_gate = sub.add_parser("gate")
+    p_gate.add_argument("--shards-result", type=str, default=None)
+    p_gate.add_argument("--shard-count", type=str, default=None)
+    p_gate.add_argument("--github-step-summary", type=str, default=None)
+    p_gate.set_defaults(func=cmd_gate)
 
     return parser
 

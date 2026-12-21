@@ -9,13 +9,14 @@ import io
 import json
 import os
 import resource
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -774,11 +775,27 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(gate["runs-on"], "ubuntu-latest")
         self.assertEqual(gate["needs"], ["clean-kernel-check"])
         self.assertIn("!cancelled()", str(gate.get("if", "")))
-        gate_script = gate["steps"][0]["run"]
+        checkout_step = gate["steps"][0]
+        self.assertRegex(str(checkout_step.get("uses", "")), r"^actions/checkout@[0-9a-f]{40}$")
+        self.assertFalse(checkout_step["with"]["persist-credentials"])
+        sparse = {line.strip() for line in checkout_step["with"]["sparse-checkout"].splitlines() if line.strip()}
+        self.assertEqual(
+            sparse, {"scripts/lean_clean_check.py", "scripts/lean_clean_check_runner.py", "scripts/lean_verify_ci.py"}
+        )
+        gate_step = gate["steps"][-1]
+        self.assertEqual(
+            gate_step["env"],
+            {"SHARDS_RESULT": "${{ needs.clean-kernel-check.result }}", "SHARD_COUNT": "${{ env.LEAN_CLEAN_SHARDS }}"},
+        )
+        gate_script = gate_step["run"]
+        self.assertIn("scripts/lean_clean_check.py gate", gate_script)
+        for token in ('"$SHARDS_RESULT"', '"$SHARD_COUNT"', '"$GITHUB_STEP_SUMMARY"'):
+            self.assertIn(token, gate_script)
         with tempfile.TemporaryDirectory() as tmp:
             summary_path = Path(tmp) / "summary.md"
             ok = subprocess.run(
                 ["bash", "-c", gate_script],
+                cwd=ROOT,
                 env={
                     **os.environ,
                     "SHARDS_RESULT": "success",
@@ -795,6 +812,7 @@ class WorkflowContractTests(unittest.TestCase):
                 with self.subTest(bad_result=bad_result):
                     bad = subprocess.run(
                         ["bash", "-c", gate_script],
+                        cwd=ROOT,
                         env={
                             **os.environ,
                             "SHARDS_RESULT": bad_result,
@@ -807,6 +825,111 @@ class WorkflowContractTests(unittest.TestCase):
                     )
                     self.assertNotEqual(bad.returncode, 0)
                     self.assertIn("::error::", bad.stderr)
+
+
+class GateCommandTests(unittest.TestCase):
+    def _run_gate(self, argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+        stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+        patch_ctx = (
+            mock.patch.dict(os.environ, env, clear=True)
+            if env is not None
+            else mock.patch.dict(os.environ, {}, clear=False)
+        )
+        with patch_ctx, redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
+            rc = lean_clean_check.main(["gate", *argv])
+        return rc, stdout_buf.getvalue(), stderr_buf.getvalue()
+
+    def test_gate_succeeds_and_writes_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            rc, out, err = self._run_gate(
+                ["--shards-result", "success", "--shard-count", "6", "--github-step-summary", str(summary)]
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err, "")
+            self.assertIn("passed across all 6 shards", out)
+            text = summary.read_text(encoding="utf-8")
+            self.assertIn("- **Shards**: 6", text)
+            self.assertIn("- **Matrix result**: `success`", text)
+
+    def test_gate_fails_on_non_success_results(self) -> None:
+        for bad_result, expected_display in (
+            ("failure", "failure"),
+            ("cancelled", "cancelled"),
+            ("skipped", "skipped"),
+            ("", "<missing>"),
+            ("unexpected", "unexpected"),
+        ):
+            with self.subTest(bad_result=bad_result), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / "summary.md"
+                rc, out, err = self._run_gate(
+                    ["--shards-result", bad_result, "--shard-count", "6", "--github-step-summary", str(summary)]
+                )
+                self.assertEqual(rc, 1)
+                self.assertEqual(out, "")
+                self.assertIn(f"::error::clean-kernel-check matrix did not succeed (result={expected_display})", err)
+                self.assertIn(f"- **Matrix result**: `{expected_display}`", summary.read_text(encoding="utf-8"))
+
+    def test_gate_rejects_invalid_shard_count(self) -> None:
+        for bad_count in ("", "0", "-1", "abc", "06", " 6", "6 "):
+            with self.subTest(bad_count=bad_count), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / "summary.md"
+                rc, out, err = self._run_gate(
+                    ["--shards-result", "success", "--shard-count", bad_count, "--github-step-summary", str(summary)]
+                )
+                self.assertEqual(rc, 2)
+                self.assertEqual(out, "")
+                self.assertIn("invalid --shard-count", err)
+                self.assertFalse(summary.exists())
+
+    def test_gate_reads_env_fallback_and_handles_empty_summary_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            rc, out, err = self._run_gate(
+                [], env={"SHARDS_RESULT": "success", "SHARD_COUNT": "6", "GITHUB_STEP_SUMMARY": str(summary)}
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err, "")
+            self.assertIn("passed across all 6 shards", out)
+            self.assertIn("`success`", summary.read_text(encoding="utf-8"))
+
+        rc, out, err = self._run_gate(["--shards-result", "success", "--shard-count", "3", "--github-step-summary", ""])
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        self.assertIn("passed across all 3 shards", out)
+
+    def test_gate_runs_stdlib_only_from_sparse_checkout_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sparse_root = Path(tmp)
+            for rel in (
+                "scripts/lean_clean_check.py",
+                "scripts/lean_clean_check_runner.py",
+                "scripts/lean_verify_ci.py",
+            ):
+                dst = sparse_root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / rel, dst)
+            summary = sparse_root / "summary.md"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-S",
+                    "scripts/lean_clean_check.py",
+                    "gate",
+                    "--shards-result",
+                    "success",
+                    "--shard-count",
+                    "6",
+                    "--github-step-summary",
+                    str(summary),
+                ],
+                cwd=sparse_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("`success`", summary.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

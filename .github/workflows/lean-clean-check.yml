@@ -149,17 +149,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/lean_clean_check.py
+            scripts/lean_clean_check_runner.py
+            scripts/lean_verify_ci.py
+          sparse-checkout-cone-mode: false
+
       - name: Verify all clean-kernel-check shards succeeded
         shell: bash
         env:
           SHARDS_RESULT: ${{ needs.clean-kernel-check.result }}
           SHARD_COUNT: ${{ env.LEAN_CLEAN_SHARDS }}
-        run: |
-          set -euo pipefail
-          printf '## Lean Clean Kernel Check Gate\n\n- **Shards**: %s\n- **Matrix result**: `%s`\n' \
-            "$SHARD_COUNT" "${SHARDS_RESULT:-<missing>}" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$SHARDS_RESULT" != "success" ]]; then
-            echo "::error::clean-kernel-check matrix did not succeed (result=${SHARDS_RESULT:-<missing>})" >&2
-            exit 1
-          fi
-          printf 'Lean Clean Kernel Check Gate passed across all %s shards.\n' "$SHARD_COUNT"
+        run: >-
+          python3 scripts/lean_clean_check.py gate
+          --shards-result "$SHARDS_RESULT"
+          --shard-count "$SHARD_COUNT"
+          --github-step-summary "$GITHUB_STEP_SUMMARY"
