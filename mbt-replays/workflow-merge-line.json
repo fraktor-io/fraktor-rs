@@ -1,20 +1,24 @@
 {
   "spec": "tools/xtask/specs/merge_line.qnt",
-  "source": "tools/xtask/tests/workflows_mbt.rs",
-  "layer": "runtime",
-  "target_crate": "workflow-verify",
+  "source": "tools/xtask/xtask/tests/merge_line_mbt.rs",
+  "layer": "domain",
+  "target_crate": "merge-line-domain",
   "target_files": [
-    "scripts/merge_line.py",
-    "scripts/merge_line_github.py",
-    "scripts/merge_line_graphql.py"
+    "tools/xtask/merge-line-domain/src/lib.rs",
+    "tools/xtask/xtask/src/merge_line.rs",
+    "tools/xtask/xtask/src/merge_line/checks.rs",
+    "tools/xtask/xtask/src/merge_line/graphql.rs",
+    "tools/xtask/xtask/src/merge_line/types.rs"
   ],
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
-    "workflow-merge-line-negative"
+    "workflow-merge-line-negative",
+    "workflow-merge-line-missing-checks-negative",
+    "workflow-merge-line-stale-page-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
-  "target": "workflows_mbt",
+  "target": "merge_line_mbt",
   "test": "merge_line_replays",
   "job": "check",
   "step": "Workflow replays",

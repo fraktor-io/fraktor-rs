@@ -26,6 +26,7 @@ fsm-timer-scan-domain = { path = "../fsm-timer-scan-domain" }
 md-5 = "0.10.6"
 ledger-scala-cases-domain = { path = "../ledger-scala-cases-domain" }
 md-links-domain = { path = "../md-links-domain" }
+merge-line-domain = { path = "../merge-line-domain" }
 mq-concurrency-domain = { path = "../mq-concurrency-domain" }
 public-api-coverage-domain = { path = "../public-api-coverage-domain" }
 pulldown-cmark = { version = "0.13", default-features = false }

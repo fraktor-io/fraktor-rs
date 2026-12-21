@@ -26,6 +26,7 @@ mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
 mod merge_group_scope;
+mod merge_line;
 mod mq_concurrency;
 mod non_xtask_report;
 mod per_crate_check;
@@ -179,6 +180,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "workflow-route" => Some(workflow_route::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-gate" => Some(merge_group_gate::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-scope" => Some(merge_group_scope::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "merge-line" => Some(exit_on_err(merge_line::execute(rest))),
     | "mq-concurrency" => Some(exit_on_err(mq_concurrency::execute(rest))),
     | "check-inventory" | "check-run" | "check-verify" | "install-nextest" => {
       Some(check::execute(args).map_err(|e| eprintln!("{e}")).ok())
