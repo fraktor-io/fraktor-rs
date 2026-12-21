@@ -21,9 +21,9 @@ use workflows_domain::{
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
   Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
-  Policy, CHECK, CHECK_LINTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS,
-  LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS,
-  PLATFORM_SCHEDULE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
+  Policy, CHECK, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
+  LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
+  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -197,8 +197,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
       structural::check_tests_structural(&jobs["check-tests"])
         && structural::check_tests_workspace_structural(&jobs["check-tests-workspace"])
         && structural::merge_group_pipeline_structural(jobs)
-        && worker(&jobs["check-lints"], CHECK_LINTS)
-        && jobs["check-lints"]["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
+        && structural::check_lints_structural(&jobs["check-lints"])
         && check_tools::check_tools_job(&jobs["check-tools"])
         && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs"])
         && check["if"] == SELECT

@@ -156,7 +156,7 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   quint : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 26:0-39:1
+    Source: 'workflows-domain/src/lib.rs', lines 25:0-38:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -173,7 +173,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 92:0-97:1
+    Source: 'workflows-domain/src/lib.rs', lines 91:0-96:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -182,7 +182,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 101:0-111:1
+    Source: 'workflows-domain/src/lib.rs', lines 100:0-110:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -192,7 +192,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 130:0-134:1
+    Source: 'workflows-domain/src/lib.rs', lines 129:0-133:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -200,7 +200,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 138:0-146:1
+    Source: 'workflows-domain/src/lib.rs', lines 137:0-145:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -209,7 +209,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 163:0-170:1
+    Source: 'workflows-domain/src/lib.rs', lines 162:0-169:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -218,7 +218,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 186:0-192:1
+    Source: 'workflows-domain/src/lib.rs', lines 185:0-191:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where

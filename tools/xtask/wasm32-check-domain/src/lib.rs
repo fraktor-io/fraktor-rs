@@ -36,20 +36,25 @@ pub enum Reason {
   /// The testkit's dependency graph brings in a host adaptor in this mode.
   HostTestkit,
   /// The bundle's default mode reaches a host adaptor. Its mode without default features is
-  /// checked anyway, even when that graph reaches the same host adaptor, as in `fraktor-stream`,
-  /// which depends on `fraktor-stream-adaptor-std` unconditionally.
+  /// checked unless that graph brings in native C compilation (`zstd-sys`, #2013).
   HostBundle,
+  /// The normal dependency graph of this mode reaches `zstd-sys`, which compiles C `libzstd` via
+  /// `clang` on wasm32; Wasm-compatible Zstd is tracked separately (#2013).
+  NativeC,
 }
 
 /// The facts the CLI reads from `cargo metadata` and `cargo tree` for one package and mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Package {
   /// `None` when the name has none of the shapes of [`Role`].
-  pub role:         Option<Role>,
-  pub mode:         Mode,
+  pub role:             Option<Role>,
+  pub mode:             Mode,
   /// The normal dependency graph of this mode on wasm32 holds a package other than this one whose
   /// role is [`Role::HostAdaptor`].
-  pub reaches_host: bool,
+  pub reaches_host:     bool,
+  /// The normal dependency graph of this mode on wasm32 holds `zstd-sys`, which compiles C
+  /// `libzstd` via `clang` (#2013).
+  pub reaches_native_c: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,19 +66,41 @@ pub enum Verdict {
   Unclassified,
 }
 
-/// Each package and mode gets one verdict. Layers and adaptors without a host runtime always
-/// compile, as does a bundle without its default features. A testkit, in either mode, and a
-/// bundle's default mode compile unless their dependency graph brings in a host adaptor.
+/// Each package and mode gets one verdict. Layers always compile. Host adaptors are excluded by
+/// role alone. A testkit in either mode and a bundle's default mode are excluded as host crates
+/// when their graph reaches a host adaptor. Outside layers and host exclusions, an adaptor,
+/// testkit, or bundle whose graph reaches native C compilation (`zstd-sys`, #2013) is excluded as
+/// `native-c`.
 pub fn verdict(package: Package) -> Verdict {
   match package.role {
     | None => Verdict::Unclassified,
-    | Some(Role::Layer) | Some(Role::Adaptor) => Verdict::Check,
+    | Some(Role::Layer) => Verdict::Check,
     | Some(Role::HostAdaptor) => Verdict::Exclude(Reason::HostAdaptor),
-    | Some(Role::Testkit) if package.reaches_host => Verdict::Exclude(Reason::HostTestkit),
-    | Some(Role::Testkit) => Verdict::Check,
+    | Some(Role::Adaptor) => {
+      if package.reaches_native_c {
+        Verdict::Exclude(Reason::NativeC)
+      } else {
+        Verdict::Check
+      }
+    },
+    | Some(Role::Testkit) => {
+      if package.reaches_host {
+        Verdict::Exclude(Reason::HostTestkit)
+      } else if package.reaches_native_c {
+        Verdict::Exclude(Reason::NativeC)
+      } else {
+        Verdict::Check
+      }
+    },
     | Some(Role::Bundle) => match package.mode {
       | Mode::Default if package.reaches_host => Verdict::Exclude(Reason::HostBundle),
-      | _ => Verdict::Check,
+      | Mode::Default | Mode::NoDefault => {
+        if package.reaches_native_c {
+          Verdict::Exclude(Reason::NativeC)
+        } else {
+          Verdict::Check
+        }
+      },
     },
   }
 }
@@ -85,15 +112,20 @@ pub enum Cause {
   Getrandom,
   /// `mio`, which has no network support on wasm32.
   Mio,
+  /// `zstd-sys`, which compiles C `libzstd` via `clang` on wasm32 (#2013).
+  ZstdSys,
 }
 
-/// The cause named first is `getrandom`, the one more packages reach.
-pub fn cause(reaches_getrandom: bool, reaches_mio: bool) -> Option<Cause> {
+/// The cause named first is `getrandom`, then `mio`, then `zstd-sys`.
+pub fn cause(reaches_getrandom: bool, reaches_mio: bool, reaches_zstd_sys: bool) -> Option<Cause> {
   if reaches_getrandom {
     return Some(Cause::Getrandom);
   }
   if reaches_mio {
     return Some(Cause::Mio);
+  }
+  if reaches_zstd_sys {
+    return Some(Cause::ZstdSys);
   }
   None
 }
@@ -136,6 +168,7 @@ impl Reason {
       | Reason::HostAdaptor => "host-adaptor",
       | Reason::HostTestkit => "host-testkit",
       | Reason::HostBundle => "host-bundle",
+      | Reason::NativeC => "native-c",
     }
   }
 }
@@ -145,6 +178,7 @@ impl Cause {
     match self {
       | Cause::Getrandom => "getrandom, which needs the wasm_js cfg on wasm32",
       | Cause::Mio => "mio, which has no network support on wasm32",
+      | Cause::ZstdSys => "zstd-sys, which compiles C libzstd via clang on wasm32 (#2013)",
     }
   }
 }

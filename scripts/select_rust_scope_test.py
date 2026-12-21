@@ -287,7 +287,7 @@ class SelectRustScopeTest(unittest.TestCase):
         bin_dir = root / "bin"
         bin_dir.mkdir()
         os.symlink(sys.executable, bin_dir / "python3")
-        self._write_exec(bin_dir / "rustup", "#!/bin/sh\necho thumbv7em-none-eabihf\n")
+        self._write_exec(bin_dir / "rustup", "#!/bin/sh\nprintf 'thumbv7em-none-eabihf\\nwasm32-unknown-unknown\\n'\n")
         self._write_exec(
             bin_dir / "git",
             "#!/bin/sh\n"

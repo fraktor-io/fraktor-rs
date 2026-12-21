@@ -41,7 +41,7 @@ pub(super) fn record(tool: &str, args: &[String]) -> Check {
   match tool {
     | "git" if first == "grep" => return Err("no suppression comments".into()),
     | "git" => println!("{}", "0".repeat(40)),
-    | "rustup" => println!("thumbv7em-none-eabihf"),
+    | "rustup" => println!("thumbv7em-none-eabihf\nwasm32-unknown-unknown"),
     | "jq" => println!("/bin/sh"),
     | "python3" => {
       if first.ends_with("select_check_pr_jobs.py") {

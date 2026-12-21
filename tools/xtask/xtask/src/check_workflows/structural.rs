@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
-use workflows_domain::{SELECT, TESTS};
+use workflows_domain::{LINTS, SELECT, TESTS};
 
 fn has_step_run(job: &Value, needle: &str) -> bool {
-  job["steps"].as_array().is_some_and(|steps| {
-    steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle)))
-  })
+  job["steps"]
+    .as_array()
+    .is_some_and(|steps| steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle))))
 }
 
 pub(super) fn check_tests_structural(job: &Value) -> bool {
@@ -16,17 +16,15 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
   let ids: BTreeSet<&str> = steps.iter().filter_map(|s| s["id"].as_str()).collect();
   let all_required_ids = TESTS.iter().all(|id| ids.contains(*id)) && ids.contains("receipt");
   let no_hidden_continue = steps.iter().all(|step| {
-    step.get("continue-on-error").is_none()
-      || step["name"].as_str() == Some("Report candidate MBT replay selection")
+    step.get("continue-on-error").is_none() || step["name"].as_str() == Some("Report candidate MBT replay selection")
   });
-  let downloads_shards = steps.iter().any(|step| {
-    step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@"))
-  });
+  let downloads_shards =
+    steps.iter().any(|step| step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@")));
   let loom_ok = steps.iter().any(|step| {
     step["name"].as_str() == Some("kernel loom tests (#1915)")
-      && step["run"].as_str().is_some_and(|run| {
-        run.lines().filter(|l| l.contains("cargo test")).all(|l| l.contains("-j2"))
-      })
+      && step["run"]
+        .as_str()
+        .is_some_and(|run| run.lines().filter(|l| l.contains("cargo test")).all(|l| l.contains("-j2")))
   });
   if !loom_ok {
     eprintln!("expected reviewed step: kernel loom tests (#1915)");
@@ -65,8 +63,281 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     && steps.last().is_some_and(|s| {
       s["id"].as_str() == Some("receipt")
         && s["run"].as_str()
-          == Some("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests")
+          == Some(
+            "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests",
+          )
     })
+}
+
+fn cargo_lines_use_j2(run: &str) -> bool {
+  let mut saw_cargo = false;
+  for line in run.lines().map(str::trim) {
+    if line.starts_with("cargo test ") || line.starts_with("cargo check ") {
+      saw_cargo = true;
+      if !line.split_whitespace().any(|tok| tok == "-j2") {
+        return false;
+      }
+    }
+  }
+  saw_cargo
+}
+
+fn check_lints_parallelism(steps: &[Value]) -> bool {
+  for (id, label) in [("Lock", "lock discipline trial (#1286,"), ("Support", "no-test-support verify (#440)")] {
+    let ok = steps.iter().any(|s| s["id"] == id && s["run"].as_str().is_some_and(cargo_lines_use_j2));
+    if !ok {
+      eprintln!("expected reviewed step: {label}");
+      return false;
+    }
+  }
+  true
+}
+
+fn check_lints_unique_and_unskipped(steps: &[Value]) -> bool {
+  let mut ids = BTreeSet::new();
+  let mut names = BTreeSet::new();
+  for step in steps {
+    if let Some(id) = step["id"].as_str() {
+      if !ids.insert(id) {
+        return false;
+      }
+      if LINTS.contains(&id) && id != "Syn" && step.get("if").is_some() {
+        return false;
+      }
+    }
+    if let Some(name) = step["name"].as_str() {
+      if !names.insert(name) {
+        return false;
+      }
+    }
+    if step.get("continue-on-error").is_some() && step["name"].as_str() != Some("PR public API additions") {
+      return false;
+    }
+  }
+  LINTS.iter().all(|id| ids.contains(*id)) && ids.contains("receipt")
+}
+
+struct LintStepContract {
+  id: &'static str,
+  shell: Option<&'static str>,
+  env: &'static [(&'static str, Option<&'static str>)],
+  commands: &'static [&'static str],
+}
+
+const LINT_STEP_CONTRACTS: &[LintStepContract] = &[
+  LintStepContract {
+    id:       "Dependencies",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "python3 scripts/check_crate_dependencies_test.py",
+      "python3 scripts/check_crate_dependencies.py",
+      "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- crate-boundary",
+    ],
+  },
+  LintStepContract {
+    id:       "Architecture",
+    shell:    None,
+    env:      &[],
+    commands: &["cargo test --locked --manifest-path tools/actor-architecture/Cargo.toml"],
+  },
+  LintStepContract {
+    id:       "Hosts",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "python3 scripts/check_execution_host_definers_test.py",
+      "python3 scripts/check_execution_host_definers.py",
+    ],
+  },
+  LintStepContract {
+    id:       "Manifest",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "python3 scripts/check_kernel_source_tests_manifest_test.py",
+      "python3 scripts/check_kernel_source_tests_manifest.py",
+    ],
+  },
+  LintStepContract {
+    id:       "Clippy",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy --workspace --all-targets -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings",
+    ],
+  },
+  LintStepContract {
+    id:       "KernelClippy",
+    shell:    None,
+    env:      &[],
+    commands: &[
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy -p fraktor-actor-kernel --all-targets -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
+      "cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
+    ],
+  },
+  LintStepContract {
+    id:       "Thumb",
+    shell:    None,
+    env:      &[("RUSTFLAGS", Some("-D warnings"))],
+    commands: &[
+      "cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-actor-typed --target thumbv7em-none-eabihf",
+      "cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf",
+    ],
+  },
+  LintStepContract {
+    id:       "Blocking",
+    shell:    None,
+    env:      &[],
+    commands: &["cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf"],
+  },
+  LintStepContract {
+    id:       "Suppression",
+    shell:    Some("bash"),
+    env:      &[],
+    commands: &[
+      "if git grep -n -I -i -E '(//[/!]?|/\\*[*!]?)[[:space:]]*syn-check:|^[[:space:]]*(\\*[[:space:]]*)?syn-check:' -- 'crates/*.rs' 'crates/**/*.rs'; then",
+      "exit 1",
+    ],
+  },
+  LintStepContract {
+    id:       "BaseSyn",
+    shell:    Some("bash"),
+    env:      &[("BASE_SHA", None)],
+    commands: &[
+      "base=\"$BASE_SHA\"",
+      "driver=\"$RUNNER_TEMP/syn_check_at_base.sh\"",
+      "git show \"${base}:scripts/syn_check_at_base.sh\" > \"$driver\"",
+      "bash \"$driver\" \"$base\"",
+    ],
+  },
+];
+
+fn normalized_command_lines(run: &str) -> Vec<String> {
+  run
+    .replace("\\\r\n", " ")
+    .replace("\\\n", " ")
+    .lines()
+    .map(str::trim)
+    .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+    .collect()
+}
+
+fn disables_errexit(line: &str) -> bool {
+  let tokens: Vec<&str> = line.split_whitespace().collect();
+  tokens == ["exit", "0"]
+    || (tokens.first() == Some(&"set") && (tokens.contains(&"+e") || tokens.windows(2).any(|w| w == ["+o", "errexit"])))
+}
+
+fn matches_lint_contract(step: &Value, contract: &LintStepContract) -> bool {
+  if step.get("working-directory").is_some() {
+    return false;
+  }
+  if let Some(shell) = contract.shell {
+    if step["shell"] != shell {
+      return false;
+    }
+  }
+  let env_ok = contract.env.iter().all(|(key, expected)| match expected {
+    | Some(value) => step["env"][*key] == *value,
+    | None => step["env"][*key].as_str().is_some_and(|v| !v.trim().is_empty()),
+  });
+  let Some(run) = step["run"].as_str() else { return false };
+  let lines = normalized_command_lines(run);
+  env_ok
+    && !lines.iter().any(|line| disables_errexit(line))
+    && contract.commands.iter().all(|cmd| lines.iter().any(|line| line == cmd))
+}
+
+fn check_lints_contracts(steps: &[Value], rust_idx: Option<usize>) -> bool {
+  let Some(rust_idx) = rust_idx else { return false };
+  for contract in LINT_STEP_CONTRACTS {
+    let idx = steps.iter().position(|s| s["id"] == contract.id);
+    let ok = idx.is_some_and(|i| i > rust_idx && i + 1 < steps.len() && matches_lint_contract(&steps[i], contract));
+    if !ok {
+      eprintln!("expected reviewed step: {}", contract.id);
+      return false;
+    }
+  }
+  true
+}
+
+fn check_lints_steps(steps: &[Value]) -> bool {
+  let checkout_idx = steps.iter().position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")));
+  let rust_idx = steps.iter().position(|s| {
+    s["uses"] == "./.github/actions/workspace-rust"
+      && s["with"]["targets"].as_str().is_some_and(|t| {
+        let mut triples = t.split_whitespace();
+        let has_thumb = triples.clone().any(|triple| triple == "thumbv7em-none-eabihf");
+        let has_wasm = triples.any(|triple| triple == "wasm32-unknown-unknown");
+        has_thumb && has_wasm
+      })
+  });
+  let wasm32_cmd = "cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check";
+  let wasm32_idx = steps
+    .iter()
+    .position(|s| s["name"] == "wasm32 compile gate (#1711)" && s["run"] == wasm32_cmd && s.get("if").is_none());
+  if wasm32_idx.is_none() {
+    eprintln!("expected reviewed step: wasm32 compile gate (#1711)");
+    return false;
+  }
+  if !check_lints_contracts(steps, rust_idx) || !check_lints_parallelism(steps) {
+    return false;
+  }
+  let syn_ok = steps.iter().any(|s| {
+    s["id"] == "Syn"
+      && s["name"] == "syn checker"
+      && s["if"] == "${{ !cancelled() }}"
+      && s["run"].as_str().is_some_and(|run| run.contains("bash scripts/syn_check.sh") && run.contains("lock-issues ."))
+  });
+  if !syn_ok {
+    eprintln!("expected reviewed step: syn checker");
+    return false;
+  }
+  let fmt_ok = steps.iter().any(|s| s["id"] == "Fmt" && s["run"] == "cargo fmt --check");
+  let tree_ok = steps.iter().any(|s| {
+    s["name"] == "no-test-support dependency tree (#440)"
+      && s["run"].as_str().is_some_and(|run| run.contains("cargo tree --locked -e features -i fraktor-actor"))
+  });
+  let docs_ok = steps.iter().any(|s| {
+    s["id"] == "Docs"
+      && s["run"] == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests"
+  });
+  let receipt_ok = steps.last().is_some_and(|s| {
+    s["id"] == "receipt"
+      && s["env"]["CHECK_STEPS"] == "${{ toJSON(steps) }}"
+      && s["run"]
+        == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt lints"
+  });
+  let ordered = match (checkout_idx, rust_idx, wasm32_idx) {
+    | (Some(c), Some(r), Some(w)) => c < r && r < w && w + 1 < steps.len(),
+    | _ => false,
+  };
+  check_lints_unique_and_unskipped(steps) && ordered && fmt_ok && tree_ok && docs_ok && receipt_ok
+}
+
+pub(super) fn check_lints_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  job["needs"] == "pr-ci-jobs"
+    && job["if"] == SELECT
+    && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
+    && job["timeout-minutes"] == 54
+    && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
+    && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
+    && job["continue-on-error"].is_null()
+    && job["strategy"].is_null()
+    && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
+    && check_lints_steps(steps)
+    && has_step_run(job, "elapsed * 2 > limit")
+    && has_step_run(job, "git rev-list --first-parent")
 }
 
 pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
@@ -240,9 +511,8 @@ fn veil_verify_steps(job: &Value) -> Result<(), String> {
     s["uses"].as_str().is_some_and(|u| u.starts_with("actions/cache@"))
       && s["with"]["path"].as_str().is_some_and(|p| p.contains("~/.elan") && p.contains("~/.quint/veil"))
   });
-  let has_elan = after.iter().any(|s| {
-    s["run"].as_str().is_some_and(|r| r.contains("elan-init") && r.contains("sha256sum --check"))
-  });
+  let has_elan =
+    after.iter().any(|s| s["run"].as_str().is_some_and(|r| r.contains("elan-init") && r.contains("sha256sum --check")));
   let ends_with_run = after.last().is_some_and(|s| s["run"] == run_cmd);
   if !has_node || !has_npm || !has_cache || !has_elan || !ends_with_run {
     return Err("veil-verify steps changed (#1353)".into());

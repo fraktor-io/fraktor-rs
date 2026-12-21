@@ -384,7 +384,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
         with:
-          targets: thumbv7em-none-eabihf
+          targets: thumbv7em-none-eabihf wasm32-unknown-unknown
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
@@ -469,6 +469,9 @@ jobs:
       - name: cargo check (no_std, thumbv7em, blocking waits)
         id: Blocking
         run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
+      # Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
+      - name: wasm32 compile gate (#1711)
+        run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
       # The actor-core API must not depend on test-support (#440). The verify
       # crate sits outside the workspace so fraktor-testkit's dev-dependency
       # does not unify the feature; it checks the public system API under
@@ -607,6 +610,8 @@ jobs:
       - *check_start
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+        with:
+          targets: wasm32-unknown-unknown
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
