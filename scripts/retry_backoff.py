@@ -60,7 +60,7 @@ def next_step_delay(current: float, max_delay: float, multiplier: float = 2.0) -
     threshold = bound / multiplier
     if clamped > threshold:
         return bound
-    return clamped * multiplier
+    return min(bound, clamped * multiplier)
 
 
 def delay_for_attempt(initial_delay: float, max_delay: float, multiplier: float, attempt: int) -> float:

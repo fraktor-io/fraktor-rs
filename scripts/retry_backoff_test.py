@@ -49,6 +49,9 @@ class BackoffMathTests(unittest.TestCase):
         self.assertEqual(delay_for_attempt(5.0, 20.0, 1.0, 5), 5.0)
         self.assertEqual(delay_for_attempt(5.0, 20.0, 0.5, 5), 5.0)
         self.assertEqual(delay_for_attempt(50.0, 20.0, 2.0, 0), 20.0)
+        max_float = sys.float_info.max
+        self.assertEqual(next_step_delay(max_float / 3.0, max_float, 3.0), max_float)
+        self.assertEqual(delay_for_attempt(max_float / 3.0, max_float, 3.0, 1), max_float)
 
     def test_plan_wait_and_schedule_respect_attempt_total_and_remaining_caps(self) -> None:
         policy = BackoffPolicy(initial_delay=1.0, max_delay=4.0, multiplier=2.0, max_attempts=4, max_total_wait=3.5)
