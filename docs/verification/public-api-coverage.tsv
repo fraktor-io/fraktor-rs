@@ -3025,6 +3025,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::default_id(&self) ->
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::has_dispatcher(&self, id: &str) -> bool	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::kind_of(&self, id: &str) -> Option<DispatcherKind>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::new(configs: Vec<DispatcherConfig>) -> Self	gap-actor-mailbox
+pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_config_if_absent(mut self, config: DispatcherConfig) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_defaults() -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_executor(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>, throughput: Throughput) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_executor_settings(mut self, id: &str, settings: ExecutorSettings) -> Self	dispatcher-fallback-executor
