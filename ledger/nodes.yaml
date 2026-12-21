@@ -1442,10 +1442,10 @@ nodes:
     module: actor-tests
     class: ActorSystemSpec
     test_cases_approx: 18
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: "原典のケース 12（298–301行、#733）とケース 13（303–329行、#732）が残る。どちらも別スレッドからの同時の駆動（#256）を待つ。"
+    reason: "原典 20 件のすべてを移し通過した（actor_system_spec.rs に 19 件 + actor_system_scala213_plus_spec.rs に carried 1 件）。ケース 12（find actors that just have been created、#30）は DispatcherExecutor ラッパーによる SlowDispatcher 相当フックと並行スレッドプールで移し、ケース 13（reliable deny creation of actors while shutting down、#29）は並行デフォルトディスパッチャと WeakActorSystem::terminate を用いた別スレッドからの終了スケジュールで移した（#5）。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit', 'test-actor', 'implicit-sender', 'expect-msg', 'test-probe', 'expect-terminated', 'event-filter', 'test-latch', 'await-cond']
     premise_flags: ['thread-sleep']
@@ -1454,8 +1454,8 @@ nodes:
     coverage: approx
   cases:
     total: 20
-    ported: 1
-    passing: 1
+    ported: 20
+    passing: 20
     excluded: []
     carried:
     - name: "Scala's Using automatically terminates ActorSystem"
@@ -1467,59 +1467,8 @@ nodes:
   rust:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/actor_system_spec.rs
-    tests_not_counted:
-    - test: runs_termination_callbacks_in_order
-      kind: deferred
-      reason: "原典215–235行（#480）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。"
-    - test: completes_termination_after_termination_callbacks
-      kind: deferred
-      reason: "原典237–251行（#480）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。"
-    - test: rejects_termination_callback_when_already_terminated
-      kind: deferred
-      reason: "原典266–273行（#480）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。"
-    - test: runs_or_rejects_termination_callback_when_shutting_down
-      kind: deferred
-      reason: "原典275–289行（#480）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。"
-    - test: shuts_down_when_user_fails
-      kind: deferred
-      reason: "原典331–337行。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。"
-    - test: allows_configuration_of_the_guardian_supervisor_strategy
-      kind: deferred
-      reason: "原典353–374行。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。"
-    - test: shuts_down_when_user_escalates
-      kind: deferred
-      reason: "原典376–392行。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。（#398・#395 で `Directive::Escalate` へ移行済み）"
-    - test: returns_is_terminated_status_correctly
-      kind: deferred
-      reason: "原典253–264行（#729、#201 の子 A）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-201-actor-system-spec.md`。"
-    - test: reliably_creates_waves_of_actors
-      kind: deferred
-      reason: "原典291–296行（#729、#753）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-753-top-level-actor-waves.md`。"
-    - test: rejects_common_invalid_names
-      kind: deferred
-      reason: "原典138–153行（#730、#201 の子 B）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-201-actor-system-spec.md`。"
-    - test: rejects_all_invalid_names
-      kind: deferred
-      reason: "原典155–161行（#730、#201 の子 B）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-201-actor-system-spec.md`。"
-    - test: allows_valid_names
-      kind: deferred
-      reason: "原典163–165行（#730、#201 の子 B）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-201-actor-system-spec.md`。"
-    - test: logs_dead_letters
-      kind: deferred
-      reason: "原典167–189行（#731、#201 の子 C）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-201-actor-system-spec.md`。"
-    - test: logs_dead_letters_sent_without_sender_reference
-      kind: deferred
-      reason: "原典191–213行（#731、#201 の子 C）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-201-actor-system-spec.md`。"
-    - test: close_method_terminates_actor_system
-      kind: deferred
-      reason: "原典339–343行（#730、#201 の子 B）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-201-actor-system-spec.md`。"
-    - test: does_not_allow_top_level_actor_creation_with_custom_guardian
-      kind: deferred
-      reason: "原典394–411行（#734、#201 の子 E2）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-267-guardian-and-system-actor.md`。"
-    - test: does_not_include_username_in_to_string
-      kind: deferred
-      reason: "原典412–428行（#735、#201 の子 E3）。`docs/decisions/ledger-schema-draft.md` の部分引き継ぎ規則により、suite 完成までは別ファイルの Using だけを計上する。設計は `docs/design/issue-735-settings-to-string.md`。"
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/actor/ActorSystemTest.java
   name: actor-tests:ActorSystemTest
   kind: test

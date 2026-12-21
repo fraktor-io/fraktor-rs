@@ -23,8 +23,7 @@
 // "shut down when /user fails" (lines 331-337), "allow configuration of
 // guardian supervisor strategy" (lines 353-374) and "shut down when /user
 // escalates" (lines 376-392). The case "Scala's Using automatically
-// terminates ActorSystem" is in `actor_system_scala213_plus_spec.rs`; the
-// other cases are not ported yet.
+// terminates ActorSystem" is carried in `actor_system_scala213_plus_spec.rs`.
 //
 // Four additional cases cover system termination callbacks (#480,
 // `ActorSystemSpec.scala:215-289`, P1 to P4): "run termination callbacks in
@@ -55,6 +54,12 @@
 // Case 20, "not include username in toString" (lines 412-428), was added
 // with the system's `Settings` and their redacted text (#735, a child of
 // #201; design docs/design/issue-735-settings-to-string.md).
+//
+// Cases 12 and 13 (#5, #29, #30), "find actors that just have been created"
+// (lines 298-301, with `FastActor` and `SlowDispatcher` at lines 79-128) and
+// "reliable deny creation of actors while shutting down" (lines 303-329),
+// complete all 20 upstream cases (19 in this file + 1 carried in
+// `actor_system_scala213_plus_spec.rs`).
 //
 // Differences from the original:
 // - Each case builds its own system named `Stop`, as the original does, the
@@ -115,6 +120,19 @@
 //   configuration; the port builds a `FraktorSpec`, whose system logs dead
 //   letters at that level. `probe.expectTerminated(a)` is a `Terminated`
 //   that names `a`.
+// - Case 12: the original overrides `Dispatcher.registerForExecution` in a
+//   custom `SlowDispatcher` configurator to hold the caller on a `TestLatch`
+//   until `FastActor`'s constructor selects its new child; the port wraps a
+//   `ThreadPoolExecutorFactory` via `DispatcherExecutor` to hold the first
+//   submission on a cross-thread latch until `FastActor::pre_start` creates
+//   and selects its child, and verifies the hook fired and the child was
+//   identified.
+// - Case 13: the original schedules `system.terminate()` on the system's
+//   multithreaded default dispatcher after 100 ms while the test thread loops
+//   calling `actorOf`; the port configures a multithreaded default dispatcher
+//   and schedules `WeakActorSystem::terminate()` on `system.execution_context()`
+//   with `FRAKTOR_TEST_TIME_FACTOR` dilation, verifying monotonic refusal once
+//   shutdown begins and termination of every created actor.
 // - Case 20: the port has no HOCON configuration. The original's
 //   `pekko.test.java.property.home = "${user.home}"` is a setup the test adds,
 //   whose `Debug` form the settings render, and the JVM's `user.name` and
@@ -122,13 +140,17 @@
 
 use core::any;
 use core::error;
+use core::num::NonZeroUsize;
 use fraktor_actor::adaptor;
+use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
+use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -142,13 +164,14 @@ use fraktor_actor_kernel::kernel::actor::actor_system::{
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, GuardianSupervisorStrategy, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, Kill, Props, Terminated, UnsupportedOperationException,
+  Actor, ActorContext, ActorCreationError, ActorIdentity, Identify, Kill, Props, Terminated,
+  UnsupportedOperationException,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::WakeSignal;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal};
 use fraktor_testkit::event_filter::{EventFilter, EventSinkRegistry};
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::{TestKit, TestProbe};
@@ -594,6 +617,198 @@ fn reliably_creates_waves_of_actors() {
     .collect();
   assert!(answers.iter().all(|answer| *answer == "done"), "every wave must answer done: {answers:?}");
   kit.system_mut().terminate();
+}
+
+/// A cross-thread one-shot latch used by [`SlowDispatcherExecutor`] to wait
+/// for [`FastActor`] to finish creating and selecting its child, mirroring
+/// `TestLatch` awaited inside `SlowDispatcher.registerForExecution`
+/// (`ActorSystemSpec.scala:105-115`).
+struct BlockingLatch {
+  opened: Mutex<bool>,
+  ready: Condvar,
+}
+
+impl BlockingLatch {
+  fn new() -> Self {
+    Self { opened: Mutex::new(false), ready: Condvar::new() }
+  }
+
+  fn count_down(&self) {
+    let mut opened = self.opened.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *opened = true;
+    self.ready.notify_all();
+  }
+
+  fn await_ready(&self, timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    let mut opened = self.opened.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    while !*opened {
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      assert!(!remaining.is_zero(), "SlowDispatcher latch timed out after {timeout:?}");
+      let (guard, wait_result) =
+        self.ready.wait_timeout(opened, remaining).unwrap_or_else(|poisoned| poisoned.into_inner());
+      opened = guard;
+      assert!(!wait_result.timed_out() || *opened, "SlowDispatcher latch timed out after {timeout:?}");
+    }
+  }
+}
+
+/// The original's `ActorSystemSpec.FastActor` (`ActorSystemSpec.scala:79-89`):
+/// during initialization (`pre_start`), creates a child actor, resolves it by
+/// full path via `actorSelection` with `Identify`, and opens the latch.
+struct FastActor {
+  latch: Arc<BlockingLatch>,
+  test_actor: ActorRef,
+}
+
+impl Actor for FastActor {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let ref1 = context.actor_of_anonymous(Props::empty());
+    context.actor_selection_from_string(&ref1.path().to_string()).tell(Identify::new(ref1), self.test_actor.clone());
+    self.latch.count_down();
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// Wraps a thread-pool executor to mirror `ActorSystemSpec.SlowDispatcher`
+/// (`ActorSystemSpec.scala:91-122`): on the first execution registration, it
+/// delegates submission and then blocks until `FastActor` opens the latch.
+struct SlowDispatcherExecutor {
+  inner: Box<dyn DispatcherExecutor>,
+  latch: Arc<BlockingLatch>,
+  done_it: Arc<AtomicBool>,
+  timeout: Duration,
+}
+
+impl DispatcherExecutor for SlowDispatcherExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    let result = self.inner.execute(task);
+    if result.is_ok() && !self.done_it.swap(true, Ordering::SeqCst) {
+      self.latch.await_ready(self.timeout);
+    }
+    result
+  }
+
+  fn shutdown(&self) {
+    self.inner.shutdown();
+  }
+}
+
+struct SlowDispatcherFactory {
+  inner: ThreadPoolExecutorFactory,
+  latch: Arc<BlockingLatch>,
+  done_it: Arc<AtomicBool>,
+  timeout: Duration,
+}
+
+impl DispatcherExecutorFactory for SlowDispatcherFactory {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(SlowDispatcherExecutor {
+      inner: self.inner.create(name),
+      latch: Arc::clone(&self.latch),
+      done_it: Arc::clone(&self.done_it),
+      timeout: self.timeout,
+    })
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.inner.create_pinned(name)
+  }
+}
+
+// Original: "find actors that just have been created" (ActorSystemSpec.scala:298-301)
+#[test]
+fn finds_actors_that_just_have_been_created() {
+  let latch = Arc::new(BlockingLatch::new());
+  let done_it = Arc::new(AtomicBool::new(false));
+  let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(1));
+  let slow_factory = Arc::new(SlowDispatcherFactory {
+    inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")),
+    latch: Arc::clone(&latch),
+    done_it: Arc::clone(&done_it),
+    timeout,
+  });
+  let default_pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, default_pool, Throughput::new(5))
+    .with_executor("slow", slow_factory, Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(adaptor::std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut kit = kit(setup);
+  let test_actor = kit.test_actor();
+  let props =
+    Props::new(move || FastActor { latch: Arc::clone(&latch), test_actor: test_actor.clone() }).with_dispatcher("slow");
+  kit.system_mut().actor_of(props);
+
+  let identity: ActorIdentity = kit.expect_msg_type();
+  assert!(done_it.load(Ordering::SeqCst), "SlowDispatcher must intercept execution registration");
+  assert!(identity.actor_ref().is_some(), "newly created child must be found by actorSelection");
+  kit.system_mut().terminate();
+}
+
+// Original: "reliable deny creation of actors while shutting down" (ActorSystemSpec.scala:303-329)
+#[test]
+fn reliably_denies_creation_of_actors_while_shutting_down() {
+  let default_pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(4).expect("four threads")));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, default_pool, Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(adaptor::std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("default", Arc::new(ChannelBoundary::new()), setup);
+  let weak = system.downgrade();
+  let time_factor = TestTimeFactor::from_env();
+  let schedule_delay = time_factor.dilated(Duration::from_millis(100));
+  let yield_sleep = time_factor.dilated(Duration::from_millis(50));
+  let max_uptime_secs = time_factor.dilated(Duration::from_secs(10)).as_secs().max(10);
+
+  system
+    .scheduler()
+    .schedule_once(
+      schedule_delay,
+      Arc::new(FnSchedulerTask::new(move || {
+        drop(weak.terminate());
+      })),
+      system.execution_context(),
+    )
+    .expect("schedule_once must accept the shutdown task");
+
+  let mut failing = false;
+  let mut created = Vec::new();
+  let stopped = Arc::new(AtomicUsize::new(0));
+  while !system.when_terminated().is_completed() {
+    let stopped_ref = Arc::clone(&stopped);
+    match system.try_actor_of(Props::new(move || Terminator { stopped: Arc::clone(&stopped_ref) }), None) {
+      | Ok(actor) => {
+        assert!(!failing, "once actor creation fails due to shutdown, it must keep failing");
+        created.push(actor);
+        if created.len() % 1_000 == 0 {
+          thread::sleep(yield_sleep);
+        }
+      },
+      | Err(ActorCreationError::IllegalState(_)) => {
+        failing = true;
+      },
+      | Err(other) => {
+        panic!("unexpected actor creation error during shutdown: {other:?}");
+      },
+    }
+
+    assert!(
+      failing || system.uptime() < max_uptime_secs,
+      "System didn't terminate within {max_uptime_secs} seconds (last created: {:?})",
+      created.last()
+    );
+    assert!(
+      !failing || system.uptime() < max_uptime_secs.saturating_mul(2),
+      "System stopped accepting actors but did not finish terminating within {} seconds (created: {})",
+      max_uptime_secs.saturating_mul(2),
+      created.len()
+    );
+  }
+
+  let still_alive: Vec<_> = created.into_iter().filter(|actor| !actor.is_terminated()).collect();
+  assert!(still_alive.is_empty(), "every created actor must be terminated after shutdown: {still_alive:?}");
 }
 
 /// The tail of the message Pekko throws for an invalid system name

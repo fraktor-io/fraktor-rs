@@ -90,7 +90,7 @@ struct ModelState {
   contains_redacted_placeholder: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Step {
   action: String,
   state: ModelState,
@@ -217,6 +217,7 @@ struct ReplayHarness {
   terminated_from_term: Option<Terminated>,
   continuation: ModelContinuationState,
   terminate_requested: bool,
+  use_weak_terminate: bool,
   settings_rendered: bool,
   contains_username: bool,
   contains_user_home: bool,
@@ -225,7 +226,7 @@ struct ReplayHarness {
 }
 
 impl ReplayHarness {
-  fn new() -> Self {
+  fn new(use_weak_terminate: bool) -> Self {
     let user_home = format!("/home/{USER_NAME}");
     let boundary = Arc::new(NamedUserBoundary { transport: ChannelBoundary::new() });
     let setup = ActorSystemSetup::empty().with_setup(JavaPropertyHome { home: user_home.clone() });
@@ -269,6 +270,7 @@ impl ReplayHarness {
       terminated_from_term: None,
       continuation: ModelContinuationState::Pending,
       terminate_requested: false,
+      use_weak_terminate,
       settings_rendered: false,
       contains_username: false,
       contains_user_home: false,
@@ -307,7 +309,8 @@ impl ReplayHarness {
       },
       | "terminateSystem" => {
         self.terminate_requested = true;
-        let future = self.system.terminate();
+        let future =
+          if self.use_weak_terminate { self.system.downgrade().terminate() } else { self.system.terminate() };
         self.system.run_until_idle();
         if let Some(Ok(t)) = self.when_terminated.result() {
           self.terminated_from_wt = Some(t);
@@ -371,7 +374,11 @@ impl ReplayHarness {
 }
 
 fn replay(steps: &[Step]) -> Result<(), Difference> {
-  let mut harness = ReplayHarness::new();
+  replay_with(steps, false)
+}
+
+fn replay_with(steps: &[Step], use_weak_terminate: bool) -> Result<(), Difference> {
+  let mut harness = ReplayHarness::new(use_weak_terminate);
   for step in steps {
     harness.apply(&step.action);
     let actual = harness.observe();
@@ -385,6 +392,7 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
 #[test]
 fn actor_system_lifecycle_status_replays_positive_runs() {
   let traces: PositiveTraces = itf::from_str(include_str!("actor_system_lifecycle_status_traces.json")).unwrap();
+  let is_terminated_trace = traces.is_terminated_status_transition_test.clone();
   for trace in [
     traces.non_null_context_after_termination_test,
     traces.is_terminated_status_transition_test,
@@ -393,6 +401,7 @@ fn actor_system_lifecycle_status_replays_positive_runs() {
     assert!(!trace.is_empty());
     replay(&trace).unwrap();
   }
+  replay_with(&is_terminated_trace, true).unwrap();
 }
 
 #[test]

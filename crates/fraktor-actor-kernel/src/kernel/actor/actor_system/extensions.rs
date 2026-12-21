@@ -301,7 +301,7 @@ impl dyn ExtensionRegistry {
       .map_or_else(|| Err(ExtensionError::not_registered()), Self::result::<E>)
   }
 
-  fn lookup_non_waiting<E: ExtensionId>(&self) -> Result<Arc<E::Ext>, ExtensionError> {
+  pub(super) fn lookup_non_waiting<E: ExtensionId>(&self) -> Result<Arc<E::Ext>, ExtensionError> {
     self.get(TypeId::of::<E>()).map_or_else(|| Err(ExtensionError::not_registered()), Self::result::<E>)
   }
 

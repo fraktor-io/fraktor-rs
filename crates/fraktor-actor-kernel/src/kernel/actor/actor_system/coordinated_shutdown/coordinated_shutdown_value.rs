@@ -275,6 +275,11 @@ impl CoordinatedShutdown {
     self.shared.terminates_system.load(Ordering::Acquire)
   }
 
+  /// Returns whether `ActorSystem::terminate` runs this coordinated shutdown.
+  pub(crate) fn run_by_actor_system_terminate(&self) -> bool {
+    self.shared.settings.run_by_actor_system_terminate()
+  }
+
   /// Adds `task` to `phase` and returns the handle that cancels it.
   ///
   /// Mirrors `CoordinatedShutdown.addCancellableTask`
