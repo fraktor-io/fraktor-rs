@@ -32,12 +32,14 @@ use std::sync::Arc;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext as ClassicActorContext, InvalidMessageException, PoisonPill, Props as ClassicProps,
-  Terminated as ClassicTerminated,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
+use fraktor_actor_kernel::kernel::actor::Terminated as ClassicTerminated;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::library_extension;
 use fraktor_actor_typed::actor_ref::ActorRef;

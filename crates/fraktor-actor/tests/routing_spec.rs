@@ -29,18 +29,32 @@ use std::sync::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
-  actor::setup::ActorSystemSetup,
-  actor::supervision::{Directive, FailureCause, RestartLimit, RestartWindow, SupervisorStrategy},
-  actor::{
-    deploy::{Deployer, DeploymentSection, NumberOfInstances, RouterSelection},
-    Actor, ActorContext, ActorCreationError, FromConfig, PoisonPill, PoolKind, Props, RouterConfig, Terminated,
-  },
-  message::Message,
-  routing::{management::GetRoutees, management::Routees, Resizer, Routee},
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::Directive;
+use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
+use fraktor_actor_kernel::kernel::routing::management::Routees;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::Resizer;
+use fraktor_actor_kernel::kernel::routing::Routee;
 
 use core::mem;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

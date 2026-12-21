@@ -19,7 +19,8 @@
 use alloc::sync::Arc;
 use core::convert::Infallible;
 
-use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem as ClassicActorSystem, ActorCreationError};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 
 use crate::{
   actor_ref::ActorRef, actor_system::ActorSystem, adapter::PropsAdapter, behavior::Behavior,

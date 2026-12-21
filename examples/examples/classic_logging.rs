@@ -34,11 +34,11 @@
 
 use std::io;
 
-use fraktor_actor_kernel::kernel::actor::{
-  logging::{LogLevel, LoggerSpec, LoggersSetup},
-  setup::ActorSystemSetup,
-  LoggingSettings,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::logging::LoggerSpec;
+use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::{classic_logging::logging_actor_props, run_example};
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec};
 

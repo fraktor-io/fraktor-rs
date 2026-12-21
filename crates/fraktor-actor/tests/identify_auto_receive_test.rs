@@ -33,11 +33,18 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::{DeadLetter, SuppressedDeadLetter},
-  Actor, ActorContext, ActorIdentity, Identify, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting, Terminated,
-  UnhandledMessage,
-};
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::ActorIdentity;
+use fraktor_actor_kernel::kernel::actor::Identify;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::actor::UnhandledMessage;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;

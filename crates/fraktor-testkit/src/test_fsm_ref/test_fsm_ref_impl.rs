@@ -28,13 +28,14 @@ use std::thread;
 use std::time::Instant;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::scheduler_check_max_delay;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason;
 use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmHandle, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
-use fraktor_actor_kernel::kernel::actor::{
-  fsm::{Fsm, FsmStopReason},
-  scheduler_check_max_delay, ActorCreationError, Props,
-};
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
 

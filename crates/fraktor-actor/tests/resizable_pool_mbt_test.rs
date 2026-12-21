@@ -31,22 +31,32 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::actor_path::ActorPath,
-  actor::actor_ref::ActorRef,
-  actor::actor_system::{ActorSystem, WeakActorSystem},
-  actor::setup::ActorSystemSetup,
-  actor::{
-    deploy::{Deployer, DeploymentSection, ResizerSection, RouterSelection},
-    dispatch_settings::{DispatchSettings, MailboxDefinition},
-    Actor, ActorContext, FromConfig, PoolKind, Props, RouterConfig, Terminated,
-  },
-  message::Message,
-  routing::{
-    management::AddRoutee, management::AdjustPoolSize, management::GetRoutees, management::RemoveRoutee,
-    management::Routees, Resizer, Routee,
-  },
-};
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::ResizerSection;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::management::AddRoutee;
+use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
+use fraktor_actor_kernel::kernel::routing::management::RemoveRoutee;
+use fraktor_actor_kernel::kernel::routing::management::Routees;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::Resizer;
+use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_actor_port::supervision::RunOutcome;
 use serde::Deserialize;
 

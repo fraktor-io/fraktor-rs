@@ -46,7 +46,7 @@ where
   ///
   /// Mirrors mixing `LoggingFSM` into an `FSM`: the machine's
   /// `debugEvent` becomes `pekko.actor.debug.fsm`
-  /// ([`DebugSettings::with_fsm`](crate::kernel::actor::DebugSettings::with_fsm)),
+  /// ([`DebugSettings::with_fsm`](crate::kernel::actor::actor_system::configuration::DebugSettings::with_fsm)),
   /// read when the actor starts. With it on, the machine logs at the
   /// debug level `processing Event(<event>,<data>) from <source> in state
   /// <state>` before each event it processes, `transition <from> -> <to>`

@@ -18,11 +18,19 @@
 
 //! Configuration and settings of an actor system.
 
+mod debug_settings;
 mod fatal_error_settings;
 mod log_configuration;
+mod logging_settings;
+mod scheduler_settings;
 mod settings;
 mod shutdown_hooks_settings;
 
+pub use debug_settings::DebugSettings;
 pub use fatal_error_settings::FatalErrorSettings;
+pub use logging_settings::LoggingSettings;
+pub(crate) use scheduler_settings::check_max_delay;
+pub use scheduler_settings::scheduler_check_max_delay;
+pub use scheduler_settings::SchedulerSettings;
 pub use settings::Settings;
 pub use shutdown_hooks_settings::ShutdownHooksSettings;

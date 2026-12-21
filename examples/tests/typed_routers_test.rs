@@ -25,11 +25,14 @@ use std::{
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_kernel::kernel::{
-  actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings},
-  dispatch::{Dispatchers, Throughput, DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID},
-  executor::ShardBoundary,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
+use fraktor_actor_kernel::kernel::dispatch::Throughput;
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_typed::{
   props::DispatcherSelector,
   receptionist::{Listing, Receptionist, ServiceKey},

@@ -18,10 +18,13 @@
 
 use std::{mem, time::Duration};
 
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, ReceiveTimeout, ReceiveTimeoutSetting},
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::message::Message;
 
 use super::{AggregatedQuotes, Quote, RequestQuote};
 

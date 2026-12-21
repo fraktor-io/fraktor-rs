@@ -26,10 +26,13 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings, Props, Status},
-  timing::timeout::Timeout,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Status;
+use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_examples::{
   classic_pipe_to::{CustomerRepository, Update, UpdateResult},
   run_example,

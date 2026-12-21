@@ -23,8 +23,11 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, GroupRouterConfig, Props};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 fn new_system(name: &str) -> ActorSystem {

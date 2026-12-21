@@ -18,7 +18,9 @@
 
 use std::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_typed::behavior::Behaviors;
 use fraktor_examples::typed_aggregator::{
   aggregate_quotes, aggregator, hotel, hotel_customer, price_hotel, silent_hotel, AggregatedQuotes, Quote,

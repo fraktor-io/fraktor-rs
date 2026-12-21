@@ -27,13 +27,18 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, logging::LogLevel, scheduler::FnSchedulerTask,
-    setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, LoggingSettings, Props, SchedulerSettings,
-  },
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
 
 use fraktor_examples::run_example;

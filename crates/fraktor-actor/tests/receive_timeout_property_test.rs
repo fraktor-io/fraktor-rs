@@ -54,11 +54,15 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_kernel::kernel::actor::{
-  fsm::FSM_TIMER_MAX_DELAY, Actor, ActorContext, Identify, NotInfluenceReceiveTimeout, Props, ReceiveTimeout,
-  ReceiveTimeoutSetting,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Identify;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
 use fraktor_testkit::fraktorspec::FraktorSpec;

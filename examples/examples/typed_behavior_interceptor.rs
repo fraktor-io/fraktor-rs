@@ -20,9 +20,10 @@ use std::{
   sync::Mutex,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  logging::LogLevel, setup::ActorSystemSetup, supervision::ActorError, LoggingSettings,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{

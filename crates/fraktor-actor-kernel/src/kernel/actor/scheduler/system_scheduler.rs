@@ -21,8 +21,8 @@ use core::any::Any;
 use fraktor_actor_port::supervision::FailureCatcher;
 
 use super::{LightArrayRevolverScheduler, Scheduler};
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
-use crate::kernel::actor::SchedulerSettings;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
 

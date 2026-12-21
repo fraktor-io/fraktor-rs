@@ -31,13 +31,12 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_system::coordinated_shutdown::CoordinatedShutdownId, logging::LogLevel, setup::ActorSystemSetup,
-    ClassicActorSystemProvider, LoggingSettings,
-  },
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::{actor_system::ActorSystem, adapter::typed::TypedActorRefOps, behavior::Behaviors};
 use fraktor_examples::{
   run_example,

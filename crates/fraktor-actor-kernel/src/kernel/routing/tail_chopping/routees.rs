@@ -24,8 +24,9 @@ use portable_atomic::{AtomicU64, Ordering};
 
 use super::{TailChoppingReply, TailChoppingRequest};
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::scheduler::ScheduleError;
-use crate::kernel::actor::{IllegalStateException, Status};
+use crate::kernel::actor::Status;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee};

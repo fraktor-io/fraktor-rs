@@ -21,8 +21,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use super::fsm_value::Fsm;
+use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::fsm::view::FsmTimerOp;
-use crate::kernel::actor::scheduler_settings::check_max_delay;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::FsmTimerKind;
 #[cfg(feature = "test-support")]

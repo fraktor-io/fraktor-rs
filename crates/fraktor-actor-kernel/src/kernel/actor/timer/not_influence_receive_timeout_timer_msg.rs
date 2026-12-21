@@ -17,7 +17,7 @@
 //! Internal timer envelope that does not reset the actor's receive timeout.
 
 use super::TimerMsgHeader;
-use crate::kernel::actor::NotInfluenceReceiveTimeout;
+use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 
 /// Internal timer message wrapper for user messages that do not influence
 /// receive timeout.

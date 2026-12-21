@@ -48,14 +48,19 @@ use std::thread;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmState;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, ScheduleError};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{
-  fsm::{Fsm, FsmState, FsmView},
-  Actor, ActorContext, Props, ReceiveTimeout, ReceiveTimeoutSetting, SchedulerSettings,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::scheduler::TickOutcome;

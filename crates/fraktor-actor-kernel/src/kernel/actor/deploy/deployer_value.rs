@@ -28,11 +28,12 @@ use super::{
   deployment_section::DeploymentSection, group_kind::GroupKind, number_of_instances::NumberOfInstances,
   resizer_section::ResizerSection, router_selection::RouterSelection,
 };
-use crate::kernel::{
-  actor::{actor_path::ActorPath, setup::Setup, InvalidActorNameException, PoolKind},
-  collections::wildcard_index::WildcardIndex,
-  routing::DefaultOptimalSizeExploringResizer,
-};
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::setup::Setup;
+use crate::kernel::collections::wildcard_index::WildcardIndex;
+use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::DefaultOptimalSizeExploringResizer;
 
 #[cfg(test)]
 #[path = "deployer_value_test.rs"]

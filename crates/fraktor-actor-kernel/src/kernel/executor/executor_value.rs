@@ -71,67 +71,141 @@ use super::{
     ScatterGatherTimeout,
   },
 };
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_ref::next_actor_id;
+use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::actor::actor_ref::next_actor_uid;
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_ref::ActorRefKind;
+use crate::kernel::actor::actor_ref::DeadLettersEndpoint;
+use crate::kernel::actor::actor_ref::SystemRoute;
+use crate::kernel::actor::actor_selection::ActorSelection;
+use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
+use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
+use crate::kernel::actor::actor_system::termination::TerminationFailure;
+use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::actor_system::termination::TerminationOutcome;
+use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::SystemPlatform;
+use crate::kernel::actor::address::ActorPathExtractor;
+use crate::kernel::actor::address::RelativeActorPath;
+use crate::kernel::actor::dead_letter::AnyDeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetterSettings;
+use crate::kernel::actor::dead_letter::DeadLettersShared;
+use crate::kernel::actor::deploy::Deployer;
+use crate::kernel::actor::dispatch_settings::CapacityLimit;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
+use crate::kernel::actor::dispatch_settings::MailboxKind;
+use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::error::ActorKilledException;
+use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::error::UnsupportedOperationException;
+use crate::kernel::actor::logging::empty_mdc;
+use crate::kernel::actor::logging::ActorLogClass;
+use crate::kernel::actor::logging::Debug;
+use crate::kernel::actor::logging::Error;
+use crate::kernel::actor::logging::EventSink;
+use crate::kernel::actor::logging::Info;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::logging::Warning;
+use crate::kernel::actor::receive_timeout::ReceiveTimeoutState;
+use crate::kernel::actor::scheduler::Cancellable;
+use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
+use crate::kernel::actor::scheduler::Scheduler;
+use crate::kernel::actor::scheduler::SchedulerLogEvent;
+use crate::kernel::actor::scheduler::SystemScheduler;
+use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::actor::scheduler::WeakScheduler;
+use crate::kernel::actor::supervision::run_actor_hook;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::CauseLink;
+use crate::kernel::actor::supervision::DeathPactException;
+use crate::kernel::actor::supervision::Directive;
+use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::actor::supervision::FailureCause;
+use crate::kernel::actor::supervision::FailureDescriptions;
+use crate::kernel::actor::supervision::FailureKind;
+use crate::kernel::actor::supervision::HookOutcome;
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::system_guardian::RegisterTerminationHook;
+use crate::kernel::actor::system_guardian::TerminationHook;
+use crate::kernel::actor::system_guardian::TerminationHookDone;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorControl;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
+use crate::kernel::actor::timer::TimerSchedulerImpl;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::ActorIdentity;
+use crate::kernel::actor::BehaviorStack;
+use crate::kernel::actor::FunctionRef;
+use crate::kernel::actor::Identify;
+use crate::kernel::actor::Kill;
+use crate::kernel::actor::PoisonPill;
+use crate::kernel::actor::Props;
+use crate::kernel::actor::SharedTrampoline;
+use crate::kernel::actor::Terminated;
+use crate::kernel::actor::UnhandledMessage;
+use crate::kernel::actor::WatchNotice;
+use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::dispatch::calling_thread::ManualTask;
+use crate::kernel::dispatch::calling_thread::ReadyTask;
+use crate::kernel::dispatch::calling_thread::UserTurn;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
+use crate::kernel::dispatch::mailbox::Mailbox;
+use crate::kernel::dispatch::mailbox::MailboxCell;
+use crate::kernel::dispatch::mailbox::MailboxRun;
+use crate::kernel::dispatch::mailbox::Next;
+use crate::kernel::dispatch::mailbox::ReservationTracker;
+use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
+use crate::kernel::dispatch::message_queue::LoggerQueue;
+use crate::kernel::dispatch::ActorInitializationException;
+use crate::kernel::dispatch::CauseOrigin;
+use crate::kernel::dispatch::DispatchFailureReporting;
+use crate::kernel::dispatch::DispatcherKind;
+use crate::kernel::dispatch::Dispatchers;
+use crate::kernel::dispatch::Failure;
+use crate::kernel::dispatch::InitializationWrapper;
+use crate::kernel::dispatch::RestartCause;
+use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::dispatch::Throughput;
+use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use crate::kernel::event::DeadLetterListener;
+use crate::kernel::event::EventStream;
+use crate::kernel::event::EventStreamBus;
+use crate::kernel::event::EventStreamBusWeak;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::executor::timing::SystemBoundDeadline;
+use crate::kernel::executor::ActorCell;
+use crate::kernel::executor::ActorTree;
+use crate::kernel::executor::ArrivalNotice;
+use crate::kernel::executor::DeathWatch;
+use crate::kernel::executor::DeferredReply;
+use crate::kernel::executor::FailedMessage;
+use crate::kernel::executor::FunctionBoundary;
+use crate::kernel::executor::ScatterGatherTimeoutKey;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::executor::TerminatedNotice;
+use crate::kernel::executor::WatchKey;
 #[cfg(not(target_has_atomic = "64"))]
 use crate::kernel::id_allocator::IdAllocator;
-use crate::kernel::{
-  actor::{
-    actor_path::ActorPath,
-    actor_ref::{
-      next_actor_id, next_actor_ref, next_actor_uid, ActorRef, ActorRefKind, DeadLettersEndpoint, SystemRoute,
-    },
-    actor_selection::{ActorSelection, ActorSelectionMessage},
-    actor_system::{
-      configuration::{FatalErrorSettings, ShutdownHooksSettings},
-      coordinated_shutdown::CoordinatedShutdownSettings,
-      termination::{TerminationFailure, TerminationFuture, TerminationOutcome},
-      RejectedExecutionException, SystemPlatform,
-    },
-    address::{ActorPathExtractor, RelativeActorPath},
-    dead_letter::{AnyDeadLetter, DeadLetter, DeadLetterSettings, DeadLettersShared},
-    deploy::Deployer,
-    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxKind},
-    logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, Info, LogEvent, Warning},
-    scheduler::{
-      Cancellable, LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, SystemScheduler, TaskExecutor,
-      WeakScheduler,
-    },
-    supervision::{
-      run_actor_hook, ActorError, CauseLink, DeathPactException, Directive, ErrorCause, FailureCause,
-      FailureDescriptions, FailureKind, HookOutcome, SupervisorStrategy,
-    },
-    system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
-    timer::TimerSchedulerImpl,
-    ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, BehaviorStack, DebugSettings, FunctionRef,
-    Identify, IllegalStateException, InvalidActorNameException, Kill, PoisonPill, Props, ReceiveTimeoutState,
-    SharedTrampoline, Terminated, UnhandledMessage, UnsupportedOperationException, WatchNotice,
-  },
-  dispatch::{
-    calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
-    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RunOutcome as MailboxOutcome},
-    message_queue::LoggerQueue,
-    ActorInitializationException, CauseOrigin, DispatchFailureReporting, DispatcherKind, Dispatchers, Failure,
-    InitializationWrapper, RestartCause, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
-  },
-  event::{DeadLetterListener, EventStream, EventStreamBus, EventStreamBusWeak},
-  executor::{
-    ActorCell, ActorTree, ArrivalNotice, DeathWatch, DeferredReply, FailedMessage, FunctionBoundary,
-    ScatterGatherTimeoutKey, ShardBoundary, TerminatedNotice, WatchKey,
-  },
-  message::{Envelope, Message},
-  sync::{Arc, LockCell, SpinLockFactory, Weak},
-};
+use crate::kernel::message::Envelope;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::sync::LockCell;
+use crate::kernel::sync::SpinLockFactory;
+use crate::kernel::sync::Weak;
 
 #[cfg(test)]
 #[path = "executor_value_test.rs"]

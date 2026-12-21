@@ -35,12 +35,12 @@ use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::PoisonPill;
-use crate::kernel::actor::PoolKind;
 use crate::kernel::actor::Props;
-use crate::kernel::actor::RouterConfig;
 use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
+use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::router_config::RouterConfig;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 

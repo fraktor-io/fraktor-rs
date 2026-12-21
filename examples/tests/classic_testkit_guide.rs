@@ -29,15 +29,18 @@
 
 use std::{any::Any, time::Duration};
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    fsm::{Fsm, FsmState, FsmView},
-    Actor, ActorContext, ActorKilledException, Kill, PoisonPill, Props,
-  },
-  message::Message,
-  timing::timeout::Timeout,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
+use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmState;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Kill;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::{
   event_filter::EventFilter, fraktorspec::FraktorSpec, test_actor_ref::TestActorRef, test_fsm_ref::TestFsmRef,
   test_kit::TestProbe,

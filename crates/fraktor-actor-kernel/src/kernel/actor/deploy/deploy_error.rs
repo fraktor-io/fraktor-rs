@@ -19,7 +19,8 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::kernel::{actor::InvalidActorNameException, collections::wildcard_index::WildcardIndexError};
+use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::collections::wildcard_index::WildcardIndexError;
 
 /// An error from building a [`Deployer`](super::Deployer) or
 /// registering a [`Deploy`](super::Deploy).

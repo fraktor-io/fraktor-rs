@@ -21,8 +21,8 @@ use core::any::Any;
 use core::mem;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::test_support::ActorControl;
-use crate::kernel::actor::ReceiveTimeoutSetting;
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;

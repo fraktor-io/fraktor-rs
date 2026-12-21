@@ -20,14 +20,19 @@
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterLogLimit;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSettings;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, LogClass, LogEvent, LogLevel, LogPublisher};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
-  Actor, ActorContext, PoisonPill, PoolKind, Props, RouterConfig, UnhandledMessage,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::UnhandledMessage;
 use fraktor_actor_kernel::kernel::event::{ActorEventBus, EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_actor_ref::TestActorRef;
 use fraktor_testkit::test_kit::ReceiveWhile;

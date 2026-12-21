@@ -29,9 +29,9 @@ use core::{
   hash::{Hash, Hasher},
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, InvalidMessageException,
-};
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
 
 use crate::internal::{
   actor_ref::{ActorRefImpl, AnyActorRef, IgnoreRef, NarrowRef, NothingRef, UpcastRef},

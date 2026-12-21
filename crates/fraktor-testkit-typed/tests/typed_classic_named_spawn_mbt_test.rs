@@ -19,12 +19,12 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    supervision::ActorError, Actor, ActorContext as ClassicActorContext, ActorCreationError, Props as ClassicProps,
-  },
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
+use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorContextOps,

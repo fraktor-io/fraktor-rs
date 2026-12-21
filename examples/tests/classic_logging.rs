@@ -16,7 +16,9 @@
 
 //! Checks the DEBUG, INFO and WARNING logs of the classic logging example's actor.
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::classic_logging::logging_actor_props;
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec};
 

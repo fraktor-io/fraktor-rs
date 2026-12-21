@@ -25,7 +25,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::ActorHandle;
-use crate::kernel::actor::ReceiveTimeoutSetting;
+use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::sync::Arc;
 
 const RETURN_TIMEOUT: Duration = Duration::from_secs(5);

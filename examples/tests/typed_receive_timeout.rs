@@ -4,9 +4,10 @@
 
 use std::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::{
-  logging::LogLevel, setup::ActorSystemSetup, LoggingSettings, ReceiveTimeout,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::typed_receive_timeout::{timeout_actor, TimeoutCommand, TimeoutEvent};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 

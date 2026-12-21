@@ -41,13 +41,17 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings,
-    PoisonPill, Props, SchedulerSettings,
-  },
-  pattern::{backoff::BackoffSupervisor, backoff::CurrentChild, backoff::RestartCount},
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor;
+use fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild;
+use fraktor_actor_kernel::kernel::pattern::backoff::RestartCount;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_examples::{
   classic_backoff_supervisor::{

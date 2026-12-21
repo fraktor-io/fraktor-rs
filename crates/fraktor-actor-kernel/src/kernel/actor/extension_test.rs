@@ -27,10 +27,12 @@ use core::any::TypeId;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
+use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::InvalidActorNameException;
 use crate::kernel::actor::extension::{Extension, ExtensionEntry, ExtensionError, ExtensionId};
-use crate::kernel::actor::{
-  ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException, Props,
-};
+use crate::kernel::actor::Props;
 use crate::kernel::tests::ChannelBoundary;
 
 use std::{panic, sync::mpsc, thread};

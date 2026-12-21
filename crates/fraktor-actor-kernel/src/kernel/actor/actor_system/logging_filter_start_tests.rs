@@ -24,17 +24,15 @@
 
 use alloc::boxed::Box;
 
-use crate::kernel::{
-  actor::actor_system::ActorSystem,
-  actor::setup::ActorSystemSetup,
-  actor::{
-    logging::filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
-    DebugSettings,
-  },
-  executor::Executor,
-  sync::Arc,
-  tests::ChannelBoundary,
-};
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::filter::DefaultLoggingFilter;
+use crate::kernel::actor::logging::filter::LoggingFilter;
+use crate::kernel::actor::logging::filter::LoggingFilterSetup;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::executor::Executor;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::ChannelBoundary;
 
 use crate::kernel::event::EventStream;
 fn debug_setup() -> ActorSystemSetup {

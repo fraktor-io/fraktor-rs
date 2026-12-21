@@ -32,10 +32,10 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::ManualClock;
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, TaskExecutor,
 };
-use crate::kernel::actor::SchedulerSettings;
 use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::Clock;

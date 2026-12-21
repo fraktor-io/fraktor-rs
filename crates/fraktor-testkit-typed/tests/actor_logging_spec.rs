@@ -26,13 +26,15 @@ use std::{
   },
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  address::AddressDisplay,
-  logging::{LogClass, LogLevel as KernelLogLevel, LogPublisher},
-  setup::ActorSystemSetup,
-  supervision::{ActorError, FailureCause, SupervisorStrategy},
-  LoggingSettings,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::address::AddressDisplay;
+use fraktor_actor_kernel::kernel::actor::logging::LogClass;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel as KernelLogLevel;
+use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_typed::{
   adapter::PropsAdapter,
   behavior::{Behavior, Behaviors},

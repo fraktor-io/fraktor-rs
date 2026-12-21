@@ -46,7 +46,8 @@ use crate::kernel::timing::timeout::Timeout;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::WeakActorSystem,
+    actor_system::{configuration::LoggingSettings, WeakActorSystem},
+    error::{ActorCreationError, ConfigurationException},
     logging::{
       filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
       std_out::StandardOutLogger,
@@ -55,7 +56,7 @@ use crate::kernel::{
     },
     setup::ActorSystemSetup,
     supervision::ErrorCause,
-    ActorCreationError, ConfigurationException, LoggingSettings, Terminated,
+    Terminated,
   },
   event::{event_stream_bus::EventStreamBusWeak, reentrant_guard::ReentrantGuard, EventClass, EventStreamBus},
   execution_host,

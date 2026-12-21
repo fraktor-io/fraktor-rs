@@ -37,6 +37,7 @@ mod round_robin_routing_logic;
 pub(crate) mod routed_endpoint;
 mod routee;
 mod router;
+pub mod router_config;
 mod routing_logic;
 pub mod scatter_gather;
 mod smallest_mailbox_routing_logic;

@@ -21,10 +21,13 @@ use alloc::{borrow::Cow, format, string::String, vec::Vec};
 use fraktor_actor_kernel_domain::routing::{RouterFallback, RouterFamily};
 
 use super::{deployed_resizer::DeployedResizer, group_kind::GroupKind};
-use crate::kernel::{
-  actor::{CustomRouterConfig, FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig},
-  sync::Arc,
-};
+use crate::kernel::actor::Props;
+use crate::kernel::routing::router_config::CustomRouterConfig;
+use crate::kernel::routing::router_config::FromConfig;
+use crate::kernel::routing::router_config::GroupRouterConfig;
+use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::router_config::RouterConfig;
+use crate::kernel::sync::Arc;
 
 #[cfg(test)]
 #[path = "deployed_router_test.rs"]
