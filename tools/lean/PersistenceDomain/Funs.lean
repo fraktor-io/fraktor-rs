@@ -48,8 +48,32 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.impl.unconfirmed
   := do
   ok self.unconfirmed
 
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::max_unconfirmed]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 51:2-53:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.impl.max_unconfirmed
+  (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
+  Result Std.U64
+  := do
+  ok self.max_unconfirmed
+
+/-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::restore]:
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 59:2-65:3
+    Visibility: public -/
+def at_least_once_delivery.delivery_window.DeliveryWindow.restore
+  (last_delivery_id : Std.U64) (unconfirmed : Std.U64)
+  (max_unconfirmed : Std.U64) :
+  Result (Option at_least_once_delivery.delivery_window.DeliveryWindow)
+  := do
+  if unconfirmed <= max_unconfirmed
+  then
+    if unconfirmed <= last_delivery_id
+    then ok (some { last_delivery_id, unconfirmed, max_unconfirmed })
+    else ok none
+  else ok none
+
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::deliver]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 54:2-64:3
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 72:2-82:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
   (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
@@ -66,7 +90,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
       ok (some { self with last_delivery_id, unconfirmed := i })
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::confirm]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 71:2-77:3
+    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 89:2-95:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.confirm
   (self : at_least_once_delivery.delivery_window.DeliveryWindow)
