@@ -1768,6 +1768,89 @@ esac
     assert!(runner_stdout.contains(r#""verdict":"defer:backpressure""#), "{runner_stdout}");
     fs::remove_dir_all(dir).unwrap();
   }
+
+  #[test]
+  fn mid_reconcile_mq_refresh_failure_defers_regular_and_preserves_exempt() {
+    let dir = temp_dir().join(format!("draft-ready-mq-refresh-err-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+    fs::write(dir.join("mq-err"), "gh: Resource not accessible by integration (HTTP 403)\n").unwrap();
+
+    // base=3, boost=5, target=2: PR 1 promotes, then MQ refresh fails before PR 2.
+    // Even though base_cap=3 still has 2 slots left, PR 2 must defer fail-closed with 0 detail reads.
+    reset_calls(&dir);
+    let regular_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "3")
+      .env("DRAFT_READY_BOOST_MAX_READY", "5")
+      .env("DRAFT_READY_TARGET_MQ_DEPTH", "2")
+      .output()
+      .unwrap();
+    assert_eq!(regular_out.status.code(), Some(1), "{regular_out:?}");
+    let regular_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(regular_calls.lines().filter(|s| *s == "mq-depth").count(), 1);
+    let regular_writes: Vec<_> = regular_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(regular_writes, vec!["1"], "MQ refresh failure must block PR 2 even when base_cap has slots");
+    assert_eq!(regular_calls.lines().filter(|s| *s == "read").count(), 2);
+    let regular_stdout = String::from_utf8(regular_out.stdout).unwrap();
+    assert!(regular_stdout.contains(r#""verdict":"promote:within-cap""#), "{regular_stdout}");
+    assert!(regular_stdout.contains(r#""verdict":"defer:backpressure""#), "{regular_stdout}");
+    assert!(regular_stdout.contains(r#""remaining_budget":0"#), "{regular_stdout}");
+    let regular_stderr = String::from_utf8(regular_out.stderr).unwrap();
+    assert!(regular_stderr.contains("draft-ready: mq-depth: HTTP 403"), "{regular_stderr}");
+
+    // With PR 2 marked `bug` (exempt), PR 2 promotes first, MQ refresh fails before regular PR 1,
+    // and PR 1 defers fail-closed while PR 2 promotion succeeds.
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    for node in list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap() {
+      if node["id"] == "2" {
+        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
+      }
+    }
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
+    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
+    fs::write(dir.join("2"), pr2.to_string()).unwrap();
+
+    reset_calls(&dir);
+    let exempt_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "3")
+      .env("DRAFT_READY_BOOST_MAX_READY", "5")
+      .env("DRAFT_READY_TARGET_MQ_DEPTH", "2")
+      .output()
+      .unwrap();
+    assert_eq!(exempt_out.status.code(), Some(1), "{exempt_out:?}");
+    let exempt_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(exempt_calls.lines().filter(|s| *s == "mq-depth").count(), 1);
+    let exempt_writes: Vec<_> = exempt_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(
+      exempt_writes,
+      vec!["2"],
+      "exempt bug draft must promote while regular PR 1 defers on MQ refresh failure"
+    );
+    assert_eq!(exempt_calls.lines().filter(|s| *s == "read").count(), 2);
+    let exempt_stdout = String::from_utf8(exempt_out.stdout).unwrap();
+    assert!(exempt_stdout.contains(r#""verdict":"promote:out-of-quota""#), "{exempt_stdout}");
+    assert!(exempt_stdout.contains(r#""verdict":"defer:backpressure""#), "{exempt_stdout}");
+    let exempt_stderr = String::from_utf8(exempt_out.stderr).unwrap();
+    assert!(exempt_stderr.contains("draft-ready: mq-depth: HTTP 403"), "{exempt_stderr}");
+    fs::remove_dir_all(dir).unwrap();
+  }
 }
 
 #[test]

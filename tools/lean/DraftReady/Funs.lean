@@ -276,7 +276,7 @@ def admission.needs_detail
   | admission.Verdict.InvalidCap => ok false
 
 /-- [draft_ready_domain::admission::isolate_forbidden]:
-    Source: 'src/admission.rs', lines 367:0-369:1
+    Source: 'src/admission.rs', lines 378:0-380:1
     Visibility: public -/
 def admission.isolate_forbidden
   (detail : Bool) (partial_node : Bool) (node_path : Bool) : Result Bool := do

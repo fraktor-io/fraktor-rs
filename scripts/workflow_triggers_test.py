@@ -4721,11 +4721,27 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_MODE"], "${{ steps.mode.outputs.value }}")
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_UP_STREAK"], "${{ vars.MQ_CONCURRENCY_UP_STREAK }}")
 
-        # Sibling workflows sharing the same GitHub App must never request administration or variables write scope.
-        for sibling in ("merge-line.yml", "draft-ready.yml"):
-            text = (WORKFLOWS / sibling).read_text(encoding="utf-8")
-            self.assertNotIn("permission-administration", text, sibling)
-            self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", text, sibling)
+        # Sibling workflows sharing the same GitHub App must never request administration write or variables write
+        # scope. merge-line.yml forbids administration completely; draft-ready.yml permits only read-only
+        # permission-administration: read for fraktor-pr runner headroom inspection (#2106).
+        merge_line_text = (WORKFLOWS / "merge-line.yml").read_text(encoding="utf-8")
+        self.assertNotIn("permission-administration", merge_line_text, "merge-line.yml")
+        self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", merge_line_text, "merge-line.yml")
+
+        draft_ready_text = (WORKFLOWS / "draft-ready.yml").read_text(encoding="utf-8")
+        self.assertNotIn("permission-administration: write", draft_ready_text, "draft-ready.yml")
+        self.assertNotIn("INPUT_PERMISSION-ADMINISTRATION", draft_ready_text, "draft-ready.yml")
+        self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", draft_ready_text, "draft-ready.yml")
+        draft_ready = load("draft-ready.yml")
+        for job_cfg in draft_ready["jobs"].values():
+            for step in job_cfg.get("steps", []):
+                step_with = step.get("with") or {}
+                if "permission-administration" in step_with:
+                    self.assertEqual(
+                        step_with["permission-administration"],
+                        "read",
+                        f"draft-ready.yml step {step.get('id') or step.get('name')} must only request read administration",
+                    )
 
 
 if __name__ == "__main__":

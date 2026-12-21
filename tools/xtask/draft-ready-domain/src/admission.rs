@@ -318,10 +318,21 @@ impl Budget {
   pub fn refresh(&mut self, mq_depth: Option<u32>, queued_heavy_runs: Option<u32>, free_pr_runners: Option<u32>) {
     if let Some(policy) = self.policy {
       if self.has_pull_boost() {
-        let effective_mq = mq_depth.unwrap_or(policy.target_mq_depth);
-        let cap = effective_ready_cap(policy, effective_mq);
-        self.effective_cap = Some(cap);
-        self.remaining = remaining_budget(policy, effective_mq, self.active.saturating_add(self.admitted_regular));
+        match mq_depth {
+          | Some(observed) => {
+            let cap = effective_ready_cap(policy, observed);
+            self.effective_cap = Some(cap);
+            self.remaining = remaining_budget(policy, observed, self.active.saturating_add(self.admitted_regular));
+          },
+          | None => {
+            self.effective_cap = Some(policy.base_cap);
+            self.remaining = 0;
+            if is_valid_limit(self.resources.backpressure) {
+              self.resources.backpressure = BackpressureLimit::Unavailable;
+              self.resources.queued_heavy_runs = 0;
+            }
+          },
+        }
       }
     }
     if matches!(self.resources.backpressure, BackpressureLimit::Max(_)) {

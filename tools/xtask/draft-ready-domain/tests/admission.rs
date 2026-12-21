@@ -226,8 +226,7 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
   assert!(refreshed.is_backpressured());
   assert_eq!(refreshed.admit(false), Verdict::Backpressure);
 
-  // Pull-boost refresh shrinks remaining budget after 1 regular promotion when MQ recovers,
-  // and fails closed to base_cap if mq_depth refresh fails.
+  // Pull-boost refresh shrinks remaining budget after 1 regular promotion when MQ recovers.
   let mut mq_recovered = Budget::new(DynamicWipInput {
     raw_cap: "1",
     raw_boost_max_ready: "3",
@@ -339,4 +338,65 @@ fn invalid_dynamic_wip_configs_fail_closed_and_allow_exempt() {
   });
   assert!(!only_target.is_invalid());
   assert_eq!(only_target.cap(), Some(3));
+}
+
+#[test]
+fn mq_depth_refresh_failure_defers_regular_and_preserves_exempt() {
+  let mut unlimited = Budget::new(DynamicWipInput {
+    raw_cap: "3",
+    raw_boost_max_ready: "5",
+    raw_target_mq_depth: "2",
+    mq_depth: 0,
+    active: 0,
+    raw_max_queued: "",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "",
+    free_pr_runners: None,
+  });
+  assert_eq!(unlimited.admit(false), Verdict::WithinCap);
+  assert_eq!(unlimited.remaining(), 4);
+  unlimited.refresh(None, None, None);
+  assert_eq!(unlimited.cap(), Some(3));
+  assert_eq!(unlimited.remaining(), 0);
+  assert_eq!(unlimited.backpressure_limit(), BackpressureLimit::Unavailable);
+  assert!(unlimited.is_backpressured());
+  assert!(!unlimited.needs_detail(false));
+  assert_eq!(unlimited.admit(false), Verdict::Backpressure);
+  assert!(unlimited.needs_detail(true));
+  assert_eq!(unlimited.admit(true), Verdict::OutOfQuota);
+
+  let mut with_bp = Budget::new(DynamicWipInput {
+    raw_cap: "3",
+    raw_boost_max_ready: "5",
+    raw_target_mq_depth: "2",
+    mq_depth: 0,
+    active: 0,
+    raw_max_queued: "5",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "",
+    free_pr_runners: None,
+  });
+  assert_eq!(with_bp.admit(false), Verdict::WithinCap);
+  with_bp.refresh(None, Some(1), None);
+  assert_eq!(with_bp.backpressure_limit(), BackpressureLimit::Unavailable);
+  assert_eq!(with_bp.remaining(), 0);
+  assert!(!with_bp.needs_detail(false));
+  assert_eq!(with_bp.admit(false), Verdict::Backpressure);
+  assert_eq!(with_bp.admit(true), Verdict::OutOfQuota);
+
+  let mut invalid_bp = Budget::new(DynamicWipInput {
+    raw_cap: "3",
+    raw_boost_max_ready: "5",
+    raw_target_mq_depth: "2",
+    mq_depth: 0,
+    active: 0,
+    raw_max_queued: "bad",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "",
+    free_pr_runners: None,
+  });
+  invalid_bp.refresh(None, None, None);
+  assert_eq!(invalid_bp.backpressure_limit(), BackpressureLimit::Invalid);
+  assert_eq!(invalid_bp.admit(false), Verdict::InvalidCap);
+  assert_eq!(invalid_bp.admit(true), Verdict::OutOfQuota);
 }
