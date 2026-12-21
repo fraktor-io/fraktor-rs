@@ -183,15 +183,16 @@ impl<'de> Visitor<'de> for YamlValueVisitor {
 /// - Rejects duplicate mapping keys (`DuplicateKeyPolicy::Error`)
 /// - Rejects YAML merge keys `<<` (`MergeKeyPolicy::Error`)
 /// - Rejects YAML aliases `*anchor` (zero alias expansion budget)
-/// - Keeps YAML 1.2 scalars so dates/timestamps remain strings without crashing on invalid calendar
-///   days
+/// - Decodes unquoted YAML 1.1 boolean words (`yes`/`no`/`on`/`off`/`y`/`n`/`true`/`false`) to
+///   `YamlValue::Bool` to match PyYAML `SafeLoader`, while quoted strings remain `YamlValue::Str`
+///   and dates/timestamps remain strings without crashing on invalid calendar days
 pub fn parse_ledger_yaml(text: &str) -> Result<YamlValue, String> {
   if text.trim().is_empty() {
     return Ok(YamlValue::Map(Vec::new()));
   }
   let options = serde_saphyr::options! {
     budget: None,
-    strict_booleans: true,
+    strict_booleans: false,
     duplicate_keys: DuplicateKeyPolicy::Error,
     merge_keys: MergeKeyPolicy::Error,
     leading_zero_numbers_as_strings: true,

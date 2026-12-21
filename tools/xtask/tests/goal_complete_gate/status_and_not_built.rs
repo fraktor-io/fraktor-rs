@@ -384,3 +384,133 @@ fn ignored_counted_test_and_unfulfilled_conditional_exclusion_block_completion()
   assert_eq!(exit_code(&res), 1, "{res}");
   assert!(output_str(&res).contains("unfulfilled"), "{res}");
 }
+
+#[test]
+fn yaml_1_1_boolean_words_fail_approval_checks_while_quoted_pass() {
+  for word in ["yes", "no", "on", "off", "True", "False", "y", "n"] {
+    let approval = format!("      approved_by: {word}\n      approved_at: 2026-01-01\n");
+    assert_not_built_incomplete(&format!("unquoted approved_by: {word}"), &approval, NOT_BUILT_CASE, true);
+  }
+
+  let tmp = TempDir::new().unwrap();
+  let quoted_approval = "      approved_by: \"yes\"\n      approved_at: 2026-01-01\n";
+  let ledger = format!("nodes:\n{}", not_built_node("a/A.java", "G0b", quoted_approval, NOT_BUILT_CASE));
+  let resp = make_run(
+    tmp.path(),
+    &order_with(&["docs/goals/g0b-stub.md"]),
+    &ledger,
+    &one_goal_doc("G0b", &["a/A.java"], "five"),
+  );
+  assert_eq!(exit_code(&run_gate(tmp.path(), Some(&resp))), 0);
+}
+
+#[test]
+fn malformed_ledger_entries_cannot_complete_green_goal() {
+  let green_member = concat!(
+    "- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  goal: G0m\n",
+    "  cases:\n    total: 0\n    ported: 0\n    passing: 0\n",
+  );
+  let cases = [
+    ("non-mapping node", format!("nodes:\n{green_member}- junk\n")),
+    ("missing node id", format!("nodes:\n{green_member}- kind: test\n  pekko:\n    module: stub\n  status: green\n")),
+    (
+      "missing pekko.module",
+      format!("nodes:\n{green_member}- id: b/B.scala\n  kind: test\n  pekko: {{}}\n  status: unported\n"),
+    ),
+    ("non-mapping retired", format!("nodes:\n{green_member}retired:\n- junk\n")),
+    ("missing retired id", format!("nodes:\n{green_member}retired:\n- goal: G0r\n")),
+  ];
+  for (label, ledger) in cases {
+    let tmp = TempDir::new().unwrap();
+    let resp = make_run(
+      tmp.path(),
+      &order_with(&["docs/goals/g0m-stub.md"]),
+      &ledger,
+      &one_goal_doc("G0m", &["a/A.scala"], "five"),
+    );
+    let res = run_gate(tmp.path(), Some(&resp));
+    assert_ne!(exit_code(&res), 0, "{label}: {res}");
+  }
+}
+
+#[test]
+fn invalid_tests_not_counted_does_not_hide_ignored_test() {
+  let test_src = "#[test]\nfn counted_ok() {}\n\n#[test]\n#[ignore = \"todo\"]\nfn ignored_case() {}\n";
+
+  // 1. Invalid auxiliary (no issue or docs/ ref) must NOT exempt ignored_case
+  let invalid_cases = [
+    (
+      "auxiliary without ref",
+      "    - test: ignored_case\n      kind: auxiliary\n      reason: helper without issue or doc ref\n",
+      "must reference an issue or a decision record",
+    ),
+    (
+      "deferred without open issue",
+      "    - test: ignored_case\n      kind: deferred\n      reason: 'tracked by #999999'\n",
+      "kind deferred",
+    ),
+    (
+      "split without representative",
+      "    - test: ignored_case\n      kind: split\n      reason: 'split from original case (#123)'\n",
+      "kind split",
+    ),
+    ("unknown kind", "    - test: ignored_case\n      kind: bogus\n      reason: 'tracked by #123'\n", "is not one of"),
+  ];
+  for (label, entry, expected_err) in invalid_cases {
+    let tmp = TempDir::new().unwrap();
+    write_file(&tmp.path().join("crates/demo/tests/demo_spec.rs"), test_src);
+    let ledger = format!(
+      "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  goal: G0n\n  \
+       rust:\n    test_file: crates/demo/tests/demo_spec.rs\n    tests_not_counted:\n{entry}  \
+       cases:\n    total: 1\n    ported: 1\n    passing: 1\n"
+    );
+    let resp = make_run(
+      tmp.path(),
+      &order_with(&["docs/goals/g0n-stub.md"]),
+      &ledger,
+      &one_goal_doc("G0n", &["a/A.scala"], "five"),
+    );
+    let res = run_gate(tmp.path(), Some(&resp));
+    assert_eq!(exit_code(&res), 1, "{label}: {res}");
+    let out = output_str(&res);
+    assert!(out.contains("#[ignore] の残る数える試験: crates/demo/tests/demo_spec.rs::ignored_case"), "{label}: {out}");
+    assert!(out.contains(expected_err), "{label}: {out}");
+  }
+
+  // 2. Positive control: valid auxiliary exemption with quoted issue ref succeeds
+  let tmp = TempDir::new().unwrap();
+  write_file(&tmp.path().join("crates/demo/tests/demo_spec.rs"), test_src);
+  let ledger = concat!(
+    "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  goal: G0n\n",
+    "  rust:\n    test_file: crates/demo/tests/demo_spec.rs\n",
+    "    tests_not_counted:\n    - test: ignored_case\n      kind: auxiliary\n      reason: 'helper documented in #123'\n",
+    "  cases:\n    total: 1\n    ported: 1\n    passing: 1\n",
+  );
+  let resp = make_run(
+    tmp.path(),
+    &order_with(&["docs/goals/g0n-stub.md"]),
+    ledger,
+    &one_goal_doc("G0n", &["a/A.scala"], "five"),
+  );
+  let res = run_gate(tmp.path(), Some(&resp));
+  assert_eq!(exit_code(&res), 0, "valid auxiliary exemption must pass: {res}");
+
+  // 3. Invalid tests_not_counted on a non-ignored test still surfaces its validation error
+  let tmp = TempDir::new().unwrap();
+  write_file(&tmp.path().join("crates/demo/tests/demo_spec.rs"), "#[test]\nfn counted_ok() {}\n");
+  let ledger = concat!(
+    "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  goal: G0n\n",
+    "  rust:\n    test_file: crates/demo/tests/demo_spec.rs\n",
+    "    tests_not_counted:\n    - test: counted_ok\n      kind: auxiliary\n      reason: missing ref\n",
+    "  cases:\n    total: 1\n    ported: 1\n    passing: 1\n",
+  );
+  let resp = make_run(
+    tmp.path(),
+    &order_with(&["docs/goals/g0n-stub.md"]),
+    ledger,
+    &one_goal_doc("G0n", &["a/A.scala"], "five"),
+  );
+  let res = run_gate(tmp.path(), Some(&resp));
+  assert_eq!(exit_code(&res), 1, "invalid tests_not_counted must fail closed: {res}");
+  assert!(output_str(&res).contains("must reference an issue or a decision record"), "{res}");
+}

@@ -38,25 +38,35 @@ const DEFAULT_LEDGER: &str = "ledger/nodes.yaml";
 const DEFAULT_GOALS_DIR: &str = "docs/goals";
 const FAIL_EXIT: i32 = 2;
 
-fn goal_members_from_doc(doc: &YamlValue) -> BTreeMap<String, Vec<String>> {
+fn goal_members_from_doc(doc: &YamlValue) -> Result<BTreeMap<String, Vec<String>>, String> {
+  if !doc.is_map() {
+    return Err("台帳のトップレベルがマッピングではない".to_owned());
+  }
   let mut members_by_goal: BTreeMap<String, Vec<String>> = BTreeMap::new();
   for section in ["nodes", "retired"] {
-    let Some(entries) = doc.get(section).and_then(YamlValue::as_seq) else {
-      continue;
+    let entries = match doc.get(section) {
+      | None => continue,
+      | Some(YamlValue::Null) if section == "retired" => continue,
+      | Some(YamlValue::Seq(items)) => items.as_slice(),
+      | Some(_) => return Err(format!("台帳の {section} が配列でない")),
     };
-    for entry in entries {
-      if let (Some(goal), Some(id)) =
-        (entry.get("goal").and_then(YamlValue::as_str), entry.get("id").and_then(YamlValue::as_str))
-      {
+    for (index, entry) in entries.iter().enumerate() {
+      if !entry.is_map() {
+        return Err(format!("台帳の {section}[{index}] がマッピングでない"));
+      }
+      let Some(id) = entry.get("id").filter(|v| v.is_text()).and_then(YamlValue::as_str) else {
+        return Err(format!("台帳の {section}[{index}].id が空でない文字列でない"));
+      };
+      if let Some(goal) = entry.get("goal").and_then(YamlValue::as_str) {
         members_by_goal.entry(goal.to_owned()).or_default().push(id.to_owned());
       }
     }
   }
-  members_by_goal
+  Ok(members_by_goal)
 }
 
-fn ledger_goal_ids(doc: &YamlValue, goal_id: &str) -> Vec<String> {
-  goal_members_from_doc(doc).remove(goal_id).unwrap_or_default()
+fn ledger_goal_ids(doc: &YamlValue, goal_id: &str) -> Result<Vec<String>, String> {
+  Ok(goal_members_from_doc(doc)?.remove(goal_id).unwrap_or_default())
 }
 
 fn sorted_goal_docs(goals_dir: &Path) -> Result<Vec<PathBuf>, String> {
@@ -79,7 +89,10 @@ pub fn check_docs(goals_dir: &Path, ledger_path: &Path, repo_root: &Path) -> (us
     | Ok(doc) => doc,
     | Err(err) => return (0, vec![err]),
   };
-  let members_by_goal = goal_members_from_doc(&doc);
+  let members_by_goal = match goal_members_from_doc(&doc) {
+    | Ok(map) => map,
+    | Err(err) => return (0, vec![err]),
+  };
   let docs = match sorted_goal_docs(goals_dir) {
     | Ok(list) if !list.is_empty() => list,
     | _ => return (0, vec![format!("no goal documents under {}", goals_dir.display())]),
@@ -170,7 +183,10 @@ pub fn evaluate(response: Option<&str>) -> JsonValue {
     | Ok(doc) => doc,
     | Err(err) => return fail_json(err),
   };
-  let mut member_ids = ledger_goal_ids(&doc, &goal_id);
+  let mut member_ids = match ledger_goal_ids(&doc, &goal_id) {
+    | Ok(ids) => ids,
+    | Err(err) => return fail_json(err),
+  };
   document_ids.sort();
   member_ids.sort();
   if document_ids != member_ids {

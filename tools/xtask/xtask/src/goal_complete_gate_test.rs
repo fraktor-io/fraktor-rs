@@ -51,6 +51,77 @@ fn strict_yaml_rejects_duplicate_keys_merge_keys_and_aliases() {
 }
 
 #[test]
+fn yaml_1_1_boolean_words_parse_as_bool_while_quoted_stay_strings() {
+  let true_words = ["y", "Y", "yes", "Yes", "YES", "true", "True", "TRUE", "on", "On", "ON"];
+  let false_words = ["n", "N", "no", "No", "NO", "false", "False", "FALSE", "off", "Off", "OFF"];
+  for word in true_words {
+    let doc = parse_ledger_yaml(&format!("approved_by: {word}\n")).expect("parse unquoted true word");
+    let val = doc.get("approved_by").expect("approved_by");
+    assert_eq!(val, &YamlValue::Bool(true), "unquoted {word} must be Bool(true)");
+    assert!(!val.is_text(), "unquoted {word} must not pass is_text");
+  }
+  for word in false_words {
+    let doc = parse_ledger_yaml(&format!("approved_by: {word}\n")).expect("parse unquoted false word");
+    let val = doc.get("approved_by").expect("approved_by");
+    assert_eq!(val, &YamlValue::Bool(false), "unquoted {word} must be Bool(false)");
+    assert!(!val.is_text(), "unquoted {word} must not pass is_text");
+  }
+  for word in ["yes", "no", "on", "off", "True", "y", "n"] {
+    let doc = parse_ledger_yaml(&format!("approved_by: \"{word}\"\n")).expect("parse quoted word");
+    let val = doc.get("approved_by").expect("approved_by");
+    assert_eq!(val, &YamlValue::Str(word.to_owned()), "quoted {word} must stay Str");
+    assert!(val.is_text(), "quoted {word} must pass is_text");
+  }
+}
+
+#[test]
+fn malformed_ledger_shapes_fail_closed_in_rollup() {
+  let root = repo_root();
+  let mut cache = ScanCache::default();
+  let bad_docs = [
+    ("non-mapping root", "- a\n- b\n"),
+    ("non-sequence nodes", "nodes: {}\n"),
+    ("null nodes", "nodes: null\n"),
+    ("non-sequence retired", "nodes: []\nretired: {}\n"),
+    (
+      "non-mapping node entry",
+      "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  cases:\n    total: 0\n    ported: 0\n    passing: 0\n  goal: G0m\n- not-a-map\n",
+    ),
+    (
+      "missing node id",
+      "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  cases:\n    total: 0\n    ported: 0\n    passing: 0\n  goal: G0m\n- kind: test\n  pekko:\n    module: stub\n  status: green\n",
+    ),
+    (
+      "empty node id",
+      "nodes:\n- id: '   '\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  cases:\n    total: 0\n    ported: 0\n    passing: 0\n  goal: G0m\n",
+    ),
+    (
+      "missing pekko.module",
+      "nodes:\n- id: a/A.scala\n  kind: test\n  pekko: {}\n  status: green\n  cases:\n    total: 0\n    ported: 0\n    passing: 0\n  goal: G0m\n",
+    ),
+    (
+      "empty pekko.module",
+      "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: ''\n  status: green\n  cases:\n    total: 0\n    ported: 0\n    passing: 0\n  goal: G0m\n",
+    ),
+    (
+      "non-mapping retired entry",
+      "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  cases:\n    total: 0\n    ported: 0\n    passing: 0\n  goal: G0m\nretired:\n- not-a-map\n",
+    ),
+    (
+      "missing retired id",
+      "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  cases:\n    total: 0\n    ported: 0\n    passing: 0\n  goal: G0m\nretired:\n- goal: G0r\n",
+    ),
+  ];
+  for (label, raw) in bad_docs {
+    let doc = parse_ledger_yaml(raw).expect(label);
+    let (goal_code, goal_out) = run_rollup_in_memory(&doc, &root, Some("G0m"), &mut cache);
+    assert_ne!(goal_code, 0, "{label}: goal rollup must fail closed, got: {goal_out}");
+    let (whole_code, whole_out) = run_rollup_in_memory(&doc, &root, None, &mut cache);
+    assert_ne!(whole_code, 0, "{label}: whole rollup must fail closed, got: {whole_out}");
+  }
+}
+
+#[test]
 fn calendar_day_validation_matches_gregorian_rules() {
   assert!(is_calendar_day_str("2026-01-01"));
   assert!(is_calendar_day_str("2024-02-29"));

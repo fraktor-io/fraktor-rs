@@ -663,87 +663,144 @@ fn has_word_letter(text: &str) -> bool {
   })
 }
 
-/// Deducted test names from `rust.tests_not_counted`, matching
-/// `ledger_case_fields._check_not_counted`.
+const NOT_COUNTED_KINDS: [&str; 3] = ["auxiliary", "deferred", "split"];
+
+/// Result of auditing a node's counted Rust tests and `rust.tests_not_counted` exemptions.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RustTestAudit {
+  pub ignored:            Vec<String>,
+  pub not_counted_errors: Vec<String>,
+}
+
+struct NotCountedContext<'a> {
+  main_names:   &'a [String],
+  all_deducted: &'a BTreeSet<&'a str>,
+  repo_root:    &'a Path,
+  carried:      bool,
+}
+
+fn validate_not_counted_kind_reason(
+  label: &str,
+  kind: Option<&str>,
+  reason: &str,
+  paths: &[String],
+  ctx: &NotCountedContext<'_>,
+  cache: &mut ScanCache,
+  entry_errors: &mut Vec<String>,
+) {
+  let issue_nums = find_issue_numbers(reason);
+  let has_issue = !issue_nums.is_empty();
+  match kind {
+    | Some("auxiliary") => {
+      if !(has_issue || !paths.is_empty()) {
+        entry_errors.push(format!("{label}.reason must reference an issue or a decision record under docs/"));
+      }
+    },
+    | Some("deferred") => {
+      let open_issues = cache.open_issues(ctx.repo_root);
+      let has_open = issue_nums.iter().any(|n| open_issues.contains(n));
+      let has_draft = paths.iter().any(|p| p == "docs/decisions/ledger-schema-draft.md");
+      if !has_open && !(ctx.carried && has_draft) {
+        entry_errors.push(format!(
+          "{label}.reason for kind deferred must reference an open difference issue or the ledger schema draft"
+        ));
+      }
+    },
+    | Some("split") => {
+      let representatives: Vec<&str> = ctx
+        .main_names
+        .iter()
+        .map(String::as_str)
+        .filter(|other| {
+          !ctx.all_deducted.contains(other)
+            && (mentions_identifier(other, reason)
+              || other.rsplit("::").next().is_some_and(|leaf| mentions_identifier(leaf, reason)))
+        })
+        .collect();
+      if !(has_issue || !paths.is_empty()) || representatives.is_empty() {
+        entry_errors.push(format!(
+          "{label}.reason for kind split must name the original case and the representative function counted in the \
+           main file"
+        ));
+      } else {
+        let mut remainder = reason.to_owned();
+        for rep in representatives {
+          remainder = remainder.replace(rep, " ");
+        }
+        for token in find_docs_tokens(reason) {
+          remainder = remainder.replace(token, " ");
+        }
+        remainder = strip_issue_refs(&remainder);
+        if !has_word_letter(&remainder) {
+          entry_errors.push(format!("{label}.reason for kind split must also state the original case"));
+        }
+      }
+    },
+    | _ => (),
+  }
+}
+
+/// Validate `rust.tests_not_counted` entries, returning `(deducted, errors)` so invalid exemptions
+/// never deduct a test and validation errors are surfaced.
 fn deducted_not_counted(
-  not_counted: Option<&[YamlValue]>,
+  not_counted: Option<&YamlValue>,
   main_names: &[String],
   repo_root: &Path,
   carried: bool,
   cache: &mut ScanCache,
-) -> BTreeSet<String> {
-  let Some(entries) = not_counted else {
-    return BTreeSet::new();
+) -> (BTreeSet<String>, Vec<String>) {
+  let entries = match not_counted {
+    | None | Some(YamlValue::Null) => return (BTreeSet::new(), Vec::new()),
+    | Some(YamlValue::Seq(items)) => items.as_slice(),
+    | Some(_) => return (BTreeSet::new(), vec!["rust.tests_not_counted must be a list".to_owned()]),
   };
   let all_deducted: BTreeSet<&str> = entries.iter().filter_map(|e| e.get("test").and_then(YamlValue::as_str)).collect();
+  let ctx = NotCountedContext { main_names, all_deducted: &all_deducted, repo_root, carried };
+  let mut seen = BTreeSet::new();
   let mut deducted = BTreeSet::new();
-  let mut scratch_errors = Vec::new();
+  let mut errors = Vec::new();
 
-  for entry in entries {
+  for (index, entry) in entries.iter().enumerate() {
+    let label = format!("rust.tests_not_counted[{index}]");
     if !entry.is_map() {
+      errors.push(format!("{label} must be a mapping"));
       continue;
     }
     let Some(name) = entry.get("test").and_then(YamlValue::as_str).filter(|s| !s.trim().is_empty()) else {
+      errors.push(format!("{label}.test must be a non-empty string"));
       continue;
     };
+    let mut entry_errors = Vec::new();
+    if !seen.insert(name.to_owned()) {
+      entry_errors.push(format!("{label}.test {name} is listed twice"));
+      deducted.remove(name);
+    }
     if main_names.iter().filter(|n| n.as_str() == name).count() != 1 {
+      entry_errors.push(format!("{label}.test {name} does not match exactly one test function in the main file"));
+      errors.extend(entry_errors);
       continue;
     }
     let kind = entry.get("kind").and_then(YamlValue::as_str);
-    let Some(reason) = entry.get("reason").and_then(YamlValue::as_str).filter(|s| !s.trim().is_empty()) else {
+    if !kind.is_some_and(|k| NOT_COUNTED_KINDS.contains(&k)) {
+      let repr = entry.get("kind").map(YamlValue::repr_short).unwrap_or_else(|| "None".to_owned());
+      entry_errors.push(format!("{label}.kind {repr} is not one of {NOT_COUNTED_KINDS:?}"));
+    }
+    let Some(reason) =
+      entry.get("reason").and_then(YamlValue::as_str).filter(|s| !s.trim().is_empty() && s.trim() != "数合わせ")
+    else {
+      entry_errors.push(format!("{label}.reason must state the decision record and why it applies to this function"));
+      errors.extend(entry_errors);
       continue;
     };
-    if reason.trim() == "数合わせ" {
-      continue;
+    let paths = check_docs_paths(reason, repo_root, &format!("{label}.reason "), &mut entry_errors);
+    validate_not_counted_kind_reason(&label, kind, reason, &paths, &ctx, cache, &mut entry_errors);
+    if entry_errors.is_empty() {
+      deducted.insert(name.to_owned());
+    } else {
+      errors.extend(entry_errors);
     }
-    let paths = check_docs_paths(reason, repo_root, "", &mut scratch_errors);
-    let issue_nums = find_issue_numbers(reason);
-    let has_issue = !issue_nums.is_empty();
-    match kind {
-      | Some("auxiliary") => {
-        if !(has_issue || !paths.is_empty()) {
-          scratch_errors.push(String::new());
-        }
-      },
-      | Some("deferred") => {
-        let open_issues = cache.open_issues(repo_root);
-        let has_open = issue_nums.iter().any(|n| open_issues.contains(n));
-        let has_draft = paths.iter().any(|p| p == "docs/decisions/ledger-schema-draft.md");
-        if !has_open && !(carried && has_draft) {
-          scratch_errors.push(String::new());
-        }
-      },
-      | Some("split") => {
-        let representatives: Vec<&str> = main_names
-          .iter()
-          .map(String::as_str)
-          .filter(|other| {
-            !all_deducted.contains(other)
-              && (mentions_identifier(other, reason)
-                || other.rsplit("::").next().is_some_and(|leaf| mentions_identifier(leaf, reason)))
-          })
-          .collect();
-        if !(has_issue || !paths.is_empty()) || representatives.is_empty() {
-          scratch_errors.push(String::new());
-        } else {
-          let mut remainder = reason.to_owned();
-          for rep in representatives {
-            remainder = remainder.replace(rep, " ");
-          }
-          for token in find_docs_tokens(reason) {
-            remainder = remainder.replace(token, " ");
-          }
-          remainder = strip_issue_refs(&remainder);
-          if !has_word_letter(&remainder) {
-            scratch_errors.push(String::new());
-          }
-        }
-      },
-      | _ => (),
-    }
-    deducted.insert(name.to_owned());
   }
-  deducted
+  (deducted, errors)
 }
 
 /// Non-blank names of `cases.carried`, mirroring `ledger_ignored_cases.carried_names`.
@@ -763,9 +820,8 @@ pub fn carried_names(cases: &YamlValue) -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// Labels of counted `#[ignore]` tests for one node, mirroring
-/// `ledger_ignored_cases.ignored_counted_tests`.
-pub fn ignored_counted_tests(node: &YamlValue, repo_root: &Path, cache: &mut ScanCache) -> Vec<String> {
+/// Audit counted `#[ignore]` tests and `rust.tests_not_counted` validity for one node.
+pub fn audit_rust_tests(node: &YamlValue, repo_root: &Path, cache: &mut ScanCache) -> RustTestAudit {
   let empty_map = YamlValue::Map(Vec::new());
   let rust = node.get("rust").filter(|v| v.is_map()).unwrap_or(&empty_map);
   let cases = node.get("cases").filter(|v| v.is_map()).unwrap_or(&empty_map);
@@ -774,9 +830,9 @@ pub fn ignored_counted_tests(node: &YamlValue, repo_root: &Path, cache: &mut Sca
   let main_file = rust.get("test_file").and_then(YamlValue::as_str);
   let (resolved_main, main_tests) = cache.tests_for(repo_root, main_file);
   let main_names: Vec<String> = main_tests.iter().map(|t| t.name.clone()).collect();
-  let not_counted = rust.get("tests_not_counted").and_then(YamlValue::as_seq);
   let has_carried = !carried_names(cases).is_empty();
-  let deducted = deducted_not_counted(not_counted, &main_names, repo_root, has_carried, cache);
+  let (deducted, not_counted_errors) =
+    deducted_not_counted(rust.get("tests_not_counted"), &main_names, repo_root, has_carried, cache);
   let main_label = main_file.unwrap_or("None");
   for test in &main_tests {
     if test.ignored && !deducted.contains(&test.name) {
@@ -816,5 +872,5 @@ pub fn ignored_counted_tests(node: &YamlValue, repo_root: &Path, cache: &mut Sca
       }
     }
   }
-  found
+  RustTestAudit { ignored: found, not_counted_errors }
 }

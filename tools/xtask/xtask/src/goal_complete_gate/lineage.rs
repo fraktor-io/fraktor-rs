@@ -40,6 +40,10 @@ fn retired_side_problems<'a>(
   let mut duplicated_ids: BTreeSet<&'a str> = BTreeSet::new();
 
   for (index, entry) in retired.iter().enumerate() {
+    if !entry.is_map() {
+      push_problem(problems, format!("retired[{index}]"), "退役したノードがマッピングでない");
+      continue;
+    }
     let rid = entry.get("id").filter(|v| v.is_case_name()).and_then(YamlValue::as_str);
     let Some(rid) = rid else {
       push_problem(problems, format!("retired[{index}]"), "退役したノードの id が空でない文字列でない");

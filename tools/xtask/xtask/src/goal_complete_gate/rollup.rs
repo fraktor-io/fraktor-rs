@@ -14,9 +14,50 @@ use super::{
     RollupProblems, Status, TriageFacts,
   },
   lineage::lineage_problems,
-  rust_tests::{carried_names, ignored_counted_tests, ScanCache},
+  rust_tests::{audit_rust_tests, carried_names, ScanCache},
   yaml::YamlValue,
 };
+
+fn validate_rollup_ledger(doc: &YamlValue) -> Result<(&[YamlValue], Option<&YamlValue>), String> {
+  if !doc.is_map() {
+    return Err("台帳のトップレベルがマッピングではない".to_owned());
+  }
+  let nodes = match doc.get("nodes") {
+    | None => &[][..],
+    | Some(YamlValue::Seq(items)) => items.as_slice(),
+    | Some(_) => return Err("台帳の nodes が配列でない".to_owned()),
+  };
+  for (index, node) in nodes.iter().enumerate() {
+    if !node.is_map() {
+      return Err(format!("台帳の nodes[{index}] がマッピングでない"));
+    }
+    if !node.get("id").is_some_and(YamlValue::is_text) {
+      return Err(format!("台帳の nodes[{index}].id が空でない文字列でない"));
+    }
+    let Some(pekko) = node.get("pekko").filter(|v| v.is_map()) else {
+      return Err(format!("台帳の nodes[{index}].pekko がマッピングでない"));
+    };
+    if !pekko.get("module").is_some_and(YamlValue::is_text) {
+      return Err(format!("台帳の nodes[{index}].pekko.module が空でない文字列でない"));
+    }
+  }
+  let retired_val = doc.get("retired");
+  match retired_val {
+    | None | Some(YamlValue::Null) => {},
+    | Some(YamlValue::Seq(items)) => {
+      for (index, entry) in items.iter().enumerate() {
+        if !entry.is_map() {
+          return Err(format!("台帳の retired[{index}] がマッピングでない"));
+        }
+        if !entry.get("id").is_some_and(YamlValue::is_text) {
+          return Err(format!("台帳の retired[{index}].id が空でない文字列でない"));
+        }
+      }
+    },
+    | Some(_) => return Err("台帳の retired が配列でない".to_owned()),
+  }
+  Ok((nodes, retired_val))
+}
 
 /// Resolve the repository root from a ledger path (`<root>/ledger/nodes.yaml` -> `<root>`).
 pub fn ledger_repo_root(ledger: &Path, fallback: &Path) -> PathBuf {
@@ -204,26 +245,28 @@ fn count_problem_messages(node: &YamlValue) -> Vec<String> {
   errors
 }
 
-fn ignore_problem_messages(node: &YamlValue, repo_root: &Path, cache: &mut ScanCache) -> Vec<String> {
+fn rust_test_problem_messages(node: &YamlValue, repo_root: &Path, cache: &mut ScanCache) -> Vec<String> {
   if node.get("status").and_then(YamlValue::as_str) != Some("green") {
     return Vec::new();
   }
-  ignored_counted_tests(node, repo_root, cache)
-    .into_iter()
-    .map(|label| format!("#[ignore] の残る数える試験: {label}"))
-    .collect()
+  let audit = audit_rust_tests(node, repo_root, cache);
+  let mut messages: Vec<String> =
+    audit.ignored.into_iter().map(|label| format!("#[ignore] の残る数える試験: {label}")).collect();
+  messages.extend(audit.not_counted_errors);
+  messages
 }
 
 /// Evaluate `rollup.is_done(node, repo_root)` using `ledger_domain::domain::is_done` +
 /// `conditional_exclusion`.
 pub fn is_node_done(node: &YamlValue, repo_root: &Path, cache: &mut ScanCache) -> bool {
-  let ignored_count = if node.get("status").and_then(YamlValue::as_str) == Some("green") {
-    ignored_counted_tests(node, repo_root, cache).len() as u32
+  let (ignored_count, not_counted_ok) = if node.get("status").and_then(YamlValue::as_str) == Some("green") {
+    let audit = audit_rust_tests(node, repo_root, cache);
+    (audit.ignored.len() as u32, audit.not_counted_errors.is_empty())
   } else {
-    0
+    (0, true)
   };
   let facts = node_to_facts(node, ignored_count);
-  domain_is_done(facts) && conditional_exclusion_problems(node, repo_root).is_empty()
+  domain_is_done(facts) && not_counted_ok && conditional_exclusion_problems(node, repo_root).is_empty()
 }
 
 struct CaseCounts {
@@ -346,7 +389,10 @@ pub fn run_rollup_in_memory(
   goal_id: Option<&str>,
   cache: &mut ScanCache,
 ) -> (i32, String) {
-  let nodes: &[YamlValue] = doc.get("nodes").and_then(YamlValue::as_seq).unwrap_or(&[]);
+  let (nodes, retired_val) = match validate_rollup_ledger(doc) {
+    | Ok(validated) => validated,
+    | Err(err) => return (1, err),
+  };
   let node_refs: Vec<&YamlValue> = nodes.iter().collect();
   let overall = summarize(&node_refs);
   let mut out = String::new();
@@ -392,7 +438,6 @@ pub fn run_rollup_in_memory(
     }
   }
 
-  let retired_val = doc.get("retired");
   let known_tags = known_baseline_tags(repo_root);
   let lineage = lineage_problems(nodes, retired_val, &known_tags);
   let retired_count = retired_val.and_then(YamlValue::as_seq).map_or(0, |s| s.len());
@@ -455,8 +500,8 @@ pub fn run_rollup_in_memory(
     return (1, out.trim().to_owned());
   }
 
-  if lineage.contains_key("retired") {
-    push_line(&mut out, &format!("ゴール {goal}: 台帳の retired が配列でないので、完了と判定しない"));
+  if lineage.keys().any(|k| k == "retired" || k.starts_with("retired[")) {
+    push_line(&mut out, &format!("ゴール {goal}: 台帳の retired に不正な記録があるため、完了と判定しない"));
     return (1, out.trim().to_owned());
   }
 
@@ -489,7 +534,7 @@ pub fn run_rollup_in_memory(
       } else {
         format!("、作らない区分の記録が不足: {}", nb.join("; "))
       };
-      let mut extra = ignore_problem_messages(node, repo_root, cache);
+      let mut extra = rust_test_problem_messages(node, repo_root, cache);
       extra.extend(count_problem_messages(node));
       extra.extend(conditional_exclusion_problems(node, repo_root));
       if !extra.is_empty() {
