@@ -69,6 +69,10 @@ impl RootLock {
     }
     Ok(Self { lock_file: Some(lock_file), canonical })
   }
+
+  pub(crate) fn canonical_root(&self) -> &Path {
+    &self.canonical
+  }
 }
 
 impl Drop for RootLock {

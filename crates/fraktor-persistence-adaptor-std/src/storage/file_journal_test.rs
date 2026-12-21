@@ -16,21 +16,28 @@
 
 use std::{
   env,
-  fs::{self, OpenOptions},
+  fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Write},
   path::{Path, PathBuf},
-  process,
-  sync::atomic::{AtomicU64, Ordering},
+  process, slice,
+  sync::atomic::{AtomicU64, AtomicUsize, Ordering},
   time::Duration,
 };
 
-use fraktor_persistence_port::journal::{JournalPort, JournalRecord, JournalWriteBatch, ReplayRead};
+use fraktor_persistence_port::{
+  durable_state::{DurableStateRecord, DurableStateStorePort},
+  journal::{JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
+  snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+};
 use fraktor_persistence_testkit::dilated;
 
 use super::{encode_batch_frame, FileJournal};
 use crate::{
   driver::SyncDriver,
-  storage::{atomic_io::ensure_dir_durable, FileDurableStateStore, LocalSnapshotStore},
+  storage::{
+    atomic_io::{ensure_dir_durable, sync_dir},
+    FileDurableStateStore, LocalSnapshotStore,
+  },
 };
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
@@ -106,10 +113,15 @@ fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
 
   let err = journal
     .core
-    .append_log_frame_with("orders", &frame2, |file, bytes| {
-      file.write_all(&bytes[..partial_len])?;
-      Err(io::Error::new(ErrorKind::WriteZero, "simulated mid-write failure"))
-    })
+    .append_log_frame_with(
+      "orders",
+      &frame2,
+      |file, bytes| {
+        file.write_all(&bytes[..partial_len])?;
+        Err(io::Error::new(ErrorKind::WriteZero, "simulated mid-write failure"))
+      },
+      sync_dir,
+    )
     .expect_err("mid-write failure must return error");
   assert_eq!(err.kind(), ErrorKind::WriteZero);
   assert_eq!(fs::read(&log_path).expect("read log after rollback"), before_bytes);
@@ -146,10 +158,15 @@ fn failed_sync_rolls_back_unacknowledged_frame_and_allows_subsequent_append() {
 
   let err = journal
     .core
-    .append_log_frame_with("orders", &frame2, |file, bytes| {
-      file.write_all(bytes)?;
-      Err(io::Error::other("simulated sync_all failure"))
-    })
+    .append_log_frame_with(
+      "orders",
+      &frame2,
+      |file, bytes| {
+        file.write_all(bytes)?;
+        Err(io::Error::other("simulated sync_all failure"))
+      },
+      sync_dir,
+    )
     .expect_err("sync failure must return error");
   assert_eq!(err.kind(), ErrorKind::Other);
   assert_eq!(fs::metadata(&log_path).expect("meta after rollback").len(), before_len);
@@ -345,4 +362,199 @@ fn ensure_dir_durable_creates_and_syncs_missing_nested_ancestors() {
   ensure_dir_durable(&deep).expect("create nested dirs durably");
   assert!(deep.is_dir());
   ensure_dir_durable(&deep).expect("idempotent on existing dir");
+}
+
+struct CwdGuard(PathBuf);
+
+impl CwdGuard {
+  fn capture() -> Self {
+    Self(env::current_dir().expect("capture current dir"))
+  }
+}
+
+impl Drop for CwdGuard {
+  fn drop(&mut self) {
+    env::set_current_dir(&self.0).ok();
+  }
+}
+
+fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+  file.write_all(bytes)?;
+  file.sync_all()
+}
+
+#[test]
+fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
+  let dir = TempDir::new("first-append-dir-sync");
+  let drv = driver();
+  let journal = FileJournal::open(dir.path()).expect("open journal");
+  let (r1, r2) = (record("orders", 1), record("orders", 2));
+  let (frame1, frame2) =
+    (encode_batch_frame(slice::from_ref(&r1)).expect("f1"), encode_batch_frame(slice::from_ref(&r2)).expect("f2"));
+  let log_path = journal.core.log_path("orders");
+  let sync_calls = AtomicUsize::new(0);
+
+  let err = journal
+    .core
+    .append_log_frame_with(
+      "orders",
+      &frame1,
+      |file, bytes| {
+        file.write_all(&bytes[..bytes.len() / 2])?;
+        Err(io::Error::new(ErrorKind::WriteZero, "simulated first persist failure"))
+      },
+      |_| {
+        sync_calls.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+      },
+    )
+    .expect_err("first persist failure must return error");
+  assert_eq!((err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::WriteZero, 0));
+  assert!(!log_path.exists(), "newly created log must be removed on rollback");
+  assert!(journal.core.has_pending_dir_sync("orders"));
+
+  fs::write(&log_path, b"").expect("simulate surviving empty log file");
+  let err = journal
+    .core
+    .append_log_frame_with("orders", &frame1, write_and_sync, |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated sync_dir failure"))
+    })
+    .expect_err("retry must not acknowledge when sync_dir fails");
+  assert_eq!((err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::Other, 1));
+  assert_eq!(fs::metadata(&log_path).expect("meta").len(), 0);
+  assert!(journal.core.has_pending_dir_sync("orders"));
+
+  journal
+    .core
+    .append_log_frame_with("orders", &frame1, write_and_sync, |root| {
+      assert_eq!(root, journal.root_dir());
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      sync_dir(root)
+    })
+    .expect("retry succeeds once sync_dir succeeds");
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
+  assert!(!journal.core.has_pending_dir_sync("orders"));
+
+  journal
+    .core
+    .append_log_frame_with("orders", &frame2, write_and_sync, |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Ok(())
+    })
+    .expect("subsequent append succeeds without redundant dir sync");
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
+  drop(journal);
+
+  let reopened = FileJournal::open(dir.path()).expect("reopen journal");
+  let rows = drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+  assert_eq!(rows, vec![r1, r2]);
+}
+
+#[test]
+fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
+  let dir = TempDir::new("first-dir-sync-fail");
+  let drv = driver();
+  let journal = FileJournal::open(dir.path()).expect("open journal");
+  let r1 = record("payments", 1);
+  let frame1 = encode_batch_frame(slice::from_ref(&r1)).expect("f1");
+  let log_path = journal.core.log_path("payments");
+  let sync_calls = AtomicUsize::new(0);
+
+  let err = journal
+    .core
+    .append_log_frame_with("payments", &frame1, write_and_sync, |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated initial sync_dir failure"))
+    })
+    .expect_err("initial sync_dir failure must return error");
+  assert_eq!((err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::Other, 1));
+  assert!(!log_path.exists(), "newly created log must be removed when initial sync_dir fails");
+  assert!(journal.core.has_pending_dir_sync("payments"));
+
+  journal
+    .core
+    .append_log_frame_with("payments", &frame1, write_and_sync, |root| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      sync_dir(root)
+    })
+    .expect("retry succeeds once sync_dir succeeds");
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
+  assert!(!journal.core.has_pending_dir_sync("payments"));
+  drop(journal);
+
+  let reopened = FileJournal::open(dir.path()).expect("reopen journal");
+  let rows = drv.drive(reopened.replay_messages(replay_all("payments"))).expect("driver").expect("replay");
+  assert_eq!(rows, vec![r1]);
+}
+
+#[test]
+fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
+  let dir_a = TempDir::new("rel-anchor-a");
+  let dir_b = TempDir::new("rel-anchor-b");
+  let _cwd = CwdGuard::capture();
+  let drv = driver();
+
+  env::set_current_dir(dir_a.path()).expect("chdir to dir_a");
+  let mut journal = FileJournal::open(Path::new("journal")).expect("open relative journal");
+  let mut snaps = LocalSnapshotStore::open(Path::new("snapshots")).expect("open relative snapshot store");
+  let mut states = FileDurableStateStore::open(Path::new("durable")).expect("open relative durable store");
+
+  let expected_j = fs::canonicalize(dir_a.path().join("journal")).expect("canonical j");
+  let expected_s = fs::canonicalize(dir_a.path().join("snapshots")).expect("canonical s");
+  let expected_d = fs::canonicalize(dir_a.path().join("durable")).expect("canonical d");
+  assert!(journal.root_dir().is_absolute() && journal.root_dir() == expected_j);
+  assert!(snaps.root_dir().is_absolute() && snaps.root_dir() == expected_s);
+  assert!(states.root_dir().is_absolute() && states.root_dir() == expected_d);
+
+  env::set_current_dir(dir_b.path()).expect("chdir to dir_b");
+
+  let r1 = record("anchored", 1);
+  let batch = JournalWriteBatch::new("anchored".into(), vec![r1.clone()]).expect("batch");
+  drv.drive(journal.write_messages(vec![batch])).expect("driver").expect("write journal");
+  assert_eq!(
+    drv.drive(journal.replay_messages(replay_all("anchored"))).expect("driver").expect("replay"),
+    vec![r1.clone()]
+  );
+
+  let snap = SnapshotRecord {
+    persistence_id: "anchored".into(),
+    sequence_nr: 1,
+    timestamp_millis: 42,
+    payload: vec![1, 2, 3],
+    serializer_id: 7,
+    manifest: "snap".into(),
+  };
+  drv.drive(snaps.save_snapshot(snap.clone())).expect("driver").expect("save snap");
+  assert_eq!(
+    drv.drive(snaps.load_snapshot("anchored", SnapshotSelection::latest())).expect("driver").expect("load snap"),
+    Some(snap.clone())
+  );
+
+  let state = DurableStateRecord {
+    persistence_id: "anchored".into(),
+    revision: 1,
+    payload: vec![9, 8],
+    serializer_id: 3,
+    manifest: "state".into(),
+    tag: "t1".into(),
+    timestamp_millis: 99,
+  };
+  drv.drive(states.upsert_object(state.clone())).expect("driver").expect("upsert state");
+  assert_eq!(drv.drive(states.get_object("anchored")).expect("driver").expect("get state"), (Some(state.clone()), 1));
+
+  assert!(!dir_b.path().join("journal").exists(), "journal I/O must not leak into new cwd");
+  assert!(!dir_b.path().join("snapshots").exists(), "snapshot I/O must not leak into new cwd");
+  assert!(!dir_b.path().join("durable").exists(), "durable state I/O must not leak into new cwd");
+
+  drop((journal, snaps, states));
+  let reopened_j = FileJournal::open(&expected_j).expect("reopen journal from canonical dir_a");
+  let reopened_s = LocalSnapshotStore::open(&expected_s).expect("reopen snaps from canonical dir_a");
+  let reopened_d = FileDurableStateStore::open(&expected_d).expect("reopen states from canonical dir_a");
+  assert_eq!(drv.drive(reopened_j.replay_messages(replay_all("anchored"))).expect("driver").expect("replay"), vec![r1]);
+  assert_eq!(
+    drv.drive(reopened_s.load_snapshot("anchored", SnapshotSelection::latest())).expect("driver").expect("load"),
+    Some(snap)
+  );
+  assert_eq!(drv.drive(reopened_d.get_object("anchored")).expect("driver").expect("get"), (Some(state), 1));
 }

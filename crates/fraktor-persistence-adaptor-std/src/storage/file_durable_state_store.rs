@@ -43,8 +43,7 @@ struct StoredSlot {
 }
 
 struct FileDurableStateCore {
-  root: PathBuf,
-  _root_lock: RootLock,
+  root_lock: RootLock,
 }
 
 /// Crash-safe file-based [`DurableStateStorePort`] enforcing optimistic CAS revisions and
@@ -63,23 +62,26 @@ impl FileDurableStateStore {
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created or
   /// cleaned up, or its worker thread cannot be spawned.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
-    let root = root.as_ref().to_path_buf();
-    let root_lock = RootLock::acquire(&root)?;
-    cleanup_temp_files(&root)?;
+    let root_lock = RootLock::acquire(root.as_ref())?;
+    cleanup_temp_files(root_lock.canonical_root())?;
     let executor = Arc::new(IoExecutor::try_new("fraktor-file-durable-state-store")?);
-    Ok(Self { core: Arc::new(FileDurableStateCore { root, _root_lock: root_lock }), executor })
+    Ok(Self { core: Arc::new(FileDurableStateCore { root_lock }), executor })
   }
 
-  /// Returns the root directory backing this durable state store.
+  /// Returns the canonical root directory backing this durable state store.
   #[must_use]
   pub fn root_dir(&self) -> &Path {
-    &self.core.root
+    self.core.root()
   }
 }
 
 impl FileDurableStateCore {
+  fn root(&self) -> &Path {
+    self.root_lock.canonical_root()
+  }
+
   fn state_path(&self, pid: &str) -> PathBuf {
-    self.root.join(format!("d_{}.state", encode_entity_key(pid)))
+    self.root().join(format!("d_{}.state", encode_entity_key(pid)))
   }
 
   fn load_slot(&self, pid: &str) -> Result<StoredSlot, DurableStateError> {
@@ -110,7 +112,7 @@ impl FileDurableStateCore {
       return Err(DurableStateError::RevisionConflict { expected: expected.value(), actual: record.revision });
     }
     let bytes = encode_slot(&record.persistence_id, expected.value(), Some(&record)).map_err(io_err)?;
-    atomic_write_file(&self.root, &self.state_path(&record.persistence_id), &bytes).map_err(io_err)
+    atomic_write_file(self.root(), &self.state_path(&record.persistence_id), &bytes).map_err(io_err)
   }
 
   fn exec_delete(&self, pid: &str, expected_rev: Option<u64>) -> Result<(), DurableStateError> {
@@ -121,7 +123,7 @@ impl FileDurableStateCore {
       return Err(DurableStateError::RevisionConflict { expected: expected.value(), actual });
     }
     let bytes = encode_slot(pid, expected.value(), None).map_err(io_err)?;
-    atomic_write_file(&self.root, &self.state_path(pid), &bytes).map_err(io_err)
+    atomic_write_file(self.root(), &self.state_path(pid), &bytes).map_err(io_err)
   }
 }
 

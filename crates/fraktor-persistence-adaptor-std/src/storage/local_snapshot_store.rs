@@ -36,8 +36,7 @@ use crate::{
 const SNAPSHOT_MAGIC: [u8; 4] = *b"SN01";
 
 struct LocalSnapshotCore {
-  root: PathBuf,
-  _root_lock: RootLock,
+  root_lock: RootLock,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
@@ -55,29 +54,32 @@ impl LocalSnapshotStore {
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created or
   /// cleaned up, or its worker thread cannot be spawned.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
-    let root = root.as_ref().to_path_buf();
-    let root_lock = RootLock::acquire(&root)?;
-    cleanup_temp_files(&root)?;
+    let root_lock = RootLock::acquire(root.as_ref())?;
+    cleanup_temp_files(root_lock.canonical_root())?;
     let executor = Arc::new(IoExecutor::try_new("fraktor-local-snapshot-store")?);
-    Ok(Self { core: Arc::new(LocalSnapshotCore { root, _root_lock: root_lock }), executor })
+    Ok(Self { core: Arc::new(LocalSnapshotCore { root_lock }), executor })
   }
 
-  /// Returns the root directory backing this snapshot store.
+  /// Returns the canonical root directory backing this snapshot store.
   #[must_use]
   pub fn root_dir(&self) -> &Path {
-    &self.core.root
+    self.core.root()
   }
 }
 
 impl LocalSnapshotCore {
+  fn root(&self) -> &Path {
+    self.root_lock.canonical_root()
+  }
+
   fn snapshot_path(&self, pid: &str, seq: u64, ts: u64) -> PathBuf {
-    self.root.join(format!("s_{}_{seq:020}_{ts:020}.snap", encode_entity_key(pid)))
+    self.root().join(format!("s_{}_{seq:020}_{ts:020}.snap", encode_entity_key(pid)))
   }
 
   fn matching_files(&self, pid: &str) -> Result<Vec<(u64, u64, PathBuf)>, SnapshotError> {
     let prefix = format!("s_{}_", encode_entity_key(pid));
     let mut entries = Vec::new();
-    for item in fs::read_dir(&self.root).map_err(io_err)? {
+    for item in fs::read_dir(self.root()).map_err(io_err)? {
       let path = item.map_err(io_err)?.path();
       if let Some((seq, ts)) =
         path.is_file().then(|| path.file_name().and_then(|n| n.to_str())).flatten().and_then(|n| parse_name(n, &prefix))
@@ -103,7 +105,7 @@ impl LocalSnapshotCore {
 
   fn exec_save(&self, snap: SnapshotRecord) -> Result<(), SnapshotError> {
     let path = self.snapshot_path(&snap.persistence_id, snap.sequence_nr, snap.timestamp_millis);
-    atomic_write_file(&self.root, &path, &encode_snapshot(&snap).map_err(io_err)?).map_err(io_err)
+    atomic_write_file(self.root(), &path, &encode_snapshot(&snap).map_err(io_err)?).map_err(io_err)
   }
 
   fn delete_matching(&self, pid: &str, pred: impl Fn(u64, u64) -> bool) -> Result<(), SnapshotError> {
@@ -115,7 +117,7 @@ impl LocalSnapshotCore {
       }
     }
     if deleted {
-      sync_dir(&self.root).map_err(io_err)?;
+      sync_dir(self.root()).map_err(io_err)?;
     }
     Ok(())
   }

@@ -17,7 +17,7 @@
 //! Crash-safe append-only file journal implementing [`JournalPort`].
 
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, BTreeSet},
   fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Seek, SeekFrom, Write},
   path::{Path, PathBuf},
@@ -60,11 +60,11 @@ enum JournalFrame {
 struct JournalMeta {
   highest: BTreeMap<String, u64>,
   pending_truncate: BTreeMap<String, u64>,
+  pending_dir_sync: BTreeSet<String>,
 }
 
 struct FileJournalCore {
-  root: PathBuf,
-  _root_lock: RootLock,
+  root_lock: RootLock,
   meta: Mutex<JournalMeta>,
 }
 
@@ -85,11 +85,11 @@ impl FileJournal {
   /// scanned, or repaired, if its worker thread cannot be spawned, or if a log file contains
   /// corrupted frames that are not an incomplete EOF tail.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
-    let root = root.as_ref().to_path_buf();
-    let root_lock = RootLock::acquire(&root)?;
-    cleanup_temp_files(&root)?;
+    let root_lock = RootLock::acquire(root.as_ref())?;
+    let canonical = root_lock.canonical_root();
+    cleanup_temp_files(canonical)?;
     let mut highest = BTreeMap::new();
-    for entry in fs::read_dir(&root)? {
+    for entry in fs::read_dir(canonical)? {
       let path = entry?.path();
       if path.is_file()
         && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("j_") && n.ends_with(".log"))
@@ -97,28 +97,31 @@ impl FileJournal {
         recover_log_file(&path, &mut highest)?;
       }
     }
-    sync_dir(&root)?;
+    sync_dir(canonical)?;
     let executor = Arc::new(IoExecutor::try_new("fraktor-file-journal")?);
     Ok(Self {
       core: Arc::new(FileJournalCore {
-        root,
-        _root_lock: root_lock,
-        meta: Mutex::new(JournalMeta { highest, pending_truncate: BTreeMap::new() }),
+        root_lock,
+        meta: Mutex::new(JournalMeta { highest, pending_truncate: BTreeMap::new(), pending_dir_sync: BTreeSet::new() }),
       }),
       executor,
     })
   }
 
-  /// Returns the root directory backing this journal.
+  /// Returns the canonical root directory backing this journal.
   #[must_use]
   pub fn root_dir(&self) -> &Path {
-    &self.core.root
+    self.core.root()
   }
 }
 
 impl FileJournalCore {
+  fn root(&self) -> &Path {
+    self.root_lock.canonical_root()
+  }
+
   fn log_path(&self, pid: &str) -> PathBuf {
-    self.root.join(format!("j_{}.log", encode_entity_key(pid)))
+    self.root().join(format!("j_{}.log", encode_entity_key(pid)))
   }
 
   fn pending_truncate(&self, pid: &str) -> Option<u64> {
@@ -133,24 +136,48 @@ impl FileJournalCore {
     self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_truncate.entry(pid.to_owned()).or_insert(len);
   }
 
-  fn rollback_failed_append(&self, pid: &str, file: &mut File, prev_len: u64, err: io::Error) -> io::Error {
-    match truncate_and_sync(file, prev_len) {
+  fn has_pending_dir_sync(&self, pid: &str) -> bool {
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_dir_sync.contains(pid)
+  }
+
+  fn record_pending_dir_sync(&self, pid: &str) {
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_dir_sync.insert(pid.to_owned());
+  }
+
+  fn clear_pending_dir_sync(&self, pid: &str) {
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_dir_sync.remove(pid);
+  }
+
+  fn rollback_failed_append(&self, pid: &str, mut file: File, prev_len: Option<u64>, err: io::Error) -> io::Error {
+    let target_len = prev_len.unwrap_or(0);
+    let truncate_res = truncate_and_sync(&mut file, target_len);
+    drop(file);
+    if prev_len.is_none() && fs::remove_file(self.log_path(pid)).is_ok() {
+      self.clear_pending_truncate(pid);
+      return err;
+    }
+    match truncate_res {
       | Ok(()) => {
         self.clear_pending_truncate(pid);
         err
       },
       | Err(rb_err) => {
-        self.record_pending_truncate(pid, prev_len);
-        io::Error::new(err.kind(), format!("{err}; rollback to {prev_len} bytes also failed: {rb_err}"))
+        self.record_pending_truncate(pid, target_len);
+        io::Error::new(err.kind(), format!("{err}; rollback to {target_len} bytes also failed: {rb_err}"))
       },
     }
   }
 
   fn append_log_frame(&self, pid: &str, frame: &[u8]) -> io::Result<()> {
-    self.append_log_frame_with(pid, frame, |file, bytes| {
-      file.write_all(bytes)?;
-      file.sync_all()
-    })
+    self.append_log_frame_with(
+      pid,
+      frame,
+      |file, bytes| {
+        file.write_all(bytes)?;
+        file.sync_all()
+      },
+      sync_dir,
+    )
   }
 
   fn append_log_frame_with(
@@ -158,22 +185,28 @@ impl FileJournalCore {
     pid: &str,
     frame: &[u8],
     persist: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
   ) -> io::Result<()> {
     let path = self.log_path(pid);
     let created = !path.exists();
     let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
+    if created {
+      self.record_pending_dir_sync(pid);
+    }
     if let Some(target_len) = self.pending_truncate(pid) {
       truncate_and_sync(&mut file, target_len)?;
       self.clear_pending_truncate(pid);
     }
     let prev_len = file.seek(SeekFrom::End(0))?;
+    let rollback_len = if created && prev_len == 0 { None } else { Some(prev_len) };
     if let Err(err) = persist(&mut file, frame) {
-      return Err(self.rollback_failed_append(pid, &mut file, prev_len, err));
+      return Err(self.rollback_failed_append(pid, file, rollback_len, err));
     }
-    if created {
-      if let Err(err) = sync_dir(&self.root) {
-        return Err(self.rollback_failed_append(pid, &mut file, prev_len, err));
+    if self.has_pending_dir_sync(pid) {
+      if let Err(err) = sync_parent(self.root()) {
+        return Err(self.rollback_failed_append(pid, file, rollback_len, err));
       }
+      self.clear_pending_dir_sync(pid);
     }
     drop(file);
     Ok(())
@@ -230,7 +263,9 @@ impl FileJournalCore {
     for frame in frames {
       rewrite_frame(frame, pid, to_seq, &mut rewritten)?;
     }
-    atomic_write_file(&self.root, &path, &rewritten).map_err(io_err)
+    atomic_write_file(self.root(), &path, &rewritten).map_err(io_err)?;
+    self.clear_pending_dir_sync(pid);
+    Ok(())
   }
 
   fn exec_read_highest(&self, pid: &str) -> u64 {

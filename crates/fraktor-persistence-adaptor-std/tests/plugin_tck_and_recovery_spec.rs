@@ -289,7 +289,11 @@ fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
   let mut states = FileDurableStateStore::open(direct.path().join("d")).expect("open d");
   assert_eq!(
     (journal.root_dir(), snaps.root_dir(), states.root_dir()),
-    (direct.path().join("j").as_path(), direct.path().join("s").as_path(), direct.path().join("d").as_path())
+    (
+      fs::canonicalize(direct.path().join("j")).expect("canonical j").as_path(),
+      fs::canonicalize(direct.path().join("s")).expect("canonical s").as_path(),
+      fs::canonicalize(direct.path().join("d")).expect("canonical d").as_path(),
+    )
   );
   let b = JournalWriteBatch::new("e".into(), vec![journal_rec("e", 1, "w", false)]).expect("batch");
   driver.drive(journal.write_messages(vec![b])).expect("driver").expect("write");
