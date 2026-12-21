@@ -18,6 +18,7 @@
 
 use std::{
   collections::BTreeMap,
+  num::NonZeroUsize,
   sync::{Mutex, MutexGuard},
 };
 
@@ -34,7 +35,7 @@ use crate::{
 struct JournalState {
   records: BTreeMap<String, Vec<JournalRecord>>,
   highest: BTreeMap<String, u64>,
-  short_read_limit: Option<usize>,
+  short_read_limit: Option<NonZeroUsize>,
   control: StoreControl<JournalFault>,
 }
 
@@ -65,7 +66,10 @@ impl InMemoryJournal {
   }
 
   /// Caps each `replay_messages` page to at most `limit` raw rows to test short-read pagination.
-  pub fn set_short_read_limit(&self, limit: Option<usize>) {
+  ///
+  /// Passing `None` disables the cap; requiring [`NonZeroUsize`] prevents a zero cap from
+  /// returning an empty success page while matching records remain.
+  pub fn set_short_read_limit(&self, limit: Option<NonZeroUsize>) {
     self.lock_state().short_read_limit = limit;
   }
 
@@ -125,7 +129,7 @@ impl InMemoryJournal {
     }
     let mut state = self.lock_state();
     let max_limit = usize::try_from(read.max).unwrap_or(usize::MAX);
-    let limit = state.short_read_limit.map_or(max_limit, |cap| max_limit.min(cap));
+    let limit = state.short_read_limit.map_or(max_limit, |cap| max_limit.min(cap.get()));
     let skip = usize::try_from(read.raw_offset).unwrap_or(usize::MAX);
     let page: Vec<JournalRecord> = state
       .records

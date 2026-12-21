@@ -18,12 +18,15 @@
 
 use std::{
   future::{ready, Future, Ready},
-  pin::pin,
+  num::NonZeroUsize,
+  panic::{catch_unwind, AssertUnwindSafe},
+  pin::{pin, Pin},
   sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    mpsc, Arc, Condvar, Mutex,
   },
   task::{Context, Poll, Wake, Waker},
+  thread::{self, JoinHandle},
   time::Duration,
 };
 
@@ -117,7 +120,7 @@ fn in_memory_plugins_pass_full_tck_across_immediate_deferred_and_short_reads() {
   for polls in [0usize, 1, 2] {
     JournalTck::run(|| {
       let j = InMemoryJournal::new().with_pending_polls(polls);
-      j.set_short_read_limit(Some(1));
+      j.set_short_read_limit(NonZeroUsize::new(1));
       j
     });
     SnapshotStoreTck::run(|| InMemorySnapshotStore::new().with_pending_polls(polls));
@@ -247,4 +250,254 @@ fn registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically
   assert_eq!(sync_run(j.read_highest_sequence_nr("p1", 0)), Err(JournalError::Unavailable("h".into())));
   j.inject_fault(JournalFault::DeleteFail(JournalError::IoFailure("d".into())));
   assert_eq!(sync_run(j.delete_messages_to("p1", 1)), Err(JournalError::IoFailure("d".into())));
+}
+
+struct AsyncWakeFuture<'a, T> {
+  inner: PendingPortFuture<'a, T>,
+  tx: mpsc::Sender<(Arc<AtomicBool>, Waker)>,
+  ready: Arc<AtomicBool>,
+  scheduled: bool,
+}
+
+impl<T> Future for AsyncWakeFuture<'_, T> {
+  type Output = T;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let this = self.get_mut();
+    if !this.ready.load(Ordering::Acquire) {
+      if !this.scheduled {
+        this.scheduled = true;
+        this.tx.send((Arc::clone(&this.ready), cx.waker().clone())).expect("async wake worker alive");
+      }
+      return Poll::Pending;
+    }
+    Pin::new(&mut this.inner).poll(cx)
+  }
+}
+
+struct AsyncWakeJournal {
+  inner: InMemoryJournal,
+  tx: Option<mpsc::Sender<(Arc<AtomicBool>, Waker)>>,
+  worker: Option<JoinHandle<()>>,
+}
+
+impl AsyncWakeJournal {
+  fn new(wakes: Arc<AtomicUsize>) -> Self {
+    let (tx, rx) = mpsc::channel::<(Arc<AtomicBool>, Waker)>();
+    let worker = thread::spawn(move || {
+      let delay_lock = Mutex::new(false);
+      let delay_cv = Condvar::new();
+      while let Ok((ready, waker)) = rx.recv() {
+        let guard = delay_lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (_guard, _timeout) = delay_cv
+          .wait_timeout(guard, dilated(Duration::from_millis(1)))
+          .unwrap_or_else(|poisoned| poisoned.into_inner());
+        ready.store(true, Ordering::Release);
+        wakes.fetch_add(1, Ordering::Release);
+        waker.wake();
+      }
+    });
+    Self { inner: InMemoryJournal::new(), tx: Some(tx), worker: Some(worker) }
+  }
+
+  fn wrap<'a, T>(&self, inner: PendingPortFuture<'a, T>) -> AsyncWakeFuture<'a, T> {
+    AsyncWakeFuture {
+      inner,
+      tx: self.tx.as_ref().expect("worker active").clone(),
+      ready: Arc::new(AtomicBool::new(false)),
+      scheduled: false,
+    }
+  }
+}
+
+impl Drop for AsyncWakeJournal {
+  fn drop(&mut self) {
+    drop(self.tx.take());
+    if let Some(handle) = self.worker.take() {
+      handle.join().expect("async wake worker panicked");
+    }
+  }
+}
+
+impl JournalPort for AsyncWakeJournal {
+  type WriteFuture<'a> = AsyncWakeFuture<'a, WriteResult>;
+  type ReplayFuture<'a> = AsyncWakeFuture<'a, ReplayResult>;
+  type DeleteFuture<'a> = AsyncWakeFuture<'a, Result<(), JournalError>>;
+  type HighestSeqNrFuture<'a> = AsyncWakeFuture<'a, Result<u64, JournalError>>;
+
+  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    let tx = self.tx.as_ref().expect("worker active").clone();
+    AsyncWakeFuture {
+      inner: self.inner.write_messages(batches),
+      tx,
+      ready: Arc::new(AtomicBool::new(false)),
+      scheduled: false,
+    }
+  }
+
+  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+    self.wrap(self.inner.replay_messages(read))
+  }
+
+  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+    let tx = self.tx.as_ref().expect("worker active").clone();
+    AsyncWakeFuture {
+      inner: self.inner.delete_messages_to(pid, to),
+      tx,
+      ready: Arc::new(AtomicBool::new(false)),
+      scheduled: false,
+    }
+  }
+
+  fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, from: u64) -> Self::HighestSeqNrFuture<'a> {
+    self.wrap(self.inner.read_highest_sequence_nr(pid, from))
+  }
+}
+
+struct ExtraWakeFuture<F>(F);
+
+impl<F: Future + Unpin> Future for ExtraWakeFuture<F> {
+  type Output = F::Output;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let inner = Pin::new(&mut self.get_mut().0);
+    let result = inner.poll(cx);
+    cx.waker().wake_by_ref();
+    result
+  }
+}
+
+struct ExtraWakeJournal(InMemoryJournal);
+
+impl JournalPort for ExtraWakeJournal {
+  type WriteFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, WriteResult>>;
+  type ReplayFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, ReplayResult>>;
+  type DeleteFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, Result<(), JournalError>>>;
+  type HighestSeqNrFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, Result<u64, JournalError>>>;
+
+  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    ExtraWakeFuture(self.0.write_messages(batches))
+  }
+
+  fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+    ExtraWakeFuture(self.0.replay_messages(read))
+  }
+
+  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+    ExtraWakeFuture(self.0.delete_messages_to(pid, to))
+  }
+
+  fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, from: u64) -> Self::HighestSeqNrFuture<'a> {
+    ExtraWakeFuture(self.0.read_highest_sequence_nr(pid, from))
+  }
+}
+
+struct IgnoringOffsetJournal(InMemoryJournal);
+
+impl JournalPort for IgnoringOffsetJournal {
+  type WriteFuture<'a> = PendingPortFuture<'a, WriteResult>;
+  type ReplayFuture<'a> = PendingPortFuture<'a, ReplayResult>;
+  type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
+  type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
+
+  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    self.0.write_messages(batches)
+  }
+
+  fn replay_messages<'a>(&'a self, mut read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+    if read.max == 1 {
+      read.raw_offset = 0;
+    }
+    self.0.replay_messages(read)
+  }
+
+  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+    self.0.delete_messages_to(pid, to)
+  }
+
+  fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, from: u64) -> Self::HighestSeqNrFuture<'a> {
+    self.0.read_highest_sequence_nr(pid, from)
+  }
+}
+
+#[test]
+fn tck_driver_accepts_asynchronous_wakes_after_pending_poll() {
+  let wakes = Arc::new(AtomicUsize::new(0));
+  JournalTck::run(|| AsyncWakeJournal::new(Arc::clone(&wakes)));
+  assert!(wakes.load(Ordering::Acquire) > 0);
+}
+
+#[test]
+fn tck_async_modes_accept_legal_extra_wakes_on_completion() {
+  JournalTck::run(|| ExtraWakeJournal(InMemoryJournal::new().with_pending_polls(1)));
+}
+
+#[test]
+fn journal_tck_fails_fast_when_replay_ignores_raw_offset() {
+  let err = catch_unwind(AssertUnwindSafe(|| {
+    JournalTck::run_mode(TckMode::DirectSync, || IgnoringOffsetJournal(InMemoryJournal::new()));
+  }))
+  .expect_err("journal ignoring raw_offset must fail pagination bound instead of hanging");
+  let message = err
+    .downcast_ref::<String>()
+    .map(String::as_str)
+    .or_else(|| err.downcast_ref::<&str>().copied())
+    .unwrap_or_default();
+  assert!(message.contains("raw_offset"), "unexpected panic message: {message}");
+}
+
+#[test]
+fn in_memory_journal_short_read_limit_prevents_zero_cap_early_termination() {
+  let mut journal = InMemoryJournal::new();
+  let rows = vec![record("sr", 1), record("sr", 2), record("sr", 3)];
+  let batch = JournalWriteBatch::new("sr".into(), rows).unwrap();
+  assert_eq!(sync_run(journal.write_messages(vec![batch])), Ok(vec![Ok(())]));
+
+  journal.set_short_read_limit(NonZeroUsize::new(0));
+  let full = sync_run(journal.replay_messages(ReplayRead {
+    persistence_id: "sr",
+    session_id: 1,
+    batch_id: 1,
+    from_sequence_nr: 1,
+    to_sequence_nr: 3,
+    raw_offset: 0,
+    max: 10,
+  }))
+  .unwrap();
+  assert_eq!(full.iter().map(|r| r.sequence_nr).collect::<Vec<_>>(), vec![1, 2, 3]);
+
+  journal.set_short_read_limit(NonZeroUsize::new(2));
+  let page1 = sync_run(journal.replay_messages(ReplayRead {
+    persistence_id: "sr",
+    session_id: 1,
+    batch_id: 2,
+    from_sequence_nr: 1,
+    to_sequence_nr: 3,
+    raw_offset: 0,
+    max: 10,
+  }))
+  .unwrap();
+  let page2 = sync_run(journal.replay_messages(ReplayRead {
+    persistence_id: "sr",
+    session_id: 1,
+    batch_id: 3,
+    from_sequence_nr: 1,
+    to_sequence_nr: 3,
+    raw_offset: 2,
+    max: 10,
+  }))
+  .unwrap();
+  let page3 = sync_run(journal.replay_messages(ReplayRead {
+    persistence_id: "sr",
+    session_id: 1,
+    batch_id: 4,
+    from_sequence_nr: 1,
+    to_sequence_nr: 3,
+    raw_offset: 3,
+    max: 10,
+  }))
+  .unwrap();
+  assert_eq!(page1.iter().map(|r| r.sequence_nr).collect::<Vec<_>>(), vec![1, 2]);
+  assert_eq!(page2.iter().map(|r| r.sequence_nr).collect::<Vec<_>>(), vec![3]);
+  assert!(page3.is_empty());
 }

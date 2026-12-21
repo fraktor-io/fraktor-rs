@@ -4483,7 +4483,7 @@ pub fn fraktor_persistence_testkit::memory::InMemoryJournal::inject_fault(&self,
 pub fn fraktor_persistence_testkit::memory::InMemoryJournal::new() -> Self	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryJournal::raw_record_count(&self, persistence_id: &str) -> usize	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryJournal::set_pending_polls(&self, polls: usize)	persistence-testkit
-pub fn fraktor_persistence_testkit::memory::InMemoryJournal::set_short_read_limit(&self, limit: Option<usize>)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::set_short_read_limit(&self, limit: Option<NonZeroUsize>)	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryJournal::with_pending_polls(self, polls: usize) -> Self	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::new() -> Self	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::register_durable_state_store(&mut self, id: PersistencePluginId, store: impl DurableStateStorePort)	persistence-testkit

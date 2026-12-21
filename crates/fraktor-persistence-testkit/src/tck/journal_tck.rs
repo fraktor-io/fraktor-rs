@@ -164,7 +164,8 @@ impl JournalTck {
     assert!(target.replay(mode, read_req("a", 1, 3, 0, 0)).expect("zero max replay").is_empty());
     assert!(target.replay(mode, read_req("a", 3, 1, 0, 5)).expect("inverted range replay").is_empty());
     assert!(target.replay(mode, read_req("a", 1, 3, 10, 5)).expect("past end replay").is_empty());
-    let seqs: Vec<u64> = collect_pages(&mut target, mode, "a", 1, 3, 1).iter().map(|r| r.sequence_nr).collect();
+    let seqs: Vec<u64> =
+      collect_pages(&mut target, mode, read_req("a", 1, 3, 0, 1), 3).iter().map(|r| r.sequence_nr).collect();
     assert_eq!(seqs, vec![1, 2, 3]);
   }
 
@@ -180,16 +181,16 @@ impl JournalTck {
     let keep = batch("keep", vec![rec("keep", 1, "a", false)]);
     assert_eq!(target.write(mode, vec![batch("ov", rows), keep]).expect("write overlap"), vec![Ok(()), Ok(())]);
 
-    let all = collect_pages(&mut target, mode, "ov", 1, 4, 2);
+    let all = collect_pages(&mut target, mode, read_req("ov", 1, 4, 0, 2), 5);
     let view: Vec<(u64, &str, bool)> = all.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str(), r.deleted)).collect();
     assert_eq!(view, vec![(1, "a", false), (2, "a", false), (2, "b", false), (3, "b", true), (4, "b", false)]);
-    let cap_rows = collect_pages(&mut target, mode, "ov", 1, 2, 1);
+    let cap_rows = collect_pages(&mut target, mode, read_req("ov", 1, 2, 0, 1), 3);
     let cap: Vec<(u64, &str)> = cap_rows.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str())).collect();
     assert_eq!(cap, vec![(1, "a"), (2, "a"), (2, "b")]);
 
     target.delete_to(mode, "ov", 2).expect("delete to 2");
     assert!(target.read_highest(mode, "ov", 0).expect("highest after delete") >= 4);
-    let live: Vec<u64> = collect_pages(&mut target, mode, "ov", 1, 4, 2)
+    let live: Vec<u64> = collect_pages(&mut target, mode, read_req("ov", 1, 4, 0, 2), 5)
       .into_iter()
       .filter(|r| !r.deleted)
       .map(|r| r.sequence_nr)
@@ -204,22 +205,33 @@ impl JournalTck {
 fn collect_pages<J: JournalPort>(
   target: &mut JournalTarget<J>,
   mode: TckMode,
-  pid: &str,
-  from: u64,
-  to: u64,
-  max: u64,
+  base: ReplayRead<'_>,
+  max_records: usize,
 ) -> Vec<JournalRecord> {
   let mut out = Vec::new();
-  let mut offset = 0u64;
-  loop {
-    let page = target.replay(mode, read_req(pid, from, to, offset, max)).expect("replay page");
-    assert!((page.len() as u64) <= max, "replay page exceeded max");
+  let mut offset = base.raw_offset;
+  let max_pages = max_records.saturating_add(1);
+  for _ in 0..max_pages {
+    let mut req = base;
+    req.raw_offset = offset;
+    let page = target.replay(mode, req).expect("replay page");
+    assert!((page.len() as u64) <= base.max, "replay page exceeded max");
     if page.is_empty() {
       return out;
     }
+    let next_len = out.len().saturating_add(page.len());
+    assert!(
+      next_len <= max_records,
+      "replay pagination exceeded expected bound ({max_records}) at raw_offset={offset}; journal may be ignoring raw_offset"
+    );
     offset = offset.saturating_add(page.len() as u64);
     out.extend(page);
   }
+  panic!(
+    "replay pagination did not terminate within {max_pages} pages for persistence_id `{}` (collected {} records)",
+    base.persistence_id,
+    out.len()
+  );
 }
 
 fn read_req(pid: &str, from: u64, to: u64, raw_offset: u64, max: u64) -> ReplayRead<'_> {

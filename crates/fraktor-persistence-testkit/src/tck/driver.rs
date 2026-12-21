@@ -17,26 +17,67 @@
 //! Shared synchronous poll and asynchronous await driver for Plugin TCK suites.
 
 use std::{
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc,
-  },
+  sync::{Arc, Condvar, Mutex},
   task::{Wake, Waker},
+  time::{Duration, Instant},
 };
 
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::{PersistencePluginId, PortFuture};
 
-use crate::tck::TckMode;
+use crate::{dilated, tck::TckMode};
 
 const MAX_PENDING_WAITS: usize = 1024;
+const PENDING_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
-struct WakeLatch(AtomicUsize);
+struct WakeLatch {
+  notified: Mutex<bool>,
+  condvar: Condvar,
+}
+
+impl WakeLatch {
+  fn notify(&self) {
+    {
+      let mut notified = self.notified.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      *notified = true;
+    }
+    self.condvar.notify_one();
+  }
+
+  fn wait_until(&self, deadline: Option<Instant>) -> bool {
+    let mut notified = self.notified.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    while !*notified {
+      match deadline {
+        | Some(limit) => {
+          let remaining = limit.saturating_duration_since(Instant::now());
+          if remaining.is_zero() {
+            return false;
+          }
+          let (guard, result) =
+            self.condvar.wait_timeout(notified, remaining).unwrap_or_else(|poisoned| poisoned.into_inner());
+          notified = guard;
+          if result.timed_out() && !*notified {
+            return false;
+          }
+        },
+        | None => {
+          notified = self.condvar.wait(notified).unwrap_or_else(|poisoned| poisoned.into_inner());
+        },
+      }
+    }
+    *notified = false;
+    true
+  }
+}
 
 impl Wake for WakeLatch {
   fn wake(self: Arc<Self>) {
-    self.0.fetch_add(1, Ordering::Release);
+    self.notify();
+  }
+
+  fn wake_by_ref(self: &Arc<Self>) {
+    self.notify();
   }
 }
 
@@ -44,26 +85,23 @@ pub(crate) fn plugin_id(name: &str) -> PersistencePluginId {
   PersistencePluginId::new(name).expect("valid static plugin id")
 }
 
+async fn await_port_future<F: PortFuture>(future: F) -> F::Output {
+  future.await
+}
+
 pub(crate) fn drive_mode<F: PortFuture>(mode: TckMode, future: F) -> F::Output {
   let latch = Arc::new(WakeLatch::default());
   let waker = Waker::from(Arc::clone(&latch));
+  let timeout = dilated(PENDING_WAIT_TIMEOUT);
+  let deadline = Instant::now().checked_add(timeout);
   let mut waits = 0usize;
   let wait = || {
-    let wakes = latch.0.swap(0, Ordering::AcqRel);
-    assert!(wakes > 0, "pending PortFuture returned Poll::Pending without waking its Waker");
     waits += 1;
     assert!(waits <= MAX_PENDING_WAITS, "PortFuture exceeded maximum pending poll iterations");
+    assert!(latch.wait_until(deadline), "pending PortFuture timed out after {timeout:?} without waking its Waker");
     Ok::<(), ()>(())
   };
-  let output = if mode.uses_async_await() {
-    let consumer = async {
-      let value = future.await;
-      assert_eq!(latch.0.load(Ordering::Acquire), 0, "completed PortFuture must not leave unconsumed wakes");
-      value
-    };
-    drive(consumer, &waker, wait)
-  } else {
-    drive(future, &waker, wait)
-  };
+  let output =
+    if mode.uses_async_await() { drive(await_port_future(future), &waker, wait) } else { drive(future, &waker, wait) };
   output.expect("TckMode wait closure never fails")
 }
