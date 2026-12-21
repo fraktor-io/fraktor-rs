@@ -199,19 +199,31 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
      4. `thin-delegation-no-logic-refactor`（④ 新たな判定ロジックを含まない薄い委譲・型配線・振る舞い無変更のリファクタ）：記載 `file:line` が差分内に実在し、代替検証パス（既存回帰テスト等）が存在することを要求。
    - 機械検証内容：`scripts/pr_formal_evidence.py --enforce`（`bug_pr_mbt.py` の拡張または後継）が、(a) 分類が 4 類のいずれか、(b) `file:line` がリポジトリに実在し PR 差分の変更ファイルに含まれる、(c) 代替検証パスが実在する、(d) 理由が空・`なし` でない、を検証して不備があればジョブを落とす。
 
-### 4.4 第 3a / 3b 段：Veil 仕様検証の組み込み設計（#1353 確定方針）
+### 4.4 Stage 3a / 3b: Veil Specification Verification Design (#1353 Policy)
 
-現行方針では「実装検証（Aeneas/Charon）は PR ごと、仕様検証（Veil）は `main` の毎時実行」と分離する（#1353）。したがって Veil は PR、`merge_group`、`Lean Verify Gate`、`scripts/check_pr.sh`、および heavy-queue 自前ホストには載せない。
+> Note: Sections 1–4.3 above are pre-existing Japanese design prose predating the English-default `.md` convention in `AGENTS.md`. New sections below are written in English.
 
-- **登録スキーマと事前検証（第 3a 段、`xtask veil check`）**：
-  - `quint-verify/<spec>.json` に `"veil": {}`（全状態モデル検査対象）または `"veil": {"proof": "tools/lean-veil/<Name>.lean", "invariants": [...]}`（全状態モデル検査＋`--trust-smt` なしの Lean カーネル証明対象）を記述する。
-  - 登録の判定（`proof` と `invariants` の欠損、`tools/lean-veil/` 外・未追跡の証明ファイル、予約語 `invariant`、オプション文字列の混入）は `tools/xtask/veil-domain` に置き、Lean 証明（`tools/lean/VeilRegistration.lean`）・Quint 仕様（`tools/xtask/specs/veil_registration.qnt`）・実 CLI MBT で検証する。`scripts/check_fast_gates.sh` が毎回の差分で `xtask veil check` を実行し、どの登録にも属さない `tools/lean-veil/*.lean` も拒否する。
-  - `tools/lean-veil/` は `tools/lean/`（`v4.36.0`）と分離し、`tools/lean-veil/lean-toolchain` に Quint 0.35.0 が要求する `leanprover/lean4:v4.35.0` を固定する。`xtask veil run` は Quint 側の要求ツールチェーンと異なる `lean-toolchain` や `lake` を実行前に拒否する。
-- **毎時 CI 実行（第 3b 段、`lean-verify.yml` の `veil-verify` ジョブ）**：
-  - `lean-verify.yml` に `veil-verify` ジョブ（表示名 `Veil spec checks`、`runs-on: ubuntu-24.04`、heavy-queue 非使用）を `xtask veil run` の薄いラッパーとして置く。
-  - 実行条件は `schedule` と `workflow_dispatch`（#1349 の `Heavy Dispatch` による `main` 毎時起動）のみとし、`pull_request` と `merge_group` では起動しない。ジョブ先頭で `xtask veil hourly` が `GITHUB_REF` と `GITHUB_EVENT_NAME` をバイト完全一致で判定し、`refs/heads/main` の毎時実行だけ後続ステップと `xtask veil run` を走らせる。
-  - `veil-verify` は `Lean Verify Gate` の `needs` に含めず、`scripts/check_pr.sh` にも組み込まない。ルーティング・条件・手順は `xtask check-workflows` が構造検証（`veil_verify_structural`）で固定する。
-  - 第 1 号の登録仕様は `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt`（`tools/lean-veil/DeadLetterWarningSubscription.lean`、ゼロ `sorry`・`--trust-smt` なし）とし、残り全登録 `.qnt` への展開順とモデル検査／`--proofs` 区分は #1837 の 31 スライス計画に従う。
+Under the finalized #1353 policy, implementation verification (Aeneas/Charon) runs per PR while specification verification (Veil) runs hourly on `main`. Accordingly, Veil is intentionally excluded from `pull_request`, `merge_group`, `Lean Verify Gate`, `scripts/check_pr.sh`, and self-hosted heavy-queue runners.
+
+- **Registration schema and pre-validation (Stage 3a, `xtask veil check`)**:
+  - Each registered `quint-verify/<spec>.json` may declare `"veil": {}` (full state-space model checking via `--backend veil`) or `"veil": {"proof": "tools/lean-veil/<Name>.lean", "invariants": [...]}` (model checking plus zero-`sorry` Lean kernel proof without `--trust-smt`).
+  - Registration validation (`proof`/`invariants` completeness, path containment under `tools/lean-veil/`, tracked file check, reserved `invariant` identifier check, CLI option injection rejection) lives in `tools/xtask/veil-domain`, verified by Lean 4 (`tools/lean/VeilRegistration.lean`), Quint (`tools/xtask/specs/veil_registration.qnt`), and real-CLI MBT. `scripts/check_fast_gates.sh` invokes `xtask veil check` on every diff and rejects orphaned `tools/lean-veil/*.lean` files.
+  - `tools/lean-veil/` is isolated from `tools/lean/` (`v4.36.0`) and pins `leanprover/lean4:v4.35.0` (required by Quint 0.35.0) in `tools/lean-veil/lean-toolchain`. `xtask veil run` rejects mismatched `lean-toolchain` or `lake` versions before running.
+- **Hourly CI execution (Stage 3b, `veil-verify` job in `lean-verify.yml`)**:
+  - `lean-verify.yml` defines `veil-verify` (`Veil spec checks`, `runs-on: ubuntu-24.04`, no self-hosted heavy-queue usage) as a thin wrapper around `xtask veil run`.
+  - Triggers are strictly `schedule` and `workflow_dispatch` (hourly `main` runs via #1349 `Heavy Dispatch`), never `pull_request` or `merge_group`. The job starts with `xtask veil hourly` checking `GITHUB_REF` (`refs/heads/main`) and `GITHUB_EVENT_NAME` by exact byte equality.
+  - `veil-verify` is kept out of `Lean Verify Gate` `needs` and `scripts/check_pr.sh`; routing, guards, and steps are structurally verified by `xtask check-workflows` (`veil_verify_structural`).
+- **Ordered rollout plan across registered Quint specs (tracked in #1837)**:
+  - **Pilot (this PR, #1353)**: `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` with `tools/lean-veil/DeadLetterWarningSubscription.lean` (zero `sorry`, no `--trust-smt`, `--backend veil` + `--proofs`).
+  - **Classification rule (`--backend veil` vs `--proofs`)**:
+    - Specs with bounded finite-state safety invariants or pure decision/protocol state machines target `--backend veil` + `--proofs` (Lean kernel proof under `tools/lean-veil/`).
+    - Specs relying on Apalache-specific SMT/unbounded arithmetic or temporal properties start with `"veil": {}` (or remain Apalache-checked with explicit rationale) before incremental proof promotion.
+  - **Ordered vertical slices (31 slices capped at ≤8 points per slice in #1837)**:
+    1. **Foundation & CI gate hardening (#1870)**: enforce hourly Veil reporting and multi-spec execution order.
+    2. **Actor kernel & testkit core specs** (lifecycle, supervision, timers, dead letters, actor path/address).
+    3. **Stream kernel & stage specs** (graph interpreter, kill switch, backpressure, broadcast/merge hubs).
+    4. **Remote, persistence, cluster & xtask workflow specs** (Artery handshake/quarantine, event sourcing/durable state, sharding/ddata, CI domain specs).
+  - Each vertical slice in #1837 enumerates its exact `quint-verify/<spec>.json` files, declares whether each spec gets `"veil": {}` or `"veil": {"proof": ..., "invariants": [...]}`, and stays within the ≤8-point budget.
 
 ---
 
@@ -223,4 +235,4 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 | **第 1 段** | `scripts/check_pr.sh`、`scripts/select_formal_targets.py`、`tools/lean/targets/*.json`、`scripts/check_pr_formal_gate_test.py` | なし（`.github/workflows/` 非変更） | 負の対照 3 件（壊した `.qnt`・壊した `.lean`・道具不在 exit 2）＋ `check_workflows_check_pr.py` |
 | **第 2a 段** | `.github/workflows/lean-verify.yml`、`scripts/check_lean_targets.py`、ブランチ保護（`Lean Verify Gate` 必須化） | PR legacy-2045 計測完了＋事前疎通結果 | 変更 PR で実行・非変更 PR で即通過・`sorry` 混入で失敗 |
 | **第 2b 段** | `.github/workflows/bug-pr-mbt.yml`、`scripts/bug_pr_mbt.py`（または `pr_formal_evidence.py`）の `--enforce` 必須化 | 第 2a 段完了 | 厳格 4 類と `file:line` の単体テスト＋負の対照 |
-| **第 3a / 3b 段** | `tools/lean-veil/`、`quint-verify/*.json` の `veil` 項目、`xtask veil check\|hourly\|run`、`lean-verify.yml` の毎時 `veil-verify` ジョブ（`ubuntu-24.04`・`main` 専用） | 第 1〜2a 段完了 | `dead_letter_warning_subscription.qnt` を第 1 号として `--backend veil` / `--proofs`（`sorry` 0・`--trust-smt` なし）と負の対照、ツールチェーン拒否、`check-workflows` ドリフト試験を通貫確認（後続展開は #1837） |
+| **Stage 3a / 3b** | `tools/lean-veil/`, `quint-verify/*.json` `veil` schema, `xtask veil check\|hourly\|run`, hourly `veil-verify` job in `lean-verify.yml` (`ubuntu-24.04`, `main` only) | Stages 1–2a complete | Pilot `dead_letter_warning_subscription.qnt` with `--backend veil` / `--proofs` (0 `sorry`, no `--trust-smt`), negative controls, toolchain guard, and `check-workflows` drift tests (remaining 31 vertical slices tracked in #1837) |
