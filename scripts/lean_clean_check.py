@@ -6,7 +6,8 @@ Subcommands:
   aeneas-pins   Read the pinned Aeneas release tag and archive SHA-256 hashes from lean-verify.yml.
   clean-verify  Wipe tools/lean/.lake/build, rebuild all registered targets, and verify every target
                 with an axiom audit, `leanexport`, `leanchecker --from-export` (C++ kernel replay),
-                and `lean4lean --import` (independent Apache-2.0 Lean 4 kernel).
+                and Lean FRO's formally-verified independent Apache-2.0 kernels (`con-leche` and
+                `con-ron` in `--verified` mode).
 """
 
 from __future__ import annotations
@@ -126,8 +127,8 @@ def main (args : List String) : IO UInt32 := do
   if decls.isEmpty then
     IO.eprintln s!"error: no exportable project declarations found for {targetName}"
     return 1
-  -- Emit kernel primitives FIRST so export-order checkers (lean4lean) define Nat/String/Char/Quot
-  -- before any project declaration whose Expr.lit reduction depends on them.
+  -- Emit kernel primitives FIRST so export-order kernels (con-leche, con-ron) define
+  -- Nat/String/Char/Quot before any project declaration whose Expr.lit reduction depends on them.
   let mut ordered : Array String := #[]
   let mut seen : Std.HashSet String := {}
   for prim in kernelPrimitives do
@@ -414,7 +415,7 @@ def _replay_target_export(
     tag: str, name: str, target_roots: list[str], decls: list[str], ctx: VerifyContext
 ) -> tuple[int, str | None, dict[str, float], float]:
     export_path = ctx.out_dir / f".{name}.exported.ndjson"
-    times = {"leanexport": 0.0, "leanchecker": 0.0, "lean4lean": 0.0}
+    times = {"leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0}
     try:
         rc, exp_sec = _run_export(
             _tool_cmd(ctx.env, "leanexport", *target_roots, "--", *decls),
@@ -437,11 +438,18 @@ def _replay_target_export(
                 f"=== [{tag}] leanchecker --from-export {name} ({len(decls)} decls) ===\n",
             ),
             (
-                "lean4lean",
-                f"lean4lean --import ({name})",
-                _tool_cmd(ctx.env, "lean4lean", "--import", str(export_path)),
-                ctx.out_dir / "lean4lean.log",
-                f"=== [{tag}] lean4lean --import {name} ({len(decls)} decls) ===\n",
+                "con-leche",
+                f"con-leche --verified ({name})",
+                _tool_cmd(ctx.env, "con-leche", "--verified", "--jobs=1", str(export_path)),
+                ctx.out_dir / "con_leche.log",
+                f"=== [{tag}] con-leche --verified {name} ({len(decls)} decls) ===\n",
+            ),
+            (
+                "con-ron",
+                f"con-ron --verified ({name})",
+                _tool_cmd(ctx.env, "con-ron", "--verified", "--jobs=1", str(export_path)),
+                ctx.out_dir / "con_ron.log",
+                f"=== [{tag}] con-ron --verified {name} ({len(decls)} decls) ===\n",
             ),
         )
         for stage, label, cmd, log_path, header in checks:
@@ -457,15 +465,17 @@ def _replay_target_export(
 def _verify_single_target(
     index: int, total: int, target: dict, ctx: VerifyContext
 ) -> tuple[int, str | None, dict[str, float]]:
-    """Audit axioms, export project decls + transitive closure, and replay via leanchecker and lean4lean.
+    """Audit axioms, export project decls + transitive closure, and replay via leanchecker, con-leche, and con-ron.
 
-    Using per-target `leanexport <roots> -- <decls>` + `leanchecker --from-export` avoids both
-    cross-target Aeneas `FunsExternal` name collisions and the Lean v4.36.0 `findOLean` root-cache
-    use-after-free SIGSEGV in multi-module `.olean` `replayFromImports` (leanprover/lean4#16267, #2089).
+    Per-target `leanexport <roots> -- <decls>` avoids cross-target Aeneas `FunsExternal` name collisions.
+    `leanchecker --from-export` avoids the Lean v4.36.0 `findOLean` root-cache use-after-free SIGSEGV in
+    multi-module `.olean` `replayFromImports` (leanprover/lean4#16267, #2089). `con-leche` and `con-ron`
+    (Apache-2.0, Lean FRO's bundled `lake check --paranoid` kernels in v4.36.0) replay in export order,
+    avoiding `lean4lean --import`'s `NameSet` hash-order literal bug on `Char.ofNat` in v4.36.0.
     """
     name, tag = target["name"], f"{index}/{total}"
     target_roots = target.get("roots", [name])
-    stage_times = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "lean4lean": 0.0}
+    stage_times = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0}
 
     rc, ax_file_sec = _check_axioms_file(target, ctx)
     stage_times["axioms"] += ax_file_sec
@@ -485,8 +495,8 @@ def _verify_single_target(
     with ctx.io_lock:
         sys.stdout.write(
             f"[{tag}] {name}: OK (export={size_mib:.1f} MiB/{stage_times['leanexport']:.1f}s, "
-            f"leanchecker={stage_times['leanchecker']:.1f}s, lean4lean={stage_times['lean4lean']:.1f}s, "
-            f"axioms={stage_times['axioms']:.1f}s)\n"
+            f"leanchecker={stage_times['leanchecker']:.1f}s, con-leche={stage_times['con-leche']:.1f}s, "
+            f"con-ron={stage_times['con-ron']:.1f}s, axioms={stage_times['axioms']:.1f}s)\n"
         )
         sys.stdout.flush()
     return 0, None, stage_times
@@ -497,10 +507,10 @@ def _verify_all_targets(
 ) -> tuple[int, str | None, dict[str, float]]:
     if not targets:
         raise ValueError("no registered Lean targets to verify")
-    for log_name in ("axiom_audit.log", "leanexport.stderr.log", "leanchecker.log", "lean4lean.log"):
+    for log_name in ("axiom_audit.log", "leanexport.stderr.log", "leanchecker.log", "con_leche.log", "con_ron.log"):
         (ctx.out_dir / log_name).write_text("", encoding="utf-8")
     total = len(targets)
-    totals = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "lean4lean": 0.0}
+    totals = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0}
     workers = max(1, min(jobs, total))
     failed_rc, failed_stage = 0, None
     t_wall = time.monotonic()
@@ -534,7 +544,8 @@ def _verify_all_targets(
     timings = {
         f"`leanexport` (NDJSON export, sum across {total} targets)": totals["leanexport"],
         f"`leanchecker` (C++ kernel `--from-export`, sum across {total} targets)": totals["leanchecker"],
-        f"`lean4lean` (independent Lean 4 kernel, sum across {total} targets)": totals["lean4lean"],
+        f"`con-leche` (independent verified Lean 4 kernel, sum across {total} targets)": totals["con-leche"],
+        f"`con-ron` (independent verified native kernel, sum across {total} targets)": totals["con-ron"],
         f"Axiom audit (all {total} targets + theorems, sum)": totals["axioms"],
         f"Verification wall-clock ({workers} worker{'s' if workers != 1 else ''})": wall,
     }

@@ -241,7 +241,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
             )
         return rc, calls, summary, audit_configs, stderr_buf.getvalue()
 
-    def test_happy_path_runs_per_target_audit_export_leanchecker_and_lean4lean(self) -> None:
+    def test_happy_path_runs_per_target_audit_export_and_all_three_kernels(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
@@ -250,14 +250,16 @@ class CleanVerifyFlowTests(unittest.TestCase):
                 [
                     (0, "Build completed successfully.\n"),
                     (0, "'Alpha.ok' depends on axioms: [propext, Classical.choice, Quot.sound]\n"),
-                    (0, "axiom-audit(Alpha): verified 1 theorems across 2 modules (1 decls, 0 unexpected axioms)\n"),
+                    (0, "axiom-audit(Alpha): verified 1 theorems across 2 modules (1 project decls, 0 unexpected axioms)\n"),
                     (0, b'{"meta":{}}\n'),
                     (0, "Lean default kernel accepts the solution\n"),
-                    (0, "checked 42 declarations\n"),
-                    (0, "axiom-audit(Beta): verified 1 theorems across 2 modules (1 decls, 0 unexpected axioms)\n"),
+                    (0, "con-leche: accepted 42 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 42 declarations (--verified)\n"),
+                    (0, "axiom-audit(Beta): verified 1 theorems across 2 modules (1 project decls, 0 unexpected axioms)\n"),
                     (0, b'{"meta":{}}\n'),
                     (0, "Lean default kernel accepts the solution\n"),
-                    (0, "checked 18 declarations\n"),
+                    (0, "con-leche: accepted 18 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 18 declarations (--verified)\n"),
                 ],
             )
             self.assertEqual(rc, 0)
@@ -268,14 +270,18 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertEqual(calls[2][:2], ["lean", "--run"])
             self.assertEqual(calls[3], ["leanexport", "Alpha", "--", "Alpha.ok"])
             self.assertEqual(calls[4][:2], ["leanchecker", "--from-export"])
-            self.assertEqual(calls[5][:2], ["lean4lean", "--import"])
-            self.assertEqual(calls[6][:2], ["lean", "--run"])
-            self.assertEqual(calls[7], ["leanexport", "Beta.Types", "Beta.Proofs", "--", "Beta.ok"])
-            self.assertEqual(calls[8][:2], ["leanchecker", "--from-export"])
-            self.assertEqual(calls[9][:2], ["lean4lean", "--import"])
+            self.assertEqual(calls[5][:3], ["con-leche", "--verified", "--jobs=1"])
+            self.assertEqual(calls[6][:3], ["con-ron", "--verified", "--jobs=1"])
+            self.assertEqual(calls[7][:2], ["lean", "--run"])
+            self.assertEqual(calls[8], ["leanexport", "Beta.Types", "Beta.Proofs", "--", "Beta.ok"])
+            self.assertEqual(calls[9][:2], ["leanchecker", "--from-export"])
+            self.assertEqual(calls[10][:3], ["con-leche", "--verified", "--jobs=1"])
+            self.assertEqual(calls[11][:3], ["con-ron", "--verified", "--jobs=1"])
             checker_log = (root / "out/leanchecker.log").read_text(encoding="utf-8")
             self.assertIn("leanchecker --from-export Alpha", checker_log)
             self.assertIn("leanchecker --from-export Beta", checker_log)
+            self.assertIn("con-leche --verified Alpha", (root / "out/con_leche.log").read_text(encoding="utf-8"))
+            self.assertIn("con-ron --verified Beta", (root / "out/con_ron.log").read_text(encoding="utf-8"))
             self.assertEqual([cfg["target"] for cfg in audit_configs], ["Alpha", "Beta"])
             self.assertIn("Shared.Lemmas", audit_configs[0]["project_modules"])
             self.assertFalse(any("Mathlib" in mod for mod in audit_configs[0]["project_modules"]))
@@ -387,16 +393,17 @@ class CleanVerifyFlowTests(unittest.TestCase):
             started = threading.Event()
 
             def fake_verify(index: int, total: int, target: dict, _ctx):
+                zero = {"axioms": 0.1, "leanexport": 0.1, "leanchecker": 0.1, "con-leche": 0.1, "con-ron": 0.1}
                 if index == 1:
                     started.set()
-                    return 1, "lean4lean", {"axioms": 0.1, "leanexport": 0.1, "leanchecker": 0.1, "lean4lean": 0.1}
+                    return 1, "con-leche", zero
                 started.wait(timeout=1.0)
-                return 0, None, {"axioms": 0.1, "leanexport": 0.1, "leanchecker": 0.1, "lean4lean": 0.1}
+                return 0, None, zero
 
             with mock.patch.object(lean_clean_check, "_verify_single_target", side_effect=fake_verify):
                 rc, stage, _ = lean_clean_check._verify_all_targets(targets, ctx, 2)
             self.assertEqual(rc, 1)
-            self.assertEqual(stage, "lean4lean")
+            self.assertEqual(stage, "con-leche")
 
     def test_rejects_empty_targets_for_verification(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -425,7 +432,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertIn("SIGSEGV", stderr_out)
             self.assertIn("FAILED (leanexport)", summary.read_text(encoding="utf-8"))
 
-    def test_fails_when_lean4lean_rejects_export_and_cleans_ndjson(self) -> None:
+    def test_fails_when_independent_kernel_rejects_export_and_cleans_ndjson(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
@@ -443,8 +450,29 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertEqual(len(calls), 6)
             self.assertEqual(list((root / "out").glob("*.ndjson")), [])
-            self.assertIn("lean4lean", stderr_out)
-            self.assertIn("FAILED (lean4lean)", summary.read_text(encoding="utf-8"))
+            self.assertIn("con-leche", stderr_out)
+            self.assertIn("FAILED (con-leche)", summary.read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, _, stderr_out = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 42 declarations (--verified)\n"),
+                    (1, "con-ron: rejected\n"),
+                ],
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(len(calls), 7)
+            self.assertEqual(list((root / "out").glob("*.ndjson")), [])
+            self.assertIn("con-ron", stderr_out)
+            self.assertIn("FAILED (con-ron)", summary.read_text(encoding="utf-8"))
 
     def test_fails_on_unexpected_axiom_in_axioms_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
