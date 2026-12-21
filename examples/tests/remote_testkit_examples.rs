@@ -5,9 +5,10 @@
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_remote_adaptor_std::RecordingFlightRecorder;
 use fraktor_remote_kernel::kernel::{
+  artery::artery_settings::ArterySettings,
   compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
@@ -23,10 +24,6 @@ use fraktor_remote_kernel::kernel::{
     inbound_quarantine_check::{InboundPacket, InboundPacketKind},
   },
   remote_watcher::{DeathWatchEvent, RemoteActorRefId, RemoteDeathWatch},
-};
-use fraktor_remote_kernel_domain::{
-  framing::{FrameLimits, StreamId, TcpMagic},
-  handshake::HandshakePhase,
 };
 use fraktor_remote_port::{
   RemoteFlightRecorderPort, RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
@@ -123,8 +120,9 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
     inject_interval: Duration::from_secs(60),
     liveness_probe_interval: None,
   };
-  let addr_a = Address::with_host_port("pekko", "test", "127.0.0.1", 2601);
-  let addr_b = Address::with_host_port("pekko", "test", "127.0.0.1", 2602);
+  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
+  let addr_a = AddressFromUriString::apply("pekko://test@127.0.0.1:2601");
+  let addr_b = AddressFromUriString::apply("pekko://test@127.0.0.1:2602");
   let tx_a = SharedTransport::new();
   let tx_b = SharedTransport::new();
   let timer_a = SharedTimer::new(clock.clone());
@@ -135,7 +133,12 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
     addr_b.clone(),
     settings,
     AssociationState::new(),
-    ControlConnection::new(tx_a.clone(), StrictSerializer { accepted_manifest: "m.v1" }, TcpMagic::DEFAULT, 11),
+    ControlConnection::new(
+      tx_a.clone(),
+      StrictSerializer { accepted_manifest: "m.v1" },
+      artery.advanced().tcp_magic(),
+      11,
+    ),
     timer_a.clone(),
     clock.clone(),
   );
@@ -144,14 +147,23 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
     addr_a,
     settings,
     AssociationState::new(),
-    ControlConnection::new(tx_b.clone(), StrictSerializer { accepted_manifest: "m.v1" }, TcpMagic::DEFAULT, 22),
+    ControlConnection::new(
+      tx_b.clone(),
+      StrictSerializer { accepted_manifest: "m.v1" },
+      artery.advanced().tcp_magic(),
+      22,
+    ),
     timer_b,
     clock.clone(),
   );
-  let mut in_a =
-    InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, StrictSerializer { accepted_manifest: "m.v1" });
-  let mut in_b =
-    InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, StrictSerializer { accepted_manifest: "m.v1" });
+  let mut in_a = InboundConnection::with_default_limits(
+    artery.advanced().tcp_magic_values(),
+    StrictSerializer { accepted_manifest: "m.v1" },
+  );
+  let mut in_b = InboundConnection::with_default_limits(
+    artery.advanced().tcp_magic_values(),
+    StrictSerializer { accepted_manifest: "m.v1" },
+  );
   let mut manifests_a = InboundCompression::new(0);
   let mut manifests_b = InboundCompression::new(0);
 
@@ -163,7 +175,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   in_b
     .receive(&chunks[0], &mut assoc_b, OwnControlLane, &mut manifests_b, |_, _| {}, |_| {})
     .expect("connection header accepted");
-  assert_eq!(assoc_a.phase(), HandshakePhase::Waiting);
+  assert!(assoc_a.phase().retry_armed());
 
   // Advance clock by retry_interval, fire retry, and deliver after partition heal.
   clock.advance(Duration::from_secs(1));
@@ -180,40 +192,55 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   for chunk in tx_b.drain_chunks() {
     in_a.receive(&chunk, &mut assoc_a, OwnControlLane, &mut manifests_a, |_, _| {}, |_| {}).expect("handshake rsp");
   }
-  assert_eq!(assoc_a.phase(), HandshakePhase::Completed);
+  assert!(assoc_a.phase().passes_user_messages());
   assert_eq!(assoc_a.state().peer_uid(), Some(22));
 }
 
 #[test]
 fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   let clock = FakeClock::new(0);
-  let addr_a = Address::with_host_port("pekko", "ser", "127.0.0.1", 2611);
-  let addr_b = Address::with_host_port("pekko", "ser", "127.0.0.1", 2612);
+  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
+  let addr_a = AddressFromUriString::apply("pekko://ser@127.0.0.1:2611");
+  let addr_b = AddressFromUriString::apply("pekko://ser@127.0.0.1:2612");
   let tx_a = SharedTransport::new();
   let tx_b = SharedTransport::new();
 
   let mut assoc_a = ArteryAssociation::new(
     UniqueAddress::new(addr_a.clone(), 51),
     addr_b.clone(),
-    HandshakeTransportSettings::DEFAULT.lane(StreamId::Control),
+    HandshakeTransportSettings::DEFAULT.control_lane(),
     AssociationState::new(),
-    ControlConnection::new(tx_a.clone(), StrictSerializer { accepted_manifest: "m.v1" }, TcpMagic::DEFAULT, 51),
+    ControlConnection::new(
+      tx_a.clone(),
+      StrictSerializer { accepted_manifest: "m.v1" },
+      artery.advanced().tcp_magic(),
+      51,
+    ),
     FakeTimer::new(clock.clone()),
     clock.clone(),
   );
   let mut assoc_b = ArteryAssociation::new(
     UniqueAddress::new(addr_b, 52),
     addr_a,
-    HandshakeTransportSettings::DEFAULT.lane(StreamId::Control),
+    HandshakeTransportSettings::DEFAULT.control_lane(),
     AssociationState::new(),
-    ControlConnection::new(tx_b.clone(), StrictSerializer { accepted_manifest: "m.v2" }, TcpMagic::DEFAULT, 52),
+    ControlConnection::new(
+      tx_b.clone(),
+      StrictSerializer { accepted_manifest: "m.v2" },
+      artery.advanced().tcp_magic(),
+      52,
+    ),
     FakeTimer::new(clock.clone()),
     clock,
   );
-  let mut in_a =
-    InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, StrictSerializer { accepted_manifest: "m.v1" });
-  let mut in_b =
-    InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, StrictSerializer { accepted_manifest: "m.v2" });
+  let mut in_a = InboundConnection::with_default_limits(
+    artery.advanced().tcp_magic_values(),
+    StrictSerializer { accepted_manifest: "m.v1" },
+  );
+  let mut in_b = InboundConnection::with_default_limits(
+    artery.advanced().tcp_magic_values(),
+    StrictSerializer { accepted_manifest: "m.v2" },
+  );
   let mut manifests_a = InboundCompression::new(0);
   let mut manifests_b = InboundCompression::new(0);
 
@@ -262,8 +289,8 @@ fn failure_detector_quarantine_and_flight_recorder_capture_node_loss() {
     PhiAccrualFailureDetector::new(settings, clock_for_fd.clone()).expect("valid fd")
   });
   let mut death_watch = RemoteDeathWatch::new(registry);
-  let local = Address::with_host_port("pekko", "diag", "127.0.0.1", 2621);
-  let peer = Address::with_host_port("pekko", "diag", "127.0.0.1", 2622);
+  let local = AddressFromUriString::apply("pekko://diag@127.0.0.1:2621");
+  let peer = AddressFromUriString::apply("pekko://diag@127.0.0.1:2622");
   let watcher = RemoteActorRefId::new(local, "/user/monitor", 1);
   let watchee = RemoteActorRefId::new(peer.clone(), "/user/target", 77);
 
@@ -289,7 +316,7 @@ fn failure_detector_quarantine_and_flight_recorder_capture_node_loss() {
   assert!(assoc.handshake(77));
   assert!(assoc.request_quarantine(77, false));
   assert_eq!(assoc.offer_ordinary(), QuarantineSendOutcome::Dropped);
-  assert!(assoc.defer_inbound(InboundPacket::new(77, StreamId::Ordinary, InboundPacketKind::Payload, false)));
+  assert!(assoc.defer_inbound(InboundPacket::ordinary(77, InboundPacketKind::Payload, false)));
   let decision = assoc.check_inbound().expect("inbound decision");
   assert!(!decision.delivered() && decision.replied());
 

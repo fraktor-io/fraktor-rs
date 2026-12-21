@@ -19,16 +19,16 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_examples::run_example;
 use fraktor_remote_kernel::kernel::{
+  artery::artery_settings::ArterySettings,
   compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   envelope::EnvelopeError,
   handshake::{ArteryAssociation, AssociationState, HandshakeSettings},
 };
-use fraktor_remote_kernel_domain::framing::{FrameLimits, TcpMagic};
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
 use fraktor_remote_testkit::{FakeClock, FakeTimer, FakeTransport};
 
@@ -129,17 +129,21 @@ struct PeerLink {
 impl PeerLink {
   fn new(
     name: &'static str,
-    local: UniqueAddress,
-    remote: Address,
+    local_uri: &str,
+    local_uid: u64,
+    remote_uri: &str,
     settings: HandshakeSettings,
     clock: FakeClock,
   ) -> Self {
+    let local = UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid);
+    let remote = AddressFromUriString::apply(remote_uri);
+    let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
     let transport = SharedTransport::new();
     let timer = SharedTimer::new(clock.clone());
-    let outbound = OutboundLane::new(transport.clone(), TextSerializer, TcpMagic::DEFAULT, local.uid());
+    let outbound = OutboundLane::new(transport.clone(), TextSerializer, artery.advanced().tcp_magic(), local.uid());
     let association =
       ArteryAssociation::new(local, remote, settings, AssociationState::new(), outbound, timer.clone(), clock);
-    let inbound = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, TextSerializer);
+    let inbound = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer);
     Self {
       name,
       association,
@@ -256,17 +260,14 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let clock = FakeClock::new(0);
   let settings = handshake_settings();
 
-  let addr_a = Address::with_host_port("pekko", "cluster", "127.0.0.1", 2551);
-  let addr_b = Address::with_host_port("pekko", "cluster", "127.0.0.1", 2552);
-  let addr_c = Address::with_host_port("pekko", "cluster", "127.0.0.1", 2553);
-  let uid_a = UniqueAddress::new(addr_a.clone(), 1001);
-  let uid_b = UniqueAddress::new(addr_b.clone(), 2002);
-  let uid_c = UniqueAddress::new(addr_c.clone(), 3003);
+  let addr_a = "pekko://cluster@127.0.0.1:2551";
+  let addr_b = "pekko://cluster@127.0.0.1:2552";
+  let addr_c = "pekko://cluster@127.0.0.1:2553";
 
-  let mut a_to_b = PeerLink::new("a->b", uid_a.clone(), addr_b, settings, clock.clone());
-  let mut b_to_a = PeerLink::new("b->a", uid_b, addr_a.clone(), settings, clock.clone());
-  let mut a_to_c = PeerLink::new("a->c", uid_a, addr_c, settings, clock.clone());
-  let mut c_to_a = PeerLink::new("c->a", uid_c, addr_a, settings, clock.clone());
+  let mut a_to_b = PeerLink::new("a->b", addr_a, 1001, addr_b, settings, clock.clone());
+  let mut b_to_a = PeerLink::new("b->a", addr_b, 2002, addr_a, settings, clock.clone());
+  let mut a_to_c = PeerLink::new("a->c", addr_a, 1001, addr_c, settings, clock.clone());
+  let mut c_to_a = PeerLink::new("c->a", addr_c, 3003, addr_a, settings, clock.clone());
 
   let mut wire_ab = SimulatedWire::new();
   let mut wire_ac = SimulatedWire::new();

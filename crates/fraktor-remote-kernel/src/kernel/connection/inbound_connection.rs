@@ -50,6 +50,13 @@ impl<S> InboundConnection<S> {
     Self { serializer, framing: TcpFramingDecoder::new(accepted, limits), envelopes: EnvelopeDecoder::new() }
   }
 
+  /// Accepts the configured magics with the default Artery frame limits and decodes user messages
+  /// with `serializer`.
+  #[must_use]
+  pub fn with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self {
+    Self::new(accepted, FrameLimits::DEFAULT, serializer)
+  }
+
   /// Reads frames and replies to handshakes through `reply`. For each admitted user frame,
   /// resolves its manifest in the peer's `manifests` table and passes the original envelope
   /// and decoded message to `deliver` once. Literal manifests bypass the table.

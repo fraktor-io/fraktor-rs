@@ -18,7 +18,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel::kernel::actor::address::{AddressDisplay, AddressFromUriString};
 use fraktor_examples::run_example;
 use fraktor_remote_adaptor_std::RecordingFlightRecorder;
 use fraktor_remote_kernel::kernel::{
@@ -33,7 +33,6 @@ use fraktor_remote_kernel::kernel::{
   },
   remote_watcher::{DeathWatchEvent, RemoteActorRefId, RemoteDeathWatch},
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 use fraktor_remote_testkit::FakeClock;
 
@@ -52,23 +51,16 @@ fn record_event_log(log: &mut RollingEventLog, writer_id: u8, sequence: u8) -> i
   Ok(())
 }
 
-fn format_address(address: &Address) -> String {
-  match (address.host(), address.port()) {
-    | (Some(host), Some(port)) => format!("{}://{}@{host}:{port}", address.protocol(), address.system()),
-    | _ => format!("{}://{}", address.protocol(), address.system()),
-  }
-}
-
 fn describe_death_watch_event(event: &DeathWatchEvent) -> String {
   match event {
     | DeathWatchEvent::DetectedUnreachable { address } => {
-      format!("DetectedUnreachable({})", format_address(address))
+      format!("DetectedUnreachable({})", AddressDisplay::new(address))
     },
     | DeathWatchEvent::Quarantine { address, uid } => {
-      format!("Quarantine({}, uid={uid})", format_address(address))
+      format!("Quarantine({}, uid={uid})", AddressDisplay::new(address))
     },
     | DeathWatchEvent::QuarantineIgnoredUnknownUid { address } => {
-      format!("QuarantineIgnoredUnknownUid({})", format_address(address))
+      format!("QuarantineIgnoredUnknownUid({})", AddressDisplay::new(address))
     },
     | DeathWatchEvent::Terminated { watcher, watchee, existence_confirmed, address_terminated } => {
       format!(
@@ -90,9 +82,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let recorder = RecordingFlightRecorder::new();
   let mut event_log = RollingEventLog::new(8);
 
-  let local_addr = Address::with_host_port("pekko", "cluster", "127.0.0.1", 2551);
-  let peer_addr = Address::with_host_port("pekko", "cluster", "127.0.0.1", 2552);
-  let peer_label = format_address(&peer_addr);
+  let local_addr = AddressFromUriString::apply("pekko://cluster@127.0.0.1:2551");
+  let peer_addr = AddressFromUriString::apply("pekko://cluster@127.0.0.1:2552");
+  let peer_label = AddressDisplay::new(&peer_addr).to_string();
 
   recorder.transport_lifecycle("started", "127.0.0.1:2551");
   recorder.handshake(&peer_label, None);
@@ -159,8 +151,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let notice = assoc.begin_notice();
   let after_quarantine = assoc.offer_ordinary();
   let _finished = assoc.finish_notice();
-  let _parked =
-    assoc.defer_inbound(InboundPacket::new(PEER_UID, StreamId::Ordinary, InboundPacketKind::Payload, false));
+  let _parked = assoc.defer_inbound(InboundPacket::ordinary(PEER_UID, InboundPacketKind::Payload, false));
   let hard_decision =
     assoc.check_inbound().ok_or_else(|| io::Error::other("missing hard quarantine inbound decision"))?;
   writeln!(
@@ -179,12 +170,8 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let _harmless_q = harmless_assoc.request_quarantine(HARMLESS_UID, true);
   let _harmless_notice = harmless_assoc.begin_notice();
   let _harmless_done = harmless_assoc.finish_notice();
-  let _harmless_parked = harmless_assoc.defer_inbound(InboundPacket::new(
-    HARMLESS_UID,
-    StreamId::Ordinary,
-    InboundPacketKind::Payload,
-    false,
-  ));
+  let _harmless_parked =
+    harmless_assoc.defer_inbound(InboundPacket::ordinary(HARMLESS_UID, InboundPacketKind::Payload, false));
   let harmless_decision =
     harmless_assoc.check_inbound().ok_or_else(|| io::Error::other("missing harmless quarantine inbound decision"))?;
   writeln!(

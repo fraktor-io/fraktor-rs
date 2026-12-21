@@ -37,6 +37,12 @@ impl InboundPacket {
     Self { origin_uid, lane, kind, propagate_harmless }
   }
 
+  /// Creates an inbound packet descriptor on the ordinary stream lane.
+  #[must_use]
+  pub const fn ordinary(origin_uid: u64, kind: InboundPacketKind, propagate_harmless: bool) -> Self {
+    Self::new(origin_uid, StreamId::Ordinary, kind, propagate_harmless)
+  }
+
   /// Origin UID carried by the inbound envelope.
   #[must_use]
   pub const fn origin_uid(&self) -> u64 {

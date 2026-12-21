@@ -36,7 +36,9 @@ fn eliminate_quarantined_association_when_not_used_echo_test() {
   assert_eq!(assoc.notice(), QuarantineNotice::Publishing { uid: REMOTE_UID, harmless: false });
   assert_eq!(assoc.offer_ordinary(), QuarantineSendOutcome::Dropped);
   assert!(assoc.finish_notice());
-  assert!(assoc.defer_inbound(InboundPacket::new(REMOTE_UID, StreamId::Ordinary, InboundPacketKind::Payload, false)));
+  let packet = InboundPacket::ordinary(REMOTE_UID, InboundPacketKind::Payload, false);
+  assert_eq!(packet, InboundPacket::new(REMOTE_UID, StreamId::Ordinary, InboundPacketKind::Payload, false));
+  assert!(assoc.defer_inbound(packet));
   let d = assoc.check_inbound().expect("parked payload checked");
   assert!(!d.delivered() && d.replied());
 }
@@ -48,7 +50,9 @@ fn eliminate_quarantined_association_when_not_used_echo_test_harmless() {
   assert!(assoc.is_quarantined(REMOTE_UID) && assoc.quarantined_but_harmless(REMOTE_UID));
   assert_eq!(assoc.begin_notice(), Some((REMOTE_UID, true)));
   assert!(assoc.finish_notice());
-  assert!(assoc.defer_inbound(InboundPacket::new(REMOTE_UID, StreamId::Ordinary, InboundPacketKind::Payload, false)));
+  let packet = InboundPacket::ordinary(REMOTE_UID, InboundPacketKind::Payload, false);
+  assert_eq!(packet, InboundPacket::new(REMOTE_UID, StreamId::Ordinary, InboundPacketKind::Payload, false));
+  assert!(assoc.defer_inbound(packet));
   let default_d = assoc.check_inbound().expect("default harmless check");
   assert!(!default_d.delivered() && !default_d.replied());
   assert!(assoc.defer_inbound(InboundPacket::new(REMOTE_UID, StreamId::Ordinary, InboundPacketKind::Payload, true)));

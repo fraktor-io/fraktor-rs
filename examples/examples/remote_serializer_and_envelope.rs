@@ -26,7 +26,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_examples::run_example;
 use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{tcp::TcpTransportError, RecordingFlightRecorder};
@@ -38,7 +38,6 @@ use fraktor_remote_kernel::kernel::{
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef},
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
 };
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{FrameSinkPort, RemoteSerializerPort, RemoteTransportPort};
 use fraktor_remote_testkit::{FakeClock, FakeTimer, FakeTransport};
 use serde::{Deserialize, Serialize};
@@ -163,19 +162,24 @@ struct EnvelopeNode {
 }
 
 impl EnvelopeNode {
-  fn new(local: UniqueAddress, remote: Address, clock: FakeClock) -> Self {
+  fn new(local_uri: &str, local_uid: u64, remote_uri: &str, clock: FakeClock) -> Self {
+    let local = UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid);
+    let remote = AddressFromUriString::apply(remote_uri);
+    let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
     let transport = SharedTransport::new();
-    let outbound = OutboundLane::new(transport.clone(), DomainSerializerRegistry, TcpMagic::DEFAULT, local.uid());
+    let outbound =
+      OutboundLane::new(transport.clone(), DomainSerializerRegistry, artery.advanced().tcp_magic(), local.uid());
     let association = ArteryAssociation::new(
       local,
       remote,
-      HandshakeTransportSettings::DEFAULT.lane(StreamId::Control),
+      HandshakeTransportSettings::DEFAULT.control_lane(),
       AssociationState::new(),
       outbound,
       FakeTimer::new(clock.clone()),
       clock,
     );
-    let inbound = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, DomainSerializerRegistry);
+    let inbound =
+      InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), DomainSerializerRegistry);
     Self {
       association,
       transport,
@@ -273,7 +277,8 @@ fn loopback_envelope_round_trip(
   let listener = StdRemoteBundle::bind(&bind_cfg, &recorder).map_err(|err| io::Error::other(format!("bind: {err}")))?;
   let listen_addr = listener.local_addr();
 
-  let header = TcpMagic::DEFAULT.connection_header(StreamId::Ordinary);
+  let magic = settings.advanced().tcp_magic().bytes();
+  let header = [magic[0], magic[1], magic[2], magic[3], 2];
   let wire_bytes = [header.as_slice(), frame.as_slice()].concat();
   // Establish the loopback TCP connection before calling accept() so a connect error fails
   // immediately instead of leaving listener.accept() blocked forever.
@@ -323,19 +328,13 @@ fn loopback_envelope_round_trip(
     .ok_or_else(|| io::Error::other("loopback deserialize failed"))?;
   let serializer_id = envelope.header().serializer;
   decoder.finish_delivery();
-  let _frame_width = FrameLength::WIDTH;
   Ok((stream_id, serializer_id, manifest, decoded))
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let clock = FakeClock::new(0);
-  let addr_alpha = Address::with_host_port("pekko", "shop", "127.0.0.1", 2561);
-  let addr_beta = Address::with_host_port("pekko", "shop", "127.0.0.1", 2562);
-  let uid_alpha = UniqueAddress::new(addr_alpha.clone(), 4101);
-  let uid_beta = UniqueAddress::new(addr_beta.clone(), 4202);
-
-  let mut alpha = EnvelopeNode::new(uid_alpha, addr_beta, clock.clone());
-  let mut beta = EnvelopeNode::new(uid_beta, addr_alpha, clock);
+  let mut alpha = EnvelopeNode::new("pekko://shop@127.0.0.1:2561", 4101, "pekko://shop@127.0.0.1:2562", clock.clone());
+  let mut beta = EnvelopeNode::new("pekko://shop@127.0.0.1:2562", 4202, "pekko://shop@127.0.0.1:2561", clock);
 
   alpha.association.pull();
   pump(&mut alpha, &mut beta)?;

@@ -69,11 +69,9 @@ tokio = { version = "1", default-features = false, features = ["rt", "time"], op
 [dev-dependencies]
 fraktor-actor = { path = "../crates/fraktor-actor" }
 fraktor-actor-adaptor-std = { path = "../crates/fraktor-actor-adaptor-std" }
-fraktor-actor-kernel-domain = { path = "../crates/fraktor-actor-kernel-domain" }
 fraktor-remote = { path = "../crates/fraktor-remote" }
 fraktor-remote-adaptor-std = { path = "../crates/fraktor-remote-adaptor-std" }
 fraktor-remote-kernel = { path = "../crates/fraktor-remote-kernel" }
-fraktor-remote-kernel-domain = { path = "../crates/fraktor-remote-kernel-domain" }
 fraktor-remote-port = { path = "../crates/fraktor-remote-port" }
 fraktor-remote-testkit = { path = "../crates/fraktor-remote-testkit" }
 fraktor-stream-kernel = { path = "../crates/fraktor-stream-kernel" }

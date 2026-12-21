@@ -296,7 +296,7 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
   assert!(b.socket.drain().is_empty(), "nothing went out on the lane of B");
   assert_eq!(b.inbound.end_of_input(), Ok(()), "EOF after a complete request");
 
-  let mut inbound_a = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, Strings("s"));
+  let mut inbound_a = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], Strings("s"));
   inbound_a
     .receive(
       &answer,
@@ -375,6 +375,7 @@ fn transport_settings_probe_liveness_on_the_control_lane_only() {
   let defaults = HandshakeTransportSettings::DEFAULT;
   assert_eq!(defaults.quarantine_idle_outbound_after, Duration::from_secs(6 * 60 * 60));
   assert_eq!(defaults.lane(StreamId::Control).liveness_probe_interval, Some(Duration::from_secs(2160)));
+  assert_eq!(defaults.control_lane(), defaults.lane(StreamId::Control));
   for stream in [StreamId::Ordinary, StreamId::Large] {
     assert_eq!(defaults.lane(stream).liveness_probe_interval, None, "{stream:?} passes Duration.Undefined");
   }
