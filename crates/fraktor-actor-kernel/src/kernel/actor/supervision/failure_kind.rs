@@ -16,6 +16,8 @@
 
 //! The kind of failure a child raised.
 
+use fraktor_actor_kernel_domain::supervision::SupervisionFailureKind;
+
 /// The kind of failure a child raised, as the default decider distinguishes it.
 ///
 /// Mirrors `org.apache.pekko.actor.SupervisorStrategy.defaultDecider`: a
@@ -55,4 +57,18 @@ pub enum FailureKind {
   /// actor's run: a `Recreate` that reaches an actor whose mailbox is not
   /// suspended (`dungeon/FaultHandling.scala:113`).
   NonException,
+}
+
+impl FailureKind {
+  /// Converts this failure kind into its pure domain representation.
+  pub(crate) const fn to_domain(self) -> SupervisionFailureKind {
+    match self {
+      | Self::Initialization => SupervisionFailureKind::Initialization,
+      | Self::Killed => SupervisionFailureKind::Killed,
+      | Self::DeathPact => SupervisionFailureKind::DeathPact,
+      | Self::MessageHandling => SupervisionFailureKind::MessageHandling,
+      | Self::PostRestart => SupervisionFailureKind::PostRestart,
+      | Self::NonException => SupervisionFailureKind::NonException,
+    }
+  }
 }

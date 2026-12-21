@@ -19,7 +19,17 @@
 mod hook_outcome_resolution;
 mod restart_history;
 mod retry_limit;
+mod strategy_selection;
+mod strategy_selection_input;
+mod supervision_directive;
+mod supervision_failure_kind;
+mod supervision_policy;
 
 pub use hook_outcome_resolution::HookOutcomeResolution;
 pub use restart_history::RestartHistory;
 pub use retry_limit::RetryLimit;
+pub use strategy_selection::StrategySelection;
+pub use strategy_selection_input::StrategySelectionInput;
+pub use supervision_directive::SupervisionDirective;
+pub use supervision_failure_kind::SupervisionFailureKind;
+pub use supervision_policy::SupervisionPolicy;
