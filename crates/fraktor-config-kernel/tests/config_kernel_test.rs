@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_config_domain::text::NestingBudget;
+use fraktor_config_domain::text::{NestingBudget, PathExpr};
 use fraktor_config_kernel::{
   value::{ConfigObject, ConfigPath, ConfigValue, Origin},
   Config, ConfigError,
@@ -65,7 +65,7 @@ fn config_path_operations_and_round_trip_property() {
   assert_eq!(a_b, ConfigPath::from_segments(vec!["a".into(), "b".into()]).expect("segs"));
   assert_eq!((a_b.len(), a_b.is_empty(), a_b.last(), a_b.parent(), one.parent()), (2, false, "b", Some(one), None));
   let prefix = ConfigPath::parse("root").expect("root");
-  let combined = a_b.prepend(&prefix);
+  let combined = a_b.prepend(&prefix).expect("prepend");
   assert_eq!((combined.render(), combined.to_string()), ("root.a.b".into(), "root.a.b".into()));
   assert!(combined.starts_with(&prefix) && !combined.starts_with(&ConfigPath::parse("other").expect("o")));
   assert_eq!(ConfigPath::parse(r#""""a.b""".c"#).expect("triple").segments(), &["a.b", "c"]);
@@ -79,6 +79,29 @@ fn config_path_operations_and_round_trip_property() {
   }
   assert!(matches!(ConfigPath::from_segments(Vec::new()), Err(ConfigError::BadPath { .. })));
   assert!(matches!(ConfigPath::from_segments(vec!["a".into(); 65]), Err(ConfigError::BadPath { .. })));
+}
+
+#[test]
+fn config_path_prepend_enforces_max_depth() {
+  let half = PathExpr::MAX_DEPTH / 2;
+  let prefix = ConfigPath::from_segments((0..half).map(|i| format!("p{i}")).collect()).expect("prefix");
+  let suffix =
+    ConfigPath::from_segments((0..(PathExpr::MAX_DEPTH - half)).map(|i| format!("s{i}")).collect()).expect("suffix");
+  let max_path = suffix.prepend(&prefix).expect("combined path at MAX_DEPTH");
+  assert_eq!(max_path.len(), PathExpr::MAX_DEPTH);
+  assert_eq!(ConfigPath::parse(&max_path.render()), Ok(max_path.clone()));
+
+  let one = ConfigPath::parse("extra").expect("extra");
+  let over_from_max = one.prepend(&max_path);
+  assert!(matches!(
+    over_from_max,
+    Err(ConfigError::BadPath { ref reason, .. }) if reason == "path depth exceeds maximum"
+  ));
+  let over_from_prefix = max_path.prepend(&one);
+  assert!(matches!(
+    over_from_prefix,
+    Err(ConfigError::BadPath { ref reason, .. }) if reason == "path depth exceeds maximum"
+  ));
 }
 
 #[test]

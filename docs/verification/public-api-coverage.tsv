@@ -4363,7 +4363,7 @@ pub fn fraktor_config_kernel::value::ConfigPath::last(&self) -> &str	stored-valu
 pub fn fraktor_config_kernel::value::ConfigPath::len(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::ConfigPath::parent(&self) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::parse(text: &str) -> Result<Self, ConfigError>	config-kernel-json
-pub fn fraktor_config_kernel::value::ConfigPath::prepend(&self, prefix: &Self) -> Self	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigPath::prepend(&self, prefix: &Self) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::render(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::segments(&self) -> &[String]	stored-value
 pub fn fraktor_config_kernel::value::ConfigPath::starts_with(&self, prefix: &Self) -> bool	config-kernel-json

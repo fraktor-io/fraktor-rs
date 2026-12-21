@@ -69,12 +69,12 @@ impl ConfigPath {
     (self.segments.len() > 1).then(|| Self { segments: self.segments[..self.segments.len() - 1].to_vec() })
   }
 
-  /// Returns a new path with `prefix` placed ahead of `self`.
-  pub fn prepend(&self, prefix: &Self) -> Self {
-    let mut segments = Vec::with_capacity(prefix.segments.len() + self.segments.len());
+  /// Returns a new path with `prefix` placed ahead of `self`, rejecting depths above [`PathExpr::MAX_DEPTH`].
+  pub fn prepend(&self, prefix: &Self) -> Result<Self, ConfigError> {
+    let mut segments = Vec::with_capacity(prefix.segments.len().saturating_add(self.segments.len()));
     segments.extend(prefix.segments.iter().cloned());
     segments.extend(self.segments.iter().cloned());
-    Self { segments }
+    Self::from_segments(segments)
   }
 
   /// Returns `true` when `self` starts with every segment of `prefix`.
