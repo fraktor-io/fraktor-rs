@@ -1464,159 +1464,7 @@ module fsm_timing {
   action bugWhenUnhandledIgnored =
     receiveUnhandledWith(UnhandledEventA, "default", Unhandled, state)
 
-  // Single-transition ordinary step combining receiveOrdinary and receiveOrdinaryReplying.
   pure def nextOrdinaryStateGen(gen: int): int = gen + 1
-
-  action ordinaryStep(kind: TransitionKind, target: int, ov: TimeoutOverride, replying: bool): bool = {
-    val effTarget = if (kind == Goto) target else state
-    val reqReplies = if (replying and kind != Unhandled) [1, 2] else []
-    val delivered = if (replying) deliveredRepliesFor(effTarget, reqReplies) else []
-    val label = if (replying) "ordinaryReplying" else "ordinary"
-    val clears = clearsOnMissingState(kind, target)
-    all {
-      alive,
-      applyTransition(nextOrdinaryStateGen(stateGen), kind, target, ov, false),
-      liveSids' = if (transitionArms(state, kind, target, ov)) Set(nextSid) else Set(),
-      keepLifecycle,
-      clearTimerSlotsIf(ordinaryClearsTimers(clears)),
-      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
-      namedGen' = namedGen,
-      nextEid' = nextEid,
-      keepMarks,
-      keepStaleFlags,
-      keepFireLog,
-      acceptedSingle' = NoName,
-      acceptedSingleEids' = acceptedSingleEids,
-      singleFiredTwice' = singleFiredTwice,
-      acceptedRepeat' = NoName,
-      namedDispatch' = [],
-      lastAcceptedStateInst' = -1,
-      lastAction' = label,
-      timing' = timing,
-      lastReplies' = reqReplies,
-      deliveredReplies' = delivered,
-      unhandledHandler' = unhandledHandler,
-      lastUnhandledEvent' = NoUnhandledEvent,
-      unhandledDispatch' = "none",
-    }
-  }
-
-  // Single-transition named timer control step combining startNamedTimer and cancelNamedTimer.
-  action namedTimerStep(name: str, repeat: bool, isStart: bool): bool = {
-    val isA = name == "a"
-    val present = hasTimer(name)
-    val nextGen = startTimerGen(present, timerGenOf(name), namedGen)
-    all {
-      alive,
-      tAOn' = if (isStart) (if (isA) true else tAOn) else cancelSlotActive(tAOn, isA),
-      tAGen' = if (isStart and isA) nextGen else tAGen,
-      tARepeat' = if (isStart and isA) repeat else tARepeat,
-      tAEid' = if (isStart and isA) nextEid else tAEid,
-      tBOn' = if (isStart) (if (not(isA)) true else tBOn) else cancelSlotActive(tBOn, not(isA)),
-      tBGen' = if (isStart and not(isA)) nextGen else tBGen,
-      tBRepeat' = if (isStart and not(isA)) repeat else tBRepeat,
-      tBEid' = if (isStart and not(isA)) nextEid else tBEid,
-      namedGen' = if (isStart) namedGen + 1 else namedGen,
-      nextEid' = if (isStart) nextEid + 1 else nextEid,
-      deadEids' = if (present) deadEids.union(Set(timerEidOf(name))) else deadEids,
-      keepLifecycle,
-      keepStateMachine,
-      keepMarks,
-      keepStaleFlags,
-      keepFireLog,
-      acceptedSingle' = NoName,
-      acceptedSingleEids' = acceptedSingleEids,
-      singleFiredTwice' = singleFiredTwice,
-      acceptedRepeat' = NoName,
-      namedDispatch' = [],
-      lastAcceptedStateInst' = -1,
-      lastAction' = if (isStart) (if (present) "start:replace" else "start:new")
-        else (if (present) "cancel:present" else "cancel:absent"),
-      timing' = timing,
-      clearStepExtras,
-    }
-  }
-
-  // Single-transition unhandled step combining replaceWhenUnhandled and receiveUnhandled.
-  action unhandledStep(isReplace: bool, handler: UnhandledHandler, ev: UnhandledEvent): bool = {
-    val resolved = resolveUnhandled(ev, unhandledHandler, state)
-    val kind = if (isReplace) Stay else resolved.kind
-    val target = if (isReplace) state else resolved.target
-    val clears = clearsOnMissingState(kind, target)
-    all {
-      alive,
-      applyTransition(stateGen + 1, kind, target, NoOverride, false),
-      liveSids' = if (transitionArms(state, kind, target, NoOverride)) Set(nextSid) else Set(),
-      keepLifecycle,
-      clearTimerSlotsIf(clears),
-      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
-      namedGen' = namedGen,
-      nextEid' = nextEid,
-      keepMarks,
-      keepStaleFlags,
-      keepFireLog,
-      acceptedSingle' = NoName,
-      acceptedSingleEids' = acceptedSingleEids,
-      singleFiredTwice' = singleFiredTwice,
-      acceptedRepeat' = NoName,
-      namedDispatch' = [],
-      lastAcceptedStateInst' = -1,
-      lastAction' = if (isReplace) "replaceWhenUnhandled" else "receiveUnhandled",
-      timing' = timing,
-      lastReplies' = [],
-      deliveredReplies' = [],
-      unhandledHandler' = if (isReplace) handler else unhandledHandler,
-      lastUnhandledEvent' = if (isReplace) NoUnhandledEvent else ev,
-      unhandledDispatch' = if (isReplace) "none" else resolved.dispatch,
-    }
-  }
-
-  // Single-transition lifecycle step combining restartActor and stopActor.
-  action lifecycleStep(isStop: bool): bool = {
-    val clears = not(isStop) or canTerminate
-    val clearsTimers = if (isStop) stopClearsTimers(canTerminate) else restartClearsTimers
-    val clearsLiveSid = if (isStop) stopClearsLiveSid(false, canTerminate) else true
-    val ids = restartInst(curInst, nextInst)
-    all {
-      alive,
-      alive' = not(isStop),
-      curInst' = if (isStop) curInst else ids.cur,
-      nextInst' = if (isStop) nextInst else ids.nxt,
-      state' = if (isStop) state else SNoTimeout,
-      stopReason' = if (isStop) (if (canTerminate) Shutdown else stopReason) else NoStopReason,
-      stateGen' = if (isStop) stateGen else 0,
-      namedGen' = if (isStop) namedGen else 0,
-      stActive' = if (isStop) stActive else false,
-      stGen' = if (isStop) stGen else 0,
-      stSid' = if (isStop) stSid else -1,
-      stIssued' = if (isStop) stIssued else false,
-      clearTimerSlotsIf(clearsTimers),
-      nextEid' = nextEid,
-      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
-      nextSid' = nextSid,
-      liveSid' = if (clearsLiveSid) -1 else liveSid,
-      liveSids' = Set(),
-      lastOverride' = NoOverride,
-      lastTarget' = 0,
-      keptAfterMark' = false,
-      keepMarks,
-      keepStaleFlags,
-      keepFireLog,
-      acceptedSingle' = acceptedSingle,
-      acceptedSingleEids' = acceptedSingleEids,
-      singleFiredTwice' = singleFiredTwice,
-      acceptedRepeat' = NoName,
-      namedDispatch' = [],
-      lastAcceptedStateInst' = -1,
-      lastAction' = if (isStop) "stop" else "restart",
-      timing' = timing,
-      lastReplies' = [],
-      deliveredReplies' = [],
-      unhandledHandler' = if (isStop) unhandledHandler else DefaultUnhandled,
-      lastUnhandledEvent' = NoUnhandledEvent,
-      unhandledDispatch' = "none",
-    }
-  }
 
   action step = any {
     {
@@ -1624,19 +1472,22 @@ module fsm_timing {
       nondet kind = Set(Goto, Stay, Unhandled).oneOf()
       nondet ov = Set(NoOverride, OverrideAfter, OverrideInfinite).oneOf()
       nondet replying = Set(false, true).oneOf()
-      ordinaryStep(kind, target, ov, replying)
+      if (replying) receiveOrdinaryReplying(kind, target, ov, [1, 2])
+      else receiveOrdinary(kind, target, ov)
     },
     {
       nondet isReplace = Set(true, false).oneOf()
       nondet handler = Set(DefaultUnhandled, CustomUnhandledA, CustomUnhandledB).oneOf()
       nondet unhandledEv = Set(UnhandledEventA, UnhandledEventB).oneOf()
-      unhandledStep(isReplace, handler, unhandledEv)
+      if (isReplace) replaceWhenUnhandled(handler)
+      else receiveUnhandled(unhandledEv)
     },
     {
       nondet isStart = Set(true, false).oneOf()
       nondet name = Names.oneOf()
       nondet repeat = Set(true, false).oneOf()
-      namedTimerStep(name, repeat, isStart)
+      if (isStart) startNamedTimer(name, repeat)
+      else cancelNamedTimer(name)
     },
     {
       nondet name = Names.oneOf()
@@ -1647,7 +1498,10 @@ module fsm_timing {
       // Draw lifecycle actions less often so the trace can exercise more timer steps.
       nondet lifecycleDraw = 0.to(9).oneOf()
       nondet isStop = Set(false, true).oneOf()
-      all { lifecycleDraw == 0, lifecycleStep(isStop) }
+      all {
+        lifecycleDraw == 0,
+        if (isStop) stopActor else restartActor,
+      }
     },
     all {
       namedMarks != List(),

@@ -95,6 +95,7 @@ module mailbox_send_admission {
 
   pure def senderId(s: str): int = if (s == "s1") 1 else 2
   pure def senderName(id: int): str = if (id == 1) "s1" else "s2"
+  def phaseOf(s: str): SenderPhase = if (s == "s1") s1Phase else s2Phase
 
   // Derived views for tests; step and invariants operate directly on flat scalars.
   val queue: List[str] =
@@ -289,124 +290,25 @@ module mailbox_send_admission {
     }
   }
 
-  // Unified role transitions for `step`: each role's phase uniquely selects its
-  // enabled action (only `Running` chooses between `TakeMessage` and `EndRun`),
-  // preserving the exact transition relation while cutting Apalache transitions
-  // from 13 to 3.
-  action senderStep(mode: Mode): bool = {
-    nondet sid = Set(1, 2).oneOf()
-    val isS1 = sid == 1
-    val sender = if (isS1) "s1" else "s2"
-    val curPhase = if (isS1) s1Phase else s2Phase
-    val curFate = if (isS1) s1Fate else s2Fate
-    val isAnnounce = curPhase == Idle
-    val isPush = curPhase == Admitted
-    val isRetire = curPhase == Pushed
-    val isReserve = curPhase == Reserving
-    val handsOut = isReserve and (hasWork(closed, qLen, scheduled) or
-      (mode == DoubleReserve and not(closed) and pendingRuns == 1 and qLen > 0))
-    val nextPhase =
-      if (isAnnounce) (if (closed) Refused else Admitted)
-      else if (isPush) Pushed
-      else if (isRetire) Reserving
-      else Done
-    val nextFate =
-      if (isAnnounce and closed) DeadLetter
-      else if (isPush) Queued
-      else curFate
-    all {
-      curPhase != Done,
-      curPhase != Refused,
-      lastAction' =
-        if (isAnnounce) Announce({ s: sender })
-        else if (isPush) Push({ s: sender })
-        else if (isRetire) Retire({ s: sender })
-        else Reserve({ s: sender }),
-      announced' =
-        if (isAnnounce) (
-          if (closed) (if (mode == CountRefusal and announced == 0) announced + 1 else announced)
-          else (if (mode == SkipCount) announced else announced + 1)
-        ) else if (isRetire) announced - 1
-        else announced,
-      qLen' = if (isPush) qLen + 1 else qLen,
-      q0' = if (isPush and qLen == 0) sid else q0,
-      q1' = if (isPush and qLen == 1) sid else q1,
-      s1Phase' = if (isS1) nextPhase else s1Phase,
-      s2Phase' = if (isS1) s2Phase else nextPhase,
-      s1Fate' = if (isS1) nextFate else s1Fate,
-      s2Fate' = if (isS1) s2Fate else nextFate,
-      scheduled' = if (handsOut) true else scheduled,
-      pendingRuns' = if (handsOut) pendingRuns + 1 else pendingRuns,
-      runner' = runner,
-      unchangedCloser,
-    }
-  }
-
-  action runnerStep(mode: Mode): bool = {
-    nondet take = Set(true, false).oneOf()
-    val isStart = runner == Waiting
-    val isTake = runner == Running and take
-    val isEnd = runner == Running and not(take)
-    val isResched = runner == Rescheduling
-    val handsOut = isResched and mode != SkipReschedule and hasWork(closed, qLen, scheduled)
-    all {
-      (isStart and not(take) and pendingRuns > 0)
-        or (isTake and not(closed) and qLen > 0)
-        or isEnd
-        or (isResched and not(take)),
-      lastAction' =
-        if (isStart) StartRun
-        else if (isTake) TakeMessage
-        else if (isEnd) EndRun
-        else RescheduleRun,
-      runner' =
-        if (isStart) Running
-        else if (isTake) Running
-        else if (isEnd) Rescheduling
-        else Waiting,
-      pendingRuns' =
-        if (isStart) pendingRuns - 1
-        else if (handsOut) pendingRuns + 1
-        else pendingRuns,
-      scheduled' =
-        if (isEnd) false
-        else if (handsOut) true
-        else scheduled,
-      s1Fate' = if (isTake and q0 == 1) Handled else s1Fate,
-      s2Fate' = if (isTake and q0 == 2) Handled else s2Fate,
-      qLen' = if (isTake) qLen - 1 else qLen,
-      q0' = if (isTake) (if (qLen == 2) q1 else 0) else q0,
-      q1' = if (isTake) 0 else q1,
-      announced' = announced,
-      unchangedSenders,
-      unchangedCloser,
-    }
-  }
-
-  action closerStep(mode: Mode): bool = {
-    val isSeal = closer == Open
-    val keep = not(isSeal) and mode == KeepQueue and qLen == 1 and q0 == 1
-    all {
-      isSeal or (closer == Sealed and (announced == 0 or (mode == DrainEarly and announced == 1))),
-      lastAction' = if (isSeal) Seal else Drain,
-      closed' = true,
-      closer' = if (isSeal) Sealed else Drained,
-      sealedAt' = if (isSeal) announced else sealedAt,
-      s1Fate' = if (not(isSeal) and not(keep) and s1Fate == Queued) DrainedOut else s1Fate,
-      s2Fate' = if (not(isSeal) and not(keep) and s2Fate == Queued) DrainedOut else s2Fate,
-      qLen' = if (isSeal or keep) qLen else 0,
-      q0' = if (isSeal or keep) q0 else 0,
-      q1' = if (isSeal or keep) q1 else 0,
-      announced' = announced,
-      unchangedSenders,
-      unchangedRun,
-    }
-  }
-
+  // Role-grouped `step` branches preserving all traced actions while keeping
+  // Apalache's top-level disjunctions to 3 role choices.
   action step = any {
-    senderStep(replayMode),
-    runnerStep(replayMode),
-    closerStep(replayMode),
+    {
+      nondet sender = SENDERS.oneOf()
+      val phase = phaseOf(sender)
+      if (phase == Idle) announce(sender, replayMode)
+      else if (phase == Admitted) push(sender)
+      else if (phase == Pushed) retire(sender)
+      else reserve(sender, replayMode)
+    },
+    {
+      nondet take = Set(true, false).oneOf()
+      if (runner == Waiting) all { not(take), startRun }
+      else if (runner == Running and take) takeMessage
+      else if (runner == Running) endRun
+      else all { not(take), rescheduleRun(replayMode) }
+    },
+    if (closer == Open) seal else drain(replayMode),
   }
 
   // ---- invariants ----------------------------------------------------------

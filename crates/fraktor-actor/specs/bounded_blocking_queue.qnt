@@ -567,53 +567,51 @@ module bounded_blocking_queue {
     }
   }
 
-  // Combines poll, removeElement, clear, drainAll, and drainOne into one transition.
-  action drainOrRemoveStep: bool = {
-    // 0: poll, 1: removeElement, 2: clear, 3: drainAll, 4: drainOne
-    nondet mode = 0.to(4).oneOf()
+  action clearOrDrainStep: bool = {
+    // 0: clear, 1: drainAll, 2: drainOne
+    nondet mode = 0.to(2).oneOf()
     all {
       quiescent,
-      mode < 2 or parkedPutters.length() <= 1,
+      parkedPutters.length() <= 1,
+      val isClear = mode == 0
       val hasItem = queue.length() > 0
-      val isOne = mode == 4 and queue.length() == 2
-      val nextQueue =
-        if (mode == 0) (if (hasItem) popQ(queue) else queue)
-        else if (mode == 1) (if (hasItem) dropLast(queue) else queue)
-        else if (isOne) popQ(queue)
-        else List()
-      val base = { ...current, queue: nextQueue }
-      val after =
-        if (mode < 2) (if (hasItem) signalNotFull(base) else base)
-        else if (mode == 2 or hasItem) signalAllNotFull(base)
-        else base
-      val polled = if (mode == 0) (if (hasItem) queue[0] else -1) else lastPolled
-      val removed = if (mode == 1) hasItem else lastRemoved
+      val isOne = mode == 2 and queue.length() == 2
       val drained =
-        if (mode == 3) queue
-        else if (mode == 4) (if (isOne) [queue[0]] else queue)
-        else lastDrained
-      val act =
-        if (mode == 1) ACT_REMOVE_ELEMENT
-        else if (mode >= 3) ACT_DRAIN_TO
-        else ACT_OTHER
-      becomeWith(after, act, polled, lastOfferAccepted, removed, lastPeeked, drained, nextValue, nextTaker),
+        if (isClear) lastDrained
+        else if (isOne) [queue[0]]
+        else queue
+      val rest = { ...current, queue: if (isOne) popQ(queue) else List() }
+      val after = if (isClear or hasItem) signalAllNotFull(rest) else rest
+      val act = if (isClear) ACT_OTHER else ACT_DRAIN_TO
+      becomeWith(after, act, lastPolled, lastOfferAccepted, lastRemoved, lastPeeked, drained, nextValue, nextTaker),
     }
   }
 
-  // Combines read-only operations (removeMissing, panickingRemove, peek, drainZero)
-  // and outside condition signals into one transition.
-  action observeOrSignalStep: bool = {
-    // 0: removeMissing, 1: panickingRemove, 2: peek, 3: drainZero,
-    // 4: signalNotFullFromOutside, 5: signalNotEmptyFromOutside
-    nondet mode = 0.to(5).oneOf()
+  action pollOrRemoveStep: bool = {
+    nondet isPoll = Set(true, false).oneOf()
+    all {
+      quiescent,
+      val hasItem = queue.length() > 0
+      val nextQueue =
+        if (not(hasItem)) queue
+        else if (isPoll) popQ(queue)
+        else dropLast(queue)
+      val trimmed = { ...current, queue: nextQueue }
+      val after = if (hasItem) signalNotFull(trimmed) else trimmed
+      val polled = if (isPoll) (if (hasItem) queue[0] else -1) else lastPolled
+      val removed = if (isPoll) lastRemoved else hasItem
+      val act = if (isPoll) ACT_OTHER else ACT_REMOVE_ELEMENT
+      becomeWith(after, act, polled, lastOfferAccepted, removed, lastPeeked, lastDrained, nextValue, nextTaker),
+    }
+  }
+
+  action readOnlyStep: bool = {
+    // 0: removeMissing, 1: panickingRemove, 2: peek, 3: drainZero
+    nondet mode = 0.to(3).oneOf()
     all {
       quiescent,
       mode != 1 or queue.length() > 0,
       val hasItem = queue.length() > 0
-      val after =
-        if (mode == 4) signalNotFull(current)
-        else if (mode == 5) signalNotEmpty(current)
-        else current
       val removed = if (mode == 0) false else lastRemoved
       val peeked = if (mode == 2) (if (hasItem) queue[0] else -1) else lastPeeked
       val drained = if (mode == 3) List() else lastDrained
@@ -621,36 +619,31 @@ module bounded_blocking_queue {
         if (mode == 0) ACT_REMOVE_MISSING
         else if (mode == 1) ACT_PANICKING_REMOVE
         else if (mode == 2) ACT_PEEK
-        else if (mode == 3) ACT_DRAIN_TO
-        else ACT_OTHER
-      becomeWith(after, act, lastPolled, lastOfferAccepted, removed, peeked, drained, nextValue, nextTaker),
+        else ACT_DRAIN_TO
+      becomeWith(current, act, lastPolled, lastOfferAccepted, removed, peeked, drained, nextValue, nextTaker),
     }
   }
 
-  action timeoutExpiresStep: bool = {
-    nondet isOffer = Set(true, false).oneOf()
-    val canOffer = queue.length() == Capacity and timedPutter != -1 and containsItem(parkedPutters, timedPutter)
-    val canPoll = queue.length() == 0 and timedTaker != -1 and containsItem(parkedTakers, timedTaker)
+  action signalOutsideStep: bool = {
+    nondet isNotFull = Set(true, false).oneOf()
     all {
       quiescent,
-      if (isOffer) canOffer else canPoll,
-      val rest =
-        if (isOffer) { ...current, parkedPutters: removeItem(parkedPutters, timedPutter), timedPutter: -1 }
-        else { ...current, parkedTakers: removeItem(parkedTakers, timedTaker), timedTaker: -1 }
-      val polled = if (isOffer) lastPolled else -1
-      val accepted = if (isOffer) false else lastOfferAccepted
-      become(rest, ACT_OTHER, polled, accepted, nextValue, nextTaker),
+      val after = if (isNotFull) signalNotFull(current) else signalNotEmpty(current)
+      become(after, ACT_OTHER, lastPolled, lastOfferAccepted, nextValue, nextTaker),
     }
   }
 
   action step: bool = any {
     enqueueStep,
     takeOrPollTimeoutStep,
-    drainOrRemoveStep,
-    observeOrSignalStep,
-    timeoutExpiresStep,
+    clearOrDrainStep,
+    pollOrRemoveStep,
+    readOnlyStep,
+    signalOutsideStep,
     wakePutter,
     wakeTaker,
+    offerTimeoutExpires,
+    pollTimeoutExpires,
   }
 
   // --- Invariants ---
