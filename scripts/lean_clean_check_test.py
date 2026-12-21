@@ -4,19 +4,26 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import io
 import json
+import resource
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import lean_clean_check  # noqa: E402
-import lean_verify_ci  # noqa: E402
+import lean_clean_check
+import lean_clean_check_runner
+import lean_verify_ci
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -60,8 +67,8 @@ class TargetRootCollectionTests(unittest.TestCase):
         self.assertIn("SynCheck.Judge", modules)
         self.assertIn("LedgerDomain.Spec", modules)
         self.assertNotIn("lakefile", modules)
-        self.assertFalse(any(m.startswith("Mathlib") or m.startswith("Aeneas") for m in modules))
-        self.assertFalse(any(m.startswith("syn-check.") or m.startswith("ledger-domain.") for m in modules))
+        self.assertFalse(any(m.startswith(("Mathlib", "Aeneas")) for m in modules))
+        self.assertFalse(any(m.startswith(("syn-check.", "ledger-domain.")) for m in modules))
 
     def test_collect_project_modules_includes_shared_helpers_and_skips_hidden_packages(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,10 +79,7 @@ class TargetRootCollectionTests(unittest.TestCase):
             _write(lean_dir, "custom-src/CustomLib/Extra.lean", "theorem ok : True := trivial\n")
             _write(lean_dir, ".lake/packages/mathlib/Mathlib/Basic.lean", "-- external\n")
             _write(lean_dir, ".aeneas/backends/lean/Aeneas/Std.lean", "-- external\n")
-            targets = [
-                {"name": "Alpha", "roots": ["Alpha"]},
-                {"name": "CustomLib", "src_dir": "custom-src"},
-            ]
+            targets = [{"name": "Alpha", "roots": ["Alpha"]}, {"name": "CustomLib", "src_dir": "custom-src"}]
             modules = lean_clean_check.collect_project_modules(targets, lean_dir)
             self.assertEqual(modules, ["Alpha", "CustomLib", "CustomLib.Extra", "Shared.Lemmas"])
 
@@ -89,6 +93,89 @@ class CleanBuildDirTests(unittest.TestCase):
             lean_clean_check.ensure_clean_build_dir(lean_dir)
             self.assertFalse((lean_dir / ".lake" / "build").exists())
             lean_clean_check.ensure_clean_build_dir(lean_dir)
+
+
+class ExitCodeDiagnosticsTests(unittest.TestCase):
+    def test_describes_and_normalizes_exit_codes_and_signals(self) -> None:
+        self.assertEqual(lean_clean_check.normalize_exit_code(0), 0)
+        self.assertEqual(lean_clean_check.describe_exit_code(0), "exit code 0")
+        self.assertEqual(lean_clean_check.normalize_exit_code(1), 1)
+        self.assertEqual(lean_clean_check.describe_exit_code(1), "exit code 1")
+        self.assertEqual(lean_clean_check.normalize_exit_code(139), 139)
+        self.assertEqual(lean_clean_check.describe_exit_code(139), "exit code 139 (SIGSEGV)")
+        self.assertEqual(lean_clean_check.normalize_exit_code(-signal.SIGSEGV), 139)
+        self.assertEqual(lean_clean_check.describe_exit_code(-signal.SIGSEGV), "signal 11 (SIGSEGV, exit code 139)")
+        self.assertEqual(lean_clean_check.normalize_exit_code(-signal.SIGKILL), 137)
+        self.assertEqual(lean_clean_check.describe_exit_code(-signal.SIGKILL), "signal 9 (SIGKILL, exit code 137)")
+
+
+class StackLimitTests(unittest.TestCase):
+    def test_raises_soft_limit_to_finite_target_when_hard_is_unlimited(self) -> None:
+        with (
+            mock.patch.object(resource, "getrlimit", return_value=(8 * 1024 * 1024, resource.RLIM_INFINITY)),
+            mock.patch.object(resource, "setrlimit") as setrlimit_mock,
+        ):
+            lean_clean_check.raise_stack_limit(64 * 1024 * 1024)
+        setrlimit_mock.assert_called_once_with(resource.RLIMIT_STACK, (64 * 1024 * 1024, resource.RLIM_INFINITY))
+
+    def test_clamps_soft_limit_to_finite_hard_limit(self) -> None:
+        with (
+            mock.patch.object(resource, "getrlimit", return_value=(8 * 1024 * 1024, 32 * 1024 * 1024)),
+            mock.patch.object(resource, "setrlimit") as setrlimit_mock,
+        ):
+            lean_clean_check.raise_stack_limit(64 * 1024 * 1024)
+        setrlimit_mock.assert_called_once_with(resource.RLIMIT_STACK, (32 * 1024 * 1024, 32 * 1024 * 1024))
+
+    def test_keeps_existing_soft_limit_when_already_at_or_above_target(self) -> None:
+        for current_soft in (64 * 1024 * 1024, resource.RLIM_INFINITY):
+            with (
+                mock.patch.object(resource, "getrlimit", return_value=(current_soft, resource.RLIM_INFINITY)),
+                mock.patch.object(resource, "setrlimit") as setrlimit_mock,
+            ):
+                lean_clean_check.raise_stack_limit(64 * 1024 * 1024)
+            setrlimit_mock.assert_not_called()
+
+    def test_ignores_oserror_when_setrlimit_is_disallowed(self) -> None:
+        with (
+            mock.patch.object(resource, "getrlimit", return_value=(8 * 1024 * 1024, resource.RLIM_INFINITY)),
+            mock.patch.object(resource, "setrlimit", side_effect=OSError("operation not permitted")),
+        ):
+            lean_clean_check.raise_stack_limit(64 * 1024 * 1024)
+
+
+def _make_fake_popen(calls: list[list[str]], queue: list[tuple[int, str | bytes]], audit_configs: list[dict]):
+    class FakePopen:
+        def __init__(self, cmd: list[str], **kwargs):
+            calls.append(cmd)
+            if len(cmd) >= 5 and Path(cmd[0]).name == "lean" and cmd[1] == "--run":
+                cfg = json.loads(Path(cmd[3]).read_text(encoding="utf-8"))
+                audit_configs.append(cfg)
+                Path(cmd[4]).write_text(f"{cfg['target']}.ok\n", encoding="utf-8")
+            self._rc, payload = queue.pop(0)
+            self.returncode = self._rc
+            stdout_arg = kwargs.get("stdout")
+            if hasattr(stdout_arg, "write") and isinstance(payload, bytes):
+                stdout_arg.write(payload)
+                self.stdout = None
+                self.stderr = io.StringIO("")
+            else:
+                text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
+                self.stdout = io.StringIO(text)
+                self.stderr = io.StringIO("")
+
+        def communicate(self) -> tuple[str, str]:
+            return (self.stdout.read() if self.stdout else ""), (self.stderr.read() if self.stderr else "")
+
+        def wait(self) -> int:
+            return self._rc
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    return FakePopen
 
 
 class CleanVerifyFlowTests(unittest.TestCase):
@@ -124,28 +211,19 @@ class CleanVerifyFlowTests(unittest.TestCase):
 
     def _run_with_fake_subproc(
         self, root: Path, responses: list[tuple[int, str | bytes]]
-    ) -> tuple[int, list[list[str]], Path, dict | None]:
+    ) -> tuple[int, list[list[str]], Path, list[dict], str]:
         calls: list[list[str]] = []
-        queue = list(responses)
+        audit_configs: list[dict] = []
         out_dir = root / "out"
         summary = root / "summary.md"
-        audit_config: dict | None = None
-
-        def fake_run(cmd: list[str], **kwargs):
-            nonlocal audit_config
-            calls.append(cmd)
-            if len(cmd) >= 6 and cmd[:4] == ["lake", "env", "lean", "--run"]:
-                audit_config = json.loads(Path(cmd[5]).read_text(encoding="utf-8"))
-            rc, payload = queue.pop(0)
-            stdout_arg = kwargs.get("stdout")
-            if hasattr(stdout_arg, "write") and isinstance(payload, bytes):
-                stdout_arg.write(payload)
-                return subprocess.CompletedProcess(cmd, rc, stdout=None, stderr=b"")
-            return subprocess.CompletedProcess(
-                cmd, rc, stdout=payload, stderr=b"" if isinstance(payload, bytes) else ""
-            )
-
-        with mock.patch.object(subprocess, "run", side_effect=fake_run):
+        stderr_buf = io.StringIO()
+        fake_popen = _make_fake_popen(calls, list(responses), audit_configs)
+        with (
+            mock.patch.object(subprocess, "Popen", side_effect=fake_popen),
+            mock.patch.object(lean_clean_check, "raise_stack_limit"),
+            mock.patch.object(lean_clean_check_runner, "resolve_lake_env", return_value={"PATH": ""}),
+            redirect_stderr(stderr_buf),
+        ):
             rc = lean_clean_check.main(
                 [
                     "--root",
@@ -155,40 +233,58 @@ class CleanVerifyFlowTests(unittest.TestCase):
                     str(out_dir),
                     "--timeout-minutes",
                     "120",
+                    "--jobs",
+                    "1",
                     "--github-step-summary",
                     str(summary),
                 ]
             )
-        return rc, calls, summary, audit_config
+        return rc, calls, summary, audit_configs, stderr_buf.getvalue()
 
-    def test_happy_path_runs_clean_build_both_kernels_and_axiom_audits(self) -> None:
+    def test_happy_path_runs_per_target_audit_export_and_all_three_kernels(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary, audit_config = self._run_with_fake_subproc(
+            rc, calls, summary, audit_configs, _ = self._run_with_fake_subproc(
                 root,
                 [
                     (0, "Build completed successfully.\n"),
-                    (0, ""),
-                    (0, b'{"meta":{}}\n'),
-                    (0, "checked 42 declarations\n"),
                     (0, "'Alpha.ok' depends on axioms: [propext, Classical.choice, Quot.sound]\n"),
-                    (0, "axiom-audit: verified 2 theorems across 2 modules (0 unexpected axioms)\n"),
+                    (0, "axiom-audit(Alpha): verified 1 theorems across 2 modules (1 project decls)\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 42 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 42 declarations (--verified)\n"),
+                    (0, "axiom-audit(Beta): verified 1 theorems across 2 modules (1 project decls)\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 18 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 18 declarations (--verified)\n"),
                 ],
             )
             self.assertEqual(rc, 0)
             self.assertFalse((root / "tools/lean/.lake/build").exists())
-            self.assertFalse((root / "out/exported.ndjson").exists())
+            self.assertEqual(list((root / "out").glob("*.ndjson")), [])
             self.assertEqual(calls[0], ["lake", "-R", "build", "Alpha", "Beta"])
-            self.assertEqual(calls[1], ["lake", "env", "leanchecker", "Alpha", "Beta.Proofs", "Beta.Types"])
-            self.assertEqual(calls[2], ["lake", "env", "leanexport", "Alpha", "Beta.Proofs", "Beta.Types"])
-            self.assertEqual(calls[3][:4], ["lake", "env", "lean4lean", "--import"])
-            self.assertEqual(calls[4], ["lake", "env", "lean", "Alpha/Axioms.lean"])
-            self.assertEqual(calls[5][:4], ["lake", "env", "lean", "--run"])
-            self.assertIsNotNone(audit_config)
-            self.assertEqual(audit_config["roots"], ["Alpha", "Beta.Proofs", "Beta.Types"])
-            self.assertIn("Shared.Lemmas", audit_config["project_modules"])
-            self.assertFalse(any("Mathlib" in mod for mod in audit_config["project_modules"]))
+            self.assertEqual(calls[1], ["lean", "Alpha/Axioms.lean"])
+            self.assertEqual(calls[2][:2], ["lean", "--run"])
+            self.assertEqual(calls[3], ["leanexport", "Alpha", "--", "Alpha.ok"])
+            self.assertEqual(calls[4][:2], ["leanchecker", "--from-export"])
+            self.assertEqual(calls[5][:3], ["con-leche", "--verified", "--jobs=1"])
+            self.assertEqual(calls[6][:3], ["con-ron", "--verified", "--jobs=1"])
+            self.assertEqual(calls[7][:2], ["lean", "--run"])
+            self.assertEqual(calls[8], ["leanexport", "Beta.Types", "Beta.Proofs", "--", "Beta.ok"])
+            self.assertEqual(calls[9][:2], ["leanchecker", "--from-export"])
+            self.assertEqual(calls[10][:3], ["con-leche", "--verified", "--jobs=1"])
+            self.assertEqual(calls[11][:3], ["con-ron", "--verified", "--jobs=1"])
+            checker_log = (root / "out/leanchecker.log").read_text(encoding="utf-8")
+            self.assertIn("leanchecker --from-export Alpha", checker_log)
+            self.assertIn("leanchecker --from-export Beta", checker_log)
+            self.assertIn("con-leche --verified Alpha", (root / "out/con_leche.log").read_text(encoding="utf-8"))
+            self.assertIn("con-ron --verified Beta", (root / "out/con_ron.log").read_text(encoding="utf-8"))
+            self.assertEqual([cfg["target"] for cfg in audit_configs], ["Alpha", "Beta"])
+            self.assertIn("Shared.Lemmas", audit_configs[0]["project_modules"])
+            self.assertFalse(any("Mathlib" in mod for mod in audit_configs[0]["project_modules"]))
             text = summary.read_text(encoding="utf-8")
             self.assertIn("PASSED", text)
             self.assertIn("Timeout budget**: 120 min", text)
@@ -197,65 +293,309 @@ class CleanVerifyFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary, _ = self._run_with_fake_subproc(root, [(0, "warning: declaration uses 'sorry'\n")])
+            rc, calls, summary, _, _ = self._run_with_fake_subproc(root, [(0, "warning: declaration uses 'sorry'\n")])
             self.assertEqual(rc, 1)
             self.assertEqual(len(calls), 1)
             self.assertIn("FAILED (build)", summary.read_text(encoding="utf-8"))
 
-    def test_fails_when_leanchecker_rejects_olean(self) -> None:
+    def test_fails_when_leanchecker_rejects_export_and_cleans_ndjson(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary, _ = self._run_with_fake_subproc(
-                root, [(0, "Build completed successfully.\n"), (1, "leanchecker found a problem in Alpha\n")]
+            rc, calls, summary, _, stderr_out = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (1, "Lean default kernel rejects the solution: bad proof\n"),
+                ],
             )
             self.assertEqual(rc, 1)
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 5)
+            self.assertEqual(list((root / "out").glob("*.ndjson")), [])
+            self.assertIn("leanchecker --from-export (Alpha)", stderr_out)
+            self.assertIn("exit code 1", stderr_out)
+            checker_log = (root / "out/leanchecker.log").read_text(encoding="utf-8")
+            self.assertIn("Lean default kernel rejects the solution", checker_log)
             self.assertIn("FAILED (leanchecker)", summary.read_text(encoding="utf-8"))
 
-    def test_fails_when_lean4lean_rejects_export_and_cleans_ndjson(self) -> None:
+    def test_fails_closed_with_sigsegv_exit_139_and_negative_signal_diagnostics(self) -> None:
+        for bad_rc, expected_text in ((139, "exit code 139 (SIGSEGV)"), (-signal.SIGSEGV, "signal 11 (SIGSEGV")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._make_repo(root)
+                rc, _, summary, _, stderr_out = self._run_with_fake_subproc(
+                    root,
+                    [
+                        (0, "Build completed successfully.\n"),
+                        (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                        (0, "axiom-audit(Alpha): ok\n"),
+                        (0, b'{"meta":{}}\n'),
+                        (bad_rc, "partial progress\n"),
+                    ],
+                )
+                self.assertEqual(rc, 139)
+                self.assertEqual(list((root / "out").glob("*.ndjson")), [])
+                self.assertIn(expected_text, stderr_out)
+                checker_log = (root / "out/leanchecker.log").read_text(encoding="utf-8")
+                self.assertIn("partial progress", checker_log)
+                self.assertIn(expected_text, checker_log)
+                self.assertIn("FAILED (leanchecker)", summary.read_text(encoding="utf-8"))
+
+    def test_streams_output_before_process_exits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log_path = root / "stream.log"
+            observed_mid_run: list[str] = []
+
+            class MidRunCheckStream:
+                def __init__(self) -> None:
+                    self._lines = iter(["line one\n", "line two\n"])
+
+                def __iter__(self):
+                    return self
+
+                def __next__(self) -> str:
+                    line = next(self._lines)
+                    if line == "line two\n":
+                        observed_mid_run.append(log_path.read_text(encoding="utf-8"))
+                    return line
+
+            class StreamingFakePopen:
+                def __init__(self, *args, **kwargs) -> None:
+                    self.stdout = MidRunCheckStream()
+
+                def wait(self) -> int:
+                    return 0
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args) -> None:
+                    return None
+
+            with mock.patch.object(subprocess, "Popen", side_effect=StreamingFakePopen):
+                rc, captured, _ = lean_clean_check_runner.run_logged(
+                    ["fake"], root, {}, lean_clean_check.LogSink(log_path, header="=== header ===\n")
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(captured, "line one\nline two\n")
+            self.assertEqual(observed_mid_run, ["=== header ===\nline one\n"])
+            self.assertEqual(log_path.read_text(encoding="utf-8"), "=== header ===\nline one\nline two\n")
+
+    def test_parallel_failure_cancels_pending_targets_without_cancelled_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = lean_clean_check.VerifyContext(root, {}, root, [], root / "audit.lean", threading.Lock())
+            targets = [{"name": f"T{i}"} for i in range(6)]
+            submitted: list[concurrent.futures.Future] = []
+
+            class NotifyingFuture(concurrent.futures.Future):
+                def cancel(self) -> bool:
+                    cancelled = super().cancel()
+                    if cancelled:
+                        self.set_running_or_notify_cancel()
+                    return cancelled
+
+            class ControlledExecutor:
+                def __init__(self, max_workers: int) -> None:
+                    self.max_workers = max_workers
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb) -> bool:
+                    return False
+
+                def submit(self, fn, *args, **kwargs):
+                    fut: concurrent.futures.Future = NotifyingFuture()
+                    index = args[0]
+                    submitted.append(fut)
+                    if index == 1:
+                        fut.set_result(
+                            (
+                                1,
+                                "con-leche",
+                                {
+                                    "axioms": 0.1,
+                                    "leanexport": 0.1,
+                                    "leanchecker": 0.1,
+                                    "con-leche": 0.1,
+                                    "con-ron": 0.1,
+                                    "lean4lean": 0.0,
+                                },
+                            )
+                        )
+                    return fut
+
+            with mock.patch.object(lean_clean_check_runner, "ThreadPoolExecutor", ControlledExecutor):
+                rc, stage, _ = lean_clean_check_runner.verify_all_targets(targets, ctx, 2)
+            self.assertEqual(rc, 1)
+            self.assertEqual(stage, "con-leche")
+            self.assertEqual(len(submitted), len(targets))
+            self.assertTrue(all(fut.cancelled() for fut in submitted[1:]))
+
+    def test_rejects_empty_targets_for_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = lean_clean_check.VerifyContext(root, {}, root, [], root / "audit.lean", threading.Lock())
+            with self.assertRaisesRegex(ValueError, "no registered Lean targets"):
+                lean_clean_check_runner.verify_all_targets([], ctx, 1)
+
+    def test_fails_when_leanexport_crashes_with_sigsegv_and_cleans_ndjson(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary, _ = self._run_with_fake_subproc(
+            rc, calls, summary, _, stderr_out = self._run_with_fake_subproc(
                 root,
-                [(0, "Build completed successfully.\n"), (0, ""), (0, b'{"meta":{}}\n'), (1, "kernel type error\n")],
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (139, b""),
+                ],
+            )
+            self.assertEqual(rc, 139)
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(list((root / "out").glob("*.ndjson")), [])
+            self.assertIn("leanexport", stderr_out)
+            self.assertIn("SIGSEGV", stderr_out)
+            self.assertIn("FAILED (leanexport)", summary.read_text(encoding="utf-8"))
+
+    def test_fails_when_independent_kernel_rejects_export_and_cleans_ndjson(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, _, stderr_out = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (1, "kernel type error\n"),
+                ],
             )
             self.assertEqual(rc, 1)
-            self.assertEqual(len(calls), 4)
-            self.assertFalse((root / "out/exported.ndjson").exists())
+            self.assertEqual(len(calls), 6)
+            self.assertEqual(list((root / "out").glob("*.ndjson")), [])
+            self.assertIn("con-leche", stderr_out)
+            self.assertIn("FAILED (con-leche)", summary.read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, _, stderr_out = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 42 declarations (--verified)\n"),
+                    (1, "con-ron: rejected\n"),
+                ],
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(len(calls), 7)
+            self.assertEqual(list((root / "out").glob("*.ndjson")), [])
+            self.assertIn("con-ron", stderr_out)
+            self.assertIn("FAILED (con-ron)", summary.read_text(encoding="utf-8"))
+
+    def test_falls_back_to_lean4lean_on_con_leche_fuel_exhaustion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, _, _ = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (3, "con-leche: internal error: fuel exhausted: whnfCore\n"),
+                    (0, "checked 42 declarations\n"),
+                    (0, "axiom-audit(Beta): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 18 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 18 declarations (--verified)\n"),
+                ],
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls[5][:3], ["con-leche", "--verified", "--jobs=1"])
+            self.assertEqual(calls[6][:2], ["lean4lean", "--import"])
+            self.assertIn("PASSED", summary.read_text(encoding="utf-8"))
+
+    def test_does_not_fall_back_on_non_fuel_errors_or_lean4lean_rejection(self) -> None:
+        for bad_rc, bad_msg in ((3, "con-leche: usage error\n"), (2, "con-leche: declined\n")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._make_repo(root)
+                rc, calls, summary, _, _ = self._run_with_fake_subproc(
+                    root,
+                    [
+                        (0, "Build completed successfully.\n"),
+                        (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                        (0, "axiom-audit(Alpha): ok\n"),
+                        (0, b'{"meta":{}}\n'),
+                        (0, "Lean default kernel accepts the solution\n"),
+                        (bad_rc, bad_msg),
+                    ],
+                )
+                self.assertEqual(rc, bad_rc)
+                self.assertEqual(len(calls), 6)
+                self.assertIn("FAILED (con-leche)", summary.read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, _, stderr_out = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (3, "con-leche: internal error: fuel exhausted: whnfCore\n"),
+                    (1, "lean4lean kernel rejection\n"),
+                ],
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(len(calls), 7)
+            self.assertIn("lean4lean", stderr_out)
             self.assertIn("FAILED (lean4lean)", summary.read_text(encoding="utf-8"))
 
     def test_fails_on_unexpected_axiom_in_axioms_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, _, summary, _ = self._run_with_fake_subproc(
+            rc, _, summary, _, _ = self._run_with_fake_subproc(
                 root,
                 [
                     (0, "Build completed successfully.\n"),
-                    (0, ""),
-                    (0, b'{"meta":{}}\n'),
-                    (0, "checked 42 declarations\n"),
                     (0, "'Alpha.bad' depends on axioms: [propext, CustomBogusAxiom]\n"),
                 ],
             )
             self.assertEqual(rc, 1)
             self.assertIn("FAILED (axioms)", summary.read_text(encoding="utf-8"))
 
-    def test_fails_on_global_axiom_audit_rejection(self) -> None:
+    def test_fails_on_per_target_axiom_audit_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, _, summary, _ = self._run_with_fake_subproc(
+            rc, _, summary, _, _ = self._run_with_fake_subproc(
                 root,
                 [
                     (0, "Build completed successfully.\n"),
-                    (0, ""),
-                    (0, b'{"meta":{}}\n'),
-                    (0, "checked 42 declarations\n"),
                     (0, "'Alpha.ok' depends on axioms: [propext]\n"),
-                    (1, "::error::Beta.Proofs.bad: unexpected axiom sorryAx\n"),
+                    (1, "::error::Alpha: bad: unexpected axiom sorryAx\n"),
                 ],
             )
             self.assertEqual(rc, 1)

@@ -4,10 +4,11 @@ name: Lean Clean Kernel Check
 # Weekly clean-cache Lean 4 rebuild and independent kernel checker verification (#1998).
 # Rebuilds every registered target in tools/lean/targets/*.json from a clean
 # tools/lean/.lake/build directory with all Actions/host caches disabled, then
-# re-checks all exported environments with both `leanchecker` (C++ kernel replay)
-# and `lean4lean` (independent Apache-2.0 Lean 4 kernel) plus a full-environment
-# axiom audit. Runs only on a weekly schedule and workflow_dispatch so PR CI
-# (`Lean Verify Gate`) caching and latency remain unchanged.
+# re-checks every target's exported environment with `leanchecker --from-export`
+# (C++ kernel replay) and Lean FRO's formally-verified independent Apache-2.0
+# kernels (`con-leche` and `con-ron` in `--verified` mode), plus a per-target
+# full-module axiom audit. Runs only on a weekly schedule and workflow_dispatch
+# so PR CI (`Lean Verify Gate`) caching and latency remain unchanged.
 on:
   schedule:
     # Weekly Sunday 19:17 UTC (Monday 04:17 JST), outside peak PR/merge-queue hours.
