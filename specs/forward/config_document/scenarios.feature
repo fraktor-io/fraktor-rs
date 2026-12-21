@@ -38,3 +38,21 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Given a NestingBudget with configured depth, byte, and token maxima
     When enter, leave, and consume transitions are applied
     Then depth, bytes, and tokens never exceed their maxima, enter then leave restores state, and exhausted transitions return Err
+
+  @SCN-CDOC-007 @EARS-CDOC-008 @status:forward-draft
+  Scenario: Scan JSON number shapes and reject leading zeros and bare dots
+    Given a byte slice at a token boundary
+    When NumberShape scans the leading bytes
+    Then valid JSON integers and decimals are accepted within input length and leading zeros or bare dots are rejected
+
+  @SCN-CDOC-008 @EARS-CDOC-009 @status:forward-draft
+  Scenario: Decode JSON escapes and combine UTF-16 surrogate pairs
+    Given a JSON escape sequence or UTF-16 code unit pair
+    When EscapeDecoding decodes the sequence
+    Then documented single-character escapes and valid surrogate pairs decode to Unicode scalar values and lone surrogates are rejected
+
+  @SCN-CDOC-009 @EARS-CDOC-010 @status:forward-draft
+  Scenario: Enforce HOCON keyword prefixes and unquoted string boundaries
+    Given a byte slice at a token boundary
+    When KeywordPrefix and UnquotedRule inspect the token
+    Then true/false/null split only at token start, digits and minus never start unquoted text, and // always ends unquoted scanning

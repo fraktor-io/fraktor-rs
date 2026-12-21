@@ -1854,6 +1854,9 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
+pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
+pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
@@ -4297,6 +4300,18 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
+pub fn fraktor_config_domain::literal::EscapeDecoding::decode(input: &[u8]) -> Self	config-literal-domain
+pub fn fraktor_config_domain::literal::EscapeDecoding::decode_code_unit(first: u16, second: Option<u16>) -> Self	config-literal-domain
+pub fn fraktor_config_domain::literal::EscapeDecoding::decode_simple(byte: u8) -> Option<u32>	config-literal-domain
+pub fn fraktor_config_domain::literal::KeywordPrefix::consumed_len(self) -> usize	stored-value
+pub fn fraktor_config_domain::literal::KeywordPrefix::detect(input: &[u8]) -> Self	config-literal-domain
+pub fn fraktor_config_domain::literal::NumberShape::consumed_len(self) -> usize	stored-value
+pub fn fraktor_config_domain::literal::NumberShape::is_number_start(byte: u8) -> bool	config-literal-domain
+pub fn fraktor_config_domain::literal::NumberShape::scan(input: &[u8]) -> Self	config-literal-domain
+pub fn fraktor_config_domain::literal::UnquotedRule::can_continue_code_point(code_point: u32) -> bool	config-path-domain
+pub fn fraktor_config_domain::literal::UnquotedRule::can_start(input: &[u8]) -> bool	config-literal-domain
+pub fn fraktor_config_domain::literal::UnquotedRule::scan(input: &[u8]) -> usize	config-literal-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
@@ -7246,6 +7261,19 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_config_domain::literal::EscapeDecoding::Decoded { code_point: u32, consumed: usize }	config-literal-domain
+pub fraktor_config_domain::literal::EscapeDecoding::Incomplete	config-literal-domain
+pub fraktor_config_domain::literal::EscapeDecoding::InvalidHex	config-literal-domain
+pub fraktor_config_domain::literal::EscapeDecoding::LoneSurrogate	config-literal-domain
+pub fraktor_config_domain::literal::EscapeDecoding::UnknownEscape	config-literal-domain
+pub fraktor_config_domain::literal::KeywordPrefix::False	config-literal-domain
+pub fraktor_config_domain::literal::KeywordPrefix::None	config-literal-domain
+pub fraktor_config_domain::literal::KeywordPrefix::Null	config-literal-domain
+pub fraktor_config_domain::literal::KeywordPrefix::True	config-literal-domain
+pub fraktor_config_domain::literal::NumberShape::Decimal(usize)	config-literal-domain
+pub fraktor_config_domain::literal::NumberShape::Integer(usize)	config-literal-domain
+pub fraktor_config_domain::literal::NumberShape::Invalid	config-literal-domain
+pub fraktor_config_domain::literal::NumberShape::NoNumber	config-literal-domain
 pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthUnderflow	config-path-domain
@@ -8444,6 +8472,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_edge_domain::session	edge-session-domain
 pub mod fraktor_edge_port::frame	edge-port-dto
@@ -9050,6 +9079,7 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain
 pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain

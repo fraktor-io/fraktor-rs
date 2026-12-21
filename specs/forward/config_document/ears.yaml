@@ -44,3 +44,21 @@ requirements:
     text: If entering a nesting level or consuming bytes or tokens would exceed a budget maximum, then the nesting budget shall return an error.
     status: forward-draft
     sources: []
+  - id: EARS-CDOC-008
+    parent: SRS-CDOC-001
+    pattern: event_driven
+    text: When scanning leading bytes as a JSON number, NumberShape shall accept RFC 8259 integers and decimals with consumed length at most input length and reject leading zeros and bare dots.
+    status: forward-draft
+    sources: [HOCON.md#unchanged-from-json@v1.4.9]
+  - id: EARS-CDOC-009
+    parent: SRS-CDOC-001
+    pattern: event_driven
+    text: When decoding a JSON string escape sequence, EscapeDecoding shall decode the eight documented escapes, combine UTF-16 surrogate pairs into supplementary scalar values, and reject lone surrogates.
+    status: forward-draft
+    sources: [HOCON.md#unchanged-from-json@v1.4.9]
+  - id: EARS-CDOC-010
+    parent: SRS-CDOC-005
+    pattern: unwanted
+    text: If a token begins with an ASCII digit, hyphen, keyword prefix (true, false, null), forbidden character, whitespace, or //, then UnquotedRule shall reject starting an unquoted string and stop scanning at any //.
+    status: forward-draft
+    sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#comments@v1.4.9]

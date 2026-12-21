@@ -459,6 +459,21 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "config-literal-domain": {
+    "lean": [
+      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
+      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_rejects_leading_zero",
+      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_rejects_bare_dot",
+      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_len_le_input",
+      "tools/lean/ConfigLiteral/Proofs.lean#escape_decodes_documented",
+      "tools/lean/ConfigLiteral/Proofs.lean#escape_surrogate_pair_combines",
+      "tools/lean/ConfigLiteral/Proofs.lean#escape_lone_surrogate_rejected",
+      "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
+      "tools/lean/ConfigLiteral/Proofs.lean#unquoted_never_starts_with_digit_or_minus",
+      "tools/lean/ConfigLiteral/Proofs.lean#double_slash_stops_unquoted"
+    ],
+    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, and unquoted string boundaries (#1005)."
+  },
   "config-path-domain": {
     "lean": [
       "tools/lean/ConfigPath/Proofs.lean#char_class_total",
