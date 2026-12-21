@@ -1858,6 +1858,7 @@ pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
+pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
 pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
 pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
@@ -4313,6 +4314,11 @@ pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(hi
 pub fn fraktor_config_domain::literal::EscapeDecoding::decode(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::decode_code_unit(first: u16, second: Option<u16>) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::decode_simple(byte: u8) -> Option<u32>	config-literal-domain
+pub fn fraktor_config_domain::literal::FieldSeparator::classify_item_separator(code_point: u32) -> Self	config-literal-domain
+pub fn fraktor_config_domain::literal::FieldSeparator::classify_key_value_separator(byte: u8) -> Self	config-literal-domain
+pub fn fraktor_config_domain::literal::FieldSeparator::is_item_separator(self) -> bool	config-literal-domain
+pub fn fraktor_config_domain::literal::FieldSeparator::is_key_value_separator(self) -> bool	config-literal-domain
+pub fn fraktor_config_domain::literal::FieldSeparator::separates_fields(saw_comma: bool, saw_newline: bool) -> bool	config-literal-domain
 pub fn fraktor_config_domain::literal::KeywordPrefix::consumed_len(self) -> usize	stored-value
 pub fn fraktor_config_domain::literal::KeywordPrefix::detect(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::NumberShape::consumed_len(self) -> usize	stored-value
@@ -4371,10 +4377,13 @@ pub fn fraktor_config_kernel::value::ConfigPath::len(&self) -> usize	stored-valu
 pub fn fraktor_config_kernel::value::ConfigPath::parent(&self) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::parse(text: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::prepend(&self, prefix: &Self) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigPath::quote_string(text: &str) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::render(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::segments(&self) -> &[String]	stored-value
 pub fn fraktor_config_kernel::value::ConfigPath::starts_with(&self, prefix: &Self) -> bool	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::origin(&self) -> &Origin	stored-value
+pub fn fraktor_config_kernel::value::ConfigValue::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigValue::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::render_json(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::type_name(&self) -> &'static str	stored-value
 pub fn fraktor_config_kernel::value::FiniteF64::get(self) -> f64	stored-value
@@ -7357,6 +7366,11 @@ pub fraktor_config_domain::literal::EscapeDecoding::Incomplete	config-literal-do
 pub fraktor_config_domain::literal::EscapeDecoding::InvalidHex	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::LoneSurrogate	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::UnknownEscape	config-literal-domain
+pub fraktor_config_domain::literal::FieldSeparator::Comma	config-literal-domain
+pub fraktor_config_domain::literal::FieldSeparator::ImpliedBrace	config-literal-domain
+pub fraktor_config_domain::literal::FieldSeparator::KeyValue	config-literal-domain
+pub fraktor_config_domain::literal::FieldSeparator::Newline	config-literal-domain
+pub fraktor_config_domain::literal::FieldSeparator::None	config-literal-domain
 pub fraktor_config_domain::literal::KeywordPrefix::False	config-literal-domain
 pub fraktor_config_domain::literal::KeywordPrefix::None	config-literal-domain
 pub fraktor_config_domain::literal::KeywordPrefix::Null	config-literal-domain

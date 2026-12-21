@@ -1,0 +1,5 @@
+﻿﻿// leading bom and comment
+a.b = 1 # trailing
+a { c = [1
+2,] }
+1.2.3 = true

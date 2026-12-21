@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! JSON tokenizer delegating lexical decisions to `fraktor-config-domain`.
+//! HOCON/JSON tokenizer delegating lexical decisions to `fraktor-config-domain`.
 
 use alloc::string::{String, ToString};
 
 use fraktor_config_domain::{
-  literal::{KeywordPrefix, NumberShape},
+  literal::{FieldSeparator, KeywordPrefix, NumberShape},
   text::{BudgetError, CharClass, NestingBudget},
 };
 
 use crate::{
   config_error::ConfigError,
-  value::{decode_json_escape, FiniteF64, Origin},
+  value::{decode_json_escape, ConfigPath, FiniteF64, Origin},
 };
 
 #[cfg(test)]
 #[path = "tokenizer_test.rs"]
 mod tests;
+
+pub(crate) type ItemSep = (bool, bool, Option<(u8, usize)>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TokenKind {
@@ -52,14 +54,85 @@ impl<'a> Tokenizer<'a> {
     self.origin.with_line(line)
   }
 
+  pub(crate) fn line(&self) -> usize {
+    self.line
+  }
+
   pub(crate) fn step_depth(&mut self, line: usize, enter: bool) -> Result<(), ConfigError> {
     let next = if enter { self.budget.enter() } else { self.budget.leave() };
     self.budget = next.map_err(|e| self.budget_err(line, e))?;
     Ok(())
   }
 
+  pub(crate) fn peek_byte_after_ws(&mut self) -> Result<Option<(u8, usize)>, ConfigError> {
+    self.skip_ws_and_comments(true)?;
+    Ok(self.input.as_bytes().get(self.pos).copied().map(|b| (b, self.line)))
+  }
+
+  pub(crate) fn consume_punct(&mut self, expected: u8) -> Result<usize, ConfigError> {
+    let line = self.line;
+    self.consume_budget(1, 1, line)?;
+    debug_assert_eq!(self.input.as_bytes().get(self.pos).copied(), Some(expected));
+    self.pos += 1;
+    Ok(line)
+  }
+
+  pub(crate) fn consume_item_separator(&mut self) -> Result<ItemSep, ConfigError> {
+    let (mut saw_comma, mut saw_newline) = (false, false);
+    loop {
+      if self.skip_ws_and_comments(true)? {
+        saw_newline = true;
+      }
+      match self.input.as_bytes().get(self.pos).copied() {
+        | Some(b) if FieldSeparator::classify_item_separator(b as u32) == FieldSeparator::Comma => {
+          if saw_comma {
+            return Err(self.err(self.line, "duplicate comma in container"));
+          }
+          self.consume_budget(1, 1, self.line)?;
+          self.pos += 1;
+          saw_comma = true;
+        },
+        | other => return Ok((saw_comma, saw_newline, other.map(|b| (b, self.line)))),
+      }
+    }
+  }
+
+  pub(crate) fn scan_key_path(&mut self) -> Result<(ConfigPath, usize), ConfigError> {
+    let key_line = self.line;
+    self.consume_budget(0, 1, key_line)?;
+    let (start, bytes) = (self.pos, self.input.as_bytes());
+    let mut mode: u8 = 0;
+    while self.pos < bytes.len() {
+      let b = bytes[self.pos];
+      if matches!(mode, 0 | 4 | 8) {
+        if is_key_stop(bytes, self.pos) {
+          break;
+        }
+        if b != b'"' && b < 0x80 && CharClass::classify(b as u32).is_forbidden_in_unquoted() {
+          return Err(self.err(self.line, "forbidden character in object key"));
+        }
+      } else if matches!(mode, 1..=3) && b < 0x20 {
+        return Err(self.err(self.line, "unescaped control character in quoted key"));
+      }
+      let len = if b < 0x80 { 1 } else { self.input[self.pos..].chars().next().map_or(1, char::len_utf8) };
+      self.consume_budget(len as u64, 0, self.line)?;
+      if b == b'\n' {
+        self.line += 1;
+      }
+      mode = step_key_quote_mode(mode, b);
+      self.pos += len;
+    }
+    if !matches!(mode, 0 | 4 | 8) {
+      return Err(self.err(key_line, "unclosed quoted key"));
+    }
+    ConfigPath::parse(&self.input[start..self.pos]).map(|path| (path, key_line)).map_err(|e| match e {
+      | ConfigError::BadPath { reason, .. } => self.err(key_line, &reason),
+      | other => other,
+    })
+  }
+
   pub(crate) fn next_token(&mut self) -> Result<Token, ConfigError> {
-    self.skip_ws()?;
+    self.skip_ws_and_comments(true)?;
     if self.pos >= self.input.len() {
       return Ok(Token { kind: TokenKind::Eof, line: self.line });
     }
@@ -67,7 +140,7 @@ impl<'a> Tokenizer<'a> {
     self.consume_budget(0, 1, line)?;
     let b = self.input.as_bytes()[self.pos];
     let kind = match b {
-      | b'{' | b'}' | b'[' | b']' | b':' | b',' => {
+      | b'{' | b'}' | b'[' | b']' | b':' | b'=' | b',' => {
         self.consume_budget(1, 0, line)?;
         self.pos += 1;
         TokenKind::Punct(b)
@@ -89,13 +162,43 @@ impl<'a> Tokenizer<'a> {
     Ok(())
   }
 
-  fn skip_ws(&mut self) -> Result<(), ConfigError> {
-    let bytes = self.input.as_bytes();
-    while self.pos < bytes.len() && matches!(bytes[self.pos], b' ' | b'\t' | b'\r' | b'\n') {
-      self.consume_budget(1, 0, self.line)?;
-      if CharClass::classify(bytes[self.pos] as u32).is_newline() {
-        self.line += 1;
+  fn skip_ws_and_comments(&mut self, skip_newlines: bool) -> Result<bool, ConfigError> {
+    let (bytes, mut saw_newline) = (self.input.as_bytes(), false);
+    while self.pos < bytes.len() {
+      let b = bytes[self.pos];
+      if b == b'#' || (b == b'/' && bytes.get(self.pos + 1) == Some(&b'/')) {
+        self.skip_line_comment()?;
+        continue;
       }
+      if FieldSeparator::classify_item_separator(b as u32) == FieldSeparator::Newline {
+        if !skip_newlines {
+          break;
+        }
+        self.consume_budget(1, 0, self.line)?;
+        self.line += 1;
+        self.pos += 1;
+        saw_newline = true;
+        continue;
+      }
+      let (cp, len) = if b < 0x80 {
+        (b as u32, 1)
+      } else {
+        let ch = self.input[self.pos..].chars().next().unwrap_or('\0');
+        (ch as u32, ch.len_utf8())
+      };
+      if !matches!(CharClass::classify(cp), CharClass::Whitespace) {
+        break;
+      }
+      self.consume_budget(len as u64, 0, self.line)?;
+      self.pos += len;
+    }
+    Ok(saw_newline)
+  }
+
+  fn skip_line_comment(&mut self) -> Result<(), ConfigError> {
+    let bytes = self.input.as_bytes();
+    while self.pos < bytes.len() && bytes[self.pos] != b'\n' {
+      self.consume_budget(1, 0, self.line)?;
       self.pos += 1;
     }
     Ok(())
@@ -135,17 +238,16 @@ impl<'a> Tokenizer<'a> {
   }
 
   fn scan_number(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
-    let rest = &self.input.as_bytes()[self.pos..];
-    let remaining = self.remaining_bytes();
-    let window = rest.len().min(remaining.saturating_add(1));
+    let (rest_str, remaining) = (&self.input[self.pos..], self.remaining_bytes());
     let mut delim_pos = 0;
-    while delim_pos < window && !is_delim(Some(rest[delim_pos])) {
-      delim_pos += 1;
+    while delim_pos < rest_str.len() && !is_value_delim(&rest_str[delim_pos..]) {
+      let ch = rest_str[delim_pos..].chars().next().unwrap_or('\0');
+      delim_pos += ch.len_utf8();
+      if delim_pos > remaining {
+        return Err(self.budget_err(line, BudgetError::BytesExceeded));
+      }
     }
-    if delim_pos > remaining {
-      return Err(self.budget_err(line, BudgetError::BytesExceeded));
-    }
-    let (len, is_int) = match NumberShape::scan(&rest[..delim_pos]) {
+    let (len, is_int) = match NumberShape::scan(&rest_str.as_bytes()[..delim_pos]) {
       | NumberShape::Integer(n) => (n, true),
       | NumberShape::Decimal(n) => (n, false),
       | _ => return Err(self.err(line, "invalid JSON number")),
@@ -169,16 +271,24 @@ impl<'a> Tokenizer<'a> {
     if self.remaining_bytes() == 0 {
       return Err(self.budget_err(line, BudgetError::BytesExceeded));
     }
-    let rest = &self.input.as_bytes()[self.pos..];
-    let (kw, kind) = match KeywordPrefix::detect(rest) {
+    let rest_str = &self.input[self.pos..];
+    let (kw, kind) = match KeywordPrefix::detect(rest_str.as_bytes()) {
       | KeywordPrefix::True => (KeywordPrefix::True, TokenKind::Bool(true)),
       | KeywordPrefix::False => (KeywordPrefix::False, TokenKind::Bool(false)),
       | KeywordPrefix::Null => (KeywordPrefix::Null, TokenKind::Null),
-      | KeywordPrefix::None => return Err(self.err(line, "unexpected token in JSON document")),
+      | KeywordPrefix::None => {
+        let ch = rest_str.chars().next().unwrap_or('\0');
+        let msg = if CharClass::classify(ch as u32).is_forbidden_in_unquoted() {
+          "unexpected reserved character in HOCON document"
+        } else {
+          "unexpected token in HOCON document"
+        };
+        return Err(self.err(line, msg));
+      },
     };
     let len = kw.consumed_len();
-    if !is_delim(rest.get(len).copied()) {
-      return Err(self.err(line, "unexpected token in JSON document"));
+    if !is_value_delim(&rest_str[len..]) {
+      return Err(self.err(line, "unexpected token in HOCON document"));
     }
     self.consume_budget(len as u64, 0, line)?;
     self.pos += len;
@@ -200,6 +310,43 @@ impl<'a> Tokenizer<'a> {
   }
 }
 
-fn is_delim(next: Option<u8>) -> bool {
-  matches!(next, None | Some(b' ' | b'\t' | b'\r' | b'\n' | b',' | b']' | b'}'))
+fn is_key_stop(bytes: &[u8], pos: usize) -> bool {
+  let b = bytes[pos];
+  matches!(b, b':' | b'=' | b'{' | b'\n' | b'#') || (b == b'/' && bytes.get(pos + 1) == Some(&b'/'))
+}
+
+fn step_key_quote_mode(mode: u8, b: u8) -> u8 {
+  match (b == b'"', mode) {
+    | (true, 0) => 1,
+    | (true, 1) => 4,
+    | (true, 2) => 0,
+    | (true, 3) => 2,
+    | (true, 4) => 5,
+    | (true, 5) => 6,
+    | (true, 6) => 7,
+    | (true, 7 | 8) => 8,
+    | (false, 1 | 2) => {
+      if b == b'\\' {
+        3
+      } else {
+        2
+      }
+    },
+    | (false, 3) => 2,
+    | (false, 5..=7) => 5,
+    | _ => 0,
+  }
+}
+
+fn is_value_delim(rest: &str) -> bool {
+  let bytes = rest.as_bytes();
+  if bytes.is_empty() {
+    return true;
+  }
+  let b = bytes[0];
+  if matches!(b, b',' | b']' | b'}' | b'#') || (b == b'/' && bytes.get(1) == Some(&b'/')) {
+    return true;
+  }
+  let cp = if b < 0x80 { b as u32 } else { rest.chars().next().unwrap_or('\0') as u32 };
+  CharClass::classify(cp).is_hocon_whitespace()
 }

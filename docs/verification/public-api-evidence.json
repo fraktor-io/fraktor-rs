@@ -467,16 +467,21 @@
       "tools/lean/ConfigPath/Proofs.lean#nesting_depth_le_max",
       "tools/lean/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
       "tools/lean/ConfigLiteral/Proofs.lean#escape_decodes_documented",
-      "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact"
+      "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
+      "tools/lean/ConfigLiteral/Proofs.lean#newline_separates_fields",
+      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator"
     ],
     "pbt": [
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#valid_json_and_render_round_trip_property",
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#invalid_json_reports_accurate_line_numbers",
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#config_path_operations_and_round_trip_property",
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#round_trip_numbers_through_string_and_integer_range_checks",
-      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#public_api_empty_has_path_null_and_typed_queries"
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#public_api_empty_has_path_null_and_typed_queries",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_invalid_conf_and_error_line_numbers",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_utf8_bom_handling_and_public_api_path_helpers",
+      "crates/fraktor-config-kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON-compatible parsing, NestingBudget bounds, owned ConfigPath, and typed path reads reusing ConfigPath and ConfigLiteral (#1006)."
+    "scope": "JSON and HOCON core parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM), NestingBudget bounds, owned ConfigPath, and typed path reads reusing ConfigPath and ConfigLiteral (#1006, #1007)."
   },
   "config-literal-domain": {
     "lean": [
@@ -489,9 +494,11 @@
       "tools/lean/ConfigLiteral/Proofs.lean#escape_lone_surrogate_rejected",
       "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
       "tools/lean/ConfigLiteral/Proofs.lean#unquoted_never_starts_with_digit_or_minus",
-      "tools/lean/ConfigLiteral/Proofs.lean#double_slash_stops_unquoted"
+      "tools/lean/ConfigLiteral/Proofs.lean#double_slash_stops_unquoted",
+      "tools/lean/ConfigLiteral/Proofs.lean#newline_separates_fields",
+      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator"
     ],
-    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, and unquoted string boundaries (#1005)."
+    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, and field/key-value separators (#1005, #1007)."
   },
   "config-path-domain": {
     "lean": [

@@ -9,9 +9,13 @@ use alloc::{
 };
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-use fraktor_config_domain::literal::EscapeDecoding;
+use fraktor_config_domain::{literal::EscapeDecoding, text::NestingBudget};
 
-use crate::value::{ConfigObject, FiniteF64, Origin};
+use crate::{
+  config_error::ConfigError,
+  parse::parse_hocon_value,
+  value::{ConfigObject, FiniteF64, Origin},
+};
 
 /// Configuration value carrying its source [`Origin`] (HOCON analogue: `ConfigValue`).
 #[derive(Debug, Clone)]
@@ -33,6 +37,16 @@ pub enum ConfigValue {
 }
 
 impl ConfigValue {
+  /// Parses a HOCON or JSON root value (`{...}`, `[...]`, or omitted-braces object).
+  pub fn parse_str(input: &str) -> Result<Self, ConfigError> {
+    Self::parse_str_with_budget(input, NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000))
+  }
+
+  /// Parses a HOCON or JSON root value under an explicit [`NestingBudget`].
+  pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
+    parse_hocon_value(input, "string", budget)
+  }
+
   /// Returns the source [`Origin`] attached to this value.
   pub fn origin(&self) -> &Origin {
     match self {

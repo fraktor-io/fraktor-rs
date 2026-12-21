@@ -87,11 +87,24 @@ name = "fraktor-actor-port"
 version = "0.2.0"
 
 [[package]]
+name = "fraktor-config-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fraktor-config-kernel"
+version = "0.0.0"
+dependencies = [
+ "fraktor-config-domain",
+]
+
+[[package]]
 name = "fraktor-fuzz"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
+ "fraktor-config-domain",
+ "fraktor-config-kernel",
  "fraktor-remote-kernel",
  "fraktor-remote-kernel-domain",
  "fraktor-stream-adaptor-deflate",

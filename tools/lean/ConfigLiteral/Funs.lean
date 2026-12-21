@@ -107,6 +107,131 @@ def literal.escape_decoding.EscapeDecoding.decode_code_unit
       let i ← lift (UScalar.cast .U32 first)
       ok (literal.escape_decoding.EscapeDecoding.Decoded i 6#usize)
 
+/-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::is_newline]:
+    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 41:2-43:3
+    Visibility: public -/
+def text.char_class.CharClass.is_newline
+  (self : text.char_class.CharClass) : Result Bool := do
+  match self with
+  | text.char_class.CharClass.Whitespace => ok false
+  | text.char_class.CharClass.Newline => ok true
+  | text.char_class.CharClass.ForbiddenInUnquoted => ok false
+  | text.char_class.CharClass.Ordinary => ok false
+
+/-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::classify]:
+    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 23:2-33:3
+    Visibility: public -/
+def text.char_class.CharClass.classify
+  (code_point : Std.U32) : Result text.char_class.CharClass := do
+  match code_point with
+  | 10#uscalar => ok text.char_class.CharClass.Newline
+  | 9#uscalar => ok text.char_class.CharClass.Whitespace
+  | 11#uscalar => ok text.char_class.CharClass.Whitespace
+  | 12#uscalar => ok text.char_class.CharClass.Whitespace
+  | 13#uscalar => ok text.char_class.CharClass.Whitespace
+  | 28#uscalar => ok text.char_class.CharClass.Whitespace
+  | 29#uscalar => ok text.char_class.CharClass.Whitespace
+  | 30#uscalar => ok text.char_class.CharClass.Whitespace
+  | 31#uscalar => ok text.char_class.CharClass.Whitespace
+  | 32#uscalar => ok text.char_class.CharClass.Whitespace
+  | 160#uscalar => ok text.char_class.CharClass.Whitespace
+  | 5760#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8192#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8193#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8194#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8195#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8196#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8197#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8198#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8199#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8200#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8201#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8202#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8232#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8233#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8239#uscalar => ok text.char_class.CharClass.Whitespace
+  | 8287#uscalar => ok text.char_class.CharClass.Whitespace
+  | 12288#uscalar => ok text.char_class.CharClass.Whitespace
+  | 65279#uscalar => ok text.char_class.CharClass.Whitespace
+  | 33#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 34#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 35#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 36#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 38#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 42#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 43#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 44#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 58#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 61#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 63#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 64#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 91#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 92#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 93#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 94#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 96#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 123#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | 125#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
+  | _ => ok text.char_class.CharClass.Ordinary
+
+/-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::classify_item_separator]:
+    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 27:2-35:3
+    Visibility: public -/
+def literal.field_separator.FieldSeparator.classify_item_separator
+  (code_point : Std.U32) : Result literal.field_separator.FieldSeparator := do
+  if code_point = 44#u32
+  then ok literal.field_separator.FieldSeparator.Comma
+  else
+    let cc ← text.char_class.CharClass.classify code_point
+    let b ← text.char_class.CharClass.is_newline cc
+    if b
+    then ok literal.field_separator.FieldSeparator.Newline
+    else ok literal.field_separator.FieldSeparator.None
+
+/-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::separates_fields]:
+    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 38:2-40:3
+    Visibility: public -/
+def literal.field_separator.FieldSeparator.separates_fields
+  (saw_comma : Bool) (saw_newline : Bool) : Result Bool := do
+  if saw_comma
+  then ok true
+  else ok saw_newline
+
+/-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::classify_key_value_separator]:
+    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 46:2-52:3
+    Visibility: public -/
+def literal.field_separator.FieldSeparator.classify_key_value_separator
+  (byte : Std.U8) : Result literal.field_separator.FieldSeparator := do
+  match byte with
+  | 58#uscalar => ok literal.field_separator.FieldSeparator.KeyValue
+  | 61#uscalar => ok literal.field_separator.FieldSeparator.KeyValue
+  | 123#uscalar => ok literal.field_separator.FieldSeparator.ImpliedBrace
+  | _ => ok literal.field_separator.FieldSeparator.None
+
+/-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::is_item_separator]:
+    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 55:2-57:3
+    Visibility: public -/
+def literal.field_separator.FieldSeparator.is_item_separator
+  (self : literal.field_separator.FieldSeparator) : Result Bool := do
+  match self with
+  | literal.field_separator.FieldSeparator.Comma => ok true
+  | literal.field_separator.FieldSeparator.Newline => ok true
+  | literal.field_separator.FieldSeparator.KeyValue => ok false
+  | literal.field_separator.FieldSeparator.ImpliedBrace => ok false
+  | literal.field_separator.FieldSeparator.None => ok false
+
+/-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::is_key_value_separator]:
+    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 60:2-62:3
+    Visibility: public -/
+def literal.field_separator.FieldSeparator.is_key_value_separator
+  (self : literal.field_separator.FieldSeparator) : Result Bool := do
+  match self with
+  | literal.field_separator.FieldSeparator.Comma => ok false
+  | literal.field_separator.FieldSeparator.Newline => ok false
+  | literal.field_separator.FieldSeparator.KeyValue => ok true
+  | literal.field_separator.FieldSeparator.ImpliedBrace => ok true
+  | literal.field_separator.FieldSeparator.None => ok false
+
 /-- [fraktor_config_domain::literal::keyword_prefix::{fraktor_config_domain::literal::keyword_prefix::KeywordPrefix}::matches_tail3]:
     Source: 'crates/fraktor-config-domain/src/literal/keyword_prefix.rs', lines 19:2-24:3 -/
 def literal.keyword_prefix.KeywordPrefix.matches_tail3
@@ -476,62 +601,6 @@ def text.char_class.CharClass.can_appear_in_unquoted
   | text.char_class.CharClass.Newline => ok false
   | text.char_class.CharClass.ForbiddenInUnquoted => ok false
   | text.char_class.CharClass.Ordinary => ok true
-
-/-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::classify]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 23:2-33:3
-    Visibility: public -/
-def text.char_class.CharClass.classify
-  (code_point : Std.U32) : Result text.char_class.CharClass := do
-  match code_point with
-  | 10#uscalar => ok text.char_class.CharClass.Newline
-  | 9#uscalar => ok text.char_class.CharClass.Whitespace
-  | 11#uscalar => ok text.char_class.CharClass.Whitespace
-  | 12#uscalar => ok text.char_class.CharClass.Whitespace
-  | 13#uscalar => ok text.char_class.CharClass.Whitespace
-  | 28#uscalar => ok text.char_class.CharClass.Whitespace
-  | 29#uscalar => ok text.char_class.CharClass.Whitespace
-  | 30#uscalar => ok text.char_class.CharClass.Whitespace
-  | 31#uscalar => ok text.char_class.CharClass.Whitespace
-  | 32#uscalar => ok text.char_class.CharClass.Whitespace
-  | 160#uscalar => ok text.char_class.CharClass.Whitespace
-  | 5760#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8192#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8193#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8194#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8195#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8196#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8197#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8198#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8199#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8200#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8201#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8202#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8232#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8233#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8239#uscalar => ok text.char_class.CharClass.Whitespace
-  | 8287#uscalar => ok text.char_class.CharClass.Whitespace
-  | 12288#uscalar => ok text.char_class.CharClass.Whitespace
-  | 65279#uscalar => ok text.char_class.CharClass.Whitespace
-  | 33#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 34#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 35#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 36#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 38#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 42#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 43#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 44#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 58#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 61#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 63#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 64#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 91#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 92#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 93#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 94#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 96#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 123#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | 125#uscalar => ok text.char_class.CharClass.ForbiddenInUnquoted
-  | _ => ok text.char_class.CharClass.Ordinary
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_stop_at]:
     Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 60:2-68:3 -/

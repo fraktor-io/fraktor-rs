@@ -74,3 +74,39 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Given empty and populated JSON configurations with scalars, nulls, lists, and nested objects
     When ConfigValue equality and Config path getters are evaluated
     Then equality ignores Origin with exact int/double comparison, range violations return BadValue, and missing/null/wrong-type rules match CFG-03
+
+  @SCN-CDOC-013 @EARS-CDOC-016 @status:forward-draft
+  Scenario: Skip hash and double-slash comments and reject unquoted reserved characters
+    Given HOCON inputs containing # and // comments in all whitespace contexts and unquoted reserved characters
+    When the tokenizer scans tokens under NestingBudget
+    Then comments are skipped without crossing newlines, quoted comment markers survive, and reserved characters return Parse with the error line
+
+  @SCN-CDOC-014 @EARS-CDOC-017 @status:forward-draft
+  Scenario: Parse omitted root braces, key-value separators, implied braces, and optional commas
+    Given HOCON documents with omitted root braces, root arrays, :, =, implied { separators, trailing commas, and newline separators
+    When FieldSeparator classifies separators and the parser parses the documents
+    Then valid documents parse cleanly and missing separators, duplicate commas, or stray closing braces fail with Parse errors
+
+  @SCN-CDOC-015 @EARS-CDOC-018 @status:forward-draft
+  Scenario: Override or recursively merge duplicate object keys
+    Given HOCON documents with duplicate scalar, list, null, and nested object keys
+    When the parser inserts duplicate keys into objects
+    Then object pairs merge recursively and non-object values override and reset prior objects
+
+  @SCN-CDOC-016 @EARS-CDOC-019 @status:forward-draft
+  Scenario: Expand path-expression keys with slashes, numeric segments, and quoting helpers
+    Given HOCON documents with dotted, slash, numeric, quoted, and unusual-whitespace path keys
+    When the parser expands path keys and ConfigPath splits, joins, and quotes strings
+    Then nested objects expand under NestingBudget and path helpers round-trip identically
+
+  @SCN-CDOC-017 @EARS-CDOC-020 @status:forward-draft
+  Scenario: Accept UTF-8 BOM and record accurate value and error line numbers
+    Given HOCON inputs with UTF-8 BOM at start, in whitespace, and inside strings, plus multi-line separator values and errors
+    When Config::parse_str and ConfigValue::parse_str parse the inputs
+    Then BOM whitespace is skipped, string BOM is preserved, and value and error origins carry exact 1-based line numbers
+
+  @SCN-CDOC-018 @EARS-CDOC-021 @status:forward-draft
+  Scenario: Fuzz the HOCON parser and replay minimized regressions on stable Rust
+    Given arbitrary byte sequences and committed files under tests/fuzz_regressions/
+    When config_parse and fuzz_regressions_test parse each input under NestingBudget
+    Then every parse finishes in Ok or ConfigError::Parse without panicking

@@ -45,6 +45,10 @@ impl ConfigObject {
     self.entries.is_empty()
   }
 
+  pub(crate) fn into_parts(self) -> (BTreeMap<String, ConfigValue>, Origin) {
+    (self.entries, self.origin)
+  }
+
   pub(crate) fn write_json(&self, out: &mut String) {
     out.push('{');
     for (idx, (key, value)) in self.entries.iter().enumerate() {
