@@ -612,7 +612,7 @@ impl Driver for Cli {
   }
 }
 
-#[quint_run(spec = "../specs/ci_success.qnt", max_samples = 1, max_steps = 54)]
+#[quint_run(spec = "../specs/ci_success.qnt", step = "mbtStep", max_samples = 1, max_steps = 54)]
 fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
   Cli::default()
 }
@@ -696,7 +696,7 @@ fn diverges_in(kind: Kind, phase: usize, action: &'static str, mutant: Mutant, e
       spec:        kind.spec().into(),
       main:        None,
       init:        None,
-      step:        None,
+      step:        matches!(kind, Kind::Counting).then(|| "mbtStep".into()),
       max_samples: Some(1),
       max_steps:   Some(phase),
       seed:        "0x1269".into(),

@@ -6,41 +6,57 @@ module workflow_routing {
   // One run of one job. A field the event does not carry keeps the value of `base`.
   type Run = { event: str, draft: str, origin: str, phase: str, dispatch: str, os: str, hourly: str, job: str }
 
-  pure val base: Run = { event: "", draft: "ready", origin: "same-repository", phase: "after-ready",
-    dispatch: "ubuntu-latest", os: "linux", hourly: "none", job: "" }
-  // Fourteen event payloads: every pull request payload, then the other events, and the trusted
-  // hourly dispatch that GitHub Actions starts on main (#1349).
-  pure val events: List[Run] = [
-    base.with("event", "pull_request").with("draft", "draft").with("origin", "same-repository").with("phase", "before-ready"),
-    base.with("event", "pull_request").with("draft", "draft").with("origin", "same-repository").with("phase", "after-ready"),
-    base.with("event", "pull_request").with("draft", "draft").with("origin", "fork").with("phase", "before-ready"),
-    base.with("event", "pull_request").with("draft", "draft").with("origin", "fork").with("phase", "after-ready"),
-    base.with("event", "pull_request").with("draft", "ready").with("origin", "same-repository").with("phase", "before-ready"),
-    base.with("event", "pull_request").with("draft", "ready").with("origin", "same-repository").with("phase", "after-ready"),
-    base.with("event", "pull_request").with("draft", "ready").with("origin", "fork").with("phase", "before-ready"),
-    base.with("event", "pull_request").with("draft", "ready").with("origin", "fork").with("phase", "after-ready"),
-    base.with("event", "merge_group"),
-    base.with("event", "push"),
-    base.with("event", "schedule"),
-    base.with("event", "workflow_dispatch"),
-    base.with("event", "workflow_dispatch").with("dispatch", "fraktor"),
-    base.with("event", "workflow_dispatch").with("hourly", "trusted"),
-  ]
-  // Nine job rows: only host-link has matrix rows, and its macOS row follows its Linux row.
-  pure val rows: List[{ job: str, os: str }] = [
-    { job: "entry", os: "linux" },
-    { job: "gate", os: "linux" },
-    { job: "fast-gates", os: "linux" },
-    { job: "heavy", os: "linux" },
-    { job: "quint", os: "linux" },
-    { job: "host-link", os: "linux" },
-    { job: "host-link", os: "macos" },
-    { job: "quint-full", os: "linux" },
-    { job: "lean-proofs", os: "linux" },
-  ]
   pure val caseCount = 126
-  // Case i pairs event i / 9 with row i % 9, so Apalache needs no list built by folds.
-  pure def caseAt(i: int): Run = events[i / 9].with("job", rows[i % 9].job).with("os", rows[i % 9].os)
+
+  pure def jobAt(j: int): str =
+    if (j == 0) "entry"
+    else if (j == 1) "gate"
+    else if (j == 2) "fast-gates"
+    else if (j == 3) "heavy"
+    else if (j == 4) "quint"
+    else if (j == 5 or j == 6) "host-link"
+    else if (j == 7) "quint-full"
+    else "lean-proofs"
+
+  pure def osAt(j: int): str = if (j == 6) "macos" else "linux"
+
+  // Fourteen event payloads paired with nine job rows directly (no List indexing, division, modulo, or .with chains).
+  pure def caseFor(e: int, j: int): Run = {
+    event: if (e < 8) "pull_request"
+      else if (e == 8) "merge_group"
+      else if (e == 9) "push"
+      else if (e == 10) "schedule"
+      else "workflow_dispatch",
+    draft: if (e < 4) "draft" else "ready",
+    origin: if (e == 2 or e == 3 or e == 6 or e == 7) "fork" else "same-repository",
+    phase: if (e == 0 or e == 2 or e == 4 or e == 6) "before-ready" else "after-ready",
+    dispatch: if (e == 12) "fraktor" else "ubuntu-latest",
+    os: osAt(j),
+    hourly: if (e == 13) "trusted" else "none",
+    job: jobAt(j),
+  }
+
+  // Linear lookup for event index e = i / 9 (0 <= i < 126) to avoid symbolic division/modulo in Apalache.
+  pure def eventIndex(i: int): int =
+    if (i < 9) 0
+    else if (i < 18) 1
+    else if (i < 27) 2
+    else if (i < 36) 3
+    else if (i < 45) 4
+    else if (i < 54) 5
+    else if (i < 63) 6
+    else if (i < 72) 7
+    else if (i < 81) 8
+    else if (i < 90) 9
+    else if (i < 99) 10
+    else if (i < 108) 11
+    else if (i < 117) 12
+    else 13
+
+  pure def caseAt(i: int): Run = {
+    val e = eventIndex(i)
+    caseFor(e, i - 9 * e)
+  }
 
   pure def ready(r: Run): bool =
     r.event == "pull_request" and r.draft == "ready" and r.origin == "same-repository"
@@ -76,37 +92,57 @@ module workflow_routing {
     else
       if (r.event != "pull_request" or ready(r)) "fraktor-lean" else "ubuntu-24.04"
 
-  pure val pools = Set("fraktor-pr", "fraktor-mq", "fraktor", "fraktor-lean")
-  pure val runners = pools.union(Set("ubuntu-latest", "ubuntu-24.04", "matrix.os"))
-  pure val light = Set("entry", "gate")
-  pure val heavyRequiredPath = Set("fast-gates", "heavy", "lean-proofs")
+  pure def isPool(v: str): bool =
+    v == "fraktor-pr" or v == "fraktor-mq" or v == "fraktor" or v == "fraktor-lean"
+  pure def isRunner(v: str): bool =
+    isPool(v) or v == "ubuntu-latest" or v == "ubuntu-24.04" or v == "matrix.os"
+  pure def isLight(j: str): bool = j == "entry" or j == "gate"
+  pure def isHeavyRequiredPath(j: str): bool = j == "fast-gates" or j == "heavy" or j == "lean-proofs"
 
   // The properties, stated without the decision order of `route`.
-  pure def sound(r: Run, runner: str): bool = and {
-    runners.contains(runner),
-    (r.event == "pull_request" and r.origin == "fork") implies not(pools.contains(runner)),
-    (r.event == "pull_request" and r.draft == "draft") implies not(pools.contains(runner)),
-    (ready(r) and heavyRequiredPath.contains(r.job)) implies pools.contains(runner),
-    light.contains(r.job) implies runner == "ubuntu-latest",
-    route(r.with("phase", "before-ready")) == route(r.with("phase", "after-ready")),
-    // Only the trusted hourly dispatch sends a manual run to the PR pool, whatever the job.
-    (r.event == "workflow_dispatch" and r.hourly != "trusted") implies runner != "fraktor-pr",
+  pure def sound(r: Run, runner: str): bool = {
+    val otherPhase = if (r.phase == "before-ready") "after-ready" else "before-ready"
+    and {
+      isRunner(runner),
+      (r.event == "pull_request" and r.origin == "fork") implies not(isPool(runner)),
+      (r.event == "pull_request" and r.draft == "draft") implies not(isPool(runner)),
+      (ready(r) and isHeavyRequiredPath(r.job)) implies isPool(runner),
+      isLight(r.job) implies runner == "ubuntu-latest",
+      runner == route({ ...r, phase: otherPhase }),
+      // Only the trusted hourly dispatch sends a manual run to the PR pool, whatever the job.
+      (r.event == "workflow_dispatch" and r.hourly != "trusted") implies runner != "fraktor-pr",
+    }
   }
 
   var index: int
   var current: Run
   var runner: str
 
-  action visit(i: int): bool = all {
-    index' = i,
-    current' = caseAt(i),
-    runner' = route(caseAt(i)),
+  action visit(i: int): bool = {
+    val c = caseAt(i)
+    all {
+      index' = i,
+      current' = c,
+      runner' = route(c),
+    }
   }
   action init = visit(0)
-  action step = visit((index + 1) % caseCount)
+  action step = visit(if (index + 1 < caseCount) index + 1 else 0)
 
-  val table = 0.to(caseCount - 1).forall(i => sound(caseAt(i), route(caseAt(i))))
-  val covered = runners.forall(v => 0.to(caseCount - 1).exists(i => route(caseAt(i)) == v))
+  val table = 0.to(13).forall(e => 0.to(8).forall(j => {
+    val r = caseFor(e, j)
+    sound(r, route(r))
+  }))
+  // Concrete witnesses in 0..13 x 0..8 prove every runner in the codomain is covered (stronger than exists).
+  val covered = and {
+    route(caseFor(4, 2)) == "fraktor-pr",
+    route(caseFor(8, 2)) == "fraktor-mq",
+    route(caseFor(9, 7)) == "fraktor",
+    route(caseFor(4, 8)) == "fraktor-lean",
+    route(caseFor(0, 0)) == "ubuntu-latest",
+    route(caseFor(0, 8)) == "ubuntu-24.04",
+    route(caseFor(0, 6)) == "matrix.os",
+  }
   val safe = and { table, covered, sound(current, runner) }
 
   run routingTest = init

@@ -565,7 +565,7 @@ fn config(name: &str, max_steps: usize) -> Config<RunConfig> {
       spec:        SPEC.into(),
       main:        None,
       init:        None,
-      step:        None,
+      step:        Some("mbtStep".into()),
       max_samples: Some(1),
       max_steps:   Some(max_steps),
       seed:        "0x2082".into(),
