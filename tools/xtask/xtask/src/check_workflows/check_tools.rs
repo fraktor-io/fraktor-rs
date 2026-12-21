@@ -52,6 +52,13 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     return false;
   };
   let prereqs_before_workflow = has_uses("actions/setup-node").is_some_and(|i| i < workflow_idx)
+    && find_pos(&|s| {
+      s["uses"] == "./.github/actions/workspace-rust"
+        && s["with"]["targets"]
+          .as_str()
+          .is_some_and(|t| t.split_whitespace().any(|triple| triple == "wasm32-unknown-unknown"))
+    })
+    .is_some_and(|i| i < workflow_idx)
     && find_pos(&|s| s["name"] == "npm ci" && s["run"] == "npm ci").is_some_and(|i| i < workflow_idx)
     && has_uses("./.github/actions/cargo-make").is_some_and(|i| i < workflow_idx)
     && has_uses("./.github/actions/quint-evaluator").is_some_and(|i| i < workflow_idx);

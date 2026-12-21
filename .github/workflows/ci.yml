@@ -610,6 +610,8 @@ jobs:
       - *check_start
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+        with:
+          targets: wasm32-unknown-unknown
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
