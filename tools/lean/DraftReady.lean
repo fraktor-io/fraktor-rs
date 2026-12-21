@@ -270,7 +270,7 @@ theorem at_limit_second_regular_backpressured (max slotsLeft : U32) (hmax : max.
     u32_saturating_add_one_val max hmax
   have hgt : core.num.U32.saturating_add max 1#u32 > max :=
     (UScalar.lt_equiv max (core.num.U32.saturating_add max 1#u32)).mpr
-      (hval ▸ Nat.lt_succ_self max.val)
+      (by rw [hval]; exact Nat.lt_add_one max.val)
   have hbp := backpressure_defers_regular max (core.num.U32.saturating_add max 1#u32) slotsLeft hgt
   exact ⟨rfl, hbp.1, hbp.2⟩
 
