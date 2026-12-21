@@ -1009,3 +1009,75 @@ fn default_compression_limits_match_pekko_reference_conf_default_of_256() {
     .is_ok());
   expanded_system.terminate();
 }
+
+#[test]
+fn no_sender_stand_in_encodes_as_empty_representation_and_decodes_to_dead_letters() {
+  let mut system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = new_serializer(&system);
+
+  let actor = system.actor_of_named(Props::new(|| EmptyActor), "sender-owner").expect("spawn sender-owner");
+  let ignore_no_sender = ActorRef::ignore().no_sender();
+  let remote_no_sender =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("path"))
+      .no_sender();
+  let function_ref_no_sender = system.downgrade().function_ref("fn-owner", |_sender, _message| {}).no_sender();
+  assert!(ignore_no_sender.is_no_sender());
+  assert!(remote_no_sender.is_no_sender());
+  assert!(function_ref_no_sender.is_no_sender());
+
+  let adv = ActorRefCompressionAdvertisement::new(
+    unique_address(),
+    17,
+    6,
+    vec![
+      (ignore_no_sender, 0),
+      (remote_no_sender, 1),
+      (function_ref_no_sender, 2),
+      (actor.no_sender(), 3),
+      (system.dead_letters(), 4),
+      (ActorRef::ignore(), 5),
+    ],
+  );
+  let bytes = serializer.to_binary(&Message::new(adv)).expect("encode advertisement");
+
+  let mut wire_keys = Vec::new();
+  ControlPayload::Message(&bytes)
+    .for_each_field(|field, message| {
+      if field.key.field() == 4 && field.key.wire_type() == WireType::LengthDelimited {
+        wire_keys.push(String::from_utf8_lossy(&message[field.value_start..field.value_end]).into_owned());
+      }
+    })
+    .expect("scan protobuf fields");
+
+  assert_eq!(
+    wire_keys,
+    vec![
+      String::new(),
+      String::new(),
+      String::new(),
+      String::new(),
+      String::new(),
+      String::from("pekko://artery-serializer-spec@127.0.0.1:25520/ignore"),
+    ]
+  );
+
+  let decoded = serialization
+    .deserialize(
+      &bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("decode advertisement");
+  let decoded = decoded.downcast_ref::<ActorRefCompressionAdvertisement>().expect("ActorRefCompressionAdvertisement");
+  let entries = decoded.entries();
+  assert_eq!(entries.len(), 6);
+  for (index, (actor_ref, code)) in entries.iter().enumerate().take(5) {
+    assert_eq!(*actor_ref, system.dead_letters(), "entry {index} must decode to dead_letters");
+    assert_eq!(*code, index as u32);
+  }
+  assert_ne!(entries[5].0, system.dead_letters(), "ActorRef::ignore() itself is not no-sender");
+  assert_eq!(entries[5].1, 5);
+
+  system.terminate();
+}

@@ -43,6 +43,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::stdout_log_le
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::with_log_level(mut self, level: LogLevel) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::with_logger_startup_timeout(mut self, timeout: Duration) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::LoggingSettings::with_stdout_log_level(mut self, level: LogLevel) -> Self	gap-actor-executor
+pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_no_sender(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::not_found(&self) -> Option<&ActorNotFound>	classic-actor-selection-ask
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::FatalErrorSettings::defaults() -> Self	gap-actor-executor

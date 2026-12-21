@@ -228,7 +228,7 @@ impl ArteryMessageSerializer {
   }
 
   fn serialize_actor_ref(&self, reference: &ActorRef) -> String {
-    if *reference == self.system.dead_letters() {
+    if reference.is_no_sender() || *reference == self.system.dead_letters() {
       return String::from(Self::DEAD_LETTERS_REPRESENTATION);
     }
     let address = self.serialization_address(reference);

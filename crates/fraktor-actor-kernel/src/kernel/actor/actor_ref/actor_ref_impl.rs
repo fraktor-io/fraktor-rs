@@ -756,10 +756,21 @@ impl ActorRef {
     })
   }
 
+  /// Returns whether this handle is the stand-in for Pekko's `ActorRef.noSender`.
+  ///
+  /// Handles created by [`Self::no_sender`] when no owning system's dead letters
+  /// are available (such as from [`Self::ignore`], a remote reference, a
+  /// function reference, or a stopped system) carry this kind rather than a
+  /// real actor path.
+  #[must_use]
+  pub const fn is_no_sender(&self) -> bool {
+    matches!(self.kind, ActorRefKind::NoSender)
+  }
+
   /// Returns this handle as the sender a function reference hands to its
   /// function: `None` for the stand-in of Pekko's `Actor.noSender`.
   pub(crate) fn as_sender(&self) -> Option<&ActorRef> {
-    if self.kind == ActorRefKind::NoSender {
+    if self.is_no_sender() {
       return None;
     }
     Some(self)

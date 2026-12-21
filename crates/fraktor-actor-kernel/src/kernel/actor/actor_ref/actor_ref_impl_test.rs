@@ -302,3 +302,16 @@ fn for_remote_path_rejects_hostless_local_path() {
   let local = ActorPath::from_string("pekko://local/user/a").expect("valid local path");
   let _ = ActorRef::for_remote_path(local);
 }
+
+#[test]
+fn is_no_sender_distinguishes_no_sender_stand_ins_from_other_refs() {
+  let ignore = ActorRef::ignore();
+  let remote = ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/a#1").expect("path"));
+  let local = reference(1, 0, "worker");
+
+  assert!(ignore.no_sender().is_no_sender());
+  assert!(remote.no_sender().is_no_sender());
+  assert!(!ignore.is_no_sender());
+  assert!(!remote.is_no_sender());
+  assert!(!local.is_no_sender());
+}
