@@ -25,12 +25,16 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
-use core::time::Duration;
+use core::{cell::RefCell, mem::take, time::Duration};
+use std::rc::Rc;
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::InboundCompression,
+  connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   control_junction::{InboundControlAction, InboundControlJunction, JunctionMessage},
+  handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
   quarantine::{
     inbound_quarantine_check::{InboundPacket, InboundPacketKind, InboundQuarantineCheck, InboundQuarantineEnvelope},
     InboundQuarantinedHandler, Quarantined, ThisActorSystemQuarantinedEvent,
@@ -39,7 +43,8 @@ use fraktor_remote_kernel::kernel::{
     ArteryTransportShutdown, IdleShutdownSettings, OutboundIdleAssociation, OutboundStreamState, TransportShutdownPhase,
   },
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_kernel_domain::framing::{FrameLimits, StreamId, TcpMagic};
+use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
 
@@ -121,6 +126,92 @@ fn eliminate_quarantined(harmless: bool) {
   assert!(!association.send(at(3_300)));
 }
 
+#[derive(Clone, Default)]
+struct WireBuffer(Rc<RefCell<Vec<u8>>>);
+
+impl WireBuffer {
+  fn drain(&self) -> Vec<u8> {
+    take(&mut *self.0.borrow_mut())
+  }
+}
+
+impl RemoteTransportPort for WireBuffer {
+  fn write(&mut self, bytes: &[u8]) {
+    self.0.borrow_mut().extend_from_slice(bytes);
+  }
+
+  fn close(&mut self) {}
+}
+
+struct NoopSerializer;
+
+impl RemoteSerializerPort<()> for NoopSerializer {
+  type Error = ();
+
+  fn identifier(&self, _message: &()) -> u32 {
+    99
+  }
+
+  fn manifest<'a>(&'a self, _message: &'a ()) -> &'a str {
+    "u"
+  }
+
+  fn serialize(&self, _message: &(), _write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
+    Ok(())
+  }
+
+  fn deserialize(&self, _serializer: u32, _manifest: &str, _bytes: &[u8]) -> Option<()> {
+    None
+  }
+}
+
+struct NoopTimers;
+
+impl RemoteTimerPort for NoopTimers {
+  fn schedule_once(&mut self, _key: TimerKey, _delay: Duration) {}
+
+  fn schedule_with_fixed_delay(&mut self, _key: TimerKey, _interval: Duration) {}
+
+  fn cancel(&mut self, _key: TimerKey) {}
+}
+
+struct ZeroClock;
+
+impl RemoteClockPort for ZeroClock {
+  fn now_nanos(&self) -> u64 {
+    0
+  }
+}
+
+fn receive_quarantined_over_wire(
+  sender: &UniqueAddress,
+  receiver: &UniqueAddress,
+  notices: &[Quarantined],
+) -> Vec<ThisActorSystemQuarantinedEvent> {
+  let wire = WireBuffer::default();
+  let mut outbound = ControlConnection::new(wire.clone(), NoopSerializer, TcpMagic::DEFAULT, sender.uid());
+  for notice in notices {
+    outbound.send_quarantined(notice);
+  }
+  let mut remote_assoc = ArteryAssociation::new(
+    receiver.clone(),
+    sender.address().clone(),
+    HandshakeTransportSettings::DEFAULT.lane(StreamId::Control),
+    AssociationState::new(),
+    ControlConnection::new(WireBuffer::default(), NoopSerializer, TcpMagic::DEFAULT, receiver.uid()),
+    NoopTimers,
+    ZeroClock,
+  );
+  let mut inbound = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, NoopSerializer);
+  let mut manifests = InboundCompression::new(0);
+  let mut dropped = Vec::new();
+  inbound
+    .receive(&wire.drain(), &mut remote_assoc, OwnControlLane, &mut manifests, |_, _| {}, |err| dropped.push(err))
+    .expect("well-formed Quarantined control frames");
+  assert!(dropped.is_empty(), "valid Quarantined frames must not be dropped: {dropped:?}");
+  inbound.take_quarantined_events()
+}
+
 fn echo_after_quarantine(harmless: bool, propagate_harmless: bool) {
   let local_system = UniqueAddress::new(Address::with_host_port("pekko", "local-sys", "127.0.0.1", 25520), LOCAL_UID);
   let remote_addr = Address::with_host_port("pekko", "remote-sys", "127.0.0.1", 25521);
@@ -142,11 +233,25 @@ fn echo_after_quarantine(harmless: bool, propagate_harmless: bool) {
   assert!(association.send_control(at(2_000)));
   assert_eq!(association.stop_quarantined_due(), Some(at(5_000)), "control sends restart the stop timer");
 
-  // Deliver the Quarantined control reply through the remote system's inbound control junction
-  // and verify it publishes ThisActorSystemQuarantinedEvent (`ArteryTransport.scala:591-599`).
+  // Deliver the Quarantined reply over the production wire path (ControlConnection ->
+  // InboundConnection -> InboundQuarantinedHandler) alongside non-matching notices.
+  let stale_uid_notice = Quarantined::new(local_system.clone(), UniqueAddress::new(remote_addr, REMOTE_UID + 1));
+  let other_addr_notice = Quarantined::new(
+    local_system.clone(),
+    UniqueAddress::new(Address::with_host_port("pekko", "other-sys", "127.0.0.1", 25522), REMOTE_UID),
+  );
+  let expected_event = ThisActorSystemQuarantinedEvent::new(remote_system.clone(), local_system.clone());
+  let wire_events = receive_quarantined_over_wire(
+    &local_system,
+    &remote_system,
+    &[reply.clone(), stale_uid_notice.clone(), other_addr_notice.clone()],
+  );
+  assert_eq!(wire_events, core::slice::from_ref(&expected_event));
+
+  // Also verify control-junction routing to InboundQuarantinedHandler (`ArteryTransport.scala:591-599`).
   let mut remote_junction = InboundControlJunction::new();
   let observer_id = remote_junction.attach().expect("control observer attached");
-  let handler = InboundQuarantinedHandler::new(remote_system.clone());
+  let handler = InboundQuarantinedHandler::new(remote_system);
   let mut published = Vec::new();
   match remote_junction.on_push(JunctionMessage::Control(reply)) {
     | InboundControlAction::NotifyControl { observers, message, .. } => {
@@ -155,17 +260,9 @@ fn echo_after_quarantine(harmless: bool, propagate_harmless: bool) {
     },
     | other => panic!("expected NotifyControl for Quarantined reply, got {other:?}"),
   }
-  assert_eq!(published, [ThisActorSystemQuarantinedEvent::new(remote_system, local_system.clone())]);
-
-  // A Quarantined notice targeting a different UID or address is ignored without publishing.
-  let stale_uid_notice = Quarantined::new(local_system.clone(), UniqueAddress::new(remote_addr, REMOTE_UID + 1));
   assert!(!handler.handle_with(&stale_uid_notice, |event| published.push(event)));
-  let other_addr_notice = Quarantined::new(
-    local_system,
-    UniqueAddress::new(Address::with_host_port("pekko", "other-sys", "127.0.0.1", 25522), REMOTE_UID),
-  );
   assert!(!handler.handle_with(&other_addr_notice, |event| published.push(event)));
-  assert_eq!(published.len(), 1);
+  assert_eq!(published, [expected_event]);
 }
 
 #[test]
@@ -440,4 +537,14 @@ fn remote_idle_shutdown_rejects_mutants() {
     assert_eq!(differing, [field], "{run}: only {field} may diverge");
     assert_eq!((&diff.actual[field], &diff.expected[field]), (&bigint(actual), &bigint(mutant)), "{run}");
   }
+
+  let comp_traces = load::<Value>(include_str!("remote_idle_shutdown_quarantine_keeps_compression_traces.json"));
+  let mut comp_harness = Harness::new();
+  let comp_diff =
+    mismatch(&comp_traces["quarantineRemovalTest"], |action| comp_harness.apply(action)).expect("mutant must diverge");
+  assert_eq!((comp_diff.step, comp_diff.action.as_str()), (4, "quarantine"));
+  assert_eq!(
+    (&comp_diff.actual["compression"], &comp_diff.expected["compression"]),
+    (&uid_set([].into_iter()), &uid_set([1].into_iter()))
+  );
 }

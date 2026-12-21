@@ -16,6 +16,8 @@
 
 //! Inbound `Quarantined` control message handler (`ArteryTransport.scala:591-599`).
 
+use fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision;
+
 use super::{Quarantined, ThisActorSystemQuarantinedEvent};
 use crate::kernel::control::UniqueAddress;
 
@@ -41,16 +43,17 @@ impl InboundQuarantinedHandler {
 
   /// Evaluates an inbound `Quarantined` control message (`ArteryTransport.scala:591-599`).
   ///
-  /// Returns `Some(ThisActorSystemQuarantinedEvent)` only when `message.to()` equals
+  /// Delegates target matching to [`QuarantinedNoticeDecision::evaluate`], returning
+  /// `Some(ThisActorSystemQuarantinedEvent)` only when `message.to()` equals
   /// [`Self::local_address`] (both address and UID). Notices targeting a different address or
   /// a stale incarnation UID are ignored.
   #[must_use]
   pub fn handle(&self, message: &Quarantined) -> Option<ThisActorSystemQuarantinedEvent> {
-    if message.to() == &self.local_address {
-      Some(ThisActorSystemQuarantinedEvent::new(self.local_address.clone(), message.from().clone()))
-    } else {
-      None
-    }
+    let address_matches = message.to().address() == self.local_address.address();
+    let decision = QuarantinedNoticeDecision::evaluate(address_matches, self.local_address.uid(), message.to().uid());
+    decision
+      .should_publish()
+      .then(|| ThisActorSystemQuarantinedEvent::new(self.local_address.clone(), message.from().clone()))
   }
 
   /// Evaluates an inbound `Quarantined` control message and invokes `publish` if it targets the

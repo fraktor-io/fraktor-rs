@@ -131,10 +131,11 @@ structure compression_table.sketch_dimensions.SketchDimensions where
   width : Std.U32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 24:0-37:1
+    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 24:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive envelope_header.control_manifest.ControlManifest where
+| Quarantined : envelope_header.control_manifest.ControlManifest
 | HandshakeReq : envelope_header.control_manifest.ControlManifest
 | HandshakeRsp : envelope_header.control_manifest.ControlManifest
 | ActorRefAdvertisement : envelope_header.control_manifest.ControlManifest
@@ -286,6 +287,15 @@ inductive quarantine.quarantine_stream_state.QuarantineStreamState where
 | Active : quarantine.quarantine_stream_state.QuarantineStreamState
 | Idle : quarantine.quarantine_stream_state.QuarantineStreamState
 | Removed : quarantine.quarantine_stream_state.QuarantineStreamState
+
+/-- [fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::QuarantinedNoticeDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
+  where
+| Publish : quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
+| Ignore : quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::node_reachability::NodeReachability]
     Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-30:1

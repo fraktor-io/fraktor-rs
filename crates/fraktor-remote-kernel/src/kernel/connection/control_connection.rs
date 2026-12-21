@@ -21,7 +21,10 @@ use fraktor_remote_kernel_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 
 use super::OutboundConnection;
-use crate::kernel::handshake::{ControlSender, HandshakeOutlet, HandshakeReply, OutboundItem};
+use crate::kernel::{
+  handshake::{ControlSender, HandshakeOutlet, HandshakeReply, OutboundItem},
+  quarantine::Quarantined,
+};
 
 /// An [`OutboundConnection`] of the control stream. Of the kernel's connections only this one is
 /// a [`ControlSender`], so an ordinary or large lane is refused where a reply goes out:
@@ -71,6 +74,11 @@ where
   #[must_use]
   pub const fn connection(&self) -> &OutboundConnection<M, T, S> {
     &self.connection
+  }
+
+  /// Writes a `Quarantined` control notice (`ArteryTransport.scala:591-599`) on the control lane.
+  pub fn send_quarantined(&mut self, notice: &Quarantined) {
+    self.connection.send_quarantined(notice);
   }
 }
 

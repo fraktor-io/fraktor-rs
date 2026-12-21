@@ -50,6 +50,11 @@ impl<'a> ControlPayload<'a> {
     if manifest.has_destination() {
       message.nested(2).require(KeySet::ADDRESS)?;
     }
+    if manifest.has_unique_destination() {
+      let to = message.nested(2);
+      to.require(KeySet::UNIQUE_ADDRESS)?;
+      to.nested(1).require(KeySet::ADDRESS)?;
+    }
     Ok(())
   }
 

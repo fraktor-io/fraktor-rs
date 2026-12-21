@@ -56,14 +56,20 @@
     もし 除去された association に同じ UID の封筒が届き、その後に association を作り直して同じ UID とハンドシェイクする
     ならば 除去された association は封筒を保持せず、作り直した association にも受信検査を待つ封筒は残らない
 
-  @SCN-RQU-010 @EARS-RQU-008 @status:reverse-draft
+  @SCN-RQU-010 @EARS-RQU-012 @status:reverse-draft
   シナリオ: アイドル状態の送信ストリームを停止し、遅延タイマと再開を扱う
     前提 相手の UID とハンドシェイクを完了し、通常送信を行った
     もし アイドル停止期限および遅延した固定遅延タイマ発火を経たあとに新しい通常送信を行う
     ならば アイドル時は通常ストリームを停止して次回タイマを発火時刻基準で再設定し、再開送信でストリームを再び有効にする
 
-  @SCN-RQU-011 @EARS-RQU-001 @EARS-RQU-005 @status:reverse-draft
+  @SCN-RQU-011 @EARS-RQU-013 @status:reverse-draft
   シナリオ: 検疫または同アドレス再起動の後に受信圧縮テーブルを除去する
     前提 相手の UID とハンドシェイクを完了し、その UID の受信圧縮テーブルが有効である
     もし その UID を検疫するか、検疫後に同じアドレスの別 UID とハンドシェイクを完了する
     ならば 旧 UID の受信圧縮テーブルを除去し、新 UID のハンドシェイク後は新世代の圧縮テーブルだけを残す
+
+  @SCN-RQU-012 @EARS-RQU-014 @status:reverse-draft
+  シナリオ: 自システム宛ての Quarantined 通知だけで検疫イベントを発行する
+    前提 リモートシステムが制御ストリーム上で Quarantined 通知を送る
+    もし 検疫後の応答で停止タイマを再設定しつつ、宛先一致・旧 UID・別アドレスの Quarantined 通知を受信する
+    ならば 宛先アドレスと UID が一致する通知だけが ThisActorSystemQuarantinedEvent を発行し、不一致通知は無視される

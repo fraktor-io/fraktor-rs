@@ -30,6 +30,7 @@ use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 use crate::kernel::{
   control::{ControlCodec, HandshakeRsp},
   handshake::{HandshakeMessage, HandshakeOutlet, OutboundItem},
+  quarantine::Quarantined,
 };
 
 /// Writes what an association pushes to one stream's connection: the connection header first,
@@ -87,6 +88,12 @@ where
   /// Writes `response` (`HandshakeRsp`) as the next envelope.
   pub(super) fn send_response(&mut self, response: HandshakeRsp) {
     let frame = ControlCodec::encode(&HandshakeMessage::Response(response), self.origin_uid).ok();
+    self.send(frame);
+  }
+
+  /// Writes `notice` (`Quarantined`) as the next envelope.
+  pub(super) fn send_quarantined(&mut self, notice: &Quarantined) {
+    let frame = ControlCodec::encode_quarantined(notice, self.origin_uid).ok();
     self.send(frame);
   }
 

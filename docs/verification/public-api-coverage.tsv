@@ -655,6 +655,7 @@ pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_of
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_pending(&self) -> bool	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::in_callback(&self) -> bool	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::injection_due(&self) -> bool	remote-handshake-runtime
+pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::local(&self) -> &UniqueAddress	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::outlet(&self) -> &O	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::outlet_mut(&mut self) -> &mut O	data-value
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::phase(&self) -> HandshakePhase	remote-handshake-runtime
@@ -827,6 +828,7 @@ pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::next
 pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::value(self) -> u8	stored-value
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::from_byte(byte: u8) -> Option<Self>	remote-control-manifest
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::has_destination(self) -> bool	remote-envelope-control-fields
+pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::has_unique_destination(self) -> bool	remote-envelope-control-fields
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::required_outer(self) -> KeySet	remote-envelope-control-fields
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::to_byte(self) -> u8	remote-control-manifest
 pub const fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::has_metadata(&self) -> bool	remote-envelope-literals
@@ -866,6 +868,8 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_arme
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
+pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
+pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_quarantined(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
@@ -1805,6 +1809,7 @@ pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
+pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision	remote-watcher-domain
@@ -4342,13 +4347,17 @@ pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::compress
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::finish_install(&mut self) -> Option<TableVersion>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement(&mut self, from_uid: u64, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incarnation(&mut self, peer_uid: u64)	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, manifests: &mut InboundCompression<String>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode(envelope: &InboundEnvelope) -> Result<Option<HandshakeMessage>, EnvelopeError>	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode_quarantined(envelope: &InboundEnvelope) -> Result<Option<Quarantined>, EnvelopeError>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode(message: &HandshakeMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode_quarantined(message: &Quarantined, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::frame(serializer: u32, manifest: &str, origin_uid: u64, payload: &[u8]) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::ControlPayload::bytes(&self, number: u32) -> Result<Option<&'a [u8]>, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::ControlPayload::check(manifest: ControlManifest, payload: &'a [u8]) -> Result<(), EnvelopeError>	remote-envelope-control-fields
@@ -4461,6 +4470,8 @@ pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_or
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::select_route(&mut self, path: &str, path_uid: u64) -> StreamLaneDecision	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle(&self, message: &Quarantined) -> Option<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle_with(&self, message: &Quarantined, publish: impl FnOnce(ThisActorSystemQuarantinedEvent)) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::Quarantined::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::Quarantined::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::begin_notice(&mut self) -> Option<(u64, bool)>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::check_inbound(&mut self) -> Option<InboundQuarantineDecision>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::current_policy(&self, uid: u64) -> QuarantineOriginPolicy	remote-quarantine-runtime
@@ -7326,6 +7337,7 @@ pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::HandshakeReq
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::HandshakeRsp	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ManifestAdvertisement	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ManifestAdvertisementAck	data-value
+pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::Quarantined	data-value
 pub fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError::TooShort	data-value
 pub fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError::UnsupportedVersion	data-value
 pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::actor_ref_table_version: u8	data-value
@@ -7369,6 +7381,8 @@ pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-han
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
+pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Ignore	data-value
+pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Publish	data-value
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Quarantined	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain

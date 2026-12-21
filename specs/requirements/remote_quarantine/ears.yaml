@@ -107,3 +107,27 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:427-428
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1178-1179
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1240-1263
+- id: EARS-RQU-012
+  parent: SRS-RQU-003
+  pattern: event_driven
+  text: 非検疫の送信ストリームで固定遅延タイマが通常発火または遅延発火してアイドル停止期限を迎えたとき、association は通常ストリームを停止して次回タイマを発火時刻基準で再設定し、その後の通常送信でストリームを再開しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:640-760
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:78-111
+- id: EARS-RQU-013
+  parent: SRS-RQU-003
+  pattern: event_driven
+  text: 相手の UID を検疫したとき、または同アドレスの別 UID とハンドシェイクを完了したとき、association は旧 UID の受信圧縮テーブルを除去しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-622
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:211-265
+- id: EARS-RQU-014
+  parent: SRS-RQU-001
+  pattern: event_driven
+  text: 制御ストリームで Quarantined 通知を受け取ったとき、受信側システムは宛先アドレスと UID が自システムに一致する場合にだけ ThisActorSystemQuarantinedEvent を発行しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:591-599
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:157-208

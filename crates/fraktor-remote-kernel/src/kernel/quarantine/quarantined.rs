@@ -15,9 +15,14 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Artery `Quarantined` control message (`ArteryTransport.scala:591-599`,
-//! `InboundQuarantineCheck.scala:47-83`).
+//! `InboundQuarantineCheck.scala:47-83`, `ArteryControlFormats.proto:18-21`).
 
-use crate::kernel::control::UniqueAddress;
+use alloc::vec::Vec;
+
+use crate::kernel::{
+  control::{ControlPayload, ProtoWriter, UniqueAddress},
+  envelope::EnvelopeError,
+};
 
 /// Control message sent to notify a remote system incarnation that it has been quarantined.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,5 +48,30 @@ impl Quarantined {
   #[must_use]
   pub const fn to(&self) -> &UniqueAddress {
     &self.to
+  }
+
+  /// Encodes the Protobuf payload (manifest `"a"`, `ArteryControlFormats.proto:18-21`).
+  ///
+  /// # Errors
+  ///
+  /// [`EnvelopeError::InvalidControlPayload`] when either address lacks a host or port.
+  pub fn encode(&self) -> Result<Vec<u8>, EnvelopeError> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(&self.from.encode()?);
+    writer.bytes::<2>(&self.to.encode()?);
+    Ok(writer.finish())
+  }
+
+  /// Decodes the Protobuf payload of a `Quarantined` control message.
+  ///
+  /// # Errors
+  ///
+  /// [`EnvelopeError::InvalidControlPayload`] when a required field is missing or malformed.
+  pub fn decode(message: &[u8]) -> Result<Self, EnvelopeError> {
+    let message = ControlPayload::Message(message);
+    Ok(Self {
+      from: UniqueAddress::decode_message(&message.nested(1))?,
+      to: UniqueAddress::decode_message(&message.nested(2))?,
+    })
   }
 }

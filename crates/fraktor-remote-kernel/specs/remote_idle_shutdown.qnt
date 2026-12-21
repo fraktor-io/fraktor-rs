@@ -216,4 +216,38 @@ module remote_idle_shutdown {
   run delayedTimerDeliveryTest =
     init.then(handshake(1)).then(send).then(fireTimers(2))
       .then(fireTimers(2)).then(fireTimers(2)).then(sendControl).then(fireTimers(2))
+
+  run delayedTimerStopAndResumeTest =
+    init.then(handshake(1)).then(send).then(fireTimers(2)).then(send)
+      .then(fireTimers(2)).then(send)
+
+  action fireTimersFixedRate(delay: int): bool = {
+    val earliest = if (idleNext < 0) stopNext else if (stopNext < 0) idleNext else if (idleNext <= stopNext) idleNext else stopNext
+    val t = earliest + delay
+    all {
+      earliest >= 0, delay > 0, idleNext >= 0, idleNext <= t,
+      keepTransport, keepQuarantine,
+      now' = t, lastTraffic' = lastTraffic, lastUsed' = lastUsed,
+      ordinary' = if (t - lastUsed >= STOP_IDLE and ordinary == "active") "stopped_idle" else ordinary,
+      control' = control, killSwitch' = if (t - lastUsed >= STOP_IDLE) false else killSwitch,
+      idleNext' = idleNext + INTERVAL, stopNext' = stopNext,
+    }
+  }
+
+  action quarantineKeepingCompression: bool = all {
+    not(removed), peerUid != 0, not(quarantined.contains(peerUid)), keepTransport, keepStreams,
+    now' = now, lastTraffic' = lastTraffic, lastUsed' = now,
+    peerUid' = peerUid, quarantined' = quarantined.union(Set(peerUid)), compression' = compression,
+    idleNext' = idleNext, stopNext' = now + STOP_QUARANTINED,
+  }
+
+  run quarantinedEchoControlRestartTest =
+    init.then(handshake(1)).then(send).then(quarantine).then(elapse(2)).then(sendControl)
+      .then(fireTimers(0)).then(fireTimers(0))
+
+  run bugDelayedTimerFixedRateTest =
+    init.then(handshake(1)).then(send).then(fireTimersFixedRate(2)).expect(not(timersInFuture))
+
+  run bugQuarantineKeepsCompressionTest =
+    init.then(handshake(1)).then(send).then(quarantineKeepingCompression).expect(not(quarantinedHasNoCompression))
 }

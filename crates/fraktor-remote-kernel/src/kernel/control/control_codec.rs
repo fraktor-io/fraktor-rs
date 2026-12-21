@@ -28,9 +28,10 @@ use super::{HandshakeReq, HandshakeRsp};
 use crate::kernel::{
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef, InboundEnvelope},
   handshake::HandshakeMessage,
+  quarantine::Quarantined,
 };
 
-/// Writes handshake messages as framed envelopes and reads them back from decoded envelopes.
+/// Writes control messages as framed envelopes and reads them back from decoded envelopes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ControlCodec;
 
@@ -48,6 +49,18 @@ impl ControlCodec {
       | HandshakeMessage::Response(response) => (ControlManifest::HandshakeRsp, response.encode()?),
     };
     let manifest = String::from(char::from(manifest.to_byte()));
+    Self::frame(ControlManifest::ARTERY_SERIALIZER, &manifest, origin_uid, &payload)
+  }
+
+  /// The frame of a `Quarantined` control message (manifest `"a"`) sent by `origin_uid`.
+  ///
+  /// # Errors
+  ///
+  /// [`EnvelopeError::InvalidControlPayload`] when either address lacks a host or port, or
+  /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
+  pub fn encode_quarantined(message: &Quarantined, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
+    let payload = message.encode()?;
+    let manifest = String::from(char::from(ControlManifest::Quarantined.to_byte()));
     Self::frame(ControlManifest::ARTERY_SERIALIZER, &manifest, origin_uid, &payload)
   }
 
@@ -86,15 +99,7 @@ impl ControlCodec {
   ///
   /// [`EnvelopeError::InvalidControlPayload`] when the message lacks a required field.
   pub fn decode(envelope: &InboundEnvelope) -> Result<Option<HandshakeMessage>, EnvelopeError> {
-    let header = envelope.header();
-    if header.serializer != ControlManifest::ARTERY_SERIALIZER {
-      return Ok(None);
-    }
-    let manifest = match &header.manifest {
-      | HeaderRef::Literal(text) if text.len() == 1 => ControlManifest::from_byte(text.as_bytes()[0]),
-      | _ => None,
-    };
-    match manifest {
+    match Self::manifest_of(envelope) {
       | Some(ControlManifest::HandshakeReq) => {
         Ok(Some(HandshakeMessage::Request(HandshakeReq::decode(envelope.payload())?)))
       },
@@ -102,6 +107,30 @@ impl ControlCodec {
         Ok(Some(HandshakeMessage::Response(HandshakeRsp::decode(envelope.payload())?)))
       },
       | _ => Ok(None),
+    }
+  }
+
+  /// The `Quarantined` notice of a decoded control envelope (manifest `"a"`); `None` for other
+  /// messages.
+  ///
+  /// # Errors
+  ///
+  /// [`EnvelopeError::InvalidControlPayload`] when the message lacks a required field.
+  pub fn decode_quarantined(envelope: &InboundEnvelope) -> Result<Option<Quarantined>, EnvelopeError> {
+    match Self::manifest_of(envelope) {
+      | Some(ControlManifest::Quarantined) => Ok(Some(Quarantined::decode(envelope.payload())?)),
+      | _ => Ok(None),
+    }
+  }
+
+  fn manifest_of(envelope: &InboundEnvelope) -> Option<ControlManifest> {
+    let header = envelope.header();
+    if header.serializer != ControlManifest::ARTERY_SERIALIZER {
+      return None;
+    }
+    match &header.manifest {
+      | HeaderRef::Literal(text) if text.len() == 1 => ControlManifest::from_byte(text.as_bytes()[0]),
+      | _ => None,
     }
   }
 }

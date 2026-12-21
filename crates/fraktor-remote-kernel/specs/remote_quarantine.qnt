@@ -20,6 +20,7 @@ module remote_quarantine {
   type Outcome =
     | NoOutcome | OrdinarySent(int) | ProbeSent | ControlSent | SendDropped
     | Checked({ envelope: Envelope, delivered: bool, replied: bool })
+    | NoticeHandled({ addressMatches: bool, localUid: int, targetUid: int, published: bool })
   type Association = {
     uid: int, incarnation: int, known: Set[int], quarantined: Set[int], harmless: Set[int],
     retained: Set[int], streams: Streams, stopArmed: bool, unusedTicks: int,
@@ -165,6 +166,23 @@ module remote_quarantine {
 
   action checkInbound = checkInboundWith(Normal)
 
+  // ArteryTransport.scala:591-599 publishes ThisActorSystemQuarantinedEvent only when an inbound
+  // Quarantined control notice matches both the local system's address and incarnation UID.
+  action receiveQuarantinedNoticeWith(
+    addressMatches: bool, localUid: int, targetUid: int, checkAddress: bool, checkUid: bool
+  ): bool = {
+    val published = (not(checkAddress) or addressMatches) and (not(checkUid) or targetUid == localUid)
+    association' = {
+      ...association,
+      outcome: NoticeHandled({
+        addressMatches: addressMatches, localUid: localUid, targetUid: targetUid, published: published,
+      }),
+    }
+  }
+
+  action receiveQuarantinedNotice(addressMatches: bool, localUid: int, targetUid: int): bool =
+    receiveQuarantinedNoticeWith(addressMatches, localUid, targetUid, true, true)
+
   action tickUnused = all {
     association.streams != Removed and association.unusedTicks < removeAfter,
     association' = { ...association, unusedTicks: association.unusedTicks + 1 },
@@ -204,13 +222,15 @@ module remote_quarantine {
 
   action step = {
     nondet uid = Set(1, 2).oneOf()
+    nondet targetUid = Set(1, 2).oneOf()
     nondet lane = Set(Control, Ordinary, Large).oneOf()
     nondet kind = Set(Payload, Heartbeat, Quarantined).oneOf()
     nondet setting = Bool.oneOf()
     any {
       handshake(uid), requestQuarantine(uid, setting), beginNotice, offerOrdinary, reentrantSend,
       finishNotice, sendProbe, sendControl, deferInbound({ uid: uid, lane: lane, kind: kind, propagateHarmless: setting }),
-      checkInbound, tickUnused, stopIdleLanes, removeUnused, recreate,
+      checkInbound, receiveQuarantinedNotice(setting, uid, targetUid),
+      tickUnused, stopIdleLanes, removeUnused, recreate,
     }
   }
 
@@ -246,6 +266,11 @@ module remote_quarantine {
     | _ => true
   }
 
+  val inboundQuarantinedTargetMatches = match association.outcome {
+    | NoticeHandled(result) => result.published == (result.addressMatches and result.targetUid == result.localUid)
+    | _ => true
+  }
+
   val removalRequiresExpiry =
     association.streams == Removed implies
       association.unusedTicks >= removeAfter and association.known == Set() and not(association.stopArmed)
@@ -255,6 +280,7 @@ module remote_quarantine {
       Set(NoOutcome, SendDropped).contains(association.outcome) or
         match association.outcome {
           | Checked(result) => result.envelope.origin != CurrentAssociation or not(result.delivered or result.replied)
+          | NoticeHandled(_) => true
           | _ => false
         }
 
@@ -266,7 +292,8 @@ module remote_quarantine {
 
   val safetyProperties = and {
     markerLifetime, markerInstalledBeforeNotice, ordinarySendRespectsGate, deliveryRespectsOrigin,
-    replyRespectsKind, removalRequiresExpiry, removedInstanceCannotSend, removedInstanceParksNoInbound,
+    replyRespectsKind, inboundQuarantinedTargetMatches, removalRequiresExpiry, removedInstanceCannotSend,
+    removedInstanceParksNoInbound,
   }
 
   // Check the clauses together in one solver query.
@@ -282,6 +309,8 @@ module remote_quarantine {
   action mutantUseReplacementAssociationStep = any { step, checkInboundWith(UseReplacement) }
   action mutantAcceptRemovedInboundStep = any { step, deferInboundWith(parkedPacket, true) }
   action mutantDropPreHandshakeInboundStep = any { step, checkInboundWith(RequireKnownOrigin) }
+  action mutantPublishWrongUidNoticeStep = any { step, receiveQuarantinedNoticeWith(true, 1, 2, true, false) }
+  action mutantPublishWrongAddressNoticeStep = any { step, receiveQuarantinedNoticeWith(false, 1, 1, false, true) }
 
   pure def packet(uid: int, lane: Lane, kind: Kind, propagate: bool): Packet =
     { uid: uid, lane: lane, kind: kind, propagateHarmless: propagate }
@@ -369,6 +398,14 @@ module remote_quarantine {
       .then(deferInbound(packet(1, Control, Quarantined, true))).then(checkInbound)
       .expect(association.outcome == checked(packet(1, Control, Quarantined, true), false, false))
 
+  run inboundQuarantinedNoticeTargetMatchingTest =
+    init.then(receiveQuarantinedNotice(true, 1, 1))
+      .expect(association.outcome == NoticeHandled({ addressMatches: true, localUid: 1, targetUid: 1, published: true }))
+      .then(receiveQuarantinedNotice(true, 1, 2))
+      .expect(association.outcome == NoticeHandled({ addressMatches: true, localUid: 1, targetUid: 2, published: false }))
+      .then(receiveQuarantinedNotice(false, 1, 1))
+      .expect(association.outcome == NoticeHandled({ addressMatches: false, localUid: 1, targetUid: 1, published: false }))
+
   run bugPublishBeforeInstallingMarkerTest =
     init.then(handshake(1)).then(requestQuarantineWith(1, false, false)).expect(not(markerInstalledBeforeNotice))
 
@@ -398,4 +435,10 @@ module remote_quarantine {
   run bugDropPreHandshakeInboundTest =
     init.then(deferInbound(packet(1, Control, Payload, false)))
       .then(checkInboundWith(RequireKnownOrigin)).expect(not(deliveryRespectsOrigin))
+
+  run bugPublishQuarantinedNoticeWrongUidTest =
+    init.then(receiveQuarantinedNoticeWith(true, 1, 2, true, false)).expect(not(inboundQuarantinedTargetMatches))
+
+  run bugPublishQuarantinedNoticeWrongAddressTest =
+    init.then(receiveQuarantinedNoticeWith(false, 1, 1, false, true)).expect(not(inboundQuarantinedTargetMatches))
 }
