@@ -91,3 +91,198 @@ fn render_success_handles_100_percent_coverage_and_rejects_empty_or_unmapped() {
   let err = render_success(&unmapped, &metadata, root, &RunMeta::default(), 0, "EX").unwrap_err();
   assert!(err.to_string().contains("unmapped source file"));
 }
+
+fn temp_diagnostics_dir(tag: &str) -> PathBuf {
+  let dir = env::temp_dir().join(format!("coverage-summary-test-{tag}-{}", std::process::id()));
+  if dir.exists() {
+    fs::remove_dir_all(&dir).unwrap();
+  }
+  fs::create_dir_all(&dir).unwrap();
+  dir
+}
+
+#[test]
+fn failure_summary_marks_skipped_and_incomplete_gates_honestly() {
+  let dir = temp_diagnostics_dir("gates");
+
+  // All-merge failure: export and reconciliation never ran.
+  let all_merge_failed = render_failure(
+    RunOutcomes {
+      complete:       false,
+      merged_count:   0,
+      exported_count: 0,
+      export_failed:  false,
+      reconcile_ok:   false,
+      has_lines:      false,
+    },
+    &dir,
+  )
+  .unwrap();
+  assert!(all_merge_failed.contains("| Profile inventory complete | `failed` |"));
+  assert!(all_merge_failed.contains("| Per-object LLVM export | `skipped` |"));
+  assert!(all_merge_failed.contains("| Reconciliation & workspace scope | `skipped` |"));
+
+  // Per-object export failure when another object exported and covered scope:
+  // reconciliation must not be reported as passed.
+  let partial_export_failed = render_failure(
+    RunOutcomes {
+      complete:       true,
+      merged_count:   2,
+      exported_count: 1,
+      export_failed:  true,
+      reconcile_ok:   true,
+      has_lines:      true,
+    },
+    &dir,
+  )
+  .unwrap();
+  assert!(partial_export_failed.contains("| Profile inventory complete | `passed` |"));
+  assert!(partial_export_failed.contains("| Per-object LLVM export | `failed` |"));
+  assert!(partial_export_failed.contains("| Reconciliation & workspace scope | `incomplete` |"));
+
+  // All exports failed: reconciliation never ran at all.
+  let all_export_failed = render_failure(
+    RunOutcomes {
+      complete:       true,
+      merged_count:   2,
+      exported_count: 0,
+      export_failed:  true,
+      reconcile_ok:   false,
+      has_lines:      false,
+    },
+    &dir,
+  )
+  .unwrap();
+  assert!(all_export_failed.contains("| Profile inventory complete | `passed` |"));
+  assert!(all_export_failed.contains("| Per-object LLVM export | `failed` |"));
+  assert!(all_export_failed.contains("| Reconciliation & workspace scope | `skipped` |"));
+
+  // Incomplete inventory (e.g. unowned profile or partial merge failure) while merged subset
+  // exported.
+  let incomplete_inventory = render_failure(
+    RunOutcomes {
+      complete:       false,
+      merged_count:   1,
+      exported_count: 1,
+      export_failed:  false,
+      reconcile_ok:   true,
+      has_lines:      true,
+    },
+    &dir,
+  )
+  .unwrap();
+  assert!(incomplete_inventory.contains("| Profile inventory complete | `failed` |"));
+  assert!(incomplete_inventory.contains("| Per-object LLVM export | `incomplete` |"));
+  assert!(incomplete_inventory.contains("| Reconciliation & workspace scope | `incomplete` |"));
+
+  // Inventory and export passed, reconciliation failed (or produced empty lines).
+  let reconcile_failed = render_failure(
+    RunOutcomes {
+      complete:       true,
+      merged_count:   2,
+      exported_count: 2,
+      export_failed:  false,
+      reconcile_ok:   false,
+      has_lines:      true,
+    },
+    &dir,
+  )
+  .unwrap();
+  assert!(reconcile_failed.contains("| Profile inventory complete | `passed` |"));
+  assert!(reconcile_failed.contains("| Per-object LLVM export | `passed` |"));
+  assert!(reconcile_failed.contains("| Reconciliation & workspace scope | `failed` |"));
+
+  let empty_lines = render_failure(
+    RunOutcomes {
+      complete:       true,
+      merged_count:   1,
+      exported_count: 1,
+      export_failed:  false,
+      reconcile_ok:   true,
+      has_lines:      false,
+    },
+    &dir,
+  )
+  .unwrap();
+  assert!(empty_lines.contains("| Reconciliation & workspace scope | `failed` |"));
+
+  fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn failure_diagnostics_include_all_export_errors_and_nonzero_status_lines() {
+  let dir = temp_diagnostics_dir("diagnostics");
+  fs::write(
+    dir.join("inventory.log"),
+    concat!(
+      "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+      "binary: rustc\n",
+      "commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\n",
+      "commit-date: 2026-11-25\n",
+      "host: x86_64-unknown-linux-gnu\n",
+      "release: 1.100.1\n",
+      "LLVM version: 23.1.5\n",
+      "LLVM (http://llvm.org/):\n",
+      "  LLVM version 23.1.5-rust-1.100.1-stable\n",
+      "  Optimized build.\n",
+      "aaaa\t/workspace/coverage-work/target/one\t/workspace/coverage-work/raw/one/aaaa-1-1.profraw\n",
+      "/workspace/coverage-work/target/one: empty LCOV despite mapped files\n",
+      "/workspace/coverage-work/target/two: missing file inventory\n",
+      "missing launch cccc /workspace/coverage-work/raw/three\n",
+    ),
+  )
+  .unwrap();
+
+  let obj_a = dir.join("aaaa");
+  fs::create_dir(&obj_a).unwrap();
+  fs::write(
+    obj_a.join("status"),
+    concat!(
+      "lcov exit status: 0 mismatches=0\n",
+      "summary exit status: 0 mismatches=0\n",
+      "inventory exit status: 0 mismatches=0\n",
+    ),
+  )
+  .unwrap();
+
+  let obj_b = dir.join("bbbb");
+  fs::create_dir(&obj_b).unwrap();
+  fs::write(
+    obj_b.join("status"),
+    concat!(
+      "lcov exit status: 1 mismatches=0\n",
+      "views signal: 6 (SIGABRT) mismatches=0\n",
+      "summary exit status: 0 mismatches=12\n",
+      "merge failed: bad profraw\n",
+    ),
+  )
+  .unwrap();
+
+  let md = render_failure(
+    RunOutcomes {
+      complete:       true,
+      merged_count:   2,
+      exported_count: 0,
+      export_failed:  true,
+      reconcile_ok:   false,
+      has_lines:      false,
+    },
+    &dir,
+  )
+  .unwrap();
+
+  assert!(md.contains("- `/workspace/coverage-work/target/one: empty LCOV despite mapped files`"));
+  assert!(md.contains("- `/workspace/coverage-work/target/two: missing file inventory`"));
+  assert!(md.contains("- `missing launch cccc /workspace/coverage-work/raw/three`"));
+  assert!(md.contains("- `bbbb: lcov exit status: 1 mismatches=0`"));
+  assert!(md.contains("- `bbbb: views signal: 6 (SIGABRT) mismatches=0`"));
+  assert!(md.contains("- `bbbb: summary exit status: 0 mismatches=12`"));
+  assert!(md.contains("- `bbbb: merge failed: bad profraw`"));
+
+  assert!(!md.contains("rustc 1.100.1"));
+  assert!(!md.contains("Optimized build."));
+  assert!(!md.contains("aaaa-1-1.profraw"));
+  assert!(!md.contains("aaaa: lcov exit status: 0 mismatches=0"));
+
+  fs::remove_dir_all(&dir).unwrap();
+}

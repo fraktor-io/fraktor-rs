@@ -308,23 +308,104 @@ pub(super) fn render_success(
   Ok((headline, md))
 }
 
-fn collect_failure_notes() -> Vec<String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GateStatus {
+  Passed,
+  Failed,
+  Incomplete,
+  Skipped,
+}
+
+impl GateStatus {
+  fn as_str(self) -> &'static str {
+    match self {
+      | Self::Passed => "passed",
+      | Self::Failed => "failed",
+      | Self::Incomplete => "incomplete",
+      | Self::Skipped => "skipped",
+    }
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RunOutcomes {
+  pub(super) complete:       bool,
+  pub(super) merged_count:   usize,
+  pub(super) exported_count: usize,
+  pub(super) export_failed:  bool,
+  pub(super) reconcile_ok:   bool,
+  pub(super) has_lines:      bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct GateChecks {
+  pub(super) inventory: GateStatus,
+  pub(super) export:    GateStatus,
+  pub(super) reconcile: GateStatus,
+}
+
+impl GateChecks {
+  pub(super) fn from_outcomes(o: RunOutcomes) -> Self {
+    let inventory = if o.complete { GateStatus::Passed } else { GateStatus::Failed };
+    let export = if o.export_failed {
+      GateStatus::Failed
+    } else if o.merged_count == 0 {
+      GateStatus::Skipped
+    } else if !o.complete {
+      GateStatus::Incomplete
+    } else {
+      GateStatus::Passed
+    };
+    let reconcile = if o.exported_count == 0 {
+      GateStatus::Skipped
+    } else if !o.reconcile_ok || !o.has_lines {
+      GateStatus::Failed
+    } else if !o.complete || o.export_failed {
+      GateStatus::Incomplete
+    } else {
+      GateStatus::Passed
+    };
+    Self { inventory, export, reconcile }
+  }
+}
+
+fn is_profile_mapping_line(line: &str) -> bool {
+  let mut parts = line.split('\t');
+  matches!(
+    (parts.next(), parts.next(), parts.next(), parts.next()),
+    (Some(id), Some(binary), Some(profile), None)
+      if !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()) && !binary.is_empty() && !profile.is_empty()
+  )
+}
+
+fn is_tool_version_line(line: &str) -> bool {
+  line.starts_with(char::is_whitespace)
+    || line.starts_with("rustc ")
+    || line.starts_with("binary: ")
+    || line.starts_with("commit-hash: ")
+    || line.starts_with("commit-date: ")
+    || line.starts_with("host: ")
+    || line.starts_with("release: ")
+    || line.starts_with("LLVM version:")
+    || line.starts_with("LLVM (")
+}
+
+fn is_ok_status_line(line: &str) -> bool {
+  line
+    .strip_suffix(" exit status: 0 mismatches=0")
+    .is_some_and(|label| !label.is_empty() && !label.contains(char::is_whitespace))
+}
+
+fn collect_failure_notes(diagnostics_dir: &Path) -> Vec<String> {
   let mut notes = Vec::new();
-  if let Ok(log) = fs::read_to_string("diagnostics/inventory.log") {
+  if let Ok(log) = fs::read_to_string(diagnostics_dir.join("inventory.log")) {
     for line in log.lines().filter(|l| !l.trim().is_empty()) {
-      if line.starts_with("unidentified ")
-        || line.starts_with("unowned ")
-        || line.starts_with("wrong profile ")
-        || line.starts_with("missing launch ")
-        || line.starts_with("no instrumented lines ")
-        || line.contains("failed ")
-        || line.contains("outside the workspace")
-      {
+      if !is_profile_mapping_line(line) && !is_tool_version_line(line) {
         notes.push(line.to_owned());
       }
     }
   }
-  if let Ok(entries) = fs::read_dir("diagnostics") {
+  if let Ok(entries) = fs::read_dir(diagnostics_dir) {
     let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     dirs.sort();
     for dir in dirs {
@@ -335,10 +416,8 @@ fn collect_failure_notes() -> Vec<String> {
         }
       }
       if let Ok(status) = fs::read_to_string(dir.join("status")) {
-        for line in status.lines().filter(|l| l.contains("merge failed") || !l.contains("mismatches=0")) {
-          if !line.trim().is_empty() {
-            notes.push(format!("{id}: {line}"));
-          }
+        for line in status.lines().filter(|l| !l.trim().is_empty() && !is_ok_status_line(l)) {
+          notes.push(format!("{id}: {line}"));
         }
       }
     }
@@ -347,17 +426,18 @@ fn collect_failure_notes() -> Vec<String> {
   notes
 }
 
-pub(super) fn write_failure(complete: bool, exported: bool, reconciled: bool) -> Result<()> {
+pub(super) fn render_failure(outcomes: RunOutcomes, diagnostics_dir: &Path) -> Result<String> {
+  let checks = GateChecks::from_outcomes(outcomes);
   let mut md = String::new();
   writeln!(md, "## Linux line coverage baseline (FAILED)\n")?;
   writeln!(md, "Coverage artifacts (`llvm.info`, `html/`) and totals were withheld because verification failed.\n")?;
-  writeln!(md, "| Gate check | Passed |")?;
+  writeln!(md, "| Gate check | Status |")?;
   writeln!(md, "|---|---|")?;
-  writeln!(md, "| Profile inventory complete | `{complete}` |")?;
-  writeln!(md, "| Per-object LLVM export | `{exported}` |")?;
-  writeln!(md, "| Reconciliation & workspace scope | `{reconciled}` |")?;
+  writeln!(md, "| Profile inventory complete | `{}` |", checks.inventory.as_str())?;
+  writeln!(md, "| Per-object LLVM export | `{}` |", checks.export.as_str())?;
+  writeln!(md, "| Reconciliation & workspace scope | `{}` |", checks.reconcile.as_str())?;
 
-  let notes = collect_failure_notes();
+  let notes = collect_failure_notes(diagnostics_dir);
   if !notes.is_empty() {
     writeln!(md, "\n### Diagnostics\n")?;
     for note in notes {
@@ -365,7 +445,11 @@ pub(super) fn write_failure(complete: bool, exported: bool, reconciled: bool) ->
     }
   }
   writeln!(md, "\nInspect the `linux-coverage-evidence` artifact for full per-object logs.")?;
+  Ok(md)
+}
 
+pub(super) fn write_failure(outcomes: RunOutcomes) -> Result<()> {
+  let md = render_failure(outcomes, Path::new("diagnostics"))?;
   fs::write("diagnostics/summary.txt", &md)?;
   if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
     let mut file = fs::OpenOptions::new().append(true).create(true).open(path)?;

@@ -59,23 +59,28 @@ fn collect() -> Result<()> {
   let mut lines = report::Coverage::new();
   let mut exported = true;
   let mut reconciled = true;
+  let merged_count = ready.len();
+  let mut exported_count = 0usize;
   for (dir, binary, index) in ready {
     match report::export(&dir, &binary, &index) {
       | Err(e) => {
         exported = false;
         log(&format!("{}: {e}", binary.display()))?;
       },
-      | Ok(verified) => match verified {
-        | Ok(records) => {
-          if let Err(e) = report::include(&mut lines, &records) {
+      | Ok(verified) => {
+        exported_count += 1;
+        match verified {
+          | Ok(records) => {
+            if let Err(e) = report::include(&mut lines, &records) {
+              reconciled = false;
+              fs::write(dir.join("reconciliation.log"), e.to_string())?;
+            }
+          },
+          | Err(e) => {
             reconciled = false;
-            fs::write(dir.join("reconciliation.log"), e.to_string())?;
-          }
-        },
-        | Err(e) => {
-          reconciled = false;
-          fs::write(dir.join("reconciliation.log"), e)?;
-        },
+            fs::write(dir.join("reconciliation.log"), e)?;
+          },
+        }
       },
     }
   }
@@ -90,7 +95,14 @@ fn collect() -> Result<()> {
   if publish {
     report::write(&lines, collect_start.elapsed().as_secs())?;
   } else {
-    summary::write_failure(complete, exported, reconciled)?;
+    summary::write_failure(summary::RunOutcomes {
+      complete,
+      merged_count,
+      exported_count,
+      export_failed: !exported,
+      reconcile_ok: reconciled,
+      has_lines: !lines.is_empty(),
+    })?;
   }
   stages.push(json!(["done", complete, verified, publish]));
   fs::write("diagnostics/trace.json", serde_json::to_string(&stages)?)?;

@@ -255,6 +255,11 @@ mod replay {
         let summary = fs::read_to_string(dir.join("diagnostics/summary.txt")).unwrap();
         assert!(summary.contains("## Linux line coverage baseline (FAILED)"));
         assert!(summary.contains("linux-coverage-evidence"));
+        if fault == "abort" {
+          assert!(summary.contains("| Per-object LLVM export | `failed` |"));
+          assert!(summary.contains("| Reconciliation & workspace scope | `incomplete` |"));
+          assert!(summary.contains("aaaa: lcov signal: 6"));
+        }
       }
     }
     rejects_swapped_profile(&root);
