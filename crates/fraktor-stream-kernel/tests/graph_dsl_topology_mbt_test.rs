@@ -27,7 +27,11 @@ use std::{collections::BTreeMap, fmt};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{Broadcast, FlowShape, GraphDsl, GraphStage, Merge, Outlet, UniformFanInShape, UniformFanOutShape},
+  graph_ops::{
+    junction::{Broadcast, Merge},
+    GraphDsl, GraphStage,
+  },
+  shape::{FlowShape, Outlet, UniformFanInShape, UniformFanOutShape},
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

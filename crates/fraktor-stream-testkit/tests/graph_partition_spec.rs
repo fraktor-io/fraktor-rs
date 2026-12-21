@@ -27,7 +27,10 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{Detacher, GraphDsl, Merge, Partition, StageRef},
+  graph_ops::{
+    junction::{Merge, Partition},
+    Detacher, GraphDsl, StageRef,
+  },
   stage::MaterializationEnv,
   supervision::SupervisionDecider,
 };

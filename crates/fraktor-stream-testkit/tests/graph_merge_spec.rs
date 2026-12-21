@@ -27,8 +27,8 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Merge, Outlet},
-  shape::{InletId, OutletId},
+  graph_ops::{junction::Merge, GraphDsl, GraphStage},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

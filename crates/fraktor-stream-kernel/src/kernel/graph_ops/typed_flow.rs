@@ -18,11 +18,12 @@
 
 use alloc::vec::Vec;
 
-use super::{FlowShape, GraphStage, Inlet, Outlet, StageRef};
+use super::{GraphStage, StageRef};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   operators::TypedFlowStage,
+  shape::{FlowShape, Inlet, Outlet},
   stage::{CreateContext, StageLogic},
 };
 

@@ -23,9 +23,12 @@ use std::sync::{Arc, Weak};
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{GraphDsl, GraphStage, Inlet, Outlet, Partition, WireTap},
+  graph_ops::{
+    junction::{Partition, WireTap},
+    GraphDsl, GraphStage,
+  },
   interpreter::GraphInterpreter,
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

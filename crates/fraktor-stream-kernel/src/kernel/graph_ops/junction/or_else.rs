@@ -21,13 +21,13 @@ use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::graph_ops::OrElseInput;
 
-use super::{
-  port_signals::{push_element, try_pull_inlet},
-  GraphStage, Inlet, Outlet, UniformFanInShape,
-};
 use crate::kernel::{
   error::StreamError,
-  shape::{InletId, OutletId},
+  graph_ops::{
+    port_signals::{push_element, try_pull_inlet},
+    GraphStage,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId, UniformFanInShape},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

@@ -29,8 +29,11 @@ use fraktor_stream_kernel::kernel::{
   boundary::SendBox,
   error::StreamError,
   fusing::{ActorGraphInterpreter, GraphInterpreterShell},
-  graph_ops::{Broadcast, GraphDsl, GraphFlow, GraphFragment, GraphStage, Inlet, IslandGraph, Merge, Outlet},
-  shape::{InletId, OutletId},
+  graph_ops::{
+    junction::{Broadcast, Merge},
+    GraphDsl, GraphFlow, GraphFragment, GraphStage, IslandGraph,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::{IslandTracking, NotUsed},
 };

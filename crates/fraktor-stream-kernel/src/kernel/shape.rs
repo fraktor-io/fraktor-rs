@@ -16,12 +16,26 @@
 
 //! Stream port identifiers and stage shapes (`Shape.scala`).
 
+mod bidi_shape;
+mod flow_shape;
+mod inlet;
 mod inlet_id;
+mod outlet;
 mod outlet_id;
+mod shape_trait;
 mod sink_shape;
 mod source_shape;
+mod uniform_fan_in_shape;
+mod uniform_fan_out_shape;
 
+pub use bidi_shape::BidiShape;
+pub use flow_shape::FlowShape;
+pub use inlet::Inlet;
 pub use inlet_id::InletId;
+pub use outlet::Outlet;
 pub use outlet_id::OutletId;
+pub use shape_trait::Shape;
 pub use sink_shape::SinkShape;
 pub use source_shape::SourceShape;
+pub use uniform_fan_in_shape::UniformFanInShape;
+pub use uniform_fan_out_shape::UniformFanOutShape;

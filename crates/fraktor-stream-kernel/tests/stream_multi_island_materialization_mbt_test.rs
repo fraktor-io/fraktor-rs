@@ -47,9 +47,9 @@ use fraktor_stream_kernel::{
   kernel::{
     attributes::{Attributes, DispatcherAttribute},
     error::StreamError,
-    graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage, Inlet, Outlet},
+    graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
     materializer::StreamMaterializer,
-    shape::{InletId, OutletId},
+    shape::{Inlet, InletId, Outlet, OutletId},
     stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
     stage_actor::StreamSupervisor,
   },

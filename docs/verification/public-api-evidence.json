@@ -3068,6 +3068,15 @@
     ],
     "scope": "zstd の level・windowLog・伸長の windowLogMax とチャンクの上限を範囲で判定する。windowLog 0 は既定値として受け入れ、チャンクの上限は正でなければならない。"
   },
+  "stream-concat-interleave-runtime": {
+    "mbt": [
+      "stream-concat-interleave-orelse"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt#invariant"
+    ],
+    "scope": "Replays Concat and Interleave segment switching, upstream finish, and eager-close semantics on GraphInterpreter against concat_interleave_orelse.qnt."
+  },
   "stream-connection-snapshot": {
     "mbt": [
       "stream-connection-snapshot"
@@ -3168,6 +3177,24 @@
       "crates/fraktor-stream-kernel/specs/io_framing.qnt#cancelDropsQueuedFrames"
     ],
     "scope": "区切りでフレームを切り出し、末尾の切り詰め許可と下流キャンセルを反映する。"
+  },
+  "stream-fanin-merge-variants-runtime": {
+    "mbt": [
+      "stream-fanin-merge-variants"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt#invariant"
+    ],
+    "scope": "Replays Merge and MergePrioritized demand, arrival/priority selection, and eager-complete semantics on GraphInterpreter against fanin_merge_variants.qnt."
+  },
+  "stream-fanout-routing-runtime": {
+    "mbt": [
+      "stream-fanout-routing"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/fanout_routing.qnt#invariant"
+    ],
+    "scope": "Replays Broadcast, Balance, and Partition fan-out routing, eager/non-eager cancellation, and out-of-bounds partitioner failure on GraphInterpreter against fanout_routing.qnt."
   },
   "stream-file-channel": {
     "quint": [

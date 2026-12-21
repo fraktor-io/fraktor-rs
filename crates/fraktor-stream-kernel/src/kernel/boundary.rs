@@ -20,19 +20,25 @@
 mod actor_output_boundary;
 mod batching_actor_input_boundary;
 mod cancelling_subscriber;
+mod downstream_boundary_event;
 mod fanout_publisher_bridge;
+mod island_input_boundary;
+mod island_output_boundary;
 mod noop_subscription;
 mod publisher;
 mod retained_publisher;
 mod send_box;
 mod subscriber;
 mod subscription;
+mod upstream_boundary_event;
 mod virtual_publisher;
 
 pub use actor_output_boundary::ActorOutputBoundary;
 pub use batching_actor_input_boundary::BatchingActorInputBoundary;
 pub use cancelling_subscriber::CancellingSubscriber;
 pub use fanout_publisher_bridge::FanoutPublisherBridge;
+pub(crate) use island_input_boundary::IslandInputBoundary;
+pub(crate) use island_output_boundary::IslandOutputBoundary;
 pub use noop_subscription::NoopSubscription;
 pub use publisher::Publisher;
 pub(crate) use retained_publisher::RetainedPublisher;

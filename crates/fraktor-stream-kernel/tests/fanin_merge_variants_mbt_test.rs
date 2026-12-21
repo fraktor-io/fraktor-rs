@@ -34,9 +34,12 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{GraphDsl, GraphStage, Inlet, Merge, MergePrioritized, Outlet, UniformFanInShape},
+  graph_ops::{
+    junction::{Merge, MergePrioritized},
+    GraphDsl, GraphStage,
+  },
   interpreter::GraphInterpreter,
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId, UniformFanInShape},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

@@ -19,11 +19,11 @@
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-use super::{FlowShape, GraphStage, Inlet, Outlet};
+use super::GraphStage;
 use crate::kernel::{
   error::StreamError,
   fusing::DetacherLogic,
-  shape::{InletId, OutletId},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };

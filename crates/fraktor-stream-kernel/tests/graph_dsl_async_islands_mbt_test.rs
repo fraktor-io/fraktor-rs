@@ -28,8 +28,8 @@ use std::sync::{Arc, Mutex};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{GraphDsl, GraphFragment, GraphStage, Inlet, Outlet},
-  shape::{InletId, OutletId},
+  graph_ops::{GraphDsl, GraphFragment, GraphStage},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{
     callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
   },

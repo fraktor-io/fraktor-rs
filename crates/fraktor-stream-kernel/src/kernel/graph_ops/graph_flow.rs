@@ -18,9 +18,10 @@
 
 use core::convert::identity;
 
-use super::{BidiFlow, FlowShape, GraphFragment, Inlet, Outlet, StageRef, TypedFlow};
+use super::{BidiFlow, GraphFragment, StageRef, TypedFlow};
 use crate::kernel::{
   operators::{MapStage, TypedFlowStage},
+  shape::{FlowShape, Inlet, Outlet},
   traversal::NotUsed,
 };
 

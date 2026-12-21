@@ -21,7 +21,11 @@ extern crate fraktor_actor;
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  graph_ops::{Broadcast, Concat, FlowShape, GraphDsl, GraphFlow, Interleave, Merge},
+  graph_ops::{
+    junction::{Broadcast, Concat, Interleave, Merge},
+    GraphDsl, GraphFlow,
+  },
+  shape::FlowShape,
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};

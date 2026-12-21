@@ -19,7 +19,8 @@
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  graph_ops::{GraphDsl, Inlet, Outlet},
+  graph_ops::GraphDsl,
+  shape::{Inlet, Outlet},
   stage::MaterializationEnv,
 };
 

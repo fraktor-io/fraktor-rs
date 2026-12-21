@@ -21,8 +21,8 @@ use core::mem;
 
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
-use super::{GraphDsl, GraphStage, Mat, PartialGraph, Shape, StageRef};
-use crate::kernel::attributes::Attributes;
+use super::{GraphDsl, GraphStage, Mat, PartialGraph, StageRef};
+use crate::kernel::{attributes::Attributes, shape::Shape};
 
 #[cfg(test)]
 #[path = "graph_fragment_test.rs"]

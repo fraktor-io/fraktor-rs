@@ -19,7 +19,10 @@
 extern crate fraktor_actor;
 
 use fraktor_stream_kernel::kernel::{
-  graph_ops::{Broadcast, GraphDsl, GraphFlow, Mat, Merge},
+  graph_ops::{
+    junction::{Broadcast, Merge},
+    GraphDsl, GraphFlow, Mat,
+  },
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;

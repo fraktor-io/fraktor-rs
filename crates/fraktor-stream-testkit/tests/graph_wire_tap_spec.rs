@@ -21,7 +21,7 @@ extern crate fraktor_actor;
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  graph_ops::{GraphDsl, WireTap},
+  graph_ops::{junction::WireTap, GraphDsl},
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::{

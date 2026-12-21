@@ -26,7 +26,8 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{Concat, GraphDsl, Inlet, Outlet},
+  graph_ops::{junction::Concat, GraphDsl},
+  shape::{Inlet, Outlet},
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::harness::{

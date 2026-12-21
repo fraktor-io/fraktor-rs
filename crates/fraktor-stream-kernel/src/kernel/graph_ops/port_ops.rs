@@ -18,8 +18,11 @@
 
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
-use super::{FlowShape, GraphDsl, Inlet, Outlet, UniformFanInShape};
-use crate::kernel::attributes::Attributes;
+use super::GraphDsl;
+use crate::kernel::{
+  attributes::Attributes,
+  shape::{FlowShape, Inlet, Outlet, UniformFanInShape},
+};
 
 /// Pending wiring that starts at an outlet, created by [`GraphDsl::from`].
 pub struct PortOps<'a, T> {

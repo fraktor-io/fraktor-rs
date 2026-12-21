@@ -16,10 +16,7 @@
 
 //! Upstream kinds of Pekko's `BaseGraphTwoStreamsSetup` (#1891).
 
-use fraktor_stream_kernel::kernel::{
-  error::StreamError,
-  graph_ops::{GraphDsl, Outlet},
-};
+use fraktor_stream_kernel::kernel::{error::StreamError, graph_ops::GraphDsl, shape::Outlet};
 
 use super::{GraphTerminalSource, GraphVecSource};
 

@@ -36,9 +36,9 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
-  graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Merge, Outlet, StageRef, TypedFlow},
+  graph_ops::{junction::Merge, GraphDsl, GraphStage, StageRef, TypedFlow},
   operators::{recover::RecoverStage, sink::OnCompleteSink, FlowStage},
-  shape::{InletId, OutletId},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
