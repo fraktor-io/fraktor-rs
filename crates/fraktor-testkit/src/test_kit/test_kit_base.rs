@@ -263,11 +263,14 @@ impl TestKitBase {
   /// hands each `receiveOne` only the time that is left, so the whole call
   /// costs at most `max` rather than `n * max`.
   pub(crate) fn receive_n(&mut self, n: usize, max: Duration) -> Vec<ReceivedMessage> {
-    let stop = Instant::now() + max;
+    if n == 0 {
+      return Vec::new();
+    }
+    let stop = Instant::now().checked_add(max);
     let mut budget = SETTLE_LIMIT;
     let mut received = Vec::with_capacity(n);
     for got in 0..n {
-      let remaining = stop.saturating_duration_since(Instant::now());
+      let remaining = stop.map_or(max, |deadline| deadline.saturating_duration_since(Instant::now()));
       let Some(message) = self.receive_one_settling(remaining, &mut budget) else {
         panic!("timeout ({max:?}) while expecting {n} messages (got {got})");
       };
@@ -607,14 +610,14 @@ impl TestKitBase {
   fn receive_one_settling(&mut self, max: Duration, budget: &mut usize) -> Option<ReceivedMessage> {
     let max = self.clamp(max);
     self.last_was_no_msg = false;
-    let deadline = Instant::now() + max;
+    let deadline = Instant::now().checked_add(max);
     loop {
       if let Some(received) = self.queue.take_next() {
         self.last_message = Some(received.clone());
         return Some(received);
       }
-      let remaining = deadline.saturating_duration_since(Instant::now());
-      if remaining == Duration::ZERO {
+      let remaining = deadline.map(|stop| stop.saturating_duration_since(Instant::now()));
+      if remaining == Some(Duration::ZERO) {
         if self.settle(budget) {
           continue;
         }
@@ -624,7 +627,8 @@ impl TestKitBase {
       if self.system.run_one() {
         continue;
       }
-      self.await_one(remaining.min(POLL_INTERVAL));
+      let wait = remaining.map_or(POLL_INTERVAL, |left| left.min(POLL_INTERVAL));
+      self.await_one(wait);
     }
   }
 
