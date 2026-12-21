@@ -80,6 +80,32 @@ module actor_protocol_override {
       | EmptyRejected => Idle
     }
 
+  pure def evalOutboundAliasSend(
+    current: ArteryOutcome,
+    prev: HandshakeExchange,
+    aliasProtocol: str,
+    reuseOutboundAlias: bool
+  ): HandshakeExchange =
+    match current {
+      | Valid(s) =>
+        match prev {
+          | Completed(e) =>
+            if (e.flushed and not(e.orphaned))
+              if (
+                aliasProtocol == e.dialed
+                  or aliasProtocol == e.canonical
+                  or reuseOutboundAlias
+                  or acceptedContains(s.accepted, aliasProtocol)
+              )
+                Completed({ dialed: aliasProtocol, canonical: e.canonical, flushed: true, orphaned: false })
+              else
+                Completed({ dialed: aliasProtocol, canonical: e.canonical, flushed: false, orphaned: true })
+            else prev
+          | _ => prev
+        }
+      | EmptyRejected => Idle
+    }
+
   action initWith(defaultToFraktor: bool): bool = all {
     bootstrapOverride' = "",
     systemProtocol' = resolveSystem("", defaultToFraktor),
@@ -127,6 +153,16 @@ module actor_protocol_override {
   action exchangeHandshake(dialed: str, canonical: str): bool =
     exchangeHandshakeWith(dialed, canonical, true)
 
+  action sendOutboundAliasWith(aliasProtocol: str, reuseOutboundAlias: bool): bool = all {
+    bootstrapOverride' = bootstrapOverride,
+    systemProtocol' = systemProtocol,
+    artery' = artery,
+    exchange' = evalOutboundAliasSend(artery, exchange, aliasProtocol, reuseOutboundAlias),
+  }
+
+  action sendOutboundAlias(aliasProtocol: str): bool =
+    sendOutboundAliasWith(aliasProtocol, true)
+
   action step = {
     nondet p = PROTOCOLS.oneOf()
     nondet q = PROTOCOLS.oneOf()
@@ -140,6 +176,7 @@ module actor_protocol_override {
       setArteryAccepted(List(PEKKO, FRAKTOR, PEKKO)),
       setArteryAccepted(List()),
       exchangeHandshake(p, q),
+      sendOutboundAlias(p),
     }
   }
 
@@ -200,6 +237,15 @@ module actor_protocol_override {
       .then(exchangeHandshake(PEKKO, FRAKTOR))
       .expect(exchange == Denied({ dialed: PEKKO, canonical: FRAKTOR }))
 
+  run canonicalFirstReusesEstablishedForOutboundAliasTest =
+    init
+      .then(exchangeHandshake(FRAKTOR, FRAKTOR))
+      .expect(exchange == Completed({ dialed: FRAKTOR, canonical: FRAKTOR, flushed: true, orphaned: false }))
+      .then(sendOutboundAlias(PEKKO))
+      .expect(exchange == Completed({ dialed: PEKKO, canonical: FRAKTOR, flushed: true, orphaned: false }))
+      .then(sendOutboundAlias(FRAKTOR))
+      .expect(exchange == Completed({ dialed: FRAKTOR, canonical: FRAKTOR, flushed: true, orphaned: false }))
+
   run bugDefaultIsPekkoTest =
     initWith(false)
       .expect(not(systemDefaultsToFraktor))
@@ -219,5 +265,12 @@ module actor_protocol_override {
     init
       .then(setArteryAccepted(List(FRAKTOR, PEKKO)))
       .then(exchangeHandshakeWith(PEKKO, FRAKTOR, false))
+      .expect(not(acceptedAliasExchangeFlushes))
+
+  run bugRejectOutboundAliasOnEstablishedTest =
+    init
+      .then(exchangeHandshake(FRAKTOR, FRAKTOR))
+      .expect(exchange == Completed({ dialed: FRAKTOR, canonical: FRAKTOR, flushed: true, orphaned: false }))
+      .then(sendOutboundAliasWith(PEKKO, false))
       .expect(not(acceptedAliasExchangeFlushes))
 }

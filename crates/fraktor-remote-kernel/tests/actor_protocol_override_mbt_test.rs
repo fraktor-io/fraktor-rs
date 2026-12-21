@@ -27,6 +27,7 @@ mod support {
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::{self, catch_unwind, AssertUnwindSafe};
+use std::slice;
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
@@ -196,7 +197,40 @@ fn system_protocol_for(override_protocol: Option<ActorProtocol>) -> String {
   protocol
 }
 
-fn run_real_alias_exchange(settings: &ArterySettings, dialed: ActorProtocol, canonical: ActorProtocol) -> Value {
+struct ActiveExchange {
+  reg_a: AssociationRegistry<&'static str>,
+  canonical: ActorProtocol,
+  next_nanos: u64,
+}
+
+impl ActiveExchange {
+  fn send_outbound_alias(&mut self, alias: ActorProtocol) -> Value {
+    let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+    let alias_addr = Address::with_host_port(alias.as_str(), "peerB", "127.0.0.1", 2552);
+    let dispatch = self.reg_a.send(alias_addr, "alias-follow-up", self.next_nanos);
+    let after_timeout = self.next_nanos + hs.timeout.as_nanos() as u64 + 1_000_000_000;
+    let tick = self.reg_a.on_tick(after_timeout);
+    self.next_nanos = after_timeout + 1;
+    let flushed = dispatch.handshake_req().is_none() && dispatch.delivered() == ["alias-follow-up"];
+    let orphaned =
+      self.reg_a.association(2).is_some() || !tick.timed_out().is_empty() || !tick.dead_letters().is_empty();
+    json!({
+      "tag": "Completed",
+      "value": {
+        "dialed": alias.as_str(),
+        "canonical": self.canonical.as_str(),
+        "flushed": flushed,
+        "orphaned": orphaned,
+      }
+    })
+  }
+}
+
+fn run_real_alias_exchange(
+  settings: &ArterySettings,
+  dialed: ActorProtocol,
+  canonical: ActorProtocol,
+) -> (Value, Option<ActiveExchange>) {
   let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
   let peer_a_local =
     UniqueAddress::new(Address::with_host_port(settings.protocol().as_str(), "peerA", "127.0.0.1", 2551), 101);
@@ -212,10 +246,13 @@ fn run_real_alias_exchange(settings: &ArterySettings, dialed: ActorProtocol, can
   let reply = match reg_b.receive_handshake_req(&req, 1) {
     | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
     | HandshakeInboundOutcome::DeniedUnknownLocalAddress => {
-      return json!({
-        "tag": "Denied",
-        "value": { "dialed": dialed.as_str(), "canonical": canonical.as_str() }
-      });
+      return (
+        json!({
+          "tag": "Denied",
+          "value": { "dialed": dialed.as_str(), "canonical": canonical.as_str() }
+        }),
+        None,
+      );
     },
     | other => panic!("unexpected responder outcome: {other:?}"),
   };
@@ -224,10 +261,13 @@ fn run_real_alias_exchange(settings: &ArterySettings, dialed: ActorProtocol, can
   let flushed = match reg_a.receive_handshake_rsp(&reply, 2) {
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | HandshakeInboundOutcome::DeniedUnknownLocalAddress => {
-      return json!({
-        "tag": "Denied",
-        "value": { "dialed": dialed.as_str(), "canonical": canonical.as_str() }
-      });
+      return (
+        json!({
+          "tag": "Denied",
+          "value": { "dialed": dialed.as_str(), "canonical": canonical.as_str() }
+        }),
+        None,
+      );
     },
     | other => panic!("unexpected initiator outcome: {other:?}"),
   };
@@ -235,21 +275,27 @@ fn run_real_alias_exchange(settings: &ArterySettings, dialed: ActorProtocol, can
   let tick = reg_a.on_tick(after_timeout);
   let orphaned = !tick.timed_out().is_empty() || !tick.dead_letters().is_empty() || reg_a.association(2).is_some();
   let flushed_ok = flushed == vec!["payload"];
-  if flushed_ok && !orphaned {
+  let active = if flushed_ok && !orphaned {
     let next = reg_a.send(dialed_addr, "follow-up", after_timeout + 1);
     assert!(next.handshake_req().is_none() && next.delivered() == ["follow-up"]);
     let b_assoc = reg_b.association_by_address(peer_a_local.address()).expect("B knows A").id();
     assert_eq!(reg_b.evaluate_inbound(b_assoc, peer_a_local.uid()), InboundDeliveryDecision::Deliver);
-  }
-  json!({
-    "tag": "Completed",
-    "value": {
-      "dialed": dialed.as_str(),
-      "canonical": canonical.as_str(),
-      "flushed": flushed_ok,
-      "orphaned": orphaned,
-    }
-  })
+    Some(ActiveExchange { reg_a, canonical, next_nanos: after_timeout + 2 })
+  } else {
+    None
+  };
+  (
+    json!({
+      "tag": "Completed",
+      "value": {
+        "dialed": dialed.as_str(),
+        "canonical": canonical.as_str(),
+        "flushed": flushed_ok,
+        "orphaned": orphaned,
+      }
+    }),
+    active,
+  )
 }
 
 struct Harness {
@@ -257,6 +303,7 @@ struct Harness {
   system_protocol: String,
   artery: Option<ArterySettings>,
   exchange: Value,
+  active_exchange: Option<ActiveExchange>,
 }
 
 impl Harness {
@@ -266,6 +313,7 @@ impl Harness {
       system_protocol: system_protocol_for(None),
       artery: Some(ArterySettings::default()),
       exchange: json!({ "tag": "Idle", "value": { "#tup": [] } }),
+      active_exchange: None,
     }
   }
 
@@ -309,6 +357,7 @@ impl Harness {
                 .unwrap_or_else(|| (*payload.downcast_ref::<&str>().expect("panic str")).to_owned());
               assert_eq!(msg, "accept-protocol-names must not be empty");
               self.artery = None;
+              self.active_exchange = None;
             },
           }
         }
@@ -316,9 +365,19 @@ impl Harness {
       | "exchangeHandshake" | "exchangeHandshakeWith" => {
         let dialed = parse_protocol(args[0]);
         let canonical = parse_protocol(args[1]);
-        self.exchange = match &self.artery {
+        let (exchange, active) = match &self.artery {
           | Some(settings) => run_real_alias_exchange(settings, dialed, canonical),
-          | None => json!({ "tag": "Idle", "value": { "#tup": [] } }),
+          | None => (json!({ "tag": "Idle", "value": { "#tup": [] } }), None),
+        };
+        self.exchange = exchange;
+        self.active_exchange = active;
+      },
+      | "sendOutboundAlias" | "sendOutboundAliasWith" => {
+        let alias = parse_protocol(args[0]);
+        self.exchange = match (&self.artery, &mut self.active_exchange) {
+          | (Some(_), Some(active)) => active.send_outbound_alias(alias),
+          | (None, _) => json!({ "tag": "Idle", "value": { "#tup": [] } }),
+          | (Some(_), None) => self.exchange.clone(),
         };
       },
       | other => panic!("unexpected Quint action {other}"),
@@ -369,6 +428,26 @@ fn actor_protocol_override_reject_mutants() {
   let diff = mismatch(&traces["bugUncorrelatedCanonicalResponseTest"], |action| harness.apply(action))
     .expect("uncorrelated canonical HandshakeRsp must diverge from alias correlation");
   assert_eq!((diff.step, diff.action.as_str()), (2, "exchangeHandshakeWith(PEKKO, FRAKTOR, false)"));
+  assert_eq!(
+    diff.actual.exchange,
+    json!({
+      "tag": "Completed",
+      "value": { "dialed": "pekko", "canonical": "fraktor", "flushed": true, "orphaned": false }
+    })
+  );
+  assert_eq!(
+    diff.expected.exchange,
+    json!({
+      "tag": "Completed",
+      "value": { "dialed": "pekko", "canonical": "fraktor", "flushed": false, "orphaned": true }
+    })
+  );
+
+  let traces = load::<State>(include_str!("actor_protocol_override_reject_outbound_alias_traces.json"));
+  let mut harness = Harness::new();
+  let diff = mismatch(&traces["bugRejectOutboundAliasOnEstablishedTest"], |action| harness.apply(action))
+    .expect("rejecting outbound alias on established association must diverge");
+  assert_eq!((diff.step, diff.action.as_str()), (2, "sendOutboundAliasWith(PEKKO, false)"));
   assert_eq!(
     diff.actual.exchange,
     json!({
@@ -653,4 +732,94 @@ fn alias_correlation_isolates_endpoints_unaccepted_protocols_and_uid_collisions(
   ));
   assert_eq!(collision_reg.association(pending_b.association_id()).map(|a| a.phase()), Some(HandshakePhase::Waiting));
   assert!(collision_reg.association_by_address(fraktor_b.address()).is_none());
+}
+
+#[test]
+fn fraktor_only_initiator_reuses_established_and_pending_associations_for_outbound_alias() {
+  let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+  let fraktor_only = ArterySettings::default();
+  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
+  let fraktor_b = UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 202);
+  let pekko_b = Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552);
+  let timeout_nanos = hs.timeout.as_nanos() as u64 + 1_000_000_000;
+
+  // Canonical-first (completed) -> outbound alias on Fraktor-only initiator.
+  let mut reg_a: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a.clone(), hs).with_artery_settings(&fraktor_only);
+  let mut reg_b: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_b.clone(), hs).with_artery_settings(&dual);
+  let first = reg_a.send(fraktor_b.address().clone(), "canonical-1", 0);
+  let req = first.handshake_req().expect("initial canonical HandshakeReq").clone();
+  let reply = match reg_b.receive_handshake_req(&req, 1) {
+    | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
+    | other => panic!("expected AcceptedRequest, got {other:?}"),
+  };
+  let flushed = match reg_a.receive_handshake_rsp(&reply, 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse, got {other:?}"),
+  };
+  assert_eq!(flushed, vec!["canonical-1"]);
+  let alias_send = reg_a.send(pekko_b.clone(), "alias-2", 3);
+  assert_eq!(alias_send.association_id(), first.association_id());
+  assert!(alias_send.handshake_req().is_none() && alias_send.delivered() == ["alias-2"]);
+  assert!(reg_a.association(2).is_none(), "outbound alias must reuse established association");
+  assert!(reg_a.on_tick(timeout_nanos).timed_out().is_empty());
+  assert_eq!(
+    reg_a.receive_handshake_req(
+      &HandshakeReq::new(
+        UniqueAddress::new(pekko_b.clone(), 202),
+        Address::with_host_port("pekko", "sysA", "127.0.0.1", 2551),
+      ),
+      timeout_nanos + 1,
+    ),
+    HandshakeInboundOutcome::DeniedUnknownLocalAddress,
+    "inbound pekko handshake admission must remain denied on Fraktor-only initiator"
+  );
+  // Unknown protocol must not alias onto established fraktor association.
+  let unknown = reg_a.send(Address::with_host_port("akka", "sysB", "127.0.0.1", 2552), "akka-msg", timeout_nanos + 2);
+  assert_eq!(unknown.association_id(), 2);
+
+  // Canonical-first (pending) -> outbound alias -> canonical HandshakeRsp flushes both.
+  let mut pending_a: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a.clone(), hs).with_artery_settings(&fraktor_only);
+  let p1 = pending_a.send(fraktor_b.address().clone(), "p-canonical", 0);
+  let p2 = pending_a.send(pekko_b.clone(), "p-alias", 1);
+  assert_eq!(p2.association_id(), p1.association_id());
+  assert!(p2.handshake_req().is_none() && pending_a.association(2).is_none());
+  let flushed_both = match pending_a.receive_handshake_rsp(&HandshakeRsp::new(fraktor_b.clone()), 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse, got {other:?}"),
+  };
+  assert_eq!(flushed_both, vec!["p-canonical", "p-alias"]);
+  assert!(pending_a.on_tick(timeout_nanos).timed_out().is_empty());
+
+  // Inbound canonical handshake -> outbound alias reuses association on Fraktor-only initiator.
+  let mut inbound_a: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a.clone(), hs).with_artery_settings(&fraktor_only);
+  assert!(matches!(
+    inbound_a.receive_handshake_req(&HandshakeReq::new(fraktor_b.clone(), fraktor_a.address().clone()), 0),
+    HandshakeInboundOutcome::AcceptedRequest { .. }
+  ));
+  let outbound_after_inbound = inbound_a.send(pekko_b.clone(), "after-inbound", 1);
+  assert_eq!(outbound_after_inbound.association_id(), 1);
+  assert_eq!(outbound_after_inbound.delivered(), &["after-inbound"]);
+  assert!(inbound_a.association(2).is_none());
+
+  // Timed-out alias -> canonical fallback completes on assoc 2 -> future alias reuses active assoc 2.
+  let mut recovery_a: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a, hs).with_artery_settings(&fraktor_only);
+  let timed = recovery_a.send(pekko_b.clone(), "lost", 0);
+  assert_eq!(timed.association_id(), 1);
+  assert_eq!(recovery_a.on_tick(timeout_nanos).timed_out(), slice::from_ref(&pekko_b));
+  let canonical = recovery_a.send(fraktor_b.address().clone(), "recovered", timeout_nanos + 1);
+  assert_eq!(canonical.association_id(), 2);
+  let recovered = match recovery_a.receive_handshake_rsp(&HandshakeRsp::new(fraktor_b), timeout_nanos + 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse, got {other:?}"),
+  };
+  assert_eq!(recovered, vec!["recovered"]);
+  let reused = recovery_a.send(pekko_b, "after-recovery", timeout_nanos + 3);
+  assert_eq!(reused.association_id(), 2);
+  assert!(reused.handshake_req().is_none() && reused.delivered() == ["after-recovery"]);
 }

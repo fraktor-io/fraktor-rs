@@ -8,7 +8,12 @@ from quint_fixtures import Fixture, Mutant
 FIXTURE = Fixture(
     spec="crates/fraktor-actor/specs/actor_protocol_override.qnt",
     out="crates/fraktor-remote-kernel/tests/actor_protocol_override_traces.json",
-    runs=("defaultAndPekkoOverrideTest", "emptyAcceptedRejectedTest", "dualProtocolAliasExchangeFlushesTest"),
+    runs=(
+        "defaultAndPekkoOverrideTest",
+        "emptyAcceptedRejectedTest",
+        "dualProtocolAliasExchangeFlushesTest",
+        "canonicalFirstReusesEstablishedForOutboundAliasTest",
+    ),
     fields=("bootstrapOverride", "systemProtocol", "artery", "exchange"),
     mutants=(
         Mutant(
@@ -48,6 +53,17 @@ FIXTURE = Fixture(
             ),
             runs=("bugUncorrelatedCanonicalResponseTest",),
             violates=("acceptedAliasExchangeFlushes", "exchangeHandshake"),
+        ),
+        Mutant(
+            name="reject_outbound_alias",
+            edits=(
+                (
+                    "action sendOutboundAlias(aliasProtocol: str): bool =\n    sendOutboundAliasWith(aliasProtocol, true)",
+                    "action sendOutboundAlias(aliasProtocol: str): bool =\n    sendOutboundAliasWith(aliasProtocol, false)",
+                ),
+            ),
+            runs=("bugRejectOutboundAliasOnEstablishedTest",),
+            violates=("acceptedAliasExchangeFlushes", "sendOutboundAlias"),
         ),
     ),
 )

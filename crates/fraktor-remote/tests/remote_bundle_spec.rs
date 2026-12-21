@@ -297,6 +297,59 @@ fn std_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payloa
   assert_eq!(data_frames, vec![(2, b"hello-over-alias".to_vec()), (2, b"follow-up-msg".to_vec())]);
 }
 
+#[test]
+fn std_remote_bundle_reuses_established_canonical_association_for_outbound_alias() {
+  let fraktor_only = ArterySettings::default();
+  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
+  let cfg_a = StdRemoteBundle::bind_config("127.0.0.1", 0, &fraktor_only);
+  let cfg_b = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let rec = RecordingFlightRecorder::new();
+  let listener_a = StdRemoteBundle::bind(&cfg_a, &rec).expect("bind A");
+  let listener_b = StdRemoteBundle::bind(&cfg_b, &rec).expect("bind B");
+
+  let local_a = decode_unique_address("fraktor", "peerA", "127.0.0.1", listener_a.canonical_port(), 501);
+  let local_b = decode_unique_address("fraktor", "peerB", "127.0.0.1", listener_b.canonical_port(), 602);
+  let alias_b =
+    UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
+      .expect("alias B");
+  let mut reg_a: AssociationRegistry<Vec<u8>> =
+    StdRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+  let mut reg_b: AssociationRegistry<Vec<u8>> =
+    StdRemoteBundle::association_registry(local_b.clone(), handshake_settings(), &cfg_b);
+
+  let first = reg_a.send(local_b.address().clone(), b"canonical-msg".to_vec(), 0);
+  let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);
+  let req_frames = send_std_and_read(&listener_b, &cfg_a, req_wire, 1);
+  let req = HandshakeReq::decode(&req_frames[0].1).expect("decode req");
+  let reply = match reg_b.receive_handshake_req(&req, 1) {
+    | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
+    | other => panic!("expected AcceptedRequest on B, got {other:?}"),
+  };
+  let rsp_wire = encode_framed_stream(1, &[&reply.encode().expect("encode rsp")]);
+  let rsp_frames = send_std_and_read(&listener_a, &cfg_b, rsp_wire, 1);
+  let rsp = HandshakeRsp::decode(&rsp_frames[0].1).expect("decode rsp");
+  let flushed = match reg_a.receive_handshake_rsp(&rsp, 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse on A, got {other:?}"),
+  };
+  assert_eq!(flushed, vec![b"canonical-msg".to_vec()]);
+
+  let second = reg_a.send(alias_b, b"outbound-alias-msg".to_vec(), 3);
+  assert_eq!(second.association_id(), first.association_id());
+  assert!(second.handshake_req().is_none() && second.delivered() == [b"outbound-alias-msg".to_vec()]);
+  assert!(reg_a.association(2).is_none());
+  assert!(reg_a.on_tick(Duration::from_secs(10).as_nanos() as u64).timed_out().is_empty());
+
+  let payload_wire = encode_framed_stream(2, &[flushed[0].as_slice(), second.delivered()[0].as_slice()]);
+  let data_frames = send_std_and_read(&listener_b, &cfg_a, payload_wire, 2);
+  listener_a.close(&rec);
+  listener_b.close(&rec);
+
+  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert_eq!(data_frames, vec![(2, b"canonical-msg".to_vec()), (2, b"outbound-alias-msg".to_vec())]);
+}
+
 #[cfg(feature = "tokio")]
 async fn assert_tokio_policy_over_loopback(settings: &ArterySettings, expected_protocols: &[&str]) {
   use fraktor_remote::TokioRemoteBundle;
@@ -437,4 +490,58 @@ async fn tokio_remote_bundle_completes_dual_protocol_alias_handshake_and_deliver
   let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
   assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
   assert_eq!(data_frames, vec![(2, b"tokio-hello-alias".to_vec()), (2, b"tokio-follow-up".to_vec())]);
+}
+
+#[cfg(feature = "tokio")]
+#[tokio::test]
+async fn tokio_remote_bundle_reuses_established_canonical_association_for_outbound_alias() {
+  let fraktor_only = ArterySettings::default();
+  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
+  let cfg_a = TokioRemoteBundle::bind_config("127.0.0.1", 0, &fraktor_only);
+  let cfg_b = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let rec = RecordingFlightRecorder::new();
+  let listener_a = TokioRemoteBundle::bind(&cfg_a, &rec).await.expect("bind A");
+  let listener_b = TokioRemoteBundle::bind(&cfg_b, &rec).await.expect("bind B");
+
+  let local_a = decode_unique_address("fraktor", "peerA", "127.0.0.1", listener_a.canonical_port(), 701);
+  let local_b = decode_unique_address("fraktor", "peerB", "127.0.0.1", listener_b.canonical_port(), 802);
+  let alias_b =
+    UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
+      .expect("alias B");
+  let mut reg_a: AssociationRegistry<Vec<u8>> =
+    TokioRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+  let mut reg_b: AssociationRegistry<Vec<u8>> =
+    TokioRemoteBundle::association_registry(local_b.clone(), handshake_settings(), &cfg_b);
+
+  let first = reg_a.send(local_b.address().clone(), b"tokio-canonical-msg".to_vec(), 0);
+  let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);
+  let req_frames = send_tokio_and_read(&listener_b, &cfg_a, req_wire, 1).await;
+  let req = HandshakeReq::decode(&req_frames[0].1).expect("decode req");
+  let reply = match reg_b.receive_handshake_req(&req, 1) {
+    | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
+    | other => panic!("expected AcceptedRequest on B, got {other:?}"),
+  };
+  let rsp_wire = encode_framed_stream(1, &[&reply.encode().expect("encode rsp")]);
+  let rsp_frames = send_tokio_and_read(&listener_a, &cfg_b, rsp_wire, 1).await;
+  let rsp = HandshakeRsp::decode(&rsp_frames[0].1).expect("decode rsp");
+  let flushed = match reg_a.receive_handshake_rsp(&rsp, 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse on A, got {other:?}"),
+  };
+  assert_eq!(flushed, vec![b"tokio-canonical-msg".to_vec()]);
+
+  let second = reg_a.send(alias_b, b"tokio-outbound-alias-msg".to_vec(), 3);
+  assert_eq!(second.association_id(), first.association_id());
+  assert!(second.handshake_req().is_none() && second.delivered() == [b"tokio-outbound-alias-msg".to_vec()]);
+  assert!(reg_a.association(2).is_none());
+  assert!(reg_a.on_tick(Duration::from_secs(10).as_nanos() as u64).timed_out().is_empty());
+
+  let payload_wire = encode_framed_stream(2, &[flushed[0].as_slice(), second.delivered()[0].as_slice()]);
+  let data_frames = send_tokio_and_read(&listener_b, &cfg_a, payload_wire, 2).await;
+  listener_a.close(&rec);
+  listener_b.close(&rec);
+
+  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert_eq!(data_frames, vec![(2, b"tokio-canonical-msg".to_vec()), (2, b"tokio-outbound-alias-msg".to_vec())]);
 }

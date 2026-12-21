@@ -87,6 +87,10 @@ impl<M> AssociationRegistry<M> {
     matches!(protocol, "fraktor" | "pekko")
   }
 
+  fn is_active_association(assoc: &RemoteAssociation<M>) -> bool {
+    assoc.phase().is_running() || assoc.peer_uid().is_some()
+  }
+
   fn same_remote_endpoint(left: &Address, right: &Address) -> bool {
     left.host().is_some()
       && left.port().is_some()
@@ -95,18 +99,16 @@ impl<M> AssociationRegistry<M> {
       && left.port() == right.port()
   }
 
-  fn find_alias_association(&self, address: &Address, allow_pending_actor_alias: bool) -> Option<u32> {
+  fn find_alias_association(&self, address: &Address) -> Option<u32> {
+    if !Self::is_known_actor_protocol(address.protocol()) {
+      return None;
+    }
     let mut fallback = None;
     for (&id, assoc) in &self.associations {
-      if !Self::same_remote_endpoint(assoc.remote(), address) {
-        continue;
-      }
-      let existing_protocol = assoc.remote().protocol();
-      let is_accepted_alias = self.accepts_protocol(existing_protocol);
-      let is_pending_actor_alias = allow_pending_actor_alias
-        && assoc.phase() == HandshakePhase::Waiting
-        && Self::is_known_actor_protocol(existing_protocol);
-      if !is_accepted_alias && !is_pending_actor_alias {
+      if !Self::same_remote_endpoint(assoc.remote(), address)
+        || !Self::is_known_actor_protocol(assoc.remote().protocol())
+        || !Self::is_active_association(assoc)
+      {
         continue;
       }
       if assoc.phase() == HandshakePhase::Waiting {
@@ -121,9 +123,15 @@ impl<M> AssociationRegistry<M> {
 
   fn resolve_inbound_association(&mut self, address: &Address, now_nanos: u64) -> (u32, bool) {
     if let Some(&id) = self.address_to_id.get(address) {
+      if self.associations.get(&id).is_some_and(Self::is_active_association) {
+        return (id, false);
+      }
+      if let Some(alias_id) = self.find_alias_association(address) {
+        return (alias_id, false);
+      }
       return (id, false);
     }
-    if let Some(id) = self.find_alias_association(address, true) {
+    if let Some(id) = self.find_alias_association(address) {
       return (id, false);
     }
     (self.ensure_association(address.clone(), now_nanos), true)
@@ -131,13 +139,18 @@ impl<M> AssociationRegistry<M> {
 
   fn resolve_outbound_association(&mut self, remote: Address, now_nanos: u64) -> u32 {
     if let Some(&id) = self.address_to_id.get(&remote) {
-      return id;
-    }
-    if self.accepts_protocol(remote.protocol()) {
-      if let Some(id) = self.find_alias_association(&remote, true) {
-        self.address_to_id.insert(remote, id);
+      if self.associations.get(&id).is_some_and(Self::is_active_association) {
         return id;
       }
+      if let Some(alias_id) = self.find_alias_association(&remote) {
+        self.address_to_id.insert(remote, alias_id);
+        return alias_id;
+      }
+      return id;
+    }
+    if let Some(id) = self.find_alias_association(&remote) {
+      self.address_to_id.insert(remote, id);
+      return id;
     }
     self.ensure_association(remote, now_nanos)
   }
@@ -216,7 +229,7 @@ impl<M> AssociationRegistry<M> {
     let (completion, flushed) = self.complete_handshake_by_id(assoc_id, req.from().uid(), now_nanos);
     if completion.registration().permits_completion() {
       if !created {
-        self.address_to_id.entry(from_addr.clone()).or_insert(assoc_id);
+        self.address_to_id.insert(from_addr.clone(), assoc_id);
       }
       HandshakeInboundOutcome::AcceptedRequest { completion, reply: HandshakeRsp::new(self.local.clone()), flushed }
     } else {
@@ -242,7 +255,7 @@ impl<M> AssociationRegistry<M> {
     let (completion, flushed) = self.complete_handshake_by_id(assoc_id, rsp.from().uid(), now_nanos);
     if completion.registration().permits_completion() {
       if !created {
-        self.address_to_id.entry(rsp_addr.clone()).or_insert(assoc_id);
+        self.address_to_id.insert(rsp_addr.clone(), assoc_id);
       }
       HandshakeInboundOutcome::AcceptedResponse { completion, flushed }
     } else {
