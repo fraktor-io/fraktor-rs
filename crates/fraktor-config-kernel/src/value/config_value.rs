@@ -11,7 +11,7 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 
 use fraktor_config_domain::literal::EscapeDecoding;
 
-use crate::value::{ConfigObject, Origin};
+use crate::value::{ConfigObject, FiniteF64, Origin};
 
 /// Configuration value carrying its source [`Origin`] (HOCON analogue: `ConfigValue`).
 #[derive(Debug, Clone)]
@@ -22,8 +22,8 @@ pub enum ConfigValue {
   Bool(bool, Origin),
   /// Signed 64-bit integer number.
   Int(i64, Origin),
-  /// IEEE 754 double-precision floating-point number.
-  Double(f64, Origin),
+  /// Finite IEEE 754 double-precision floating-point number.
+  Double(FiniteF64, Origin),
   /// UTF-8 string value.
   String(String, Origin),
   /// Ordered list of values.
@@ -70,7 +70,7 @@ impl ConfigValue {
       | Self::Null(_) => out.push_str("null"),
       | Self::Bool(b, _) => out.push_str(if *b { "true" } else { "false" }),
       | Self::Int(n, _) => out.push_str(&n.to_string()),
-      | Self::Double(d, _) => out.push_str(&format_double(*d)),
+      | Self::Double(d, _) => out.push_str(&d.format_json()),
       | Self::String(s, _) => write_json_string(s, out),
       | Self::Object(obj) => obj.write_json(out),
       | Self::List(items, _) => {
@@ -95,10 +95,10 @@ impl PartialEq for ConfigValue {
       | (Self::Int(a, _), Self::Int(b, _)) => a == b,
       | (Self::Double(a, _), Self::Double(b, _)) => a == b,
       | (Self::Int(i, _), Self::Double(d, _)) | (Self::Double(d, _), Self::Int(i, _)) => {
-        d.is_finite()
-          && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(d)
-          && (*d as i64) == *i
-          && ((*d as i64) as f64) == *d
+        let raw = d.get();
+        (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&raw)
+          && (raw as i64) == *i
+          && ((raw as i64) as f64) == raw
       },
       | (Self::String(a, _), Self::String(b, _)) => a == b,
       | (Self::List(a, _), Self::List(b, _)) => a == b,
@@ -112,17 +112,6 @@ impl Display for ConfigValue {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     f.write_str(&self.render_json())
   }
-}
-
-pub(crate) fn format_double(value: f64) -> String {
-  if value == 0.0 {
-    return if value.is_sign_negative() { "-0.0" } else { "0.0" }.to_string();
-  }
-  let mut s = value.to_string();
-  if !s.contains(['.', 'e', 'E']) {
-    s.push_str(".0");
-  }
-  s
 }
 
 pub(crate) fn decode_json_escape(bytes: &[u8]) -> Result<(char, usize), &'static str> {

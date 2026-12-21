@@ -11,7 +11,7 @@ use fraktor_config_domain::{
 
 use crate::{
   config_error::ConfigError,
-  value::{decode_json_escape, Origin},
+  value::{decode_json_escape, FiniteF64, Origin},
 };
 
 #[cfg(test)]
@@ -24,7 +24,7 @@ pub(crate) enum TokenKind {
   Null,
   Bool(bool),
   Int(i64),
-  Double(f64),
+  Double(FiniteF64),
   String(String),
   Eof,
 }
@@ -134,11 +134,7 @@ impl<'a> Tokenizer<'a> {
       }
     }
     let v = slice.parse::<f64>().map_err(|_| self.err(line, "invalid floating-point number"))?;
-    if v.is_finite() {
-      Ok(TokenKind::Double(v))
-    } else {
-      Err(self.err(line, "number out of finite f64 range"))
-    }
+    FiniteF64::new(v).map(TokenKind::Double).ok_or_else(|| self.err(line, "number out of finite f64 range"))
   }
 
   fn scan_keyword(&mut self, line: usize) -> Result<TokenKind, ConfigError> {

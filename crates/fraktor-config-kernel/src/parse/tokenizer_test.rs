@@ -40,8 +40,8 @@ fn tokenize_empty_newlines_strings_and_numbers() {
     (&n[1].kind, &n[5].kind, &n[9].kind, &n[11].kind),
     (&TokenKind::Int(0), &TokenKind::Int(42), &TokenKind::Int(i64::MAX), &TokenKind::Int(i64::MIN))
   );
-  assert!(matches!(n[13].kind, TokenKind::Double(v) if (v - 0.5).abs() < f64::EPSILON));
-  assert!(matches!(n[17].kind, TokenKind::Double(v) if (v - 100_000.0).abs() < f64::EPSILON));
+  assert!(matches!(n[13].kind, TokenKind::Double(v) if (v.get() - 0.5).abs() < f64::EPSILON));
+  assert!(matches!(n[17].kind, TokenKind::Double(v) if (v.get() - 100_000.0).abs() < f64::EPSILON));
   for bad in ["01", "-01", ".5", "1.", "1e", "1e+", "123abc"] {
     assert!(matches!(tokenize_all(bad), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
   }

@@ -4370,6 +4370,8 @@ pub fn fraktor_config_kernel::value::ConfigPath::starts_with(&self, prefix: &Sel
 pub fn fraktor_config_kernel::value::ConfigValue::origin(&self) -> &Origin	stored-value
 pub fn fraktor_config_kernel::value::ConfigValue::render_json(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::type_name(&self) -> &'static str	stored-value
+pub fn fraktor_config_kernel::value::FiniteF64::get(self) -> f64	stored-value
+pub fn fraktor_config_kernel::value::FiniteF64::new(value: f64) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
@@ -7332,7 +7334,7 @@ pub fraktor_config_kernel::ConfigError::Null { path: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::Parse { origin: Origin, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::WrongType { path: String, expected: &'static str, actual: &'static str }	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Bool(bool, Origin)	config-kernel-json
-pub fraktor_config_kernel::value::ConfigValue::Double(f64, Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Double(FiniteF64, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Int(i64, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::List(Vec<ConfigValue>, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Null(Origin)	config-kernel-json
@@ -9140,6 +9142,7 @@ pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain
 pub struct fraktor_config_kernel::Config	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
+pub struct fraktor_config_kernel::value::FiniteF64	config-kernel-json
 pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeClientBundle	edge-session-runtime

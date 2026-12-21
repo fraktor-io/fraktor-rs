@@ -5,10 +5,12 @@
 mod config_object;
 mod config_path;
 mod config_value;
+mod finite_f64;
 mod origin;
 
 pub use config_object::ConfigObject;
 pub use config_path::ConfigPath;
+pub(crate) use config_value::decode_json_escape;
 pub use config_value::ConfigValue;
-pub(crate) use config_value::{decode_json_escape, format_double};
+pub use finite_f64::FiniteF64;
 pub use origin::Origin;
