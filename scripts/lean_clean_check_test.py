@@ -21,6 +21,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lean_clean_check
+import lean_clean_check_runner
 import lean_verify_ci
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -141,9 +142,7 @@ class StackLimitTests(unittest.TestCase):
             lean_clean_check.raise_stack_limit(64 * 1024 * 1024)
 
 
-def _make_fake_popen(
-    calls: list[list[str]], queue: list[tuple[int, str | bytes]], audit_configs: list[dict]
-):
+def _make_fake_popen(calls: list[list[str]], queue: list[tuple[int, str | bytes]], audit_configs: list[dict]):
     class FakePopen:
         def __init__(self, cmd: list[str], **kwargs):
             calls.append(cmd)
@@ -221,7 +220,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
         with (
             mock.patch.object(subprocess, "Popen", side_effect=fake_popen),
             mock.patch.object(lean_clean_check, "raise_stack_limit"),
-            mock.patch.object(lean_clean_check, "_resolve_lake_env", return_value={"PATH": ""}),
+            mock.patch.object(lean_clean_check_runner, "resolve_lake_env", return_value={"PATH": ""}),
             redirect_stderr(stderr_buf),
         ):
             rc = lean_clean_check.main(
@@ -250,12 +249,12 @@ class CleanVerifyFlowTests(unittest.TestCase):
                 [
                     (0, "Build completed successfully.\n"),
                     (0, "'Alpha.ok' depends on axioms: [propext, Classical.choice, Quot.sound]\n"),
-                    (0, "axiom-audit(Alpha): verified 1 theorems across 2 modules (1 project decls, 0 unexpected axioms)\n"),
+                    (0, "axiom-audit(Alpha): verified 1 theorems across 2 modules (1 project decls)\n"),
                     (0, b'{"meta":{}}\n'),
                     (0, "Lean default kernel accepts the solution\n"),
                     (0, "con-leche: accepted 42 declarations (--verified)\n"),
                     (0, "con-ron: accepted 42 declarations (--verified)\n"),
-                    (0, "axiom-audit(Beta): verified 1 theorems across 2 modules (1 project decls, 0 unexpected axioms)\n"),
+                    (0, "axiom-audit(Beta): verified 1 theorems across 2 modules (1 project decls)\n"),
                     (0, b'{"meta":{}}\n'),
                     (0, "Lean default kernel accepts the solution\n"),
                     (0, "con-leche: accepted 18 declarations (--verified)\n"),
@@ -377,7 +376,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
                     return None
 
             with mock.patch.object(subprocess, "Popen", side_effect=StreamingFakePopen):
-                rc, captured, _ = lean_clean_check._run_logged(
+                rc, captured, _ = lean_clean_check_runner.run_logged(
                     ["fake"], root, {}, lean_clean_check.LogSink(log_path, header="=== header ===\n")
                 )
             self.assertEqual(rc, 0)
@@ -407,8 +406,8 @@ class CleanVerifyFlowTests(unittest.TestCase):
                 started.wait(timeout=1.0)
                 return 0, None, zero
 
-            with mock.patch.object(lean_clean_check, "_verify_single_target", side_effect=fake_verify):
-                rc, stage, _ = lean_clean_check._verify_all_targets(targets, ctx, 2)
+            with mock.patch.object(lean_clean_check_runner, "verify_single_target", side_effect=fake_verify):
+                rc, stage, _ = lean_clean_check_runner.verify_all_targets(targets, ctx, 2)
             self.assertEqual(rc, 1)
             self.assertEqual(stage, "con-leche")
 
@@ -417,7 +416,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
             root = Path(tmp)
             ctx = lean_clean_check.VerifyContext(root, {}, root, [], root / "audit.lean", threading.Lock())
             with self.assertRaisesRegex(ValueError, "no registered Lean targets"):
-                lean_clean_check._verify_all_targets([], ctx, 1)
+                lean_clean_check_runner.verify_all_targets([], ctx, 1)
 
     def test_fails_when_leanexport_crashes_with_sigsegv_and_cleans_ndjson(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -481,7 +480,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertIn("con-ron", stderr_out)
             self.assertIn("FAILED (con-ron)", summary.read_text(encoding="utf-8"))
 
-    def test_falls_back_to_lean4lean_only_on_con_leche_fuel_exhaustion_and_fails_closed(self) -> None:
+    def test_falls_back_to_lean4lean_on_con_leche_fuel_exhaustion(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
@@ -507,10 +506,8 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertEqual(calls[6][:2], ["lean4lean", "--import"])
             self.assertIn("PASSED", summary.read_text(encoding="utf-8"))
 
-        for bad_rc, bad_msg, expected_stage in (
-            (3, "con-leche: usage error\n", "con-leche"),
-            (2, "con-leche: declined\n", "con-leche"),
-        ):
+    def test_does_not_fall_back_on_non_fuel_errors_or_lean4lean_rejection(self) -> None:
+        for bad_rc, bad_msg in ((3, "con-leche: usage error\n"), (2, "con-leche: declined\n")):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 self._make_repo(root)
@@ -527,7 +524,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
                 )
                 self.assertEqual(rc, bad_rc)
                 self.assertEqual(len(calls), 6)
-                self.assertIn(f"FAILED ({expected_stage})", summary.read_text(encoding="utf-8"))
+                self.assertIn("FAILED (con-leche)", summary.read_text(encoding="utf-8"))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
