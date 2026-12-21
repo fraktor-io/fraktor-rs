@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Resolving a remote actor path over Artery TCP (`Identify` / `ActorIdentity` and
-//! `SelectionEnvelope`) and sending messages to the resolved target.
+//! Carrying Protobuf `SelectionEnvelope` payloads over Artery TCP (`Identify` / `ActorIdentity`
+//! resolution and message delivery) with deterministic `ActorSelectionQueueDistributor` routing.
 //!
 //! No Pekko upstream equivalent (fraktor extension).
 //!
 //! Teaches:
-//! - Encoding remote `ActorSelection` paths with `SelectionEnvelope` and computing deterministic
-//!   Artery lane routing via `ActorSelectionQueueDistributor`
-//! - Resolving remote actor paths (`Identify` / `ActorIdentity`) over a real `127.0.0.1:0` Artery
-//!   TCP connection for both existing and missing actors
-//! - Delivering a message to the resolved remote actor and receiving its reply over Artery TCP
+//! - Encoding remote `ActorSelection` requests as Protobuf `SelectionEnvelope` frames and sending
+//!   them over a real `127.0.0.1:0` Artery TCP association
+//! - Computing deterministic outbound lanes and inbound path hashes/lanes via
+//!   `ActorSelectionQueueDistributor` directly from received TCP `SelectionEnvelope` bytes
+//! - Resolving `Identify` / `ActorIdentity` on the receiving `ActorSystem` for existing and missing
+//!   paths, then delivering an enclosed message and returning its reply over Artery TCP
 //!
 //! Run:
 //! `cargo run -p fraktor-examples --example remote_actor_selection`
@@ -52,44 +53,96 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const CLIENT_UID: u64 = 101;
 const SERVER_UID: u64 = 202;
+const LANE_COUNT: usize = 3;
+const WIRE_SERIALIZER_ID: u32 = 100;
+const INNER_IDENTIFY_SERIALIZER_ID: i32 = 201;
+const INNER_DELIVER_SERIALIZER_ID: i32 = 202;
+const MANIFEST_SELECTION: &str = "selection-envelope";
+const MANIFEST_IDENTITY: &str = "actor-identity";
+const MANIFEST_REPLY: &str = "selection-reply";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DecodedSelection {
+  enclosed_message: Vec<u8>,
+  serializer_id: i32,
+  patterns: Vec<SelectionPathElement>,
+  raw_bytes: Vec<u8>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SelectionWire {
-  Identify { correlation_id: u32, path: String },
+  OutboundSelection(SelectionEnvelope),
+  InboundSelection(DecodedSelection),
   Identity { correlation_id: u32, path: String, found: bool },
-  Deliver { path: String, payload: String },
   Reply { from: String, payload: String },
 }
 
-impl SelectionWire {
-  fn encode(&self) -> String {
-    match self {
-      | Self::Identify { correlation_id, path } => format!("IDENTIFY|{correlation_id}|{path}"),
-      | Self::Identity { correlation_id, path, found } => format!("IDENTITY|{correlation_id}|{path}|{found}"),
-      | Self::Deliver { path, payload } => format!("DELIVER|{path}|{payload}"),
-      | Self::Reply { from, payload } => format!("REPLY|{from}|{payload}"),
+fn read_varint(bytes: &[u8], pos: &mut usize) -> Option<u64> {
+  let (mut value, mut shift) = (0_u64, 0_u32);
+  while *pos < bytes.len() && shift < 64 {
+    let byte = bytes[*pos];
+    *pos += 1;
+    value |= u64::from(byte & 0x7f) << shift;
+    if byte & 0x80 == 0 {
+      return Some(value);
     }
+    shift += 7;
   }
+  None
+}
 
-  fn decode(text: &str) -> Option<Self> {
-    let mut parts = text.splitn(4, '|');
-    match parts.next()? {
-      | "IDENTIFY" => {
-        let correlation_id = parts.next()?.parse().ok()?;
-        let path = parts.next()?.to_owned();
-        Some(Self::Identify { correlation_id, path })
-      },
-      | "IDENTITY" => {
-        let correlation_id = parts.next()?.parse().ok()?;
-        let path = parts.next()?.to_owned();
-        let found = parts.next()?.parse().ok()?;
-        Some(Self::Identity { correlation_id, path, found })
-      },
-      | "DELIVER" => Some(Self::Deliver { path: parts.next()?.to_owned(), payload: parts.next()?.to_owned() }),
-      | "REPLY" => Some(Self::Reply { from: parts.next()?.to_owned(), payload: parts.next()?.to_owned() }),
-      | _ => None,
+fn read_len_delimited<'a>(bytes: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
+  let len = usize::try_from(read_varint(bytes, pos)?).ok()?;
+  let end = pos.checked_add(len)?;
+  let slice = bytes.get(*pos..end)?;
+  *pos = end;
+  Some(slice)
+}
+
+fn decode_selection_element(bytes: &[u8]) -> Option<SelectionPathElement> {
+  let (mut pattern_type, mut matcher, mut pos) = (None, None, 0_usize);
+  while pos < bytes.len() {
+    let tag = read_varint(bytes, &mut pos)?;
+    match (tag >> 3, tag & 0x7) {
+      | (1, 0) => pattern_type = Some(read_varint(bytes, &mut pos)? as i32),
+      | (2, 2) => matcher = Some(str::from_utf8(read_len_delimited(bytes, &mut pos)?).ok()?.to_owned()),
+      | _ => return None,
     }
   }
+  match pattern_type? {
+    | 0 => Some(SelectionPathElement::Parent),
+    | 1 => Some(SelectionPathElement::ChildName(matcher?)),
+    | 2 => Some(SelectionPathElement::ChildPattern(matcher?)),
+    | _ => None,
+  }
+}
+
+fn decode_selection_envelope(bytes: &[u8]) -> Option<DecodedSelection> {
+  let (mut enclosed_message, mut serializer_id, mut patterns, mut pos) = (Vec::new(), None, Vec::new(), 0_usize);
+  while pos < bytes.len() {
+    let tag = read_varint(bytes, &mut pos)?;
+    match (tag >> 3, tag & 0x7) {
+      | (1, 2) => enclosed_message = read_len_delimited(bytes, &mut pos)?.to_vec(),
+      | (2, 0) => serializer_id = Some(read_varint(bytes, &mut pos)? as i64 as i32),
+      | (3, 2) => patterns.push(decode_selection_element(read_len_delimited(bytes, &mut pos)?)?),
+      | _ => return None,
+    }
+  }
+  Some(DecodedSelection { enclosed_message, serializer_id: serializer_id?, patterns, raw_bytes: bytes.to_vec() })
+}
+
+fn path_to_elements(path: &str) -> Vec<SelectionPathElement> {
+  path.split('/').filter(|segment| !segment.is_empty()).map(|s| SelectionPathElement::ChildName(s.to_owned())).collect()
+}
+
+fn patterns_to_path(patterns: &[SelectionPathElement]) -> Option<String> {
+  let mut out = String::new();
+  for element in patterns {
+    let matcher = element.matcher()?;
+    out.push('/');
+    out.push_str(matcher);
+  }
+  Some(out)
 }
 
 #[derive(Clone, Copy)]
@@ -99,24 +152,50 @@ impl RemoteSerializerPort<SelectionWire> for WireSerializer {
   type Error = ();
 
   fn identifier(&self, _message: &SelectionWire) -> u32 {
-    100
+    WIRE_SERIALIZER_ID
   }
 
-  fn manifest<'a>(&'a self, _message: &'a SelectionWire) -> &'a str {
-    "selection-wire"
+  fn manifest<'a>(&'a self, message: &'a SelectionWire) -> &'a str {
+    match message {
+      | SelectionWire::OutboundSelection(_) | SelectionWire::InboundSelection(_) => MANIFEST_SELECTION,
+      | SelectionWire::Identity { .. } => MANIFEST_IDENTITY,
+      | SelectionWire::Reply { .. } => MANIFEST_REPLY,
+    }
   }
 
   fn serialize(&self, message: &SelectionWire, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
-    write(message.encode().as_bytes());
+    match message {
+      | SelectionWire::OutboundSelection(envelope) => write(&envelope.encode_protobuf()),
+      | SelectionWire::InboundSelection(decoded) => write(&decoded.raw_bytes),
+      | SelectionWire::Identity { correlation_id, path, found } => {
+        write(format!("{correlation_id}|{path}|{found}").as_bytes());
+      },
+      | SelectionWire::Reply { from, payload } => {
+        write(format!("{from}|{payload}").as_bytes());
+      },
+    }
     Ok(())
   }
 
   fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<SelectionWire> {
-    if serializer != 100 || manifest != "selection-wire" {
+    if serializer != WIRE_SERIALIZER_ID {
       return None;
     }
-    let text = str::from_utf8(bytes).ok()?;
-    SelectionWire::decode(text)
+    match manifest {
+      | MANIFEST_SELECTION => decode_selection_envelope(bytes).map(SelectionWire::InboundSelection),
+      | MANIFEST_IDENTITY => {
+        let mut parts = str::from_utf8(bytes).ok()?.splitn(3, '|');
+        let correlation_id = parts.next()?.parse().ok()?;
+        let path = parts.next()?.to_owned();
+        let found = parts.next()?.parse().ok()?;
+        Some(SelectionWire::Identity { correlation_id, path, found })
+      },
+      | MANIFEST_REPLY => {
+        let mut parts = str::from_utf8(bytes).ok()?.splitn(2, '|');
+        Some(SelectionWire::Reply { from: parts.next()?.to_owned(), payload: parts.next()?.to_owned() })
+      },
+      | _ => None,
+    }
   }
 }
 
@@ -134,6 +213,12 @@ impl FrameSinkPort for FrameForwarder {
 
 type Outbound = ControlConnection<SelectionWire, StdTcpConnection, WireSerializer>;
 type Assoc = ArteryAssociation<SelectionWire, Outbound, StdRemoteTimer, StdRemoteClock>;
+
+struct PeerIdentity<'a> {
+  local_uri: &'a str,
+  local_uid: u64,
+  remote_uri: &'a str,
+}
 
 struct BoundEndpoint {
   system: ActorSystem,
@@ -168,9 +253,7 @@ impl NodeEndpoint {
 
   fn build(
     bound: BoundEndpoint,
-    local_uri: &str,
-    local_uid: u64,
-    remote_uri: &str,
+    peer: PeerIdentity<'_>,
     conns: (StdTcpConnection, StdTcpConnection),
     read_timeout: Duration,
   ) -> io::Result<Self> {
@@ -185,8 +268,8 @@ impl NodeEndpoint {
       conn.read_frames_into(&mut sink)
     });
     let artery = ArterySettings::default();
-    let local = UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid);
-    let remote = AddressFromUriString::apply(remote_uri);
+    let local = UniqueAddress::new(AddressFromUriString::apply(peer.local_uri), peer.local_uid);
+    let remote = AddressFromUriString::apply(peer.remote_uri);
     let outbound = ControlConnection::new(outbound_conn, WireSerializer, artery.advanced().tcp_magic(), local.uid());
     let association = ArteryAssociation::new(
       local,
@@ -212,7 +295,7 @@ impl NodeEndpoint {
     })
   }
 
-  fn recv_frame(&mut self, timeout: Duration) -> io::Result<Vec<SelectionWire>> {
+  fn recv_frame(&mut self, timeout: Duration) -> io::Result<Vec<(u64, SelectionWire)>> {
     let (sid, body) =
       self.rx.recv_timeout(timeout).map_err(|err| io::Error::other(format!("frame receive timed out: {err}")))?;
     if !(1..=3).contains(&sid) {
@@ -237,7 +320,7 @@ impl NodeEndpoint {
         &mut self.association,
         OwnControlLane,
         &mut self.manifests,
-        |_, msg| delivered.push(msg),
+        |envelope, msg| delivered.push((envelope.header().origin_uid, msg)),
         |err| dropped.push(err),
       )
       .map_err(|err| io::Error::other(format!("inbound receive failed: {err:?}")))?;
@@ -338,13 +421,102 @@ fn resolve_local_actor(system: &mut ActorSystem, correlation_id: u32, path: &str
   Ok(guard.pop().flatten())
 }
 
+fn verify_inbound_selection(origin_uid: u64, decoded: &DecodedSelection) -> io::Result<(bool, bool, String)> {
+  let rebuilt =
+    SelectionEnvelope::new(decoded.enclosed_message.clone(), decoded.serializer_id, decoded.patterns.clone());
+  let expected_hash = ActorSelectionQueueDistributor::path_hash_from_envelope(&rebuilt);
+  let wire_hash = ActorSelectionQueueDistributor::path_hash_from_bytes(&decoded.raw_bytes)
+    .ok_or_else(|| io::Error::other("failed to hash received SelectionEnvelope bytes"))?;
+  let wire_hash_match = wire_hash == expected_hash;
+  let inbound_lane = ActorSelectionQueueDistributor::inbound_lane(wire_hash, origin_uid as i64, LANE_COUNT);
+  let inbound_lane_valid = (0..LANE_COUNT).contains(&inbound_lane);
+  let path = patterns_to_path(&decoded.patterns)
+    .ok_or_else(|| io::Error::other("received SelectionEnvelope had empty or unsupported pattern"))?;
+  Ok((inbound_lane_valid, wire_hash_match, path))
+}
+
+fn deliver_via_selection(system: &mut ActorSystem, path: &str, payload: String) -> io::Result<String> {
+  let replies: Arc<Mutex<Vec<String>>> = Arc::default();
+  let reply_probe = system.function_ref("remote-reply-bridge", {
+    let replies = Arc::clone(&replies);
+    move |_, reply| {
+      if let Some(text) = reply.downcast_ref::<String>() {
+        if let Ok(mut guard) = replies.lock() {
+          guard.push(text.clone());
+        }
+      }
+    }
+  });
+  system.actor_selection_from_string(path).tell(payload, reply_probe);
+  system.run_until_idle();
+  let response = replies
+    .lock()
+    .map_err(|_| io::Error::other("reply lock poisoned"))?
+    .pop()
+    .ok_or_else(|| io::Error::other("greeter actor did not reply"))?;
+  Ok(response)
+}
+
+fn send_selection_identify(
+  client: &mut NodeEndpoint,
+  server: &mut NodeEndpoint,
+  correlation_id: u32,
+  path: &str,
+  timeout: Duration,
+  out: &mut dyn Write,
+) -> io::Result<Option<String>> {
+  let elements = path_to_elements(path);
+  let outbound_lane = ActorSelectionQueueDistributor::outbound_queue_index(&elements, LANE_COUNT);
+  let outbound_lane_valid = (ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX
+    ..ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX + LANE_COUNT)
+    .contains(&outbound_lane);
+  let envelope =
+    SelectionEnvelope::new(correlation_id.to_string().into_bytes(), INNER_IDENTIFY_SERIALIZER_ID, elements);
+  client.send(SelectionWire::OutboundSelection(envelope))?;
+
+  for (origin_uid, msg) in server.recv_frame(timeout)? {
+    if let SelectionWire::InboundSelection(decoded) = msg {
+      let (inbound_lane_valid, wire_hash_match, decoded_path) = verify_inbound_selection(origin_uid, &decoded)?;
+      if correlation_id == 1 {
+        writeln!(
+          out,
+          "[selection] path={decoded_path} outbound_lane_valid={outbound_lane_valid} inbound_lane_valid={inbound_lane_valid} wire_hash_match={wire_hash_match}"
+        )?;
+      }
+      if decoded.serializer_id != INNER_IDENTIFY_SERIALIZER_ID {
+        return Err(io::Error::other("unexpected inner serializer for Identify"));
+      }
+      let id: u32 = str::from_utf8(&decoded.enclosed_message)
+        .map_err(|err| io::Error::other(format!("non-utf8 identify id: {err}")))?
+        .parse()
+        .map_err(|err| io::Error::other(format!("invalid identify id: {err}")))?;
+      let found_path = resolve_local_actor(&mut server.system, id, &decoded_path)?;
+      server.send(SelectionWire::Identity {
+        correlation_id: id,
+        path: found_path.clone().unwrap_or(decoded_path),
+        found: found_path.is_some(),
+      })?;
+    }
+  }
+
+  let mut resolved_path = None;
+  for (_, rsp) in client.recv_frame(timeout)? {
+    if let SelectionWire::Identity { correlation_id: id, path: target, found } = rsp {
+      writeln!(out, "[identify] correlation_id={id} path={target} found={found}")?;
+      if found {
+        resolved_path = Some(target);
+      }
+    }
+  }
+  Ok(resolved_path)
+}
+
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
   let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default());
 
   let bound_client = NodeEndpoint::bind("client-node", &config)?;
   let bound_server = NodeEndpoint::bind("server-node", &config)?;
-
   let client_uri = format!(
     "pekko://client-node@{}:{}",
     bound_client.listener.canonical_host(),
@@ -357,8 +529,10 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   );
 
   let (out_c, in_c, out_s, in_s) = connect_pair(&bound_client.listener, &bound_server.listener, &config)?;
-  let mut client = NodeEndpoint::build(bound_client, &client_uri, CLIENT_UID, &server_uri, (out_c, in_c), timeout)?;
-  let mut server = NodeEndpoint::build(bound_server, &server_uri, SERVER_UID, &client_uri, (out_s, in_s), timeout)?;
+  let client_id = PeerIdentity { local_uri: &client_uri, local_uid: CLIENT_UID, remote_uri: &server_uri };
+  let server_id = PeerIdentity { local_uri: &server_uri, local_uid: SERVER_UID, remote_uri: &client_uri };
+  let mut client = NodeEndpoint::build(bound_client, client_id, (out_c, in_c), timeout)?;
+  let mut server = NodeEndpoint::build(bound_server, server_id, (out_s, in_s), timeout)?;
 
   client.association.pull();
   server.recv_frame(timeout)?;
@@ -379,74 +553,30 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     .map_err(|err| io::Error::other(format!("failed to spawn greeter: {err:?}")))?;
   server.system.run_until_idle();
 
-  // Compute deterministic Artery selection lane routing & protobuf hash round-trip.
-  let elements =
-    vec![SelectionPathElement::ChildName("user".into()), SelectionPathElement::ChildName("greeter".into())];
-  let envelope = SelectionEnvelope::from_elements(elements.clone());
-  let lane = ActorSelectionQueueDistributor::outbound_queue_index(&elements, 3);
-  let outbound_lane_valid = (ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX
-    ..ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX + 3)
-    .contains(&lane);
-  let hash_roundtrip = ActorSelectionQueueDistributor::path_hash_from_bytes(&envelope.encode_protobuf())
-    == Some(ActorSelectionQueueDistributor::path_hash_from_envelope(&envelope));
-  writeln!(
-    out,
-    "[selection] path=/user/greeter outbound_lane_valid={outbound_lane_valid} hash_roundtrip={hash_roundtrip}"
-  )?;
+  let found_greeter = send_selection_identify(&mut client, &mut server, 1, "/user/greeter", timeout, out)?;
+  let _missing = send_selection_identify(&mut client, &mut server, 2, "/user/missing", timeout, out)?;
 
-  // Resolve both an existing remote actor and a missing path via Identify / ActorIdentity.
-  let mut resolved_path = None;
-  for (correlation_id, path) in [(1_u32, "/user/greeter"), (2_u32, "/user/missing")] {
-    client.send(SelectionWire::Identify { correlation_id, path: path.to_owned() })?;
-    for req in server.recv_frame(timeout)? {
-      if let SelectionWire::Identify { correlation_id: id, path: lookup } = req {
-        let found_path = resolve_local_actor(&mut server.system, id, &lookup)?;
-        server.send(SelectionWire::Identity {
-          correlation_id: id,
-          path: found_path.clone().unwrap_or(lookup),
-          found: found_path.is_some(),
-        })?;
+  let target = found_greeter.ok_or_else(|| io::Error::other("remote /user/greeter was not resolved"))?;
+  let deliver_env =
+    SelectionEnvelope::new(b"remote caller".to_vec(), INNER_DELIVER_SERIALIZER_ID, path_to_elements(&target));
+  client.send(SelectionWire::OutboundSelection(deliver_env))?;
+
+  for (origin_uid, msg) in server.recv_frame(timeout)? {
+    if let SelectionWire::InboundSelection(decoded) = msg {
+      let (_, wire_hash_match, decoded_path) = verify_inbound_selection(origin_uid, &decoded)?;
+      if decoded.serializer_id != INNER_DELIVER_SERIALIZER_ID {
+        return Err(io::Error::other("unexpected inner serializer for delivery"));
       }
-    }
-    for rsp in client.recv_frame(timeout)? {
-      if let SelectionWire::Identity { correlation_id: id, path: target, found } = rsp {
-        writeln!(out, "[identify] correlation_id={id} path={target} found={found}")?;
-        if found {
-          resolved_path = Some(target);
-        }
-      }
+      let payload = str::from_utf8(&decoded.enclosed_message)
+        .map_err(|err| io::Error::other(format!("non-utf8 delivery payload: {err}")))?
+        .to_owned();
+      writeln!(out, "[deliver] target={decoded_path} wire_hash_match={wire_hash_match} message=\"{payload}\"")?;
+      let response = deliver_via_selection(&mut server.system, &decoded_path, payload)?;
+      server.send(SelectionWire::Reply { from: decoded_path, payload: response })?;
     }
   }
 
-  let target = resolved_path.ok_or_else(|| io::Error::other("remote /user/greeter was not resolved"))?;
-  writeln!(out, "[deliver] target={target} message=\"remote caller\"")?;
-  client.send(SelectionWire::Deliver { path: target, payload: "remote caller".to_owned() })?;
-
-  for msg in server.recv_frame(timeout)? {
-    if let SelectionWire::Deliver { path, payload } = msg {
-      let replies: Arc<Mutex<Vec<String>>> = Arc::default();
-      let reply_probe = server.system.function_ref("remote-reply-bridge", {
-        let replies = Arc::clone(&replies);
-        move |_, reply| {
-          if let Some(text) = reply.downcast_ref::<String>() {
-            if let Ok(mut guard) = replies.lock() {
-              guard.push(text.clone());
-            }
-          }
-        }
-      });
-      server.system.actor_selection_from_string(&path).tell(payload, reply_probe);
-      server.system.run_until_idle();
-      let response = replies
-        .lock()
-        .map_err(|_| io::Error::other("reply lock poisoned"))?
-        .pop()
-        .ok_or_else(|| io::Error::other("greeter actor did not reply"))?;
-      server.send(SelectionWire::Reply { from: path, payload: response })?;
-    }
-  }
-
-  for msg in client.recv_frame(timeout)? {
+  for (_, msg) in client.recv_frame(timeout)? {
     if let SelectionWire::Reply { from, payload } = msg {
       writeln!(out, "[reply] from={from} response=\"{payload}\"")?;
     }

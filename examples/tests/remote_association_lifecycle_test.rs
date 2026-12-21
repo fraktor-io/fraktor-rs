@@ -1,21 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Integration tests for Artery TCP association lifecycle, remote death-watch, quarantine
-//! enforcement, reincarnation, and coordinated transport shutdown.
+//! enforcement, TCP peer reincarnation, and coordinated transport shutdown.
 
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::Cell, rc::Rc, sync::mpsc, thread, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
+use fraktor_remote::StdRemoteBundle;
+use fraktor_remote_adaptor_std::{
+  tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
+  RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer,
+};
 use fraktor_remote_kernel::kernel::{
+  artery::artery_settings::ArterySettings,
+  compression::InboundCompression,
+  connection::{ControlConnection, InboundConnection, OwnControlLane},
+  control::UniqueAddress,
   failure_detector::{
     phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
     FailureDetectorRegistry,
   },
+  handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
   quarantine::association::{QuarantineAssociation, QuarantineSendOutcome},
   remote_watcher::{DeathWatchEvent, RemoteActorRefId, RemoteDeathWatch, WatcherEffect},
-  shutdown::ArteryTransportShutdown,
+  shutdown::{ArteryTransportShutdown, TransportShutdownPhase},
 };
-use fraktor_remote_port::RemoteClockPort;
+use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteSerializerPort};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const CONTROL_STREAM_ID: u8 = 1;
 
@@ -36,6 +47,165 @@ impl RemoteClockPort for DeterministicClock {
   fn now_nanos(&self) -> u64 {
     self.0.get()
   }
+}
+
+#[derive(Clone, Copy)]
+struct TextSerializer;
+
+impl RemoteSerializerPort<String> for TextSerializer {
+  type Error = ();
+
+  fn identifier(&self, _message: &String) -> u32 {
+    101
+  }
+
+  fn manifest<'a>(&'a self, _message: &'a String) -> &'a str {
+    "lifecycle-test"
+  }
+
+  fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
+    write(message.as_bytes());
+    Ok(())
+  }
+
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<String> {
+    (serializer == 101 && manifest == "lifecycle-test").then(|| String::from_utf8(bytes.to_vec()).ok()).flatten()
+  }
+}
+
+struct TestSink(mpsc::Sender<(u8, Vec<u8>)>);
+
+impl FrameSinkPort for TestSink {
+  fn on_frame(&mut self, sid: u8, frame: &[u8]) {
+    if self.0.send((sid, frame.to_vec())).is_err() {
+      // Receiver dropped during teardown.
+    }
+  }
+}
+
+type TestAssoc = ArteryAssociation<
+  String,
+  ControlConnection<String, StdTcpConnection, TextSerializer>,
+  StdRemoteTimer,
+  StdRemoteClock,
+>;
+
+struct TcpPeer {
+  assoc: TestAssoc,
+  inbound: InboundConnection<TextSerializer>,
+  manifests: InboundCompression<String>,
+  rx: mpsc::Receiver<(u8, Vec<u8>)>,
+  reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
+  magic: [u8; 4],
+  header_sent: bool,
+}
+
+impl TcpPeer {
+  fn new(
+    local_uri: &str,
+    local_uid: u64,
+    remote_uri: &str,
+    state: AssociationState,
+    conns: (StdTcpConnection, StdTcpConnection),
+    timeout: Duration,
+  ) -> Self {
+    let (out_conn, in_conn) = conns;
+    in_conn.set_read_timeout(Some(timeout)).expect("read timeout");
+    let (tx, rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+      let mut c = in_conn;
+      let mut sink = TestSink(tx);
+      c.read_frames_into(&mut sink)
+    });
+    let artery = ArterySettings::default();
+    let magic = artery.advanced().tcp_magic();
+    let assoc = ArteryAssociation::new(
+      UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid),
+      AddressFromUriString::apply(remote_uri),
+      HandshakeTransportSettings::DEFAULT.control_lane(),
+      state,
+      ControlConnection::new(out_conn, TextSerializer, magic, local_uid),
+      StdRemoteBundle::timer(),
+      StdRemoteBundle::clock(),
+    );
+    Self {
+      assoc,
+      inbound: InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer),
+      manifests: InboundCompression::new(0),
+      rx,
+      reader: Some(reader),
+      magic: magic.bytes(),
+      header_sent: false,
+    }
+  }
+
+  fn recv(&mut self, timeout: Duration) -> Vec<(u64, String)> {
+    let (sid, body) = self.rx.recv_timeout(timeout).expect("receive frame");
+    let mut wire = Vec::with_capacity(body.len() + 9);
+    if !self.header_sent {
+      wire.extend_from_slice(&[self.magic[0], self.magic[1], self.magic[2], self.magic[3], sid]);
+      self.header_sent = true;
+    }
+    wire.extend_from_slice(&u32::try_from(body.len()).expect("frame fits u32").to_le_bytes());
+    wire.extend_from_slice(&body);
+    let mut out = Vec::new();
+    self
+      .inbound
+      .receive(
+        &wire,
+        &mut self.assoc,
+        OwnControlLane,
+        &mut self.manifests,
+        |env, msg| out.push((env.header().origin_uid, msg)),
+        |err| panic!("unexpected drop: {err:?}"),
+      )
+      .expect("inbound receive");
+    out
+  }
+
+  fn send(&mut self, text: &str) {
+    self.assoc.offer(text.to_owned()).expect("offer");
+    self.assoc.pull();
+    self.assoc.push_next();
+  }
+
+  fn close_write(&self) {
+    assert!(matches!(
+      self.assoc.outlet().connection().transport().shutdown_write(),
+      Ok(()) | Err(TcpTransportError::Closed)
+    ));
+  }
+
+  fn join_reader(&mut self) {
+    if let Some(handle) = self.reader.take() {
+      assert!(handle.join().expect("reader panicked").is_ok());
+    }
+  }
+}
+
+fn connect_pair(
+  a: &StdTcpListener,
+  b: &StdTcpListener,
+  cfg: &TcpBindConfig,
+) -> (StdTcpConnection, StdTcpConnection, StdTcpConnection, StdTcpConnection) {
+  let (addr_a, addr_b) = (a.local_addr(), b.local_addr());
+  let (cfg_a, cfg_b) = (cfg.clone(), cfg.clone());
+  let t_a = thread::spawn(move || StdRemoteBundle::connect(addr_b, &cfg_a).expect("connect a->b"));
+  let in_b = b.accept().expect("accept b");
+  let out_a = t_a.join().expect("join a->b");
+  let t_b = thread::spawn(move || StdRemoteBundle::connect(addr_a, &cfg_b).expect("connect b->a"));
+  let in_a = a.accept().expect("accept a");
+  let out_b = t_b.join().expect("join b->a");
+  (out_a, in_a, out_b, in_b)
+}
+
+fn complete_handshake(first: &mut TcpPeer, second: &mut TcpPeer, timeout: Duration) {
+  first.assoc.pull();
+  assert!(second.recv(timeout).is_empty());
+  assert!(first.recv(timeout).is_empty());
+  second.assoc.pull();
+  assert!(first.recv(timeout).is_empty());
+  assert!(second.recv(timeout).is_empty());
 }
 
 #[test]
@@ -90,13 +260,79 @@ fn quarantine_association_and_coordinated_shutdown_converge_cleanly() {
   assert!(assoc.is_quarantined(202));
 
   let mut shutdown = ArteryTransportShutdown::new();
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::Running);
   assert!(shutdown.register_inbound_stream(CONTROL_STREAM_ID));
   assert!(shutdown.register_association_stream(202, 0));
   assert!(shutdown.shutdown());
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::Flushing);
   assert!(!shutdown.shutdown(), "second shutdown call must be idempotent");
   shutdown.on_flush_finished(true);
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::DrainingStreams);
   shutdown.on_association_stream_completed(202, 0);
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::DrainingStreams);
   shutdown.on_stream_completed(CONTROL_STREAM_ID);
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::ShuttingDownTransport);
+  assert_eq!(shutdown.transport_shutdown_count(), 1);
   shutdown.on_transport_shutdown_finished();
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::Terminated);
+  assert_eq!(shutdown.transport_shutdown_count(), 1);
+}
+
+#[test]
+fn tcp_peer_reincarnation_and_transport_driven_shutdown_enforce_quarantine() {
+  let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default());
+  let (rec_a, rec_b) = (RecordingFlightRecorder::new(), RecordingFlightRecorder::new());
+  let listener_a = StdRemoteBundle::bind(&cfg, &rec_a).expect("bind alpha");
+  let listener_b = StdRemoteBundle::bind(&cfg, &rec_b).expect("bind beta");
+  let uri_a = format!("pekko://alpha@{}:{}", listener_a.canonical_host(), listener_a.canonical_port());
+  let uri_b = format!("pekko://beta@{}:{}", listener_b.canonical_host(), listener_b.canonical_port());
+
+  let (out_a, in_a, out_b, in_b) = connect_pair(&listener_a, &listener_b, &cfg);
+  let mut alpha = TcpPeer::new(&uri_a, 101, &uri_b, AssociationState::new(), (out_a, in_a), timeout);
+  let mut beta = TcpPeer::new(&uri_b, 202, &uri_a, AssociationState::new(), (out_b, in_b), timeout);
+  complete_handshake(&mut alpha, &mut beta, timeout);
+
+  // Quarantine old UID 202 and prove late TCP frame is rejected.
+  alpha.assoc.quarantine_peer();
+  beta.send("late-from-202");
+  assert!(alpha.recv(timeout).is_empty(), "late frame from quarantined UID 202 must be dropped");
+  assert!(!alpha.assoc.admit_user(202));
+
+  // Tear down old TCP pair and reconnect with a replacement TCP peer (UID 303).
+  alpha.close_write();
+  beta.close_write();
+  alpha.join_reader();
+  beta.join_reader();
+  let preserved_state = alpha.assoc.state().clone();
+
+  let (out_a2, in_a2, out_b2, in_b2) = connect_pair(&listener_a, &listener_b, &cfg);
+  let mut alpha2 = TcpPeer::new(&uri_a, 101, &uri_b, preserved_state, (out_a2, in_a2), timeout);
+  let mut beta_reborn = TcpPeer::new(&uri_b, 303, &uri_a, AssociationState::new(), (out_b2, in_b2), timeout);
+  complete_handshake(&mut beta_reborn, &mut alpha2, timeout);
+
+  assert_eq!(alpha2.assoc.state().peer_uid(), Some(303));
+  assert!(!alpha2.assoc.admit_user(202), "retired UID 202 must stay rejected after reincarnation");
+  assert!(alpha2.assoc.admit_user(303), "reincarnated UID 303 must be admitted");
+  beta_reborn.send("hello-from-303");
+  assert_eq!(alpha2.recv(timeout), vec![(303, "hello-from-303".to_owned())]);
+
+  // Drive ArteryTransportShutdown in lockstep with real TCP closure events.
+  let mut shutdown = ArteryTransportShutdown::new();
+  assert!(shutdown.register_inbound_stream(CONTROL_STREAM_ID));
+  assert!(shutdown.register_association_stream(303, 0));
+  assert!(shutdown.shutdown());
+  alpha2.close_write();
+  beta_reborn.close_write();
+  shutdown.on_flush_finished(true);
+  beta_reborn.join_reader();
+  shutdown.on_association_stream_completed(303, 0);
+  alpha2.join_reader();
+  shutdown.on_stream_completed(CONTROL_STREAM_ID);
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::ShuttingDownTransport);
+  listener_a.close(&rec_a);
+  listener_b.close(&rec_b);
+  shutdown.on_transport_shutdown_finished();
+  assert_eq!(shutdown.phase(), TransportShutdownPhase::Terminated);
   assert_eq!(shutdown.transport_shutdown_count(), 1);
 }
