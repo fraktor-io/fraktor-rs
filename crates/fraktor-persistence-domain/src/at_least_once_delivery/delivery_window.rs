@@ -46,6 +46,24 @@ impl DeliveryWindow {
     self.unconfirmed
   }
 
+  /// Returns the maximum number of unconfirmed deliveries allowed at once.
+  #[must_use]
+  pub const fn max_unconfirmed(self) -> u64 {
+    self.max_unconfirmed
+  }
+
+  /// Restores a window from a delivery snapshot, preserving the window invariant.
+  ///
+  /// Returns `None` when `unconfirmed` exceeds `max_unconfirmed` or `last_delivery_id`.
+  #[must_use]
+  pub const fn restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Option<Self> {
+    if unconfirmed <= max_unconfirmed && unconfirmed <= last_delivery_id {
+      Some(Self { last_delivery_id, unconfirmed, max_unconfirmed })
+    } else {
+      None
+    }
+  }
+
   /// Issues the next delivery, whose id is the new `last_delivery_id`.
   ///
   /// Returns `None` when the unconfirmed count has reached the cap, where Pekko throws

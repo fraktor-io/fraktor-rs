@@ -228,6 +228,30 @@ theorem window_new_invariant (max : U64) :
       WindowInvariant w ∧ w.last_delivery_id.val = 0 ∧ w.unconfirmed.val = 0 ⦄ := by
   simp [DeliveryWindow.new, WindowInvariant]
 
+/- `restore` accepts a snapshot exactly when `unconfirmed` fits both the cap and `last_delivery_id`,
+and any restored window satisfies the window invariant (`AtLeastOnceDelivery.scala:354-366`). -/
+theorem window_restore_spec (last unconfirmed max : U64) :
+    DeliveryWindow.restore last unconfirmed max ⦃ r =>
+      (r = none ↔ (max.val < unconfirmed.val ∨ last.val < unconfirmed.val)) ∧
+      ∀ w, r = some w → WindowInvariant w ∧ w.last_delivery_id = last ∧
+        w.unconfirmed = unconfirmed ∧ w.max_unconfirmed = max ⦄ := by
+  unfold DeliveryWindow.restore WindowInvariant
+  by_cases hcap : unconfirmed ≤ max
+  · by_cases hlast : unconfirmed ≤ last
+    · simp only [hcap, hlast, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
+      refine ⟨by scalar_tac, ?_⟩
+      intro w hw
+      subst hw
+      exact ⟨⟨by scalar_tac, by scalar_tac⟩, rfl, rfl, rfl⟩
+    · simp only [hcap, hlast, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff,
+        implies_true, and_true]
+      right
+      scalar_tac
+  · simp only [hcap, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff,
+      implies_true, and_true]
+    left
+    scalar_tac
+
 /- `deliver` refuses exactly at the cap or at the last id, and otherwise issues the id one above the
 last one (`AtLeastOnceDelivery.scala:263-277`). -/
 theorem deliver_spec (w : DeliveryWindow) :

@@ -54,3 +54,14 @@ fn redelivery_waits_the_interval_and_respects_burst_and_warning() {
   assert!(policy.within_burst(1) && !policy.within_burst(2));
   assert!(policy.warns_at(3) && !policy.warns_at(2) && !policy.warns_at(4));
 }
+
+#[test]
+fn restore_enforces_window_invariant_and_continues_delivery_ids() {
+  let restored = DeliveryWindow::restore(5, 2, 3).expect("valid snapshot");
+  assert_eq!((restored.last_delivery_id(), restored.unconfirmed(), restored.max_unconfirmed()), (5, 2, 3));
+  let next = restored.deliver().expect("below cap");
+  assert_eq!((next.last_delivery_id(), next.unconfirmed()), (6, 3));
+  assert_eq!(next.deliver(), None);
+  assert_eq!(DeliveryWindow::restore(5, 4, 3), None);
+  assert_eq!(DeliveryWindow::restore(1, 2, 3), None);
+}

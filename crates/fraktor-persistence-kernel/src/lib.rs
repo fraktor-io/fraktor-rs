@@ -28,13 +28,16 @@ use core::{
 };
 
 use fraktor_persistence_port::{
+  durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   journal::{JournalError, JournalPort, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
-  registry::{ErasedJournal, ErasedSnapshotStore},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
 
 pub mod adapter;
+pub mod delivery;
+pub mod durable_state;
 pub mod lifecycle;
 pub mod replay;
 
@@ -108,6 +111,72 @@ pub fn resolve_snapshot_store<'a, R: PersistencePluginRegistry + ?Sized>(
   registry
     .snapshot_store(&resolved)
     .ok_or_else(|| SnapshotError::Unavailable("snapshot store plugin not found in registry".into()))
+}
+
+/// Resolves a durable state store plugin from `registry` by explicit `plugin_id` or the registry default.
+///
+/// Uses [`ErasedDurableStateStore`] solely for `plugin_id` lookup.
+///
+/// # Errors
+///
+/// Returns [`DurableStateError::Unavailable`] if no plugin id is configured or registered.
+pub fn resolve_durable_state_store<'a, R: PersistencePluginRegistry + ?Sized>(
+  registry: &'a mut R,
+  plugin_id: Option<&PersistencePluginId>,
+) -> Result<&'a mut dyn ErasedDurableStateStore, DurableStateError> {
+  let resolved = match plugin_id {
+    | Some(id) => id.clone(),
+    | None => registry
+      .default_durable_state_store_id()
+      .cloned()
+      .ok_or_else(|| DurableStateError::Unavailable("no default durable state store plugin configured".into()))?,
+  };
+  registry
+    .durable_state_store(&resolved)
+    .ok_or_else(|| DurableStateError::Unavailable("durable state store plugin not found in registry".into()))
+}
+
+/// Drives a [`DurableStateStorePort::get_object`] GAT future borrowing `store` via `&S`.
+///
+/// # Errors
+///
+/// Returns the host wait error on shutdown or timeout.
+pub fn dispatch_get_object<S: DurableStateStorePort, E>(
+  store: &S,
+  persistence_id: &str,
+  waker: &Waker,
+  wait: impl FnMut() -> Result<(), E>,
+) -> Result<Result<(Option<DurableStateRecord>, u64), DurableStateError>, E> {
+  drive(store.get_object(persistence_id), waker, wait)
+}
+
+/// Drives a [`DurableStateStorePort::upsert_object`] GAT future borrowing `store` via `&mut S`.
+///
+/// # Errors
+///
+/// Returns the host wait error on shutdown or timeout.
+pub fn dispatch_upsert_object<S: DurableStateStorePort, E>(
+  store: &mut S,
+  record: DurableStateRecord,
+  waker: &Waker,
+  wait: impl FnMut() -> Result<(), E>,
+) -> Result<Result<(), DurableStateError>, E> {
+  drive(store.upsert_object(record), waker, wait)
+}
+
+/// Drives a [`DurableStateStorePort::delete_object`] GAT future borrowing `store` via `&mut S`.
+///
+/// # Errors
+///
+/// Returns the host wait error on shutdown or timeout.
+pub fn dispatch_delete_object<S: DurableStateStorePort, E>(
+  store: &mut S,
+  persistence_id: &str,
+  expected_revision: Option<u64>,
+  waker: &Waker,
+  wait: impl FnMut() -> Result<(), E>,
+) -> Result<Result<(), DurableStateError>, E> {
+  drive(store.delete_object(persistence_id, expected_revision), waker, wait)
 }
 
 /// Drives a [`JournalPort::write_messages`] GAT future on a synchronous worker.

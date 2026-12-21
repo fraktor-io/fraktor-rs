@@ -15,6 +15,7 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.revision_next_is_accepted
 #print axioms PersistenceDomain.Proofs.persistence_mode_write_spec
 #print axioms PersistenceDomain.Proofs.window_new_invariant
+#print axioms PersistenceDomain.Proofs.window_restore_spec
 #print axioms PersistenceDomain.Proofs.deliver_spec
 #print axioms PersistenceDomain.Proofs.deliver_preserves_invariant
 #print axioms PersistenceDomain.Proofs.confirm_spec

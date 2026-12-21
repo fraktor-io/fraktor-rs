@@ -1,0 +1,40 @@
+{
+  "spec": "crates/fraktor-persistence-kernel/specs/persistence_state_and_delivery.qnt",
+  "source": "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_traces.json",
+  "negative_controls": [
+    "persistence-state-and-delivery-mutants"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "package": "fraktor-persistence-kernel",
+  "target": "persistence_state_and_delivery_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "state_and_delivery_replays_all_runs",
+  "fidelity": {
+    "operations": [
+      "execute_get",
+      "execute_get_via_registry",
+      "prepare_upsert",
+      "prepare_delete",
+      "on_write_result",
+      "on_write_timeout",
+      "begin_new_incarnation",
+      "resolve_durable_state_store",
+      "dispatch_upsert_object",
+      "dispatch_delete_object",
+      "deliver",
+      "confirm_delivery",
+      "on_redeliver_tick",
+      "get_delivery_snapshot",
+      "set_delivery_snapshot"
+    ],
+    "comparators": [
+      "replay"
+    ]
+  }
+}

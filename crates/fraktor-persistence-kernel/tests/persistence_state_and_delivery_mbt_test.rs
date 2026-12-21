@@ -1,0 +1,724 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! 1:1 real-path MBT replay of `persistence_state_and_delivery.qnt` plus unit tests for
+//! `DurableStateCoordinator` and `AtLeastOnceDelivery` (#943).
+
+use std::{
+  collections::BTreeMap,
+  future::Future,
+  pin::{pin, Pin},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, OnceLock,
+  },
+  task::{Context, Poll, Wake, Waker},
+};
+
+use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
+use fraktor_persistence_kernel::{
+  delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, UnconfirmedDelivery},
+  dispatch_delete_object, dispatch_get_object, dispatch_upsert_object, drive,
+  durable_state::{DurableStateCoordinator, DurableStateOutcome},
+  resolve_durable_state_store,
+};
+use fraktor_persistence_port::{
+  durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
+  PersistencePluginId, PersistencePluginRegistry,
+};
+use serde::{Deserialize, Serialize};
+
+const PID: &str = "entity-1";
+const PLUGIN_NAME: &str = "durable-state-mem";
+
+#[derive(Default)]
+struct WakeCounter(AtomicUsize);
+
+impl Wake for WakeCounter {
+  fn wake(self: Arc<Self>) {
+    self.0.fetch_add(1, Ordering::Relaxed);
+  }
+}
+
+fn make_record(revision: u64, tag: &str) -> DurableStateRecord {
+  DurableStateRecord {
+    persistence_id: PID.into(),
+    revision,
+    payload: revision.to_le_bytes().to_vec(),
+    serializer_id: 1,
+    manifest: "state".into(),
+    tag: tag.into(),
+    timestamp_millis: 100 + revision,
+  }
+}
+
+#[derive(Default)]
+struct TestDurableStateStore {
+  stored: Option<DurableStateRecord>,
+  revision: u64,
+  pending_polls: usize,
+  expose_default: bool,
+}
+
+struct GetFut<'a> {
+  store: &'a TestDurableStateStore,
+  persistence_id: &'a str,
+  remaining_pending: usize,
+}
+
+impl Future for GetFut<'_> {
+  type Output = Result<(Option<DurableStateRecord>, u64), DurableStateError>;
+
+  fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    if self.remaining_pending > 0 {
+      self.remaining_pending -= 1;
+      cx.waker().wake_by_ref();
+      return Poll::Pending;
+    }
+    assert_eq!(self.persistence_id, PID);
+    Poll::Ready(Ok((self.store.stored.clone(), self.store.revision)))
+  }
+}
+
+enum WriteOp<'a> {
+  Upsert(DurableStateRecord),
+  Delete(&'a str, Option<u64>),
+}
+
+struct WriteFut<'a> {
+  store: &'a mut TestDurableStateStore,
+  op: Option<WriteOp<'a>>,
+  remaining_pending: usize,
+}
+
+impl Future for WriteFut<'_> {
+  type Output = Result<(), DurableStateError>;
+
+  fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    if self.remaining_pending > 0 {
+      self.remaining_pending -= 1;
+      cx.waker().wake_by_ref();
+      return Poll::Pending;
+    }
+    let (proposed, next_record) = match self.op.take().expect("polled after completion") {
+      | WriteOp::Upsert(record) => {
+        assert_eq!(record.persistence_id, PID);
+        (Some(record.revision), Some(record))
+      },
+      | WriteOp::Delete(id, expected_rev) => {
+        assert_eq!(id, PID);
+        (expected_rev, None)
+      },
+    };
+    let expected = self.store.revision.checked_add(1).expect("revision overflow");
+    if let Some(actual) = proposed.filter(|rev| *rev != expected) {
+      return Poll::Ready(Err(DurableStateError::RevisionConflict { expected, actual }));
+    }
+    self.store.revision = expected;
+    self.store.stored = next_record;
+    Poll::Ready(Ok(()))
+  }
+}
+
+impl DurableStateStorePort for TestDurableStateStore {
+  type GetFuture<'a> = GetFut<'a>;
+  type UpsertFuture<'a> = WriteFut<'a>;
+  type DeleteFuture<'a> = WriteFut<'a>;
+
+  fn get_object<'a>(&'a self, persistence_id: &'a str) -> Self::GetFuture<'a> {
+    GetFut { store: self, persistence_id, remaining_pending: self.pending_polls }
+  }
+
+  fn upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
+    WriteFut { remaining_pending: self.pending_polls, store: self, op: Some(WriteOp::Upsert(record)) }
+  }
+
+  fn delete_object<'a>(
+    &'a mut self,
+    persistence_id: &'a str,
+    expected_revision: Option<u64>,
+  ) -> Self::DeleteFuture<'a> {
+    WriteFut {
+      remaining_pending: self.pending_polls,
+      store: self,
+      op: Some(WriteOp::Delete(persistence_id, expected_revision)),
+    }
+  }
+}
+
+impl PersistencePluginRegistry for TestDurableStateStore {
+  fn journal(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+    None
+  }
+
+  fn snapshot_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+    None
+  }
+
+  fn durable_state_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+    (plugin_id.as_str() == PLUGIN_NAME).then_some(self)
+  }
+
+  fn read_journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
+    None
+  }
+
+  fn default_durable_state_store_id(&self) -> Option<&PersistencePluginId> {
+    static DEFAULT_ID: OnceLock<PersistencePluginId> = OnceLock::new();
+    if self.expose_default {
+      Some(DEFAULT_ID.get_or_init(|| PersistencePluginId::new(PLUGIN_NAME).unwrap()))
+    } else {
+      None
+    }
+  }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Frame {
+  action: String,
+  via_registry: bool,
+  incarnation: u64,
+  store_present: bool,
+  store_rev: u64,
+  coord_present: bool,
+  coord_rev: u64,
+  coord_tag: String,
+  pending_write: bool,
+  pending_woken: bool,
+  settlement_required: bool,
+  stale_accepted: bool,
+  unsafe_retry_accepted: bool,
+  emitted_changes: u64,
+  last_change_tag: String,
+  last_state_outcome: String,
+  del_last_id: u64,
+  del_unconfirmed_ids: Vec<u64>,
+  del_unconfirmed_count: u64,
+  del_redelivered_ids: Vec<u64>,
+  del_warned_ids: Vec<u64>,
+  del_last_outcome: String,
+}
+
+enum StagedWrite {
+  Upsert(DurableStateRecord),
+  Delete(Option<u64>),
+}
+
+struct ActivePending {
+  incarnation: u64,
+  request_id: u64,
+  via_registry: bool,
+  op: StagedWrite,
+}
+
+struct Driver {
+  store: TestDurableStateStore,
+  coordinator: DurableStateCoordinator,
+  via_registry: bool,
+  pending: Option<ActivePending>,
+  pending_woken: bool,
+  stale_accepted: bool,
+  unsafe_retry_accepted: bool,
+  emitted_changes: u64,
+  last_change_tag: String,
+  last_state_outcome: String,
+  delivery: AtLeastOnceDelivery<String, String>,
+  del_now: u64,
+  del_snap: Option<DeliverySnapshot<String, String>>,
+  del_redelivered_ids: Vec<u64>,
+  del_warned_ids: Vec<u64>,
+  del_last_outcome: String,
+}
+
+fn new_driver() -> Driver {
+  Driver {
+    store: TestDurableStateStore { expose_default: true, ..TestDurableStateStore::default() },
+    coordinator: DurableStateCoordinator::new(PID.into()),
+    via_registry: false,
+    pending: None,
+    pending_woken: false,
+    stale_accepted: false,
+    unsafe_retry_accepted: false,
+    emitted_changes: 0,
+    last_change_tag: String::new(),
+    last_state_outcome: "init".into(),
+    delivery: AtLeastOnceDelivery::new(2, RedeliveryPolicy::new(5, 1, 2)),
+    del_now: 0,
+    del_snap: None,
+    del_redelivered_ids: Vec::new(),
+    del_warned_ids: Vec::new(),
+    del_last_outcome: "init".into(),
+  }
+}
+
+fn plugin_id() -> PersistencePluginId {
+  PersistencePluginId::new(PLUGIN_NAME).unwrap()
+}
+
+fn snapshot_frame(driver: &Driver, action: &str) -> Frame {
+  let (coord_rec, coord_rev) = driver.coordinator.current_state();
+  Frame {
+    action: action.into(),
+    via_registry: driver.via_registry,
+    incarnation: driver.coordinator.incarnation(),
+    store_present: driver.store.stored.is_some(),
+    store_rev: driver.store.revision,
+    coord_present: coord_rec.is_some(),
+    coord_rev,
+    coord_tag: coord_rec.map_or_else(String::new, |r| r.tag.clone()),
+    pending_write: driver.coordinator.has_pending_write(),
+    pending_woken: driver.pending_woken,
+    settlement_required: driver.coordinator.is_settlement_required(),
+    stale_accepted: driver.stale_accepted,
+    unsafe_retry_accepted: driver.unsafe_retry_accepted,
+    emitted_changes: driver.emitted_changes,
+    last_change_tag: driver.last_change_tag.clone(),
+    last_state_outcome: driver.last_state_outcome.clone(),
+    del_last_id: driver.delivery.last_delivery_id(),
+    del_unconfirmed_ids: driver.delivery.unconfirmed_ids(),
+    del_unconfirmed_count: driver.delivery.number_of_unconfirmed(),
+    del_redelivered_ids: driver.del_redelivered_ids.clone(),
+    del_warned_ids: driver.del_warned_ids.clone(),
+    del_last_outcome: driver.del_last_outcome.clone(),
+  }
+}
+
+fn step_get(driver: &mut Driver, via_registry: bool) {
+  driver.via_registry = via_registry;
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let outcome = if via_registry {
+    let id = plugin_id();
+    driver.coordinator.execute_get_via_registry(&mut driver.store, Some(&id), &waker, || Ok::<(), ()>(()))
+  } else {
+    driver.coordinator.execute_get(&driver.store, &waker, || Ok::<(), ()>(()))
+  };
+  driver.last_state_outcome = match outcome {
+    | DurableStateOutcome::Loaded { record: Some(_), .. } => "loadedPresent".into(),
+    | DurableStateOutcome::Loaded { record: None, revision: 0 } => "loadedMissing".into(),
+    | DurableStateOutcome::Loaded { record: None, .. } => "loadedDeleted".into(),
+    | other => panic!("unexpected get outcome: {other:?}"),
+  };
+}
+
+fn step_start_upsert(driver: &mut Driver, via_registry: bool, rev: u64, tag: &str) {
+  driver.via_registry = via_registry;
+  match driver.coordinator.prepare_upsert(make_record(rev, tag)) {
+    | Ok((incarnation, request_id, record)) => {
+      driver.pending = Some(ActivePending { incarnation, request_id, via_registry, op: StagedWrite::Upsert(record) });
+      driver.pending_woken = false;
+      driver.last_state_outcome = "writePending".into();
+    },
+    | Err(DurableStateError::RevisionConflict { .. }) => {
+      driver.last_state_outcome = "conflict".into();
+    },
+    | Err(DurableStateError::Unavailable(_)) => {
+      driver.last_state_outcome = "retryBlocked".into();
+    },
+    | Err(other) => panic!("unexpected prepare_upsert error: {other:?}"),
+  }
+}
+
+fn step_start_delete(driver: &mut Driver, via_registry: bool, rev_arg: i64) {
+  driver.via_registry = via_registry;
+  let expected = if rev_arg == -1 { None } else { Some(u64::try_from(rev_arg).unwrap()) };
+  match driver.coordinator.prepare_delete(expected) {
+    | Ok((incarnation, request_id, checked)) => {
+      driver.pending = Some(ActivePending { incarnation, request_id, via_registry, op: StagedWrite::Delete(checked) });
+      driver.pending_woken = false;
+      driver.last_state_outcome = "writePending".into();
+    },
+    | Err(DurableStateError::RevisionConflict { .. }) => {
+      driver.last_state_outcome = "conflict".into();
+    },
+    | Err(DurableStateError::Unavailable(_)) => {
+      driver.last_state_outcome = "retryBlocked".into();
+    },
+    | Err(other) => panic!("unexpected prepare_delete error: {other:?}"),
+  }
+}
+
+fn step_wake_pending(driver: &mut Driver) {
+  let active = driver.pending.as_ref().expect("pending write required for wake");
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal.clone());
+  let mut cx = Context::from_waker(&waker);
+  driver.store.pending_polls = 1;
+  let poll_is_pending = match &active.op {
+    | StagedWrite::Upsert(record) => {
+      if active.via_registry {
+        let id = plugin_id();
+        let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
+        let mut fut = pin!(store.upsert_object_erased(record.clone()));
+        fut.as_mut().poll(&mut cx).is_pending()
+      } else {
+        let mut fut = pin!(driver.store.upsert_object(record.clone()));
+        fut.as_mut().poll(&mut cx).is_pending()
+      }
+    },
+    | StagedWrite::Delete(checked) => {
+      let mut fut = pin!(driver.store.delete_object(PID, *checked));
+      fut.as_mut().poll(&mut cx).is_pending()
+    },
+  };
+  driver.store.pending_polls = 0;
+  assert!(poll_is_pending, "first poll of deferred write must be Pending");
+  assert_eq!(signal.0.load(Ordering::Relaxed), 1, "deferred poll must schedule wake");
+  assert!(driver.coordinator.has_pending_write(), "wake must not complete pending write");
+  driver.pending_woken = true;
+  driver.last_state_outcome = "wokenStillPending".into();
+}
+
+fn step_external_upsert(driver: &mut Driver, tag: &str) {
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let next_rev = driver.store.revision + 1;
+  let res = dispatch_upsert_object(&mut driver.store, make_record(next_rev, tag), &waker, || Ok::<(), ()>(())).unwrap();
+  assert_eq!(res, Ok(()));
+  driver.last_state_outcome = "externalUpsert".into();
+}
+
+fn step_finish_pending(driver: &mut Driver) {
+  let active = driver.pending.take().expect("pending write required for finish");
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let result = match active.op {
+    | StagedWrite::Upsert(record) => {
+      if active.via_registry {
+        let id = plugin_id();
+        let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
+        drive(store.upsert_object_erased(record), &waker, || Ok::<(), ()>(())).unwrap()
+      } else {
+        dispatch_upsert_object(&mut driver.store, record, &waker, || Ok::<(), ()>(())).unwrap()
+      }
+    },
+    | StagedWrite::Delete(checked) => {
+      if active.via_registry {
+        let id = plugin_id();
+        let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
+        drive(store.delete_object_erased(PID, checked), &waker, || Ok::<(), ()>(())).unwrap()
+      } else {
+        dispatch_delete_object(&mut driver.store, PID, checked, &waker, || Ok::<(), ()>(())).unwrap()
+      }
+    },
+  };
+  driver.pending_woken = false;
+  match driver.coordinator.on_write_result(active.incarnation, active.request_id, result) {
+    | DurableStateOutcome::Upserted { change, .. } => {
+      driver.emitted_changes += 1;
+      driver.last_change_tag = change.tag;
+      driver.last_state_outcome = "upserted".into();
+    },
+    | DurableStateOutcome::Deleted { change, .. } => {
+      driver.emitted_changes += 1;
+      driver.last_change_tag = change.tag;
+      driver.last_state_outcome = "deleted".into();
+    },
+    | DurableStateOutcome::RevisionConflict { .. } => {
+      driver.last_state_outcome = "conflict".into();
+    },
+    | other => panic!("unexpected finish outcome: {other:?}"),
+  }
+}
+
+fn step_timeout_pending(driver: &mut Driver, store_committed: bool) {
+  let active = driver.pending.take().expect("pending write required for timeout");
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  driver.store.pending_polls = 1;
+  let interrupted = match &active.op {
+    | StagedWrite::Upsert(record) => {
+      dispatch_upsert_object(&mut driver.store, record.clone(), &waker, || Err("timeout"))
+    },
+    | StagedWrite::Delete(checked) => {
+      dispatch_delete_object(&mut driver.store, PID, *checked, &waker, || Err("timeout"))
+    },
+  };
+  driver.store.pending_polls = 0;
+  assert_eq!(interrupted, Err("timeout"));
+  if store_committed {
+    match active.op {
+      | StagedWrite::Upsert(record) => {
+        let res = dispatch_upsert_object(&mut driver.store, record, &waker, || Ok::<(), ()>(())).unwrap();
+        assert_eq!(res, Ok(()));
+      },
+      | StagedWrite::Delete(checked) => {
+        let res = dispatch_delete_object(&mut driver.store, PID, checked, &waker, || Ok::<(), ()>(())).unwrap();
+        assert_eq!(res, Ok(()));
+      },
+    }
+  }
+  driver.pending_woken = false;
+  let outcome = driver.coordinator.on_write_timeout(active.incarnation, active.request_id);
+  assert!(matches!(outcome, DurableStateOutcome::UncertainTimeout { .. }));
+  driver.last_state_outcome = "timeoutUncertain".into();
+}
+
+fn step_delivery_action(driver: &mut Driver, name: &str, arg: &str) {
+  driver.del_redelivered_ids.clear();
+  driver.del_warned_ids.clear();
+  match name {
+    | "deliverMsg" => match driver.delivery.deliver("dest-a".into(), |id| format!("m-{id}"), driver.del_now) {
+      | Ok(_) => driver.del_last_outcome = "delivered".into(),
+      | Err(DeliveryError::MaxUnconfirmedExceeded { .. }) => driver.del_last_outcome = "capExceeded".into(),
+      | Err(other) => panic!("unexpected deliver error: {other:?}"),
+    },
+    | "confirmMsg" => {
+      let id: u64 = arg.trim().parse().unwrap();
+      driver.del_last_outcome =
+        if driver.delivery.confirm_delivery(id) { "confirmed".into() } else { "confirmIgnored".into() };
+    },
+    | "redeliverTick" => {
+      let delta: u64 = arg.trim().parse().unwrap();
+      driver.del_now += delta;
+      let tick = driver.delivery.on_redeliver_tick(driver.del_now);
+      driver.del_redelivered_ids = tick.redeliveries.iter().map(|d| d.delivery_id).collect();
+      driver.del_warned_ids = tick.warnings.iter().map(|d| d.delivery_id).collect();
+      driver.del_last_outcome =
+        if driver.del_redelivered_ids.is_empty() { "tickIdle".into() } else { "redelivered".into() };
+    },
+    | "saveDeliverySnapshot" => {
+      driver.del_snap = Some(driver.delivery.get_delivery_snapshot());
+      driver.del_last_outcome = "snapshotSaved".into();
+    },
+    | "restoreDeliverySnapshot" => {
+      let snap = driver.del_snap.clone().expect("snapshot must be saved before restore");
+      let mut restarted = AtLeastOnceDelivery::new(driver.delivery.max_unconfirmed(), driver.delivery.policy());
+      restarted.set_delivery_snapshot(snap, driver.del_now).unwrap();
+      driver.delivery = restarted;
+      driver.del_last_outcome = "snapshotRestored".into();
+    },
+    | other => panic!("unexpected delivery action {other}"),
+  }
+}
+
+fn apply_action(driver: &mut Driver, action: &str) -> Frame {
+  let (name, arg) = match action.split_once('(') {
+    | Some((n, rest)) => (n, rest.trim_end_matches(')')),
+    | None => (action, ""),
+  };
+  match name {
+    | "init" => {},
+    | "getState" => step_get(driver, arg.trim().parse().unwrap()),
+    | "startUpsert" => {
+      let parts: Vec<&str> = arg.split(',').map(str::trim).collect();
+      let via_registry: bool = parts[0].parse().unwrap();
+      let rev: u64 = parts[1].parse().unwrap();
+      let tag = parts[2].trim_matches('"');
+      step_start_upsert(driver, via_registry, rev, tag);
+    },
+    | "startDelete" => {
+      let parts: Vec<&str> = arg.split(',').map(str::trim).collect();
+      let via_registry: bool = parts[0].parse().unwrap();
+      let rev: i64 = parts[1].parse().unwrap();
+      step_start_delete(driver, via_registry, rev);
+    },
+    | "wakePendingWrite" => step_wake_pending(driver),
+    | "externalUpsert" => step_external_upsert(driver, arg.trim().trim_matches('"')),
+    | "finishPendingWrite" => step_finish_pending(driver),
+    | "timeoutPendingWrite" => step_timeout_pending(driver, arg.trim().parse().unwrap()),
+    | "restartIncarnation" => {
+      driver.pending = None;
+      driver.pending_woken = false;
+      let _ = driver.coordinator.begin_new_incarnation();
+      driver.last_state_outcome = "restarted".into();
+    },
+    | "lateReplyOldIncarnation" => {
+      let stale_inc = driver.coordinator.incarnation().saturating_sub(1);
+      let outcome = driver.coordinator.on_write_result(stale_inc, 1, Ok(()));
+      driver.stale_accepted = !matches!(outcome, DurableStateOutcome::StaleResultIgnored { .. });
+      driver.last_state_outcome = "staleIgnored".into();
+    },
+    | "deliverMsg" | "confirmMsg" | "redeliverTick" | "saveDeliverySnapshot" | "restoreDeliverySnapshot" => {
+      step_delivery_action(driver, name, arg);
+    },
+    | other => panic!("unexpected action {other}"),
+  }
+  snapshot_frame(driver, action)
+}
+
+fn observe(steps: &[Frame]) -> Vec<Frame> {
+  let mut driver = new_driver();
+  let mut out = Vec::with_capacity(steps.len());
+  for step in steps {
+    out.push(apply_action(&mut driver, &step.action));
+  }
+  out
+}
+
+fn replay(json: &str) -> Result<(), String> {
+  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).unwrap();
+  if runs.is_empty() {
+    return Err("empty trace set".into());
+  }
+  for (name, steps) in runs {
+    let actual = observe(&steps);
+    if steps.len() != actual.len() {
+      return Err(format!("{name}: expected {} frames, got {}", steps.len(), actual.len()));
+    }
+    for (index, (expected, observed)) in steps.iter().zip(actual).enumerate() {
+      let want_obj = serde_json::to_value(expected).unwrap();
+      let got_obj = serde_json::to_value(observed).unwrap();
+      for (field, want) in want_obj.as_object().unwrap() {
+        let got = &got_obj[field];
+        if want != got {
+          return Err(format!("{name} step {index} {}.{field}: expected {want}, got {got}", expected.action));
+        }
+      }
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn state_and_delivery_replays_all_runs() {
+  let traces = include_str!("persistence_state_and_delivery_traces.json");
+  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
+  assert_eq!(runs.len(), 5);
+  assert_eq!(replay(traces), Ok(()));
+}
+
+#[test]
+fn state_and_delivery_rejects_broken_traces() {
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugLateResultApplied_traces.json")),
+    Err(
+      "timeoutSettlementAndLateReplyTest step 5 lateReplyOldIncarnation.staleAccepted: expected true, got false".into()
+    )
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugWakeAsSuccess_traces.json")),
+    Err("wakeBeforeFinishTest step 2 wakePendingWrite.emittedChanges: expected 1, got 0".into())
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugTimeoutAllowsRetry_traces.json")),
+    Err(
+      "timeoutSettlementAndLateReplyTest step 3 startUpsert(false, 1, \"retry\").lastStateOutcome: expected \"writePending\", got \"retryBlocked\""
+        .into()
+    )
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json")),
+    Err("deliveryCapConfirmRedeliverTest step 3 deliverMsg.delLastId: expected 3, got 2".into())
+  );
+}
+
+#[test]
+fn concurrent_upsert_conflicts_reject_stale_and_emit_tagged_changes() {
+  let mut store = TestDurableStateStore { expose_default: true, ..TestDurableStateStore::default() };
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+
+  let mut writer_a = DurableStateCoordinator::new(PID.into());
+  let mut writer_b = DurableStateCoordinator::new(PID.into());
+  assert_eq!(writer_a.persistence_id(), PID);
+  assert_eq!(writer_a.next_revision(), Some(1));
+
+  // Missing state is (None, 0).
+  assert_eq!(
+    writer_a.execute_get(&store, &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Loaded { record: None, revision: 0 }
+  );
+  assert_eq!(writer_a.current_state(), (None, 0));
+
+  // Writer A succeeds via direct GAT borrow (&mut S) and emits a tagged change.
+  let out_a = writer_a.execute_upsert(&mut store, make_record(1, "tag-a"), &waker, || Ok::<(), ()>(()));
+  let DurableStateOutcome::Upserted { revision: 1, change } = out_a else {
+    panic!("expected Upserted, got {out_a:?}");
+  };
+  assert_eq!(change.tag, "tag-a");
+  assert_eq!(change.revision, 1);
+  assert_eq!(writer_a.revision(), 1);
+
+  // Writer B still believes revision is 0 and attempts revision 1 via registry -> deterministic conflict.
+  let out_b =
+    writer_b.execute_upsert_via_registry(&mut store, None, make_record(1, "tag-b"), &waker, || Ok::<(), ()>(()));
+  assert_eq!(out_b, DurableStateOutcome::RevisionConflict { expected: 2, actual: 1 });
+  assert_eq!(writer_b.revision(), 0);
+  assert_eq!(store.revision, 1);
+
+  // Writer B reconciles via direct get_object (&S), then deletes checked at rev 2.
+  let loaded = dispatch_get_object(&store, PID, &waker, || Ok::<(), ()>(())).unwrap().unwrap();
+  assert_eq!(loaded.1, 1);
+  let _ = writer_b.execute_get(&store, &waker, || Ok::<(), ()>(()));
+  let deleted = writer_b.execute_delete(&mut store, Some(2), &waker, || Ok::<(), ()>(()));
+  let DurableStateOutcome::Deleted { revision: 2, change } = deleted else {
+    panic!("expected Deleted, got {deleted:?}");
+  };
+  assert_eq!(change.payload, None);
+  assert_eq!(change.tag, "tag-a");
+  assert_eq!(writer_b.current_state(), (None, 2));
+
+  // Registry delete via default plugin id preserves tombstone (None, 3).
+  let deleted_unchecked = writer_b.execute_delete_via_registry(&mut store, None, None, &waker, || Ok::<(), ()>(()));
+  assert!(matches!(deleted_unchecked, DurableStateOutcome::Deleted { revision: 3, .. }));
+  assert_eq!(
+    writer_b.execute_get_via_registry(&mut store, None, &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Loaded { record: None, revision: 3 }
+  );
+
+  // Missing plugin id returns DurableStateError::Unavailable.
+  let unknown = PersistencePluginId::new("missing-plugin").unwrap();
+  assert!(matches!(resolve_durable_state_store(&mut store, Some(&unknown)), Err(DurableStateError::Unavailable(_))));
+}
+
+#[test]
+fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
+  let policy = RedeliveryPolicy::new(10, 2, 2);
+  let mut sender: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, policy);
+  assert_eq!(sender.window().max_unconfirmed(), 2);
+  assert_eq!(sender.policy(), policy);
+
+  let d1 = sender.deliver("a".into(), |id| format!("p-{id}"), 0).unwrap();
+  let d2 = sender.deliver("b".into(), |id| format!("p-{id}"), 0).unwrap();
+  assert_eq!((d1.delivery_id, d2.delivery_id), (1, 2));
+  assert_eq!(
+    sender.deliver("c".into(), |id| format!("p-{id}"), 0),
+    Err(DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: 2 })
+  );
+  assert!(format!("{}", DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: 2 }).contains("2"));
+  assert!(!format!("{}", DeliveryError::DeliveryIdExhausted).is_empty());
+  assert!(!format!("{}", DeliveryError::InvalidSnapshot).is_empty());
+
+  assert!(sender.confirm_delivery(1));
+  assert!(!sender.confirm_delivery(1));
+
+  let snap = sender.get_delivery_snapshot();
+  let mut restored: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, policy);
+  restored.set_delivery_snapshot(snap, 100).unwrap();
+  assert_eq!(restored.last_delivery_id(), 2);
+  assert_eq!(restored.unconfirmed_ids(), vec![2]);
+  let d3 = restored.deliver("c".into(), |id| format!("p-{id}"), 100).unwrap();
+  assert_eq!(d3.delivery_id, 3);
+
+  // Reject invalid snapshots (zero id, out-of-bounds id, duplicate id, over cap).
+  let bad_zero = DeliverySnapshot {
+    current_delivery_id: 2,
+    unconfirmed_deliveries: vec![UnconfirmedDelivery { delivery_id: 0, destination: "a".into(), message: "x".into() }],
+  };
+  assert_eq!(restored.set_delivery_snapshot(bad_zero, 100), Err(DeliveryError::InvalidSnapshot));
+
+  let bad_dup = DeliverySnapshot {
+    current_delivery_id: 2,
+    unconfirmed_deliveries: vec![
+      UnconfirmedDelivery { delivery_id: 2, destination: "a".into(), message: "x".into() },
+      UnconfirmedDelivery { delivery_id: 2, destination: "a".into(), message: "x".into() },
+    ],
+  };
+  assert_eq!(restored.set_delivery_snapshot(bad_dup, 100), Err(DeliveryError::InvalidSnapshot));
+}
