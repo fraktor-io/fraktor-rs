@@ -68,11 +68,6 @@ def absSelection : RustSelection → SupervisionDecision.Spec.Selection
   | .GoverningPolicy => .governingPolicy
   | .DefaultPolicy => .defaultPolicy
 
-/-- Helper: monadic `if c then ok a else ok b` collapses to pure `if c then a else b`. -/
-private theorem bind_ite_ok {α β : Type} (c : Bool) (a b : α) (f : α → Result β) :
-    ((if c then ok a else ok b) >>= f) = f (if c then a else b) := by
-  cases c <;> simp [bind_tc_ok, bind_ok]
-
 /-- Helper: `if c then ok a else ok b` pushes `ok` outside the conditional. -/
 private theorem ite_ok {α : Type} (c : Bool) (a b : α) :
     (if c then ok a else ok b) = ok (if c then a else b) := by
@@ -201,7 +196,7 @@ theorem local_log_level_matches_directive (d : RustDirective) :
 
 /- Informal: rewrite the two `SupervisionFailureKind` predicate calls via
 `is_post_restart_refines` and `is_initialization_refines`, collapse every monadic
-`if ... then ok _ else ok _` binding via `bind_ite_ok` and `ite_ok`, and push
+`if ... then ok _ else ok _` via `bind_ok` and `ite_ok`, and push
 `absSelection` through the pure conditional ladder via `absSelection_ite`. -/
 theorem strategy_select_refines (input : RustSelectionInput) :
     ∃ s,
@@ -219,9 +214,10 @@ theorem strategy_select_refines (input : RustSelectionInput) :
           input.spawn_has_custom_decider := by
   unfold supervision.strategy_selection.StrategySelection.select
   unfold SupervisionDecision.Spec.selectStrategy
-  simp only [is_post_restart_refines, is_initialization_refines, bind_tc_ok, bind_ok, bind_ite_ok, ite_ok]
+  simp only [is_post_restart_refines, is_initialization_refines, bind_ok, ite_ok]
   refine ⟨_, rfl, ?_⟩
-  simp only [absSelection_ite, absSelection]
+  simp only [absSelection_ite]
+  simp only [absSelection]
 
 /- Informal: when a non-top parent (`parent_not_top = true`) has a spawn-attached
 strategy (`has_spawn = true`, as a pool router head does) and the child fails with
