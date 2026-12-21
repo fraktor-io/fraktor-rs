@@ -4624,6 +4624,8 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(shadow_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
         shadow_perms = {k: v for k, v in shadow_token["with"].items() if k.startswith("permission-")}
         self.assertEqual(shadow_perms, {"permission-administration": "read", "permission-actions": "read"})
+        shadow_env_perms = {k: v for k, v in (shadow_token.get("env") or {}).items() if k.startswith("INPUT_PERMISSION-")}
+        self.assertEqual(shadow_env_perms, {})
 
         self.assertEqual(act_token["if"], "${{ vars.MQ_CONCURRENCY_MODE == 'act' }}")
         self.assertNotIn("continue-on-error", act_token)
@@ -4631,16 +4633,19 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(act_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
         act_perms = {k: v for k, v in act_token["with"].items() if k.startswith("permission-")}
         self.assertEqual(act_perms, {"permission-administration": "write", "permission-actions": "write"})
+        act_env_perms = {k: v for k, v in (act_token.get("env") or {}).items() if k.startswith("INPUT_PERMISSION-")}
+        self.assertEqual(act_env_perms, {"INPUT_PERMISSION-ACTIONS-VARIABLES": "write"})
 
         run_step = job["steps"][-1]
         self.assertEqual(run_step["run"], "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mq-concurrency")
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_MODE"], "${{ vars.MQ_CONCURRENCY_MODE }}")
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_UP_STREAK"], "${{ vars.MQ_CONCURRENCY_UP_STREAK }}")
 
-        # Sibling workflows sharing the same GitHub App must never request administration scope.
+        # Sibling workflows sharing the same GitHub App must never request administration or variables write scope.
         for sibling in ("merge-line.yml", "draft-ready.yml"):
             text = (WORKFLOWS / sibling).read_text(encoding="utf-8")
             self.assertNotIn("permission-administration", text, sibling)
+            self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", text, sibling)
 
 
 if __name__ == "__main__":

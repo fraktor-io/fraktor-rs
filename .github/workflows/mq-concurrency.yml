@@ -15,6 +15,9 @@ run-name: ${{ format('Merge Queue Concurrency ({0}, {1})', vars.MQ_CONCURRENCY_M
 # - Shadow mode (default, any `MQ_CONCURRENCY_MODE != 'act'`): requests read-only
 #   `administration: read` + `actions: read` (and exits cleanly with a notice if not yet granted).
 # - Act mode (`MQ_CONCURRENCY_MODE == 'act'`): requests `administration: write` + `actions: write`
+#   + `actions_variables: write` (via `env.INPUT_PERMISSION-ACTIONS-VARIABLES` because
+#   `actions/create-github-app-token` v3.4.0 omits the input from `action.yml` while its runtime
+#   `getPermissionsFromInputs(process.env)` maps `INPUT_PERMISSION-*` to installation permissions)
 #   and fails closed if token creation or any API call fails.
 # `merge-line.yml` and `draft-ready.yml` stay untouched and never request `administration`.
 on:
@@ -60,6 +63,13 @@ jobs:
         id: app_act
         if: ${{ vars.MQ_CONCURRENCY_MODE == 'act' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        env:
+          # `actions/create-github-app-token` v3.4.0 omits `permission-actions-variables` from
+          # `action.yml` (upstream issue #231), so passing it under `with:` triggers an
+          # `Unexpected input` warning. Passing `INPUT_PERMISSION-ACTIONS-VARIABLES` via `env:`
+          # feeds `getPermissionsFromInputs(process.env)` -> `actions_variables: write` cleanly
+          # while keeping the token strictly scoped to the three required permissions.
+          INPUT_PERMISSION-ACTIONS-VARIABLES: write
         with:
           app-id: ${{ vars.MERGE_LINE_APP_ID }}
           private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
