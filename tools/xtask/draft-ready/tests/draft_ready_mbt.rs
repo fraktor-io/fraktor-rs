@@ -122,10 +122,9 @@ fn snapshot(v: &Value) -> Snapshot {
       s.checks.insert("ci-tag-num".into(), c);
     },
     | Some("UNEXPANDED") => {
-      for (idx, wf) in ["Lean Verify", "PR readiness tests"].into_iter().enumerate() {
+      for wf in ["Lean Verify", "PR readiness tests"] {
         let mut c = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
         c["conclusion"] = json!("SKIPPED");
-        c["databaseId"] = json!(idx + 1);
         s.checks.insert(format!("ci-tag-{wf}"), c);
       }
     },
@@ -787,16 +786,271 @@ fn draft_allows_pending_ci_success_and_skipped_ci_success_tags() {
     wrong_wf.checks.insert("tag".into(), tag);
     assert!(!wrong_wf.eligible(), "{name} from Main PR CI");
 
-    // A tied group mixing skipped CI-tag runs from Lean Verify and PR readiness tests must be
-    // rejected because all skipped checks in the group must originate from the same workflow.
+    // Expanded `#<N>` tags remain strictly single-workflow-only; unexpanded Draft-time tags
+    // allow the legitimate 1-each pair from Lean Verify and PR readiness tests.
     let mut mixed = clean();
     for (key, wf) in [("tag-lean", "Lean Verify"), ("tag-readiness", "PR readiness tests")] {
       let mut tag = job(name, wf);
       tag["conclusion"] = json!("SKIPPED");
       mixed.checks.insert(key.into(), tag);
     }
-    assert!(!mixed.eligible(), "{name} mixed Lean Verify + PR readiness tests");
+    let expect_mixed = name == workflows_domain::contract::CI_SUCCESS_TAG_NAME;
+    assert_eq!(mixed.eligible(), expect_mixed, "{name} mixed Lean Verify + PR readiness tests");
   }
+
+  // Unexpanded CI Success tag negative controls: duplicate origin from the same workflow or any
+  // third/unknown workflow alongside trusted workflows must still be rejected.
+  for dup_wf in ["Lean Verify", "PR readiness tests"] {
+    let mut dup = clean();
+    for key in ["tag-1", "tag-2"] {
+      let mut tag = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, dup_wf);
+      tag["conclusion"] = json!("SKIPPED");
+      dup.checks.insert(key.into(), tag);
+    }
+    assert!(!dup.eligible(), "duplicate unexpanded CI Success tag from {dup_wf} must be rejected");
+  }
+  for workflows in [
+    vec!["Lean Verify", "Main PR CI"],
+    vec!["PR readiness tests", "Main PR CI"],
+    vec!["Lean Verify", "PR readiness tests", "Main PR CI"],
+  ] {
+    let mut forged = clean();
+    for (idx, wf) in workflows.iter().enumerate() {
+      let mut tag = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
+      tag["conclusion"] = json!("SKIPPED");
+      forged.checks.insert(format!("tag-{idx}"), tag);
+    }
+    assert!(!forged.eligible(), "unexpanded CI Success tag with unknown workflow {workflows:?} must be rejected");
+  }
+}
+
+fn ready_pr_releases_slot(mut customize_ready: impl FnMut(&mut Snapshot)) -> bool {
+  let mut writes = vec![];
+  let mut prs = listing(["1".into(), "2".into()]);
+  prs.get_mut("1").unwrap()["isDraft"] = json!(false);
+  reconcile(
+    prs,
+    static_limits("1"),
+    true,
+    |id| {
+      let mut s = clean();
+      if id == "1" {
+        s.pr["isDraft"] = json!(false);
+        s.pr["isInMergeQueue"] = json!(false);
+        s.checks.insert("check".into(), job("Run CI / check", "Main PR CI"));
+        customize_ready(&mut s);
+      }
+      Ok(s)
+    },
+    |id| {
+      writes.push(id.to_owned());
+      Ok(())
+    },
+  )
+  .unwrap();
+  writes == vec!["2"]
+}
+
+#[test]
+fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
+  // Reproduce PR #2114's exact Draft check rollup: Veil spec checks SKIPPED (from Lean Verify) +
+  // paired unexpanded CI Success tag SKIPPED (from Lean Verify and PR readiness tests) + standard
+  // Draft skips and third-party checks.
+  for tied_tag_age in [false, true] {
+    let mut s = clean();
+    s.labels.insert("bug".into(), json!({"name": "bug"}));
+    s.labels.insert("ci".into(), json!({"name": "ci"}));
+    for (key, name, wf) in [
+      ("veil", "Veil spec checks", "Lean Verify"),
+      ("lean-proofs", "Lean proofs", "Lean Verify"),
+      ("docs-hygiene", "Docs public hygiene", "Docs CI"),
+      ("website", "Website check", "Docs CI"),
+      ("doc-semantic", "Doc semantic verify", "Docs CI"),
+      ("trivy", "Trivy", "Security"),
+      ("audit", "cargo-audit", "Security"),
+      ("codeql-select", "select", "CodeQL"),
+      ("codeql-analyze", "Analyze (${{ matrix.language }})", "CodeQL"),
+      ("readiness", "readiness-tests", "PR readiness tests"),
+      ("check", "Run CI / check", "Main PR CI"),
+      ("check-tests", "Run CI / check-tests", "Main PR CI"),
+      ("check-tests-ws", "Run CI / check-tests-workspace", "Main PR CI"),
+      ("check-lints", "Run CI / check-lints", "Main PR CI"),
+      ("check-tools", "Run CI / check-tools", "Main PR CI"),
+      ("mg-pre", "Run CI / merge-group-preflight", "Main PR CI"),
+      ("mg-tests", "Run CI / merge-group-tests", "Main PR CI"),
+      ("quint-parts", "Run CI / quint-parts", "Main PR CI"),
+      ("quint", "Run CI / quint (${{ matrix.label }})", "Main PR CI"),
+      ("docs-check", "Run CI / docs-check", "Main PR CI"),
+      ("no-std", "Run CI / no-std-reentry", "Main PR CI"),
+      ("kernel-no-std", "Run CI / kernel-no-std", "Main PR CI"),
+      ("host-link", "Run CI / execution-host-link-check", "Main PR CI"),
+      ("emb-link", "Run CI / embedded-link-check", "Main PR CI"),
+      ("fsm-cov", "Run CI / fsm-timer-scan-coverage", "Main PR CI"),
+      ("cond-cov", "Run CI / condition-one-coverage", "Main PR CI"),
+      ("bug-mbt", "Run CI / bug-pr-mbt", "Main PR CI"),
+      ("ignored", "Run CI / ignored-tests", "Main PR CI"),
+    ] {
+      let mut c = job(name, wf);
+      c["conclusion"] = json!("SKIPPED");
+      s.checks.insert(key.into(), c);
+    }
+    for (key, wf, db_id) in
+      [("tag-lean", "Lean Verify", 156_583_305_378u64), ("tag-readiness", "PR readiness tests", 156_583_306_404u64)]
+    {
+      let mut c = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
+      c["conclusion"] = json!("SKIPPED");
+      if !tied_tag_age {
+        c["databaseId"] = json!(db_id);
+      }
+      s.checks.insert(key.into(), c);
+    }
+    s.checks
+      .insert("ci-status".into(), json!({"__typename": "StatusContext", "context": "CI Success", "state": "PENDING"}));
+    s.checks.insert(
+      "readiness-status".into(),
+      json!({"__typename": "StatusContext", "context": "PR readiness", "state": "SUCCESS"}),
+    );
+    s.checks.insert(
+      "coderabbit".into(),
+      json!({"__typename": "CheckRun", "name": "CodeRabbit", "status": "COMPLETED", "conclusion": "NEUTRAL",
+        "checkSuite": {"createdAt": "2026-12-21T06:29:23Z", "workflowRun": null}}),
+    );
+    s.checks.insert(
+      "bugbot".into(),
+      json!({"__typename": "CheckRun", "name": "Cursor Bugbot", "status": "COMPLETED", "conclusion": "SUCCESS",
+        "checkSuite": {"createdAt": "2026-12-21T06:29:23Z", "workflowRun": null}}),
+    );
+    assert!(s.eligible(), "PR #2114 rollup (tied_tag_age={tied_tag_age}) must be eligible");
+  }
+
+  // Veil spec checks negative controls: wrong workflow and unsuccessful conclusions must be rejected.
+  for wrong_wf in ["Main PR CI", "PR readiness tests", "other"] {
+    let mut s = clean();
+    let mut c = job("Veil spec checks", wrong_wf);
+    c["conclusion"] = json!("SKIPPED");
+    s.checks.insert("veil".into(), c);
+    assert!(!s.eligible(), "Veil spec checks from {wrong_wf} must be rejected");
+  }
+  for result in ["SKIPPED", "SUCCESS", "NEUTRAL", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
+    let mut s = clean();
+    let mut c = job("Veil spec checks", "Lean Verify");
+    c["conclusion"] = json!(result);
+    s.checks.insert("veil".into(), c);
+    assert_eq!(s.eligible(), matches!(result, "SKIPPED" | "SUCCESS" | "NEUTRAL"), "Veil spec checks {result}");
+  }
+  let mut in_progress = clean();
+  let mut c = job("Veil spec checks", "Lean Verify");
+  c["status"] = json!("IN_PROGRESS");
+  in_progress.checks.insert("veil".into(), c);
+  assert!(!in_progress.eligible(), "IN_PROGRESS Veil spec checks must block");
+
+  // Ready PR with skipped Veil spec checks + tied paired unexpanded CI Success tag must release
+  // its WIP slot, while a skipped expanded CI Success tag on a Ready PR keeps the slot occupied.
+  assert!(
+    ready_pr_releases_slot(|s| {
+      let mut veil = job("Veil spec checks", "Lean Verify");
+      veil["conclusion"] = json!("SKIPPED");
+      s.checks.insert("veil".into(), veil);
+      for (key, wf) in [("tag-lean", "Lean Verify"), ("tag-readiness", "PR readiness tests")] {
+        let mut tag = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
+        tag["conclusion"] = json!("SKIPPED");
+        s.checks.insert(key.into(), tag);
+      }
+    }),
+    "green Ready PR with skipped Veil spec checks and paired unexpanded CI Success tag must release WIP slot"
+  );
+  assert!(
+    !ready_pr_releases_slot(|s| {
+      let mut tag = job("CI Success tag #2114", "Lean Verify");
+      tag["conclusion"] = json!("SKIPPED");
+      s.checks.insert("tag-num".into(), tag);
+    }),
+    "Ready PR with skipped expanded CI Success tag must remain active"
+  );
+}
+
+fn parse_workflow_jobs(yaml: &str) -> Vec<(String, String, Option<String>)> {
+  let mut in_jobs = false;
+  let mut jobs: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+  for line in yaml.lines() {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+      continue;
+    }
+    if !line.starts_with(' ') {
+      in_jobs = trimmed == "jobs:";
+      continue;
+    }
+    if !in_jobs {
+      continue;
+    }
+    let indent = line.bytes().take_while(|b| *b == b' ').count();
+    if indent == 2 {
+      if let Some(id) = trimmed.strip_suffix(':') {
+        jobs.push((id.to_owned(), None, None));
+      }
+    } else if indent == 4 {
+      if let Some(current) = jobs.last_mut() {
+        if let Some(raw) = trimmed.strip_prefix("name:") {
+          let name = raw.trim().trim_matches('"').trim_matches('\'');
+          current.1 = Some(name.to_owned());
+        } else if let Some(raw) = trimmed.strip_prefix("if:") {
+          current.2 = Some(raw.trim().to_owned());
+        }
+      }
+    }
+  }
+  jobs.into_iter().map(|(id, name, cond)| (id.clone(), name.unwrap_or(id), cond)).collect()
+}
+
+#[test]
+fn lean_verify_conditional_jobs_are_recognized_by_draft_ready() {
+  let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/lean-verify.yml");
+  let yaml = std::fs::read_to_string(&path).expect("read .github/workflows/lean-verify.yml");
+  let jobs = parse_workflow_jobs(&yaml);
+  assert!(jobs.iter().any(|(id, _, _)| id == "veil-verify"), "expected veil-verify job in lean-verify.yml");
+  assert!(jobs.iter().any(|(id, _, _)| id == "ci-success-tag"), "expected ci-success-tag job in lean-verify.yml");
+
+  let mut checked_conditional = 0usize;
+  for (id, name, cond) in &jobs {
+    let Some(expr) = cond else { continue };
+    // Lean Verify Gate always runs on pull_request and merge_group; it is a required gate.
+    if id == "gate" {
+      continue;
+    }
+    checked_conditional += 1;
+    let mut draft = clean();
+    let mut skipped = job(name, "Lean Verify");
+    skipped["conclusion"] = json!("SKIPPED");
+    draft.checks.insert(format!("lean-job-{id}"), skipped);
+    assert!(
+      draft.eligible(),
+      "conditional job `{id}` (`{name}`) in .github/workflows/lean-verify.yml can skip on Draft PRs \
+       but is rejected by draft-ready"
+    );
+
+    // Jobs whose condition never runs on pull_request (e.g. schedule/workflow_dispatch only) also
+    // skip on Ready PRs and must not hold a WIP slot open.
+    if !expr.contains("pull_request") {
+      assert!(
+        ready_pr_releases_slot(|s| {
+          let mut ready_skipped = job(name, "Lean Verify");
+          ready_skipped["conclusion"] = json!("SKIPPED");
+          s.checks.insert(format!("lean-job-{id}"), ready_skipped);
+        }),
+        "non-PR conditional job `{id}` (`{name}`) in .github/workflows/lean-verify.yml skips on Ready PRs \
+         and must not block WIP slot release in draft-ready"
+      );
+    }
+  }
+  assert!(checked_conditional >= 3, "expected verify, veil-verify, and ci-success-tag conditional jobs");
+
+  // Negative control: an unregistered skipped Lean Verify job must still fail eligibility.
+  let mut unregistered = clean();
+  let mut unknown = job("Unregistered Lean job", "Lean Verify");
+  unknown["conclusion"] = json!("SKIPPED");
+  unregistered.checks.insert("unknown-lean".into(), unknown);
+  assert!(!unregistered.eligible(), "unregistered skipped Lean Verify job must be rejected");
 }
 
 #[test]

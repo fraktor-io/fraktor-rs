@@ -97,7 +97,10 @@ fn main_ci_optional_skip(name: &str) -> bool {
   )
 }
 
-fn optional_skip(name: &str) -> bool {
+fn optional_skip(name: &str, runs: &[&Value]) -> bool {
+  if name == "Veil spec checks" {
+    return !runs.is_empty() && runs.iter().all(|c| from_workflow(c, "Lean Verify"));
+  }
   matches!(
     name,
     "Trivy"
@@ -127,9 +130,21 @@ fn optional_skip(name: &str) -> bool {
   )
 }
 
-fn is_ci_success_tag_name(name: &str) -> bool {
-  name == workflows_domain::contract::CI_SUCCESS_TAG_NAME
-    || name.strip_prefix("CI Success tag #").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+fn is_expanded_ci_success_tag_name(name: &str) -> bool {
+  name.strip_prefix("CI Success tag #").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn allowed_ci_tag_skip(name: &str, runs: &[&Value], ready: bool) -> bool {
+  if name == workflows_domain::contract::CI_SUCCESS_TAG_NAME {
+    let lean = runs.iter().filter(|c| from_workflow(c, "Lean Verify")).count();
+    let readiness = runs.iter().filter(|c| from_workflow(c, "PR readiness tests")).count();
+    return !runs.is_empty() && lean <= 1 && readiness <= 1 && lean + readiness == runs.len();
+  }
+  !ready
+    && is_expanded_ci_success_tag_name(name)
+    && !runs.is_empty()
+    && (runs.iter().all(|c| from_workflow(c, "Lean Verify"))
+      || runs.iter().all(|c| from_workflow(c, "PR readiness tests")))
 }
 
 fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool, passed_check: bool) -> bool {
@@ -137,9 +152,7 @@ fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool
     && workflows_domain::contract::READY_JOBS
       .iter()
       .any(|job| job.check == name && runs.iter().all(|c| from_workflow(c, job.workflow)));
-  let ci_tag = ((!ready && is_ci_success_tag_name(name)) || name == workflows_domain::contract::CI_SUCCESS_TAG_NAME)
-    && (runs.iter().all(|c| from_workflow(c, "Lean Verify"))
-      || runs.iter().all(|c| from_workflow(c, "PR readiness tests")));
+  let ci_tag = allowed_ci_tag_skip(name, runs, ready);
   let ready_only_scalar =
     (!ready || docs) && ready_only_scalar_main_ci(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
   let ready_only_matrix = (!ready || docs || (code && passed_check))
@@ -155,7 +168,7 @@ fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool
     || ready_only_matrix
     || main_optional
     || quint_pr_optional
-    || optional_skip(name)
+    || optional_skip(name, runs)
     || (docs && CODE_JOBS.contains(&name))
     || (code && name == "Run CI / docs-check")
 }
