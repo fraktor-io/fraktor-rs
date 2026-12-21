@@ -19,7 +19,7 @@ run-name: ${{ format('Merge Queue Concurrency ({0}, {1})', vars.MQ_CONCURRENCY_M
 # - Shadow mode (default): strictly read-only (`administration: read` + `actions: read`, exiting
 #   cleanly with a notice if not yet granted). Builds and validates the proposed ruleset diff
 #   preview without mutating the ruleset or persisting `MQ_CONCURRENCY_UP_STREAK` across runs.
-# - Act mode (`MQ_CONCURRENCY_MODE == 'act'`): requests `administration: write` + `actions: write`
+# - Act mode (`MQ_CONCURRENCY_MODE == 'act'`): requests `administration: write` + `actions: read`
 #   + `actions_variables: write` (via `env.INPUT_PERMISSION-ACTIONS-VARIABLES` because
 #   `actions/create-github-app-token` v3.4.0 omits the input from `action.yml` while its runtime
 #   `getPermissionsFromInputs(process.env)` maps `INPUT_PERMISSION-*` to installation permissions)
@@ -94,7 +94,7 @@ jobs:
           app-id: ${{ vars.MERGE_LINE_APP_ID }}
           private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
           permission-administration: write
-          permission-actions: write
+          permission-actions: read
       - name: Tune Merge Queue concurrency
         env:
           GH_TOKEN: ${{ steps.mode.outputs.value == 'act' && steps.app_act.outputs.token || steps.app_shadow.outputs.token }}
