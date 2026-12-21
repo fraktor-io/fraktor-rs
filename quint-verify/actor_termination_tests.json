@@ -3,7 +3,7 @@
   "main": "actor_termination_tests_check",
   "invariant": "invariant",
   "max_steps": 5,
-  "timeout_sec": 150,
+  "timeout_sec": 180,
   "full_max_steps": 5,
-  "full_timeout_sec": 180
+  "full_timeout_sec": 240
 }

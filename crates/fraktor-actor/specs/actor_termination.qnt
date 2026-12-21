@@ -1538,6 +1538,8 @@ module actor_termination_core {
   // #28 (SupervisorSpec.scala:462-506): a decider failure while processing a
   // child's Failed system message must not lose system messages (Terminate,
   // ChildTerm, Recreate) or leave a live actor waiting/stashed once settled.
+  // Every conjunct is already part of `invariant`; kept as a named predicate
+  // for `noSystemMessageLostOnDeciderFailureTest` without duplicating SMT work.
   val noSystemMessageLostOnDeciderFailure =
     noLostChildTerminated
       and sysFailureReachesTheSupervisor
@@ -1556,7 +1558,6 @@ module actor_termination_core {
     and restartWaitsForWhatTheParentStopped and terminationKeepsOnlyFailed and noRestartWhileTerminating
     and undoneStopStaysSuspended and aStopAfterAnUndoEnds and terminatingMarksSelfFailed and fatalExcludesFailed
     and childSendsGoByName and noSpawnWhileTerminating and postStopFailuresAreLogged and postStopFailureStillTerminates
-    and noSystemMessageLostOnDeciderFailure
 
   // ---- initial states and the step ---------------------------------------
 

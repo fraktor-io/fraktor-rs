@@ -338,6 +338,17 @@ impl Dispatchers {
     Self::new(Vec::new())
   }
 
+  /// Adds `config` to this table when no explicit definition for `config.id`
+  /// is already present, preserving caller-supplied definitions and executor
+  /// registrations.
+  #[must_use]
+  pub fn with_config_if_absent(mut self, config: DispatcherConfig) -> Self {
+    if !self.configs.iter().any(|existing| existing.id == config.id) {
+      self.configs.push(config);
+    }
+    self
+  }
+
   /// Returns whether `id` names a dispatcher in this table or one of Pekko's
   /// built-in dispatchers (`default-dispatcher`, `internal-dispatcher`,
   /// `default-blocking-io-dispatcher`).

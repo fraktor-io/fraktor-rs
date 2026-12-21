@@ -261,8 +261,9 @@ struct Script {
   starts: BTreeMap<&'static str, VecDeque<bool>>,
   // Whether each received message of an actor fails.
   receives: BTreeMap<&'static str, VecDeque<bool>>,
-  // Whether each pre_restart of an actor returns.
-  pre_restarts: BTreeMap<&'static str, VecDeque<bool>>,
+  // Whether each pre_restart of an actor returns, and whether it stops its
+  // children without unwatching (as SupervisorSpec case 18 does).
+  pre_restarts: BTreeMap<&'static str, VecDeque<(bool, bool)>>,
   // Each `handleChildTerminated` hook of a parent in run order: whether it
   // returns, and the child it spawns again under the same name.
   child_terminations: BTreeMap<&'static str, VecDeque<(bool, Option<&'static str>)>>,
@@ -302,7 +303,7 @@ impl Script {
   }
 
   /// Reads what each run step does from the step and the state before it.
-  fn of(run: &str, steps: &[Step]) -> Self {
+  fn of(steps: &[Step]) -> Self {
     let mut script = Self::default();
     for (before, step) in steps.iter().zip(steps.iter().skip(1)) {
       let (kind, name, args) = parse(&step.action);
@@ -316,7 +317,6 @@ impl Script {
           };
           let stop_kids = kind != "sysStep" && flag(3);
           let pre_ok = kind != "runSysWith" || flag(4);
-          assert!(!stop_kids, "{run}: the replay has no preRestart that stops the children");
           let actor = &before.w.actors[name];
           let kept_aside = step.w.actors[name].stash.len() > actor.stash.len();
           let head = actor.sys.first().map(|message| message.tag.as_str());
@@ -332,7 +332,7 @@ impl Script {
               }
             },
             | Some("Recreate") if !actor.inst => Self::push(&mut script.starts, name, ok),
-            | Some("Recreate") => Self::push(&mut script.pre_restarts, name, pre_ok),
+            | Some("Recreate") => Self::push(&mut script.pre_restarts, name, (pre_ok, stop_kids)),
             | Some("ChildTerm") => {
               Self::push(&mut script.child_terminations, name, (pre_ok, None));
               if !pre_ok && top_level {
@@ -423,18 +423,24 @@ impl Actor for Node {
 
   fn pre_restart(
     &mut self,
-    _context: &mut ActorContext<'_>,
+    context: &mut ActorContext<'_>,
     _reason: &supervision::FailureCause,
     _message: Option<&Message>,
   ) -> Result<(), ActorError> {
-    let returns = {
+    let (returns, stop_kids) = {
       let mut script = self.shared.lock().unwrap();
-      let returns = script.pre_restarts.get_mut(self.name).and_then(VecDeque::pop_front).unwrap_or(true);
+      let (returns, stop_kids) =
+        script.pre_restarts.get_mut(self.name).and_then(VecDeque::pop_front).unwrap_or((true, false));
       let counts = script.counts(self.name);
       counts.pre_restarts += 1;
       counts.inst = false;
-      returns
+      (returns, stop_kids)
     };
+    if stop_kids {
+      for child in context.children() {
+        context.stop(&child);
+      }
+    }
     assert!(returns, "the pre_restart failed");
     Ok(())
   }
@@ -952,7 +958,9 @@ fn misordered_child_sends(before: &[Vec<String>], step: &Step, reserved: &[&'sta
 /// Replays one run and returns the first point where the system and the model
 /// differ.
 fn replay(run: &str, steps: &[Step]) -> Result<(), Divergence> {
-  let pending_at_a_check = steps.windows(2).any(|pair| is_input(&pair[1].action) && pair[0].w.has_pending());
+  let pending_at_a_check = steps
+    .windows(2)
+    .any(|pair| is_input(&pair[1].action) && (pair[0].w.has_pending() || pair[0].action.starts_with("send(")));
   let scripted_hook = steps.iter().any(|step| step.action.starts_with("runChildTermWithRespawn("));
   let pace = if scripted_hook || pending_at_a_check || steps.last().is_some_and(|step| step.w.has_pending()) {
     Pace::Stepped
@@ -967,7 +975,7 @@ fn replay_with_pace(run: &str, steps: &[Step], pace: Pace) -> Result<(), Diverge
     pace != Pace::Idle || steps.last().is_none_or(|step| step.w.child_sends.is_empty()),
     "{run}: only a stepped run shows the order of the sends to the children"
   );
-  let shared: Shared = Arc::new(Mutex::new(Script::of(run, steps)));
+  let shared: Shared = Arc::new(Mutex::new(Script::of(steps)));
   let mut world = World::new(run, shared, pace);
   for (index, step) in steps.iter().enumerate() {
     let reserved_before = world.reserved.len();
@@ -1000,7 +1008,7 @@ fn replay_with_pace(run: &str, steps: &[Step], pace: Pace) -> Result<(), Diverge
     {
       continue;
     }
-    if !hook_step && pace == Pace::Stepped && !step.w.has_pending() {
+    if !hook_step && pace == Pace::Stepped && !step.w.has_pending() && !step.action.starts_with("send(") {
       world.run_until_idle();
     }
     let expected = Observed::of_model(&step.w);
@@ -1018,7 +1026,7 @@ fn replay_with_pace(run: &str, steps: &[Step], pace: Pace) -> Result<(), Diverge
   Ok(())
 }
 
-const REPLAYED: [&str; 26] = [
+const REPLAYED: [&str; 27] = [
   "aWatchingParentLearnsOfItsChildFirstTest",
   "anEscalatedStartFailureIsRetriedAfterTheParentRestartTest",
   "aParentsRestartRecreatesTheChildrenItKeepsTest",
@@ -1045,6 +1053,7 @@ const REPLAYED: [&str; 26] = [
   "respawnSameNameDuringChildTerminatedTest",
   "respawnRefusedWhileTheParentTerminatesTest",
   "postStopFailureLogsErrorAndCompletesTerminateTest",
+  "noSystemMessageLostOnDeciderFailureTest",
 ];
 
 #[test]
@@ -1125,12 +1134,15 @@ const REJECTIONS: [Rejection; 24] = [
   (
     "UntoldEscalation",
     include_str!("../../../../../fraktor-actor/tests/actor_termination_untold_escalation_traces.json"),
-    &[(
-      "untoldEscalationLeavesTheParentSuspendedTest",
-      10,
-      "runSys(\"p\", true, DEscalate, DRestart, false)",
-      &["c1", "g", "p"],
-    )],
+    &[
+      (
+        "untoldEscalationLeavesTheParentSuspendedTest",
+        10,
+        "runSys(\"p\", true, DEscalate, DRestart, false)",
+        &["c1", "g", "p"],
+      ),
+      ("noSystemMessageLostOnDeciderFailureTest", 8, "runSys(\"p\", true, DEscalate, DRestart, false)", &["c1", "p"]),
+    ],
   ),
   (
     "StashWhileTerminating",

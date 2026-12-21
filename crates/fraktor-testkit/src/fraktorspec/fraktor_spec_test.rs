@@ -16,20 +16,25 @@
 
 //! Unit tests for [`FraktorSpec`](super::FraktorSpec).
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use super::FraktorSpec;
 use crate::event_filter::EventFilter;
 use crate::fraktorspec::FraktorSpecHooks;
+use crate::test_actor_ref::{TestActorRef, CALLING_THREAD_DISPATCHER_ID};
 use crate::test_kit::ReceiveWhile;
 use crate::test_kit::TestKit;
+use crate::test_kit_extension::TestTimeFactor;
 
 mod dead_letter_warning_subscription_mbt_test;
 mod event_filter_intercept_mbt_test;
@@ -182,4 +187,36 @@ fn receive_while_reads_the_test_actor_of_the_spec() {
   });
 
   assert_eq!(received, vec![7]);
+}
+
+#[test]
+fn with_setup_merges_calling_thread_dispatcher_into_caller_dispatchers() {
+  let dispatchers =
+    Dispatchers::new(vec![DispatcherConfig { id: "custom-dispatcher".to_string(), kind: DispatcherKind::ForkJoin }]);
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers);
+  let mut spec = FraktorSpec::with_setup("MergedDispatchersSpec", setup);
+
+  assert!(spec.system().lookup_dispatcher("custom-dispatcher").is_ok());
+  assert!(spec.system().lookup_dispatcher(CALLING_THREAD_DISPATCHER_ID).is_ok());
+
+  let actor_ref = TestActorRef::new(spec.system_mut(), || Idle);
+  assert!(!spec.system().is_actor_terminated(&actor_ref.actor_ref()));
+  spec.terminate();
+}
+
+#[test]
+fn filter_events_handles_overflowing_time_factor_without_instant_panic() {
+  let mut spec = FraktorSpec::with_time_factor("OverflowTimeFactorSpec", TestTimeFactor::new(f64::MAX));
+  let filter = EventFilter::warning().with_message("never-arrives").with_occurrences(1);
+
+  let outcome = catch_unwind(AssertUnwindSafe(|| {
+    spec.filter_events(&[filter], |_| {});
+  }));
+  let panic = outcome.expect_err("unmatched filter must still fail with count mismatch");
+  let message = panic.downcast_ref::<String>().map(String::as_str).unwrap_or("");
+  assert!(
+    message.contains("expected 1 event(s)") && message.contains("but found 0"),
+    "expected filter count mismatch, got: {message:?}"
+  );
+  spec.terminate();
 }
