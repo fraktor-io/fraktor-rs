@@ -176,107 +176,92 @@ theorem check_reports_spec (node browser : RuntimeReport) :
         node.generations.length ≠ 0 ∧
         node.generations.val = browser.generations.val) ⦄ := by
   unfold check_reports
-  split
-  · rename_i hnode_ok
-    split
-    · rename_i hbrowser_ok
+  by_cases hnode_ok : node.ok = true
+  · simp only [hnode_ok, ↓reduceIte]
+    by_cases hbrowser_ok : browser.ok = true
+    · simp only [hbrowser_ok, ↓reduceIte]
       step as ⟨b, hb⟩
-      split
-      · rename_i hempty_node
-        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+      by_cases hempty_node : b = true
+      · simp only [hempty_node, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
         intro h
         have hlen : node.artifact_sha256.length = 0 := by simpa [hempty_node] using hb
         exact h.2.2.1 hlen
-      · rename_i hnonempty_node
-        have hne_node : node.artifact_sha256.length ≠ 0 := by simpa [hnonempty_node] using hb
+      · simp only [hempty_node, ↓reduceIte]
+        have hne_node : node.artifact_sha256.length ≠ 0 := by simpa [hempty_node] using hb
         step as ⟨b1, hb1⟩
-        split
-        · rename_i hempty_browser
-          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        by_cases hempty_browser : b1 = true
+        · simp only [hempty_browser, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
           intro h
           have hlen : browser.artifact_sha256.length = 0 := by simpa [hempty_browser] using hb1
           have hsame_len : node.artifact_sha256.length = browser.artifact_sha256.length := by
             simp [h.2.2.2.1]
           exact hne_node (hsame_len.trans hlen)
-        · rename_i hnonempty_browser
-          dsimp only
+        · simp only [hempty_browser, ↓reduceIte]
           step with same_bytes_spec as ⟨b2, hb2⟩
-          split
-          · rename_i hsame_digest
+          by_cases hsame_digest : b2 = true
+          · simp only [hsame_digest, ↓reduceIte]
             have hdigest_eq : node.artifact_sha256.val = browser.artifact_sha256.val := by
               simpa [alloc.vec.Vec.deref] using hb2.mp hsame_digest
-            split
-            · rename_i hnode_timers
-              simp only [WP.spec_ok, reduceCtorEq, false_iff]
+            by_cases hnode_timers : (node.open_timers != 0#u64) = true
+            · simp only [hnode_timers, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
               intro h
               simp [h.2.2.2.2.1] at hnode_timers
-            · rename_i hnode_timers_zero
-              have hnt : node.open_timers = 0#u64 := UScalar.eq_of_val_eq (by simpa using hnode_timers_zero)
-              split
-              · rename_i hbrowser_timers
-                simp only [WP.spec_ok, reduceCtorEq, false_iff]
+            · simp only [hnode_timers, ↓reduceIte]
+              have hnt : node.open_timers = 0#u64 := UScalar.eq_of_val_eq (by simpa using hnode_timers)
+              by_cases hbrowser_timers : (browser.open_timers != 0#u64) = true
+              · simp only [hbrowser_timers, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
                 intro h
                 simp [h.2.2.2.2.2.1] at hbrowser_timers
-              · rename_i hbrowser_timers_zero
-                have hbt : browser.open_timers = 0#u64 := UScalar.eq_of_val_eq (by simpa using hbrowser_timers_zero)
-                split
-                · rename_i hnode_pumps
-                  simp only [WP.spec_ok, reduceCtorEq, false_iff]
+              · simp only [hbrowser_timers, ↓reduceIte]
+                have hbt : browser.open_timers = 0#u64 := UScalar.eq_of_val_eq (by simpa using hbrowser_timers)
+                by_cases hnode_pumps : (node.pending_pumps != 0#u64) = true
+                · simp only [hnode_pumps, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
                   intro h
                   simp [h.2.2.2.2.2.2.1] at hnode_pumps
-                · rename_i hnode_pumps_zero
-                  have hnp : node.pending_pumps = 0#u64 := UScalar.eq_of_val_eq (by simpa using hnode_pumps_zero)
-                  split
-                  · rename_i hbrowser_pumps
-                    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+                · simp only [hnode_pumps, ↓reduceIte]
+                  have hnp : node.pending_pumps = 0#u64 := UScalar.eq_of_val_eq (by simpa using hnode_pumps)
+                  by_cases hbrowser_pumps : (browser.pending_pumps != 0#u64) = true
+                  · simp only [hbrowser_pumps, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
                     intro h
                     simp [h.2.2.2.2.2.2.2.1] at hbrowser_pumps
-                  · rename_i hbrowser_pumps_zero
-                    have hbp : browser.pending_pumps = 0#u64 := UScalar.eq_of_val_eq (by simpa using hbrowser_pumps_zero)
+                  · simp only [hbrowser_pumps, ↓reduceIte]
+                    have hbp : browser.pending_pumps = 0#u64 := UScalar.eq_of_val_eq (by simpa using hbrowser_pumps)
                     step as ⟨b3, hb3⟩
-                    split
-                    · rename_i hempty_gens_node
-                      simp only [WP.spec_ok, reduceCtorEq, false_iff]
+                    by_cases hempty_gens_node : b3 = true
+                    · simp only [hempty_gens_node, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
                       intro h
                       have hlen : node.generations.length = 0 := by simpa [hempty_gens_node] using hb3
                       exact h.2.2.2.2.2.2.2.2.1 hlen
-                    · rename_i hnonempty_gens_node
-                      have hne_gens : node.generations.length ≠ 0 := by simpa [hnonempty_gens_node] using hb3
+                    · simp only [hempty_gens_node, ↓reduceIte]
+                      have hne_gens : node.generations.length ≠ 0 := by simpa [hempty_gens_node] using hb3
                       step as ⟨b4, hb4⟩
-                      split
-                      · rename_i hempty_gens_browser
-                        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+                      by_cases hempty_gens_browser : b4 = true
+                      · simp only [hempty_gens_browser, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
                         intro h
                         have hlen : browser.generations.length = 0 := by simpa [hempty_gens_browser] using hb4
                         have hsame_len : node.generations.length = browser.generations.length := by
                           simp [h.2.2.2.2.2.2.2.2.2]
                         exact hne_gens (hsame_len.trans hlen)
-                      · rename_i hnonempty_gens_browser
-                        dsimp only
+                      · simp only [hempty_gens_browser, ↓reduceIte]
                         step with same_generations_spec as ⟨b5, hb5⟩
-                        split
-                        · rename_i hsame_gens
+                        by_cases hsame_gens : b5 = true
+                        · simp only [hsame_gens, ↓reduceIte, WP.spec_ok, true_iff]
                           have hgens_eq : node.generations.val = browser.generations.val := by
                             simpa [alloc.vec.Vec.deref] using hb5.mp hsame_gens
-                          simp only [WP.spec_ok, true_iff]
                           exact ⟨hnode_ok, hbrowser_ok, hne_node, hdigest_eq, hnt, hbt, hnp, hbp, hne_gens, hgens_eq⟩
-                        · rename_i hdiff_gens
-                          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+                        · simp only [hsame_gens, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
                           intro h
                           have htrue : b5 = true := hb5.mpr (by simpa [alloc.vec.Vec.deref] using h.2.2.2.2.2.2.2.2.2)
-                          simp [htrue] at hdiff_gens
-          · rename_i hdiff_digest
-            simp only [WP.spec_ok, reduceCtorEq, false_iff]
+                          simp [htrue] at hsame_gens
+          · simp only [hsame_digest, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
             intro h
             have htrue : b2 = true := hb2.mpr (by simpa [alloc.vec.Vec.deref] using h.2.2.2.1)
-            simp [htrue] at hdiff_digest
-    · rename_i hbrowser_not_ok
-      simp only [WP.spec_ok, reduceCtorEq, false_iff]
+            simp [htrue] at hsame_digest
+    · simp only [hbrowser_ok, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
       intro h
-      exact hbrowser_not_ok h.2.1
-  · rename_i hnode_not_ok
-    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+      exact hbrowser_ok h.2.1
+  · simp only [hnode_ok, ↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff]
     intro h
-    exact hnode_not_ok h.1
+    exact hnode_ok h.1
 
 end wasm_report_domain
