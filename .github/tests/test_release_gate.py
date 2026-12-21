@@ -374,7 +374,7 @@ class CheckCandidateTest(unittest.TestCase):
                 f"import json, sys; sys.path.insert(0, {str(GITHUB)!r}); "
                 f"import importlib.util; "
                 f"spec = importlib.util.spec_from_file_location('rg', {str(GITHUB / 'release-gate.py')!r}); "
-                f"mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+                f"mod = importlib.util.module_from_spec(spec); sys.modules['rg'] = mod; spec.loader.exec_module(mod); "
                 f"print(json.dumps(mod.load_verified_checkout_metadata({sha!r})))"
             )
             res = subprocess.run([sys.executable, "-c", probe], cwd=repo, capture_output=True, text=True, check=False)

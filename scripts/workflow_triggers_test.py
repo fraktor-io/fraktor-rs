@@ -4537,5 +4537,63 @@ class LabelerWorkflowSafety(unittest.TestCase):
         self.assertEqual(source["on"]["pull_request"], {"types": [*DEFAULT_PR_TYPES, "ready_for_review"]})
 
 
+class ReleaseWorkflowTriggers(unittest.TestCase):
+    def test_lib_bump_version_keeps_kill_switch_false_and_preserves_main_pushes(self):
+        workflow = load("lib-bump-version.yml")
+        self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "false")
+        self.assertEqual(workflow["permissions"], {})
+        self.assertEqual(sorted(workflow["on"]), ["push", "workflow_dispatch"])
+        self.assertEqual(workflow["on"]["push"]["branches"], ["main"])
+        self.assertTrue(workflow["on"]["workflow_dispatch"]["inputs"]["draft"]["default"])
+        self.assertIs(workflow["concurrency"]["cancel-in-progress"], False)
+
+        group = workflow["concurrency"]["group"]
+        push_ctx = {
+            "github": {"event_name": "push", "sha": PR_HEAD, "run_id": "100"},
+            "inputs": {},
+        }
+        dispatch_ctx = {
+            "github": {"event_name": "workflow_dispatch", "sha": PR_HEAD, "run_id": "200"},
+            "inputs": {"version": "0.1.0", "draft": True},
+        }
+        self.assertEqual(evaluate(group, push_ctx), f"lib-bump-version-push-{PR_HEAD}")
+        self.assertEqual(evaluate(group, dispatch_ctx), "lib-bump-version-dispatch-200")
+        self.assertEqual(workflow["jobs"]["tag-release"]["permissions"], {"contents": "read", "pull-requests": "read"})
+
+    def test_lib_release_isolates_oidc_and_keeps_kill_switch_false(self):
+        workflow = load("lib-release.yml")
+        self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "false")
+        self.assertEqual(workflow["permissions"], {})
+        self.assertEqual(sorted(workflow["on"]), ["push", "workflow_dispatch"])
+        self.assertEqual(workflow["on"]["push"], {"tags": ["v*.*.*"]})
+        self.assertIs(workflow["concurrency"]["cancel-in-progress"], False)
+
+        group = workflow["concurrency"]["group"]
+        tag_ctx = {
+            "github": {"event_name": "push", "ref_name": "v0.1.0", "run_id": "300"},
+            "inputs": {"tag": ""},
+        }
+        resume_ctx = {
+            "github": {"event_name": "workflow_dispatch", "ref_name": "main", "run_id": "301"},
+            "inputs": {"tag": "v0.1.0"},
+        }
+        rehearsal_ctx = {
+            "github": {"event_name": "workflow_dispatch", "ref_name": "main", "run_id": "302"},
+            "inputs": {"tag": ""},
+        }
+        self.assertEqual(evaluate(group, tag_ctx), "lib-release-tag-v0.1.0")
+        self.assertEqual(evaluate(group, resume_ctx), "lib-release-tag-v0.1.0")
+        self.assertEqual(evaluate(group, rehearsal_ctx), "lib-release-rehearsal-302")
+
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["package"]["permissions"], {"contents": "read", "pull-requests": "read"})
+        self.assertEqual(jobs["semver-checks"]["permissions"], {"contents": "read"})
+        self.assertIs(jobs["semver-checks"]["continue-on-error"], True)
+        self.assertEqual(jobs["publish"]["permissions"], {"contents": "read", "id-token": "write"})
+        self.assertEqual(jobs["confirm"]["permissions"], {"contents": "read"})
+        self.assertEqual(jobs["github-release"]["permissions"], {"contents": "write"})
+        self.assertEqual(jobs["docs-deploy"]["permissions"], {"contents": "read"})
+
+
 if __name__ == "__main__":
     unittest.main()

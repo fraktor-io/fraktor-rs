@@ -613,7 +613,12 @@ fn main_push_concurrency(name: &str, doc: &Value) -> Check {
   let pushes_main = match on {
     | Value::String(event) => event == "push",
     | Value::Array(events) => events.iter().any(|event| event == "push"),
-    | _ => on.get("push").is_some_and(|push| push["branches"].as_array().is_none_or(|b| b.iter().any(|b| b == "main"))),
+    | _ => on.get("push").is_some_and(|push| {
+      push["branches"].as_array().map_or_else(
+        || push.get("tags").is_none() && push.get("tags-ignore").is_none(),
+        |b| b.iter().any(|b| b == "main"),
+      )
+    }),
   };
   if !pushes_main {
     return Ok(());

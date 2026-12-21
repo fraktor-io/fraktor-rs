@@ -1328,6 +1328,18 @@ fn workflow_and_local_drift_are_rejected() {
       "'pr-readiness'",
       "pr-readiness.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)",
     ),
+    (
+      ".github/workflows/lib-bump-version.yml",
+      "format('lib-bump-version-push-{0}', github.sha)",
+      "'lib-bump-version-push'",
+      "lib-bump-version.yml: the concurrency group of a push to main lacks github.sha",
+    ),
+    (
+      ".github/workflows/lib-release.yml",
+      "  push:\n    tags:\n      - 'v*.*.*'\n",
+      "  push:\n    branches: [main]\n    tags:\n      - 'v*.*.*'\n",
+      "lib-release.yml: the concurrency group of a push to main lacks github.sha",
+    ),
     // PR readiness must keep the merge group trigger, skip reconcile there, and publish only there.
     (
       ".github/workflows/pr-readiness.yml",

@@ -1,0 +1,569 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Lib Release
+
+# Hardcoded kill switch: keep 'false' until R5 cutover so no live crates.io publish or GitHub Release runs.
+env:
+  PUSH_RELEASE_TAG: 'false'
+  CARGO_SEMVER_CHECKS_VERSION: 'v0.52.0'
+  CARGO_SEMVER_CHECKS_ARCHIVE: 'cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz'
+  CARGO_SEMVER_CHECKS_SHA256: '3240d156a489369b42e17dddced9cb4bb3e976dc4a84ab1d93e46e47115e0e4b'
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (vX.Y.Z) to verify or resume; leave empty for offline rehearsal'
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'push' && format('lib-release-tag-{0}', github.ref_name)
+      || inputs.tag != '' && format('lib-release-tag-{0}', inputs.tag)
+      || format('lib-release-rehearsal-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  # Physically separated unprivileged job: builds .crate archives and seals SHA-256 manifest without OIDC credentials.
+  package:
+    name: Package crates and seal SHA-256 manifest
+    if: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      live: ${{ steps.resolve.outputs.live }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      artifact-name: ${{ steps.resolve.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/workspace-rust
+
+      - name: Resolve release mode and candidate commit
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          tag=""
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag="$REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          fi
+
+          live="false"
+          version=""
+          sha="$GITHUB_SHA"
+          if [ "${PUSH_RELEASE_TAG:-false}" = "true" ] && [ -n "$tag" ]; then
+            if ! [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::Invalid release tag format: $tag (expected vX.Y.Z)" >&2
+              exit 1
+            fi
+            version="${tag#v}"
+            git fetch --no-tags origin "refs/tags/${tag}:refs/tags/${tag}"
+            sha=$(git rev-parse "${tag}^{commit}")
+            live="true"
+          fi
+
+          artifact_name="release-bundle-${RUN_ID}-${RUN_ATTEMPT}"
+          {
+            echo "live=${live}"
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "sha=${sha}"
+            echo "artifact-name=${artifact_name}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            printf "## Lib Release (\`package\`)\n\n"
+            printf -- "- \`PUSH_RELEASE_TAG\`: \`%s\`\n" "${PUSH_RELEASE_TAG:-false}"
+            printf -- "- Live publish enabled: \`%s\`\n" "$live"
+            printf -- "- Tag: \`%s\`\n" "${tag:-none (offline rehearsal)}"
+            printf -- "- Commit SHA: \`%s\`\n" "$sha"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run offline packaging, topology, and xtask release inventory checks
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/check_crate_packaging.py
+          python3 -m unittest discover -s .github/tests
+          python3 .github/crates-io.py plan --format json
+          cargo metadata --offline --no-deps --format-version 1 \
+            | cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin release -- inventory "$RELEASE_SHA"
+
+      - name: Verify release tag and squash-merged PR via release-gate.py
+        if: steps.resolve.outputs.live == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          RELEASE_SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git rev-list --parents -n 1 "$RELEASE_SHA" | awk '{ print NF - 1 }' > "$work/parents.txt"
+          git show "${RELEASE_SHA}^1:Cargo.toml" > "$work/parent-Cargo.toml" 2>/dev/null || rm -f "$work/parent-Cargo.toml"
+          git show "${RELEASE_SHA}:Cargo.toml" > "$work/current-Cargo.toml" 2>/dev/null || rm -f "$work/current-Cargo.toml"
+          git show "${RELEASE_SHA}^1:Cargo.lock" > "$work/parent-Cargo.lock" 2>/dev/null || rm -f "$work/parent-Cargo.lock"
+          git show "${RELEASE_SHA}:Cargo.lock" > "$work/current-Cargo.lock" 2>/dev/null || rm -f "$work/current-Cargo.lock"
+          git diff-tree --no-commit-id --name-only -r "${RELEASE_SHA}^1" "$RELEASE_SHA" > "$work/changed-files.txt"
+          git ls-remote --tags origin > "$work/remote-tags.txt"
+
+          on_main="false"
+          if git merge-base --is-ancestor "$RELEASE_SHA" origin/main; then
+            on_main="true"
+          fi
+
+          python3 - "$GITHUB_REPOSITORY" "$RELEASE_SHA" "$work/pulls.json" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          repo, sha, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+
+          def gh_json(endpoint: str):
+              proc = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True, check=True)
+              return json.loads(proc.stdout)
+
+          def git_blob(rev: str, path: str) -> str | None:
+              proc = subprocess.run(["git", "show", f"{rev}:{path}"], capture_output=True, text=True, check=False)
+              return proc.stdout if proc.returncode == 0 else None
+
+          def api_file(rev: str, path: str) -> str | None:
+              text = git_blob(rev, path)
+              if text is not None:
+                  return text
+              proc = subprocess.run(
+                  ["gh", "api", f"repos/{repo}/contents/{path}?ref={rev}", "-H", "Accept: application/vnd.github.raw"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              return proc.stdout if proc.returncode == 0 else None
+
+          pulls = gh_json(f"repos/{repo}/commits/{sha}/pulls")
+          for pull in pulls:
+              if not pull.get("merged_at"):
+                  continue
+              number = pull["number"]
+              files_proc = subprocess.run(
+                  ["gh", "api", "--paginate", f"repos/{repo}/pulls/{number}/files", "--jq", ".[].filename"],
+                  capture_output=True,
+                  text=True,
+                  check=True,
+              )
+              files = [line for line in files_proc.stdout.splitlines() if line]
+              if pull.get("merge_commit_sha") == sha:
+                  before_rev = f"{sha}^1"
+                  after_rev = sha
+              else:
+                  before_rev = pull["base"]["sha"]
+                  after_rev = pull["head"]["sha"]
+              whole_diff = {
+                  "files": files,
+                  "before": api_file(before_rev, "Cargo.toml"),
+                  "after": api_file(after_rev, "Cargo.toml"),
+              }
+              if "Cargo.lock" in files:
+                  whole_diff["before_lock"] = api_file(before_rev, "Cargo.lock")
+                  whole_diff["after_lock"] = api_file(after_rev, "Cargo.lock")
+              pull["whole_diff"] = whole_diff
+
+          with open(out_path, "w", encoding="utf-8") as handle:
+              json.dump(pulls, handle)
+          PY
+
+          python3 .github/release-gate.py check \
+            --mode release \
+            --tag "$TAG" \
+            --repository "$GITHUB_REPOSITORY" \
+            --sha "$RELEASE_SHA" \
+            --parents "$work/parents.txt" \
+            --parent-version "$work/parent-Cargo.toml" \
+            --version-file "$work/current-Cargo.toml" \
+            --changed-files "$work/changed-files.txt" \
+            --pulls "$work/pulls.json" \
+            --remote-tags "$work/remote-tags.txt" \
+            --on-main "$on_main" \
+            --allow-cargo-lock \
+            --parent-lock "$work/parent-Cargo.lock" \
+            --lock-file "$work/current-Cargo.lock"
+
+      - name: Package .crate archives and seal pre-build SHA-256 manifest
+        if: steps.resolve.outputs.live == 'true'
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ steps.resolve.outputs.sha }}
+          RELEASE_VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          git checkout --detach "$RELEASE_SHA"
+          pre_lock_sha=$(sha256sum Cargo.lock | awk '{ print $1 }')
+
+          bundle_dir="$RUNNER_TEMP/release-bundle"
+          crates_dir="$bundle_dir/crates"
+          pkg_target="$RUNNER_TEMP/pkg-target"
+          mkdir -p "$crates_dir" "$pkg_target"
+
+          crates=()
+          pkg_args=()
+          while IFS= read -r crate; do
+            [ -n "$crate" ] || continue
+            crates+=("$crate")
+            pkg_args+=(-p "$crate")
+          done < <(python3 .github/crates-io.py plan --format lines)
+
+          cargo package --no-verify --locked --manifest-path Cargo.toml --target-dir "$pkg_target" "${pkg_args[@]}"
+          for crate in "${crates[@]}"; do
+            cp "$pkg_target/package/${crate}-${RELEASE_VERSION}.crate" "$crates_dir/${crate}-${RELEASE_VERSION}.crate"
+          done
+
+          python3 .github/crates-io.py copy-lock \
+            --from . \
+            --to "$bundle_dir/Cargo.lock" \
+            --sha256 "$pre_lock_sha"
+
+          python3 .github/crates-io.py record-manifest \
+            --version "$RELEASE_VERSION" \
+            --lockfile "$bundle_dir/Cargo.lock" \
+            --crates-dir "$crates_dir" \
+            --output "$bundle_dir/release-manifest.json"
+
+          python3 .github/crates-io.py verify-crates \
+            --manifest "$bundle_dir/release-manifest.json" \
+            --crates-dir "$crates_dir"
+
+      - name: Upload sealed release bundle
+        if: steps.resolve.outputs.live == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.resolve.outputs.artifact-name }}
+          path: ${{ runner.temp }}/release-bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  # Non-blocking SemVer checks for 0.x releases across both --default-features and --no-default-features.
+  semver-checks:
+    name: SemVer checks (non-blocking 0.x)
+    needs: [package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/workspace-rust
+
+      - name: Install pinned cargo-semver-checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_dir="$RUNNER_TEMP/cargo-semver-checks-bin"
+          archive="$RUNNER_TEMP/$CARGO_SEMVER_CHECKS_ARCHIVE"
+          mkdir -p "$bin_dir"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "$archive" \
+            "https://github.com/obi1kenobi/cargo-semver-checks/releases/download/${CARGO_SEMVER_CHECKS_VERSION}/${CARGO_SEMVER_CHECKS_ARCHIVE}"
+          echo "$CARGO_SEMVER_CHECKS_SHA256  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$bin_dir" cargo-semver-checks
+          chmod +x "$bin_dir/cargo-semver-checks"
+          rm -f "$archive"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          "$bin_dir/cargo-semver-checks" --version
+
+      - name: Run cargo-semver-checks (--default-features and --only-explicit-features)
+        shell: bash
+        env:
+          CURRENT_TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CURRENT_TAG" ]; then
+            if ! [[ "$CURRENT_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::Invalid release tag format: $CURRENT_TAG" >&2
+              exit 1
+            fi
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "refs/tags/${CURRENT_TAG}:refs/tags/${CURRENT_TAG}"
+            tag_sha=$(git rev-parse "${CURRENT_TAG}^{commit}")
+            git merge-base --is-ancestor "$tag_sha" origin/main
+            git checkout --detach "$tag_sha"
+          fi
+          prev_tag=$(git tag --list 'v*' | awk -v cur="$CURRENT_TAG" '$0 != cur' | python3 .github/release-gate.py latest-tag || true)
+          if [ -z "$prev_tag" ]; then
+            {
+              printf "## SemVer checks (non-blocking 0.x)\n\n"
+              printf "Skipped: no prior stable \`v*\` release tag found in repository history.\n"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          {
+            printf "## SemVer checks (non-blocking 0.x vs \`%s\`)\n\n" "$prev_tag"
+            printf "| Crate | \`--default-features\` | \`--only-explicit-features\` |\n"
+            printf "|---|---|---|\n"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS= read -r crate; do
+            [ -n "$crate" ] || continue
+            default_status="pass"
+            if ! cargo semver-checks check-release --baseline-rev "$prev_tag" --package "$crate" --default-features; then
+              default_status="warn"
+            fi
+            no_default_status="pass"
+            if ! cargo semver-checks check-release --baseline-rev "$prev_tag" --package "$crate" --only-explicit-features; then
+              no_default_status="warn"
+            fi
+            printf "| \`%s\` | %s | %s |\n" "$crate" "$default_status" "$no_default_status" >> "$GITHUB_STEP_SUMMARY"
+          done < <(python3 .github/crates-io.py plan --format lines)
+
+  # Isolated OIDC publish job: only job with id-token: write. Verifies SHA-256 manifest strictly before --no-verify publish.
+  publish:
+    name: Publish crates via OIDC
+    needs: [package]
+    if: ${{ needs.package.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/workspace-rust
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.package.outputs.artifact-name }}
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Verify sealed SHA-256 manifest and .crate archives before publishing
+        shell: bash
+        env:
+          TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_SHA: ${{ needs.package.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
+            echo "::error::Refusing to publish while PUSH_RELEASE_TAG is not 'true'" >&2
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Invalid release tag format: $TAG" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "refs/tags/${TAG}:refs/tags/${TAG}"
+          tag_sha=$(git rev-parse "${TAG}^{commit}")
+          if [ "$tag_sha" != "$RELEASE_SHA" ]; then
+            echo "::error::Tag ${TAG} points to ${tag_sha}, expected ${RELEASE_SHA}" >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor "$tag_sha" origin/main
+
+          release_src="$RUNNER_TEMP/release-src"
+          git worktree remove --force "$release_src" 2>/dev/null || rm -rf "$release_src"
+          git worktree add --detach "$release_src" "$tag_sha"
+
+          python3 .github/crates-io.py verify-crates \
+            --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json" \
+            --crates-dir "$RUNNER_TEMP/release-bundle/crates" \
+            --manifest-path "$release_src/Cargo.toml"
+          python3 .github/crates-io.py copy-lock \
+            --from "$RUNNER_TEMP/release-bundle" \
+            --to "$release_src/Cargo.lock" \
+            --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json"
+
+      - name: Exchange OIDC token and run idempotent --no-verify publish loop
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.package.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
+            echo "::error::Refusing to mint OIDC token while PUSH_RELEASE_TAG is not 'true'" >&2
+            exit 1
+          fi
+
+          jwt=$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=crates.io" \
+            | jq -er '.value')
+
+          api_url="${CRATES_IO_API_URL:-https://crates.io}"
+          token_payload=$(jq -nc --arg jwt "$jwt" '{jwt: $jwt}')
+          token=$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+            -X POST \
+            -H "Content-Type: application/json" \
+            -H "User-Agent: fraktor-rs-release (+https://github.com/fraktor-io/fraktor-rs)" \
+            -d "$token_payload" \
+            "${api_url%/}/api/v1/trusted_publishing/tokens" \
+            | jq -er '.token')
+          echo "::add-mask::${token}"
+
+          revoke_token() {
+            curl --silent --show-error --proto '=https' --tlsv1.2 \
+              -X DELETE \
+              -H "Authorization: ${token}" \
+              -H "User-Agent: fraktor-rs-release (+https://github.com/fraktor-io/fraktor-rs)" \
+              "${api_url%/}/api/v1/trusted_publishing/tokens" > /dev/null || true
+          }
+          trap revoke_token EXIT
+
+          export CARGO_REGISTRY_TOKEN="$token"
+          python3 .github/crates-io.py publish-loop \
+            --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json" \
+            --sha "$RELEASE_SHA" \
+            --crates-dir "$RUNNER_TEMP/release-bundle/crates" \
+            --manifest-path "$RUNNER_TEMP/release-src/Cargo.toml" \
+            --lockfile "$RUNNER_TEMP/release-src/Cargo.lock"
+
+  # Read-only independent confirmation of every crate's sparse-index and API SHA-256 checksum.
+  confirm:
+    name: Confirm crates.io sparse-index checksums
+    needs: [package, publish]
+    if: ${{ needs.package.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.package.outputs.artifact-name }}
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Confirm every published crate in crates.io sparse index
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/release-bundle/release-manifest.json"
+          version=$(jq -er '.version' "$manifest")
+          while IFS=$'\t' read -r crate digest; do
+            [ -n "$crate" ] || continue
+            python3 .github/crates-io.py confirm \
+              --crate "$crate" \
+              --version "$version" \
+              --sha256 "$digest"
+          done < <(jq -r '.layers[][] as $c | [$c, .crates[$c]] | @tsv' "$manifest")
+
+  # Creates the GitHub Release only after every crate checksum is confirmed in the sparse index.
+  github-release:
+    name: Create GitHub Release
+    needs: [package, confirm]
+    if: ${{ needs.package.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.package.outputs.artifact-name }}
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Create GitHub Release and attach release-manifest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_SHA: ${{ needs.package.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
+            echo "::error::Refusing to create GitHub Release while PUSH_RELEASE_TAG is not 'true'" >&2
+            exit 1
+          fi
+          manifest="$RUNNER_TEMP/release-bundle/release-manifest.json"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$RELEASE_SHA" \
+              --verify-tag \
+              --title "$TAG" \
+              --generate-notes
+          fi
+          gh release upload "$TAG" \
+            "${manifest}#${RELEASE_SHA}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          {
+            printf "## GitHub Release\n\n"
+            printf -- "- Release tag: \`%s\`\n" "$TAG"
+            printf -- "- Target commit: \`%s\`\n" "$RELEASE_SHA"
+            printf -- "- Uploaded \`release-manifest.json\` labelled \`%s\`.\n" "$RELEASE_SHA"
+            printf -- "- Review release notes against \`docs/guides/releasing.md\` (upgrade impact and GHSA/CVE IDs).\n"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Post-confirm documentation deploy hook point (runs only after crates.io confirmation succeeds).
+  docs-deploy:
+    name: Post-confirm documentation deploy hook
+    needs: [package, confirm]
+    if: ${{ needs.package.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.package.outputs.artifact-name }}
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Record post-confirm documentation deploy hook state
+        shell: bash
+        env:
+          TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_SHA: ${{ needs.package.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
+            echo "::error::Refusing to run post-confirm docs hook while PUSH_RELEASE_TAG is not 'true'" >&2
+            exit 1
+          fi
+          manifest="$RUNNER_TEMP/release-bundle/release-manifest.json"
+          crate_count=$(jq -er '.crates | length' "$manifest")
+          {
+            printf "## Post-confirm documentation deploy hook\n\n"
+            printf -- "- Confirmed tag: \`%s\` (\`%s\`)\n" "$TAG" "$RELEASE_SHA"
+            printf -- "- Confirmed crates: \`%s\`\n" "$crate_count"
+            printf -- "- Status: hook point ready (docs.rs builds automatically on crates.io publish; wire website deploy target here after R5 cutover).\n"
+          } >> "$GITHUB_STEP_SUMMARY"
