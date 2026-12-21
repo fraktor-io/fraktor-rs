@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Issue Labeler
+
+# Treat issue content strictly as untrusted data; build and read config only from main.
+on:
+  issues:
+    types: [opened, edited, reopened]
+  schedule:
+    - cron: '53 * * * *'
+
+permissions: {}
+
+concurrency:
+  group: issue-labeler-${{ github.event.issue.number || 'schedule' }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Label Issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: |
+            .github/labeler.yml
+            rust-toolchain.toml
+            tools/xtask
+            tools/quint-shards-domain
+      - name: Install Rust toolchain
+        run: rustup toolchain install --no-self-update --profile minimal
+      - name: Build xtask from main
+        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      - name: Sync issue labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: tools/xtask/target/debug/xtask issue-labeler sync --config .github/labeler.yml
