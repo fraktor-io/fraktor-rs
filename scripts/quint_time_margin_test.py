@@ -16,6 +16,7 @@ import io
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -289,6 +290,197 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('contains(fromJSON(\'["success", "failure"]\'), needs.quint-verify-pr.result)', job)
         # The routing table keeps this log reader on GitHub's runners (#1319).
         self.assertIn("runs-on: ubuntu-latest", job)
+
+    def test_pr_workflow_enforces_guideline_budget(self):
+        workflow = (ROOT / ".github/workflows/quint-verify-pr.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/quint_time_margin.py", workflow)
+        job = workflow[workflow.index("  quint-time-margin:") :]
+        self.assertIn("needs: [select, verify-changed]", job)
+        self.assertIn("actions: read", job)
+        self.assertIn("runs-on: ubuntu-latest", job)
+        fetch_idx = job.index("- name: Fetch finished Quint Verify job logs")
+        checkout_idx = job.index("- uses: actions/checkout@")
+        enforce_idx = job.index("- name: Enforce registered Quint timeout_sec guidelines on changed specs")
+        self.assertLess(fetch_idx, checkout_idx)
+        self.assertLess(checkout_idx, enforce_idx)
+        checkout_step = job[checkout_idx:enforce_idx]
+        self.assertIn("persist-credentials: false", checkout_step)
+        enforce_step = job[enforce_idx:]
+        self.assertIn("python3 scripts/quint_time_margin.py --enforce-guideline --mode pr", enforce_step)
+        self.assertNotIn("GITHUB_TOKEN", enforce_step)
+        self.assertNotIn("GH_TOKEN", enforce_step)
+
+
+DRAFT_READY_PR_2116 = """\
+2026-12-21T08:27:21.1765009Z ==> Verifying tools/xtask/specs/draft_ready.qnt (invariant=safe, max_steps=5, timeout=120s, port=53285)
+2026-12-21T08:28:31.1785008Z | tools/xtask/specs/draft_ready.qnt | safe      | 5         | 70.00        | 0         | PASS   |
+"""
+DRAFT_READY = "tools/xtask/specs/draft_ready.qnt"
+
+
+class EnforceGuidelineTests(unittest.TestCase):
+    """Negative control for #2123: PR #2116 ran draft_ready.qnt in 70.00s vs 30s guideline."""
+
+    def run_case(self, elapsed: str, *extra_args: str) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            (root / "quint-verify/draft_ready.json").write_text(
+                '{"spec": "%s", "main": "draft_ready", "invariant": "safe", "max_steps": 5, "timeout_sec": 30}'
+                % DRAFT_READY,
+                encoding="utf-8",
+            )
+            log = root / "Quint Verify (Changed PR Specs 1_1).log"
+            log.write_text(DRAFT_READY_PR_2116.replace("70.00", elapsed), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(
+                    ["--log", str(log), "--mode", "pr", "--root", str(root), *extra_args]
+                )
+            return code, out.getvalue()
+
+    def test_enforce_guideline_fails_on_pr_2116_overrun(self):
+        code, out = self.run_case("70.00", "--enforce-guideline")
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Quint の時間が目安を超えた::", out)
+        self.assertIn("tools/xtask/specs/draft_ready.qnt", out)
+        self.assertIn("70.00 秒", out)
+
+    def test_enforce_guideline_boundary_at_100_percent(self):
+        code_at, out_at = self.run_case("30.00", "--enforce-guideline")
+        self.assertEqual(code_at, 0)
+        self.assertIn("::warning title=Quint の時間が目安に近い::", out_at)
+        self.assertNotIn("::error", out_at)
+        for elapsed in ("30.01", "31.00"):
+            with self.subTest(elapsed=elapsed):
+                code, out = self.run_case(elapsed, "--enforce-guideline")
+                self.assertEqual(code, 1)
+                self.assertIn("::error title=Quint の時間が目安を超えた::", out)
+                self.assertIn(f"{elapsed} 秒", out)
+
+    def test_enforce_guideline_warns_only_between_80_and_100_percent(self):
+        code, out = self.run_case("25.00", "--enforce-guideline")
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Quint の時間が目安に近い::", out)
+        self.assertNotIn("::error", out)
+
+    def test_enforce_guideline_passes_when_within_budget(self):
+        code, out = self.run_case("12.00", "--enforce-guideline")
+        self.assertEqual(code, 0)
+        self.assertNotIn("::warning", out)
+        self.assertNotIn("::error", out)
+
+    def test_default_mode_without_flag_keeps_warning_only(self):
+        code, out = self.run_case("70.00")
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Quint の時間が目安に近い::", out)
+        self.assertNotIn("::error", out)
+
+    def test_enforce_guideline_fails_closed_when_log_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            missing_log = root / "missing.log"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(
+                    ["--log", str(missing_log), "--mode", "pr", "--root", str(root), "--enforce-guideline"]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_enforce_guideline_fails_closed_when_guidelines_are_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            (root / "quint-verify/broken.json").write_text("{not-json", encoding="utf-8")
+            log = root / "Quint Verify (Changed PR Specs 1_1).log"
+            log.write_text(DRAFT_READY_PR_2116.replace("70.00", "12.00"), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(
+                    ["--log", str(log), "--mode", "pr", "--root", str(root), "--enforce-guideline"]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_enforce_guideline_fails_closed_when_job_list_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            out = io.StringIO()
+            with mock.patch.object(quint_time_margin, "sources", side_effect=RuntimeError("api down")):
+                with redirect_stdout(out):
+                    code = quint_time_margin.main(["--root", str(root), "--enforce-guideline"])
+            self.assertEqual(code, 1)
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_enforce_guideline_fails_closed_when_log_has_no_recognized_verification_output(self):
+        cases = {
+            "empty": "",
+            "truncated_setup": "2026-12-21T08:27:00Z Setting up Java...\n",
+            "row_without_verifying_marker": (
+                "| tools/xtask/specs/draft_ready.qnt | safe | 5 | 70.00 | 0 | PASS |\n"
+            ),
+        }
+        for label, content in cases.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "quint-verify").mkdir()
+                (root / "quint-verify/draft_ready.json").write_text(
+                    '{"spec": "%s", "main": "draft_ready", "invariant": "safe", "max_steps": 5, "timeout_sec": 30}'
+                    % DRAFT_READY,
+                    encoding="utf-8",
+                )
+                log = root / "Quint Verify (Changed PR Specs 1_1).log"
+                log.write_text(content, encoding="utf-8")
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    code = quint_time_margin.main(
+                        ["--log", str(log), "--mode", "pr", "--root", str(root), "--enforce-guideline"]
+                    )
+                self.assertEqual(code, 1)
+                self.assertIn("検証結果の行が見つからない", out.getvalue())
+                self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_enforce_guideline_fails_closed_when_no_verify_jobs_found(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            out = io.StringIO()
+            with mock.patch.object(quint_time_margin, "sources", return_value=[]):
+                with redirect_stdout(out):
+                    code = quint_time_margin.main(["--root", str(root), "--enforce-guideline"])
+            self.assertEqual(code, 1)
+            self.assertIn("測定対象の Quint Verify ジョブが見つからない", out.getvalue())
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_enforce_guideline_fails_closed_when_spec_guideline_is_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            log = root / "Quint Verify (Changed PR Specs 1_1).log"
+            log.write_text(DRAFT_READY_PR_2116.replace("70.00", "12.00"), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(
+                    ["--log", str(log), "--mode", "pr", "--root", str(root), "--enforce-guideline"]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("目安が登録されていない仕様: tools/xtask/specs/draft_ready.qnt", out.getvalue())
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_default_mode_passes_when_log_is_empty(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            log = root / "Quint Verify (PR, shard 1_7).log"
+            log.write_text("", encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(["--log", str(log), "--mode", "pr", "--root", str(root)])
+            self.assertEqual(code, 0)
+            self.assertIn("判定できなかったジョブ: 0", out.getvalue())
 
 
 if __name__ == "__main__":

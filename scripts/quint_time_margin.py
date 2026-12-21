@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Warn about the Quint specs close to their time (#1593, #1936).
+"""Warn about or enforce Quint spec time budgets (#1593, #1936, #2123).
 
 #1569 entered main with execution_permit.qnt at 59 of its 90 seconds, and a
 slower runner later timed it out in the required Quint Verify Gate (#1577);
@@ -8,9 +8,19 @@ listeners_order.qnt timed out the same way in the full budget (#1602). This
 script reads the logs of the finished Quint Verify jobs of a run, pairs each
 spec's limit (`==> Verifying <spec> (..., timeout=<n>s, ...)`) with its time
 in the summary table of the quint-verify action (j5ik2o/ci
-actions/quint-verify/run_verify.py), and writes a `::warning::` and a row of
-the run summary for each spec close to its time. It only warns: it exits 0
-even when it cannot read the logs.
+actions/quint-verify/run_verify.py), and writes annotations and a run summary.
+
+Two modes are supported:
+- Default (warning-only): emits `::warning::` annotations for specs close to
+  their time and always exits 0, even when logs, job lists, or guidelines
+  cannot be read or a job verified no specs.
+- `--enforce-guideline` (#2123): fail-closed PR budget gate. Emits `::error::`
+  and exits 1 when any PR-mode spec exceeds 100% of its registered
+  `timeout_sec` guideline, or when enforcement inputs are unreadable or yield
+  no recognized verification measurements (unreadable job list or guidelines,
+  missing registered guideline for a measured PR spec, unreadable/empty/
+  unrecognized logs, unpaired summary rows, or zero finished verify jobs).
+  Specs between 80% and 100% of their guideline still only warn and exit 0.
 
 Two numbers are kept apart (#1936). The cutoff is when a run was stopped (the
 `timeout=` of the log). The guideline is a spec's registered `timeout_sec`,
@@ -67,6 +77,9 @@ class Timing:
             return self.elapsed_sec > self.guideline_sec * GUIDELINE_SHARE
         return self.elapsed_sec * 2 > self.timeout_sec
 
+    def exceeds_guideline(self) -> bool:
+        return self.guideline_sec is not None and self.elapsed_sec > self.guideline_sec
+
 
 def registered_guidelines(root: Path) -> dict[str, int]:
     """Each registered spec's guideline: its timeout_sec in quint-verify/."""
@@ -107,13 +120,19 @@ def describe(t: Timing) -> str:
     return f"打ち切り {t.timeout_sec} 秒の {t.share:.0%}（半分を超えた）、{t.status}。遅い runner で打ち切られうる（#1593）"
 
 
-def report(job: str, found: list[Timing]) -> list[str]:
-    """The `::warning::` lines for the specs of `job` close to their time."""
-    return [
-        f"::warning title=Quint の時間が目安に近い::{job}：{t.spec} は {t.steps} 段で {t.elapsed_sec:.2f} 秒（{describe(t)}）"
-        for t in found
-        if t.close_to_time()
-    ]
+def report(job: str, found: list[Timing], *, enforce_guideline: bool = False) -> list[str]:
+    """The workflow annotations for the specs of `job` close to or exceeding their time."""
+    lines = []
+    for t in found:
+        if enforce_guideline and t.exceeds_guideline():
+            lines.append(
+                f"::error title=Quint の時間が目安を超えた::{job}：{t.spec} は {t.steps} 段で {t.elapsed_sec:.2f} 秒（{describe(t)}）"
+            )
+        elif t.close_to_time():
+            lines.append(
+                f"::warning title=Quint の時間が目安に近い::{job}：{t.spec} は {t.steps} 段で {t.elapsed_sec:.2f} 秒（{describe(t)}）"
+            )
+    return lines
 
 
 def summary(rows: list[tuple[str, Timing]], unread: list[str]) -> str:
@@ -230,6 +249,8 @@ def check(
     rows: list[tuple[str, Timing]],
     unread: list[str],
     guidelines: dict[str, int] | None,
+    *,
+    enforce_guideline: bool = False,
 ) -> None:
     try:
         log = load()
@@ -242,7 +263,14 @@ def check(
     if unpaired := sorted(started - {t.spec for t in found}):
         unreadable(name, "要約の表の行が上限と対にならない仕様: " + ", ".join(unpaired))
         unread.append(name)
-    for line in report(name, found):
+    elif enforce_guideline and not found:
+        unreadable(name, "検証結果の行が見つからない")
+        unread.append(name)
+    elif enforce_guideline and not full and guidelines is not None:
+        if missing := sorted({t.spec for t in found if t.guideline_sec is None}):
+            unreadable(name, "quint-verify/ に目安が登録されていない仕様: " + ", ".join(missing))
+            unread.append(name)
+    for line in report(name, found, enforce_guideline=enforce_guideline):
         print(line)
     rows += [(name, t) for t in found if t.close_to_time()]
 
@@ -263,6 +291,11 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(__file__).resolve().parent.parent,
         help="the checkout whose quint-verify/ holds the guidelines",
     )
+    parser.add_argument(
+        "--enforce-guideline",
+        action="store_true",
+        help="fail with exit code 1 when any PR-mode spec exceeds its registered timeout_sec guideline (#2123)",
+    )
     args = parser.parse_args(argv)
     rows: list[tuple[str, Timing]] = []
     unread: list[str] = []
@@ -272,17 +305,25 @@ def main(argv: list[str] | None = None) -> int:
         unreadable("quint-verify/ の目安", error)
         unread.append("quint-verify/ の目安")
         guidelines = None
+    sources_ok = True
     try:
         listed = sources(args)
     except Exception as error:  # noqa: BLE001 - a warning must never fail the run
         unreadable("ジョブの一覧", error)
-        listed, unread = [], ["ジョブの一覧"]
+        listed = []
+        unread.append("ジョブの一覧")
+        sources_ok = False
+    if args.enforce_guideline and sources_ok and not listed:
+        unreadable("検証ジョブのログ", "測定対象の Quint Verify ジョブが見つからない")
+        unread.append("検証ジョブのログ")
     for name, load, full in listed:
-        check(name, load, full, rows, unread, guidelines)
+        check(name, load, full, rows, unread, guidelines, enforce_guideline=args.enforce_guideline)
     print(f"目安に近い本: {len(rows)}、判定できなかったジョブ: {len(unread)}")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as output:
             output.write(summary(rows, unread))
+    if args.enforce_guideline and (unread or any(t.exceeds_guideline() for _, t in rows)):
+        return 1
     return 0
 
 

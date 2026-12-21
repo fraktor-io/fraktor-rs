@@ -292,7 +292,6 @@ RUN_ELSEWHERE = {
     "scripts/quint_empty_shards_test.py": ".github/workflows/quint-verify.yml",
     "scripts/quint_full_frame_test.py": ".github/workflows/quint-verify.yml",
     "scripts/quint_pr_shards_test.py": ".github/workflows/quint-verify.yml",
-    "scripts/quint_time_margin_test.py": ".github/workflows/quint-verify.yml",
     "scripts/report_qnt_gaps_test.py": ".github/workflows/ci.yml",
     "tools/doc-semantic-verify/tests/fingerprint_gate_test.py": "tools/doc-semantic-verify/scripts/run_tests.sh",
     "tools/doc-semantic-verify/tests/lean_kernel_test.py": "tools/doc-semantic-verify/scripts/run_tests.sh",
