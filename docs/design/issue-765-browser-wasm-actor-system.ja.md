@@ -71,7 +71,7 @@
 - **非ブロッキング終了**:
   - `ActorSystem::terminate(&self) -> TerminationFuture`（`actor_system_value.rs:587-605`）は終了を開始するだけでブロックしない。
   - シングルスレッドの手動ディスパッチャでは、`when_terminated().is_completed()`（`termination_future.rs:118-120`）が `true` になるまでホストが `run_one()` を有界に駆動する。
-  - **`ActorSystem::terminate_and_run()` の注意点**: `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/terminate_and_run.rs:31-39` は無界の `drain_end_until_idle()` を呼び、`while ... { hint::spin_loop(); }`（`terminate_and_run.rs:35-37`）で待つ。ブラウザ・ホストでは `terminate_and_run()` を使わず、`terminate()` と有界の `run_one()` を使う。
+  - **`ActorSystem::terminate_and_run()` の注意点**: `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` は無界の `drain_end_until_idle()` を呼び、`while ... { hint::spin_loop(); }`（`terminate_and_run.rs:35-37`）で待つ。ブラウザ・ホストでは `terminate_and_run()` を使わず、`terminate()` と有界の `run_one()` を使う。
 - **カーネル終了時に閉じられる資源**:
   - 最終クローズ（`executor_value.rs:7930-7961`）で、`custom_scheduler` と `self.scheduler` のクローズ（`LightArrayRevolverScheduler::close()` は `runs_on_close` でない保留タスクを破棄、`light_array_revolver_scheduler.rs:418-444`）、function-ref 境界のクローズ、全メールボックスのクローズ、`ManualExecutor` のクローズ（`manual.close()` は以後の投入を拒否、`manual_executor.rs:616-618`）、および内部テーブルの解放を行う。
   - `Executor::close` が閉じるのは function-ref 境界（`executor_value.rs:7934-7938`）である。システム自身の `ShardBoundary` はホスト側が所有するため、古い外部ポストが溜まらないよう、終了完了時にホスト側からも明示的に `close()` して切り離す必要がある。
@@ -91,7 +91,7 @@
 | G4 | 経過時間 | `ActorSystem::next_async_wait(&self) -> Option<Duration>` が `pub(super)` のため、外部ホストはポーリングなしでは、タイマー／スケジューラ・ティックの保留有無も、次のブラウザ・タイマーを設定する時期も取得できない。 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`、`light_array_revolver_scheduler.rs:791-805` | カーネル公開 API（要レビュー） |
 | G5 | 有界ポンプ | `LightArrayRevolverScheduler::fire_due_tasks()` が `run_one()` 内で無界にティックを消費するため、タブ・スロットル復帰時に 1 ターンが長大化し得る。 | `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:783-789` | カーネル挙動（要レビュー） |
 | G6 | 有界ポンプ | `ActorSystem::advance_scheduler_tick()` は `#[cfg(feature = "test-support")]`。本番では `ShardBoundary::monotonic_time()` + `run_one()` で進める方針を明文化する必要がある。 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410, 524-528` | 設計・文書化 |
-| G7 | クリーンアップ | `ActorSystem::terminate_and_run()` は無界ドレインと `hint::spin_loop()` を含むため、ブラウザでは `terminate()` + 有界 `run_one()` で駆動する必要がある。 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/terminate_and_run.rs:31-39` | ホスト／プロトタイプ |
+| G7 | クリーンアップ | `ActorSystem::terminate_and_run()` は無界ドレインと `hint::spin_loop()` を含むため、ブラウザでは `terminate()` + 有界 `run_one()` で駆動する必要がある。 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` | ホスト／プロトタイプ |
 | G8 | 世代分離 | 終了時にホスト・コールバックを解放し、世代 `G` の古いコールバック／参照／タイマーが世代 `G+1` に影響しないことを示す、Wasm インスタンス単位の世代スロットと古いコールバックのゲートが存在しない。 | 該当なし（新規プロトタイプ／ホスト層） | ホスト／プロトタイプ |
 | G9 | 検証 | 同一 Wasm 成果物に対する Browser／Node 別レポート出力と、Rust `xtask` / `xtask-domain` による検証ロジックが未整備。 | 該当なし（新規プロトタイプ + `xtask` 層） | 検証・グルー |
 

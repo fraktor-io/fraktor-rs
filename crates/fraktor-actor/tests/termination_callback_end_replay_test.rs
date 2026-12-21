@@ -53,7 +53,7 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, TerminationFuture, WeakActorSystem};
+use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;

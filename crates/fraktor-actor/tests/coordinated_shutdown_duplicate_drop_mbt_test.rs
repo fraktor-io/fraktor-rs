@@ -27,7 +27,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdown, CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings,
 };
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::ShutdownHooksSettings, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;

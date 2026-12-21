@@ -4040,6 +4040,12 @@
     "exclude": "pure-dto-accessor",
     "reason": "Target-portable reference-counted pointer type alias selecting alloc::sync::Arc or portable_atomic_util::Arc by target_has_atomic; carries no runtime state or branching logic of its own."
   },
+  "termination-future-await": {
+    "mbt": [
+      "supervisor-misc-lifecycle"
+    ],
+    "scope": "TerminationFuture::await_result delegates directly to TerminationFuture::try_await_result to block up to the timeout while driving attached wait drivers until actor system termination completes."
+  },
   "termination-settle": {
     "lean": [
       "tools/lean/TerminationSettle/Proofs.lean#decide_refines"

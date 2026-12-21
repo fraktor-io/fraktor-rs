@@ -34,14 +34,14 @@ use std::sync::Mutex;
 #[cfg(feature = "blocking-api")]
 use super::ProcessExitContext;
 use super::{finite_duration, CoordinatedShutdown, ShutdownLog, RUNNING_JVM_HOOK};
+use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdownConfig, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
-use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::actor_system::ShutdownHooksSettings;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::TerminationFuture;
+use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,

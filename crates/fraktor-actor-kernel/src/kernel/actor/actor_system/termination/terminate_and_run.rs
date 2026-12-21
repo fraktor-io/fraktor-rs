@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::kernel::actor::actor_system::{ActorSystem, TerminationFuture};
+use super::TerminationFuture;
+use crate::kernel::actor::actor_system::ActorSystem;
 
 use core::hint;
 impl ActorSystem {

@@ -93,8 +93,10 @@ use crate::kernel::{
     },
     actor_selection::{ActorSelection, ActorSelectionMessage},
     actor_system::{
-      coordinated_shutdown::CoordinatedShutdownSettings, FatalErrorSettings, RejectedExecutionException,
-      ShutdownHooksSettings, SystemPlatform, TerminationFailure, TerminationFuture, TerminationOutcome,
+      configuration::{FatalErrorSettings, ShutdownHooksSettings},
+      coordinated_shutdown::CoordinatedShutdownSettings,
+      termination::{TerminationFailure, TerminationFuture, TerminationOutcome},
+      RejectedExecutionException, SystemPlatform,
     },
     address::{ActorPathExtractor, RelativeActorPath},
     dead_letter::{AnyDeadLetter, DeadLetter, DeadLetterSettings, DeadLettersShared},

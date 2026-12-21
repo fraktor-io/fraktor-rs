@@ -16,7 +16,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, TerminationFuture};
+use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId, ExtensionStartup};
 
 #[derive(Clone, Default)]

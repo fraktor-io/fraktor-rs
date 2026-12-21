@@ -35,7 +35,9 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, Reason, ShutdownPhaseConfig,
   UnknownReason,
 };
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, TerminationFuture};
+use fraktor_actor_kernel::kernel::actor::actor_system::{
+  configuration::ShutdownHooksSettings, termination::TerminationFuture, ActorSystem,
+};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};

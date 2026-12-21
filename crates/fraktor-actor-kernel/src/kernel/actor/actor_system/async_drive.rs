@@ -23,8 +23,8 @@ use core::time::Duration;
 use fraktor_actor_port::{AsyncWakeSignal, TaskSpawner};
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::termination_future::TerminationOutcome;
-use super::{ActorSystem, TerminationFailure};
+use super::termination::{TerminationFailure, TerminationOutcome};
+use super::ActorSystem;
 use crate::kernel::actor::Terminated;
 use crate::kernel::sync::Arc;
 

@@ -35,8 +35,10 @@ use std::thread;
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  blocking::TerminationWaitError, ActorSystem, FatalErrorSettings, TerminationFailure, TerminationFuture,
-  WeakActorSystem,
+  blocking::TerminationWaitError,
+  configuration::FatalErrorSettings,
+  termination::{TerminationFailure, TerminationFuture},
+  ActorSystem, WeakActorSystem,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{GuardianSupervisorStrategy, SupervisorStrategy};

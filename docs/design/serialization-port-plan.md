@@ -27,7 +27,7 @@
 | # | issue の前提 | 原典と fraktor の事実 | この計画の扱い |
 |:---|:---|:---|:---|
 | 1 | 「ID `0..=40` の内部予約チェック」 | 原典は予約を**検査していない**。予約はコメントだけ（`Serializer.scala:60`、`actor/src/main/resources/reference.conf:886`）。検査するのは識別子の重複だけ（`Serialization.scala:534-547`、`IllegalArgumentException`） | 重複の検査を写す。予約の範囲の検査は原典に無い拡張なので入れない。入れるならオーナーの承認が要る（§2.6、§8 の判断 J6） |
-| 2 | 「既存実装の利用：`Config` パーサ」 | fraktor に HOCON の読み手は無い。`Settings` は名前と `ActorSystemSetup` だけを持つ（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/settings.rs:50-73`）。設定は型つきの値で組む（例：`DnsSettingsConfig`） | 設定は型つきの `SerializationSettings` に写す（§2.4）。`WireConfig` は読み手が無いと写せないので、W8 をオーナーの判断待ちにする（§3.8） |
+| 2 | 「既存実装の利用：`Config` パーサ」 | fraktor に HOCON の読み手は無い。`Settings` は名前と `ActorSystemSetup` だけを持つ（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/configuration/settings.rs:50-73`）。設定は型つきの値で組む（例：`DnsSettingsConfig`） | 設定は型つきの `SerializationSettings` に写す（§2.4）。`WireConfig` は読み手が無いと写せないので、W8 をオーナーの判断待ちにする（§3.8） |
 | 3 | 「`WireConfig` の include 禁止パース」「include 拒否規則」 | 原典は include を**拒否しない**。どの形の include も空のオブジェクトに解く（`WireConfig.scala:61-76`）。`include required(...)` も失敗しない（`serialization/WireConfigSpec.scala:63-65`） | 「拒否」ではなく「空に解く」を規則として写す（§3.8） |
 | 4 | `Decompression`・`WireConfig` を actor の中で使う前提 | actor の中に呼び手は無い。`Decompression.gunzip` の呼び手は cluster・cluster-metrics・cluster-sharding・cluster-tools・distributed-data の直列化器、`WireConfig.parseString` の呼び手は cluster と remote の直列化器だけである（`git grep -n "Decompression\.\|WireConfig\." v2.0.0 -- '*/src/main/*'`）。actor-tests の Spec が直接呼ぶ | 段の最後に置き、actor の配送の経路にはつながない（§7） |
 | 5 | `NestedDeserialization` を 8 Spec で確かめる前提 | 8 Spec にも関連 3 issue にも深さのケースは無い。深さを確かめる原典の試験は `remote/src/test/scala/org/apache/pekko/remote/serialization/NestedPayloadDepthSpec.scala`（remote の範囲）である | 深さは Quint・Lean・kernel の単体試験で受け持つ（§4、§5）。remote の Spec はこの計画の範囲の外 |
@@ -255,7 +255,7 @@ B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の
 
 原典の `AsyncSerializerWithStringManifest` の `toBinary`・`fromBinary` は、警告を 1 回出してから `Await.result(..., Duration.Inf)` で待つ（`AsyncSerializer.scala:57-70`）。
 
-- `blocking-api` の feature があるときは、future が終わるまで待つ。原典と同じである。kernel には今、任意の future を待つ汎用の仕組みが無い（`block_on` に当たるものは `grep` で 0 件。`blocking-api` が今まとめているのは `TerminationFuture::await_result` などの決まった待ちだけ、`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination_future.rs:155`）。だから W6 で、`blocking-api` の下に future を待つ関数を足す。待ち方は既存の待ちと同じく port の待ちの口に任せる。
+- `blocking-api` の feature があるときは、future が終わるまで待つ。原典と同じである。kernel には今、任意の future を待つ汎用の仕組みが無い（`block_on` に当たるものは `grep` で 0 件。`blocking-api` が今まとめているのは `TerminationFuture::await_result` などの決まった待ちだけ、`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination/termination_future.rs:155`）。だから W6 で、`blocking-api` の下に future を待つ関数を足す。待ち方は既存の待ちと同じく port の待ちの口に任せる。
 - `blocking-api` が無いときは、何もしない waker で 1 回だけ poll し、終わっていればその値を返す。終わっていなければ `IllegalState` の失敗を返す。これは原典との違いで、`docs/pekko-differences/730.yaml`（`no_std` にブロックする待ちが無い）と同じ型の違いである。移す段（W6）で記録の候補にする（判断 J2）。
 - 原典の `AsyncSerializerWithStringManifestCS`（`AsyncSerializer.scala:77-96`）は Java の `CompletionStage` の API で、Rust では future の型が 1 つなので別の型を作らない（§6.4 の候補）。
 

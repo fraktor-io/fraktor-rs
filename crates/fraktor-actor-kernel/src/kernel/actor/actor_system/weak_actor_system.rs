@@ -29,7 +29,7 @@ use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
 };
-use crate::kernel::actor::actor_system::{RejectedExecutionException, TerminationFuture};
+use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionException};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
