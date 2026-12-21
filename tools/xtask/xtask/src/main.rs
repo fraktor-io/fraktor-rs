@@ -18,6 +18,7 @@ mod forward_trace;
 mod fsm_timer_scan;
 mod heavy_dispatch;
 mod issue_labeler;
+mod lean_lint;
 mod lean_lock;
 mod ledger_scala_cases;
 mod mbt_fidelity;
@@ -247,6 +248,15 @@ fn main() -> ExitCode {
     return lean_lock::execute(&rest);
   }
   let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "lean-lint") {
+    return lean_lint::execute_lint(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "lean-check") {
+    return lean_lint::execute_check(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "lean-seed-layer1") {
+    return lean_lint::execute_seed_layer1(&args[1..]);
+  }
   if args.first().is_some_and(|s| s == "non-xtask-report") {
     return non_xtask_report::execute(&args[1..]);
   }

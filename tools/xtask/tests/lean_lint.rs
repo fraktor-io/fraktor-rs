@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: Apache-2.0
+//! End-to-end tests for `tools/lean/scripts/build.sh lint|check|seed-layer1` and `xtask` (#2129).
+
+#![cfg(unix)]
+
+use std::{
+  fs,
+  os::unix::fs::PermissionsExt,
+  path::{Path, PathBuf},
+  process::{Command, Output},
+};
+
+use tempfile::TempDir;
+use workflow_verify::xtask_cli;
+
+const BUILD_SH: &str = include_str!("../../lean/scripts/build.sh");
+
+fn repo_root() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+fn write_file(path: &Path, text: &str) {
+  fs::create_dir_all(path.parent().unwrap()).unwrap();
+  fs::write(path, text).unwrap();
+}
+
+struct MockRepo {
+  _dir:  TempDir,
+  root:  PathBuf,
+  store: PathBuf,
+  lock:  PathBuf,
+  log:   PathBuf,
+  xtask: PathBuf,
+}
+
+impl MockRepo {
+  fn new(proof_body: &str) -> Self {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let real_repo = repo_root();
+    for rel in [".github/workflows/lean-verify.yml", "tools/lean/lean-toolchain", "tools/lean/lake-manifest.json"] {
+      write_file(&root.join(rel), &fs::read_to_string(real_repo.join(rel)).unwrap());
+    }
+    let script = root.join("tools/lean/scripts/build.sh");
+    write_file(&script, BUILD_SH);
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    write_file(
+      &root.join("tools/lean/targets/Demo.json"),
+      r#"{
+  "rust_paths": ["crates/demo/src/lib.rs"],
+  "lean_paths": ["tools/lean/Demo.lean", "tools/lean/Demo/*"],
+  "axioms_file": "Demo/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/demo",
+    "start_from": null,
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "Demo.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/Demo/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/Demo/Funs.lean"}
+    ]
+  }
+}
+"#,
+    );
+    write_file(&root.join("tools/lean/Demo/Types.lean"), "-- SPDX-License-Identifier: Apache-2.0\nimport Aeneas\n");
+    write_file(
+      &root.join("tools/lean/Demo/Funs.lean"),
+      "-- SPDX-License-Identifier: Apache-2.0\nimport Aeneas\nimport Demo.Types\n",
+    );
+    write_file(&root.join("tools/lean/Demo/Proofs.lean"), proof_body);
+    write_file(&root.join("tools/lean/Demo.lean"), "-- SPDX-License-Identifier: Apache-2.0\nimport Demo.Proofs\n");
+    write_file(
+      &root.join("tools/lean/Demo/Axioms.lean"),
+      "-- SPDX-License-Identifier: Apache-2.0\nimport Demo\n#print axioms demo.ok_thm\n",
+    );
+
+    let store = root.join("layer1-store");
+    fs::create_dir_all(&store).unwrap();
+    let lock = root.join("lean.lock");
+    let log = root.join("lean-calls.log");
+    let xtask = PathBuf::from(xtask_cli().get_program());
+
+    Self { _dir: dir, root, store, lock, log, xtask }
+  }
+
+  fn seed_mock_store(&self, fake_lean_body: &str) -> (String, String, PathBuf) {
+    let staging = self.root.join("staging-layer1");
+    write_file(&staging.join("aeneas/backends/lean/.lake/build/lib/lean/Aeneas.olean"), "aeneas");
+    write_file(&staging.join("packages/mathlib/.lake/build/lib/lean/Mathlib.olean"), "mathlib");
+    let fake_lean = staging.join("toolchain/bin/lean");
+    write_file(&fake_lean, fake_lean_body);
+    fs::set_permissions(&fake_lean, fs::Permissions::from_mode(0o755)).unwrap();
+    let (key, digest) = lean_layer1::seal(&self.root, &self.store, &staging).unwrap();
+    let sealed_dir = self.store.join(&key);
+    (key, digest, sealed_dir)
+  }
+
+  fn build(&self, args: &[&str]) -> Output {
+    Command::new("bash")
+      .arg(self.root.join("tools/lean/scripts/build.sh"))
+      .args(args)
+      .env_remove("GITHUB_ACTIONS")
+      .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+      .env("FRAKTOR_LEAN_LOCK_FILE", &self.lock)
+      .env("FRAKTOR_LEAN_XTASK_BIN", &self.xtask)
+      .env("FRAKTOR_LEAN_LAYER1_STORE", &self.store)
+      .output()
+      .unwrap()
+  }
+
+  fn recorder_lean(&self, extra_on_axioms: &str) -> String {
+    format!(
+      "#!/bin/sh\n\
+       printf 'LEAN_PATH=%s ARGS=%s\\n' \"$LEAN_PATH\" \"$*\" >> \"{}\"\n\
+       case \"$*\" in\n\
+         *Axioms.lean*)\n\
+           printf '%s\\n' \"{}\"\n\
+           ;;\n\
+       esac\n\
+       exit 0\n",
+      self.log.display(),
+      extra_on_axioms
+    )
+  }
+}
+
+const CLEAN_PROOF: &str = "\
+-- SPDX-License-Identifier: Apache-2.0
+import Demo.Funs
+
+open Aeneas Aeneas.Std Result
+
+theorem ok_thm : True := by
+  simp only [WP.spec_ok]
+";
+
+#[test]
+fn lint_without_layer1_passes_clean_target_and_prints_seeding_hint() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let out = repo.build(&["lint", "Demo"]);
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  assert!(stdout.contains("lean static lint: checked"), "stdout: {stdout}");
+  assert!(stdout.contains("0 violation(s)"), "stdout: {stdout}");
+  assert!(stdout.contains("build.sh seed-layer1"), "missing seeding hint in stdout: {stdout}");
+  assert!(repo.lock.is_file(), "build.sh lint must acquire lean.lock");
+}
+
+#[test]
+fn lint_catches_lean_4_36_traps_with_file_line_and_hints() {
+  let bad_proof = "\
+/-- module doc before import -/
+import Demo.Funs
+open Aeneas Aeneas.Std Result
+theorem bad : True := by
+  simp only [spec_ok]
+  rw [if_pos h]
+  rw [if_neg h]
+";
+  let repo = MockRepo::new(bad_proof);
+  let out = repo.build(&["lint", "--static-only", "Demo"]);
+  assert_eq!(out.status.code(), Some(1));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("tools/lean/Demo/Proofs.lean:1: [doc-before-import]"), "stderr: {stderr}");
+  assert!(stderr.contains("tools/lean/Demo/Proofs.lean:5: [unqualified-spec-ok]"), "stderr: {stderr}");
+  assert!(stderr.contains("WP.spec_ok"), "stderr: {stderr}");
+  assert!(stderr.contains("tools/lean/Demo/Proofs.lean:6: [deprecated-if-pos-neg]"), "stderr: {stderr}");
+  assert!(stderr.contains("ite_eq_left"), "stderr: {stderr}");
+  assert!(stderr.contains("tools/lean/Demo/Proofs.lean:7: [deprecated-if-pos-neg]"), "stderr: {stderr}");
+  assert!(stderr.contains("ite_eq_right"), "stderr: {stderr}");
+}
+
+#[test]
+fn check_fails_closed_when_layer1_store_is_missing_or_tampered() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let out = repo.build(&["check", "Demo"]);
+  assert_eq!(out.status.code(), Some(1));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("reason: missing"), "stderr: {stderr}");
+  assert!(stderr.contains("build.sh seed-layer1"), "stderr: {stderr}");
+
+  // Now seed and tamper with the sealed store -> must reject with digest-mismatch.
+  let (_, _, sealed_dir) = repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' does not depend on any axioms"));
+  fs::write(sealed_dir.join("packages/mathlib/.lake/build/lib/lean/Mathlib.olean"), "tampered").unwrap();
+  let tampered_out = repo.build(&["check", "Demo"]);
+  assert_eq!(tampered_out.status.code(), Some(1));
+  let tampered_err = String::from_utf8_lossy(&tampered_out.stderr);
+  assert!(tampered_err.contains("reason: digest-mismatch"), "stderr: {tampered_err}");
+}
+
+#[test]
+fn check_compiles_single_target_dag_into_scratch_without_mutating_shared_store() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let (key, digest_before, sealed_dir) =
+    repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' depends on axioms: [propext, Classical.choice]"));
+
+  let out = repo.build(&["check", "Demo"]);
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+
+  let calls: Vec<String> = fs::read_to_string(&repo.log).unwrap().lines().map(ToOwned::to_owned).collect();
+  assert_eq!(calls.len(), 5, "expected Types -> Funs -> Proofs -> Demo -> Axioms, got: {calls:?}");
+  assert!(calls[0].contains("Demo/Types.lean") && !calls[0].contains("-DwarningAsError=true"));
+  assert!(calls[1].contains("Demo/Funs.lean") && !calls[1].contains("-DwarningAsError=true"));
+  assert!(calls[2].contains("Demo/Proofs.lean") && calls[2].contains("-DwarningAsError=true"));
+  assert!(calls[3].contains("Demo.lean") && calls[3].contains("-DwarningAsError=true"));
+  assert!(calls[4].contains("Demo/Axioms.lean") && !calls[4].contains(" -o "));
+
+  let aeneas_lib = sealed_dir.join("aeneas/backends/lean/.lake/build/lib/lean");
+  let mathlib_lib = sealed_dir.join("packages/mathlib/.lake/build/lib/lean");
+  for call in &calls {
+    assert!(call.contains(&aeneas_lib.display().to_string()), "missing aeneas LEAN_PATH in {call}");
+    assert!(call.contains(&mathlib_lib.display().to_string()), "missing mathlib LEAN_PATH in {call}");
+  }
+
+  let digest_after = lean_layer1::tree_digest(&sealed_dir, &key).unwrap();
+  assert_eq!(digest_before, digest_after, "shared Layer 1 store must never be mutated");
+  assert!(!repo.root.join("tools/lean/.lake").exists(), "worktree tools/lean/.lake must not be created");
+}
+
+#[test]
+fn check_rejects_sorry_ax_in_axioms_output() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' depends on axioms: [propext, sorryAx]"));
+  let out = repo.build(&["check", "Demo"]);
+  assert_eq!(out.status.code(), Some(1));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("sorryAx"), "stderr: {stderr}");
+}
+
+#[test]
+fn seed_layer1_dry_run_and_idempotent_already_seeded() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let dry = repo.build(&["seed-layer1", "--dry-run"]);
+  assert_eq!(dry.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&dry.stderr));
+  let dry_out = String::from_utf8_lossy(&dry.stdout);
+  assert!(dry_out.contains("lean-seed-layer1 (dry-run)"), "stdout: {dry_out}");
+  assert!(dry_out.contains("current status:   missing"), "stdout: {dry_out}");
+
+  repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' does not depend on any axioms"));
+  let idempotent = repo.build(&["seed-layer1"]);
+  assert_eq!(idempotent.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&idempotent.stderr));
+  assert!(String::from_utf8_lossy(&idempotent.stdout).contains("already seeded"));
+}
+
+#[test]
+fn real_repo_targets_pass_static_lint_via_build_sh() {
+  let real = repo_root();
+  let tmp = TempDir::new().unwrap();
+  let out = Command::new("bash")
+    .arg(real.join("tools/lean/scripts/build.sh"))
+    .args(["lint", "--no-layer1", "ConfigPath", "ForwardTrace", "LeanLayer1"])
+    .env_remove("GITHUB_ACTIONS")
+    .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+    .env("FRAKTOR_LEAN_LOCK_FILE", tmp.path().join("lean.lock"))
+    .env("FRAKTOR_LEAN_XTASK_BIN", xtask_cli().get_program())
+    .output()
+    .unwrap();
+  assert_eq!(
+    out.status.code(),
+    Some(0),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  assert!(stdout.contains("0 violation(s)"), "stdout: {stdout}");
+}
