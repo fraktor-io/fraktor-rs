@@ -21,6 +21,7 @@ const DEFAULT_RULESET_ID: &str = "29422058";
 const DEFAULT_RUNNER_LABEL: &str = "fraktor-mq";
 const DEFAULT_EVENT_NAME: &str = "schedule";
 const MAX_RUNNERS_PER_PAGE: u64 = 100;
+const MAX_RUNNER_PAGES: usize = 20;
 const STREAK_VAR_NAME: &str = "MQ_CONCURRENCY_UP_STREAK";
 const SHADOW_READ_ONLY_NOTE: &str = "Shadow mode is strictly read-only (no actions_variables: write permission) and does not persist MQ_CONCURRENCY_UP_STREAK across runs; consecutive scale-up observations are not accumulated until act mode is enabled.";
 
@@ -171,17 +172,14 @@ fn validate_ruleset_id(id: &str) -> Result<String, String> {
 }
 
 /// Counts online self-hosted runners carrying `required_label`.
-/// Fails closed on pagination overflow (`total_count != runners.len()` or `> 100`) or malformed JSON.
+/// Fails closed on truncated pagination (`total_count != runners.len()`) or malformed JSON.
 pub(crate) fn count_online_runners(payload: &Value, required_label: &str) -> Result<u32, String> {
   let obj = payload.as_object().ok_or("runners payload must be a JSON object")?;
   let total_count =
     obj.get("total_count").and_then(Value::as_u64).ok_or("runners payload missing integer total_count")?;
   let runners = obj.get("runners").and_then(Value::as_array).ok_or("runners payload missing runners array")?;
-  if total_count > MAX_RUNNERS_PER_PAGE || total_count as usize != runners.len() {
-    return Err(format!(
-      "runners pagination overflow: total_count={total_count}, received={} (limit={MAX_RUNNERS_PER_PAGE})",
-      runners.len()
-    ));
+  if total_count as usize != runners.len() {
+    return Err(format!("runners pagination overflow: total_count={total_count}, received={}", runners.len()));
   }
   let mut online = 0u32;
   for (idx, runner) in runners.iter().enumerate() {
@@ -678,6 +676,47 @@ fn apply_act_mutations(
   apply_act_mutations_with(ruleset, proposed, decision, prev_streak, io)
 }
 
+fn fetch_all_runners_with<F>(mut fetch_page: F) -> Result<Value, GhApiError>
+where
+  F: FnMut(usize) -> Result<Value, GhApiError>,
+{
+  let mut expected_total: Option<u64> = None;
+  let mut collected: Vec<Value> = Vec::new();
+  for page in 1..=MAX_RUNNER_PAGES {
+    let payload = fetch_page(page)?;
+    let obj = payload.as_object().ok_or_else(|| GhApiError::Other("runners payload must be a JSON object".into()))?;
+    let total = obj
+      .get("total_count")
+      .and_then(Value::as_u64)
+      .ok_or_else(|| GhApiError::Other("runners payload missing integer total_count".into()))?;
+    let page_runners = obj
+      .get("runners")
+      .and_then(Value::as_array)
+      .ok_or_else(|| GhApiError::Other("runners payload missing runners array".into()))?;
+    match expected_total {
+      | None => expected_total = Some(total),
+      | Some(prev) if prev != total => {
+        return Err(GhApiError::Other(format!(
+          "runners total_count changed during pagination: page 1={prev}, page {page}={total}"
+        )));
+      },
+      | Some(_) => {},
+    }
+    collected.extend(page_runners.iter().cloned());
+    if collected.len() as u64 >= total || page_runners.is_empty() {
+      break;
+    }
+  }
+  let total_count = expected_total.unwrap_or(0);
+  if collected.len() as u64 != total_count {
+    return Err(GhApiError::Other(format!(
+      "runners pagination overflow: total_count={total_count}, received={} (max_pages={MAX_RUNNER_PAGES})",
+      collected.len()
+    )));
+  }
+  Ok(json!({ "total_count": total_count, "runners": collected }))
+}
+
 fn load_inputs(opts: &CliOptions) -> Result<Option<(Value, Value)>, String> {
   let offline = opts.runners_file.is_some() || opts.ruleset_file.is_some();
   if !offline && env::var("GH_TOKEN").ok().is_none_or(|t| t.trim().is_empty()) {
@@ -690,8 +729,11 @@ fn load_inputs(opts: &CliOptions) -> Result<Option<(Value, Value)>, String> {
   let runners = match &opts.runners_file {
     | Some(path) => read_json_file(path)?,
     | None => {
-      let endpoint = format!("repos/{}/actions/runners?per_page={MAX_RUNNERS_PER_PAGE}", opts.repo);
-      match gh_api_get(&endpoint) {
+      let result = fetch_all_runners_with(|page| {
+        let endpoint = format!("repos/{}/actions/runners?per_page={MAX_RUNNERS_PER_PAGE}&page={page}", opts.repo);
+        gh_api_get(&endpoint)
+      });
+      match result {
         | Ok(v) => v,
         | Err(GhApiError::Forbidden(msg)) if opts.mode == Mode::Shadow => {
           emit_shadow_skip_notice(&format!("Administration: read not granted for runners endpoint ({msg})"));

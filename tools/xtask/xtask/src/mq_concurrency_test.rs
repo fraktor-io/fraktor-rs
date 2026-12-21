@@ -182,6 +182,41 @@ fn count_online_runners_filters_and_rejects_truncation() {
 }
 
 #[test]
+fn fetch_all_runners_with_paginates_above_100_and_fails_closed() {
+  let mut pages_fetched = Vec::new();
+  let combined = fetch_all_runners_with(|page| {
+    pages_fetched.push(page);
+    match page {
+      | 1 => Ok(json!({
+        "total_count": 102,
+        "runners": (0..100).map(|i| json!({
+          "id": i, "status": "online", "labels": [{ "name": if i < 3 { "fraktor-mq" } else { "fraktor-pr" } }]
+        })).collect::<Vec<_>>()
+      })),
+      | 2 => Ok(json!({
+        "total_count": 102,
+        "runners": [
+          { "id": 100, "status": "online", "labels": [{ "name": "fraktor-mq" }] },
+          { "id": 101, "status": "offline", "labels": [{ "name": "fraktor-mq" }] }
+        ]
+      })),
+      | _ => Err(GhApiError::Other("unexpected page".into())),
+    }
+  })
+  .map_err(GhApiError::into_message)
+  .unwrap();
+  assert_eq!(pages_fetched, vec![1, 2]);
+  assert_eq!(count_online_runners(&combined, "fraktor-mq").unwrap(), 4);
+
+  let changed_total = fetch_all_runners_with(|page| match page {
+    | 1 => Ok(json!({ "total_count": 102, "runners": [{ "id": 1, "status": "online", "labels": [] }] })),
+    | _ => Ok(json!({ "total_count": 103, "runners": [] })),
+  });
+  let err = changed_total.map_err(GhApiError::into_message).unwrap_err();
+  assert!(err.contains("total_count changed"));
+}
+
+#[test]
 fn shadow_mode_builds_validated_diff_preview_and_reports_read_only_streak() {
   let dir = tempdir().unwrap();
   let runners_path = dir.path().join("runners.json");
