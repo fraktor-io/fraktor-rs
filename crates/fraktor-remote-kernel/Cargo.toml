@@ -22,7 +22,9 @@ default = []
 std = []
 
 [dependencies]
+fraktor-actor-kernel = { workspace = true }
 fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-port = { workspace = true }
 fraktor-remote-kernel-domain = { workspace = true }
 fraktor-remote-port = { workspace = true }
 
@@ -105,6 +107,10 @@ path = "tests/remote_watcher_spec.rs"
 [[test]]
 name = "remote_death_watch_spec"
 path = "tests/remote_death_watch_spec.rs"
+
+[[test]]
+name = "artery_message_serializer_spec"
+path = "tests/artery_message_serializer_spec.rs"
 
 [[test]]
 name = "remote_watcher_runtime_test"

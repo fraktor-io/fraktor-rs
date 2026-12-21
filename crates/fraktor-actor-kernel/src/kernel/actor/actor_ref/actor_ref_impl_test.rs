@@ -18,6 +18,7 @@ use super::*;
 
 use alloc::{format, string::ToString, sync::Arc};
 use core::cmp::Ordering;
+use core::hash::{Hash, Hasher};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
@@ -231,4 +232,86 @@ fn compare_to_breaks_a_tie_of_paths_with_the_signed_uid() {
   assert_eq!(later.compare_to(&earlier), Ordering::Greater);
   let same = reference_at(3, "S", &["user", "a"], 3);
   assert_eq!(later.compare_to(&same), Ordering::Equal, "the handle identity does not take part");
+}
+
+#[test]
+fn for_remote_path_preserves_remote_address_and_uid() {
+  let path = ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("valid remote path");
+  let remote = ActorRef::for_remote_path(path.clone());
+  assert_eq!(remote.path(), path);
+  assert_eq!(remote.uid(), 77);
+  assert_eq!(remote.path().to_serialization_format(), "pekko://peer@10.0.0.2:2552/user/worker#77");
+  assert_eq!(remote.to_string(), "Actor[pekko://peer@10.0.0.2:2552/user/worker#77]");
+  assert!(!remote.is_terminated());
+  assert!(!remote.is_dead_letters());
+  assert!(!remote.is_empty_local());
+}
+
+fn hash_of<T: Hash>(value: &T) -> u64 {
+  struct FnvHasher(u64);
+  impl Hasher for FnvHasher {
+    fn finish(&self) -> u64 {
+      self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+      for byte in bytes {
+        self.0 ^= u64::from(*byte);
+        self.0 = self.0.wrapping_mul(0x1000_0000_01b3);
+      }
+    }
+  }
+  let mut hasher = FnvHasher(0xcbf2_9ce4_8422_2325);
+  value.hash(&mut hasher);
+  hasher.finish()
+}
+
+#[test]
+fn for_remote_path_uses_stable_path_and_uid_equality_and_hash() {
+  let same_a =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("path"));
+  let same_b =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("path"));
+  let other_uid =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#78").expect("path"));
+  let no_uid_a =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker").expect("path"));
+  let no_uid_b =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker").expect("path"));
+  let other_path =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/other#77").expect("path"));
+  let other_port =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2553/user/worker#77").expect("path"));
+  let local = reference(1, 0, "worker").with_uid(77);
+
+  assert_eq!(same_a, same_b, "separately constructed remote refs with matching path and uid must be equal");
+  assert_eq!(hash_of(&same_a), hash_of(&same_b), "equal remote refs must produce identical hashes");
+  assert_eq!(no_uid_a, no_uid_b, "remote refs without uid must also compare equal");
+  assert_eq!(hash_of(&no_uid_a), hash_of(&no_uid_b));
+
+  assert_ne!(same_a, other_uid, "different uids on the same remote path must not compare equal");
+  assert_ne!(same_a, no_uid_a, "defined uid and undefined uid must not compare equal");
+  assert_ne!(same_a, other_path, "different paths must not compare equal");
+  assert_ne!(same_a, other_port, "different ports must not compare equal");
+  assert_ne!(same_a, local, "a remote ref must never compare equal to a local ref");
+}
+
+#[test]
+#[should_panic(expected = "remote actor ref path must carry a host address")]
+fn for_remote_path_rejects_hostless_local_path() {
+  let local = ActorPath::from_string("pekko://local/user/a").expect("valid local path");
+  let _ = ActorRef::for_remote_path(local);
+}
+
+#[test]
+fn is_no_sender_distinguishes_no_sender_stand_ins_from_other_refs() {
+  let ignore = ActorRef::ignore();
+  let remote = ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/a#1").expect("path"));
+  let local = reference(1, 0, "worker");
+
+  assert!(ignore.no_sender().is_no_sender());
+  assert!(remote.no_sender().is_no_sender());
+  assert!(!ignore.is_no_sender());
+  assert!(!remote.is_no_sender());
+  assert!(!local.is_no_sender());
 }

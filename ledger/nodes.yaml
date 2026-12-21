@@ -25394,7 +25394,7 @@ nodes:
     module: remote
     class: ArteryMessageSerializerSpec
     test_cases_approx: 9
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25405,14 +25405,40 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/artery_message_serializer_spec.rs
+    tests_not_counted:
+    - test: local_actor_ref_advertisement_includes_host_address_and_uid_on_the_wire
+      kind: auxiliary
+      reason: 'Regression test verifying local ActorRef compression advertisements include the configured system host address and incarnation UID (#2043).'
+    - test: remote_and_unresolved_actor_refs_preserve_identity_and_uid_in_compression_advertisement
+      kind: auxiliary
+      reason: 'Regression test verifying remote ActorRefs and unresolved local ActorRefs preserve identity and UID instead of collapsing to dead letters (#2043).'
+    - test: merges_repeated_embedded_unique_addresses_in_lifecycle_and_delivery_messages
+      kind: auxiliary
+      reason: 'Regression test verifying repeated embedded UniqueAddress fields merge across protobuf occurrences in lifecycle and delivery messages (#2043).'
+    - test: merges_repeated_embedded_unique_addresses_in_compression_messages
+      kind: auxiliary
+      reason: 'Regression test verifying repeated embedded UniqueAddress fields merge across protobuf occurrences in compression messages (#2043).'
+    - test: round_trip_remote_actor_ref_advertisement_preserves_equality_and_compression_lookup
+      kind: auxiliary
+      reason: 'Regression test verifying round-tripped remote ActorRef entries preserve path-and-UID equality and compression table lookup (#2043).'
+    - test: decode_packed_and_mixed_compression_dictionary_values
+      kind: auxiliary
+      reason: 'Regression test verifying packed and mixed packed/unpacked uint32 compression dictionary values decode and truncated packed varints fail (#2043).'
+    - test: default_compression_limits_match_pekko_reference_conf_default_of_256
+      kind: auxiliary
+      reason: 'Regression test verifying default CompressionLimits match Pekko reference.conf default of 256 entries (#2043).'
+    - test: no_sender_stand_in_encodes_as_empty_representation_and_decodes_to_dead_letters
+      kind: auxiliary
+      reason: 'Regression test verifying ActorRef::no_sender() stand-ins encode as empty representation and decode to local dead letters (#2043).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ArteryMultiNodeSpec.scala
   name: remote:ArteryMultiNodeSpec
   kind: test

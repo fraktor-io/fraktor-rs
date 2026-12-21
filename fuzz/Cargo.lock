@@ -103,7 +103,9 @@ dependencies = [
 name = "fraktor-remote-kernel"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor-kernel",
  "fraktor-actor-kernel-domain",
+ "fraktor-actor-port",
  "fraktor-remote-kernel-domain",
  "fraktor-remote-port",
 ]

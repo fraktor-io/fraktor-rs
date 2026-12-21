@@ -36,5 +36,6 @@ pub mod quarantine;
 pub mod queue_distribution;
 pub mod reliable_delivery;
 pub mod remote_watcher;
+pub mod serialization;
 pub mod shutdown;
 pub mod system_message;
