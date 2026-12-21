@@ -1554,6 +1554,14 @@
     ],
     "scope": "Verify DurableStateCoordinator over direct (&self / &mut self) and registry (&mut dyn ErasedDurableStateStore) calls (missing (None, 0), tombstone (None, revision), optimistic CAS conflicts, tagged change emission, wake-is-not-success, timeout settlement, incarnation fencing) and AtLeastOnceDelivery (max-unconfirmed cap, idempotent confirmation, redelivery burst/warnings, snapshot/restore continuity)."
   },
+  "persistence-testkit": {
+    "pbt": [
+      "crates/fraktor-persistence-testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_deferred_and_short_reads",
+      "crates/fraktor-persistence-testkit/tests/plugin_tck_spec.rs#replay_failure_prefix_precedes_cause_and_respects_max_bound_across_all_modes",
+      "crates/fraktor-persistence-testkit/tests/plugin_tck_spec.rs#registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically"
+    ],
+    "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
+  },
   "pipe-poll-state": {
     "lean": [
       "tools/lean/PipePoll/Proofs.lean#on_wake_refines",

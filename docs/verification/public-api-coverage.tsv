@@ -569,6 +569,9 @@ pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&sel
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::none() -> Self	data-value
+pub const fn fraktor_persistence_testkit::tck::TckMode::all() -> [Self; 4]	persistence-testkit
+pub const fn fraktor_persistence_testkit::tck::TckMode::uses_async_await(self) -> bool	persistence-testkit
+pub const fn fraktor_persistence_testkit::tck::TckMode::uses_registry(self) -> bool	persistence-testkit
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp
@@ -1881,6 +1884,10 @@ pub enum fraktor_persistence_port::journal::JournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalOffset	data-value
 pub enum fraktor_persistence_port::snapshot::SnapshotError	data-value
+pub enum fraktor_persistence_testkit::fault::DurableStateFault	persistence-testkit
+pub enum fraktor_persistence_testkit::fault::JournalFault	persistence-testkit
+pub enum fraktor_persistence_testkit::fault::SnapshotFault	persistence-testkit
+pub enum fraktor_persistence_testkit::tck::TckMode	persistence-testkit
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::tcp::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_tokio::TokioTransportError	remote-adaptor-tokio-tcp
@@ -4474,6 +4481,48 @@ pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshot<'a
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshots<'a>(&'a mut self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a>	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a>	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>	persistence-snapshot-port
+pub fn fraktor_persistence_testkit::dilated(duration: Duration) -> Duration	persistence-testkit
+pub fn fraktor_persistence_testkit::fault::WakeGate::is_parked(&self) -> bool	persistence-testkit
+pub fn fraktor_persistence_testkit::fault::WakeGate::new() -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::fault::WakeGate::pending_polls(&self) -> usize	persistence-testkit
+pub fn fraktor_persistence_testkit::fault::WakeGate::release(&self)	persistence-testkit
+pub fn fraktor_persistence_testkit::fault::WakeGate::wakes_sent(&self) -> usize	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::arm_gate(&self, gate: WakeGate)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::inject_fault(&self, fault: DurableStateFault)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::new() -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::set_pending_polls(&self, polls: usize)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::stored_revision(&self, persistence_id: &str) -> u64	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::with_pending_polls(self, polls: usize) -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::arm_gate(&self, gate: WakeGate)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::inject_fault(&self, fault: JournalFault)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::new() -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::raw_record_count(&self, persistence_id: &str) -> usize	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::set_pending_polls(&self, polls: usize)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::set_short_read_limit(&self, limit: Option<NonZeroUsize>)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryJournal::with_pending_polls(self, polls: usize) -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::new() -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::register_durable_state_store(&mut self, id: PersistencePluginId, store: impl DurableStateStorePort)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::register_journal(&mut self, id: PersistencePluginId, journal: impl JournalPort)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::register_read_journal(&mut self, id: PersistencePluginId, read_journal: impl ReadJournalPort)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::register_snapshot_store(&mut self, id: PersistencePluginId, store: impl SnapshotStorePort)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::set_default_durable_state_store(&mut self, id: PersistencePluginId)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::set_default_journal(&mut self, id: PersistencePluginId)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::set_default_read_journal(&mut self, id: PersistencePluginId)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryPluginRegistry::set_default_snapshot_store(&mut self, id: PersistencePluginId)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::arm_gate(&self, gate: WakeGate)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::inject_fault(&self, fault: SnapshotFault)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::new() -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::set_pending_polls(&self, polls: usize)	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::snapshot_count(&self, persistence_id: &str) -> usize	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::with_pending_polls(self, polls: usize) -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::DurableStateStoreTck::run<S: DurableStateStorePort>(mut factory: impl FnMut() -> S)	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::DurableStateStoreTck::run_mode<S: DurableStateStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::JournalTck::run<J: JournalPort>(mut factory: impl FnMut() -> J)	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::JournalTck::run_mode<J: JournalPort>(mode: TckMode, mut factory: impl FnMut() -> J)	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::JournalTck::verify_replay_failure_prefix<J: JournalPort>(journal: J, mode: TckMode, read: ReplayRead<'_>, expected_prefix: &[JournalRecord]) -> JournalError	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run<S: SnapshotStorePort>(mut factory: impl FnMut() -> S)	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run_mode<S: SnapshotStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-testkit
+pub fn fraktor_persistence_testkit::test_time_factor() -> f64	persistence-testkit
 pub fn fraktor_remote::StdRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TcpBindConfig) -> AssociationRegistry<M>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TcpBindConfig	remote-bundle
@@ -7478,6 +7527,22 @@ pub fraktor_persistence_port::snapshot::SnapshotSelection::max_sequence_nr: u64	
 pub fraktor_persistence_port::snapshot::SnapshotSelection::max_timestamp_millis: u64	data-value
 pub fraktor_persistence_port::snapshot::SnapshotSelection::min_sequence_nr: u64	data-value
 pub fraktor_persistence_port::snapshot::SnapshotSelection::min_timestamp_millis: u64	data-value
+pub fraktor_persistence_testkit::fault::DurableStateFault::DeleteFail(DurableStateError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::DurableStateFault::GetFail(DurableStateError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::DurableStateFault::UpsertFail(DurableStateError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::JournalFault::DeleteFail(JournalError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::JournalFault::ReadHighestFail(JournalError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::JournalFault::RejectBatch { batch_index: usize, reason: String }	persistence-testkit
+pub fraktor_persistence_testkit::fault::JournalFault::ReplayFailAfter { prefix_len: usize, cause: JournalError }	persistence-testkit
+pub fraktor_persistence_testkit::fault::JournalFault::WriteFail(JournalError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::SnapshotFault::DeleteFail(SnapshotError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::SnapshotFault::DeleteManyFail(SnapshotError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::SnapshotFault::LoadFail(SnapshotError)	persistence-testkit
+pub fraktor_persistence_testkit::fault::SnapshotFault::SaveFail(SnapshotError)	persistence-testkit
+pub fraktor_persistence_testkit::tck::TckMode::DirectAsync	persistence-testkit
+pub fraktor_persistence_testkit::tck::TckMode::DirectSync	persistence-testkit
+pub fraktor_persistence_testkit::tck::TckMode::RegistryAsync	persistence-testkit
+pub fraktor_persistence_testkit::tck::TckMode::RegistrySync	persistence-testkit
 pub fraktor_remote_adaptor_std::TransportKind::ArteryAeronUdp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTlsTcp	remote-adaptor-std-tcp
@@ -8491,6 +8556,9 @@ pub mod fraktor_persistence_port::journal	namespace
 pub mod fraktor_persistence_port::read_journal	namespace
 pub mod fraktor_persistence_port::registry	namespace
 pub mod fraktor_persistence_port::snapshot	namespace
+pub mod fraktor_persistence_testkit::fault	namespace
+pub mod fraktor_persistence_testkit::memory	namespace
+pub mod fraktor_persistence_testkit::tck	namespace
 pub mod fraktor_remote_adaptor_std::tcp	namespace
 pub mod fraktor_remote_adaptor_tokio::tcp	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
@@ -9122,6 +9190,15 @@ pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-valu
 pub struct fraktor_persistence_port::registry::RegistryFuture<'a, T>	persistence-journal-port
 pub struct fraktor_persistence_port::snapshot::SnapshotRecord	data-value
 pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-port-batch-selection
+pub struct fraktor_persistence_testkit::fault::WakeGate	persistence-testkit
+pub struct fraktor_persistence_testkit::memory::InMemoryDurableStateStore	persistence-testkit
+pub struct fraktor_persistence_testkit::memory::InMemoryJournal	persistence-testkit
+pub struct fraktor_persistence_testkit::memory::InMemoryPluginRegistry	persistence-testkit
+pub struct fraktor_persistence_testkit::memory::InMemorySnapshotStore	persistence-testkit
+pub struct fraktor_persistence_testkit::memory::PendingPortFuture<'a, T>	persistence-testkit
+pub struct fraktor_persistence_testkit::tck::DurableStateStoreTck	persistence-testkit
+pub struct fraktor_persistence_testkit::tck::JournalTck	persistence-testkit
+pub struct fraktor_persistence_testkit::tck::SnapshotStoreTck	persistence-testkit
 pub struct fraktor_remote::StdRemoteBundle	remote-bundle
 pub struct fraktor_remote::TokioRemoteBundle	remote-bundle
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp
