@@ -199,10 +199,107 @@ def text.nesting_budget.NestingBudget.consume
           ok (core.result.Result.Ok { self with bytes := i2, tokens := i3 })
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MAX_DEPTH]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 17:2-17:34
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 19:2-19:34
     Visibility: public -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MAX_DEPTH : Std.Usize := 64#usize
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_UNQUOTED]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 21:2-21:30 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_UNQUOTED : Std.U8 := 0#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_DOUBLE]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 22:2-22:28 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_DOUBLE : Std.U8 := 1#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_DOUBLE_ESCAPE]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 23:2-23:35 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_DOUBLE_ESCAPE : Std.U8 := 2#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_OPEN_ONE]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 24:2-24:30 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_OPEN_ONE : Std.U8 := 3#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_OPEN_TWO]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 25:2-25:30 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_OPEN_TWO : Std.U8 := 4#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_ZERO]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 26:2-26:33 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_TRIPLE_ZERO : Std.U8 := 5#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_ONE]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 27:2-27:32 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_TRIPLE_ONE : Std.U8 := 6#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_TWO]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 28:2-28:32 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_TRIPLE_TWO : Std.U8 := 7#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_CLOSING]
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 29:2-29:36 -/
+@[global_simps, irreducible]
+def text.path_expr.PathExpr.MODE_TRIPLE_CLOSING : Std.U8 := 8#u8
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::is_closed_mode]:
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 31:2-33:3 -/
+def text.path_expr.PathExpr.is_closed_mode (mode : Std.U8) : Result Bool := do
+  if mode = text.path_expr.PathExpr.MODE_UNQUOTED
+  then ok true
+  else
+    if mode = text.path_expr.PathExpr.MODE_OPEN_TWO
+    then ok true
+    else ok (mode = text.path_expr.PathExpr.MODE_TRIPLE_CLOSING)
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::step_quote]:
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 35:2-47:3 -/
+def text.path_expr.PathExpr.step_quote (mode : Std.U8) : Result Std.U8 := do
+  match mode with
+  | 0#uscalar => ok text.path_expr.PathExpr.MODE_OPEN_ONE
+  | 1#uscalar => ok text.path_expr.PathExpr.MODE_UNQUOTED
+  | 2#uscalar => ok text.path_expr.PathExpr.MODE_DOUBLE
+  | 3#uscalar => ok text.path_expr.PathExpr.MODE_OPEN_TWO
+  | 4#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_ZERO
+  | 5#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_ONE
+  | 6#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_TWO
+  | 7#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_CLOSING
+  | 8#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_CLOSING
+  | _ => ok text.path_expr.PathExpr.MODE_UNQUOTED
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::step_non_quote]:
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 49:2-62:3 -/
+def text.path_expr.PathExpr.step_non_quote
+  (mode : Std.U8) (b : Std.U8) : Result Std.U8 := do
+  match mode with
+  | 1#uscalar =>
+    if b = 92#u8
+    then ok text.path_expr.PathExpr.MODE_DOUBLE_ESCAPE
+    else ok text.path_expr.PathExpr.MODE_DOUBLE
+  | 3#uscalar =>
+    if b = 92#u8
+    then ok text.path_expr.PathExpr.MODE_DOUBLE_ESCAPE
+    else ok text.path_expr.PathExpr.MODE_DOUBLE
+  | 2#uscalar => ok text.path_expr.PathExpr.MODE_DOUBLE
+  | 5#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_ZERO
+  | 6#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_ZERO
+  | 7#uscalar => ok text.path_expr.PathExpr.MODE_TRIPLE_ZERO
+  | _ => ok text.path_expr.PathExpr.MODE_UNQUOTED
+
+/-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::step_mode]:
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 64:2-70:3 -/
+def text.path_expr.PathExpr.step_mode
+  (mode : Std.U8) (b : Std.U8) : Result Std.U8 := do
+  if b = 34#u8
+  then text.path_expr.PathExpr.step_quote mode
+  else text.path_expr.PathExpr.step_non_quote mode b
 
 /-- [fraktor_config_domain::text::segment_span::{fraktor_config_domain::text::segment_span::SegmentSpan}::new]:
     Source: 'crates/fraktor-config-domain/src/text/segment_span.rs', lines 14:2-16:3
@@ -214,7 +311,7 @@ def text.segment_span.SegmentSpan.new
   ok { start, «end» }
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::next_segment]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 28:4-51:5
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 81:4-88:5
     Visibility: public -/
 @[rust_loop]
 def text.path_expr.PathExpr.next_segment_loop
@@ -225,37 +322,24 @@ def text.path_expr.PathExpr.next_segment_loop
   if i < i1
   then
     let b ← Slice.index_usize input i
-    if mode = 2#u8
+    if b = 46#u8
     then
-      let i2 ← i + 1#usize
-      text.path_expr.PathExpr.next_segment_loop input i2 1#u8
-    else
-      if mode = 1#u8
-      then
-        let mode1 ←
-          if b = 92#u8
-          then ok 2#u8
-          else if b = 34#u8
-               then ok 0#u8
-               else ok 1#u8
+      let b1 ← text.path_expr.PathExpr.is_closed_mode mode
+      if b1
+      then ok (i, mode)
+      else
+        let mode1 ← text.path_expr.PathExpr.step_mode mode b
         let i2 ← i + 1#usize
         text.path_expr.PathExpr.next_segment_loop input i2 mode1
-      else
-        if b = 34#u8
-        then
-          let i2 ← i + 1#usize
-          text.path_expr.PathExpr.next_segment_loop input i2 1#u8
-        else
-          if b = 46#u8
-          then ok (i, mode)
-          else
-            let i2 ← i + 1#usize
-            text.path_expr.PathExpr.next_segment_loop input i2 0#u8
+    else
+      let mode1 ← text.path_expr.PathExpr.step_mode mode b
+      let i2 ← i + 1#usize
+      text.path_expr.PathExpr.next_segment_loop input i2 mode1
   else ok (i, mode)
 partial_fixpoint
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::next_segment]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 20:2-60:3
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 73:2-97:3
     Visibility: public -/
 def text.path_expr.PathExpr.next_segment
   (input : Slice Std.U8) (start : Std.Usize) :
@@ -267,15 +351,17 @@ def text.path_expr.PathExpr.next_segment
   then ok (core.result.Result.Err text.path_error.PathError.EmptySegment)
   else
     let (i1, mode) ←
-      text.path_expr.PathExpr.next_segment_loop input start 0#u8
-    if mode != 0#u8
-    then ok (core.result.Result.Err text.path_error.PathError.UnclosedQuote)
-    else
+      text.path_expr.PathExpr.next_segment_loop input start
+        text.path_expr.PathExpr.MODE_UNQUOTED
+    let b ← text.path_expr.PathExpr.is_closed_mode mode
+    if b
+    then
       if i1 = start
       then ok (core.result.Result.Err text.path_error.PathError.EmptySegment)
       else
         let ss ← text.segment_span.SegmentSpan.new start i1
         ok (core.result.Result.Ok ss)
+    else ok (core.result.Result.Err text.path_error.PathError.UnclosedQuote)
 
 /-- [fraktor_config_domain::text::segment_span::{fraktor_config_domain::text::segment_span::SegmentSpan}::end]:
     Source: 'crates/fraktor-config-domain/src/text/segment_span.rs', lines 24:2-26:3
@@ -285,7 +371,7 @@ def text.segment_span.SegmentSpan.impl.end
   ok self.end
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::scan]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 79:4-97:5
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 116:4-134:5
     Visibility: public -/
 @[rust_loop]
 def text.path_expr.PathExpr.scan_loop
@@ -323,7 +409,7 @@ def text.path_expr.PathExpr.scan_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::scan]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 69:2-98:3
+    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 106:2-135:3
     Visibility: public -/
 def text.path_expr.PathExpr.scan
   (input : Slice Std.U8) (out : Slice text.segment_span.SegmentSpan) :

@@ -39,53 +39,63 @@ private theorem dotCount_drop_mono (xs : List Std.U8) :
 private def NextLoopPost (input : Slice Std.U8) (i : Std.Usize) (res : Std.Usize × Std.U8) : Prop :=
   i.val ≤ res.1.val ∧ res.1.val ≤ input.val.length ∧
   (res.1.val < input.val.length →
-    ∃ hlt : res.1.val < input.val.length, input.val[res.1.val]'hlt = 46#u8 ∧ res.2 = 0#u8)
+    ∃ hlt : res.1.val < input.val.length, input.val[res.1.val]'hlt = 46#u8)
+
+private theorem is_closed_mode_total (mode : Std.U8) :
+    ∃ b : Bool, PathExpr.is_closed_mode mode = ok b := by
+  unfold PathExpr.is_closed_mode
+  split
+  · exact ⟨true, rfl⟩
+  · split <;> exact ⟨_, rfl⟩
+
+private theorem step_mode_total (mode b : Std.U8) :
+    ∃ m : Std.U8, PathExpr.step_mode mode b = ok m := by
+  unfold PathExpr.step_mode
+  split
+  · unfold PathExpr.step_quote; split <;> exact ⟨_, rfl⟩
+  · unfold PathExpr.step_non_quote
+    split <;> first | (split <;> exact ⟨_, rfl⟩) | exact ⟨_, rfl⟩
 
 private theorem next_segment_loop_spec (input : Slice Std.U8) :
     ∀ (k : Nat) (i : Std.Usize) (mode : Std.U8),
-      i.val + k = input.val.length → (mode = 0#u8 ∨ mode = 1#u8 ∨ mode = 2#u8) →
+      i.val + k = input.val.length →
       PathExpr.next_segment_loop input i mode ⦃ res => NextLoopPost input i res ⦄ := by
   intro k; induction k with
   | zero =>
-    intro i mode hi _; rw [PathExpr.next_segment_loop]
+    intro i mode hi; rw [PathExpr.next_segment_loop]
     have hnot : ¬ (i < Slice.len input) := by scalar_tac
     simp only [hnot, ↓reduceIte, WP.spec_ok, NextLoopPost]
     exact ⟨by scalar_tac, by scalar_tac, fun _ => by exfalso; scalar_tac⟩
   | succ k ih =>
-    intro i mode hi hmode; rw [PathExpr.next_segment_loop]
+    intro i mode hi; rw [PathExpr.next_segment_loop]
     have hlt : i < Slice.len input := by scalar_tac
     have hlt_nat : i.val < input.val.length := by scalar_tac
     have hidx : Slice.index_usize input i = ok (input.val[i.val]'hlt_nat) := by
       simp [Slice.index_usize, hlt_nat]
     simp only [hlt, ↓reduceIte, hidx, bind_ok]
-    have hadv (m1 : Std.U8) (hm1v : m1 = 0#u8 ∨ m1 = 1#u8 ∨ m1 = 2#u8) :
-        (do let i2 ← i + 1#usize; PathExpr.next_segment_loop input i2 m1) ⦃ res =>
+    have hadv (b : Std.U8) :
+        (do let mode1 ← PathExpr.step_mode mode b
+            let i2 ← i + 1#usize
+            PathExpr.next_segment_loop input i2 mode1) ⦃ res =>
           NextLoopPost input i res ⦄ := by
+      obtain ⟨ m1, hm1 ⟩ := step_mode_total mode b
+      rw [hm1, bind_ok]
       step as ⟨ i2, hi2 ⟩
-      refine WP.spec_mono (ih i2 m1 (by scalar_tac) hm1v) ?_
+      refine WP.spec_mono (ih i2 m1 (by scalar_tac)) ?_
       intro res hres; have hres1 := hres.1; exact ⟨by scalar_tac, hres.2.1, hres.2.2⟩
-    by_cases hm2 : mode = 2#u8
-    · simp only [hm2, ↓reduceIte]; exact hadv 1#u8 (Or.inr (Or.inl rfl))
-    · simp only [hm2, ↓reduceIte]
-      by_cases hm1 : mode = 1#u8
-      · simp only [hm1, ↓reduceIte]; split
-        · simp only [bind_ok]; exact hadv 2#u8 (Or.inr (Or.inr rfl))
-        · split
-          · simp only [bind_ok]; exact hadv 0#u8 (Or.inl rfl)
-          · simp only [bind_ok]; exact hadv 1#u8 (Or.inr (Or.inl rfl))
-      · simp only [hm1, ↓reduceIte]
-        have hm0 : mode = 0#u8 := by
-          rcases hmode with h0 | h1 | h2
-          · exact h0
-          · exact absurd h1 hm1
-          · exact absurd h2 hm2
-        by_cases hq : input.val[i.val]'hlt_nat = 34#u8
-        · simp only [hq, ↓reduceIte]; exact hadv 1#u8 (Or.inr (Or.inl rfl))
-        · simp only [hq, ↓reduceIte]
-          by_cases hd : input.val[i.val]'hlt_nat = 46#u8
-          · simp only [hd, ↓reduceIte, WP.spec_ok, NextLoopPost]
-            exact ⟨by scalar_tac, by scalar_tac, fun _ => ⟨hlt_nat, hd, hm0⟩⟩
-          · simp only [hd, ↓reduceIte]; exact hadv 0#u8 (Or.inl rfl)
+    by_cases hd : input.val[i.val]'hlt_nat = 46#u8
+    · simp only [hd, ↓reduceIte]
+      obtain ⟨ b1, hb1 ⟩ := is_closed_mode_total mode
+      rw [hb1, bind_ok]
+      cases b1 with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact hadv 46#u8
+      | true =>
+        simp only [↓reduceIte, WP.spec_ok, NextLoopPost]
+        exact ⟨by scalar_tac, by scalar_tac, fun _ => ⟨hlt_nat, hd⟩⟩
+    · simp only [hd, ↓reduceIte]
+      exact hadv (input.val[i.val]'hlt_nat)
 
 private theorem next_segment_spec (input : Slice Std.U8) (start : Std.Usize) :
     PathExpr.next_segment input start ⦃ r => match r with
@@ -100,17 +110,21 @@ private theorem next_segment_spec (input : Slice Std.U8) (start : Std.Usize) :
   · simp only [hge, ↓reduceIte]
     have hlt : start.val < input.val.length := by scalar_tac
     refine WP.spec_bind
-      (next_segment_loop_spec input (input.val.length - start.val) start 0#u8 (by scalar_tac) (Or.inl rfl)) ?_
+      (next_segment_loop_spec input (input.val.length - start.val) start PathExpr.MODE_UNQUOTED (by scalar_tac)) ?_
     intro ⟨ i1, mode ⟩ hres
-    by_cases hmode : mode != 0#u8
-    · simp only [hmode, ↓reduceIte, WP.spec_ok]
-    · simp only [hmode, ↓reduceIte]
+    refine WP.spec_bind (show PathExpr.is_closed_mode mode ⦃ _ => True ⦄ from by
+      obtain ⟨ b, hb ⟩ := is_closed_mode_total mode
+      simp only [hb, WP.spec_ok]) ?_
+    intro b _
+    cases b with
+    | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+    | true =>
+      simp only [↓reduceIte]
       by_cases heq : i1 = start
       · simp only [heq, ↓reduceIte, WP.spec_ok]
       · simp only [heq, ↓reduceIte]; unfold SegmentSpan.new; simp only [bind_ok, WP.spec_ok]
         have hres1 := hres.1
-        exact ⟨rfl, by scalar_tac, hres.2.1, fun hlt' =>
-          let ⟨ hlt'', hdot, _ ⟩ := hres.2.2 hlt'; ⟨hlt'', hdot⟩⟩
+        exact ⟨trivial, by scalar_tac, hres.2.1, hres.2.2⟩
 
 private def SpansOrdered (s : Slice SegmentSpan) (n : Nat) : Prop :=
   ∀ j1 j2 (_ : j1 < j2) (_ : j2 < n) (hb1 : j1 < s.val.length) (hb2 : j2 < s.val.length),
@@ -253,21 +267,80 @@ theorem scan_quoted_dot_not_separator (input : Slice Std.U8) (i : Std.Usize)
       (do let i2 ← i + 1#usize; PathExpr.next_segment_loop input i2 1#u8) := by
   rw [PathExpr.next_segment_loop]; have hlt_u : i < Slice.len input := by scalar_tac
   have hidx : Slice.index_usize input i = ok 46#u8 := by simp [Slice.index_usize, hlt, hdot]
-  simp [hlt_u, hidx]
+  have hclosed : PathExpr.is_closed_mode 1#u8 = ok false := by
+    unfold PathExpr.is_closed_mode PathExpr.MODE_UNQUOTED PathExpr.MODE_OPEN_TWO
+      PathExpr.MODE_TRIPLE_CLOSING
+    rfl
+  have hstep : PathExpr.step_mode 1#u8 46#u8 = ok 1#u8 := by
+    unfold PathExpr.step_mode PathExpr.step_non_quote PathExpr.MODE_DOUBLE
+    rfl
+  simp [hlt_u, hidx, hclosed, hstep]
+/-- A `.` byte inside a triple-quoted string (`mode ∈ {5, 6, 7}`) is never a separator. -/
+theorem scan_triple_quoted_dot_not_separator (input : Slice Std.U8) (i : Std.Usize) (mode : Std.U8)
+    (hmode : mode = 5#u8 ∨ mode = 6#u8 ∨ mode = 7#u8)
+    (hlt : i.val < input.val.length) (hdot : input.val[i.val]'hlt = 46#u8) :
+    PathExpr.next_segment_loop input i mode =
+      (do let i2 ← i + 1#usize; PathExpr.next_segment_loop input i2 5#u8) := by
+  rw [PathExpr.next_segment_loop]; have hlt_u : i < Slice.len input := by scalar_tac
+  have hidx : Slice.index_usize input i = ok 46#u8 := by simp [Slice.index_usize, hlt, hdot]
+  rcases hmode with rfl | rfl | rfl
+  · have hclosed : PathExpr.is_closed_mode 5#u8 = ok false := by
+      unfold PathExpr.is_closed_mode PathExpr.MODE_UNQUOTED PathExpr.MODE_OPEN_TWO
+        PathExpr.MODE_TRIPLE_CLOSING
+      rfl
+    have hstep : PathExpr.step_mode 5#u8 46#u8 = ok 5#u8 := by
+      unfold PathExpr.step_mode PathExpr.step_non_quote PathExpr.MODE_TRIPLE_ZERO
+      rfl
+    simp [hlt_u, hidx, hclosed, hstep]
+  · have hclosed : PathExpr.is_closed_mode 6#u8 = ok false := by
+      unfold PathExpr.is_closed_mode PathExpr.MODE_UNQUOTED PathExpr.MODE_OPEN_TWO
+        PathExpr.MODE_TRIPLE_CLOSING
+      rfl
+    have hstep : PathExpr.step_mode 6#u8 46#u8 = ok 5#u8 := by
+      unfold PathExpr.step_mode PathExpr.step_non_quote PathExpr.MODE_TRIPLE_ZERO
+      rfl
+    simp [hlt_u, hidx, hclosed, hstep]
+  · have hclosed : PathExpr.is_closed_mode 7#u8 = ok false := by
+      unfold PathExpr.is_closed_mode PathExpr.MODE_UNQUOTED PathExpr.MODE_OPEN_TWO
+        PathExpr.MODE_TRIPLE_CLOSING
+      rfl
+    have hstep : PathExpr.step_mode 7#u8 46#u8 = ok 5#u8 := by
+      unfold PathExpr.step_mode PathExpr.step_non_quote PathExpr.MODE_TRIPLE_ZERO
+      rfl
+    simp [hlt_u, hidx, hclosed, hstep]
+/-- A backslash (`\`) inside a triple-quoted string (`mode ∈ {5, 6, 7}`) is literal and never escapes quotes. -/
+theorem scan_triple_quoted_backslash_literal (mode : Std.U8)
+    (hmode : mode = 5#u8 ∨ mode = 6#u8 ∨ mode = 7#u8) :
+    PathExpr.step_mode mode 92#u8 = ok 5#u8 := by
+  rcases hmode with rfl | rfl | rfl <;>
+    (unfold PathExpr.step_mode PathExpr.step_non_quote PathExpr.MODE_TRIPLE_ZERO; rfl)
+/-- Extra quotes beyond three in a triple-quoted closing run (`mode = 8`) stay closed and allow a following `.` to split. -/
+theorem scan_triple_quoted_closing_run (input : Slice Std.U8) (i : Std.Usize)
+    (hlt : i.val < input.val.length) (hdot : input.val[i.val]'hlt = 46#u8) :
+    PathExpr.step_mode 8#u8 34#u8 = ok 8#u8 ∧
+    PathExpr.next_segment_loop input i 8#u8 = ok (i, 8#u8) := by
+  refine ⟨by unfold PathExpr.step_mode PathExpr.step_quote PathExpr.MODE_TRIPLE_CLOSING; rfl, ?_⟩
+  rw [PathExpr.next_segment_loop]; have hlt_u : i < Slice.len input := by scalar_tac
+  have hidx : Slice.index_usize input i = ok 46#u8 := by simp [Slice.index_usize, hlt, hdot]
+  have hclosed : PathExpr.is_closed_mode 8#u8 = ok true := by
+    unfold PathExpr.is_closed_mode PathExpr.MODE_UNQUOTED PathExpr.MODE_OPEN_TWO
+      PathExpr.MODE_TRIPLE_CLOSING
+    rfl
+  simp [hlt_u, hidx, hclosed]
 /-- Entering a nesting level never lets depth exceed `max_depth`. -/
 theorem nesting_depth_le_max (b : NestingBudget) :
     NestingBudget.enter b ⦃ r => match r with | .Ok b' => b'.depth.val ≤ b'.max_depth.val | .Err _ => True ⦄ := by
   unfold NestingBudget.enter; by_cases hge : b.depth >= b.max_depth
   · simp only [hge, ↓reduceIte, WP.spec_ok]
-  · simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [WP.spec_ok]; scalar_tac
+  · simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; scalar_tac
 /-- Entering and immediately leaving restores the exact `NestingBudget` state. -/
 theorem nesting_enter_leave_id (b : NestingBudget) (hlt : b.depth.val < b.max_depth.val) :
     (do let r ← NestingBudget.enter b
         match r with | .Ok b' => NestingBudget.leave b' | .Err e => ok (.Err e)) ⦃ r => r = .Ok b ⦄ := by
   unfold NestingBudget.enter; have hge : ¬ (b.depth >= b.max_depth) := by scalar_tac
-  simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [bind_ok]
+  simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩
   unfold NestingBudget.leave; have hne : ¬ (i = 0#u32) := by scalar_tac
-  simp only [hne, ↓reduceIte]; step as ⟨ j, hj ⟩; simp only [WP.spec_ok]
+  simp only [hne, ↓reduceIte]; step as ⟨ j, hj ⟩
   have hjb : j = b.depth := by scalar_tac
   cases b
   simp_all
@@ -286,7 +359,7 @@ theorem nesting_consume_monotone (b : NestingBudget) (added_bytes added_tokens :
       · simp only [ht, ↓reduceIte]; step as ⟨ i1, hi1 ⟩; by_cases hat : added_tokens > i1
         · simp only [hat, ↓reduceIte, WP.spec_ok]
         · simp only [hat, ↓reduceIte]; step as ⟨ i2, hi2 ⟩; step as ⟨ i3, hi3 ⟩
-          simp only [WP.spec_ok]; exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
+          exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
 /-- Exhausted depth returns `Err DepthExceeded` rather than incrementing past `max_depth`. -/
 theorem nesting_exhaust_err (b : NestingBudget) (h : b.depth >= b.max_depth) :
     NestingBudget.enter b = ok (.Err .DepthExceeded) := by unfold NestingBudget.enter; simp [h]

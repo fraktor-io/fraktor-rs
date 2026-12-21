@@ -23,9 +23,9 @@ requirements:
   - id: EARS-CDOC-004
     parent: SRS-CDOC-007
     pattern: state_driven
-    text: While inside a double-quoted path segment, the path scanner shall treat embedded dots as segment bytes rather than separators.
+    text: While inside a double-quoted or triple-quoted path segment, the path scanner shall treat embedded dots as segment bytes rather than separators, honoring backslash escapes only in double-quoted segments and closing triple-quoted segments on runs of three or more quotes.
     status: forward-draft
-    sources: [HOCON.md#path-expressions@v1.4.9]
+    sources: [HOCON.md#path-expressions@v1.4.9, HOCON.md#multi-line-strings@v1.4.9]
   - id: EARS-CDOC-005
     parent: SRS-CDOC-007
     pattern: unwanted

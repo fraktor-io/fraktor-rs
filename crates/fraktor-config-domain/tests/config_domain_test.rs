@@ -72,6 +72,9 @@ fn path_expr_preserves_quoted_dots_and_escapes() {
     (b"\"a.b\".c".as_slice(), b"\"a.b\"".as_slice(), b"c".as_slice()),
     (b"\"a\\\".b\".\"\"", b"\"a\\\".b\"", b"\"\""),
     (b"\"a\\\\\".b", b"\"a\\\\\"", b"b"),
+    (b"\"\\\".b\".c", b"\"\\\".b\"", b"c"),
+    (b"\"\\\\\".b", b"\"\\\\\"", b"b"),
+    (b"\"a\"\"b.c\".d", b"\"a\"\"b.c\"", b"d"),
   ] {
     assert_eq!(PathExpr::scan(input, &mut buf), Ok(2));
     assert_eq!(&input[buf[0].start()..buf[0].end()], s0);
@@ -80,12 +83,63 @@ fn path_expr_preserves_quoted_dots_and_escapes() {
 }
 
 #[test]
+fn path_expr_preserves_triple_quoted_segments_and_quotes() {
+  let mut buf = [SegmentSpan::new(0, 0); 8];
+  for &(input, s0, s1) in &[
+    (b"\"\"\"a\".b\"\"\".c".as_slice(), b"\"\"\"a\".b\"\"\"".as_slice(), b"c".as_slice()),
+    (b"\"\"\"a\"\".b\"\"\".c", b"\"\"\"a\"\".b\"\"\"", b"c"),
+    (b"\"\"\"a.b\"\"\".c", b"\"\"\"a.b\"\"\"", b"c"),
+    (b"\"\"\".b\"\"\".c", b"\"\"\".b\"\"\"", b"c"),
+    (b"\"\"\"a\n.b\"\"\".c", b"\"\"\"a\n.b\"\"\"", b"c"),
+    (b"\"\"\"a\\\"\"\".b", b"\"\"\"a\\\"\"\"", b"b"),
+    (b"\"\"\"a\\\".b\"\"\".c", b"\"\"\"a\\\".b\"\"\"", b"c"),
+    (b"\"\"\"foo\"\"\"\".c", b"\"\"\"foo\"\"\"\"", b"c"),
+    (b"\"\"\"foo\"\"\"\"\".c", b"\"\"\"foo\"\"\"\"\"", b"c"),
+    (b"\"\"\"foo\"\"\"\"\"\".c", b"\"\"\"foo\"\"\"\"\"\"", b"c"),
+    (b"\"\"\"\"a\"\"\".b", b"\"\"\"\"a\"\"\"", b"b"),
+    (b"\"\"\"\"\"a\"\"\".b", b"\"\"\"\"\"a\"\"\"", b"b"),
+    (b"\"\"\"\"\"\".a", b"\"\"\"\"\"\"", b"a"),
+    (b"pre\"\"\"a\".b\"\"\"post.c", b"pre\"\"\"a\".b\"\"\"post", b"c"),
+    (b"\"\"\"a\"\"\" \"b.c\".d", b"\"\"\"a\"\"\" \"b.c\"", b"d"),
+    (b"\"a\"\"\"\"b.c\"\"\".d", b"\"a\"\"\"\"b.c\"\"\"", b"d"),
+    (b"\"a\"\"\"\"\"b.c\"\"\".d", b"\"a\"\"\"\"\"b.c\"\"\"", b"d"),
+  ] {
+    assert_eq!(PathExpr::scan(input, &mut buf), Ok(2));
+    assert_eq!(&input[buf[0].start()..buf[0].end()], s0);
+    assert_eq!(&input[buf[1].start()..buf[1].end()], s1);
+  }
+  for single in [b"\"\"\"\"\"\"".as_slice(), b"\"\"\"\"\"\"\"\"\"", b"\"\"\"foo\"\"\"\""] {
+    assert_eq!(PathExpr::scan(single, &mut buf), Ok(1));
+    assert_eq!(&single[buf[0].start()..buf[0].end()], single);
+  }
+  for &(three, s0, s1, s2) in &[
+    (b"a.\"\"\"b\".c\"\"\".d".as_slice(), b"a".as_slice(), b"\"\"\"b\".c\"\"\"".as_slice(), b"d".as_slice()),
+    (b"\"\".\"\".a", b"\"\"", b"\"\"", b"a"),
+  ] {
+    assert_eq!(PathExpr::scan(three, &mut buf), Ok(3));
+    assert_eq!(&three[buf[0].start()..buf[0].end()], s0);
+    assert_eq!(&three[buf[1].start()..buf[1].end()], s1);
+    assert_eq!(&three[buf[2].start()..buf[2].end()], s2);
+  }
+}
+
+#[test]
 fn path_expr_rejects_empty_segments_and_unclosed_quotes() {
   let mut buf = [SegmentSpan::new(0, 0); 8];
-  for bad in [b"".as_slice(), b".", b".a", b"a.", b"a..b"] {
+  for bad in [b"".as_slice(), b".", b".a", b"a.", b"a..b", b"\"\"\"a\"\"\".", b".\"\"\"a\"\"\"", b"\"\"\"a\"\"\"..b"] {
     assert_eq!(PathExpr::scan(bad, &mut buf), Err(PathError::EmptySegment));
   }
-  for bad in [b"\"a.b".as_slice(), b"\"a\\"] {
+  for bad in [
+    b"\"a.b".as_slice(),
+    b"\"a\\",
+    b"\"\"\"",
+    b"\"\"\"\"",
+    b"\"\"\"\"\"",
+    b"\"\"\"a.b",
+    b"\"\"\"a.b\"",
+    b"\"\"\"a.b\"\"",
+    b"\"a\"\"\"\"",
+  ] {
     assert_eq!(PathExpr::scan(bad, &mut buf), Err(PathError::UnclosedQuote));
   }
 }

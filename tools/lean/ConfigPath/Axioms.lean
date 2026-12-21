@@ -10,6 +10,9 @@ import ConfigPath
 #print axioms fraktor_config_domain.scan_segments_le_max_depth
 #print axioms fraktor_config_domain.scan_rejects_empty_segment
 #print axioms fraktor_config_domain.scan_quoted_dot_not_separator
+#print axioms fraktor_config_domain.scan_triple_quoted_dot_not_separator
+#print axioms fraktor_config_domain.scan_triple_quoted_backslash_literal
+#print axioms fraktor_config_domain.scan_triple_quoted_closing_run
 #print axioms fraktor_config_domain.nesting_depth_le_max
 #print axioms fraktor_config_domain.nesting_enter_leave_id
 #print axioms fraktor_config_domain.nesting_consume_monotone

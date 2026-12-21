@@ -6,7 +6,9 @@ use crate::text::{PathError, SegmentSpan};
 
 /// Zero-allocation scanner for dot-separated HOCON path expressions.
 ///
-/// Quoted segments keep embedded `.` bytes intact and honor `\` escapes inside double quotes.
+/// Double-quoted segments (`"..."`) keep embedded `.` bytes intact and honor `\` escapes.
+/// Triple-quoted segments (`"""..."""`) keep embedded `.` bytes, backslashes, and 1-2
+/// consecutive quotes intact until a closing run of at least three quotes (`"""`).
 /// Unquoted empty segments (empty input, leading `.`, trailing `.`, or consecutive `..`) and
 /// paths deeper than [`PathExpr::MAX_DEPTH`] are rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +18,57 @@ impl PathExpr {
   /// Hard upper bound on the number of segments a scanned path expression may contain.
   pub const MAX_DEPTH: usize = 64;
 
+  const MODE_UNQUOTED: u8 = 0;
+  const MODE_DOUBLE: u8 = 1;
+  const MODE_DOUBLE_ESCAPE: u8 = 2;
+  const MODE_OPEN_ONE: u8 = 3;
+  const MODE_OPEN_TWO: u8 = 4;
+  const MODE_TRIPLE_ZERO: u8 = 5;
+  const MODE_TRIPLE_ONE: u8 = 6;
+  const MODE_TRIPLE_TWO: u8 = 7;
+  const MODE_TRIPLE_CLOSING: u8 = 8;
+
+  fn is_closed_mode(mode: u8) -> bool {
+    mode == Self::MODE_UNQUOTED || mode == Self::MODE_OPEN_TWO || mode == Self::MODE_TRIPLE_CLOSING
+  }
+
+  fn step_quote(mode: u8) -> u8 {
+    match mode {
+      | Self::MODE_UNQUOTED => Self::MODE_OPEN_ONE,
+      | Self::MODE_DOUBLE => Self::MODE_UNQUOTED,
+      | Self::MODE_DOUBLE_ESCAPE => Self::MODE_DOUBLE,
+      | Self::MODE_OPEN_ONE => Self::MODE_OPEN_TWO,
+      | Self::MODE_OPEN_TWO => Self::MODE_TRIPLE_ZERO,
+      | Self::MODE_TRIPLE_ZERO => Self::MODE_TRIPLE_ONE,
+      | Self::MODE_TRIPLE_ONE => Self::MODE_TRIPLE_TWO,
+      | Self::MODE_TRIPLE_TWO | Self::MODE_TRIPLE_CLOSING => Self::MODE_TRIPLE_CLOSING,
+      | _ => Self::MODE_UNQUOTED,
+    }
+  }
+
+  fn step_non_quote(mode: u8, b: u8) -> u8 {
+    match mode {
+      | Self::MODE_DOUBLE | Self::MODE_OPEN_ONE => {
+        if b == b'\\' {
+          Self::MODE_DOUBLE_ESCAPE
+        } else {
+          Self::MODE_DOUBLE
+        }
+      },
+      | Self::MODE_DOUBLE_ESCAPE => Self::MODE_DOUBLE,
+      | Self::MODE_TRIPLE_ZERO | Self::MODE_TRIPLE_ONE | Self::MODE_TRIPLE_TWO => Self::MODE_TRIPLE_ZERO,
+      | _ => Self::MODE_UNQUOTED,
+    }
+  }
+
+  fn step_mode(mode: u8, b: u8) -> u8 {
+    if b == b'"' {
+      Self::step_quote(mode)
+    } else {
+      Self::step_non_quote(mode, b)
+    }
+  }
+
   /// Scans a single path segment starting at `start` up to the next unquoted `.` or end-of-input.
   pub fn next_segment(input: &[u8], start: usize) -> Result<SegmentSpan, PathError> {
     if start >= input.len() {
@@ -23,34 +76,18 @@ impl PathExpr {
     }
 
     let mut i = start;
-    let mut mode: u8 = 0;
+    let mut mode = Self::MODE_UNQUOTED;
 
     while i < input.len() {
       let b = input[i];
-      if mode == 2 {
-        mode = 1;
-        i += 1;
-      } else if mode == 1 {
-        mode = if b == b'\\' {
-          2
-        } else if b == b'"' {
-          0
-        } else {
-          1
-        };
-        i += 1;
-      } else if b == b'"' {
-        mode = 1;
-        i += 1;
-      } else if b == b'.' {
+      if b == b'.' && Self::is_closed_mode(mode) {
         break;
-      } else {
-        mode = 0;
-        i += 1;
       }
+      mode = Self::step_mode(mode, b);
+      i += 1;
     }
 
-    if mode != 0 {
+    if !Self::is_closed_mode(mode) {
       return Err(PathError::UnclosedQuote);
     }
     if i == start {

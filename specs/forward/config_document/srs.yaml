@@ -17,9 +17,9 @@ requirements:
   - id: SRS-CDOC-007
     parent: SRS-CDOC-000
     title: Path expressions and segment scanning
-    description: A path expression scanner splits dot-separated segments into ordered, disjoint byte spans inside the input, preserves dots inside double-quoted segments, and rejects empty segments, unclosed quotes, and paths deeper than the bound.
+    description: A path expression scanner splits dot-separated segments into ordered, disjoint byte spans inside the input, preserves dots inside double-quoted and triple-quoted segments, and rejects empty segments, unclosed quotes, and paths deeper than the bound.
     status: forward-draft
-    sources: [HOCON.md#path-expressions@v1.4.9]
+    sources: [HOCON.md#path-expressions@v1.4.9, HOCON.md#multi-line-strings@v1.4.9]
   - id: SRS-CDOC-008
     parent: SRS-CDOC-000
     title: Resource bounds

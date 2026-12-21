@@ -22,10 +22,10 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Then the returned spans are ordered, disjoint, inside the input, and bounded by dots plus one and MAX_DEPTH
 
   @SCN-CDOC-004 @EARS-CDOC-004 @status:forward-draft
-  Scenario: Preserve dots inside double-quoted path segments
-    Given a path expression with dots and escaped quotes inside double quotes
+  Scenario: Preserve dots inside double-quoted and triple-quoted path segments
+    Given a path expression with dots and escapes inside double quotes or literal quotes, backslashes, and dots inside triple quotes
     When PathExpr scans the input
-    Then dots inside quotes do not split the segment
+    Then dots inside double-quoted and triple-quoted segments do not split the segment
 
   @SCN-CDOC-005 @EARS-CDOC-005 @status:forward-draft
   Scenario: Reject empty segments, unclosed quotes, and excessive path depth

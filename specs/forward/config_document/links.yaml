@@ -23,9 +23,9 @@ scenarios:
     upstream_sources: [HOCON.md#path-expressions@v1.4.9]
   SCN-CDOC-004:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_preserves_quoted_dots_and_escapes]
-    lean_theorems: [fraktor_config_domain.scan_quoted_dot_not_separator]
-    upstream_sources: [HOCON.md#path-expressions@v1.4.9]
+    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_preserves_quoted_dots_and_escapes, crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_preserves_triple_quoted_segments_and_quotes]
+    lean_theorems: [fraktor_config_domain.scan_quoted_dot_not_separator, fraktor_config_domain.scan_triple_quoted_dot_not_separator, fraktor_config_domain.scan_triple_quoted_backslash_literal, fraktor_config_domain.scan_triple_quoted_closing_run]
+    upstream_sources: [HOCON.md#path-expressions@v1.4.9, HOCON.md#multi-line-strings@v1.4.9]
   SCN-CDOC-005:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
     rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_rejects_empty_segments_and_unclosed_quotes, crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_enforces_depth_bounds]
