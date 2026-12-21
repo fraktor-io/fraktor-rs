@@ -168,7 +168,7 @@ where
 }
 
 fn guardian_ref(system: &ActorSystem, name: &str) -> ActorRef {
-  let path = ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("root path parses").with_child(name);
+  let path = ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("root path parses").with_child(name);
   system.resolve_actor_ref(&path)
 }
 

@@ -85,7 +85,7 @@ fn new_system(setup: ActorSystemSetup) -> ActorSystem {
 }
 
 fn path(elements: &[&str]) -> ActorPath {
-  let mut p = ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("root path parses");
+  let mut p = ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("root path parses");
   for element in elements {
     p = p.with_child(element);
   }

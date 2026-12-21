@@ -64,13 +64,13 @@ fn info_probe(spec: &mut FraktorSpec) -> TestProbe {
 fn default_listener_resolves_at_its_system_path() {
   let spec = FraktorSpec::new("DefaultListenerPath");
   let system = spec.system();
-  let uri = "pekko://DefaultListenerPath/system/deadLetterListener";
+  let uri = "fraktor://DefaultListenerPath/system/deadLetterListener";
   let path = ActorPath::from_string(uri).unwrap();
   let listener = system.resolve_actor_ref(&path);
   assert_eq!(listener, system.resolve_actor_ref(&path), "the default listener is registered at {uri}");
   assert_eq!(listener.path().to_string(), uri);
 
-  let legacy = ActorPath::from_string("pekko://DefaultListenerPath/system/DeadLetterListener").unwrap();
+  let legacy = ActorPath::from_string("fraktor://DefaultListenerPath/system/DeadLetterListener").unwrap();
   assert_ne!(system.resolve_actor_ref(&legacy), system.resolve_actor_ref(&legacy), "{legacy} must be unregistered");
 }
 
@@ -170,7 +170,7 @@ fn dead_letter_info_formats_function_ref_with_uid_and_undefined_uid_without_hash
   assert_eq!(recipient_token, format!("Actor[{}]", dead_letters.path()));
 
   // Unresolved resolve_actor_ref as recipient (uid == 0): formatted as Actor[path] without #uid.
-  let missing_path = ActorPath::from_string("pekko://DeadLetterUidFormats/user/missing").unwrap();
+  let missing_path = ActorPath::from_string("fraktor://DeadLetterUidFormats/user/missing").unwrap();
   let missing = spec.system().resolve_actor_ref(&missing_path);
   missing.tell(4_i32, dead_letters);
   let info: Info = probe.expect_msg_type();
@@ -320,7 +320,7 @@ fn termination_with_pending_mail_emits_no_dead_letter_logs() {
 fn replacement_listener_resolves_at_the_same_system_path() {
   let mut spec = FraktorSpec::new("ReplacementListenerPath");
   let system = spec.system_mut();
-  let uri = "pekko://ReplacementListenerPath/system/deadLetterListener";
+  let uri = "fraktor://ReplacementListenerPath/system/deadLetterListener";
   let path = ActorPath::from_string(uri).unwrap();
   let original = system.resolve_actor_ref(&path);
   let replacement = system.start_dead_letter_listener(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None));
@@ -329,7 +329,7 @@ fn replacement_listener_resolves_at_the_same_system_path() {
   assert_eq!(system.resolve_actor_ref(&path), replacement);
   assert_eq!(system.resolve_actor_ref(&path), replacement);
 
-  let legacy = ActorPath::from_string("pekko://ReplacementListenerPath/system/DeadLetterListener").unwrap();
+  let legacy = ActorPath::from_string("fraktor://ReplacementListenerPath/system/DeadLetterListener").unwrap();
   assert_ne!(system.resolve_actor_ref(&legacy), system.resolve_actor_ref(&legacy), "{legacy} must be unregistered");
 }
 
@@ -1705,7 +1705,7 @@ fn init_unsubscriber_after_start_unsubscriber_publishes_not_using_debug() {
   assert_eq!(source, "EventStream");
   assert_eq!(*class, 0);
   let prefix = format!(
-    "not using unsubscriber {}, because already initialized with pekko://{SYSTEM_NAME}/system/eventStreamUnsubscriber-",
+    "not using unsubscriber {}, because already initialized with fraktor://{SYSTEM_NAME}/system/eventStreamUnsubscriber-",
     u2.path(),
   );
   let suffix = message

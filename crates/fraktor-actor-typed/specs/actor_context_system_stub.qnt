@@ -10,7 +10,7 @@
 //   (`system = new ActorSystemStub("StubbedActorContext")`)
 //
 // Invariants:
-// - The stub system's address always has protocol `"pekko"`, system name equal
+// - The stub system's address defaults to protocol `"fraktor"` (#2109), system name equal
 //   to `systemName` (`"StubbedActorContext"` by default), and local scope.
 // - The guardian path is `"/user"`.
 // - `terminate()` and `close()` transition `terminated` monotonically from
@@ -18,13 +18,13 @@
 // - Reading `context.system().address()` from the parent actor, from a spawned
 //   child during setup (`ErasedContextView` / `StartingChild`), after the actor
 //   stops (`Behaviors::stopped()`), or after system termination always observes
-//   the same `pekko://<systemName>` address.
+//   the same `fraktor://<systemName>` address.
 //
 // Scope & check size: one stubbed actor context and optional spawned child,
 // bounded by `max_steps` in `quint-verify/actor_context_system_stub.json`.
 module actor_context_system_stub {
   pure val DefaultSystemName = "StubbedActorContext"
-  pure val PekkoProtocol = "pekko"
+  pure val DefaultProtocol = "fraktor"
   pure val UserGuardianPath = "/user"
 
   var systemName: str
@@ -41,14 +41,14 @@ module actor_context_system_stub {
 
   action init = all {
     systemName' = DefaultSystemName,
-    addressProtocol' = PekkoProtocol,
+    addressProtocol' = DefaultProtocol,
     addressSystem' = DefaultSystemName,
     addressLocal' = true,
     guardianPath' = UserGuardianPath,
     terminated' = false,
     actorAlive' = true,
     childSpawned' = false,
-    lastObservedProtocol' = PekkoProtocol,
+    lastObservedProtocol' = DefaultProtocol,
     lastObservedSystem' = DefaultSystemName,
     lastObservedTerminated' = false,
   }
@@ -141,11 +141,11 @@ module actor_context_system_stub {
   }
 
   val invariant = all {
-    addressProtocol == "pekko",
+    addressProtocol == "fraktor",
     addressSystem == systemName,
     addressLocal,
     guardianPath == UserGuardianPath,
-    lastObservedProtocol == "pekko",
+    lastObservedProtocol == "fraktor",
     lastObservedSystem == systemName,
     lastObservedTerminated implies terminated,
   }
@@ -159,7 +159,7 @@ module actor_context_system_stub {
       .expect(
         not(actorAlive)
           and childSpawned
-          and lastObservedProtocol == PekkoProtocol
+          and lastObservedProtocol == DefaultProtocol
           and lastObservedSystem == DefaultSystemName
           and not(lastObservedTerminated)
       )
@@ -174,7 +174,7 @@ module actor_context_system_stub {
       .expect(
         terminated
           and lastObservedTerminated
-          and lastObservedProtocol == PekkoProtocol
+          and lastObservedProtocol == DefaultProtocol
           and lastObservedSystem == DefaultSystemName
       )
 }

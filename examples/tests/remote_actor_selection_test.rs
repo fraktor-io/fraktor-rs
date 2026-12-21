@@ -401,8 +401,8 @@ fn selection_envelope_resolves_and_delivers_between_two_artery_tcp_nodes() {
   let (rec_c, rec_s) = (RecordingFlightRecorder::new(), RecordingFlightRecorder::new());
   let listener_c = StdRemoteBundle::bind(&cfg, &rec_c).expect("bind client");
   let listener_s = StdRemoteBundle::bind(&cfg, &rec_s).expect("bind server");
-  let uri_c = format!("pekko://client@{}:{}", listener_c.canonical_host(), listener_c.canonical_port());
-  let uri_s = format!("pekko://server@{}:{}", listener_s.canonical_host(), listener_s.canonical_port());
+  let uri_c = format!("fraktor://client@{}:{}", listener_c.canonical_host(), listener_c.canonical_port());
+  let uri_s = format!("fraktor://server@{}:{}", listener_s.canonical_host(), listener_s.canonical_port());
 
   let (out_c, in_c, out_s, in_s) = connect_pair(&listener_c, &listener_s, &cfg);
   let mut client = SelectionPeer::new(&uri_c, 101, &uri_s, (out_c, in_c), timeout);

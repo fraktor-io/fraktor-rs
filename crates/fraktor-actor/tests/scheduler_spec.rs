@@ -644,7 +644,7 @@ fn terminate_logs_a_failing_task_run_on_close_to_the_system_log_and_runs_the_res
   system.terminate_and_run();
 
   assert_eq!(ran.load(Ordering::Acquire), 3);
-  let root = ActorPath::from_string("pekko://SchedulerSpec").expect("the root path parses").to_string();
+  let root = ActorPath::from_string("fraktor://SchedulerSpec").expect("the root path parses").to_string();
   let errors = sink.0.lock().unwrap();
   let logged: Vec<_> =
     errors.iter().map(|error| (error.source.as_str(), error.message.as_str(), error.cause.as_deref())).collect();

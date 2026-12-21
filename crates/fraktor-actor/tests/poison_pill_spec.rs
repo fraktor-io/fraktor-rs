@@ -235,7 +235,7 @@ fn string_literal_poison_pill_to_stopped_actor_dead_letters_and_unresolved_selec
 }
 
 fn guardian_path(system_name: &str, segments: &[&str]) -> ActorPath {
-  let mut path = ActorPath::from_string(&format!("pekko://{system_name}")).expect("the root path parses");
+  let mut path = ActorPath::from_string(&format!("fraktor://{system_name}")).expect("the root path parses");
   for segment in segments {
     path = path.with_child(segment);
   }

@@ -88,7 +88,10 @@ impl<S: AsyncSerializerWithStringManifest> AsyncDelegatingSerializer<S> {
   /// `Logging(system, classOf[AsyncSerializerWithStringManifest])`. The
   /// serializer keeps no reference that keeps the system alive.
   pub fn new(system: &ActorSystem, serializer: S) -> Self {
-    let source = format!("{LOG_SOURCE}(pekko://{})", system.name());
+    let guardian = system.guardian();
+    let path = guardian.path();
+    let protocol = path.root().address().protocol();
+    let source = format!("{LOG_SOURCE}({protocol}://{})", system.name());
     Self { serializer, log: LogPublisher::new(&system.event_stream(), &source, LOG_CLASS) }
   }
 

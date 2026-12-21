@@ -1,6 +1,6 @@
 [tutorial-1] actor hierarchy and start/stop lifecycle
-  First: pekko://iot-hierarchy/user/first-actor
-  Second: pekko://iot-hierarchy/user/first-actor/second-actor
+  First: fraktor://iot-hierarchy/user/first-actor
+  Second: fraktor://iot-hierarchy/user/first-actor/second-actor
   first started
   second started
   second stopped

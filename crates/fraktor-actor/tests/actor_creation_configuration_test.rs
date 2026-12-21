@@ -443,7 +443,7 @@ fn cross_table_alias_to_balancing_dispatcher_is_rejected_for_router_head() {
   };
   assert_eq!(
     error.to_string(),
-    "Configuration for pekko://CrossTableBalancingRouter/user/router is invalid - you can not use a 'BalancingDispatcher' as a Router's dispatcher, you can however use it for the routees."
+    "Configuration for fraktor://CrossTableBalancingRouter/user/router is invalid - you can not use a 'BalancingDispatcher' as a Router's dispatcher, you can however use it for the routees."
   );
 }
 
@@ -454,7 +454,7 @@ fn unknown_mailbox_wraps_inner_cause_in_configuration_exception_and_creation_err
     .actor_of_named(Props::empty().with_mailbox(UNKNOWN_MAILBOX), "candidate")
     .expect_err("unknown mailbox must fail");
 
-  let expected_outer = "configuration problem while creating [pekko://ConfigurationErrorChain/user/candidate] with dispatcher [pekko.actor.default-dispatcher] and mailbox [missing-mailbox]";
+  let expected_outer = "configuration problem while creating [fraktor://ConfigurationErrorChain/user/candidate] with dispatcher [pekko.actor.default-dispatcher] and mailbox [missing-mailbox]";
   let expected_inner = "Mailbox Type [missing-mailbox] not configured";
 
   assert_eq!(creation_error.to_string(), expected_outer);
@@ -502,7 +502,7 @@ fn broken_dispatcher_alias_wraps_inner_cause_in_configuration_exception_and_crea
       .actor_of_named(Props::empty().with_dispatcher(alias), "candidate")
       .expect_err("broken dispatcher alias must fail");
     let expected_outer = format!(
-      "configuration problem while creating [pekko://ConfigurationErrorChain/user/candidate] with dispatcher [{alias}] and mailbox [pekko.actor.default-mailbox]"
+      "configuration problem while creating [fraktor://ConfigurationErrorChain/user/candidate] with dispatcher [{alias}] and mailbox [pekko.actor.default-mailbox]"
     );
 
     assert_eq!(creation_error.to_string(), expected_outer);
@@ -534,7 +534,7 @@ fn undefined_dispatcher_has_no_source_and_preserves_debug_format() {
     .expect_err("undefined dispatcher must fail");
 
   let expected =
-    "Dispatcher [missing-dispatcher] not configured for path pekko://ConfigurationErrorChain/user/candidate";
+    "Dispatcher [missing-dispatcher] not configured for path fraktor://ConfigurationErrorChain/user/candidate";
   assert_eq!(creation_error.to_string(), expected);
   assert!(creation_error.source().is_none(), "hasDispatcher failure must not have a source");
 
@@ -1395,7 +1395,7 @@ fn child_whose_mailbox_throws_is_refused_with_the_thrown_value_as_cause() {
 
   assert_thrown_queue(
     refused,
-    "configuration problem while creating [pekko://ThrowingChildMailbox/user/middle/child] with dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox]",
+    "configuration problem while creating [fraktor://ThrowingChildMailbox/user/middle/child] with dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox]",
   );
   assert!(slot.is_none(), "a refused child stayed registered");
   assert!(retry.is_ok(), "the name stays free after the refusal: {retry:?}");
@@ -1415,7 +1415,7 @@ fn child_router_whose_mailbox_throws_is_refused_with_the_thrown_value_as_cause()
 
   assert_thrown_queue(
     refused,
-    "configuration problem while creating [pekko://ThrowingRouterMailbox/user/middle/router] with router dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox] and routee dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox]",
+    "configuration problem while creating [fraktor://ThrowingRouterMailbox/user/middle/router] with router dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox] and routee dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox]",
   );
   assert_eq!(starts.load(Ordering::SeqCst), 0);
 }
@@ -1649,7 +1649,7 @@ fn weak_handle_child_whose_mailbox_throws_is_refused_with_the_thrown_value_as_ca
 
   assert_thrown_queue(
     refused,
-    "configuration problem while creating [pekko://ThrowingWeakChildMailbox/user/middle/child] with dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox]",
+    "configuration problem while creating [fraktor://ThrowingWeakChildMailbox/user/middle/child] with dispatcher [pekko.actor.default-dispatcher] and mailbox [error-mailbox]",
   );
   assert_eq!(starts.load(Ordering::SeqCst), 0);
 }
@@ -1677,9 +1677,9 @@ fn weak_handle_child_of_a_router_head_whose_mailbox_throws_is_refused_with_the_t
     | other => panic!("expected ConfigurationException for a throwing mailbox, got {other:?}"),
   };
   assert!(
-    error
-      .to_string()
-      .starts_with("configuration problem while creating [pekko://ThrowingWeakChildOfRouterHeadMailbox/user/router/$"),
+    error.to_string().starts_with(
+      "configuration problem while creating [fraktor://ThrowingWeakChildOfRouterHeadMailbox/user/router/$"
+    ),
     "unexpected message: {error}"
   );
   assert_eq!(error.with_cause_ref::<DeliberateFailure, _>(|cause| *cause == FAILURE), Ok(Some(true)));
@@ -1754,7 +1754,7 @@ fn top_level_pool_whose_routee_mailbox_throws_fails_the_user_guardian() {
     .expect("the cause is the pool's refusal");
   assert!(
     refusal.starts_with(
-      "configuration problem while creating [pekko://ThrowingRouteeMailbox/user/pool] with router dispatcher ["
+      "configuration problem while creating [fraktor://ThrowingRouteeMailbox/user/pool] with router dispatcher ["
     ),
     "{refusal}"
   );
@@ -1777,7 +1777,7 @@ fn child_pool_whose_routee_mailbox_throws_is_refused_to_its_parent() {
     (refused, slot, retry)
   });
 
-  assert_refused_routee_queue(refused, "pekko://ThrowingChildRouteeMailbox/user/middle/pool");
+  assert_refused_routee_queue(refused, "fraktor://ThrowingChildRouteeMailbox/user/middle/pool");
   assert!(slot.is_none(), "the refused pool left a child registered");
   assert!(retry.is_ok(), "the refused pool left its name taken");
 }

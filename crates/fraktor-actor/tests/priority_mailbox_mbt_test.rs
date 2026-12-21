@@ -273,7 +273,7 @@ impl Envelopes {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let system = ActorSystem::new("PriorityMailboxMbt", boundary.clone());
-    let path = ActorPath::from_string("pekko://PriorityMailboxMbt/user/missing").expect("a local path");
+    let path = ActorPath::from_string("fraktor://PriorityMailboxMbt/user/missing").expect("a local path");
     let recipient = system.resolve_actor_ref(&path);
     Self { system, boundary, recipient }
   }

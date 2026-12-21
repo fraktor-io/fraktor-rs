@@ -356,7 +356,7 @@ fn behavior_test_kit_must_allow_assertions_using_partial_functions_match_on_no_e
 #[test]
 fn behavior_test_kit_must_return_default_address() {
   let testkit = BehaviorTestKit::new(parent_init());
-  let expected = Address::new("pekko", "StubbedActorContext");
+  let expected = Address::new("fraktor", "StubbedActorContext");
   assert_eq!(testkit.context().system().address(), &expected);
   let context: &dyn ActorContext<Command> = testkit.context();
   assert_eq!(context.system().address(), &expected);

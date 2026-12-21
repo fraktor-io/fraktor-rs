@@ -518,12 +518,12 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let bound_client = NodeEndpoint::bind("client-node", &config)?;
   let bound_server = NodeEndpoint::bind("server-node", &config)?;
   let client_uri = format!(
-    "pekko://client-node@{}:{}",
+    "fraktor://client-node@{}:{}",
     bound_client.listener.canonical_host(),
     bound_client.listener.canonical_port()
   );
   let server_uri = format!(
-    "pekko://server-node@{}:{}",
+    "fraktor://server-node@{}:{}",
     bound_server.listener.canonical_host(),
     bound_server.listener.canonical_port()
   );

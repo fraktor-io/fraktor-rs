@@ -4,7 +4,7 @@
 // ActorRefProvider.scala:426 (ignoreRef), ActorSystemAdapter.scala:93-94
 // (cachedIgnoreRef / ignoreRef), and ActorRefIgnoreSpec.scala:31-156.
 //
-// IgnoreActorRef is a singleton MinimalActorRef at pekko://local/ignore (uid 0)
+// IgnoreActorRef is a singleton MinimalActorRef at fraktor://local/ignore (uid 0)
 // that silently drops all incoming messages without forwarding to dead letters,
 // ignores Watch and Unwatch system messages without emitting Terminated or
 // failing the watcher, causes asks that route replies to it to time out, and

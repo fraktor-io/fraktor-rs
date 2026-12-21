@@ -193,7 +193,7 @@ fn kit(setup: ActorSystemSetup) -> TestKit {
 }
 
 fn user_path() -> ActorPath {
-  ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("the root path parses").with_child("user")
+  ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("the root path parses").with_child("user")
 }
 
 /// The original's anonymous actor that throws `Exception("hello")` on
@@ -314,10 +314,10 @@ fn logs_dead_letters() {
 
   let probe_ref = probe.ref_handle();
   let info = EventFilter::info()
-    .pattern(r"from Actor\[pekko://LogDeadLetters/system/testProbe.*not delivered")
+    .pattern(r"from Actor\[fraktor://LogDeadLetters/system/testProbe.*not delivered")
     .with_occurrences(1);
   let warning = EventFilter::warning()
-    .pattern(r"received dead letter from Actor\[pekko://LogDeadLetters/system/testProbe")
+    .pattern(r"received dead letter from Actor\[fraktor://LogDeadLetters/system/testProbe")
     .with_occurrences(1);
   spec.intercept(&info, |spec| {
     spec.intercept(&warning, |_| {
@@ -468,7 +468,7 @@ fn runs_or_rejects_termination_callback_when_shutting_down() {
 fn returns_is_terminated_status_correctly() {
   let system = ActorSystem::new("IsTerminatedStatus", Arc::new(ChannelBoundary::new()));
   adaptor::attach_wait_driver(&system);
-  let root = ActorPath::from_string("pekko://IsTerminatedStatus").expect("the root path parses");
+  let root = ActorPath::from_string("fraktor://IsTerminatedStatus").expect("the root path parses");
   let wt = system.when_terminated();
   assert!(!wt.is_completed(), "the end must not be complete while the system runs");
 

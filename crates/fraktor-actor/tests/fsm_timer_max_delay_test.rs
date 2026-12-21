@@ -124,8 +124,9 @@ impl World {
   fn spawn(&mut self) -> ActorRef {
     let log = self.log.clone();
     let props = Props::new(move || limit_machine(log.clone()));
-    let path =
-      ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+    let path = ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}"))
+      .expect("the root path parses")
+      .with_child("user");
     let parent = self.system.resolve_actor_ref(&path);
     let actor = self
       .system

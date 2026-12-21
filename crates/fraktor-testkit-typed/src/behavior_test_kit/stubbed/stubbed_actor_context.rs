@@ -176,7 +176,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
   }
 
   fn system_root() -> RootActorPath {
-    RootActorPath::new(Address::new("pekko", "StubbedActorContext"))
+    RootActorPath::new(Address::new("fraktor", "StubbedActorContext"))
   }
 
   /// Sets the behavior [`ActorContext::current_behavior`] answers with.

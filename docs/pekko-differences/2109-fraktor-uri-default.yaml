@@ -1,0 +1,7 @@
+category: 意図した違い（オーナー承認済みの既定 URI スキーム `fraktor://`、直さない）
+topic: ActorSystem・ActorRef・Artery の既定 URI スキーム（`fraktor://`）と `pekko://` 上書き API
+pekko_source: '`ActorRefProvider.scala`（`LocalActorRefProvider` の `Address("pekko", ...)`）、`ActorRef.scala:501-526`（`IgnoreActorRef`: `pekko://local/ignore`）、`Logging.scala`（`StandardOutLogger`: `pekko://all-systems/StandardOutLogger`）、`ArterySettings.scala` / `RemoteSettings.scala`（`protocol-name = "pekko"`、`accept-protocol-names = ["pekko"]`）、`ActorSystemStub.scala`（`Address("pekko", name)`）'
+current_behavior: 'オーナー承認済みの意図的な製品差異（#2109）として、既定のアクターシステム URI スキームを `fraktor://`（`ActorProtocol::Fraktor`）としている。ローカル `ActorSystem` のルートアドレス、`ActorRef::ignore()`（`fraktor://local/ignore`）、`StandardOutLogger`（`fraktor://all-systems/StandardOutLogger`）、`ActorSystemStub`、`StubbedActorContext`、および `ArterySettings` の既定 `protocol` / `accept_protocol_names` はいずれも `fraktor` を既定値とする。Apache Pekko v2.0.0 互換や相互運用が必要な場合は、型安全な上書き API として `BootstrapSetup::new().with_protocol(ActorProtocol::Pekko)`（`ActorSystemSetup` 経由）、`ActorSystemStub::with_protocol(name, ActorProtocol::Pekko)`、および `ArterySettings::default().with_protocol(ActorProtocol::Pekko)` / `with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko])` で明示的に `pekko://` を選択できる。'
+issue: '#2109'
+resolution_plan: 直さない（オーナー承認済みの意図した違い。`ActorProtocol::Pekko` による上書き API で互換運用を提供する）
+status: '—'

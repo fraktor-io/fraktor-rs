@@ -80,7 +80,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 
 const SYSTEM_NAME: &str = "Stop";
 
-const ROOT_FAILED: &str = "guardian Actor[pekko://Stop/] failed, shutting down!";
+const ROOT_FAILED: &str = "guardian Actor[fraktor://Stop/] failed, shutting down!";
 const GUARDIAN_FAILED: &str = "guardian failed, shutting down system";
 const PROVIDER_SOURCE: &str = "LocalActorRefProvider";
 const KILLED_CAUSE: &str = "ActorKilledException";
@@ -98,7 +98,7 @@ fn error(cause: &str, source: &str, message: &str) -> ErrorEvent {
 fn guardian_failed(guardian: &str) -> [ErrorEvent; 2] {
   [
     error(KILLED_CAUSE, PROVIDER_SOURCE, GUARDIAN_FAILED),
-    error(KILLED_CAUSE, &format!("pekko://{SYSTEM_NAME}/{guardian}"), "Kill"),
+    error(KILLED_CAUSE, &format!("fraktor://{SYSTEM_NAME}/{guardian}"), "Kill"),
   ]
 }
 
@@ -210,7 +210,7 @@ impl World {
   }
 
   fn path(elements: &[&str]) -> ActorPath {
-    let mut path = ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("the root path parses");
+    let mut path = ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("the root path parses");
     for element in elements {
       path = path.with_child(element);
     }

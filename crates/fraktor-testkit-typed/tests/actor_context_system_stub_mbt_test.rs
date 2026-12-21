@@ -101,7 +101,7 @@ struct ReplayHarness {
 impl ReplayHarness {
   fn new() -> Self {
     let last_observed = Arc::new(Mutex::new(Observation {
-      protocol: String::from("pekko"),
+      protocol: String::from("fraktor"),
       system: String::from("StubbedActorContext"),
       terminated: false,
     }));
@@ -232,7 +232,7 @@ fn actor_context_system_stub_rejects_wrong_protocol() {
   let mismatch = replay_fixture(traces).expect_err("mutant wrong_protocol must be rejected by real implementation");
   assert_eq!(mismatch.action, "init");
   assert_eq!(mismatch.expected.address_protocol, "akka");
-  assert_eq!(mismatch.actual.address_protocol, "pekko");
+  assert_eq!(mismatch.actual.address_protocol, "fraktor");
 }
 
 #[test]
@@ -264,6 +264,6 @@ fn spawned_child_shares_parent_actor_system_stub_termination_state() {
   assert!(snapshot.terminated);
   assert!(snapshot.child_spawned);
   assert!(snapshot.last_observed_terminated);
-  assert_eq!(snapshot.last_observed_protocol, "pekko");
+  assert_eq!(snapshot.last_observed_protocol, "fraktor");
   assert_eq!(snapshot.last_observed_system, "StubbedActorContext");
 }

@@ -99,7 +99,7 @@ where
 
 fn guardian(spec: &FraktorSpec) -> ActorRef {
   let path =
-    ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+    ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
   spec.system().resolve_actor_ref(&path)
 }
 
@@ -1566,7 +1566,7 @@ fn fsm_under_user_guardian_uses_guardian_supervisor_strategy() {
     Arc::new(UnwindCatcher),
   );
   let guardian_path =
-    ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("root path parses").with_child("user");
+    ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("root path parses").with_child("user");
   let user_guardian = system.resolve_actor_ref(&guardian_path);
   let fsm = TestFsmRef::with_supervisor(&mut system, panicking_fsm, &user_guardian);
   let dead_letters = system.dead_letters();

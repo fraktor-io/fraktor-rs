@@ -19,10 +19,11 @@
 use core::fmt;
 
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::actor::setup::Setup;
+use crate::kernel::actor::setup::{ActorProtocol, Setup};
 use crate::kernel::sync::Arc;
 
-/// Where a system runs the mailboxes of its default dispatcher.
+/// Where a system runs the mailboxes of its default dispatcher and which URI
+/// protocol scheme its addresses carry.
 ///
 /// Mirrors the `defaultExecutionContext` of Pekko's `BootstrapSetup`
 /// (`ActorSystem.scala:154-163`): when it is given, the default dispatcher
@@ -37,13 +38,19 @@ use crate::kernel::sync::Arc;
 /// leads to, unless `Dispatchers` registers an executor of its own for that
 /// dispatcher: it keeps that executor, as a Pekko dispatcher configured with
 /// an executor other than the `default-executor` does.
+///
+/// An explicit [`ActorProtocol`] may also be attached with
+/// [`with_protocol`](Self::with_protocol) to override the default `fraktor://`
+/// scheme (for example to [`ActorProtocol::Pekko`] for Apache Pekko v2.0.0
+/// compatibility).
 #[derive(Clone, Default)]
 pub struct BootstrapSetup {
   default_execution_context: Option<Arc<dyn TaskExecutor>>,
+  protocol: Option<ActorProtocol>,
 }
 
 impl BootstrapSetup {
-  /// A setup that gives no execution context.
+  /// A setup that gives no execution context and uses the default protocol.
   #[must_use]
   pub fn new() -> Self {
     Self::default()
@@ -56,9 +63,22 @@ impl BootstrapSetup {
     self
   }
 
+  /// Overrides the actor system's URI protocol scheme (`fraktor://` by default).
+  #[must_use]
+  pub const fn with_protocol(mut self, protocol: ActorProtocol) -> Self {
+    self.protocol = Some(protocol);
+    self
+  }
+
   /// Returns the execution context of the default dispatcher, if given.
   pub fn default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>> {
     self.default_execution_context.as_ref()
+  }
+
+  /// Returns the overridden URI protocol scheme, if given.
+  #[must_use]
+  pub const fn protocol(&self) -> Option<ActorProtocol> {
+    self.protocol
   }
 }
 
@@ -66,6 +86,7 @@ impl fmt::Debug for BootstrapSetup {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.debug_struct("BootstrapSetup")
       .field("default_execution_context", &self.default_execution_context.is_some())
+      .field("protocol", &self.protocol)
       .finish()
   }
 }

@@ -93,7 +93,7 @@ impl World {
     let clock = self.clock.clone();
     let props = Props::new(move || timer_machine(log.clone(), clock.clone()));
     let path =
-      ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("root path parses").with_child("user");
+      ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("root path parses").with_child("user");
     let parent = self.system.resolve_actor_ref(&path);
     let actor = self.system.downgrade().try_spawn_child(&parent, props, None, strategy).expect("child spawns");
     self.system.run_until_idle();

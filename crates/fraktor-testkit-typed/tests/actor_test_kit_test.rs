@@ -160,7 +160,7 @@ fn expecting_the_termination_of_a_running_actor_times_out() {
   assert_eq!(
     message,
     format!(
-      "timeout ({max:?}) during expectTerminated waiting for actor [pekko://ActorTestKitTest/user/running] to stop"
+      "timeout ({max:?}) during expectTerminated waiting for actor [fraktor://ActorTestKitTest/user/running] to stop"
     )
   );
 }
@@ -176,7 +176,7 @@ fn expecting_the_termination_of_one_actor_fails_when_another_stops() {
   let message = panic_message(|| probe.expect_terminated(&second));
   assert_eq!(
     message,
-    "expected [pekko://ActorTestKitTest/user/second] to stop, but saw [pekko://ActorTestKitTest/user/first] stop"
+    "expected [fraktor://ActorTestKitTest/user/second] to stop, but saw [fraktor://ActorTestKitTest/user/first] stop"
   );
 }
 

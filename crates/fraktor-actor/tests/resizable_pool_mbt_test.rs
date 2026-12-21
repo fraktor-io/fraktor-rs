@@ -140,7 +140,7 @@ impl Resizer for SendingResizer {
 
   fn resize(&self, current_routees: &[Routee]) -> i32 {
     if !self.sent.swap(true, Ordering::AcqRel) {
-      let path = ActorPath::from_string("pekko://ResizablePool/user/parent/router").expect("a valid path");
+      let path = ActorPath::from_string("fraktor://ResizablePool/user/parent/router").expect("a valid path");
       let pool = self.system.resolve_actor_ref(&path);
       pool.tell(1_u32, pool.clone());
     }

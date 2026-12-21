@@ -321,8 +321,8 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   writeln!(out, "[bind] node=node-a host={} ephemeral_port=assigned", bound_a.listener.canonical_host())?;
   writeln!(out, "[bind] node=node-b host={} ephemeral_port=assigned", bound_b.listener.canonical_host())?;
 
-  let uri_a = format!("pekko://node-a@{}:{}", bound_a.listener.canonical_host(), bound_a.listener.canonical_port());
-  let uri_b = format!("pekko://node-b@{}:{}", bound_b.listener.canonical_host(), bound_b.listener.canonical_port());
+  let uri_a = format!("fraktor://node-a@{}:{}", bound_a.listener.canonical_host(), bound_a.listener.canonical_port());
+  let uri_b = format!("fraktor://node-b@{}:{}", bound_b.listener.canonical_host(), bound_b.listener.canonical_port());
 
   let (outbound_a, inbound_a, outbound_b, inbound_b) = connect_pair(&bound_a.listener, &bound_b.listener, &config)?;
   let mut node_a = RemoteNode::finish_wiring(bound_a, &uri_a, NODE_A_UID, &uri_b, (outbound_a, inbound_a), timeout)?;

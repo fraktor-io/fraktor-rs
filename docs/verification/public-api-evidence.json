@@ -45,6 +45,17 @@
     ],
     "scope": "Classifier removal permanently blocks later watch notifications. In-order notifications update watches and emit unregister Debug events when logging is enabled."
   },
+  "actor-protocol-override": {
+    "mbt": [
+      "actor-protocol-override"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/actor_protocol_override.qnt#arteryAcceptedNonEmptyAndDistinct",
+      "crates/fraktor-actor/specs/actor_protocol_override.qnt#systemDefaultsToFraktor",
+      "crates/fraktor-actor/specs/actor_protocol_override.qnt#systemHonorsOverride"
+    ],
+    "scope": "Resolve default fraktor:// and explicit pekko:// URI schemes across BootstrapSetup, ActorSystem, and ArterySettings accept-protocol-names."
+  },
   "actor-termination-state": {
     "mbt": [
       "actor-system-lifecycle-status"

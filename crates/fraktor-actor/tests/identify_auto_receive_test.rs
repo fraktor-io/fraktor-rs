@@ -66,7 +66,7 @@ fn spawn_stopped_actor(spec: &mut FraktorSpec, sender: &ActorRef) -> ActorRef {
 }
 
 fn actor_path(system_name: &str, elements: &[&str]) -> ActorPath {
-  let mut path = ActorPath::from_string(&format!("pekko://{system_name}")).expect("the root path parses");
+  let mut path = ActorPath::from_string(&format!("fraktor://{system_name}")).expect("the root path parses");
   for element in elements {
     path = path.with_child(element);
   }

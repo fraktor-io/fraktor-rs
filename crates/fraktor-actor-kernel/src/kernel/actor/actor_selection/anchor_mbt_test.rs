@@ -234,7 +234,7 @@ impl Driver for SelectionAnchorDriver {
       | "selectRelativeChild" => self.world()?.select_from_context_c2(),
       | "selectAbsoluteLocal" => {
         let world = self.world()?;
-        let selection = world.system.actor_selection_from_string("pekko://ActorSelectionSpec/user/c2");
+        let selection = world.system.actor_selection_from_string("fraktor://ActorSelectionSpec/user/c2");
         world.record_selection(&selection);
         Ok(())
       },

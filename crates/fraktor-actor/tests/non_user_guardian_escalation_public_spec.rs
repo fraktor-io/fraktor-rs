@@ -120,7 +120,7 @@ fn exercise(system_branch: bool, relay: bool, initialize: bool) {
       .with_loggers(vec![fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::standard_out_logger()]),
   );
   let mut system = ActorSystem::with_setup("NonUserEscalate", Arc::new(ChannelBoundary::new()), setup);
-  let root = ActorPath::from_string("pekko://NonUserEscalate").unwrap();
+  let root = ActorPath::from_string("fraktor://NonUserEscalate").unwrap();
   let guardian = system.resolve_actor_ref(&if system_branch { root.with_child("system") } else { root });
   let trace = Trace::default();
   system.set_event_sink(Arc::new(UpperFailureTrace(trace.clone())));
@@ -300,7 +300,7 @@ fn exercise_post_restart(system_branch: bool) {
         .with_loggers(vec![fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::standard_out_logger()]),
     );
   let mut system = ActorSystem::with_setup("PostRestartEscalate", Arc::new(ChannelBoundary::new()), setup);
-  let root = ActorPath::from_string("pekko://PostRestartEscalate").unwrap();
+  let root = ActorPath::from_string("fraktor://PostRestartEscalate").unwrap();
   let guardian = system.resolve_actor_ref(&if system_branch { root.with_child("system") } else { root });
   let errors = Arc::new(Mutex::new(Vec::<Error>::new()));
   let captured = errors.clone();

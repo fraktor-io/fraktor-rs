@@ -70,7 +70,7 @@ fn local_actor_ref_provider_must_log_on_dedicated_serialization_logger_when_of_f
   let mut other_kit = ActorTestKit::new("otherSystem");
   let foreign_path = other_kit.system().path().root().with_child("user").with_child("foo");
 
-  LoggingTestKit::debug("Resolve (deserialization) of foreign path [pekko://otherSystem/user/foo]")
+  LoggingTestKit::debug("Resolve (deserialization) of foreign path [fraktor://otherSystem/user/foo]")
     .with_logger_name(DESER_LOGGER)
     .expect(kit.system(), || {
       let resolved = kit.system().classic().resolve_actor_ref(&foreign_path);

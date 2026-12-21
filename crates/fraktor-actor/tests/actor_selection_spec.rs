@@ -604,7 +604,7 @@ fn an_actor_selection_prints_nicely() {
   let mut f = Fixture::new();
   let c21 = f.c21.clone();
   let expected =
-    format!("ActorSelection[Anchor(pekko://{SPEC_SYSTEM_NAME}/user/c2/c21#{}), Path(/../*/hello)]", c21.uid());
+    format!("ActorSelection[Anchor(fraktor://{SPEC_SYSTEM_NAME}/user/c2/c21#{}), Path(/../*/hello)]", c21.uid());
   assert_eq!(ActorSelection::from_path(c21, "../*/hello").to_string(), expected);
   f.spec.terminate();
 }
@@ -616,23 +616,23 @@ fn an_actor_selection_has_a_stringly_serializable_path() {
   let user = f.user_path();
   assert_eq!(
     f.selection(&user.with_child("c2")).to_serialization_format(),
-    format!("pekko://{SPEC_SYSTEM_NAME}/user/c2"),
+    format!("fraktor://{SPEC_SYSTEM_NAME}/user/c2"),
   );
   assert_eq!(
     f.selection(&user.with_child("c2").with_child("c21")).to_serialization_format(),
-    format!("pekko://{SPEC_SYSTEM_NAME}/user/c2/c21"),
+    format!("fraktor://{SPEC_SYSTEM_NAME}/user/c2/c21"),
   );
   assert_eq!(
     ActorSelection::from_path(f.c2.clone(), "/").to_serialization_format(),
-    format!("pekko://{SPEC_SYSTEM_NAME}/user/c2"),
+    format!("fraktor://{SPEC_SYSTEM_NAME}/user/c2"),
   );
   assert_eq!(
     ActorSelection::from_path(f.c2.clone(), "../*/hello").to_serialization_format(),
-    format!("pekko://{SPEC_SYSTEM_NAME}/user/c2/../*/hello"),
+    format!("fraktor://{SPEC_SYSTEM_NAME}/user/c2/../*/hello"),
   );
   assert_eq!(
     ActorSelection::from_path(f.c2.clone(), "/../*/hello").to_serialization_format(),
-    format!("pekko://{SPEC_SYSTEM_NAME}/user/c2/../*/hello"),
+    format!("fraktor://{SPEC_SYSTEM_NAME}/user/c2/../*/hello"),
   );
   f.spec.terminate();
 }

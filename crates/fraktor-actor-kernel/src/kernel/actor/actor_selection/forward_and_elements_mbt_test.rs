@@ -182,7 +182,7 @@ impl World {
 
     let w1 = w1_rx.try_recv().map_err(|_| io::Error::other("w1 child reference was not recorded"))?;
     let root_path =
-      ActorPath::from_string("pekko://SelectionForwardSpec/").ok_or_else(|| io::Error::other("root path invalid"))?;
+      ActorPath::from_string("fraktor://SelectionForwardSpec/").ok_or_else(|| io::Error::other("root path invalid"))?;
     let root = system.resolve_actor_ref(&root_path);
 
     Ok(Self {
@@ -395,8 +395,8 @@ fn rust_rejects_broken_forward_elements_and_serialization() {
           from: "forwardParentWildcard,",
           to: "bugSerializationDropsElements,",
           differs: |model: &SelectionForwardState, rust: &SelectionForwardState| {
-            model.serialized == "pekko://SelectionForwardSpec/user/parent/w1"
-              && rust.serialized == "pekko://SelectionForwardSpec/user/parent/w1/../w*"
+            model.serialized == "fraktor://SelectionForwardSpec/user/parent/w1"
+              && rust.serialized == "fraktor://SelectionForwardSpec/user/parent/w1/../w*"
           },
         },
         "bugSerializationDropsElements",

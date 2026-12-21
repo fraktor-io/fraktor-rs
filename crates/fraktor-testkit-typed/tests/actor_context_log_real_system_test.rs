@@ -147,7 +147,7 @@ fn typed_context_log_supports_all_levels_markers_causes_and_mdc() {
   let mut expected_mdc = BTreeMap::new();
   expected_mdc.insert("pekkoSource".to_owned(), actor_path);
   expected_mdc.insert("sourceActorSystem".to_owned(), "TypedContextLogAllFeatures".to_owned());
-  expected_mdc.insert("pekkoAddress".to_owned(), "pekko://TypedContextLogAllFeatures".to_owned());
+  expected_mdc.insert("pekkoAddress".to_owned(), "fraktor://TypedContextLogAllFeatures".to_owned());
 
   LoggingTestKit::info("mdc-check").with_mdc(expected_mdc).expect(kit.system(), || {
     actor.tell("mdc-check".to_owned());
@@ -405,7 +405,7 @@ fn typed_context_log_populates_mdc_pekko_source_and_string_cause_messages() {
     mdcs.iter().any(|(src, sys, addr)| {
       src.as_deref() == Some(actor_path.as_str())
         && sys.as_deref() == Some("TypedContextLogMdcAndCauseText")
-        && addr.as_deref() == Some("pekko://TypedContextLogMdcAndCauseText")
+        && addr.as_deref() == Some("fraktor://TypedContextLogMdcAndCauseText")
     }),
     "expected pekkoSource/sourceActorSystem/pekkoAddress in event.mdc(), got {mdcs:?}"
   );

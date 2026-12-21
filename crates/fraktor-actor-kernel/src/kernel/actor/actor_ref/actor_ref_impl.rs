@@ -125,14 +125,14 @@ impl ActorRef {
   /// system messages.
   ///
   /// Mirrors Pekko's `IgnoreActorRef` (`ActorRef.scala:501-526`): its path is
-  /// `pekko://local/ignore`, its `uid` is [`UNDEFINED_UID`], `is_terminated()`
+  /// `fraktor://local/ignore`, its `uid` is [`UNDEFINED_UID`], `is_terminated()`
   /// is `false`, `tell` silently discards messages without forwarding to dead
   /// letters, and `send_system_message` (including `Watch` and `Unwatch`) is a
   /// no-op.
   pub fn ignore() -> Self {
     IGNORE_REF
       .call_once(|| {
-        let path = RootActorPath::new(Address::new("pekko", "local")).with_child("ignore");
+        let path = RootActorPath::new(Address::new("fraktor", "local")).with_child("ignore");
         next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>)).minimal()
       })
       .clone()
@@ -893,7 +893,7 @@ pub(crate) fn next_actor_uid() -> i32 {
   }
 }
 
-/// The singleton ignore reference (`pekko://local/ignore`).
+/// The singleton ignore reference (`fraktor://local/ignore`).
 static IGNORE_REF: Once<ActorRef> = Once::new();
 
 /// Creates one handle with a fresh identifier and generation zero.

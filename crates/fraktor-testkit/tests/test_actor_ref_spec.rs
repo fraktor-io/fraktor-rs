@@ -521,7 +521,7 @@ impl Actor for Idle {
 
 fn guardian(spec: &FraktorSpec) -> ActorRef {
   let path =
-    ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+    ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
   spec.system().resolve_actor_ref(&path)
 }
 

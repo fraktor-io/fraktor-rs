@@ -531,7 +531,7 @@ impl Resizer for SendingResizer {
   }
 
   fn resize(&self, current_routees: &[Routee]) -> i32 {
-    let path = ActorPath::from_string("pekko://ResizerSpec/user/parent/router").expect("a valid path");
+    let path = ActorPath::from_string("fraktor://ResizerSpec/user/parent/router").expect("a valid path");
     let pool = self.system.resolve_actor_ref(&path);
     pool.tell(self.latch.clone(), pool.clone());
     2 - i32::try_from(current_routees.len()).expect("a small pool")
@@ -590,7 +590,7 @@ impl Resizer for ThrowingAfterHoldResizer {
   }
 
   fn resize(&self, current_routees: &[Routee]) -> i32 {
-    let path = ActorPath::from_string("pekko://ResizerSpec/user/parent/router").expect("a valid path");
+    let path = ActorPath::from_string("fraktor://ResizerSpec/user/parent/router").expect("a valid path");
     let pool = self.system.resolve_actor_ref(&path);
     pool.tell(self.latch.clone(), pool.clone());
     2 - i32::try_from(current_routees.len()).expect("a small pool")

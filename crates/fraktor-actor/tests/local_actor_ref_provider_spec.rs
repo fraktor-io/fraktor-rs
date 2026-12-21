@@ -100,7 +100,7 @@ fn finds_a_child_actor_with_a_url_encoded_name() {
 
 fn guardian_reports_unhandled(spec: &mut FraktorSpec, elements: &[&str]) {
   let dead_letters = spec.system().dead_letters();
-  let mut path = ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("the root path parses");
+  let mut path = ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("the root path parses");
   for element in elements {
     path = path.with_child(element);
   }

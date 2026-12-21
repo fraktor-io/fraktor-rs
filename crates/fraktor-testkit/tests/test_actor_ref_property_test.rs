@@ -108,7 +108,7 @@ impl SplitMix64 {
 // Helpers
 
 fn user_guardian_path() -> ActorPath {
-  ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user")
+  ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user")
 }
 
 fn resolve(system: &ActorSystem, path: &ActorPath) -> ActorRef {
