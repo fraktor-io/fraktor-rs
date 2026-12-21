@@ -5,11 +5,14 @@
 //! No Pekko upstream equivalent (fraktor extension).
 //!
 //! Teaches:
-//! - Implementing `RemoteSerializerPort` with multiple serializer IDs and manifests (JSON + compact binary)
+//! - Implementing `RemoteSerializerPort` with multiple serializer IDs and manifests (JSON + compact
+//!   binary)
 //! - Carrying custom-serialized envelopes through `ControlConnection` and `InboundConnection`
 //! - Inspecting `InboundEnvelope::header()` (serializer ID, manifest, origin UID, payload bytes)
-//! - Handling serialization failures gracefully (`OutboundConnection::dropped_messages`) without tearing down the stream
-//! - Round-tripping framed Artery envelopes over an ephemeral loopback TCP socket (`127.0.0.1:0`) via `StdRemoteBundle`
+//! - Handling serialization failures gracefully (`OutboundConnection::dropped_messages`) without
+//!   tearing down the stream
+//! - Round-tripping framed Artery envelopes over an ephemeral loopback TCP socket (`127.0.0.1:0`)
+//!   via `StdRemoteBundle`
 //!
 //! Run:
 //! `cargo run -p fraktor-examples --example remote_serializer_and_envelope`
@@ -56,8 +59,8 @@ enum DomainMessage {
 #[derive(Serialize, Deserialize)]
 struct OrderPayload {
   order_id: u64,
-  sku: String,
-  qty: u32,
+  sku:      String,
+  qty:      u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,20 +145,20 @@ impl RemoteTransportPort for SharedTransport {
 
 struct RecordedEnvelope {
   serializer_id: u32,
-  manifest: String,
-  origin_uid: u64,
-  payload_len: usize,
-  message: DomainMessage,
+  manifest:      String,
+  origin_uid:    u64,
+  payload_len:   usize,
+  message:       DomainMessage,
 }
 
 type OutboundLane = ControlConnection<DomainMessage, SharedTransport, DomainSerializerRegistry>;
 
 struct EnvelopeNode {
-  association: ArteryAssociation<DomainMessage, OutboundLane, FakeTimer, FakeClock>,
-  transport: SharedTransport,
-  inbound: InboundConnection<DomainSerializerRegistry>,
-  manifests: InboundCompression<String>,
-  received: Vec<RecordedEnvelope>,
+  association:     ArteryAssociation<DomainMessage, OutboundLane, FakeTimer, FakeClock>,
+  transport:       SharedTransport,
+  inbound:         InboundConnection<DomainSerializerRegistry>,
+  manifests:       InboundCompression<String>,
+  received:        Vec<RecordedEnvelope>,
   dropped_inbound: Vec<EnvelopeError>,
 }
 
@@ -249,7 +252,7 @@ fn dilated(base: Duration) -> Duration {
     .and_then(|raw| raw.parse::<f64>().ok())
     .filter(|value| value.is_finite() && *value >= 1.0)
     .unwrap_or(1.0);
-  Duration::from_secs_f64(base.as_secs_f64() * factor)
+  Duration::try_from_secs_f64(base.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
 
 fn loopback_envelope_round_trip(
@@ -272,9 +275,16 @@ fn loopback_envelope_round_trip(
 
   let header = TcpMagic::DEFAULT.connection_header(StreamId::Ordinary);
   let wire_bytes = [header.as_slice(), frame.as_slice()].concat();
-  let client_cfg = bind_cfg.clone();
+  // Establish the loopback TCP connection before calling accept() so a connect error fails
+  // immediately instead of leaving listener.accept() blocked forever.
+  let mut conn = match StdRemoteBundle::connect(listen_addr, &bind_cfg) {
+    | Ok(conn) => conn,
+    | Err(err) => {
+      listener.close(&recorder);
+      return Err(io::Error::other(format!("connect: {err}")));
+    },
+  };
   let sender = thread::spawn(move || -> Result<(), TcpTransportError> {
-    let mut conn = StdRemoteBundle::connect(listen_addr, &client_cfg)?;
     conn.write(&wire_bytes);
     match conn.shutdown_write() {
       | Ok(()) | Err(TcpTransportError::Closed) => {},
