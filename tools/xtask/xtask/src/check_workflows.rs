@@ -30,6 +30,7 @@ type Check = Result<(), Box<dyn Error>>;
 
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 
+mod app_token;
 mod cargo_make;
 mod check_tools;
 mod ci_success;
@@ -242,29 +243,6 @@ fn actions(ci: &Value, policy: &Policy) -> Check {
   Ok(())
 }
 
-// GraphQL markPullRequestReadyForReview answers FORBIDDEN unless the App token also carries contents: write.
-const APP_TOKENS: &[(&str, &[&str])] =
-  &[("draft-ready.yml", &["contents", "pull-requests"]), ("ci-success.yml", &["statuses"])];
-
-fn app_token(name: &str, doc: &Value) -> Check {
-  let Some((_, scopes)) = APP_TOKENS.iter().find(|(file, _)| *file == name) else { return Ok(()) };
-  let steps = doc["jobs"].as_object().into_iter().flat_map(|jobs| jobs.values());
-  let steps: Vec<_> = steps
-    .flat_map(|job| job["steps"].as_array().into_iter().flatten())
-    .filter(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/create-github-app-token@")))
-    .collect();
-  if steps.is_empty() {
-    return Err("missing app token step".into());
-  }
-  for step in steps {
-    for scope in *scopes {
-      if step["with"][format!("permission-{scope}")] != "write" {
-        return Err(format!("app token lacks {scope}: write").into());
-      }
-    }
-  }
-  Ok(())
-}
 
 /// Reads one fast-gates line that names the MBT gate. A call is the task `queue_task "mbt"`
 /// labelled with the gate's command line, under `uv run python3` or the `python3` fallback, with no
@@ -431,7 +409,7 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
       ci_success::check_tag(name, &doc)?;
     }
     actions(&doc, policy).map_err(|e| format!("{name}: {e}"))?;
-    app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
+    app_token::app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
       claude_review::check(&doc)?;
     }

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 use draft_ready::Failure::{Skip, Stop};
-use draft_ready::{count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, Snapshot};
-use draft_ready_domain::admission::{isolate_forbidden, parse_backpressure_limit, BackpressureLimit};
+use draft_ready::{
+  count_queued_heavy_runs, parse_merge_queue_depth, reconcile_with_refresh, Failure, Limits, Nodes, PrRunnerCounts,
+  ReconcileOptions, RefreshNeed, ResourceRefresh, RunnerPages, Snapshot,
+};
+use draft_ready_domain::admission::{
+  isolate_forbidden, parse_backpressure_limit, parse_runner_headroom_limit, BackpressureLimit, RunnerHeadroomLimit,
+};
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use std::{
@@ -15,8 +20,10 @@ use std::{
 const READ_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 4_000, 2, 3, Some(3_000));
 const TIMEOUT_EXIT_CODE: i32 = 124;
 const QUEUED_RUNS_ENDPOINT: &str = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100";
+const PR_RUNNERS_ENDPOINT_PREFIX: &str = "/repos/fraktor-io/fraktor-rs/actions/runners?per_page=100&page=";
 const LIST: &str = r#"query($cursor:String){
   repository(owner:"fraktor-io", name:"fraktor-rs"){
+    mergeQueue(branch:"main"){entries{totalCount}}
     pullRequests(first:100,after:$cursor,states:OPEN,baseRefName:"main"){
       totalCount pageInfo{hasNextPage endCursor} nodes{
         id number isDraft createdAt isInMergeQueue labels(first:100){totalCount nodes{name}}
@@ -25,6 +32,12 @@ const LIST: &str = r#"query($cursor:String){
         }}}}
       }
     }
+  }
+}"#;
+
+const MQ_DEPTH: &str = r#"query{
+  repository(owner:"fraktor-io", name:"fraktor-rs"){
+    mergeQueue(branch:"main"){entries{totalCount}}
   }
 }"#;
 
@@ -50,35 +63,54 @@ const READY: &str = r#"mutation($id:ID!){
 struct Credentials {
   read: String,
   write: Option<String>,
+  runners: Option<String>,
 }
 
 impl Credentials {
-  fn new(act: bool, read: String, write: Option<String>) -> Result<Self, Failure> {
+  fn new(act: bool, read: String, write: Option<String>, runners: Option<String>) -> Result<Self, Failure> {
     let write = write.filter(|token| act && !token.trim().is_empty());
+    let runners = runners.filter(|token| !token.trim().is_empty());
     if read.trim().is_empty() {
       return Err(Stop("credentials", "missing read credential"));
     }
     if act && write.is_none() {
       return Err(Stop("credentials", "missing write credential"));
     }
-    Ok(Self { read, write })
+    Ok(Self { read, write, runners })
   }
 
   fn command(&self, query: &str) -> Result<Command, Failure> {
     let token = match query {
-      | LIST | READ => &self.read,
+      | LIST | MQ_DEPTH | READ => &self.read,
       | READY => self.write.as_ref().ok_or(Stop("promote", "missing write credential"))?,
       | _ => return Err(Stop("graphql", "unknown operation")),
     };
     let mut cmd = Command::new("timeout");
-    cmd.env_remove("DRAFT_READY_READ_TOKEN").env_remove("DRAFT_READY_WRITE_TOKEN").env("GH_TOKEN", token);
+    cmd
+      .env_remove("DRAFT_READY_READ_TOKEN")
+      .env_remove("DRAFT_READY_WRITE_TOKEN")
+      .env_remove("DRAFT_READY_RUNNERS_TOKEN")
+      .env("GH_TOKEN", token);
     cmd.args(["30s", "gh", "api", "graphql", "-f", &format!("query={query}")]);
     Ok(cmd)
   }
 
   fn rest_command(&self, endpoint: &str) -> Command {
+    self.rest_command_with_token(&self.read, endpoint)
+  }
+
+  fn rest_runners_command(&self, endpoint: &str) -> Command {
+    let token = self.runners.as_deref().unwrap_or(&self.read);
+    self.rest_command_with_token(token, endpoint)
+  }
+
+  fn rest_command_with_token(&self, token: &str, endpoint: &str) -> Command {
     let mut cmd = Command::new("timeout");
-    cmd.env_remove("DRAFT_READY_READ_TOKEN").env_remove("DRAFT_READY_WRITE_TOKEN").env("GH_TOKEN", &self.read);
+    cmd
+      .env_remove("DRAFT_READY_READ_TOKEN")
+      .env_remove("DRAFT_READY_WRITE_TOKEN")
+      .env_remove("DRAFT_READY_RUNNERS_TOKEN")
+      .env("GH_TOKEN", token);
     cmd.args(["30s", "gh", "api", endpoint]);
     cmd
   }
@@ -137,8 +169,31 @@ fn queued_heavy_runs(auth: &Credentials) -> Result<u32, Failure> {
   count_queued_heavy_runs(&body)
 }
 
+fn pr_runners(auth: &Credentials) -> Result<PrRunnerCounts, Failure> {
+  let mut pages = RunnerPages::default();
+  let mut page = 1u32;
+  loop {
+    let endpoint = format!("{PR_RUNNERS_ENDPOINT_PREFIX}{page}");
+    let body = rest_with_retry(
+      "pr-runners",
+      || {
+        let out = auth
+          .rest_runners_command(&endpoint)
+          .output()
+          .map_err(|_| Stop("pr-runners", "cannot start gh via timeout"))?;
+        Ok((out.status.success(), out.status.code(), out.stdout, out.stderr))
+      },
+      thread::sleep,
+    )?;
+    if !pages.append(&body)? {
+      return Ok(pages.counts());
+    }
+    page += 1;
+  }
+}
+
 fn is_retryable_read_failure(operation: &str, exit_code: Option<i32>, stderr: &[u8]) -> bool {
-  if !matches!(operation, "list" | "read" | "queued-runs") {
+  if !matches!(operation, "list" | "mq-depth" | "read" | "queued-runs" | "pr-runners") {
     return false;
   }
   if exit_code == Some(TIMEOUT_EXIT_CODE) {
@@ -184,6 +239,7 @@ where
 fn graphql(auth: &Credentials, query: &str, vars: &[(&str, Option<&str>)]) -> Result<Value, Failure> {
   let operation = match query {
     | LIST => "list",
+    | MQ_DEPTH => "mq-depth",
     | READ => "read",
     | _ => "promote",
   };
@@ -378,49 +434,136 @@ fn read_env(key: &str) -> String {
   }
 }
 
+fn log_secondary_failure(err: Failure) {
+  if let Stop(operation, reason) = err {
+    eprintln!("draft-ready: {operation}: {reason}");
+  }
+}
+
+fn record_poll_error(slot: &mut Option<Failure>, err: Failure) {
+  if slot.is_some() {
+    log_secondary_failure(err);
+  } else {
+    *slot = Some(err);
+  }
+}
+
+fn fetch_mq_depth(auth: &Credentials) -> Result<u32, Failure> {
+  let data = graphql(auth, MQ_DEPTH, &[]).map_err(|err| match err {
+    | Skip => Stop("mq-depth", "incomplete mergeQueue response"),
+    | fatal => fatal,
+  })?;
+  parse_merge_queue_depth(&data["repository"])
+}
+
+fn refresh_live_resources(auth: &Credentials, need: RefreshNeed, poll_error: &mut Option<Failure>) -> ResourceRefresh {
+  let mq_depth = if need.mq_depth {
+    match fetch_mq_depth(auth) {
+      | Ok(depth) => Some(depth),
+      | Err(err) => {
+        record_poll_error(poll_error, err);
+        None
+      },
+    }
+  } else {
+    None
+  };
+  let queued_heavy_runs = if need.queued_heavy_runs {
+    match queued_heavy_runs(auth) {
+      | Ok(count) => Some(count),
+      | Err(err) => {
+        record_poll_error(poll_error, err);
+        None
+      },
+    }
+  } else {
+    None
+  };
+  let pr_runners = if need.pr_runners {
+    match pr_runners(auth) {
+      | Ok(counts) => Some(counts),
+      | Err(err) => {
+        record_poll_error(poll_error, err);
+        None
+      },
+    }
+  } else {
+    None
+  };
+  ResourceRefresh { mq_depth, queued_heavy_runs, pr_runners }
+}
+
 fn run() -> Result<(), Failure> {
   let auth = Credentials::new(
     env::var("AUTO_READY_MODE").as_deref() == Ok("act"),
     env::var("DRAFT_READY_READ_TOKEN").unwrap_or_default(),
     env::var("DRAFT_READY_WRITE_TOKEN").ok(),
+    env::var("DRAFT_READY_RUNNERS_TOKEN").ok(),
   )?;
   let mut prs = Pages::default();
+  let mut mq_depth = 0u32;
   loop {
     let data = graphql(&auth, LIST, &[("cursor", prs.next.as_deref())])?;
-    prs.append(&data["repository"]["pullRequests"])?;
+    let repo = &data["repository"];
+    mq_depth = mq_depth.max(parse_merge_queue_depth(repo)?);
+    prs.append(&repo["pullRequests"])?;
     if prs.next.is_none() {
       break;
     }
   }
   let raw_cap = read_env("DRAFT_READY_MAX_ACTIVE_READY");
+  let raw_boost_max_ready = read_env("DRAFT_READY_BOOST_MAX_READY");
+  let raw_target_mq_depth = read_env("DRAFT_READY_TARGET_MQ_DEPTH");
   let raw_max_queued = read_env("DRAFT_READY_MAX_QUEUED_RUNS");
-  let mut queued_error = None;
+  let raw_min_free_pr_runners = read_env("DRAFT_READY_MIN_FREE_PR_RUNNERS");
+  let mut poll_error = None;
   let queued = match parse_backpressure_limit(&raw_max_queued) {
     | BackpressureLimit::Max(_) => match queued_heavy_runs(&auth) {
       | Ok(count) => Some(count),
       | Err(err) => {
-        queued_error = Some(err);
+        record_poll_error(&mut poll_error, err);
         None
       },
     },
     | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Some(0),
   };
-  let result = reconcile(
+  let runners = match parse_runner_headroom_limit(&raw_min_free_pr_runners) {
+    | RunnerHeadroomLimit::MinFree(_) => match pr_runners(&auth) {
+      | Ok(counts) => Some(counts),
+      | Err(err) => {
+        record_poll_error(&mut poll_error, err);
+        None
+      },
+    },
+    | RunnerHeadroomLimit::Disabled | RunnerHeadroomLimit::Unavailable | RunnerHeadroomLimit::Invalid => None,
+  };
+  let result = reconcile_with_refresh(
     prs.nodes,
-    Limits { raw_cap: &raw_cap, raw_max_queued: &raw_max_queued, queued_heavy_runs: queued },
-    auth.write.is_some(),
+    ReconcileOptions {
+      limits: Limits {
+        raw_cap: &raw_cap,
+        raw_boost_max_ready: &raw_boost_max_ready,
+        raw_target_mq_depth: &raw_target_mq_depth,
+        mq_depth,
+        raw_max_queued: &raw_max_queued,
+        queued_heavy_runs: queued,
+        raw_min_free_pr_runners: &raw_min_free_pr_runners,
+        pr_runners: runners,
+      },
+      act: auth.write.is_some(),
+    },
     |id| read(&auth, id),
     |id| promote(&auth, id),
+    |need| Ok(Some(refresh_live_resources(&auth, need, &mut poll_error))),
   );
-  match (result, queued_error) {
+  match (result, poll_error) {
     | (Ok(()), None) => Ok(()),
     | (Ok(()), Some(err)) => Err(err),
     | (Err(err), None) => Err(err),
-    | (Err(err), Some(Stop(operation, reason))) => {
-      eprintln!("draft-ready: {operation}: {reason}");
+    | (Err(err), Some(secondary)) => {
+      log_secondary_failure(secondary);
       Err(err)
     },
-    | (Err(err), Some(Skip)) => Err(err),
   }
 }
 

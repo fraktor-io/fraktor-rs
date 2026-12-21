@@ -128,8 +128,8 @@ class DraftReadyTriggers(unittest.TestCase):
             {"contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read", "actions": "read"},
         )
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
-        checkout, token = [step for step in job["steps"] if "uses" in step]
-        for step in (checkout, token):
+        checkout, token, runners_token = [step for step in job["steps"] if "uses" in step]
+        for step in (checkout, token, runners_token):
             self.assertRegex(step["uses"], r"@[a-f0-9]{40}$")
         self.assertEqual(checkout["with"]["ref"], "refs/heads/main")
         self.assertFalse(checkout["with"]["persist-credentials"])
@@ -138,12 +138,20 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertEqual(token["if"], "${{ vars.AUTO_READY_MODE == 'act' }}")
         permissions = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
         self.assertEqual(permissions, {"permission-contents": "write", "permission-pull-requests": "write"})
+        self.assertEqual(runners_token["if"], "${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS != '' }}")
+        self.assertTrue(runners_token["continue-on-error"])
+        runner_permissions = {k: v for k, v in runners_token["with"].items() if k.startswith("permission-")}
+        self.assertEqual(runner_permissions, {"permission-administration": "read"})
         env = job["steps"][-1]["env"]
         self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
         self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
+        self.assertEqual(env["DRAFT_READY_RUNNERS_TOKEN"], "${{ steps.runners-app.outputs.token }}")
         self.assertEqual(env["AUTO_READY_MODE"], "${{ vars.AUTO_READY_MODE }}")
         self.assertEqual(env["DRAFT_READY_MAX_ACTIVE_READY"], "${{ vars.DRAFT_READY_MAX_ACTIVE_READY }}")
+        self.assertEqual(env["DRAFT_READY_BOOST_MAX_READY"], "${{ vars.DRAFT_READY_BOOST_MAX_READY }}")
+        self.assertEqual(env["DRAFT_READY_TARGET_MQ_DEPTH"], "${{ vars.DRAFT_READY_TARGET_MQ_DEPTH }}")
         self.assertEqual(env["DRAFT_READY_MAX_QUEUED_RUNS"], "${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}")
+        self.assertEqual(env["DRAFT_READY_MIN_FREE_PR_RUNNERS"], "${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS }}")
 
 
 class BugPrMbtTriggers(unittest.TestCase):
@@ -4713,11 +4721,27 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_MODE"], "${{ steps.mode.outputs.value }}")
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_UP_STREAK"], "${{ vars.MQ_CONCURRENCY_UP_STREAK }}")
 
-        # Sibling workflows sharing the same GitHub App must never request administration or variables write scope.
-        for sibling in ("merge-line.yml", "draft-ready.yml"):
-            text = (WORKFLOWS / sibling).read_text(encoding="utf-8")
-            self.assertNotIn("permission-administration", text, sibling)
-            self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", text, sibling)
+        # Sibling workflows sharing the same GitHub App must never request administration write or variables write
+        # scope. merge-line.yml forbids administration completely; draft-ready.yml permits only read-only
+        # permission-administration: read for fraktor-pr runner headroom inspection (#2106).
+        merge_line_text = (WORKFLOWS / "merge-line.yml").read_text(encoding="utf-8")
+        self.assertNotIn("permission-administration", merge_line_text, "merge-line.yml")
+        self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", merge_line_text, "merge-line.yml")
+
+        draft_ready_text = (WORKFLOWS / "draft-ready.yml").read_text(encoding="utf-8")
+        self.assertNotIn("permission-administration: write", draft_ready_text, "draft-ready.yml")
+        self.assertNotIn("INPUT_PERMISSION-ADMINISTRATION", draft_ready_text, "draft-ready.yml")
+        self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", draft_ready_text, "draft-ready.yml")
+        draft_ready = load("draft-ready.yml")
+        for job_cfg in draft_ready["jobs"].values():
+            for step in job_cfg.get("steps", []):
+                step_with = step.get("with") or {}
+                if "permission-administration" in step_with:
+                    self.assertEqual(
+                        step_with["permission-administration"],
+                        "read",
+                        f"draft-ready.yml step {step.get('id') or step.get('name')} must only request read administration",
+                    )
 
     def test_mq_concurrency_requests_actions_read_only(self):
         workflow = load("mq-concurrency.yml")
