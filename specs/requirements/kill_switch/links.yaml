@@ -22,6 +22,7 @@ scenarios:
     quint_invariants:
     - signalFirstWins
     - terminationMatchesSignal
+    - queriedSignalMatchesSignal
     quint_actions:
     - materialize0
     - passElement
@@ -48,6 +49,7 @@ scenarios:
     - uniqueAbortFailsFlowTest
     quint_invariants:
     - terminationMatchesSignal
+    - queriedSignalMatchesSignal
     quint_actions:
     - materialize0
     - triggerAbort
@@ -71,6 +73,7 @@ scenarios:
     quint_invariants:
     - signalFirstWins
     - terminationMatchesSignal
+    - queriedSignalMatchesSignal
     - signaledRunningFlowIsNotified
     quint_actions:
     - materialize0
@@ -234,6 +237,13 @@ negative_control_runs:
     - EARS-SKS-004
     breaks:
     - registeredListenerHasStage
+    mbt_replays:
+    - mbt-replays/stream-kill-switch-mutants.json
+  bugWrongSignalQueryTest:
+    ears_ids:
+    - EARS-SKS-001
+    breaks:
+    - queriedSignalMatchesSignal
     mbt_replays:
     - mbt-replays/stream-kill-switch-mutants.json
 source_cases:
