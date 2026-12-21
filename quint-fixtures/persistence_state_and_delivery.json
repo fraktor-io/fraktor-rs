@@ -33,6 +33,7 @@
     "timeoutSettlementAndLateReplyTest",
     "staleGetFencingTest",
     "deliveryCapConfirmRedeliverTest",
+    "deliveryFairRedeliveryNoStarvationTest",
     "deliverySnapshotRestoreTest"
   ],
   "mutants": [
@@ -101,6 +102,17 @@
         }
       ],
       "violates": ["deliveryWindowInvariant", "deliverMsg"]
+    },
+    {
+      "name": "BugLowerIdStarvesOverdue",
+      "runs": ["deliveryFairRedeliveryStepTest"],
+      "edits": [
+        {
+          "before": "        if (s1 < s0) id1 else id0",
+          "after": "        id0"
+        }
+      ],
+      "violates": ["noOverdueStarvation", "redeliverTick"]
     }
   ]
 }

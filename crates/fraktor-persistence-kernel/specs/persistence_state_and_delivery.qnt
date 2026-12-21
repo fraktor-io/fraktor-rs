@@ -66,6 +66,7 @@ module persistence_state_and_delivery {
   var delHasSnap: bool
   var delSnapLastId: int
   var delSnapIds: List[int]
+  var delStarvedOlder: bool
   var delLastOutcome: str
 
   pure val DEL_MAX_UNCONFIRMED = 2
@@ -91,6 +92,7 @@ module persistence_state_and_delivery {
     delHasSnap' = delHasSnap,
     delSnapLastId' = delSnapLastId,
     delSnapIds' = delSnapIds,
+    delStarvedOlder' = delStarvedOlder,
     delLastOutcome' = delLastOutcome,
   }
 
@@ -176,6 +178,7 @@ module persistence_state_and_delivery {
     delHasSnap' = false,
     delSnapLastId' = 0,
     delSnapIds' = [],
+    delStarvedOlder' = false,
     delLastOutcome' = "init",
   }
 
@@ -578,6 +581,7 @@ module persistence_state_and_delivery {
     delHasSnap' = delHasSnap,
     delSnapLastId' = delSnapLastId,
     delSnapIds' = delSnapIds,
+    delStarvedOlder' = delStarvedOlder,
     if (delUnconfirmedCount >= DEL_MAX_UNCONFIRMED) all {
       delLastId' = delLastId,
       delUnconfirmedIds' = delUnconfirmedIds,
@@ -609,6 +613,7 @@ module persistence_state_and_delivery {
     delHasSnap' = delHasSnap,
     delSnapLastId' = delSnapLastId,
     delSnapIds' = delSnapIds,
+    delStarvedOlder' = delStarvedOlder,
     if (listContains(delUnconfirmedIds, id) and id > 0 and id <= delLastId and delUnconfirmedCount > 0) all {
       delUnconfirmedIds' = listRemove(delUnconfirmedIds, id),
       delUnconfirmedCount' = delUnconfirmedCount - 1,
@@ -620,14 +625,28 @@ module persistence_state_and_delivery {
     },
   }
 
-  // Advances time by delta and redelivers at most DEL_BURST overdue entry.
+  // Advances time by delta and redelivers at most DEL_BURST overdue entry,
+  // selecting the least-recently-sent overdue delivery (breaking ties by lowest id).
   action redeliverTick(delta: int): bool = all {
     keepState,
     val nextNow = delNow + delta
-    val overdue = delUnconfirmedIds.foldl([], (acc, id) =>
-      if (acc.length() < DEL_BURST and delSentAt.get(id) + DEL_INTERVAL <= nextNow)
-        acc.append(id)
-      else acc)
+    val len = delUnconfirmedIds.length()
+    val has0 = len >= 1
+    val has1 = len >= 2
+    val id0 = if (has0) delUnconfirmedIds[0] else 0
+    val id1 = if (has1) delUnconfirmedIds[1] else 0
+    val s0 = if (has0) delSentAt.get(id0) else 0
+    val s1 = if (has1) delSentAt.get(id1) else 0
+    val o0 = has0 and (s0 + DEL_INTERVAL <= nextNow)
+    val o1 = has1 and (s1 + DEL_INTERVAL <= nextNow)
+    val picked =
+      if (o0 and o1)
+        if (s1 < s0) id1 else id0
+      else if (o0) id0
+      else if (o1) id1
+      else 0
+    val skippedOlder =
+      o0 and o1 and ((picked == id0 and s1 < s0) or (picked == id1 and s0 < s1))
     all {
       delLastId' = delLastId,
       delUnconfirmedIds' = delUnconfirmedIds,
@@ -636,14 +655,14 @@ module persistence_state_and_delivery {
       delHasSnap' = delHasSnap,
       delSnapLastId' = delSnapLastId,
       delSnapIds' = delSnapIds,
-      if (overdue.length() == 0) all {
+      delStarvedOlder' = (delStarvedOlder or skippedOlder),
+      if (picked == 0) all {
         delSentAt' = delSentAt,
         delAttempts' = delAttempts,
         delRedeliveredIds' = [],
         delWarnedIds' = [],
         delLastOutcome' = "tickIdle",
       } else all {
-        val picked = overdue[0]
         val nextAtt = delAttempts.get(picked) + 1
         all {
           delSentAt' = delSentAt.put(picked, nextNow),
@@ -669,6 +688,7 @@ module persistence_state_and_delivery {
     delHasSnap' = true,
     delSnapLastId' = delLastId,
     delSnapIds' = delUnconfirmedIds,
+    delStarvedOlder' = delStarvedOlder,
     delLastOutcome' = "snapshotSaved",
   }
 
@@ -686,6 +706,7 @@ module persistence_state_and_delivery {
     delHasSnap' = true,
     delSnapLastId' = delSnapLastId,
     delSnapIds' = delSnapIds,
+    delStarvedOlder' = delStarvedOlder,
     delLastOutcome' = "snapshotRestored",
   }
 
@@ -730,6 +751,7 @@ module persistence_state_and_delivery {
     delUnconfirmedCount <= DEL_MAX_UNCONFIRMED
     and delUnconfirmedCount <= delLastId
     and delUnconfirmedCount == delUnconfirmedIds.length()
+  val noOverdueStarvation = not(delStarvedOlder)
   val invariant =
     lateResultNeverMutates
     and staleGetNeverAccepted
@@ -738,6 +760,7 @@ module persistence_state_and_delivery {
     and missingIsZeroAndTombstoneRetainsRev
     and committedRevMatchesStore
     and deliveryWindowInvariant
+    and noOverdueStarvation
 
   // --- Deterministic test runs exported to 1:1 Rust MBT fixtures ---
 
@@ -827,6 +850,22 @@ module persistence_state_and_delivery {
       .then(confirmMsg(1)).expect(invariant and delLastOutcome == "confirmed" and delUnconfirmedCount == 1)
       .then(confirmMsg(1)).expect(invariant and delLastOutcome == "confirmIgnored" and delUnconfirmedCount == 1)
       .then(deliverMsg).expect(invariant and delLastId == 3 and delUnconfirmedCount == 2)
+
+  run deliveryFairRedeliveryStepTest =
+    init
+      .then(deliverMsg)
+      .then(deliverMsg)
+      .then(redeliverTick(5))
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [2] and delWarnedIds == [])
+
+  run deliveryFairRedeliveryNoStarvationTest =
+    init
+      .then(deliverMsg).expect(invariant and delLastId == 1 and delUnconfirmedCount == 1)
+      .then(deliverMsg).expect(invariant and delLastId == 2 and delUnconfirmedCount == 2)
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1] and delWarnedIds == [])
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [2] and delWarnedIds == [])
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [1] and delWarnedIds == [1])
+      .then(redeliverTick(5)).expect(invariant and delRedeliveredIds == [2] and delWarnedIds == [2])
 
   run deliverySnapshotRestoreTest =
     init

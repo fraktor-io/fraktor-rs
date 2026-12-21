@@ -640,7 +640,7 @@ fn replay(json: &str) -> Result<(), String> {
 fn state_and_delivery_replays_all_runs() {
   let traces = include_str!("persistence_state_and_delivery_traces.json");
   let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 7);
+  assert_eq!(runs.len(), 8);
   assert_eq!(replay(traces), Ok(()));
 }
 
@@ -674,6 +674,10 @@ fn state_and_delivery_rejects_broken_traces() {
   assert_eq!(
     replay(include_str!("persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json")),
     Err("deliveryCapConfirmRedeliverTest step 3 deliverMsg.delLastId: expected 3, got 2".into())
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugLowerIdStarvesOverdue_traces.json")),
+    Err("deliveryFairRedeliveryStepTest step 4 redeliverTick(5).delRedeliveredIds: expected [1], got [2]".into())
   );
 }
 
@@ -983,4 +987,63 @@ fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
     ],
   };
   assert_eq!(restored.set_delivery_snapshot(bad_dup, 100), Err(DeliveryError::InvalidSnapshot));
+}
+
+#[test]
+fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
+  // interval=5, burst=1, warn_after_attempts=2: ticks spaced >= interval apart must not starve ID 2.
+  let mut sender: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(4, RedeliveryPolicy::new(5, 1, 2));
+  assert_eq!(sender.deliver("dest-1".into(), |id| format!("m-{id}"), 0).unwrap().delivery_id, 1);
+  assert_eq!(sender.deliver("dest-2".into(), |id| format!("m-{id}"), 0).unwrap().delivery_id, 2);
+
+  let tick_5 = sender.on_redeliver_tick(5);
+  assert_eq!(tick_5.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
+  assert!(tick_5.warnings.is_empty());
+
+  let tick_10 = sender.on_redeliver_tick(10);
+  assert_eq!(tick_10.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![2]);
+  assert!(tick_10.warnings.is_empty());
+
+  let tick_15 = sender.on_redeliver_tick(15);
+  assert_eq!(tick_15.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
+  assert_eq!(tick_15.warnings.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
+
+  let tick_20 = sender.on_redeliver_tick(20);
+  assert_eq!(tick_20.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![2]);
+  assert_eq!(tick_20.warnings.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![2]);
+
+  // Warnings fire only once per delivery when attempts reach warn_after_attempts.
+  let tick_25 = sender.on_redeliver_tick(25);
+  assert_eq!(tick_25.redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(), vec![1]);
+  assert!(tick_25.warnings.is_empty());
+
+  // Multi-entry burst (burst=2 over 3 overdue deliveries) also rotates oldest sent_at first.
+  let mut burst_sender: AtLeastOnceDelivery<String, String> =
+    AtLeastOnceDelivery::new(4, RedeliveryPolicy::new(5, 2, 3));
+  for idx in 1..=3 {
+    assert_eq!(burst_sender.deliver(format!("d-{idx}"), |id| format!("m-{id}"), 0).unwrap().delivery_id, idx);
+  }
+  assert_eq!(
+    burst_sender.on_redeliver_tick(5).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
+    vec![1, 2]
+  );
+  assert_eq!(
+    burst_sender.on_redeliver_tick(10).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
+    vec![3, 1]
+  );
+  assert_eq!(
+    burst_sender.on_redeliver_tick(15).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
+    vec![2, 1]
+  );
+  assert_eq!(
+    burst_sender.on_redeliver_tick(20).redeliveries.iter().map(|d| d.delivery_id).collect::<Vec<_>>(),
+    vec![3, 1]
+  );
+
+  // Zero burst limit emits nothing.
+  let mut zero_burst: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, RedeliveryPolicy::new(5, 0, 1));
+  let _ = zero_burst.deliver("dest".into(), |id| format!("m-{id}"), 0).unwrap();
+  let empty_tick = zero_burst.on_redeliver_tick(10);
+  assert!(empty_tick.redeliveries.is_empty());
+  assert!(empty_tick.warnings.is_empty());
 }

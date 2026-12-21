@@ -11,7 +11,8 @@
     "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugUncheckedDeleteUsesStaleRev_traces.json",
     "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugWakeAsSuccess_traces.json",
     "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugTimeoutAllowsRetry_traces.json",
-    "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json"
+    "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json",
+    "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugLowerIdStarvesOverdue_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-persistence-kernel",

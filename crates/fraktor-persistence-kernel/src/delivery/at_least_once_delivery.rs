@@ -128,33 +128,44 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
 
   /// Advances one redelivery timer tick at timestamp `now`.
   ///
-  /// Selects overdue unconfirmed deliveries up to `burst_limit`, updates their `sent_at` to `now`,
-  /// and emits each delivery in `warnings` once when its redelivery attempt matches
-  /// `warn_after_attempts`.
+  /// Selects overdue unconfirmed deliveries ordered by oldest `sent_at` (breaking ties by
+  /// ascending `delivery_id`) up to `burst_limit`, updates their `sent_at` to `now`, and emits
+  /// each delivery in `warnings` once when its redelivery attempt matches `warn_after_attempts`.
   pub fn on_redeliver_tick(&mut self, now: u64) -> RedeliveryTick<D, M>
   where
     D: Clone,
     M: Clone,
   {
+    if !self.policy.within_burst(0) {
+      return RedeliveryTick { redeliveries: Vec::new(), warnings: Vec::new() };
+    }
+    let mut overdue: Vec<(u64, u64)> = self
+      .unconfirmed
+      .iter()
+      .filter_map(|(&delivery_id, entry)| {
+        self.policy.is_overdue(entry.sent_at, now).then_some((entry.sent_at, delivery_id))
+      })
+      .collect();
+    overdue.sort_unstable();
+
     let mut redeliveries = Vec::new();
     let mut warnings = Vec::new();
     let mut redelivered = 0_u64;
-    for (&delivery_id, entry) in &mut self.unconfirmed {
+    for (_, delivery_id) in overdue {
       if !self.policy.within_burst(redelivered) {
         break;
       }
-      if !self.policy.is_overdue(entry.sent_at, now) {
-        continue;
+      if let Some(entry) = self.unconfirmed.get_mut(&delivery_id) {
+        entry.sent_at = now;
+        entry.attempts = entry.attempts.saturating_add(1);
+        let item =
+          UnconfirmedDelivery { delivery_id, destination: entry.destination.clone(), message: entry.message.clone() };
+        if self.policy.warns_at(entry.attempts) {
+          warnings.push(item.clone());
+        }
+        redeliveries.push(item);
+        redelivered = redelivered.saturating_add(1);
       }
-      entry.sent_at = now;
-      entry.attempts = entry.attempts.saturating_add(1);
-      let item =
-        UnconfirmedDelivery { delivery_id, destination: entry.destination.clone(), message: entry.message.clone() };
-      if self.policy.warns_at(entry.attempts) {
-        warnings.push(item.clone());
-      }
-      redeliveries.push(item);
-      redelivered = redelivered.saturating_add(1);
     }
     RedeliveryTick { redeliveries, warnings }
   }
