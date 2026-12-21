@@ -584,6 +584,11 @@ if [ "$scope" = syn-check ]; then
   all_pass "ALL PASS (scope: syn-check)"
 fi
 
+if ! rustup target list --installed | grep -qx 'wasm32-unknown-unknown'; then
+  echo "error: Rust target 'wasm32-unknown-unknown' is not installed. Run 'rustup target add wasm32-unknown-unknown' and rerun: bash scripts/check_pr.sh" >&2
+  exit 2
+fi
+
 stage "[rust 1/7] cargo fmt --check"
 cargo fmt --all -- --check
 
@@ -700,8 +705,12 @@ fi
 if in_scope fraktor-examples; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
 fi
-# Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
-cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
+# Every eligible workspace crate in scope builds for wasm32-unknown-unknown (#1711).
+if [ "$scope" = all ]; then
+  cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
+else
+  cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check "${packages[@]}"
+fi
 
 if in_scope fraktor-actor; then
   # fraktor-actor without test-support, in a crate outside the workspace (#440, #946).

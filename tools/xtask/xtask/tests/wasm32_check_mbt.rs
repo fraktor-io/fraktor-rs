@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
   fs,
   path::{Path, PathBuf},
@@ -286,19 +288,61 @@ fn optional(name: &str) -> String {
   format!("[dependencies]\n{name} = {{ path = \"../{name}\", optional = true }}\n")
 }
 
+fn run_cli_with_cargo_log(root: &Path, args: &[&str]) -> (Output, Vec<String>) {
+  let mut cmd = Command::new(cli());
+  cmd.arg("wasm32-check").args(args).current_dir(root).env("CARGO_TARGET_DIR", root.join("target"));
+  #[cfg(unix)]
+  let log = {
+    let log = root.join("cargo-calls.log");
+    let wrapper = root.join("cargo-record.sh");
+    fs::write(&wrapper, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CARGO_CALL_LOG\"\nexec \"$REAL_CARGO\" \"$@\"\n")
+      .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    cmd.env("CARGO", &wrapper).env("REAL_CARGO", env!("CARGO")).env("CARGO_CALL_LOG", &log);
+    log
+  };
+  let output = cmd.output().unwrap();
+  #[cfg(unix)]
+  let calls = fs::read_to_string(log).unwrap_or_default().lines().map(String::from).collect();
+  #[cfg(not(unix))]
+  let calls = vec![];
+  (output, calls)
+}
+
+fn has_wasm_rmeta_in(dir: &Path, exact: &str, prefix: &str) -> bool {
+  for entry in fs::read_dir(dir).ok().into_iter().flatten().filter_map(Result::ok) {
+    let path = entry.path();
+    if path.is_dir() {
+      if has_wasm_rmeta_in(&path, exact, prefix) {
+        return true;
+      }
+    } else if entry
+      .file_name()
+      .to_str()
+      .is_some_and(|name| name == exact || (name.starts_with(prefix) && name.ends_with(".rmeta")))
+    {
+      return true;
+    }
+  }
+  false
+}
+
+fn has_wasm_rmeta(root: &Path, crate_stem: &str) -> bool {
+  let debug = root.join("target/wasm32-unknown-unknown/debug");
+  let exact = format!("lib{crate_stem}.rmeta");
+  let prefix = format!("lib{crate_stem}-");
+  has_wasm_rmeta_in(&debug, &exact, &prefix)
+}
+
 /// Running without `--plan` compiles every must-check pair for wasm32 and skips excluded ones.
 #[test]
 fn compiles_checked_pairs_and_skips_excluded_ones() {
   let root = tempdir().unwrap();
   workspace(root.path(), &[
     ("fraktor-probe-kernel", "", "#![no_std]\npub fn ok() -> u32 { 1 }\n"),
-    (
-      "fraktor-host-adaptor-std",
-      "",
-      "use std::os::unix::fs::MetadataExt;\npub fn host_only<T: MetadataExt>() {}\n",
-    ),
+    ("fraktor-host-adaptor-std", "", "use std::os::unix::fs::MetadataExt;\npub fn host_only<T: MetadataExt>() {}\n"),
   ]);
-  let output = run_cli(root.path(), &[]);
+  let (output, calls) = run_cli_with_cargo_log(root.path(), &[]);
   let stdout = String::from_utf8_lossy(&output.stdout);
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -309,25 +353,71 @@ fn compiles_checked_pairs_and_skips_excluded_ones() {
     "fraktor-probe-kernel --no-default-features: check",
     "fraktor-probe-kernel default: check",
   ]);
+  #[cfg(unix)]
+  {
+    let checks: Vec<_> = calls.iter().filter(|line| line.starts_with("check ")).map(String::as_str).collect();
+    assert_eq!(checks, [
+      "check -j2 --locked -p fraktor-probe-kernel --target wasm32-unknown-unknown --no-default-features",
+      "check -j2 --locked -p fraktor-probe-kernel --target wasm32-unknown-unknown",
+    ]);
+  }
+  assert!(has_wasm_rmeta(root.path(), "fraktor_probe_kernel"), "expected wasm32 rmeta for fraktor-probe-kernel");
+  assert!(
+    !has_wasm_rmeta(root.path(), "fraktor_host_adaptor_std"),
+    "excluded host adaptor must not compile for wasm32"
+  );
 }
 
-/// Introducing a host-only `std` import into a must-check package fails the gate and names the package.
+/// `-p <package>` checks only the selected packages and rejects unknown workspace names.
+#[test]
+fn package_flag_checks_only_selected_packages_and_rejects_unknown() {
+  let root = tempdir().unwrap();
+  workspace(root.path(), &[
+    ("fraktor-probe-kernel", "", "#![no_std]\npub fn ok() -> u32 { 1 }\n"),
+    ("fraktor-probe-port", "", "use std::os::unix::fs::MetadataExt;\npub fn broken<T: MetadataExt>() {}\n"),
+  ]);
+  let (output, calls) = run_cli_with_cargo_log(root.path(), &["-p", "fraktor-probe-kernel"]);
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(0), "{stderr}");
+  let lines: Vec<_> = stdout.lines().collect();
+  assert_eq!(lines, ["fraktor-probe-kernel --no-default-features: check", "fraktor-probe-kernel default: check"]);
+  #[cfg(unix)]
+  {
+    let checks: Vec<_> = calls.iter().filter(|line| line.starts_with("check ")).map(String::as_str).collect();
+    assert_eq!(checks, [
+      "check -j2 --locked -p fraktor-probe-kernel --target wasm32-unknown-unknown --no-default-features",
+      "check -j2 --locked -p fraktor-probe-kernel --target wasm32-unknown-unknown",
+    ]);
+  }
+  assert!(has_wasm_rmeta(root.path(), "fraktor_probe_kernel"));
+  assert!(!has_wasm_rmeta(root.path(), "fraktor_probe_port"));
+
+  let unknown = run_cli(root.path(), &["-p", "fraktor-missing-kernel"]);
+  let unknown_stderr = String::from_utf8_lossy(&unknown.stderr);
+  assert_eq!(unknown.status.code(), Some(1), "{unknown_stderr}");
+  assert!(
+    unknown_stderr.contains("wasm32-check: unknown workspace package fraktor-missing-kernel"),
+    "{unknown_stderr}"
+  );
+}
+
+/// Introducing a host-only `std` import into a must-check package fails the gate and names the
+/// package.
 #[test]
 fn std_only_import_in_checked_package_fails_the_gate() {
   let root = tempdir().unwrap();
   workspace(root.path(), &[
-    (
-      "fraktor-probe-kernel",
-      "",
-      "use std::os::unix::fs::MetadataExt;\npub fn broken<T: MetadataExt>() {}\n",
-    ),
+    ("fraktor-probe-kernel", "", "use std::os::unix::fs::MetadataExt;\npub fn broken<T: MetadataExt>() {}\n"),
     ("fraktor-probe-port", "", "#![no_std]\npub fn ok() -> u32 { 1 }\n"),
   ]);
   let output = run_cli(root.path(), &[]);
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert_eq!(output.status.code(), Some(1), "{stderr}");
   assert!(
-    stderr.contains("wasm32-check: fraktor-probe-kernel --no-default-features failed cargo check for wasm32-unknown-unknown"),
+    stderr.contains(
+      "wasm32-check: fraktor-probe-kernel --no-default-features failed cargo check for wasm32-unknown-unknown"
+    ),
     "{stderr}"
   );
 }

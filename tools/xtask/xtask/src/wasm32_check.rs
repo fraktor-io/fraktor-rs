@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask wasm32-check [--plan]`: gives every workspace package and feature mode one verdict for
-//! `wasm32-unknown-unknown`, prints it, and unless `--plan` is given runs `cargo check` for each
-//! pair that must check (#1711). The packages are the `workspace_members` of `cargo metadata`, so
-//! a new member gets a verdict without a list to edit, and what each mode brings in is read from
-//! `cargo tree` on wasm32. The decision is `wasm32_check_domain::verdict`.
+//! `xtask wasm32-check [--plan] [-p <package>...]`: gives every workspace package (or the
+//! selected packages) and feature mode one verdict for `wasm32-unknown-unknown`, prints it, and
+//! unless `--plan` is given runs `cargo check` for each pair that must check (#1711). The packages
+//! are the `workspace_members` of `cargo metadata`, so a new member gets a verdict without a list
+//! to edit, and what each mode brings in is read from `cargo tree` on wasm32. The decision is
+//! `wasm32_check_domain::verdict`.
 use std::{
   collections::BTreeMap,
   env,
@@ -95,10 +96,23 @@ fn graph(name: &str, mode: Mode) -> Result<Graph, String> {
   Ok(graph)
 }
 
-/// Every workspace member and mode with its verdict, sorted by name.
-fn plan() -> Result<Vec<Pair>, String> {
+fn selected_members(filter: &[String]) -> Result<Vec<String>, String> {
+  let all = members()?;
+  if filter.is_empty() {
+    return Ok(all);
+  }
+  for name in filter {
+    if !all.iter().any(|member| member == name) {
+      return Err(format!("wasm32-check: unknown workspace package {name}"));
+    }
+  }
+  Ok(all.into_iter().filter(|member| filter.iter().any(|name| name == member)).collect())
+}
+
+/// Every selected workspace member and mode with its verdict, sorted by name.
+fn plan(filter: &[String]) -> Result<Vec<Pair>, String> {
   let mut pairs = vec![];
-  for name in members()? {
+  for name in selected_members(filter)? {
     for mode in MODES {
       let graph = graph(&name, mode)?;
       let verdict = verdict(Package { role: role(&name), mode, reaches_host: !graph.hosts.is_empty() });
@@ -142,8 +156,34 @@ fn check(pair: &Pair) -> Result<(), String> {
   Ok(())
 }
 
-fn run(plan_only: bool) -> Result<(), String> {
-  let pairs = plan()?;
+fn parse_args(args: &[String]) -> Result<(bool, Vec<String>), String> {
+  const USAGE: &str = "expected wasm32-check [--plan] [-p <package>...]";
+  let mut plan_only = false;
+  let mut packages = vec![];
+  let mut it = args.iter();
+  while let Some(arg) = it.next() {
+    match arg.as_str() {
+      | "--plan" => plan_only = true,
+      | "-p" | "--package" => {
+        let Some(pkg) = it.next().filter(|s| !s.is_empty() && !s.starts_with('-')) else {
+          return Err(USAGE.into());
+        };
+        packages.push(pkg.clone());
+      },
+      | flag => {
+        if let Some(pkg) = flag.strip_prefix("--package=").filter(|s| !s.is_empty() && !s.starts_with('-')) {
+          packages.push(pkg.to_string());
+        } else {
+          return Err(USAGE.into());
+        }
+      },
+    }
+  }
+  Ok((plan_only, packages))
+}
+
+fn run(plan_only: bool, filter: &[String]) -> Result<(), String> {
+  let pairs = plan(filter)?;
   pairs.iter().for_each(report);
   if pairs.iter().any(|pair| pair.verdict == Verdict::Unclassified) {
     return Err("wasm32-check: name each unclassified package after its role (#1711)".into());
@@ -158,11 +198,7 @@ fn run(plan_only: bool) -> Result<(), String> {
 }
 
 pub(super) fn execute(args: &[String]) {
-  let result = match args {
-    | [] => run(false),
-    | [flag] if flag == "--plan" => run(true),
-    | _ => Err("expected wasm32-check [--plan]".into()),
-  };
+  let result = parse_args(args).and_then(|(plan_only, filter)| run(plan_only, &filter));
   if let Err(e) = result {
     eprintln!("{e}");
     process::exit(1);

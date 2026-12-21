@@ -471,7 +471,7 @@ jobs:
         run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
       # Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
       - name: wasm32 compile gate (#1711)
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
+        run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
       # The actor-core API must not depend on test-support (#440). The verify
       # crate sits outside the workspace so fraktor-testkit's dev-dependency
       # does not unify the feature; it checks the public system API under

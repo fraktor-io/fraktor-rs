@@ -481,6 +481,56 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
         self.assertIn("'cargo' is required", result.stderr)
         self.assert_kept()
 
+    def test_a_scoped_rust_run_requires_wasm32_target_with_guidance(self) -> None:
+        self.write(self.repo / "scripts" / "select_rust_scope.py", "print('fraktor-actor-port')\n")
+        result = subprocess.run(
+            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            cwd=self.repo,
+            env=self.env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("rustup target add wasm32-unknown-unknown", result.stdout + result.stderr)
+
+    def test_a_narrow_scope_passes_package_flags_to_wasm32_check(self) -> None:
+        self.write(self.repo / "scripts" / "select_rust_scope.py", "print('fraktor-actor-port fraktor-actor-typed')\n")
+        self.write(self.bin / "rustup", "#!/bin/sh\nprintf 'thumbv7em-none-eabihf\\nwasm32-unknown-unknown\\n'\n")
+        cargo_log = self.root / "cargo.log"
+        self.write(self.bin / "cargo", f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{cargo_log}\"\nexit 0\n")
+        self.write(self.bin / "git", "#!/bin/sh\n[ \"$1\" = grep ] && exit 1\necho deadbeef\n")
+        for script in (
+            "mbt_test_selection.py",
+            "check_crate_dependencies_test.py",
+            "check_crate_dependencies.py",
+            "check_execution_host_definers_test.py",
+            "check_execution_host_definers.py",
+            "check_kernel_source_tests_manifest_test.py",
+            "check_kernel_source_tests_manifest.py",
+        ):
+            self.write(self.repo / "scripts" / script, "pass\n")
+        self.write(self.repo / "tools" / "quint-shards-domain" / "differential.py", "pass\n")
+        result = subprocess.run(
+            ["bash", str(self.repo / "scripts" / "check_pr.sh")],
+            cwd=self.repo,
+            env=self.env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        wasm_calls = [
+            line for line in cargo_log.read_text(encoding="utf-8").splitlines() if "-- wasm32-check" in line
+        ]
+        self.assertEqual(
+            wasm_calls,
+            [
+                "run -j 2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- "
+                "wasm32-check -p fraktor-actor-port -p fraktor-actor-typed"
+            ],
+        )
+
     def test_the_cleanup_globs_reach_no_tracked_file(self) -> None:
         tracked = subprocess.run(
             ["git", "ls-files", "--", "target", ":(glob)tools/*/target/**", ":(glob)tools/*/*/target/**"],

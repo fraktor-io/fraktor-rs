@@ -1607,6 +1607,31 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (script, "-C instrument-coverage", "-C debug-assertions", "missing local command"),
     (script, "scripts/condition_one_coverage.py", "scripts/other.py", "missing local script"),
+    (
+      ci,
+      "          targets: thumbv7em-none-eabihf wasm32-unknown-unknown\n",
+      "          targets: thumbv7em-none-eabihf\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "        run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check\n",
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check\n",
+      "expected reviewed step: wasm32 compile gate (#1711)",
+    ),
+    (
+      ci,
+      "      - name: wasm32 compile gate (#1711)\n",
+      "      - name: wasm32 compile gate (#1711)\n        continue-on-error: true\n",
+      "layout=false",
+    ),
+    (ci, "          targets: wasm32-unknown-unknown\n", "", "layout=false"),
+    (
+      script,
+      "  cargo run -j \"$jobs\" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check\n",
+      "  :\n",
+      "missing local command",
+    ),
   ] {
     let target = root.path().join(file);
     let original = fs::read_to_string(&target).unwrap();
