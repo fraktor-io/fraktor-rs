@@ -1,0 +1,747 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{
+  fs,
+  io::Write,
+  path::{Path, PathBuf},
+  process::{Command, Output, Stdio},
+  sync::OnceLock,
+};
+
+use serde_json::{json, Value};
+use tempfile::tempdir;
+use xtask_domain::{
+  audit::{
+    CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME, CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME,
+    QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+  },
+  evidence::{binding_valid, RunBinding},
+};
+
+const TOOL_FILE: &str = "tools/xtask/xtask/src/bin/release.rs";
+const PRODUCT_FILE: &str = "crates/fraktor-actor-kernel/src/lib.rs";
+const PRODUCT_MANIFEST: &str = "crates/fraktor-actor-kernel/Cargo.toml";
+const PRODUCT_BUILD_SCRIPT: &str = "crates/fraktor-actor-kernel/build.rs";
+const DOCS_FILE: &str = "docs/guide.md";
+
+fn cli() -> &'static Path {
+  static CLI: OnceLock<PathBuf> = OnceLock::new();
+  CLI.get_or_init(|| {
+    let output = Command::new(env!("CARGO"))
+      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout)
+      .unwrap()
+      .lines()
+      .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+      .find_map(|row| row["executable"].as_str().map(PathBuf::from))
+      .unwrap()
+  })
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+  let out = Command::new("git")
+    .current_dir(dir)
+    .env("GIT_CONFIG_NOSYSTEM", "1")
+    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    .args(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"])
+    .args(args)
+    .output()
+    .unwrap();
+  assert!(out.status.success(), "{:?}", String::from_utf8_lossy(&out.stderr));
+  String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn commit_files(dir: &Path, files: &[&str], parents: &[&str]) -> String {
+  for path in files {
+    let full = dir.join(path);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    let content =
+      if path.ends_with("/Cargo.toml") { "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n" } else { path };
+    fs::write(full, content).unwrap();
+  }
+  git(dir, &["add", "-A"]);
+  let tree = git(dir, &["write-tree"]);
+  let mut args = vec!["commit-tree", &tree, "-m", "fixture"];
+  for p in parents {
+    args.extend(["-p", *p]);
+  }
+  git(dir, &args)
+}
+
+fn run_cmd(dir: &Path, mode: &str, event: &str, base: &str, head: &str, stdin: &Value) -> Output {
+  let mut child = Command::new(cli())
+    .env_clear()
+    .env("PATH", "/usr/bin:/bin")
+    .env("GIT_CONFIG_NOSYSTEM", "1")
+    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    .current_dir(dir)
+    .args([mode, event, base, head])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+  child.stdin.take().unwrap().write_all(stdin.to_string().as_bytes()).unwrap();
+  child.wait_with_output().unwrap()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mutant {
+  None,
+  DropSynChecker,
+  DropQuintShardsStep,
+  DropMacOsPlatform,
+  DropQuintShard,
+  DropMergeGroupPreflight,
+  DropMergeGroupTestsShard,
+  DropDocsHygiene,
+  MismatchRunAttempt,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Divergence {
+  step:     usize,
+  action:   &'static str,
+  field:    &'static str,
+  expected: String,
+  actual:   String,
+}
+
+struct CaseInput {
+  route:                    String,
+  stage:                    String,
+  attempt:                  u32,
+  check_tools_required:     bool,
+  binding_ok:               bool,
+  parents_ok:               bool,
+  syn_checker_ok:           bool,
+  quint_shards_step_ok:     bool,
+  exec_host_linux_ok:       bool,
+  exec_host_mac_ok:         bool,
+  parts_ok:                 bool,
+  shards_ok:                bool,
+  merge_group_preflight_ok: bool,
+  merge_group_tests_ok:     bool,
+  docs_hygiene_ok:          bool,
+  all_rows_passed:          bool,
+}
+
+fn read_case(state: &Value) -> CaseInput {
+  let c = &state["current"];
+  let flag = |k: &str| c[k].as_bool().unwrap();
+  let attempt = c["attempt"]["#bigint"].as_str().unwrap().parse::<u32>().unwrap();
+  CaseInput {
+    route: c["route"].as_str().unwrap().to_owned(),
+    stage: c["stage"].as_str().unwrap().to_owned(),
+    attempt,
+    check_tools_required: flag("checkToolsRequired"),
+    binding_ok: flag("bindingOk"),
+    parents_ok: flag("parentsOk"),
+    syn_checker_ok: flag("synCheckerOk"),
+    quint_shards_step_ok: flag("quintShardsStepOk"),
+    exec_host_linux_ok: flag("execHostLinuxOk"),
+    exec_host_mac_ok: flag("execHostMacOk"),
+    parts_ok: flag("partsOk"),
+    shards_ok: flag("shardsOk"),
+    merge_group_preflight_ok: flag("mergeGroupPreflightOk"),
+    merge_group_tests_ok: flag("mergeGroupTestsOk"),
+    docs_hygiene_ok: flag("docsHygieneOk"),
+    all_rows_passed: flag("allRowsPassed"),
+  }
+}
+
+fn node(path: &str) -> Value {
+  json!({ "path": path, "dependencies": [], "generated": [], "registrations": [] })
+}
+
+fn job(name: &str, head: &str, run: u64, attempt: u32, conclusion: &str, steps: Value) -> Value {
+  json!({
+    "name": name,
+    "conclusion": conclusion,
+    "head": head,
+    "run": run,
+    "attempt": attempt,
+    "steps": steps,
+  })
+}
+
+fn push_tools_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u32) {
+  for name in [
+    "Tools CI / tools-locked",
+    "Tools CI / tools-quint",
+    "Tools CI / tools-cli-mbt",
+    "Tools CI / tools-negative",
+    "Tools CI / tools-lean",
+    "Tools CI / tools-axioms",
+  ] {
+    jobs.push(job(name, head, run, attempt, "success", json!([])));
+  }
+}
+
+fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u32) {
+  for name in [
+    CHECK_JOB_NAME,
+    CHECK_TESTS_JOB_NAME,
+    CHECK_LINTS_JOB_NAME,
+    CHECK_TOOLS_JOB_NAME,
+    "Run CI / docs-check",
+    "Run CI / windows",
+    "Run CI / id-allocator",
+    "Run CI / no-std-reentry",
+    "Run CI / kernel-no-std",
+    "Run CI / embedded-link-check",
+    "Run CI / execution-host-link-check (ubuntu-latest)",
+    "Run CI / execution-host-link-check (macos-15-intel)",
+    "Run CI / fsm-timer-scan-coverage",
+    "Run CI / condition-one-coverage",
+    "Run CI / quint-parts",
+    "Run CI / quint (mbt 1/2)",
+    "Run CI / quint (mbt 2/2)",
+  ] {
+    jobs.push(job(name, head, run, attempt, "skipped", json!([])));
+  }
+}
+
+fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) -> Vec<Value> {
+  let base_attempt = if mutant == Mutant::MismatchRunAttempt { attempt + 1 } else { attempt };
+  let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
+  let mut jobs = vec![
+    job("Run CI / trusted-base", head, run, base_attempt, "success", json!([])),
+    job("Run CI / candidate", head, run, attempt, "success", json!([])),
+  ];
+
+  if case.route == "docs" {
+    jobs.push(job("Run CI / docs-check", head, run, attempt, fg_conclusion, json!([])));
+    jobs.push(job("Run CI / fast-gates", head, run, attempt, "skipped", json!([])));
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / merge-group-tests", head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    return jobs;
+  }
+
+  jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
+  if case.route == "tools" || case.route == "both" {
+    push_tools_jobs(&mut jobs, head, run, attempt);
+  }
+  if case.merge_group_preflight_ok && mutant != Mutant::DropMergeGroupPreflight {
+    let mut syn_steps = Vec::new();
+    if case.syn_checker_ok && mutant != Mutant::DropSynChecker {
+      syn_steps.push(json!({ "name": SYN_CHECKER_STEP, "conclusion": "success" }));
+    }
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
+  } else {
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
+  }
+  jobs.push(job("Run CI / merge-group-tests (1)", head, run, attempt, "success", json!([])));
+  if case.merge_group_tests_ok && mutant != Mutant::DropMergeGroupTestsShard {
+    jobs.push(job("Run CI / merge-group-tests (2)", head, run, attempt, "success", json!([])));
+  } else {
+    jobs.push(job("Run CI / merge-group-tests (2)", head, run, attempt, "skipped", json!([])));
+  }
+  push_skipped_pr_jobs(&mut jobs, head, run, attempt);
+  jobs
+}
+
+fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
+  let (run, attempt) = (17_u64, case.attempt);
+  if case.stage == "group" {
+    return build_group_jobs(case, head, run, attempt, mutant);
+  }
+  let base_attempt = if mutant == Mutant::MismatchRunAttempt { attempt + 1 } else { attempt };
+  let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
+  let mut jobs = vec![
+    job("Run CI / trusted-base", head, run, base_attempt, "success", json!([])),
+    job("Run CI / candidate", head, run, attempt, "success", json!([])),
+  ];
+
+  if case.route == "docs" {
+    jobs.push(job("Run CI / docs-check", head, run, attempt, fg_conclusion, json!([])));
+    jobs.push(job("Run CI / fast-gates", head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    return jobs;
+  }
+
+  jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
+  if case.stage == "draft" {
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / execution-host-link-check (macos-15-intel)", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "skipped", json!([])));
+    return jobs;
+  }
+
+  if case.route == "tools" || case.route == "both" {
+    push_tools_jobs(&mut jobs, head, run, attempt);
+    if case.route == "tools" {
+      jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+      jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
+    }
+  }
+
+  if case.route == "product" || case.route == "both" {
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "success", json!([])));
+    let mut syn_steps = Vec::new();
+    if case.syn_checker_ok && mutant != Mutant::DropSynChecker {
+      syn_steps.push(json!({ "name": SYN_CHECKER_STEP, "conclusion": "success" }));
+    }
+    jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_TESTS_JOB_NAME, head, run, attempt, "success", json!([])));
+    if case.check_tools_required {
+      let mut shards_steps = Vec::new();
+      if case.quint_shards_step_ok && mutant != Mutant::DropQuintShardsStep {
+        shards_steps.push(json!({ "name": QUINT_SHARDS_STEP, "conclusion": "success" }));
+      }
+      jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "success", Value::Array(shards_steps)));
+    } else {
+      jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    }
+    jobs.push(job("Run CI / docs-check", head, run, attempt, "skipped", json!([])));
+    for name in [
+      "Run CI / windows",
+      "Run CI / id-allocator",
+      "Run CI / no-std-reentry",
+      "Run CI / kernel-no-std",
+      "Run CI / embedded-link-check",
+      "Run CI / fsm-timer-scan-coverage",
+      "Run CI / condition-one-coverage",
+    ] {
+      jobs.push(job(name, head, run, attempt, "success", json!([])));
+    }
+    if case.exec_host_linux_ok {
+      jobs.push(job("Run CI / execution-host-link-check (ubuntu-latest)", head, run, attempt, "success", json!([])));
+    }
+    if case.exec_host_mac_ok && mutant != Mutant::DropMacOsPlatform {
+      jobs.push(job("Run CI / execution-host-link-check (macos-15-intel)", head, run, attempt, "success", json!([])));
+    }
+    jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "success", json!([])));
+    if case.shards_ok && mutant != Mutant::DropQuintShard {
+      jobs.push(job("Run CI / quint (mbt 2/2)", head, run, attempt, "success", json!([])));
+    }
+    jobs.push(job("Run CI / quint (mutants)", head, run, attempt, "success", json!([])));
+  }
+
+  jobs
+}
+
+fn map_cli_outcome(output: &Output) -> String {
+  if output.status.success() {
+    return "ok".to_owned();
+  }
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  let line = stderr.lines().next().unwrap_or("");
+  if line == "missing-obligation: merge-group-preflight" {
+    "missing-merge-group-preflight".to_owned()
+  } else if line == "missing-obligation: merge-group-tests"
+    || line.starts_with("missing-obligation: merge-group-tests:")
+  {
+    "missing-merge-group-tests".to_owned()
+  } else if line == "missing-obligation: syn_checker" {
+    "missing-syn-checker".to_owned()
+  } else if line == "missing-obligation: quint-shards" {
+    "missing-quint-shards-step".to_owned()
+  } else if line == "missing-obligation: docs-ci/hygiene" {
+    "missing-docs-hygiene".to_owned()
+  } else if line.starts_with("missing-execution-host-platform:") {
+    "missing-execution-host-platform".to_owned()
+  } else if line.starts_with("invalid-matrix-parts:") {
+    "invalid-matrix-parts".to_owned()
+  } else if line.starts_with("invalid-shard-count:") {
+    "invalid-shard-count".to_owned()
+  } else if line.starts_with("failed-obligation:") {
+    "failed-obligation".to_owned()
+  } else if line.starts_with("unbound-row:") {
+    "unbound-row".to_owned()
+  } else if line == "invalid-binding" {
+    "invalid-binding".to_owned()
+  } else if line == "invalid-git-parents" {
+    "invalid-git-parents".to_owned()
+  } else {
+    line.to_owned()
+  }
+}
+
+fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
+  let tmp = tempdir().unwrap();
+  let dir = tmp.path();
+  git(dir, &["init", "--template=", "-q"]);
+
+  let base = commit_files(dir, &["README.md", PRODUCT_MANIFEST], &[]);
+  let changed_files: Vec<&str> = match case.route.as_str() {
+    | "product" if case.check_tools_required => vec![PRODUCT_FILE, PRODUCT_BUILD_SCRIPT],
+    | "product" => vec![PRODUCT_FILE],
+    | "tools" => vec![TOOL_FILE],
+    | "docs" => vec![DOCS_FILE],
+    | "both" => vec![TOOL_FILE, PRODUCT_FILE],
+    | other => panic!("unexpected route {other}"),
+  };
+  let event = if case.stage == "group" { "merge_group" } else { "pull_request" };
+  let (head, source) = if event == "pull_request" {
+    let tip = commit_files(dir, &changed_files, &[&base]);
+    let merge = if case.parents_ok {
+      commit_files(dir, &changed_files, &[&base, &tip])
+    } else {
+      commit_files(dir, &changed_files, &[&tip])
+    };
+    (merge, Some(tip))
+  } else {
+    let group = if case.parents_ok {
+      commit_files(dir, &changed_files, &[&base])
+    } else {
+      let unrelated = commit_files(dir, &["OTHER.md"], &[]);
+      commit_files(dir, &changed_files, &[&unrelated])
+    };
+    (group, None)
+  };
+
+  let (parts, shards) = if case.stage == "group" { (0, 0) } else { (if case.parts_ok { 2 } else { 3 }, 3) };
+  let run_id = if case.binding_ok { 17 } else { 0 };
+  let domain_binding = RunBinding {
+    event,
+    base: &base,
+    head: &head,
+    source: source.as_deref(),
+    parts,
+    shards,
+    run: run_id,
+    attempt: case.attempt,
+    stage: &case.stage,
+  };
+  assert_eq!(binding_valid(domain_binding), case.binding_ok);
+  let context = json!({
+    "event": event,
+    "base": base,
+    "head": head,
+    "source": source,
+    "parts": parts,
+    "shards": shards,
+    "run": run_id,
+    "attempt": case.attempt,
+    "stage": case.stage,
+  });
+  let old = json!({ "revision": base, "complete": true, "nodes": [] });
+  let new = json!({
+    "revision": head,
+    "complete": true,
+    "nodes": changed_files.iter().map(|p| node(p)).collect::<Vec<_>>(),
+  });
+  let jobs = build_jobs(case, &head, mutant);
+  let checks = if case.route == "docs" {
+    let hygiene_conclusion =
+      if case.docs_hygiene_ok && mutant != Mutant::DropDocsHygiene { "success" } else { "skipped" };
+    json!([
+      { "name": "Docs public hygiene", "conclusion": hygiene_conclusion, "head": head },
+      { "name": "Website check", "conclusion": "skipped", "head": head },
+    ])
+  } else {
+    json!([])
+  };
+
+  let audit_in = json!({
+    "context": context,
+    "old": old,
+    "new": new,
+    "jobs": jobs,
+    "checks": checks,
+  });
+  let audit_out = run_cmd(dir, "audit", event, &base, &head, &audit_in);
+  let audit_verdict = map_cli_outcome(&audit_out);
+
+  let capture_in = json!({
+    "context": context,
+    "jobs": jobs,
+    "checks": checks,
+  });
+  let capture_out = run_cmd(dir, "capture", event, &base, &head, &capture_in);
+  let verify_verdict = if capture_out.status.success() {
+    let captured: Value = serde_json::from_slice(&capture_out.stdout).unwrap();
+    let verify_in = json!({
+      "context": captured["context"],
+      "old": old,
+      "new": new,
+      "rows": captured["rows"],
+    });
+    map_cli_outcome(&run_cmd(dir, "verify", event, &base, &head, &verify_in))
+  } else {
+    map_cli_outcome(&capture_out)
+  };
+
+  (audit_verdict, verify_verdict)
+}
+
+fn replay(mutant: Mutant) -> Result<(), Divergence> {
+  let trace: Value = serde_json::from_str(include_str!("data/selection.json")).unwrap();
+  let states = trace["states"].as_array().unwrap();
+  assert_eq!(states.len(), 21);
+  for (step, state) in states.iter().enumerate() {
+    let action = if step == 0 { "init" } else { "step" };
+    let expected = state["result"].as_str().unwrap().to_owned();
+    let case = read_case(state);
+    let (audit_actual, verify_actual) = observe_case(&case, mutant);
+    if audit_actual != expected {
+      return Err(Divergence { step, action, field: "audit", expected, actual: audit_actual });
+    }
+    if verify_actual != expected {
+      return Err(Divergence { step, action, field: "verify", expected, actual: verify_actual });
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn replays_selection_trace() {
+  assert_eq!(replay(Mutant::None), Ok(()));
+}
+
+#[test]
+fn missing_syn_checker_diverges() {
+  let expected = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-syn-checker".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropSynChecker), Err(expected));
+}
+
+#[test]
+fn missing_quint_shards_step_diverges() {
+  let expected = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-quint-shards-step".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropQuintShardsStep), Err(expected));
+}
+
+#[test]
+fn missing_macos_platform_diverges() {
+  let expected = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-execution-host-platform".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropMacOsPlatform), Err(expected));
+}
+
+#[test]
+fn missing_quint_shard_diverges() {
+  let expected = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "invalid-shard-count".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropQuintShard), Err(expected));
+}
+
+#[test]
+fn missing_merge_group_preflight_diverges() {
+  let expected = Divergence {
+    step:     1,
+    action:   "step",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-merge-group-preflight".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropMergeGroupPreflight), Err(expected));
+}
+
+#[test]
+fn missing_merge_group_tests_diverges() {
+  let expected = Divergence {
+    step:     1,
+    action:   "step",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-merge-group-tests".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropMergeGroupTestsShard), Err(expected));
+}
+
+#[test]
+fn missing_docs_hygiene_diverges() {
+  let expected = Divergence {
+    step:     3,
+    action:   "step",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-docs-hygiene".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropDocsHygiene), Err(expected));
+}
+
+#[test]
+fn mismatched_run_attempt_diverges() {
+  let expected = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "unbound-row".to_owned(),
+  };
+  assert_eq!(replay(Mutant::MismatchRunAttempt), Err(expected));
+}
+
+#[test]
+fn plan_failures_report_distinct_error_codes() {
+  let tmp = tempdir().unwrap();
+  let dir = tmp.path();
+  git(dir, &["init", "--template=", "-q"]);
+
+  let base = commit_files(dir, &["README.md"], &[]);
+  let tip = commit_files(dir, &[PRODUCT_FILE], &[&base]);
+  let head = commit_files(dir, &[PRODUCT_FILE], &[&base, &tip]);
+  let context = json!({
+    "event": "pull_request",
+    "base": base,
+    "head": head,
+    "source": tip,
+    "parts": 2,
+    "shards": 3,
+    "run": 17,
+    "attempt": 1,
+    "stage": "ready",
+  });
+  let bad_old = json!({ "revision": tip, "complete": true, "nodes": [] });
+  let new = json!({ "revision": head, "complete": true, "nodes": [node(PRODUCT_FILE)] });
+
+  // Inventory revision mismatch reports invalid-inventory-revision, not invalid-git-parents.
+  let audit_rev = json!({ "context": context, "old": bad_old, "new": new, "jobs": [], "checks": [] });
+  let audit_out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_rev);
+  assert!(!audit_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&audit_out.stderr).trim(), "invalid-inventory-revision");
+
+  let verify_rev = json!({ "context": context, "old": bad_old, "new": new, "rows": [] });
+  let verify_out = run_cmd(dir, "verify", "pull_request", &base, &head, &verify_rev);
+  assert!(!verify_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&verify_out.stderr).trim(), "invalid-inventory-revision");
+
+  // Empty diff with valid parents reports invalid-selection, not invalid-git-parents.
+  let base_tree = git(dir, &["rev-parse", &format!("{base}^{{tree}}")]);
+  let empty_tip = git(dir, &["commit-tree", &base_tree, "-m", "noop-tip", "-p", &base]);
+  let empty_head = git(dir, &["commit-tree", &base_tree, "-m", "noop-merge", "-p", &base, "-p", &empty_tip]);
+  let empty_ctx = json!({
+    "event": "pull_request",
+    "base": base,
+    "head": empty_head,
+    "source": empty_tip,
+    "parts": 2,
+    "shards": 3,
+    "run": 17,
+    "attempt": 1,
+    "stage": "ready",
+  });
+  let empty_old = json!({ "revision": base, "complete": true, "nodes": [] });
+  let empty_new = json!({ "revision": empty_head, "complete": true, "nodes": [] });
+
+  let audit_empty = json!({ "context": empty_ctx, "old": empty_old, "new": empty_new, "jobs": [], "checks": [] });
+  let audit_empty_out = run_cmd(dir, "audit", "pull_request", &base, &empty_head, &audit_empty);
+  assert!(!audit_empty_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&audit_empty_out.stderr).trim(), "invalid-selection");
+
+  let verify_empty = json!({ "context": empty_ctx, "old": empty_old, "new": empty_new, "rows": [] });
+  let verify_empty_out = run_cmd(dir, "verify", "pull_request", &base, &empty_head, &verify_empty);
+  assert!(!verify_empty_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&verify_empty_out.stderr).trim(), "invalid-selection");
+}
+
+#[test]
+fn stale_and_unverified_checks_cannot_forge_primary_obligations() {
+  let tmp = tempdir().unwrap();
+  let dir = tmp.path();
+  git(dir, &["init", "--template=", "-q"]);
+
+  let base = commit_files(dir, &["README.md"], &[]);
+  let tip = commit_files(dir, &[DOCS_FILE], &[&base]);
+  let head = commit_files(dir, &[DOCS_FILE], &[&base, &tip]);
+  let context = json!({
+    "event": "pull_request",
+    "base": base,
+    "head": head,
+    "source": tip,
+    "parts": 0,
+    "shards": 0,
+    "run": 17,
+    "attempt": 2,
+    "stage": "ready",
+  });
+  let old = json!({ "revision": base, "complete": true, "nodes": [] });
+  let new = json!({ "revision": head, "complete": true, "nodes": [node(DOCS_FILE)] });
+
+  // Head-only checks (without run/attempt provenance) cannot pass a docs audit with no jobs.
+  let unverified_checks = json!([
+    { "name": "Run CI / trusted-base", "conclusion": "success", "head": head },
+    { "name": "Run CI / candidate", "conclusion": "success", "head": head },
+    { "name": "Run CI / docs-check", "conclusion": "success", "head": head },
+    { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+  ]);
+  let audit_unverified = json!({ "context": context, "old": old, "new": new, "jobs": [], "checks": unverified_checks });
+  let out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_unverified);
+  assert!(!out.status.success());
+  assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), "unbound-row: trusted-base");
+
+  // capture -> verify preserves unverified run=0/attempt=0 and rejects instead of fabricating
+  // provenance.
+  let capture_unverified = json!({ "context": context, "jobs": [], "checks": unverified_checks });
+  let cap_out = run_cmd(dir, "capture", "pull_request", &base, &head, &capture_unverified);
+  assert!(cap_out.status.success(), "{}", String::from_utf8_lossy(&cap_out.stderr));
+  let captured: Value = serde_json::from_slice(&cap_out.stdout).unwrap();
+  assert_eq!(captured["rows"][0]["obligation"], "trusted-base");
+  assert_eq!(captured["rows"][0]["context"]["run"], 0);
+  assert_eq!(captured["rows"][0]["context"]["attempt"], 0);
+  let verify_unverified = json!({
+    "context": captured["context"],
+    "old": old,
+    "new": new,
+    "rows": captured["rows"],
+  });
+  let ver_out = run_cmd(dir, "verify", "pull_request", &base, &head, &verify_unverified);
+  assert!(!ver_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&ver_out.stderr).trim(), "unbound-row: trusted-base");
+
+  // Stale checks from an earlier run (run=16) or earlier attempt (attempt=1) on the same head are
+  // rejected.
+  for stale_checks in [
+    json!([
+      { "name": "Run CI / trusted-base", "conclusion": "success", "head": head, "run": 16, "attempt": 2 },
+      { "name": "Run CI / candidate", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Run CI / docs-check", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+    ]),
+    json!([
+      { "name": "Run CI / trusted-base", "conclusion": "success", "head": head, "run": 17, "attempt": 1 },
+      { "name": "Run CI / candidate", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Run CI / docs-check", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+    ]),
+  ] {
+    let audit_stale = json!({ "context": context, "old": old, "new": new, "jobs": [], "checks": stale_checks });
+    let stale_out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_stale);
+    assert!(!stale_out.status.success());
+    assert_eq!(String::from_utf8_lossy(&stale_out.stderr).trim(), "unbound-row: trusted-base");
+  }
+
+  // Primary checks with verified matching (run, attempt) provenance plus head-only Docs public
+  // hygiene succeed.
+  let verified_checks = json!([
+    { "name": "Run CI / trusted-base", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+    { "name": "Run CI / candidate", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+    { "name": "Run CI / docs-check", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+    { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+  ]);
+  let audit_ok = json!({ "context": context, "old": old, "new": new, "jobs": [], "checks": verified_checks });
+  let ok_out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_ok);
+  assert!(ok_out.status.success(), "{}", String::from_utf8_lossy(&ok_out.stderr));
+}

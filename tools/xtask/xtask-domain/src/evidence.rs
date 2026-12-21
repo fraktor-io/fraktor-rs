@@ -1,5 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-#[derive(Clone, Copy, PartialEq, Eq)]
+use alloc::{
+  collections::{BTreeMap, BTreeSet},
+  fmt,
+  string::{String, ToString},
+};
+
+use crate::{
+  evidence_policy::{
+    check_execution_host, check_merge_group_tests, check_quint_shards, check_row, classify_event, classify_stage,
+    is_binding_valid, is_bound, part_shards_complete, shard_index_valid, BindingFacts, ExecutionHostVerdict,
+    MergeGroupTestsVerdict, QuintShardsVerdict, RowVerdict, SourceKind,
+  },
+  selection::Plan,
+};
+
+pub const EXECUTION_HOST_PLATFORMS: [&str; 2] = ["ubuntu-latest", "macos-15-intel"];
+pub const EXECUTION_HOST_OBLIGATION: &str = "heavy/execution-host-link-check";
+pub const EXECUTION_HOST_PREFIX: &str = "heavy/execution-host-link-check:";
+pub const MERGE_GROUP_PREFLIGHT_OBLIGATION: &str = "merge-group-preflight";
+pub const MERGE_GROUP_TESTS_SHARDS: [&str; 2] = ["1", "2"];
+pub const MERGE_GROUP_TESTS_OBLIGATION: &str = "merge-group-tests";
+pub const MERGE_GROUP_TESTS_PREFIX: &str = "merge-group-tests:";
+pub const QUINT_SHARD_PREFIX: &str = "quint-shard:";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct RunBinding<'a> {
   pub event:   &'a str,
   pub base:    &'a str,
@@ -12,10 +36,222 @@ pub struct RunBinding<'a> {
   pub stage:   &'a str,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Row<'a> {
+  pub obligation: &'a str,
+  pub binding:    RunBinding<'a>,
+  pub passed:     bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum VerifyError {
+  InvalidBinding,
+  UnboundRow(String),
+  FailedObligation(String),
+  DuplicateObligation(String),
+  MissingObligation(String),
+  MissingExecutionHostPlatform(&'static str),
+  UnknownExecutionHostPlatform(String),
+  InvalidMatrixParts { expected: u8, actual: u8 },
+  InvalidShardCount { expected: u8, actual: u8 },
+  IncompletePartShards(String),
+  MalformedShard(String),
+}
+
+impl VerifyError {
+  pub fn code(&self) -> &'static str {
+    match self {
+      | Self::InvalidBinding => "invalid-binding",
+      | Self::UnboundRow(_) => "unbound-row",
+      | Self::FailedObligation(_) => "failed-obligation",
+      | Self::DuplicateObligation(_) => "duplicate-obligation",
+      | Self::MissingObligation(_) => "missing-obligation",
+      | Self::MissingExecutionHostPlatform(_) => "missing-execution-host-platform",
+      | Self::UnknownExecutionHostPlatform(_) => "unknown-execution-host-platform",
+      | Self::InvalidMatrixParts { .. } => "invalid-matrix-parts",
+      | Self::InvalidShardCount { .. } => "invalid-shard-count",
+      | Self::IncompletePartShards(_) => "incomplete-part-shards",
+      | Self::MalformedShard(_) => "malformed-shard",
+    }
+  }
+}
+
+impl fmt::Display for VerifyError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::InvalidBinding => f.write_str("invalid-binding"),
+      | Self::UnboundRow(ob) => write!(f, "unbound-row: {ob}"),
+      | Self::FailedObligation(ob) => write!(f, "failed-obligation: {ob}"),
+      | Self::DuplicateObligation(ob) => write!(f, "duplicate-obligation: {ob}"),
+      | Self::MissingObligation(ob) => write!(f, "missing-obligation: {ob}"),
+      | Self::MissingExecutionHostPlatform(p) => write!(f, "missing-execution-host-platform: {p}"),
+      | Self::UnknownExecutionHostPlatform(p) => write!(f, "unknown-execution-host-platform: {p}"),
+      | Self::InvalidMatrixParts { expected, actual } => {
+        write!(f, "invalid-matrix-parts: expected={expected} actual={actual}")
+      },
+      | Self::InvalidShardCount { expected, actual } => {
+        write!(f, "invalid-shard-count: expected={expected} actual={actual}")
+      },
+      | Self::IncompletePartShards(part) => write!(f, "incomplete-part-shards: {part}"),
+      | Self::MalformedShard(raw) => write!(f, "malformed-shard: {raw}"),
+    }
+  }
+}
+
+fn classify_source(b: RunBinding<'_>) -> SourceKind {
+  match b.source {
+    | None => SourceKind::Absent,
+    | Some("") => SourceKind::Empty,
+    | Some(s) if s != b.base && s != b.head => SourceKind::DistinctFromBaseAndHead,
+    | Some(_) => SourceKind::CollidesWithBaseOrHead,
+  }
+}
+
+fn binding_facts(a: RunBinding<'_>, b: RunBinding<'_>) -> BindingFacts {
+  BindingFacts {
+    equal:              a == b,
+    event:              classify_event(a.event),
+    stage:              classify_stage(a.stage),
+    run:                a.run,
+    attempt:            a.attempt,
+    base_distinct_head: a.base != a.head,
+    source:             classify_source(a),
+  }
+}
+
 pub fn bound(a: RunBinding<'_>, b: RunBinding<'_>) -> bool {
-  a == b
-    && a.run != 0
-    && a.attempt != 0
-    && a.base != a.head
-    && matches!((a.event, a.stage), ("pull_request", "ready" | "draft") | ("merge_group", "group"))
+  is_bound(binding_facts(a, b))
+}
+
+pub fn binding_valid(b: RunBinding<'_>) -> bool {
+  is_binding_valid(binding_facts(b, b))
+}
+
+fn parse_shard_row(rest: &str) -> Option<(&str, u8, u8)> {
+  let (part, frac) = rest.split_once(':')?;
+  if part.is_empty() || part.contains(':') {
+    return None;
+  }
+  let (index, total) = frac.split_once('/')?;
+  let k: u8 = index.parse().ok()?;
+  let n: u8 = total.parse().ok()?;
+  shard_index_valid(k, n).then_some((part, k, n))
+}
+
+fn verify_execution_host(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+  let mut unknown: Option<&str> = None;
+  for ob in seen {
+    if let Some(platform) = ob.strip_prefix(EXECUTION_HOST_PREFIX) {
+      if !EXECUTION_HOST_PLATFORMS.contains(&platform) {
+        unknown = Some(platform);
+        break;
+      }
+    }
+  }
+  let has_linux = seen.contains("heavy/execution-host-link-check:ubuntu-latest");
+  let has_macos = seen.contains("heavy/execution-host-link-check:macos-15-intel");
+  match check_execution_host(unknown.is_some(), has_linux, has_macos) {
+    | ExecutionHostVerdict::Ok => Ok(()),
+    | ExecutionHostVerdict::UnknownPlatform => {
+      Err(VerifyError::UnknownExecutionHostPlatform(unknown.unwrap_or_default().to_string()))
+    },
+    | ExecutionHostVerdict::MissingLinux => Err(VerifyError::MissingExecutionHostPlatform(EXECUTION_HOST_PLATFORMS[0])),
+    | ExecutionHostVerdict::MissingMacos => Err(VerifyError::MissingExecutionHostPlatform(EXECUTION_HOST_PLATFORMS[1])),
+  }
+}
+
+fn verify_merge_group_tests(seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+  let mut unknown: Option<&str> = None;
+  for ob in seen {
+    if let Some(shard) = ob.strip_prefix(MERGE_GROUP_TESTS_PREFIX) {
+      if !MERGE_GROUP_TESTS_SHARDS.contains(&shard) {
+        unknown = Some(*ob);
+        break;
+      }
+    }
+  }
+  let has_shard_1 = seen.contains("merge-group-tests:1");
+  let has_shard_2 = seen.contains("merge-group-tests:2");
+  match check_merge_group_tests(unknown.is_some(), has_shard_1, has_shard_2) {
+    | MergeGroupTestsVerdict::Ok => Ok(()),
+    | MergeGroupTestsVerdict::MalformedShard => {
+      Err(VerifyError::MalformedShard(unknown.unwrap_or_default().to_string()))
+    },
+    | MergeGroupTestsVerdict::MissingAll => {
+      Err(VerifyError::MissingObligation(MERGE_GROUP_TESTS_OBLIGATION.to_string()))
+    },
+    | MergeGroupTestsVerdict::MissingShard1 => Err(VerifyError::MissingObligation("merge-group-tests:1".to_string())),
+    | MergeGroupTestsVerdict::MissingShard2 => Err(VerifyError::MissingObligation("merge-group-tests:2".to_string())),
+  }
+}
+
+fn verify_quint_shards(expected: RunBinding<'_>, seen: &BTreeSet<&str>) -> Result<(), VerifyError> {
+  let mut parts: BTreeMap<&str, (u8, BTreeSet<u8>)> = BTreeMap::new();
+  let mut total_shards: u8 = 0;
+  for ob in seen {
+    let Some(rest) = ob.strip_prefix(QUINT_SHARD_PREFIX) else {
+      continue;
+    };
+    let Some((part, k, n)) = parse_shard_row(rest) else {
+      return Err(VerifyError::MalformedShard(rest.to_string()));
+    };
+    total_shards = total_shards.saturating_add(1);
+    let entry = parts.entry(part).or_insert_with(|| (n, BTreeSet::new()));
+    if entry.0 != n {
+      return Err(VerifyError::IncompletePartShards(part.to_string()));
+    }
+    entry.1.insert(k);
+  }
+  let actual_parts = u8::try_from(parts.len()).unwrap_or(u8::MAX);
+  let incomplete_part = parts.into_iter().find_map(|(part, (n, indices))| {
+    let unique_count = u8::try_from(indices.len()).unwrap_or(u8::MAX);
+    let all_in_range = (1..=n).all(|i| indices.contains(&i));
+    (!part_shards_complete(n, unique_count, all_in_range)).then_some(part)
+  });
+  match check_quint_shards(expected.parts, actual_parts, expected.shards, total_shards, incomplete_part.is_none()) {
+    | QuintShardsVerdict::Ok => Ok(()),
+    | QuintShardsVerdict::InvalidMatrixParts => {
+      Err(VerifyError::InvalidMatrixParts { expected: expected.parts, actual: actual_parts })
+    },
+    | QuintShardsVerdict::InvalidShardCount => {
+      Err(VerifyError::InvalidShardCount { expected: expected.shards, actual: total_shards })
+    },
+    | QuintShardsVerdict::IncompletePartShards => {
+      Err(VerifyError::IncompletePartShards(incomplete_part.unwrap_or_default().to_string()))
+    },
+  }
+}
+
+pub fn verified(plan: &Plan, expected: RunBinding<'_>, rows: &[Row<'_>]) -> Result<(), VerifyError> {
+  if !binding_valid(expected) {
+    return Err(VerifyError::InvalidBinding);
+  }
+  let mut seen = BTreeSet::new();
+  for row in rows {
+    let is_row_bound = bound(expected, row.binding);
+    let inserted = if is_row_bound && row.passed { seen.insert(row.obligation) } else { false };
+    match check_row(is_row_bound, row.passed, inserted) {
+      | RowVerdict::Accept => {},
+      | RowVerdict::Unbound => return Err(VerifyError::UnboundRow(row.obligation.to_string())),
+      | RowVerdict::Failed => return Err(VerifyError::FailedObligation(row.obligation.to_string())),
+      | RowVerdict::Duplicate => return Err(VerifyError::DuplicateObligation(row.obligation.to_string())),
+    }
+  }
+  for req in plan.required.iter().chain(&plan.independent) {
+    if *req == EXECUTION_HOST_OBLIGATION {
+      verify_execution_host(&seen)?;
+      continue;
+    }
+    if *req == MERGE_GROUP_TESTS_OBLIGATION {
+      verify_merge_group_tests(&seen)?;
+      continue;
+    }
+    if !seen.contains(req) {
+      return Err(VerifyError::MissingObligation((*req).to_string()));
+    }
+  }
+  if plan.required.contains(&"quint-end") {
+    verify_quint_shards(expected, &seen)?;
+  }
+  Ok(())
 }

@@ -236,14 +236,28 @@ impl Plan {
     self.required.iter().chain(&self.independent).copied().collect::<Vec<_>>().join(" ")
   }
 
-  pub fn apply_stage(&mut self, stage: &str, website: bool, semantic: bool) {
-    self.independent.retain(|s| match *s {
-      | "docs-ci/website" => website,
-      | "docs-ci/semantic" => semantic,
-      | _ => true,
+  pub fn apply_stage(&mut self, stage: &str, attempt: u32, website: bool, semantic: bool, check_tools: bool) {
+    let stage_kind = crate::evidence_policy::classify_stage(stage);
+    let route_kind = crate::evidence_policy::classify_route(self.route);
+    self.independent.retain(|s| {
+      crate::evidence_policy::retain_independent(
+        crate::evidence_policy::classify_independent(s),
+        stage_kind,
+        attempt,
+        website,
+        semantic,
+      )
     });
-    if stage == "draft" {
-      self.required.retain(|s| matches!(*s, "trusted-base" | "candidate" | "docs-check" | "fast-gates"));
+    self.required.retain(|s| {
+      crate::evidence_policy::retain_required(
+        crate::evidence_policy::classify_required(s),
+        route_kind,
+        stage_kind,
+        check_tools,
+      )
+    });
+    if crate::evidence_policy::adds_merge_group_pipeline(route_kind, stage_kind) {
+      self.required.extend(["merge-group-preflight", "syn_checker", "merge-group-tests"]);
     }
   }
 }

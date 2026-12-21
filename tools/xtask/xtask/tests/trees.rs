@@ -267,9 +267,28 @@ fn real_site_and_draft() {
   data["context"]["source"] = json!(f);
   for stage in ["ready", "draft"] {
     data["context"]["stage"] = json!(stage);
+    data["context"]["attempt"] = json!(2);
     let result = call(d, "trees", "pull_request", &base, &merge, &data).unwrap();
-    assert!(result.contains("docs-check") && result.contains("docs-ci/website") && !result.contains("fast-gates"));
+    assert!(
+      result.contains("docs-check")
+        && result.contains("docs-ci/website")
+        && result.contains("docs-ci/hygiene")
+        && !result.contains("fast-gates")
+    );
   }
+  data["context"]["stage"] = json!("draft");
+  data["context"]["attempt"] = json!(1);
+  let draft_first = call(d, "trees", "pull_request", &base, &merge, &data).unwrap();
+  assert!(
+    draft_first.contains("docs-check")
+      && draft_first.contains("docs-ci/website")
+      && !draft_first.contains("docs-ci/hygiene")
+      && !draft_first.contains("fast-gates")
+  );
+  data["context"]["stage"] = json!("ready");
+  data["context"]["attempt"] = json!(1);
+  let ready_first = call(d, "trees", "pull_request", &base, &merge, &data).unwrap();
+  assert!(ready_first.contains("docs-ci/hygiene"));
   fs::remove_dir_all(dir).unwrap();
 }
 

@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: Apache-2.0
+import EvidenceAudit
+
+#print axioms xtask_domain.event_stage_valid_iff
+#print axioms xtask_domain.is_bound_total
+#print axioms xtask_domain.is_bound_iff
+#print axioms xtask_domain.is_binding_valid_iff
+#print axioms xtask_domain.is_binding_valid_implies_bound
+#print axioms xtask_domain.is_binding_valid_pr_requires_distinct_source
+#print axioms xtask_domain.is_binding_valid_merge_group_forbids_source
+#print axioms xtask_domain.check_row_order
+#print axioms xtask_domain.check_row_accept_iff
+#print axioms xtask_domain.check_execution_host_order
+#print axioms xtask_domain.check_execution_host_ok_iff
+#print axioms xtask_domain.check_merge_group_tests_order
+#print axioms xtask_domain.check_merge_group_tests_ok_iff
+#print axioms xtask_domain.shard_index_valid_iff
+#print axioms xtask_domain.part_shards_complete_iff
+#print axioms xtask_domain.check_quint_shards_ok_iff
+#print axioms xtask_domain.check_quint_shards_zero_parts_rejected
+#print axioms xtask_domain.check_quint_shards_zero_shards_rejected
+#print axioms xtask_domain.retain_independent_docs_hygiene_iff
+#print axioms xtask_domain.retain_independent_draft_attempt_one_skips_hygiene
+#print axioms xtask_domain.retain_independent_draft_retry_keeps_hygiene
+#print axioms xtask_domain.retain_independent_website_and_semantic
+#print axioms xtask_domain.retain_required_draft_iff
+#print axioms xtask_domain.retain_required_group_non_docs_iff
+#print axioms xtask_domain.retain_required_ready_quint_shards_iff
+#print axioms xtask_domain.retain_required_ready_and_docs_group
+#print axioms xtask_domain.resolve_check_provenance_primary
+#print axioms xtask_domain.resolve_check_provenance_primary_unverified_unbound
+#print axioms xtask_domain.resolve_check_provenance_independent_head_only
+#print axioms xtask_domain.resolve_check_provenance_independent_explicit_preserved
+#print axioms xtask_domain.adds_merge_group_pipeline_iff
