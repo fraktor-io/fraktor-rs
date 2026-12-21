@@ -2,7 +2,7 @@
 // Replays tools/xtask/specs/pr_readiness_retry.qnt through the `pr-readiness` binary. Each action
 // is one CLI run against a scripted `gh`, and the state is what the run did: its listing
 // invocations, the backoff its summary reports, its exit, its writes and its delivery state.
-use std::{cell::RefCell, fs, rc::Rc, time::Instant};
+use std::{cell::RefCell, fs, rc::Rc, thread, time::Instant};
 
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -180,7 +180,7 @@ fn wire(listings: usize, result: &str, sent: &[&str], delivery: &str) -> Wire {
 #[test]
 fn replays_every_retry_action() {
   // Each action is its own run, so the slow ones wait in parallel.
-  std::thread::scope(|scope| {
+  thread::scope(|scope| {
     for action in ACTIONS {
       scope.spawn(move || replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}")));
     }
@@ -191,14 +191,18 @@ fn replays_every_retry_action() {
 /// mutation causes, so a broken harness cannot pass as a rejected mutant.
 #[test]
 fn rejects_retry_mutants() {
-  for (action, mutant, reached) in [
-    ("recovered", Mutant::ReportedForTimeout, wire(1, "transient", &[], "Idle")),
-    ("fatalRead", Mutant::TransientForFatal, wire(1, "transient", &[], "Idle")),
-    ("writeTimeout", Mutant::UnobservedWrite, wire(3, "unconfirmed", &["success", "pending"], "Overtakable")),
-  ] {
-    let seen = Rc::default();
-    let err = replay(action, Some(mutant), Rc::clone(&seen)).expect_err("mutant survived");
-    assert!(err.to_string().contains("State invariant failed"), "{mutant:?}: {err:#}");
-    assert_eq!(*seen.borrow(), reached, "{mutant:?}");
-  }
+  thread::scope(|scope| {
+    for (action, mutant, reached) in [
+      ("recovered", Mutant::ReportedForTimeout, wire(1, "transient", &[], "Idle")),
+      ("fatalRead", Mutant::TransientForFatal, wire(1, "transient", &[], "Idle")),
+      ("writeTimeout", Mutant::UnobservedWrite, wire(3, "unconfirmed", &["success", "pending"], "Overtakable")),
+    ] {
+      scope.spawn(move || {
+        let seen = Rc::default();
+        let err = replay(action, Some(mutant), Rc::clone(&seen)).expect_err("mutant survived");
+        assert!(err.to_string().contains("State invariant failed"), "{mutant:?}: {err:#}");
+        assert_eq!(*seen.borrow(), reached, "{mutant:?}");
+      });
+    }
+  });
 }

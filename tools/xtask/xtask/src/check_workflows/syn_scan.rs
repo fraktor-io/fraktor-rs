@@ -6,6 +6,7 @@ use std::{
   fs::{self, Permissions},
   path::Path,
   process::Command,
+  thread,
 };
 
 use sha2::{Digest, Sha256};
@@ -135,10 +136,18 @@ fn listing(paths: &[&str]) -> String {
 /// cannot see, such as narrowing on another variable, still fails the reviewed digest.
 pub(super) fn check() -> Check {
   let expected = expected_paths()?;
+  let expected_slice = expected.as_slice();
   let reviewed = format!("{:x}", Sha256::digest(fs::read(SCRIPT)?)) == SYN_CHECK_SCRIPT;
-  // Every run is judged before the digest, so the diagnostic names what a run saw.
-  for (ci, failed) in RUNS {
-    if let Some(reason) = probe(ci, failed, &expected, true)? {
+  // Every run is judged in RUNS order before the digest, so the diagnostic names what a run saw.
+  let outcomes: Vec<Result<Option<String>, String>> = thread::scope(|scope| {
+    let handles: Vec<_> = RUNS
+      .into_iter()
+      .map(|(ci, failed)| scope.spawn(move || probe(ci, failed, expected_slice, true).map_err(|err| err.to_string())))
+      .collect();
+    handles.into_iter().map(|h| h.join().expect("syn_scan probe thread panicked")).collect()
+  });
+  for outcome in outcomes {
+    if let Some(reason) = outcome.map_err(|err| -> Box<dyn std::error::Error> { err.into() })? {
       return Err(format!("{SCRIPT}: {reason}").into());
     }
   }

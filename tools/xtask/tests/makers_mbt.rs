@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Replay changes to the root task definitions and their actual cargo-make invocations.
 use std::{
+  collections::BTreeMap,
   env, fs,
   os::unix::fs::symlink,
   path::{Path, PathBuf},
   process::{Command, Output},
+  sync::{Mutex, OnceLock},
 };
 
 use serde_json::{json, Value};
@@ -223,27 +225,45 @@ fn run_task(case: &str) -> (Output, &'static str) {
   (output, reason)
 }
 
+type EvalOutcome = (Option<i32>, String, &'static str);
+
+fn evaluate_cached(case: &str) -> EvalOutcome {
+  static CACHE: OnceLock<Mutex<BTreeMap<String, EvalOutcome>>> = OnceLock::new();
+  let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+  if let Some(entry) = cache.lock().unwrap().get(case).cloned() {
+    return entry;
+  }
+  let (out, reason) = evaluate(case);
+  let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+  let entry = (out.status.code(), log, reason);
+  cache.lock().unwrap().insert(case.to_owned(), entry.clone());
+  entry
+}
+
 fn compare(replace: Option<usize>) -> Result<(), (usize, String, bool, bool)> {
   let trace: Value = serde_json::from_str(include_str!("makers_contract.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 30);
   for (step, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
-    let (out, reason) = if replace == Some(step) {
-      evaluate("valid")
+    let (code, log, reason) = if replace == Some(step) {
+      let (out, reason) = evaluate("valid");
+      let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+      (out.status.code(), log, reason)
     } else if step < 17 {
-      evaluate(case)
+      evaluate_cached(case)
     } else {
-      run_task(case)
+      let (out, reason) = run_task(case);
+      let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+      (out.status.code(), log, reason)
     };
-    let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    let actual = match out.status.code() {
+    let actual = match code {
       | Some(0) => true,
       | Some(1) if step < 17 || case == "unknown" => false,
       | Some(105) if step >= 17 && log.contains("Error while executing command, exit code: 1") => false,
       | code => panic!("step {step} {case}: {code:?} {log}"),
     };
-    eprintln!("step {step} {case} exit={}: {log}", out.status.code().unwrap());
+    eprintln!("step {step} {case} exit={}: {log}", code.unwrap());
     let expected = state["accepted"].as_bool().unwrap();
     if actual != expected {
       return Err((step, case.into(), expected, actual));

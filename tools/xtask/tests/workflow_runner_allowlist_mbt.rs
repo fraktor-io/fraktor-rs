@@ -5,11 +5,16 @@
 //! through the real `xtask check-workflows` binary on an uncontracted workflow
 //! `.github/workflows/zz-probe-uncontracted.yml` matching the reproduction cases of #1814.
 use std::{
+  collections::{BTreeMap, BTreeSet},
   fs,
   os::unix::fs::symlink,
   path::{Path, PathBuf},
   process::Command,
-  sync::OnceLock,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex, OnceLock,
+  },
+  thread,
 };
 
 use serde_json::Value;
@@ -115,7 +120,52 @@ fn probe_workflow_yaml(case_name: &str) -> String {
   }
 }
 
-fn observe_cli(root: &Path, case_name: &str) -> &'static str {
+fn cli_cache() -> &'static Mutex<BTreeMap<String, &'static str>> {
+  static CACHE: OnceLock<Mutex<BTreeMap<String, &'static str>>> = OnceLock::new();
+  CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn prewarm_cli(cases: &[&str]) {
+  let cache = cli_cache();
+  let missing: Vec<&str> = {
+    let guard = cache.lock().unwrap();
+    cases
+      .iter()
+      .copied()
+      .collect::<BTreeSet<_>>()
+      .into_iter()
+      .filter(|case_name| !guard.contains_key(*case_name))
+      .collect()
+  };
+  if missing.is_empty() {
+    return;
+  }
+  let _ = xtask();
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8)).min(missing.len());
+  let entries: Mutex<Vec<(String, &'static str)>> = Mutex::new(Vec::new());
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| {
+        let root = prepare_repo_copy();
+        loop {
+          let idx = next.fetch_add(1, Ordering::Relaxed);
+          let Some(&case_name) = missing.get(idx) else {
+            break;
+          };
+          let verdict = observe_cli_uncached(root.path(), case_name);
+          entries.lock().unwrap().push((case_name.to_owned(), verdict));
+        }
+      });
+    }
+  });
+  let mut guard = cache.lock().unwrap();
+  for (case_name, verdict) in entries.into_inner().unwrap() {
+    guard.insert(case_name, verdict);
+  }
+}
+
+fn observe_cli_uncached(root: &Path, case_name: &str) -> &'static str {
   let probe_path = root.join(".github/workflows/zz-probe-uncontracted.yml");
   fs::write(&probe_path, probe_workflow_yaml(case_name)).unwrap();
   let output = Command::new(xtask()).current_dir(root).arg("check-workflows").output().unwrap();
@@ -132,6 +182,16 @@ fn observe_cli(root: &Path, case_name: &str) -> &'static str {
   }
 }
 
+fn observe_cli(root: &Path, case_name: &str) -> &'static str {
+  let cache = cli_cache();
+  if let Some(&verdict) = cache.lock().unwrap().get(case_name) {
+    return verdict;
+  }
+  let verdict = observe_cli_uncached(root, case_name);
+  cache.lock().unwrap().insert(case_name.to_owned(), verdict);
+  verdict
+}
+
 #[derive(Debug, PartialEq)]
 struct Divergence {
   step:      usize,
@@ -145,6 +205,8 @@ struct Divergence {
 fn replay(trace: &str) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(trace).expect("expected a Quint workflow_runner_allowlist trace");
   let states = trace["allowlistTest"].as_array().unwrap();
+  let cases: Vec<&str> = states.iter().map(|s| s["current"]["name"].as_str().unwrap()).collect();
+  prewarm_cli(&cases);
   let root = prepare_repo_copy();
   for (step, state) in states.iter().enumerate() {
     let action = state["action"].as_str().unwrap();

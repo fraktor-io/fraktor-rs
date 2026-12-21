@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{cell::RefCell, fs, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::BTreeMap,
+  fs,
+  rc::Rc,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex, OnceLock,
+  },
+  thread,
+};
 
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -163,14 +173,44 @@ fn missing_gh_is_fatal() {
   assert!(r.log("stderr").contains("Launch"));
 }
 
+fn baseline_report(action: &str) -> Report {
+  static BASELINE: OnceLock<Mutex<BTreeMap<String, Arc<OnceLock<Report>>>>> = OnceLock::new();
+  let cell = {
+    let mut map = BASELINE.get_or_init(|| Mutex::new(BTreeMap::new())).lock().unwrap();
+    Arc::clone(map.entry(action.to_owned()).or_insert_with(|| Arc::new(OnceLock::new())))
+  };
+  cell
+    .get_or_init(|| {
+      let seen = Rc::default();
+      replay(action, None, Rc::clone(&seen)).unwrap_or_else(|err| panic!("{action}: {err:#}"));
+      let report = seen.borrow().clone();
+      report
+    })
+    .clone()
+}
+
+fn run_parallel<T: Sync>(items: &[T], f: impl Fn(&T) + Sync) {
+  let next = AtomicUsize::new(0);
+  let workers = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8)).min(items.len().max(1));
+  thread::scope(|scope| {
+    for _ in 0..workers {
+      scope.spawn(|| loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        let Some(item) = items.get(idx) else {
+          break;
+        };
+        f(item);
+      });
+    }
+  });
+}
+
 #[test]
 fn replays_reconcile_outcomes() {
-  for action in ["complete", "readFailed", "deferred", "rejected", "awaiting", "writeDenied"] {
-    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
-  }
+  let mut actions: Vec<String> =
+    ["complete", "readFailed", "deferred", "rejected", "awaiting", "writeDenied"].into_iter().map(str::to_owned).collect();
   for (status, oid) in [(199, 1), (200, 1), (201, 1), (299, 1), (300, 1), (422, 0)].into_iter().chain(refusal_cases()) {
-    let action = format!("write(Set({status}),Set({oid}),Set(false),Set(3))");
-    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
+    actions.push(format!("write(Set({status}),Set({oid}),Set(false),Set(3))"));
   }
   for (status, secondary, count, oid) in [
     (403, true, 1, 1),
@@ -182,9 +222,11 @@ fn replays_reconcile_outcomes() {
     (504, false, 1, 1),
     (500, false, 1, 1),
   ] {
-    let action = format!("write(Set({status}),Set({oid}),Set({secondary}),Set({count}))");
-    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
+    actions.push(format!("write(Set({status}),Set({oid}),Set({secondary}),Set({count}))"));
   }
+  run_parallel(&actions, |action| {
+    let _ = baseline_report(action);
+  });
 }
 
 fn refusal_cases() -> impl Iterator<Item = (u16, u16)> {
@@ -193,20 +235,18 @@ fn refusal_cases() -> impl Iterator<Item = (u16, u16)> {
 
 #[test]
 fn rejects_wrong_exit_codes() {
-  reject_exit("readFailed", 0);
-  reject_exit("deferred", 1);
+  let mut cases: Vec<(String, i32)> = vec![("readFailed".into(), 0), ("deferred".into(), 1)];
   for (status, oid) in refusal_cases() {
-    reject_exit(&format!("write(Set({status}),Set({oid}),Set(false),Set(3))"), i32::from(oid == 2));
+    cases.push((format!("write(Set({status}),Set({oid}),Set(false),Set(3))"), i32::from(oid == 2)));
   }
+  run_parallel(&cases, |(action, wrong_code)| reject_exit(action, *wrong_code));
 }
 
 fn reject_exit(action: &str, wrong_code: i32) {
-  let clean = Rc::default();
-  replay(action, None, Rc::clone(&clean)).unwrap();
+  let mut expected = baseline_report(action);
   let seen = Rc::default();
   let err = replay(action, Some(wrong_code), Rc::clone(&seen)).expect_err("wrong exit code survived");
   assert!(err.to_string().contains("State invariant failed"), "{action}: {err:#}");
-  let mut expected = clean.borrow().clone();
   assert_ne!(expected.code, wrong_code, "{action} baseline exit");
   expected.code = wrong_code;
   assert_eq!(*seen.borrow(), expected, "{action} must differ only in the exit code");
