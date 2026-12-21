@@ -15,14 +15,14 @@ pub const HEAVY_WORKFLOW_PATHS: &[&str] = &[
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits<'a> {
-  pub raw_cap:           &'a str,
-  pub raw_max_queued:    &'a str,
+  pub raw_cap: &'a str,
+  pub raw_max_queued: &'a str,
   pub queued_heavy_runs: u32,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Snapshot {
-  pub pr:     Value,
+  pub pr: Value,
   pub labels: Nodes,
   pub checks: Nodes,
 }

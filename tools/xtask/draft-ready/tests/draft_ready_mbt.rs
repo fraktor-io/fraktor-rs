@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-use draft_ready::{reconcile, Failure, Limits, Nodes, Snapshot};
+use draft_ready::{count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, Snapshot};
+use draft_ready_domain::admission::{parse_backpressure_limit, BackpressureLimit};
 use serde_json::{json, Value};
 
 fn job(name: &str, workflow: &str) -> Value {
@@ -10,7 +11,7 @@ fn job(name: &str, workflow: &str) -> Value {
 
 fn snapshot(v: &Value) -> Snapshot {
   let mut s = Snapshot {
-    pr:     json!({"state":if v["open"]==true {"OPEN"} else {"CLOSED"}, "isDraft":v["draft"],
+    pr: json!({"state":if v["open"]==true {"OPEN"} else {"CLOSED"}, "isDraft":v["draft"],
             "baseRefName":if v["main"]==true {"main"} else {"release"},
             "headRepository":{"nameWithOwner":if v["local"]==true {"fraktor-io/fraktor-rs"} else {"fork/repo"}},
             "headRefOid":"live", "commits":{"nodes":[{"commit":{"oid":"live"}}]},
@@ -128,8 +129,8 @@ fn trace(input: &str) -> Vec<Value> {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Step {
-  reads:   usize,
-  writes:  usize,
+  reads: usize,
+  writes: usize,
   stopped: bool,
 }
 
@@ -210,12 +211,142 @@ fn expected(rows: &[Value], i: usize) -> Step {
   Step { reads, writes: usize::from(write), stopped: row["stopped"].as_bool().unwrap() }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DetailStep {
+  aborted: bool,
+  reads: usize,
+  promoted: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QueueMutant {
+  None,
+  IgnoreBackpressure,
+  FailOpenInvalidBackpressure,
+  FailOpenIncompleteQueuedRuns,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct QueueDivergence {
+  step: usize,
+  action: &'static str,
+  fault: &'static str,
+  field: &'static str,
+  expected: DetailStep,
+  actual: DetailStep,
+}
+
+fn queued_fixture(fault: &str) -> Value {
+  match fault {
+    | "backpressure" => json!({
+      "total_count": 2,
+      "workflow_runs": [
+        {"id": 10, "path": ".github/workflows/main-pr-ci.yml"},
+        {"id": 11, "path": ".github/workflows/lean-verify.yml"}
+      ]
+    }),
+    | "bad-queued" => json!({"total_count": 101, "workflow_runs": []}),
+    | _ => json!({"total_count": 0, "workflow_runs": []}),
+  }
+}
+
+fn max_queued_setting(fault: &str) -> &'static str {
+  match fault {
+    | "backpressure" | "bad-queued" => "1",
+    | "bad-bp" => "bad",
+    | _ => "",
+  }
+}
+
+fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
+  let raw_cap = if fault == "zero" { "0" } else { "1" };
+  let raw_max_queued = max_queued_setting(fault);
+  let queued_body = queued_fixture(fault);
+  let effective_raw_max_queued = match (mutant, parse_backpressure_limit(raw_max_queued)) {
+    | (QueueMutant::FailOpenInvalidBackpressure, BackpressureLimit::Invalid) => "",
+    | _ => raw_max_queued,
+  };
+  let queued_result = match parse_backpressure_limit(effective_raw_max_queued) {
+    | BackpressureLimit::Max(_) => count_queued_heavy_runs(&queued_body),
+    | BackpressureLimit::Unlimited | BackpressureLimit::Invalid => Ok(0),
+  };
+  let queued_heavy_runs = match (mutant, queued_result) {
+    | (QueueMutant::IgnoreBackpressure, Ok(_)) => 0,
+    | (QueueMutant::FailOpenIncompleteQueuedRuns, Err(Failure::Stop("queued-runs", _))) => 0,
+    | (_, Ok(count)) => count,
+    | (_, Err(_)) => return DetailStep { aborted: true, reads: 0, promoted: 0 },
+  };
+  let mut reads = 0usize;
+  let mut writes = Vec::new();
+  let outcome = reconcile(
+    listing(["1".into(), "2".into()]),
+    Limits { raw_cap, raw_max_queued: effective_raw_max_queued, queued_heavy_runs },
+    true,
+    |id| {
+      reads += 1;
+      if id == "1" {
+        match fault {
+          | "partial" | "path" => return Err(Failure::Skip),
+          | "global" => return Err(Failure::Stop("read", "FORBIDDEN")),
+          | _ => (),
+        }
+      }
+      Ok(clean())
+    },
+    |id| {
+      writes.push(id.parse::<usize>().unwrap());
+      Ok(())
+    },
+  );
+  DetailStep {
+    aborted: matches!(outcome, Err(Failure::Stop(..))),
+    reads,
+    promoted: writes.first().copied().unwrap_or(0),
+  }
+}
+
+fn replay_queue_detail(rows: &[Value], mutant: QueueMutant) -> Result<(), QueueDivergence> {
+  for (step, row) in rows.iter().enumerate() {
+    let detail = &row["detail"];
+    let fault = match detail["fault"].as_str().unwrap() {
+      | "zero" => "zero",
+      | "partial" => "partial",
+      | "path" => "path",
+      | "global" => "global",
+      | "clean" => "clean",
+      | "backpressure" => "backpressure",
+      | "bad-bp" => "bad-bp",
+      | "bad-queued" => "bad-queued",
+      | other => panic!("unknown detail fault {other}"),
+    };
+    let expected = DetailStep {
+      aborted: detail["aborted"].as_bool().unwrap(),
+      reads: detail["reads"].as_u64().unwrap() as usize,
+      promoted: detail["promoted"].as_u64().unwrap() as usize,
+    };
+    let actual = run_detail_case(fault, mutant);
+    if actual != expected {
+      let field = if actual.aborted != expected.aborted {
+        "aborted"
+      } else if actual.reads != expected.reads {
+        "reads"
+      } else {
+        "promoted"
+      };
+      let action = if step == 0 { "init" } else { "replay" };
+      return Err(QueueDivergence { step, action, fault, field, expected, actual });
+    }
+  }
+  Ok(())
+}
+
 #[test]
 fn draft_ready_replays() {
   #[cfg(unix)]
   cli::check(false);
   let rows = trace(include_str!("decisions.json"));
   assert_eq!(rows.len(), 39);
+  assert_eq!(replay_queue_detail(&rows, QueueMutant::None), Ok(()));
   for row in &rows {
     assert!(matches_scan(&row["admission"]), "{row}");
   }
@@ -235,6 +366,39 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
   #[cfg(unix)]
   cli::check(true);
   let rows = trace(include_str!("decisions.json"));
+  assert_eq!(
+    replay_queue_detail(&rows, QueueMutant::IgnoreBackpressure),
+    Err(QueueDivergence {
+      step: 5,
+      action: "replay",
+      fault: "backpressure",
+      field: "reads",
+      expected: DetailStep { aborted: false, reads: 0, promoted: 0 },
+      actual: DetailStep { aborted: false, reads: 2, promoted: 1 },
+    })
+  );
+  assert_eq!(
+    replay_queue_detail(&rows, QueueMutant::FailOpenInvalidBackpressure),
+    Err(QueueDivergence {
+      step: 6,
+      action: "replay",
+      fault: "bad-bp",
+      field: "reads",
+      expected: DetailStep { aborted: false, reads: 0, promoted: 0 },
+      actual: DetailStep { aborted: false, reads: 2, promoted: 1 },
+    })
+  );
+  assert_eq!(
+    replay_queue_detail(&rows, QueueMutant::FailOpenIncompleteQueuedRuns),
+    Err(QueueDivergence {
+      step: 7,
+      action: "replay",
+      fault: "bad-queued",
+      field: "aborted",
+      expected: DetailStep { aborted: true, reads: 0, promoted: 0 },
+      actual: DetailStep { aborted: false, reads: 2, promoted: 1 },
+    })
+  );
   for (i, field) in [
     (0, "first"),
     (0, "bug"),
@@ -786,7 +950,7 @@ mod cli {
 
   use serde_json::{json, Value};
 
-  use super::{clean, listing, trace};
+  use super::{clean, listing, max_queued_setting, queued_fixture, trace};
 
   fn page(nodes: Vec<Value>) -> Value {
     json!({"totalCount":nodes.len(),"nodes":nodes,"pageInfo":{"hasNextPage":false}})
@@ -827,28 +991,13 @@ mod cli {
     }
     let list = json!({"data":{"repository":{"pullRequests":page(prs.into_values().collect())}}});
     fs::write(dir.join("list"), list.to_string()).unwrap();
-    let queued = match fault {
-      | "backpressure" => json!({
-        "total_count": 2,
-        "workflow_runs": [
-          {"id": 10, "path": ".github/workflows/main-pr-ci.yml"},
-          {"id": 11, "path": ".github/workflows/lean-verify.yml"}
-        ]
-      }),
-      | "bad-queued" => json!({"total_count": 101, "workflow_runs": []}),
-      | _ => json!({"total_count": 0, "workflow_runs": []}),
-    };
-    fs::write(dir.join("queued"), queued.to_string()).unwrap();
+    fs::write(dir.join("queued"), queued_fixture(fault).to_string()).unwrap();
   }
 
   fn observe(dir: &Path, fault: &str, response: &str) -> Value {
     fixtures(dir, response);
     fs::write(dir.join("calls"), "").unwrap();
-    let max_queued = match response {
-      | "backpressure" => "1",
-      | "bad-bp" => "bad",
-      | _ => "",
-    };
+    let max_queued = max_queued_setting(response);
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(dir)
       .env_clear()
@@ -861,6 +1010,8 @@ mod cli {
       .output()
       .unwrap();
     let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let queued_calls = calls.lines().filter(|s| *s == "queued").count();
+    assert_eq!(queued_calls, usize::from(matches!(response, "backpressure" | "bad-queued")));
     let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
     assert!(writes.len() <= 1);
     let expect_fail = matches!(response, "global" | "bad-queued");
@@ -881,14 +1032,13 @@ mod cli {
     "promoted":writes.first().map_or(0,|id|id.parse::<usize>().unwrap())})
   }
 
-  pub(super) fn check(negative: bool) {
-    let dir = temp_dir().join(format!("draft-ready-{}-{negative}", std::process::id()));
-    fs::create_dir(&dir).unwrap();
+  fn write_stub(dir: &Path) {
     let stub = dir.join("timeout");
     fs::write(
       &stub,
       r#"#!/bin/sh
 if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100" ]; then
+  echo queued >> calls
   /bin/cat queued
   exit 0
 fi
@@ -906,22 +1056,78 @@ esac
     )
     .unwrap();
     fs::set_permissions(stub, fs::Permissions::from_mode(0o700)).unwrap();
+  }
+
+  pub(super) fn check(negative: bool) {
+    let dir = temp_dir().join(format!("draft-ready-{}-{negative}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
     for row in trace(include_str!("decisions.json")) {
       let expected = &row["detail"];
       let fault = expected["fault"].as_str().unwrap();
       let actual = observe(&dir, fault, fault);
       assert_eq!(&actual, expected);
-      if negative && matches!(fault, "zero" | "partial" | "path" | "backpressure" | "bad-bp" | "bad-queued") {
-        // Simulate accepting a denied snapshot, ignoring backpressure, or spending a nonexistent
-        // slot.
+      if negative && matches!(fault, "zero" | "partial" | "path") {
+        // Simulate accepting a denied snapshot or spending a nonexistent slot.
         let promoted = observe(&dir, fault, "clean");
         assert_eq!(promoted["promoted"], 1);
         assert_ne!(&promoted, expected);
-        if fault != "bad-queued" {
-          let aborted = observe(&dir, fault, "global");
-          assert_eq!(aborted["aborted"], true);
-          assert_ne!(&aborted, expected);
-        }
+        let aborted = observe(&dir, fault, "global");
+        assert_eq!(aborted["aborted"], true);
+        assert_ne!(&aborted, expected);
+      }
+    }
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn disabled_or_invalid_backpressure_bypasses_queued_runs_even_on_bad_queue_payload() {
+    let dir = temp_dir().join(format!("draft-ready-disabled-bp-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+    // Override PR 2 to carry the exempt `bug` label and poison the queued-runs payload with >100 runs.
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    let nodes = list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap();
+    for node in nodes {
+      if node["id"] == "2" {
+        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
+      }
+    }
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
+    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
+    fs::write(dir.join("2"), pr2.to_string()).unwrap();
+    fs::write(dir.join("queued"), queued_fixture("bad-queued").to_string()).unwrap();
+
+    for (mode_name, env_val, expected_writes) in
+      [("unset", None, vec!["2", "1"]), ("empty", Some(""), vec!["2", "1"]), ("invalid", Some("bad"), vec!["2"])]
+    {
+      fs::write(dir.join("calls"), "").unwrap();
+      let mut cmd = Command::new(env!("CARGO_BIN_EXE_draft-ready"));
+      cmd
+        .current_dir(&dir)
+        .env_clear()
+        .env("PATH", &dir)
+        .env("DRAFT_READY_READ_TOKEN", "reader")
+        .env("DRAFT_READY_WRITE_TOKEN", "writer")
+        .env("AUTO_READY_MODE", "act")
+        .env("DRAFT_READY_MAX_ACTIVE_READY", "1");
+      if let Some(val) = env_val {
+        cmd.env("DRAFT_READY_MAX_QUEUED_RUNS", val);
+      }
+      let out = cmd.output().unwrap();
+      assert_eq!(out.status.code(), Some(0), "{mode_name}: {out:?}");
+      let calls = fs::read_to_string(dir.join("calls")).unwrap();
+      assert_eq!(calls.lines().filter(|s| *s == "queued").count(), 0, "{mode_name} must bypass queued-runs");
+      let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+      assert_eq!(writes, expected_writes, "{mode_name}");
+      if mode_name == "invalid" {
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(stdout.contains(r#""verdict":"defer:invalid-cap""#), "{stdout}");
       }
     }
     fs::remove_dir_all(dir).unwrap();

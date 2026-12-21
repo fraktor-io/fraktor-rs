@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use draft_ready::Failure::{Skip, Stop};
 use draft_ready::{count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, Snapshot};
-use draft_ready_domain::admission::isolate_forbidden;
+use draft_ready_domain::admission::{isolate_forbidden, parse_backpressure_limit, BackpressureLimit};
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use std::{
@@ -392,9 +392,12 @@ fn run() -> Result<(), Failure> {
       break;
     }
   }
-  let queued = queued_heavy_runs(&auth)?;
   let raw_cap = read_env("DRAFT_READY_MAX_ACTIVE_READY");
   let raw_max_queued = read_env("DRAFT_READY_MAX_QUEUED_RUNS");
+  let queued = match parse_backpressure_limit(&raw_max_queued) {
+    | BackpressureLimit::Max(_) => queued_heavy_runs(&auth)?,
+    | BackpressureLimit::Unlimited | BackpressureLimit::Invalid => 0,
+  };
   reconcile(
     prs.nodes,
     Limits { raw_cap: &raw_cap, raw_max_queued: &raw_max_queued, queued_heavy_runs: queued },
