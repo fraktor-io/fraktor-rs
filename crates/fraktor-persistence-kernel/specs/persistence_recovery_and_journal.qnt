@@ -35,7 +35,7 @@ module persistence_recovery_and_journal {
   action init = all {
     phase' = "recovering",
     sessionId' = 1,
-    batchId' = 0,
+    batchId' = 1,
     snapshotAccepted' = false,
     journalHighest' = 0,
     lastSeq' = 0,
@@ -54,7 +54,7 @@ module persistence_recovery_and_journal {
     not(snapshotAccepted),
     phase' = phase,
     sessionId' = sessionId,
-    batchId' = batchId,
+    batchId' = batchId + 1,
     snapshotAccepted' = true,
     journalHighest' = journalHighest,
     lastSeq' = seq,
@@ -72,7 +72,7 @@ module persistence_recovery_and_journal {
     pagesRead == 0,
     phase' = phase,
     sessionId' = sessionId,
-    batchId' = batchId,
+    batchId' = batchId + 1,
     snapshotAccepted' = false,
     journalHighest' = journalHighest,
     lastSeq' = 0,
@@ -251,6 +251,23 @@ module persistence_recovery_and_journal {
     lastOutcome' = "writeTimeout",
   }
 
+  // Backoff timer fires: restart recovery on the same instance preserving sessionId monotonicity.
+  action backoffElapsed = all {
+    phase == "backoff",
+    phase' = "recovering",
+    sessionId' = sessionId,
+    batchId' = batchId + 1,
+    snapshotAccepted' = false,
+    journalHighest' = 0,
+    lastSeq' = 0,
+    replayFrom' = 1,
+    pagesRead' = 0,
+    awaitingAck' = false,
+    stopPending' = false,
+    staleAccepted' = false,
+    lastOutcome' = "backoffRestart",
+  }
+
   // Stale reply or late commit from an older sessionId is rejected without changing actor state.
   action staleOrLateReply = all {
     sessionId > 1 or phase != "recovering",
@@ -283,6 +300,7 @@ module persistence_recovery_and_journal {
     commitWrite,
     rejectWrite,
     timeoutWrite,
+    backoffElapsed,
     staleOrLateReply,
   }
 
@@ -332,4 +350,11 @@ module persistence_recovery_and_journal {
   run pendingStopDeferredTest =
     init.then(acceptSnapshot(4711)).then(requestStop).then(receiveHighest(0))
       .expect(invariant and phase == "stopping" and lastSeq == 4711)
+
+  run backoffRestartRetryTest =
+    init.then(acceptSnapshot(4711)).then(receiveHighest(0))
+      .then(startPersist).then(timeoutWrite).then(backoffElapsed)
+      .then(acceptSnapshot(4711)).then(receiveHighest(0))
+      .then(startPersist).then(commitWrite)
+      .expect(invariant and phase == "ready" and sessionId == 2 and lastSeq == 4712)
 }

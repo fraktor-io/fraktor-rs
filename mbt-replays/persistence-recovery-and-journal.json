@@ -26,7 +26,8 @@
       "request_stop",
       "persist",
       "on_write_result",
-      "on_timeout"
+      "on_timeout",
+      "on_backoff_elapsed"
     ],
     "comparators": [
       "replay"

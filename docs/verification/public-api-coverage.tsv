@@ -518,6 +518,10 @@ pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::next(self) 
 pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::max_sequence_nr(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::max_timestamp(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::journal_highest_sequence_nr(&self) -> u64	persistence-recovery-and-journal
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::last_sequence_nr(&self) -> u64	persistence-recovery-and-journal
@@ -4226,6 +4230,7 @@ pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::accept_snapshot(&
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::ack_replay_batch(&mut self, session_id: u64, batch_id: u64) -> Option<PersistenceCommand>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::mark_terminated(&mut self) -> Option<PersistenceOutcome<M>>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::new(config: PersistenceConfig) -> Self	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_backoff_elapsed(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_command(&mut self, command: M) -> PersistenceOutcome<M>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_highest_sequence_nr(&mut self, session_id: u64, result: Result<u64, JournalError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_replay_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
@@ -7075,8 +7080,8 @@ pub fraktor_persistence_kernel::adapter::PersistentRepr::timestamp_millis: u64	d
 pub fraktor_persistence_kernel::adapter::PersistentRepr::writer_uuid: String	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::DeleteMessages { session_id: u64, persistence_id: String, to_sequence_nr: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::DeleteSnapshots { session_id: u64, persistence_id: String, selection: SnapshotSelection }	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::LoadSnapshot { session_id: u64, persistence_id: String, selection: SnapshotSelection }	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ReadHighestSequenceNr { session_id: u64, persistence_id: String, from_sequence_nr: u64 }	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::LoadSnapshot { session_id: u64, batch_id: u64, persistence_id: String, selection: SnapshotSelection }	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ReadHighestSequenceNr { session_id: u64, batch_id: u64, persistence_id: String, from_sequence_nr: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ReplayPage { session_id: u64, batch_id: u64, persistence_id: String, from_sequence_nr: u64, to_sequence_nr: u64, raw_offset: u64, max: u64 }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::SaveSnapshot { session_id: u64, record: SnapshotRecord }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ScheduleBackoff { attempt: u32, delay_millis: u64 }	data-value

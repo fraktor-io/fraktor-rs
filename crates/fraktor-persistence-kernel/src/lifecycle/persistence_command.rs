@@ -30,6 +30,8 @@ pub enum PersistenceCommand {
   LoadSnapshot {
     /// Active recovery session identifier.
     session_id: u64,
+    /// Recovery step correlation identifier.
+    batch_id: u64,
     /// Owning entity identifier.
     persistence_id: String,
     /// Inclusive snapshot selection bounds.
@@ -39,6 +41,8 @@ pub enum PersistenceCommand {
   ReadHighestSequenceNr {
     /// Active recovery session identifier.
     session_id: u64,
+    /// Recovery step correlation identifier.
+    batch_id: u64,
     /// Owning entity identifier.
     persistence_id: String,
     /// Advisory lower-bound search hint.

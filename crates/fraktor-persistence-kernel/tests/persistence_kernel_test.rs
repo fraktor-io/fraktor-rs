@@ -20,11 +20,13 @@
 
 use std::{
   future::{ready, Ready},
-  sync::Arc,
-  task::{Wake, Waker},
+  task::Waker,
 };
 
-use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
+use fraktor_persistence_domain::{
+  effector::EffectorPhase,
+  event_sourcing::{Recovery, RetentionCriteria, SnapshotSelectionCriteria},
+};
 use fraktor_persistence_kernel::{
   adapter::EventAdapter,
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages,
@@ -41,13 +43,8 @@ use fraktor_persistence_port::{
   PersistencePluginId, PersistencePluginRegistry,
 };
 
-struct NoopWake;
-impl Wake for NoopWake {
-  fn wake(self: Arc<Self>) {}
-}
-
-fn waker() -> Waker {
-  Waker::from(Arc::new(NoopWake))
+fn waker() -> &'static Waker {
+  Waker::noop()
 }
 
 fn rec(pid: &str, seq: u64, writer: &str, deleted: bool) -> JournalRecord {
@@ -294,9 +291,9 @@ fn gat_dispatch_and_plugin_registry_resolution_work() {
   let w = waker();
   let mut journal = StubJournal;
   let store = StubSnapshotStore;
-  assert_eq!(dispatch_read_highest(&journal, "p1", 0, &w, || Ok::<(), ()>(())).unwrap(), Ok(5));
+  assert_eq!(dispatch_read_highest(&journal, "p1", 0, w, || Ok::<(), ()>(())).unwrap(), Ok(5));
   let batch = JournalWriteBatch::new("p1".into(), vec![rec("p1", 1, "w", false)]).unwrap();
-  assert_eq!(dispatch_write_messages(&mut journal, vec![batch], &w, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
+  assert_eq!(dispatch_write_messages(&mut journal, vec![batch], w, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
   let read = ReplayRead {
     persistence_id: "p1",
     session_id: 1,
@@ -306,9 +303,9 @@ fn gat_dispatch_and_plugin_registry_resolution_work() {
     raw_offset: 0,
     max: 10,
   };
-  assert!(dispatch_replay_messages(&journal, read, &w, || Ok::<(), ()>(())).unwrap().is_err());
+  assert!(dispatch_replay_messages(&journal, read, w, || Ok::<(), ()>(())).unwrap().is_err());
   assert_eq!(
-    dispatch_load_snapshot(&store, "p1", SnapshotSelection::latest(), &w, || Ok::<(), ()>(())).unwrap(),
+    dispatch_load_snapshot(&store, "p1", SnapshotSelection::latest(), w, || Ok::<(), ()>(())).unwrap(),
     Ok(None)
   );
 
@@ -323,4 +320,184 @@ fn gat_dispatch_and_plugin_registry_resolution_work() {
   let missing = PersistencePluginId::new("missing").unwrap();
   assert!(resolve_journal(&mut reg, Some(&missing)).is_err());
   assert!(resolve_snapshot_store(&mut reg, Some(&missing)).is_err());
+}
+
+#[test]
+fn custom_recovery_forwards_full_snapshot_selection_bounds() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::Custom {
+    from_snapshot: SnapshotSelectionCriteria::new(10, 500, 3, 100),
+    to_sequence_nr: 8,
+    replay_max: 20,
+  };
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let (_outcomes, cmds) = actor.start();
+  let [PersistenceCommand::LoadSnapshot { selection, .. }] = cmds.as_slice() else {
+    panic!("expected LoadSnapshot, got {cmds:?}");
+  };
+  assert_eq!(
+    *selection,
+    SnapshotSelection { min_sequence_nr: 3, max_sequence_nr: 8, min_timestamp_millis: 100, max_timestamp_millis: 500 }
+  );
+}
+
+#[test]
+fn replay_filter_failure_preserves_previously_released_events() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.replay_filter_mode = ReplayFilterMode::Fail;
+  config.replay_window_size = 1;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let _ = actor.start();
+  let _ = actor.on_snapshot_loaded(1, Ok(None));
+  let (_, cmds) = actor.on_highest_sequence_nr(1, Ok(5));
+  let [PersistenceCommand::ReplayPage { session_id, batch_id, .. }] = cmds.as_slice() else {
+    panic!("expected ReplayPage, got {cmds:?}");
+  };
+  let (outcomes, fail_cmds) = actor.on_replay_page(
+    *session_id,
+    *batch_id,
+    Ok(vec![rec("p1", 1, "A", false), rec("p1", 2, "A", false), rec("p1", 2, "B", false)]),
+  );
+  assert_eq!(outcomes.len(), 2);
+  assert!(matches!(&outcomes[0], PersistenceOutcome::RecoveredEvent(r) if r.sequence_nr == 1));
+  assert!(matches!(&outcomes[1], PersistenceOutcome::RecoveryFailed(JournalError::InvalidSequence { actual: 2, .. })));
+  assert_eq!(fail_cmds, vec![PersistenceCommand::StopActor]);
+  assert_eq!(actor.last_sequence_nr(), 1);
+}
+
+#[test]
+fn write_backoff_elapsed_restarts_and_increments_attempts_until_exhausted() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.backoff_base_millis = 50;
+  config.backoff_max_millis = 500;
+  config.max_write_retries = 2;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let _ = actor.start();
+
+  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let (_, cmds1) = actor.on_write_result(s1, b1, Err(JournalError::Unavailable("down".into())));
+  assert_eq!(cmds1, vec![PersistenceCommand::ScheduleBackoff { attempt: 1, delay_millis: 50 }]);
+  assert_eq!(actor.phase(), EffectorPhase::Stopping);
+
+  let (restart_outcomes, _) = actor.on_backoff_elapsed();
+  assert!(matches!(restart_outcomes.as_slice(), [PersistenceOutcome::RecoveryCompleted { .. }]));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+
+  let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let (_, cmds2) = actor.on_write_result(s2, b2, Err(JournalError::Unavailable("down".into())));
+  assert_eq!(cmds2, vec![PersistenceCommand::ScheduleBackoff { attempt: 2, delay_millis: 100 }]);
+
+  let _ = actor.on_backoff_elapsed();
+  let PersistenceCommand::WriteBatch { session_id: s3, batch_id: b3, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let (_, cmds3) = actor.on_write_result(s3, b3, Err(JournalError::Unavailable("down".into())));
+  assert_eq!(cmds3, vec![PersistenceCommand::StopActor]);
+  assert_eq!(actor.phase(), EffectorPhase::Stopped);
+  assert!(actor.on_backoff_elapsed().0.is_empty());
+}
+
+#[test]
+fn late_recovery_step_timeout_does_not_fail_later_recovery_step() {
+  let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  let (_, start_cmds) = actor.start();
+  let [PersistenceCommand::LoadSnapshot { session_id, batch_id: load_batch, .. }] = start_cmds.as_slice() else {
+    panic!("expected LoadSnapshot");
+  };
+  let (_, highest_cmds) = actor.on_snapshot_loaded(*session_id, Ok(None));
+  let [PersistenceCommand::ReadHighestSequenceNr { batch_id: highest_batch, .. }] = highest_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let (stale_outcomes, stale_cmds) = actor.on_timeout(*session_id, *load_batch);
+  assert!(stale_outcomes.is_empty() && stale_cmds.is_empty());
+  assert!(matches!(actor.phase(), EffectorPhase::Recovering { .. }));
+
+  let (_, replay_cmds) = actor.on_highest_sequence_nr(*session_id, Ok(2));
+  let [PersistenceCommand::ReplayPage { batch_id: replay_batch, .. }] = replay_cmds.as_slice() else {
+    panic!("expected ReplayPage");
+  };
+  let (stale2_outcomes, stale2_cmds) = actor.on_timeout(*session_id, *highest_batch);
+  assert!(stale2_outcomes.is_empty() && stale2_cmds.is_empty());
+
+  let (timeout_outcomes, timeout_cmds) = actor.on_timeout(*session_id, *replay_batch);
+  assert!(matches!(timeout_outcomes.as_slice(), [PersistenceOutcome::RecoveryFailed(_)]));
+  assert_eq!(timeout_cmds, vec![PersistenceCommand::StopActor]);
+}
+
+#[test]
+fn write_coordinator_holds_next_wave_until_active_wave_completes() {
+  let mut coord = WriteCoordinator::new();
+  coord.enqueue(1, JournalWriteBatch::new("a".into(), vec![rec("a", 1, "w", false)]).unwrap());
+  coord.enqueue(2, JournalWriteBatch::new("b".into(), vec![rec("b", 1, "w", false)]).unwrap());
+  coord.enqueue(3, JournalWriteBatch::new("c".into(), vec![rec("c", 1, "w", false)]).unwrap());
+
+  let wave1 = coord.take_ready_batches(2);
+  assert_eq!(wave1.len(), 2);
+  assert!(coord.take_ready_batches(2).is_empty());
+  assert!(!coord.is_in_flight("c"));
+
+  let res1 = coord.complete(Ok(vec![Ok(()), Ok(())]));
+  assert_eq!(res1.len(), 2);
+  let wave2 = coord.take_ready_batches(2);
+  assert_eq!(wave2.len(), 1);
+  assert_eq!(wave2[0].persistence_id(), "c");
+}
+
+#[test]
+fn snapshot_saved_after_session_bump_still_emits_retention_deletes() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let _ = actor.start();
+  let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_write_result(s1, b1, Ok(vec![Ok(())]));
+  assert!(actor.snapshot_recommended());
+
+  let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  let _ = actor.on_timeout(s2, b2);
+  assert!(actor.session_id() > s1);
+
+  let (outcomes, cmds) = actor.on_snapshot_saved(s1, 2, Ok(()), true);
+  assert_eq!(outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  assert!(cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 2, .. })));
+}
+
+#[test]
+fn zero_replay_page_size_clamps_and_completes_recovery() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.replay_page_size = 0;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let _ = actor.start();
+  let _ = actor.on_snapshot_loaded(1, Ok(None));
+  let (_, cmds) = actor.on_highest_sequence_nr(1, Ok(1));
+  let [PersistenceCommand::ReplayPage { session_id, batch_id, max, .. }] = cmds.as_slice() else {
+    panic!("expected ReplayPage, got {cmds:?}");
+  };
+  assert_eq!(*max, 1);
+  let (o1, _) = actor.on_replay_page(*session_id, *batch_id, Ok(vec![rec("p1", 1, "w1", false)]));
+  assert!(o1.is_empty());
+  let next = actor.ack_replay_batch(*session_id, *batch_id);
+  assert!(matches!(next, Some(PersistenceCommand::ReplayPage { max: 1, raw_offset: 1, .. })));
+  let (o2, _) = actor.on_replay_page(*session_id, *batch_id, Ok(Vec::new()));
+  assert!(o2.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { last_sequence_nr: 1, .. })));
 }

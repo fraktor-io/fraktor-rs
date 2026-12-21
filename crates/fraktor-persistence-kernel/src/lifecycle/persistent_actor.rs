@@ -58,10 +58,12 @@ pub struct PersistentActor<M> {
   last_sequence_nr: SequenceNr,
   journal_highest: u64,
   pager: Option<ReplayPager>,
+  active_recovery_batch_id: Option<u64>,
   filter: ReplayFilter,
   stash: VecDeque<M>,
   in_flight_write: Option<InFlightWrite>,
   write_retries: u32,
+  awaiting_backoff: bool,
   snapshot_recommended: bool,
 }
 
@@ -79,10 +81,12 @@ impl<M> PersistentActor<M> {
       last_sequence_nr: SequenceNr::ZERO,
       journal_highest: 0,
       pager: None,
+      active_recovery_batch_id: None,
       filter,
       stash: VecDeque::new(),
       in_flight_write: None,
       write_retries: 0,
+      awaiting_backoff: false,
       snapshot_recommended: false,
     }
   }
@@ -135,19 +139,23 @@ impl<M> PersistentActor<M> {
     let criteria = self.config.recovery.snapshot_criteria();
     if criteria == SnapshotSelectionCriteria::NONE {
       self.recovery_stage = RecoveryStage::AwaitingHighestSeqNr;
-      return (Vec::new(), vec![self.read_highest_cmd()]);
+      let cmd = self.read_highest_cmd();
+      return (Vec::new(), vec![cmd]);
     }
     self.recovery_stage = RecoveryStage::AwaitingSnapshot;
+    let batch_id = self.alloc_batch_id();
+    self.active_recovery_batch_id = Some(batch_id);
     let selection = SnapshotSelection {
-      min_sequence_nr: 0,
-      max_sequence_nr: self.config.recovery.to_sequence_nr(),
-      min_timestamp_millis: 0,
-      max_timestamp_millis: u64::MAX,
+      min_sequence_nr: criteria.min_sequence_nr(),
+      max_sequence_nr: criteria.max_sequence_nr(),
+      min_timestamp_millis: criteria.min_timestamp(),
+      max_timestamp_millis: criteria.max_timestamp(),
     };
     (
       Vec::new(),
       vec![PersistenceCommand::LoadSnapshot {
         session_id: self.session_id,
+        batch_id,
         persistence_id: self.config.persistence_id.clone(),
         selection,
       }],
@@ -163,6 +171,7 @@ impl<M> PersistentActor<M> {
     if session_id != self.session_id || self.recovery_stage != RecoveryStage::AwaitingSnapshot {
       return (Vec::new(), Vec::new());
     }
+    self.active_recovery_batch_id = None;
     match result {
       | Err(err) => {
         self.phase = EffectorPhase::Stopped;
@@ -177,7 +186,8 @@ impl<M> PersistentActor<M> {
       },
       | Ok(_) => {
         self.recovery_stage = RecoveryStage::AwaitingHighestSeqNr;
-        (Vec::new(), vec![self.read_highest_cmd()])
+        let cmd = self.read_highest_cmd();
+        (Vec::new(), vec![cmd])
       },
     }
   }
@@ -203,6 +213,7 @@ impl<M> PersistentActor<M> {
     if session_id != self.session_id || self.recovery_stage != RecoveryStage::AwaitingHighestSeqNr {
       return (Vec::new(), Vec::new());
     }
+    self.active_recovery_batch_id = None;
     let highest = match result {
       | Ok(h) => h,
       | Err(err) => return self.fail_recovery(err),
@@ -216,6 +227,7 @@ impl<M> PersistentActor<M> {
       return self.finish_recovery();
     }
     let batch_id = self.alloc_batch_id();
+    let page_size = self.config.replay_page_size.max(1);
     let pager = ReplayPager::new(
       self.config.persistence_id.clone(),
       self.session_id,
@@ -223,12 +235,16 @@ impl<M> PersistentActor<M> {
       from_seq.value(),
       effective_to,
       self.config.recovery.replay_max(),
-      self.config.replay_page_size,
+      page_size,
     );
-    let next_cmd = pager.next_read().map(|read| Self::replay_cmd(read.session_id, read.batch_id, &read));
+    let Some(read) = pager.next_read() else {
+      return self.finish_recovery();
+    };
+    let next_cmd = Self::replay_cmd(read.session_id, read.batch_id, &read);
+    self.active_recovery_batch_id = Some(batch_id);
     self.pager = Some(pager);
     self.recovery_stage = RecoveryStage::Replaying;
-    (Vec::new(), next_cmd.into_iter().collect())
+    (Vec::new(), vec![next_cmd])
   }
 
   /// Handles one bounded replay page result, preserving writer filter semantics and stale rejection.
@@ -355,11 +371,30 @@ impl<M> PersistentActor<M> {
         return self.handle_uncertain_write_failure(JournalError::Unavailable("journal write timed out".into()));
       }
     }
-    if self.recovery_stage != RecoveryStage::Done && self.recovery_stage != RecoveryStage::Idle {
+    if self.active_recovery_batch_id == Some(batch_id) {
       self.session_id = self.session_id.saturating_add(1);
       return self.fail_recovery(JournalError::Unavailable("recovery timed out".into()));
     }
     (Vec::new(), Vec::new())
+  }
+
+  /// Restarts recovery after a scheduled write-failure backoff timer elapses, preserving retry count.
+  pub fn on_backoff_elapsed(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
+    if !self.awaiting_backoff || self.phase != EffectorPhase::Stopping {
+      return (Vec::new(), Vec::new());
+    }
+    self.awaiting_backoff = false;
+    self.phase = EffectorPhase::INITIAL;
+    self.recovery_stage = RecoveryStage::Idle;
+    self.last_sequence_nr = SequenceNr::ZERO;
+    self.journal_highest = 0;
+    self.pager = None;
+    self.active_recovery_batch_id = None;
+    self.filter = ReplayFilter::new(self.config.replay_filter_mode, self.config.replay_window_size, 10);
+    self.stash.clear();
+    self.in_flight_write = None;
+    self.snapshot_recommended = false;
+    self.start()
   }
 
   /// Handles a snapshot save completion and emits retention deletion commands when configured.
@@ -370,10 +405,12 @@ impl<M> PersistentActor<M> {
     result: Result<(), SnapshotError>,
     only_one_snapshot: bool,
   ) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
-    if session_id != self.session_id {
+    if session_id == 0 || session_id > self.session_id {
       return (Vec::new(), Vec::new());
     }
-    self.snapshot_recommended = false;
+    if session_id == self.session_id || sequence_nr >= self.last_sequence_nr.value() {
+      self.snapshot_recommended = false;
+    }
     let Err(err) = result else {
       let mut cmds = Vec::new();
       let snap_upper = self.config.retention.delete_upper_sequence_nr(sequence_nr);
@@ -406,6 +443,7 @@ impl<M> PersistentActor<M> {
   /// Requests graceful stop, deferring [`PersistenceCommand::StopActor`] while recovery or persistence is in flight.
   pub fn request_stop(&mut self) -> Option<PersistenceCommand> {
     let next = self.phase.on_event(EffectorEvent::StopRequested)?;
+    self.awaiting_backoff = false;
     self.phase = next;
     if next == EffectorPhase::Stopping {
       Some(PersistenceCommand::StopActor)
@@ -417,6 +455,7 @@ impl<M> PersistentActor<M> {
   /// Completes termination once the actor is in [`EffectorPhase::Stopping`].
   pub fn mark_terminated(&mut self) -> Option<PersistenceOutcome<M>> {
     let next = self.phase.on_event(EffectorEvent::Terminated)?;
+    self.awaiting_backoff = false;
     self.phase = next;
     Some(PersistenceOutcome::Stopped)
   }
@@ -433,7 +472,11 @@ impl<M> PersistentActor<M> {
       }
       match self.filter.push(row) {
         | Ok(emitted) => self.emit_recovered(emitted, &mut outcomes),
-        | Err(err) => return self.fail_recovery(err),
+        | Err(err) => {
+          let (fail_outcomes, fail_cmds) = self.fail_recovery(err);
+          outcomes.extend(fail_outcomes);
+          return (outcomes, fail_cmds);
+        },
       }
     }
     if closed {
@@ -458,7 +501,11 @@ impl<M> PersistentActor<M> {
       }
       match self.filter.push(row) {
         | Ok(emitted) => self.emit_recovered(emitted, &mut outcomes),
-        | Err(filter_err) => return self.fail_recovery(filter_err),
+        | Err(filter_err) => {
+          let (fail_outcomes, fail_cmds) = self.fail_recovery(filter_err);
+          outcomes.extend(fail_outcomes);
+          return (outcomes, fail_cmds);
+        },
       }
     }
     let surviving = self.filter.flush();
@@ -480,6 +527,7 @@ impl<M> PersistentActor<M> {
   fn finish_recovery(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
     self.recovery_stage = RecoveryStage::Done;
     self.pager = None;
+    self.active_recovery_batch_id = None;
     let position = self.journal_highest.max(self.last_sequence_nr.value());
     self.last_sequence_nr = SequenceNr::new(position);
     let mut cmds = Vec::new();
@@ -501,6 +549,7 @@ impl<M> PersistentActor<M> {
   fn fail_recovery(&mut self, err: JournalError) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
     self.recovery_stage = RecoveryStage::Done;
     self.pager = None;
+    self.active_recovery_batch_id = None;
     self.phase = EffectorPhase::Stopped;
     (vec![PersistenceOutcome::RecoveryFailed(err)], vec![PersistenceCommand::StopActor])
   }
@@ -556,19 +605,24 @@ impl<M> PersistentActor<M> {
       self.write_retries = attempt;
       let shift = attempt.saturating_sub(1).min(16);
       let delay = self.config.backoff_base_millis.saturating_mul(1u64 << shift).min(self.config.backoff_max_millis);
+      self.awaiting_backoff = true;
       self.phase = EffectorPhase::Stopping;
       return (
         vec![PersistenceOutcome::PersistFailed { cause, uncertain_commit: true }],
         vec![PersistenceCommand::ScheduleBackoff { attempt, delay_millis: delay }],
       );
     }
+    self.awaiting_backoff = false;
     self.phase = EffectorPhase::Stopped;
     (vec![PersistenceOutcome::PersistFailed { cause, uncertain_commit: true }], vec![PersistenceCommand::StopActor])
   }
 
-  fn read_highest_cmd(&self) -> PersistenceCommand {
+  fn read_highest_cmd(&mut self) -> PersistenceCommand {
+    let batch_id = self.alloc_batch_id();
+    self.active_recovery_batch_id = Some(batch_id);
     PersistenceCommand::ReadHighestSequenceNr {
       session_id: self.session_id,
+      batch_id,
       persistence_id: self.config.persistence_id.clone(),
       from_sequence_nr: self.last_sequence_nr.value(),
     }

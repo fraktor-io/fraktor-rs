@@ -22,7 +22,8 @@
     "ignoredSnapshotRejectionTest",
     "samePageFailureTest",
     "timeoutLateCommitTest",
-    "pendingStopDeferredTest"
+    "pendingStopDeferredTest",
+    "backoffRestartRetryTest"
   ],
   "mutants": [
     {

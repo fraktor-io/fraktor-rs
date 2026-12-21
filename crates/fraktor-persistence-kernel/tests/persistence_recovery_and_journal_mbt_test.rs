@@ -96,7 +96,10 @@ fn observe(steps: &[Frame]) -> Vec<Frame> {
     match action_name {
       | "init" => {
         let (_outcomes, cmds) = actor.start();
-        assert!(matches!(cmds.as_slice(), [PersistenceCommand::LoadSnapshot { .. }]));
+        let [PersistenceCommand::LoadSnapshot { batch_id: b, .. }] = cmds.as_slice() else {
+          panic!("expected LoadSnapshot, got {cmds:?}");
+        };
+        batch_id = *b;
         last_outcome = "init".into();
       },
       | "acceptSnapshot" => {
@@ -112,7 +115,10 @@ fn observe(steps: &[Frame]) -> Vec<Frame> {
         let (outcomes, _cmds) = actor.on_snapshot_loaded(actor.session_id(), Ok(Some(snap)));
         assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::SnapshotOffer(_)]));
         let cmds = actor.accept_snapshot(true);
-        assert!(matches!(cmds.as_slice(), [PersistenceCommand::ReadHighestSequenceNr { .. }]));
+        let [PersistenceCommand::ReadHighestSequenceNr { batch_id: b, .. }] = cmds.as_slice() else {
+          panic!("expected ReadHighestSequenceNr, got {cmds:?}");
+        };
+        batch_id = *b;
         snapshot_accepted = true;
         replay_from = seq + 1;
         last_outcome = "snapshotAccepted".into();
@@ -128,7 +134,10 @@ fn observe(steps: &[Frame]) -> Vec<Frame> {
         };
         let (_outcomes, _cmds) = actor.on_snapshot_loaded(actor.session_id(), Ok(Some(snap)));
         let cmds = actor.accept_snapshot(false);
-        assert!(matches!(cmds.as_slice(), [PersistenceCommand::ReadHighestSequenceNr { .. }]));
+        let [PersistenceCommand::ReadHighestSequenceNr { batch_id: b, .. }] = cmds.as_slice() else {
+          panic!("expected ReadHighestSequenceNr, got {cmds:?}");
+        };
+        batch_id = *b;
         snapshot_accepted = false;
         replay_from = 1;
         last_outcome = "snapshotIgnored".into();
@@ -212,6 +221,20 @@ fn observe(steps: &[Frame]) -> Vec<Frame> {
         in_backoff = true;
         last_outcome = "writeTimeout".into();
       },
+      | "backoffElapsed" => {
+        let (_outcomes, cmds) = actor.on_backoff_elapsed();
+        let [PersistenceCommand::LoadSnapshot { batch_id: b, .. }] = cmds.as_slice() else {
+          panic!("expected LoadSnapshot after backoff, got {cmds:?}");
+        };
+        batch_id = *b;
+        snapshot_accepted = false;
+        replay_from = 1;
+        pages_read = 0;
+        awaiting_ack = false;
+        stop_pending = false;
+        in_backoff = false;
+        last_outcome = "backoffRestart".into();
+      },
       | "staleOrLateReply" => {
         let stale_session = actor.session_id().saturating_sub(1);
         let (outcomes, cmds) = actor.on_write_result(stale_session, batch_id, Ok(vec![Ok(())]));
@@ -267,7 +290,7 @@ fn replay(json: &str) -> Result<(), String> {
 fn persistent_actor_replays_all_runs() {
   let traces = include_str!("persistence_recovery_and_journal_traces.json");
   let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 6);
+  assert_eq!(runs.len(), 7);
   assert_eq!(replay(traces), Ok(()));
 }
 

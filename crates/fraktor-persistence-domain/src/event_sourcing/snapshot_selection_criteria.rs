@@ -58,4 +58,28 @@ impl SnapshotSelectionCriteria {
       && sequence_nr >= self.min_sequence_nr
       && timestamp >= self.min_timestamp
   }
+
+  /// Returns the inclusive upper sequence-number bound.
+  #[must_use]
+  pub const fn max_sequence_nr(self) -> u64 {
+    self.max_sequence_nr
+  }
+
+  /// Returns the inclusive upper timestamp bound.
+  #[must_use]
+  pub const fn max_timestamp(self) -> u64 {
+    self.max_timestamp
+  }
+
+  /// Returns the inclusive lower sequence-number bound.
+  #[must_use]
+  pub const fn min_sequence_nr(self) -> u64 {
+    self.min_sequence_nr
+  }
+
+  /// Returns the inclusive lower timestamp bound.
+  #[must_use]
+  pub const fn min_timestamp(self) -> u64 {
+    self.min_timestamp
+  }
 }

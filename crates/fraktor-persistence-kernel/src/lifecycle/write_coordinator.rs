@@ -58,9 +58,13 @@ impl WriteCoordinator {
 
   /// Drains at most one pending batch per distinct persistence ID into a single journal write call.
   ///
+  /// Returns an empty vector if a previously dispatched wave is still awaiting [`Self::complete`].
   /// Any persistence ID with an active in-flight write is skipped until [`Self::complete`] runs.
   #[must_use]
   pub fn take_ready_batches(&mut self, max_batches: usize) -> Vec<JournalWriteBatch> {
+    if !self.dispatched.is_empty() {
+      return Vec::new();
+    }
     let mut out = Vec::new();
     let mut deferred = VecDeque::new();
     while out.len() < max_batches {
