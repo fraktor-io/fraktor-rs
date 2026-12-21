@@ -10,6 +10,7 @@ use std::{
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use workflows_domain::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome};
 
@@ -18,9 +19,10 @@ type Check = Result<(), Box<dyn Error>>;
 /// The run name `ci.yml` gives the hourly run that `heavy-dispatch.yml` starts.
 const HOURLY_TITLE: &str = "CI hourly ";
 const BOT: &str = "github-actions[bot]";
-/// How long `settle` waits for GitHub to list the dispatched run: 36 readings, 5 seconds apart.
+/// How long `settle` waits for GitHub to list the dispatched run: up to 36 readings with bounded
+/// exponential backoff (`1s -> 2s -> 4s -> 8s -> 10s` cap, total wait capped at 180s).
 const SETTLE_READINGS: u32 = 36;
-const SETTLE_PAUSE: Duration = Duration::from_secs(5);
+const SETTLE_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 10_000, 2, SETTLE_READINGS, Some(180_000));
 
 fn verdict(due: bool) -> &'static str {
   if due {
@@ -131,13 +133,15 @@ fn from_github() -> Check {
 /// Ends the round once the next round would skip. GitHub accepts a dispatch before it lists the
 /// run, so a round that ended earlier would let the next one read no run and start a second.
 fn settle() -> Check {
-  for reading in 1..=SETTLE_READINGS {
+  let mut backoff = BackoffSchedule::new(SETTLE_POLICY);
+  for _ in 1..=SETTLE_READINGS {
     if !due_now()? {
       return Ok(());
     }
-    if reading < SETTLE_READINGS {
-      sleep(SETTLE_PAUSE);
-    }
+    let Some(delay_ms) = backoff.next_delay_ms(None) else {
+      break;
+    };
+    sleep(Duration::from_millis(delay_ms));
   }
   Err("the dispatched hourly run is still not listed; the next round will start one".into())
 }

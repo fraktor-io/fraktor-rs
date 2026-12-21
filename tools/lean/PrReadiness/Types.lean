@@ -179,7 +179,7 @@ inductive reconcile.Refusal where
 | Stale : reconcile.Refusal
 
 /-- [pr_readiness_domain::retry::Call]
-    Source: 'pr-readiness-domain/src/retry.rs', lines 5:0-8:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 7:0-10:1
     Visibility: public -/
 @[discriminant isize]
 inductive retry.Call where
@@ -187,7 +187,7 @@ inductive retry.Call where
 | Write : retry.Call
 
 /-- [pr_readiness_domain::retry::Failure]
-    Source: 'pr-readiness-domain/src/retry.rs', lines 12:0-21:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 14:0-23:1
     Visibility: public -/
 @[discriminant isize]
 inductive retry.Failure where
@@ -197,7 +197,7 @@ inductive retry.Failure where
 | Fatal : retry.Failure
 
 /-- [pr_readiness_domain::retry::Attempt]
-    Source: 'pr-readiness-domain/src/retry.rs', lines 25:0-29:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 27:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive retry.Attempt where

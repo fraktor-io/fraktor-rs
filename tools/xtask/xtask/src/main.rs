@@ -28,6 +28,7 @@ mod protection_pin;
 mod quint_fixtures;
 mod quint_net;
 mod quint_shards;
+mod retry_backoff;
 mod scope_select;
 mod script_tree;
 mod spec_kind;
@@ -178,6 +179,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
       Some(Some(()))
     },
     | "check-tools-needed" => Some(tools_check::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "retry-backoff" => Some(retry_backoff::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | _ => None,
   }
 }

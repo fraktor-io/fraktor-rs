@@ -36,6 +36,7 @@ from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mbt_registry  # noqa: E402
+from retry_backoff import BackoffPolicy, BackoffSchedule  # noqa: E402
 
 API = "https://api.github.com"
 JOB_PREFIX = "Quint Verify ("
@@ -170,16 +171,24 @@ def jobs(repository: str, run_id: str, attempt: str, token: str) -> list[dict]:
         page += 1
 
 
-def job_log(repository: str, job_id: int, token: str) -> str:
+LOG_RETRY_POLICY = BackoffPolicy(initial_delay=2.0, max_delay=16.0, multiplier=2.0, max_attempts=6, max_total_wait=50.0)
+
+
+def job_log(repository: str, job_id: int, token: str, *, sleep: Callable[[float], None] = time.sleep) -> str:
     """The log of a finished job; the API answers with a redirect to it, which takes no token."""
-    for _ in range(6):
+    schedule = BackoffSchedule(LOG_RETRY_POLICY)
+    status = 0
+    while True:
         status, body, location = _get(f"{API}/repos/{repository}/actions/jobs/{job_id}/logs", token)
         if status == 200:
             return body.decode("utf-8", "replace")
         if location:
             with urllib.request.urlopen(location, timeout=60) as response:
                 return response.read().decode("utf-8", "replace")
-        time.sleep(10)
+        delay = schedule.next_delay()
+        if delay is None:
+            break
+        sleep(delay)
     raise RuntimeError(f"log of job {job_id}: HTTP {status}")
 
 

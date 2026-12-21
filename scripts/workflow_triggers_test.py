@@ -133,6 +133,8 @@ class DraftReadyTriggers(unittest.TestCase):
             self.assertRegex(step["uses"], r"@[a-f0-9]{40}$")
         self.assertEqual(checkout["with"]["ref"], "refs/heads/main")
         self.assertFalse(checkout["with"]["persist-credentials"])
+        sparse = {line.strip() for line in checkout["with"]["sparse-checkout"].splitlines() if line.strip()}
+        self.assertIn("tools/xtask/retry-backoff-domain", sparse)
         self.assertEqual(token["if"], "${{ vars.AUTO_READY_MODE == 'act' }}")
         permissions = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
         self.assertEqual(permissions, {"permission-contents": "write", "permission-pull-requests": "write"})
@@ -2758,7 +2760,17 @@ class MergeGroupSweep(unittest.TestCase):
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["sweep"]
         self.assertEqual(job["permissions"], {"actions": "write", "contents": "read"})
+        sparse = {line.strip() for line in job["steps"][0]["with"]["sparse-checkout"].splitlines() if line.strip()}
+        self.assertEqual(sparse, {"scripts/merge_group_sweep.py", "scripts/retry_backoff.py"})
         self.assertIn("scripts/merge_group_sweep.py", job["steps"][-1]["run"])
+
+        merge_line = load("merge-line.yml")
+        merge_line_sparse = {
+            line.strip()
+            for line in merge_line["jobs"]["line"]["steps"][0]["with"]["sparse-checkout"].splitlines()
+            if line.strip()
+        }
+        self.assertIn("scripts/retry_backoff.py", merge_line_sparse)
 
 
 class ExecutionHostLinkCheckRunners(unittest.TestCase):

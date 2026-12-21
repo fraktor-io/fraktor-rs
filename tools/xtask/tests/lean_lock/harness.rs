@@ -13,6 +13,7 @@ use std::{
   time::{Duration, Instant},
 };
 
+use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use tempfile::TempDir;
 use workflow_verify::xtask_cli;
 
@@ -39,25 +40,29 @@ pub fn dilated(base: Duration) -> Duration {
   dilate_with(base, raw.as_deref())
 }
 
+const POLL_BACKOFF_POLICY: BackoffPolicy = BackoffPolicy::unbounded(10, 250, 2);
+
+fn next_poll_sleep(backoff: &mut BackoffSchedule, remaining: Duration) -> Duration {
+  let raw = Duration::from_millis(backoff.next_delay_ms(None).unwrap_or(POLL_BACKOFF_POLICY.max_delay_ms));
+  raw.min(remaining)
+}
+
 /// Polls `condition` using bounded exponential backoff (`10ms -> 250ms`, capped to remaining
 /// deadline) scaled by `FRAKTOR_TEST_TIME_FACTOR`.
 pub fn wait_until(timeout: Duration, message: &str, mut condition: impl FnMut() -> bool) {
   let deadline = Instant::now() + dilated(timeout);
-  let mut delay = Duration::from_millis(10);
-  let max_delay = Duration::from_millis(250);
+  let mut backoff = BackoffSchedule::new(POLL_BACKOFF_POLICY);
   while !condition() {
     let now = Instant::now();
     assert!(now < deadline, "{message}");
     let remaining = deadline.saturating_duration_since(now);
-    thread::sleep(delay.min(remaining));
-    delay = delay.saturating_mul(2).min(max_delay);
+    thread::sleep(next_poll_sleep(&mut backoff, remaining));
   }
 }
 
 pub fn wait_exit(child: &mut Child, timeout: Duration, message: &str) -> ExitStatus {
   let deadline = Instant::now() + dilated(timeout);
-  let mut delay = Duration::from_millis(10);
-  let max_delay = Duration::from_millis(250);
+  let mut backoff = BackoffSchedule::new(POLL_BACKOFF_POLICY);
   loop {
     if let Some(status) = child.try_wait().expect("try_wait child") {
       return status;
@@ -65,8 +70,7 @@ pub fn wait_exit(child: &mut Child, timeout: Duration, message: &str) -> ExitSta
     let now = Instant::now();
     assert!(now < deadline, "{message}");
     let remaining = deadline.saturating_duration_since(now);
-    thread::sleep(delay.min(remaining));
-    delay = delay.saturating_mul(2).min(max_delay);
+    thread::sleep(next_poll_sleep(&mut backoff, remaining));
   }
 }
 
@@ -185,16 +189,14 @@ impl Drop for ChildGuard {
         let pid = child.id() as i32;
         send_signal(pid, libc::SIGTERM);
         let deadline = Instant::now() + dilated(Duration::from_secs(60));
-        let mut delay = Duration::from_millis(10);
-        let max_delay = Duration::from_millis(250);
+        let mut backoff = BackoffSchedule::new(POLL_BACKOFF_POLICY);
         while child.try_wait().ok().flatten().is_none() {
           let now = Instant::now();
           if now >= deadline {
             let _killed = child.kill();
             break;
           }
-          thread::sleep(delay.min(deadline.saturating_duration_since(now)));
-          delay = delay.saturating_mul(2).min(max_delay);
+          thread::sleep(next_poll_sleep(&mut backoff, deadline.saturating_duration_since(now)));
         }
       }
       let _reaped = child.wait();
@@ -232,12 +234,12 @@ pub fn spawn_zombie_in_group(pgid: i32) -> ChildGuard {
 }
 
 pub struct ScratchLean {
-  _dir:      TempDir,
-  pub root:  PathBuf,
-  pub lean:  PathBuf,
-  pub bin:   PathBuf,
-  pub log:   PathBuf,
-  pub lock:  PathBuf,
+  _dir: TempDir,
+  pub root: PathBuf,
+  pub lean: PathBuf,
+  pub bin: PathBuf,
+  pub log: PathBuf,
+  pub lock: PathBuf,
   pub xtask: PathBuf,
 }
 

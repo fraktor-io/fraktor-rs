@@ -53,6 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bug_pr_mbt import group_pull_requests  # noqa: E402
 from bug_pr_mbt_github import Indeterminate, connection_nodes, fetch_queue_entries, gh_graphql, parse_queue_ref  # noqa: E402
 from ignored_tests_scan import DEFAULT_REPOSITORY, Ignore, scan_text  # noqa: E402
+from retry_backoff import BackoffPolicy, BackoffSchedule  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_QUERY_CHUNK = 50
@@ -128,15 +129,16 @@ def cited(ignores: list[Ignore], repository: str, issues: set[int], message: str
     ]
 
 
-def retried(call, *args):
-    for attempt in range(1, ATTEMPTS + 1):
+def retried(call, *args, sleep=time.sleep):
+    schedule = BackoffSchedule(BackoffPolicy(initial_delay=10.0, max_delay=40.0, multiplier=2.0, max_attempts=ATTEMPTS))
+    while True:
         try:
             return call(*args)
         except Indeterminate:
-            if attempt == ATTEMPTS:
+            delay = schedule.next_delay()
+            if delay is None:
                 raise
-            time.sleep(attempt * 10)
-    raise AssertionError("unreachable")
+            sleep(delay)
 
 
 def fetch_closing_issues(graphql, repository: str, number: int) -> set[int]:

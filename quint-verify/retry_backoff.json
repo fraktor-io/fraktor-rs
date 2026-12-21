@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/retry_backoff.qnt",
+  "main": "retry_backoff",
+  "invariant": "safe",
+  "max_steps": 14,
+  "timeout_sec": 30,
+  "full_max_steps": 20,
+  "full_timeout_sec": 60
+}

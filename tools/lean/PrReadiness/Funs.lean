@@ -3,6 +3,7 @@
 module
 public import Aeneas
 public import PrReadiness.Types
+public import PrReadiness.FunsExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -18,6 +19,9 @@ set_option maxHeartbeats 1000000
 
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
+
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
 
 namespace pr_readiness_domain
 
@@ -739,7 +743,7 @@ def reconcile.refusal_fatal (refusal : reconcile.Refusal) : Result Bool := do
   ok (¬ b)
 
 /-- [pr_readiness_domain::retry::timeout_ms]:
-    Source: 'pr-readiness-domain/src/retry.rs', lines 33:0-38:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 35:0-40:1
     Visibility: public -/
 def retry.timeout_ms (call : retry.Call) : Result Std.U64 := do
   match call with
@@ -747,7 +751,7 @@ def retry.timeout_ms (call : retry.Call) : Result Std.U64 := do
   | retry.Call.Write => ok 3000#u64
 
 /-- [pr_readiness_domain::retry::retry]:
-    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-51:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 45:0-56:1
     Visibility: public -/
 def retry.retry
   (call : retry.Call) (failure : retry.Failure) (attempt : retry.Attempt) :
@@ -758,8 +762,13 @@ def retry.retry
     match failure with
     | retry.Failure.TimedOut =>
       match attempt with
-      | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
-      | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
+      | retry.Attempt.First =>
+        let i ← retry_backoff_domain.clamp_delay 1000#u64 2000#u64
+        ok (some (retry.Attempt.Second, i))
+      | retry.Attempt.Second =>
+        let first ← retry_backoff_domain.clamp_delay 1000#u64 2000#u64
+        let i ← retry_backoff_domain.next_step_delay first 2000#u64 2#u32
+        ok (some (retry.Attempt.Third, i))
       | retry.Attempt.Third => ok none
     | retry.Failure.RetryableRefusal => ok none
     | retry.Failure.Transient => ok none
@@ -769,8 +778,13 @@ def retry.retry
     | retry.Failure.TimedOut => ok none
     | retry.Failure.RetryableRefusal =>
       match attempt with
-      | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
-      | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
+      | retry.Attempt.First =>
+        let i ← retry_backoff_domain.clamp_delay 1000#u64 2000#u64
+        ok (some (retry.Attempt.Second, i))
+      | retry.Attempt.Second =>
+        let first ← retry_backoff_domain.clamp_delay 1000#u64 2000#u64
+        let i ← retry_backoff_domain.next_step_delay first 2000#u64 2#u32
+        ok (some (retry.Attempt.Third, i))
       | retry.Attempt.Third => ok none
     | retry.Failure.Transient => ok none
     | retry.Failure.Fatal => ok none

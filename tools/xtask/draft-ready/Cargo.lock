@@ -7,6 +7,7 @@ name = "draft-ready"
 version = "0.0.0"
 dependencies = [
  "draft-ready-domain",
+ "retry-backoff-domain",
  "serde_json",
  "workflows-domain",
 ]
@@ -44,6 +45,10 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "retry-backoff-domain"
+version = "0.1.0"
 
 [[package]]
 name = "serde"

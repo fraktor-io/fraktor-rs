@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use retry_backoff_domain::{clamp_delay, next_step_delay};
+
 /// A write with a lost response may still land. Only an explicit refusal permits a retry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
@@ -38,13 +40,16 @@ pub fn timeout_ms(call: Call) -> u64 {
 }
 
 /// The attempt after a failed one and the wait before it, or `None` when the failure is final.
-/// A timed-out read or a transiently refused write gets at most two retries.
+/// A timed-out read or a transiently refused write gets at most two retries (`1s -> 2s` cap),
+/// delegating its bounded exponential backoff steps to [`retry_backoff_domain`].
 pub fn retry(call: Call, failure: Failure, attempt: Attempt) -> Option<(Attempt, u64)> {
   match (call, failure, attempt) {
-    | (Call::Read, Failure::TimedOut, _) | (Call::Write, Failure::RetryableRefusal, _) => match attempt {
-      | Attempt::First => Some((Attempt::Second, 1_000)),
-      | Attempt::Second => Some((Attempt::Third, 2_000)),
-      | Attempt::Third => None,
+    | (Call::Read, Failure::TimedOut, Attempt::First) | (Call::Write, Failure::RetryableRefusal, Attempt::First) => {
+      Some((Attempt::Second, clamp_delay(1_000, 2_000)))
+    },
+    | (Call::Read, Failure::TimedOut, Attempt::Second) | (Call::Write, Failure::RetryableRefusal, Attempt::Second) => {
+      let first = clamp_delay(1_000, 2_000);
+      Some((Attempt::Third, next_step_delay(first, 2_000, 2)))
     },
     | _ => None,
   }

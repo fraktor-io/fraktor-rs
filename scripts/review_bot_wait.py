@@ -34,7 +34,11 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from time import sleep
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retry_backoff import BackoffPolicy, BackoffSchedule  # noqa: E402
 
 CONTEXT = "Check unresolved comments"
 HOLD_DESCRIPTION = "Waiting for the review bots until "
@@ -290,21 +294,26 @@ def held_head(args: argparse.Namespace, now: datetime) -> tuple[bool, Verdict] |
 def recheck(args: argparse.Namespace) -> int:
     waiting = args.wait or args.wait_until_limit
     deadline = None
-    read_failures = 0
+    read_backoff = BackoffSchedule(
+        BackoffPolicy(
+            initial_delay=READ_RETRY_SECONDS, max_delay=READ_RETRY_SECONDS, multiplier=2.0, max_attempts=READ_ATTEMPTS
+        )
+    )
+    poll_backoff = BackoffSchedule(BackoffPolicy(initial_delay=POLL_SECONDS, max_delay=POLL_SECONDS, multiplier=2.0))
     while True:
         now = datetime.now(timezone.utc)
         try:
             state = held_head(args, now)
         except subprocess.CalledProcessError as error:
             print(f"::warning::could not read the held head: {error}")
-            read_failures += 1
             remaining = (deadline - now).total_seconds() if deadline else READ_RETRY_SECONDS
-            if waiting and read_failures < READ_ATTEMPTS and remaining > 0:
-                sleep(min(READ_RETRY_SECONDS, remaining))
+            delay = read_backoff.next_delay(remaining=remaining) if waiting and remaining > 0 else None
+            if delay is not None:
+                sleep(delay)
                 continue
             write_output("evaluate", "false")
             return 0
-        read_failures = 0
+        read_backoff.reset()
         if state is None:
             print(f"#{args.pr} {args.sha[:9]}: head no longer held for review bots")
             write_output("evaluate", "false")
@@ -319,7 +328,9 @@ def recheck(args: argparse.Namespace) -> int:
             return 0
         wake_at = deadline if args.wait_until_limit else result.recheck_at or deadline
         seconds = (wake_at - datetime.now(timezone.utc)).total_seconds()
-        sleep(max(0, min(POLL_SECONDS, seconds)))
+        delay = poll_backoff.next_delay(remaining=seconds)
+        if delay is not None:
+            sleep(delay)
 
 
 def held_too_long(statuses: list[dict], runs: list[CheckRun], limit: timedelta, now: datetime) -> bool:

@@ -23,7 +23,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          sparse-checkout: scripts/merge_group_sweep.py
+          sparse-checkout: |
+            scripts/merge_group_sweep.py
+            scripts/retry_backoff.py
           sparse-checkout-cone-mode: false
       - name: Cancel the runs of merge groups that are gone
         env:
