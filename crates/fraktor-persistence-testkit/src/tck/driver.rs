@@ -27,7 +27,10 @@ use fraktor_persistence_port::{PersistencePluginId, PortFuture};
 
 use crate::{dilated, tck::TckMode};
 
-const MAX_PENDING_WAITS: usize = 1024;
+#[cfg(test)]
+#[path = "driver_test.rs"]
+mod tests;
+
 const PENDING_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -46,6 +49,9 @@ impl WakeLatch {
   }
 
   fn wait_until(&self, deadline: Option<Instant>) -> bool {
+    if deadline.is_some_and(|limit| Instant::now() >= limit) {
+      return false;
+    }
     let mut notified = self.notified.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     while !*notified {
       match deadline {
@@ -65,6 +71,9 @@ impl WakeLatch {
           notified = self.condvar.wait(notified).unwrap_or_else(|poisoned| poisoned.into_inner());
         },
       }
+    }
+    if deadline.is_some_and(|limit| Instant::now() >= limit) {
+      return false;
     }
     *notified = false;
     true
@@ -90,15 +99,15 @@ async fn await_port_future<F: PortFuture>(future: F) -> F::Output {
 }
 
 pub(crate) fn drive_mode<F: PortFuture>(mode: TckMode, future: F) -> F::Output {
+  drive_mode_with_timeout(mode, future, dilated(PENDING_WAIT_TIMEOUT))
+}
+
+fn drive_mode_with_timeout<F: PortFuture>(mode: TckMode, future: F, timeout: Duration) -> F::Output {
   let latch = Arc::new(WakeLatch::default());
   let waker = Waker::from(Arc::clone(&latch));
-  let timeout = dilated(PENDING_WAIT_TIMEOUT);
   let deadline = Instant::now().checked_add(timeout);
-  let mut waits = 0usize;
   let wait = || {
-    waits += 1;
-    assert!(waits <= MAX_PENDING_WAITS, "PortFuture exceeded maximum pending poll iterations");
-    assert!(latch.wait_until(deadline), "pending PortFuture timed out after {timeout:?} without waking its Waker");
+    assert!(latch.wait_until(deadline), "pending PortFuture timed out after {timeout:?} before completing");
     Ok::<(), ()>(())
   };
   let output =

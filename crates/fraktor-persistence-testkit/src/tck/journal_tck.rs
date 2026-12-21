@@ -150,8 +150,10 @@ impl JournalTck {
     assert_eq!(target.read_highest(mode, "lazy", 50).expect("read highest with hint"), 0);
     assert!(target.replay(mode, read_req("lazy", 1, 10, 0, 5)).expect("empty replay").is_empty());
 
-    let ba = batch("a", vec![rec("a", 1, "w1", false), rec("a", 2, "w1", false), rec("a", 3, "w1", false)]);
-    let bb = batch("b", vec![rec("b", 1, "w2", false)]);
+    let rows_a = vec![rec("a", 1, "w1", false), rec("a", 2, "w1", false), rec("a", 3, "w1", false)];
+    let rows_b = vec![rec("b", 1, "w2", false)];
+    let ba = batch("a", rows_a.clone());
+    let bb = batch("b", rows_b.clone());
     assert_eq!(target.write(mode, vec![ba, bb]).expect("write batches"), vec![Ok(()), Ok(())]);
     assert_eq!(
       (
@@ -164,9 +166,10 @@ impl JournalTck {
     assert!(target.replay(mode, read_req("a", 1, 3, 0, 0)).expect("zero max replay").is_empty());
     assert!(target.replay(mode, read_req("a", 3, 1, 0, 5)).expect("inverted range replay").is_empty());
     assert!(target.replay(mode, read_req("a", 1, 3, 10, 5)).expect("past end replay").is_empty());
-    let seqs: Vec<u64> =
-      collect_pages(&mut target, mode, read_req("a", 1, 3, 0, 1), 3).iter().map(|r| r.sequence_nr).collect();
-    assert_eq!(seqs, vec![1, 2, 3]);
+    let replayed_a = collect_pages(&mut target, mode, read_req("a", 1, 3, 0, 1), 3);
+    assert_eq!(replayed_a, rows_a);
+    let replayed_b = collect_pages(&mut target, mode, read_req("b", 1, 1, 0, 1), 1);
+    assert_eq!(replayed_b, rows_b);
   }
 
   fn check_overlap_markers_and_delete<J: JournalPort>(mode: TckMode, journal: J) {
@@ -178,27 +181,24 @@ impl JournalTck {
       rec("ov", 3, "b", true),
       rec("ov", 4, "b", false),
     ];
-    let keep = batch("keep", vec![rec("keep", 1, "a", false)]);
-    assert_eq!(target.write(mode, vec![batch("ov", rows), keep]).expect("write overlap"), vec![Ok(()), Ok(())]);
+    let keep_rows = vec![rec("keep", 1, "a", false)];
+    let keep = batch("keep", keep_rows.clone());
+    assert_eq!(target.write(mode, vec![batch("ov", rows.clone()), keep]).expect("write overlap"), vec![Ok(()), Ok(())]);
 
     let all = collect_pages(&mut target, mode, read_req("ov", 1, 4, 0, 2), 5);
-    let view: Vec<(u64, &str, bool)> = all.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str(), r.deleted)).collect();
-    assert_eq!(view, vec![(1, "a", false), (2, "a", false), (2, "b", false), (3, "b", true), (4, "b", false)]);
+    assert_eq!(all, rows);
     let cap_rows = collect_pages(&mut target, mode, read_req("ov", 1, 2, 0, 1), 3);
-    let cap: Vec<(u64, &str)> = cap_rows.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str())).collect();
-    assert_eq!(cap, vec![(1, "a"), (2, "a"), (2, "b")]);
+    assert_eq!(cap_rows, rows[..3]);
 
     target.delete_to(mode, "ov", 2).expect("delete to 2");
     assert!(target.read_highest(mode, "ov", 0).expect("highest after delete") >= 4);
-    let live: Vec<u64> = collect_pages(&mut target, mode, read_req("ov", 1, 4, 0, 2), 5)
-      .into_iter()
-      .filter(|r| !r.deleted)
-      .map(|r| r.sequence_nr)
-      .collect();
-    assert_eq!(live, vec![4]);
+    let live: Vec<JournalRecord> =
+      collect_pages(&mut target, mode, read_req("ov", 1, 4, 0, 2), 5).into_iter().filter(|r| !r.deleted).collect();
+    assert_eq!(live, vec![rows[4].clone()]);
     target.delete_to(mode, "ov", 4).expect("delete all");
     assert!(target.read_highest(mode, "ov", 0).expect("highest after delete all") >= 4);
     assert_eq!(target.read_highest(mode, "keep", 0).expect("highest keep"), 1);
+    assert_eq!(collect_pages(&mut target, mode, read_req("keep", 1, 1, 0, 1), 1), keep_rows);
   }
 }
 
@@ -257,7 +257,7 @@ fn rec(pid: &str, seq: u64, writer: &str, deleted: bool) -> JournalRecord {
     payload: vec![seq as u8],
     serializer_id: 1,
     manifest: "tck".into(),
-    adapter_manifest: String::new(),
+    adapter_manifest: format!("tck-adapter-{seq}"),
     writer_uuid: writer.into(),
     timestamp_millis: seq * 10,
     tags: vec!["tck-tag".into()],

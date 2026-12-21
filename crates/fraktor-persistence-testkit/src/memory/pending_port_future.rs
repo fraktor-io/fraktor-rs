@@ -23,7 +23,7 @@ use std::{
   task::{Context, Poll},
 };
 
-use crate::fault::WakeGate;
+use crate::fault::{GateRegistration, WakeGate};
 
 type Action<'a, T> = Box<dyn FnOnce() -> T + Send + 'a>;
 
@@ -68,13 +68,14 @@ impl<F> StoreControl<F> {
 /// is released and any configured pending polls complete.
 pub struct PendingPortFuture<'a, T> {
   pending_polls: usize,
-  gate: Option<WakeGate>,
+  gate: Option<GateRegistration>,
   action: Option<Action<'a, T>>,
 }
 
 impl<'a, T> PendingPortFuture<'a, T> {
   pub(crate) fn new(pending_polls: usize, gate: Option<WakeGate>, action: impl FnOnce() -> T + Send + 'a) -> Self {
-    Self { pending_polls, gate, action: Some(Box::new(action)) }
+    let registration = gate.map(|g| g.register());
+    Self { pending_polls, gate: registration, action: Some(Box::new(action)) }
   }
 }
 
@@ -82,10 +83,11 @@ impl<T> Future for PendingPortFuture<'_, T> {
   type Output = T;
 
   fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-    if let Some(gate) = self.gate.as_ref() {
+    if let Some(gate) = self.gate.as_mut() {
       if !gate.poll_ready(cx.waker()) {
         return Poll::Pending;
       }
+      self.gate = None;
     }
     if self.pending_polls > 0 {
       self.pending_polls -= 1;

@@ -50,14 +50,13 @@ pub fn test_time_factor() -> f64 {
 /// Scales `duration` by [`test_time_factor`] so test deadlines adapt to slower runners.
 #[must_use]
 pub fn dilated(duration: Duration) -> Duration {
-  duration.checked_mul(1).map_or(Duration::MAX, |base| {
-    let scaled = base.as_secs_f64() * test_time_factor();
-    if !scaled.is_finite() || scaled <= 0.0 {
-      Duration::ZERO
-    } else if scaled >= Duration::MAX.as_secs_f64() {
-      Duration::MAX
-    } else {
-      Duration::from_secs_f64(scaled)
-    }
-  })
+  if duration.is_zero() {
+    return Duration::ZERO;
+  }
+  let scaled = duration.as_secs_f64() * test_time_factor();
+  if scaled.is_nan() || scaled <= 0.0 {
+    Duration::ZERO
+  } else {
+    Duration::try_from_secs_f64(scaled).unwrap_or(Duration::MAX)
+  }
 }

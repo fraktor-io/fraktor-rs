@@ -24,4 +24,5 @@ mod wake_gate;
 pub use durable_state_fault::DurableStateFault;
 pub use journal_fault::JournalFault;
 pub use snapshot_fault::SnapshotFault;
+pub(crate) use wake_gate::GateRegistration;
 pub use wake_gate::WakeGate;
