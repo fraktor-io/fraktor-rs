@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 mod limits;
 mod pr_runner_counts;
+mod reconcile_options;
+mod refresh_need;
+mod resource_refresh;
 mod runner_pages;
 
 use std::collections::{BTreeMap, HashSet};
@@ -10,6 +13,9 @@ use draft_ready_domain::admission::{
 };
 pub use limits::Limits;
 pub use pr_runner_counts::PrRunnerCounts;
+pub use reconcile_options::ReconcileOptions;
+pub use refresh_need::RefreshNeed;
+pub use resource_refresh::ResourceRefresh;
 pub use runner_pages::{RunnerPages, MAX_RUNNER_PAGES, PR_RUNNER_LABEL, RUNNERS_PER_PAGE};
 use serde_json::{json, Value};
 
@@ -392,9 +398,21 @@ pub fn reconcile(
   prs: Nodes,
   limits: Limits<'_>,
   act: bool,
+  read: impl FnMut(&str) -> Result<Snapshot, Failure>,
+  promote: impl FnMut(&str) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+  reconcile_with_refresh(prs, ReconcileOptions { limits, act }, read, promote, |_| Ok(None))
+}
+
+pub fn reconcile_with_refresh(
+  prs: Nodes,
+  options: ReconcileOptions<'_>,
   mut read: impl FnMut(&str) -> Result<Snapshot, Failure>,
   mut promote: impl FnMut(&str) -> Result<(), Failure>,
+  mut refresh: impl FnMut(RefreshNeed) -> Result<Option<ResourceRefresh>, Failure>,
 ) -> Result<(), Failure> {
+  let limits = options.limits;
+  let act = options.act;
   let mode = if act { "act" } else { "shadow" };
   let (count, drafts) = inventory(&prs, &mut read)?;
   let free_runners = limits.pr_runners.map(|c| free_pr_runners(c.online, c.busy));
@@ -410,7 +428,22 @@ pub fn reconcile(
     free_pr_runners: free_runners,
   });
   emit_summary(mode, limits, count, &budget);
+  let mut needs_refresh = false;
   for (priority, id) in drafts {
+    if act && !priority.exempt() && needs_refresh && budget.needs_detail(false) {
+      let need = RefreshNeed {
+        mq_depth: budget.has_pull_boost(),
+        queued_heavy_runs: matches!(budget.backpressure_limit(), BackpressureLimit::Max(_)),
+        pr_runners: matches!(budget.headroom_limit(), RunnerHeadroomLimit::MinFree(_)),
+      };
+      if need.any() {
+        if let Some(refreshed) = refresh(need)? {
+          let free = refreshed.pr_runners.map(|c| free_pr_runners(c.online, c.busy));
+          budget.refresh(refreshed.mq_depth, refreshed.queued_heavy_runs, free);
+        }
+      }
+      needs_refresh = false;
+    }
     if !budget.needs_detail(priority.exempt()) {
       let verdict = match budget.peek(priority.exempt()) {
         | Verdict::InvalidCap => "defer:invalid-cap",
@@ -443,6 +476,7 @@ pub fn reconcile(
               | Failure::Skip => Failure::Stop("promote", "unconfirmed mutation"),
               | fatal => fatal,
             })?;
+            needs_refresh = true;
           }
           if decision == Verdict::OutOfQuota {
             "promote:out-of-quota"

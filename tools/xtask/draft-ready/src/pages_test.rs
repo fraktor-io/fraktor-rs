@@ -38,12 +38,12 @@ fn a_new_hold_while_checks_are_paging_invalidates_the_read() {
 
 #[test]
 fn graphql_credentials_are_scoped_to_the_operation() {
-  use super::{Credentials, LIST, READ, READY};
+  use super::{Credentials, LIST, MQ_DEPTH, READ, READY};
   use std::ffi::OsStr;
 
   for act in [false, true] {
     let auth = Credentials::new(act, "reader".into(), Some("writer".into()), Some("runner-reader".into())).unwrap();
-    for query in [LIST, READ, READY] {
+    for query in [LIST, MQ_DEPTH, READ, READY] {
       let command = auth.command(query);
       if query == READY && !act {
         assert!(matches!(command, Err(super::Stop(..))));

@@ -115,7 +115,7 @@ pub fn is_valid_limit(limit: BackpressureLimit) -> bool {
 
 pub fn is_runner_congested(limit: RunnerHeadroomLimit, free_runners: u32) -> bool {
   match limit {
-    | RunnerHeadroomLimit::MinFree(min_free) => free_runners < min_free,
+    | RunnerHeadroomLimit::MinFree(min_free) => free_runners <= min_free,
     | RunnerHeadroomLimit::Unavailable => true,
     | RunnerHeadroomLimit::Disabled | RunnerHeadroomLimit::Invalid => false,
   }
@@ -143,8 +143,34 @@ pub fn next_queued_heavy_runs(limit: BackpressureLimit, queued_heavy_runs: u32, 
 
 pub fn next_free_pr_runners(limit: RunnerHeadroomLimit, free_runners: u32, verdict: Verdict) -> u32 {
   match (limit, verdict) {
-    | (RunnerHeadroomLimit::MinFree(_), Verdict::WithinCap) => free_runners.saturating_sub(1),
+    | (RunnerHeadroomLimit::MinFree(_), Verdict::WithinCap) => 0,
     | _ => free_runners,
+  }
+}
+
+pub fn refresh_queued_heavy_runs(limit: BackpressureLimit, local_queued: u32, observed_queued: u32) -> u32 {
+  match limit {
+    | BackpressureLimit::Max(_) => {
+      if observed_queued > local_queued {
+        observed_queued
+      } else {
+        local_queued
+      }
+    },
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => local_queued,
+  }
+}
+
+pub fn refresh_free_pr_runners(limit: RunnerHeadroomLimit, local_free: u32, observed_free: u32) -> u32 {
+  match limit {
+    | RunnerHeadroomLimit::MinFree(_) => {
+      if observed_free < local_free {
+        observed_free
+      } else {
+        local_free
+      }
+    },
+    | RunnerHeadroomLimit::Disabled | RunnerHeadroomLimit::Unavailable | RunnerHeadroomLimit::Invalid => local_free,
   }
 }
 
@@ -170,7 +196,10 @@ pub struct Budget {
   base_cap: Option<u32>,
   boost_max_ready: Option<u32>,
   target_mq_depth: Option<u32>,
+  policy: Option<PullBoostPolicy>,
   effective_cap: Option<u32>,
+  active: u32,
+  admitted_regular: u32,
   remaining: u32,
   resources: ResourceState,
 }
@@ -185,17 +214,17 @@ impl Budget {
     };
     let target_mq_depth =
       if input.raw_target_mq_depth.is_empty() { Some(0) } else { parse_u32_strict(input.raw_target_mq_depth) };
-    let (boost_max_ready, effective_cap) = match (base_cap, parsed_boost, target_mq_depth) {
+    let (boost_max_ready, policy, effective_cap) = match (base_cap, parsed_boost, target_mq_depth) {
       | (Some(base), Some(opt_boost), Some(target)) => {
         let boost = opt_boost.unwrap_or(base);
         if boost < base {
-          (Some(boost), None)
+          (Some(boost), None, None)
         } else {
           let policy = PullBoostPolicy { base_cap: base, boost_max_ready: boost, target_mq_depth: target };
-          (Some(boost), Some(effective_ready_cap(policy, input.mq_depth)))
+          (Some(boost), Some(policy), Some(effective_ready_cap(policy, input.mq_depth)))
         }
       },
-      | (_, opt_boost, _) => (opt_boost.flatten(), None),
+      | (_, opt_boost, _) => (opt_boost.flatten(), None, None),
     };
     let (backpressure, queued_heavy_runs) =
       match (parse_backpressure_limit(input.raw_max_queued), input.queued_heavy_runs) {
@@ -214,7 +243,10 @@ impl Budget {
       base_cap,
       boost_max_ready,
       target_mq_depth,
+      policy,
       effective_cap,
+      active: input.active,
+      admitted_regular: 0,
       remaining,
       resources: ResourceState { backpressure, queued_heavy_runs, headroom, free_pr_runners: free_runners },
     }
@@ -279,10 +311,50 @@ impl Budget {
     needs_detail(is_exempt, self.effective_cap.is_some(), self.resources, self.remaining)
   }
 
+  pub fn has_pull_boost(&self) -> bool {
+    self.policy.is_some_and(|p| p.base_cap > 0 && p.boost_max_ready > p.base_cap && p.target_mq_depth > 0)
+  }
+
+  pub fn refresh(&mut self, mq_depth: Option<u32>, queued_heavy_runs: Option<u32>, free_pr_runners: Option<u32>) {
+    if let Some(policy) = self.policy {
+      if self.has_pull_boost() {
+        let effective_mq = mq_depth.unwrap_or(policy.target_mq_depth);
+        let cap = effective_ready_cap(policy, effective_mq);
+        self.effective_cap = Some(cap);
+        self.remaining = remaining_budget(policy, effective_mq, self.active.saturating_add(self.admitted_regular));
+      }
+    }
+    if matches!(self.resources.backpressure, BackpressureLimit::Max(_)) {
+      match queued_heavy_runs {
+        | Some(observed) => {
+          self.resources.queued_heavy_runs =
+            refresh_queued_heavy_runs(self.resources.backpressure, self.resources.queued_heavy_runs, observed);
+        },
+        | None => {
+          self.resources.backpressure = BackpressureLimit::Unavailable;
+          self.resources.queued_heavy_runs = 0;
+        },
+      }
+    }
+    if matches!(self.resources.headroom, RunnerHeadroomLimit::MinFree(_)) {
+      match free_pr_runners {
+        | Some(observed) => {
+          self.resources.free_pr_runners =
+            refresh_free_pr_runners(self.resources.headroom, self.resources.free_pr_runners, observed);
+        },
+        | None => {
+          self.resources.headroom = RunnerHeadroomLimit::Unavailable;
+          self.resources.free_pr_runners = 0;
+        },
+      }
+    }
+  }
+
   pub fn admit(&mut self, is_exempt: bool) -> Verdict {
     let verdict = self.peek(is_exempt);
     if verdict == Verdict::WithinCap {
       self.remaining -= 1;
+      self.admitted_regular = self.admitted_regular.saturating_add(1);
       self.resources.queued_heavy_runs =
         next_queued_heavy_runs(self.resources.backpressure, self.resources.queued_heavy_runs, verdict);
       self.resources.free_pr_runners =

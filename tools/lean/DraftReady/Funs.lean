@@ -105,7 +105,7 @@ def admission.is_runner_congested
   match limit with
   | admission.runner_headroom_limit.RunnerHeadroomLimit.Disabled => ok false
   | admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree min_free =>
-    ok (free_runners < min_free)
+    ok (free_runners <= min_free)
   | admission.runner_headroom_limit.RunnerHeadroomLimit.Unavailable => ok true
   | admission.runner_headroom_limit.RunnerHeadroomLimit.Invalid => ok false
 
@@ -186,8 +186,7 @@ def admission.next_free_pr_runners
   | admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree _ =>
     match verdict with
     | admission.Verdict.OutOfQuota => ok free_runners
-    | admission.Verdict.WithinCap =>
-      ok (core.num.U32.saturating_sub free_runners 1#u32)
+    | admission.Verdict.WithinCap => ok 0#u32
     | admission.Verdict.AtCapacity => ok free_runners
     | admission.Verdict.Backpressure => ok free_runners
     | admission.Verdict.InvalidCap => ok free_runners
@@ -196,8 +195,46 @@ def admission.next_free_pr_runners
   | admission.runner_headroom_limit.RunnerHeadroomLimit.Invalid =>
     ok free_runners
 
+/-- [draft_ready_domain::admission::refresh_queued_heavy_runs]:
+    Source: 'src/admission.rs', lines 151:0-162:1
+    Visibility: public -/
+def admission.refresh_queued_heavy_runs
+  (limit : admission.backpressure_limit.BackpressureLimit)
+  (local_queued : Std.U32) (observed_queued : Std.U32) :
+  Result Std.U32
+  := do
+  match limit with
+  | admission.backpressure_limit.BackpressureLimit.Unlimited => ok local_queued
+  | admission.backpressure_limit.BackpressureLimit.Max _ =>
+    if observed_queued > local_queued
+    then ok observed_queued
+    else ok local_queued
+  | admission.backpressure_limit.BackpressureLimit.Unavailable =>
+    ok local_queued
+  | admission.backpressure_limit.BackpressureLimit.Invalid => ok local_queued
+
+/-- [draft_ready_domain::admission::refresh_free_pr_runners]:
+    Source: 'src/admission.rs', lines 164:0-175:1
+    Visibility: public -/
+def admission.refresh_free_pr_runners
+  (limit : admission.runner_headroom_limit.RunnerHeadroomLimit)
+  (local_free : Std.U32) (observed_free : Std.U32) :
+  Result Std.U32
+  := do
+  match limit with
+  | admission.runner_headroom_limit.RunnerHeadroomLimit.Disabled =>
+    ok local_free
+  | admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree _ =>
+    if observed_free < local_free
+    then ok observed_free
+    else ok local_free
+  | admission.runner_headroom_limit.RunnerHeadroomLimit.Unavailable =>
+    ok local_free
+  | admission.runner_headroom_limit.RunnerHeadroomLimit.Invalid =>
+    ok local_free
+
 /-- [draft_ready_domain::admission::admit_verdict]:
-    Source: 'src/admission.rs', lines 151:0-163:1
+    Source: 'src/admission.rs', lines 177:0-189:1
     Visibility: public -/
 def admission.admit_verdict
   (is_exempt : Bool) (config_valid : Bool)
@@ -223,7 +260,7 @@ def admission.admit_verdict
     else ok admission.Verdict.InvalidCap
 
 /-- [draft_ready_domain::admission::needs_detail]:
-    Source: 'src/admission.rs', lines 165:0-167:1
+    Source: 'src/admission.rs', lines 191:0-193:1
     Visibility: public -/
 def admission.needs_detail
   (is_exempt : Bool) (config_valid : Bool)
@@ -239,7 +276,7 @@ def admission.needs_detail
   | admission.Verdict.InvalidCap => ok false
 
 /-- [draft_ready_domain::admission::isolate_forbidden]:
-    Source: 'src/admission.rs', lines 295:0-297:1
+    Source: 'src/admission.rs', lines 367:0-369:1
     Visibility: public -/
 def admission.isolate_forbidden
   (detail : Bool) (partial_node : Bool) (node_path : Bool) : Result Bool := do

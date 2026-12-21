@@ -554,7 +554,8 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     (19, "first"),
     (19, "bug"),
     (20, "first"),
-    (20, "second"),
+    (20, "bug"),
+    (21, "first"),
     (21, "second"),
     (22, "first"),
     (22, "bug"),
@@ -564,6 +565,10 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     (26, "first"),
     (27, "first"),
     (27, "bug"),
+    (28, "first"),
+    (28, "bug"),
+    (29, "first"),
+    (29, "second"),
   ] {
     let mut changed = rows[i]["admission"].clone();
     changed[field] = json!(!changed[field].as_bool().unwrap());
@@ -1156,9 +1161,16 @@ mod cli {
     fs::write(dir.join("runners-1"), runners_fixture(fault).to_string()).unwrap();
   }
 
+  fn reset_calls(dir: &Path) {
+    if dir.join("written").exists() {
+      fs::remove_file(dir.join("written")).unwrap();
+    }
+    fs::write(dir.join("calls"), "").unwrap();
+  }
+
   fn observe(dir: &Path, fault: &str, response: &str) -> Value {
     fixtures(dir, response);
-    fs::write(dir.join("calls"), "").unwrap();
+    reset_calls(dir);
     let max_queued = max_queued_setting(response);
     let min_free = min_free_setting(response);
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
@@ -1210,6 +1222,10 @@ mod cli {
       r#"#!/bin/sh
 if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100" ]; then
   echo queued >> calls
+  if [ -f "written" ] && [ -f "queued-after-write" ]; then
+    /bin/cat queued-after-write
+    exit 0
+  fi
   /bin/cat queued
   exit 0
 fi
@@ -1221,13 +1237,29 @@ case "$4" in
       /bin/cat "runners-err" >&2
       exit 1
     fi
+    if [ -f "written" ] && [ -f "runners-after-write-$page" ]; then
+      /bin/cat "runners-after-write-$page"
+      exit 0
+    fi
     /bin/cat "runners-$page"
     exit 0 ;;
 esac
 case "$6" in
   *pullRequests*) /bin/cat list ;;
+  *mergeQueue*)
+    echo mq-depth >> calls
+    if [ -f "mq-err" ]; then
+      /bin/cat "mq-err" >&2
+      exit 1
+    fi
+    if [ -f "written" ] && [ -f "mq-after-write" ]; then
+      /bin/cat mq-after-write
+    else
+      /bin/cat list
+    fi ;;
   *markPullRequestReadyForReview*)
     echo "write ${8#id=}" >> calls
+    : > written
     printf '{"data":{"markPullRequestReadyForReview":{"pullRequest":{"id":"%s","isDraft":false}}}}' "${8#id=}" ;;
   *'node(id:'*)
     echo read >> calls
@@ -1463,9 +1495,47 @@ esac
     let p2 = vec![json!({"id": 101, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]})];
     fs::write(dir.join("runners-1"), json!({"total_count": 101, "runners": p1}).to_string()).unwrap();
     fs::write(dir.join("runners-2"), json!({"total_count": 101, "runners": p2}).to_string()).unwrap();
-    fs::write(dir.join("calls"), "").unwrap();
+    reset_calls(&dir);
 
-    // min_free=2 with free=2 promotes 1 regular draft (2->1) and defers 2nd with Backpressure.
+    // At threshold: min_free=2 with free=2 defers all regular drafts so reserve is never breached.
+    let at_threshold = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("DRAFT_READY_RUNNERS_TOKEN", "runners-reader")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_BOOST_MAX_READY", "4")
+      .env("DRAFT_READY_TARGET_MQ_DEPTH", "3")
+      .env("DRAFT_READY_MIN_FREE_PR_RUNNERS", "2")
+      .output()
+      .unwrap();
+    assert_eq!(at_threshold.status.code(), Some(0), "{at_threshold:?}");
+    let threshold_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(
+      threshold_calls.lines().filter(|s| s.starts_with("runners ")).collect::<Vec<_>>(),
+      vec!["runners 1", "runners 2"]
+    );
+    let threshold_writes: Vec<_> = threshold_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert!(threshold_writes.is_empty(), "free=2 with min_free=2 must not breach reserve: {threshold_writes:?}");
+    assert_eq!(threshold_calls.lines().filter(|s| *s == "read").count(), 0);
+    let threshold_stdout = String::from_utf8(at_threshold.stdout).unwrap();
+    assert!(threshold_stdout.contains(r#""online_pr_runners":2"#), "{threshold_stdout}");
+    assert!(threshold_stdout.contains(r#""free_pr_runners":2"#), "{threshold_stdout}");
+    assert!(threshold_stdout.contains(r#""verdict":"defer:backpressure""#), "{threshold_stdout}");
+
+    // Above threshold: 3 free fraktor-pr runners with min_free=2 promotes at most 1 regular draft
+    // per reconcile pass and defers the 2nd with Backpressure without oversubscribing.
+    let p2_three = vec![
+      json!({"id": 101, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}),
+      json!({"id": 102, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}),
+    ];
+    fs::write(dir.join("runners-1"), json!({"total_count": 102, "runners": p1}).to_string()).unwrap();
+    fs::write(dir.join("runners-2"), json!({"total_count": 102, "runners": p2_three}).to_string()).unwrap();
+    reset_calls(&dir);
+
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
@@ -1484,10 +1554,10 @@ esac
     let calls = fs::read_to_string(dir.join("calls")).unwrap();
     assert_eq!(calls.lines().filter(|s| s.starts_with("runners ")).collect::<Vec<_>>(), vec!["runners 1", "runners 2"]);
     let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
-    assert_eq!(writes, vec!["1"], "free=2 with min_free=2 must promote 1 regular draft and pace 2nd");
+    assert_eq!(writes, vec!["1"], "free=3 with min_free=2 must promote 1 regular draft and pace 2nd");
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains(r#""online_pr_runners":2"#), "{stdout}");
-    assert!(stdout.contains(r#""free_pr_runners":2"#), "{stdout}");
+    assert!(stdout.contains(r#""online_pr_runners":3"#), "{stdout}");
+    assert!(stdout.contains(r#""free_pr_runners":3"#), "{stdout}");
     assert!(stdout.contains(r#""verdict":"promote:within-cap""#), "{stdout}");
     assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{stdout}");
 
@@ -1557,6 +1627,145 @@ esac
       let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
       assert_eq!(writes, expected_writes, "{mode_name}");
     }
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn mid_reconcile_refresh_defers_remaining_drafts_on_mq_recovery_queue_spike_or_runner_drop() {
+    let dir = temp_dir().join(format!("draft-ready-live-refresh-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+
+    // 1) MQ depth rises from 0 to target=2 after PR 1 promotes: live refresh shrinks cap from 3 to 1
+    //    and defers PR 2 with defer:wip-cap without spending detail reads.
+    fs::write(
+      dir.join("mq-after-write"),
+      json!({"data":{"repository":{"mergeQueue":{"entries":{"totalCount":2}}}}}).to_string(),
+    )
+    .unwrap();
+    reset_calls(&dir);
+    let mq_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_BOOST_MAX_READY", "3")
+      .env("DRAFT_READY_TARGET_MQ_DEPTH", "2")
+      .output()
+      .unwrap();
+    assert_eq!(mq_out.status.code(), Some(0), "{mq_out:?}");
+    let mq_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(mq_calls.lines().filter(|s| *s == "mq-depth").count(), 1);
+    let mq_writes: Vec<_> = mq_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(mq_writes, vec!["1"], "MQ recovery mid-tick must stop PR 2 promotion");
+    assert_eq!(mq_calls.lines().filter(|s| *s == "read").count(), 2);
+    let mq_stdout = String::from_utf8(mq_out.stdout).unwrap();
+    assert!(mq_stdout.contains(r#""verdict":"defer:wip-cap""#), "{mq_stdout}");
+    fs::remove_file(dir.join("mq-after-write")).unwrap();
+
+    // 2) External queued runs spike from 0 to 3 (> max_queued=2) after PR 1 promotes: live refresh
+    //    defers PR 2 with defer:backpressure.
+    fs::write(dir.join("queued"), json!({"total_count": 0, "workflow_runs": []}).to_string()).unwrap();
+    fs::write(
+      dir.join("queued-after-write"),
+      json!({
+        "total_count": 3,
+        "workflow_runs": [
+          {"id": 1, "path": ".github/workflows/main-pr-ci.yml"},
+          {"id": 2, "path": ".github/workflows/ci.yml"},
+          {"id": 3, "path": ".github/workflows/lean-verify.yml"}
+        ]
+      })
+      .to_string(),
+    )
+    .unwrap();
+    reset_calls(&dir);
+    let queued_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "3")
+      .env("DRAFT_READY_MAX_QUEUED_RUNS", "2")
+      .output()
+      .unwrap();
+    assert_eq!(queued_out.status.code(), Some(0), "{queued_out:?}");
+    let queued_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(queued_calls.lines().filter(|s| *s == "queued").count(), 2);
+    let queued_writes: Vec<_> = queued_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(queued_writes, vec!["1"], "external queued spike mid-tick must defer PR 2");
+    let queued_stdout = String::from_utf8(queued_out.stdout).unwrap();
+    assert!(queued_stdout.contains(r#""verdict":"defer:backpressure""#), "{queued_stdout}");
+    fs::remove_file(dir.join("queued-after-write")).unwrap();
+
+    // 3) Exempt PR 2 promotes first while free=3 > min_free=2, then external work drops free runners
+    //    to 2 == min_free before regular PR 1 is inspected: live refresh defers PR 1.
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    for node in list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap() {
+      if node["id"] == "2" {
+        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
+      }
+    }
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
+    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
+    fs::write(dir.join("2"), pr2.to_string()).unwrap();
+    fs::write(
+      dir.join("runners-1"),
+      json!({
+        "total_count": 3,
+        "runners": [
+          {"id": 1, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]},
+          {"id": 2, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]},
+          {"id": 3, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}
+        ]
+      })
+      .to_string(),
+    )
+    .unwrap();
+    fs::write(
+      dir.join("runners-after-write-1"),
+      json!({
+        "total_count": 3,
+        "runners": [
+          {"id": 1, "status": "online", "busy": true, "labels": [{"name": "fraktor-pr"}]},
+          {"id": 2, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]},
+          {"id": 3, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}
+        ]
+      })
+      .to_string(),
+    )
+    .unwrap();
+    reset_calls(&dir);
+    let runner_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "2")
+      .env("DRAFT_READY_MIN_FREE_PR_RUNNERS", "2")
+      .output()
+      .unwrap();
+    assert_eq!(runner_out.status.code(), Some(0), "{runner_out:?}");
+    let runner_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(runner_calls.lines().filter(|s| s.starts_with("runners ")).count(), 2);
+    let runner_writes: Vec<_> = runner_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(runner_writes, vec!["2"], "runner drop after exempt promotion must defer regular PR 1");
+    assert_eq!(runner_calls.lines().filter(|s| *s == "read").count(), 2);
+    let runner_stdout = String::from_utf8(runner_out.stdout).unwrap();
+    assert!(runner_stdout.contains(r#""verdict":"promote:out-of-quota""#), "{runner_stdout}");
+    assert!(runner_stdout.contains(r#""verdict":"defer:backpressure""#), "{runner_stdout}");
     fs::remove_dir_all(dir).unwrap();
   }
 }

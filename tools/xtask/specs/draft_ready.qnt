@@ -81,9 +81,9 @@ module draft_ready {
     {raw:"1", boostRaw:"3", targetRaw:"2", mqDepth:1, ready:"pending", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
     // Resource-first runner headroom brake overrides empty MQ pull-boost; exempt still promotes.
     {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:1, runnersOk:true},
-    // Per-admission runner headroom pacing: free=2 == minFree=2 admits 1st regular (2->1), defers 2nd.
+    // Runner reserve protected at threshold: free=2 == minFree=2 is congested; exempt still promotes.
     {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:2, runnersOk:true},
-    // Ample runner headroom: free=3 >= minFree=2 admits both regular drafts (3->2->1).
+    // Above threshold: free=3 > minFree=2 admits 1st regular and exhausts headroom to 0 so 2nd defers.
     {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:3, runnersOk:true},
     // Unavailable runner headroom fails closed to backpressure for regular drafts, allows exempt.
     {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:0, runnersOk:false},
@@ -96,7 +96,11 @@ module draft_ready {
     // Invalid minFreePrRunners syntax fails closed; exempt still promotes.
     {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"bad", freeRunners:4, runnersOk:true},
     // Zero base cap kill-switch blocks regular drafts even when pull-boost vars are configured.
-    {raw:"0", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true}
+    {raw:"0", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
+    // MinFree(0) with 0 free runners is congested; exempt still promotes.
+    {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"0", freeRunners:0, runnersOk:true},
+    // MinFree(0) with 1 free runner admits 1st regular draft and paces 2nd.
+    {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"0", freeRunners:1, runnersOk:true}
   ]
 
   pure def reserve(
@@ -106,12 +110,12 @@ module draft_ready {
     if (Set("bug", "security").contains(label)) {grant:true, left:left, queued:queued, freeRunners:freeRunners}
     else if (invalid) {grant:false, left:left, queued:queued, freeRunners:freeRunners}
     else if ((bpMax >= 0 and (not(queuedOk) or queued > bpMax)) or
-      (minFree >= 0 and (not(runnersOk) or freeRunners < minFree)))
+      (minFree >= 0 and (not(runnersOk) or freeRunners <= minFree)))
       {grant:false, left:left, queued:queued, freeRunners:freeRunners}
     else if (left > 0)
       {grant:true, left:left - 1,
         queued:if (bpMax >= 0) queued + 1 else queued,
-        freeRunners:if (minFree >= 0 and freeRunners > 0) freeRunners - 1 else freeRunners}
+        freeRunners:if (minFree >= 0) 0 else freeRunners}
     else {grant:false, left:0, queued:queued, freeRunners:freeRunners}
 
   type ScanOutcome = {
@@ -143,7 +147,7 @@ module draft_ready {
     val bpMax = if (v.bpRaw == "0") 0 else if (v.bpRaw == "2") 2 else -1
     val minFree = if (v.minFreeRaw == "0") 0 else if (v.minFreeRaw == "2") 2 else -1
     val queuedCongested = bpMax >= 0 and (not(v.queuedOk) or v.queued > bpMax)
-    val runnerCongested = minFree >= 0 and (not(v.runnersOk) or v.freeRunners < minFree)
+    val runnerCongested = minFree >= 0 and (not(v.runnersOk) or v.freeRunners <= minFree)
     val backpressured = queuedCongested or runnerCongested
     val rawBoosted = baseCap + (if (target > v.mqDepth) target - v.mqDepth else 0)
     val effectiveCap =
@@ -160,8 +164,8 @@ module draft_ready {
     val queueOk = (bpMax < 0) or (not(v.queuedOk) and spent == 0)
       or (v.queuedOk and z.queued == v.queued + spent and (spent == 0 or v.queued + spent - 1 <= bpMax))
     val runnersBudgetOk = (minFree < 0) or (not(v.runnersOk) and spent == 0)
-      or (v.runnersOk and (spent == 0 or v.freeRunners - (spent - 1) >= minFree)
-        and z.freeRunners == (if (v.freeRunners >= spent) v.freeRunners - spent else 0))
+      or (v.runnersOk and ((spent == 0 and z.freeRunners == v.freeRunners)
+        or (spent == 1 and v.freeRunners > minFree and z.freeRunners == 0)))
     {raw:v.raw, boostRaw:v.boostRaw, targetRaw:v.targetRaw, mqDepth:v.mqDepth, ready:v.ready,
       bpRaw:v.bpRaw, queued:v.queued, queuedOk:v.queuedOk,
       minFreeRaw:v.minFreeRaw, freeRunners:v.freeRunners, runnersOk:v.runnersOk,
@@ -186,7 +190,7 @@ module draft_ready {
     admission.second == (not(admission.invalid) and not(admission.backpressured) and
       (admission.effectiveCap - (if (Set("queue","bug","security","clean").contains(admission.ready)) 0 else 1) >= 2) and
       (admission.bpRaw == "" or (admission.bpRaw == "2" and admission.queuedOk and admission.queued + 1 <= 2)) and
-      (admission.minFreeRaw == "" or (admission.minFreeRaw == "2" and admission.runnersOk and admission.freeRunners - 1 >= 2)))
+      admission.minFreeRaw == "")
   }
   // Two regular drafts. Only the first response can fail, or queued-runs / pr-runners polling can abort before reads.
   pure val faults = [
@@ -257,11 +261,13 @@ module draft_ready {
     .then(all {assert(admission.effectiveCap == 1 and not(admission.first)),visit(18)})
     .then(all {assert(admission.effectiveCap == 2 and admission.first and not(admission.second)),visit(19)})
     .then(all {assert(admission.effectiveCap == 3 and admission.backpressured and not(admission.first) and admission.bug),visit(20)})
-    .then(all {assert(admission.first and not(admission.second)),visit(21)})
-    .then(all {assert(admission.first and admission.second),visit(22)})
+    .then(all {assert(admission.backpressured and not(admission.first) and not(admission.second) and admission.bug),visit(21)})
+    .then(all {assert(admission.first and not(admission.second)),visit(22)})
     .then(all {assert(not(admission.runnersOk) and admission.backpressured and not(admission.first) and admission.bug),visit(24)})
     .then(all {assert(admission.invalid and not(admission.first) and admission.security),visit(27)})
-    .then(all {assert(admission.effectiveCap == 0 and not(admission.first) and admission.bug),visit(0)})
+    .then(all {assert(admission.effectiveCap == 0 and not(admission.first) and admission.bug),visit(28)})
+    .then(all {assert(admission.backpressured and not(admission.first) and admission.bug),visit(29)})
+    .then(all {assert(admission.first and not(admission.second)),visit(0)})
   run releaseTest = init.then(checkWrite(4, false)).then(checkWrite(5, true))
   run recoveryTest = init.then(checkWrite(15, false)).then(checkWrite(16, true))
   run optionalTest = init.then(checkWrite(18, true)).then(checkWrite(19, false))

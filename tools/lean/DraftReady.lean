@@ -185,14 +185,6 @@ private theorem u32_saturating_add_one_val (x : U32) (h : x.val < U32.max) :
   rw [u32_saturating_add_val, h1]
   exact Nat.min_eq_right (by scalar_tac)
 
-private theorem u32_saturating_sub_one_lt (x : U32) (hpos : 0 < x.val) :
-    core.num.U32.saturating_sub x 1#u32 < x := by
-  have hsub : (core.num.U32.saturating_sub x 1#u32).val = x.val - (1#u32).val :=
-    u32_saturating_sub_val x 1#u32
-  have h1 : (1#u32).val = 1 := by scalar_tac
-  exact (UScalar.lt_equiv (core.num.U32.saturating_sub x 1#u32) x).mpr
-    (by rw [hsub, h1]; exact Nat.sub_lt hpos Nat.one_pos)
-
 private theorem u32_le_refl (a : U32) : a ≤ a :=
   (UScalar.le_equiv a a).mpr (Nat.le_refl a.val)
 
@@ -241,10 +233,17 @@ private theorem effective_ready_cap_eq_pure
   · by_cases hge : mqDepth >= policy.target_mq_depth
     · simp [h0, hge]
     · by_cases hinv : policy.boost_max_ready < policy.base_cap
-      · simp only [h0, hge, hinv, ↓reduceIte, lift, bind_tc_ok]
-        split <;> simp [*]
-      · simp only [h0, hge, hinv, ↓reduceIte, lift, bind_tc_ok]
-        split <;> simp [*]
+      · simp only [h0, hge, hinv, ↓reduceIte, lift, bind_ok]
+        by_cases hlt :
+            core.num.U32.saturating_add policy.base_cap
+              (core.num.U32.saturating_sub policy.target_mq_depth mqDepth) < policy.base_cap <;>
+          simp only [hlt, ↓reduceIte]
+      · simp only [h0, hge, hinv, ↓reduceIte, lift, bind_ok]
+        by_cases hlt :
+            core.num.U32.saturating_add policy.base_cap
+              (core.num.U32.saturating_sub policy.target_mq_depth mqDepth) <
+              policy.boost_max_ready <;>
+          simp only [hlt, ↓reduceIte]
 
 private theorem effective_cap_pure_ge_base
     (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth : U32) :
@@ -255,7 +254,6 @@ private theorem effective_cap_pure_ge_base
   · by_cases hge : mqDepth >= policy.target_mq_depth
     · simp only [h0, hge, ↓reduceIte]; exact u32_le_refl policy.base_cap
     · simp only [h0, hge, ↓reduceIte]
-      dsimp only
       split
       · exact u32_le_saturating_add_left policy.base_cap _
       · by_cases hinv : policy.boost_max_ready < policy.base_cap
@@ -274,7 +272,6 @@ private theorem effective_cap_pure_le_boost
     · have hnotinv : ¬ policy.boost_max_ready < policy.base_cap :=
         fun hlt => Nat.not_le.mpr ((UScalar.lt_equiv _ _).mp hlt) ((UScalar.le_equiv _ _).mp hvalid)
       simp only [h0, hge, hnotinv, ↓reduceIte]
-      dsimp only
       split
       · rename_i hlt; exact u32_le_of_lt hlt
       · exact u32_le_refl policy.boost_max_ready
@@ -296,7 +293,6 @@ private theorem effective_cap_pure_antitone_mq
         hge2 (u32_le_trans h1 hmq)
       unfold effectiveCapPure
       simp only [h0, hge1, hge2, ↓reduceIte]
-      dsimp only
       set ceiling :=
         if policy.boost_max_ready < policy.base_cap then policy.base_cap else policy.boost_max_ready
       have hsub :
@@ -390,8 +386,8 @@ theorem remaining_budget_antitone_mq_depth
       r2 ≤ r1 := by
   refine ⟨core.num.U32.saturating_sub (effectiveCapPure policy mq1) active,
     core.num.U32.saturating_sub (effectiveCapPure policy mq2) active, ?_, ?_, ?_⟩
-  · simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_tc_ok]
-  · simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_tc_ok]
+  · simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_ok]
+  · simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_ok]
   · exact (UScalar.le_equiv _ _).mpr (by
       rw [u32_saturating_sub_val, u32_saturating_sub_val]
       exact Nat.sub_le_sub_right
@@ -488,43 +484,59 @@ theorem backpressure_defers_regular
   simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
     admission.is_valid_limit, hhead, admission.is_resource_congested, admission.is_backpressured, h]
 
+private theorem runner_headroom_defers_regular
+    (limit : admission.backpressure_limit.BackpressureLimit)
+    (hbp : admission.is_valid_limit limit = ok true)
+    (queued minFree free slotsLeft : U32) (hle : free ≤ minFree) :
+    let res : admission.resource_state.ResourceState :=
+      ⟨limit, queued, admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree, free⟩
+    admission.admit_verdict false true res slotsLeft = ok admission.Verdict.Backpressure ∧
+    admission.needs_detail false true res slotsLeft = ok false := by
+  cases limit with
+  | Invalid => simp [admission.is_valid_limit] at hbp
+  | Unavailable =>
+    simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
+      admission.is_valid_limit, admission.is_valid_headroom_limit,
+      admission.is_resource_congested, admission.is_backpressured]
+  | Unlimited =>
+    simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
+      admission.is_valid_limit, admission.is_valid_headroom_limit,
+      admission.is_resource_congested, admission.is_backpressured,
+      admission.is_runner_congested, hle]
+  | Max max =>
+    by_cases hgt : queued > max
+    · simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
+        admission.is_valid_limit, admission.is_valid_headroom_limit,
+        admission.is_resource_congested, admission.is_backpressured, hgt]
+    · simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
+        admission.is_valid_limit, admission.is_valid_headroom_limit,
+        admission.is_resource_congested, admission.is_backpressured,
+        admission.is_runner_congested, hgt, hle]
+
 theorem runner_headroom_defers_regular_regardless_of_mq
     (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth active : U32)
     (limit : admission.backpressure_limit.BackpressureLimit)
     (hbp : admission.is_valid_limit limit = ok true)
-    (queued minFree free : U32) (hlt : free < minFree) :
+    (queued minFree free : U32) (hle : free ≤ minFree) :
     let res : admission.resource_state.ResourceState :=
       ⟨limit, queued, admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree, free⟩
     ∃ rem,
       admission.remaining_budget policy mqDepth active = ok rem ∧
       admission.admit_verdict false true res rem = ok admission.Verdict.Backpressure ∧
       admission.needs_detail false true res rem = ok false := by
-  refine ⟨core.num.U32.saturating_sub (effectiveCapPure policy mqDepth) active, ?_, ?_, ?_⟩
-  · simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_tc_ok]
-  · cases limit with
-    | Invalid => simp [admission.is_valid_limit] at hbp
-    | Unlimited | Unavailable =>
-      simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
-        admission.is_valid_headroom_limit, admission.is_resource_congested,
-        admission.is_backpressured, admission.is_runner_congested, hlt]
-    | Max max =>
-      by_cases hgt : queued > max <;>
-        simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
-          admission.is_valid_headroom_limit, admission.is_resource_congested,
-          admission.is_backpressured, admission.is_runner_congested, hgt, hlt]
-  · cases limit with
-    | Invalid => simp [admission.is_valid_limit] at hbp
-    | Unlimited | Unavailable =>
-      simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
-        admission.is_valid_limit, admission.is_valid_headroom_limit,
-        admission.is_resource_congested, admission.is_backpressured, admission.is_runner_congested,
-        hlt]
-    | Max max =>
-      by_cases hgt : queued > max <;>
-        simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
-          admission.is_valid_limit, admission.is_valid_headroom_limit,
-          admission.is_resource_congested, admission.is_backpressured, admission.is_runner_congested,
-          hgt, hlt]
+  have hdef := runner_headroom_defers_regular limit hbp queued minFree free
+    (core.num.U32.saturating_sub (effectiveCapPure policy mqDepth) active) hle
+  refine ⟨core.num.U32.saturating_sub (effectiveCapPure policy mqDepth) active, ?_, hdef.1, hdef.2⟩
+  simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_ok]
+
+theorem at_min_free_threshold_defers_regular (minFree queued slotsLeft : U32)
+    (limit : admission.backpressure_limit.BackpressureLimit)
+    (hbp : admission.is_valid_limit limit = ok true) :
+    let res : admission.resource_state.ResourceState :=
+      ⟨limit, queued, admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree, minFree⟩
+    admission.admit_verdict false true res slotsLeft = ok admission.Verdict.Backpressure ∧
+    admission.needs_detail false true res slotsLeft = ok false :=
+  runner_headroom_defers_regular limit hbp queued minFree minFree slotsLeft (u32_le_refl minFree)
 
 theorem at_limit_admits_regular (max queued free slotsLeft : U32) (h : ¬ queued > max)
     (hslot : slotsLeft ≠ 0#u32) :
@@ -552,11 +564,11 @@ theorem next_queued_unchanged_when_unlimited (queued : U32) (verdict : admission
     admission.next_queued_heavy_runs
       admission.backpressure_limit.BackpressureLimit.Unlimited queued verdict = ok queued := rfl
 
-theorem next_free_decrements_on_within_cap (minFree free : U32) :
+theorem next_free_exhausts_on_within_cap (minFree free : U32) :
     admission.next_free_pr_runners
       (admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree) free
       admission.Verdict.WithinCap =
-      ok (core.num.U32.saturating_sub free 1#u32) := rfl
+      ok 0#u32 := rfl
 
 theorem next_free_unchanged_for_out_of_quota
     (limit : admission.runner_headroom_limit.RunnerHeadroomLimit) (free : U32) :
@@ -566,6 +578,40 @@ theorem next_free_unchanged_for_out_of_quota
 theorem next_free_unchanged_when_disabled (free : U32) (verdict : admission.Verdict) :
     admission.next_free_pr_runners
       admission.runner_headroom_limit.RunnerHeadroomLimit.Disabled free verdict = ok free := rfl
+
+theorem refresh_queued_heavy_runs_conservative (max localQ obsQ : U32) :
+    ∃ q,
+      admission.refresh_queued_heavy_runs
+        (admission.backpressure_limit.BackpressureLimit.Max max) localQ obsQ = ok q ∧
+      localQ ≤ q ∧ obsQ ≤ q := by
+  by_cases hgt : obsQ > localQ
+  · refine ⟨obsQ, ?_, u32_le_of_lt hgt, u32_le_refl obsQ⟩
+    simp only [admission.refresh_queued_heavy_runs, hgt, ↓reduceIte]
+  · refine ⟨localQ, ?_, u32_le_refl localQ, u32_le_of_not_lt hgt⟩
+    simp only [admission.refresh_queued_heavy_runs, hgt, ↓reduceIte]
+
+theorem refresh_free_pr_runners_conservative (minFree localF obsF : U32) :
+    ∃ f,
+      admission.refresh_free_pr_runners
+        (admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree) localF obsF = ok f ∧
+      f ≤ localF ∧ f ≤ obsF := by
+  by_cases hlt : obsF < localF
+  · refine ⟨obsF, ?_, u32_le_of_lt hlt, u32_le_refl obsF⟩
+    simp only [admission.refresh_free_pr_runners, hlt, ↓reduceIte]
+  · refine ⟨localF, ?_, u32_le_refl localF, u32_le_of_not_lt hlt⟩
+    simp only [admission.refresh_free_pr_runners, hlt, ↓reduceIte]
+
+theorem refresh_free_pr_runners_stays_zero (minFree obsF : U32) :
+    admission.refresh_free_pr_runners
+      (admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree) 0#u32 obsF =
+      ok 0#u32 := by
+  have hnot : ¬ obsF < 0#u32 := by
+    intro hlt
+    have hval := (UScalar.lt_equiv obsF 0#u32).mp hlt
+    have h0 : (0#u32).val = 0 := by scalar_tac
+    rw [h0] at hval
+    exact Nat.not_lt_zero obsF.val hval
+  simp only [admission.refresh_free_pr_runners, hnot, ↓reduceIte]
 
 theorem at_limit_second_regular_backpressured (max free slotsLeft : U32)
     (headroom : admission.runner_headroom_limit.RunnerHeadroomLimit)
@@ -588,45 +634,19 @@ theorem at_limit_second_regular_backpressured (max free slotsLeft : U32)
     headroom hhead hgt
   exact ⟨rfl, hbp.1, hbp.2⟩
 
-theorem at_min_free_second_regular_backpressured (minFree queued slotsLeft : U32)
+theorem headroom_second_regular_backpressured (minFree free queued slotsLeft : U32)
     (limit : admission.backpressure_limit.BackpressureLimit)
-    (hbp : admission.is_valid_limit limit = ok true)
-    (hpos : 0 < minFree.val) :
-    let nextFree := core.num.U32.saturating_sub minFree 1#u32
+    (hbp : admission.is_valid_limit limit = ok true) :
     let nextRes : admission.resource_state.ResourceState :=
-      ⟨limit, queued, admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree, nextFree⟩
+      ⟨limit, queued, admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree, 0#u32⟩
     admission.next_free_pr_runners
-      (admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree) minFree
-      admission.Verdict.WithinCap = ok nextFree ∧
+      (admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree) free
+      admission.Verdict.WithinCap = ok 0#u32 ∧
     admission.admit_verdict false true nextRes slotsLeft = ok admission.Verdict.Backpressure ∧
     admission.needs_detail false true nextRes slotsLeft = ok false := by
-  have hlt : core.num.U32.saturating_sub minFree 1#u32 < minFree :=
-    u32_saturating_sub_one_lt minFree hpos
-  refine ⟨rfl, ?_, ?_⟩
-  · cases limit with
-    | Invalid => simp [admission.is_valid_limit] at hbp
-    | Unlimited | Unavailable =>
-      simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
-        admission.is_valid_headroom_limit, admission.is_resource_congested,
-        admission.is_backpressured, admission.is_runner_congested, hlt]
-    | Max max =>
-      by_cases hgt : queued > max <;>
-        simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
-          admission.is_valid_headroom_limit, admission.is_resource_congested,
-          admission.is_backpressured, admission.is_runner_congested, hgt, hlt]
-  · cases limit with
-    | Invalid => simp [admission.is_valid_limit] at hbp
-    | Unlimited | Unavailable =>
-      simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
-        admission.is_valid_limit, admission.is_valid_headroom_limit,
-        admission.is_resource_congested, admission.is_backpressured, admission.is_runner_congested,
-        hlt]
-    | Max max =>
-      by_cases hgt : queued > max <;>
-        simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_resources,
-          admission.is_valid_limit, admission.is_valid_headroom_limit,
-          admission.is_resource_congested, admission.is_backpressured, admission.is_runner_congested,
-          hgt, hlt]
+  have h0 : 0#u32 ≤ minFree := (UScalar.le_equiv 0#u32 minFree).mpr (by scalar_tac)
+  have hdef := runner_headroom_defers_regular limit hbp queued minFree 0#u32 slotsLeft h0
+  exact ⟨rfl, hdef.1, hdef.2⟩
 
 theorem runner_congested_antitone_free
     (limit : admission.runner_headroom_limit.RunnerHeadroomLimit)
@@ -638,10 +658,8 @@ theorem runner_congested_antitone_free
   | Unavailable => simp [admission.is_runner_congested] at hok
   | MinFree minFree =>
     simp only [admission.is_runner_congested, Result.ok.injEq, decide_eq_false_iff_not] at hok ⊢
-    intro hlt2
-    exact hok ((UScalar.lt_equiv free1 minFree).mpr
-      (Nat.lt_of_le_of_lt ((UScalar.le_equiv free1 free2).mp hfree)
-        ((UScalar.lt_equiv free2 minFree).mp hlt2)))
+    intro hle2
+    exact hok (u32_le_trans hfree hle2)
 
 theorem admit_verdict_monotone_free_pr_runners
     (configValid : Bool) (resources : admission.resource_state.ResourceState)
@@ -674,17 +692,14 @@ theorem admit_verdict_monotone_free_pr_runners
           admission.is_valid_headroom_limit, admission.is_resource_congested,
           admission.is_backpressured, admission.is_runner_congested, hbp, hhd] at hadmit
       | MinFree minFree =>
-        by_cases hlt1 : free1 < minFree
+        by_cases hle1 : free1 ≤ minFree
         · simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
             admission.is_valid_headroom_limit, admission.is_resource_congested,
-            admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hlt1] at hadmit
-        · have hlt2 : ¬ free2 < minFree := fun hlt =>
-            hlt1 ((UScalar.lt_equiv free1 minFree).mpr
-              (Nat.lt_of_le_of_lt ((UScalar.le_equiv free1 free2).mp hfree)
-                ((UScalar.lt_equiv free2 minFree).mp hlt)))
+            admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hle1] at hadmit
+        · have hle2 : ¬ free2 ≤ minFree := fun hle => hle1 (u32_le_trans hfree hle)
           simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
             admission.is_valid_headroom_limit, admission.is_resource_congested,
-            admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hlt1, hlt2] at hadmit ⊢
+            admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hle1, hle2] at hadmit ⊢
           exact hadmit
     | Max max =>
       by_cases hgt : resources.queued_heavy_runs > max
@@ -703,37 +718,45 @@ theorem admit_verdict_monotone_free_pr_runners
             admission.is_valid_headroom_limit, admission.is_resource_congested,
             admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hgt] at hadmit
         | MinFree minFree =>
-          by_cases hlt1 : free1 < minFree
+          by_cases hle1 : free1 ≤ minFree
           · simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
               admission.is_valid_headroom_limit, admission.is_resource_congested,
-              admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hgt, hlt1] at hadmit
-          · have hlt2 : ¬ free2 < minFree := fun hlt =>
-              hlt1 ((UScalar.lt_equiv free1 minFree).mpr
-                (Nat.lt_of_le_of_lt ((UScalar.le_equiv free1 free2).mp hfree)
-                  ((UScalar.lt_equiv free2 minFree).mp hlt)))
+              admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hgt, hle1] at hadmit
+          · have hle2 : ¬ free2 ≤ minFree := fun hle => hle1 (u32_le_trans hfree hle)
             simp [admission.admit_verdict, admission.is_valid_resources, admission.is_valid_limit,
               admission.is_valid_headroom_limit, admission.is_resource_congested,
-              admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hgt, hlt1, hlt2] at hadmit ⊢
+              admission.is_backpressured, admission.is_runner_congested, hbp, hhd, hgt, hle1, hle2] at hadmit ⊢
             exact hadmit
 
 private theorem is_valid_resources_total (resources : admission.resource_state.ResourceState) :
     ∃ b, admission.is_valid_resources resources = ok b := by
-  cases resources.backpressure <;> cases resources.headroom <;>
-    simp [admission.is_valid_resources, admission.is_valid_limit, admission.is_valid_headroom_limit]
+  cases resources with
+  | mk bp _ hd _ =>
+    cases bp with
+    | Invalid =>
+      simp [admission.is_valid_resources, admission.is_valid_limit]
+    | Unlimited | Max _ | Unavailable =>
+      cases hd <;>
+        simp [admission.is_valid_resources, admission.is_valid_limit,
+          admission.is_valid_headroom_limit]
 
 private theorem is_resource_congested_total (resources : admission.resource_state.ResourceState) :
     ∃ b, admission.is_resource_congested resources = ok b := by
-  cases resources.backpressure with
-  | Unlimited | Unavailable | Invalid =>
-    cases resources.headroom <;>
-      simp [admission.is_resource_congested, admission.is_backpressured,
-        admission.is_runner_congested]
-  | Max max =>
-    by_cases hgt : resources.queued_heavy_runs > max
-    · simp [admission.is_resource_congested, admission.is_backpressured, hgt]
-    · cases resources.headroom <;>
+  cases resources with
+  | mk bp queued hd free =>
+    cases bp with
+    | Unavailable =>
+      simp [admission.is_resource_congested, admission.is_backpressured]
+    | Unlimited | Invalid =>
+      cases hd <;>
         simp [admission.is_resource_congested, admission.is_backpressured,
-          admission.is_runner_congested, hgt]
+          admission.is_runner_congested]
+    | Max max =>
+      by_cases hgt : queued > max
+      · simp [admission.is_resource_congested, admission.is_backpressured, hgt]
+      · cases hd <;>
+          simp [admission.is_resource_congested, admission.is_backpressured,
+            admission.is_runner_congested, hgt]
 
 theorem admit_verdict_antitone_mq_depth
     (configValid : Bool) (policy : admission.pull_boost_policy.PullBoostPolicy)
