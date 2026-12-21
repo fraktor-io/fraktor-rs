@@ -24,8 +24,10 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   error::StreamError,
   graph_ops::{
-    BidiFlow, BidiShape, Broadcast, FlowShape, GraphDsl, GraphFlow, GraphFragment, GraphStage, Inlet, Merge, Outlet,
+    junction::{Broadcast, Merge},
+    BidiFlow, GraphDsl, GraphFlow, GraphFragment, GraphStage,
   },
+  shape::{BidiShape, FlowShape, Inlet, Outlet},
   stage::{CancellationStrategy, CreateContext, MaterializationEnv, StageLogic},
   traversal::NotUsed,
 };

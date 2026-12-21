@@ -20,8 +20,8 @@ use std::marker::PhantomData;
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{GraphStage, Inlet},
-  shape::InletId,
+  graph_ops::GraphStage,
+  shape::{Inlet, InletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
 };
 

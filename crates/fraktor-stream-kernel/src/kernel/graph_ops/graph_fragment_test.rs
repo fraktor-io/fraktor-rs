@@ -16,14 +16,11 @@
 
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 
-use super::{
-  super::{Inlet, Outlet, Partition},
-  GraphDsl, GraphFragment, GraphStage, PartialGraph,
-};
+use super::{super::junction::Partition, GraphDsl, GraphFragment, GraphStage, PartialGraph};
 use crate::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   error::StreamError,
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::{Arc, LockCell},

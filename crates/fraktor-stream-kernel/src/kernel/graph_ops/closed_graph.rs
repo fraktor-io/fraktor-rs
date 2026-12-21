@@ -23,8 +23,6 @@ use core::{any::Any, marker::PhantomData, mem};
 use super::{
   graph_edge::GraphEdge,
   island_graph::IslandGraph,
-  island_input_boundary::IslandInputBoundary,
-  island_output_boundary::IslandOutputBoundary,
   mat_op::{AnyMat, MatOp},
   stage_node::StageNode,
 };
@@ -32,6 +30,7 @@ use crate::{
   async_time::{SharedClock, StageTimerRegistry},
   kernel::{
     attributes::{Attributes, InputBufferAttribute},
+    boundary::{IslandInputBoundary, IslandOutputBoundary},
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},
     stage::{MaterializationEnv, StageLogic},

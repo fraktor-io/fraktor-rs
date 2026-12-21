@@ -24,9 +24,9 @@ use crate::kernel::{
   error::StreamError,
   graph_ops::{
     port_signals::{pull_inlet, push_element},
-    GraphStage, Inlet, Outlet,
+    GraphStage,
   },
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
   traversal::NotUsed,

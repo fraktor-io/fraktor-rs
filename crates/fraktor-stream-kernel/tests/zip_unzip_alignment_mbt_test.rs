@@ -50,10 +50,10 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
     zip_unzip::{FanInShape2, Unzip, Zip, ZipAll, ZipLatest},
-    GraphDsl, GraphStage, Inlet, Outlet,
+    GraphDsl, GraphStage,
   },
   interpreter::GraphInterpreter,
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

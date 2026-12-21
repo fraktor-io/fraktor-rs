@@ -35,8 +35,9 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
   actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
   error::StreamError,
-  graph_ops::{ClosedGraph, GraphDsl, GraphStage, Inlet, Outlet},
+  graph_ops::{ClosedGraph, GraphDsl, GraphStage},
   operators::{OverflowStrategy, SourceStage},
+  shape::{Inlet, Outlet},
   stage::{CreateContext, MaterializationEnv, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,

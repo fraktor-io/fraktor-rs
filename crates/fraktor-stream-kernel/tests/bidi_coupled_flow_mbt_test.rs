@@ -29,9 +29,9 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{BidiFlow, GraphDsl, GraphStage, Inlet, Outlet},
+  graph_ops::{BidiFlow, GraphDsl, GraphStage},
   interpreter::GraphInterpreter,
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
   traversal::NotUsed,
 };

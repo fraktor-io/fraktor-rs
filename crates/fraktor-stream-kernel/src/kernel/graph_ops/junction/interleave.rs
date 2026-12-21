@@ -21,13 +21,14 @@ use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::graph_ops::InterleaveCursor;
 
-use super::{
-  port_signals::{push_element, try_pull_inlet},
-  GraphStage, Inlet, JunctionConfigError, Outlet, UniformFanInShape,
-};
+use super::JunctionConfigError;
 use crate::kernel::{
   error::StreamError,
-  shape::{InletId, OutletId},
+  graph_ops::{
+    port_signals::{push_element, try_pull_inlet},
+    GraphStage,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId, UniformFanInShape},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
   traversal::NotUsed,
@@ -37,7 +38,7 @@ use crate::kernel::{
 /// (`Interleave`).
 ///
 /// Pekko's `Interleave()` puts a detacher in front of every input; add this stage with
-/// [`GraphDsl::add_with_detached_inputs`](super::GraphDsl::add_with_detached_inputs) for that.
+/// [`GraphDsl::add_with_detached_inputs`](super::super::GraphDsl::add_with_detached_inputs) for that.
 pub struct Interleave<T> {
   cursor: InterleaveCursor,
   eager_close: bool,

@@ -34,7 +34,7 @@ use fraktor_stream_kernel::{
     attributes::Attributes,
     error::StreamError,
     flow_control::{KillSwitch, KillSwitches},
-    graph_ops::{Concat, GraphDsl, TypedFlow},
+    graph_ops::{junction::Concat, GraphDsl, TypedFlow},
     operators::FlowStage,
     shape::{InletId, OutletId},
     stage::{CreateContext, MaterializationEnv},

@@ -27,7 +27,11 @@ extern crate fraktor_actor;
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  graph_ops::{GraphDsl, Inlet, Interleave, JunctionConfigError, Outlet},
+  graph_ops::{
+    junction::{Interleave, JunctionConfigError},
+    GraphDsl,
+  },
+  shape::{Inlet, Outlet},
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::harness::{

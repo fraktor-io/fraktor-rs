@@ -23,11 +23,11 @@ use fraktor_stream_kernel_domain::{graph_ops::BidiTermination, lifecycle::StageO
 
 use super::{
   port_signals::{pull_inlet, push_element},
-  BidiShape, FlowShape, GraphStage, Inlet, Outlet,
+  GraphStage,
 };
 use crate::kernel::{
   error::StreamError,
-  shape::{InletId, OutletId},
+  shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

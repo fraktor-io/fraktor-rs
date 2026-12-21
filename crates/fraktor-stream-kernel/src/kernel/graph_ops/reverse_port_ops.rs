@@ -18,7 +18,8 @@
 
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
-use super::{FlowShape, GraphDsl, Inlet, Outlet, UniformFanOutShape};
+use super::GraphDsl;
+use crate::kernel::shape::{FlowShape, Inlet, Outlet, UniformFanOutShape};
 
 /// Pending wiring that starts at an inlet, created by [`GraphDsl::to`].
 pub struct ReversePortOps<'a, T> {

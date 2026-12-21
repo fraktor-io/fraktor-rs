@@ -14,21 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Typed inlet handle of a GraphDSL stage (`Shape.scala:83-120`).
+//! Typed outlet handle of a GraphDSL stage (`Shape.scala:83-120`).
 
 use core::{fmt, marker::PhantomData};
 
-use crate::kernel::shape::InletId;
+use super::OutletId;
 
-/// Copyable handle naming inlet `port` of stage `stage` inside a [`GraphDsl`](super::GraphDsl).
-pub struct Inlet<T> {
+/// Copyable handle naming outlet `port` of stage `stage` inside a [`GraphDsl`](crate::kernel::graph_ops::GraphDsl).
+pub struct Outlet<T> {
   stage: usize,
   port: usize,
   _marker: PhantomData<fn() -> T>,
 }
 
-impl<T> Inlet<T> {
-  /// Creates the handle of inlet `port` of stage `stage`.
+impl<T> Outlet<T> {
+  /// Creates the handle of outlet `port` of stage `stage`.
   #[must_use]
   pub const fn new(stage: usize, port: usize) -> Self {
     Self { stage, port, _marker: PhantomData }
@@ -46,31 +46,31 @@ impl<T> Inlet<T> {
     self.port
   }
 
-  /// Returns the stage-local [`InletId`].
+  /// Returns the stage-local [`OutletId`].
   #[must_use]
-  pub const fn id(self) -> InletId {
-    InletId::new(self.port)
+  pub const fn id(self) -> OutletId {
+    OutletId::new(self.port)
   }
 }
 
-impl<T> Clone for Inlet<T> {
+impl<T> Clone for Outlet<T> {
   fn clone(&self) -> Self {
     *self
   }
 }
 
-impl<T> Copy for Inlet<T> {}
+impl<T> Copy for Outlet<T> {}
 
-impl<T> PartialEq for Inlet<T> {
+impl<T> PartialEq for Outlet<T> {
   fn eq(&self, other: &Self) -> bool {
     self.stage == other.stage && self.port == other.port
   }
 }
 
-impl<T> Eq for Inlet<T> {}
+impl<T> Eq for Outlet<T> {}
 
-impl<T> fmt::Debug for Inlet<T> {
+impl<T> fmt::Debug for Outlet<T> {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("Inlet").field("stage", &self.stage).field("port", &self.port).finish()
+    f.debug_struct("Outlet").field("stage", &self.stage).field("port", &self.port).finish()
   }
 }

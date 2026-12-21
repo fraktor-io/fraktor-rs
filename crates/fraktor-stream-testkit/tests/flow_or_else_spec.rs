@@ -23,7 +23,8 @@ use std::{sync::Arc, time::Duration};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{GraphDsl, GraphStage, OrElse, Outlet},
+  graph_ops::{junction::OrElse, GraphDsl, GraphStage},
+  shape::Outlet,
   stage::{CancellationStrategy, MaterializationEnv},
 };
 use fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource;

@@ -21,8 +21,8 @@ use std::marker::PhantomData;
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{GraphStage, Outlet},
-  shape::OutletId,
+  graph_ops::GraphStage,
+  shape::{Outlet, OutletId},
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };

@@ -21,13 +21,13 @@ use core::{marker::PhantomData, mem};
 
 use fraktor_stream_kernel_domain::graph_ops::WireTapBranch;
 
-use super::{
-  port_signals::{pull_inlet, push_element},
-  GraphStage, Inlet, Outlet, UniformFanOutShape,
-};
 use crate::kernel::{
   error::StreamError,
-  shape::{InletId, OutletId},
+  graph_ops::{
+    port_signals::{pull_inlet, push_element},
+    GraphStage,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId, UniformFanOutShape},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
   traversal::NotUsed,

@@ -27,12 +27,12 @@ use super::{
   graph_edge::GraphEdge,
   mat_op::{AnyMat, BoxedCombineMatFn, BoxedMapMatFn, CombineMatFn, MapMatFn, MatOp},
   stage_node::StageNode,
-  ClosedGraph, Detacher, GraphStage, Inlet, Mat, Outlet, PartialGraph, PortOps, ReversePortOps, Shape, StageRef,
-  UniformFanInShape, UniformFanOutShape,
+  ClosedGraph, Detacher, GraphStage, Mat, PartialGraph, PortOps, ReversePortOps, StageRef,
 };
 use crate::kernel::{
   attributes::{AsyncBoundaryAttribute, Attributes},
   error::StreamError,
+  shape::{Inlet, Outlet, Shape, UniformFanInShape, UniformFanOutShape},
   sync::Arc,
   traversal::NotUsed,
 };

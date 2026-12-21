@@ -26,9 +26,9 @@ use super::{
   graph_edge::GraphEdge,
   mat_op::{AnyMat, BoxedMapMatFn, MapMatFn, MatOp},
   stage_node::StageNode,
-  GraphDsl, Mat, Shape,
+  GraphDsl, Mat,
 };
-use crate::kernel::{attributes::Attributes, error::StreamError, sync::Arc};
+use crate::kernel::{attributes::Attributes, error::StreamError, shape::Shape, sync::Arc};
 
 /// A finalized reusable graph blueprint with typed open ports `S` and deferred materialized value
 /// `M`.

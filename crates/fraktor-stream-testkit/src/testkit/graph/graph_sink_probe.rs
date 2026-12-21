@@ -24,7 +24,8 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{GraphStage, Inlet},
+  graph_ops::GraphStage,
+  shape::Inlet,
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };

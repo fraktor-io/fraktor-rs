@@ -25,14 +25,15 @@ use fraktor_stream_kernel_domain::{
   supervision::SupervisionDirective,
 };
 
-use super::{
-  port_signals::{cancel_stage, pull_inlet, push_element},
-  GraphStage, Inlet, JunctionConfigError, Outlet, PartitionOutOfBoundsError, UniformFanOutShape,
-};
+use super::{JunctionConfigError, PartitionOutOfBoundsError};
 use crate::kernel::{
   attributes::SupervisionStrategyAttribute,
   error::StreamError,
-  shape::{InletId, OutletId},
+  graph_ops::{
+    port_signals::{cancel_stage, pull_inlet, push_element},
+    GraphStage,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId, UniformFanOutShape},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::{Arc, LockCell},

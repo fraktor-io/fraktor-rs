@@ -24,7 +24,8 @@ extern crate fraktor_actor;
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  graph_ops::{Balance, GraphDsl, StageRef, UniformFanOutShape},
+  graph_ops::{junction::Balance, GraphDsl, StageRef},
+  shape::UniformFanOutShape,
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;

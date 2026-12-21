@@ -16,7 +16,7 @@
 
 //! Shape of two-output fan-out junctions with independently typed outlets (`FanOutShapeN.scala.template`).
 
-use crate::kernel::graph_ops::{Inlet, Outlet};
+use crate::kernel::shape::{Inlet, Outlet};
 
 /// One inlet and two independently typed outlets.
 pub struct FanOutShape2<I, A, B> {

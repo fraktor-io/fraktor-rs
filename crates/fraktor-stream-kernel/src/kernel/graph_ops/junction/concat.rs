@@ -21,13 +21,14 @@ use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::graph_ops::ConcatCursor;
 
-use super::{
-  port_signals::{pull_inlet, push_element},
-  GraphStage, Inlet, JunctionConfigError, Outlet, UniformFanInShape,
-};
+use super::JunctionConfigError;
 use crate::kernel::{
   error::StreamError,
-  shape::{InletId, OutletId},
+  graph_ops::{
+    port_signals::{pull_inlet, push_element},
+    GraphStage,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId, UniformFanInShape},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
   traversal::NotUsed,
@@ -36,7 +37,7 @@ use crate::kernel::{
 /// Emits all elements of the first input, then of the second, and so on (`Concat`).
 ///
 /// Pekko's `Concat()` puts a detacher in front of every input; add this stage with
-/// [`GraphDsl::add_with_detached_inputs`](super::GraphDsl::add_with_detached_inputs) for that.
+/// [`GraphDsl::add_with_detached_inputs`](super::super::GraphDsl::add_with_detached_inputs) for that.
 pub struct Concat<T> {
   input_ports: usize,
   _marker: PhantomData<fn() -> T>,

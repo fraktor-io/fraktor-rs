@@ -18,8 +18,11 @@
 
 use fraktor_stream_kernel_domain::graph_ops::BidiTermination;
 
-use super::{bidi_pass_through::BidiPassThrough, BidiShape, FlowShape, GraphFlow, GraphFragment};
-use crate::kernel::traversal::NotUsed;
+use super::{bidi_pass_through::BidiPassThrough, GraphFlow, GraphFragment};
+use crate::kernel::{
+  shape::{BidiShape, FlowShape},
+  traversal::NotUsed,
+};
 
 /// A reusable bidirectional graph with two independently typed channels and a deferred
 /// materialized value.

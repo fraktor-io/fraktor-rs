@@ -21,13 +21,14 @@ use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::graph_ops::BalanceDemand;
 
-use super::{
-  port_signals::{cancel_stage, pull_inlet, push_element},
-  GraphStage, Inlet, JunctionConfigError, Outlet, UniformFanOutShape,
-};
+use super::JunctionConfigError;
 use crate::kernel::{
   error::StreamError,
-  shape::{InletId, OutletId},
+  graph_ops::{
+    port_signals::{cancel_stage, pull_inlet, push_element},
+    GraphStage,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId, UniformFanOutShape},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
   traversal::NotUsed,

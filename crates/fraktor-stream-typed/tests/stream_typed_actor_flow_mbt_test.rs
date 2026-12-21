@@ -32,9 +32,9 @@ use fraktor_stream_kernel::{
   kernel::{
     attributes::{Attributes, SupervisionStrategyAttribute},
     error::{StreamError, WatchedActorTerminatedError},
-    graph_ops::{GraphDsl, GraphFlow, GraphStage, Inlet},
+    graph_ops::{GraphDsl, GraphFlow, GraphStage},
     interpreter::GraphInterpreter,
-    shape::{InletId, OutletId},
+    shape::{Inlet, InletId, OutletId},
     stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
     stage_actor::StreamSupervisor,
     supervision::SupervisionDecider,

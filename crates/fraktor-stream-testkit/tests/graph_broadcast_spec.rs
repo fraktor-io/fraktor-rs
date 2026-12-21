@@ -25,7 +25,10 @@ extern crate fraktor_actor;
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  graph_ops::{Broadcast, Detacher, GraphDsl, JunctionConfigError, StageRef},
+  graph_ops::{
+    junction::{Broadcast, JunctionConfigError},
+    Detacher, GraphDsl, StageRef,
+  },
   stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};

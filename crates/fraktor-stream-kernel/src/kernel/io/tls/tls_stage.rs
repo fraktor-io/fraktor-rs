@@ -30,9 +30,10 @@ use super::{
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{BidiShape, FlowShape, GraphStage, Inlet, Outlet},
+  graph_ops::GraphStage,
   io::port_call,
   operators::SharedCore,
+  shape::{BidiShape, FlowShape, Inlet, Outlet},
   stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::Arc,
   traversal::NotUsed,

@@ -16,13 +16,10 @@
 
 //! Upstream-side async boundary stage (`ActorOutputBoundary`, `ActorGraphInterpreter.scala:426-607`).
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, format, vec, vec::Vec};
 use core::mem;
 
-use super::{
-  downstream_boundary_event::DownstreamBoundaryEvent, port_signals::pull_inlet,
-  upstream_boundary_event::UpstreamBoundaryEvent,
-};
+use super::{downstream_boundary_event::DownstreamBoundaryEvent, upstream_boundary_event::UpstreamBoundaryEvent};
 use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
   shape::InletId,
@@ -106,8 +103,9 @@ impl IslandOutputBoundary {
 }
 
 fn pull_if_needed(cx: &mut StageContext<'_>, pull: bool) -> Result<(), StreamError> {
-  if pull && !cx.is_closed_in(InletId::new(0)) && !cx.has_been_pulled(InletId::new(0)) {
-    pull_inlet(cx, InletId::new(0))?;
+  let inlet = InletId::new(0);
+  if pull && !cx.is_closed_in(inlet) && !cx.has_been_pulled(inlet) {
+    cx.pull(inlet).map_err(|error| StreamError::from_message(format!("pull on {inlet:?} failed: {error:?}")))?;
   }
   Ok(())
 }
