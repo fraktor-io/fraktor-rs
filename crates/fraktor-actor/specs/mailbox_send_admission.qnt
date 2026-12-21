@@ -22,14 +22,43 @@
 // Every sender sends one message, named after it. A message ends handled by
 // the run, drained by the close, or refused to dead letters, once.
 module mailbox_send_admission {
-  type SenderPhase = Idle | Admitted | Pushed | Reserving | Done | Refused
-  type CloserPhase = Open | Sealed | Drained
-  type RunnerPhase = Waiting | Running | Rescheduling
+  // Integer encodings for phases and fates (0-based) to avoid tagged-union
+  // Variant SMT overhead across 8-9 Apalache BMC steps.
+  type SenderPhase = int
+  pure val Idle: SenderPhase = 0
+  pure val Admitted: SenderPhase = 1
+  pure val Pushed: SenderPhase = 2
+  pure val Reserving: SenderPhase = 3
+  pure val Done: SenderPhase = 4
+  pure val Refused: SenderPhase = 5
+
+  type CloserPhase = int
+  pure val Open: CloserPhase = 0
+  pure val Sealed: CloserPhase = 1
+  pure val Drained: CloserPhase = 2
+
+  type RunnerPhase = int
+  pure val Waiting: RunnerPhase = 0
+  pure val Running: RunnerPhase = 1
+  pure val Rescheduling: RunnerPhase = 2
+
   // Where a sender's message is.
-  type Fate = Unsent | Queued | Handled | DrainedOut | DeadLetter
+  type Fate = int
+  pure val Unsent: Fate = 0
+  pure val Queued: Fate = 1
+  pure val Handled: Fate = 2
+  pure val DrainedOut: Fate = 3
+  pure val DeadLetter: Fate = 4
 
   pure val SENDERS = Set("s1", "s2")
-  type Mode = Normal | DrainEarly | SkipCount | CountRefusal | KeepQueue | SkipReschedule | DoubleReserve
+  type Mode = int
+  pure val Normal: Mode = 0
+  pure val DrainEarly: Mode = 1
+  pure val SkipCount: Mode = 2
+  pure val CountRefusal: Mode = 3
+  pure val KeepQueue: Mode = 4
+  pure val SkipReschedule: Mode = 5
+  pure val DoubleReserve: Mode = 6
   type Action =
     | Init
     | Announce({ s: str })
@@ -49,23 +78,45 @@ module mailbox_send_admission {
   var announced: int
   // The count when the word was sealed (ghost).
   var sealedAt: int
-  var queue: List[str]
-  var senders: str -> SenderPhase
-  var fate: str -> Fate
+  // Flat bounded queue (at most 2 messages, one per sender: 0 = empty, 1 = "s1", 2 = "s2")
+  // and per-sender scalars to avoid dynamic Map/List SMT blowup in Apalache.
+  var qLen: int
+  var q0: int
+  var q1: int
+  var s1Phase: SenderPhase
+  var s2Phase: SenderPhase
+  var s1Fate: Fate
+  var s2Fate: Fate
   var closer: CloserPhase
   var scheduled: bool
   // Runs handed out and not yet started.
   var pendingRuns: int
   var runner: RunnerPhase
 
+  pure def senderId(s: str): int = if (s == "s1") 1 else 2
+  pure def senderName(id: int): str = if (id == 1) "s1" else "s2"
+  def phaseOf(s: str): SenderPhase = if (s == "s1") s1Phase else s2Phase
+
+  // Derived views for tests; step and invariants operate directly on flat scalars.
+  val queue: List[str] =
+    if (qLen == 0) List()
+    else if (qLen == 1) List(senderName(q0))
+    else List(senderName(q0), senderName(q1))
+  val senders: str -> SenderPhase = Map("s1" -> s1Phase, "s2" -> s2Phase)
+  val fate: str -> Fate = Map("s1" -> s1Fate, "s2" -> s2Fate)
+
   action init = all {
     lastAction' = Init,
     closed' = false,
     announced' = 0,
     sealedAt' = 0,
-    queue' = List(),
-    senders' = SENDERS.mapBy(_ => Idle),
-    fate' = SENDERS.mapBy(_ => Unsent),
+    qLen' = 0,
+    q0' = 0,
+    q1' = 0,
+    s1Phase' = Idle,
+    s2Phase' = Idle,
+    s1Fate' = Unsent,
+    s2Fate' = Unsent,
     closer' = Open,
     scheduled' = false,
     pendingRuns' = 0,
@@ -74,63 +125,85 @@ module mailbox_send_admission {
 
   action unchangedRun = all { scheduled' = scheduled, pendingRuns' = pendingRuns, runner' = runner }
   action unchangedCloser = all { closed' = closed, closer' = closer, sealedAt' = sealedAt }
+  action unchangedQueue = all { qLen' = qLen, q0' = q0, q1' = q1 }
+  action unchangedSenders = all { s1Phase' = s1Phase, s2Phase' = s2Phase }
+  action unchangedFates = all { s1Fate' = s1Fate, s2Fate' = s2Fate }
 
-  pure def hasWork(isClosed: bool, q: List[str], isScheduled: bool): bool =
-    not(isClosed) and q.length() > 0 and not(isScheduled)
+  pure def hasWork(isClosed: bool, len: int, isScheduled: bool): bool =
+    not(isClosed) and len > 0 and not(isScheduled)
 
   // ---- a sender ------------------------------------------------------------
 
   // One compare-and-set: a sealed word turns the sender away uncounted, and
   // it hands its message to dead letters; an unsealed one counts it.
-  action announce(sender: str, mode: Mode): bool = all {
-    senders.get(sender) == Idle,
-    lastAction' = Announce({ s: sender }),
-    if (closed) all {
-      announced' = if (mode == CountRefusal and announced == 0) announced + 1 else announced,
-      senders' = senders.set(sender, Refused),
-      fate' = fate.set(sender, DeadLetter),
-    } else all {
-      announced' = if (mode == SkipCount) announced else announced + 1,
-      senders' = senders.set(sender, Admitted),
-      fate' = fate,
-    },
-    queue' = queue,
-    unchangedRun, unchangedCloser,
+  action announce(sender: str, mode: Mode): bool = {
+    val isS1 = sender == "s1"
+    val curPhase = if (isS1) s1Phase else s2Phase
+    val nextPhase = if (closed) Refused else Admitted
+    all {
+      curPhase == Idle,
+      lastAction' = Announce({ s: sender }),
+      announced' = if (closed) (if (mode == CountRefusal and announced == 0) announced + 1 else announced)
+        else (if (mode == SkipCount) announced else announced + 1),
+      s1Phase' = if (isS1) nextPhase else s1Phase,
+      s2Phase' = if (isS1) s2Phase else nextPhase,
+      s1Fate' = if (closed and isS1) DeadLetter else s1Fate,
+      s2Fate' = if (closed and not(isS1)) DeadLetter else s2Fate,
+      unchangedQueue, unchangedRun, unchangedCloser,
+    }
   }
 
-  action push(sender: str): bool = all {
-    senders.get(sender) == Admitted,
-    lastAction' = Push({ s: sender }),
-    queue' = queue.append(sender),
-    fate' = fate.set(sender, Queued),
-    senders' = senders.set(sender, Pushed),
-    announced' = announced,
-    unchangedRun, unchangedCloser,
+  action push(sender: str): bool = {
+    val isS1 = sender == "s1"
+    val curPhase = if (isS1) s1Phase else s2Phase
+    val id = senderId(sender)
+    all {
+      curPhase == Admitted,
+      lastAction' = Push({ s: sender }),
+      qLen' = qLen + 1,
+      q0' = if (qLen == 0) id else q0,
+      q1' = if (qLen == 1) id else q1,
+      s1Fate' = if (isS1) Queued else s1Fate,
+      s2Fate' = if (isS1) s2Fate else Queued,
+      s1Phase' = if (isS1) Pushed else s1Phase,
+      s2Phase' = if (isS1) s2Phase else Pushed,
+      announced' = announced,
+      unchangedRun, unchangedCloser,
+    }
   }
 
-  action retire(sender: str): bool = all {
-    senders.get(sender) == Pushed,
-    lastAction' = Retire({ s: sender }),
-    announced' = announced - 1,
-    senders' = senders.set(sender, Reserving),
-    queue' = queue, fate' = fate,
-    unchangedRun, unchangedCloser,
+  action retire(sender: str): bool = {
+    val isS1 = sender == "s1"
+    val curPhase = if (isS1) s1Phase else s2Phase
+    all {
+      curPhase == Pushed,
+      lastAction' = Retire({ s: sender }),
+      announced' = announced - 1,
+      s1Phase' = if (isS1) Reserving else s1Phase,
+      s2Phase' = if (isS1) s2Phase else Reserving,
+      unchangedQueue, unchangedFates,
+      unchangedRun, unchangedCloser,
+    }
   }
 
   // The reservation: an open mailbox whose queue holds a message, with the
   // scheduled bit down, hands out one run.
-  action reserve(sender: str, mode: Mode): bool = all {
-    senders.get(sender) == Reserving,
-    lastAction' = Reserve({ s: sender }),
-    senders' = senders.set(sender, Done),
-    if (hasWork(closed, queue, scheduled) or
-        (mode == DoubleReserve and not(closed) and pendingRuns == 1 and queue.length() > 0)) all {
-      scheduled' = true,
-      pendingRuns' = pendingRuns + 1,
+  action reserve(sender: str, mode: Mode): bool = {
+    val isS1 = sender == "s1"
+    val curPhase = if (isS1) s1Phase else s2Phase
+    val handsOut = hasWork(closed, qLen, scheduled) or
+      (mode == DoubleReserve and not(closed) and pendingRuns == 1 and qLen > 0)
+    all {
+      curPhase == Reserving,
+      lastAction' = Reserve({ s: sender }),
+      s1Phase' = if (isS1) Done else s1Phase,
+      s2Phase' = if (isS1) s2Phase else Done,
+      scheduled' = if (handsOut) true else scheduled,
+      pendingRuns' = if (handsOut) pendingRuns + 1 else pendingRuns,
       runner' = runner,
-    } else unchangedRun,
-    announced' = announced, queue' = queue, fate' = fate,
-    unchangedCloser,
+      announced' = announced, unchangedQueue, unchangedFates,
+      unchangedCloser,
+    }
   }
 
   // ---- the run ------------------------------------------------------------
@@ -142,18 +215,21 @@ module mailbox_send_admission {
     runner' = Running,
     pendingRuns' = pendingRuns - 1,
     scheduled' = scheduled,
-    announced' = announced, queue' = queue, senders' = senders, fate' = fate,
+    announced' = announced, unchangedQueue, unchangedSenders, unchangedFates,
     unchangedCloser,
   }
 
   action takeMessage = all {
     runner == Running,
     not(closed),
-    queue.length() > 0,
+    qLen > 0,
     lastAction' = TakeMessage,
-    fate' = fate.set(queue.head(), Handled),
-    queue' = queue.tail(),
-    announced' = announced, senders' = senders,
+    s1Fate' = if (q0 == 1) Handled else s1Fate,
+    s2Fate' = if (q0 == 2) Handled else s2Fate,
+    qLen' = qLen - 1,
+    q0' = if (qLen == 2) q1 else 0,
+    q1' = 0,
+    announced' = announced, unchangedSenders,
     unchangedRun, unchangedCloser,
   }
 
@@ -164,25 +240,23 @@ module mailbox_send_admission {
     runner' = Rescheduling,
     scheduled' = false,
     pendingRuns' = pendingRuns,
-    announced' = announced, queue' = queue, senders' = senders, fate' = fate,
+    announced' = announced, unchangedQueue, unchangedSenders, unchangedFates,
     unchangedCloser,
   }
 
   // and then reserves the mailbox again when work is left
   // (registerForExecution after setAsIdle).
-  action rescheduleRun(mode: Mode): bool = all {
-    runner == Rescheduling,
-    lastAction' = RescheduleRun,
-    runner' = Waiting,
-    if (mode != SkipReschedule and hasWork(closed, queue, scheduled)) all {
-      scheduled' = true,
-      pendingRuns' = pendingRuns + 1,
-    } else all {
-      scheduled' = scheduled,
-      pendingRuns' = pendingRuns,
-    },
-    announced' = announced, queue' = queue, senders' = senders, fate' = fate,
-    unchangedCloser,
+  action rescheduleRun(mode: Mode): bool = {
+    val handsOut = mode != SkipReschedule and hasWork(closed, qLen, scheduled)
+    all {
+      runner == Rescheduling,
+      lastAction' = RescheduleRun,
+      runner' = Waiting,
+      scheduled' = if (handsOut) true else scheduled,
+      pendingRuns' = if (handsOut) pendingRuns + 1 else pendingRuns,
+      announced' = announced, unchangedQueue, unchangedSenders, unchangedFates,
+      unchangedCloser,
+    }
   }
 
   // ---- the close ----------------------------------------------------------
@@ -193,30 +267,48 @@ module mailbox_send_admission {
     closed' = true,
     closer' = Sealed,
     sealedAt' = announced,
-    announced' = announced, queue' = queue, senders' = senders, fate' = fate,
+    announced' = announced, unchangedQueue, unchangedSenders, unchangedFates,
     unchangedRun,
   }
 
   // The drain waits until every sender admitted before the seal has retired.
-  action drain(mode: Mode): bool = all {
-    closer == Sealed,
-    announced == 0 or (mode == DrainEarly and announced == 1),
-    lastAction' = Drain,
-    closer' = Drained,
-    fate' = if (mode == KeepQueue and queue == List("s1")) fate
-      else SENDERS.mapBy(s => if (fate.get(s) == Queued) DrainedOut else fate.get(s)),
-    queue' = if (mode == KeepQueue and queue == List("s1")) queue else List(),
-    closed' = closed, sealedAt' = sealedAt,
-    announced' = announced, senders' = senders,
-    unchangedRun,
+  action drain(mode: Mode): bool = {
+    val keep = mode == KeepQueue and qLen == 1 and q0 == 1
+    all {
+      closer == Sealed,
+      announced == 0 or (mode == DrainEarly and announced == 1),
+      lastAction' = Drain,
+      closer' = Drained,
+      s1Fate' = if (not(keep) and s1Fate == Queued) DrainedOut else s1Fate,
+      s2Fate' = if (not(keep) and s2Fate == Queued) DrainedOut else s2Fate,
+      qLen' = if (keep) qLen else 0,
+      q0' = if (keep) q0 else 0,
+      q1' = if (keep) q1 else 0,
+      closed' = closed, sealedAt' = sealedAt,
+      announced' = announced, unchangedSenders,
+      unchangedRun,
+    }
   }
 
-  action step = {
-    nondet sender = SENDERS.oneOf()
-    any {
-      announce(sender, replayMode), push(sender), retire(sender), reserve(sender, replayMode), startRun,
-      takeMessage, endRun, rescheduleRun(replayMode), seal, drain(replayMode),
-    }
+  // Role-grouped `step` branches preserving all traced actions while keeping
+  // Apalache's top-level disjunctions to 3 role choices.
+  action step = any {
+    {
+      nondet sender = SENDERS.oneOf()
+      val phase = phaseOf(sender)
+      if (phase == Idle) announce(sender, replayMode)
+      else if (phase == Admitted) push(sender)
+      else if (phase == Pushed) retire(sender)
+      else reserve(sender, replayMode)
+    },
+    {
+      nondet take = Set(true, false).oneOf()
+      if (runner == Waiting) all { not(take), startRun }
+      else if (runner == Running and take) takeMessage
+      else if (runner == Running) endRun
+      else all { not(take), rescheduleRun(replayMode) }
+    },
+    if (closer == Open) seal else drain(replayMode),
   }
 
   // ---- invariants ----------------------------------------------------------
@@ -225,10 +317,12 @@ module mailbox_send_admission {
 
   pure def beforeThePush(phase: SenderPhase): bool = phase == Idle or phase == Admitted
 
+  pure def willReserve(phase: SenderPhase): bool = phase == Admitted or phase == Pushed or phase == Reserving
+
   // The count is the number of senders between their admission and their
   // retirement.
   val announcedCounted =
-    announced == SENDERS.fold(0, (n, s) => if (onTheWay(senders.get(s))) n + 1 else n)
+    announced == (if (onTheWay(s1Phase)) 1 else 0) + (if (onTheWay(s2Phase)) 1 else 0)
 
   // No sender is counted after the seal: the close waits only for those
   // admitted before it, however many come after.
@@ -237,19 +331,21 @@ module mailbox_send_admission {
   val drainWaitsForRetirement = closer == Drained implies announced == 0
 
   // No message reaches the queue after the drain.
-  val nothingQueuedAfterDrain = closer == Drained implies queue.length() == 0
+  val nothingQueuedAfterDrain = closer == Drained implies qLen == 0
 
   // A message that left its sender is in exactly one place: the queue (as
   // many entries as queued messages), handled by the run, drained by the
   // close, or refused to dead letters; one that has not is nowhere.
   val noMessageLost = all {
-    SENDERS.forall(s => beforeThePush(senders.get(s)) iff fate.get(s) == Unsent),
-    SENDERS.forall(s => senders.get(s) == Refused iff fate.get(s) == DeadLetter),
-    queue.length() == SENDERS.fold(0, (n, s) => if (fate.get(s) == Queued) n + 1 else n),
+    beforeThePush(s1Phase) iff s1Fate == Unsent,
+    beforeThePush(s2Phase) iff s2Fate == Unsent,
+    s1Phase == Refused iff s1Fate == DeadLetter,
+    s2Phase == Refused iff s2Fate == DeadLetter,
+    qLen == (if (s1Fate == Queued) 1 else 0) + (if (s2Fate == Queued) 1 else 0),
   }
 
   // A refused message never reached the queue, and the mailbox was closed.
-  val refusedOnlyWhenClosed = SENDERS.exists(s => fate.get(s) == DeadLetter) implies closed
+  val refusedOnlyWhenClosed = (s1Fate == DeadLetter or s2Fate == DeadLetter) implies closed
 
   // At most one run is handed out at a time, and the scheduled bit is up
   // exactly while one is.
@@ -261,8 +357,8 @@ module mailbox_send_admission {
   // A message left in an open mailbox always has someone who will run it: a
   // run handed out, the run still going, or a sender that will reserve.
   val noStrandedMessage =
-    (not(closed) and queue.length() > 0 and pendingRuns == 0 and runner == Waiting) implies
-      SENDERS.exists(s => senders.get(s) == Admitted or senders.get(s) == Pushed or senders.get(s) == Reserving)
+    (not(closed) and qLen > 0 and pendingRuns == 0 and runner == Waiting) implies
+      (willReserve(s1Phase) or willReserve(s2Phase))
 
   val invariant = all {
     announcedCounted,

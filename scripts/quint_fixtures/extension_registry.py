@@ -3,16 +3,7 @@
 
 from quint_fixtures import Fixture, Mutant
 
-
-def project_state(_field, value):
-    """Keep native traces unchanged when the Wasm registry is idle."""
-    if value["wasm"] == {"collected": [], "declared": False, "expected": [], "result": "pending", "evaluated": []}:
-        del value["wasm"]
-    return value
-
-
 FIXTURE = Fixture(
-    project=project_state,
     spec="crates/fraktor-actor/specs/extension_registry.qnt",
     out="crates/fraktor-actor-kernel/tests/extension_registry_traces.json",
     runs=(
@@ -64,24 +55,33 @@ FIXTURE = Fixture(
         "unpreparedClassicStartupTest",
         "unpreparedNoSignalClassicStartupTest",
     ),
-    fields=("state",),
+    fields=(
+        "mode",
+        "wasm",
+        "entry",
+        "factories",
+        "owner",
+        "reentry",
+        "joiner",
+        "queued",
+        "contender",
+        "observed",
+        "classicDeadline",
+        "startup",
+    ),
     mutants=(
         Mutant(
             "wasm_collect_twice",
             (("if (countId(seen, id) == 0) seen.append(id) else seen", "seen.append(id)"),),
             ("wasmRepeatedTest",),
         ),
-        Mutant(
-            "wasm_early_id",
-            (("evaluated: if (manifestMatches) state.wasm.collected else []", "evaluated: state.wasm.collected"),),
-            ("wasmLostTest",),
-        ),
+        Mutant("wasm_early_id", (("if (matched) collected else []", "collected"),), ("wasmLostTest",)),
         Mutant(
             "expire_typed_waiter",
             (
                 (
-                    "registry: { ...state.registry, classicDeadline: TimedOut }",
-                    "registry: { ...state.registry, classicDeadline: TimedOut, contender: TimedOut }",
+                    "contender' = contender,\n    observed' = observed,\n    classicDeadline' = TimedOut,",
+                    "contender' = TimedOut,\n    observed' = observed,\n    classicDeadline' = TimedOut,",
                 ),
             ),
             ("typedPastDeadlineTest",),
@@ -136,11 +136,17 @@ FIXTURE = Fixture(
             "change_startup_on_observation",
             (
                 (
-                    'Set("startup", "preparedStartup", "joinedStartup", "classicStartup").contains(state.mode),\n'
-                    "    state' = state,",
-                    'Set("startup", "preparedStartup", "joinedStartup", "classicStartup").contains(state.mode),\n'
-                    '    state\' = if (state.mode == "startup") state\n'
-                    "      else { ...state, startup: { ...state.startup, terminated: not(state.startup.terminated) } },",
+                    'mode == "startup" or mode == "preparedStartup" or mode == "joinedStartup" or mode == "classicStartup",\n'
+                    "    mode' = mode,\n"
+                    "    wasm' = wasm,\n"
+                    "    keepReg,\n"
+                    "    startup' = startup,",
+                    'mode == "startup" or mode == "preparedStartup" or mode == "joinedStartup" or mode == "classicStartup",\n'
+                    "    mode' = mode,\n"
+                    "    wasm' = wasm,\n"
+                    "    keepReg,\n"
+                    '    startup\' = if (mode == "startup") startup\n'
+                    "      else { ...startup, terminated: not(startup.terminated) },",
                 ),
             ),
             ("preparedStartupTest", "joinedSameExtensionTest", "unpreparedClassicStartupTest"),
@@ -171,27 +177,21 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "duplicate_factory",
-            (
-                (
-                    "contender: reply(state.registry.entry, resolveRequest(state.registry.joiner)),",
-                    "factories: state.registry.factories + 1,\n      contender: reply(state.registry.entry, resolveRequest(state.registry.joiner)),",
-                ),
-            ),
+            (("pure def resolveFactories(f: int): int = f", "pure def resolveFactories(f: int): int = f + 1"),),
             ("concurrentRegistrationTest",),
         ),
         Mutant(
             "retry_failed_factory",
             (
                 (
-                    "state' = { ...state, registry: { ...state.registry, observed: reply(state.registry.entry, request) } },",
-                    'val retry = request == "register" and match state.registry.entry {\n'
-                    "      | Failed(_) => true\n"
-                    "      | _ => false\n"
-                    "    }\n"
-                    "    state' = { ...state, registry: { ...state.registry,\n"
-                    "      factories: if (retry) state.registry.factories + 1 else state.registry.factories,\n"
-                    "      observed: if (retry) InitError(state.registry.factories + 1) else reply(state.registry.entry, request),\n"
-                    "    } },",
+                    "pure def callFactories(e: Entry, req: str, f: int): int = f",
+                    "pure def callFactories(e: Entry, req: str, f: int): int =\n"
+                    '    if (req == "register" and match e { | Failed(_) => true | _ => false }) f + 1 else f',
+                ),
+                (
+                    "pure def callObserved(e: Entry, req: str, f: int): Reply = reply(e, req)",
+                    "pure def callObserved(e: Entry, req: str, f: int): Reply =\n"
+                    '    if (req == "register" and match e { | Failed(_) => true | _ => false }) InitError(f + 1) else reply(e, req)',
                 ),
             ),
             ("failedRegistrationTest",),
@@ -208,12 +208,7 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "reject_anonymous_waiter",
-            (
-                (
-                    "val waits = mayWait(state.registry.entry, caller)",
-                    'val waits = mayWait(state.registry.entry, caller) and caller != "anonymous"',
-                ),
-            ),
+            (("val waits = mayWait(entry, caller)", 'val waits = mayWait(entry, caller) and caller != "anonymous"'),),
             ("anonymousRegistrationTest",),
             (("anonymousRegistrationTest", ("resolve",)),),
             ("distinctCallersWait", "queue"),
@@ -234,8 +229,8 @@ FIXTURE = Fixture(
             "reject_classic_waiter",
             (
                 (
-                    "val waits = mayWait(state.registry.entry, caller)",
-                    'val waits = mayWait(state.registry.entry, caller) and state.registry.entry != Creating("classic")',
+                    "val waits = mayWait(entry, caller)",
+                    'val waits = mayWait(entry, caller) and entry != Creating("classic")',
                 ),
             ),
             ("weakAgainstClassicTest",),
@@ -244,19 +239,14 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "reject_concurrent_lookup_waiter",
-            (
-                (
-                    "val waits = mayWait(state.registry.entry, caller)",
-                    'val waits = mayWait(state.registry.entry, caller) and caller != "lookup"',
-                ),
-            ),
+            (("val waits = mayWait(entry, caller)", 'val waits = mayWait(entry, caller) and caller != "lookup"'),),
             ("classicConcurrentLookupTest",),
             (("classicConcurrentLookupTest", ("resolve",)),),
             ("distinctCallersWait", "queue"),
         ),
         Mutant(
             "keep_unwound_reservation",
-            (("finish(Failed(0), Unwound)", "finish(state.registry.entry, Unwound)"),),
+            (("finish(Failed(0), Unwound)", "finish(entry, Unwound)"),),
             ("unwoundRegistrationTest",),
             (("unwoundRegistrationTest", ('call("register")',)),),
             ("unpublishedWhileCreating", "unwind"),
@@ -266,7 +256,7 @@ FIXTURE = Fixture(
             (
                 (
                     "finish(Failed(0), Unwound)",
-                    'finish(if (state.registry.entry == Creating("classic")) state.registry.entry else Failed(0), Unwound)',
+                    'finish(if (entry == Creating("classic")) entry else Failed(0), Unwound)',
                 ),
             ),
             ("classicUnwindTest",),
@@ -277,8 +267,8 @@ FIXTURE = Fixture(
             "skip_classic_unwind_notification",
             (
                 (
-                    "queued: notified(state.registry.queued),",
-                    'queued: if (owner == Unwound and state.registry.entry == Creating("classic")) state.registry.queued else notified(state.registry.queued),',
+                    "queued' = notified(queued),",
+                    'queued\' = if (nextOwner == Unwound and entry == Creating("classic")) queued else notified(queued),',
                 ),
             ),
             ("classicUnwindTest",),
@@ -287,24 +277,14 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "skip_unwind_notification",
-            (
-                (
-                    "queued: notified(state.registry.queued),",
-                    "queued: if (owner == Unwound) state.registry.queued else notified(state.registry.queued),",
-                ),
-            ),
+            (("queued' = notified(queued),", "queued' = if (nextOwner == Unwound) queued else notified(queued),"),),
             ("unwoundRegistrationTest",),
             (("unwoundRegistrationTest", ("resolve",)),),
             ("completionNotifiesWaiter", "unwind"),
         ),
         Mutant(
             "skip_reentry_notification",
-            (
-                (
-                    "val queued = if (fails) notified(state.registry.queued) else state.registry.queued",
-                    "val queued = state.registry.queued",
-                ),
-            ),
+            (("val nextQueued = if (fails) notified(queued) else queued", "val nextQueued = queued"),),
             ("reentryFailureWakesWaiterTest",),
             (("reentryFailureWakesWaiterTest", ("resolve",)),),
             ("completionNotifiesWaiter", "reenter"),
@@ -313,8 +293,8 @@ FIXTURE = Fixture(
             "overwrite_reentry_failure",
             (
                 (
-                    "entry: if (saved) state.registry.entry else entry,",
-                    "entry: if (saved and owner != Instance(state.registry.factories)) state.registry.entry else entry,",
+                    "entry' = if (saved) entry else nextEntry,",
+                    "entry' = if (saved and nextOwner != Instance(factories)) entry else nextEntry,",
                 ),
             ),
             ("reentryFailureWakesWaiterTest",),
@@ -323,7 +303,12 @@ FIXTURE = Fixture(
         ),
         Mutant(
             "accept_foreign_coordinator",
-            (("val entry = if (owned) Ready(1) else Failed(coordinatorSystemMismatch)", "val entry = Ready(1)"),),
+            (
+                (
+                    "val nextEntry = if (owned) Ready(1) else Failed(coordinatorSystemMismatch)",
+                    "val nextEntry = Ready(1)",
+                ),
+            ),
             ("foreignCoordinatorRegistrationTest",),
             (),
             ("coordinatorOwnership", "registerCoordinator"),

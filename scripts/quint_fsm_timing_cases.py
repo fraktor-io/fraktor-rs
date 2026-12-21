@@ -57,13 +57,7 @@ MUTANTS = [
     Mutant(
         "M04",
         "an ordinary message does not advance stateGen",
-        [
-            (
-                "receiveOrdinary",
-                "receiveOrdinaryWith(stateGen + 1, kind, target, ov,",
-                "receiveOrdinaryWith(stateGen, kind, target, ov,",
-            )
-        ],
+        [("nextOrdinaryStateGen", "gen + 1", "gen")],
         {"staleStateNeverFires", "currentGenStateMarkIsLive", "defaultTimeoutOnEnterAndStayTest"},
     ),
     Mutant(
@@ -122,7 +116,7 @@ MUTANTS = [
     Mutant(
         "M07",
         "a named mark of an older generation is accepted",
-        [("namedMarkMatches", " and table.get(m.name).gen == m.gen", "")],
+        [("namedMarkMatches", " and timerGenOf(m.name) == m.gen", "")],
         {"staleNamedNeverFires", "cancelledTimerQueuedMarkDroppedTest"},
     ),
     Mutant(
@@ -134,37 +128,25 @@ MUTANTS = [
     Mutant(
         "M09",
         "cancel leaves the timer in the table",
-        [("cancelNamedTimerWith", "timers' = without(timers, name),", "timers' = timers,")],
+        [("cancelSlotActive", "if (matches) false else on", "on")],
         {"staleNamedNeverFires", "repeatedTimerKeepsFiringUntilCancelledTest"},
     ),
     Mutant(
         "M10",
         "replacing a timer keeps the old generation",
-        [
-            (
-                "startNamedTimerWith",
-                "gen: namedGen + 1,",
-                "gen: if (timers.keys().contains(name)) timers.get(name).gen else namedGen + 1,",
-            )
-        ],
+        [("startTimerGen", "curNamedGen + 1", "if (present) oldGen else curNamedGen + 1")],
         {"staleNamedNeverFires"},
     ),
     Mutant(
         "M11",
         "stop leaves the named timers",
-        [("stopWithTiming", "timers' = if (canTerminate) Map() else timers,", "timers' = timers,")],
+        [("stopClearsTimers", "= canTerm", "= false")],
         {"stoppedNeverArms", "stoppedNeverFires", "stopClearsAllTimersTest"},
     ),
     Mutant(
         "M12",
         "stop leaves the executor's state timer row",
-        [
-            (
-                "stopWithTiming",
-                "liveSid' = if (fromOrdinary or canTerminate) -1 else liveSid,",
-                "liveSid' = if (fromOrdinary) -1 else liveSid,",
-            )
-        ],
+        [("stopClearsLiveSid", "fromOrdinary or canTerm", "fromOrdinary")],
         {"stoppedNeverArms", "stoppedNeverFires", "stopClearsAllTimersTest"},
     ),
     Mutant(
@@ -176,31 +158,19 @@ MUTANTS = [
     Mutant(
         "M14",
         "an accepted Single stays in the table",
-        [("acceptNamedWith", "else if (single) without(timers, m.name) else timers,", "else timers,")],
+        [("acceptNamedWith", "val dropThis = single", "val dropThis = false")],
         {"singleLeavesTable", "singleFiresOnce", "staleNamedNeverFires", "singleRestartedUnderSameNameFiresOnceTest"},
     ),
     Mutant(
         "M15",
         "a repeating timer leaves the table at its first mark (#343)",
-        [
-            (
-                "acceptNamedWith",
-                "without(timers, m.name) else timers,",
-                "without(timers, m.name) else without(timers, m.name),",
-            )
-        ],
+        [("acceptNamedWith", "val dropThis = single", "val dropThis = true")],
         {"repeatStaysInTable", "repeatedTimerKeepsFiringUntilCancelledTest"},
     ),
     Mutant(
         "M16",
         "goto into a nonexistent state keeps the named timers",
-        [
-            (
-                "receiveOrdinaryWith",
-                "timers' = if (clearsOnMissingState(kind, target)) Map() else timers,",
-                "timers' = timers,",
-            )
-        ],
+        [("ordinaryClearsTimers", "= clears", "= false")],
         {"staleNamedNeverFires", "gotoNonExistentClearsTimersTest"},
     ),
     Mutant(
@@ -224,7 +194,7 @@ MUTANTS = [
     Mutant(
         "M20",
         "restart keeps the instance id",
-        [("restartActor", "restartWith(nextInst, nextInst + 1)", "restartWith(curInst, nextInst)")],
+        [("restartInst", "{ cur: nxt, nxt: nxt + 1 }", "{ cur: cur, nxt: nxt }")],
         {"staleNamedNeverFires", "restartDropsOldNamedMarkAndAcceptsMatchingStateMarkTest"},
     ),
     Mutant(
@@ -234,10 +204,7 @@ MUTANTS = [
         {"stateTimerFiresOnce", "currentGenStateMarkIsLive", "staleStateNeverFires", "stateTimerFiresOnceTest"},
     ),
     Mutant(
-        "M22",
-        "restart keeps the named timers",
-        [("restartWith", "timers' = Map(),", "timers' = timers,")],
-        {"staleNamedNeverFires"},
+        "M22", "restart keeps the named timers", [("restartClearsTimers", "true", "false")], {"staleNamedNeverFires"}
     ),
     Mutant(
         "M24",
@@ -317,8 +284,8 @@ MUTANTS = [
         [
             (
                 "cancelInFailingHandler",
-                "val deadlines = without(timing.reservations, name)",
-                "val deadlines = if (site == ReceiveHandler) timing.reservations else without(timing.reservations, name)",
+                "val deadlines = clearRes(timing.resA, timing.resB, name)",
+                "val deadlines = if (site == ReceiveHandler) { resA: timing.resA, resB: timing.resB } else clearRes(timing.resA, timing.resB, name)",
             )
         ],
         {"cancelBeforePanicDoesNotDeliverTest"},
@@ -329,8 +296,8 @@ MUTANTS = [
         [
             (
                 "cancelInFailingHandler",
-                "val deadlines = without(timing.reservations, name)",
-                "val deadlines = if (site == TestTransition) timing.reservations else without(timing.reservations, name)",
+                "val deadlines = clearRes(timing.resA, timing.resB, name)",
+                "val deadlines = if (site == TestTransition) { resA: timing.resA, resB: timing.resB } else clearRes(timing.resA, timing.resB, name)",
             )
         ],
         {"cancelFromFailingTestTransitionDoesNotDeliverTest"},
@@ -341,8 +308,8 @@ MUTANTS = [
         [
             (
                 "startZeroRepeat",
-                "val cancelled = without(timing.reservations, name)",
-                "val cancelled = timing.reservations",
+                "val cancelled = clearRes(timing.resA, timing.resB, name)",
+                "val cancelled = { resA: timing.resA, resB: timing.resB }",
             )
         ],
         {"zeroFixedDelayCancelsOldReservationTest", "zeroFixedRateCancelsOldReservationTest"},
@@ -380,9 +347,9 @@ MUTANTS = [
         "replying delivers replies in prepended (reversed) order (#1890)",
         [
             (
-                "receiveOrdinaryReplying",
-                "val delivered = if (ValidStates.contains(effTarget)) reqReplies else []",
-                "val delivered = if (ValidStates.contains(effTarget)) reverseList(reqReplies) else []",
+                "deliveredRepliesFor",
+                "if (isValidState(effTarget)) reqReplies else []",
+                "if (isValidState(effTarget)) reverseList(reqReplies) else []",
             )
         ],
         {"repliesMatchTransition", "replyingDeliversInRegistrationOrderTest"},
@@ -390,13 +357,7 @@ MUTANTS = [
     Mutant(
         "M42",
         "goto(SNonExistent).replying(...) still sends replies (#1890)",
-        [
-            (
-                "receiveOrdinaryReplying",
-                "val delivered = if (ValidStates.contains(effTarget)) reqReplies else []",
-                "val delivered = reqReplies",
-            )
-        ],
+        [("deliveredRepliesFor", "if (isValidState(effTarget)) reqReplies else []", "reqReplies")],
         {"repliesMatchTransition", "replyingOnMissingStateDeliversNothingTest"},
     ),
     Mutant(
@@ -414,13 +375,7 @@ MUTANTS = [
     Mutant(
         "M44",
         "whenUnhandled ignores installed custom handler (#1890)",
-        [
-            (
-                "receiveUnhandled",
-                'receiveUnhandledWith(ev, "customA", Goto, SWithTimeoutA)',
-                'receiveUnhandledWith(ev, "default", Unhandled, state)',
-            )
-        ],
+        [("resolveUnhandled", "val isA = ev == UnhandledEventA and handler == CustomUnhandledA", "val isA = false")],
         {"unhandledMatchesInstalledHandler", "whenUnhandledReplacementOverwritesPreviousTest"},
     ),
 ]

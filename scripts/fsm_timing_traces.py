@@ -71,7 +71,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from fsm_timing_clock_plan import big, classify, plan, tag
+from fsm_timing_clock_plan import big, classify, plan, tag, timer_rows
 from quint_fsm_timing_cases import MUTANTS
 from quint_fsm_timing_mutants import apply_edits
 
@@ -156,7 +156,7 @@ def fixed_picks(state: dict) -> dict:
         case "receiveUnhandled":
             return {**UNUSED, "unhandledEv": tag(state["lastUnhandledEvent"])}
         case "start:new":
-            [(name, row)] = state["timers"]["#map"]
+            [(name, row)] = timer_rows(state)
             return {**UNUSED, "name": name, "repeat": row["repeat"]}
         case step:
             raise ValueError(f"unexpected step {step!r} in a stop reason run")
@@ -196,7 +196,7 @@ def compared(state: dict) -> dict:
         "alive": state["alive"],
         "state": big(state["state"]),
         "stActive": state["stActive"],
-        "timers": sorted(name for name, _ in state["timers"]["#map"]),
+        "timers": sorted(name for name, _ in timer_rows(state)),
         "replies": [big(x) for x in state["deliveredReplies"]],
     }
 

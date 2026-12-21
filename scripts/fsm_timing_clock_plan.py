@@ -22,6 +22,16 @@ def tag(value):
     return value["tag"]
 
 
+def timer_rows(state: dict) -> list[tuple[str, dict]]:
+    """Named timer rows from the flat scalar slots (`tA*`, `tB*`)."""
+    rows = []
+    if state["tAOn"]:
+        rows.append(("a", {"gen": state["tAGen"], "repeat": state["tARepeat"], "eid": state["tAEid"]}))
+    if state["tBOn"]:
+        rows.append(("b", {"gen": state["tBGen"], "repeat": state["tBRepeat"], "eid": state["tBEid"]}))
+    return rows
+
+
 def mark_key(kind: str, mark: dict) -> tuple:
     if kind == "named":
         return ("named", big(mark["inst"]), mark["name"], big(mark["gen"]), big(mark["eid"]))
@@ -55,7 +65,7 @@ def classify(states: list[dict]) -> str | None:
             eid = big(mark["eid"])
             issued[eid] += 1
             if issued[eid] > 1:
-                repeat = any(row["repeat"] for _, row in prev["timers"]["#map"] if big(row["eid"]) == eid)
+                repeat = any(row["repeat"] for _, row in timer_rows(prev) if big(row["eid"]) == eid)
                 return "repeat_issued_twice" if repeat else "single_issued_twice"
             queue.append(mark_key("named", mark))
         elif last == "stateDue":
@@ -83,7 +93,7 @@ def plan(states: list[dict], picks: Callable[[dict], dict]) -> dict | None:
         armed_at[init_sid] = (0, tag(states[0]["lastOverride"]) == "NoOverride")
     for k, (prev, now) in enumerate(zip(states, states[1:]), start=1):
         last = now["lastAction"]
-        for _, row in now["timers"]["#map"]:
+        for _, row in timer_rows(now):
             started_at.setdefault(big(row["eid"]), k)
         sid = big(now["stSid"])
         if sid != -1 and sid not in armed_at:
@@ -126,7 +136,7 @@ def plan(states: list[dict], picks: Callable[[dict], dict]) -> dict | None:
         return deadlines[timer]
 
     for k, (prev, now) in enumerate(zip(states, states[1:]), start=1):
-        live = [("named", big(row["eid"])) for _, row in prev["timers"]["#map"]]
+        live = [("named", big(row["eid"])) for _, row in timer_rows(prev)]
         if big(prev["liveSid"]) != -1:
             live.append(("state", big(prev["liveSid"])))
         for timer in live:
