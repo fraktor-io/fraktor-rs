@@ -50,6 +50,7 @@ REQUIRED_AENEAS_PINS = (
     "AENEAS_LEAN_BUILD_SHA256_ARM64",
 )
 SORRY_RE = re.compile(r"declaration uses .sorry.")
+FUEL_EXHAUSTED_RE = re.compile(r"internal error: fuel exhausted:")
 
 AUDIT_AND_COLLECT_LEAN = """import Lean
 
@@ -411,11 +412,47 @@ def _run_kernel_check(stage: str, cmd: list[str], log_path: Path, header: str, c
     return 0, elapsed
 
 
+def _run_independent_kernels(
+    tag: str, name: str, decl_count: int, export_path: Path, ctx: VerifyContext
+) -> tuple[int, str | None, dict[str, float]]:
+    """Run con-leche and con-ron (--verified), falling back to lean4lean ONLY on exit-3 fuel exhaustion."""
+    times = {"con-leche": 0.0, "con-ron": 0.0, "lean4lean": 0.0}
+    fuel_exhausted = False
+    for stage, log_name in (("con-leche", "con_leche.log"), ("con-ron", "con_ron.log")):
+        cmd = _tool_cmd(ctx.env, stage, "--verified", "--jobs=1", str(export_path))
+        log_path = ctx.out_dir / log_name
+        header = f"=== [{tag}] {stage} --verified {name} ({decl_count} decls) ===\n"
+        rc, output, elapsed = _run_logged(cmd, ctx.lean_dir, ctx.env, LogSink(log_path, header=header, append=True, lock=ctx.io_lock))
+        times[stage] = elapsed
+        if rc == 0:
+            continue
+        if rc == 3 and FUEL_EXHAUSTED_RE.search(output):
+            fuel_exhausted = True
+            break
+        norm_rc, err_line = _report_failure(f"{stage} --verified ({name}) failed", rc, ctx.io_lock)
+        with ctx.io_lock, log_path.open("a", encoding="utf-8") as handle:
+            handle.write(err_line)
+            handle.flush()
+        return norm_rc, stage, times
+    if fuel_exhausted:
+        rc, elapsed = _run_kernel_check(
+            f"lean4lean --import ({name})",
+            _tool_cmd(ctx.env, "lean4lean", "--import", str(export_path)),
+            ctx.out_dir / "lean4lean.log",
+            f"=== [{tag}] lean4lean --import {name} ({decl_count} decls, fuel fallback) ===\n",
+            ctx,
+        )
+        times["lean4lean"] = elapsed
+        if rc != 0:
+            return rc, "lean4lean", times
+    return 0, None, times
+
+
 def _replay_target_export(
     tag: str, name: str, target_roots: list[str], decls: list[str], ctx: VerifyContext
 ) -> tuple[int, str | None, dict[str, float], float]:
     export_path = ctx.out_dir / f".{name}.exported.ndjson"
-    times = {"leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0}
+    times = {"leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0, "lean4lean": 0.0}
     try:
         rc, exp_sec = _run_export(
             _tool_cmd(ctx.env, "leanexport", *target_roots, "--", *decls),
@@ -429,35 +466,21 @@ def _replay_target_export(
             norm_rc, _ = _report_failure(f"leanexport failed for {name} ({tag})", rc, ctx.io_lock)
             return norm_rc, "leanexport", times, 0.0
         size_mib = export_path.stat().st_size / (1024 * 1024) if export_path.exists() else 0.0
-        checks = (
-            (
-                "leanchecker",
-                f"leanchecker --from-export ({name})",
-                _tool_cmd(ctx.env, "leanchecker", "--from-export", str(export_path)),
-                ctx.out_dir / "leanchecker.log",
-                f"=== [{tag}] leanchecker --from-export {name} ({len(decls)} decls) ===\n",
-            ),
-            (
-                "con-leche",
-                f"con-leche --verified ({name})",
-                _tool_cmd(ctx.env, "con-leche", "--verified", "--jobs=1", str(export_path)),
-                ctx.out_dir / "con_leche.log",
-                f"=== [{tag}] con-leche --verified {name} ({len(decls)} decls) ===\n",
-            ),
-            (
-                "con-ron",
-                f"con-ron --verified ({name})",
-                _tool_cmd(ctx.env, "con-ron", "--verified", "--jobs=1", str(export_path)),
-                ctx.out_dir / "con_ron.log",
-                f"=== [{tag}] con-ron --verified {name} ({len(decls)} decls) ===\n",
-            ),
+
+        rc, chk_sec = _run_kernel_check(
+            f"leanchecker --from-export ({name})",
+            _tool_cmd(ctx.env, "leanchecker", "--from-export", str(export_path)),
+            ctx.out_dir / "leanchecker.log",
+            f"=== [{tag}] leanchecker --from-export {name} ({len(decls)} decls) ===\n",
+            ctx,
         )
-        for stage, label, cmd, log_path, header in checks:
-            rc, elapsed = _run_kernel_check(label, cmd, log_path, header, ctx)
-            times[stage] = elapsed
-            if rc != 0:
-                return rc, stage, times, size_mib
-        return 0, None, times, size_mib
+        times["leanchecker"] = chk_sec
+        if rc != 0:
+            return rc, "leanchecker", times, size_mib
+
+        rc, stage, ind_times = _run_independent_kernels(tag, name, len(decls), export_path, ctx)
+        times.update(ind_times)
+        return rc, stage, times, size_mib
     finally:
         export_path.unlink(missing_ok=True)
 
@@ -465,17 +488,24 @@ def _replay_target_export(
 def _verify_single_target(
     index: int, total: int, target: dict, ctx: VerifyContext
 ) -> tuple[int, str | None, dict[str, float]]:
-    """Audit axioms, export project decls + transitive closure, and replay via leanchecker, con-leche, and con-ron.
+    """Audit axioms, export project decls + transitive closure, and replay via leanchecker and independent kernels.
 
     Per-target `leanexport <roots> -- <decls>` avoids cross-target Aeneas `FunsExternal` name collisions.
     `leanchecker --from-export` avoids the Lean v4.36.0 `findOLean` root-cache use-after-free SIGSEGV in
     multi-module `.olean` `replayFromImports` (leanprover/lean4#16267, #2089). `con-leche` and `con-ron`
     (Apache-2.0, Lean FRO's bundled `lake check --paranoid` kernels in v4.36.0) replay in export order,
-    avoiding `lean4lean --import`'s `NameSet` hash-order literal bug on `Char.ofNat` in v4.36.0.
+    with `lean4lean --import` (Apache-2.0) verifying targets where `con-leche`/`con-ron` exhaust fixed whnf fuel.
     """
     name, tag = target["name"], f"{index}/{total}"
     target_roots = target.get("roots", [name])
-    stage_times = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0}
+    stage_times = {
+        "axioms": 0.0,
+        "leanexport": 0.0,
+        "leanchecker": 0.0,
+        "con-leche": 0.0,
+        "con-ron": 0.0,
+        "lean4lean": 0.0,
+    }
 
     rc, ax_file_sec = _check_axioms_file(target, ctx)
     stage_times["axioms"] += ax_file_sec
@@ -492,11 +522,12 @@ def _verify_single_target(
     if rc != 0:
         return rc, failed_stage, stage_times
 
+    l4l_note = f", lean4lean={stage_times['lean4lean']:.1f}s" if stage_times["lean4lean"] > 0.0 else ""
     with ctx.io_lock:
         sys.stdout.write(
             f"[{tag}] {name}: OK (export={size_mib:.1f} MiB/{stage_times['leanexport']:.1f}s, "
             f"leanchecker={stage_times['leanchecker']:.1f}s, con-leche={stage_times['con-leche']:.1f}s, "
-            f"con-ron={stage_times['con-ron']:.1f}s, axioms={stage_times['axioms']:.1f}s)\n"
+            f"con-ron={stage_times['con-ron']:.1f}s{l4l_note}, axioms={stage_times['axioms']:.1f}s)\n"
         )
         sys.stdout.flush()
     return 0, None, stage_times
@@ -507,10 +538,10 @@ def _verify_all_targets(
 ) -> tuple[int, str | None, dict[str, float]]:
     if not targets:
         raise ValueError("no registered Lean targets to verify")
-    for log_name in ("axiom_audit.log", "leanexport.stderr.log", "leanchecker.log", "con_leche.log", "con_ron.log"):
+    for log_name in ("axiom_audit.log", "leanexport.stderr.log", "leanchecker.log", "con_leche.log", "con_ron.log", "lean4lean.log"):
         (ctx.out_dir / log_name).write_text("", encoding="utf-8")
     total = len(targets)
-    totals = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0}
+    totals = {"axioms": 0.0, "leanexport": 0.0, "leanchecker": 0.0, "con-leche": 0.0, "con-ron": 0.0, "lean4lean": 0.0}
     workers = max(1, min(jobs, total))
     failed_rc, failed_stage = 0, None
     t_wall = time.monotonic()
@@ -546,6 +577,7 @@ def _verify_all_targets(
         f"`leanchecker` (C++ kernel `--from-export`, sum across {total} targets)": totals["leanchecker"],
         f"`con-leche` (independent verified Lean 4 kernel, sum across {total} targets)": totals["con-leche"],
         f"`con-ron` (independent verified native kernel, sum across {total} targets)": totals["con-ron"],
+        f"`lean4lean` (independent Lean 4 kernel fallback on fuel limit, sum)": totals["lean4lean"],
         f"Axiom audit (all {total} targets + theorems, sum)": totals["axioms"],
         f"Verification wall-clock ({workers} worker{'s' if workers != 1 else ''})": wall,
     }

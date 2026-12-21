@@ -393,7 +393,14 @@ class CleanVerifyFlowTests(unittest.TestCase):
             started = threading.Event()
 
             def fake_verify(index: int, total: int, target: dict, _ctx):
-                zero = {"axioms": 0.1, "leanexport": 0.1, "leanchecker": 0.1, "con-leche": 0.1, "con-ron": 0.1}
+                zero = {
+                    "axioms": 0.1,
+                    "leanexport": 0.1,
+                    "leanchecker": 0.1,
+                    "con-leche": 0.1,
+                    "con-ron": 0.1,
+                    "lean4lean": 0.0,
+                }
                 if index == 1:
                     started.set()
                     return 1, "con-leche", zero
@@ -473,6 +480,74 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertEqual(list((root / "out").glob("*.ndjson")), [])
             self.assertIn("con-ron", stderr_out)
             self.assertIn("FAILED (con-ron)", summary.read_text(encoding="utf-8"))
+
+    def test_falls_back_to_lean4lean_only_on_con_leche_fuel_exhaustion_and_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, _, _ = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (3, "con-leche: internal error: fuel exhausted: whnfCore\n"),
+                    (0, "checked 42 declarations\n"),
+                    (0, "axiom-audit(Beta): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 18 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 18 declarations (--verified)\n"),
+                ],
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls[5][:3], ["con-leche", "--verified", "--jobs=1"])
+            self.assertEqual(calls[6][:2], ["lean4lean", "--import"])
+            self.assertIn("PASSED", summary.read_text(encoding="utf-8"))
+
+        for bad_rc, bad_msg, expected_stage in (
+            (3, "con-leche: usage error\n", "con-leche"),
+            (2, "con-leche: declined\n", "con-leche"),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._make_repo(root)
+                rc, calls, summary, _, _ = self._run_with_fake_subproc(
+                    root,
+                    [
+                        (0, "Build completed successfully.\n"),
+                        (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                        (0, "axiom-audit(Alpha): ok\n"),
+                        (0, b'{"meta":{}}\n'),
+                        (0, "Lean default kernel accepts the solution\n"),
+                        (bad_rc, bad_msg),
+                    ],
+                )
+                self.assertEqual(rc, bad_rc)
+                self.assertEqual(len(calls), 6)
+                self.assertIn(f"FAILED ({expected_stage})", summary.read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, _, stderr_out = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext]\n"),
+                    (0, "axiom-audit(Alpha): ok\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (3, "con-leche: internal error: fuel exhausted: whnfCore\n"),
+                    (1, "lean4lean kernel rejection\n"),
+                ],
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(len(calls), 7)
+            self.assertIn("lean4lean", stderr_out)
+            self.assertIn("FAILED (lean4lean)", summary.read_text(encoding="utf-8"))
 
     def test_fails_on_unexpected_axiom_in_axioms_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
