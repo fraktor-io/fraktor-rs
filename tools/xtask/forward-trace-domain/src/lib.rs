@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The trace rules of `specs/forward/`, whose schema is `docs/design/config-forward-specs.md`
-//! (#1001, #1774). The decisions over enums, booleans, and bytes and the anchor and name scans are
-//! proven in the Lean target `ForwardTrace`. The remaining text-to-fact functions are covered by
-//! tests.
+//! (#1001, #1002, #1774). The decisions over enums, booleans, and bytes and the anchor, name, and
+//! resource-path scans are proven in the Lean target `ForwardTrace`. The remaining text-to-fact
+//! functions are covered by tests.
 #![no_std]
 mod status;
 pub use status::Status;
@@ -25,7 +25,17 @@ pub use link_verdict::LinkVerdict;
 pub const UPSTREAM_TAG: &[u8] = b"v1.4.9";
 
 const HOCON_PREFIX: &[u8] = b"HOCON.md#";
+const README_PREFIX: &[u8] = b"README.md#";
+const RESOURCE_PREFIX: &[u8] = b"config/src/test/resources/";
 const SUITE_SEPARATOR: &[u8] = b".scala::";
+
+/// Fold one `@status:` tag word into the tags observed for a scenario so far.
+pub fn observe_status(tags: StatusTags, word: StatusWord) -> StatusTags {
+  match tags {
+    | StatusTags::Missing => StatusTags::One(word),
+    | StatusTags::One(_) | StatusTags::Several => StatusTags::Several,
+  }
+}
 
 /// Exactly one `@status:` tag, naming `forward-draft` or `reviewed`.
 pub fn check_status(tags: StatusTags) -> StatusVerdict {
@@ -39,12 +49,12 @@ pub fn check_status(tags: StatusTags) -> StatusVerdict {
   }
 }
 
-/// A reference is well formed when it takes one of the two forms, every part in it is, and it is
-/// pinned to [`UPSTREAM_TAG`].
+/// A reference is well formed when it takes one of the documented forms, every part in it is, and
+/// it is pinned to [`UPSTREAM_TAG`].
 pub fn check_ref(form: RefForm, pinned: bool) -> RefVerdict {
   match form {
     | RefForm::Unknown => RefVerdict::UnknownForm,
-    | RefForm::Hocon { anchor } => {
+    | RefForm::Hocon { anchor } | RefForm::Readme { anchor } => {
       if !pinned {
         RefVerdict::Unpinned
       } else if !anchor {
@@ -60,6 +70,15 @@ pub fn check_ref(form: RefForm, pinned: bool) -> RefVerdict {
         RefVerdict::BadSuite
       } else if !case_name {
         RefVerdict::BadCase
+      } else {
+        RefVerdict::WellFormed
+      }
+    },
+    | RefForm::Resource { path } => {
+      if !pinned {
+        RefVerdict::Unpinned
+      } else if !path {
+        RefVerdict::BadResource
       } else {
         RefVerdict::WellFormed
       }
@@ -102,6 +121,11 @@ pub fn ident_continue(byte: u8) -> bool {
   ident_start(byte) || (byte >= b'0' && byte <= b'9')
 }
 
+/// A byte of a test resource path segment: an ASCII letter, digit, `-`, `_`, or `.`.
+pub fn resource_byte(byte: u8) -> bool {
+  ident_continue(byte) || byte == b'-' || byte == b'.'
+}
+
 /// The word of one `@status:<word>` tag.
 pub fn parse_status(word: &[u8]) -> StatusWord {
   match word {
@@ -112,8 +136,10 @@ pub fn parse_status(word: &[u8]) -> StatusWord {
   }
 }
 
-/// Decide one `upstream_sources` entry, such as `HOCON.md#self-referential-substitutions@v1.4.9`
-/// or `ConfigSubstitutionTest.scala::substSelfReference@v1.4.9`.
+/// Decide one `upstream_sources` entry, such as `HOCON.md#self-referential-substitutions@v1.4.9`,
+/// `README.md#optional-system-or-env-variable-overrides@v1.4.9`,
+/// `ConfigSubstitutionTest.scala::substSelfReference@v1.4.9`, or
+/// `config/src/test/resources/equiv05/original.conf@v1.4.9`.
 pub fn upstream_ref(text: &[u8]) -> RefVerdict {
   let (body, tag) = match text.iter().rposition(|byte| *byte == b'@') {
     | Some(at) => (&text[..at], Some(&text[at + 1..])),
@@ -185,9 +211,62 @@ fn name(bytes: &[u8], start: usize, end: usize, suite: bool) -> bool {
   true
 }
 
+fn is_dot_segment(bytes: &[u8], start: usize, end: usize) -> bool {
+  let len = end - start;
+  if len == 1 {
+    bytes[start] == b'.'
+  } else if len == 2 {
+    bytes[start] == b'.' && bytes[start + 1] == b'.'
+  } else {
+    false
+  }
+}
+
+fn scan_resource_bytes(bytes: &[u8], start: usize, end: usize) -> bool {
+  let mut i = start;
+  while i < end {
+    if !resource_byte(bytes[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn scan_resource_segment(bytes: &[u8], start: usize, end: usize) -> bool {
+  if end > bytes.len() || start >= end || is_dot_segment(bytes, start, end) {
+    return false;
+  }
+  scan_resource_bytes(bytes, start, end)
+}
+
+fn scan_resource_path(bytes: &[u8], start: usize, end: usize) -> bool {
+  if end > bytes.len() || start >= end {
+    return false;
+  }
+  let mut seg_start = start;
+  let mut i = start;
+  while i < end {
+    if bytes[i] == b'/' {
+      if !scan_resource_segment(bytes, seg_start, i) {
+        return false;
+      }
+      seg_start = i + 1;
+    }
+    i += 1;
+  }
+  scan_resource_segment(bytes, seg_start, end)
+}
+
 fn scan_ref_form(body: &[u8]) -> RefForm {
   if slice_eq_at(body, 0, HOCON_PREFIX) {
     return RefForm::Hocon { anchor: scan_anchor(body, HOCON_PREFIX.len(), body.len()) };
+  }
+  if slice_eq_at(body, 0, README_PREFIX) {
+    return RefForm::Readme { anchor: scan_anchor(body, README_PREFIX.len(), body.len()) };
+  }
+  if slice_eq_at(body, 0, RESOURCE_PREFIX) {
+    return RefForm::Resource { path: scan_resource_path(body, RESOURCE_PREFIX.len(), body.len()) };
   }
   match find_slice(body, SUITE_SEPARATOR) {
     | Some(at) => RefForm::Suite {

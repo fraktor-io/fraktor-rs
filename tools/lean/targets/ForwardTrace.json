@@ -9,7 +9,7 @@
   "axioms_file": "ForwardTrace/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/forward-trace-domain",
-    "start_from": "crate::check_status,crate::check_ref,crate::check_links,crate::anchor_byte,crate::suite_start,crate::ident_start,crate::ident_continue,crate::scan_anchor,crate::name,crate::scan_ref_form",
+    "start_from": "crate::observe_status,crate::check_status,crate::check_ref,crate::check_links,crate::anchor_byte,crate::suite_start,crate::ident_start,crate::ident_continue,crate::resource_byte,crate::scan_anchor,crate::name,crate::scan_ref_form",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ForwardTrace.llbc",

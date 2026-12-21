@@ -13,6 +13,7 @@ mod claude_review;
 mod crate_boundary;
 mod domain_primitives;
 mod envelope;
+mod forward_trace;
 mod fsm_timer_scan;
 mod heavy_dispatch;
 mod issue_labeler;
@@ -156,6 +157,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     },
     | "spec-kind" => Some(exit_on_err(spec_kind::execute(rest))),
     | "crate-boundary" => Some(crate_boundary::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "forward-trace" => Some(forward_trace::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "trace-read" => Some(trace_read::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-fidelity" => Some(mbt_fidelity::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-manifest" => Some(mbt_manifest::execute(args).map_err(|e| eprintln!("{e}")).ok()),

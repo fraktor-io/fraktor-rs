@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/forward_trace.qnt",
+  "source": "tools/xtask/tests/forward_trace_mbt.rs",
+  "layer": "domain",
+  "target_crate": "forward-trace-domain",
+  "target_files": [
+    "tools/xtask/forward-trace-domain/src/lib.rs",
+    "tools/xtask/xtask/src/forward_trace.rs"
+  ],
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "forward_trace_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "forward_trace_replay_rejects_the_unpinned_ref_allowed_mutant",
+  "fixture": "tools/xtask/tests/forward_trace_unpinned_ref_allowed_traces.json"
+}
