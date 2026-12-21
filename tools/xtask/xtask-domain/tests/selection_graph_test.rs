@@ -273,7 +273,7 @@ fn evidence_run_binding_and_stage_filtering() {
   assert!(!bound(binding, RunBinding { stage: "group", ..binding }));
 
   let mut plan = select(&[added("tools/xtask/xtask-domain/src/release.rs")]).unwrap();
-  plan.apply_stage("draft", 1, false, false);
+  plan.apply_stage("draft", 1, false, false, false);
   assert!(plan.required.contains(&"fast-gates"));
   assert!(!plan.required.contains(&"tools-locked"));
 }
@@ -304,7 +304,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 
   // Draft PR attempt 1 with Markdown changes omits docs-ci/hygiene (skipped by docs-ci.yml).
   let mut draft_a1_plan = select(&[added("docs/guide.md")]).unwrap();
-  draft_a1_plan.apply_stage("draft", 1, false, false);
+  draft_a1_plan.apply_stage("draft", 1, false, false, false);
   assert!(!draft_a1_plan.independent.contains(&"docs-ci/hygiene"));
   let draft_a1_capture = Capture {
     binding: binding("draft", 1),
@@ -313,7 +313,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
       mk_job("Run CI / candidate", 1),
       mk_job("Run CI / docs-check", 1),
     ],
-    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head }],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head, run: None, attempt: None }],
   };
   let rows = audit(&draft_a1_plan, &draft_a1_capture).unwrap();
   let borrowed: Vec<Row<'_>> = rows.iter().map(|r| r.as_row()).collect();
@@ -321,12 +321,12 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 
   // Mixed product + Markdown draft PR attempt 1 also omits docs-ci/hygiene.
   let mut mixed_a1_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs"), added("README.md")]).unwrap();
-  mixed_a1_plan.apply_stage("draft", 1, false, false);
+  mixed_a1_plan.apply_stage("draft", 1, false, false, true);
   assert!(!mixed_a1_plan.independent.contains(&"docs-ci/hygiene"));
 
   // Draft PR attempt 2 retains docs-ci/hygiene and rejects skipped check.
   let mut draft_a2_plan = select(&[added("docs/guide.md")]).unwrap();
-  draft_a2_plan.apply_stage("draft", 2, false, false);
+  draft_a2_plan.apply_stage("draft", 2, false, false, false);
   assert!(draft_a2_plan.independent.contains(&"docs-ci/hygiene"));
   let draft_a2_skipped = Capture {
     binding: binding("draft", 2),
@@ -335,7 +335,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
       mk_job("Run CI / candidate", 2),
       mk_job("Run CI / docs-check", 2),
     ],
-    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head }],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head, run: None, attempt: None }],
   };
   assert_eq!(audit(&draft_a2_plan, &draft_a2_skipped), Err(VerifyError::MissingObligation("docs-ci/hygiene".into())));
   let mut draft_a2_ok = draft_a2_skipped;
@@ -344,7 +344,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 
   // Ready PR attempt 1 retains docs-ci/hygiene and rejects skipped check.
   let mut ready_a1_plan = select(&[added("docs/guide.md")]).unwrap();
-  ready_a1_plan.apply_stage("ready", 1, false, false);
+  ready_a1_plan.apply_stage("ready", 1, false, false, false);
   assert!(ready_a1_plan.independent.contains(&"docs-ci/hygiene"));
   let ready_a1_skipped = Capture {
     binding: binding("ready", 1),
@@ -353,7 +353,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
       mk_job("Run CI / candidate", 1),
       mk_job("Run CI / docs-check", 1),
     ],
-    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head }],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "skipped", head, run: None, attempt: None }],
   };
   assert_eq!(audit(&ready_a1_plan, &ready_a1_skipped), Err(VerifyError::MissingObligation("docs-ci/hygiene".into())));
 }
@@ -513,7 +513,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
 
   // Independent Docs CI check with mismatched head fails.
   let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
-  docs_plan.apply_stage("ready", 1, false, false);
+  docs_plan.apply_stage("ready", 1, false, false, false);
   let bad_docs = Capture {
     binding,
     jobs: vec![
@@ -521,7 +521,13 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
       job("Run CI / candidate", vec![]),
       job("Run CI / docs-check", vec![]),
     ],
-    checks: vec![Check { name: "Docs public hygiene", conclusion: "success", head: base }],
+    checks: vec![Check {
+      name:       "Docs public hygiene",
+      conclusion: "success",
+      head:       base,
+      run:        None,
+      attempt:    None,
+    }],
   };
   let normalized = normalize(&bad_docs).unwrap();
   let borrowed: Vec<Row<'_>> = normalized.iter().map(|r| r.as_row()).collect();
@@ -563,7 +569,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
     stage: "draft",
   };
   let mut draft_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
-  draft_plan.apply_stage("draft", 1, false, false);
+  draft_plan.apply_stage("draft", 1, false, false, false);
   let draft_capture = Capture {
     binding: draft_binding,
     jobs:    vec![
@@ -578,7 +584,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / quint (mbt 1/2)", "skipped", vec![]),
       mk_job("Run CI / bug-pr-mbt", "skipped", vec![]),
     ],
-    checks:  vec![Check { name: "Website check", conclusion: "skipped", head }],
+    checks:  vec![Check { name: "Website check", conclusion: "skipped", head, run: None, attempt: None }],
   };
   assert!(audit(&draft_plan, &draft_capture).is_ok());
 
@@ -592,9 +598,12 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   draft_failed_extra.jobs[3].conclusion = "failure";
   assert_eq!(audit(&draft_plan, &draft_failed_extra), Err(VerifyError::FailedObligation("check".into())));
 
-  // Path-filtered config crate PR with skipped heavy jobs passes.
+  // Path-filtered config crate PR with skipped heavy jobs AND legitimately skipped check-tools
+  // passes.
   let ready_binding = RunBinding { stage: "ready", ..draft_binding };
-  let config_plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+  let mut config_plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+  config_plan.apply_stage("ready", 1, false, false, false);
+  assert!(!config_plan.required.contains(&"quint-shards"));
   let config_capture = Capture {
     binding: ready_binding,
     jobs:    vec![
@@ -603,7 +612,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / fast-gates", "success", vec![]),
       mk_job(CHECK_JOB_NAME, "success", vec![]),
       mk_job(CHECK_LINTS_JOB_NAME, "success", vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }]),
-      mk_job(CHECK_TOOLS_JOB_NAME, "success", vec![Step { name: QUINT_SHARDS_STEP, conclusion: "success" }]),
+      mk_job(CHECK_TOOLS_JOB_NAME, "skipped", vec![]),
       mk_job("Run CI / windows", "success", vec![]),
       mk_job("Run CI / id-allocator", "success", vec![]),
       mk_job("Run CI / no-std-reentry", "skipped", vec![]),
@@ -620,6 +629,24 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
     checks:  vec![],
   };
   assert!(audit(&config_plan, &config_capture).is_ok());
+
+  // When check-tools is selected (e.g. build.rs touched), skipping check-tools fails with missing
+  // quint-shards.
+  let mut config_with_tools_plan =
+    select(&[added("crates/fraktor-config/src/lib.rs"), added("crates/fraktor-config/build.rs")]).unwrap();
+  config_with_tools_plan.apply_stage("ready", 1, false, false, true);
+  assert!(config_with_tools_plan.required.contains(&"quint-shards"));
+  assert_eq!(
+    audit(&config_with_tools_plan, &config_capture),
+    Err(VerifyError::MissingObligation("quint-shards".into()))
+  );
+
+  // Even when check-tools is optional, a failed check-tools job still fails audit.
+  let mut failed_optional_tools = config_capture.clone();
+  let tools_job = failed_optional_tools.jobs.iter_mut().find(|j| j.name == CHECK_TOOLS_JOB_NAME).unwrap();
+  tools_job.conclusion = "failure";
+  tools_job.steps = vec![Step { name: QUINT_SHARDS_STEP, conclusion: "failure" }];
+  assert_eq!(audit(&config_plan, &failed_optional_tools), Err(VerifyError::FailedObligation("quint-shards".into())));
 
   // On a ready PR, merge-group-preflight cannot substitute for check-lints's syn checker step.
   let mut wrong_event_syn = config_capture;
@@ -664,7 +691,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   };
 
   let mut product_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
-  product_plan.apply_stage("group", 1, false, false);
+  product_plan.apply_stage("group", 1, false, false, false);
   assert_eq!(product_plan.required, vec![
     "trusted-base",
     "candidate",
@@ -675,7 +702,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   ]);
 
   let mut both_plan = select(&[added("tools/xtask/xtask-domain/src/selection.rs")]).unwrap();
-  both_plan.apply_stage("group", 1, false, false);
+  both_plan.apply_stage("group", 1, false, false, true);
   assert!(both_plan.required.contains(&"tools-locked"));
   assert!(both_plan.required.contains(&"merge-group-preflight"));
   assert!(both_plan.required.contains(&"merge-group-tests"));
@@ -769,7 +796,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
 
   // Docs-only merge_group requires docs-check and omits merge-group pipeline jobs.
   let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
-  docs_plan.apply_stage("group", 1, false, false);
+  docs_plan.apply_stage("group", 1, false, false, false);
   assert_eq!(docs_plan.required, vec!["trusted-base", "candidate", "docs-check"]);
   let docs_capture = Capture {
     binding: group_binding,
@@ -781,7 +808,119 @@ fn audit_enforces_merge_group_pipeline_obligations() {
       mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "skipped", vec![]),
       mk_job(MERGE_GROUP_TESTS_JOB_NAME, "skipped", vec![]),
     ],
-    checks:  vec![Check { name: "Docs public hygiene", conclusion: "success", head }],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "success", head, run: None, attempt: None }],
   };
   assert!(audit(&docs_plan, &docs_capture).is_ok());
+}
+
+#[test]
+fn normalize_preserves_check_provenance_and_blocks_forged_primary_obligations() {
+  use xtask_domain::{
+    audit::{audit, normalize, Capture, Check},
+    evidence::{verified, Row, VerifyError},
+  };
+
+  let base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  let head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  let source = "cccccccccccccccccccccccccccccccccccccccc";
+  let binding = RunBinding {
+    event: "pull_request",
+    base,
+    head,
+    source: Some(source),
+    parts: 0,
+    shards: 0,
+    run: 88,
+    attempt: 2,
+    stage: "ready",
+  };
+  let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
+  docs_plan.apply_stage("ready", 2, false, false, false);
+
+  // Head-only checks (missing run/attempt) must not satisfy run-scoped primary obligations.
+  let unverified_primary = Capture {
+    binding,
+    jobs: vec![],
+    checks: vec![
+      Check { name: "Run CI / trusted-base", conclusion: "success", head, run: None, attempt: None },
+      Check { name: "Run CI / candidate", conclusion: "success", head, run: None, attempt: None },
+      Check { name: "Run CI / docs-check", conclusion: "success", head, run: None, attempt: None },
+      Check { name: "Docs public hygiene", conclusion: "success", head, run: None, attempt: None },
+    ],
+  };
+  let rows = normalize(&unverified_primary).unwrap();
+  assert_eq!(rows[0].obligation, "trusted-base");
+  assert_eq!(rows[0].binding.run, 0);
+  assert_eq!(rows[0].binding.attempt, 0);
+  assert_eq!(rows[3].obligation, "docs-ci/hygiene");
+  assert_eq!(rows[3].binding.run, 88);
+  assert_eq!(rows[3].binding.attempt, 2);
+  let borrowed: Vec<Row<'_>> = rows.iter().map(|r| r.as_row()).collect();
+  assert_eq!(verified(&docs_plan, binding, &borrowed), Err(VerifyError::UnboundRow("trusted-base".into())));
+  assert_eq!(audit(&docs_plan, &unverified_primary), Err(VerifyError::UnboundRow("trusted-base".into())));
+
+  // Earlier run on the same head cannot forge primary obligations.
+  let stale_run = Capture {
+    binding,
+    jobs: vec![],
+    checks: vec![
+      Check { name: "Run CI / trusted-base", conclusion: "success", head, run: Some(87), attempt: Some(2) },
+      Check { name: "Run CI / candidate", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Run CI / docs-check", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Docs public hygiene", conclusion: "success", head, run: None, attempt: None },
+    ],
+  };
+  assert_eq!(audit(&docs_plan, &stale_run), Err(VerifyError::UnboundRow("trusted-base".into())));
+
+  // Earlier attempt on the same run and head cannot forge primary obligations.
+  let stale_attempt = Capture {
+    binding,
+    jobs: vec![],
+    checks: vec![
+      Check { name: "Run CI / trusted-base", conclusion: "success", head, run: Some(88), attempt: Some(1) },
+      Check { name: "Run CI / candidate", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Run CI / docs-check", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Docs public hygiene", conclusion: "success", head, run: None, attempt: None },
+    ],
+  };
+  assert_eq!(audit(&docs_plan, &stale_attempt), Err(VerifyError::UnboundRow("trusted-base".into())));
+
+  // Partial provenance (run without attempt) cannot forge primary obligations.
+  let partial_provenance = Capture {
+    binding,
+    jobs: vec![],
+    checks: vec![
+      Check { name: "Run CI / trusted-base", conclusion: "success", head, run: Some(88), attempt: None },
+      Check { name: "Run CI / candidate", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Run CI / docs-check", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Docs public hygiene", conclusion: "success", head, run: None, attempt: None },
+    ],
+  };
+  assert_eq!(audit(&docs_plan, &partial_provenance), Err(VerifyError::UnboundRow("trusted-base".into())));
+
+  // Explicit mismatched provenance on an independent check is also preserved and rejected.
+  let stale_independent = Capture {
+    binding,
+    jobs: vec![],
+    checks: vec![
+      Check { name: "Run CI / trusted-base", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Run CI / candidate", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Run CI / docs-check", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Docs public hygiene", conclusion: "success", head, run: Some(87), attempt: Some(2) },
+    ],
+  };
+  assert_eq!(audit(&docs_plan, &stale_independent), Err(VerifyError::UnboundRow("docs-ci/hygiene".into())));
+
+  // Verified matching provenance on primary checks plus head-bound independent check passes.
+  let verified_provenance = Capture {
+    binding,
+    jobs: vec![],
+    checks: vec![
+      Check { name: "Run CI / trusted-base", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Run CI / candidate", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Run CI / docs-check", conclusion: "success", head, run: Some(88), attempt: Some(2) },
+      Check { name: "Docs public hygiene", conclusion: "success", head, run: None, attempt: None },
+    ],
+  };
+  assert!(audit(&docs_plan, &verified_provenance).is_ok());
 }

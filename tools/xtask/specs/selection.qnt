@@ -6,6 +6,7 @@ module selection {
     route: str,
     stage: str,
     attempt: int,
+    checkToolsRequired: bool,
     bindingOk: bool,
     parentsOk: bool,
     synCheckerOk: bool,
@@ -23,6 +24,9 @@ module selection {
   pure def needsPrProductFull(c: Case): bool =
     (c.route == "product" or c.route == "both") and c.stage == "ready"
 
+  pure def needsQuintShardsStep(c: Case): bool =
+    needsPrProductFull(c) and c.checkToolsRequired
+
   pure def needsMergeGroupPipeline(c: Case): bool =
     c.route != "docs" and c.stage == "group"
 
@@ -39,7 +43,7 @@ module selection {
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupPreflightOk)) "missing-merge-group-preflight"
     else if (needsSynChecker(c) and not(c.synCheckerOk)) "missing-syn-checker"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupTestsOk)) "missing-merge-group-tests"
-    else if (needsPrProductFull(c) and not(c.quintShardsStepOk)) "missing-quint-shards-step"
+    else if (needsQuintShardsStep(c) and not(c.quintShardsStepOk)) "missing-quint-shards-step"
     else if (needsPrProductFull(c) and (not(c.execHostLinuxOk) or not(c.execHostMacOk))) "missing-execution-host-platform"
     else if (needsPrProductFull(c) and not(c.partsOk)) "invalid-matrix-parts"
     else if (needsPrProductFull(c) and not(c.shardsOk)) "invalid-shard-count"
@@ -50,6 +54,7 @@ module selection {
     route: str,
     stage: str,
     attempt: int,
+    checkToolsRequired: bool,
     bindingOk: bool,
     parentsOk: bool,
     synCheckerOk: bool,
@@ -66,6 +71,7 @@ module selection {
     route: route,
     stage: stage,
     attempt: attempt,
+    checkToolsRequired: checkToolsRequired,
     bindingOk: bindingOk,
     parentsOk: parentsOk,
     synCheckerOk: synCheckerOk,
@@ -81,46 +87,48 @@ module selection {
   }
 
   pure val cases = [
-    // 0: Full product ready PR with all steps, execution-host platforms, parts and shards.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, false, false, false, true),
+    // 0: Full product ready PR with check-tools required and all steps, platforms, parts and shards passing.
+    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, true, false, false, false, true),
     // 1: Combined both route on merge_group using the two-stage merge-group pipeline (PR-only jobs skipped).
-    mkCase("both", "group", 1, true, true, true, false, false, false, false, false, true, true, false, true),
+    mkCase("both", "group", 1, false, true, true, true, false, false, false, false, false, true, true, false, true),
     // 2: Isolated tools ready PR.
-    mkCase("tools", "ready", 1, true, true, false, false, false, false, false, false, false, false, false, true),
+    mkCase("tools", "ready", 1, true, true, true, false, false, false, false, false, false, false, false, false, true),
     // 3: Docs-only ready PR.
-    mkCase("docs", "ready", 1, true, true, false, false, false, false, false, false, false, false, true, true),
+    mkCase("docs", "ready", 1, false, true, true, false, false, false, false, false, false, false, false, true, true),
     // 4: Draft PR skips product check, platforms and shards.
-    mkCase("product", "draft", 1, true, true, false, false, false, false, false, false, false, false, false, true),
+    mkCase("product", "draft", 1, false, true, true, false, false, false, false, false, false, false, false, false, true),
     // 5: Invalid run/attempt/event/stage identity binding.
-    mkCase("product", "ready", 1, false, true, true, true, true, true, true, true, false, false, false, true),
+    mkCase("product", "ready", 1, true, false, true, true, true, true, true, true, true, false, false, false, true),
     // 6: Commit parents do not match Git history.
-    mkCase("product", "ready", 1, true, false, true, true, true, true, true, true, false, false, false, true),
+    mkCase("product", "ready", 1, true, true, false, true, true, true, true, true, true, false, false, false, true),
     // 7: A required obligation failed or was cancelled.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, false, false, false, false),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, true, false, false, false, false),
     // 8: check-lints on ready PR is missing the syn checker step.
-    mkCase("product", "ready", 1, true, true, false, true, true, true, true, true, false, false, false, true),
-    // 9: check-tools / check-tests on ready PR is missing the quint shards domain (#2620) step.
-    mkCase("product", "ready", 1, true, true, true, false, true, true, true, true, false, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, false, true, true, true, true, true, false, false, false, true),
+    // 9: check-tools on ready PR is missing the quint shards domain (#2620) step when check-tools is required.
+    mkCase("product", "ready", 1, true, true, true, true, false, true, true, true, true, false, false, false, true),
     // 10: Execution-host link check on ready PR is missing the macOS platform row.
-    mkCase("product", "ready", 1, true, true, true, true, true, false, true, true, false, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, false, true, true, false, false, false, true),
     // 11: Matrix part count on ready PR does not match binding.parts.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, false, true, false, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, true, false, true, false, false, false, true),
     // 12: Required quint shard count on ready PR does not match binding.shards.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, true, false, false, false, false, true),
+    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, false, false, false, false, true),
     // 13: Non-docs merge_group is missing merge-group-preflight.
-    mkCase("product", "group", 1, true, true, false, false, false, false, false, false, false, true, false, true),
+    mkCase("product", "group", 1, false, true, true, false, false, false, false, false, false, false, true, false, true),
     // 14: Non-docs merge_group is missing a required merge-group-tests shard.
-    mkCase("product", "group", 1, true, true, true, false, false, false, false, false, true, false, false, true),
+    mkCase("product", "group", 1, false, true, true, true, false, false, false, false, false, true, false, false, true),
     // 15: Docs-only merge_group runs docs-check and skips merge-group pipeline and PR-only jobs.
-    mkCase("docs", "group", 1, true, true, false, false, false, false, false, false, false, false, true, true),
+    mkCase("docs", "group", 1, false, true, true, false, false, false, false, false, false, false, false, true, true),
     // 16: Docs-only draft PR attempt 1 omits docs-ci/hygiene (skipped by docs-ci.yml).
-    mkCase("docs", "draft", 1, true, true, false, false, false, false, false, false, false, false, false, true),
+    mkCase("docs", "draft", 1, false, true, true, false, false, false, false, false, false, false, false, false, true),
     // 17: Docs-only draft PR attempt 2 requires docs-ci/hygiene and passes when present.
-    mkCase("docs", "draft", 2, true, true, false, false, false, false, false, false, false, false, true, true),
+    mkCase("docs", "draft", 2, false, true, true, false, false, false, false, false, false, false, false, true, true),
     // 18: Docs-only draft PR attempt 2 rejects missing docs-ci/hygiene.
-    mkCase("docs", "draft", 2, true, true, false, false, false, false, false, false, false, false, false, true),
+    mkCase("docs", "draft", 2, false, true, true, false, false, false, false, false, false, false, false, false, true),
     // 19: Docs-only ready PR attempt 1 rejects missing docs-ci/hygiene.
-    mkCase("docs", "ready", 1, true, true, false, false, false, false, false, false, false, false, false, true),
+    mkCase("docs", "ready", 1, false, true, true, false, false, false, false, false, false, false, false, false, true),
+    // 20: Pure existing product-crate ready PR legitimately skips check-tools and omits quint-shards* obligations.
+    mkCase("product", "ready", 1, false, true, true, true, false, true, true, true, true, false, false, false, true),
   ]
 
   var index: int
@@ -145,8 +153,8 @@ module selection {
       current.mergeGroupPreflightOk,
       current.mergeGroupTestsOk,
     },
+    not(needsQuintShardsStep(current)) or current.quintShardsStepOk,
     not(needsPrProductFull(current)) or and {
-      current.quintShardsStepOk,
       current.execHostLinuxOk,
       current.execHostMacOk,
       current.partsOk,
@@ -197,4 +205,5 @@ module selection {
     .then(step).expect(result == "ok")
     .then(step).expect(result == "missing-docs-hygiene")
     .then(step).expect(result == "missing-docs-hygiene")
+    .then(step).expect(result == "ok")
 }

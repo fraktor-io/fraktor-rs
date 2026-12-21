@@ -19,6 +19,8 @@ use xtask_domain::{
 
 const TOOL_FILE: &str = "tools/xtask/xtask/src/bin/release.rs";
 const PRODUCT_FILE: &str = "crates/fraktor-actor-kernel/src/lib.rs";
+const PRODUCT_MANIFEST: &str = "crates/fraktor-actor-kernel/Cargo.toml";
+const PRODUCT_BUILD_SCRIPT: &str = "crates/fraktor-actor-kernel/build.rs";
 const DOCS_FILE: &str = "docs/guide.md";
 
 fn cli() -> &'static Path {
@@ -55,7 +57,9 @@ fn commit_files(dir: &Path, files: &[&str], parents: &[&str]) -> String {
   for path in files {
     let full = dir.join(path);
     fs::create_dir_all(full.parent().unwrap()).unwrap();
-    fs::write(full, path).unwrap();
+    let content =
+      if path.ends_with("/Cargo.toml") { "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n" } else { path };
+    fs::write(full, content).unwrap();
   }
   git(dir, &["add", "-A"]);
   let tree = git(dir, &["write-tree"]);
@@ -109,6 +113,7 @@ struct CaseInput {
   route:                    String,
   stage:                    String,
   attempt:                  u32,
+  check_tools_required:     bool,
   binding_ok:               bool,
   parents_ok:               bool,
   syn_checker_ok:           bool,
@@ -131,6 +136,7 @@ fn read_case(state: &Value) -> CaseInput {
     route: c["route"].as_str().unwrap().to_owned(),
     stage: c["stage"].as_str().unwrap().to_owned(),
     attempt,
+    check_tools_required: flag("checkToolsRequired"),
     binding_ok: flag("bindingOk"),
     parents_ok: flag("parentsOk"),
     syn_checker_ok: flag("synCheckerOk"),
@@ -285,12 +291,16 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     }
     jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
     jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
-    let mut shards_steps = Vec::new();
-    if case.quint_shards_step_ok && mutant != Mutant::DropQuintShardsStep {
-      shards_steps.push(json!({ "name": QUINT_SHARDS_STEP, "conclusion": "success" }));
-    }
     jobs.push(job(CHECK_TESTS_JOB_NAME, head, run, attempt, "success", json!([])));
-    jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "success", Value::Array(shards_steps)));
+    if case.check_tools_required {
+      let mut shards_steps = Vec::new();
+      if case.quint_shards_step_ok && mutant != Mutant::DropQuintShardsStep {
+        shards_steps.push(json!({ "name": QUINT_SHARDS_STEP, "conclusion": "success" }));
+      }
+      jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "success", Value::Array(shards_steps)));
+    } else {
+      jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    }
     jobs.push(job("Run CI / docs-check", head, run, attempt, "skipped", json!([])));
     for name in [
       "Run CI / windows",
@@ -361,8 +371,9 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
   let dir = tmp.path();
   git(dir, &["init", "--template=", "-q"]);
 
-  let base = commit_files(dir, &["README.md"], &[]);
+  let base = commit_files(dir, &["README.md", PRODUCT_MANIFEST], &[]);
   let changed_files: Vec<&str> = match case.route.as_str() {
+    | "product" if case.check_tools_required => vec![PRODUCT_FILE, PRODUCT_BUILD_SCRIPT],
     | "product" => vec![PRODUCT_FILE],
     | "tools" => vec![TOOL_FILE],
     | "docs" => vec![DOCS_FILE],
@@ -466,7 +477,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/selection.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 20);
+  assert_eq!(states.len(), 21);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["result"].as_str().unwrap().to_owned();
@@ -644,4 +655,93 @@ fn plan_failures_report_distinct_error_codes() {
   let verify_empty_out = run_cmd(dir, "verify", "pull_request", &base, &empty_head, &verify_empty);
   assert!(!verify_empty_out.status.success());
   assert_eq!(String::from_utf8_lossy(&verify_empty_out.stderr).trim(), "invalid-selection");
+}
+
+#[test]
+fn stale_and_unverified_checks_cannot_forge_primary_obligations() {
+  let tmp = tempdir().unwrap();
+  let dir = tmp.path();
+  git(dir, &["init", "--template=", "-q"]);
+
+  let base = commit_files(dir, &["README.md"], &[]);
+  let tip = commit_files(dir, &[DOCS_FILE], &[&base]);
+  let head = commit_files(dir, &[DOCS_FILE], &[&base, &tip]);
+  let context = json!({
+    "event": "pull_request",
+    "base": base,
+    "head": head,
+    "source": tip,
+    "parts": 0,
+    "shards": 0,
+    "run": 17,
+    "attempt": 2,
+    "stage": "ready",
+  });
+  let old = json!({ "revision": base, "complete": true, "nodes": [] });
+  let new = json!({ "revision": head, "complete": true, "nodes": [node(DOCS_FILE)] });
+
+  // Head-only checks (without run/attempt provenance) cannot pass a docs audit with no jobs.
+  let unverified_checks = json!([
+    { "name": "Run CI / trusted-base", "conclusion": "success", "head": head },
+    { "name": "Run CI / candidate", "conclusion": "success", "head": head },
+    { "name": "Run CI / docs-check", "conclusion": "success", "head": head },
+    { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+  ]);
+  let audit_unverified = json!({ "context": context, "old": old, "new": new, "jobs": [], "checks": unverified_checks });
+  let out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_unverified);
+  assert!(!out.status.success());
+  assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), "unbound-row: trusted-base");
+
+  // capture -> verify preserves unverified run=0/attempt=0 and rejects instead of fabricating
+  // provenance.
+  let capture_unverified = json!({ "context": context, "jobs": [], "checks": unverified_checks });
+  let cap_out = run_cmd(dir, "capture", "pull_request", &base, &head, &capture_unverified);
+  assert!(cap_out.status.success(), "{}", String::from_utf8_lossy(&cap_out.stderr));
+  let captured: Value = serde_json::from_slice(&cap_out.stdout).unwrap();
+  assert_eq!(captured["rows"][0]["obligation"], "trusted-base");
+  assert_eq!(captured["rows"][0]["context"]["run"], 0);
+  assert_eq!(captured["rows"][0]["context"]["attempt"], 0);
+  let verify_unverified = json!({
+    "context": captured["context"],
+    "old": old,
+    "new": new,
+    "rows": captured["rows"],
+  });
+  let ver_out = run_cmd(dir, "verify", "pull_request", &base, &head, &verify_unverified);
+  assert!(!ver_out.status.success());
+  assert_eq!(String::from_utf8_lossy(&ver_out.stderr).trim(), "unbound-row: trusted-base");
+
+  // Stale checks from an earlier run (run=16) or earlier attempt (attempt=1) on the same head are
+  // rejected.
+  for stale_checks in [
+    json!([
+      { "name": "Run CI / trusted-base", "conclusion": "success", "head": head, "run": 16, "attempt": 2 },
+      { "name": "Run CI / candidate", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Run CI / docs-check", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+    ]),
+    json!([
+      { "name": "Run CI / trusted-base", "conclusion": "success", "head": head, "run": 17, "attempt": 1 },
+      { "name": "Run CI / candidate", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Run CI / docs-check", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+      { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+    ]),
+  ] {
+    let audit_stale = json!({ "context": context, "old": old, "new": new, "jobs": [], "checks": stale_checks });
+    let stale_out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_stale);
+    assert!(!stale_out.status.success());
+    assert_eq!(String::from_utf8_lossy(&stale_out.stderr).trim(), "unbound-row: trusted-base");
+  }
+
+  // Primary checks with verified matching (run, attempt) provenance plus head-only Docs public
+  // hygiene succeed.
+  let verified_checks = json!([
+    { "name": "Run CI / trusted-base", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+    { "name": "Run CI / candidate", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+    { "name": "Run CI / docs-check", "conclusion": "success", "head": head, "run": 17, "attempt": 2 },
+    { "name": "Docs public hygiene", "conclusion": "success", "head": head },
+  ]);
+  let audit_ok = json!({ "context": context, "old": old, "new": new, "jobs": [], "checks": verified_checks });
+  let ok_out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_ok);
+  assert!(ok_out.status.success(), "{}", String::from_utf8_lossy(&ok_out.stderr));
 }

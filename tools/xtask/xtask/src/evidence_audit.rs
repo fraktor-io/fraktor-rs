@@ -37,6 +37,10 @@ struct CheckInput {
   name:       String,
   conclusion: String,
   head:       String,
+  #[serde(default)]
+  run:        Option<u64>,
+  #[serde(default)]
+  attempt:    Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -96,7 +100,16 @@ fn build_capture<'a>(context: &'a Event, jobs: &'a [JobInput], checks: &'a [Chec
         steps:      j.steps.iter().map(|s| Step { name: &s.name, conclusion: &s.conclusion }).collect(),
       })
       .collect(),
-    checks:  checks.iter().map(|c| Check { name: &c.name, conclusion: &c.conclusion, head: &c.head }).collect(),
+    checks:  checks
+      .iter()
+      .map(|c| Check {
+        name:       &c.name,
+        conclusion: &c.conclusion,
+        head:       &c.head,
+        run:        c.run,
+        attempt:    c.attempt,
+      })
+      .collect(),
   }
 }
 

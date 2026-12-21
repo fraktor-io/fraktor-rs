@@ -10,7 +10,7 @@ use crate::{
     binding_valid, verified, Row, RunBinding, VerifyError, EXECUTION_HOST_PLATFORMS, EXECUTION_HOST_PREFIX,
     MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_PREFIX, MERGE_GROUP_TESTS_SHARDS, QUINT_SHARD_PREFIX,
   },
-  evidence_policy::shard_index_valid,
+  evidence_policy::{resolve_check_provenance, shard_index_valid, CheckScope},
   selection::Plan,
 };
 
@@ -52,6 +52,8 @@ pub struct Check<'a> {
   pub name:       &'a str,
   pub conclusion: &'a str,
   pub head:       &'a str,
+  pub run:        Option<u64>,
+  pub attempt:    Option<u32>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -74,7 +76,16 @@ impl<'a> NormalizedRow<'a> {
   }
 }
 
-fn map_simple_name(name: &str) -> Option<&'static str> {
+fn map_independent_name(name: &str) -> Option<&'static str> {
+  match name {
+    | "Docs public hygiene" | "docs-ci/hygiene" => Some("docs-ci/hygiene"),
+    | "Website check" | "docs-ci/website" => Some("docs-ci/website"),
+    | "Doc semantic verify" | "docs-ci/semantic" => Some("docs-ci/semantic"),
+    | _ => None,
+  }
+}
+
+fn map_primary_name(name: &str) -> Option<&'static str> {
   match name {
     | CHECK_JOB_NAME | "check" => Some("check"),
     | "Run CI / fast-gates" | "fast-gates" => Some("fast-gates"),
@@ -96,11 +107,12 @@ fn map_simple_name(name: &str) -> Option<&'static str> {
     | "Tools CI / tools-negative" | "tools-negative" => Some("tools-negative"),
     | "Tools CI / tools-lean" | "tools-lean" => Some("tools-lean"),
     | "Tools CI / tools-axioms" | "tools-axioms" => Some("tools-axioms"),
-    | "Docs public hygiene" | "docs-ci/hygiene" => Some("docs-ci/hygiene"),
-    | "Website check" | "docs-ci/website" => Some("docs-ci/website"),
-    | "Doc semantic verify" | "docs-ci/semantic" => Some("docs-ci/semantic"),
     | _ => None,
   }
+}
+
+fn map_simple_name(name: &str) -> Option<&'static str> {
+  map_primary_name(name).or_else(|| map_independent_name(name))
 }
 
 fn strip_parens<'a>(name: &'a str, prefixes: &[&str]) -> Option<&'a str> {
@@ -257,9 +269,25 @@ pub fn normalize<'a>(capture: &Capture<'a>) -> Result<Vec<NormalizedRow<'a>>, Ve
     if check.conclusion == "skipped" {
       continue;
     }
-    let binding = RunBinding { head: check.head, ..capture.binding };
+    let (scope, mapped) = if let Some(ob) = map_independent_name(check.name) {
+      (CheckScope::Independent, Some(ob))
+    } else if let Some(ob) = map_primary_name(check.name) {
+      (CheckScope::Primary, Some(ob))
+    } else {
+      (CheckScope::Unmapped, None)
+    };
+    let prov = resolve_check_provenance(
+      scope,
+      capture.binding.run,
+      capture.binding.attempt,
+      check.run.is_some(),
+      check.run.unwrap_or(0),
+      check.attempt.is_some(),
+      check.attempt.unwrap_or(0),
+    );
+    let binding = RunBinding { head: check.head, run: prov.run, attempt: prov.attempt, ..capture.binding };
     let passed = check.conclusion == "success";
-    if let Some(ob) = map_simple_name(check.name) {
+    if let Some(ob) = mapped {
       rows.push(NormalizedRow { obligation: ob.to_string(), binding, passed });
     } else if !passed {
       rows.push(NormalizedRow { obligation: check.name.to_string(), binding, passed: false });

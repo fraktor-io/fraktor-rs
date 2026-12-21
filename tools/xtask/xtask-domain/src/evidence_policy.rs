@@ -50,7 +50,21 @@ pub enum RequiredKind {
   DocsCheck,
   FastGates,
   ToolsGate,
+  QuintShardsStep,
   ProductOnly,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CheckScope {
+  Independent,
+  Primary,
+  Unmapped,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedProvenance {
+  pub run:     u64,
+  pub attempt: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -140,6 +154,11 @@ pub fn classify_required(name: &str) -> RequiredKind {
     | "tools-locked" | "tools-quint" | "tools-cli-mbt" | "tools-negative" | "tools-lean" | "tools-axioms" => {
       RequiredKind::ToolsGate
     },
+    | "quint-shards"
+    | "quint-shards-accepts-any-split"
+    | "quint-shards-accepts-unreceived-plan"
+    | "quint-shards-leaves-out-when-all"
+    | "quint-shards-publishes-without-every" => RequiredKind::QuintShardsStep,
     | _ => RequiredKind::ProductOnly,
   }
 }
@@ -285,18 +304,48 @@ pub fn retain_independent(
   }
 }
 
-pub fn retain_required(kind: RequiredKind, route: RouteKind, stage: StageKind) -> bool {
+pub fn retain_required(kind: RequiredKind, route: RouteKind, stage: StageKind, check_tools: bool) -> bool {
   match stage {
     | StageKind::Draft => {
       matches!(kind, RequiredKind::BaseIdentity | RequiredKind::DocsCheck | RequiredKind::FastGates)
     },
     | StageKind::Group => match route {
-      | RouteKind::Docs => true,
+      | RouteKind::Docs => !matches!(kind, RequiredKind::QuintShardsStep),
       | RouteKind::Tools | RouteKind::Product | RouteKind::Both => {
         matches!(kind, RequiredKind::BaseIdentity | RequiredKind::FastGates | RequiredKind::ToolsGate)
       },
     },
-    | StageKind::Ready | StageKind::Unknown => true,
+    | StageKind::Ready | StageKind::Unknown => match kind {
+      | RequiredKind::QuintShardsStep => check_tools,
+      | RequiredKind::BaseIdentity
+      | RequiredKind::DocsCheck
+      | RequiredKind::FastGates
+      | RequiredKind::ToolsGate
+      | RequiredKind::ProductOnly => true,
+    },
+  }
+}
+
+pub fn resolve_check_provenance(
+  scope: CheckScope,
+  capture_run: u64,
+  capture_attempt: u32,
+  has_run: bool,
+  check_run: u64,
+  has_attempt: bool,
+  check_attempt: u32,
+) -> ResolvedProvenance {
+  let run = if has_run { check_run } else { 0 };
+  let attempt = if has_attempt { check_attempt } else { 0 };
+  match scope {
+    | CheckScope::Primary => ResolvedProvenance { run, attempt },
+    | CheckScope::Independent | CheckScope::Unmapped => {
+      if !has_run && !has_attempt {
+        ResolvedProvenance { run: capture_run, attempt: capture_attempt }
+      } else {
+        ResolvedProvenance { run, attempt }
+      }
+    },
   }
 }
 

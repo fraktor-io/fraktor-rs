@@ -25,5 +25,10 @@ import EvidenceAudit
 #print axioms xtask_domain.retain_independent_website_and_semantic
 #print axioms xtask_domain.retain_required_draft_iff
 #print axioms xtask_domain.retain_required_group_non_docs_iff
+#print axioms xtask_domain.retain_required_ready_quint_shards_iff
 #print axioms xtask_domain.retain_required_ready_and_docs_group
+#print axioms xtask_domain.resolve_check_provenance_primary
+#print axioms xtask_domain.resolve_check_provenance_primary_unverified_unbound
+#print axioms xtask_domain.resolve_check_provenance_independent_head_only
+#print axioms xtask_domain.resolve_check_provenance_independent_explicit_preserved
 #print axioms xtask_domain.adds_merge_group_pipeline_iff

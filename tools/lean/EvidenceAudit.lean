@@ -233,17 +233,20 @@ theorem retain_independent_website_and_semantic
     evidence_policy.retain_independent .Other stage attempt website semantic = ok true :=
   ⟨rfl, rfl, rfl⟩
 
-/-- Draft PRs retain only `BaseIdentity`, `DocsCheck`, and `FastGates` from required obligations. -/
-theorem retain_required_draft_iff (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind) :
-    evidence_policy.retain_required kind route .Draft = ok true ↔
+/-- Draft PRs retain only `BaseIdentity`, `DocsCheck`, and `FastGates` from required obligations
+(never `QuintShardsStep`, `ToolsGate`, or `ProductOnly`). -/
+theorem retain_required_draft_iff (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind)
+    (check_tools : Bool) :
+    evidence_policy.retain_required kind route .Draft check_tools = ok true ↔
       kind = .BaseIdentity ∨ kind = .DocsCheck ∨ kind = .FastGates := by
   cases kind <;> simp [evidence_policy.retain_required]
 
-/-- Non-docs `merge_group` runs drop PR-only obligations and keep `BaseIdentity`, `FastGates`, and `ToolsGate`. -/
+/-- Non-docs `merge_group` runs drop PR-only and `QuintShardsStep` obligations, keeping only
+`BaseIdentity`, `FastGates`, and `ToolsGate`. -/
 theorem retain_required_group_non_docs_iff
-    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind)
+    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind) (check_tools : Bool)
     (h : route ≠ .Docs) :
-    evidence_policy.retain_required kind route .Group = ok true ↔
+    evidence_policy.retain_required kind route .Group check_tools = ok true ↔
       kind = .BaseIdentity ∨ kind = .FastGates ∨ kind = .ToolsGate := by
   cases route with
   | Docs => exact absurd rfl h
@@ -251,12 +254,93 @@ theorem retain_required_group_non_docs_iff
   | Product => cases kind <;> simp [evidence_policy.retain_required]
   | Both => cases kind <;> simp [evidence_policy.retain_required]
 
-/-- Ready PRs and docs-only `merge_group` runs retain every required obligation. -/
+/-- On a ready PR, `QuintShardsStep` is retained iff `check-tools` is selected. -/
+theorem retain_required_ready_quint_shards_iff
+    (route : evidence_policy.RouteKind) (check_tools : Bool) :
+    evidence_policy.retain_required .QuintShardsStep route .Ready check_tools = ok check_tools :=
+  rfl
+
+/-- Ready PRs retain every required obligation other than `QuintShardsStep` unconditionally and retain
+`QuintShardsStep` iff `check_tools = true`; docs-only `merge_group` runs exclude `QuintShardsStep`. -/
 theorem retain_required_ready_and_docs_group
-    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind) :
-    evidence_policy.retain_required kind route .Ready = ok true ∧
-    evidence_policy.retain_required kind .Docs .Group = ok true :=
-  ⟨rfl, rfl⟩
+    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind) (check_tools : Bool) :
+    (evidence_policy.retain_required kind route .Ready check_tools = ok true ↔
+      kind ≠ .QuintShardsStep ∨ check_tools = true) ∧
+    (evidence_policy.retain_required kind .Docs .Group check_tools = ok true ↔
+      kind ≠ .QuintShardsStep) := by
+  constructor
+  · cases kind <;> cases check_tools <;> simp [evidence_policy.retain_required]
+  · cases kind <;> simp [evidence_policy.retain_required]
+
+/-- Primary (run-scoped) checks never inherit the capture's `run` or `attempt`; omitted fields
+resolve to `0`, which `is_bound` rejects. -/
+theorem resolve_check_provenance_primary
+    (capture_run : Std.U64) (capture_attempt : Std.U32)
+    (has_run : Bool) (check_run : Std.U64)
+    (has_attempt : Bool) (check_attempt : Std.U32) :
+    evidence_policy.resolve_check_provenance
+      .Primary capture_run capture_attempt has_run check_run has_attempt check_attempt =
+    ok { run := if has_run then check_run else 0#u64,
+         attempt := if has_attempt then check_attempt else 0#u32 } := by
+  cases has_run <;> cases has_attempt <;> simp [evidence_policy.resolve_check_provenance]
+
+/-- A primary check missing either `run` or `attempt` cannot satisfy `is_bound`, even when all other
+binding fields match. -/
+theorem resolve_check_provenance_primary_unverified_unbound
+    (capture_run : Std.U64) (capture_attempt : Std.U32)
+    (has_run : Bool) (check_run : Std.U64)
+    (has_attempt : Bool) (check_attempt : Std.U32)
+    (hmissing : has_run = false ∨ has_attempt = false)
+    (eq : Bool) (ev : evidence_policy.EventKind) (st : evidence_policy.StageKind)
+    (dist : Bool) (src : evidence_policy.SourceKind) :
+    ∃ p : evidence_policy.ResolvedProvenance,
+      evidence_policy.resolve_check_provenance
+        .Primary capture_run capture_attempt has_run check_run has_attempt check_attempt = ok p ∧
+      evidence_policy.is_bound ⟨eq, ev, st, p.run, p.attempt, dist, src⟩ = ok false := by
+  cases has_run with
+  | false =>
+    refine ⟨⟨0#u64, if has_attempt then check_attempt else 0#u32⟩, ?_, ?_⟩
+    · cases has_attempt <;> simp [evidence_policy.resolve_check_provenance]
+    · cases eq <;> simp [evidence_policy.is_bound]
+  | true =>
+    cases has_attempt with
+    | true =>
+      rcases hmissing with h | h <;> cases h
+    | false =>
+      refine ⟨⟨check_run, 0#u32⟩, by simp [evidence_policy.resolve_check_provenance], ?_⟩
+      cases eq with
+      | false => simp [evidence_policy.is_bound]
+      | true =>
+        by_cases hzero : check_run = 0#u64
+        · simp [evidence_policy.is_bound, hzero]
+        · simp [evidence_policy.is_bound, hzero]
+
+/-- An independent head-only check (neither `run` nor `attempt` supplied) inherits the capture's
+`(run, attempt)` binding. -/
+theorem resolve_check_provenance_independent_head_only
+    (capture_run : Std.U64) (capture_attempt : Std.U32)
+    (check_run : Std.U64) (check_attempt : Std.U32) :
+    evidence_policy.resolve_check_provenance
+      .Independent capture_run capture_attempt false check_run false check_attempt =
+    ok { run := capture_run, attempt := capture_attempt } := by
+  simp [evidence_policy.resolve_check_provenance]
+
+/-- When either `run` or `attempt` is explicitly supplied on an independent check, both fields are
+preserved verbatim (with any omitted field `0`) instead of overwritten with the capture's binding. -/
+theorem resolve_check_provenance_independent_explicit_preserved
+    (capture_run : Std.U64) (capture_attempt : Std.U32)
+    (has_run : Bool) (check_run : Std.U64)
+    (has_attempt : Bool) (check_attempt : Std.U32)
+    (hexplicit : has_run = true ∨ has_attempt = true) :
+    evidence_policy.resolve_check_provenance
+      .Independent capture_run capture_attempt has_run check_run has_attempt check_attempt =
+    ok { run := if has_run then check_run else 0#u64,
+         attempt := if has_attempt then check_attempt else 0#u32 } := by
+  rcases hexplicit with hr | ha
+  · subst hr
+    cases has_attempt <;> simp [evidence_policy.resolve_check_provenance]
+  · subst ha
+    cases has_run <;> simp [evidence_policy.resolve_check_provenance]
 
 /-- The two-stage merge-group pipeline (`merge-group-preflight`, `syn_checker`, `merge-group-tests`)
 is added iff the run is a non-docs `merge_group`. -/

@@ -4,9 +4,13 @@ mod augment;
 use std::{collections::BTreeMap, fmt, io, process::Command};
 
 use serde::Deserialize;
+use tools_check_domain::{
+  classify_path, combine_path, should_run_check_tools, CheckToolsInput, DiffState, EventKind, PathKind,
+};
 use xtask_domain::{
   evidence::{bound, RunBinding},
   graph::{combined, Inventory, Node},
+  selection::Change,
 };
 
 use crate::{oid, parse, read_diff};
@@ -156,6 +160,40 @@ impl fmt::Display for PlanError {
   }
 }
 
+fn check_tools_needed(
+  event: &str,
+  docs_only: bool,
+  changes: &[Change<'_>],
+  head_blobs: &BTreeMap<String, String>,
+) -> bool {
+  let event_kind = match event {
+    | "pull_request" => EventKind::PullRequest,
+    | "merge_group" => EventKind::MergeGroup,
+    | _ => EventKind::Other,
+  };
+  let mut diff = DiffState::Empty;
+  for change in changes {
+    let raw_kind = classify_path(change.path);
+    let kind = if raw_kind == PathKind::ProductCrateCode {
+      let mut path = change.path;
+      while let Some(rest) = path.strip_prefix("./") {
+        path = rest;
+      }
+      let manifest =
+        path.strip_prefix("crates/").and_then(|s| s.split_once('/')).map(|(c, _)| format!("crates/{c}/Cargo.toml"));
+      if manifest.is_some_and(|m| head_blobs.contains_key(&m)) {
+        PathKind::ProductCrateCode
+      } else {
+        PathKind::Other
+      }
+    } else {
+      raw_kind
+    };
+    diff = combine_path(diff, kind);
+  }
+  should_run_check_tools(CheckToolsInput { event: event_kind, docs_only, diff })
+}
+
 pub(crate) fn plan_for_trees(
   event: &str,
   base: &str,
@@ -183,11 +221,13 @@ pub(crate) fn plan_for_trees(
   augment::augment(new, &b);
   let (mut plan, _complete) =
     combined(&changes, &inventory(old, &a), &inventory(new, &b)).ok_or(PlanError::InvalidSelection)?;
+  let check_tools = check_tools_needed(event, plan.route == "docs", &changes, &b);
   plan.apply_stage(
     binding.stage,
     binding.attempt,
     b.contains_key("website/scripts/build_site.py"),
     b.contains_key("tools/doc-semantic-verify/scripts/run_tests.sh"),
+    check_tools,
   );
   Ok(plan)
 }
