@@ -120,7 +120,7 @@ fn watch_probe(unwatch: bool) {
   let b = sys.actor_of_named(child_props(&trace), "b").unwrap();
   let held_c = c.clone();
   let held_trace = trace.clone();
-  let root = ActorPath::from_string("pekko://WatchBoundary").unwrap();
+  let root = ActorPath::from_string("fraktor://WatchBoundary").unwrap();
   let system_guardian = sys.resolve_actor_ref(&root.with_child("system"));
   let user_guardian = sys.resolve_actor_ref(&root.with_child("user"));
   let observer = sys

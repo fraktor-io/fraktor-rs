@@ -427,7 +427,7 @@ fn concurrent_resolve_actor_ref_never_misses_dispatch_and_failed_spawn_skips_unr
   let mut system = ActorSystem::with_setup("ResolveRaceSpec", Arc::new(ChannelBoundary::new()), setup);
   let processed = Arc::new(AtomicU64::new(0));
   let weak_system = system.downgrade();
-  let target_path = ActorPath::from_string("pekko://ResolveRaceSpec/user/named-target").expect("valid path");
+  let target_path = ActorPath::from_string("fraktor://ResolveRaceSpec/user/named-target").expect("valid path");
   let stop_flag = Arc::new(AtomicBool::new(false));
   let stop_reader = Arc::clone(&stop_flag);
   let sent_count = Arc::new(AtomicU64::new(0));

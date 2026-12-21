@@ -229,7 +229,7 @@ fn dead_letter_formats_real_actors_with_non_zero_uid_and_keeps_log_source_plain(
 fn dead_letter_omits_uid_when_undefined_and_omits_dead_letters_sender() {
   let system = ActorSystem::new("DeadLetterUndefinedUid", Arc::new(ChannelBoundary::new()));
   let dead_letters = system.dead_letters();
-  let missing_path = ActorPath::from_string("pekko://DeadLetterUndefinedUid/user/missing").unwrap();
+  let missing_path = ActorPath::from_string("fraktor://DeadLetterUndefinedUid/user/missing").unwrap();
   let missing = system.resolve_actor_ref(&missing_path);
   let mut listener =
     DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters.clone());

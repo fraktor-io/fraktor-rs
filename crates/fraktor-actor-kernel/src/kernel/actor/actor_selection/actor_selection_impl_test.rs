@@ -149,7 +149,7 @@ fn print_nicely() {
   assert_eq!(
     ActorSelection::from_path(fixture.c21.clone(), "../*/hello").to_string(),
     alloc::format!(
-      "ActorSelection[Anchor(pekko://ActorSelectionSpec/user/c2/c21#{}), Path(/../*/hello)]",
+      "ActorSelection[Anchor(fraktor://ActorSelectionSpec/user/c2/c21#{}), Path(/../*/hello)]",
       fixture.c21.uid()
     )
   );
@@ -161,7 +161,7 @@ fn print_a_root_anchored_selection_without_a_uid() {
 
   assert_eq!(
     fixture.system.actor_selection(&fixture.c2.path()).to_string(),
-    "ActorSelection[Anchor(pekko://ActorSelectionSpec/), Path(/user/c2)]"
+    "ActorSelection[Anchor(fraktor://ActorSelectionSpec/), Path(/user/c2)]"
   );
 }
 
@@ -171,23 +171,23 @@ fn have_a_stringly_serializable_path() {
 
   assert_eq!(
     fixture.system.actor_selection(&fixture.c2.path()).to_serialization_format(),
-    "pekko://ActorSelectionSpec/user/c2"
+    "fraktor://ActorSelectionSpec/user/c2"
   );
   assert_eq!(
     fixture.system.actor_selection(&fixture.c21.path()).to_serialization_format(),
-    "pekko://ActorSelectionSpec/user/c2/c21"
+    "fraktor://ActorSelectionSpec/user/c2/c21"
   );
   assert_eq!(
     ActorSelection::from_path(fixture.c2.clone(), "/").to_serialization_format(),
-    "pekko://ActorSelectionSpec/user/c2"
+    "fraktor://ActorSelectionSpec/user/c2"
   );
   assert_eq!(
     ActorSelection::from_path(fixture.c2.clone(), "../*/hello").to_serialization_format(),
-    "pekko://ActorSelectionSpec/user/c2/../*/hello"
+    "fraktor://ActorSelectionSpec/user/c2/../*/hello"
   );
   assert_eq!(
     ActorSelection::from_path(fixture.c2, "/../*/hello").to_serialization_format(),
-    "pekko://ActorSelectionSpec/user/c2/../*/hello"
+    "fraktor://ActorSelectionSpec/user/c2/../*/hello"
   );
 }
 
@@ -199,8 +199,8 @@ fn a_selection_under_another_root_is_anchored_at_dead_letters_as_in_the_original
 
   assert_eq!(selection.anchor(), &fixture.system.dead_letters());
   assert_eq!(selection, ActorSelection::from_path(fixture.system.dead_letters(), "user/c2"));
-  assert_eq!(selection.to_serialization_format(), "pekko://ActorSelectionSpec/deadLetters/user/c2");
-  assert_eq!(selection.to_string(), "ActorSelection[Anchor(pekko://ActorSelectionSpec/deadLetters), Path(/user/c2)]");
+  assert_eq!(selection.to_serialization_format(), "fraktor://ActorSelectionSpec/deadLetters/user/c2");
+  assert_eq!(selection.to_string(), "ActorSelection[Anchor(fraktor://ActorSelectionSpec/deadLetters), Path(/user/c2)]");
 }
 
 #[test]
@@ -226,12 +226,12 @@ fn actor_selection_from_string_anchors_unparseable_and_foreign_addresses_at_dead
     assert_eq!(selection, expected_empty, "selection mismatch for {input}");
     assert_eq!(
       selection.to_string(),
-      "ActorSelection[Anchor(pekko://ActorSelectionSpec/deadLetters), Path(/)]",
+      "ActorSelection[Anchor(fraktor://ActorSelectionSpec/deadLetters), Path(/)]",
       "Display mismatch for {input}"
     );
   }
 
-  let local = fixture.system.actor_selection_from_string("pekko://ActorSelectionSpec/user/c2");
+  let local = fixture.system.actor_selection_from_string("fraktor://ActorSelectionSpec/user/c2");
   assert_eq!(local, fixture.system.actor_selection(&fixture.c2.path()));
   assert_eq!(local.anchor().path().to_string_without_address(), "/");
 }
@@ -507,7 +507,7 @@ fn from_path_and_from_elements_normalize_slashes_and_empty_segments() {
   let empty_c = ActorSelection::from_elements(fixture.c2, ["", ""]);
   assert_eq!(empty_a, empty_b);
   assert_eq!(empty_a, empty_c);
-  assert_eq!(empty_a.to_serialization_format(), "pekko://ActorSelectionSpec/user/c2");
+  assert_eq!(empty_a.to_serialization_format(), "fraktor://ActorSelectionSpec/user/c2");
 }
 
 #[test]
@@ -521,13 +521,13 @@ fn from_path_does_not_keep_system_tables_alive_after_drop() {
 
   assert!(weak_tables.upgrade().is_none(), "holding ActorRef and ActorSelection must not leak SharedTables");
   assert!(c2.system_tables().is_none());
-  assert_eq!(selection.to_serialization_format(), "pekko://ActorSelectionSpec/user/c2/../*/hello");
+  assert_eq!(selection.to_serialization_format(), "fraktor://ActorSelectionSpec/user/c2/../*/hello");
 
   let rebuilt = ActorSelection::from_path(c2.clone(), "/../*/hello");
   assert_eq!(selection, rebuilt);
   assert_eq!(
     rebuilt.to_string(),
-    format!("ActorSelection[Anchor(pekko://ActorSelectionSpec/user/c2#{}), Path(/../*/hello)]", c2.uid())
+    format!("ActorSelection[Anchor(fraktor://ActorSelectionSpec/user/c2#{}), Path(/../*/hello)]", c2.uid())
   );
   rebuilt.tell("after-drop", c2);
 }
@@ -552,7 +552,7 @@ fn from_path_works_from_guardian_and_upgraded_weak_ref() {
 #[test]
 fn from_path_with_empty_path_delivers_directly_to_isolated_anchor() {
   let boundary = Arc::new(ChannelBoundary::new());
-  let path = ActorPath::from_string("pekko://Isolated/user/a").expect("valid path");
+  let path = ActorPath::from_string("fraktor://Isolated/user/a").expect("valid path");
   let anchor = ActorRef::new(1, 0, Arc::new(path), Arc::clone(&boundary) as Arc<dyn ShardBoundary>);
 
   ActorSelection::from_path(anchor.clone(), "").tell("direct", anchor.clone());

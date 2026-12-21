@@ -29,7 +29,12 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, UnhandledMessage},
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup},
+    supervision::ActorError,
+    UnhandledMessage,
+  },
   dispatch::DEFAULT_DISPATCHER_ID,
   event::EventClass,
   message::Message,
@@ -43,7 +48,9 @@ use fraktor_actor_typed::{
   },
   props::{DispatcherSelector, Props},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit, behavior_test_kit::ActorSystemStub, logging_test_kit::LoggingTestKit,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TimerMsg {
@@ -169,10 +176,32 @@ fn system_exposes_name_address_and_guardian_path_in_real_system() {
   actor.tell(probe.actor_ref().clone());
   let (name, address, guardian_path, terminated) = probe.receive_message();
   assert_eq!(name, "ActorContextSystemRealSystem");
-  assert_eq!(address, Address::new("pekko", "ActorContextSystemRealSystem"));
+  assert_eq!(address, Address::new("fraktor", "ActorContextSystemRealSystem"));
   assert_eq!(guardian_path, "/user");
   assert!(!terminated);
   kit.shutdown_test_kit();
+}
+
+#[test]
+fn typed_system_and_stub_honor_pekko_protocol_override() {
+  let setup = ActorSystemSetup::empty().with_setup(BootstrapSetup::new().with_protocol(ActorProtocol::Pekko));
+  let mut kit = ActorTestKit::with_setup("ActorContextSystemPekkoOverride", setup);
+  let probe = kit.create_test_probe::<Address>();
+
+  let actor = kit.spawn(Behaviors::receive(|ctx, reply_to: ActorRef<Address>| {
+    reply_to.tell(ctx.system().address().clone());
+    Behaviors::same()
+  }));
+
+  actor.tell(probe.actor_ref().clone());
+  let address = probe.receive_message();
+  assert_eq!(address, Address::new("pekko", "ActorContextSystemPekkoOverride"));
+  assert_eq!(kit.system().path().to_string(), "pekko://ActorContextSystemPekkoOverride/user");
+  kit.shutdown_test_kit();
+
+  let stub = ActorSystemStub::with_protocol("StubPekko", ActorProtocol::Pekko);
+  assert_eq!(stub.address(), &Address::new("pekko", "StubPekko"));
+  assert_eq!(stub.path().to_string(), "pekko://StubPekko/user");
 }
 
 #[test]

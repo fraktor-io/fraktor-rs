@@ -40,7 +40,7 @@ use crate::kernel::{
     extension::{ExtensionCreationTimeout, ExtensionError, ExtensionPreparation, LibraryExtension},
     logging::LoggersSetup,
     scheduler::{LightArrayRevolverScheduler, SystemScheduler},
-    setup::ActorSystemSetup,
+    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup},
     supervision::{DescribingCatcher, ErrorCause, FailureDescriptions},
     ConfigurationException, DebugSettings, Dropped, LoggingSettings, Props, UnhandledMessage,
   },
@@ -55,8 +55,8 @@ use fraktor_actor_kernel_domain::actor::Address;
 #[path = "startup_test.rs"]
 mod tests;
 
-/// The protocol of the address a local ported actor system answers on.
-const LOCAL_PROTOCOL: &str = "pekko";
+/// The default protocol of the address a local actor system answers on.
+const DEFAULT_LOCAL_PROTOCOL: ActorProtocol = ActorProtocol::Fraktor;
 
 impl ActorSystem {
   /// Creates a running actor system with the given name, whose actors share
@@ -195,9 +195,10 @@ impl ActorSystem {
     }
     let creation_timeout = setup.get::<ExtensionCreationTimeout>().copied().unwrap_or_default();
     let extensions = ExtensionAccess::owned(creation_timeout);
+    let protocol = setup.get::<BootstrapSetup>().and_then(BootstrapSetup::protocol).unwrap_or(DEFAULT_LOCAL_PROTOCOL);
     let executor = Arc::new_cyclic(|self_handle| {
       Executor::new_for_system(
-        Self::root_path(name),
+        Self::root_path(protocol, name),
         boundary,
         scheduler,
         failure_catcher,
@@ -403,8 +404,8 @@ impl ActorSystem {
     system.with_library_extensions()
   }
 
-  fn root_path(name: &str) -> ActorPath {
-    let root = RootActorPath::new(Address::new(LOCAL_PROTOCOL, name));
+  fn root_path(protocol: ActorProtocol, name: &str) -> ActorPath {
+    let root = RootActorPath::new(Address::new(protocol.as_str(), name));
     ActorPath::from_root(root)
   }
 }

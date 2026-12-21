@@ -28,8 +28,9 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
 /// The path of the logger's reference, which belongs to no system
-/// (`Logging.scala`: `RootActorPath(Address("pekko", "all-systems"), "/StandardOutLogger")`).
-const PATH: &str = "pekko://all-systems/StandardOutLogger";
+/// (`Logging.scala`: `RootActorPath(Address("pekko", "all-systems"), "/StandardOutLogger")`,
+/// adapted to the default `fraktor://` scheme).
+const PATH: &str = "fraktor://all-systems/StandardOutLogger";
 
 /// The one reference of the logger, shared by every event stream.
 static REFERENCE: spin::Once<ActorRef> = spin::Once::new();

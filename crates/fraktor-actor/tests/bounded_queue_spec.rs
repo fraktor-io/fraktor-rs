@@ -59,7 +59,7 @@ impl EnvelopeProbe {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let mut system = ActorSystem::new(SYSTEM_NAME, boundary.clone());
-    let path = ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}/user/missing")).expect("a local path");
+    let path = ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}/user/missing")).expect("a local path");
     let recipient = system.resolve_actor_ref(&path);
     let (observed, messages) = mpsc::channel();
     let subscriber = system.function_ref("envelope-probe", move |_: Option<&ActorRef>, message: Message| {

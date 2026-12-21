@@ -105,7 +105,7 @@ impl<T: 'static> ActorRef<T> {
   ///
   /// Mirrors Pekko's `IgnoreActorRef` (`ActorRef.scala:501-526`) and
   /// `ActorSystem.ignoreRef` (`ActorSystemAdapter.scala:93-94`): its path is
-  /// `pekko://local/ignore`, its `uid` is `0`, `tell` silently discards
+  /// `fraktor://local/ignore`, its `uid` is `0`, `tell` silently discards
   /// messages without forwarding to dead letters, `watch` and `unwatch` are
   /// no-ops, and adapting through `to_classic` / `to_typed` preserves the
   /// singleton kernel ignore reference.

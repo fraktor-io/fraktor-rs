@@ -263,7 +263,7 @@ fn does_not_allow_null_messages() {
 #[test]
 fn returns_default_address() {
   let sys = new_system("address", Behaviors::empty::<String>());
-  assert_eq!(sys.path().root().address(), &Address::new("pekko", "adapter-address"));
+  assert_eq!(sys.path().root().address(), &Address::new("fraktor", "adapter-address"));
   let _termination = sys.terminate();
   sys.classic().downgrade().run_until_idle();
 }

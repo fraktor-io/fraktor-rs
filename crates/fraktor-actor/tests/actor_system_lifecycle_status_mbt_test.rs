@@ -231,7 +231,7 @@ impl ReplayHarness {
     let boundary = Arc::new(NamedUserBoundary { transport: ChannelBoundary::new() });
     let setup = ActorSystemSetup::empty().with_setup(JavaPropertyHome { home: user_home.clone() });
     let mut system = ActorSystem::with_setup("lifecycle-status-mbt", boundary, setup);
-    let root_path = ActorPath::from_string("pekko://lifecycle-status-mbt").expect("valid root path");
+    let root_path = ActorPath::from_string("fraktor://lifecycle-status-mbt").expect("valid root path");
     let captured_system = Arc::new(Mutex::new(None));
     let reply_to = Arc::new(Mutex::new(None));
     let actor_stopped = Arc::new(AtomicBool::new(false));

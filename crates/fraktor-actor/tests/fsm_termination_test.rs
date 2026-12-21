@@ -139,7 +139,7 @@ impl World {
     let log = self.log.clone();
     let props = Props::new(move || factory(log.clone()));
     let path =
-      ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+      ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("the root path parses").with_child("user");
     let parent = self.system.resolve_actor_ref(&path);
     let actor = self.system.downgrade().try_spawn_child(&parent, props, None, strategy).expect("the child spawns");
     self.system.run_until_idle();

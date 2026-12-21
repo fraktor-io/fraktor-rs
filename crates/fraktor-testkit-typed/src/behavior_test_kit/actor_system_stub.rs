@@ -18,7 +18,10 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use fraktor_actor_kernel::kernel::actor::actor_path::{ActorPath, RootActorPath};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_path::{ActorPath, RootActorPath},
+  setup::ActorProtocol,
+};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef, actor_system::ActorSystemView, eventstream::EventStreamCommand,
@@ -34,9 +37,10 @@ pub(crate) const DEFAULT_STUB_SYSTEM_NAME: &str = "StubbedActorContext";
 /// Stubbed actor system with no classic runtime behind it.
 ///
 /// Mirrors `org.apache.pekko.actor.testkit.typed.internal.ActorSystemStub`.
-/// Its root address is always `pekko://<name>` (local scope, no host or port),
-/// its guardian path is `<root>/user`, and termination is tracked idempotently
-/// without invalidating its address or identity.
+/// Its root address defaults to `fraktor://<name>` (local scope, no host or
+/// port; overridable via [`with_protocol`](Self::with_protocol)), its guardian
+/// path is `<root>/user`, and termination is tracked idempotently without
+/// invalidating its address or identity.
 pub struct ActorSystemStub {
   name: String,
   root_path: RootActorPath,
@@ -47,9 +51,15 @@ pub struct ActorSystemStub {
 
 impl ActorSystemStub {
   /// Creates a stubbed actor system named `name` with root address
-  /// `Address::new("pekko", name)`.
+  /// `Address::new("fraktor", name)`.
   pub fn new(name: &str) -> Self {
-    let root_path = RootActorPath::new(Address::new("pekko", name));
+    Self::with_protocol(name, ActorProtocol::Fraktor)
+  }
+
+  /// Creates a stubbed actor system named `name` with root address
+  /// `Address::new(protocol.as_str(), name)`.
+  pub fn with_protocol(name: &str, protocol: ActorProtocol) -> Self {
+    let root_path = RootActorPath::new(Address::new(protocol.as_str(), name));
     let path = root_path.with_child("user");
     let receptionist_inbox = TestInbox::at(root_path.with_child("receptionist"), next_uid());
     Self { name: name.to_owned(), root_path, path, terminated: AtomicBool::new(false), receptionist_inbox }
@@ -67,7 +77,7 @@ impl ActorSystemStub {
     &self.root_path
   }
 
-  /// Returns the root address of this stubbed actor system (`pekko://<name>`).
+  /// Returns the root address of this stubbed actor system (`fraktor://<name>` by default).
   ///
   /// Mirrors `ActorSystemStub.address`.
   pub fn address(&self) -> &Address {

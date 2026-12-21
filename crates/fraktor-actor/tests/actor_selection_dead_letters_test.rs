@@ -57,8 +57,8 @@ fn actor_system_selection_from_unparseable_or_foreign_string_is_anchored_at_dead
   let mut spec = FraktorSpec::new(SYSTEM_NAME);
   let dead_letters = spec.system().dead_letters();
   let empty_dead_selection = ActorSelection::from_path(dead_letters.clone(), "");
-  let dead_anchor_str = format!("ActorSelection[Anchor(pekko://{SYSTEM_NAME}/deadLetters), Path(/)]");
-  let dead_serialized = format!("pekko://{SYSTEM_NAME}/deadLetters");
+  let dead_anchor_str = format!("ActorSelection[Anchor(fraktor://{SYSTEM_NAME}/deadLetters), Path(/)]");
+  let dead_serialized = format!("fraktor://{SYSTEM_NAME}/deadLetters");
 
   let cases = [
     "pekko://sys~tem@host:2552",
@@ -87,9 +87,9 @@ fn actor_system_selection_from_unparseable_or_foreign_string_is_anchored_at_dead
   assert_eq!(foreign_with_path, dead_with_path);
   assert_eq!(
     foreign_with_path.to_string(),
-    format!("ActorSelection[Anchor(pekko://{SYSTEM_NAME}/deadLetters), Path(/user/c2)]")
+    format!("ActorSelection[Anchor(fraktor://{SYSTEM_NAME}/deadLetters), Path(/user/c2)]")
   );
-  assert_eq!(foreign_with_path.to_serialization_format(), format!("pekko://{SYSTEM_NAME}/deadLetters/user/c2"));
+  assert_eq!(foreign_with_path.to_serialization_format(), format!("fraktor://{SYSTEM_NAME}/deadLetters/user/c2"));
 
   let test_actor = spec.test_actor();
   assert!(spec.system().event_stream().subscribe(Some(test_actor.clone()), EventClass::of::<DeadLetter>()));
@@ -122,7 +122,7 @@ fn actor_context_selection_from_unparseable_or_foreign_string_is_anchored_at_dea
     assert_eq!(selection, empty_dead_selection, "context selection equality failed for {input}");
     assert_eq!(
       selection.to_string(),
-      format!("ActorSelection[Anchor(pekko://{SYSTEM_NAME}/deadLetters), Path(/)]"),
+      format!("ActorSelection[Anchor(fraktor://{SYSTEM_NAME}/deadLetters), Path(/)]"),
       "context Display failed for {input}"
     );
   }

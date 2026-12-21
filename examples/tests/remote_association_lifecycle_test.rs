@@ -224,8 +224,8 @@ fn death_watch_quarantines_unreachable_peer_and_notifies_local_watcher() {
   }) as Factory);
   let mut dw = RemoteDeathWatch::new(registry);
 
-  let alpha = AddressFromUriString::apply("pekko://alpha@127.0.0.1:2551");
-  let beta = AddressFromUriString::apply("pekko://beta@127.0.0.1:2552");
+  let alpha = AddressFromUriString::apply("fraktor://alpha@127.0.0.1:2551");
+  let beta = AddressFromUriString::apply("fraktor://beta@127.0.0.1:2552");
   let watcher = RemoteActorRefId::new(alpha, "/user/observer", 1);
   let watchee = RemoteActorRefId::new(beta.clone(), "/user/worker", 11);
 
@@ -285,8 +285,8 @@ fn tcp_peer_reincarnation_and_transport_driven_shutdown_enforce_quarantine() {
   let (rec_a, rec_b) = (RecordingFlightRecorder::new(), RecordingFlightRecorder::new());
   let listener_a = StdRemoteBundle::bind(&cfg, &rec_a).expect("bind alpha");
   let listener_b = StdRemoteBundle::bind(&cfg, &rec_b).expect("bind beta");
-  let uri_a = format!("pekko://alpha@{}:{}", listener_a.canonical_host(), listener_a.canonical_port());
-  let uri_b = format!("pekko://beta@{}:{}", listener_b.canonical_host(), listener_b.canonical_port());
+  let uri_a = format!("fraktor://alpha@{}:{}", listener_a.canonical_host(), listener_a.canonical_port());
+  let uri_b = format!("fraktor://beta@{}:{}", listener_b.canonical_host(), listener_b.canonical_port());
 
   let (out_a, in_a, out_b, in_b) = connect_pair(&listener_a, &listener_b, &cfg);
   let mut alpha = TcpPeer::new(&uri_a, 101, &uri_b, AssociationState::new(), (out_a, in_a), timeout);

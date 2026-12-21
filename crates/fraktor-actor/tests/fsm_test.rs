@@ -225,8 +225,9 @@ impl World {
   }
 
   fn guardian(&self) -> ActorRef {
-    let path =
-      ActorPath::from_string(&format!("pekko://{CLOCK_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+    let path = ActorPath::from_string(&format!("fraktor://{CLOCK_SYSTEM_NAME}"))
+      .expect("the root path parses")
+      .with_child("user");
     self.system.resolve_actor_ref(&path)
   }
 

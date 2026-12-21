@@ -525,9 +525,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let bound_alpha = LifecycleNode::bind("alpha", &config)?;
   let bound_beta = LifecycleNode::bind("beta", &config)?;
   let alpha_uri =
-    format!("pekko://alpha@{}:{}", bound_alpha.listener.canonical_host(), bound_alpha.listener.canonical_port());
+    format!("fraktor://alpha@{}:{}", bound_alpha.listener.canonical_host(), bound_alpha.listener.canonical_port());
   let beta_uri =
-    format!("pekko://beta@{}:{}", bound_beta.listener.canonical_host(), bound_beta.listener.canonical_port());
+    format!("fraktor://beta@{}:{}", bound_beta.listener.canonical_host(), bound_beta.listener.canonical_port());
 
   let (out_a, in_a, out_b, in_b) = connect_pair(&bound_alpha.listener, &bound_beta.listener, &config)?;
   let alpha_id = PeerIdentity { local_uri: &alpha_uri, local_uid: ALPHA_UID, remote_uri: &beta_uri };

@@ -267,7 +267,7 @@ impl World {
         })
     }));
     let mut system = ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup);
-    let user = ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("root path").with_child("user");
+    let user = ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("root path").with_child("user");
     let log = Arc::new(EventLog { user: user.to_string(), events: Mutex::new(Vec::new()) });
     system.set_event_sink(Arc::clone(&log) as Arc<dyn EventSink>);
     let c = Arc::new(Mutex::new(None));

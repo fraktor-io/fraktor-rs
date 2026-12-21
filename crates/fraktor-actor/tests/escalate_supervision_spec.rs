@@ -270,7 +270,7 @@ fn spawn_child_under(system: &mut ActorSystem, parent: &ActorRef, name: &'static
 }
 
 fn user_path() -> String {
-  ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("root path").with_child("user").to_string()
+  ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("root path").with_child("user").to_string()
 }
 
 // R1 (Restart): a normal parent returning `Directive::Escalate` suspends itself

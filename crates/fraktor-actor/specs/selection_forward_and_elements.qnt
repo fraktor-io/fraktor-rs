@@ -41,7 +41,7 @@ module selection_forward_and_elements {
   action forwardEmpty = all {
     delivered' = "w1",
     senders' = "origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w1",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w1",
     fromPathMatches' = true,
     lastAction' = "forwardEmpty",
   }
@@ -49,7 +49,7 @@ module selection_forward_and_elements {
   action forwardChildName = all {
     delivered' = "w1",
     senders' = "origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w1",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w1",
     fromPathMatches' = true,
     lastAction' = "forwardChildName",
   }
@@ -57,7 +57,7 @@ module selection_forward_and_elements {
   action forwardWildcard = all {
     delivered' = "w1,w2",
     senders' = "origin,origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w*",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w*",
     fromPathMatches' = true,
     lastAction' = "forwardWildcard",
   }
@@ -65,7 +65,7 @@ module selection_forward_and_elements {
   action forwardParentChild = all {
     delivered' = "other",
     senders' = "origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w1/../other",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w1/../other",
     fromPathMatches' = true,
     lastAction' = "forwardParentChild",
   }
@@ -73,7 +73,7 @@ module selection_forward_and_elements {
   action forwardParentWildcard = all {
     delivered' = "w1,w2",
     senders' = "origin,origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w1/../w*",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w1/../w*",
     fromPathMatches' = true,
     lastAction' = "forwardParentWildcard",
   }
@@ -81,7 +81,7 @@ module selection_forward_and_elements {
   action forwardFromRoot = all {
     delivered' = "w1,w2",
     senders' = "origin,origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w?",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w?",
     fromPathMatches' = true,
     lastAction' = "forwardFromRoot",
   }
@@ -89,7 +89,7 @@ module selection_forward_and_elements {
   action forwardMissing = all {
     delivered' = "deadLetters",
     senders' = "origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/missing",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/missing",
     fromPathMatches' = true,
     lastAction' = "forwardMissing",
   }
@@ -99,7 +99,7 @@ module selection_forward_and_elements {
   action bugForwardReplacesSenderWithRelay = all {
     delivered' = "w1,w2",
     senders' = "relay,relay",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w*",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w*",
     fromPathMatches' = true,
     lastAction' = "bugForwardReplacesSenderWithRelay",
   }
@@ -107,7 +107,7 @@ module selection_forward_and_elements {
   action bugFromElementsDivergesFromPath = all {
     delivered' = "w1",
     senders' = "origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w1/../w*",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w1/../w*",
     fromPathMatches' = false,
     lastAction' = "bugFromElementsDivergesFromPath",
   }
@@ -115,7 +115,7 @@ module selection_forward_and_elements {
   action bugSerializationDropsElements = all {
     delivered' = "w1,w2",
     senders' = "origin,origin",
-    serialized' = "pekko://SelectionForwardSpec/user/parent/w1",
+    serialized' = "fraktor://SelectionForwardSpec/user/parent/w1",
     fromPathMatches' = true,
     lastAction' = "bugSerializationDropsElements",
   }
@@ -135,49 +135,49 @@ module selection_forward_and_elements {
     (lastAction == "forwardEmpty") implies (
       delivered == "w1"
       and senders == "origin"
-      and serialized == "pekko://SelectionForwardSpec/user/parent/w1"
+      and serialized == "fraktor://SelectionForwardSpec/user/parent/w1"
       and fromPathMatches
     ),
     (lastAction == "forwardChildName") implies (
       delivered == "w1"
       and senders == "origin"
-      and serialized == "pekko://SelectionForwardSpec/user/parent/w1"
+      and serialized == "fraktor://SelectionForwardSpec/user/parent/w1"
       and fromPathMatches
     ),
     (lastAction == "forwardWildcard") implies (
       delivered == "w1,w2"
       and senders == "origin,origin"
-      and serialized == "pekko://SelectionForwardSpec/user/parent/w*"
+      and serialized == "fraktor://SelectionForwardSpec/user/parent/w*"
       and fromPathMatches
     ),
     (lastAction == "forwardParentChild") implies (
       delivered == "other"
       and senders == "origin"
-      and serialized == "pekko://SelectionForwardSpec/user/parent/w1/../other"
+      and serialized == "fraktor://SelectionForwardSpec/user/parent/w1/../other"
       and fromPathMatches
     ),
     (lastAction == "forwardParentWildcard") implies (
       delivered == "w1,w2"
       and senders == "origin,origin"
-      and serialized == "pekko://SelectionForwardSpec/user/parent/w1/../w*"
+      and serialized == "fraktor://SelectionForwardSpec/user/parent/w1/../w*"
       and fromPathMatches
     ),
     (lastAction == "forwardFromRoot") implies (
       delivered == "w1,w2"
       and senders == "origin,origin"
-      and serialized == "pekko://SelectionForwardSpec/user/parent/w?"
+      and serialized == "fraktor://SelectionForwardSpec/user/parent/w?"
       and fromPathMatches
     ),
     (lastAction == "forwardMissing") implies (
       delivered == "deadLetters"
       and senders == "origin"
-      and serialized == "pekko://SelectionForwardSpec/user/parent/missing"
+      and serialized == "fraktor://SelectionForwardSpec/user/parent/missing"
       and fromPathMatches
     ),
     (lastAction == "bugForwardReplacesSenderWithRelay") implies (senders == "origin,origin"),
     (lastAction == "bugFromElementsDivergesFromPath") implies (delivered == "w1,w2" and fromPathMatches),
     (lastAction == "bugSerializationDropsElements") implies (
-      serialized == "pekko://SelectionForwardSpec/user/parent/w1/../w*"
+      serialized == "fraktor://SelectionForwardSpec/user/parent/w1/../w*"
     ),
   }
 

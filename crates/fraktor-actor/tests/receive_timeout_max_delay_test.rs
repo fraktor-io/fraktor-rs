@@ -103,7 +103,7 @@ impl World {
   }
 
   fn spawn_without_running(&mut self, props: Props) -> ActorRef {
-    let path = ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("root path").with_child("user");
+    let path = ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("root path").with_child("user");
     let parent = self.system.resolve_actor_ref(&path);
     self
       .system

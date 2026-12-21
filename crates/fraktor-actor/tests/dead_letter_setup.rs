@@ -66,7 +66,7 @@ fn off_in_setup_disables_the_default_listener() {
 fn off_in_setup_leaves_the_listener_paths_unregistered() {
   let setup = ActorSystemSetup::empty().and(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
   let system = ActorSystem::with_setup("NoListener", Arc::new(ChannelBoundary::new()), setup);
-  for uri in ["pekko://NoListener/system/deadLetterListener", "pekko://NoListener/system/DeadLetterListener"] {
+  for uri in ["fraktor://NoListener/system/deadLetterListener", "fraktor://NoListener/system/DeadLetterListener"] {
     let path = ActorPath::from_string(uri).unwrap();
     assert_ne!(system.resolve_actor_ref(&path), system.resolve_actor_ref(&path), "{uri} must be unregistered");
   }

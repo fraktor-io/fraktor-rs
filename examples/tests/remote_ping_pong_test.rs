@@ -113,12 +113,12 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
   let magic = artery.advanced().tcp_magic();
   let magic_bytes = magic.bytes();
   let addr_a = AddressFromUriString::apply(&format!(
-    "pekko://node-a@{}:{}",
+    "fraktor://node-a@{}:{}",
     listener_a.canonical_host(),
     listener_a.canonical_port()
   ));
   let addr_b = AddressFromUriString::apply(&format!(
-    "pekko://node-b@{}:{}",
+    "fraktor://node-b@{}:{}",
     listener_b.canonical_host(),
     listener_b.canonical_port()
   ));

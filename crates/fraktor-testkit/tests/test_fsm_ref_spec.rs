@@ -133,7 +133,7 @@ fn self_seen_by_actor(spec: &mut FraktorSpec, fsm: &TestFsmRef<i32, ()>, seen: &
 // Original: `system.asInstanceOf[ActorSystemImpl].guardian`.
 fn guardian(spec: &FraktorSpec) -> ActorRef {
   let path =
-    ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+    ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
   spec.system().resolve_actor_ref(&path)
 }
 

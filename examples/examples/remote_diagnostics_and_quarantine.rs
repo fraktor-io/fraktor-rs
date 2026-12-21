@@ -82,8 +82,8 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let recorder = RecordingFlightRecorder::new();
   let mut event_log = RollingEventLog::new(8);
 
-  let local_addr = AddressFromUriString::apply("pekko://cluster@127.0.0.1:2551");
-  let peer_addr = AddressFromUriString::apply("pekko://cluster@127.0.0.1:2552");
+  let local_addr = AddressFromUriString::apply("fraktor://cluster@127.0.0.1:2551");
+  let peer_addr = AddressFromUriString::apply("fraktor://cluster@127.0.0.1:2552");
   let peer_label = AddressDisplay::new(&peer_addr).to_string();
 
   recorder.transport_lifecycle("started", "127.0.0.1:2551");

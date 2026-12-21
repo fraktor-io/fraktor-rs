@@ -13,6 +13,9 @@
 //!   tearing down the stream
 //! - Round-tripping framed Artery envelopes over an ephemeral loopback TCP socket (`127.0.0.1:0`)
 //!   via `StdRemoteBundle`
+//! - Using the default `fraktor://` URI scheme (override to `pekko://` for Apache Pekko v2.0.0
+//!   interoperability via `BootstrapSetup::new().with_protocol(ActorProtocol::Pekko)` and
+//!   `ArterySettings::default().with_protocol(ActorProtocol::Pekko)`)
 //!
 //! Run:
 //! `cargo run -p fraktor-examples --example remote_serializer_and_envelope`
@@ -333,8 +336,9 @@ fn loopback_envelope_round_trip(
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let clock = FakeClock::new(0);
-  let mut alpha = EnvelopeNode::new("pekko://shop@127.0.0.1:2561", 4101, "pekko://shop@127.0.0.1:2562", clock.clone());
-  let mut beta = EnvelopeNode::new("pekko://shop@127.0.0.1:2562", 4202, "pekko://shop@127.0.0.1:2561", clock);
+  let mut alpha =
+    EnvelopeNode::new("fraktor://shop@127.0.0.1:2561", 4101, "fraktor://shop@127.0.0.1:2562", clock.clone());
+  let mut beta = EnvelopeNode::new("fraktor://shop@127.0.0.1:2562", 4202, "fraktor://shop@127.0.0.1:2561", clock);
 
   alpha.association.pull();
   pump(&mut alpha, &mut beta)?;

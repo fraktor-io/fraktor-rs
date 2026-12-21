@@ -25,7 +25,7 @@ module tracing_logger_marker {
   pure val THREAD = "thread"
   pure val TIMESTAMP = "timestamp"
   pure val SYSTEM = "TracingLoggerMarkerReplay"
-  pure val ADDRESS = "pekko://TracingLoggerMarkerReplay"
+  pure val ADDRESS = "fraktor://TracingLoggerMarkerReplay"
   // The system's uid is drawn at random when the system starts
   // (`ActorSystem.scala:807-810`); the replay writes it as this text.
   pure val UID = "uid"

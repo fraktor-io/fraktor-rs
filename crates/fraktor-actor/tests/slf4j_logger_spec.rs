@@ -207,8 +207,8 @@ fn slf4j_logger_must_log_error_with_stack_trace() {
   producer.tell(Fail("Simulated error"), spec.system().dead_letters());
 
   let event = await_event(&mut spec, capture, of_system(SYSTEM, "Simulated error"));
-  assert_eq!(event.field("pekkoSource"), Some("pekko://Slf4jLoggerSpecError/user/logProducer"));
-  assert_eq!(event.field("pekkoAddress"), Some("pekko://Slf4jLoggerSpecError"));
+  assert_eq!(event.field("pekkoSource"), Some("fraktor://Slf4jLoggerSpecError/user/logProducer"));
+  assert_eq!(event.field("pekkoAddress"), Some("fraktor://Slf4jLoggerSpecError"));
   assert_eq!(event.field("pekkoUid"), Some(spec.system().uid().to_string().as_str()));
   assert_source_thread(&event, SYSTEM);
   assert_pekko_timestamp(&event);
@@ -231,8 +231,8 @@ fn slf4j_logger_must_log_info_with_parameters() {
     event.names(),
     ["message", "pekkoAddress", "pekkoSource", "pekkoTimestamp", "pekkoUid", "sourceActorSystem", "sourceThread"]
   );
-  assert_eq!(event.field("pekkoSource"), Some("pekko://Slf4jLoggerSpecParameters/user/logProducer"));
-  assert_eq!(event.field("pekkoAddress"), Some("pekko://Slf4jLoggerSpecParameters"));
+  assert_eq!(event.field("pekkoSource"), Some("fraktor://Slf4jLoggerSpecParameters/user/logProducer"));
+  assert_eq!(event.field("pekkoAddress"), Some("fraktor://Slf4jLoggerSpecParameters"));
   assert_source_thread(&event, SYSTEM);
   assert_pekko_timestamp(&event);
   assert_eq!(event.level, Level::INFO);
@@ -297,7 +297,7 @@ fn slf4j_logger_must_put_custom_mdc_values_when_specified() {
   producer.tell(StringWithMdc("Message with custom MDC values", mdc), spec.system().dead_letters());
 
   let event = await_event(&mut spec, capture, of_system(SYSTEM, "Message with custom MDC values"));
-  assert_eq!(event.field("pekkoSource"), Some("pekko://Slf4jLoggerSpecMdc/user/logProducer"));
+  assert_eq!(event.field("pekkoSource"), Some("fraktor://Slf4jLoggerSpecMdc/user/logProducer"));
   assert_source_thread(&event, SYSTEM);
   assert_pekko_timestamp(&event);
   assert_eq!(event.level, Level::INFO);
@@ -345,7 +345,7 @@ fn slf4j_logger_must_support_null_values_in_custom_mdc() {
   producer.tell(StringWithMdc("Message with null custom MDC values", mdc), spec.system().dead_letters());
 
   let event = await_event(&mut spec, capture, of_system(SYSTEM, "Message with null custom MDC values"));
-  assert_eq!(event.field("pekkoSource"), Some("pekko://Slf4jLoggerSpecNullMdc/user/logProducer"));
+  assert_eq!(event.field("pekkoSource"), Some("fraktor://Slf4jLoggerSpecNullMdc/user/logProducer"));
   assert_source_thread(&event, SYSTEM);
   assert_pekko_timestamp(&event);
   assert_eq!(event.level, Level::INFO);

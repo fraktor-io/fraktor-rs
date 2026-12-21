@@ -125,7 +125,7 @@ fn keeps_a_failed_creation<P: ClassicActorSystemProvider>(provider: &mut P) {
 fn starts_system_actors<P: ClassicActorSystemProvider>(provider: &mut P) {
   let system = provider.classic_system_mut();
   let actor = system.system_actor_of(Props::empty(), "materializer").expect("a live system takes a system actor");
-  assert_eq!(actor.path().to_string(), format!("pekko://{}/system/materializer", system.name()));
+  assert_eq!(actor.path().to_string(), format!("fraktor://{}/system/materializer", system.name()));
   assert!(system.system_actor_of(Props::empty(), "materializer").is_err(), "a taken name is refused");
 }
 

@@ -22,12 +22,12 @@ FIXTURE = Fixture(
         "lastObservedTerminated",
     ),
     mutants=(
-        # Mutant 1: wrong protocol ("akka" instead of "pekko").
+        # Mutant 1: wrong protocol ("akka" instead of "fraktor").
         Mutant(
             "wrong_protocol",
             (
-                ("    addressProtocol' = PekkoProtocol,", '    addressProtocol\' = "akka",'),
-                ("    lastObservedProtocol' = PekkoProtocol,", '    lastObservedProtocol\' = "akka",'),
+                ("    addressProtocol' = DefaultProtocol,", '    addressProtocol\' = "akka",'),
+                ("    lastObservedProtocol' = DefaultProtocol,", '    lastObservedProtocol\' = "akka",'),
             ),
             runs=("defaultAddressAndChildReadTest",),
         ),

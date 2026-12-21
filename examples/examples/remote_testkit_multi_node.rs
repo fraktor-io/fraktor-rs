@@ -260,9 +260,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let clock = FakeClock::new(0);
   let settings = handshake_settings();
 
-  let addr_a = "pekko://cluster@127.0.0.1:2551";
-  let addr_b = "pekko://cluster@127.0.0.1:2552";
-  let addr_c = "pekko://cluster@127.0.0.1:2553";
+  let addr_a = "fraktor://cluster@127.0.0.1:2551";
+  let addr_b = "fraktor://cluster@127.0.0.1:2552";
+  let addr_c = "fraktor://cluster@127.0.0.1:2553";
 
   let mut a_to_b = PeerLink::new("a->b", addr_a, 1001, addr_b, settings, clock.clone());
   let mut b_to_a = PeerLink::new("b->a", addr_b, 2002, addr_a, settings, clock.clone());

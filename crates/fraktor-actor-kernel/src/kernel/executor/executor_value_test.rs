@@ -4105,7 +4105,7 @@ mod stage4a {
   fn an_actor_attached_after_a_poison_pill_to_the_user_guardian_starts_before_the_guardian_stops() {
     let mut system = with_catcher("Stage4aAttachAfterPoisonPill");
     let log = new_log();
-    let user = ActorPath::from_string("pekko://Stage4aAttachAfterPoisonPill")
+    let user = ActorPath::from_string("fraktor://Stage4aAttachAfterPoisonPill")
       .expect("the root of the system")
       .with_child("user");
     let user = system.resolve_actor_ref(&user);
@@ -6963,7 +6963,7 @@ mod stage4a {
     assert_the_stopping_parent_is_stuck(&system, &log, &p, &c1);
     log.lock().unwrap().clear();
 
-    let user = ActorPath::from_string("pekko://Stage4a348R4G").expect("the root of the system").with_child("user");
+    let user = ActorPath::from_string("fraktor://Stage4a348R4G").expect("the root of the system").with_child("user");
     system.actor_selection(&user).tell(PoisonPill, system.dead_letters());
     system.run_until_idle();
 
@@ -9200,7 +9200,7 @@ mod issue_444_stop_closed_child {
     };
 
     let user_guardian =
-      system.resolve_actor_ref(&ActorPath::from_string("pekko://Issue444R5Local").expect("root").with_child("user"));
+      system.resolve_actor_ref(&ActorPath::from_string("fraktor://Issue444R5Local").expect("root").with_child("user"));
     let dead_letters = system.dead_letters();
     let stopped_fn = system.function_ref("issue444-stopped-fn", |_: Option<&ActorRef>, _: Message| {});
     system.stop(&stopped_fn);
@@ -11403,11 +11403,11 @@ fn resolve_actor_ref_checks_path_uid_and_preserves_uid_on_empty_ref() {
   let live_uid = live.uid();
   assert_ne!(live_uid, 0);
 
-  let matching = ActorPath::from_string(&format!("pekko://ResolveUidSpec/user/target#{live_uid}")).expect("path");
+  let matching = ActorPath::from_string(&format!("fraktor://ResolveUidSpec/user/target#{live_uid}")).expect("path");
   assert_eq!(system.resolve_actor_ref(&matching), live);
 
   let stale_uid = if live_uid == 1 { 2 } else { 1 };
-  let mismatched = ActorPath::from_string(&format!("pekko://ResolveUidSpec/user/target#{stale_uid}")).expect("path");
+  let mismatched = ActorPath::from_string(&format!("fraktor://ResolveUidSpec/user/target#{stale_uid}")).expect("path");
   let resolved_mismatched = system.resolve_actor_ref(&mismatched);
   assert_ne!(resolved_mismatched, live);
   assert_ne!(resolved_mismatched, system.dead_letters());
@@ -11415,11 +11415,11 @@ fn resolve_actor_ref_checks_path_uid_and_preserves_uid_on_empty_ref() {
   assert_eq!(resolved_mismatched.uid(), stale_uid);
   assert_eq!(resolved_mismatched.path(), mismatched);
 
-  let missing = ActorPath::from_string("pekko://ResolveUidSpec/user/gone#42").expect("path");
+  let missing = ActorPath::from_string("fraktor://ResolveUidSpec/user/gone#42").expect("path");
   let resolved_missing = system.resolve_actor_ref(&missing);
   assert_ne!(resolved_missing, system.dead_letters());
   assert!(resolved_missing.is_terminated());
   assert_eq!(resolved_missing.uid(), 42);
-  assert_eq!(resolved_missing.path().to_serialization_format(), "pekko://ResolveUidSpec/user/gone#42");
+  assert_eq!(resolved_missing.path().to_serialization_format(), "fraktor://ResolveUidSpec/user/gone#42");
   system.terminate();
 }

@@ -60,7 +60,7 @@ fn child_creation_refuses_a_dispatcher_whose_alias_target_is_missing() {
 fn a_child_of_the_user_guardian_is_created_like_a_top_level_actor() {
   let mut system = ActorSystem::new(SPEC_SYSTEM_NAME, Arc::new(ChannelBoundary::new()));
   let guardian_path =
-    ActorPath::from_string(&format!("pekko://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+    ActorPath::from_string(&format!("fraktor://{SPEC_SYSTEM_NAME}")).expect("the root path parses").with_child("user");
   let guardian = system.resolve_actor_ref(&guardian_path);
   let child = system
     .downgrade()

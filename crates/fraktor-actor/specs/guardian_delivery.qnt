@@ -25,10 +25,10 @@ module guardian_delivery {
     rootKillLetters: List[(str, str)],
   }
 
-  pure val rootFailure = ("ActorKilledException", "LocalActorRefProvider", "guardian Actor[pekko://Stop/] failed, shutting down!")
+  pure val rootFailure = ("ActorKilledException", "LocalActorRefProvider", "guardian Actor[fraktor://Stop/] failed, shutting down!")
   pure val systemFailure = [
     ("ActorKilledException", "LocalActorRefProvider", "guardian failed, shutting down system"),
-    ("ActorKilledException", "pekko://Stop/system", "Kill"),
+    ("ActorKilledException", "fraktor://Stop/system", "Kill"),
   ]
 
   var state: State

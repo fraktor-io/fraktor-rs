@@ -344,7 +344,7 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
       },
       | "serializeSameSystemRef" => {
         let serialized = ActorRefResolver::get(&system1).to_serialization_format(&ref1);
-        assert!(serialized.starts_with("pekko://sys1/"));
+        assert!(serialized.starts_with("fraktor://sys1/"));
         saved_serialized = serialized;
         state.last_serialized = String::from("Sys1");
       },
@@ -357,17 +357,17 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
           panic::catch_unwind(AssertUnwindSafe(|| ActorRefResolver::get(&system2).to_serialization_format(&ref1)));
         state.last_serialized = match outcome {
           | Err(_) => String::from("Rejected"),
-          | Ok(text) if text.starts_with("pekko://sys2/") => String::from("Sys2"),
+          | Ok(text) if text.starts_with("fraktor://sys2/") => String::from("Sys2"),
           | Ok(_) => String::from("Sys1"),
         };
       },
       | "serializeMinimalRefOnOtherSystem" => {
         let serialized = ActorRefResolver::get(&system2).to_serialization_format(&min_ref1);
         state.last_serialized =
-          if serialized.starts_with("pekko://sys2/") { String::from("Sys2") } else { String::from("Rejected") };
+          if serialized.starts_with("fraktor://sys2/") { String::from("Sys2") } else { String::from("Rejected") };
       },
       | "resolveInvalidOrForeign" => {
-        let resolved = ActorRefResolver::get(&system2).resolve_actor_ref::<String>("pekko://sys1/system/ref1#bad");
+        let resolved = ActorRefResolver::get(&system2).resolve_actor_ref::<String>("fraktor://sys1/system/ref1#bad");
         state.last_resolved =
           if resolved == system2.dead_letters::<String>() { String::from("DeadLetters") } else { String::from("Ref1") };
       },

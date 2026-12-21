@@ -168,7 +168,7 @@ fn system(create: impl Fn() -> SupervisorStrategy + Send + Sync + 'static) -> Ac
 
 fn user_guardian(system: &ActorSystem) -> ActorRef {
   let path =
-    ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}")).expect("the root path parses").with_child("user");
+    ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}")).expect("the root path parses").with_child("user");
   system.resolve_actor_ref(&path)
 }
 

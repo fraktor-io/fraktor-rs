@@ -16,11 +16,29 @@
 
 //! Regression tests for [`ActorSystem`] startup initialization state.
 
+use alloc::string::ToString;
+
 use crate::kernel::{
-  actor::{actor_system::ActorSystem, extension::ExtensionStartup, setup::ActorSystemSetup},
+  actor::{
+    actor_system::ActorSystem,
+    extension::ExtensionStartup,
+    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup},
+  },
   sync::Arc,
   tests::ChannelBoundary,
 };
+
+#[test]
+fn default_protocol_is_fraktor_and_bootstrap_setup_overrides_to_pekko() {
+  let default_system = ActorSystem::new("DefaultProtocol", Arc::new(ChannelBoundary::new()));
+  assert_eq!(default_system.guardian().path().root().address().protocol(), "fraktor");
+  assert_eq!(default_system.guardian().path().to_string(), "fraktor://DefaultProtocol/user");
+
+  let pekko_setup = ActorSystemSetup::empty().with_setup(BootstrapSetup::new().with_protocol(ActorProtocol::Pekko));
+  let pekko_system = ActorSystem::with_setup("PekkoCompat", Arc::new(ChannelBoundary::new()), pekko_setup);
+  assert_eq!(pekko_system.guardian().path().root().address().protocol(), "pekko");
+  assert_eq!(pekko_system.guardian().path().to_string(), "pekko://PekkoCompat/user");
+}
 
 #[test]
 fn with_extensions_marks_actor_system_initialized() {

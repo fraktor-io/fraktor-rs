@@ -36,8 +36,8 @@ fn actor_ref_resolver_should_not_allow_serialization_of_ref_originating_from_oth
   let ref1 = system1.system_actor_of(Behaviors::empty::<String>(), "ref1").expect("ref1 starts");
   let serialized = ActorRefResolver::get(&system1).to_serialization_format(&ref1);
   assert!(
-    serialized.starts_with("pekko://sys1/"),
-    "expected serialized ref to start with pekko://sys1/, got {serialized}"
+    serialized.starts_with("fraktor://sys1/"),
+    "expected serialized ref to start with fraktor://sys1/, got {serialized}"
   );
 
   let resolved = ActorRefResolver::get(&system1).resolve_actor_ref::<String>(&serialized);
@@ -51,8 +51,8 @@ fn actor_ref_resolver_should_not_allow_serialization_of_ref_originating_from_oth
   let min_ref1 = system1.classic().downgrade().function_ref("minRef1", |_, _| {}).to_typed::<String>();
   let min_ref1_serialized = ActorRefResolver::get(&system2).to_serialization_format(&min_ref1);
   assert!(
-    min_ref1_serialized.starts_with("pekko://sys2/"),
-    "expected MinimalActorRef serialized by sys2 to start with pekko://sys2/, got {min_ref1_serialized}"
+    min_ref1_serialized.starts_with("fraktor://sys2/"),
+    "expected MinimalActorRef serialized by sys2 to start with fraktor://sys2/, got {min_ref1_serialized}"
   );
 
   drop(system1.terminate());

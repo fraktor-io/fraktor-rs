@@ -185,7 +185,7 @@ fn ignore_actor_ref_instance_should_be_a_singleton() {
   let direct = ActorRef::<String>::ignore();
   assert_eq!(direct, string_first, "ActorRef::ignore matches ActorSystem::ignore_ref");
   assert_eq!(direct.to_classic(), string_first.to_classic());
-  assert_eq!(string_first.path().to_string(), "pekko://local/ignore");
+  assert_eq!(string_first.path().to_string(), "fraktor://local/ignore");
   assert_eq!(string_first.uid(), 0);
   kit.shutdown_test_kit();
 }
@@ -204,7 +204,7 @@ fn ignore_actor_ref_instance_should_be_adaptable_back_and_forth_to_classic() {
 
   assert_eq!(round_tripped, original);
   assert_eq!(round_tripped.to_classic(), Some(classic));
-  assert_eq!(round_tripped.path().to_string(), "pekko://local/ignore");
+  assert_eq!(round_tripped.path().to_string(), "fraktor://local/ignore");
   assert_eq!(round_tripped.uid(), 0);
 
   round_tripped.tell(String::from("ignored"));

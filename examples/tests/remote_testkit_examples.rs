@@ -121,8 +121,8 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
     liveness_probe_interval: None,
   };
   let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
-  let addr_a = AddressFromUriString::apply("pekko://test@127.0.0.1:2601");
-  let addr_b = AddressFromUriString::apply("pekko://test@127.0.0.1:2602");
+  let addr_a = AddressFromUriString::apply("fraktor://test@127.0.0.1:2601");
+  let addr_b = AddressFromUriString::apply("fraktor://test@127.0.0.1:2602");
   let tx_a = SharedTransport::new();
   let tx_b = SharedTransport::new();
   let timer_a = SharedTimer::new(clock.clone());
@@ -200,8 +200,8 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
 fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   let clock = FakeClock::new(0);
   let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
-  let addr_a = AddressFromUriString::apply("pekko://ser@127.0.0.1:2611");
-  let addr_b = AddressFromUriString::apply("pekko://ser@127.0.0.1:2612");
+  let addr_a = AddressFromUriString::apply("fraktor://ser@127.0.0.1:2611");
+  let addr_b = AddressFromUriString::apply("fraktor://ser@127.0.0.1:2612");
   let tx_a = SharedTransport::new();
   let tx_b = SharedTransport::new();
 
@@ -289,8 +289,8 @@ fn failure_detector_quarantine_and_flight_recorder_capture_node_loss() {
     PhiAccrualFailureDetector::new(settings, clock_for_fd.clone()).expect("valid fd")
   });
   let mut death_watch = RemoteDeathWatch::new(registry);
-  let local = AddressFromUriString::apply("pekko://diag@127.0.0.1:2621");
-  let peer = AddressFromUriString::apply("pekko://diag@127.0.0.1:2622");
+  let local = AddressFromUriString::apply("fraktor://diag@127.0.0.1:2621");
+  let peer = AddressFromUriString::apply("fraktor://diag@127.0.0.1:2622");
   let watcher = RemoteActorRefId::new(local, "/user/monitor", 1);
   let watchee = RemoteActorRefId::new(peer.clone(), "/user/target", 77);
 
@@ -321,8 +321,8 @@ fn failure_detector_quarantine_and_flight_recorder_capture_node_loss() {
   assert!(!decision.delivered() && decision.replied());
 
   let recorder = RecordingFlightRecorder::new();
-  recorder.quarantine("pekko://diag@127.0.0.1:2622", 77);
-  assert_eq!(recorder.events(), vec!["quarantine:pekko://diag@127.0.0.1:2622:77"]);
+  recorder.quarantine("fraktor://diag@127.0.0.1:2622", 77);
+  assert_eq!(recorder.events(), vec!["quarantine:fraktor://diag@127.0.0.1:2622:77"]);
 
   let mut log = RollingEventLog::new(4);
   let (_, slot) = log.advance_header();

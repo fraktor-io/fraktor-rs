@@ -86,6 +86,9 @@ pub const fn fraktor_actor_kernel::kernel::actor::logging::NoLogging::is_warning
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Warning::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::AlreadyCancelled::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor::new() -> Self	gap-actor-time
+pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
+pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::protocol(&self) -> Option<ActorProtocol>	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_protocol(mut self, protocol: ActorProtocol) -> Self	actor-protocol-override
 pub const fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::position(&self) -> usize	serialization-buffer
 pub const fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::remaining(&self) -> usize	serialization-buffer
 pub const fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::mark_supported(&self) -> bool	gap-collections
@@ -583,6 +586,7 @@ pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::long_address_uid(
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::value(self) -> u64	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::protocol(&self) -> ActorProtocol	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::entries(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::max_probe_distance(&self) -> usize	stored-value
@@ -1732,6 +1736,7 @@ pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout	classic-fsm-timing
 pub enum fraktor_actor_kernel::kernel::actor::logging::LogLevel	gap-actor-event
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError	gap-actor-time
+pub enum fraktor_actor_kernel::kernel::actor::setup::ActorProtocol	data-value
 pub enum fraktor_actor_kernel::kernel::actor::supervision::Directive	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::supervision::FailureKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::supervision::RestartWindow	gap-actor-executor
@@ -4410,11 +4415,13 @@ pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshot<'a
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshots<'a>(&'a mut self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a>	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a>	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>	persistence-snapshot-port
+pub fn fraktor_remote::StdRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TcpBindConfig) -> AssociationRegistry<M>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TcpBindConfig	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::clock() -> StdRemoteClock	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<StdTcpConnection, TcpTransportError>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::timer() -> StdRemoteTimer	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TokioBindConfig) -> AssociationRegistry<M>	remote-bundle
 pub fn fraktor_remote::TokioRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TokioBindConfig	remote-bundle
 pub fn fraktor_remote::TokioRemoteBundle::clock() -> TokioRemoteClock	remote-bundle
 pub fn fraktor_remote::TokioRemoteBundle::timer() -> TokioRemoteTimer	remote-bundle
@@ -4432,11 +4439,15 @@ pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::bind(config: &TcpBindCon
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::bind_host(&self) -> &str	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::canonical_host(&self) -> &str	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::accepted_protocols(&self) -> &[String]	stored-value
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_protocols(mut self, protocols: Vec<String>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::accepted_protocols(&self) -> &[String]	stored-value
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_accepted_protocols(mut self, protocols: Vec<String>) -> Self	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioRemoteClock::new() -> Self	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::new() -> Self	remote-adaptor-tokio-tcp
@@ -4458,7 +4469,12 @@ pub fn fraktor_remote_kernel::kernel::artery::SystemUid::resolve(test_only_uid: 
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::accept_protocol_names(&self) -> &[ActorProtocol]	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::accepts_protocol(&self, protocol: &str) -> bool	actor-protocol-override
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::with_accept_protocol_name_strings(mut self, protocols: &[& str]) -> Self	actor-protocol-override
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::with_accept_protocol_names(mut self, protocols: &[ActorProtocol]) -> Self	actor-protocol-override
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::with_protocol(mut self, protocol: ActorProtocol) -> Self	actor-protocol-override
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get(&self, key: &K) -> Option<&V>	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get_or_compute(&mut self, key: K) -> V	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::new(capacity: usize, evict_age_threshold: usize, policy: P) -> Result<Self, LruBoundedCacheError>	remote-artery-lru-bounded-cache
@@ -4489,6 +4505,7 @@ pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::quaranti
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_handshake_req(&mut self, req: &HandshakeReq, now_nanos: u64) -> HandshakeInboundOutcome<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::send(&mut self, remote: Address, message: M, now_nanos: u64) -> OutboundDispatch<M>	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::with_artery_settings(mut self, artery_settings: &ArterySettings) -> Self	actor-protocol-override
 pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::new(number_of_lanes: usize) -> Self	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::route<M>(&self, registry: &AssociationRegistry<M>, association_id: u32, lane: usize, item: RoutedHandshakeItem<M>) -> Vec<(RoutedHandshakeItem<M>, usize)>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::OutboundDispatch::delivered(&self) -> &[M]	remote-association-state
@@ -6330,6 +6347,7 @@ pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::receptionist(&
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::receptionist_inbox(&self) -> &TestInbox<ReceptionistCommand>	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::root_path(&self) -> &RootActorPath	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::terminate(&self)	typed-stub-system-lifecycle
+pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::with_protocol(name: &str, protocol: ActorProtocol) -> Self	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_inbox<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &TestInbox<U>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_inbox_named<U: Send + 'static>(&mut self, name: &str) -> &TestInbox<U>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_test_kit<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &mut BehaviorTestKit<U>	gap-testkit-state
@@ -6703,6 +6721,8 @@ pub fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl::Stop	gap-acto
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::DelayTooLong(String)	gap-actor-time
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::InvalidPeriod(String)	gap-actor-time
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::SchedulerShutDown(String)	gap-actor-time
+pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Fraktor	data-value
+pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Pekko	data-value
 pub fraktor_actor_kernel::kernel::actor::supervision::Directive::Escalate	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::Directive::Restart	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::Directive::Resume	gap-actor-executor

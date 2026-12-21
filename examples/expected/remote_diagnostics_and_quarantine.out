@@ -1,13 +1,13 @@
 heartbeat_healthy: t=3000ms available=true watched_nodes=1
 after_silence: t=18000ms available=false watched_nodes=0 reap_events=3
-death_watch_event: DetectedUnreachable(pekko://cluster@127.0.0.1:2552)
-death_watch_event: Quarantine(pekko://cluster@127.0.0.1:2552, uid=9002)
+death_watch_event: DetectedUnreachable(fraktor://cluster@127.0.0.1:2552)
+death_watch_event: Quarantine(fraktor://cluster@127.0.0.1:2552, uid=9002)
 death_watch_event: Terminated(watcher=/user/supervisor, watchee=/user/worker, existence_confirmed=false, address_terminated=true)
 hard_quarantine: before=OrdinarySent(9002) after=Dropped notice=Some((9002, false)) inbound_delivered=false inbound_replied=true
 harmless_quarantine: quarantined=true harmless=true send=Dropped inbound_delivered=false inbound_replied=false
 event_log: no_partial_writes=true committed=true valid_records=true
 flight_recorder: started:127.0.0.1:2551
-flight_recorder: handshake:pekko://cluster@127.0.0.1:2552:None
-flight_recorder: handshake:pekko://cluster@127.0.0.1:2552:Some(9002)
-flight_recorder: transport_error:pekko://cluster@127.0.0.1:2552:heartbeat-timeout
-flight_recorder: quarantine:pekko://cluster@127.0.0.1:2552:9002
+flight_recorder: handshake:fraktor://cluster@127.0.0.1:2552:None
+flight_recorder: handshake:fraktor://cluster@127.0.0.1:2552:Some(9002)
+flight_recorder: transport_error:fraktor://cluster@127.0.0.1:2552:heartbeat-timeout
+flight_recorder: quarantine:fraktor://cluster@127.0.0.1:2552:9002

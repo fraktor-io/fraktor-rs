@@ -290,7 +290,7 @@ impl World {
         let mut system = ActorSystem::with_setup(SYSTEM_NAME, boundary.clone(), setup);
         let stream = system.event_stream();
         let listener_path =
-          ActorPath::from_string(&format!("pekko://{SYSTEM_NAME}/system/deadLetterListener")).expect("listener path");
+          ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}/system/deadLetterListener")).expect("listener path");
         let listener = system.resolve_actor_ref(&listener_path);
         let subscriber = system.actor_of(Props::empty());
         (system, stream, listener, subscriber)

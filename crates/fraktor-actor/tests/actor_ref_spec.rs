@@ -750,7 +750,7 @@ fn check_initialization_case(
   // Here a replacement must start and answer under the user guardian selected
   // by system.actorOf (ActorSystem.scala:944-958).
   let expected_parent =
-    ActorPath::from_string(&format!("pekko://{}/user", spec.system().name())).expect("the user guardian path parses");
+    ActorPath::from_string(&format!("fraktor://{}/user", spec.system().name())).expect("the user guardian path parses");
   for actor in &created {
     let name = actor.path().name().to_string();
     let replacement = spec

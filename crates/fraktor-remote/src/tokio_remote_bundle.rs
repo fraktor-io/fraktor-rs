@@ -22,7 +22,10 @@ use fraktor_remote_adaptor_tokio::{
   tcp::{TokioTcpConnection, TokioTcpListener},
   TokioBindConfig, TokioRemoteClock, TokioRemoteTimer, TokioTransportError,
 };
-use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
+use fraktor_remote_kernel::kernel::{
+  artery::artery_settings::ArterySettings, association::AssociationRegistry, control::UniqueAddress,
+  handshake::HandshakeSettings,
+};
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
 /// Entry point wiring `fraktor-remote-adaptor-tokio` with `fraktor-remote-kernel` settings.
@@ -30,7 +33,8 @@ use fraktor_remote_port::RemoteFlightRecorderPort;
 pub struct TokioRemoteBundle;
 
 impl TokioRemoteBundle {
-  /// Builds a [`TokioBindConfig`] populated with the validated `tcp-magic` values from `settings`.
+  /// Builds a [`TokioBindConfig`] populated with the validated `tcp-magic` values and
+  /// `accept-protocol-names` from `settings`.
   #[must_use]
   pub fn bind_config(
     canonical_host: impl Into<String>,
@@ -38,7 +42,24 @@ impl TokioRemoteBundle {
     settings: &ArterySettings,
   ) -> TokioBindConfig {
     let magics = settings.advanced().tcp_magic_values().iter().map(|m| m.bytes()).collect();
-    TokioBindConfig::new(canonical_host, canonical_port).with_accepted_magic(magics)
+    let protocols = settings.accept_protocol_names().iter().map(|p| p.as_str().to_owned()).collect();
+    TokioBindConfig::new(canonical_host, canonical_port).with_accepted_magic(magics).with_accepted_protocols(protocols)
+  }
+
+  /// Builds an [`AssociationRegistry`] configured with the accepted inbound protocol names
+  /// carried by `config`.
+  ///
+  /// # Panics
+  /// Panics if `config.accepted_protocols()` is empty or contains an unsupported protocol name.
+  #[must_use]
+  pub fn association_registry<M>(
+    local: UniqueAddress,
+    settings: HandshakeSettings,
+    config: &TokioBindConfig,
+  ) -> AssociationRegistry<M> {
+    let protocol_names: Vec<&str> = config.accepted_protocols().iter().map(String::as_str).collect();
+    let artery = ArterySettings::default().with_accept_protocol_name_strings(&protocol_names);
+    AssociationRegistry::new(local, settings).with_artery_settings(&artery)
   }
   /// Binds a Tokio asynchronous Artery TCP listener using `config` and `recorder`.
   ///

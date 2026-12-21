@@ -205,7 +205,7 @@ impl LiveHarness {
   }
 
   fn record_singleton<T: 'static>(&mut self, ignore_ref: &ActorRef<T>) {
-    assert_eq!(ignore_ref.path().to_string(), "pekko://local/ignore");
+    assert_eq!(ignore_ref.path().to_string(), "fraktor://local/ignore");
     assert_eq!(ignore_ref.uid(), 0);
     let classic = ignore_ref.to_classic().expect("ignore ref adapts to classic");
     assert!(!classic.is_terminated(), "ignore ref is never terminated");
