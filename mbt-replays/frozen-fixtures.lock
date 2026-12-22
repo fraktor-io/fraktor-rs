@@ -453,8 +453,6 @@ mbt-replays/optimal-size-exploring-resizer.json
 mbt-replays/parallel-executor-lifecycle-bug-complete-before-callbacks.json
 mbt-replays/parallel-executor-lifecycle-bug-finish-while-active.json
 mbt-replays/parallel-executor-lifecycle.json
-mbt-replays/persistence-port-future-mutants.json
-mbt-replays/persistence-port-future.json
 mbt-replays/persistence-std-driver-mutants.json
 mbt-replays/persistence-std-driver.json
 mbt-replays/pipe-poller-mutants.json
