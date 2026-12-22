@@ -108,26 +108,32 @@ pub fn collect_crate_locations(crate_dir: &Path) -> Result<ApiLocations, String>
   Ok(resolve::emit_public_items(&graph, root_id))
 }
 
-fn read_crate_name(crate_dir: &Path) -> Result<String, String> {
-  let manifest = crate_dir.join("Cargo.toml");
-  if let Ok(content) = fs::read_to_string(&manifest) {
-    let mut in_package = false;
-    for raw_line in content.lines() {
-      let line = raw_line.trim();
-      if line.starts_with('[') {
-        in_package = line == "[package]";
-        continue;
-      }
-      if in_package && let Some(rest) = line.strip_prefix("name") {
-        let rest = rest.trim_start();
-        if let Some(val) = rest.strip_prefix('=') {
-          let trimmed = val.trim().trim_matches('"').trim_matches('\'');
-          if !trimmed.is_empty() {
-            return Ok(trimmed.replace('-', "_"));
-          }
+/// Reads `[package].name` from `crate_dir/Cargo.toml` without modifying hyphens.
+pub fn read_package_name(crate_dir: &Path) -> Option<String> {
+  let content = fs::read_to_string(crate_dir.join("Cargo.toml")).ok()?;
+  let mut in_package = false;
+  for raw_line in content.lines() {
+    let line = raw_line.trim();
+    if line.starts_with('[') {
+      in_package = line == "[package]";
+      continue;
+    }
+    if in_package && let Some(rest) = line.strip_prefix("name") {
+      let rest = rest.trim_start();
+      if let Some(val) = rest.strip_prefix('=') {
+        let trimmed = val.trim().trim_matches('"').trim_matches('\'');
+        if !trimmed.is_empty() {
+          return Some(trimmed.to_string());
         }
       }
     }
+  }
+  None
+}
+
+fn read_crate_name(crate_dir: &Path) -> Result<String, String> {
+  if let Some(name) = read_package_name(crate_dir) {
+    return Ok(name.replace('-', "_"));
   }
   let fallback = crate_dir
     .file_name()

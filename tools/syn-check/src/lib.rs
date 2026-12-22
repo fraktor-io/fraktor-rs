@@ -77,6 +77,16 @@ pub fn rule_helps() -> Vec<(&'static str, &'static str)> {
     .collect()
 }
 
+/// Resolves the scan roots for `--workspace` from `CargoTargets` (`cargo metadata --no-deps`):
+/// every workspace product crate under `crates/`, plus `examples` when present.
+pub fn resolve_workspace_roots(dir: &Path) -> Result<Vec<PathBuf>, RunError> {
+  let targets = cargo_targets::CargoTargets::read(dir)
+    .map_err(|message| RunError::Io(dir.to_path_buf(), io::Error::new(io::ErrorKind::InvalidData, message)))?;
+  targets
+    .workspace_scan_roots(dir)
+    .map_err(|message| RunError::Io(dir.to_path_buf(), io::Error::new(io::ErrorKind::InvalidData, message)))
+}
+
 /// Checks every `.rs` file under `roots`.
 pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
   run_with_baseline(roots, options, None)

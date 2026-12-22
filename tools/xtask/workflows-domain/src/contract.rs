@@ -464,7 +464,7 @@ pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && i
                                run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs) || '' }}";
 /// The sha256 of scripts/syn_check.sh. Every change to the script that CI and scripts/check_pr.sh
 /// run for the structural scan is reviewed and updates this digest (#1873).
-pub const SYN_CHECK_SCRIPT: &str = "236331c09e4b8807bd8db703c352af47bdaf755657237118693d57cc823d8c48";
+pub const SYN_CHECK_SCRIPT: &str = "2d905412d0ce3ed7fcc6cbe036ea3e8efb120176fda00b1cec002bdacaa2e4bc";
 /// The integration test targets of the `xtask` package that a required step other than `Workflow
 /// replays` runs: the target, the file holding the command, and the command (#1805).
 /// `ledger_scala_cases_corpus` reads the Pekko checkout that only the ledger fast gate prepares, so

@@ -1,8 +1,8 @@
-use std::path::{Component, Path};
+use std::path::Path;
 
 use crate::{
-  check_context::CheckContext, layout::Layout, position::Position, remediation::Remediation, rule::Rule, sink::Sink,
-  source_file::SourceFile,
+  cargo_targets, check_context::CheckContext, layout::Layout, position::Position, remediation::Remediation, rule::Rule,
+  sink::Sink, source_file::SourceFile, workspace::Workspace,
 };
 
 /// Forbids runnable examples inside a crate's `examples` directory.
@@ -31,7 +31,7 @@ impl Rule for ModuleExamples {
         self.help(),
       ),
     };
-    if !is_example_file(file.path(), crates_dir) {
+    if !is_example_file(file.path(), crates_dir, cx.workspace) {
       return;
     }
     // 旧 lint はアイテムを訪れたときに報告した。アイテムの無いファイルには出さない。
@@ -45,10 +45,8 @@ impl Rule for ModuleExamples {
   }
 }
 
-/// `<crates_dir>/<crate>/examples/<file>` anywhere in the path.
-/// The old lint tested exactly four consecutive path components, so a file in
-/// a subdirectory of `examples` also matches.
-fn is_example_file(path: &Path, crates_dir: &str) -> bool {
+/// `<crates_dir>/<crate>/examples/<file>` for a crate at any depth under `<crates_dir>`.
+fn is_example_file(path: &Path, crates_dir: &str, workspace: &Workspace) -> bool {
   if path.extension().is_none_or(|extension| extension != "rs") {
     return false;
   }
@@ -57,16 +55,34 @@ fn is_example_file(path: &Path, crates_dir: &str) -> bool {
     return false;
   }
 
-  let components: Vec<_> = path.components().collect();
-  components.windows(4).any(|window| {
-    matches!(
-        window,
-        [
-            Component::Normal(first),
-            Component::Normal(_crate_name),
-            Component::Normal(examples),
-            Component::Normal(_file_name),
-        ] if *first == crates_dir && *examples == "examples"
-    )
-  })
+  if crates_dir == "crates"
+    && let Some(crate_dir) = cargo_targets::crate_dir(path)
+    && let Ok(targets) = workspace.cargo_targets(&crate_dir).as_ref()
+    && let Some(pkg) = targets.package_for_path(path)
+  {
+    let canon = workspace.canonical_key(path);
+    if let Ok(rel) = canon.strip_prefix(&pkg.dir) {
+      if targets.is_product_crate_dir(&pkg.dir) {
+        let mut parts = rel.components();
+        return parts.next().is_some_and(|c| c.as_os_str() == "examples") && parts.next().is_some();
+      }
+      let standalone_fixture = pkg.dir == targets.workspace_root && !targets.workspace_root.join("crates").is_dir();
+      if !standalone_fixture && !rel.components().any(|c| c.as_os_str() == "crates") {
+        return false;
+      }
+    }
+  }
+
+  let components: Vec<&str> = path.components().filter_map(|c| c.as_os_str().to_str()).collect();
+  let Some(crates_idx) = components.iter().rposition(|&c| c == crates_dir) else {
+    return false;
+  };
+  let after_crates = &components[crates_idx + 1..];
+  let Some(ex_offset) = after_crates.iter().position(|&c| c == "examples") else {
+    return false;
+  };
+  if ex_offset == 0 || ex_offset + 1 >= after_crates.len() {
+    return false;
+  }
+  !after_crates[..ex_offset].iter().any(|&seg| matches!(seg, "src" | "tests" | "benches" | "examples"))
 }

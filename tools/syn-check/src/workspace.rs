@@ -13,7 +13,7 @@ use crate::{
     cfg_std_forbid::ModuleGraph,
     internal_pub_fn::{
       caller_index::{CallerIndex, canonical_path},
-      is_testkit_crate_dir,
+      is_testkit_package_name,
     },
     module_wiring::module_dir::lexical,
   },
@@ -97,11 +97,31 @@ impl Workspace {
       return targets;
     }
     let targets = CargoTargets::read(crate_dir);
-    let mut dirs = targets.as_ref().map(|targets| targets.package_dirs.clone()).unwrap_or_default();
+    let mut dirs = targets
+      .as_ref()
+      .map(|targets| {
+        let mut all = targets.package_dirs.clone();
+        all.push(targets.workspace_root.clone());
+        all
+      })
+      .unwrap_or_default();
     dirs.push(key);
     let targets = Rc::new(targets);
     self.targets.borrow_mut().push((dirs, Rc::clone(&targets)));
     targets
+  }
+
+  /// Cargo package name for `crate_dir`, resolved from `CargoTargets` when the
+  /// workspace metadata is readable and falling back to `[package].name` in
+  /// `crate_dir/Cargo.toml` when inspecting an extracted crate tree without a
+  /// workspace root manifest.
+  pub fn package_name(&self, crate_dir: &Path) -> Option<String> {
+    if let Ok(targets) = self.cargo_targets(crate_dir).as_ref()
+      && let Some(name) = targets.package_name(crate_dir)
+    {
+      return Some(name.to_string());
+    }
+    pub_api::read_package_name(crate_dir)
   }
 
   /// Canonical `(file, ident_line)` locations publicly exported by `crate_dir/src/lib.rs`.
@@ -140,31 +160,25 @@ impl Workspace {
     Ok(index)
   }
 
-  /// Production caller index for all non-testkit crates under `workspace_root/crates/*/src`.
+  /// Production caller index for all non-testkit product crates under `workspace_root/crates/`.
   ///
-  /// Returns an error if directory traversal fails and does not cache an
-  /// incomplete scan.
+  /// Uses `CargoTargets` (`cargo metadata --no-deps`) so crate depth and directory
+  /// names do not affect discovery or testkit filtering. Returns an error if
+  /// metadata or directory traversal fails and does not cache an incomplete scan.
   pub(crate) fn workspace_caller_index(&self, workspace_root: &Path) -> Result<Rc<CallerIndex>, String> {
     let key = canonical_path(workspace_root);
     if let Some(cached) = self.workspace_callers.borrow().get(&key) {
       return Ok(Rc::clone(cached));
     }
+    let targets = self.cargo_targets(workspace_root);
+    let targets = targets.as_ref().as_ref().map_err(Clone::clone)?;
+    let products = targets.product_packages()?;
     let mut files = Vec::new();
-    let crates_dir = workspace_root.join("crates");
-    let entries = fs::read_dir(&crates_dir).map_err(|err| format!("failed to scan {}: {err}", crates_dir.display()))?;
-    let mut dirs = Vec::new();
-    for entry in entries {
-      let path = entry.map_err(|err| format!("failed to scan {}: {err}", crates_dir.display()))?.path();
-      if path.is_dir() {
-        dirs.push(path);
-      }
-    }
-    dirs.sort();
-    for dir in dirs {
-      if is_testkit_crate_dir(&dir) {
+    for pkg in products {
+      if is_testkit_package_name(&pkg.name) {
         continue;
       }
-      let src_dir = dir.join("src");
+      let src_dir = pkg.dir.join("src");
       let crate_files =
         collect_prod_rust_files(&src_dir).map_err(|err| format!("failed to scan {}: {err}", src_dir.display()))?;
       files.extend(crate_files);

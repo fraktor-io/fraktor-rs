@@ -173,7 +173,7 @@ fn only_xtask_checkers_run_as_cargo() {
 const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
 const SYN_SCAN: &str = "exec cargo run -j \"${CARGO_BUILD_JOBS:-2}\" --quiet --release --locked \\\n  --manifest-path \
-                        tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
+                        tools/syn-check/Cargo.toml -- --format text --workspace";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
                                cargo test --locked --manifest-path tools/syn-check/Cargo.toml\n";
@@ -1155,9 +1155,9 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "run: bash scripts/syn_check.sh", "run: echo skipped", "expected reviewed step: syn checker (docs-only)"),
     (syn, "exec cargo run", "exit 1\nexec cargo run", "check_pr dry run failed"),
     (syn, "-- --format text", "-- --rules mod-file --format text", "scripts/syn_check.sh: the syn-check scan narrows its rules"),
-    (syn, "\" examples", "\"", "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples"),
+    (syn, "--workspace", "crates/*", "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples"),
     (syn, SYN_SCAN, &*format!("{} || true", &SYN_SCAN[5..]), "scripts/syn_check.sh: a failed syn-check scan exited 0"),
-    // Shapes that narrow only the real scan: one failure status, a fixed list, CI, Cargo.lock, many crates.
+    // Shapes that narrow only the real scan: one failure status, a fixed list, CI, Cargo.lock.
     (
       syn,
       SYN_SCAN,
@@ -1166,8 +1166,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       syn,
-      "\"${crates[@]%/}\"",
-      "crates/fraktor-actor crates/fraktor-stream",
+      "--workspace",
+      "crates/fraktor-actor crates/fraktor-stream examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing",
     ),
     (
@@ -1185,20 +1185,13 @@ fn workflow_and_local_drift_are_rejected() {
     (
       syn,
       "-- --format text",
-      "-- $( (( ${#crates[@]} > 2 )) && echo --rules mod-file) --format text",
-      "scripts/syn_check.sh: the syn-check scan narrows its rules with --rules (CI unset, cargo exit 1)",
-    ),
-    (
-      syn,
-      "-- --format text",
       "-- ${GITHUB_ACTIONS:+--rules mod-file} --format text",
       "scripts/syn_check.sh: differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT",
     ),
     (
       syn,
-      "exec cargo run",
-      "keep=(); for c in \"${crates[@]}\"; do [[ $c == crates/fraktor-testkit-typed/ ]] || keep+=(\"$c\"); done\n\
-       crates=(\"${keep[@]}\")\nexec cargo run",
+      "--workspace",
+      "$(for c in crates/*; do [[ $c == crates/fraktor-testkit-typed ]] || echo \"$c\"; done) examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
        crates/fraktor-testkit-typed, unexpected none",
     ),
@@ -1210,12 +1203,12 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       syn,
-      "crates=(crates/*/)",
-      "crates=(crates/fraktor-actor*/ crates/fraktor-stream*/)",
+      "--workspace",
+      "crates/fraktor-actor* crates/fraktor-stream* examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
        crates/fraktor-config-domain",
     ),
-    (syn, "examples\n", "examples\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
+    (syn, "--workspace\n", "--workspace\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
     (ci, RECEIPT, &*format!("{RECEIPT}      - run: \"true\"\n"), "layout=false"),
     (ci, "elapsed * 2 > limit", "elapsed > limit", "layout=false"),
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
@@ -1829,14 +1822,12 @@ fn copy_workflow_repo(repo: &Path) -> tempfile::TempDir {
   }
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
-  for file in ["scripts/check_pr.sh", "scripts/syn_check.sh", "scripts/check_fast_gates.sh", "Cargo.lock"] {
+  for file in ["scripts/check_pr.sh", "scripts/syn_check.sh", "scripts/check_fast_gates.sh", "Cargo.toml", "Cargo.lock"]
+  {
     fs::copy(repo.join(file), root.path().join(file)).unwrap();
   }
-  for entry in fs::read_dir(repo.join("crates")).unwrap() {
-    let entry = entry.unwrap();
-    if entry.path().is_dir() {
-      fs::create_dir_all(root.path().join("crates").join(entry.file_name())).unwrap();
-    }
+  for path in ["crates", "examples", "tools"] {
+    symlink(repo.join(path), root.path().join(path)).unwrap();
   }
   root
 }

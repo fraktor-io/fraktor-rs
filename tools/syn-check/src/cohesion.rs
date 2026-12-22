@@ -12,8 +12,8 @@ use cohesion_domain::{
 };
 
 use crate::{
-  base_files, cohesion_lock::CohesionLock, paths, position::Position, remediation::Remediation, run_error::RunError,
-  violation::Violation,
+  base_files, cargo_targets::CargoTargets, cohesion_lock::CohesionLock, paths, position::Position,
+  remediation::Remediation, run_error::RunError, violation::Violation,
 };
 
 pub(crate) const ID: &str = "package-cohesion";
@@ -285,17 +285,29 @@ fn measure(checkout: &Path, files: BTreeSet<PathBuf>) -> Measure {
   found
 }
 
-fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
+fn covers(checkout: &Path, root: &Path, key: &Path, targets: Option<&CargoTargets>) -> bool {
   if root == checkout {
     return key.iter().next().is_some_and(|tree| root.join(tree).is_dir());
   }
   if checkout.join(key).starts_with(root) {
     return true;
   }
-  // The per-crate CI loop never visits a deleted crate. Check missing siblings here.
-  let Some(parent) = root.parent().filter(|p| p.ends_with("crates")) else { return false };
-  let Some(name) = key.strip_prefix("crates").ok().and_then(|p| p.iter().next()) else { return false };
-  !parent.join(name).is_dir()
+  // The per-crate CI loop never visits a deleted crate. Check missing siblings here
+  // regardless of crate directory depth under `crates/`.
+  let crates_dir = checkout.join("crates");
+  if !root.starts_with(&crates_dir) || root == crates_dir || !key.starts_with("crates") {
+    return false;
+  }
+  let target = checkout.join(key);
+  if let Some(targets) = targets {
+    return !targets.package_dirs.iter().any(|pkg| target.starts_with(pkg));
+  }
+  !target.is_dir()
+    && !target
+      .ancestors()
+      .skip(1)
+      .take_while(|ancestor| *ancestor != crates_dir)
+      .any(|ancestor| ancestor.join("Cargo.toml").is_file() || ancestor.join("src").is_dir())
 }
 
 pub(crate) fn refuse_external_lock(
@@ -340,8 +352,14 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], source: &CohesionLock)
       files.iter().filter(|p| dirs.iter().any(|r| p.starts_with(r))).map(|p| canonical(p)).collect::<Result<_, _>>()?;
     let mut found = measure(&checkout, covered);
     let scopes = dirs.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
+    let manifest = checkout.join("Cargo.toml");
+    let targets = if manifest.is_file() {
+      Some(CargoTargets::read(&checkout).map_err(|message| invalid_data(&manifest, message))?)
+    } else {
+      None
+    };
     for key in ratchet.cand.keys() {
-      if scopes.iter().any(|root| covers(&checkout, root, &key.0)) {
+      if scopes.iter().any(|root| covers(&checkout, root, &key.0, targets.as_ref())) {
         found.counts.entry((checkout.join(&key.0), key.1.clone())).or_default();
       }
     }

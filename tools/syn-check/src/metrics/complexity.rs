@@ -51,6 +51,17 @@ enum LogicalOp {
 /// classification, while `display_path` is stored in the report.
 pub fn analyze_file(display_path: &Path, classify_path: &Path, text: &str, syntax: &syn::File) -> FileAnalysis {
   let crate_name = crate_name_for_path(classify_path);
+  analyze_file_with_crate(display_path, classify_path, crate_name, text, syntax)
+}
+
+/// Analyzes one parsed Rust source file with an explicit resolved `crate_name`.
+pub fn analyze_file_with_crate(
+  display_path: &Path,
+  classify_path: &Path,
+  crate_name: String,
+  text: &str,
+  syntax: &syn::File,
+) -> FileAnalysis {
   let root_scope = file_scope(classify_path, &syntax.attrs);
   let file_metric = FileMetric {
     file: display_path.to_path_buf(),

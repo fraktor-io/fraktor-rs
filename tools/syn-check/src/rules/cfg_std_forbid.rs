@@ -37,7 +37,7 @@ impl Rule for CfgStdForbid {
     };
     let in_scope = match cx.layout {
       | Layout::Legacy => lint_enabled_for(file, cx.workspace),
-      | Layout::Ng => paths::is_ng_module_source(file.path(), "kernel"),
+      | Layout::Ng => paths::is_ng_module_source(file.path(), "kernel", cx.workspace),
     };
     if !in_scope {
       return;

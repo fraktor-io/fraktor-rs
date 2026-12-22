@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use crate::{cargo_targets, workspace::Workspace};
+
 /// Whether the old `type-per-file` and `ambiguous-suffix` lints skipped the file.
 ///
 /// They skipped build output and test code: anything under `target`, anything
@@ -50,15 +52,54 @@ pub(crate) fn is_under_tests_dir(path: &Path) -> bool {
   false
 }
 
-/// Whether `path` is `crates/<crate>/src/<module>.rs` or under `crates/<crate>/src/<module>/`.
+/// Whether `path` is `<crate>/src/<module>.rs` or under `<crate>/src/<module>/`
+/// for a crate under `crates/` (at any directory depth).
 ///
 /// In fraktor-rs a crate keeps its platform-independent code in the `kernel`
 /// module and its std implementation in the `adaptor` module.
-pub(crate) fn is_ng_module_source(path: &Path, module: &str) -> bool {
+pub(crate) fn is_ng_module_source(path: &Path, module: &str, workspace: &Workspace) -> bool {
+  if let Some(crate_dir) = cargo_targets::crate_dir(path)
+    && let Ok(targets) = workspace.cargo_targets(&crate_dir).as_ref()
+    && let Some(pkg) = targets.package_for_path(path)
+  {
+    let canon = workspace.canonical_key(path);
+    if let Ok(rel) = canon.strip_prefix(&pkg.dir) {
+      if targets.is_product_crate_dir(&pkg.dir) {
+        return is_src_module_rel(rel, module);
+      }
+      let standalone_fixture = pkg.dir == targets.workspace_root && !targets.workspace_root.join("crates").is_dir();
+      if !standalone_fixture && !rel.components().any(|c| c.as_os_str() == "crates") {
+        return false;
+      }
+    }
+  }
+
   let components: Vec<&str> = path.components().filter_map(|component| component.as_os_str().to_str()).collect();
+  let Some(crates_idx) = components.iter().rposition(|&c| c == "crates") else {
+    return false;
+  };
+  let after_crates = &components[crates_idx + 1..];
+  let Some(src_offset) = after_crates.iter().position(|&c| c == "src") else {
+    return false;
+  };
+  if src_offset == 0 {
+    return false;
+  }
+  let after_src = &after_crates[src_offset + 1..];
   let file = format!("{module}.rs");
-  components.windows(4).enumerate().any(|(index, window)| {
-    let is_last = index + 4 == components.len();
-    window[0] == "crates" && window[2] == "src" && ((window[3] == file && is_last) || (window[3] == module && !is_last))
-  })
+  match after_src {
+    | [single] => *single == file,
+    | [first, ..] => *first == module,
+    | [] => false,
+  }
+}
+
+fn is_src_module_rel(rel: &Path, module: &str) -> bool {
+  let components: Vec<&str> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+  let file = format!("{module}.rs");
+  match components.as_slice() {
+    | ["src", single] => *single == file,
+    | ["src", first, ..] => *first == module,
+    | _ => false,
+  }
 }

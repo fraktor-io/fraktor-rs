@@ -30,7 +30,9 @@ pub use metrics_options::MetricsOptions;
 pub use metrics_report::MetricsReport;
 pub use scope::Scope;
 
-use crate::{parse_failure::ParseFailure, run_error::RunError, source_file::SourceFile, workspace::Workspace};
+use crate::{
+  cargo_targets, parse_failure::ParseFailure, run_error::RunError, source_file::SourceFile, workspace::Workspace,
+};
 
 pub(crate) fn analyze_parsed(source: &SourceFile, classify_path: &Path) -> Vec<FunctionMetric> {
   source
@@ -62,6 +64,7 @@ pub fn analyze_source(path: &Path, text: &str) -> FileAnalysis {
 pub fn run(roots: &[PathBuf], options: &MetricsOptions) -> Result<MetricsReport, RunError> {
   let started = Instant::now();
   let discovered = discover_with_classification_paths(roots)?;
+  let workspace = Workspace::new();
   let mut file_metrics = Vec::with_capacity(discovered.len());
   let mut function_metrics = Vec::new();
   let mut parse_failures = Vec::new();
@@ -76,7 +79,14 @@ pub fn run(roots: &[PathBuf], options: &MetricsOptions) -> Result<MetricsReport,
       parse_failures.push(ParseFailure { path, message });
       continue;
     };
-    let analysis = complexity::analyze_file(&path, &classify_path, source.text(), syntax);
+    let crate_name = cargo_targets::crate_dir(&path)
+      .filter(|dir| {
+        !dir.as_os_str().is_empty()
+          && path.strip_prefix(dir).is_ok_and(|rel| !rel.components().any(|c| c.as_os_str() == "crates"))
+      })
+      .and_then(|dir| workspace.package_name(&dir))
+      .unwrap_or_else(|| scope::crate_name_for_path(&classify_path));
+    let analysis = complexity::analyze_file_with_crate(&path, &classify_path, crate_name, source.text(), syntax);
     file_metrics.push(analysis.file_metric);
     function_metrics.extend(analysis.functions);
   }
@@ -118,11 +128,15 @@ fn classification_base(root: &Path) -> Option<PathBuf> {
     if ancestor.join(".git").exists() {
       return Some(ancestor.to_path_buf());
     }
+    let manifest = ancestor.join("Cargo.toml");
+    if manifest.is_file() && fs::read_to_string(&manifest).is_ok_and(|text| text.contains("[workspace]")) {
+      return Some(ancestor.to_path_buf());
+    }
   }
-  if let Some(parent) = root.parent()
-    && matches!(parent.file_name().and_then(|n| n.to_str()), Some("crates" | "tools"))
-  {
-    return parent.parent().map(Path::to_path_buf);
+  for ancestor in root.ancestors().skip(1) {
+    if matches!(ancestor.file_name().and_then(|n| n.to_str()), Some("crates" | "tools")) {
+      return ancestor.parent().map(Path::to_path_buf);
+    }
   }
   if matches!(root.file_name().and_then(|n| n.to_str()), Some("crates" | "tools" | "examples" | "benches" | "tests")) {
     return root.parent().map(Path::to_path_buf);
