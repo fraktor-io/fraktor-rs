@@ -1,7 +1,7 @@
 /-
 Proofs that the message rules satisfy the invariants of the Quint models
-`crates/fraktor-actor/specs/tracing_logger_message.qnt` and
-`crates/fraktor-testkit-typed/specs/logging_event_message.qnt` (#1408), for every event and every
+`crates/actor/bundle/specs/tracing_logger_message.qnt` and
+`crates/actor/testkit-typed/specs/logging_event_message.qnt` (#1408), for every event and every
 set of test kit conditions:
 
 | `.qnt`                                             | theorem                                   |

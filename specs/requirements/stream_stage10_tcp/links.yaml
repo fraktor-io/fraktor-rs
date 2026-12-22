@@ -2,7 +2,7 @@
 domain: stream_stage10_tcp
 domain_code: STC
 quint:
-  spec: crates/fraktor-stream-kernel/specs/io_tcp.qnt
+  spec: crates/stream/kernel/specs/io_tcp.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -37,7 +37,7 @@ scenarios:
     - downstreamCancel
     mbt_replays: [mbt-replays/stream-io-tcp.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_tcp_mbt_test.rs::io_tcp_runs_replay
+    - crates/stream/kernel/tests/io_tcp_mbt_test.rs::io_tcp_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:354-441
   SCN-STC-002:
@@ -56,7 +56,7 @@ scenarios:
     - closedEvent
     mbt_replays: [mbt-replays/stream-io-tcp.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_tcp_mbt_test.rs::io_tcp_runs_replay
+    - crates/stream/kernel/tests/io_tcp_mbt_test.rs::io_tcp_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:316-331
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:403-424
@@ -75,7 +75,7 @@ scenarios:
     - connectionLost
     mbt_replays: [mbt-replays/stream-io-tcp.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_tcp_mbt_test.rs::io_tcp_runs_replay
+    - crates/stream/kernel/tests/io_tcp_mbt_test.rs::io_tcp_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:309-315
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:390-517

@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs"
+    "crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs"
   ],
   "lean_paths": [
     "tools/lean/ShutdownHookPolicy.lean",

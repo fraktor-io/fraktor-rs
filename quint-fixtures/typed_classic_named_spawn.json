@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_classic_named_spawn.qnt",
-  "out": "crates/fraktor-testkit-typed/tests/typed_classic_named_spawn_traces.json",
+  "spec": "crates/actor/typed/specs/typed_classic_named_spawn.qnt",
+  "out": "crates/actor/testkit-typed/tests/typed_classic_named_spawn_traces.json",
   "fields": ["hasAlpha", "hasBeta", "lastOutcome", "classicSelfMatched", "classicObserved"],
   "projection": {"bigint": "integer"},
   "runs": ["namedSpawnAndDuplicateTest", "inspectBeforeAndAfterSpawnTest"],

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/failure_cause.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/stage4a/failure_cause_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/failure_cause.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/stage4a/failure_cause_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -8,7 +8,7 @@
   "negative_controls": [
     "failure-cause-mutants"
   ],
-  "fixture": "crates/fraktor-actor/tests/failure_cause_traces.json",
+  "fixture": "crates/actor/bundle/tests/failure_cause_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "job": "kernel-no-std",
   "manifest": "tools/kernel-source-tests/Cargo.toml",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_compression.qnt",
+  "spec": "crates/stream/kernel/specs/io_compression.qnt",
   "main": "io_compression",
   "invariant": "invariant",
   "max_steps": 6,

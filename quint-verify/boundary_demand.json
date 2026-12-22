@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/boundary_demand.qnt",
+  "spec": "crates/stream/kernel/specs/boundary_demand.qnt",
   "main": "boundary_demand",
   "invariant": "invariant",
   "max_steps": 6,

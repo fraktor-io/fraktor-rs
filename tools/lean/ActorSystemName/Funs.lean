@@ -26,7 +26,7 @@ noncomputable section
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_ascii_alnum_byte]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 23:0-31:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 23:0-31:1 -/
 def
   kernel.actor.actor_system.invalid_actor_system_name_exception.is_ascii_alnum_byte
   (byte : Std.U8) : Result Bool := do
@@ -58,7 +58,7 @@ def
          else ok false
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_inner_name_byte]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 33:0-35:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 33:0-35:1 -/
 def
   kernel.actor.actor_system.invalid_actor_system_name_exception.is_inner_name_byte
   (byte : Std.U8) : Result Bool := do
@@ -72,7 +72,7 @@ def
        else ok (byte = 95#u8)
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_valid_name_bytes]: loop body 0:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 45:2-52:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 45:2-52:1 -/
 @[rust_loop_body]
 def
   kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop.body
@@ -93,7 +93,7 @@ def
   else ok (done true)
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_valid_name_bytes]: loop 0:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 45:2-52:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 45:2-52:1 -/
 @[rust_loop]
 def
   kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop
@@ -105,7 +105,7 @@ def
     index
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_valid_name_bytes]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 37:0-52:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 37:0-52:1 -/
 def
   kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes
   (bytes : Slice Std.U8) : Result Bool := do
@@ -124,7 +124,7 @@ def
     else ok false
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::{fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::InvalidActorSystemNameException}::check]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 71:2-77:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 71:2-77:3 -/
 def
   kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check
   («name» : Str) :

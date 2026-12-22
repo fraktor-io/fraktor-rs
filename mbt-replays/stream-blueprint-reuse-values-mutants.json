@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/blueprint_reuse_values_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/blueprint_reuse_values.qnt",
+  "source": "crates/stream/kernel/tests/blueprint_reuse_values_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-stream-kernel/tests/blueprint_reuse_values_branch_runs_root_only_traces.json",
-    "crates/fraktor-stream-kernel/tests/blueprint_reuse_values_run_isolation_shared_slots_traces.json",
-    "crates/fraktor-stream-kernel/tests/blueprint_reuse_values_run_isolation_fixed_env_traces.json"
+    "crates/stream/kernel/tests/blueprint_reuse_values_branch_runs_root_only_traces.json",
+    "crates/stream/kernel/tests/blueprint_reuse_values_run_isolation_shared_slots_traces.json",
+    "crates/stream/kernel/tests/blueprint_reuse_values_run_isolation_fixed_env_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-stream-kernel",

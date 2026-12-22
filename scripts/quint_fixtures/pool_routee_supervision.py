@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/pool_routee_supervision.qnt."""
+"""The fixture of crates/actor/bundle/specs/pool_routee_supervision.qnt."""
 
 from quint_fixtures import Mutant, actor_fixture
 

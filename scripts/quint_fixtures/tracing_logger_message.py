@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/tracing_logger_message.qnt (#1408)."""
+"""The fixture of crates/actor/bundle/specs/tracing_logger_message.qnt (#1408)."""
 
 from __future__ import annotations
 

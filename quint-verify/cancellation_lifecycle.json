@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt",
+  "spec": "crates/stream/kernel/specs/cancellation_lifecycle.qnt",
   "main": "cancellation_lifecycle",
   "invariant": "invariant",
   "max_steps": 6,

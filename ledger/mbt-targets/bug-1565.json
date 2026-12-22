@@ -1,7 +1,7 @@
 {
   "issue": 1565,
   "behavior": "Pinned の dispatcher のアクターを止めると、その実行器の slot は預かった切符と一緒に dispatcher の実行器の表から外れ、slot の番号は次の実行器に使い回されない",
-  "spec": "crates/fraktor-actor/specs/dispatcher_pool_slots.qnt",
+  "spec": "crates/actor/bundle/specs/dispatcher_pool_slots.qnt",
   "module": "dispatcher_pool_slots",
   "run": "removedSlotsLeaveTheTableTest",
   "replay": "dispatcher-pool-slots",

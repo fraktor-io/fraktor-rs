@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/actor_timers.qnt (#1540).
+"""The fixture of crates/actor/bundle/specs/actor_timers.qnt (#1540).
 
 Every positive run of the spec. Each mutant starts the spec in one of the
 broken modes its `bug*Test` runs check, and keeps the runs in which the

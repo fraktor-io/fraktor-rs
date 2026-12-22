@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/smallest_mailbox_routing.qnt",
+  "spec": "crates/actor/bundle/specs/smallest_mailbox_routing.qnt",
   "main": "smallest_mailbox_routing",
   "invariant": "invariant",
   "max_steps": 6,

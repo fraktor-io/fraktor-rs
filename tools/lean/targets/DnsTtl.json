@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel/src/kernel/io/dns/settings/ttl.rs",
-    "crates/fraktor-actor-kernel/src/kernel/io/dns/settings/ttl_setting.rs",
-    "crates/fraktor-actor-kernel/src/kernel/io/dns/settings/cache_policy.rs",
-    "crates/fraktor-actor-kernel/src/kernel/io/dns/settings/non_positive_ttl_error.rs"
+    "crates/actor/kernel/src/kernel/io/dns/settings/ttl.rs",
+    "crates/actor/kernel/src/kernel/io/dns/settings/ttl_setting.rs",
+    "crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs",
+    "crates/actor/kernel/src/kernel/io/dns/settings/non_positive_ttl_error.rs"
   ],
   "lean_paths": [
     "tools/lean/DnsTtl.lean",
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "DnsTtl/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel",
+    "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::io::dns::settings::ttl::Ttl::from_positive,crate::kernel::io::dns::settings::ttl_setting::TtlSetting::cache_policy",
     "rustc_cap_lints": true,
     "cargo_args": [

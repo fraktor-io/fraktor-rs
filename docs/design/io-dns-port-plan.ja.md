@@ -12,16 +12,16 @@
 
 | 配置と現行コード | そのまま使う責務 | 後続で実装する部分 |
 |---|---|---|
-| `crates/fraktor-actor-port/src/dns/host_dns_configuration.rs:43–54`、`resolv_conf/parser.rs:38–104`、`nameserver_address_parser.rs:66–73` | `HostDnsConfiguration` の `name_servers`・`resolv_conf`、`ResolvConf`、数値アドレスとポートの解析 | #1756・#1757 の TCP・UDP の port を利用する。DNS 用のソケット port の追加は 0 件。 |
-| `crates/fraktor-actor-port/src/time.rs:31–34`、`id/id_generator.rs:32–35`、`id/id_generator_policy.rs:31–45` | `Clock::monotonic`、`IdGenerator::next_id`、3 種の ID ポリシー | 署名付き `i16` とワイヤ上の `u16` は同じ 16 ビットとして境界で変換する。ID の予約と解放はリゾルバが担当する。 |
-| `crates/fraktor-actor-kernel/src/kernel/io/dns/dns_settings_values.rs:51–104`、`dns_settings_config.rs:49–77`、`cache_policy.rs:19–33`、`ttl.rs:27–53` | フィールドなしの `DnsSettings` はアドレス解析のまま使う。`DnsSettingsValues` は型付き設定とホスト情報を解決し、`CachePolicy`・`Ttl` は設定値として使う。 | 拡張のディスパッチャー、プロバイダー選択、cleanup 間隔、デプロイ設定を `DnsExt` 側の設定に持つ。TTL の順序と期限判定をドメインに置く。 |
-| `crates/fraktor-actor-kernel/src/kernel/io/dns/message.rs:31–99`、`message_flags.rs:40–89`、`question.rs:30–65`、`domain_name.rs:46–123`、`resource_record.rs:32–105` | `Message::parse`、TC フラグ、名前圧縮の読取り、`RecordType`・`RecordClass` とその数値コード、TTL、RDATA のバイト列 | 問い合わせの書込み、質問の照合、応答コードの判定、A・AAAA・CNAME・SRV の RDATA の型付けが要る。既存の raw `Message`・`ResourceRecord` の公開メソッドと試験を維持する。 |
-| `crates/fraktor-actor-adaptor-std/src/dns/system_host_dns_configuration.rs:79–159`、`id/random_id_generator.rs:63–98`、`time.rs:30–51`、`scheduler.rs:41–61` | `/etc/resolv.conf` と Windows IP Helper、`SystemClock`、`RevolverSchedulerDriver`、`ThreadLocalRandom` と `SecureRandom` | `RandomIdGenerator::new` が現在 `Err` を返す `EnhancedDoubleHashRandom` を Wave 5 で実装する。Pekko の `async-dns` の既定はこのポリシー。 [原典 `reference.conf:1276–1282`][config-id] |
-| `crates/fraktor-actor-adaptor-tokio/src/time.rs:39–57`、`scheduler.rs:46–96`、`Cargo.toml:12–14` | `TokioClock` と `TokioTickDriver`。TCP・UDP ソケットは #1756・#1757 の adaptor を利用する。 | 合成時に std のホスト設定・ID 生成器と組み合わせる。DNS 固有実装は 0 件。 |
+| `crates/actor/port/src/dns/host_dns_configuration.rs:43–54`、`resolv_conf/parser.rs:38–104`、`nameserver_address_parser.rs:66–73` | `HostDnsConfiguration` の `name_servers`・`resolv_conf`、`ResolvConf`、数値アドレスとポートの解析 | #1756・#1757 の TCP・UDP の port を利用する。DNS 用のソケット port の追加は 0 件。 |
+| `crates/actor/port/src/time.rs:31–34`、`id/id_generator.rs:32–35`、`id/id_generator_policy.rs:31–45` | `Clock::monotonic`、`IdGenerator::next_id`、3 種の ID ポリシー | 署名付き `i16` とワイヤ上の `u16` は同じ 16 ビットとして境界で変換する。ID の予約と解放はリゾルバが担当する。 |
+| `crates/actor/kernel/src/kernel/io/dns/dns_settings_values.rs:51–104`、`dns_settings_config.rs:49–77`、`cache_policy.rs:19–33`、`ttl.rs:27–53` | フィールドなしの `DnsSettings` はアドレス解析のまま使う。`DnsSettingsValues` は型付き設定とホスト情報を解決し、`CachePolicy`・`Ttl` は設定値として使う。 | 拡張のディスパッチャー、プロバイダー選択、cleanup 間隔、デプロイ設定を `DnsExt` 側の設定に持つ。TTL の順序と期限判定をドメインに置く。 |
+| `crates/actor/kernel/src/kernel/io/dns/message.rs:31–99`、`message_flags.rs:40–89`、`question.rs:30–65`、`domain_name.rs:46–123`、`resource_record.rs:32–105` | `Message::parse`、TC フラグ、名前圧縮の読取り、`RecordType`・`RecordClass` とその数値コード、TTL、RDATA のバイト列 | 問い合わせの書込み、質問の照合、応答コードの判定、A・AAAA・CNAME・SRV の RDATA の型付けが要る。既存の raw `Message`・`ResourceRecord` の公開メソッドと試験を維持する。 |
+| `crates/actor/adaptor-std/src/dns/system_host_dns_configuration.rs:79–159`、`id/random_id_generator.rs:63–98`、`time.rs:30–51`、`scheduler.rs:41–61` | `/etc/resolv.conf` と Windows IP Helper、`SystemClock`、`RevolverSchedulerDriver`、`ThreadLocalRandom` と `SecureRandom` | `RandomIdGenerator::new` が現在 `Err` を返す `EnhancedDoubleHashRandom` を Wave 5 で実装する。Pekko の `async-dns` の既定はこのポリシー。 [原典 `reference.conf:1276–1282`][config-id] |
+| `crates/actor/adaptor-tokio/src/time.rs:39–57`、`scheduler.rs:46–96`、`Cargo.toml:12–14` | `TokioClock` と `TokioTickDriver`。TCP・UDP ソケットは #1756・#1757 の adaptor を利用する。 | 合成時に std のホスト設定・ID 生成器と組み合わせる。DNS 固有実装は 0 件。 |
 
 ## 配置と公開契約
 
-依存は `kernel → kernel-domain`、`kernel → port`、`adaptor-std → port`、`adaptor-tokio → port`。合成は `fraktor-actor` の既存の実行環境構築側で行い、カーネルには接続済みの port と型付き設定を渡す。`kernel-domain` は他の crate に依存せず、`port` と `kernel` とともに `no_std` を保つ。kernel の共有参照は `kernel::sync::{Arc, Weak}` を使う。根拠は `crates/fraktor-actor-kernel/Cargo.toml:28–30`、`crates/fraktor-actor-kernel-domain/src/lib.rs:17–26`、両 adaptor の `Cargo.toml:12–15` と [構造規約](../guides/coding-rules.ja.md)。
+依存は `kernel → kernel-domain`、`kernel → port`、`adaptor-std → port`、`adaptor-tokio → port`。合成は `fraktor-actor` の既存の実行環境構築側で行い、カーネルには接続済みの port と型付き設定を渡す。`kernel-domain` は他の crate に依存せず、`port` と `kernel` とともに `no_std` を保つ。kernel の共有参照は `kernel::sync::{Arc, Weak}` を使う。根拠は `crates/actor/kernel/Cargo.toml:28–30`、`crates/actor/kernel-domain/src/lib.rs:17–26`、両 adaptor の `Cargo.toml:12–15` と [構造規約](../guides/coding-rules.ja.md)。
 
 | クレート | 予定する配置 | 原典と責務 |
 |---|---|---|
@@ -37,9 +37,9 @@
 
 ### 拡張の起動と応答
 
-- `Dns` は `ExtensionId` を実装し、`register_extension` で ActorSystem ごとに `DnsExt` を一つ作る。`IO` 共通基盤から取得できるマネージャーはローカルのシステムアクター `IO-DNS` とする。`DnsExt` がキャッシュを一つ作り、マネージャーとルート先が同じ参照を持つ。ホスト設定は合成時に `DnsSettingsValues` へ解決済みにし、`HostDnsConfiguration` 自体を actor の Props に持ち込まない。内部の `load_async_dns(name)` は拡張ごとに同名を一つに保ち、既存マネージャーと独立した設定・キャッシュを使う。名前の予約と生成は ActorSystem 登録時の可変参照で直列化する。 [原典 `Dns.scala:80–165`][dns-api] [原典 `IO.scala:24–36`][io-apply] [fraktor `actor_system_extensions.rs:66–116`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs#L66-L116)
+- `Dns` は `ExtensionId` を実装し、`register_extension` で ActorSystem ごとに `DnsExt` を一つ作る。`IO` 共通基盤から取得できるマネージャーはローカルのシステムアクター `IO-DNS` とする。`DnsExt` がキャッシュを一つ作り、マネージャーとルート先が同じ参照を持つ。ホスト設定は合成時に `DnsSettingsValues` へ解決済みにし、`HostDnsConfiguration` 自体を actor の Props に持ち込まない。内部の `load_async_dns(name)` は拡張ごとに同名を一つに保ち、既存マネージャーと独立した設定・キャッシュを使う。名前の予約と生成は ActorSystem 登録時の可変参照で直列化する。 [原典 `Dns.scala:80–165`][dns-api] [原典 `IO.scala:24–36`][io-apply] [fraktor `actor_system_extensions.rs:66–116`](../../crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs#L66-L116)
 - `cached(&Resolve)` は即時に `Option<Resolved>`、`resolve` はヒットならその値を返し、ミスなら送信者付きで `Resolve` を配送して `None` を返す。アクターに直接送った場合は、ヒットも送信者への返信になる。成功の `Resolved` は解決名・answer・additional を持つ。回復可能な失敗は型付きのエラーを既存の actor `Status` の失敗に載せる。`Resolve` の既定は IPv4・IPv6 の両方。アドレス選択は先頭の IPv4 を優先し、反対の優先順を型付き設定で選べる。該当アドレスが無ければ `address` は型付きエラーを返す。 [原典 `Dns.scala:36–67,173–183`][dns-api] [原典 `dns/DnsProtocol.scala:41–71,88–126`][dns-protocol]
-- `SimpleDnsDispatch` は provider の Props を `FromConfig` で起動し、送信者を保って `Resolve` を転送する。`AsyncDnsDispatch` は `GetCache` に拡張と同じキャッシュ参照を返す。掃除できるキャッシュには `TimerScheduler::start_timer_with_fixed_delay` を使い、初回も設定間隔後に実行する。停止・再起動ではタイマーの世代を失効させる。`FromConfig` の起動にはデプロイ設定が必要なので、`IO-DNS/async-dns` の既定に round-robin の 1 ルート先と非有界メールボックスを登録する。ディスパッチャーは #1511 の `INTERNAL_DISPATCHER_ID`。 [原典 `reference.conf:350–367`][config-router] [原典 `SimpleDnsManager.scala:32–63`][simple-manager] [原典 `dns/internal/AsyncDnsManager.scala:75–109`][async-manager] [fraktor `from_config.rs:23–32`](../../crates/fraktor-actor-kernel/src/kernel/routing/router_config/from_config.rs#L23-L32) [fraktor `dispatchers.rs:38`](../../crates/fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs#L38)
+- `SimpleDnsDispatch` は provider の Props を `FromConfig` で起動し、送信者を保って `Resolve` を転送する。`AsyncDnsDispatch` は `GetCache` に拡張と同じキャッシュ参照を返す。掃除できるキャッシュには `TimerScheduler::start_timer_with_fixed_delay` を使い、初回も設定間隔後に実行する。停止・再起動ではタイマーの世代を失効させる。`FromConfig` の起動にはデプロイ設定が必要なので、`IO-DNS/async-dns` の既定に round-robin の 1 ルート先と非有界メールボックスを登録する。ディスパッチャーは #1511 の `INTERNAL_DISPATCHER_ID`。 [原典 `reference.conf:350–367`][config-router] [原典 `SimpleDnsManager.scala:32–63`][simple-manager] [原典 `dns/internal/AsyncDnsManager.scala:75–109`][async-manager] [fraktor `from_config.rs:23–32`](../../crates/actor/kernel/src/kernel/routing/router_config/from_config.rs#L23-L32) [fraktor `dispatchers.rs:38`](../../crates/actor/kernel/src/kernel/dispatch/dispatchers.rs#L38)
 
 ### 既定値と Pekko 互換（エスカレーション論点）
 
@@ -56,12 +56,12 @@ Pekko の resolver 既定は `inet-address` である（`reference.conf:1202`）
 - キーは元の名前と `RequestType` の組。`Resolved.name` は問い合わせに成功した候補名を持てる。answer が空でなければ `min(positive policy, answer の全 TTL)` を採用する。順序は `Never < Ttl(短い順) < Forever`。ワイヤの TTL 0 は `Never` に対応させる。additional の TTL は比較に入らない。空の成功は negative policy が `Never` 以外なら格納する。タイムアウトや全サーバ失敗で返すエラーについて、キャッシュへの書込みは 0 件。 [原典 `dns/internal/package.scala:35–47`][cache-order] [原典 `dns/internal/AsyncDnsResolver.scala:135–150`][resolver-cache] [原典 `dns/CachePolicy.scala:45–70`][cache-policy]
 - `CacheLifetime` は `Never`・有限・無期限の順序、期限の算出と生存判定を持つ。時計はキャッシュ構築時を基準にし、経過時刻と有限 TTL をそれぞれミリ秒に切り捨てる。有限期限は広い整数で加算し、`now < deadline` のときだけヒットする。有限 TTL の 1ms 未満は現在時刻に失効する。`Never` で同じキーを上書きすると、前の値へのヒットも消える。 [原典 `SimpleDnsCache.scala:45–55,90–105,122–123`][cache]
 - カーネルが値と期限の索引を一緒に更新する。索引は `(期限, キー)` の昇順とし、上書き時には古い索引項目を取り除く。`CacheLifetime` の期限判定を使って掃除対象を先頭から取り出し、削除前に現在の期限を照合する。同時刻の異なるキーも掃除できる。原典の `SortedSet` は期限だけを比較するため、同一の期限が衝突すると物理削除に差が出る。単調時計での `cached` の結果はどちらも期限以後に `None` となる。差分の有無は同一期限と上書きの比較試験で確認する。 [原典 `SimpleDnsCache.scala:86–140`][cache-sweep]
-- `LockCell::with` はキャッシュ値と索引の操作だけを囲う。時計の呼出しはロックの外で行い、取り出した参照の解放もロック外とする。`get` はその操作で取得した時刻を使う。アクターの待ち手や任意の callback をキャッシュに保存する箇所は 0 件。 [fraktor `lock_cell.rs:118–147`](../../crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs#L118-L147)
+- `LockCell::with` はキャッシュ値と索引の操作だけを囲う。時計の呼出しはロックの外で行い、取り出した参照の解放もロック外とする。`get` はその操作で取得した時刻を使う。アクターの待ち手や任意の callback をキャッシュに保存する箇所は 0 件。 [fraktor `lock_cell.rs:118–147`](../../crates/actor/kernel/src/kernel/sync/lock_cell.rs#L118-L147)
 
 ### 候補名と問い合わせの進行
 
 1. `AsyncDnsResolver` はキャッシュを確認し、数値 IP と `localhost` の短絡を処理する。数値 IP は問い合わせ 0 件で原典の `effectivelyForever`（`i32::MAX` 秒）のレコードを返す。IPv4 の形に合う不正な数値は失敗にする。`localhost` は両方指定・IPv4 のみ・IPv6 のみのキーを初期化する。原典は IPv6 のみの `localhost` にも `ARecord` を使うため、ローカル生成の A 値は両 IP ファミリーを表現できるようにする。ゾーン付き IPv6・IPv4 射影・先頭ゼロ・大小文字の境界は原典と比較して決める。 [原典 `dns/internal/AsyncDnsResolver.scala:57–76,98–119,161–175`][resolver-shortcut]
-2. 同じキーが処理中なら待ち手のリストに追加する。ミスの最初の一件だけで `DnsResolutionActor` を作る。`SearchPlan` は `name.search-domain` を設定順で並べ、`dot_count >= ndots` なら元の名前を先頭、下回れば末尾に置く。各候補名を `Locale.ROOT` 相当で小文字化する。空の search リストは元の名前一件になる。候補の重複と入力の末尾ドットは原典の展開規則で扱う。明示設定の負の `ndots` は既存設定で拒否し、ホスト由来の値は既存の `DnsSettingsValues::ndots` から受け取って符号付きのまま比較する。 [原典 `dns/internal/AsyncDnsResolver.scala:120–132,349–369`][resolver-search] [fraktor `ndots_setting.rs:59–64`](../../crates/fraktor-actor-kernel/src/kernel/io/dns/settings/ndots_setting.rs#L59-L64)
+2. 同じキーが処理中なら待ち手のリストに追加する。ミスの最初の一件だけで `DnsResolutionActor` を作る。`SearchPlan` は `name.search-domain` を設定順で並べ、`dot_count >= ndots` なら元の名前を先頭、下回れば末尾に置く。各候補名を `Locale.ROOT` 相当で小文字化する。空の search リストは元の名前一件になる。候補の重複と入力の末尾ドットは原典の展開規則で扱う。明示設定の負の `ndots` は既存設定で拒否し、ホスト由来の値は既存の `DnsSettingsValues::ndots` から受け取って符号付きのまま比較する。 [原典 `dns/internal/AsyncDnsResolver.scala:120–132,349–369`][resolver-search] [fraktor `ndots_setting.rs:59–64`](../../crates/actor/kernel/src/kernel/io/dns/settings/ndots_setting.rs#L59-L64)
 3. `ResolutionCursor` は現在のサーバ・候補を所有する。空の正常応答なら同じサーバの次候補を試し、候補が尽きた場合は空の成功を返す。失敗・タイムアウトなら次サーバの最初の候補から始め、サーバが尽きたら `ResolveFailed` を返す。空のクライアント一覧も同じ失敗になる。 [原典 `dns/internal/AsyncDnsResolver.scala:125–131,337–369,377–425`][resolver-failover]
 4. 各試行で選択された A・AAAA を並行に送り、両方指定なら両方の成功を要求して A→AAAA の順で answer と additional を結合する。A が先に失敗した場合は AAAA の完了を待たずに次サーバへ進める。AAAA が先に失敗した場合は A の結果で結合が進むまで待つ。他方の ID の後処理は `RequestIdInjector` が続ける。SRV は一問を送り、返された additional も結果に含める。両方とも `false` の IP リクエストは問い合わせ 0 件。 [原典 `dns/internal/AsyncDnsResolver.scala:428–458`][resolver-family]
 5. 結果は元のキー・解決の世代と照合する。成功時はキャッシュを更新し、待ち手を表から取り出してから、各リクエストに一回応答する。失敗時にも取り出すので同じキーで再試行できる。別世代の遅着応答は待ち手を消さない。 [原典 `dns/internal/AsyncDnsResolver.scala:135–150,371–375,423–425`][resolver-cache]
@@ -94,7 +94,7 @@ UDP・TCP ともに `SUCCESS` のときだけ answer と additional を返す。
 
 Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行から Rust 実装前に書く。Rust 固有の配送・破棄については、Quint のコメントと実装 PR の対応表に出どころを記す。各 `.qnt` のトレースを一つの `*_mbt_test.rs` で再生し、実際のキャッシュ・メールボックス・タイマー・IO actor を通す。偽 `Clock`・ID 列・Transport は入力と出力を制御する。各 step で返信、送信、期限、予約状態を抽象化して比較する。 [テストと検証 §3・§4.1](../guides/testing-and-verification.ja.md)
 
-下表の `.qnt` は `crates/fraktor-actor/specs/` に置く。MBT パスの接頭辞 `K` は `crates/fraktor-actor-kernel/src/kernel/io/dns/`、`S` は `crates/fraktor-actor-adaptor-std/src/id/`、`A` は `crates/fraktor-actor/tests/`。試験の登録名とパスは実装 PR で `cargo test -- --list` の実際の出力と照合する。
+下表の `.qnt` は `crates/actor/bundle/specs/` に置く。MBT パスの接頭辞 `K` は `crates/actor/kernel/src/kernel/io/dns/`、`S` は `crates/actor/adaptor-std/src/id/`、`A` は `crates/actor/bundle/tests/`。試験の登録名とパスは実装 PR で `cargo test -- --list` の実際の出力と照合する。
 
 | Quint と観測する action | Rust MBT と本番経路 | 有限モデルの初期上限 | 負の対照と最初の差 |
 |---|---|---|---|
@@ -145,7 +145,7 @@ git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 
 ### 移植待ち 55 ケース
 
-下表の Wave 1〜4 の Rust パスは `crates/fraktor-actor-kernel/src/kernel/io/dns/`、Wave 6 は `crates/fraktor-actor/tests/` からの相対。原典の `file:line` と一対一で対応するテスト名を実装 PR に記録する。
+下表の Wave 1〜4 の Rust パスは `crates/actor/kernel/src/kernel/io/dns/`、Wave 6 は `crates/actor/bundle/tests/` からの相対。原典の `file:line` と一対一で対応するテスト名を実装 PR に記録する。
 
 | 原典の Spec と宣言行 | 件数 | Rust 試験の予定名 | Wave |
 |---|---:|---|---:|
@@ -233,7 +233,7 @@ git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 
 ### `green` の 32 ケース
 
-Rust 側のパスは `crates/fraktor-actor/tests/` からの相対。後続 PR で対象の既存テストを再実行する。
+Rust 側のパスは `crates/actor/bundle/tests/` からの相対。後続 PR で対象の既存テストを再実行する。
 
 | 原典 | 台帳と Rust の現行テスト | 全ケースの宣言行と契約 |
 |---|---|---|

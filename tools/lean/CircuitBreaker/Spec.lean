@@ -1,6 +1,6 @@
 /-
 The state machine of the classic circuit breaker, translated from
-`crates/fraktor-actor/specs/circuit_breaker.qnt` (#1775): its pure defs `enter`, `transition`,
+`crates/actor/bundle/specs/circuit_breaker.qnt` (#1775): its pure defs `enter`, `transition`,
 `tripsAt`, `callSucceeds`, `callFails`, `admits`, the probe taking of `admit`,
 `advanceResetTimeout` and `remainingAfter`, and the `resetTimerFires` step. The listener counters,
 calls and timers of the model are left to Quint and the Rust MBT.

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_multi_island_materialization.qnt",
+  "spec": "crates/stream/kernel/specs/stream_multi_island_materialization.qnt",
   "main": "stream_multi_island_materialization",
   "invariant": "invariant",
   "max_steps": 8,

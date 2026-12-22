@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_system_message.qnt",
+  "spec": "crates/remote/kernel/specs/remote_system_message.qnt",
   "main": "remote_system_message",
   "invariant": "invariant",
   "max_steps": 5,

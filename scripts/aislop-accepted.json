@@ -27,7 +27,7 @@
         {
           "engine": "code-quality",
           "rule": "complexity/file-too-large",
-          "file": "crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs",
+          "file": "crates/actor/kernel/src/kernel/executor/executor_value.rs",
           "message": "File too large (limit: 1000, flagged above 1100 lines)"
         }
       ]

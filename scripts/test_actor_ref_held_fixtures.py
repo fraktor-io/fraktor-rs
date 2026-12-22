@@ -3,7 +3,7 @@
 """Writes the trace fixtures that test_actor_ref_held_mbt_test.rs replays.
 
 Each fixture holds the traces `quint run --mbt` draws from
-crates/fraktor-actor/specs/test_actor_ref_held.qnt for one seed and one
+crates/actor/bundle/specs/test_actor_ref_held.qnt for one seed and one
 initial action (`init`, or `initFatalB` for a `B` marked failed fatally), with the
 arguments quint-connect 0.1.2 passes for 150 samples of at most 12 steps,
 and the quint that package-lock.json pins. Of those, it keeps up to three
@@ -33,8 +33,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-SPEC = "crates/fraktor-actor/specs/test_actor_ref_held.qnt"
-FIXTURES = Path("crates/fraktor-actor/tests/fixtures/test_actor_ref_held")
+SPEC = "crates/actor/bundle/specs/test_actor_ref_held.qnt"
+FIXTURES = Path("crates/actor/bundle/tests/fixtures/test_actor_ref_held")
 QUINT = Path("node_modules/.bin/quint")
 SEEDS = ("0xa1737", "0x1737", "0x17370", "0x5eed1737")
 # Fixtures drawn from another initial action than `init`: (seed, init, file stem).
@@ -185,7 +185,7 @@ def render(seed: str, init: str, mutant: tuple[str, str, str] | None = None) -> 
         "kept": f"each trace that reads c in a case fewer than {PER_CASE} kept traces read it in yet, "
         f"in quint's order; the cases: {cases}",
         "rewrite": "python3 scripts/test_actor_ref_held_fixtures.py",
-        "replayedBy": "crates/fraktor-actor/tests/test_actor_ref_held_mbt_test.rs",
+        "replayedBy": "crates/actor/bundle/tests/test_actor_ref_held_mbt_test.rs",
     }
     per_case = PER_CASE
     if mutant is not None:

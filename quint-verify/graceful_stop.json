@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/graceful_stop.qnt",
+  "spec": "crates/actor/bundle/specs/graceful_stop.qnt",
   "main": "graceful_stop",
   "invariant": "invariant",
   "max_steps": 6,

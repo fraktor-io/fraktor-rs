@@ -1,8 +1,8 @@
 /-
 The round robin cursor of the typed pool router, translated from the Quint model
-`crates/fraktor-actor-typed/specs/typed_pool_router.qnt` (#2626), which is checked by Quint Verify
+`crates/actor/typed/specs/typed_pool_router.qnt` (#2626), which is checked by Quint Verify
 and replayed against the Rust code by
-`crates/fraktor-testkit-typed/tests/typed_pool_router_mbt_test.rs`. The model names Pekko v2.0.0
+`crates/actor/testkit-typed/tests/typed_pool_router_mbt_test.rs`. The model names Pekko v2.0.0
 `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/RoutingLogic.scala:52-85`.
 
 What is translated:

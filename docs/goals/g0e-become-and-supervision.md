@@ -12,7 +12,7 @@ Builds on the G0d execution record (PR #50, merge commit `3afdfb5`).
 ## Upstream protocol dependency analysis (2026-11-14, derived by reading upstream Pekko v1.7.1 spec sources)
 
 - `HotSwapSpec` (7 cases) verifies behavior stack semantics: `become` (replace) in the constructor, multiple `become` calls in the constructor, stacked `become` (`discardOld = false`) with `unbecome`, chained stacking and `unbecome`, hot-swapping via `become` during message processing, unwinding via `unbecome`, and resetting to the initial behavior upon restart. Only the final case uses `EventFilter.intercept` (`HotSwapSpec.scala:129`). Upstream `become` and `unbecome` live at `ActorCell.scala:113`, `:129`, and `:137`.
-- Because the G0d lifecycle test simulated `become` semantics with a stack inside test actor state, `context.become` was not implemented in production code during G0d (confirmed on 2026-11-14 by grepping the worktree: 0 occurrences of `become` implementation in `crates/fraktor-actor/src`). G0e builds the actual production `become` / `unbecome` implementation: the behavior stack mechanism (placed in `ActorCell` and the executor), `unbecome`, constructor-time `become` taking effect before the first message, resetting the behavior stack on restart, and full stack semantics verification. In the first phase after resume, present a behavior stack design proposal to gauge scope before implementing.
+- Because the G0d lifecycle test simulated `become` semantics with a stack inside test actor state, `context.become` was not implemented in production code during G0d (confirmed on 2026-11-14 by grepping the worktree: 0 occurrences of `become` implementation in `crates/actor/bundle/src`). G0e builds the actual production `become` / `unbecome` implementation: the behavior stack mechanism (placed in `ActorCell` and the executor), `unbecome`, constructor-time `become` taking effect before the first message, resetting the behavior stack on restart, and full stack semantics verification. In the first phase after resume, present a behavior stack design proposal to gauge scope before implementing.
 - `SupervisorMiscSpec` (6 cases) is the convergence point of supervision and child management:
   1. Restarting crashed actors and their dispatchers under `Supervisor` with `OneForOneStrategy` (`maxNrOfRetries = 3`, `withinTimeRange = 5 seconds`). Child creation uses `ask`, 4 children are killed with `Kill`, restarts are counted with a `postRestart` latch, and responses to `status` are verified. Children specify `pinned-dispatcher` and `test-dispatcher` via `withDispatcher`, defined in the spec's configuration text.
   2. Creating a named child in the constructor, restarting on exception, and verifying via `EventFilter.intercept` and `expectMsg` that `preStart` is called twice.
@@ -40,14 +40,14 @@ Only a human may add or remove nodes. Case counts are ledger approximations; the
 
 ## Placement
 
-- Place `become` / `unbecome`, child name registration, and supervision strategy hooks in `crates/fraktor-actor/src`.
-- Place both test nodes in `crates/fraktor-actor/tests/` (1 file per node, following the G0d rule that `actor-tests` live in the actor crate being verified).
-- Place any needed testkit helpers in `crates/fraktor-testkit/src`.
+- Place `become` / `unbecome`, child name registration, and supervision strategy hooks in `crates/actor/bundle/src`.
+- Place both test nodes in `crates/actor/bundle/tests/` (1 file per node, following the G0d rule that `actor-tests` live in the actor crate being verified).
+- Place any needed testkit helpers in `crates/actor/testkit/src`.
 
 ## write_scope
 
-- `crates/fraktor-actor/**`
-- `crates/fraktor-testkit/**`
+- `crates/actor/bundle/**`
+- `crates/actor/testkit/**`
 - Workspace root `Cargo.toml` and `Cargo.lock`
 - `ledger/nodes.yaml`: only the 2 target nodes
 

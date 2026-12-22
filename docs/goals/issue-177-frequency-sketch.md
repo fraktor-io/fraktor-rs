@@ -8,15 +8,15 @@ English | [日本語](issue-177-frequency-sketch.ja.md)
 
 | id | Rust integration test | Upstream cases |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/FrequencySketchSpec.scala` | `crates/fraktor-actor/tests/frequency_sketch_spec.rs` | 22 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/FrequencySketchSpec.scala` | `crates/actor/bundle/tests/frequency_sketch_spec.rs` | 22 |
 
-Of the 22 cases, 20 live in `crates/fraktor-actor/tests/frequency_sketch_spec.rs` and 2 live in unit tests under `src/`. Those 2 cases are both `"detect width overflow that would have been missed by Int arithmetic"` (one under `"FrequencySketch" must` and one under `"FastFrequencySketch" must`), which directly call upstream `FrequencySketch.Bits.ceilingPowerOfTwo`. Upstream `Bits` is `private[pekko]` and callable only from specs in the same package. Because the ported `Bits` is `pub(crate)`, these 2 cases were placed in crate-internal unit tests (design decision following PR #205). Their locations are recorded in `rust.cases_outside_test_file` in the ledger (field definition in `docs/decisions/ledger-schema-draft.md`; checkers do not read this field yet, #225).
+Of the 22 cases, 20 live in `crates/actor/bundle/tests/frequency_sketch_spec.rs` and 2 live in unit tests under `src/`. Those 2 cases are both `"detect width overflow that would have been missed by Int arithmetic"` (one under `"FrequencySketch" must` and one under `"FastFrequencySketch" must`), which directly call upstream `FrequencySketch.Bits.ceilingPowerOfTwo`. Upstream `Bits` is `private[pekko]` and callable only from specs in the same package. Because the ported `Bits` is `pub(crate)`, these 2 cases were placed in crate-internal unit tests (design decision following PR #205). Their locations are recorded in `rust.cases_outside_test_file` in the ledger (field definition in `docs/decisions/ledger-schema-draft.md`; checkers do not read this field yet, #225).
 
 | Upstream cases | Port location |
 |:---|:---|
-| 13 cases under `"FrequencySketch" must`, 7 cases under `"FastFrequencySketch" must` | `crates/fraktor-actor/tests/frequency_sketch_spec.rs` |
-| `"detect width overflow that would have been missed by Int arithmetic"` under `"FrequencySketch" must` | `crates/fraktor-actor/src/kernel/frequency_sketch/frequency_sketch_value_test.rs` |
-| `"detect width overflow that would have been missed by Int arithmetic"` under `"FastFrequencySketch" must` | `crates/fraktor-actor/src/kernel/frequency_sketch/fast_frequency_sketch_test.rs` |
+| 13 cases under `"FrequencySketch" must`, 7 cases under `"FastFrequencySketch" must` | `crates/actor/bundle/tests/frequency_sketch_spec.rs` |
+| `"detect width overflow that would have been missed by Int arithmetic"` under `"FrequencySketch" must` | `crates/actor/bundle/src/kernel/frequency_sketch/frequency_sketch_value_test.rs` |
+| `"detect width overflow that would have been missed by Int arithmetic"` under `"FastFrequencySketch" must` | `crates/actor/bundle/src/kernel/frequency_sketch/fast_frequency_sketch_test.rs` |
 
 The ledger records 22 upstream cases, 22 ported, 22 passing, 0 excluded, and 0 `do_not_port`. `needs` remains empty because no TestKit features are used. The ledger `test_cases_approx: 16` is the original conversion estimate and was left unchanged. Handover notes initially listed 23 cases (15 + 8), but recounting upstream confirmed 14 cases under `"FrequencySketch" must`.
 

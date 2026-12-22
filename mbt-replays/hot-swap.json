@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/hot_swap_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/hot_swap_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -12,9 +12,9 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/hot_swap.qnt",
+  "spec": "crates/actor/bundle/specs/hot_swap.qnt",
   "test": "hot_swap_replays_the_runs",
-  "fixture": "crates/fraktor-actor/tests/hot_swap_traces.json",
+  "fixture": "crates/actor/bundle/tests/hot_swap_traces.json",
   "excluded_runs": {
     "bugCtorAlwaysPushesInitTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として hot-swap-mutants が退ける（quint test が検査する）",
     "bugDiscardDropsAllTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として hot-swap-mutants が退ける（quint test が検査する）",

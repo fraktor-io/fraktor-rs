@@ -2,7 +2,7 @@
   "issue": 1544,
   "tracking_issue": 1544,
   "behavior": "購読・解除は対象の組が変わったときだけ true を返す。部分解除後は別チャネルの購読が残る。購読者として監視されるアクターが停止するとその購読を外し、購読者を兼ねないチャネル側アクターが停止しても配信を続ける。",
-  "spec": "crates/fraktor-actor/specs/event_bus_classification.qnt",
+  "spec": "crates/actor/bundle/specs/event_bus_classification.qnt",
   "module": "event_bus_classification",
   "run": "managedSubscriptionsTest",
   "replay": "event-bus-classification",

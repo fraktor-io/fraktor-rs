@@ -44,8 +44,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/local_receptionist.qnt",
-    out="crates/fraktor-testkit-typed/tests/local_receptionist_traces.json",
+    spec="crates/actor/typed/specs/local_receptionist.qnt",
+    out="crates/actor/testkit-typed/tests/local_receptionist_traces.json",
     runs=(
         "duplicateRegistrationTest",
         "deregisterOneKeyTest",

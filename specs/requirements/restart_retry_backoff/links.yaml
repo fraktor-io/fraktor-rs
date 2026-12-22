@@ -2,7 +2,7 @@
 domain: restart_retry_backoff
 domain_code: SRR
 quint:
-  spec: crates/fraktor-stream-kernel/specs/restart_retry_backoff.qnt
+  spec: crates/stream/kernel/specs/restart_retry_backoff.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -52,10 +52,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-restart-retry-backoff.json
     rust_tests:
-    - crates/fraktor-stream-testkit/tests/retry_flow_spec.rs::retry_flow_with_backoff_should_retry_up_to_max_retries_times_and_then_return_failed_element
-    - crates/fraktor-stream-testkit/tests/retry_flow_spec.rs::backing_off_should_have_min_backoff
-    - crates/fraktor-stream-testkit/tests/retry_flow_spec.rs::backing_off_should_use_min_backoff_for_every_try
-    - crates/fraktor-stream-testkit/tests/retry_flow_spec.rs::backing_off_should_exponentially_backoff_between_retries
+    - crates/stream/testkit/tests/retry_flow_spec.rs::retry_flow_with_backoff_should_retry_up_to_max_retries_times_and_then_return_failed_element
+    - crates/stream/testkit/tests/retry_flow_spec.rs::backing_off_should_have_min_backoff
+    - crates/stream/testkit/tests/retry_flow_spec.rs::backing_off_should_use_min_backoff_for_every_try
+    - crates/stream/testkit/tests/retry_flow_spec.rs::backing_off_should_exponentially_backoff_between_retries
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:70-152
   SCN-SRR-003:

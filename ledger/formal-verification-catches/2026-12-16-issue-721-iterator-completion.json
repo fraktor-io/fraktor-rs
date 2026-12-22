@@ -4,7 +4,7 @@
   "summary": "The iterator source needed an extra pull to complete after emitting the last element.",
   "detection_stage": "post-merge",
   "detection_method": "mbt",
-  "target": "crates/fraktor-stream-kernel/src/kernel/operators/recover_source.rs",
+  "target": "crates/stream/kernel/src/kernel/operators/recover_source.rs",
   "prevented_before_merge": false,
   "is_negative_control": false,
   "issue": 721,

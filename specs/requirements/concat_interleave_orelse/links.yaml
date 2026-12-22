@@ -2,7 +2,7 @@
 domain: concat_interleave_orelse
 domain_code: CIO
 quint:
-  spec: crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt
+  spec: crates/stream/kernel/specs/concat_interleave_orelse.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -43,9 +43,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-concat-interleave-orelse.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/concat_interleave_orelse_mbt_test.rs::concat_interleave_orelse_runs_replay
-    - crates/fraktor-stream-testkit/tests/graph_concat_spec.rs::work_in_the_happy_case
-    - crates/fraktor-stream-testkit/tests/flow_interleave_spec.rs::work_in_the_happy_case
+    - crates/stream/kernel/tests/concat_interleave_orelse_mbt_test.rs::concat_interleave_orelse_runs_replay
+    - crates/stream/testkit/tests/graph_concat_spec.rs::work_in_the_happy_case
+    - crates/stream/testkit/tests/flow_interleave_spec.rs::work_in_the_happy_case
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:469-541
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1411-1459
@@ -65,11 +65,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-concat-interleave-orelse.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/concat_interleave_orelse_mbt_test.rs::concat_interleave_orelse_runs_replay
-    - crates/fraktor-stream-testkit/tests/flow_or_else_spec.rs::pass_primary_through_and_cancel_secondary
-    - crates/fraktor-stream-testkit/tests/flow_or_else_spec.rs::completes_after_primary_emits_even_while_fallback_cancellation_is_pending
-    - crates/fraktor-stream-testkit/tests/flow_or_else_spec.rs::switch_pending_demand_to_secondary_after_empty_primary
-    - crates/fraktor-stream-testkit/tests/flow_or_else_spec.rs::fail_when_primary_fails
+    - crates/stream/kernel/tests/concat_interleave_orelse_mbt_test.rs::concat_interleave_orelse_runs_replay
+    - crates/stream/testkit/tests/flow_or_else_spec.rs::pass_primary_through_and_cancel_secondary
+    - crates/stream/testkit/tests/flow_or_else_spec.rs::completes_after_primary_emits_even_while_fallback_cancellation_is_pending
+    - crates/stream/testkit/tests/flow_or_else_spec.rs::switch_pending_demand_to_secondary_after_empty_primary
+    - crates/stream/testkit/tests/flow_or_else_spec.rs::fail_when_primary_fails
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1489-1545
 negative_control_runs:

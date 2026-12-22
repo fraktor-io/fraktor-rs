@@ -2,7 +2,7 @@
 domain: switch_map
 domain_code: SSM
 quint:
-  spec: crates/fraktor-stream-kernel/specs/switch_map.qnt
+  spec: crates/stream/kernel/specs/switch_map.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -30,7 +30,7 @@ scenarios:
     - subFinish
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65-84
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
@@ -47,7 +47,7 @@ scenarios:
     - downstreamPull
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:59-63
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-115
@@ -63,7 +63,7 @@ scenarios:
     - mainFinish
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65
@@ -82,7 +82,7 @@ scenarios:
     - downstreamCancel
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:131
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:122-129
@@ -99,7 +99,7 @@ scenarios:
     - subFinish
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
 negative_control_runs:

@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor-typed/specs/typed_pool_router.qnt (#2626).
+"""The fixture of crates/actor/typed/specs/typed_pool_router.qnt (#2626).
 
 Integers as numbers and sets as sorted lists. `allStopAtOnceTest` is not
 replayed: the real pool may handle a `Terminated` before the parent took the
@@ -22,8 +22,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_pool_router.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_pool_router_traces.json",
+    spec="crates/actor/typed/specs/typed_pool_router.qnt",
+    out="crates/actor/testkit-typed/tests/typed_pool_router_traces.json",
     runs=(
         "routesRoundRobinTest",
         "keepsRoutingAfterStopTest",

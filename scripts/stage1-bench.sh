@@ -2,7 +2,7 @@
 # The alternating speed measurement of design section 7.5 for #234, from
 # stage 1 (issue #249; S5 to S7 from stage 3, issue #252): runs the ignored
 # bench test of
-# crates/fraktor-actor/tests/actor_system_send_stage1_bench.rs in the
+# crates/actor/bundle/tests/actor_system_send_stage1_bench.rs in the
 # checkouts given as arguments, in the order A, B, B, A, A, B, B, A.
 #
 # Usage: scripts/stage1-bench.sh <checkout A> <checkout B> [checkout A0]
@@ -31,7 +31,7 @@ A_DIR=$1
 B_DIR=$2
 A0_DIR=${3:-}
 
-BENCH_REL=crates/fraktor-actor/tests/actor_system_send_stage1_bench.rs
+BENCH_REL=crates/actor/bundle/tests/actor_system_send_stage1_bench.rs
 for dir in "$A_DIR" "$A0_DIR"; do
   if [ -n "$dir" ] && ! cmp -s "$B_DIR/$BENCH_REL" "$dir/$BENCH_REL"; then
     cp "$B_DIR/$BENCH_REL" "$dir/$BENCH_REL"
@@ -42,8 +42,8 @@ done
 run_bench() {
   local dir=$1 out=$2
   local -a test_args=(--test actor_system_send_stage1_bench)
-  if [ -f "$dir/crates/fraktor-actor/tests/integration.rs" ] \
-    && grep -q 'mod actor_system_send_stage1_bench;' "$dir/crates/fraktor-actor/tests/integration.rs"; then
+  if [ -f "$dir/crates/actor/bundle/tests/integration.rs" ] \
+    && grep -q 'mod actor_system_send_stage1_bench;' "$dir/crates/actor/bundle/tests/integration.rs"; then
     test_args=(--test integration actor_system_send_stage1_bench::stage1_bench_s1_to_s7)
   fi
   # The harness may glue the first printed line onto the test name, so

@@ -21,13 +21,13 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 30:0-32:1
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_tick_budget.rs', lines 30:0-32:1
     Visibility: public -/
 structure actor.catch_up_tick_budget.CatchUpTickBudget where
   max_ticks : Std.U64
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 24:0-27:1
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 24:0-27:1
     Visibility: public -/
 structure actor.catch_up_turn.CatchUpTurn where
   ticks : Std.U64

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::routing::group_routee_source::GroupRouteeSource]
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/group_routee_source.rs', lines 38:0-45:1
+    Source: 'crates/actor/typed-domain/src/routing/group_routee_source.rs', lines 38:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.group_routee_source.GroupRouteeSource where
@@ -30,7 +30,7 @@ inductive routing.group_routee_source.GroupRouteeSource where
 | AllInstances : routing.group_routee_source.GroupRouteeSource
 
 /-- [fraktor_actor_typed_domain::routing::group_routee_source::{fraktor_actor_typed_domain::routing::group_routee_source::GroupRouteeSource}::select]:
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/group_routee_source.rs', lines 50:2-67:3
+    Source: 'crates/actor/typed-domain/src/routing/group_routee_source.rs', lines 50:2-67:3
     Visibility: public -/
 def routing.group_routee_source.GroupRouteeSource.select
   (prefer_local_routees : Bool) (has_local_reachable : Bool)

@@ -6,8 +6,8 @@ from quint_fixtures import Fixture, Mutant, project_stream_value
 FIRST = ".then(flow::emitSlot1)\n      .then(flow::emitSlot2)"
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/stream_typed_actor_flow_ordering.qnt",
-    out="crates/fraktor-stream-typed/tests/stream_typed_actor_flow_ordering_traces.json",
+    spec="crates/stream/kernel/specs/stream_typed_actor_flow_ordering.qnt",
+    out="crates/stream/typed/tests/stream_typed_actor_flow_ordering_traces.json",
     runs=("thirdEmissionAfterSlotReuseTest",),
     fields=(
         "parallelism",

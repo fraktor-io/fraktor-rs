@@ -70,15 +70,15 @@ requires: [G0a]（完了済み。PR #10、3d6ae5b。`rollup.py --goal G0a` は e
 
 ## 置き場所
 
-- 新設するクレートは `crates/fraktor-testkit` の 1 つ（案C 規則 1）。
-- テスト 3 件は `crates/fraktor-testkit/tests/` に、1 ノード 1 ファイルで置く（案C 規則 3）。
-- PekkoSpec は `crates/fraktor-testkit/src/` の公開モジュールとして置く。
-- actor 最小核と executor は `crates/fraktor-actor` の中に置く（kernel／adaptor の段階1の形に従う）。
+- 新設するクレートは `crates/actor/testkit` の 1 つ（案C 規則 1）。
+- テスト 3 件は `crates/actor/testkit/tests/` に、1 ノード 1 ファイルで置く（案C 規則 3）。
+- PekkoSpec は `crates/actor/testkit/src/` の公開モジュールとして置く。
+- actor 最小核と executor は `crates/actor/bundle` の中に置く（kernel／adaptor の段階1の形に従う）。
 
 ## write_scope
 
-- `crates/fraktor-testkit/**`
-- `crates/fraktor-actor/**`（既存の ActorPath と G0a のテストを壊さないこと）
+- `crates/actor/testkit/**`
+- `crates/actor/bundle/**`（既存の ActorPath と G0a のテストを壊さないこと）
 - ワークスペース直下の `Cargo.toml`（members の追加）と `Cargo.lock`
 - `ledger/nodes.yaml`（対象 4 ノードの欄のみ）
 

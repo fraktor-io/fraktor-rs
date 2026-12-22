@@ -2,7 +2,7 @@
 domain: byte_reader_integers
 domain_code: BRI
 quint:
-  spec: crates/fraktor-stream-kernel/specs/byte_reader_integers.qnt
+  spec: crates/stream/kernel/specs/byte_reader_integers.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step, prefix, read]
@@ -31,8 +31,8 @@ scenarios:
     quint_actions: [shortBE, intBE, longBE, longLE]
     mbt_replays: [mbt-replays/stream-byte-reader-integers.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/byte_reader_integers_mbt_test.rs::replay_integer_reads
-    - crates/fraktor-stream-kernel/tests/byte_reader_integers_mbt_test.rs::reject_integer_mutants
+    - crates/stream/kernel/tests/byte_reader_integers_mbt_test.rs::replay_integer_reads
+    - crates/stream/kernel/tests/byte_reader_integers_mbt_test.rs::reject_integer_mutants
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264
 negative_control_runs:

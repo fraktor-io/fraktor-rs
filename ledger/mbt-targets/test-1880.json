@@ -2,7 +2,7 @@
   "issue": 1880,
   "tracking_issue": 1880,
   "behavior": "post_restart_supervision.qnt の invariant が全 15 種の壊れた Mode（fatal 維持・postStop 実行・inline panic Resume 原因・Resume の再起動契約・PostRestart 失敗通知数・suspend 収支・リトライ上限超過カウントを含む）を破れる形で縛る（Pekko v2.0.0 FaultHandling.scala:53-153,278-325・SupervisorStrategy.scala:54-60）",
-  "spec": "crates/fraktor-actor/specs/post_restart_supervision.qnt",
+  "spec": "crates/actor/bundle/specs/post_restart_supervision.qnt",
   "module": "post_restart_supervision",
   "run": "retryBudgetExhaustionStopsTheCurrentInstanceTest",
   "replay": "post-restart-supervision",

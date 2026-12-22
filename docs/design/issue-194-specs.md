@@ -27,17 +27,17 @@
 - `actor-tests/src/test/scala/org/apache/pekko/actor/LocalActorRefProviderSpec.scala`（needs: extends-pekko-spec、pekko-spec、test-actor、expect-msg、expect-terminated、event-filter、await-assert）
 - `actor-tests/src/test/scala/org/apache/pekko/actor/ActorConfigurationVerificationSpec.scala`（needs: extends-pekko-spec、pekko-spec、default-timeout、event-filter）
 
-移す先はどれも `crates/fraktor-actor/tests/` で、ノード 1 件＝ファイル 1 件である。
+移す先はどれも `crates/actor/bundle/tests/` で、ノード 1 件＝ファイル 1 件である。
 
-- `crates/fraktor-actor/tests/fsm_transition_spec.rs`
-- `crates/fraktor-actor/tests/local_actor_ref_provider_spec.rs`
-- `crates/fraktor-actor/tests/actor_configuration_verification_spec.rs`
+- `crates/actor/bundle/tests/fsm_transition_spec.rs`
+- `crates/actor/bundle/tests/local_actor_ref_provider_spec.rs`
+- `crates/actor/bundle/tests/actor_configuration_verification_spec.rs`
 
 当初の設計では、`LocalActorRefProviderSpec` の「not retain its original Props when terminated」を単体テストに置く案だったが、独立レビュー（H2）が前提の誤りを確かめたため、その案は取り下げた。この 1 件も `tests/` の結合テストに置く（§1.3、§2.2）。
 
 ### 1.2 対応表：FSMTransitionSpec（8 件）
 
-移す先は `crates/fraktor-actor/tests/fsm_transition_spec.rs` である。原典のアクターは 3 種類ある。遷移をすべて testActor へ送る `SendAnyTransitionFSM`（状態とデータはどちらも `Int`）、tick で 0 と 1 を往復する `MyFSM`（`whenUnhandled` で reply とリスナー数を答える）、遷移時に前のデータと次のデータを送る `OtherFSM` である。移植のアクターはどれも本体の `Fsm`（§2.1）を `Props` のファクトリの中で組む形にし、原典のコンストラクタの呼び出し（`startWith`、`when`、`onTransition`、`initialize`）をそのまま写す。
+移す先は `crates/actor/bundle/tests/fsm_transition_spec.rs` である。原典のアクターは 3 種類ある。遷移をすべて testActor へ送る `SendAnyTransitionFSM`（状態とデータはどちらも `Int`）、tick で 0 と 1 を往復する `MyFSM`（`whenUnhandled` で reply とリスナー数を答える）、遷移時に前のデータと次のデータを送る `OtherFSM` である。移植のアクターはどれも本体の `Fsm`（§2.1）を `Props` のファクトリの中で組む形にし、原典のコンストラクタの呼び出し（`startWith`、`when`、`onTransition`、`initialize`）をそのまま写す。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -54,7 +54,7 @@
 
 ### 1.3 対応表：LocalActorRefProviderSpec（8 件）
 
-移す先は `crates/fraktor-actor/tests/local_actor_ref_provider_spec.rs` である（ケース 5 を含む全件）。原典は設定文字列でスレッドプールの dispatcher を差し替えるが、その設定はケースの振る舞いを決めていない（同時実行のケース 6 の土台であるだけである）。移植は設定文字列を使わず、プログラムから作る通常のシステムで書く。同時実行のケース 6 だけは §1.4 で分ける。
+移す先は `crates/actor/bundle/tests/local_actor_ref_provider_spec.rs` である（ケース 5 を含む全件）。原典は設定文字列でスレッドプールの dispatcher を差し替えるが、その設定はケースの振る舞いを決めていない（同時実行のケース 6 の土台であるだけである）。移植は設定文字列を使わず、プログラムから作る通常のシステムで書く。同時実行のケース 6 だけは §1.4 で分ける。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -84,7 +84,7 @@ fraktor-rs の現行の `ActorSystem` は 1 シャード＝1 executor で、exec
 
 ### 1.5 対応表：ActorConfigurationVerificationSpec（10 件）
 
-移す先は `crates/fraktor-actor/tests/actor_configuration_verification_spec.rs` である。原典は HOCON の設定文字列で `balancing-dispatcher`（クラス名で BalancingDispatcherConfigurator を指す）と `pinned-dispatcher`（PinnedDispatcher）を定義し、ルーターの pool と組み合わせて `system.actorOf` が `ConfigurationException` を投げるかどうかを見る。
+移す先は `crates/actor/bundle/tests/actor_configuration_verification_spec.rs` である。原典は HOCON の設定文字列で `balancing-dispatcher`（クラス名で BalancingDispatcherConfigurator を指す）と `pinned-dispatcher`（PinnedDispatcher）を定義し、ルーターの pool と組み合わせて `system.actorOf` が `ConfigurationException` を投げるかどうかを見る。
 
 fraktor-rs には、ルーター、dispatcher の登録表、設定の検証、`ConfigurationException` のどれも無い（§2.3）。そのため、この Spec の移植はテストだけではなく、本体の新しい部分（型付きの dispatcher 登録と、型付きのルーター設定と、生成時の検証）を足す作業になる。HOCON の設定文字列とクラス名は写さない。前例（#154 の D1、G0b の決定 E）どおり、設定は型付きの入力にし、dispatcher の種類はクラス名ではなく列挙型で表す。これは移植の忠実さの判断であり、理由は次のとおりである。原典のケースが守る性質は「BalancingDispatcher とルーターの組み合わせは作れない」「存在しない dispatcher を指すと作れない」という意味論であり、クラス名から configurator を読み込む仕組みそのものではない。型付きの入力でも意味論はそのまま確かめられる。逆に、HOCON の文字列解釈を足すと、設定ファイルの解釈という別の本体がこの issue の範囲に入る。
 
@@ -109,20 +109,20 @@ fraktor-rs には、ルーター、dispatcher の登録表、設定の検証、`
 
 ### 2.0 既存実装の有無
 
-`crates/fraktor-actor` と `crates/fraktor-testkit` を読んだ結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor/testkit` を読んだ結果は次のとおりである。
 
 | 対象 | 有無 | 根拠 |
 |:---|:---|:---|
-| FSM の状態遷移（`goto`、`stay`、`using`、`onTransition`、`initialize`） | ある | `crates/fraktor-actor/src/kernel/actor/fsm.rs` の `Fsm` と `fsm_state.rs` の `FsmState`。通知の規則（`stay` は通知しない、同じ状態への `goto` は通知する）も `make_transition` にある |
+| FSM の状態遷移（`goto`、`stay`、`using`、`onTransition`、`initialize`） | ある | `crates/actor/bundle/src/kernel/actor/fsm.rs` の `Fsm` と `fsm_state.rs` の `FsmState`。通知の規則（`stay` は通知しない、同じ状態への `goto` は通知する）も `make_transition` にある |
 | FSM の遷移リスナー（`SubscribeTransitionCallBack`、`CurrentState`、`Transition`、`UnsubscribeTransitionCallBack`） | **無い** | `fsm.rs` の冒頭が「`SubscribeTransitionCallBack` listeners are not part of it」と明記する。リスナーの集合も、購読への応答も、停止したリスナーの除去も無い |
 | FSM の `whenUnhandled` と `stay().replying(...)` | **無い** | `fsm.rs` の冒頭が「`whenUnhandled` ... are not part of it」と明記する。未処理のイベントは既定で現状態を保つだけであり、状態関数が sender へ返信する経路は `FsmState` に無い |
 | FSM の `stateData`／`nextStateData`（遷移ハンドラの中で前のデータと次のデータを読む） | **無い** | `on_transition` のハンドラは `&S`（前）と `&S`（次）しか受け取らない。データ `D` は状態関数へだけ渡る |
-| 名前の検証（`ActorPath.isValidPathElement`／`validatePathElement`） | ある（ただし生成経路へ未接続） | `crates/fraktor-actor/src/kernel/actor_path/actor_path_value.rs` の `ActorPath::validate_path_element`。位置と不正な文字を返す。ただし `Executor::spawn_named_child_under` は名前の重複と親の終了しか見ず、この検証を呼ばない。システム直下の生成（`spawn_user`）は名前を自動生成するため検証の対象が無い |
+| 名前の検証（`ActorPath.isValidPathElement`／`validatePathElement`） | ある（ただし生成経路へ未接続） | `crates/actor/bundle/src/kernel/actor_path/actor_path_value.rs` の `ActorPath::validate_path_element`。位置と不正な文字を返す。ただし `Executor::spawn_named_child_under` は名前の重複と親の終了しか見ず、この検証を呼ばない。システム直下の生成（`spawn_user`）は名前を自動生成するため検証の対象が無い |
 | 名前の重複の拒否 | ある | `Executor::spawn_named_child_under` が `InvalidActorNameException::name_taken` を返す。`InvalidActorNameException` には生成理由が名前の重複と親の終了の 2 種類しか無い |
 | パスから `ActorRef` を同期的に解決する（`provider.resolveActorRef(path)`） | **無い** | `ActorSystem::actor_selection` は配送時に解決する選択であり、解決した参照を返す API は無い。ただし、パスを保った空の参照を作る `next_actor_ref(path, boundary)` はすでにあり、`deliver_selection` が使っている。Pekko の `EmptyLocalActorRef` に当たる形である（M2） |
 | guardian（`/`、`/user`、`/system`）への未処理メッセージの報告 | **無い** | guardian は実在のアクターではなく、パスもセルも無い。guardian のパスへの選択は未解決として dead letter へ流れる。`UnhandledMessage` の発行そのもの（`Executor::publish_unhandled`）と警告文（`unhandled message from <sender>: <message>`）はある |
 | 停止したセルの `Props` の解放（`ActorCell.terminatedProps` への置き換え） | 対象が無い | 実物では、停止したセルは `Executor::stop_with_sender` が表から外して捨てる（`executor_value.rs` の 931 行付近）。`ActorRef` は id、世代、path、boundary だけを持ち、セルを持たない。したがって停止後に残るセルは無く、番兵へ置き換える対象も無い（H2） |
-| testkit（`FraktorSpec`、`TestProbe` の expect 系、`EventFilter`、`await_assert`） | ある | `crates/fraktor-testkit` に `FraktorSpec`、`TestProbe::expect_msg_type`、`expect_no_message`、`watch` と終了の期待、`EventFilter::intercept`、`await_assert` がある。この 3 本の needs はおおむね満たされている |
+| testkit（`FraktorSpec`、`TestProbe` の expect 系、`EventFilter`、`await_assert`） | ある | `crates/actor/testkit` に `FraktorSpec`、`TestProbe::expect_msg_type`、`expect_no_message`、`watch` と終了の期待、`EventFilter::intercept`、`await_assert` がある。この 3 本の needs はおおむね満たされている |
 | stash | ある（容量の上限は無い） | `ActorContext::stash`／`unstash_all`。容量の上限と `StashOverflowException` は未移植であり、文書にもそう書かれている。この 3 本のケースは stash を使わないため、この issue では触れない（§5） |
 | ルーター（pool、`Props.withRouter`） | **無い** | `crates/` 全体に router／pool の型が無い。`Props` が持つのは factory と dispatcher 名だけである |
 | dispatcher の登録表と存在の検査（`Dispatchers.hasDispatcher`） | **無い** | dispatcher は `Props::with_dispatcher` で名前を記録するだけであり、名前が実在するかどうかを誰も見ない。#234 の設計は段 5 で `kernel/dispatch/dispatchers.rs` に `Dispatchers` を置く計画であり、この issue の登録表はその計画と重なる（M1） |
@@ -130,7 +130,7 @@ fraktor-rs には、ルーター、dispatcher の登録表、設定の検証、`
 
 ### 2.1 FSM に足すもの
 
-置き場所は既存の `crates/fraktor-actor/src/kernel/actor/fsm.rs` と `fsm_state.rs` であり、新しいモジュールは作らない。メッセージ型は `fsm.rs` と同じモジュールに置く。
+置き場所は既存の `crates/actor/bundle/src/kernel/actor/fsm.rs` と `fsm_state.rs` であり、新しいモジュールは作らない。メッセージ型は `fsm.rs` と同じモジュールに置く。
 
 遷移リスナーのメッセージ型（Pekko の `FSM` のコンパニオンにある型の写し）：
 
@@ -261,9 +261,9 @@ impl InvalidActorNameException {
 
 ### 2.3 設定の検証に足すもの
 
-登録表の名前と置き場所と入口は、#234 の設計（main）にそろえる（M1）。当初の設計が置いた `DispatcherKind`、`DispatcherDefinition`、`ActorSystem::with_dispatchers` は、#234 の段 5 が作り直す公開 API になるため取り下げる。置き場所は `crates/fraktor-actor/src/kernel/dispatch/dispatchers.rs`、型は `Dispatchers` と `DispatcherConfig`、種類は #234 の設計 §3.5 の 6 つ（既定、fork-join、Pinned、Balancing、CallingThread、Manual）を使う。入力は型付きの Setup として `ActorSystemSetup` に載せる（Pekko の BootstrapSetup に当たる入口）。既存の生成子（`ActorSystem::new(name, boundary)`、`with_setup(name, boundary, setup)`）は boundary を取るため、新しい入口も boundary を取る形を変えない。この issue が段 5 より前に登録表を足す場合は、同じ名前と置き場所で最小の形（id の表、別名、既定の id、`has_dispatcher`、種類の問い合わせ）を先に置き、段 5 がそれを広げる形にする。作り直しにはしない。
+登録表の名前と置き場所と入口は、#234 の設計（main）にそろえる（M1）。当初の設計が置いた `DispatcherKind`、`DispatcherDefinition`、`ActorSystem::with_dispatchers` は、#234 の段 5 が作り直す公開 API になるため取り下げる。置き場所は `crates/actor/bundle/src/kernel/dispatch/dispatchers.rs`、型は `Dispatchers` と `DispatcherConfig`、種類は #234 の設計 §3.5 の 6 つ（既定、fork-join、Pinned、Balancing、CallingThread、Manual）を使う。入力は型付きの Setup として `ActorSystemSetup` に載せる（Pekko の BootstrapSetup に当たる入口）。既存の生成子（`ActorSystem::new(name, boundary)`、`with_setup(name, boundary, setup)`）は boundary を取るため、新しい入口も boundary を取る形を変えない。この issue が段 5 より前に登録表を足す場合は、同じ名前と置き場所で最小の形（id の表、別名、既定の id、`has_dispatcher`、種類の問い合わせ）を先に置き、段 5 がそれを広げる形にする。作り直しにはしない。
 
-例外型（既存の `InvalidActorNameException` と同じ形で、`core` と `alloc` で書く）。置き場所は `crates/fraktor-actor/src/kernel/actor/configuration_exception.rs` とする。
+例外型（既存の `InvalidActorNameException` と同じ形で、`core` と `alloc` で書く）。置き場所は `crates/actor/bundle/src/kernel/actor/configuration_exception.rs` とする。
 
 ```rust
 /// Mirrors `org.apache.pekko.ConfigurationException`.
@@ -279,7 +279,7 @@ impl core::error::Error for ConfigurationException {}
 dispatcher の登録表（#234 の設計の形）：
 
 ```rust
-// crates/fraktor-actor/src/kernel/dispatch/dispatchers.rs
+// crates/actor/bundle/src/kernel/dispatch/dispatchers.rs
 /// The kind of a dispatcher, as #234 design section 3.5 defines it.
 /// The verification rules only ask whether a kind is `Balancing`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -403,7 +403,7 @@ FSM に書く理由：
 
 - リスナーの集合は、購読、解除、リスナーの停止、遷移という 4 種類の出来事で変わる状態であり、守る性質（F4、F5）は 1 回の遷移ではなく遷移の列の全体で成り立つ。特に「停止したリスナーが次の遷移までに外れる」ことは、停止の通知と次の遷移の順序に依存し、単純なケースでは通り、順序を取り違えた実装でもケース 3 と 4 の写し方によっては通ってしまう余地がある。FrequencySketch の前例（PR #205）でも、誤りの種類によっては原典のケースと PBT を通り、Quint だけが落とした。
 - モデルは小さくできる。状態は、現在の状態名（0 と 1 の 2 値で足りる）、リスナーの集合、各リスナーが生きているかどうか、最後に通知した遷移である。遷移は `subscribe`、`unsubscribe`、`stopListener`、`processNotice`、`tick`（goto）、`stay` の 6 つである。停止と、その通知の処理は別の遷移にする（M3）。停止と通知の処理の間に `tick` が来る列をモデルが表せなければ、言い直した F5 を確かめられない。`subscribe` は、相手がすでに停止している場合は通知をその場で積む（fraktor の `watch` が停止済みの相手へその場で `Terminated` を積むことの写し）。これが無いと、言い直した F5 がモデルでも破れる。
-- 置き場所は `crates/fraktor-actor/specs/fsm_transition.qnt` の 1 ファイル、1 モジュールにし、モジュール名はファイル名と同じ `fsm_transition` にする。CI（`scripts/quint-check-specs.sh`）が見るのは `crates/*/specs/*.qnt` である。CI の形の決まり 3 点を守る。全体の不変条件は `val invariant` にまとめること、run の名前は `Test` で終わること、設定は `pure val` に置くこと（`const` を持つ本体は `quint run` が通らない）。不変条件は F1（`stay` は通知しない）、F2（同じ状態への `goto` は通知する）、F4（生きている購読者へは遷移ごとにちょうど 1 回）、F5（言い直した形。通知を処理した後は集合に無く、停止済みのリスナーへの配送は生きた配送にならない）を書く。負の対照は、#188 の前例と同じく同じモジュールの中で誤りの種類を引数で選び、`Test` で終わる run に `.expect(not(...))` を書く形にする。誤りは、`stay` でも通知する誤りと、停止したリスナーを外さない誤りである。
+- 置き場所は `crates/actor/bundle/specs/fsm_transition.qnt` の 1 ファイル、1 モジュールにし、モジュール名はファイル名と同じ `fsm_transition` にする。CI（`scripts/quint-check-specs.sh`）が見るのは `crates/*/specs/*.qnt` である。CI の形の決まり 3 点を守る。全体の不変条件は `val invariant` にまとめること、run の名前は `Test` で終わること、設定は `pure val` に置くこと（`const` を持つ本体は `quint run` が通らない）。不変条件は F1（`stay` は通知しない）、F2（同じ状態への `goto` は通知する）、F4（生きている購読者へは遷移ごとにちょうど 1 回）、F5（言い直した形。通知を処理した後は集合に無く、停止済みのリスナーへの配送は生きた配送にならない）を書く。負の対照は、#188 の前例と同じく同じモジュールの中で誤りの種類を引数で選び、`Test` で終わる run に `.expect(not(...))` を書く形にする。誤りは、`stay` でも通知する誤りと、停止したリスナーを外さない誤りである。
 - モデルにしないもの：データ `D` の中身（F6 は Rust のテストで確かめる）、実時間（この Spec の遷移は時間に依存しない）。
 
 ほかの 2 本に書かない理由：
@@ -416,9 +416,9 @@ FSM に書く理由：
 
 **足す。対象は FSM の実物、名前の検証の接続、設定の検証である。**
 
-- 性質 1（FSM の実物と参照モデルの一致）：実物の `Fsm` に、購読、解除、リスナーの停止、tick（goto）、stay のランダムな列を流し、テスト側に書いた素朴な参照モデル（リスナーの集合と、通知される遷移の列）が予測する通知と、probe が受け取る通知が一致することを確かめる。Quint が確かめるのはモデルであり、Rust の `Fsm` ではない。順序を取り違えた実装の誤りは Quint では捉えられないため、この性質が要る（M7）。置き場所は `crates/fraktor-actor/tests/fsm_transition_property_test.rs` とする。
-- 性質 2（名前の検証の接続）：ランダムな名前（ASCII の英数字、記号、`%` と 16 進数、非 ASCII、空文字を混ぜる）について、すべての生成の入口（親からの生成、システム直下の名前付き生成）が、「名前が有効なときだけ成功し、拒否したときはアクターを作らない」ことを確かめる（L6 の接続の性質であり、`validate_path_element` そのものは変えないコードなので、それだけを確かめる性質にはしない）。置き場所は `crates/fraktor-actor/tests/local_actor_ref_provider_property_test.rs` とする。
-- 設定の検証の行列：pool の有無と種類、head と routee の dispatcher の種類（balancing、非 balancing、存在しない、未指定）のすべての組み合わせについて、検証の結果が §2.3 の規則 1〜3 から作った表と一致し、失敗した場合にアクターが増えていないこと（C5）。これは有限の全数の表であるため、PBT ではなく「全数の表のテスト」と呼ぶ。置き場所は `crates/fraktor-actor/tests/actor_configuration_verification_property_test.rs` とする。
+- 性質 1（FSM の実物と参照モデルの一致）：実物の `Fsm` に、購読、解除、リスナーの停止、tick（goto）、stay のランダムな列を流し、テスト側に書いた素朴な参照モデル（リスナーの集合と、通知される遷移の列）が予測する通知と、probe が受け取る通知が一致することを確かめる。Quint が確かめるのはモデルであり、Rust の `Fsm` ではない。順序を取り違えた実装の誤りは Quint では捉えられないため、この性質が要る（M7）。置き場所は `crates/actor/bundle/tests/fsm_transition_property_test.rs` とする。
+- 性質 2（名前の検証の接続）：ランダムな名前（ASCII の英数字、記号、`%` と 16 進数、非 ASCII、空文字を混ぜる）について、すべての生成の入口（親からの生成、システム直下の名前付き生成）が、「名前が有効なときだけ成功し、拒否したときはアクターを作らない」ことを確かめる（L6 の接続の性質であり、`validate_path_element` そのものは変えないコードなので、それだけを確かめる性質にはしない）。置き場所は `crates/actor/bundle/tests/local_actor_ref_provider_property_test.rs` とする。
+- 設定の検証の行列：pool の有無と種類、head と routee の dispatcher の種類（balancing、非 balancing、存在しない、未指定）のすべての組み合わせについて、検証の結果が §2.3 の規則 1〜3 から作った表と一致し、失敗した場合にアクターが増えていないこと（C5）。これは有限の全数の表であるため、PBT ではなく「全数の表のテスト」と呼ぶ。置き場所は `crates/actor/bundle/tests/actor_configuration_verification_property_test.rs` とする。
 - 乱数は固定 seed の SplitMix64 とし、失敗時は seed と入力を表示する。外部の依存は足さない（#188 の前例と同じ）。
 
 ## 7. 影響
@@ -447,7 +447,7 @@ FSM に書く理由：
 - 既存の 4 つのテストファイル（`fsm_test.rs`、`abstract_fsm_actor_test.rs`、`abstract_fsm_with_stash_actor_test.rs` の `when` の引数と、`actor_system_value_test.rs` の名前）の機械的な直しは、red の工程（テストを書く工程）で行う。移植の規約は「実装ステップはテストファイルを編集しない」と定めているため、署名の変更で既存のテストがコンパイルできなくなる直しを実装の工程へ残さない。
 - ルーターの振り分けと、子の生成への設定の検証の、後続の issue 2 件は、実装に入る前に立て、rustdoc からリンクする。
 - 台帳の対象ノードを §7 のとおりに更新する。null の名前は None で移した（オーナー決定 2026-11-26、#289）ため、作らない・除外の承認待ちは残っていない。
-- CI と同じ検査を流す（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、ledger/tools の Python テスト、Quint は CI の `scripts/quint-check-specs.sh` をそのまま流し、`crates/fraktor-actor/specs/fsm_transition.qnt` が対象に入っていることを確かめる）。
+- CI と同じ検査を流す（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、ledger/tools の Python テスト、Quint は CI の `scripts/quint-check-specs.sh` をそのまま流し、`crates/actor/bundle/specs/fsm_transition.qnt` が対象に入っていることを確かめる）。
 - PR をドラフトから外し、マージできる状態まで持つ。マージはしない。
 
 ## 10. 設計レビュー（PR #244、HEAD f4eb2b0）への回答

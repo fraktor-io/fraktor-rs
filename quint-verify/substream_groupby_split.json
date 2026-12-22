@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/substream_groupby_split.qnt",
+  "spec": "crates/stream/kernel/specs/substream_groupby_split.qnt",
   "main": "substream_groupby_split",
   "invariant": "invariant",
   "max_steps": 6,

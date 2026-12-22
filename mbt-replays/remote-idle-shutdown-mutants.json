@@ -1,16 +1,16 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt",
-  "source": "crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs",
+  "spec": "crates/remote/kernel/specs/remote_idle_shutdown.qnt",
+  "source": "crates/remote/kernel/tests/outbound_idle_shutdown_spec.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_traffic_keeps_idle_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_removal_leaks_idle_timer_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_stale_timeout_reshuts_transport_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_delayed_timer_fixed_rate_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_quarantine_keeps_compression_traces.json"
+    "crates/remote/kernel/tests/remote_idle_shutdown_traffic_keeps_idle_traces.json",
+    "crates/remote/kernel/tests/remote_idle_shutdown_removal_leaks_idle_timer_traces.json",
+    "crates/remote/kernel/tests/remote_idle_shutdown_stale_timeout_reshuts_transport_traces.json",
+    "crates/remote/kernel/tests/remote_idle_shutdown_delayed_timer_fixed_rate_traces.json",
+    "crates/remote/kernel/tests/remote_idle_shutdown_quarantine_keeps_compression_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

@@ -1,9 +1,9 @@
-"""Regenerates crates/fraktor-actor/tests/child_terminated_siblings_traces.json (#709).
+"""Regenerates crates/actor/bundle/tests/child_terminated_siblings_traces.json (#709).
 
-Spec: crates/fraktor-actor/specs/child_terminated_siblings.qnt, runs
+Spec: crates/actor/bundle/specs/child_terminated_siblings.qnt, runs
 runningSiblingTest and queuedSiblingTest, with seed 0x709 and the quint pinned
 in package-lock.json. The fixture maps each run to its states, keeping only the
-fields its replay in crates/fraktor-actor/tests/child_terminated_siblings_test.rs
+fields its replay in crates/actor/bundle/tests/child_terminated_siblings_test.rs
 reads, in ITF encoding.
 
     python3 scripts/child_terminated_siblings_traces.py          # rewrite the fixtures
@@ -24,8 +24,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/fraktor-actor/specs/child_terminated_siblings.qnt"
-FIXTURE = ROOT / "crates/fraktor-actor/tests/child_terminated_siblings_traces.json"
+SPEC = "crates/actor/bundle/specs/child_terminated_siblings.qnt"
+FIXTURE = ROOT / "crates/actor/bundle/tests/child_terminated_siblings_traces.json"
 SEED = "0x709"
 FIELDS = ("input", "target", "calls")
 RUNS = ("runningSiblingTest", "queuedSiblingTest")

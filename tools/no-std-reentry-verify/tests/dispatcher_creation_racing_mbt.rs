@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! #1513: replays the runs of `crates/fraktor-actor/specs/dispatcher_creation.qnt`
+//! #1513: replays the runs of `crates/actor/bundle/specs/dispatcher_creation.qnt`
 //! on a host that cannot block a caller (`initRacingHost`), through a
 //! system's execution context on a boundary whose factory makes the
 //! executor. Without `std` this crate's host names no execution context and
@@ -439,7 +439,7 @@ fn divergence(states: &[State]) -> Option<Divergence> {
 #[test]
 fn dispatcher_creation_racing_host_replays_on_the_execution_context() {
   let traces =
-    itf::from_str::<Traces>(include_str!("../../../crates/fraktor-actor/tests/dispatcher_creation_traces.json"))
+    itf::from_str::<Traces>(include_str!("../../../crates/actor/bundle/tests/dispatcher_creation_traces.json"))
       .expect("decode the dispatcher creation traces");
   // Each run with the maker of the executor installed first, which runs
   // every task while the other is shut down unused.
@@ -488,7 +488,7 @@ fn dispatcher_creation_racing_host_replays_on_the_execution_context() {
 #[test]
 fn dispatcher_creation_racing_host_replay_rejects_refusal() {
   let refuse = itf::from_str::<RefuseWithoutWaiting>(include_str!(
-    "../../../crates/fraktor-actor/tests/dispatcher_creation_refuse_without_waiting_traces.json"
+    "../../../crates/actor/bundle/tests/dispatcher_creation_refuse_without_waiting_traces.json"
   ))
   .expect("decode the refuseWithoutWaiting traces");
   let parted = divergence(&refuse.refuse_without_waiting_strands_test).expect("the refusing run parts");

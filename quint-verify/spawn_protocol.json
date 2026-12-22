@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/spawn_protocol.qnt",
+  "spec": "crates/actor/typed/specs/spawn_protocol.qnt",
   "main": "spawn_protocol",
   "invariant": "invariant",
   "max_steps": 6,

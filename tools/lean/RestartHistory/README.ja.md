@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-`RestartHistory::request_permission`（`crates/fraktor-actor-kernel-domain/src/supervision/restart_history.rs`）が、Quint の模型 `crates/fraktor-actor/specs/restart_permission.qnt` の `requestWith("none", ...)` と同じ答えを返し、同じ状態に進むことを証明する。模型は Pekko v2.0.0 の `FaultHandling.scala:47-86`（`ChildRestartStats.requestRestartPermission`）の行を名指しして書いてあり、Quint Verify と Rust の再生（`restart_permission_mbt_test.rs`）で確かめている。Rust のコードは、判定だけを集めた依存の無い crate `fraktor-actor-kernel-domain` にあり（#1760、オーナーの決定）、Charon は crate 全体を `--lib` で訳す。kernel は判定を呼ぶだけで、上限の公開の型 `RestartLimit` は kernel に残り、domain の `RetryLimit` を持つ。
+`RestartHistory::request_permission`（`crates/actor/kernel-domain/src/supervision/restart_history.rs`）が、Quint の模型 `crates/actor/bundle/specs/restart_permission.qnt` の `requestWith("none", ...)` と同じ答えを返し、同じ状態に進むことを証明する。模型は Pekko v2.0.0 の `FaultHandling.scala:47-86`（`ChildRestartStats.requestRestartPermission`）の行を名指しして書いてあり、Quint Verify と Rust の再生（`restart_permission_mbt_test.rs`）で確かめている。Rust のコードは、判定だけを集めた依存の無い crate `fraktor-actor-kernel-domain` にあり（#1760、オーナーの決定）、Charon は crate 全体を `--lib` で訳す。kernel は判定を呼ぶだけで、上限の公開の型 `RestartLimit` は kernel に残り、domain の `RetryLimit` を持つ。
 
 ## 中身
 
@@ -24,7 +24,7 @@
 - `now` が 0 ではない。模型の時計は 1 から始まる。
 - 保存済みの窓の始まりも 0 ではない（`StartNonZero h`）。定理はこれを次の状態にも保つので、`now` が一度も 0 でなければ成り立つ。時刻 0 で窓を開いた履歴では、次の `now` が 0 でなくてもこの前提を満たさない。
 
-証明はこの3つが成り立つときに限る。Pekko は窓の始まりの 0 を「窓が無い」の印に使う（`FaultHandling.scala:73`）ので、時刻 0 で開いた窓は、Pekko では次の要求で開き直し、fraktor では `Some(0)` として残る。時計は 0 を返しうる（一時停止したテストの実行時の `TokioClock` は、起動の直後に `Duration::ZERO` を返す。`crates/fraktor-actor-adaptor-tokio/src/tokio_clock_test.rs`）ので、この場合は原典と答えが食い違いうる。
+証明はこの3つが成り立つときに限る。Pekko は窓の始まりの 0 を「窓が無い」の印に使う（`FaultHandling.scala:73`）ので、時刻 0 で開いた窓は、Pekko では次の要求で開き直し、fraktor では `Some(0)` として残る。時計は 0 を返しうる（一時停止したテストの実行時の `TokioClock` は、起動の直後に `Duration::ZERO` を返す。`crates/actor/adaptor-tokio/src/tokio_clock_test.rs`）ので、この場合は原典と答えが食い違いうる。
 
 ## 流し方
 
@@ -49,7 +49,7 @@ scripts/build.sh lake env lean RestartHistory/Axioms.lean
 
 ## 壊したコードと Spec
 
-`python3 mutants.py` が、下の 9 通りをそれぞれ訳し直して（コードの変異は `crates/fraktor-actor-kernel-domain` のファイルを壊す） `lake build` する。`Proofs.lean` の証明の誤りだけを KILLED と数え、heartbeat の打ち切りは TIMEOUT、生成物や模型の誤りは BUILD-FAILED と分けて出す。9 通りとも KILLED になる。何も変えない対照（`control`）は通る。
+`python3 mutants.py` が、下の 9 通りをそれぞれ訳し直して（コードの変異は `crates/actor/kernel-domain` のファイルを壊す） `lake build` する。`Proofs.lean` の証明の誤りだけを KILLED と数え、heartbeat の打ち切りは TIMEOUT、生成物や模型の誤りは BUILD-FAILED と分けて出す。9 通りとも KILLED になる。何も変えない対照（`control`）は通る。
 
 | 名前 | 壊し方 | 原典の行 |
 |---|---|---|

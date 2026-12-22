@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_props_all_mailboxes.qnt",
-  "out": "crates/fraktor-testkit-typed/tests/typed_props_all_mailboxes_traces.json",
+  "spec": "crates/actor/typed/specs/typed_props_all_mailboxes.qnt",
+  "out": "crates/actor/testkit-typed/tests/typed_props_all_mailboxes_traces.json",
   "fields": ["entries", "mailboxes"],
   "projection": {"bigint": "integer"},
   "runs": ["interleavedRepeatedMailboxesTest", "consecutiveDuplicateMailboxesTest"],

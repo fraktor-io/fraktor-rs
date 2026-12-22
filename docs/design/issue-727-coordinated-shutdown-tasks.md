@@ -2,7 +2,7 @@
 
 English | [日本語](./issue-727-coordinated-shutdown-tasks.ja.md)
 
-Sub-issue [#727](https://github.com/fraktor-io/fraktor-rs/issues/727) of [#203](https://github.com/fraktor-io/fraktor-rs/issues/203). Builds task registration, cancellation, and phase execution on top of sub-issue A ([#719](issue-719-coordinated-shutdown-phases.md))'s settings and phase ordering, and adds 11 cases (4 through 14) of `CoordinatedShutdownSpec` to `crates/fraktor-actor/tests/coordinated_shutdown_spec.rs`. Upstream is Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) `actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala`. Bare line numbers below refer to that file.
+Sub-issue [#727](https://github.com/fraktor-io/fraktor-rs/issues/727) of [#203](https://github.com/fraktor-io/fraktor-rs/issues/203). Builds task registration, cancellation, and phase execution on top of sub-issue A ([#719](issue-719-coordinated-shutdown-phases.md))'s settings and phase ordering, and adds 11 cases (4 through 14) of `CoordinatedShutdownSpec` to `crates/actor/bundle/tests/coordinated_shutdown_spec.rs`. Upstream is Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) `actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala`. Bare line numbers below refer to that file.
 
 ## Public API
 
@@ -126,7 +126,7 @@ Upstream `Future { ... }` bodies run on another thread after the closure returns
 
 ## Quint and Rust verification
 
-[`coordinated_shutdown_tasks.qnt`](../../crates/fraktor-actor/specs/coordinated_shutdown_tasks.qnt) was written solely from upstream `register`, `cancel`, and `run`. It models 3 phases (`b`'s `enabled` and `recover` chosen at init), 6 registrations, and a 2-tick deadline. Actions are `register`, `cancel`, `start`, `complete`, and `tick`, with 10 named runs covering all actions. Time stops at 6, while an open phase can advance to its deadline. Six invariants hold: reason never changes, result never changes, tasks start only when their phase opens, cancellation and execution are irreversible, phases open in order, and a phase finishes only on all-tasks-done, deadline, or non-recoverable failure. The last invariant also requires a non-recoverable phase ending unsuccessfully to finish the run with `TaskFailed` or `TimedOut` without opening later phases.
+[`coordinated_shutdown_tasks.qnt`](../../crates/actor/bundle/specs/coordinated_shutdown_tasks.qnt) was written solely from upstream `register`, `cancel`, and `run`. It models 3 phases (`b`'s `enabled` and `recover` chosen at init), 6 registrations, and a 2-tick deadline. Actions are `register`, `cancel`, `start`, `complete`, and `tick`, with 10 named runs covering all actions. Time stops at 6, while an open phase can advance to its deadline. Six invariants hold: reason never changes, result never changes, tasks start only when their phase opens, cancellation and execution are irreversible, phases open in order, and a phase finishes only on all-tasks-done, deadline, or non-recoverable failure. The last invariant also requires a non-recoverable phase ending unsuccessfully to finish the run with `TaskFailed` or `TimedOut` without opening later phases.
 
 Verified with `quint run` that five broken variants each violate the invariants: cancelled tasks still run, tasks added to a running phase join it, a non-recoverable phase advances on timeout, the first completed task opens the next phase, and a second `run` restarts execution.
 

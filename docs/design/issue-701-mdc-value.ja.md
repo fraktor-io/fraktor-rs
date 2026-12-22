@@ -14,7 +14,7 @@
 
 ## 今の fraktor
 
-`Mdc` は `BTreeMap<String, String>` の別名（`crates/fraktor-actor/src/kernel/actor/Logging.rs:21`）で、値は文字列に限られる。次の4つの公開面がこの型を通る。
+`Mdc` は `BTreeMap<String, String>` の別名（`crates/actor/bundle/src/kernel/actor/Logging.rs:21`）で、値は文字列に限られる。次の4つの公開面がこの型を通る。
 
 1. `LogEvent::mdc(&self) -> &Mdc`
 2. `Warning::with_cause(cause, log_source, log_class, message, mdc: Mdc)`

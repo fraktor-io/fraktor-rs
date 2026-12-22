@@ -10,7 +10,7 @@
 
 ## 目的
 
-`crates/fraktor-actor` を、次の5つの crate に組み替える。依存の向きはコンパイラに守らせる。
+`crates/actor/bundle` を、次の5つの crate に組み替える。依存の向きはコンパイラに守らせる。
 
 | crate | 環境 |
 |:---|:---|
@@ -73,7 +73,7 @@ fraktor-testkit ──> fraktor-actor (features = ["test-support"])
 | `fraktor-actor-adaptor-tokio` | port | なし |
 | `fraktor-actor` | port、kernel、adaptor-std（optional、feature `std`）、adaptor-tokio（optional、feature `tokio`） | fraktor-testkit（今と同じ） |
 
-- 今の `fraktor-actor` は `fraktor-testkit` に dev-dependency している（確認済、`crates/fraktor-actor/Cargo.toml`）。testkit はバンドルに依存するので、この dev-dependency をバンドルに残しても循環はしない。ただし kernel の crate には持ち込まない。持ち込むと、testkit からバンドルを経て adaptor へ届くので、「試験でも kernel から adaptor へ依存しない」に反する。
+- 今の `fraktor-actor` は `fraktor-testkit` に dev-dependency している（確認済、`crates/actor/bundle/Cargo.toml`）。testkit はバンドルに依存するので、この dev-dependency をバンドルに残しても循環はしない。ただし kernel の crate には持ち込まない。持ち込むと、testkit からバンドルを経て adaptor へ届くので、「試験でも kernel から adaptor へ依存しない」に反する。
 - kernel の単体試験で adaptor の型を使っているのは 18 ファイルである（確認済、`fa322b3bc` を Python で数えた）。内訳は `ChannelBoundary` が 17、`UnwindCatcher` が 4、`SenderThreadTrampoline` が 1 で、testkit を使うものは無い。これらは kernel の中の試験用の代役に置き換える（段 S5）。旧実装の `actor-core-kernel` は `fraktor-actor-adaptor-std-rs` を dev-dependency にしていた（確認済、旧 `Cargo.toml` の `[dev-dependencies]`）。今回はこれを作らない。
 
 ### 1.2 外部の crate への依存
@@ -519,19 +519,19 @@ test-support = ["fraktor-actor-kernel/test-support"]
 
 | 段 | 大きさ | 中身 | 前提 | 公開 API |
 |:---|:---:|:---|:---|:---|
-| **S1** port crate | 3 | `crates/fraktor-actor-port` を作る。`Clock`、`WakeSignal`、`LockFactory`・`RawLock`、`FailureCatcher`・`RunOutcome`、`DeadLetterTrampoline`・`DeadLetterJob`、`IdGenerator` と2つの列挙を移し、kernel の今のパスから `pub use` する。syn-check の module-wiring に、この6ファイル11件の葉だけを許す例外を置く（承認条件）。CI の thumbv7em に `-p fraktor-actor-port` を足す。`Arc`・`Weak` の別名は、S1 で移す port がどれも使わないので、port の trait が使う段（S6b の `Transport<E>`）で移す。§9.6 の利用側の crate には、既にある `tools/no-test-support-verify` を使う | 5本（#916、#920、#926、#929、#932）がマージされた後の main | 追加 |
+| **S1** port crate | 3 | `crates/actor/port` を作る。`Clock`、`WakeSignal`、`LockFactory`・`RawLock`、`FailureCatcher`・`RunOutcome`、`DeadLetterTrampoline`・`DeadLetterJob`、`IdGenerator` と2つの列挙を移し、kernel の今のパスから `pub use` する。syn-check の module-wiring に、この6ファイル11件の葉だけを許す例外を置く（承認条件）。CI の thumbv7em に `-p fraktor-actor-port` を足す。`Arc`・`Weak` の別名は、S1 で移す port がどれも使わないので、port の trait が使う段（S6b の `Transport<E>`）で移す。§9.6 の利用側の crate には、既にある `tools/no-test-support-verify` を使う | 5本（#916、#920、#926、#929、#932）がマージされた後の main | 追加 |
 | **S2** `ExecutionHost` | 3 | §2.3 と §3.1。A1-A17 と doc のリンクを直し、`lib.rs:18-76` のスタブ、`held_permits.rs`、`resume_panic.rs` を消す。D1 は H4（記号を版つきの名前で、port のマクロが定める）。この段の `ExecutionHost` は `catch`、`resume`、`context_id` の3つで、待ちの `wait_time` と `new_wait_signal` は使う段（S7）で足す。std の host は adaptor の `StdExecutionHost`、no_std の host は crate の根の `NoopExecutionHost` で、どちらも `pub(crate)`。確かめは §2.8 の S2 の行 | S1 | 追加（`ExecutionHost`、`PanicPayload`、`execution_host`） |
 | **S3** 系の scheduler を進める（#938） | 3 | 先に §8 の RED を、test-support の無い利用側の crate で取る。次に、系の scheduler を kernel の駆動（`run_one` と `run_until_idle`）で進める（D7）。何も積まれていないときは時計を読まない。`SchedulerTick` と `TickOutcome` の port への移動と、`RevolverSchedulerDriver` の書き直しは、S6b に移した（設計裁定。module-wiring の例外を増やさないため）。S3 の PR は #938 を閉じ、#942 は S6b と一緒に閉じる | S1 | 振る舞いの変更（§5.2-2） |
 | **S4** DNS の解析 | 2 | D4-a | S1 | 追加 |
 | **S5** kernel の試験の代役 | 2 | kernel の単体試験 18 ファイルの `ChannelBoundary`、`UnwindCatcher`、`SenderThreadTrampoline` を、kernel の `#[cfg(test)]` の代役（`kernel::tests` の下、`extern crate std`）に置き換える。試験の host も登録する | S2 | なし |
 | **S6a** adaptor の試験の振り分け | 3 | §9.1 の adaptor の単体試験の表のとおり、kernel の型を使う試験を、移り先（kernel、バンドル、偽の port で書いた adaptor の試験）へ同じ crate の中で先に書き直す。ただし `revolver_scheduler_driver_test.rs` は、型（`SchedulerTick`）と同じ S6b で差し替えるので、S6a ではそのまま残し、試験の件数が前と同じであることを確かめる（オーナー指示） | S1、S5 | なし |
-| **S6b** adaptor-std を分ける（S3 から移した scheduler の port を含む） | 5 | `crates/fraktor-actor-adaptor-std` を作り、§1.3 の port の実装を移す。`ChannelBoundary<E>` と `Transport<E>`、バンドルの側の newtype（§2.5）。ask の一族と `ask_driver`、`termination_wait_error` は `fraktor-actor` の std のモジュールに残す。S3 から移した scheduler の port：`SchedulerTick` と `TickOutcome` を port に置き、`RevolverSchedulerDriver` を `start<S: SchedulerTick>(Arc<S>)` で書き直し、`revolver_scheduler_driver_test.rs` を偽の `SchedulerTick` の試験に差し替える。test-support を付けたとき、今の `fraktor_actor::kernel::scheduler::TickOutcome` の道が、移した後の型と同じ型として利用側で組めることを確かめる。module-wiring の例外を増やさずに済むかを今の syn-check で確かめ、増やす必要が出たら #942 を閉じる前に知らせる。依存の向きの検査（§9.4）を CI に足す。H4 の確かめの2段目（§2.8。`tools/execution-host-link-check/`）を置く。この段の PR は #942 も閉じる | S2、S3（#938 の修正がマージ済みであること）、S4、S6a | 追加 |
+| **S6b** adaptor-std を分ける（S3 から移した scheduler の port を含む） | 5 | `crates/actor/adaptor-std` を作り、§1.3 の port の実装を移す。`ChannelBoundary<E>` と `Transport<E>`、バンドルの側の newtype（§2.5）。ask の一族と `ask_driver`、`termination_wait_error` は `fraktor-actor` の std のモジュールに残す。S3 から移した scheduler の port：`SchedulerTick` と `TickOutcome` を port に置き、`RevolverSchedulerDriver` を `start<S: SchedulerTick>(Arc<S>)` で書き直し、`revolver_scheduler_driver_test.rs` を偽の `SchedulerTick` の試験に差し替える。test-support を付けたとき、今の `fraktor_actor::kernel::scheduler::TickOutcome` の道が、移した後の型と同じ型として利用側で組めることを確かめる。module-wiring の例外を増やさずに済むかを今の syn-check で確かめ、増やす必要が出たら #942 を閉じる前に知らせる。依存の向きの検査（§9.4）を CI に足す。H4 の確かめの2段目（§2.8。`tools/execution-host-link-check/`）を置く。この段の PR は #942 も閉じる | S2、S3（#938 の修正がマージ済みであること）、S4、S6a | 追加 |
 | （S6b の PR の分け方） | — | 運用決定（オーナー「並行でできるのに順番にやらないで」）で、S6b は3つの PR に分ける。1：scheduler の port と、承認済みの `TickOutcome` の再公開1件（オーナー承認。一覧は7ファイル17件になる）。`Closes #942`。2：adaptor-std の crate を分ける。1 のマージの後。`Closes #946`。3：`tools/execution-host-link-check` での H4 のリンクの実測と診断。別の担当が 1・2 と並行に進める | — | — |
 | **S6c** port と adaptor-std を責務ごとのまとまりに分ける（#1010） | 2 | port を `time`、`sync`、`dispatch`、`supervision`、`dead_letter`、`scheduler`、`boundary`、`host`、`id`、`dns` の10のまとまりに、adaptor-std を同じ名前のまとまりに分ける。型が1つのまとまりは末端のモジュールのままで、crate の根から再公開するので、根のパスは変わらない。型が2つ以上のまとまり（port の `sync`、`supervision`、`scheduler`、`id`、`dns`、adaptor-std の `id`、`dns`）は `pub mod` になり、型のパスは `<crate>::<まとまり>::<型>` になる。module-wiring の判定5が、枝のモジュールの型を根から再公開することを許さないためである（オーナーの裁定、オーナー承認、案 ii）。承認済みの27件のうち17件（port の13件と adaptor-std の4件）の出所が3つの区切りになり、27件の数は変わらない。`fraktor_actor::…` のパスは変わらない | S6b | 変更（`publish = false` の2つの crate の根のパスだけ） |
 | **S7** 待ちのループと終了の待ち（#920 の `close()` を含む） | 5 | §3.2 の C1、C2、C4、C5、C12 と §3.3。`ask_driver.rs`（#920 の `drive_with` を含む）と thread-local の登録簿を消す。`TerminationFuture` の待ちと `close` を kernel の固有メソッドにする | S6 | 追加 |
 | **S8** ask の static と常駐スレッド | 3 | C8、C9 | S3、S7 | なし（見込み。未確認） |
 | **S9** ask の protocol を kernel へ | 8 | C3、C10、C11。`ask_future_test.rs` と `ask_reply_mbt_test.rs` も kernel へ移す | S7、S8 | なし（型の置き場所は変わるが、パスは保つ） |
-| **S10** kernel を分ける | 5 | `src/kernel` を `crates/fraktor-actor-kernel/src/kernel` へ動かす（D5）。バンドルを §4 の形にする。§9 の CI と試験の置き場所、`Cargo.toml` の profile、パスを書いたスクリプトを直す | S9 | 追加 |
+| **S10** kernel を分ける | 5 | `src/kernel` を `crates/actor/kernel/src/kernel` へ動かす（D5）。バンドルを §4 の形にする。§9 の CI と試験の置き場所、`Cargo.toml` の profile、パスを書いたスクリプトを直す | S9 | 追加 |
 | **S11** adaptor-tokio | 5 | §7。同じ port の契約の試験を std と tokio の両方で流す | S10 | 追加 |
 | **S12** async の駆動（D8） | 5 | kernel の駆動の `Future` と、spawn の port。tokio の系を、adaptor が kernel を呼ばずに回せるようにする | S11。D8 の判断 | 追加 |
 
@@ -568,7 +568,7 @@ test-support = ["fraktor-actor-kernel/test-support"]
 
 ### 8.1 確かめたこと（確認済、読み取りだけ）
 
-- `crates/fraktor-actor/src` で `next_tick` を呼ぶのは2か所だけである。
+- `crates/actor/bundle/src` で `next_tick` を呼ぶのは2か所だけである。
   - `adaptor/revolver_scheduler_driver.rs:67`。具体型の `Arc<LightArrayRevolverScheduler>` を取るので、系の scheduler には付けられない。
   - `kernel/actor_system/actor_system_value.rs:704` の `advance_scheduler_tick`。`#[cfg(feature = "test-support")]`。
 - `Executor::revolver_scheduler` は `pub(crate)`（`executor_value.rs:3165`）で、呼ぶのは `actor_system_value.rs:204` だけである。
@@ -605,7 +605,7 @@ workspace の試験の組み立てでは、test-support が必ず有効になる
 |:---|:---|
 | kernel の単体試験 | kernel の crate の中。std の代役は `#[cfg(test)]` の kernel の中にだけ置く（S5）。adaptor にも testkit にも依存しない |
 | adaptor-std の単体試験 | adaptor-std の中。kernel の型を使うものは、下の表のとおりに振り分ける（S6a） |
-| 結合試験 `crates/fraktor-actor/tests/`（260 ファイル）、Quint の再生、MBT | バンドル。今の場所のまま。std と tokio の実装が要る試験はここに置く |
+| 結合試験 `crates/actor/bundle/tests/`（260 ファイル）、Quint の再生、MBT | バンドル。今の場所のまま。std と tokio の実装が要る試験はここに置く |
 | port の契約の試験 | バンドルの `tests/port_contract/`。汎用の試験関数を std と tokio の実装で実体化する。tokio の分は `--features tokio` のときだけ組む |
 | testkit | 変えない |
 
@@ -633,10 +633,10 @@ workspace の試験の組み立てでは、test-support が必ず有効になる
 
 **kernel の試験が読むフィクスチャ**
 
-kernel の MBT の単体試験6ファイルは、`include_str!("../../../tests/….json")` で、`crates/fraktor-actor/tests/` の JSON を相対のパスで読んでいる（確認済。`bounded_death_watch_mbt_test.rs`、`mailbox_close_drain_mbt_test.rs`、`death_watch_mbt_test.rs`、`router_mailbox_selection_mbt_test.rs`、`actor_termination_mbt_test.rs`、`post_restart_supervision_mbt_test.rs`）。
+kernel の MBT の単体試験6ファイルは、`include_str!("../../../tests/….json")` で、`crates/actor/bundle/tests/` の JSON を相対のパスで読んでいる（確認済。`bounded_death_watch_mbt_test.rs`、`mailbox_close_drain_mbt_test.rs`、`death_watch_mbt_test.rs`、`router_mailbox_selection_mbt_test.rs`、`actor_termination_mbt_test.rs`、`post_restart_supervision_mbt_test.rs`）。
 
-- S10 で kernel が `crates/fraktor-actor-kernel` に移ると、このパスは壊れる。
-- JSON は動かさない。生成のスクリプト、`quint-verify.json`、`mbt-replays.json` が今の場所を指しているからである。代わりに、`include_str!` のパスを `../../../../fraktor-actor/tests/…` の形にスクリプトで書き換える。
+- S10 で kernel が `crates/actor/kernel` に移ると、このパスは壊れる。
+- JSON は動かさない。生成のスクリプト、`quint-verify.json`、`mbt-replays.json` が今の場所を指しているからである。代わりに、`include_str!` のパスを `../../../../bundle/tests/…` の形にスクリプトで書き換える。
 - `child_order_mbt_test.rs:138` の `env!("CARGO_MANIFEST_DIR")` から `../../docs/…` へのパスは、crate の深さが同じなので、そのまま通る。
 
 `[profile.test.package.fraktor-actor] opt-level = 1`（#813）は、試験の重いところ（系の本体）が kernel の crate へ移るので、`[profile.test.package.fraktor-actor-kernel]` にも同じ設定を足す（S10）。
@@ -666,7 +666,7 @@ kernel の MBT の単体試験6ファイルは、`include_str!("../../../tests/�
 
 ### 9.5 パスを書いたスクリプト（S6b、S10 で直す）
 
-`crates/fraktor-actor/src` を書いているのは、次の4つのファイルである（確認済、`git grep`）。
+`crates/actor/bundle/src` を書いているのは、次の4つのファイルである（確認済、`git grep`）。
 
 | ファイル | 数 |
 |:---|:---:|
@@ -675,7 +675,7 @@ kernel の MBT の単体試験6ファイルは、`include_str!("../../../tests/�
 | `scripts/issue-263/irq-model/irq_model_test.rs` | 1 |
 | `scripts/issue-263/native.sh` | 1 |
 
-`ledger` と `docs` にも 68 ファイルがある。履歴の記録なので、書き換えない。syn チェッカー、quint-verify.json、mbt-replays.json は試験の側のパス（`crates/fraktor-actor/tests`、`specs`）を指していて、これは動かさない（未確認。S10 で `git grep` し直す）。
+`ledger` と `docs` にも 68 ファイルがある。履歴の記録なので、書き換えない。syn チェッカー、quint-verify.json、mbt-replays.json は試験の側のパス（`crates/actor/bundle/tests`、`specs`）を指していて、これは動かさない（未確認。S10 で `git grep` し直す）。
 
 ---
 

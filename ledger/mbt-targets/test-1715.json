@@ -2,7 +2,7 @@
   "issue": 1715,
   "tracking_issue": 1715,
   "behavior": "同じパスに作り直した新 UID の子を監視している間に旧 UID の停止通知が届いても、監視が解除されず Terminated も追加されない（Pekko v2.0.0 UidClashTest.scala:104、dungeon/DeathWatch.scala:100-124）",
-  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "spec": "crates/actor/bundle/specs/death_watch.qnt",
   "module": "death_watch",
   "run": "uidClashPreRestartWitnessTest",
   "replay": "death-watch",

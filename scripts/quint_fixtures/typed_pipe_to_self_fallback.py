@@ -1,4 +1,4 @@
-"""The fallback-poll fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#342).
+"""The fallback-poll fixture of crates/actor/typed/specs/typed_pipe_to_self.qnt (#342).
 
 Replays `deferredReadyPipeFallsBackWhenPollerCreationFailsTest` against
 `PipeToSelfRequest::defer` with no poller keeping the pipe, and rejects a
@@ -17,8 +17,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
-    out="crates/fraktor-actor-typed/tests/typed_pipe_to_self_fallback_traces.json",
+    spec="crates/actor/typed/specs/typed_pipe_to_self.qnt",
+    out="crates/actor/typed/tests/typed_pipe_to_self_fallback_traces.json",
     runs=("deferredReadyPipeFallsBackWhenPollerCreationFailsTest",),
     fields=("polls", "live", "mapRuns"),
     project=project,

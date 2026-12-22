@@ -1,7 +1,7 @@
 {
   "issue": 2474,
   "behavior": "設定とログレベルが許すとき、LoggingFSM はイベント・遷移・タイマーの開始と取消を順にデバッグログへ出す。",
-  "spec": "crates/fraktor-actor/specs/fsm_logging.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_logging.qnt",
   "module": "fsm_logging",
   "run": "enabledDebugLinesTest",
   "replay": "fsm-logging",

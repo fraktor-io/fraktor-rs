@@ -6,7 +6,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `testkit/src/test/scala/org/apache/pekko/testkit/TestTimeSpec.scala` | `crates/fraktor-testkit/tests/test_time_spec.rs` | 3 |
+| `testkit/src/test/scala/org/apache/pekko/testkit/TestTimeSpec.scala` | `crates/actor/testkit/tests/test_time_spec.rs` | 3 |
 
 原典のケース名は `correctly dilate times`（TimingTest）、`awaitAssert must throw correctly`、``throw if `remaining` is called outside of `within` ``。除外は0件。台帳の `test-kit` / `test-probe` / `within` / `await-assert` は既存ゴールで充足済みで、`await-cond` は本ゴールで実装済みに更新した。
 
@@ -17,7 +17,7 @@
 - 対象の統合テストと、それを通すために必要な時間倍率・条件待機・within 下限／残り時間の API。
 - 対象ノードの台帳欄、`await-cond` の capability、このゴール文書。
 
-第2工程では `crates/fraktor-testkit` の製品5ファイル（`test_kit_settings.rs` / `test_kit_value.rs` / `test_kit_base.rs` / `test_probe.rs` / `fraktor_spec.rs`）を更新し、補助の統合テスト `tests/test_time_contract.rs` を追加した。PRレビューでは時間倍率の専用型を追加し、原典相当テスト `tests/test_time_spec.rs` の設定方法を合わせた。
+第2工程では `crates/actor/testkit` の製品5ファイル（`test_kit_settings.rs` / `test_kit_value.rs` / `test_kit_base.rs` / `test_probe.rs` / `fraktor_spec.rs`）を更新し、補助の統合テスト `tests/test_time_contract.rs` を追加した。PRレビューでは時間倍率の専用型を追加し、原典相当テスト `tests/test_time_spec.rs` の設定方法を合わせた。
 
 ## 原典と実行経路の独立照合
 
@@ -35,7 +35,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `TestTimeSpec
 
 原典の actor 全体設定機構は採らず、既存の FraktorSpec / TestKitSettings / TestProbe / TestKit / TestKitBase を再利用する。環境変数・グローバル可変状態は導入していない。既定倍率は 1.0 のまま。
 
-対応する [Rust 統合テスト](../../crates/fraktor-testkit/tests/test_time_spec.rs) は3件、除外なし。補助の [契約テスト](../../crates/fraktor-testkit/tests/test_time_contract.rs) は修正後13件で、倍率の伝播と無効値拒否、`await_cond` の即時評価／早期復帰／待機中の配送、`within` の min 非膨張（未達拒否と正常終了・本文値返却）・入れ子／panic 後の期限復元・実現不能 min の事前拒否・no-message 上限例外、`remaining` の scope 内値と scope 外契約違反を観測する。補助テストは原典3件の件数に加算しない。
+対応する [Rust 統合テスト](../../crates/actor/testkit/tests/test_time_spec.rs) は3件、除外なし。補助の [契約テスト](../../crates/actor/testkit/tests/test_time_contract.rs) は修正後13件で、倍率の伝播と無効値拒否、`await_cond` の即時評価／早期復帰／待機中の配送、`within` の min 非膨張（未達拒否と正常終了・本文値返却）・入れ子／panic 後の期限復元・実現不能 min の事前拒否・no-message 上限例外、`remaining` の scope 内値と scope 外契約違反を観測する。補助テストは原典3件の件数に加算しない。
 
 ## 対照測定と実装後の実測
 
@@ -45,13 +45,13 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `TestTimeSpec
 
 | ファイル | git hash-object |
 |:---|:---|
-| `crates/fraktor-testkit/src/test_kit_extension/test_kit_settings.rs` | `8710cd556cc7b10d0a6f00dd4add0cdadf35dcc2` |
-| `crates/fraktor-testkit/src/test_kit/test_kit_value.rs` | `4abe8e2d969a4af261b94a739835af319526d6d5` |
-| `crates/fraktor-testkit/src/test_kit/test_kit_base.rs` | `ae5692aa1e216514d29f9744c18d64d71e247b6e` |
-| `crates/fraktor-testkit/src/test_kit/test_probe.rs` | `13d39ad2dd4bc6b773eda91e0a99ccbabf6cc566` |
-| `crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs` | `f97205004b9e9dcc42cd563eef56fbba0c4fdecc` |
-| `crates/fraktor-testkit/tests/test_time_contract.rs`（新規） | `ef266ef8bbb38ceb73baf1c31f417a02ae9c3e41` |
-| `crates/fraktor-testkit/tests/test_time_spec.rs`（不変） | `5f2b3805fa5aadd2a3c600ba8ecdbaa4b747810b` |
+| `crates/actor/testkit/src/test_kit_extension/test_kit_settings.rs` | `8710cd556cc7b10d0a6f00dd4add0cdadf35dcc2` |
+| `crates/actor/testkit/src/test_kit/test_kit_value.rs` | `4abe8e2d969a4af261b94a739835af319526d6d5` |
+| `crates/actor/testkit/src/test_kit/test_kit_base.rs` | `ae5692aa1e216514d29f9744c18d64d71e247b6e` |
+| `crates/actor/testkit/src/test_kit/test_probe.rs` | `13d39ad2dd4bc6b773eda91e0a99ccbabf6cc566` |
+| `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` | `f97205004b9e9dcc42cd563eef56fbba0c4fdecc` |
+| `crates/actor/testkit/tests/test_time_contract.rs`（新規） | `ef266ef8bbb38ceb73baf1c31f417a02ae9c3e41` |
+| `crates/actor/testkit/tests/test_time_spec.rs`（不変） | `5f2b3805fa5aadd2a3c600ba8ecdbaa4b747810b` |
 | `ledger/nodes.yaml` | `e1d0eddd27ca3ec3536bbf7adc8d5c5723de4e5d` |
 | `ledger/capabilities.yaml` | `0389dcf7b614b609bf076f1e5eb4c4ce956369b4` |
 
@@ -67,7 +67,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `TestTimeSpec
 | `cargo test --workspace` | 0 | 全テスト成功（失敗0） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| `cargo run --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-testkit` | 0 | `clean: true`、violations 0 |
+| `cargo run --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/testkit` | 0 | `clean: true`、violations 0 |
 
 台帳は `G0issue121` と `G0a`〜`G0f` の各々について `check_needs.py`（needs 閉性 OK、終了値 0）と `rollup.py`（全ノード green で完了、終了値 0）を実行し、すべて成功した。
 
@@ -88,8 +88,8 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `TestTimeSpec
 | `cargo build -p fraktor-testkit` | 0 | ビルド成功 |
 | `cargo fmt --check` | 0 | 整形差分なし（stableで未対応の設定に警告あり） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 成功 |
-| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` | 0 | `clean: true`、137 files、違反・parse failure 0 |
-| 同コマンドの対象を `crates/fraktor-testkit` に変更 | 0 | `clean: true`、45 files、違反・parse failure 0 |
+| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` | 0 | `clean: true`、137 files、違反・parse failure 0 |
+| 同コマンドの対象を `crates/actor/testkit` に変更 | 0 | `clean: true`、45 files、違反・parse failure 0 |
 | `npm ci --cache target/issue-121-fix/npm-cache` → `npm run check:aislop` | 各0 | 依存導入後、warn以上の指摘が既存の受理済み一覧と一致 |
 
 台帳の原典件数は3件のまま。修正後にも `G0issue121` と `G0a`〜`G0f` の各々で `check_needs.py` と `rollup.py` を実行し、14コマンドすべて終了値0、needs閉性OK・全対象ノードgreenで完了した。

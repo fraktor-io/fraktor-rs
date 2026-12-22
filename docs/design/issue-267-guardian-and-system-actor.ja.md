@@ -4,7 +4,7 @@
 
 状態：設計。systemActorOf に当たる口（#1206）は、この文書と同じ PR で実装する。guardian を与えて系を作る口（#734）は、続きの PR で実装する。
 
-固定の版：fraktor-rs main `89827d88e825`、Pekko v2.0.0 `9fbd2283b1cf`。行番号は、fraktor は `crates/fraktor-actor-kernel/src/kernel/` からの相対、Pekko は `actor/src/main/scala/org/apache/pekko/actor/` からの相対である。
+固定の版：fraktor-rs main `89827d88e825`、Pekko v2.0.0 `9fbd2283b1cf`。行番号は、fraktor は `crates/actor/kernel/src/kernel/` からの相対、Pekko は `actor/src/main/scala/org/apache/pekko/actor/` からの相対である。
 
 ## 目的
 
@@ -86,7 +86,7 @@ impl WeakActorSystem {
 - `try_spawn_child_from_weak` は、これまで `/user` の下の名前だけを tree（`has_child_name`）でも検査していた。`/system` の下の名前も同じく tree で検査する。`/system` の下には、系が自分で作る actor（dead letters の listener など）も並ぶからである。
 - 受け手は actor の中から `ActorContext::system()` で `WeakActorSystem` を得て呼べる。typed の `TestProbe` と receptionist はこの形で使う。
 
-試験は `crates/fraktor-actor/tests/system_actor_of_test.rs` に置く。確かめるのは、パスが `/system/<name>` になること、名前の検査（使用中・空・不正・`null`）、`/user` と `/system` で名前が別であること、終了した系で拒むこと、終了のときに `/user` の actor の後に止まること、actor の中から weak の handle で呼べること、である。
+試験は `crates/actor/bundle/tests/system_actor_of_test.rs` に置く。確かめるのは、パスが `/system/<name>` になること、名前の検査（使用中・空・不正・`null`）、`/user` と `/system` で名前が別であること、終了した系で拒むこと、終了のときに `/user` の actor の後に止まること、actor の中から weak の handle で呼べること、である。
 
 `/system` が終了の段（hook の返事を待つ間）にあるときの生成は拒まない。原典の `SystemGuardian` は、hook がすべて返事をした後で初めて `context.stop(self)` を呼ぶ（`ActorRefProvider.scala:373-377`）。それまでは子の表が終わりかけにならないので、`attachChild` は生成を受ける（`dungeon/Children.scala` の `makeChild` は `childrenRefs.isTerminating` だけを見る）。fraktor も、`/system` が止まり始める（`system_guardian_down`）まで受ける。
 
@@ -148,14 +148,14 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 
 ### 4.6 MBT
 
-新しい `crates/fraktor-actor/specs/custom_guardian.qnt` を書く。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるからである。
+新しい `crates/actor/bundle/specs/custom_guardian.qnt` を書く。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるからである。
 
 - 入力：外からの生成、guardian へのメッセージ、guardian が自分で止まる、`PoisonPill`、guardian の失敗、`terminate`。
 - 不変条件：外からの生成はいつも拒まれる。系の終わりは guardian の終わりと同時で、post stop の順は子、guardian、`/system` の actor。root guardian は失敗しない（`when_terminated` は `Ok`）。
-- 再生：`crates/fraktor-actor/tests/custom_guardian_mbt_test.rs` が、`with_guardian` で作った系で各 run を流し、各段で model と比べる。
+- 再生：`crates/actor/bundle/tests/custom_guardian_mbt_test.rs` が、`with_guardian` で作った系で各 run を流し、各段で model と比べる。
 - 負の対照：不変条件ごとに1つ、壊した版を `scripts/quint_fixtures/custom_guardian.py` が書く。guardian の終わりで系が終わらない版（`guardian_end_keeps_system`）、外からの生成を受ける版（`outside_accepted`）、終わりの順が逆の版（`reversed_end_order`）、root が失敗する版（`root_fails`）である。再生がそれぞれを、変えた段で退けることを確かめる。
 
-ケース 19 の試験は `crates/fraktor-actor/tests/actor_system_spec.rs` に移す（原典 `ActorSystemSpec.scala:394-411`）。振る舞いの試験は `crates/fraktor-actor/tests/custom_guardian_test.rs` に置く。
+ケース 19 の試験は `crates/actor/bundle/tests/actor_system_spec.rs` に移す（原典 `ActorSystemSpec.scala:394-411`）。振る舞いの試験は `crates/actor/bundle/tests/custom_guardian_test.rs` に置く。
 
 ## 5. PR の分け方
 

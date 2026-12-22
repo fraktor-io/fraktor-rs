@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/terminated_system_operations_mbt_test.rs",
+  "source": "crates/actor/kernel/src/kernel/actor/actor_system/terminated_system_operations_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -12,5 +12,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "test": "kernel_crate::kernel::actor::actor_system::actor_system_value::tests::terminated_system_operations_mbt_test::operations_on_a_terminated_system_follow_pekko_mbt",
-  "spec": "crates/fraktor-actor/specs/terminated_system_operations.qnt"
+  "spec": "crates/actor/bundle/specs/terminated_system_operations.qnt"
 }

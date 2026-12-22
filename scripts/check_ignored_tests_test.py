@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for scripts/check_ignored_tests.py (#1557).
 
-The replayed tree is crates/fraktor-actor/tests/ask_spec.rs as #1328 left it
+The replayed tree is crates/actor/bundle/tests/ask_spec.rs as #1328 left it
 (41f159ea9): six tests ignored for #1299, #1300 and #1301. #1346 closed the
 three issues and removed the six ignores; the tree before it, read against
 the issues it closes, is the negative control of the `pr` rule.
 
 The second replayed change is #1770 (3fa0910b0) as it added
-crates/fraktor-testkit-typed/tests/stash_spec.rs:583, an ignore for
+crates/actor/testkit-typed/tests/stash_spec.rs:583, an ignore for
 #1713 that #1806 had closed hours before the merge (#1923). Read against
 #1713 as CLOSED it fails the `pr` and `merge-group` rules; as OPEN it passes.
 """
@@ -63,7 +63,7 @@ fn unstashing_must_signal_post_stop_to_the_latest_unstashed_behavior_on_failure(
 }
 """
 )
-STASH_SPEC = "crates/fraktor-testkit-typed/tests/stash_spec.rs"
+STASH_SPEC = "crates/actor/testkit-typed/tests/stash_spec.rs"
 
 
 def reasons(text: str) -> list[str | None]:
@@ -165,7 +165,7 @@ class GitRepo:
             ["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True
         ).stdout.strip()
 
-    def commit(self, text: str, message: str, path: str = "crates/fraktor-actor/tests/ask_spec.rs") -> str:
+    def commit(self, text: str, message: str, path: str = "crates/actor/bundle/tests/ask_spec.rs") -> str:
         path = self.root / path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")

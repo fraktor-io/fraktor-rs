@@ -1,7 +1,7 @@
 {
   "issue": 2065,
   "behavior": "EdgeClientBridge talking to EdgeGatewayProxy enforces the edge session lifecycle, buffer-aware credit flow control, reconnect receive-window accounting, the bounded offline queue, frame deduplication, and the reconnect deadline under EdgeProfile::constrained.",
-  "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
+  "spec": "crates/edge/kernel/specs/edge_session.qnt",
   "module": "edge_session",
   "run": "fullLifecycleTest",
   "replay": "edge-session",

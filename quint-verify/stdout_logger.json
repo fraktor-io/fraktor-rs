@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/stdout_logger.qnt",
+  "spec": "crates/actor/bundle/specs/stdout_logger.qnt",
   "main": "stdout_logger",
   "invariant": "invariant",
   "max_steps": 6,

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource]
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 26:0-31:1
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_source.rs', lines 26:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive event.event_filter_source.EventFilterSource where

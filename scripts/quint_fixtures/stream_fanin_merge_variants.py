@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt` (#1891).
+"""Fixture for `crates/stream/kernel/specs/fanin_merge_variants.qnt` (#1891).
 
 Stage 5B-1 implements `Merge` and `MergePrioritized`. The runs of `MergePreferred`,
 `MergeLatest`, `MergeSequence`, and `MergeSorted` (`mergePreferredSelectsPrimaryTest`,
@@ -20,8 +20,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt",
-    out="crates/fraktor-stream-kernel/tests/fanin_merge_variants_traces.json",
+    spec="crates/stream/kernel/specs/fanin_merge_variants.qnt",
+    out="crates/stream/kernel/tests/fanin_merge_variants_traces.json",
     runs=("mergeEagerCompleteTest", "mergeNormalBothFinishTest", "mergePrioritizedSelectsAvailableTest"),
     fields=("in0Open", "in1Open", "in0Avail", "in1Avail", "lastEmittedSide", "stageState", "emitCount"),
     mutants=(

@@ -36,7 +36,7 @@ Upstream's test actor runs on `CallingThreadDispatcher`, so messages enter the r
 
 ## Additional cleanups
 
-- `only_notify_when_watching` in `crates/fraktor-actor/tests/death_watch_spec.rs` previously used a relay actor because the test actor was a function ref; it now sends directly to the test actor as in upstream.
+- `only_notify_when_watching` in `crates/actor/bundle/tests/death_watch_spec.rs` previously used a relay actor because the test actor was a function ref; it now sends directly to the test actor as in upstream.
 - Kernel `WeakActorSystem::register_supervisor_strategy` (`test-support`, `doc(hidden)`) existed only to record child strategies for the function-ref test actor and was deleted once all callers were gone.
 
 ## Verification

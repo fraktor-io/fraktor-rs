@@ -2,13 +2,13 @@
 
 [English](issue-103-status-reply.md) | 日本語
 
-[GitHub #103](https://github.com/fraktor-io/fraktor-rs/issues/103) の対象は、Pekko v1.7.1 の [Java classic StatusReplyTest](https://github.com/apache/pekko/blob/v1.7.1/actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java) の6件。台帳ノードは `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java`。Rust 側は `crates/fraktor-actor/tests/status_reply_test.rs` の6件で、除外は0件。
+[GitHub #103](https://github.com/fraktor-io/fraktor-rs/issues/103) の対象は、Pekko v1.7.1 の [Java classic StatusReplyTest](https://github.com/apache/pekko/blob/v1.7.1/actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java) の6件。台帳ノードは `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java`。Rust 側は `crates/actor/bundle/tests/status_reply_test.rs` の6件で、除外は0件。
 
 ## 対象ノード
 
 | id | Rust の統合テスト | 原典のケース数 |
 | --- | --- | --- |
-| `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java` | `crates/fraktor-actor/tests/status_reply_test.rs` | 6 |
+| `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java` | `crates/actor/bundle/tests/status_reply_test.rs` | 6 |
 
 ## 原典のケース対応
 

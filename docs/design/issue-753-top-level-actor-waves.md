@@ -90,7 +90,7 @@ These paths are not hit by case 11, but still scan proportionally to child count
 
 ## Case 11 and timings
 
-Restored case 11 (`reliably_creates_waves_of_actors`) in `crates/fraktor-actor/tests/actor_system_spec.rs` to upstream counts and timeouts (3 * 50,000, 20 s `ask`, 25 s overall), reporting which wave timed out and after how long on failure.
+Restored case 11 (`reliably_creates_waves_of_actors`) in `crates/actor/bundle/tests/actor_system_spec.rs` to upstream counts and timeouts (3 * 50,000, 20 s `ask`, 25 s overall), reporting which wave timed out and after how long on failure.
 
 Timings are measured on GitHub CI (debug build, single-threaded system drive) across the full `actor_system_spec` test binary:
 

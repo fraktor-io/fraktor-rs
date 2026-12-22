@@ -12,9 +12,9 @@ Pekko v2.0.0 の `actor-tests` の util の3つの Spec（PrettyDurationSpec、G
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/PrettyDurationSpec.scala` | `crates/fraktor-actor/tests/pretty_duration_spec.rs` | 13 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/GlobSpec.scala` | `crates/fraktor-actor/tests/glob_spec.rs` | 6 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/SwitchSpec.scala` | `crates/fraktor-actor/tests/switch_spec.rs` | 6 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/PrettyDurationSpec.scala` | `crates/actor/bundle/tests/pretty_duration_spec.rs` | 13 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/GlobSpec.scala` | `crates/actor/bundle/tests/glob_spec.rs` | 6 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/SwitchSpec.scala` | `crates/actor/bundle/tests/switch_spec.rs` | 6 |
 
 3ノードとも green である。
 
@@ -24,10 +24,10 @@ Switch ノードの前提フラグ（`thread-sleep`）は外した。原典の�
 
 ## 成果物
 
-- 本体：`crates/fraktor-actor/src/kernel/pretty_duration/`（`PrettyDurationInput` とその `impl`、整形は `pretty_duration_format.rs`）、`crates/fraktor-actor/src/kernel/glob/`（`GlobPattern`）、`crates/fraktor-actor/src/kernel/switch/`（`Switch`、`LockedSwitch`、drop ガード）
-- 移植テスト：`crates/fraktor-actor/tests/pretty_duration_spec.rs`（13件）、`glob_spec.rs`（6件）、`switch_spec.rs`（6件）
-- 原典の外のテスト：`pretty_duration_format_test.rs`（`%g` の HALF_UP の固定ケースと i64 の範囲の外）、`pretty_duration_property_test.rs`、`glob_property_test.rs`、`switch_model_test.rs`、`switch_extra_test.rs`（S5、panic のときの戻し、引数なし版）、`crates/fraktor-actor/src/kernel/switch/switch_value_test.rs`（drop ガードの単体テスト）
-- Quint：`crates/fraktor-actor/specs/switch.qnt`
+- 本体：`crates/actor/bundle/src/kernel/pretty_duration/`（`PrettyDurationInput` とその `impl`、整形は `pretty_duration_format.rs`）、`crates/actor/bundle/src/kernel/glob/`（`GlobPattern`）、`crates/actor/bundle/src/kernel/switch/`（`Switch`、`LockedSwitch`、drop ガード）
+- 移植テスト：`crates/actor/bundle/tests/pretty_duration_spec.rs`（13件）、`glob_spec.rs`（6件）、`switch_spec.rs`（6件）
+- 原典の外のテスト：`pretty_duration_format_test.rs`（`%g` の HALF_UP の固定ケースと i64 の範囲の外）、`pretty_duration_property_test.rs`、`glob_property_test.rs`、`switch_model_test.rs`、`switch_extra_test.rs`（S5、panic のときの戻し、引数なし版）、`crates/actor/bundle/src/kernel/switch/switch_value_test.rs`（drop ガードの単体テスト）
+- Quint：`crates/actor/bundle/specs/switch.qnt`
 - 台帳：対象3ノードを green にし、PrettyDurationSpec の件数を実数13件にした。あわせて `docs/baseline/v2.0.0-undocumented-nodes.tsv` を作り直し、対象3ノードを未記載（no-report）として載せた（`report_ledger_1to1.py list-undocumented`）
 
 ## 進め方

@@ -1,13 +1,13 @@
 import TypedDelivery.Generated
 
 /-! Demand and confirmation boundaries of the extracted DeliveryWindow.
-Translated from `crates/fraktor-actor-typed/specs/typed_delivery.qnt`
+Translated from `crates/actor/typed/specs/typed_delivery.qnt`
 (actions `send`, `confirm`, `restart` and `replaced`; invariant `invariant`).
 The four-slot examples follow the Quint model and the twenty-slot
 examples cover the window used by ReliableDeliverySpec. A replacement
 consumer opens its window at the first unconfirmed sequence, and the
 producer keeps the highest requested limit from any consumer. An Ack
-(`confirm` in `crates/fraktor-actor-typed/specs/typed_delivery_ask.qnt`)
+(`confirm` in `crates/actor/typed/specs/typed_delivery_ask.qnt`)
 raises the confirmation and never changes the demand. -/
 namespace TypedDelivery.Proofs
 

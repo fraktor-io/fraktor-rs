@@ -1,8 +1,8 @@
 /-
 The awaiter of an ask, translated from the Quint model
-`crates/fraktor-actor/specs/ask_await.qnt` (#2449), which is checked by Quint Verify and replayed
+`crates/actor/bundle/specs/ask_await.qnt` (#2449), which is checked by Quint Verify and replayed
 against the Rust implementation by
-`crates/fraktor-actor-kernel/src/kernel/pattern/ask_await_mbt_test.rs`.
+`crates/actor/kernel/src/kernel/pattern/ask_await_mbt_test.rs`.
 
 What is translated (`NoWaker` of the model is `none` here):
 

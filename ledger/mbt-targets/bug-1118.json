@@ -1,7 +1,7 @@
 {
   "issue": 1118,
   "behavior": "有界 deque からあふれた Terminated の登録を、同じ通知の再受信で一度だけ消費する",
-  "spec": "crates/fraktor-actor/specs/bounded_stash.qnt",
+  "spec": "crates/actor/bundle/specs/bounded_stash.qnt",
   "module": "bounded_stash",
   "run": "overflowedTerminatedIsReceivedOnceTest",
   "replay": "bounded-stash",

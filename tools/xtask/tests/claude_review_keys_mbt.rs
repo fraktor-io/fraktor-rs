@@ -23,7 +23,7 @@ const REJECTED_KEY: &str = include_str!("claude_review_rejected_key.json");
 const GH: &str = r#"#!/bin/sh
 case "$*" in
   "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
-  "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/fraktor-actor/src/lib.rs"}]' ;;
+  "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/actor/bundle/src/lib.rs"}]' ;;
   "api --paginate repos/org/project/issues/42/comments") echo '[]' ;;
   *) exit 1 ;;
 esac

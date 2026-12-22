@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/virtual_publisher.qnt",
+  "spec": "crates/stream/kernel/specs/virtual_publisher.qnt",
   "main": "virtual_publisher",
   "invariant": "invariant",
   "max_steps": 6,

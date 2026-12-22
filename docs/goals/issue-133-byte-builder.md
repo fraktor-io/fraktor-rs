@@ -11,9 +11,9 @@
 
 | id | Rust の統合テスト | 原典 | 移植 | 成功 | 除外 |
 |:---|:---|---:|---:|---:|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/ByteStringBuilderSpec.scala` | `crates/fraktor-actor/tests/byte_string_builder_spec.rs` | 3 | 3 | 3 | 0 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/ByteStringBuilderScala213PlusSpec.scala` | `crates/fraktor-actor/tests/byte_string_builder_scala213_plus_spec.rs` | 3 | 3 | 3 | 0 |
-| `actor-tests/src/test/java/org/apache/pekko/util/ByteStringTest.java` | `crates/fraktor-actor/tests/byte_string_test.rs` | 2 | 2 | 2 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/ByteStringBuilderSpec.scala` | `crates/actor/bundle/tests/byte_string_builder_spec.rs` | 3 | 3 | 3 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/ByteStringBuilderScala213PlusSpec.scala` | `crates/actor/bundle/tests/byte_string_builder_scala213_plus_spec.rs` | 3 | 3 | 3 | 0 |
+| `actor-tests/src/test/java/org/apache/pekko/util/ByteStringTest.java` | `crates/actor/bundle/tests/byte_string_test.rs` | 2 | 2 | 2 | 0 |
 
 2026-11-25 追記：Pekko v2.0.0 で `ByteStringBuilderScala213PlusSpec` が `actor-tests/src/test/scala-2.13+/` から `actor-tests/src/test/scala/` に移った（上流 `f2b677dfa0` #1986）。そのため、台帳の id を v2.0.0 のパスに付け替え、上の表の id も合わせた。旧 id は `actor-tests/src/test/scala-2.13+/org/apache/pekko/util/ByteStringBuilderScala213PlusSpec.scala` である。v2.0.0 ではケースが 3 件から 5 件に増えた（上流 `fef71efd85` #3539）。上の表の件数は、このゴールを閉じた時点（v1.7.1）の記録である。照合の記録は `docs/baseline/pekko-v2.0.0-migration/batch-1.md` にある。
 
@@ -137,7 +137,7 @@ already_green ではない。製品にビルダーと `from_ints` と等価比�
 | `cargo test --workspace` | 0 | 60 スイート、494 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` | 0 | `clean: true`、166 files、違反0、抑制0 |
+| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` | 0 | `clean: true`、166 files、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
 

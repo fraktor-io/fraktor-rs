@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed
 
 /-- [fraktor_actor_typed::internal::behavior::interceptor_decision::InterceptorDecision]
-    Source: 'crates/fraktor-actor-typed/src/internal/behavior/interceptor_decision.rs', lines 23:0-43:1 -/
+    Source: 'crates/actor/typed/src/internal/behavior/interceptor_decision.rs', lines 23:0-43:1 -/
 @[discriminant isize]
 inductive internal.behavior.interceptor_decision.InterceptorDecision where
 | Intercept : internal.behavior.interceptor_decision.InterceptorDecision
@@ -37,7 +37,7 @@ inductive internal.behavior.interceptor_decision.InterceptorDecision where
 | Unhandled : internal.behavior.interceptor_decision.InterceptorDecision
 
 /-- [fraktor_actor_typed::internal::behavior::interceptor_decision::{fraktor_actor_typed::internal::behavior::interceptor_decision::InterceptorDecision}::decide_message_routing]:
-    Source: 'crates/fraktor-actor-typed/src/internal/behavior/interceptor_decision.rs', lines 48:2-54:3 -/
+    Source: 'crates/actor/typed/src/internal/behavior/interceptor_decision.rs', lines 48:2-54:3 -/
 def
   internal.behavior.interceptor_decision.InterceptorDecision.decide_message_routing
   (accepts_any : Bool) (type_matches : Bool) :
@@ -52,7 +52,7 @@ def
     else ok internal.behavior.interceptor_decision.InterceptorDecision.Bypass
 
 /-- [fraktor_actor_typed::internal::behavior::interceptor_decision::{fraktor_actor_typed::internal::behavior::interceptor_decision::InterceptorDecision}::decide_deduplicate]:
-    Source: 'crates/fraktor-actor-typed/src/internal/behavior/interceptor_decision.rs', lines 58:2-64:3 -/
+    Source: 'crates/actor/typed/src/internal/behavior/interceptor_decision.rs', lines 58:2-64:3 -/
 def
   internal.behavior.interceptor_decision.InterceptorDecision.decide_deduplicate
   (is_unhandled : Bool) (is_same : Bool) (is_alive : Bool)
@@ -83,7 +83,7 @@ def
           internal.behavior.interceptor_decision.InterceptorDecision.ReturnUnwrapped
 
 /-- [fraktor_actor_typed::internal::behavior::interceptor_decision::{fraktor_actor_typed::internal::behavior::interceptor_decision::InterceptorDecision}::decide_transform_is_same]:
-    Source: 'crates/fraktor-actor-typed/src/internal/behavior/interceptor_decision.rs', lines 68:2-80:3 -/
+    Source: 'crates/actor/typed/src/internal/behavior/interceptor_decision.rs', lines 68:2-80:3 -/
 def
   internal.behavior.interceptor_decision.InterceptorDecision.decide_transform_is_same
   (self_matcher_id : Std.U64) (other_is_transform : Bool)
@@ -103,7 +103,7 @@ def
     ok internal.behavior.interceptor_decision.InterceptorDecision.NotTransform
 
 /-- [fraktor_actor_typed::internal::behavior::interceptor_decision::{fraktor_actor_typed::internal::behavior::interceptor_decision::InterceptorDecision}::decide_transform_match]:
-    Source: 'crates/fraktor-actor-typed/src/internal/behavior/interceptor_decision.rs', lines 85:2-91:3 -/
+    Source: 'crates/actor/typed/src/internal/behavior/interceptor_decision.rs', lines 85:2-91:3 -/
 def
   internal.behavior.interceptor_decision.InterceptorDecision.decide_transform_match
   (matched : Bool) :

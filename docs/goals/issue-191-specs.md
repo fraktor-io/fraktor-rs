@@ -10,8 +10,8 @@ Status: **green** (2 nodes). 1 case in `DeadLetterSuspensionSpec` and 2 cases in
 
 | id | Rust | Upstream cases | Status |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_suspension_spec.rs` | 1 | green (1/1/1) |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_supression_spec.rs` | 2 | green (2/2/2) |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala` | `crates/actor/bundle/tests/dead_letter_suspension_spec.rs` | 1 | green (1/1/1) |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala` | `crates/actor/bundle/tests/dead_letter_supression_spec.rs` | 2 | green (2/2/2) |
 
 Case counts were counted directly from the v2.0.0 upstream files rather than using ledger approximations (`SupressionSpec` was erroneously listed as 0).
 
@@ -19,7 +19,7 @@ Case counts were counted directly from the v2.0.0 upstream files rather than usi
 
 ## What changed
 
-All changes are in `crates/fraktor-actor` and `crates/fraktor-testkit`, following the invariants in design section 3 (delivery D1 through D7, listener L1 through L7):
+All changes are in `crates/actor/bundle` and `crates/actor/testkit`, following the invariants in design section 3 (delivery D1 through D7, listener L1 through L7):
 
 - Dead letter types (new): `DeadLetter`, `SuppressedDeadLetter`, `Dropped`, `AllDeadLetters` (channel marker and `AnyDeadLetter` view), suppression marker trait `DeadLetterSuppression`, `DeadLetterSettings`, and `DeadLetterLogLimit`.
 - Routing (new): `DeadLettersShared` holds the suppression set (`BTreeSet<TypeId>`, `no_std`) and a weak reference to the event bus, routing undeliverable envelopes, messages sent directly to `deadLetters`, and unresolved selections according to design rules. Under D7, `DeadLetter` envelopes addressed to a stopped actor are dropped rather than published to the bus (matching upstream `Mailboxes.scala` lines 69-71).
@@ -44,13 +44,13 @@ Because `DeadLetterListener` counting involves state transitions, it was specifi
 
 | Spec | Modeled elements | Invariants |
 |:---|:---|:---|
-| `crates/fraktor-actor/specs/dead_letter_listener.qnt` | Mode (`Logging`/`Suspended`), count, time, deadline, limit, and suspension duration (initialized as state variables via `initWith` because `const` triggers QNT500 in CI) | `countIsUnsuppressedSeen` (L1), `noLogWhileSuspended` (L2), `suspendAtLimit` (L3), `resumeResetsCount` (L4), `deadlineIsStrict` (L5) |
+| `crates/actor/bundle/specs/dead_letter_listener.qnt` | Mode (`Logging`/`Suspended`), count, time, deadline, limit, and suspension duration (initialized as state variables via `initWith` because `const` triggers QNT500 in CI) | `countIsUnsuppressedSeen` (L1), `noLogWhileSuspended` (L2), `suspendAtLimit` (L3), `resumeResetsCount` (L4), `deadlineIsStrict` (L5) |
 
 Check results (quint 0.32.0 via `scripts/quint-check-specs.sh`):
 
 | Command | Result |
 |:---|:---|
-| `quint typecheck crates/fraktor-actor/specs/dead_letter_listener.qnt` | Passed |
+| `quint typecheck crates/actor/bundle/specs/dead_letter_listener.qnt` | Passed |
 | `quint test` (`limit4Test`, `limit1Test`, `limit2shortTest`, `unlimitedTest`) | 4 passed |
 | `quint run --invariant=invariant --max-steps=20 --max-samples=10000` | No violation found |
 
@@ -66,7 +66,7 @@ Negative controls confirmed the invariants catch violations: 5 broken modules in
 
 ## PBT properties
 
-In `crates/fraktor-actor/tests/dead_letter_routing_property_test.rs` with no new dependencies (SplitMix64, 24 fixed seeds, 40 steps each):
+In `crates/actor/bundle/tests/dead_letter_routing_property_test.rs` with no new dependencies (SplitMix64, 24 fixed seeds, 40 steps each):
 
 | Property | Description |
 |:---|:---|
@@ -94,7 +94,7 @@ Tests were placed before production code (`675361e`, production code unchanged):
 | `cargo clippy --workspace --all-targets -- -D warnings` | Passed |
 | `cargo fmt --check` | Passed (stable; nightly rustfmt differs on existing files and was not used) |
 | `scripts/quint-check-specs.sh` | All 6 specs passed (including this spec) |
-| syn checker (`crates/fraktor-actor`, `crates/fraktor-testkit`) | 0 violations, 0 suppressions |
+| syn checker (`crates/actor/bundle`, `crates/actor/testkit`) | 0 violations, 0 suppressions |
 | `npm run check:aislop` | Matches accepted baseline |
 | Ledger checks (`pekko_baseline.py check-ledger`, `check-refs`, `relocate_nodes.py check`, `report_ledger_1to1.py check`) | Passed |
 | License header check (`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`) | Passed (903 files, 0 missing, 0 errors); matches regenerated origin manifest |
@@ -103,7 +103,7 @@ Tests were placed before production code (`675361e`, production code unchanged):
 
 Merged `main` including PR #215 (license headers, `ab8a616`); conflicts resolved cleanly while preserving both sets of changes. Applied `Apache-2.0` headers with upstream sources to 13 new files to match the new CI header check (`tools/license-headers/license_headers.py --apply --kind pekko --source <upstream>`). Updated `DeadLetterListener` to reuse `PrettyDurationInput` landed on `main` in #186 and removed the custom formatter.
 
-- `crates/fraktor-actor/tests/dead_letter_routing_property_test.rs` is original work. It was initially classified as self-authored/pending with no header, but per the 2026-11-26 policy, all newly added files (including original ones) carry `Apache-2.0`; `pending` applies only to existing files with undetermined origin. Added the `Apache-2.0` header and declared original authorship in the PR body.
+- `crates/actor/bundle/tests/dead_letter_routing_property_test.rs` is original work. It was initially classified as self-authored/pending with no header, but per the 2026-11-26 policy, all newly added files (including original ones) carry `Apache-2.0`; `pending` applies only to existing files with undetermined origin. Added the `Apache-2.0` header and declared original authorship in the PR body.
 - Fixed `tools/license-headers/classify_file_origin.py`, which was marking new crate files as `pending` instead of `needs-review` / `Apache-2.0` (batch decision 2), preserving markers across regenerations, and added 4 tests. Addressed CodeRabbit feedback on preservation conditions and history lookup path, adding 1 more test.
 - Re-merged `main` (`a1761c6`) after PR #229 landed, regenerating the origin manifest from the union of both parents and confirming the diff was only the 1 PBT row.
 - Added missing headers to 10 new files from #188 (`ImmutableIntMap` and `TokenBucket` implementation and tests) that landed on `main` without headers so the check passes.

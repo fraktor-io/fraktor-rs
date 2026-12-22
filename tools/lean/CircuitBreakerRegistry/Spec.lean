@@ -1,5 +1,5 @@
 /- Translation of resolveSetting, allowlistClass, matchesAllowlist and
-millisRepresentable in crates/fraktor-actor/specs/circuit_breaker_registry.qnt. -/
+millisRepresentable in crates/actor/bundle/specs/circuit_breaker_registry.qnt. -/
 namespace CircuitBreakerRegistry.Spec
 
 def resolveSetting (named fallback : Option α) (reference : α) : α :=

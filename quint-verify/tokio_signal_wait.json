@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal_wait.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_signal_wait.qnt",
   "main": "tokio_signal_wait",
   "invariant": "invariant",
   "max_steps": 6,

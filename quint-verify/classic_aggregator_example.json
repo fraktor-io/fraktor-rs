@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/classic_aggregator_example.qnt",
+  "spec": "crates/actor/bundle/specs/classic_aggregator_example.qnt",
   "main": "classic_aggregator_example",
   "invariant": "invariant",
   "max_steps": 6,

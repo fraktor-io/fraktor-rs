@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-testkit-typed/specs/logging_event_message.qnt (#1408)."""
+"""The fixture of crates/actor/testkit-typed/specs/logging_event_message.qnt (#1408)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ def tags(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-testkit-typed/specs/logging_event_message.qnt",
-    out="crates/fraktor-testkit-typed/tests/logging_event_message_traces.json",
+    spec="crates/actor/testkit-typed/specs/logging_event_message.qnt",
+    out="crates/actor/testkit-typed/tests/logging_event_message_traces.json",
     runs=("onlyAnErrorLeavesOutNoCauseTest", "infoAndDebugFormatNullTest", "missingEmptyAndNullStayApartTest"),
     fields=("check",),
     project=tags,

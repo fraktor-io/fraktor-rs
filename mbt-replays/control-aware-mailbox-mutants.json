@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/control_aware_mailbox.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/control_aware_mailbox.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,11 +10,11 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "generator": "scripts/quint_run_fixtures.py",
-  "fixture": "crates/fraktor-actor/tests/control_aware_mailbox_normal_before_control_traces.json",
+  "fixture": "crates/actor/bundle/tests/control_aware_mailbox_normal_before_control_traces.json",
   "fixtures": [
-    "crates/fraktor-actor/tests/control_aware_mailbox_control_exceeds_capacity_traces.json",
-    "crates/fraktor-actor/tests/control_aware_mailbox_control_lifo_traces.json",
-    "crates/fraktor-actor/tests/control_aware_mailbox_control_reuses_rejected_id_traces.json"
+    "crates/actor/bundle/tests/control_aware_mailbox_control_exceeds_capacity_traces.json",
+    "crates/actor/bundle/tests/control_aware_mailbox_control_lifo_traces.json",
+    "crates/actor/bundle/tests/control_aware_mailbox_control_reuses_rejected_id_traces.json"
   ],
   "test": "kernel_crate::kernel::dispatch::message_queue::tests::control_aware_mailbox_mbt_test::control_aware_mailbox_rejects_each_mutant"
 }

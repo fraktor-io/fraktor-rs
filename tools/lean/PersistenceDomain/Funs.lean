@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_domain
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::new]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 33:2-35:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 33:2-35:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.new
   (max_unconfirmed : Std.U64) :
@@ -31,7 +31,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.new
   ok { last_delivery_id := 0#u64, unconfirmed := 0#u64, max_unconfirmed }
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::last_delivery_id]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 39:2-41:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 39:2-41:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.impl.last_delivery_id
   (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
@@ -40,7 +40,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.impl.last_delivery_id
   ok self.last_delivery_id
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::unconfirmed]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 45:2-47:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 45:2-47:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.impl.unconfirmed
   (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
@@ -49,7 +49,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.impl.unconfirmed
   ok self.unconfirmed
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::max_unconfirmed]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 51:2-53:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 51:2-53:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.impl.max_unconfirmed
   (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
@@ -58,7 +58,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.impl.max_unconfirmed
   ok self.max_unconfirmed
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::restore]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 59:2-65:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 59:2-65:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.restore
   (last_delivery_id : Std.U64) (unconfirmed : Std.U64)
@@ -73,7 +73,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.restore
   else ok none
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::deliver]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 72:2-82:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 72:2-82:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
   (self : at_least_once_delivery.delivery_window.DeliveryWindow) :
@@ -90,7 +90,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.deliver
       ok (some { self with last_delivery_id, unconfirmed := i })
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::delivery_window::{fraktor_persistence_domain::at_least_once_delivery::delivery_window::DeliveryWindow}::confirm]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/delivery_window.rs', lines 89:2-95:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/delivery_window.rs', lines 89:2-95:3
     Visibility: public -/
 def at_least_once_delivery.delivery_window.DeliveryWindow.confirm
   (self : at_least_once_delivery.delivery_window.DeliveryWindow)
@@ -113,7 +113,7 @@ def at_least_once_delivery.delivery_window.DeliveryWindow.confirm
   else ok none
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::new]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 31:2-33:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 31:2-33:3
     Visibility: public -/
 def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.new
   (redeliver_interval : Std.U64) (burst_limit : Std.U64)
@@ -123,7 +123,7 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.new
   ok { redeliver_interval, burst_limit, warn_after_attempts }
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::is_overdue]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 38:2-43:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 38:2-43:3
     Visibility: public -/
 def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.is_overdue
   (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
@@ -136,7 +136,7 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.is_overdue
   | some deadline => ok (sent_at <= deadline)
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::within_burst]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 48:2-50:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 48:2-50:3
     Visibility: public -/
 def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.within_burst
   (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
@@ -146,7 +146,7 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.within_burst
   ok (redelivered < self.burst_limit)
 
 /-- [fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::{fraktor_persistence_domain::at_least_once_delivery::redelivery_policy::RedeliveryPolicy}::warns_at]:
-    Source: 'crates/fraktor-persistence-domain/src/at_least_once_delivery/redelivery_policy.rs', lines 55:2-57:3
+    Source: 'crates/persistence/domain/src/at_least_once_delivery/redelivery_policy.rs', lines 55:2-57:3
     Visibility: public -/
 def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.warns_at
   (self : at_least_once_delivery.redelivery_policy.RedeliveryPolicy)
@@ -156,7 +156,7 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.warns_at
   ok (attempt = self.warn_after_attempts)
 
 /-- [fraktor_persistence_domain::durable_state_revision::{fraktor_persistence_domain::durable_state_revision::DurableStateRevision}::ZERO]
-    Source: 'crates/fraktor-persistence-domain/src/durable_state_revision.rs', lines 34:2-34:41
+    Source: 'crates/persistence/domain/src/durable_state_revision.rs', lines 34:2-34:41
     Visibility: public -/
 @[global_simps, irreducible]
 def durable_state_revision.DurableStateRevision.ZERO
@@ -164,21 +164,21 @@ def durable_state_revision.DurableStateRevision.ZERO
   { raw := 0#u64 }
 
 /-- [fraktor_persistence_domain::durable_state_revision::{fraktor_persistence_domain::durable_state_revision::DurableStateRevision}::new]:
-    Source: 'crates/fraktor-persistence-domain/src/durable_state_revision.rs', lines 38:2-40:3
+    Source: 'crates/persistence/domain/src/durable_state_revision.rs', lines 38:2-40:3
     Visibility: public -/
 def durable_state_revision.DurableStateRevision.new
   (raw : Std.U64) : Result durable_state_revision.DurableStateRevision := do
   ok { raw }
 
 /-- [fraktor_persistence_domain::durable_state_revision::{fraktor_persistence_domain::durable_state_revision::DurableStateRevision}::value]:
-    Source: 'crates/fraktor-persistence-domain/src/durable_state_revision.rs', lines 44:2-46:3
+    Source: 'crates/persistence/domain/src/durable_state_revision.rs', lines 44:2-46:3
     Visibility: public -/
 def durable_state_revision.DurableStateRevision.value
   (self : durable_state_revision.DurableStateRevision) : Result Std.U64 := do
   ok self.raw
 
 /-- [fraktor_persistence_domain::durable_state_revision::{fraktor_persistence_domain::durable_state_revision::DurableStateRevision}::next]:
-    Source: 'crates/fraktor-persistence-domain/src/durable_state_revision.rs', lines 50:2-55:3
+    Source: 'crates/persistence/domain/src/durable_state_revision.rs', lines 50:2-55:3
     Visibility: public -/
 def durable_state_revision.DurableStateRevision.next
   (self : durable_state_revision.DurableStateRevision) :
@@ -190,7 +190,7 @@ def durable_state_revision.DurableStateRevision.next
   | some raw => ok (some { raw })
 
 /-- [fraktor_persistence_domain::durable_state_revision::{fraktor_persistence_domain::durable_state_revision::DurableStateRevision}::accepts]:
-    Source: 'crates/fraktor-persistence-domain/src/durable_state_revision.rs', lines 59:2-64:3
+    Source: 'crates/persistence/domain/src/durable_state_revision.rs', lines 59:2-64:3
     Visibility: public -/
 def durable_state_revision.DurableStateRevision.accepts
   (self : durable_state_revision.DurableStateRevision)
@@ -203,7 +203,7 @@ def durable_state_revision.DurableStateRevision.accepts
   | some expected => ok (proposed.raw = expected)
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::INITIAL]
-    Source: 'crates/fraktor-persistence-domain/src/effector/effector_phase.rs', lines 45:2-45:71
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 45:2-45:71
     Visibility: public -/
 @[global_simps, irreducible]
 def effector.effector_phase.EffectorPhase.INITIAL
@@ -211,7 +211,7 @@ def effector.effector_phase.EffectorPhase.INITIAL
   effector.effector_phase.EffectorPhase.Recovering false
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_event]:
-    Source: 'crates/fraktor-persistence-domain/src/effector/effector_phase.rs', lines 49:2-62:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 49:2-62:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_event
   (self : effector.effector_phase.EffectorPhase)
@@ -268,7 +268,7 @@ def effector.effector_phase.EffectorPhase.on_event
     | effector.effector_event.EffectorEvent.Terminated => ok none
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_command]:
-    Source: 'crates/fraktor-persistence-domain/src/effector/effector_phase.rs', lines 67:2-79:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 67:2-79:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_command
   (self : effector.effector_phase.EffectorPhase) (stashed : Std.U64)
@@ -298,7 +298,7 @@ def effector.effector_phase.EffectorPhase.on_command
     ok effector.command_decision.CommandDecision.Discard
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::new]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 39:2-41:3
+    Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 39:2-41:3
     Visibility: public -/
 def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.new
   (max_sequence_nr : Std.U64) (max_timestamp : Std.U64)
@@ -308,7 +308,7 @@ def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.new
   ok { max_sequence_nr, max_timestamp, min_sequence_nr, min_timestamp }
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::NONE]
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 35:2-35:47
+    Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 35:2-35:47
     Visibility: public -/
 @[global_simps, irreducible]
 def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.NONE
@@ -319,7 +319,7 @@ def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.NONE
     0#u64 0#u64 0#u64 0#u64
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::LATEST]
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 33:2-33:63
+    Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 33:2-33:63
     Visibility: public -/
 @[global_simps, irreducible]
 def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.LATEST
@@ -330,7 +330,7 @@ def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.LATEST
     core.num.U64.MAX core.num.U64.MAX 0#u64 0#u64
 
 /-- [fraktor_persistence_domain::event_sourcing::recovery::{fraktor_persistence_domain::event_sourcing::recovery::Recovery}::from_snapshot]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/recovery.rs', lines 43:2-49:3
+    Source: 'crates/persistence/domain/src/event_sourcing/recovery.rs', lines 43:2-49:3
     Visibility: public -/
 def event_sourcing.recovery.Recovery.from_snapshot
   (self : event_sourcing.recovery.Recovery) :
@@ -345,7 +345,7 @@ def event_sourcing.recovery.Recovery.from_snapshot
     ok from_snapshot
 
 /-- [fraktor_persistence_domain::event_sourcing::recovery::{fraktor_persistence_domain::event_sourcing::recovery::Recovery}::to_sequence_nr]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/recovery.rs', lines 53:2-59:3
+    Source: 'crates/persistence/domain/src/event_sourcing/recovery.rs', lines 53:2-59:3
     Visibility: public -/
 def event_sourcing.recovery.Recovery.to_sequence_nr
   (self : event_sourcing.recovery.Recovery) : Result Std.U64 := do
@@ -356,7 +356,7 @@ def event_sourcing.recovery.Recovery.to_sequence_nr
     ok to_sequence_nr
 
 /-- [fraktor_persistence_domain::event_sourcing::recovery::{fraktor_persistence_domain::event_sourcing::recovery::Recovery}::replay_max]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/recovery.rs', lines 63:2-68:3
+    Source: 'crates/persistence/domain/src/event_sourcing/recovery.rs', lines 63:2-68:3
     Visibility: public -/
 def event_sourcing.recovery.Recovery.replay_max
   (self : event_sourcing.recovery.Recovery) : Result Std.U64 := do
@@ -366,7 +366,7 @@ def event_sourcing.recovery.Recovery.replay_max
   | event_sourcing.recovery.Recovery.Custom _ _ replay_max => ok replay_max
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::limit]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 45:2-51:3
+    Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 45:2-51:3
     Visibility: public -/
 def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.limit
   (self : event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria)
@@ -380,7 +380,7 @@ def event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.limit
   else ok self
 
 /-- [fraktor_persistence_domain::event_sourcing::recovery::{fraktor_persistence_domain::event_sourcing::recovery::Recovery}::snapshot_criteria]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/recovery.rs', lines 73:2-75:3
+    Source: 'crates/persistence/domain/src/event_sourcing/recovery.rs', lines 73:2-75:3
     Visibility: public -/
 def event_sourcing.recovery.Recovery.snapshot_criteria
   (self : event_sourcing.recovery.Recovery) :
@@ -392,7 +392,7 @@ def event_sourcing.recovery.Recovery.snapshot_criteria
     ssc i
 
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshot_every]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/retention_criteria.rs', lines 41:2-51:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 41:2-51:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.snapshot_every
   (number_of_events : Std.U64) (keep_n_snapshots : Std.U64)
@@ -410,7 +410,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.snapshot_every
         number_of_events keep_n_snapshots delete_events_on_snapshot))
 
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshot_when]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/retention_criteria.rs', lines 55:2-62:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 55:2-62:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.snapshot_when
   (self : event_sourcing.retention_criteria.RetentionCriteria)
@@ -426,7 +426,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.snapshot_when
     else ok false
 
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::delete_upper_sequence_nr]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/retention_criteria.rs', lines 67:2-77:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 67:2-77:3
     Visibility: public -/
 def
   event_sourcing.retention_criteria.RetentionCriteria.delete_upper_sequence_nr
@@ -444,7 +444,7 @@ def
     | some kept => ok (core.num.U64.saturating_sub snapshot_sequence_nr kept)
 
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::events_to_delete]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/retention_criteria.rs', lines 84:2-95:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 84:2-95:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.events_to_delete
   (self : event_sourcing.retention_criteria.RetentionCriteria)
@@ -466,7 +466,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.events_to_delete
     else ok none
 
 /-- [fraktor_persistence_domain::event_sourcing::sequence_nr::{fraktor_persistence_domain::event_sourcing::sequence_nr::SequenceNr}::ZERO]
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/sequence_nr.rs', lines 30:2-30:41
+    Source: 'crates/persistence/domain/src/event_sourcing/sequence_nr.rs', lines 30:2-30:41
     Visibility: public -/
 @[global_simps, irreducible]
 def event_sourcing.sequence_nr.SequenceNr.ZERO
@@ -474,21 +474,21 @@ def event_sourcing.sequence_nr.SequenceNr.ZERO
   { raw := 0#u64 }
 
 /-- [fraktor_persistence_domain::event_sourcing::sequence_nr::{fraktor_persistence_domain::event_sourcing::sequence_nr::SequenceNr}::new]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/sequence_nr.rs', lines 34:2-36:3
+    Source: 'crates/persistence/domain/src/event_sourcing/sequence_nr.rs', lines 34:2-36:3
     Visibility: public -/
 def event_sourcing.sequence_nr.SequenceNr.new
   (raw : Std.U64) : Result event_sourcing.sequence_nr.SequenceNr := do
   ok { raw }
 
 /-- [fraktor_persistence_domain::event_sourcing::sequence_nr::{fraktor_persistence_domain::event_sourcing::sequence_nr::SequenceNr}::value]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/sequence_nr.rs', lines 40:2-42:3
+    Source: 'crates/persistence/domain/src/event_sourcing/sequence_nr.rs', lines 40:2-42:3
     Visibility: public -/
 def event_sourcing.sequence_nr.SequenceNr.value
   (self : event_sourcing.sequence_nr.SequenceNr) : Result Std.U64 := do
   ok self.raw
 
 /-- [fraktor_persistence_domain::event_sourcing::sequence_nr::{fraktor_persistence_domain::event_sourcing::sequence_nr::SequenceNr}::next]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/sequence_nr.rs', lines 46:2-51:3
+    Source: 'crates/persistence/domain/src/event_sourcing/sequence_nr.rs', lines 46:2-51:3
     Visibility: public -/
 def event_sourcing.sequence_nr.SequenceNr.next
   (self : event_sourcing.sequence_nr.SequenceNr) :
@@ -500,7 +500,7 @@ def event_sourcing.sequence_nr.SequenceNr.next
   | some raw => ok (some { raw })
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::matches]:
-    Source: 'crates/fraktor-persistence-domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 55:2-60:3
+    Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 55:2-60:3
     Visibility: public -/
 def
   event_sourcing.snapshot_selection_criteria.SnapshotSelectionCriteria.matches
@@ -519,7 +519,7 @@ def
   else ok false
 
 /-- [fraktor_persistence_domain::persistence_mode::{fraktor_persistence_domain::persistence_mode::PersistenceMode}::writes_journal]:
-    Source: 'crates/fraktor-persistence-domain/src/persistence_mode.rs', lines 38:2-40:3
+    Source: 'crates/persistence/domain/src/persistence_mode.rs', lines 38:2-40:3
     Visibility: public -/
 def persistence_mode.PersistenceMode.writes_journal
   (self : persistence_mode.PersistenceMode) : Result Bool := do
@@ -529,7 +529,7 @@ def persistence_mode.PersistenceMode.writes_journal
   | persistence_mode.PersistenceMode.Deferred => ok false
 
 /-- [fraktor_persistence_domain::persistence_mode::{fraktor_persistence_domain::persistence_mode::PersistenceMode}::retains_writes]:
-    Source: 'crates/fraktor-persistence-domain/src/persistence_mode.rs', lines 45:2-47:3
+    Source: 'crates/persistence/domain/src/persistence_mode.rs', lines 45:2-47:3
     Visibility: public -/
 def persistence_mode.PersistenceMode.retains_writes
   (self : persistence_mode.PersistenceMode) : Result Bool := do

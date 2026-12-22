@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/retry.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/retry_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/retry.qnt",
+  "source": "crates/actor/kernel/src/kernel/pattern/retry_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,9 +10,9 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "fixtures": [
-    "crates/fraktor-actor/tests/retry_one_attempt_too_many_traces.json",
-    "crates/fraktor-actor/tests/retry_retry_before_the_deadline_traces.json",
-    "crates/fraktor-actor/tests/retry_cancel_keeps_waiting_traces.json"
+    "crates/actor/bundle/tests/retry_one_attempt_too_many_traces.json",
+    "crates/actor/bundle/tests/retry_retry_before_the_deadline_traces.json",
+    "crates/actor/bundle/tests/retry_cancel_keeps_waiting_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "test": "kernel_crate::kernel::pattern::retry::tests::retry_mbt_test::retry_rejects_each_mutant_at_the_step_it_changes"

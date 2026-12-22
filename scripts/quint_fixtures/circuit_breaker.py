@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/circuit_breaker.qnt (#1775).
+"""The fixture of crates/actor/bundle/specs/circuit_breaker.qnt (#1775).
 
 Every positive run of the spec. Each mutant is one of the spec's own bug
 modes: its run breaks the invariant it names, and the Rust replay must reject it.

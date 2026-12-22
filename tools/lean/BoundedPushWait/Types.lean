@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 34:0-41:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 34:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.push_timeout.PushTimeout where

@@ -4,9 +4,9 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt",
+    spec="crates/stream/kernel/specs/actor_graph_interpreter_driver.qnt",
     main="driver_lifecycle_replay",
-    out="crates/fraktor-stream-kernel/tests/driver_lifecycle_traces.json",
+    out="crates/stream/kernel/tests/driver_lifecycle_traces.json",
     project=project_stream_value,
     runs=("lateCancelTest", "completeTimerTest", "abortTimerTest"),
     fields=("cancelled", "errors", "notifications", "queued", "aborted", "stopped"),

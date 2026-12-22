@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt (#264)."""
+"""The fixture of crates/actor/typed/specs/typed_context_delegate_resolver.qnt (#264)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_context_delegate_resolver_traces.json",
+    spec="crates/actor/typed/specs/typed_context_delegate_resolver.qnt",
+    out="crates/actor/testkit-typed/tests/typed_context_delegate_resolver_traces.json",
     runs=(
         "delegateSameImmediateTest",
         "delegateSameSwitchTest",

@@ -7,4 +7,4 @@ publish = false
 description = "A host as a bundle built before A2 defines it: the v0_0_0 host symbol alone, with its current signature."
 
 [dependencies]
-fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../../../crates/actor/port" }

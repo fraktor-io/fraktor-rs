@@ -1,7 +1,7 @@
 {
   "issue": 1753,
   "behavior": "executor を明示していない設定済み balancing-dispatcher が既定の実行器を継承し、初回使用時に <system>-<dispatcher-id> の専用プールを遅延生成して 2 回目以降は再利用する",
-  "spec": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
+  "spec": "crates/actor/bundle/specs/dispatcher_fallback_executor.qnt",
   "module": "dispatcher_fallback_executor",
   "run": "balancingInheritsDefaultExecutorTest",
   "replay": "dispatcher-fallback-executor",

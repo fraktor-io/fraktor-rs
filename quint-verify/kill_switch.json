@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/kill_switch.qnt",
+  "spec": "crates/stream/kernel/specs/kill_switch.qnt",
   "main": "kill_switch",
   "invariant": "invariant",
   "max_steps": 6,

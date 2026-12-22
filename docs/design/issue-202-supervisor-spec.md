@@ -7,7 +7,7 @@ Home の決定（2026-12-03）：
 - ケース2は、除外か弱めることになるため、オーナーに 1 件ずつ伺う決まりに従い、オーナー承認経由で伺った。オーナーは近似の案 K1 を採用した（オーナー承認）。子 issue C は #747 で起票した。
 - 子 issue は §8 の案のうち A、B、D、E1、E2、F を #202 の sub-issue として起票した。A は #720、B は #721、D は #724、E1 は #722、E2 は #723、F は #725 である。
 
-[Issue #202](https://github.com/fraktor-io/fraktor-rs/issues/202) の対応表と設計の記録である。Pekko v2.0.0 の `actor-tests` にある `SupervisorSpec` を `crates/fraktor-actor` へ移植する。進め方は #197（`docs/design/issue-197-supervisor-hierarchy.md`、ブランチ `j5ik2o/urchin`）と同じである。
+[Issue #202](https://github.com/fraktor-io/fraktor-rs/issues/202) の対応表と設計の記録である。Pekko v2.0.0 の `actor-tests` にある `SupervisorSpec` を `crates/actor/bundle` へ移植する。進め方は #197（`docs/design/issue-197-supervisor-hierarchy.md`、ブランチ `j5ik2o/urchin`）と同じである。
 
 固定した版：
 
@@ -23,7 +23,7 @@ Home の決定（2026-12-03）：
 
 ## 2. 対応表
 
-移す先は `crates/fraktor-actor/tests/supervisor_spec.rs`（ノード 1 件＝ファイル 1 件）。「移せる」は、今の main の公開 API だけで書けることを意味する。コンパイルと実行はまだ確かめていない。「#714 の後」は §3 のとおり `postRestart(reason)` を待つ行である（#721）。重なる既存の試験は、本文を読んだものと名前だけで選んだもの（「名前のみ」）がある。
+移す先は `crates/actor/bundle/tests/supervisor_spec.rs`（ノード 1 件＝ファイル 1 件）。「移せる」は、今の main の公開 API だけで書けることを意味する。コンパイルと実行はまだ確かめていない。「#714 の後」は §3 のとおり `postRestart(reason)` を待つ行である（#721）。重なる既存の試験は、本文を読んだものと名前だけで選んだもの（「名前のみ」）がある。
 
 | 番号 | 原典のケース（行） | Rust のテスト名 | 区分 | 重なる既存の試験（回帰。移植ではない） |
 |:---:|:---|:---|:---|:---|
@@ -109,7 +109,7 @@ fraktor の `Props` の工場は `Fn() -> Box<dyn Actor>` で、所有した値�
 | K3 | 古い値を工場へ返してから作り直す口を `Props` に足す（kernel の変更） | 満たす | 満たす | 満たす | 満たす | 満たす | 満たす | 原典に無い公開の口を足し、再起動の順も変える。推さない |
 | S1 | 数だけを共有の状態に置く（保留） | 満たす | 満たす | 満たす | 満たす | 満たす | 満たす | 受信と停止の振る舞いを個体側に残し、数だけを共有する。K1 より原典の形から離れる |
 
-K1 は、観測 O1〜O6 をすべて写せる。ただし「同じ個体を返しても壊れない」という題の性質そのものは確かめられないので、近似になる。オーナーはこの近似を採用した（オーナー承認）。試験は `crates/fraktor-actor/tests/supervisor_spec.rs` の `restart_properly_when_same_instance_is_returned` で、手順を O1〜O6 と 1 対 1 に対応させ、冒頭に近似であることと理由を書いた。近似であることの記録は、試験の冒頭、追跡の issue #747、台帳のノードの `triage.reason` の 3 か所にある。ケースの完了件数は台帳の決まり（主ファイルの `#[test]` の数）どおり、移した 1 件として数える。
+K1 は、観測 O1〜O6 をすべて写せる。ただし「同じ個体を返しても壊れない」という題の性質そのものは確かめられないので、近似になる。オーナーはこの近似を採用した（オーナー承認）。試験は `crates/actor/bundle/tests/supervisor_spec.rs` の `restart_properly_when_same_instance_is_returned` で、手順を O1〜O6 と 1 対 1 に対応させ、冒頭に近似であることと理由を書いた。近似であることの記録は、試験の冒頭、追跡の issue #747、台帳のノードの `triage.reason` の 3 か所にある。ケースの完了件数は台帳の決まり（主ファイルの `#[test]` の数）どおり、移した 1 件として数える。
 
 ## 5. ケース18：前提不足
 
@@ -164,10 +164,10 @@ Home の決定により起票した（A #720、B #721、C #747、D #724、E1 #72
 | E2 | `EventFilter` に正規表現の `pattern` を足す（前提の issue） | 無い | 小 |
 | F | ケース19〜22 を移す | E1、#714 | 小（前提の後） |
 
-A の試験は、ブランチ `j5ik2o/issue-202-supervisor-spec` に RED として置いたもの（コンパイル前）を、#720 で `crates/fraktor-actor/tests/supervisor_spec.rs` に足した。C の試験も同じファイルにある。B の 17 件は #714 の口ができてから同じファイルに足す。ノードは、A、B、D、F が終わるか人間が除外を決めるまで red のままになる。
+A の試験は、ブランチ `j5ik2o/issue-202-supervisor-spec` に RED として置いたもの（コンパイル前）を、#720 で `crates/actor/bundle/tests/supervisor_spec.rs` に足した。C の試験も同じファイルにある。B の 17 件は #714 の口ができてから同じファイルに足す。ノードは、A、B、D、F が終わるか人間が除外を決めるまで red のままになる。
 
 ## 9. 守ること
 
-- テストは `crates/fraktor-actor/tests/supervisor_spec.rs` に置き、冒頭に原典のパスと固定の版を書く。
+- テストは `crates/actor/bundle/tests/supervisor_spec.rs` に置き、冒頭に原典のパスと固定の版を書く。
 - 待ちを弱めない。原典の 500 ms、1 秒、3 秒、5 秒は、そのままの値で写す。
 - 除外、ケースの縮小、抑制は人間が決める。本書は選択肢と推奨だけを書く。

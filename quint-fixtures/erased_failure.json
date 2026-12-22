@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/erased_failure.qnt",
-  "out": "crates/fraktor-testkit-typed/tests/erased_failure_traces.json",
+  "spec": "crates/actor/typed/specs/erased_failure.qnt",
+  "out": "crates/actor/testkit-typed/tests/erased_failure_traces.json",
   "fields": ["outer", "nested", "result", "startup"],
   "projection": {"bigint": "integer"},
   "runs": ["firstWinsTest", "nestedWinsTest"],

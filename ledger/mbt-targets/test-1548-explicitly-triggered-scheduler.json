@@ -2,7 +2,7 @@
   "issue": 1548,
   "tracking_issue": 1548,
   "behavior": "ExplicitlyTriggeredScheduler (ManualScheduler) の仮想時刻進行・初回遅延・one-shot の期限直前と期限到達・1 回限り実行・同一コールバック複数登録・個別キャンセル・即時キャンセル・in-flight 自己キャンセル・コールバックの panic 後の復旧・再入 time_passes 拒否・スケジューラ Drop 後キャンセル（Pekko v2.0.0 ExplicitlyTriggeredSchedulerSpec.scala:24-105）",
-  "spec": "crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt",
+  "spec": "crates/actor/testkit/specs/explicitly_triggered_scheduler.qnt",
   "module": "explicitly_triggered_scheduler",
   "run": "cancelOneOutOfManyScheduledTasksTest",
   "replay": "explicitly-triggered-scheduler",

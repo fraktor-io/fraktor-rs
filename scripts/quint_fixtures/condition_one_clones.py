@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/fraktor-actor/specs/condition_one_clones.qnt (#1158)."""
+"""The fixture of crates/actor/bundle/specs/condition_one_clones.qnt (#1158)."""
 
 from __future__ import annotations
 

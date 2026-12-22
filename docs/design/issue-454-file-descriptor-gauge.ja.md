@@ -38,7 +38,7 @@ pub fn value(&self) -> std::io::Result<FileDescriptorValue>;
 pub fn report_metrics(&self) -> std::io::Result<()>;
 ```
 
-`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor/file_descriptor_metric_set.rs)・[登録と手動報告](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_impl.rs)
+`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/actor/testkit/src/metrics_kit/file_descriptor/file_descriptor_metric_set.rs)・[登録と手動報告](../../crates/actor/testkit/src/metrics_kit/metrics_kit_impl.rs)
 
 | OS と読み | open または max | ratio |
 |---|---|---|
@@ -46,11 +46,11 @@ pub fn report_metrics(&self) -> std::io::Result<()>;
 | プラットフォームが非対応 | Err(Unsupported) | Ok(Ratio(NaN)) |
 | Unix の実際の読み取りが失敗 | 要求した値の読みが失敗したときに、その io::Error を返す | open、max の順に必要な値を読み、最初の取得エラーを返す |
 
-プラットフォームの識別は OS 境界で行う。Unix で実際の getter が Unsupported 相当のエラーを返した場合も取得失敗である。比率の分母ゼロ判定は二つの読みが成功した後に行う。整数から f64 への変換は比率の計算時だけとする。上限は getrlimit の soft 値を u64 で受け、無制限を負数に変換しない。open は現行のディレクトリ探索順と列挙用の1本の控除を保つ。両方のディレクトリを開けなければ最後の open エラー、選んだディレクトリで各エントリの列挙に失敗したらそのエラーを返す。getrlimit の失敗時は直後の OS エラーを取得する。[現行の読み](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge.rs)
+プラットフォームの識別は OS 境界で行う。Unix で実際の getter が Unsupported 相当のエラーを返した場合も取得失敗である。比率の分母ゼロ判定は二つの読みが成功した後に行う。整数から f64 への変換は比率の計算時だけとする。上限は getrlimit の soft 値を u64 で受け、無制限を負数に変換しない。open は現行のディレクトリ探索順と列挙用の1本の控除を保つ。両方のディレクトリを開けなければ最後の open エラー、選んだディレクトリで各エントリの列挙に失敗したらそのエラーを返す。getrlimit の失敗時は直後の OS エラーを取得する。[現行の読み](../../crates/actor/testkit/src/metrics_kit/file_descriptor_gauge.rs)
 
 ## 報告でどこまで出力し、誰にエラーを返すか
 
-指定版では `report_snapshot` が直接報告の結果を `is_ok()` で `bool` にし、手動の `report_metrics` はその値を捨てていた。PR #528 以降、`report_once` と `report_snapshot` は失敗時に `ReportFailure` を返す。取得・write・flush・整形のどこで報告が止まったかは、その失敗が起きた箇所で記録する。各呼び出しの結果は次の表のとおり。同じ Unsupported という種類やエラー文字列から発生源を推測すると、書き込み失敗がゲージ取得失敗に見えてしまう。[現行のキット](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_impl.rs)・[コンソールの出力処理](../../crates/fraktor-testkit/src/metrics_kit/console_reporter.rs)
+指定版では `report_snapshot` が直接報告の結果を `is_ok()` で `bool` にし、手動の `report_metrics` はその値を捨てていた。PR #528 以降、`report_once` と `report_snapshot` は失敗時に `ReportFailure` を返す。取得・write・flush・整形のどこで報告が止まったかは、その失敗が起きた箇所で記録する。各呼び出しの結果は次の表のとおり。同じ Unsupported という種類やエラー文字列から発生源を推測すると、書き込み失敗がゲージ取得失敗に見えてしまう。[現行のキット](../../crates/actor/testkit/src/metrics_kit/metrics_kit_impl.rs)・[コンソールの出力処理](../../crates/actor/testkit/src/metrics_kit/console_reporter.rs)
 
 `ReportFailure` は、失敗箇所を示す `ReportErrorSource` と元の `io::Error` を持つ。`render` はスナップショットを借用する。表示順はインデックスで決め、失敗した項目のエラーは `Mutex<Option<io::Error>>` から一度だけ取り出す。直接報告では取得・write・flush のいずれも元のエラーを移して返し、手動報告では取得エラーだけを移して返す。これにより、生の OS エラー番号や `io::Error::get_ref()` で調べられる具体型も呼び手に届く。種類と表示文からの作り直しではこの情報を失う。
 
@@ -96,4 +96,4 @@ clear は、原因を手動報告向けの Ok/Err に変換する前の成否を
 
 取得・write・flush の3試行と混合条件では、発生元ごとに具体型の違うエラーを用意し、`ErrorKind::Unsupported` と表示文をすべて同じにする。各入口を新しい試行で呼び、返った Err の内部をダウンキャストして、表が指定する元の具体型と識別値を照合する。生の OS エラーを使う試行では注入した番号と `raw_os_error()` の一致を検査できる。発生元の選択と、元の情報の保持を別々に判定する。
 
-既存の R6/R7 は render に与えた読みを、R6w は直接報告を検査する。公開ゲージの精度と失敗、手動報告のエラー伝播にはそれぞれ専用の観測が要る。固定入力は試験ごとに隔離し、ホストの soft limit や実行中の他スレッドの FD 数に依存させない。[既存の render 試験](../../crates/fraktor-testkit/src/metrics_kit/console_reporter_test.rs)・[既存の出力試験](../../crates/fraktor-testkit/tests/console_reporter_output_test.rs)
+既存の R6/R7 は render に与えた読みを、R6w は直接報告を検査する。公開ゲージの精度と失敗、手動報告のエラー伝播にはそれぞれ専用の観測が要る。固定入力は試験ごとに隔離し、ホストの soft limit や実行中の他スレッドの FD 数に依存させない。[既存の render 試験](../../crates/actor/testkit/src/metrics_kit/console_reporter_test.rs)・[既存の出力試験](../../crates/actor/testkit/tests/console_reporter_output_test.rs)

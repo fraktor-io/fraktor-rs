@@ -1,7 +1,7 @@
 {
   "issue": 1844,
   "behavior": "start_default_loggers は、原典の addLogger の ask と同じく、InitializeLogger をロガー自身でなく /temp の下の一時の返し先から送る。ロガーが sender() に返す LoggerInitialized はロガー自身に戻らない",
-  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "spec": "crates/actor/bundle/specs/event_stream_subscriptions.qnt",
   "module": "event_stream_subscriptions",
   "run": "startLoggersAskFromATemporaryReplyTest",
   "replay": "event-stream-subscriptions-start-loggers-ask",

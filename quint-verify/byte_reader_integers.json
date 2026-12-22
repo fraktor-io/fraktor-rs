@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/byte_reader_integers.qnt",
+  "spec": "crates/stream/kernel/specs/byte_reader_integers.qnt",
   "main": "byte_reader_integers",
   "invariant": "invariant",
   "max_steps": 6,

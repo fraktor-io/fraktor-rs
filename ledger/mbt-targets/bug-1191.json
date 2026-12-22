@@ -1,7 +1,7 @@
 {
   "issue": 1191,
   "behavior": "系を別のスレッドが駆動している間に、permit を持たないスレッドから TestProbe に PoisonPill を送っても、送り手は失敗せず、probe は次の駆動で止まり、watch している側に Terminated が一度届く",
-  "spec": "crates/fraktor-testkit/specs/test_probe_poison_pill.qnt",
+  "spec": "crates/actor/testkit/specs/test_probe_poison_pill.qnt",
   "module": "test_probe_poison_pill",
   "run": "poisonPillFromAnotherThreadStopsTheWatchedProbeTest",
   "replay": "test-probe-poison-pill",

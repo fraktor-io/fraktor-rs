@@ -26,7 +26,7 @@ noncomputable section
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::{fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout}::DEFAULT]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 45:2-45:66
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 45:2-45:66
     Visibility: public -/
 @[global_simps, irreducible]
 def dispatch.push_timeout.PushTimeout.DEFAULT
@@ -35,7 +35,7 @@ def dispatch.push_timeout.PushTimeout.DEFAULT
   ok (dispatch.push_timeout.PushTimeout.Finite d)
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::{fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout}::ZERO]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 48:2-48:41
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 48:2-48:41
     Visibility: public -/
 @[global_simps, irreducible]
 def dispatch.push_timeout.PushTimeout.ZERO
@@ -43,7 +43,7 @@ def dispatch.push_timeout.PushTimeout.ZERO
   dispatch.push_timeout.PushTimeout.Immediate
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::{fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout}::INFINITE]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 51:2-51:44
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 51:2-51:44
     Visibility: public -/
 @[global_simps, irreducible]
 def dispatch.push_timeout.PushTimeout.INFINITE
@@ -51,7 +51,7 @@ def dispatch.push_timeout.PushTimeout.INFINITE
   dispatch.push_timeout.PushTimeout.Infinite
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::{fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout}::from_duration]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 56:2-62:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 56:2-62:3
     Visibility: public -/
 def dispatch.push_timeout.PushTimeout.from_duration
   (duration : core.time.Duration) :
@@ -63,7 +63,7 @@ def dispatch.push_timeout.PushTimeout.from_duration
   else ok (dispatch.push_timeout.PushTimeout.Finite duration)
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::{fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout}::from_signed_nanos]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 68:2-76:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 68:2-76:3
     Visibility: public -/
 def dispatch.push_timeout.PushTimeout.from_signed_nanos
   (nanos : Std.I64) : Result dispatch.push_timeout.PushTimeout := do
@@ -78,7 +78,7 @@ def dispatch.push_timeout.PushTimeout.from_signed_nanos
       ok (dispatch.push_timeout.PushTimeout.Finite d)
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::{fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout}::resolve]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 84:2-95:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 84:2-95:3
     Visibility: public -/
 def dispatch.push_timeout.PushTimeout.resolve
   (explicit : Option dispatch.push_timeout.PushTimeout)
@@ -97,7 +97,7 @@ def dispatch.push_timeout.PushTimeout.resolve
     | some timeout => ok timeout
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::{fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout}::is_immediate]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 99:2-101:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 99:2-101:3
     Visibility: public -/
 def dispatch.push_timeout.PushTimeout.is_immediate
   (self : dispatch.push_timeout.PushTimeout) : Result Bool := do

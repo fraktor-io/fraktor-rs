@@ -2,7 +2,7 @@
 domain: bounded_queue
 domain_code: SBQ
 quint:
-  spec: crates/fraktor-stream-kernel/specs/bounded_queue.qnt
+  spec: crates/stream/kernel/specs/bounded_queue.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -33,7 +33,7 @@ scenarios:
     - boundedOfferRejected
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:84-100
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:117-129
@@ -55,7 +55,7 @@ scenarios:
     - boundedCompleteStage
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:103-109
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:133-138
@@ -76,7 +76,7 @@ scenarios:
     - boundedActivate
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:111
@@ -95,7 +95,7 @@ scenarios:
     - queueDownstreamPull
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:113-123
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
@@ -114,7 +114,7 @@ scenarios:
     - queueDownstreamPull
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-182
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
@@ -136,7 +136,7 @@ scenarios:
     - queueAbruptStop
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:71-74
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:107-112
@@ -154,7 +154,7 @@ scenarios:
     - queueDownstreamCancel
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:191-195
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:219-228
@@ -172,7 +172,7 @@ scenarios:
     - queueDownstreamPull
     mbt_replays: [mbt-replays/stream-bounded-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:128-129
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-182

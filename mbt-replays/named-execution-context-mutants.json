@@ -1,12 +1,12 @@
 {
-  "spec": "crates/fraktor-actor/specs/named_execution_context.qnt",
-  "source": "crates/fraktor-actor/tests/dispatcher_named_execution_context_test.rs",
+  "spec": "crates/actor/bundle/specs/named_execution_context.qnt",
+  "source": "crates/actor/bundle/tests/dispatcher_named_execution_context_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/dispatchers.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs"
+    "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_system/dispatchers.rs",
+    "crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs"
   ],
   "role": "negative",
   "mode": "fixture",
@@ -17,12 +17,12 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/fraktor-actor/tests/named_execution_context_skip_builtin_factory_traces.json",
-    "crates/fraktor-actor/tests/named_execution_context_slot_before_calling_thread_traces.json",
-    "crates/fraktor-actor/tests/named_execution_context_reject_pinned_traces.json",
-    "crates/fraktor-actor/tests/named_execution_context_skip_pinned_drop_shutdown_traces.json",
-    "crates/fraktor-actor/tests/named_execution_context_shutdown_while_task_running_traces.json",
-    "crates/fraktor-actor/tests/named_execution_context_shutdown_while_task_queued_traces.json"
+    "crates/actor/bundle/tests/named_execution_context_skip_builtin_factory_traces.json",
+    "crates/actor/bundle/tests/named_execution_context_slot_before_calling_thread_traces.json",
+    "crates/actor/bundle/tests/named_execution_context_reject_pinned_traces.json",
+    "crates/actor/bundle/tests/named_execution_context_skip_pinned_drop_shutdown_traces.json",
+    "crates/actor/bundle/tests/named_execution_context_shutdown_while_task_running_traces.json",
+    "crates/actor/bundle/tests/named_execution_context_shutdown_while_task_queued_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

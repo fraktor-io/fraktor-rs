@@ -21,7 +21,7 @@ T=$(mktemp -d) || exit 1
 cd "${T:?}"
 git -C "$R" archive 91de2a376d78b57736d2475ae1a225f6640de729 | tar -xf -
 git -C "$R" show ca45791e16526a179ea61b55f4a9f2c671cecf23:docs/design/issue-375-sync-state-timeout-repro.md > original-report.md
-awk '/^```rust$/{f=1;next} /^```$/{f=0} f' original-report.md >> crates/fraktor-testkit/tests/test_fsm_ref_regression_test.rs
+awk '/^```rust$/{f=1;next} /^```$/{f=0} f' original-report.md >> crates/actor/testkit/tests/test_fsm_ref_regression_test.rs
 export CARGO_TARGET_DIR="$T/target"
 cargo test -j4 -p fraktor-testkit --test test_fsm_ref_regression_test omitted_timeout_does_not_arm_the_destination_default -- --exact
 cargo test -j4 -p fraktor-testkit --test test_fsm_ref_regression_test issue375_ -- --test-threads=1

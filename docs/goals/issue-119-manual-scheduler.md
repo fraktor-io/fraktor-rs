@@ -6,7 +6,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `testkit/src/test/scala/org/apache/pekko/testkit/ExplicitlyTriggeredSchedulerSpec.scala` | `crates/fraktor-testkit/tests/explicitly_triggered_scheduler_spec.rs` | 8 |
+| `testkit/src/test/scala/org/apache/pekko/testkit/ExplicitlyTriggeredSchedulerSpec.scala` | `crates/actor/testkit/tests/explicitly_triggered_scheduler_spec.rs` | 8 |
 
 原典のケース数は8、除外は0件。台帳の `extends-pekko-spec`、`pekko-spec` は G0b で充足している。
 
@@ -39,7 +39,7 @@ Rust 版は `ManualScheduler::new()` で生成し、`schedule`、`schedule_once`
 
 ## 公開 API と設計
 
-- `crates/fraktor-testkit/src/manual_scheduler.rs` に公開モジュール `manual_scheduler` を置く。`ManualScheduler` は現在時刻と登録表を1つの内部ミューテックス越しに共有し、`ManualSchedulerTask` は弱参照と登録 ID で同じ登録表に届く cancel ハンドルである。原典で dispatcher はコールバックに使われないため、`ActorSystem` 依存の公開入口は設けず `ManualScheduler::new()` だけで生成する。
+- `crates/actor/testkit/src/manual_scheduler.rs` に公開モジュール `manual_scheduler` を置く。`ManualScheduler` は現在時刻と登録表を1つの内部ミューテックス越しに共有し、`ManualSchedulerTask` は弱参照と登録 ID で同じ登録表に届く cancel ハンドルである。原典で dispatcher はコールバックに使われないため、`ActorSystem` 依存の公開入口は設けず `ManualScheduler::new()` だけで生成する。
 - `schedule(initial_delay, interval, callback)` は反復登録を、`schedule_once(delay, callback)` は単発登録を返す。初期遅延が 0 なら登録したコールバックを呼び出し中に実行する。正の遅延では登録だけを行う。
 - `time_passes(amount)` は前進先の時刻まで、期限がその時刻以下のコールバックを、呼び出しスレッドで復帰前にすべて実行する。1回の前進の中では、各コールバック実行後に登録表から最短の due を取得し直すため、自己再登録する反復登録や、コールバックが新規登録した due task も同じ前進内で実行される。コールバックは表のロック外で実行し、先のコールバックが取消した登録は実行せずに飛ばす。
 - 反復登録の再登録は登録 ID を保ったまま期限だけを更新する。これにより最初の cancel ハンドルが反復の各回に有効であり続ける。
@@ -72,7 +72,7 @@ Rust 版は `ManualScheduler::new()` で生成し、`schedule`、`schedule_once`
 | `cargo test --workspace` | 全バイナリと doc-test が成功（0 failed） |
 | `cargo fmt --check` | exit 0（下記「fmt 修正の根拠」参照） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 警告なし |
-| `cargo run --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-testkit` | `violations: 0` |
+| `cargo run --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/testkit` | `violations: 0` |
 | `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue119` | 対象1ノード、needs 閉性 OK（exit 0） |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue119` | 1ノード、green 1、完了（exit 0） |
 
@@ -90,7 +90,7 @@ G0a〜G0f の check_needs と rollup も各々 exit 0 を確認した。
 | `cargo test --workspace` | exit 0、全テストとdoc-test成功 |
 | `cargo fmt --check` | exit 0（stableでは未対応のrustfmt設定の警告あり、整形差分なし） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
-| `cargo run --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-testkit` | exit 0、43ファイル、違反0、抑制0 |
+| `cargo run --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/testkit` | exit 0、43ファイル、違反0、抑制0 |
 | `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal GOAL` | G0issue119・G0a〜G0fすべてexit 0 |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal GOAL` | 同7ゴールすべてexit 0 |
 
@@ -102,7 +102,7 @@ G0a〜G0f の check_needs と rollup も各々 exit 0 を確認した。
 
 ## fmt 修正の根拠
 
-第1工程で追加した `explicitly_triggered_scheduler_spec.rs` の `use` 並びが、`cargo fmt --check`（PR 必須 CI）の期待とずれていた。原因は初回のファイル整形チェックが edition 2024 の順序で行われたことで、クレートは `edition = "2021"`（`crates/fraktor-testkit/Cargo.toml`）。edition 2021 の `cargo fmt` に従い、`atomic::{AtomicUsize, Ordering}` を `Arc` より先に戻す整形だけを行った。
+第1工程で追加した `explicitly_triggered_scheduler_spec.rs` の `use` 並びが、`cargo fmt --check`（PR 必須 CI）の期待とずれていた。原因は初回のファイル整形チェックが edition 2024 の順序で行われたことで、クレートは `edition = "2021"`（`crates/actor/testkit/Cargo.toml`）。edition 2021 の `cargo fmt` に従い、`atomic::{AtomicUsize, Ordering}` を `Arc` より先に戻す整形だけを行った。
 
 - 第1工程の確定コミットは `7567828`、当該ファイルの blob は `e9bd3a1579179308c540de973b78ced9a2be9479`（前の版として履歴に残す）。HEAD の blob も同値。整形後の作業ツリーブロブは `ca21f851b5ad1e3e07da6a7f40c00673ba60e3d5`。
 - `git diff 7567828 -- …/explicitly_triggered_scheduler_spec.rs` は `use` の2行（`Arc` と `atomic::{…}` の入れ替え）だけ。`#[test]` は8件、`assert` は14件で、第1工程と件数・本体・アサートが同一。差分は整形のみ。

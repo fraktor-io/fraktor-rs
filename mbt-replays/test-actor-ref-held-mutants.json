@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/test_actor_ref_held.qnt",
-  "source": "crates/fraktor-actor/tests/test_actor_ref_held_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/test_actor_ref_held.qnt",
+  "source": "crates/actor/bundle/tests/test_actor_ref_held_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "fixture",
@@ -11,5 +11,5 @@
   "generator": "scripts/test_actor_ref_held_fixtures.py",
   "role": "negative",
   "test": "departs_from_the_traces_of_each_read_bug",
-  "fixture": "crates/fraktor-actor/tests/fixtures/test_actor_ref_held/mutant-own_failure_only.json"
+  "fixture": "crates/actor/bundle/tests/fixtures/test_actor_ref_held/mutant-own_failure_only.json"
 }

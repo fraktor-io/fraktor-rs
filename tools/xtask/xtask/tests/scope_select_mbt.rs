@@ -78,12 +78,12 @@ fn docs_rule(path: &str) -> bool {
 ///
 /// `changed` is whether the change names any path. `docs` is whether every named path is
 /// documentation: a documentation-only state names only `examples/README.md`, a state with
-/// a non-documentation path names `crates/fraktor-actor/src/lib.rs` as well.
+/// a non-documentation path names `crates/actor/bundle/src/lib.rs` as well.
 fn observe(change: Change, root: &Path) -> String {
   git(root, &["init", "-q", "-b", "main"]);
   write(root, "examples/README.md", "# Examples\n");
   write(root, "README.md", "# Project\n");
-  write(root, "crates/fraktor-actor/src/lib.rs", "pub fn base() {}\n");
+  write(root, "crates/actor/bundle/src/lib.rs", "pub fn base() {}\n");
   git(root, &["add", "-A"]);
   git(root, &["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base"]);
   git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
@@ -92,7 +92,7 @@ fn observe(change: Change, root: &Path) -> String {
       write(root, "examples/README.md", "# Examples\n\nSee the guide.\n");
     } else {
       write(root, "examples/README.md", "# Examples\n\nSee the guide.\n");
-      write(root, "crates/fraktor-actor/src/lib.rs", "pub fn base() {}\npub fn added() {}\n");
+      write(root, "crates/actor/bundle/src/lib.rs", "pub fn base() {}\npub fn added() {}\n");
     }
   }
   let output = run_cli(root);
@@ -107,7 +107,7 @@ fn observe(change: Change, root: &Path) -> String {
 /// or names one non-documentation path; an empty change names none.
 fn consistent(change: Change) -> bool {
   let docs = ["examples/README.md", "README.md"];
-  let rust = "crates/fraktor-actor/src/lib.rs";
+  let rust = "crates/actor/bundle/src/lib.rs";
   if !change.changed {
     return true;
   }

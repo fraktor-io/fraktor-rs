@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/event_message_lending.qnt",
+  "spec": "crates/actor/typed/specs/event_message_lending.qnt",
   "main": "event_message_lending",
   "invariant": "invariant",
   "max_steps": 7,

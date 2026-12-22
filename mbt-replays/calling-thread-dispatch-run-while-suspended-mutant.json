@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/calling_thread_dispatch.qnt",
-  "source": "crates/fraktor-actor/tests/calling_thread_dispatch_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/calling_thread_dispatch.qnt",
+  "source": "crates/actor/bundle/tests/calling_thread_dispatch_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "calling_thread_dispatch_rejects_the_run_while_suspended",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/calling_thread_dispatch_run_while_suspended_traces.json",
+  "fixture": "crates/actor/bundle/tests/calling_thread_dispatch_run_while_suspended_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

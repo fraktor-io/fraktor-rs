@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_envelope.qnt",
+  "spec": "crates/remote/kernel/specs/remote_envelope.qnt",
   "main": "remote_envelope",
   "invariant": "invariant",
   "max_steps": 8,

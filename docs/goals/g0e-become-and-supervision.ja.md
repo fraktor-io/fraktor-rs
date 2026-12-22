@@ -12,7 +12,7 @@ requires: [G0d]（プルリクエスト #50 が main に入り、`rollup.py --go
 ## 原典プロトコール依存分析（2026-11-14、窓口が原典 Pekko v1.7.1 のスペック本体を読んで導出）
 
 - HotSwapSpec（7 ケース）は、振る舞いのスタックの意味論を検証するスペックである。内訳は、コンストラクタでの become（置き換え）、コンストラクタでの複数回の become、スタッキングした become（discardOld = false）と unbecome、複数回のスタッキングと unbecome の連鎖、メッセージ処理中の become によるホットスワップ、unbecome による巻き戻し、再起動時に初期の振る舞いへ戻ることである。最後のケースだけが EventFilter の intercept を使う（HotSwapSpec.scala:129）。become と unbecome の原典は ActorCell.scala の :113、:129、:137 である。
-- G0d のライフサイクルのテストは、テスト内のアクター状態にスタックを持たせて become の意味論を再現する方式だったため、本番コードへの context.become の実装は G0d では行われていない（2026-11-14 に作業ツリーで grep して確認。crates/fraktor-actor/src に become の実装は 0 件）。G0e で作るのは、本番コードへの become/unbecome の実装そのものである。内訳は、振る舞いスタックの仕組み（ActorCell と executor の側に置く）、unbecome、コンストラクタで指定した become が最初のメッセージより前に効くこと、再起動時の振る舞いスタックの初期化、スタックの意味論全体の検証である。再開後の最初の段で、振る舞いスタックの設計案を示して規模を見極めてから実装へ進む。
+- G0d のライフサイクルのテストは、テスト内のアクター状態にスタックを持たせて become の意味論を再現する方式だったため、本番コードへの context.become の実装は G0d では行われていない（2026-11-14 に作業ツリーで grep して確認。crates/actor/bundle/src に become の実装は 0 件）。G0e で作るのは、本番コードへの become/unbecome の実装そのものである。内訳は、振る舞いスタックの仕組み（ActorCell と executor の側に置く）、unbecome、コンストラクタで指定した become が最初のメッセージより前に効くこと、再起動時の振る舞いスタックの初期化、スタックの意味論全体の検証である。再開後の最初の段で、振る舞いスタックの設計案を示して規模を見極めてから実装へ進む。
 - SupervisorMiscSpec（6 ケース）は、監督と子の管理の収束点である。内訳は次のとおりである。
   1. Supervisor と OneForOneStrategy（maxNrOfRetries = 3、withinTimeRange = 5 秒）配下で、クラッシュした actor とそのディスパッチャを再起動すること。子の生成は ask で受け、Kill で 4 つの子を落とし、postRestart のラッチで再起動を数え、status への応答を確認する。子には withDispatcher で pinned-dispatcher と test-dispatcher を指定する。ディスパッチャの定義はスペックの設定テキストにある。
   2. コンストラクタで名前つきの子を作れること。例外で再起動し、preStart が 2 回呼ばれることを EventFilter の intercept と expectMsg で確認する。
@@ -40,14 +40,14 @@ requires: [G0d]（プルリクエスト #50 が main に入り、`rollup.py --go
 
 ## 置き場所
 
-- become/unbecome、子の名前の登録、監督戦略のフックの実装は `crates/fraktor-actor/src` に置く
-- テストは 2 ノードとも `crates/fraktor-actor/tests/` に置く（1 ノード 1 ファイル。actor-tests は主たる検証対象の actor のテストに置くという G0d の規則に従う）
-- testkit 側の補助が要る場合は `crates/fraktor-testkit/src` に置く
+- become/unbecome、子の名前の登録、監督戦略のフックの実装は `crates/actor/bundle/src` に置く
+- テストは 2 ノードとも `crates/actor/bundle/tests/` に置く（1 ノード 1 ファイル。actor-tests は主たる検証対象の actor のテストに置くという G0d の規則に従う）
+- testkit 側の補助が要る場合は `crates/actor/testkit/src` に置く
 
 ## write_scope
 
-- `crates/fraktor-actor/**`
-- `crates/fraktor-testkit/**`
+- `crates/actor/bundle/**`
+- `crates/actor/testkit/**`
 - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
 - `ledger/nodes.yaml`。対象 2 ノードの欄だけ
 

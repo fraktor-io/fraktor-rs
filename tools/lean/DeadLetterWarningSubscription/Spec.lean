@@ -1,8 +1,8 @@
 /-!
 The dead-letter warning subscription and event-filter state machine, translated from the Quint
-model `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` (#1399), which is
+model `crates/actor/testkit/specs/dead_letter_warning_subscription.qnt` (#1399), which is
 checked by Quint Verify and replayed against `FraktorSpec` by
-`crates/fraktor-testkit/src/fraktorspec/dead_letter_warning_subscription_mbt_test.rs`.
+`crates/actor/testkit/src/fraktorspec/dead_letter_warning_subscription_mbt_test.rs`.
 
 The Quint model follows Pekko v2.0.0:
 * `TestEventListener.scala:564-580` (subscribing `TestEventListener` to `DeadLetter` and

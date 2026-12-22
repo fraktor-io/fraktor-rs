@@ -1,6 +1,6 @@
 import StreamIteratorCompletion.Generated
 
-/- crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
+/- crates/stream/kernel/specs/basic_sources_sinks.qnt
    iteratorCompletesOnLastPush covers exact exhaustion. For await_positive_bound,
    iteratorPull preserves positiveBoundAwaitsDemand even with a filtered tail.
    unknownIteratorPull and unknownBoundAwaitsDemand

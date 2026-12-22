@@ -96,7 +96,7 @@ Upstream `offer` returning `false` is a recoverable full-queue signal, so it map
 
 ### 5.1 All 62 spec cases
 
-`mod bounded_blocking_queue` in `crates/fraktor-actor/tests/bounded_queue_spec.rs` ports upstream `QueueSetupHelper`:
+`mod bounded_blocking_queue` in `crates/actor/bundle/tests/bounded_queue_spec.rs` ports upstream `QueueSetupHelper`:
 
 - `TestBackingQueue`: Mirrors upstream `TestBackingQueue`, recording `poll`, `offer`, and `size`. Handles share storage so tests can insert directly like upstream `backingQueue.offer`. `is_empty` calls `size` by default (matching Java `LinkedList.isEmpty`), so `getSize` during `take` is also recorded.
 - `TestCondition`: Mirrors upstream `TestCondition`, recording `signal` and waits (at `enroll`), and omitting `signalAll`. `manual_time_control` and `advance_time` match upstream.
@@ -106,11 +106,11 @@ Both the 41 Category B/C cases and the 21 previously ported cases were written d
 
 ### 5.2 Quint and MBT
 
-`crates/fraktor-actor/specs/bounded_blocking_queue.qnt` models waiters and both conditions. States are observed when every caller has either returned or is waiting on a condition, and re-checking after wakeup is split into `wakePutter` and `wakeTaker`.
+`crates/actor/bundle/specs/bounded_blocking_queue.qnt` models waiters and both conditions. States are observed when every caller has either returned or is waiting on a condition, and re-checking after wakeup is split into `wakePutter` and `wakeTaker`.
 
 - Invariants: `bounded` (never exceeds capacity), `noLostWakeup` (at quiescent states, waiting putters see a full queue and waiting takers see an empty queue), and `oneWokenAtATime`.
 - Negative controls: `bugSignalDroppedTest` (`take` omits `notFull` signal), `bugPollNoSignalTest`, `bugPutNoSignalTest`, and `bugNoRecheckTest` (woken putter skips re-checking size).
-- Replay: `crates/fraktor-actor/tests/bounded_blocking_queue_mbt_test.rs` replays 10 positive runs against the real queue and threads, and rejects all 4 mutant runs on state mismatch. Registered in `mbt-replays/bounded-blocking-queue*.json`, `quint-verify/bounded_blocking_queue.json`, and `ledger/mbt-targets/test-1385.json`.
+- Replay: `crates/actor/bundle/tests/bounded_blocking_queue_mbt_test.rs` replays 10 positive runs against the real queue and threads, and rejects all 4 mutant runs on state mismatch. Registered in `mbt-replays/bounded-blocking-queue*.json`, `quint-verify/bounded_blocking_queue.json`, and `ledger/mbt-targets/test-1385.json`.
 
 `clear` is enabled only when at most one putter is waiting. Waking two putters concurrently lets the OS scheduler pick which borrows the queue first, making replay order nondeterministic.
 
@@ -169,4 +169,4 @@ Per owner decision, we added an optional comparator hook `BoundedBlockingQueue::
 - No extra trait bounds are added on `E`. Callers who do not use `with_identity` see no change.
 - Mailbox elements (`PrioritizedEnvelope`) hold non-`Clone` envelopes by value and do not expose an iterator, so this difference cannot occur on mailboxes (documented with `file:line` references in #1953).
 
-Tests: 3 tests in `bounded_blocking_queue_reentry_test.rs` (with `with_identity`, removes the reinserted same `Arc`; with `with_identity`, does not remove a different `Arc` with the same value; without `with_identity`, leaves the reinserted same `Arc`). In Quint, `crates/fraktor-actor/specs/bounded_blocking_queue_iterator.qnt` represents each element as `(value, object, insertion)` with invariant `removeTakesTheSameObject` requiring `remove` to delete only the first element matching the same object. Negative controls are `by_insert_only` (pre-fix behavior) and `by_value`. `bounded_blocking_queue_iterator_mbt_test.rs` replays positive runs against a real queue configured with `with_identity(Arc::ptr_eq)` and rejects both mutants on `remove` step mismatch.
+Tests: 3 tests in `bounded_blocking_queue_reentry_test.rs` (with `with_identity`, removes the reinserted same `Arc`; with `with_identity`, does not remove a different `Arc` with the same value; without `with_identity`, leaves the reinserted same `Arc`). In Quint, `crates/actor/bundle/specs/bounded_blocking_queue_iterator.qnt` represents each element as `(value, object, insertion)` with invariant `removeTakesTheSameObject` requiring `remove` to delete only the first element matching the same object. Negative controls are `by_insert_only` (pre-fix behavior) and `by_value`. `bounded_blocking_queue_iterator_mbt_test.rs` replays positive runs against a real queue configured with `with_identity(Arc::ptr_eq)` and rejects both mutants on `remove` step mismatch.

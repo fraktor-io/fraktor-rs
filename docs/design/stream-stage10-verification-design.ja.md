@@ -13,7 +13,7 @@
 
 ## 1. 6 ドメイン分割と 27 Spec（100% 割当）
 
-| # | ドメイン名（`specs/requirements/`） | `domain_code` | `.qnt`（`crates/fraktor-stream-kernel/specs/`） | 再生の登録（`mbt-replays/`） | Spec 数 | 静的ケース数 |
+| # | ドメイン名（`specs/requirements/`） | `domain_code` | `.qnt`（`crates/stream/kernel/specs/`） | 再生の登録（`mbt-replays/`） | Spec 数 | 静的ケース数 |
 |---:|---|---|---|---|---:|---:|
 | 1 | `stream_stage10_framing` | `SFR` | `io_framing.qnt` | `stream-io-framing.json`・`-negative.json` | 3 | 58 |
 | 2 | `stream_stage10_compression` | `SCO` | `io_compression.qnt`・`io_inflate.qnt`・`io_zstd_decompression.qnt` | `stream-io-compression*.json`・`stream-io-inflate*.json`・`stream-io-zstd-decompression*.json` | 10 | 56 |
@@ -104,7 +104,7 @@
 
 ## 5. MBT 再生の形
 
-- 再生の登録は `.qnt` 1 つにつき正（`stream-io-<x>.json`、`role: positive`）と負の対照（`stream-io-<x>-negative.json`、`role: negative`）の 2 つ。`layer: runtime`、`mode: quint-connect`、`job: check`・`step: cargo test`（CI の `quint-connect MBT` の段は `fraktor-stream-kernel` の試験を流さないので、段 2B の `stream-graph-interpreter.json` と同じ `cargo test` に載せる。段 10B-1 で io_framing・io_file の 4 登録をこの形に直した）、`package`・`target_crate` は `fraktor-stream-kernel`（§3 の案 A）、試験は `crates/fraktor-stream-kernel/tests/io_<x>_mbt_test.rs` の `io_<x>_runs_replay_on_interpreter` と `io_<x>_rejects_negative_controls`。
+- 再生の登録は `.qnt` 1 つにつき正（`stream-io-<x>.json`、`role: positive`）と負の対照（`stream-io-<x>-negative.json`、`role: negative`）の 2 つ。`layer: runtime`、`mode: quint-connect`、`job: check`・`step: cargo test`（CI の `quint-connect MBT` の段は `fraktor-stream-kernel` の試験を流さないので、段 2B の `stream-graph-interpreter.json` と同じ `cargo test` に載せる。段 10B-1 で io_framing・io_file の 4 登録をこの形に直した）、`package`・`target_crate` は `fraktor-stream-kernel`（§3 の案 A）、試験は `crates/stream/kernel/tests/io_<x>_mbt_test.rs` の `io_<x>_runs_replay_on_interpreter` と `io_<x>_rejects_negative_controls`。
 - §3 の案 A のとおりステージの状態機械を kernel に置き、試験は偽の port で `.qnt` の run を再生する。adaptor の実物の入出力は adaptor の結合試験と原典 Spec の移植で確かめる。
 - どの登録にも `selection_tracking_issue: 1900` がある。各実装 PR は、その PR で足した MBT 再生が CI に選ばれるようになった同じ PR で対応する登録の `selection_tracking_issue` を外す（`docs/design/stream-port-plan.md` §4.6）。
 - `scripts/check_mbt_gate.py`（CI には入っていない構造検査）は、段 10A の 12 登録について `DEAD_REGISTRATION`（試験のファイルがまだ無い）を 12 件出していた。段 10B-1 で io_framing・io_file の試験を足して 8 件、段 10B-2 で io_compression の試験を足して 6 件になった。残りは io_stream_converters・io_tcp・io_tls の 6 登録で、試験のファイルは後の実装 PR で足す。それ以外の指摘（`INVALID_SCHEMA`・`LAYER_CRATE_MISMATCH`・`MISSING_NEGATIVE_CONTROL` など）は 0 件。

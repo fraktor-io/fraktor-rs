@@ -1,7 +1,7 @@
 {
   "issue": 1205,
   "behavior": "ActorSystem::actor_of は ref をすぐ返し、user guardian の番で開始する。Pool の routee の拒否は生成の拒否ではなく guardian の失敗になり、系が止まる。キューの失敗は初期化の失敗になる",
-  "spec": "crates/fraktor-actor/specs/top_level_attach.qnt",
+  "spec": "crates/actor/bundle/specs/top_level_attach.qnt",
   "module": "top_level_attach",
   "run": "routeeRefusalFailsTheGuardianTest",
   "replay": "top-level-attach",

@@ -9,7 +9,7 @@ the `ActorGraphInterpreter` runtime driver Quint specification:
 | `positive_budget_preserves_resume_pending` | `actor_graph_interpreter_driver.qnt` | `deliverAsyncWake` |
 | `no_pending_work_preserves_resume_pending` | `actor_graph_interpreter_driver.qnt` | `deliverAsyncWake` |
 
-The `.qnt` file is under `crates/fraktor-stream-kernel/specs/`.
+The `.qnt` file is under `crates/stream/kernel/specs/`.
 -/
 import StreamDriverResume.Types
 import StreamDriverResume.Funs

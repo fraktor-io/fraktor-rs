@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/test_actor_ignore.qnt",
-  "source": "crates/fraktor-testkit/src/test_kit/test_actor_ignore_mbt_test.rs",
+  "spec": "crates/actor/testkit/specs/test_actor_ignore.qnt",
+  "source": "crates/actor/testkit/src/test_kit/test_actor_ignore_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",

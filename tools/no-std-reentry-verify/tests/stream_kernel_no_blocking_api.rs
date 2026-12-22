@@ -17,7 +17,7 @@
 //! a deadline host.
 
 #[cfg(not(feature = "std"))]
-#[path = "../../../crates/fraktor-stream-kernel/tests/support/bridge_abort.rs"]
+#[path = "../../../crates/stream/kernel/tests/support/bridge_abort.rs"]
 mod bridge_abort;
 
 use std::sync::{Arc, Mutex};

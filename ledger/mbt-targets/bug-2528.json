@@ -1,7 +1,7 @@
 {
   "issue": 2528,
   "behavior": "FraktorSpec のリスナーは、イベントストリームから受信した一致ログをフィルターが有効な間だけ一件ずつ数える",
-  "spec": "crates/fraktor-testkit/specs/event_filter_intercept.qnt",
+  "spec": "crates/actor/testkit/specs/event_filter_intercept.qnt",
   "module": "event_filter_intercept",
   "run": "publisherCountsOnlyWhileMutedTest",
   "replay": "event-filter-intercept",

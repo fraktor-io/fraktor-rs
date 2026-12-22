@@ -5,8 +5,8 @@ from __future__ import annotations
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/system_actor_supervision.qnt",
-    out="crates/fraktor-testkit-typed/tests/system_actor_supervision_traces.json",
+    spec="crates/actor/typed/specs/system_actor_supervision.qnt",
+    out="crates/actor/testkit-typed/tests/system_actor_supervision_traces.json",
     runs=("laterMessageBecomesDeadLetterTest", "queuedMessageAlsoBecomesDeadLetterTest"),
     fields=("state",),
     mutants=(

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/unsubscriber_turn_order.qnt",
+  "spec": "crates/actor/bundle/specs/unsubscriber_turn_order.qnt",
   "main": "unsubscriber_turn_order",
   "invariant": "invariant",
   "max_steps": 4,

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/numeric_ack_values.qnt` (Classic numeric ACK, #1898)."""
+"""Fixture for `crates/stream/kernel/specs/numeric_ack_values.qnt` (Classic numeric ACK, #1898)."""
 
 from __future__ import annotations
 

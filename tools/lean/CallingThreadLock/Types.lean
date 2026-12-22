@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::executor::calling_thread_lock_decision::CallingThreadLockDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/calling_thread_lock_decision.rs', lines 26:0-37:1
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_lock_decision.rs', lines 26:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.calling_thread_lock_decision.CallingThreadLockDecision where

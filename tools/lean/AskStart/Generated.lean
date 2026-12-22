@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::pattern::ask_start::AskStart]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/pattern/ask_start.rs', lines 27:0-34:1
+    Source: 'crates/actor/kernel/src/kernel/pattern/ask_start.rs', lines 27:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive kernel.pattern.ask_start.AskStart where
@@ -30,7 +30,7 @@ inductive kernel.pattern.ask_start.AskStart where
 | Send : kernel.pattern.ask_start.AskStart
 
 /-- [fraktor_actor_kernel::kernel::pattern::ask_start::{fraktor_actor_kernel::kernel::pattern::ask_start::AskStart}::decide]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/pattern/ask_start.rs', lines 40:2-48:3
+    Source: 'crates/actor/kernel/src/kernel/pattern/ask_start.rs', lines 40:2-48:3
     Visibility: public -/
 def kernel.pattern.ask_start.AskStart.decide
   (recipient_terminated : Bool) (timeout_is_zero : Bool) :

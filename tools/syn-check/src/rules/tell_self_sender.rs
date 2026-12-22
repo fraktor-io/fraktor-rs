@@ -118,7 +118,7 @@ impl Visitor<'_> {
       self.sink.report(
         at,
         format!(
-          "`{}` の送り手に宛先 `{recipient}` 自身を渡している。原典が noSender なら `{recipient}.no_sender()`（`ActorRef::no_sender`、crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs）を、原典の送り手が別にあるならその参照を渡す（#1845）",
+          "`{}` の送り手に宛先 `{recipient}` 自身を渡している。原典が noSender なら `{recipient}.no_sender()`（`ActorRef::no_sender`、crates/actor/kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs）を、原典の送り手が別にあるならその参照を渡す（#1845）",
           call.method
         ),
       );

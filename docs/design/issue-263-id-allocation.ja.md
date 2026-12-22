@@ -6,7 +6,7 @@
 
 ## 1. 今の形と、割り込みが戻れなくなる条件
 
-設計初稿 `293ebd1` の前提を main `96210eb` と照合した。以下の行番号はこの main を指す。表のファイルは `crates/fraktor-actor/src/` 以下にある。3 本とも初期値は 0 で、更新前の値を返す。
+設計初稿 `293ebd1` の前提を main `96210eb` と照合した。以下の行番号はこの main を指す。表のファイルは `crates/actor/bundle/src/` 以下にある。3 本とも初期値は 0 で、更新前の値を返す。
 
 | 用途 | 採番する箇所 | 呼び手と番号の使い道 |
 |---|---|---|
@@ -14,7 +14,7 @@
 | ActorRef の識別 | `kernel/actor_ref/actor_ref_value.rs:275,278–285` の NEXT_ID も同じ加算。next_actor_ref は generation を 0 にして ref を作る | executor_value.rs の 657–659 行のガーディアン、973、1121、1874、2171、3324、4429 行の ref、`adaptor/ask_future.rs:285` の返信先。ActorRef の等価判定は id と generation の組を見る（actor_ref_value.rs:303–306） |
 | NodeId の所属リスト | `kernel/double_linked_list/double_linked_list_value.rs:31,85–90` の NEXT_LIST を fetch_update と checked_add で進める | 公開の DoubleLinkedList::new と、これを呼ぶ Default（376 行）。同じリスト内のノード番号は別に 312 行で進める |
 
-#234 段 0 の `662c851`（PR #262）で core の AtomicU64 を portable-atomic に替えた。`crates/fraktor-actor/Cargo.toml:16` は fallback と critical-section を有効にする。`Cargo.lock:98–101` の版は 1.15.0。thumbv7em-none-eabihf の rustc cfg は atomic 幅 8、16、32、ptr を持つ。portable-atomic の `src/imp/mod.rs:344–381` では ptr CAS があるため 64 ビットには lock-based fallback が選ばれる。critical-section feature を有効にするだけではこの選択は変わらない。
+#234 段 0 の `662c851`（PR #262）で core の AtomicU64 を portable-atomic に替えた。`crates/actor/bundle/Cargo.toml:16` は fallback と critical-section を有効にする。`Cargo.lock:98–101` の版は 1.15.0。thumbv7em-none-eabihf の rustc cfg は atomic 幅 8、16、32、ptr を持つ。portable-atomic の `src/imp/mod.rs:344–381` では ptr CAS があるため 64 ビットには lock-based fallback が選ばれる。critical-section feature を有効にするだけではこの選択は変わらない。
 
 同版の `src/imp/fallback/seq_lock_common.rs:14–42` では、書き手が swap で LOCKED を取り、後続の書き手は解放を待ってスピンする。割り込みを先に止める経路には privileged cfg が要る。現行の通常ビルドで、単一コアのスレッドが取得直後に中断され、割り込みハンドラが同じ採番をすると、ハンドラが戻るまで元の書き手は解放できない。Relaxed を強めても進行順は変わらない。
 

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/descriptor_reads.qnt",
-  "source": "crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs",
+  "spec": "crates/actor/testkit/specs/descriptor_reads.qnt",
+  "source": "crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",

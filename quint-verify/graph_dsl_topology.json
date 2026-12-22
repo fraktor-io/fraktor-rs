@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt",
+  "spec": "crates/stream/kernel/specs/graph_dsl_topology.qnt",
   "main": "graph_dsl_topology",
   "invariant": "invariant",
   "max_steps": 6,

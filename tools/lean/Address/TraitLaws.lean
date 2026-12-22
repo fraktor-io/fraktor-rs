@@ -6,8 +6,8 @@ import Address.Proofs
 Algebraic Trait Laws (reflexivity, antisymmetry, transitivity, totality, and
 `Ord` / `PartialOrd`-to-`Eq` coherence) for the hand-written `PartialOrd` / `Ord`
 and derived `PartialEq` / `Eq` implementations of
-`crates/fraktor-actor-kernel-domain/src/actor/address.rs`, refining
-`compareAddresses` in `crates/fraktor-actor/specs/actor_address.qnt`.
+`crates/actor/kernel-domain/src/actor/address.rs`, refining
+`compareAddresses` in `crates/actor/bundle/specs/actor_address.qnt`.
 -/
 
 namespace Address.TraitLaws

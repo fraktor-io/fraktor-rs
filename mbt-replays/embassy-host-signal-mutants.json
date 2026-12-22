@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-embassy/specs/embassy_host_signal.qnt",
-  "source": "crates/fraktor-actor-adaptor-embassy/tests/embassy_host_signal_mbt.rs",
+  "spec": "crates/actor/adaptor-embassy/specs/embassy_host_signal.qnt",
+  "source": "crates/actor/adaptor-embassy/tests/embassy_host_signal_mbt.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-embassy",
   "role": "negative",

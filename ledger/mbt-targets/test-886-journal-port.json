@@ -1,7 +1,7 @@
 {
   "issue": 886,
   "behavior": "Journal dispatch preserves ordered batch decisions, raw page boundaries and the prefix of a failed read.",
-  "spec": "crates/fraktor-persistence-port/specs/persistence_journal_port.qnt",
+  "spec": "crates/persistence/port/specs/persistence_journal_port.qnt",
   "module": "persistence_journal_port",
   "run": "prefixTest",
   "replay": "persistence-journal-port",

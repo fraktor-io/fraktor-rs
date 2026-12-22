@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-This target proves in Lean 4 that the pure decision functions in `crates/fraktor-actor-kernel-domain/src/fsm/` (`FsmTerminationDecision::decide`, `FsmTransitionDecision::decide`, `FsmMachineState::terminate`, and `FsmMachineState::make_transition`) satisfy the Quint models `crates/fraktor-actor/specs/fsm_termination.qnt` (5 invariants and 6 transitions) and `crates/fraktor-actor/specs/fsm_transition.qnt` (category P: 4 invariants and 4 transitions).
+This target proves in Lean 4 that the pure decision functions in `crates/actor/kernel-domain/src/fsm/` (`FsmTerminationDecision::decide`, `FsmTransitionDecision::decide`, `FsmMachineState::terminate`, and `FsmMachineState::make_transition`) satisfy the Quint models `crates/actor/bundle/specs/fsm_termination.qnt` (5 invariants and 6 transitions) and `crates/actor/bundle/specs/fsm_transition.qnt` (category P: 4 invariants and 4 transitions).
 
 Asynchronous `Terminated` notification races to stop listeners (category M) are handled by Quint and MBT, and are out of scope here.
 

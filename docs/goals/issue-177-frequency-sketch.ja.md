@@ -8,15 +8,15 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/FrequencySketchSpec.scala` | `crates/fraktor-actor/tests/frequency_sketch_spec.rs` | 22 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/FrequencySketchSpec.scala` | `crates/actor/bundle/tests/frequency_sketch_spec.rs` | 22 |
 
-ケースの置き場所は、22件のうち20件が `crates/fraktor-actor/tests/frequency_sketch_spec.rs`、残る2件が `src/` の単体テストである。2件は、どちらも「detect width overflow that would have been missed by Int arithmetic」（「FrequencySketch must」と「FastFrequencySketch must」の下に1件ずつ）で、原典の `FrequencySketch.Bits.ceilingPowerOfTwo` を直接呼ぶ。原典の `Bits` は `private[pekko]` で、同じ package の spec からだけ呼べる。移植の `Bits` は `pub(crate)` なので、2件は crate の中の単体テストにした（設計決定、PR #205 の後の追従）。台帳では `rust.cases_outside_test_file` に置き場所を書いた（欄の定義は `docs/decisions/ledger-schema-draft.md`。検査はまだこの欄を読まない、#225）。
+ケースの置き場所は、22件のうち20件が `crates/actor/bundle/tests/frequency_sketch_spec.rs`、残る2件が `src/` の単体テストである。2件は、どちらも「detect width overflow that would have been missed by Int arithmetic」（「FrequencySketch must」と「FastFrequencySketch must」の下に1件ずつ）で、原典の `FrequencySketch.Bits.ceilingPowerOfTwo` を直接呼ぶ。原典の `Bits` は `private[pekko]` で、同じ package の spec からだけ呼べる。移植の `Bits` は `pub(crate)` なので、2件は crate の中の単体テストにした（設計決定、PR #205 の後の追従）。台帳では `rust.cases_outside_test_file` に置き場所を書いた（欄の定義は `docs/decisions/ledger-schema-draft.md`。検査はまだこの欄を読まない、#225）。
 
 | 原典のケース | 移植の置き場所 |
 |:---|:---|
-| 「FrequencySketch must」の13件、「FastFrequencySketch must」の7件 | `crates/fraktor-actor/tests/frequency_sketch_spec.rs` |
-| 「FrequencySketch must」の「detect width overflow that would have been missed by Int arithmetic」 | `crates/fraktor-actor/src/kernel/frequency_sketch/frequency_sketch_value_test.rs` |
-| 「FastFrequencySketch must」の「detect width overflow that would have been missed by Int arithmetic」 | `crates/fraktor-actor/src/kernel/frequency_sketch/fast_frequency_sketch_test.rs` |
+| 「FrequencySketch must」の13件、「FastFrequencySketch must」の7件 | `crates/actor/bundle/tests/frequency_sketch_spec.rs` |
+| 「FrequencySketch must」の「detect width overflow that would have been missed by Int arithmetic」 | `crates/actor/bundle/src/kernel/frequency_sketch/frequency_sketch_value_test.rs` |
+| 「FastFrequencySketch must」の「detect width overflow that would have been missed by Int arithmetic」 | `crates/actor/bundle/src/kernel/frequency_sketch/fast_frequency_sketch_test.rs` |
 
 台帳は原典22件、移植22件、成功22件、除外0件、作らない0件。`needs` は空のままで、TestKit の機能は使わない。台帳の `test_cases_approx: 16` は変換時の概数で、変えていない。引き継ぎの時点では 23件（15＋8）とされていたが、原典を数え直すと「FrequencySketch must」は14件だった。
 

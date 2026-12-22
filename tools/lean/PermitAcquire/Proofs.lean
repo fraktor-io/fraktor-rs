@@ -1,7 +1,7 @@
 /-
 Proofs about `PermitAcquireDecision::decide`
-(`crates/fraktor-actor-kernel-domain/src/executor/permit_acquire_decision.rs`, #1630),
-against the Spec translated from `crates/fraktor-actor/specs/inline_ticket_permit.qnt`:
+(`crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs`, #1630),
+against the Spec translated from `crates/actor/bundle/specs/inline_ticket_permit.qnt`:
 
 | `inline_ticket_permit.qnt`    | theorem                             |
 |-------------------------------|-------------------------------------|

@@ -22,13 +22,13 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 113:0-115:1
+    Source: 'crates/actor/kernel-domain/src/actor/actor_path_uid.rs', lines 113:0-115:1
     Visibility: public -/
 structure actor.actor_path_uid.ActorPathUid where
   value : Std.I32
 
 /-- [fraktor_actor_kernel_domain::actor::address::Address]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/address.rs', lines 31:0-36:1
+    Source: 'crates/actor/kernel-domain/src/actor/address.rs', lines 31:0-36:1
     Visibility: public -/
 structure actor.address.Address where
   protocol : String
@@ -37,26 +37,26 @@ structure actor.address.Address where
   port : Option Std.U16
 
 /-- [fraktor_actor_kernel_domain::actor::address::{fraktor_actor_kernel_domain::actor::address::Address}::check_host_characters::{closure}]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/address.rs', lines 116:52-116:90 -/
+    Source: 'crates/actor/kernel-domain/src/actor/address.rs', lines 116:52-116:90 -/
 @[reducible]
 def actor.address.Address.check_host_characters.closure :=
   actor.address.Address
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 30:0-32:1
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_tick_budget.rs', lines 30:0-32:1
     Visibility: public -/
 structure actor.catch_up_tick_budget.CatchUpTickBudget where
   max_ticks : Std.U64
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 24:0-27:1
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 24:0-27:1
     Visibility: public -/
 structure actor.catch_up_turn.CatchUpTurn where
   ticks : Std.U64
   more_remains : Bool
 
 /-- [fraktor_actor_kernel_domain::actor::deploy_setting::DeploySetting]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/deploy_setting.rs', lines 33:0-38:1
+    Source: 'crates/actor/kernel-domain/src/actor/deploy_setting.rs', lines 33:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor.deploy_setting.DeploySetting (T : Type _) where
@@ -64,7 +64,7 @@ inductive actor.deploy_setting.DeploySetting (T : Type _) where
 | Given : T → actor.deploy_setting.DeploySetting T
 
 /-- [fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 28:0-35:1
+    Source: 'crates/actor/kernel-domain/src/actor/selection_anchor.rs', lines 28:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor.selection_anchor.SelectionAnchor where
@@ -73,13 +73,13 @@ inductive actor.selection_anchor.SelectionAnchor where
 | DeadLetters : actor.selection_anchor.SelectionAnchor
 
 /-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs', lines 30:0-30:30
+    Source: 'crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs', lines 30:0-30:30
     Visibility: public -/
 @[reducible]
 def actor.shutdown_hook_policy.ShutdownHookPolicy := Unit
 
 /-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 29:0-39:1
+    Source: 'crates/actor/kernel-domain/src/actor/system_terminate_decision.rs', lines 29:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor.system_terminate_decision.SystemTerminateDecision where
@@ -89,7 +89,7 @@ inductive actor.system_terminate_decision.SystemTerminateDecision where
 | TerminateAndExit : actor.system_terminate_decision.SystemTerminateDecision
 
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.actor_executor_placement.ActorExecutorPlacement where
@@ -99,7 +99,7 @@ inductive dispatch.actor_executor_placement.ActorExecutorPlacement where
 | Manual : dispatch.actor_executor_placement.ActorExecutorPlacement
 
 /-- [fraktor_actor_kernel_domain::dispatch::creation_join::CreationJoin]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/creation_join.rs', lines 29:0-37:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/creation_join.rs', lines 29:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.creation_join.CreationJoin where
@@ -108,13 +108,13 @@ inductive dispatch.creation_join.CreationJoin where
 | Race : dispatch.creation_join.CreationJoin
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 30:0-30:35
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 30:0-30:35
     Visibility: public -/
 @[reducible]
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy := Unit
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 24:0-37:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 24:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.dispatcher_kind_tag.DispatcherKindTag where
@@ -126,7 +126,7 @@ inductive dispatch.dispatcher_kind_tag.DispatcherKindTag where
 | CallingThread : dispatch.dispatcher_kind_tag.DispatcherKindTag
 
 /-- [fraktor_actor_kernel_domain::dispatch::execution_context_target::ExecutionContextTarget]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/execution_context_target.rs', lines 22:0-38:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/execution_context_target.rs', lines 22:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.execution_context_target.ExecutionContextTarget where
@@ -141,7 +141,7 @@ inductive dispatch.execution_context_target.ExecutionContextTarget where
 | NoExecutor : dispatch.execution_context_target.ExecutionContextTarget
 
 /-- [fraktor_actor_kernel_domain::dispatch::shutdown_schedule::ShutdownSchedule]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/shutdown_schedule.rs', lines 25:0-35:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/shutdown_schedule.rs', lines 25:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.shutdown_schedule.ShutdownSchedule where
@@ -150,7 +150,7 @@ inductive dispatch.shutdown_schedule.ShutdownSchedule where
 | Rescheduled : dispatch.shutdown_schedule.ShutdownSchedule
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 40:0-44:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 40:0-44:1
     Visibility: public -/
 structure dispatch.dispatcher_lifecycle.DispatcherLifecycle where
   inhabitants : Std.U64
@@ -158,7 +158,7 @@ structure dispatch.dispatcher_lifecycle.DispatcherLifecycle where
   live : Bool
 
 /-- [fraktor_actor_kernel_domain::dispatch::lifecycle_step::LifecycleStep]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/lifecycle_step.rs', lines 23:0-34:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/lifecycle_step.rs', lines 23:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.lifecycle_step.LifecycleStep where
@@ -168,7 +168,7 @@ inductive dispatch.lifecycle_step.LifecycleStep where
 | CreateExecutor : dispatch.lifecycle_step.LifecycleStep
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lookup_verdict::DispatcherLookupVerdict]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 39:0-44:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 39:0-44:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict where
@@ -178,7 +178,7 @@ inductive dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict where
 | NotConfigured : dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_ref::DispatcherRef]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_ref.rs', lines 24:0-37:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_ref.rs', lines 24:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.dispatcher_ref.DispatcherRef where
@@ -190,7 +190,7 @@ inductive dispatch.dispatcher_ref.DispatcherRef where
 | Custom : dispatch.dispatcher_ref.DispatcherRef
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_selection::DispatcherSelection]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_selection.rs', lines 27:0-36:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_selection.rs', lines 27:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.dispatcher_selection.DispatcherSelection where
@@ -200,7 +200,7 @@ inductive dispatch.dispatcher_selection.DispatcherSelection where
 | UseDefault : dispatch.dispatcher_selection.DispatcherSelection
 
 /-- [fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 21:0-26:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/fifo_policy.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.fifo_policy.FifoPolicy where
@@ -208,7 +208,7 @@ inductive dispatch.fifo_policy.FifoPolicy where
 | Bounded : dispatch.fifo_policy.FifoPolicy
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 26:0-47:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 26:0-47:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
@@ -229,7 +229,7 @@ inductive dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
   dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 35:0-49:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 35:0-49:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
@@ -246,7 +246,7 @@ inductive dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
   dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 25:0-36:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 25:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass where
@@ -258,13 +258,13 @@ inductive dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass where
 | Plain : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 28:0-28:34
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 28:0-28:34
     Visibility: public -/
 @[reducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord := Std.U32
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:0-45:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute where
@@ -279,7 +279,7 @@ inductive dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute where
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
 
 /-- [fraktor_actor_kernel_domain::dispatch::observer_lifecycle::ObserverLifecycle]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/observer_lifecycle.rs', lines 31:0-44:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/observer_lifecycle.rs', lines 31:0-44:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.observer_lifecycle.ObserverLifecycle where
@@ -291,7 +291,7 @@ inductive dispatch.observer_lifecycle.ObserverLifecycle where
 | Done : dispatch.observer_lifecycle.ObserverLifecycle
 
 /-- [fraktor_actor_kernel_domain::dispatch::push_timeout::PushTimeout]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs', lines 34:0-41:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/push_timeout.rs', lines 34:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.push_timeout.PushTimeout where
@@ -300,13 +300,13 @@ inductive dispatch.push_timeout.PushTimeout where
 | Infinite : dispatch.push_timeout.PushTimeout
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 26:0-26:31
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_decision.rs', lines 26:0-26:31
     Visibility: public -/
 @[reducible]
 def event.event_filter_decision.EventFilterDecision := Unit
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource]
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 26:0-31:1
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_source.rs', lines 26:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive event.event_filter_source.EventFilterSource where
@@ -314,7 +314,7 @@ inductive event.event_filter_source.EventFilterSource where
 | EventStream : Std.I64 → event.event_filter_source.EventFilterSource
 
 /-- [fraktor_actor_kernel_domain::event::logger_init_reply::LoggerInitReply]
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/logger_init_reply.rs', lines 26:0-35:1
+    Source: 'crates/actor/kernel-domain/src/event/logger_init_reply.rs', lines 26:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive event.logger_init_reply.LoggerInitReply where
@@ -324,7 +324,7 @@ inductive event.logger_init_reply.LoggerInitReply where
 | AskFailed : event.logger_init_reply.LoggerInitReply
 
 /-- [fraktor_actor_kernel_domain::event::logger_init_verdict::LoggerInitVerdict]
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/logger_init_verdict.rs', lines 28:0-37:1
+    Source: 'crates/actor/kernel-domain/src/event/logger_init_verdict.rs', lines 28:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive event.logger_init_verdict.LoggerInitVerdict where
@@ -334,7 +334,7 @@ inductive event.logger_init_verdict.LoggerInitVerdict where
 | FailAsk : event.logger_init_verdict.LoggerInitVerdict
 
 /-- [fraktor_actor_kernel_domain::event::notification_sequence::NotificationSequence]
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs', lines 28:0-33:1
+    Source: 'crates/actor/kernel-domain/src/event/notification_sequence.rs', lines 28:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive event.notification_sequence.NotificationSequence where
@@ -342,7 +342,7 @@ inductive event.notification_sequence.NotificationSequence where
 | Blocked : event.notification_sequence.NotificationSequence
 
 /-- [fraktor_actor_kernel_domain::event::utc_time_of_day::UtcTimeOfDay]
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/utc_time_of_day.rs', lines 34:0-39:1
+    Source: 'crates/actor/kernel-domain/src/event/utc_time_of_day.rs', lines 34:0-39:1
     Visibility: public -/
 structure event.utc_time_of_day.UtcTimeOfDay where
   hours : Std.I64
@@ -351,7 +351,7 @@ structure event.utc_time_of_day.UtcTimeOfDay where
   millis : Std.I64
 
 /-- [fraktor_actor_kernel_domain::executor::calling_thread_lock_decision::CallingThreadLockDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/calling_thread_lock_decision.rs', lines 26:0-37:1
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_lock_decision.rs', lines 26:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.calling_thread_lock_decision.CallingThreadLockDecision where
@@ -363,7 +363,7 @@ inductive executor.calling_thread_lock_decision.CallingThreadLockDecision where
 | Done : executor.calling_thread_lock_decision.CallingThreadLockDecision
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 26:0-35:1
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 26:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.fatal_delivery_state.FatalDeliveryState where
@@ -373,7 +373,7 @@ inductive executor.fatal_delivery_state.FatalDeliveryState where
 | ShutdownRequested : executor.fatal_delivery_state.FatalDeliveryState
 
 /-- [fraktor_actor_kernel_domain::executor::permit_acquire_decision::PermitAcquireDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/permit_acquire_decision.rs', lines 21:0-34:1
+    Source: 'crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs', lines 21:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.permit_acquire_decision.PermitAcquireDecision where
@@ -384,7 +384,7 @@ inductive executor.permit_acquire_decision.PermitAcquireDecision where
 | Refuse : executor.permit_acquire_decision.PermitAcquireDecision
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/pool_drain_decision.rs', lines 25:0-41:1
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 25:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.pool_drain_decision.PoolDrainDecision where
@@ -394,7 +394,7 @@ inductive executor.pool_drain_decision.PoolDrainDecision where
 | Idle : executor.pool_drain_decision.PoolDrainDecision
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1
+    Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.termination_settle_decision.TerminationSettleDecision where
@@ -405,7 +405,7 @@ inductive executor.termination_settle_decision.TerminationSettleDecision where
 | AdvanceEnd : executor.termination_settle_decision.TerminationSettleDecision
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_input::TerminationSettleInput]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/termination_settle_input.rs', lines 21:0-38:1
+    Source: 'crates/actor/kernel-domain/src/executor/termination_settle_input.rs', lines 21:0-38:1
     Visibility: public -/
 structure executor.termination_settle_input.TerminationSettleInput where
   active_runs : Std.Usize
@@ -418,7 +418,7 @@ structure executor.termination_settle_input.TerminationSettleInput where
   manual_empty : Bool
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller]
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 21:0-26:1
+    Source: 'crates/actor/kernel-domain/src/extension/extension_caller.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive extension.extension_caller.ExtensionCaller where
@@ -426,14 +426,14 @@ inductive extension.extension_caller.ExtensionCaller where
 | Weak : Option Std.Usize → extension.extension_caller.ExtensionCaller
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder]
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 25:0-27:1
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 25:0-27:1
     Visibility: public -/
 structure extension.preparation_order.PreparationOrder (K : Type _) (S :
   Type _) where
   steps : alloc.vec.Vec (K × S)
 
 /-- [fraktor_actor_kernel_domain::fsm::fsm_stop_kind::FsmStopKind]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_stop_kind.rs', lines 24:0-31:1
+    Source: 'crates/actor/kernel-domain/src/fsm/fsm_stop_kind.rs', lines 24:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive fsm.fsm_stop_kind.FsmStopKind where
@@ -442,7 +442,7 @@ inductive fsm.fsm_stop_kind.FsmStopKind where
 | Failure : fsm.fsm_stop_kind.FsmStopKind
 
 /-- [fraktor_actor_kernel_domain::fsm::fsm_machine_state::FsmMachineState]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_machine_state.rs', lines 36:0-75:1
+    Source: 'crates/actor/kernel-domain/src/fsm/fsm_machine_state.rs', lines 36:0-75:1
     Visibility: public -/
 structure fsm.fsm_machine_state.FsmMachineState where
   state : Std.U32
@@ -466,7 +466,7 @@ structure fsm.fsm_machine_state.FsmMachineState where
   stayed_on_last_step : Bool
 
 /-- [fraktor_actor_kernel_domain::fsm::fsm_termination_decision::FsmTerminationDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_termination_decision.rs', lines 27:0-36:1
+    Source: 'crates/actor/kernel-domain/src/fsm/fsm_termination_decision.rs', lines 27:0-36:1
     Visibility: public -/
 structure fsm.fsm_termination_decision.FsmTerminationDecision where
   proceed : Bool
@@ -475,7 +475,7 @@ structure fsm.fsm_termination_decision.FsmTerminationDecision where
   use_new_data : Bool
 
 /-- [fraktor_actor_kernel_domain::fsm::fsm_transition_decision::FsmTransitionDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/fsm/fsm_transition_decision.rs', lines 28:0-37:1
+    Source: 'crates/actor/kernel-domain/src/fsm/fsm_transition_decision.rs', lines 28:0-37:1
     Visibility: public -/
 structure fsm.fsm_transition_decision.FsmTransitionDecision where
   moved : Bool
@@ -484,7 +484,7 @@ structure fsm.fsm_transition_decision.FsmTransitionDecision where
   clears_next_state_data : Bool
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_awaiter::AskAwaiter]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_awaiter.rs', lines 33:0-41:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_awaiter.rs', lines 33:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.ask_awaiter.AskAwaiter (W : Type _) where
@@ -493,7 +493,7 @@ inductive pattern.ask_awaiter.AskAwaiter (W : Type _) where
 | Settled : pattern.ask_awaiter.AskAwaiter W
 
 /-- [fraktor_actor_kernel_domain::pattern::awaiter_poll::AwaiterPoll]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/awaiter_poll.rs', lines 24:0-31:1
+    Source: 'crates/actor/kernel-domain/src/pattern/awaiter_poll.rs', lines 24:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.awaiter_poll.AwaiterPoll (W : Type _) where
@@ -501,7 +501,7 @@ inductive pattern.awaiter_poll.AwaiterPoll (W : Type _) where
 | Pending : Option W → pattern.awaiter_poll.AwaiterPoll W
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_completion_action::AskCompletionAction]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_completion_action.rs', lines 22:0-31:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_completion_action.rs', lines 22:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.ask_completion_action.AskCompletionAction where
@@ -511,7 +511,7 @@ inductive pattern.ask_completion_action.AskCompletionAction where
 | FlushTimeout : pattern.ask_completion_action.AskCompletionAction
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_outcome_kind::AskOutcomeKind]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_outcome_kind.rs', lines 23:0-32:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_outcome_kind.rs', lines 23:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.ask_outcome_kind.AskOutcomeKind where
@@ -521,14 +521,14 @@ inductive pattern.ask_outcome_kind.AskOutcomeKind where
 | TimedOut : pattern.ask_outcome_kind.AskOutcomeKind
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 37:0-40:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 37:0-40:1
     Visibility: public -/
 structure pattern.ask_lifecycle.AskLifecycle where
   outcome : pattern.ask_outcome_kind.AskOutcomeKind
   system_terminated : Bool
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_pipe_delivery::AskPipeDelivery]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_pipe_delivery.rs', lines 22:0-31:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_pipe_delivery.rs', lines 22:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.ask_pipe_delivery.AskPipeDelivery where
@@ -538,7 +538,7 @@ inductive pattern.ask_pipe_delivery.AskPipeDelivery where
 | DeliverTimeout : pattern.ask_pipe_delivery.AskPipeDelivery
 
 /-- [fraktor_actor_kernel_domain::pattern::circuit_breaker_failure_class::CircuitBreakerFailureClass]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/circuit_breaker_failure_class.rs', lines 24:0-29:1
+    Source: 'crates/actor/kernel-domain/src/pattern/circuit_breaker_failure_class.rs', lines 24:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.circuit_breaker_failure_class.CircuitBreakerFailureClass
@@ -551,7 +551,7 @@ inductive pattern.circuit_breaker_failure_class.CircuitBreakerFailureClass
   pattern.circuit_breaker_failure_class.CircuitBreakerFailureClass
 
 /-- [fraktor_actor_kernel_domain::pattern::circuit_breaker_phase::CircuitBreakerPhase]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/circuit_breaker_phase.rs', lines 24:0-31:1
+    Source: 'crates/actor/kernel-domain/src/pattern/circuit_breaker_phase.rs', lines 24:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.circuit_breaker_phase.CircuitBreakerPhase where
@@ -560,7 +560,7 @@ inductive pattern.circuit_breaker_phase.CircuitBreakerPhase where
 | HalfOpen : pattern.circuit_breaker_phase.CircuitBreakerPhase
 
 /-- [fraktor_actor_kernel_domain::pattern::circuit_breaker_machine::CircuitBreakerMachine]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/circuit_breaker_machine.rs', lines 34:0-39:1
+    Source: 'crates/actor/kernel-domain/src/pattern/circuit_breaker_machine.rs', lines 34:0-39:1
     Visibility: public -/
 structure pattern.circuit_breaker_machine.CircuitBreakerMachine where
   max_failures : Std.U32
@@ -569,7 +569,7 @@ structure pattern.circuit_breaker_machine.CircuitBreakerMachine where
   probe_available : Bool
 
 /-- [fraktor_actor_kernel_domain::pattern::reset_timeout_backoff::ResetTimeoutBackoff]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/reset_timeout_backoff.rs', lines 31:0-35:1
+    Source: 'crates/actor/kernel-domain/src/pattern/reset_timeout_backoff.rs', lines 31:0-35:1
     Visibility: public -/
 structure pattern.reset_timeout_backoff.ResetTimeoutBackoff where
   reset_timeout : core.time.Duration
@@ -577,7 +577,7 @@ structure pattern.reset_timeout_backoff.ResetTimeoutBackoff where
   current : core.time.Duration
 
 /-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_setting::ReceiveTimeoutSetting]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_setting.rs', lines 31:0-38:1
+    Source: 'crates/actor/kernel-domain/src/receive_timeout/receive_timeout_setting.rs', lines 31:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting where
@@ -588,7 +588,7 @@ inductive receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting where
   receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
 
 /-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_task::ReceiveTimeoutTask]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_task.rs', lines 31:0-43:1
+    Source: 'crates/actor/kernel-domain/src/receive_timeout/receive_timeout_task.rs', lines 31:0-43:1
     Visibility: public -/
 @[discriminant isize]
 inductive receive_timeout.receive_timeout_task.ReceiveTimeoutTask where
@@ -600,7 +600,7 @@ inductive receive_timeout.receive_timeout_task.ReceiveTimeoutTask where
 | Fired : receive_timeout.receive_timeout_task.ReceiveTimeoutTask
 
 /-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_state::ReceiveTimeoutState]
-    Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs', lines 36:0-40:1
+    Source: 'crates/actor/kernel-domain/src/receive_timeout/receive_timeout_state.rs', lines 36:0-40:1
     Visibility: public -/
 structure receive_timeout.receive_timeout_state.ReceiveTimeoutState where
   timeout : receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
@@ -608,13 +608,13 @@ structure receive_timeout.receive_timeout_state.ReceiveTimeoutState where
   version : Std.U32
 
 /-- [fraktor_actor_kernel_domain::routing::consistent_hash_ring::ConsistentHashRing]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/consistent_hash_ring.rs', lines 34:0-36:1
+    Source: 'crates/actor/kernel-domain/src/routing/consistent_hash_ring.rs', lines 34:0-36:1
     Visibility: public -/
 structure routing.consistent_hash_ring.ConsistentHashRing where
   default_virtual_nodes_factor : Std.U32
 
 /-- [fraktor_actor_kernel_domain::routing::mailbox_depth::MailboxDepth]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/mailbox_depth.rs', lines 31:0-40:1
+    Source: 'crates/actor/kernel-domain/src/routing/mailbox_depth.rs', lines 31:0-40:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.mailbox_depth.MailboxDepth where
@@ -623,7 +623,7 @@ inductive routing.mailbox_depth.MailboxDepth where
 | Counted : Std.I64 → routing.mailbox_depth.MailboxDepth
 
 /-- [fraktor_actor_kernel_domain::routing::mailbox_reading::MailboxReading]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/mailbox_reading.rs', lines 28:0-33:1
+    Source: 'crates/actor/kernel-domain/src/routing/mailbox_reading.rs', lines 28:0-33:1
     Visibility: public -/
 structure routing.mailbox_reading.MailboxReading where
   closed : Bool
@@ -632,7 +632,7 @@ structure routing.mailbox_reading.MailboxReading where
   has_messages : Bool
 
 /-- [fraktor_actor_kernel_domain::routing::routee_mailbox_load::RouteeMailboxLoad]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/routee_mailbox_load.rs', lines 32:0-46:1
+    Source: 'crates/actor/kernel-domain/src/routing/routee_mailbox_load.rs', lines 32:0-46:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.routee_mailbox_load.RouteeMailboxLoad where
@@ -644,7 +644,7 @@ inductive routing.routee_mailbox_load.RouteeMailboxLoad where
   routing.routee_mailbox_load.RouteeMailboxLoad
 
 /-- [fraktor_actor_kernel_domain::routing::optimal_resizer_action::OptimalResizerAction]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/optimal_resizer_action.rs', lines 24:0-33:1
+    Source: 'crates/actor/kernel-domain/src/routing/optimal_resizer_action.rs', lines 24:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.optimal_resizer_action.OptimalResizerAction where
@@ -654,7 +654,7 @@ inductive routing.optimal_resizer_action.OptimalResizerAction where
 | Optimize : routing.optimal_resizer_action.OptimalResizerAction
 
 /-- [fraktor_actor_kernel_domain::routing::optimal_resizer_policy::OptimalResizerPolicy]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/optimal_resizer_policy.rs', lines 28:0-33:1
+    Source: 'crates/actor/kernel-domain/src/routing/optimal_resizer_policy.rs', lines 28:0-33:1
     Visibility: public -/
 structure routing.optimal_resizer_policy.OptimalResizerPolicy where
   lower_bound : Std.U32
@@ -663,14 +663,14 @@ structure routing.optimal_resizer_policy.OptimalResizerPolicy where
   downsize_after_nanos : Std.U64
 
 /-- [fraktor_actor_kernel_domain::routing::underutilization_snapshot::UnderutilizationSnapshot]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/underutilization_snapshot.rs', lines 25:0-28:1
+    Source: 'crates/actor/kernel-domain/src/routing/underutilization_snapshot.rs', lines 25:0-28:1
     Visibility: public -/
 structure routing.underutilization_snapshot.UnderutilizationSnapshot where
   start_nanos : Std.U64
   highest_utilization : Std.U32
 
 /-- [fraktor_actor_kernel_domain::routing::resizer_bounds::ResizerBounds]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/resizer_bounds.rs', lines 29:0-33:1
+    Source: 'crates/actor/kernel-domain/src/routing/resizer_bounds.rs', lines 29:0-33:1
     Visibility: public -/
 structure routing.resizer_bounds.ResizerBounds where
   lower_bound : Std.U32
@@ -678,7 +678,7 @@ structure routing.resizer_bounds.ResizerBounds where
   messages_per_resize : Std.U32
 
 /-- [fraktor_actor_kernel_domain::routing::router_fallback::RouterFallback]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/router_fallback.rs', lines 34:0-54:1
+    Source: 'crates/actor/kernel-domain/src/routing/router_fallback.rs', lines 34:0-54:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.router_fallback.RouterFallback where
@@ -689,7 +689,7 @@ inductive routing.router_fallback.RouterFallback where
 | Refuse : routing.router_fallback.RouterFallback
 
 /-- [fraktor_actor_kernel_domain::routing::router_family::RouterFamily]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/router_family.rs', lines 27:0-47:1
+    Source: 'crates/actor/kernel-domain/src/routing/router_family.rs', lines 27:0-47:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.router_family.RouterFamily where
@@ -703,7 +703,7 @@ inductive routing.router_family.RouterFamily where
 | Custom : routing.router_family.RouterFamily
 
 /-- [fraktor_actor_kernel_domain::routing::smallest_mailbox_choice::SmallestMailboxChoice]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/smallest_mailbox_choice.rs', lines 22:0-29:1
+    Source: 'crates/actor/kernel-domain/src/routing/smallest_mailbox_choice.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.smallest_mailbox_choice.SmallestMailboxChoice where
@@ -712,14 +712,14 @@ inductive routing.smallest_mailbox_choice.SmallestMailboxChoice where
 | NoRoutee : routing.smallest_mailbox_choice.SmallestMailboxChoice
 
 /-- [fraktor_actor_kernel_domain::routing::smallest_mailbox_scan::SmallestMailboxScan]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/smallest_mailbox_scan.rs', lines 32:0-35:1
+    Source: 'crates/actor/kernel-domain/src/routing/smallest_mailbox_scan.rs', lines 32:0-35:1
     Visibility: public -/
 structure routing.smallest_mailbox_scan.SmallestMailboxScan where
   proposal : Option Std.Usize
   score : Std.I64
 
 /-- [fraktor_actor_kernel_domain::routing::tail_chopping_schedule::TailChoppingSchedule]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/tail_chopping_schedule.rs', lines 28:0-32:1
+    Source: 'crates/actor/kernel-domain/src/routing/tail_chopping_schedule.rs', lines 28:0-32:1
     Visibility: public -/
 structure routing.tail_chopping_schedule.TailChoppingSchedule where
   routee_count : Std.Usize
@@ -727,7 +727,7 @@ structure routing.tail_chopping_schedule.TailChoppingSchedule where
   completed : Bool
 
 /-- [fraktor_actor_kernel_domain::routing::tail_chopping_step::TailChoppingStep]
-    Source: 'crates/fraktor-actor-kernel-domain/src/routing/tail_chopping_step.rs', lines 26:0-34:1
+    Source: 'crates/actor/kernel-domain/src/routing/tail_chopping_step.rs', lines 26:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.tail_chopping_step.TailChoppingStep where
@@ -736,7 +736,7 @@ inductive routing.tail_chopping_step.TailChoppingStep where
 | AlreadyCompleted : routing.tail_chopping_step.TailChoppingStep
 
 /-- [fraktor_actor_kernel_domain::serialization::serializer_id_verdict::SerializerIdVerdict]
-    Source: 'crates/fraktor-actor-kernel-domain/src/serialization/serializer_id_verdict.rs', lines 21:0-28:1
+    Source: 'crates/actor/kernel-domain/src/serialization/serializer_id_verdict.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive serialization.serializer_id_verdict.SerializerIdVerdict where
@@ -745,7 +745,7 @@ inductive serialization.serializer_id_verdict.SerializerIdVerdict where
 | Conflict : serialization.serializer_id_verdict.SerializerIdVerdict
 
 /-- [fraktor_actor_kernel_domain::supervision::hook_outcome_resolution::HookOutcomeResolution]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 33:0-42:1
+    Source: 'crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 33:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.hook_outcome_resolution.HookOutcomeResolution where
@@ -755,20 +755,20 @@ inductive supervision.hook_outcome_resolution.HookOutcomeResolution where
 | DeathPact : supervision.hook_outcome_resolution.HookOutcomeResolution
 
 /-- [fraktor_actor_kernel_domain::supervision::restart_history::RestartHistory]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/restart_history.rs', lines 37:0-40:1
+    Source: 'crates/actor/kernel-domain/src/supervision/restart_history.rs', lines 37:0-40:1
     Visibility: public -/
 structure supervision.restart_history.RestartHistory where
   count : Std.U32
   window_start : Option core.time.Duration
 
 /-- [fraktor_actor_kernel_domain::supervision::retry_limit::RetryLimit]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/retry_limit.rs', lines 29:0-29:35
+    Source: 'crates/actor/kernel-domain/src/supervision/retry_limit.rs', lines 29:0-29:35
     Visibility: public -/
 @[reducible]
 def supervision.retry_limit.RetryLimit := Option Std.U32
 
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 30:0-45:1
+    Source: 'crates/actor/kernel-domain/src/supervision/strategy_selection.rs', lines 30:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.strategy_selection.StrategySelection where
@@ -781,7 +781,7 @@ inductive supervision.strategy_selection.StrategySelection where
 | DefaultPolicy : supervision.strategy_selection.StrategySelection
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 29:0-42:1
+    Source: 'crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs', lines 29:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervision_failure_kind.SupervisionFailureKind where
@@ -793,7 +793,7 @@ inductive supervision.supervision_failure_kind.SupervisionFailureKind where
 | NonException : supervision.supervision_failure_kind.SupervisionFailureKind
 
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 24:0-43:1
+    Source: 'crates/actor/kernel-domain/src/supervision/strategy_selection_input.rs', lines 24:0-43:1
     Visibility: public -/
 structure supervision.strategy_selection_input.StrategySelectionInput where
   failure_kind : supervision.supervision_failure_kind.SupervisionFailureKind
@@ -807,7 +807,7 @@ structure supervision.strategy_selection_input.StrategySelectionInput where
   spawn_has_custom_decider : Bool
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 28:0-38:1
+    Source: 'crates/actor/kernel-domain/src/supervision/supervision_directive.rs', lines 28:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervision_directive.SupervisionDirective where
@@ -817,7 +817,7 @@ inductive supervision.supervision_directive.SupervisionDirective where
 | Escalate : supervision.supervision_directive.SupervisionDirective
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 30:0-43:1
+    Source: 'crates/actor/kernel-domain/src/supervision/supervision_policy.rs', lines 30:0-43:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervision_policy.SupervisionPolicy where

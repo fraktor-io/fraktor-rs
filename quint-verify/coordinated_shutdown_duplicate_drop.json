@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt",
+  "spec": "crates/actor/bundle/specs/coordinated_shutdown_duplicate_drop.qnt",
   "main": "coordinated_shutdown_duplicate_drop",
   "invariant": "invariant",
   "max_steps": 5,

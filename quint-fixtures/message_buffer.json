@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/message_buffer.qnt",
-  "out": "crates/fraktor-actor-kernel/tests/message_buffer_traces.json",
+  "spec": "crates/actor/bundle/specs/message_buffer.qnt",
+  "out": "crates/actor/kernel/tests/message_buffer_traces.json",
   "fields": ["buffer", "buffers"],
   "projection": {"bigint": "integer"},
   "runs": [

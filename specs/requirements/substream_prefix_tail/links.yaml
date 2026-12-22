@@ -2,7 +2,7 @@
 domain: substream_prefix_tail
 domain_code: SPT
 quint:
-  spec: crates/fraktor-stream-kernel/specs/substream_prefix_tail.qnt
+  spec: crates/stream/kernel/specs/substream_prefix_tail.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -31,7 +31,7 @@ scenarios:
     - onUpstreamFinish
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:311-359
   SCN-SPT-002:
@@ -44,7 +44,7 @@ scenarios:
     - tailSubscriptionTimeoutCancel
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:290-307
   SCN-SPT-003:
@@ -61,7 +61,7 @@ scenarios:
     - nestedFlowFinishPort
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:65-185
   SCN-SPT-004:
@@ -74,7 +74,7 @@ scenarios:
     - earlyDownstreamCancel
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:113-129
   SCN-SPT-005:
@@ -87,7 +87,7 @@ scenarios:
     - abruptTerminatePostStop
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:57-63
   SCN-SPT-006:
@@ -100,7 +100,7 @@ scenarios:
     - onUpstreamFailure
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:87-95
   SCN-SPT-007:
@@ -115,7 +115,7 @@ scenarios:
     - nestedFlowFinishPort
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:80-85
 negative_control_runs:

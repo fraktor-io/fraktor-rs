@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/with_context_propagation.qnt",
+  "spec": "crates/stream/kernel/specs/with_context_propagation.qnt",
   "main": "with_context_propagation",
   "invariant": "invariant",
   "max_steps": 6,

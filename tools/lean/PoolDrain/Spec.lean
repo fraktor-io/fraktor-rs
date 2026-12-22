@@ -1,6 +1,6 @@
 /-
 The pool drain idle decision translated from the Quint model
-`crates/fraktor-actor/specs/pool_drain_idle.qnt` (#2242, #2486).
+`crates/actor/bundle/specs/pool_drain_idle.qnt` (#2242, #2486).
 
 What is translated:
 
@@ -26,7 +26,7 @@ inductive Action where
   | idle
   deriving DecidableEq, Repr
 
-/-- `decidePoolDrain("fixed", ...)` from `crates/fraktor-actor/specs/pool_drain_idle.qnt`. -/
+/-- `decidePoolDrain("fixed", ...)` from `crates/actor/bundle/specs/pool_drain_idle.qnt`. -/
 def decidePoolDrain
     (queueEmpty : Bool) (inFlightWorkers deferredCompletions : Nat)
     (workerCompletedSinceDrive endMovesElsewhere : Bool) : Action :=

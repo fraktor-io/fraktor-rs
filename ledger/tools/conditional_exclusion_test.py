@@ -43,7 +43,7 @@ TLS_REMAINING_IDS = (
 def _sample_node(*, status: str = "unported", fulfilled: bool = False, evidence: str | None = None) -> dict:
     alt: dict = {
         "kind": "rust_test",
-        "target": "crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs",
+        "target": "crates/stream/testkit/tests/rs_publisher_rules_test.rs",
         "description": "Reactive Streams Rule 1.x Publisher rules test",
         "fulfilled": fulfilled,
     }

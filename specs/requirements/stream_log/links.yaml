@@ -2,7 +2,7 @@
 domain: stream_log
 domain_code: SLG
 quint:
-  spec: crates/fraktor-stream-kernel/specs/stream_log.qnt
+  spec: crates/stream/kernel/specs/stream_log.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -32,8 +32,8 @@ scenarios:
     - mbt-replays/stream-log.json
     - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1704
   SCN-SLG-002:
@@ -51,8 +51,8 @@ scenarios:
     - mbt-replays/stream-log.json
     - mbt-replays/stream-log-extract-when-off.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_extract_when_off
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_extract_when_off
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1671
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1718
@@ -71,8 +71,8 @@ scenarios:
     - mbt-replays/stream-log.json
     - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1791
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1820-1825
@@ -87,8 +87,8 @@ scenarios:
     - mbt-replays/stream-log.json
     - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1683-1697
   SCN-SLG-005:
@@ -104,8 +104,8 @@ scenarios:
     - mbt-replays/stream-log.json
     - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1655-1662
   SCN-SLG-006:
@@ -122,8 +122,8 @@ scenarios:
     - mbt-replays/stream-log.json
     - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1672-1678
   SCN-SLG-007:
@@ -139,8 +139,8 @@ scenarios:
     - mbt-replays/stream-log.json
     - mbt-replays/stream-log-marker-on-finish.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
-    - crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_rejects_marker_on_finish
+    - crates/stream/kernel/tests/stream_log_mbt_test.rs::stream_log_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1706-1716
 negative_control_runs:

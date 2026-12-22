@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-typed-domain/src/routing.rs",
-    "crates/fraktor-actor-typed-domain/src/routing/group_routee_source.rs"
+    "crates/actor/typed-domain/src/routing.rs",
+    "crates/actor/typed-domain/src/routing/group_routee_source.rs"
   ],
   "lean_paths": [
     "tools/lean/GroupRouteeSource.lean",
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "GroupRouteeSource/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-typed-domain",
+    "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::routing::group_routee_source::GroupRouteeSource::select",
     "rustc_cap_lints": true,
     "cargo_args": [

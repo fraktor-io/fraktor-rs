@@ -1,7 +1,7 @@
 {
   "issue": 1887,
   "behavior": "If a post arrives after the first empty read and before the waiter parks, TokioChannel::poll_within must return the item before the deadline.",
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel_wait.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_channel_wait.qnt",
   "module": "tokio_channel_wait",
   "run": "pollWithinReceivesPostBetweenArmAndParkTest",
   "replay": "tokio-channel-wait",

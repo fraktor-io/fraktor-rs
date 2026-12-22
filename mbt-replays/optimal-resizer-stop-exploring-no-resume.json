@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/optimal_resizer_stop_exploring.qnt",
-  "source": "crates/fraktor-actor/tests/optimal_resizer_stop_exploring_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/optimal_resizer_stop_exploring.qnt",
+  "source": "crates/actor/bundle/tests/optimal_resizer_stop_exploring_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
@@ -11,5 +11,5 @@
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "role": "negative",
   "test": "optimal_resizer_stop_exploring_mbt_test::rejects_no_resume",
-  "fixture": "crates/fraktor-actor/tests/optimal_resizer_stop_exploring_no_resume_traces.json"
+  "fixture": "crates/actor/bundle/tests/optimal_resizer_stop_exploring_no_resume_traces.json"
 }

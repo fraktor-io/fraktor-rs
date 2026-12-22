@@ -1,7 +1,7 @@
 {
   "issue": 938,
   "behavior": "ActorSystem と WeakActorSystem の run_one・run_until_idle は、はじめに系の scheduler の車輪にある仕事のうち期限の来たものを撃ち、そのメッセージを宛先の mailbox の後ろに積む。run_until_idle は同じ呼び出しで配り終える。run_one は1回に1件だけを配るので、撃った仕事のメッセージは、同じ mailbox で先に待つメッセージが配られたあとの呼び出しで届く（別のアクターの mailbox との順は決めない）。まだ車輪に取り込まれていない仕事は、取り込んだ駆動から遅延を数えるので、取り込みの前に時計が期限を過ぎてもその呼び出しでは撃たれない（#1488、仕様の elapse はこの場合を外す）",
-  "spec": "crates/fraktor-actor/specs/system_scheduler_drive.qnt",
+  "spec": "crates/actor/bundle/specs/system_scheduler_drive.qnt",
   "module": "system_scheduler_drive",
   "run": "scheduledWorkFiresOnRunUntilIdleTest",
   "replay": "system-scheduler-drive",

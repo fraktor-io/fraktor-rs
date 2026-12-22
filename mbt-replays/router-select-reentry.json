@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint_mbt_test.rs",
+  "source": "crates/actor/kernel/src/kernel/routing/routed_endpoint_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "quint-connect",
@@ -10,5 +10,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "test": "kernel_crate::kernel::routing::routed_endpoint::tests::routed_endpoint_mbt_test::router_select_reentry_mbt",
-  "spec": "crates/fraktor-actor/specs/router_select_reentry.qnt"
+  "spec": "crates/actor/bundle/specs/router_select_reentry.qnt"
 }

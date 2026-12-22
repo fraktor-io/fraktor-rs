@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt (#431)."""
+"""The fixture of crates/actor/typed/specs/typed_event_stream_forwarder.qnt (#431)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_event_stream_forwarder_traces.json",
+    spec="crates/actor/typed/specs/typed_event_stream_forwarder.qnt",
+    out="crates/actor/testkit-typed/tests/typed_event_stream_forwarder_traces.json",
     runs=(
         "subscribeAndPublishTest",
         "overlappingTopicsTest",

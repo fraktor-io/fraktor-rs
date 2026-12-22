@@ -73,9 +73,9 @@ fn global_scope_trigger_rejects_root_workflow_script_tool_empty_and_outside_crat
     assert!(is_global_scope_trigger(path), "{path:?} must trigger full workspace");
   }
   let crate_paths = [
-    "crates/fraktor-actor/src/lib.rs",
-    "crates/fraktor-actor-kernel/src/kernel/executor/actor_cell.rs",
-    "crates/fraktor-config-domain/Cargo.toml",
+    "crates/actor/bundle/src/lib.rs",
+    "crates/actor/kernel/src/kernel/executor/actor_cell.rs",
+    "crates/config/domain/Cargo.toml",
   ];
   for path in crate_paths {
     assert!(!is_global_scope_trigger(path), "{path:?} should stay crate-scoped");

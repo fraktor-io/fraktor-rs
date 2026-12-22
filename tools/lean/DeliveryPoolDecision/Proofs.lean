@@ -2,10 +2,10 @@ import DeliveryPoolDecision.Generated
 import DeliveryPoolDecision.Spec
 
 /-! Refinement and liveness proofs for
-`crates/fraktor-actor-adaptor-std/src/delivery_pool_decision.rs` (#163).
+`crates/actor/adaptor-std/src/delivery_pool_decision.rs` (#163).
 
 Source of specification (Quint):
-`crates/fraktor-actor-adaptor-std/specs/std_deadline_timer.qnt`
+`crates/actor/adaptor-std/specs/std_deadline_timer.qnt`
 (`decidePoolSubmit`, `decidePoolSpawnFailure`, `shouldRetirePoolWorker`,
 `deliveryNeverWaits`, `SpawnFailStalls`). -/
 

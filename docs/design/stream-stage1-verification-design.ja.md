@@ -17,7 +17,7 @@
 
 `tools/requirements-trace/requirements_trace.py` の 1 領域 = 1 `.qnt` 規則（`docs/design/stream-port-plan.md` §4.1）に従い、段 1 の 4 領域を以下に配置する。
 
-| 領域（`specs/requirements/<domain>/`） | コード | クリーンルーム `.qnt`（段 1A 配置：`crates/fraktor-actor/specs/`、段 1B で `crates/fraktor-stream-kernel/specs/` へ移設） | `quint-verify/*.json` | 主な原典 `file:line` |
+| 領域（`specs/requirements/<domain>/`） | コード | クリーンルーム `.qnt`（段 1A 配置：`crates/actor/bundle/specs/`、段 1B で `crates/stream/kernel/specs/` へ移設） | `quint-verify/*.json` | 主な原典 `file:line` |
 |---|---|---|---|---|
 | `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`、`GraphStage.scala:735-752,872-893`、`SourceSpec.scala:56-64` |
 | `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt`（保留 `Emitting` なし前提、`GraphStage.scala:971-974,1241-1246` の延期は段 2 legacy-1886） | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`、`GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
@@ -28,9 +28,9 @@
 
 ## 2. Stage 1B 向け 1:1 Rust MBT 再生設計
 
-Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 1:1 で Rust MBT 再生テストと `mbt-replays/<id>.json`・`scripts/quint_fixtures/<name>.py` を接続する。再生は `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs` に置き、島内部の再生は actor 系を使わず `GraphInterpreter` の `execute(event_limit)` を 1 歩ずつ駆動する（`stream-port-plan.md` §4.3）。
+Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 1:1 で Rust MBT 再生テストと `mbt-replays/<id>.json`・`scripts/quint_fixtures/<name>.py` を接続する。再生は `crates/stream/kernel/tests/<qnt>_mbt_test.rs` に置き、島内部の再生は actor 系を使わず `GraphInterpreter` の `execute(event_limit)` を 1 歩ずつ駆動する（`stream-port-plan.md` §4.3）。
 
-### 2.1 `port_protocol.qnt` → `crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs`
+### 2.1 `port_protocol.qnt` → `crates/stream/kernel/tests/port_protocol_mbt_test.rs`
 
 - 再生登録予定：`mbt-replays/stream-port-protocol.json`（および負の対照ごと）
 - 対象 Rust 実装：`fraktor-stream-kernel-domain::port_state`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
@@ -47,7 +47,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 | `bugDoubleCompleteTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`double_complete`） | 終端閉鎖後の再通知を許す壊した配送を再生が退ける |
 | `bugFailWithoutOutClosedTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`fail_without_out_closed`） | `OutClosed` を立てずに `InFailed` のみ立てる壊した遷移を再生が退ける |
 
-### 2.2 `stage_lifecycle.qnt` → `crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs`
+### 2.2 `stage_lifecycle.qnt` → `crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs`
 
 - 再生登録予定：`mbt-replays/stream-stage-lifecycle.json`
 - 対象 Rust 実装：`fraktor-stream-kernel-domain::stage_shutdown`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
@@ -65,7 +65,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 | `bugHandlerAfterStopTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`handler_after_stop`） | 終了後ハンドラ呼び出しを再生が退ける |
 | `bugFailWithoutClosingOutTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`fail_without_close_out`） | 出力未閉鎖のまま失敗化する壊した遷移を再生が退ける |
 
-### 2.3 `virtual_publisher.qnt` → `crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs`
+### 2.3 `virtual_publisher.qnt` → `crates/stream/kernel/tests/virtual_publisher_mbt_test.rs`
 
 - 再生登録予定：`mbt-replays/stream-virtual-publisher.json`
 - 対象 Rust 実装：`fraktor-stream-kernel::kernel::boundary::VirtualPublisher`
@@ -82,7 +82,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 | `bugDeliverOnSubscribeWithoutPublisherTest` | 負の対照 | `virtual_publisher_rejects_broken_modes`（`subscribe_without_pub`） | 実 Publisher 未登録で接続成立とする壊した版を退ける |
 | `bugKeepPublisherStateAfterSubscribeTest` | 負の対照 | `virtual_publisher_rejects_broken_modes`（`keep_publisher_ref`） | 接続後に `Inert` へ遷移しない壊した版を退ける |
 
-### 2.4 `boundary_demand.qnt` → `crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs`
+### 2.4 `boundary_demand.qnt` → `crates/stream/kernel/tests/boundary_demand_mbt_test.rs`
 
 - 再生登録予定：`mbt-replays/stream-boundary-demand.json`
 - 対象 Rust 実装：`fraktor-stream-kernel-domain::boundary_demand`＋`fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
@@ -108,7 +108,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 
 ### 3.1 証明対象一覧と定理文
 
-| モジュール（`crates/fraktor-stream-kernel-domain/src/`） | 純粋関数・値型 | 原典 `file:line` | Lean 4 定理文（概要） |
+| モジュール（`crates/stream/kernel-domain/src/`） | 純粋関数・値型 | 原典 `file:line` | Lean 4 定理文（概要） |
 |---|---|---|---|
 | `port_state.rs` | `PortState`、`pull_in`、`deliver_pull`、`push_out`、`deliver_push`、`complete_out`、`fail_out`、`cancel_in`、`decode_event` | `GraphInterpreter.scala:46-58,646-700,884-935`、`GraphStage.scala:735-752,872-893` | 1. `theorem pull_preserves_phase_exclusivity`: 活性相が高々 1 つの状態から `pull_in` が成功した後の状態も活性相が高々 1 つ。<br>2. `theorem push_requires_out_ready`: `push_out` が `Ok` を返すならば入力状態は `OutReady` かつ未閉鎖。<br>3. `theorem decode_never_push_after_cancel`: `InClosed` が立った状態に対して `decode_event` は `PortEvent.Push` を返さない。<br>4. `theorem decode_push_before_close`: `OutClosed ∧ Pushing ∧ ¬InClosed` が同時に立つとき `decode_event` は `PortEvent.PushAndReenqueueClose` を返す。<br>5. `theorem fail_sets_out_closed`: `fail_out` 後の状態で `InFailed` が立つならば必ず `OutClosed` が立つ。 |
 | `boundary_demand.rs` | `request_batch_size(buf_size)`、`dequeue_replenish(batch_rem, batch_size, upstream_completed)`、`add_demand_saturating(current, n)`、`consume_demand(current)` | `ActorGraphInterpreter.scala:174,209-223,295-299,457-461,584-594` | 1. `theorem batch_size_bounds`: `size > 0` に対して `1 ≤ request_batch_size size ∧ request_batch_size size ≤ size`。<br>2. `theorem replenish_preserves_budget`: `batch_rem ≤ batch_size` かつ予算不変条件を満たすとき、`dequeue_replenish` 後も `in_flight + buf_count ≤ buf_size`。<br>3. `theorem saturating_demand_never_negative`: `n ≥ 1` かつ `d ≥ 0` のとき `d ≤ add_demand_saturating d n ≤ i64::MAX`。<br>4. `theorem consume_demand_decrements_positive`: `d > 0` に対して `consume_demand d = d - 1`（原典 `ActorGraphInterpreter.scala:458` の減算契約）。<br>5. `theorem non_positive_request_rejected`: `n < 1` に対して `validate_request n = Err(NonPositiveRequest)`。 |

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_zstd_decompression.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/io_zstd_decompression.qnt",
+  "source": "crates/stream/kernel/tests/io_compression_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
@@ -12,9 +12,9 @@
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
   "fixtures": [
-    "crates/fraktor-stream-kernel/tests/io_zstd_decompression_drained_output_is_empty_traces.json",
-    "crates/fraktor-stream-kernel/tests/io_zstd_decompression_stop_leaves_context_open_traces.json",
-    "crates/fraktor-stream-kernel/tests/io_zstd_decompression_waits_despite_demand_traces.json",
-    "crates/fraktor-stream-kernel/tests/io_zstd_decompression_zstd_truncation_completes_traces.json"
+    "crates/stream/kernel/tests/io_zstd_decompression_drained_output_is_empty_traces.json",
+    "crates/stream/kernel/tests/io_zstd_decompression_stop_leaves_context_open_traces.json",
+    "crates/stream/kernel/tests/io_zstd_decompression_waits_despite_demand_traces.json",
+    "crates/stream/kernel/tests/io_zstd_decompression_zstd_truncation_completes_traces.json"
   ]
 }

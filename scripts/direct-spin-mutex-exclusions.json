@@ -8,7 +8,7 @@
       "issue": null,
       "locations": [
         {
-          "path": "crates/fraktor-actor-kernel/src/kernel/sync/spin_lock_factory.rs",
+          "path": "crates/actor/kernel/src/kernel/sync/spin_lock_factory.rs",
           "lines": [
             "pub(crate) struct SpinRawLock(spin::Mutex<()>);",
             "Self(spin::Mutex::new(()))"

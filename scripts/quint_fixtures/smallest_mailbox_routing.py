@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/smallest_mailbox_routing.qnt (#2671)."""
+"""The fixture of crates/actor/bundle/specs/smallest_mailbox_routing.qnt (#2671)."""
 
 from __future__ import annotations
 

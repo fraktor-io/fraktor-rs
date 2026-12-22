@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ack_gate::AckGate]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ack_gate.rs', lines 23:0-28:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ack_gate.rs', lines 23:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.ack_gate.AckGate where
@@ -29,7 +29,7 @@ inductive actor_interop.ack_gate.AckGate where
 | Pending : actor_interop.ack_gate.AckGate
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ack_gate_admission::AckGateAdmission]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ack_gate_admission.rs', lines 21:0-27:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ack_gate_admission.rs', lines 21:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.ack_gate_admission.AckGateAdmission where
@@ -37,7 +37,7 @@ inductive actor_interop.ack_gate_admission.AckGateAdmission where
 | Overrun : actor_interop.ack_gate_admission.AckGateAdmission
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ack_push::AckPush]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ack_push.rs', lines 23:0-30:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ack_push.rs', lines 23:0-30:1
     Visibility: public -/
 structure actor_interop.ack_push.AckPush where
   gate : actor_interop.ack_gate.AckGate
@@ -45,7 +45,7 @@ structure actor_interop.ack_push.AckPush where
   complete : Bool
 
 /-- [fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::ActorRefElementDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 23:0-42:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 23:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.actor_ref_element_decision.ActorRefElementDecision
@@ -68,7 +68,7 @@ inductive actor_interop.actor_ref_element_decision.ActorRefElementDecision
   actor_interop.actor_ref_element_decision.ActorRefElementDecision
 
 /-- [fraktor_stream_kernel_domain::buffering::overflow_strategy_kind::OverflowStrategyKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffering/overflow_strategy_kind.rs', lines 21:0-32:1
+    Source: 'crates/stream/kernel-domain/src/buffering/overflow_strategy_kind.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive buffering.overflow_strategy_kind.OverflowStrategyKind where
@@ -79,7 +79,7 @@ inductive buffering.overflow_strategy_kind.OverflowStrategyKind where
 | Fail : buffering.overflow_strategy_kind.OverflowStrategyKind
 
 /-- [fraktor_stream_kernel_domain::actor_interop::actor_ref_message_class::ActorRefMessageClass]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_message_class.rs', lines 24:0-33:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/actor_ref_message_class.rs', lines 24:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.actor_ref_message_class.ActorRefMessageClass where
@@ -90,7 +90,7 @@ inductive actor_interop.actor_ref_message_class.ActorRefMessageClass where
 | Element : actor_interop.actor_ref_message_class.ActorRefMessageClass
 
 /-- [fraktor_stream_kernel_domain::actor_interop::completion_strategy_kind::CompletionStrategyKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/completion_strategy_kind.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/completion_strategy_kind.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.completion_strategy_kind.CompletionStrategyKind where
@@ -98,7 +98,7 @@ inductive actor_interop.completion_strategy_kind.CompletionStrategyKind where
 | Immediately : actor_interop.completion_strategy_kind.CompletionStrategyKind
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 22:0-31:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 22:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.ask_reply_outcome.AskReplyOutcome where
@@ -108,20 +108,20 @@ inductive actor_interop.ask_reply_outcome.AskReplyOutcome where
 | WrongType : actor_interop.ask_reply_outcome.AskReplyOutcome
 
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 23:0-25:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 23:0-25:1
     Visibility: public -/
 structure actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer where
   max : Std.U32
 
 /-- [fraktor_stream_kernel_domain::actor_interop::sink_push_step::SinkPushStep]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/sink_push_step.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/sink_push_step.rs', lines 21:0-26:1
     Visibility: public -/
 structure actor_interop.sink_push_step.SinkPushStep where
   send_head : Bool
   pull : Bool
 
 /-- [fraktor_stream_kernel_domain::actor_interop::sink_ack_step::SinkAckStep]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/sink_ack_step.rs', lines 21:0-31:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/sink_ack_step.rs', lines 21:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.sink_ack_step.SinkAckStep where
@@ -130,7 +130,7 @@ inductive actor_interop.sink_ack_step.SinkAckStep where
 | SendHead : Bool → actor_interop.sink_ack_step.SinkAckStep
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_event_kind::LogEventKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_event_kind.rs', lines 21:0-30:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_event_kind.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.log_event_kind.LogEventKind where
@@ -140,7 +140,7 @@ inductive actor_interop.log_event_kind.LogEventKind where
 | DownstreamFinished : actor_interop.log_event_kind.LogEventKind
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_level_kind::LogLevelKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_level_kind.rs', lines 21:0-32:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_level_kind.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.log_level_kind.LogLevelKind where
@@ -151,7 +151,7 @@ inductive actor_interop.log_level_kind.LogLevelKind where
 | Debug : actor_interop.log_level_kind.LogLevelKind
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 23:0-30:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_levels_policy.rs', lines 23:0-30:1
     Visibility: public -/
 structure actor_interop.log_levels_policy.LogLevelsPolicy where
   on_element : actor_interop.log_level_kind.LogLevelKind
@@ -159,7 +159,7 @@ structure actor_interop.log_levels_policy.LogLevelsPolicy where
   on_failure : actor_interop.log_level_kind.LogLevelKind
 
 /-- [fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::StageActorDispatch]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 24:0-31:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 24:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.stage_actor_dispatch.StageActorDispatch where
@@ -168,7 +168,7 @@ inductive actor_interop.stage_actor_dispatch.StageActorDispatch where
 | Stopped : actor_interop.stage_actor_dispatch.StageActorDispatch
 
 /-- [fraktor_stream_kernel_domain::actor_interop::tell_outcome::TellOutcome]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/tell_outcome.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/tell_outcome.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.tell_outcome.TellOutcome where
@@ -177,13 +177,13 @@ inductive actor_interop.tell_outcome.TellOutcome where
 | QueuedAndScheduleDrain : actor_interop.tell_outcome.TellOutcome
 
 /-- [fraktor_stream_kernel_domain::actor_interop::terminal_signal::TerminalSignal]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/terminal_signal.rs', lines 22:0-24:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/terminal_signal.rs', lines 22:0-24:1
     Visibility: public -/
 structure actor_interop.terminal_signal.TerminalSignal where
   signalled : Bool
 
 /-- [fraktor_stream_kernel_domain::actor_interop::terminated_routing::TerminatedRouting]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/terminated_routing.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/terminated_routing.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.terminated_routing.TerminatedRouting where
@@ -191,7 +191,7 @@ inductive actor_interop.terminated_routing.TerminatedRouting where
 | Drop : actor_interop.terminated_routing.TerminatedRouting
 
 /-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 22:0-27:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 22:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.watched_stage_kind.WatchedStageKind where

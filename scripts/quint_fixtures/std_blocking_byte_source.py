@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_source.qnt",
-    out="crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_source_traces.json",
+    spec="crates/stream/adaptor-std/specs/std_blocking_byte_source.qnt",
+    out="crates/stream/adaptor-std/tests/std_blocking_byte_source_traces.json",
     runs=("readTest", "earlyCloseTest"),
     fields=("s",),
     project=project_stream_value,

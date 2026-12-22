@@ -65,15 +65,15 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 ## 置き場所
 
-- 本番の actor 処理は `crates/fraktor-actor/src` に置く（gap が実証された場合だけ）
-- 統合テストは `crates/fraktor-actor/tests/supervisor_tree_spec.rs` に置く（1 ノード 1 ファイル。actor を検証するテストを actor crate の `tests/` に置く既存の規則に従う。同じ crate には監督の既存例 `crates/fraktor-actor/tests/supervisor_misc_spec.rs` と `crates/fraktor-actor/tests/actor_life_cycle_spec.rs` がある）
-- testkit 側の補助が要る場合は `crates/fraktor-testkit/src` に置く。ただし、このゴールに必要な 9 能力は実装済みであり、testkit の追加を前提にしない
+- 本番の actor 処理は `crates/actor/bundle/src` に置く（gap が実証された場合だけ）
+- 統合テストは `crates/actor/bundle/tests/supervisor_tree_spec.rs` に置く（1 ノード 1 ファイル。actor を検証するテストを actor crate の `tests/` に置く既存の規則に従う。同じ crate には監督の既存例 `crates/actor/bundle/tests/supervisor_misc_spec.rs` と `crates/actor/bundle/tests/actor_life_cycle_spec.rs` がある）
+- testkit 側の補助が要る場合は `crates/actor/testkit/src` に置く。ただし、このゴールに必要な 9 能力は実装済みであり、testkit の追加を前提にしない
 
 ## write_scope
 
-- `crates/fraktor-actor/tests/supervisor_tree_spec.rs`（新規、統合テスト）
-- `crates/fraktor-actor/src/**`（本番の gap が後述の red で実証された場合だけ）
-- `crates/fraktor-testkit/**`（必要な場合だけ。上の 9 能力の既存実装で足りないと red で判明した場合に限る）
+- `crates/actor/bundle/tests/supervisor_tree_spec.rs`（新規、統合テスト）
+- `crates/actor/bundle/src/**`（本番の gap が後述の red で実証された場合だけ）
+- `crates/actor/testkit/**`（必要な場合だけ。上の 9 能力の既存実装で足りないと red で判明した場合に限る）
 - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
 - `ledger/nodes.yaml`。対象ノードの `cases` と `status`、`rust.crate`、`rust.test_file` の欄だけ
 
@@ -81,10 +81,10 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 ## 本番コードの gap は「実証された red」でのみ埋める
 
-このゴールは、`actor-tests` の actor を検証するテストを 1 件だけ移植する。本番の失敗経路は、既存の G0a〜G0f の基盤に依存する。2026-11-22 の事前確認では、`crates/fraktor-actor/src` の既存テストコード（`crates/fraktor-actor/src/kernel/actor_system/actor_system_value_test.rs:1912` の「既定の `pre_restart` が子を停めてから親の `post_stop` を呼ぶ」や `:1935` の `Kill` による restart の例）から、既定の `pre_restart` が子を停めること、`Kill` が `ActorKilledException` として restart に至ること、`Actor` トレイトの `pre_restart` を上書きできることが実装済みと分かる。ただし、対象ファイルの主たる経路（middle の `preRestart` 上書きで子を残した 3 階層 + 通知順 + 2 秒の無通知 + 停止）が green になるかは、実際の統合テストを書いて red を実証するまで確定しない。
+このゴールは、`actor-tests` の actor を検証するテストを 1 件だけ移植する。本番の失敗経路は、既存の G0a〜G0f の基盤に依存する。2026-11-22 の事前確認では、`crates/actor/bundle/src` の既存テストコード（`crates/actor/bundle/src/kernel/actor_system/actor_system_value_test.rs:1912` の「既定の `pre_restart` が子を停めてから親の `post_stop` を呼ぶ」や `:1935` の `Kill` による restart の例）から、既定の `pre_restart` が子を停めること、`Kill` が `ActorKilledException` として restart に至ること、`Actor` トレイトの `pre_restart` を上書きできることが実装済みと分かる。ただし、対象ファイルの主たる経路（middle の `preRestart` 上書きで子を残した 3 階層 + 通知順 + 2 秒の無通知 + 停止）が green になるかは、実際の統合テストを書いて red を実証するまで確定しない。
 
-- このゴール完了のための移植 run では、まず `crates/fraktor-actor/tests/supervisor_tree_spec.rs` に原典どおりのケースを移植し、`cargo test -p fraktor-actor --test supervisor_tree_spec` を実行する。
-- red（コンパイルエラーまたはアサーション失敗）が出た場合だけ、その失敗が原典の契約に直結する本番の actor 処理を `crates/fraktor-actor/src` に追加する。実証されない本番変更は行わない。
+- このゴール完了のための移植 run では、まず `crates/actor/bundle/tests/supervisor_tree_spec.rs` に原典どおりのケースを移植し、`cargo test -p fraktor-actor --test supervisor_tree_spec` を実行する。
+- red（コンパイルエラーまたはアサーション失敗）が出た場合だけ、その失敗が原典の契約に直結する本番の actor 処理を `crates/actor/bundle/src` に追加する。実証されない本番変更は行わない。
 - 最初から成功した場合（`already_green`）は下記「already_green の扱い」に従う。`already_green` と判定できない `unexpected_pass` のときは red を捏造せず停止して報告する（このゴールは green へ遷移させず終えない）
 
 ## already_green の扱い（committed origin/main の経路）
@@ -113,7 +113,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 - AC4: `cargo clippy --workspace --all-targets -- -D warnings` が通る
 - AC5: `cargo fmt --check` が通る
 - AC6: `node scripts/aislop-check-bootstrap.mjs check`（`npm run check:aislop` と同じ）が通る
-- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` が違反 0 で終わる
+- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` が違反 0 で終わる
 - AC8: `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue96` が 0 を返す（対象ノードが green）
 - AC9: 同じ rollup を `--goal G0a` から `--goal G0f` で実行し、すべて 0 を返す（G0a〜G0f の退行なし）
 - AC10: `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue96` が 0 を返す
@@ -132,7 +132,7 @@ cargo test -p fraktor-testkit
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 node scripts/aislop-check-bootstrap.mjs check
-cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor
+cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle
 uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue96
 for g in G0a G0b G0c G0d G0e G0f; do uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal $g; done
 uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue96

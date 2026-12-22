@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_completion_action::AskCompletionAction]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_completion_action.rs', lines 22:0-31:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_completion_action.rs', lines 22:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.ask_completion_action.AskCompletionAction where
@@ -31,7 +31,7 @@ inductive pattern.ask_completion_action.AskCompletionAction where
 | FlushTimeout : pattern.ask_completion_action.AskCompletionAction
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_outcome_kind::AskOutcomeKind]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_outcome_kind.rs', lines 23:0-32:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_outcome_kind.rs', lines 23:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.ask_outcome_kind.AskOutcomeKind where
@@ -41,14 +41,14 @@ inductive pattern.ask_outcome_kind.AskOutcomeKind where
 | TimedOut : pattern.ask_outcome_kind.AskOutcomeKind
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 37:0-40:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 37:0-40:1
     Visibility: public -/
 structure pattern.ask_lifecycle.AskLifecycle where
   outcome : pattern.ask_outcome_kind.AskOutcomeKind
   system_terminated : Bool
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::new]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 44:2-46:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 44:2-46:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.new
   : Result pattern.ask_lifecycle.AskLifecycle := do
@@ -59,7 +59,7 @@ def pattern.ask_lifecycle.AskLifecycle.new
     }
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::settled]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 49:2-51:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 49:2-51:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.settled
   (outcome : pattern.ask_outcome_kind.AskOutcomeKind) :
@@ -68,7 +68,7 @@ def pattern.ask_lifecycle.AskLifecycle.settled
   ok { outcome, system_terminated := false }
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::is_completed]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 54:2-59:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 54:2-59:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.is_completed
   (self : pattern.ask_lifecycle.AskLifecycle) : Result Bool := do
@@ -79,7 +79,7 @@ def pattern.ask_lifecycle.AskLifecycle.is_completed
   | pattern.ask_outcome_kind.AskOutcomeKind.TimedOut => ok true
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::can_expire]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 65:2-73:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 65:2-73:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.can_expire
   (self : pattern.ask_lifecycle.AskLifecycle) : Result Bool := do
@@ -93,7 +93,7 @@ def pattern.ask_lifecycle.AskLifecycle.can_expire
     | pattern.ask_outcome_kind.AskOutcomeKind.TimedOut => ok false
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_pipe_delivery::AskPipeDelivery]
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_pipe_delivery.rs', lines 22:0-31:1
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_pipe_delivery.rs', lines 22:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.ask_pipe_delivery.AskPipeDelivery where
@@ -103,7 +103,7 @@ inductive pattern.ask_pipe_delivery.AskPipeDelivery where
 | DeliverTimeout : pattern.ask_pipe_delivery.AskPipeDelivery
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::pipe]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 76:2-83:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 76:2-83:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.pipe
   (self : pattern.ask_lifecycle.AskLifecycle) :
@@ -120,7 +120,7 @@ def pattern.ask_lifecycle.AskLifecycle.pipe
     ok pattern.ask_pipe_delivery.AskPipeDelivery.DeliverTimeout
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::reply]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 89:2-97:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 89:2-97:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.reply
   (self : pattern.ask_lifecycle.AskLifecycle) :
@@ -139,7 +139,7 @@ def pattern.ask_lifecycle.AskLifecycle.reply
     ok (pattern.ask_completion_action.AskCompletionAction.Ignored, self)
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::fail_reply]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 100:2-108:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 100:2-108:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.fail_reply
   (self : pattern.ask_lifecycle.AskLifecycle) :
@@ -158,7 +158,7 @@ def pattern.ask_lifecycle.AskLifecycle.fail_reply
     ok (pattern.ask_completion_action.AskCompletionAction.Ignored, self)
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::expire]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 115:2-126:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 115:2-126:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.expire
   (self : pattern.ask_lifecycle.AskLifecycle) :
@@ -181,7 +181,7 @@ def pattern.ask_lifecycle.AskLifecycle.expire
       ok (pattern.ask_completion_action.AskCompletionAction.Ignored, self)
 
 /-- [fraktor_actor_kernel_domain::pattern::ask_lifecycle::{fraktor_actor_kernel_domain::pattern::ask_lifecycle::AskLifecycle}::terminate_system]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs', lines 131:2-140:3
+    Source: 'crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs', lines 131:2-140:3
     Visibility: public -/
 def pattern.ask_lifecycle.AskLifecycle.terminate_system
   (self : pattern.ask_lifecycle.AskLifecycle) :

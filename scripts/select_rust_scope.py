@@ -79,7 +79,7 @@ FULL_RUN_INPUTS = (
 
 # Files of one crate that another crate's source reads (include_str!), with the reader.
 # The kernel's tests replay traces kept beside fraktor-actor's tests (#1960).
-READ_BY = (("crates/fraktor-actor/tests/*.json", "fraktor-actor-kernel"),)
+READ_BY = (("crates/actor/bundle/tests/*.json", "fraktor-actor-kernel"),)
 
 
 def workspace_graph() -> dict[str, tuple[str, set[str]]]:

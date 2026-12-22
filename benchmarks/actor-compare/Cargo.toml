@@ -11,12 +11,12 @@ autobenches = false
 [dev-dependencies]
 actix = { version = "0.13.6", default-features = false }
 criterion = { version = "0.5.1", default-features = false }
-fraktor-actor = { path = "../../crates/fraktor-actor" }
-fraktor-actor-adaptor-std = { path = "../../crates/fraktor-actor-adaptor-std" }
-fraktor-actor-adaptor-tokio = { path = "../../crates/fraktor-actor-adaptor-tokio" }
-fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
-fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
-fraktor-actor-typed = { path = "../../crates/fraktor-actor-typed" }
+fraktor-actor = { path = "../../crates/actor/bundle" }
+fraktor-actor-adaptor-std = { path = "../../crates/actor/adaptor-std" }
+fraktor-actor-adaptor-tokio = { path = "../../crates/actor/adaptor-tokio" }
+fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
+fraktor-actor-port = { path = "../../crates/actor/port" }
+fraktor-actor-typed = { path = "../../crates/actor/typed" }
 futures = "0.3"
 kameo = { version = "0.22.2", default-features = false }
 ractor = { version = "0.16.6", default-features = false, features = ["tokio_runtime"] }

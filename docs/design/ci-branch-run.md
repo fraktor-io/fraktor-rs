@@ -91,7 +91,7 @@ python3 scripts/compare_test_runs.py sources --before-ref "$(git merge-base orig
 ```text
 # 種別	前の名前	後の名前
 ran	unittests src/lib.rs [fraktor_actor]::adaptor::x::tests::sends	tests/x_test.rs [x_test]::sends
-source	crates/fraktor-actor/src/adaptor/x_test.rs::sends	crates/fraktor-actor/tests/x_test.rs::sends
+source	crates/actor/bundle/src/adaptor/x_test.rs::sends	crates/actor/bundle/tests/x_test.rs::sends
 ran	unittests src/lib.rs [fraktor_actor]::adaptor::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::adaptor::*
 ```
 

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/selection_anchor.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/anchor_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/selection_anchor.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/actor_selection/anchor_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",

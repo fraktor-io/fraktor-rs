@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/failure_catcher_replacement.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/failure_catcher_replacement_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/failure_catcher_replacement.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/scheduler/failure_catcher_replacement_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -13,6 +13,6 @@
   "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::failure_catcher_replacement_mbt_test::failure_catcher_replacement_replay",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/failure_catcher_replacement_traces.json",
+  "fixture": "crates/actor/bundle/tests/failure_catcher_replacement_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

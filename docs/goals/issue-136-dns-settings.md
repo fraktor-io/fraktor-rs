@@ -12,8 +12,8 @@
 
 | id | Rust の統合テスト | 原典 | 移植 | 成功 | 除外 |
 |:---|:---|---:|---:|---:|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/io/dns/NameserverAddressParserSpec.scala` | `crates/fraktor-actor/tests/nameserver_address_parser_spec.rs` | 4 | 4 | 4 | 0 |
-| `actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/ResolvConfParserSpec.scala` | `crates/fraktor-actor/tests/resolv_conf_parser_spec.rs` | 9 | 9 | 9 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/io/dns/NameserverAddressParserSpec.scala` | `crates/actor/bundle/tests/nameserver_address_parser_spec.rs` | 4 | 4 | 4 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/ResolvConfParserSpec.scala` | `crates/actor/bundle/tests/resolv_conf_parser_spec.rs` | 9 | 9 | 9 | 0 |
 
 合計は原典13件・移植13件・成功13件・除外0件。`needs` はどちらも空で、TestKit の機能は使わない。原典件数は `" in {"` の数で数えた。`ignore` と `pending` はない。
 
@@ -129,7 +129,7 @@ kernel の `io::dns` モジュールに足した。どれも `core` と `alloc` 
 | `cargo test -p fraktor-actor --test resolv_conf_parser_spec -- --test-threads=1` | 101 | compile-red。`E0433 cannot find io in kernel`（L29）。宣言9件、実行0件、除外0件 |
 | `verify_red.py`（ノードごと。原典を `PEKKO_ORIGINAL_ROOT` に置いて実行） | 0 | 2ノードとも `expected_compile_error`、`excluded: 0`。台帳はすでに red で、書き換えなし |
 
-already_green ではない。製品に `kernel::io` モジュールがなく、2本ともコンパイルに失敗した。第2工程では統合テストを変えていない（`git diff f5086f6 405eb30 -- crates/fraktor-actor/tests` は空、blob は上と同じ）。独立レビューの指摘で `resolv_conf_parser_spec.rs` の補助を変えた後（blob `2755ad0d`）も、`c2a7f53` の作業ツリーにそのファイルを置いて再実測し、exit 101、`E0433 cannot find io in kernel` で compile-red になることを確かめた。
+already_green ではない。製品に `kernel::io` モジュールがなく、2本ともコンパイルに失敗した。第2工程では統合テストを変えていない（`git diff f5086f6 405eb30 -- crates/actor/bundle/tests` は空、blob は上と同じ）。独立レビューの指摘で `resolv_conf_parser_spec.rs` の補助を変えた後（blob `2755ad0d`）も、`c2a7f53` の作業ツリーにそのファイルを置いて再実測し、exit 101、`E0433 cannot find io in kernel` で compile-red になることを確かめた。
 
 ## 実装後の実測
 
@@ -143,7 +143,7 @@ already_green ではない。製品に `kernel::io` モジュールがなく、2
 | `cargo test --workspace` | 0 | 62 スイート、538 passed / 0 failed / 0 ignored（ボット指摘の対応後は 541、独立レビューの対応後は 544 passed） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`。fraktor-actor は 178 files、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`。fraktor-actor は 178 files、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
 
@@ -215,7 +215,7 @@ uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml -
 | `cargo test -p fraktor-actor --lib system_host_dns` | 0 | 43 passed |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
 | `cargo fmt --check` | 0 | 差分なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`。fraktor-actor は 250 files、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`。fraktor-actor は 250 files、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | CI の python テスト5本（`goal_complete_gate_test.py` など） | 0 | すべて成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |

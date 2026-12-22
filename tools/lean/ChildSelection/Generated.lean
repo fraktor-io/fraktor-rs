@@ -21,38 +21,38 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::actor_uid::ActorUid]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 26:0-28:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 26:0-28:1 -/
 structure kernel.actor.actor_ref.actor_uid.ActorUid where
   value : Std.I32
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::actor_uid::{fraktor_actor_kernel::kernel::actor::actor_ref::actor_uid::ActorUid}::UNDEFINED]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 32:2-32:55 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 32:2-32:55 -/
 @[global_simps, irreducible]
 def kernel.actor.actor_ref.actor_uid.ActorUid.UNDEFINED
   : kernel.actor.actor_ref.actor_uid.ActorUid :=
   { value := 0#i32 }
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::actor_uid::{fraktor_actor_kernel::kernel::actor::actor_ref::actor_uid::ActorUid}::new]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 35:2-37:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 35:2-37:3 -/
 def kernel.actor.actor_ref.actor_uid.ActorUid.new
   (value : Std.I32) : Result kernel.actor.actor_ref.actor_uid.ActorUid := do
   ok { value }
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::actor_uid::{fraktor_actor_kernel::kernel::actor::actor_ref::actor_uid::ActorUid}::get]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 40:2-42:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs', lines 40:2-42:3 -/
 def kernel.actor.actor_ref.actor_uid.ActorUid.get
   (self : kernel.actor.actor_ref.actor_uid.ActorUid) : Result Std.I32 := do
   ok self.value
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::parent_cell::ParentCell]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/parent_cell.rs', lines 27:0-32:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs', lines 27:0-32:1 -/
 @[discriminant isize]
 inductive kernel.actor.actor_ref.parent_cell.ParentCell where
 | Current : kernel.actor.actor_ref.parent_cell.ParentCell
 | Terminated : kernel.actor.actor_ref.parent_cell.ParentCell
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::parent_cell::{fraktor_actor_kernel::kernel::actor::actor_ref::parent_cell::ParentCell}::from_current]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/parent_cell.rs', lines 37:2-43:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs', lines 37:2-43:3 -/
 def kernel.actor.actor_ref.parent_cell.ParentCell.from_current
   (is_current : Bool) :
   Result kernel.actor.actor_ref.parent_cell.ParentCell
@@ -62,7 +62,7 @@ def kernel.actor.actor_ref.parent_cell.ParentCell.from_current
   else ok kernel.actor.actor_ref.parent_cell.ParentCell.Terminated
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::parent_cell::{fraktor_actor_kernel::kernel::actor::actor_ref::parent_cell::ParentCell}::sees_children]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/parent_cell.rs', lines 46:2-51:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs', lines 46:2-51:3 -/
 def kernel.actor.actor_ref.parent_cell.ParentCell.sees_children
   (self : kernel.actor.actor_ref.parent_cell.ParentCell) : Result Bool := do
   match self with
@@ -70,7 +70,7 @@ def kernel.actor.actor_ref.parent_cell.ParentCell.sees_children
   | kernel.actor.actor_ref.parent_cell.ParentCell.Terminated => ok false
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::single_child::SingleChild]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/single_child.rs', lines 27:0-34:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs', lines 27:0-34:1 -/
 @[discriminant isize]
 inductive kernel.actor.actor_ref.single_child.SingleChild where
 | Cell : kernel.actor.actor_ref.single_child.SingleChild
@@ -78,12 +78,12 @@ inductive kernel.actor.actor_ref.single_child.SingleChild where
 | Nobody : kernel.actor.actor_ref.single_child.SingleChild
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::uid_selector::UidSelector]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 29:0-31:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 29:0-31:1 -/
 structure kernel.actor.actor_ref.uid_selector.UidSelector where
   raw : Std.I32
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::uid_selector::{fraktor_actor_kernel::kernel::actor::actor_ref::uid_selector::UidSelector}::admits]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 44:2-46:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 44:2-46:3 -/
 def kernel.actor.actor_ref.uid_selector.UidSelector.admits
   (self : kernel.actor.actor_ref.uid_selector.UidSelector)
   (actual : kernel.actor.actor_ref.actor_uid.ActorUid) :
@@ -96,7 +96,7 @@ def kernel.actor.actor_ref.uid_selector.UidSelector.admits
     ok (self.raw = i)
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::single_child::{fraktor_actor_kernel::kernel::actor::actor_ref::single_child::SingleChild}::pick]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/single_child.rs', lines 44:2-60:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs', lines 44:2-60:3 -/
 def kernel.actor.actor_ref.single_child.SingleChild.pick
   (cell : Option kernel.actor.actor_ref.actor_uid.ActorUid)
   (function_ref : Option kernel.actor.actor_ref.actor_uid.ActorUid)
@@ -129,7 +129,7 @@ def kernel.actor.actor_ref.single_child.SingleChild.pick
         else ok kernel.actor.actor_ref.single_child.SingleChild.Nobody
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::single_child::{fraktor_actor_kernel::kernel::actor::actor_ref::single_child::SingleChild}::pick_from]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/single_child.rs', lines 66:2-77:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs', lines 66:2-77:3 -/
 def kernel.actor.actor_ref.single_child.SingleChild.pick_from
   (parent : kernel.actor.actor_ref.parent_cell.ParentCell)
   (cell : Option kernel.actor.actor_ref.actor_uid.ActorUid)
@@ -145,14 +145,14 @@ def kernel.actor.actor_ref.single_child.SingleChild.pick_from
   else ok kernel.actor.actor_ref.single_child.SingleChild.Nobody
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::uid_selector::{fraktor_actor_kernel::kernel::actor::actor_ref::uid_selector::UidSelector}::ANY]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 35:2-35:47 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 35:2-35:47 -/
 @[global_simps, irreducible]
 def kernel.actor.actor_ref.uid_selector.UidSelector.ANY
   : kernel.actor.actor_ref.uid_selector.UidSelector :=
   { raw := 0#i32 }
 
 /-- [fraktor_actor_kernel::kernel::actor::actor_ref::uid_selector::{fraktor_actor_kernel::kernel::actor::actor_ref::uid_selector::UidSelector}::from_raw]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 38:2-40:3 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs', lines 38:2-40:3 -/
 def kernel.actor.actor_ref.uid_selector.UidSelector.from_raw
   (raw : Std.I32) :
   Result kernel.actor.actor_ref.uid_selector.UidSelector

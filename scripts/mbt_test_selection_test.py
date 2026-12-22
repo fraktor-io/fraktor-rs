@@ -23,16 +23,16 @@ import mbt_test_selection as selection  # noqa: E402
 from mbt_registry_fixture import write_registry  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent / "mbt_test_selection.py"
-RECEIVE = "crates/fraktor-actor/specs/terminate_from_receive.qnt"
-STASH = "crates/fraktor-actor/specs/bounded_stash.qnt"
-DISPATCHER_CREATION = "crates/fraktor-actor/specs/dispatcher_creation.qnt"
+RECEIVE = "crates/actor/bundle/specs/terminate_from_receive.qnt"
+STASH = "crates/actor/bundle/specs/bounded_stash.qnt"
+DISPATCHER_CREATION = "crates/actor/bundle/specs/dispatcher_creation.qnt"
 DISPATCHER_TEST = "dispatcher_creation_racing_host_replays_on_the_execution_context"
 STASH_TEST = "kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec"
 
 REPLAYS = {
     RECEIVE: {
         "terminate-from-receive": {
-            "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+            "source": "crates/actor/bundle/tests/terminate_from_receive_replay_test.rs",
             "package": "fraktor-actor",
             "target": "terminate_from_receive_replay_test",
             "test": "terminate_from_receive_replay",
@@ -42,7 +42,7 @@ REPLAYS = {
     },
     STASH: {
         "bounded-stash": {
-            "source": "crates/fraktor-actor-kernel/src/kernel/executor/bounded_stash_mbt_test.rs",
+            "source": "crates/actor/kernel/src/kernel/executor/bounded_stash_mbt_test.rs",
             "package": "fraktor-actor",
             "target": "fraktor_actor",
             "test": STASH_TEST,
@@ -72,7 +72,7 @@ def binary(
     ignored=(),
     selected=None,
     package="fraktor-actor",
-    manifest="crates/fraktor-actor/Cargo.toml",
+    manifest="crates/actor/bundle/Cargo.toml",
 ):
     compiled, ignored = sorted(compiled), sorted(ignored)
     if selected is None:
@@ -891,7 +891,7 @@ class ShardingTests(unittest.TestCase):
                                 ignored=["tk_mbt_test::one"],
                                 selected=["tk_mbt_test::one"],
                                 package="fraktor-testkit",
-                                manifest="crates/fraktor-testkit/Cargo.toml",
+                                manifest="crates/actor/testkit/Cargo.toml",
                             ),
                         ],
                     )
@@ -927,7 +927,7 @@ class ShardingTests(unittest.TestCase):
                                 ignored=["tk_mbt_test::one"],
                                 selected=["tk_mbt_test::one"],
                                 package="fraktor-testkit",
-                                manifest="crates/fraktor-testkit/Cargo.toml",
+                                manifest="crates/actor/testkit/Cargo.toml",
                             ),
                         ],
                     )
@@ -964,7 +964,7 @@ class ShardingTests(unittest.TestCase):
                                 ignored=["tk_mbt_test::one"],
                                 selected=["tk_mbt_test::one"],
                                 package="fraktor-testkit",
-                                manifest="crates/fraktor-testkit/Cargo.toml",
+                                manifest="crates/actor/testkit/Cargo.toml",
                             ),
                         ],
                     )
@@ -1023,7 +1023,7 @@ class CheckScopeSplitTests(unittest.TestCase):
             replays = {
                 RECEIVE: {
                     "product-replay": {
-                        "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+                        "source": "crates/actor/bundle/tests/terminate_from_receive_replay_test.rs",
                         "package": "fraktor-actor",
                         "target": "terminate_from_receive_replay_test",
                         "test": "terminate_from_receive_replay",

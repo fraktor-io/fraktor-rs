@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_watcher.qnt",
+  "spec": "crates/remote/kernel/specs/remote_watcher.qnt",
   "main": "remote_watcher",
   "invariant": "invariant",
   "max_steps": 6,

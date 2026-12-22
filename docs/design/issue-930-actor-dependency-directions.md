@@ -33,7 +33,7 @@ ArchUnitRust の入力は Cargo が報告したルート workspace のソース�
 
 既知の違反は 0 件。例外を設ける場合の単位は、ファイル・関数・依存名で特定できる 1 出現である。この検査では全件を違反として報告し、対象ソースに ArchUnitRust の `archunit: ignore` を書いた場合も失敗する。
 
-port の trait は宣言元の `fraktor-actor-port` で判定する。現在の一覧は次のとおり。 [port のソース](../../crates/fraktor-actor-port/src/lib.rs)
+port の trait は宣言元の `fraktor-actor-port` で判定する。現在の一覧は次のとおり。 [port のソース](../../crates/actor/port/src/lib.rs)
 
 - 実行と通知は `Transport`、`WakeSignal`、`AsyncWakeSignal`、`TaskSpawner`、`ExecutionHost`、`FailureCatcher`、`DeadLetterTrampoline`。
 - 時刻とタイマーは `Clock`、`DeadlineTimer`、`SchedulerTick`。

@@ -1,8 +1,8 @@
 import TokenBucket.Funs
 
 /-! Properties of `TokenBucket::offer` in
-`crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs`, for the invariants
-of `crates/fraktor-actor/specs/token_bucket.qnt` (#1148). -/
+`crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs`, for the invariants
+of `crates/actor/bundle/specs/token_bucket.qnt` (#1148). -/
 
 namespace TokenBucket.Proofs
 

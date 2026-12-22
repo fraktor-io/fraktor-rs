@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
-  "source": "crates/fraktor-actor/tests/escalate_supervision_replay_test.rs",
+  "spec": "crates/actor/bundle/specs/escalate_supervision.qnt",
+  "source": "crates/actor/bundle/tests/escalate_supervision_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -13,6 +13,6 @@
   "test": "a_throwing_user_decider_stops_the_user_guardian",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/escalate_supervision_traces.json",
+  "fixture": "crates/actor/bundle/tests/escalate_supervision_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

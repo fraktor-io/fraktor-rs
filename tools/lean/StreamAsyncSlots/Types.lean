@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::async_slots::async_callback_phase::AsyncCallbackPhase]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/async_callback_phase.rs', lines 28:0-35:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/async_callback_phase.rs', lines 28:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_slots.async_callback_phase.AsyncCallbackPhase where
@@ -30,7 +30,7 @@ inductive async_slots.async_callback_phase.AsyncCallbackPhase where
 | Stopped : async_slots.async_callback_phase.AsyncCallbackPhase
 
 /-- [fraktor_stream_kernel_domain::async_slots::async_invoke_decision::AsyncInvokeDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/async_invoke_decision.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/async_invoke_decision.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_slots.async_invoke_decision.AsyncInvokeDecision where
@@ -39,7 +39,7 @@ inductive async_slots.async_invoke_decision.AsyncInvokeDecision where
 | Reject : async_slots.async_invoke_decision.AsyncInvokeDecision
 
 /-- [fraktor_stream_kernel_domain::supervision::supervision_directive::SupervisionDirective]
-    Source: 'crates/fraktor-stream-kernel-domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervision_directive.SupervisionDirective where
@@ -48,13 +48,13 @@ inductive supervision.supervision_directive.SupervisionDirective where
 | Restart : supervision.supervision_directive.SupervisionDirective
 
 /-- [fraktor_stream_kernel_domain::async_slots::directive_cache::DirectiveCache]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/directive_cache.rs', lines 27:0-29:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/directive_cache.rs', lines 27:0-29:1
     Visibility: public -/
 structure async_slots.directive_cache.DirectiveCache where
   cached : Option supervision.supervision_directive.SupervisionDirective
 
 /-- [fraktor_stream_kernel_domain::async_slots::head_slot::HeadSlot]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/head_slot.rs', lines 21:0-30:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/head_slot.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_slots.head_slot.HeadSlot where
@@ -64,20 +64,20 @@ inductive async_slots.head_slot.HeadSlot where
 | Failed : async_slots.head_slot.HeadSlot
 
 /-- [fraktor_stream_kernel_domain::async_slots::in_flight_budget::InFlightBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/in_flight_budget.rs', lines 28:0-31:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/in_flight_budget.rs', lines 28:0-31:1
     Visibility: public -/
 structure async_slots.in_flight_budget.InFlightBudget where
   held : Std.U32
   parallelism : Std.U32
 
 /-- [fraktor_stream_kernel_domain::async_slots::map_async_parallelism::MapAsyncParallelism]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/map_async_parallelism.rs', lines 23:0-25:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/map_async_parallelism.rs', lines 23:0-25:1
     Visibility: public -/
 structure async_slots.map_async_parallelism.MapAsyncParallelism where
   value : Std.U32
 
 /-- [fraktor_stream_kernel_domain::async_slots::map_async_parallelism_error::MapAsyncParallelismError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/map_async_parallelism_error.rs', lines 21:0-24:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/map_async_parallelism_error.rs', lines 21:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_slots.map_async_parallelism_error.MapAsyncParallelismError
@@ -86,7 +86,7 @@ inductive async_slots.map_async_parallelism_error.MapAsyncParallelismError
   async_slots.map_async_parallelism_error.MapAsyncParallelismError
 
 /-- [fraktor_stream_kernel_domain::async_slots::ordered_emit_decision::OrderedEmitDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/ordered_emit_decision.rs', lines 23:0-33:1
+    Source: 'crates/stream/kernel-domain/src/async_slots/ordered_emit_decision.rs', lines 23:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_slots.ordered_emit_decision.OrderedEmitDecision where

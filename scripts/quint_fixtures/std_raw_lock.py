@@ -19,8 +19,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-adaptor-std/specs/std_raw_lock.qnt",
-    out="crates/fraktor-actor-adaptor-std/tests/std_raw_lock_traces.json",
+    spec="crates/actor/adaptor-std/specs/std_raw_lock.qnt",
+    out="crates/actor/adaptor-std/tests/std_raw_lock_traces.json",
     runs=(
         "sleeperTakesTheLockOnReleaseTest",
         "uncontendedReleaseWakesNoOneTest",

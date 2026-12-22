@@ -3,8 +3,8 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor/specs/actor_address.qnt",
-    out="crates/fraktor-actor-kernel/src/kernel/actor/address/actor_address_traces.json",
+    spec="crates/actor/bundle/specs/actor_address.qnt",
+    out="crates/actor/kernel/src/kernel/actor/address/actor_address_traces.json",
     runs=("constructionsTest", "comparisonsTest", "authorityTest", "actorPathUidTest"),
     fields=("observed",),
     mutants=(

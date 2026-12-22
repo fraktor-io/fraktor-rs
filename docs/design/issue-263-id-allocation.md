@@ -6,7 +6,7 @@ On targets without 64-bit atomic operations, enter a critical section only while
 
 ## 1. Current design and the interrupt deadlock condition
 
-The assumptions of the initial design draft (`293ebd1`) were checked against `main` (`96210eb`). Line numbers below refer to that `main` commit. Files in the table live under `crates/fraktor-actor/src/`. All three counters start at 0 and return the value before the update.
+The assumptions of the initial design draft (`293ebd1`) were checked against `main` (`96210eb`). Line numbers below refer to that `main` commit. Files in the table live under `crates/actor/bundle/src/`. All three counters start at 0 and return the value before the update.
 
 | Purpose | Allocation site | Callers and use of the number |
 |---|---|---|
@@ -14,7 +14,7 @@ The assumptions of the initial design draft (`293ebd1`) were checked against `ma
 | `ActorRef` identity | Same addition on `NEXT_ID` in `kernel/actor_ref/actor_ref_value.rs:275,278-285`; `next_actor_ref` creates a ref with generation 0 | Guardians at `executor_value.rs:657-659`, refs at lines 973, 1121, 1874, 2171, 3324, and 4429, and reply targets at `adaptor/ask_future.rs:285`. `ActorRef` equality compares the `(id, generation)` pair (`actor_ref_value.rs:303-306`) |
 | `NodeId` owning list | Advances `NEXT_LIST` with `fetch_update` and `checked_add` in `kernel/double_linked_list/double_linked_list_value.rs:31,85-90` | Public `DoubleLinkedList::new` and `Default` calling it (line 376). Node numbers within the same list advance separately at line 312 |
 
-Commit `662c851` (PR #262, stage 0 of #234) replaced `core` `AtomicU64` with `portable-atomic`. `crates/fraktor-actor/Cargo.toml:16` enables `fallback` and `critical-section`. `Cargo.lock:98-101` pins version 1.15.0. The `rustc` cfg for `thumbv7em-none-eabihf` has atomic widths 8, 16, 32, and ptr. In `portable-atomic` `src/imp/mod.rs:344-381`, because pointer CAS exists, 64-bit operations select the lock-based fallback. Enabling the `critical-section` feature alone does not change that selection.
+Commit `662c851` (PR #262, stage 0 of #234) replaced `core` `AtomicU64` with `portable-atomic`. `crates/actor/bundle/Cargo.toml:16` enables `fallback` and `critical-section`. `Cargo.lock:98-101` pins version 1.15.0. The `rustc` cfg for `thumbv7em-none-eabihf` has atomic widths 8, 16, 32, and ptr. In `portable-atomic` `src/imp/mod.rs:344-381`, because pointer CAS exists, 64-bit operations select the lock-based fallback. Enabling the `critical-section` feature alone does not change that selection.
 
 In `src/imp/fallback/seq_lock_common.rs:14-42` of the same version, a writer acquires `LOCKED` via `swap`, and subsequent writers spin waiting for release. Masking interrupts first requires a privileged cfg. In the current normal build, if a single-core thread is preempted right after acquiring the lock and an interrupt handler calls the same allocator, the original writer cannot release the lock until the handler returns. Strengthening `Relaxed` does not change this execution order.
 

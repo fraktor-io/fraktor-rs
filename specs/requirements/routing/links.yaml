@@ -5,38 +5,38 @@ domain: routing
 domain_code: ROU
 quint:
   specs:
-    - spec: crates/fraktor-actor/specs/pool_routee_supervision.qnt
+    - spec: crates/actor/bundle/specs/pool_routee_supervision.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, initWith, initRestartInPool, initGrownRestartsAlone, suppliedDone, step]
-    - spec: crates/fraktor-actor/specs/resizable_pool.qnt
+    - spec: crates/actor/bundle/specs/resizable_pool.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, initWith, initManagementCounts, initFlagNeverCleared, initNoClamp, initStopsWhenEmpty, initNoInitialResize, step]
-    - spec: crates/fraktor-actor/specs/routed_startup.qnt
+    - spec: crates/actor/bundle/specs/routed_startup.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/router_select_reentry.qnt
+    - spec: crates/actor/bundle/specs/router_select_reentry.qnt
       invariant_root: invariant
       step_action: step
       # MaxRoutees is an upper bound for exploring finite models.
       model_internal: [init, step, routeeCountBounded]
-    - spec: crates/fraktor-actor/specs/router_mailbox_selection.qnt
+    - spec: crates/actor/bundle/specs/router_mailbox_selection.qnt
       invariant_root: invariant
       step_action: step
       extra_invariants: [refusedRouteeLeavesNoPool]
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/deploy_fallback.qnt
+    - spec: crates/actor/bundle/specs/deploy_fallback.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/listeners_order.qnt
+    - spec: crates/actor/bundle/specs/listeners_order.qnt
       invariant_root: invariant
       step_action: step
       # The bugRegistrationOrderInOrderIsUnseenTest control run shows that registering in ascending order hides the bug.
       model_internal: [init, step, bugRegistrationOrderInOrderIsUnseenTest]
-    - spec: crates/fraktor-actor/specs/router_delivery_paths.qnt
+    - spec: crates/actor/bundle/specs/router_delivery_paths.qnt
       invariant_root: invariant
       step_action: step
       # MaxConnMessages is an upper bound for exploring finite models.
@@ -65,7 +65,7 @@ scenarios:
     quint_actions: [pool_routee_supervision::grow, pool_routee_supervision::failFirst, pool_routee_supervision::failLast]
     mbt_replays: [mbt-replays/pool-routee-supervision.json]
     rust_tests:
-      - crates/fraktor-actor/tests/routing_spec.rs::default_to_all_for_one_always_escalate_strategy
+      - crates/actor/bundle/tests/routing_spec.rs::default_to_all_for_one_always_escalate_strategy
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
       - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:180-182
@@ -83,8 +83,8 @@ scenarios:
     quint_actions: [resizable_pool::send, resizable_pool::sendManagement, resizable_pool::drain]
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
-      - crates/fraktor-actor/tests/resizer_spec.rs::be_possible_to_define_programmatically
-      - crates/fraktor-actor/tests/resizer_spec.rs::grow_as_needed_under_pressure
+      - crates/actor/bundle/tests/resizer_spec.rs::be_possible_to_define_programmatically
+      - crates/actor/bundle/tests/resizer_spec.rs::grow_as_needed_under_pressure
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-325
       - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:138-213
@@ -94,8 +94,8 @@ scenarios:
     quint_actions: [resizable_pool::adjustUp, resizable_pool::adjustDown]
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
-      - crates/fraktor-actor/tests/resizer_spec.rs::clamp_adjust_pool_size_growth_to_upper_bound
-      - crates/fraktor-actor/tests/resizer_spec.rs::clamp_adjust_pool_size_shrink_to_lower_bound
+      - crates/actor/bundle/tests/resizer_spec.rs::clamp_adjust_pool_size_growth_to_upper_bound
+      - crates/actor/bundle/tests/resizer_spec.rs::clamp_adjust_pool_size_shrink_to_lower_bound
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:359-372
       - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:252-282
@@ -105,7 +105,7 @@ scenarios:
     quint_actions: [resizable_pool::stopAll, resizable_pool::send, resizable_pool::drain]
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
-      - crates/fraktor-actor/tests/routing_spec.rs::not_terminate_when_resizer_is_used
+      - crates/actor/bundle/tests/routing_spec.rs::not_terminate_when_resizer_is_used
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:249-250
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:90-110
@@ -121,8 +121,8 @@ scenarios:
       - routed_startup::finishSend
     mbt_replays: [mbt-replays/routed-startup.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_test.rs::routed_startup_matches_quint
-      - crates/fraktor-actor/tests/routing_spec.rs::start_in_line_for_context_actor_of
+      - crates/actor/kernel/src/kernel/dispatch/mailbox_test.rs::routed_startup_matches_quint
+      - crates/actor/bundle/tests/routing_spec.rs::start_in_line_for_context_actor_of
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-131
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-129
@@ -133,7 +133,7 @@ scenarios:
     quint_actions: [router_select_reentry::route]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     rust_tests:
-      - crates/fraktor-actor/tests/custom_router_lock_test.rs::a_selection_that_tells_its_own_router_routes_both_messages
+      - crates/actor/bundle/tests/custom_router_lock_test.rs::a_selection_that_tells_its_own_router_routes_both_messages
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
       - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:190-195
@@ -143,7 +143,7 @@ scenarios:
     quint_actions: [router_select_reentry::addRoutee, router_select_reentry::clearRoutees, router_select_reentry::route]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     rust_tests:
-      - crates/fraktor-actor/tests/custom_router_lock_test.rs::the_users_router_is_freed_with_the_system
+      - crates/actor/bundle/tests/custom_router_lock_test.rs::the_users_router_is_freed_with_the_system
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
   SCN-ROU-008:
@@ -152,8 +152,8 @@ scenarios:
     quint_actions: [router_mailbox_selection::create]
     mbt_replays: [mbt-replays/router-mailbox-selection.json]
     rust_tests:
-      - crates/fraktor-actor/tests/resizer_spec.rs::a_top_level_pool_whose_initial_resize_is_refused_does_not_start
-      - crates/fraktor-actor/tests/resizer_spec.rs::a_child_pool_whose_initial_resize_is_refused_is_a_configuration_error
+      - crates/actor/bundle/tests/resizer_spec.rs::a_top_level_pool_whose_initial_resize_is_refused_does_not_start
+      - crates/actor/bundle/tests/resizer_spec.rs::a_child_pool_whose_initial_resize_is_refused_is_a_configuration_error
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-708
       - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:739-762
@@ -164,8 +164,8 @@ scenarios:
     quint_actions: [listeners_order::listen, listeners_order::deafen]
     mbt_replays: [mbt-replays/listeners-order.json]
     rust_tests:
-      - crates/fraktor-actor/tests/listener_spec.rs::listen
-      - crates/fraktor-actor/tests/listener_spec.rs::subscribe_same_listener_twice_delivers_once_per_path
+      - crates/actor/bundle/tests/listener_spec.rs::listen
+      - crates/actor/bundle/tests/listener_spec.rs::subscribe_same_listener_twice_delivers_once_per_path
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:40-60
       - actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala:29-52
@@ -181,9 +181,9 @@ scenarios:
       - pool_routee_supervision::idle
     mbt_replays: [mbt-replays/pool-routee-supervision-custom-stop.json]
     rust_tests:
-      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::pool_custom_restart_restarts_failed_routee_alone
-      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::pool_custom_stop_removes_routees_and_stops_router_when_empty
-      - crates/fraktor-actor/tests/routing_spec.rs::evict_terminated_routees
+      - crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs::pool_custom_restart_restarts_failed_routee_alone
+      - crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs::pool_custom_stop_removes_routees_and_stops_router_when_empty
+      - crates/actor/bundle/tests/routing_spec.rs::evict_terminated_routees
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:62-88
@@ -204,8 +204,8 @@ scenarios:
       - resizable_pool::drain
     mbt_replays: [mbt-replays/resizable-pool.json]
     rust_tests:
-      - crates/fraktor-actor/tests/resizable_pool_mbt_test.rs::resizable_pool_replays_the_runs
-      - crates/fraktor-actor/tests/resizer_spec.rs::a_top_level_pool_whose_initial_resize_is_refused_does_not_start
+      - crates/actor/bundle/tests/resizable_pool_mbt_test.rs::resizable_pool_replays_the_runs
+      - crates/actor/bundle/tests/resizer_spec.rs::a_top_level_pool_whose_initial_resize_is_refused_does_not_start
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-325
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
@@ -222,7 +222,7 @@ scenarios:
     quint_actions: [router_select_reentry::addRoutee, router_select_reentry::broadcast]
     mbt_replays: [mbt-replays/router-select-reentry.json]
     rust_tests:
-      - crates/fraktor-actor/tests/scatter_gather_first_completed_spec.rs::group_broadcast_tell_reaches_each_routee_with_the_original_sender
+      - crates/actor/bundle/tests/scatter_gather_first_completed_spec.rs::group_broadcast_tell_reaches_each_routee_with_the_original_sender
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:122-132
@@ -253,8 +253,8 @@ scenarios:
     quint_actions: [deploy_fallback::withRouter, deploy_fallback::withDeploy]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/actor/props_test.rs::the_deployment_reads_back_what_was_layered
-      - crates/fraktor-actor-kernel/src/kernel/actor/props_test.rs::a_configuration_key_is_taken_from_the_deployment_that_holds_it
+      - crates/actor/kernel/src/kernel/actor/props_test.rs::the_deployment_reads_back_what_was_layered
+      - crates/actor/kernel/src/kernel/actor/props_test.rs::a_configuration_key_is_taken_from_the_deployment_that_holds_it
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/Props.scala:198-203
       - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
@@ -270,8 +270,8 @@ scenarios:
     quint_actions: [deploy_fallback::withDeploy, deploy_fallback::spawnAt]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
-      - crates/fraktor-actor/tests/configured_local_routing_spec.rs::be_overridable_in_explicit_deployment
-      - crates/fraktor-actor/tests/configured_local_routing_spec.rs::be_overridable_in_config_even_with_explicit_deployment
+      - crates/actor/bundle/tests/configured_local_routing_spec.rs::be_overridable_in_explicit_deployment
+      - crates/actor/bundle/tests/configured_local_routing_spec.rs::be_overridable_in_config_even_with_explicit_deployment
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:728-733
       - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:159-173
@@ -282,8 +282,8 @@ scenarios:
     quint_actions: [deploy_fallback::parseSection]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/actor/deploy/deployer_value_test.rs::a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it
-      - crates/fraktor-actor-kernel/src/kernel/actor/props_test.rs::the_exploring_resizer_is_enabled_only_by_enabled_on
+      - crates/actor/kernel/src/kernel/actor/deploy/deployer_value_test.rs::a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it
+      - crates/actor/kernel/src/kernel/actor/props_test.rs::the_exploring_resizer_is_enabled_only_by_enabled_on
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:270-305
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
@@ -295,7 +295,7 @@ scenarios:
     quint_actions: [pool_routee_supervision::killFirst]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-direct.json]
     rust_tests:
-      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::supplied_direct_pool_strategy_receives_kill_and_escalates
+      - crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs::supplied_direct_pool_strategy_receives_kill_and_escalates
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:147-170
   SCN-ROU-019:
@@ -304,7 +304,7 @@ scenarios:
     quint_actions: [pool_routee_supervision::killFirst]
     mbt_replays: [mbt-replays/pool-routee-supervision-supplied-from-config.json]
     rust_tests:
-      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::supplied_from_config_pool_strategy_receives_kill_and_escalates
+      - crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs::supplied_from_config_pool_strategy_receives_kill_and_escalates
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:172-183
@@ -314,7 +314,7 @@ scenarios:
     quint_actions: [router_delivery_paths::stopRoutee1, router_delivery_paths::stopRoutee14, router_delivery_paths::broadcastAsk]
     mbt_replays: [mbt-replays/router-delivery-paths.json]
     rust_tests:
-      - crates/fraktor-actor/tests/scatter_gather_first_completed_spec.rs::group_broadcast_ask_gets_the_surviving_routees_response
+      - crates/actor/bundle/tests/scatter_gather_first_completed_spec.rs::group_broadcast_ask_gets_the_surviving_routees_response
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
       - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:92-115
@@ -324,7 +324,7 @@ scenarios:
     quint_actions: [router_delivery_paths::sendConnection, router_delivery_paths::drainConnection]
     mbt_replays: [mbt-replays/router-delivery-paths.json]
     rust_tests:
-      - crates/fraktor-actor/tests/routing_spec.rs::send_message_to_connection
+      - crates/actor/bundle/tests/routing_spec.rs::send_message_to_connection
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94-112
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:222-235
@@ -670,7 +670,7 @@ source_cases:
     case: without routees should reply immediately
     other_domain:
       domain: ask
-      spec: crates/fraktor-actor/specs/temporary_reply.qnt
+      spec: crates/actor/bundle/specs/temporary_reply.qnt
       reason: ask's SCN-ASK-020 links immediate failure on an empty list to a Rust test. temporary_reply.qnt's onlyNoRouteeTest and onlySeveralRouteesTest handle non-empty lists.
 
   # ListenerSpec.scala (1 case)

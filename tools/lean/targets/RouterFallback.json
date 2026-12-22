@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/routing/router_fallback.rs",
-    "crates/fraktor-actor-kernel-domain/src/routing/router_family.rs"
+    "crates/actor/kernel-domain/src/routing/router_fallback.rs",
+    "crates/actor/kernel-domain/src/routing/router_family.rs"
   ],
   "lean_paths": [
     "tools/lean/RouterFallback.lean",

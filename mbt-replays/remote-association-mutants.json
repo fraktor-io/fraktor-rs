@@ -1,18 +1,18 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_association.qnt",
-  "source": "crates/fraktor-remote-kernel/tests/remote_association_mbt_test.rs",
+  "spec": "crates/remote/kernel/specs/remote_association.qnt",
+  "source": "crates/remote/kernel/tests/remote_association_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-remote-kernel/tests/remote_association_reject_local_uid_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_association_collision_overwrites_owner_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_association_deliver_quarantined_uid_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_association_quarantined_peer_known_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_association_harmless_is_plain_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_association_harmless_not_quarantined_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_association_plain_is_harmless_traces.json"
+    "crates/remote/kernel/tests/remote_association_reject_local_uid_traces.json",
+    "crates/remote/kernel/tests/remote_association_collision_overwrites_owner_traces.json",
+    "crates/remote/kernel/tests/remote_association_deliver_quarantined_uid_traces.json",
+    "crates/remote/kernel/tests/remote_association_quarantined_peer_known_traces.json",
+    "crates/remote/kernel/tests/remote_association_harmless_is_plain_traces.json",
+    "crates/remote/kernel/tests/remote_association_harmless_not_quarantined_traces.json",
+    "crates/remote/kernel/tests/remote_association_plain_is_harmless_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-remote-kernel",

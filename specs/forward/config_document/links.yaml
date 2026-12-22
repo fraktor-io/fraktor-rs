@@ -8,113 +8,113 @@ upstream:
 scenarios:
   SCN-CDOC-001:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::char_class_definition_of_whitespace, crates/fraktor-config-domain/tests/config_domain_test.rs::char_class_supplementary_code_points_are_ordinary]
+    rust_tests: [crates/config/domain/tests/config_domain_test.rs::char_class_definition_of_whitespace, crates/config/domain/tests/config_domain_test.rs::char_class_supplementary_code_points_are_ordinary]
     lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.char_class_disjoint]
     upstream_sources: [HOCON.md#whitespace@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9]
   SCN-CDOC-002:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::char_class_forbidden_in_unquoted]
+    rust_tests: [crates/config/domain/tests/config_domain_test.rs::char_class_forbidden_in_unquoted]
     lean_theorems: [fraktor_config_domain.forbidden_never_unquoted]
     upstream_sources: [HOCON.md#unquoted-strings@v1.4.9]
   SCN-CDOC-003:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_scans_simple_and_multi_segment_paths]
+    rust_tests: [crates/config/domain/tests/config_domain_test.rs::path_expr_scans_simple_and_multi_segment_paths]
     lean_theorems: [fraktor_config_domain.scan_spans_ordered, fraktor_config_domain.scan_spans_within_input, fraktor_config_domain.scan_segments_le_dots_succ, fraktor_config_domain.scan_segments_le_max_depth]
     upstream_sources: [HOCON.md#path-expressions@v1.4.9]
   SCN-CDOC-004:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_preserves_quoted_dots_and_escapes, crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_preserves_triple_quoted_segments_and_quotes]
+    rust_tests: [crates/config/domain/tests/config_domain_test.rs::path_expr_preserves_quoted_dots_and_escapes, crates/config/domain/tests/config_domain_test.rs::path_expr_preserves_triple_quoted_segments_and_quotes]
     lean_theorems: [fraktor_config_domain.scan_quoted_dot_not_separator, fraktor_config_domain.scan_triple_quoted_dot_not_separator, fraktor_config_domain.scan_triple_quoted_backslash_literal, fraktor_config_domain.scan_triple_quoted_closing_run]
     upstream_sources: [HOCON.md#path-expressions@v1.4.9, HOCON.md#multi-line-strings@v1.4.9]
   SCN-CDOC-005:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_rejects_empty_segments_and_unclosed_quotes, crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_enforces_depth_bounds]
+    rust_tests: [crates/config/domain/tests/config_domain_test.rs::path_expr_rejects_empty_segments_and_unclosed_quotes, crates/config/domain/tests/config_domain_test.rs::path_expr_enforces_depth_bounds]
     lean_theorems: [fraktor_config_domain.scan_rejects_empty_segment, fraktor_config_domain.scan_segments_le_max_depth]
     upstream_sources: [HOCON.md#path-expressions@v1.4.9]
   SCN-CDOC-006:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::nesting_budget_enforces_depth_bytes_and_tokens]
+    rust_tests: [crates/config/domain/tests/config_domain_test.rs::nesting_budget_enforces_depth_bytes_and_tokens]
     lean_theorems: [fraktor_config_domain.nesting_depth_le_max, fraktor_config_domain.nesting_enter_leave_id, fraktor_config_domain.nesting_consume_monotone, fraktor_config_domain.nesting_exhaust_err]
     upstream_sources: []
   SCN-CDOC-007:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::number_shape_accepts_json_and_rejects_leading_zeros_and_bare_dots]
+    rust_tests: [crates/config/domain/tests/config_literal_test.rs::number_shape_accepts_json_and_rejects_leading_zeros_and_bare_dots]
     lean_theorems: [fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.number_shape_rejects_leading_zero, fraktor_config_domain.number_shape_rejects_bare_dot, fraktor_config_domain.number_shape_len_le_input]
     upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9]
   SCN-CDOC-008:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::escape_decoding_decodes_escapes_combines_surrogates_and_rejects_lone_surrogates]
+    rust_tests: [crates/config/domain/tests/config_literal_test.rs::escape_decoding_decodes_escapes_combines_surrogates_and_rejects_lone_surrogates]
     lean_theorems: [fraktor_config_domain.escape_decodes_documented, fraktor_config_domain.escape_surrogate_pair_combines, fraktor_config_domain.escape_lone_surrogate_rejected]
     upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9]
   SCN-CDOC-009:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::keyword_prefix_and_unquoted_rule_follow_hocon_spec]
+    rust_tests: [crates/config/domain/tests/config_literal_test.rs::keyword_prefix_and_unquoted_rule_follow_hocon_spec]
     lean_theorems: [fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.unquoted_never_starts_with_digit_or_minus, fraktor_config_domain.double_slash_stops_unquoted]
     upstream_sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#comments@v1.4.9]
   SCN-CDOC-010:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::valid_json_and_render_round_trip_property, crates/fraktor-config-kernel/tests/config_kernel_test.rs::invalid_json_reports_accurate_line_numbers]
+    rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::valid_json_and_render_round_trip_property, crates/config/kernel/tests/config_kernel_test.rs::invalid_json_reports_accurate_line_numbers]
     lean_theorems: [fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.escape_decodes_documented, fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.nesting_depth_le_max]
     upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9, JsonTest.scala::validJsonWorks@v1.4.9, JsonTest.scala::invalidJsonThrows@v1.4.9, JsonTest.scala::renderingJsonStrings@v1.4.9]
   SCN-CDOC-011:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::config_path_operations_and_round_trip_property]
+    rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::config_path_operations_and_round_trip_property]
     lean_theorems: [fraktor_config_domain.scan_spans_ordered, fraktor_config_domain.scan_quoted_dot_not_separator, fraktor_config_domain.scan_rejects_empty_segment, fraktor_config_domain.escape_decodes_documented]
     upstream_sources: [HOCON.md#path-expressions@v1.4.9, PathTest.scala::pathEquality@v1.4.9, PathTest.scala::pathRender@v1.4.9, PathTest.scala::pathsAreInvalid@v1.4.9]
   SCN-CDOC-012:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::config_value_origin_and_numeric_equality, crates/fraktor-config-kernel/tests/config_kernel_test.rs::round_trip_numbers_through_string_and_integer_range_checks, crates/fraktor-config-kernel/tests/config_kernel_test.rs::public_api_empty_has_path_null_and_typed_queries]
+    rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::config_value_origin_and_numeric_equality, crates/config/kernel/tests/config_kernel_test.rs::round_trip_numbers_through_string_and_integer_range_checks, crates/config/kernel/tests/config_kernel_test.rs::public_api_empty_has_path_null_and_typed_queries]
     lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.scan_spans_within_input]
     upstream_sources: [HOCON.md#automatic-type-conversions@v1.4.9, ConfigTest.scala::integerRangeChecks@v1.4.9, ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::configIntAndDoubleEquality@v1.4.9, PublicApiTest.scala::stringParsing@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]
   SCN-CDOC-013:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-kernel/src/parse/tokenizer_test.rs::comments_handled_in_various_contexts_and_bom_whitespace, crates/fraktor-config-kernel/src/parse/tokenizer_test.rs::tokenize_reserved_chars_reports_parse_error_with_line]
+    rust_tests: [crates/config/kernel/src/parse/tokenizer_test.rs::comments_handled_in_various_contexts_and_bom_whitespace, crates/config/kernel/src/parse/tokenizer_test.rs::tokenize_reserved_chars_reports_parse_error_with_line]
     lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.forbidden_never_unquoted, fraktor_config_domain.double_slash_stops_unquoted]
     upstream_sources: [HOCON.md#comments@v1.4.9, TokenizerTest.scala::commentsHandledInVariousContexts@v1.4.9, TokenizerTest.scala::tokenizeReservedChars@v1.4.9]
   SCN-CDOC-014:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::field_separator_classifies_newlines_commas_and_key_value_separators, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_comments_omitted_braces_separators_and_implied_commas, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_invalid_conf_and_error_line_numbers]
+    rust_tests: [crates/config/domain/tests/config_literal_test.rs::field_separator_classifies_newlines_commas_and_key_value_separators, crates/config/kernel/tests/config_kernel_test.rs::hocon_comments_omitted_braces_separators_and_implied_commas, crates/config/kernel/tests/config_kernel_test.rs::hocon_invalid_conf_and_error_line_numbers]
     lean_theorems: [fraktor_config_domain.newline_separates_fields, fraktor_config_domain.brace_implies_separator]
     upstream_sources: [HOCON.md#omit-root-braces@v1.4.9, HOCON.md#key-value-separator@v1.4.9, HOCON.md#commas@v1.4.9, ConfParserTest.scala::validConfWorks@v1.4.9, ConfParserTest.scala::invalidConfThrows@v1.4.9, ConfParserTest.scala::impliedCommaHandling@v1.4.9]
   SCN-CDOC-015:
     quint_excluded_reason: pure function; covered by conformance tests (Lean merge proofs pending ConfigMerge)
-    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_duplicate_keys_override_and_recursive_object_merging]
+    rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::hocon_duplicate_keys_override_and_recursive_object_merging]
     lean_theorems: []
     upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfParserTest.scala::duplicateKeyLastWins@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMerged@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursively@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursivelyDeeper@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNullObject@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNumberObject@v1.4.9]
   SCN-CDOC-016:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_path_keys_weird_paths_slashes_and_numeric_paths, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_utf8_bom_handling_and_public_api_path_helpers]
+    rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::hocon_path_keys_weird_paths_slashes_and_numeric_paths, crates/config/kernel/tests/config_kernel_test.rs::hocon_utf8_bom_handling_and_public_api_path_helpers]
     lean_theorems: [fraktor_config_domain.scan_spans_ordered, fraktor_config_domain.scan_quoted_dot_not_separator, fraktor_config_domain.scan_segments_le_max_depth]
     upstream_sources: [HOCON.md#paths-as-keys@v1.4.9, ConfParserTest.scala::pathParsing@v1.4.9, ConfParserTest.scala::keysWithSlash@v1.4.9, ConfParserTest.scala::acceptMultiPeriodNumericPath@v1.4.9, ConfigTest.scala::test02UseWeirdPathsWithConfigObject@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9, PublicApiTest.scala::quoteString@v1.4.9]
   SCN-CDOC-017:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_utf8_bom_handling_and_public_api_path_helpers, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_comments_omitted_braces_separators_and_implied_commas, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_invalid_conf_and_error_line_numbers]
+    rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::hocon_utf8_bom_handling_and_public_api_path_helpers, crates/config/kernel/tests/config_kernel_test.rs::hocon_comments_omitted_braces_separators_and_implied_commas, crates/config/kernel/tests/config_kernel_test.rs::hocon_invalid_conf_and_error_line_numbers]
     lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.newline_separates_fields]
     upstream_sources: [HOCON.md#whitespace@v1.4.9, ConfParserTest.scala::acceptBOMStartingFile@v1.4.9, ConfParserTest.scala::acceptBOMStartOfStringConfig@v1.4.9, ConfParserTest.scala::acceptBOMInStringValue@v1.4.9, ConfParserTest.scala::acceptBOMWhitespace@v1.4.9, ConfParserTest.scala::lineNumbersInErrors@v1.4.9, ConfParserTest.scala::valuesAfterSeparatorNewlineHaveCorrectOriginLine@v1.4.9]
   SCN-CDOC-018:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath, fuzz target config_parse, and stable regression replay
-    rust_tests: [crates/fraktor-config-kernel/tests/fuzz_regressions_test.rs::replay_all_fuzz_regressions_on_stable_rust, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_deep_path_and_comment_budgets_enforce_limits]
+    rust_tests: [crates/config/kernel/tests/fuzz_regressions_test.rs::replay_all_fuzz_regressions_on_stable_rust, crates/config/kernel/tests/config_kernel_test.rs::hocon_deep_path_and_comment_budgets_enforce_limits]
     lean_theorems: [fraktor_config_domain.nesting_depth_le_max, fraktor_config_domain.nesting_exhaust_err]
     fuzz_targets: [config_parse]
-    fuzz_regressions: [crates/fraktor-config-kernel/tests/fuzz_regressions/config_parse-bom-comments-path.bin]
+    fuzz_regressions: [crates/config/kernel/tests/fuzz_regressions/config_parse-bom-comments-path.bin]
     upstream_sources: []
   SCN-CDOC-019:
     quint_excluded_reason: "pure function; config_document parsing has no Quint model per approved Phase 0 plan (docs/design/config-forward-specs.md section 2, docs/design/config-hocon-architecture.md section 5.6, #974); covered by Lean target ConfigLiteral, fuzz target config_parse, and conformance tests"
-    rust_tests: [crates/fraktor-config-kernel/src/parse/tokenizer_test.rs::tokenize_keywords_unquoted_text_spaces_and_mixed_strings, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_unquoted_strings_keep_internal_whitespace_and_stop_at_forbidden_or_comment]
+    rust_tests: [crates/config/kernel/src/parse/tokenizer_test.rs::tokenize_keywords_unquoted_text_spaces_and_mixed_strings, crates/config/kernel/tests/config_kernel_test.rs::hocon_unquoted_strings_keep_internal_whitespace_and_stop_at_forbidden_or_comment]
     lean_theorems: [fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.unquoted_never_starts_with_digit_or_minus, fraktor_config_domain.double_slash_stops_unquoted]
     upstream_sources: [HOCON.md#unquoted-strings@v1.4.9, TokenizerTest.scala::tokenizeTrueAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeFalseAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeNullAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingRoundBrace@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingTrue@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSpaceTrue@v1.4.9, TokenizerTest.scala::tokenizeTrueAndSpaceAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSlash@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsSpaces@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsInternalSpaces@v1.4.9, TokenizerTest.scala::tokenizeMixedUnquotedQuoted@v1.4.9]
   SCN-CDOC-020:
     quint_excluded_reason: "pure function; config_document parsing has no Quint model per approved Phase 0 plan (docs/design/config-forward-specs.md section 2, docs/design/config-hocon-architecture.md section 5.6, #974); covered by Lean targets ConfigPath and ConfigLiteral, fuzz target config_parse, and conformance tests"
-    rust_tests: [crates/fraktor-config-kernel/src/parse/tokenizer_test.rs::tokenize_triple_quoted_strings_invalid_strings_and_budgets, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_multiline_triple_quoted_strings_and_following_origin_lines]
+    rust_tests: [crates/config/kernel/src/parse/tokenizer_test.rs::tokenize_triple_quoted_strings_invalid_strings_and_budgets, crates/config/kernel/tests/config_kernel_test.rs::hocon_multiline_triple_quoted_strings_and_following_origin_lines]
     lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.scan_triple_quoted_closing_run, fraktor_config_domain.nesting_consume_monotone]
     upstream_sources: [HOCON.md#multi-line-strings@v1.4.9, ConfParserTest.scala::valuesAfterMultilineStringHaveCorrectOriginLine@v1.4.9, TokenizerTest.scala::tokenizerReturnsProblemOnInvalidStrings@v1.4.9, TokenizerTest.scala::tokenizerEmptyTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrivialTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNoEscapesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrailingQuotesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNewlineInTripleQuoted@v1.4.9]
   SCN-CDOC-021:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
-    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::bool_word_accepts_only_the_six_documented_lowercase_spellings, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_automatic_type_conversions_and_boolean_words]
+    rust_tests: [crates/config/domain/tests/config_literal_test.rs::bool_word_accepts_only_the_six_documented_lowercase_spellings, crates/config/kernel/tests/config_kernel_test.rs::hocon_automatic_type_conversions_and_boolean_words]
     lean_theorems: [fraktor_config_domain.bool_word_documented, fraktor_config_domain.number_shape_accepts_json_int]
     upstream_sources: [HOCON.md#automatic-type-conversions@v1.4.9, ConfigValueTest.scala::automaticBooleanConversions@v1.4.9, ConfigTest.scala::test01Conversions@v1.4.9]
   SCN-CDOC-022:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
-    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_deep_entries_round_trip_past_path_expr_max_depth]
+    rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls, crates/config/kernel/tests/config_kernel_test.rs::hocon_deep_entries_round_trip_past_path_expr_max_depth]
     lean_theorems: [fraktor_config_domain.scan_spans_ordered, fraktor_config_domain.char_class_total]
     upstream_sources: [ConfigTest.scala::test01EntrySet@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9]

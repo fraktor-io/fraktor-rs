@@ -8,7 +8,7 @@ English | [日本語](issue-101-actor-timeout.ja.md)
 
 | id | Rust integration test | Upstream case count |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorTimeoutSpec.scala` | `crates/fraktor-actor/tests/actor_timeout_spec.rs` | 2 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorTimeoutSpec.scala` | `crates/actor/bundle/tests/actor_timeout_spec.rs` | 2 |
 
 The upstream case names are `use implicitly supplied timeout` and `use explicitly supplied timeout`. The former exercises receiving the fixture's default timeout; the latter exercises passing an explicit timeout from the caller. Exclusions: 0. In the ledger, `extends-pekko-spec` and `pekko-spec` are satisfied by G0b, and `event-filter` by G0d.
 
@@ -28,13 +28,13 @@ The full text of `ActorTimeoutSpec.scala` at Pekko v1.7.1 commit `9a54d1294c3ac7
 | L34–39 `use implicitly supplied timeout` | `TimeoutFixture::ask` → `ActorRef::ask_with_timeout` | Uses the fixture's deadline; verifies real delivery, no reply, and ask-specific timeout |
 | L41–45 `use explicitly supplied timeout` | Caller creates `explicit_timeout` → `ActorRef::ask_with_timeout` | Uses the caller's explicit deadline; verifies the same contract |
 
-The corresponding [Rust tests](../../crates/fraktor-actor/tests/actor_timeout_spec.rs) have 2 cases and 0 exclusions. `NonReplyingActor::receive` records receipt of `"hallo"` in an `AtomicBool` and sends no reply. Asserting the receipt flag prevents an undelivered timeout path from passing as a false positive.
+The corresponding [Rust tests](../../crates/actor/bundle/tests/actor_timeout_spec.rs) have 2 cases and 0 exclusions. `NonReplyingActor::receive` records receipt of `"hallo"` in an `AtomicBool` and sends no reply. Asserting the receipt flag prevents an undelivered timeout path from passing as a false positive.
 
-The fixture creates 200 ms and 500 ms individually through `FraktorSpec::test_kit_settings()`'s `dilated`. Because the current time factor in [TestKitSettings](../../crates/fraktor-testkit/src/test_kit_extension/test_kit_settings.rs) is 1.0, the ask deadline is 200 ms and the caller's wait limit is 200 + 500 = 700 ms. The 500 ms is wait headroom and is not added to the ask deadline. The fixture-owned 200 ms is this test's default and is distinct from `TestKitSettings`'s general default timeout (5 seconds).
+The fixture creates 200 ms and 500 ms individually through `FraktorSpec::test_kit_settings()`'s `dilated`. Because the current time factor in [TestKitSettings](../../crates/actor/testkit/src/test_kit_extension/test_kit_settings.rs) is 1.0, the ask deadline is 200 ms and the caller's wait limit is 200 + 500 = 700 ms. The 500 ms is wait headroom and is not added to the ask deadline. The fixture-owned 200 ms is this test's default and is distinct from `TestKitSettings`'s general default timeout (5 seconds).
 
-The [ask implementation](../../crates/fraktor-actor-kernel/src/kernel/pattern/ask_future.rs) computes the deadline at send time in `ask_with_timeout`, and `start_ask` stores it in shared `AskState` before delivering via `tell`. `try_await_result` computes a separate wait limit. `AskState::outcome_at` finalizes an incomplete ask as failed once its deadline is reached. `result_for_wait` returns whichever deadline expired first as `AskError::AskTimedOut` or `AskError::WaitTimedOut`, even if a single driver step crosses both deadlines.
+The [ask implementation](../../crates/actor/kernel/src/kernel/pattern/ask_future.rs) computes the deadline at send time in `ask_with_timeout`, and `start_ask` stores it in shared `AskState` before delivering via `tell`. `try_await_result` computes a separate wait limit. `AskState::outcome_at` finalizes an incomplete ask as failed once its deadline is reached. `result_for_wait` returns whichever deadline expired first as `AskError::AskTimedOut` or `AskError::WaitTimedOut`, even if a single driver step crosses both deadlines.
 
-[FraktorSpec](../../crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs) calls `attach_wait_driver` when creating the system. The [wait driver](../../crates/fraktor-actor/src/adaptor/wait_driver.rs) uses the same shard key as the destination and runs the actor via `try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor `deliver`. Compared to upstream's background dispatcher, this port drives the system from the waiting thread; it does not simply sleep without delivering messages.
+[FraktorSpec](../../crates/actor/testkit/src/fraktorspec/fraktor_spec.rs) calls `attach_wait_driver` when creating the system. The [wait driver](../../crates/actor/bundle/src/adaptor/wait_driver.rs) uses the same shard key as the destination and runs the actor via `try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor `deliver`. Compared to upstream's background dispatcher, this port drives the system from the waiting thread; it does not simply sleep without delivering messages.
 
 Result-type assertions in both tests accept only `Err(AskError::AskTimedOut)` and reject both successful replies and `WaitTimedOut`. Assertions also verify that elapsed time is at least the configured ask deadline. Per-test elapsed times were not recorded; the execution time shown below is the total reported for the target test binary and is not an upper-bound guarantee against environment latency.
 
@@ -86,7 +86,7 @@ Target commit: `0cbb76cd1169d1fc753a4dba7d76a355bb61d326`. Saved evidence from a
 
 After `needs` and each `rollup` initially exited 2 because temporary file creation in the default `uv` cache was denied, they were re-run with a temporary `UV_CACHE_DIR`. The table above shows the re-run results; neither the ledger nor verification logic was modified.
 
-The 2 target cases are included in the actor regression count and are not double-counted. Auxiliary probes, `needs`, and `rollup` are not added to the upstream case count. The target ledger node's `status: green`, `cases.total/ported/passing: 2`, `excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/fraktor-actor/tests/actor_timeout_spec.rs`, and `goal: G0issue101` matched measurements and were kept. Other nodes and capability definitions were not modified.
+The 2 target cases are included in the actor regression count and are not double-counted. Auxiliary probes, `needs`, and `rollup` are not added to the upstream case count. The target ledger node's `status: green`, `cases.total/ported/passing: 2`, `excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/actor/bundle/tests/actor_timeout_spec.rs`, and `goal: G0issue101` matched measurements and were kept. Other nodes and capability definitions were not modified.
 
 ## Evidence Sources and Verification Limits
 

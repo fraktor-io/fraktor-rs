@@ -1,15 +1,15 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/blueprint_reuse_factories.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/blueprint_reuse_factories_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/blueprint_reuse_factories.qnt",
+  "source": "crates/stream/kernel/tests/blueprint_reuse_factories_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-stream-kernel/tests/blueprint_reuse_factories_io_factory_called_at_creation_traces.json",
-    "crates/fraktor-stream-kernel/tests/blueprint_reuse_factories_recover_factory_called_before_failure_traces.json",
-    "crates/fraktor-stream-kernel/tests/blueprint_reuse_factories_iter_factory_resume_fails_traces.json",
-    "crates/fraktor-stream-kernel/tests/blueprint_reuse_factories_iter_next_repeated_panic_retries_forever_traces.json"
+    "crates/stream/kernel/tests/blueprint_reuse_factories_io_factory_called_at_creation_traces.json",
+    "crates/stream/kernel/tests/blueprint_reuse_factories_recover_factory_called_before_failure_traces.json",
+    "crates/stream/kernel/tests/blueprint_reuse_factories_iter_factory_resume_fails_traces.json",
+    "crates/stream/kernel/tests/blueprint_reuse_factories_iter_next_repeated_panic_retries_forever_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-stream-kernel",

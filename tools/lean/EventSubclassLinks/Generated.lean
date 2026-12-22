@@ -21,13 +21,13 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks]
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 41:0-43:1
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 41:0-43:1
     Visibility: public -/
 structure eventstream.subclass_links.SubclassLinks (K : Type _) where
   routes : alloc.vec.Vec (K × K)
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::new]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 48:2-50:3
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 48:2-50:3
     Visibility: public -/
 def eventstream.subclass_links.SubclassLinks.new
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -37,7 +37,7 @@ def eventstream.subclass_links.SubclassLinks.new
   ok { routes := (alloc.vec.Vec.new (K × K)) }
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_route::SubclassRoute]
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_route.rs', lines 29:0-34:1
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_route.rs', lines 29:0-34:1
     Visibility: public -/
 structure eventstream.subclass_route.SubclassRoute (K : Type _) where
   «from» : K
@@ -46,7 +46,7 @@ structure eventstream.subclass_route.SubclassRoute (K : Type _) where
   above : Bool
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_route::{fraktor_actor_typed_domain::eventstream::subclass_route::SubclassRoute<K>}::to]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_route.rs', lines 49:2-51:3
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_route.rs', lines 49:2-51:3
     Visibility: public -/
 def eventstream.subclass_route.SubclassRoute.impl.to
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K)
@@ -56,7 +56,7 @@ def eventstream.subclass_route.SubclassRoute.impl.to
   ok self.to
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_route::{fraktor_actor_typed_domain::eventstream::subclass_route::SubclassRoute<K>}::from]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_route.rs', lines 43:2-45:3
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_route.rs', lines 43:2-45:3
     Visibility: public -/
 def eventstream.subclass_route.SubclassRoute.impl.from
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K)
@@ -66,7 +66,7 @@ def eventstream.subclass_route.SubclassRoute.impl.from
   ok self.from
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::record]: loop 0:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 145:4-148:5 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 145:4-148:5 -/
 @[rust_loop]
 def eventstream.subclass_links.SubclassLinks.record_loop
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K)
@@ -91,7 +91,7 @@ def eventstream.subclass_links.SubclassLinks.record_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::record]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 143:2-149:3 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 143:2-149:3 -/
 @[reducible]
 def eventstream.subclass_links.SubclassLinks.record
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -103,7 +103,7 @@ def eventstream.subclass_links.SubclassLinks.record
     added 0#usize
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_route::{fraktor_actor_typed_domain::eventstream::subclass_route::SubclassRoute<K>}::new]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_route.rs', lines 37:2-39:3 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_route.rs', lines 37:2-39:3 -/
 def eventstream.subclass_route.SubclassRoute.new
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) («from» : K)
   («to» : K) (below : Bool) (above : Bool) :
@@ -112,7 +112,7 @@ def eventstream.subclass_route.SubclassRoute.new
   ok { «from», «to», below, above }
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::has_route]: loop 0:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 90:4-98:3 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 90:4-98:3 -/
 @[rust_loop]
 def eventstream.subclass_links.SubclassLinks.has_route_loop
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -144,7 +144,7 @@ def eventstream.subclass_links.SubclassLinks.has_route_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::has_route]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 88:2-98:3 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 88:2-98:3 -/
 @[reducible]
 def eventstream.subclass_links.SubclassLinks.has_route
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -156,7 +156,7 @@ def eventstream.subclass_links.SubclassLinks.has_route
     corecmpEqInst self «from» «to» 0#usize
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::add_from]: loop 0:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 133:4-139:5 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 133:4-139:5 -/
 @[rust_loop]
 def eventstream.subclass_links.SubclassLinks.add_from_loop
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -195,7 +195,7 @@ def eventstream.subclass_links.SubclassLinks.add_from_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::add_from]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 131:2-140:3 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 131:2-140:3 -/
 @[reducible]
 def eventstream.subclass_links.SubclassLinks.add_from
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -208,7 +208,7 @@ def eventstream.subclass_links.SubclassLinks.add_from
     corecmpEqInst self «from» below aboves added 0#usize
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::aboves]: loop 0:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 120:4-126:5 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 120:4-126:5 -/
 @[rust_loop]
 def eventstream.subclass_links.SubclassLinks.aboves_loop
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -234,7 +234,7 @@ def eventstream.subclass_links.SubclassLinks.aboves_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::aboves]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 116:2-128:3 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 116:2-128:3 -/
 def eventstream.subclass_links.SubclassLinks.aboves
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
   core.cmp.Eq K) (self : eventstream.subclass_links.SubclassLinks K)
@@ -247,7 +247,7 @@ def eventstream.subclass_links.SubclassLinks.aboves
     corecmpEqInst self parent aboves 0#usize
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::belows]: loop 0:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 105:4-111:5 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 105:4-111:5 -/
 @[rust_loop]
 def eventstream.subclass_links.SubclassLinks.belows_loop
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -273,7 +273,7 @@ def eventstream.subclass_links.SubclassLinks.belows_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::belows]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 101:2-113:3 -/
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 101:2-113:3 -/
 def eventstream.subclass_links.SubclassLinks.belows
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
   core.cmp.Eq K) (self : eventstream.subclass_links.SubclassLinks K)
@@ -286,7 +286,7 @@ def eventstream.subclass_links.SubclassLinks.belows
     corecmpEqInst self child belows 0#usize
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::declare]: loop 0:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 69:4-73:5
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 69:4-73:5
     Visibility: public -/
 @[rust_loop]
 def eventstream.subclass_links.SubclassLinks.declare_loop
@@ -314,7 +314,7 @@ def eventstream.subclass_links.SubclassLinks.declare_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::declare]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 61:2-76:3
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 61:2-76:3
     Visibility: public -/
 def eventstream.subclass_links.SubclassLinks.declare
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :
@@ -345,7 +345,7 @@ def eventstream.subclass_links.SubclassLinks.declare
     ok (added, self1)
 
 /-- [fraktor_actor_typed_domain::eventstream::subclass_links::{fraktor_actor_typed_domain::eventstream::subclass_links::SubclassLinks<K>}::reaches]:
-    Source: 'crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs', lines 83:2-85:3
+    Source: 'crates/actor/typed-domain/src/eventstream/subclass_links.rs', lines 83:2-85:3
     Visibility: public -/
 def eventstream.subclass_links.SubclassLinks.reaches
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K) (corecmpEqInst :

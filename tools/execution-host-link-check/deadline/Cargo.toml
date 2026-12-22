@@ -2,7 +2,7 @@
 # §11-28): the deadline timer is a second symbol that
 # `define_execution_host!(Host, deadlines)` defines with the host.
 #
-# Every crate builds against the real crates/fraktor-actor-port (0.1.0),
+# Every crate builds against the real crates/actor/port (0.1.0),
 # option (a) as the owner approved it: the host symbol and the deadline
 # symbol each return the pair of the invocation's marker and the value, and
 # the kernel's system start reads the deadline timer under blocking-api.

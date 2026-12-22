@@ -11,8 +11,8 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-adaptor-std/specs/std_condvar_factories.qnt",
-    out="crates/fraktor-actor-adaptor-std/tests/std_condvar_factories_traces.json",
+    spec="crates/actor/adaptor-std/specs/std_condvar_factories.qnt",
+    out="crates/actor/adaptor-std/tests/std_condvar_factories_traces.json",
     runs=(
         "eachSignalIsItsOwnTest",
         "aNewSignalStartsLoweredTest",

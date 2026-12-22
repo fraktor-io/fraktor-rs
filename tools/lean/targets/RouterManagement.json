@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/routing/effective_pool_size_change.rs"
+    "crates/actor/kernel-domain/src/routing/effective_pool_size_change.rs"
   ],
   "lean_paths": [
     "tools/lean/RouterManagement.lean",

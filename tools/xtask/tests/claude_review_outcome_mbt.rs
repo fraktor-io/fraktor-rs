@@ -20,7 +20,7 @@ const STOPPED: &str = "stopped: the review failed without a retryable API error"
 const GH: &str = r#"#!/bin/sh
 case "$*" in
   "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
-  "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/fraktor-actor/src/lib.rs"}]' ;;
+  "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/actor/bundle/src/lib.rs"}]' ;;
   "api --paginate repos/org/project/issues/42/comments") echo '[]' ;;
   "pr comment 42 --repo org/project --body-file $MOCK/claude-review.md") cat "$MOCK/claude-review.md" >> "$MOCK/posted"; echo sent >> "$MOCK/count" ;;
   *) exit 1 ;;

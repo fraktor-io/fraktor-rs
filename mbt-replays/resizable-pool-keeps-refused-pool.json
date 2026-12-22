@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/resizable_pool_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/resizable_pool_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "negative",
@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/resizable_pool.qnt",
+  "spec": "crates/actor/bundle/specs/resizable_pool.qnt",
   "test": "resizable_pool_rejects_a_pool_kept_after_its_initial_resize_is_refused",
-  "fixture": "crates/fraktor-actor/tests/resizable_pool_keeps_refused_pool_traces.json"
+  "fixture": "crates/actor/bundle/tests/resizable_pool_keeps_refused_pool_traces.json"
 }

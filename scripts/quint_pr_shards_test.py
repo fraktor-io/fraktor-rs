@@ -18,10 +18,10 @@ from quint_empty_shards import SHARDS, empty_shards
 ROOT = Path(__file__).resolve().parent.parent
 # The four specs a hand-written table moved out of the second of four shards (#2621).
 FORMER_MOVES = (
-    "crates/fraktor-actor/specs/death_watch.qnt",
-    "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
-    "crates/fraktor-stream-kernel/specs/hub.qnt",
-    "crates/fraktor-remote-kernel/specs/remote_compression.qnt",
+    "crates/actor/bundle/specs/death_watch.qnt",
+    "crates/actor/bundle/specs/bounded_blocking_queue.qnt",
+    "crates/stream/kernel/specs/hub.qnt",
+    "crates/remote/kernel/specs/remote_compression.qnt",
 )
 
 

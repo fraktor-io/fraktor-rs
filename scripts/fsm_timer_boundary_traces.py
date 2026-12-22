@@ -8,8 +8,8 @@ from pathlib import Path
 
 from fsm_timing_traces import ROOT, UNUSED, big, named_run, require_divergence
 
-SPEC = Path("crates/fraktor-actor/specs/fsm_timer_boundaries.qnt")
-FIXTURE = ROOT / "crates/fraktor-actor/tests/fsm_timer_boundary_traces.json"
+SPEC = Path("crates/actor/bundle/specs/fsm_timer_boundaries.qnt")
+FIXTURE = ROOT / "crates/actor/bundle/tests/fsm_timer_boundary_traces.json"
 RUNS = {
     "singleDeliveryTest": ("bugSingleStaysInTableTest", "bugSingleFiresTwiceTest", "bugNamedInheritsSenderTest"),
     "repeatDeliveryTest": ("bugRepeatLeavesTableTest",),

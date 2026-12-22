@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/watcher_termination.qnt",
+  "spec": "crates/remote/kernel/specs/watcher_termination.qnt",
   "main": "watcher_termination",
   "invariant": "invariant",
   "max_steps": 6,

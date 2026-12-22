@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::attributes::attribute_kind::AttributeKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/attributes/attribute_kind.rs', lines 21:0-42:1
+    Source: 'crates/stream/kernel-domain/src/attributes/attribute_kind.rs', lines 21:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive attributes.attribute_kind.AttributeKind where
@@ -37,27 +37,27 @@ inductive attributes.attribute_kind.AttributeKind where
 | Custom : attributes.attribute_kind.AttributeKind
 
 /-- [fraktor_stream_kernel_domain::attributes::attribute_entry::AttributeEntry]
-    Source: 'crates/fraktor-stream-kernel-domain/src/attributes/attribute_entry.rs', lines 23:0-28:1
+    Source: 'crates/stream/kernel-domain/src/attributes/attribute_entry.rs', lines 23:0-28:1
     Visibility: public -/
 structure attributes.attribute_entry.AttributeEntry where
   kind : attributes.attribute_kind.AttributeKind
   value_id : Std.U32
 
 /-- [fraktor_stream_kernel_domain::boundary::boundary_demand::BoundaryDemand]
-    Source: 'crates/fraktor-stream-kernel-domain/src/boundary/boundary_demand.rs', lines 27:0-29:1
+    Source: 'crates/stream/kernel-domain/src/boundary/boundary_demand.rs', lines 27:0-29:1
     Visibility: public -/
 structure boundary.boundary_demand.BoundaryDemand where
   remaining : Std.I64
 
 /-- [fraktor_stream_kernel_domain::boundary::boundary_demand_error::BoundaryDemandError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/boundary/boundary_demand_error.rs', lines 21:0-24:1
+    Source: 'crates/stream/kernel-domain/src/boundary/boundary_demand_error.rs', lines 21:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive boundary.boundary_demand_error.BoundaryDemandError where
 | NonPositiveRequest : boundary.boundary_demand_error.BoundaryDemandError
 
 /-- [fraktor_stream_kernel_domain::boundary::input_buffer_budget::InputBufferBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/boundary/input_buffer_budget.rs', lines 23:0-36:1
+    Source: 'crates/stream/kernel-domain/src/boundary/input_buffer_budget.rs', lines 23:0-36:1
     Visibility: public -/
 structure boundary.input_buffer_budget.InputBufferBudget where
   capacity : Std.U32
@@ -68,14 +68,14 @@ structure boundary.input_buffer_budget.InputBufferBudget where
   upstream_completed : Bool
 
 /-- [fraktor_stream_kernel_domain::boundary::input_buffer_config::InputBufferConfig]
-    Source: 'crates/fraktor-stream-kernel-domain/src/boundary/input_buffer_config.rs', lines 23:0-26:1
+    Source: 'crates/stream/kernel-domain/src/boundary/input_buffer_config.rs', lines 23:0-26:1
     Visibility: public -/
 structure boundary.input_buffer_config.InputBufferConfig where
   initial : Std.U32
   max : Std.U32
 
 /-- [fraktor_stream_kernel_domain::boundary::input_buffer_error::InputBufferError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/boundary/input_buffer_error.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/boundary/input_buffer_error.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive boundary.input_buffer_error.InputBufferError where
@@ -84,7 +84,7 @@ inductive boundary.input_buffer_error.InputBufferError where
 | InitialExceedsMax : boundary.input_buffer_error.InputBufferError
 
 /-- [fraktor_stream_kernel_domain::buffer::buffer_allocation_kind::BufferAllocationKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffer/buffer_allocation_kind.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/buffer/buffer_allocation_kind.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive buffer.buffer_allocation_kind.BufferAllocationKind where
@@ -93,21 +93,21 @@ inductive buffer.buffer_allocation_kind.BufferAllocationKind where
 | Bounded : buffer.buffer_allocation_kind.BufferAllocationKind
 
 /-- [fraktor_stream_kernel_domain::buffer::modulo_rebase::ModuloRebase]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffer/modulo_rebase.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/buffer/modulo_rebase.rs', lines 21:0-26:1
     Visibility: public -/
 structure buffer.modulo_rebase.ModuloRebase where
   read_idx : Std.U64
   write_idx : Std.U64
 
 /-- [fraktor_stream_kernel_domain::buffer::ring_buffer_bounds::RingBufferBounds]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffer/ring_buffer_bounds.rs', lines 22:0-27:1
+    Source: 'crates/stream/kernel-domain/src/buffer/ring_buffer_bounds.rs', lines 22:0-27:1
     Visibility: public -/
 structure buffer.ring_buffer_bounds.RingBufferBounds where
   initial_size : Std.U32
   max_size : Std.U32
 
 /-- [fraktor_stream_kernel_domain::buffering::batch_budget::BatchBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffering/batch_budget.rs', lines 26:0-35:1
+    Source: 'crates/stream/kernel-domain/src/buffering/batch_budget.rs', lines 26:0-35:1
     Visibility: public -/
 structure buffering.batch_budget.BatchBudget where
   max : Std.I64
@@ -116,7 +116,7 @@ structure buffering.batch_budget.BatchBudget where
   has_pending : Bool
 
 /-- [fraktor_stream_kernel_domain::buffering::batch_step::BatchStep]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffering/batch_step.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/buffering/batch_step.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive buffering.batch_step.BatchStep where
@@ -125,7 +125,7 @@ inductive buffering.batch_step.BatchStep where
 | DeferToPending : buffering.batch_step.BatchStep
 
 /-- [fraktor_stream_kernel_domain::buffering::buffer_overflow_action::BufferOverflowAction]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffering/buffer_overflow_action.rs', lines 21:0-34:1
+    Source: 'crates/stream/kernel-domain/src/buffering/buffer_overflow_action.rs', lines 21:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive buffering.buffer_overflow_action.BufferOverflowAction where
@@ -138,7 +138,7 @@ inductive buffering.buffer_overflow_action.BufferOverflowAction where
 | FailOverflow : buffering.buffer_overflow_action.BufferOverflowAction
 
 /-- [fraktor_stream_kernel_domain::buffering::overflow_strategy_kind::OverflowStrategyKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/buffering/overflow_strategy_kind.rs', lines 21:0-32:1
+    Source: 'crates/stream/kernel-domain/src/buffering/overflow_strategy_kind.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive buffering.overflow_strategy_kind.OverflowStrategyKind where
@@ -149,13 +149,13 @@ inductive buffering.overflow_strategy_kind.OverflowStrategyKind where
 | Fail : buffering.overflow_strategy_kind.OverflowStrategyKind
 
 /-- [fraktor_stream_kernel_domain::byte_string_parser::parse_recursion_budget::ParseRecursionBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/byte_string_parser/parse_recursion_budget.rs', lines 21:0-24:1
+    Source: 'crates/stream/kernel-domain/src/byte_string_parser/parse_recursion_budget.rs', lines 21:0-24:1
     Visibility: public -/
 structure byte_string_parser.parse_recursion_budget.ParseRecursionBudget where
   remaining : Std.U32
 
 /-- [fraktor_stream_kernel_domain::compression::compressed_output::CompressedOutput]
-    Source: 'crates/fraktor-stream-kernel-domain/src/compression/compressed_output.rs', lines 22:0-27:1
+    Source: 'crates/stream/kernel-domain/src/compression/compressed_output.rs', lines 22:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression.compressed_output.CompressedOutput where
@@ -163,13 +163,13 @@ inductive compression.compressed_output.CompressedOutput where
 | Pull : compression.compressed_output.CompressedOutput
 
 /-- [fraktor_stream_kernel_domain::compression::crc32::Crc32]
-    Source: 'crates/fraktor-stream-kernel-domain/src/compression/crc32.rs', lines 25:0-27:1
+    Source: 'crates/stream/kernel-domain/src/compression/crc32.rs', lines 25:0-27:1
     Visibility: public -/
 structure compression.crc32.Crc32 where
   register : Std.U32
 
 /-- [fraktor_stream_kernel_domain::compression::dictionary_shape::DictionaryShape]
-    Source: 'crates/fraktor-stream-kernel-domain/src/compression/dictionary_shape.rs', lines 22:0-33:1
+    Source: 'crates/stream/kernel-domain/src/compression/dictionary_shape.rs', lines 22:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression.dictionary_shape.DictionaryShape where
@@ -180,13 +180,13 @@ inductive compression.dictionary_shape.DictionaryShape where
 | Unpaired : compression.dictionary_shape.DictionaryShape
 
 /-- [fraktor_stream_kernel_domain::compression::gzip_flags::GzipFlags]
-    Source: 'crates/fraktor-stream-kernel-domain/src/compression/gzip_flags.rs', lines 27:0-29:1
+    Source: 'crates/stream/kernel-domain/src/compression/gzip_flags.rs', lines 27:0-29:1
     Visibility: public -/
 structure compression.gzip_flags.GzipFlags where
   flags : Std.U8
 
 /-- [fraktor_stream_kernel_domain::compression::gzip_header_decision::GzipHeaderDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/compression/gzip_header_decision.rs', lines 26:0-33:1
+    Source: 'crates/stream/kernel-domain/src/compression/gzip_header_decision.rs', lines 26:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression.gzip_header_decision.GzipHeaderDecision where
@@ -195,7 +195,7 @@ inductive compression.gzip_header_decision.GzipHeaderDecision where
 | UnsupportedMethod : compression.gzip_header_decision.GzipHeaderDecision
 
 /-- [fraktor_stream_kernel_domain::compression::gzip_trailer_decision::GzipTrailerDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/compression/gzip_trailer_decision.rs', lines 22:0-29:1
+    Source: 'crates/stream/kernel-domain/src/compression/gzip_trailer_decision.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression.gzip_trailer_decision.GzipTrailerDecision where
@@ -204,7 +204,7 @@ inductive compression.gzip_trailer_decision.GzipTrailerDecision where
 | SizeMismatch : compression.gzip_trailer_decision.GzipTrailerDecision
 
 /-- [fraktor_stream_kernel_domain::compression::zstd_finish_decision::ZstdFinishDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/compression/zstd_finish_decision.rs', lines 22:0-31:1
+    Source: 'crates/stream/kernel-domain/src/compression/zstd_finish_decision.rs', lines 22:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression.zstd_finish_decision.ZstdFinishDecision where
@@ -214,7 +214,7 @@ inductive compression.zstd_finish_decision.ZstdFinishDecision where
 | Wait : compression.zstd_finish_decision.ZstdFinishDecision
 
 /-- [fraktor_stream_kernel_domain::converters::read_request::ReadRequest]
-    Source: 'crates/fraktor-stream-kernel-domain/src/converters/read_request.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/converters/read_request.rs', lines 21:0-28:1
     Visibility: public -/
 structure converters.read_request.ReadRequest where
   array_length : Std.I32
@@ -222,21 +222,21 @@ structure converters.read_request.ReadRequest where
   length : Std.I32
 
 /-- [fraktor_stream_kernel_domain::converters::sink_pull_gate::SinkPullGate]
-    Source: 'crates/fraktor-stream-kernel-domain/src/converters/sink_pull_gate.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/converters/sink_pull_gate.rs', lines 21:0-26:1
     Visibility: public -/
 structure converters.sink_pull_gate.SinkPullGate where
   queue_remaining : Std.I32
   already_pulled : Bool
 
 /-- [fraktor_stream_kernel_domain::file_io::chunk_read::ChunkRead]
-    Source: 'crates/fraktor-stream-kernel-domain/src/file_io/chunk_read.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/file_io/chunk_read.rs', lines 21:0-26:1
     Visibility: public -/
 structure file_io.chunk_read.ChunkRead where
   read_bytes : Std.I32
   chunk_size : Std.I32
 
 /-- [fraktor_stream_kernel_domain::file_io::dispatcher_selection::DispatcherSelection]
-    Source: 'crates/fraktor-stream-kernel-domain/src/file_io/dispatcher_selection.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/file_io/dispatcher_selection.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive file_io.dispatcher_selection.DispatcherSelection where
@@ -244,13 +244,13 @@ inductive file_io.dispatcher_selection.DispatcherSelection where
 | Attribute : file_io.dispatcher_selection.DispatcherSelection
 
 /-- [fraktor_stream_kernel_domain::framing::frame_length_limit::FrameLengthLimit]
-    Source: 'crates/fraktor-stream-kernel-domain/src/framing/frame_length_limit.rs', lines 21:0-24:1
+    Source: 'crates/stream/kernel-domain/src/framing/frame_length_limit.rs', lines 21:0-24:1
     Visibility: public -/
 structure framing.frame_length_limit.FrameLengthLimit where
   maximum : Std.I32
 
 /-- [fraktor_stream_kernel_domain::framing::length_field_decision::LengthFieldDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/framing/length_field_decision.rs', lines 21:0-30:1
+    Source: 'crates/stream/kernel-domain/src/framing/length_field_decision.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive framing.length_field_decision.LengthFieldDecision where
@@ -260,7 +260,7 @@ inductive framing.length_field_decision.LengthFieldDecision where
 | BelowMinimumChunk : framing.length_field_decision.LengthFieldDecision
 
 /-- [fraktor_stream_kernel_domain::framing::outer_byte_class::OuterByteClass]
-    Source: 'crates/fraktor-stream-kernel-domain/src/framing/outer_byte_class.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/framing/outer_byte_class.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive framing.outer_byte_class.OuterByteClass where
@@ -269,21 +269,21 @@ inductive framing.outer_byte_class.OuterByteClass where
 | ObjectStart : framing.outer_byte_class.OuterByteClass
 
 /-- [fraktor_stream_kernel_domain::interpreter::chase_budget::ChaseBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/interpreter/chase_budget.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/interpreter/chase_budget.rs', lines 21:0-26:1
     Visibility: public -/
 structure interpreter.chase_budget.ChaseBudget where
   limit : Std.U32
   remaining : Std.U32
 
 /-- [fraktor_stream_kernel_domain::interpreter::event_budget::EventBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/interpreter/event_budget.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/interpreter/event_budget.rs', lines 21:0-26:1
     Visibility: public -/
 structure interpreter.event_budget.EventBudget where
   limit : Std.U32
   processed : Std.U32
 
 /-- [fraktor_stream_kernel_domain::lifecycle::cancel_cause_kind::CancelCauseKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/cancel_cause_kind.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/cancel_cause_kind.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive lifecycle.cancel_cause_kind.CancelCauseKind where
@@ -292,7 +292,7 @@ inductive lifecycle.cancel_cause_kind.CancelCauseKind where
 | Failure : lifecycle.cancel_cause_kind.CancelCauseKind
 
 /-- [fraktor_stream_kernel_domain::lifecycle::cancellation_strategy_kind::CancellationStrategyKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/cancellation_strategy_kind.rs', lines 23:0-30:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/cancellation_strategy_kind.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive lifecycle.cancellation_strategy_kind.CancellationStrategyKind where
@@ -302,7 +302,7 @@ inductive lifecycle.cancellation_strategy_kind.CancellationStrategyKind where
   lifecycle.cancellation_strategy_kind.CancellationStrategyKind
 
 /-- [fraktor_stream_kernel_domain::lifecycle::stage_outcome::StageOutcome]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/stage_outcome.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/stage_outcome.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive lifecycle.stage_outcome.StageOutcome where
@@ -310,14 +310,14 @@ inductive lifecycle.stage_outcome.StageOutcome where
 | Fail : lifecycle.stage_outcome.StageOutcome
 
 /-- [fraktor_stream_kernel_domain::lifecycle::delayed_cancellation::DelayedCancellation]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/delayed_cancellation.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/delayed_cancellation.rs', lines 21:0-26:1
     Visibility: public -/
 structure lifecycle.delayed_cancellation.DelayedCancellation where
   pending : Bool
   terminated : Bool
 
 /-- [fraktor_stream_kernel_domain::lifecycle::emitting_lifecycle_state::EmittingLifecycleState]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/emitting_lifecycle_state.rs', lines 21:0-30:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/emitting_lifecycle_state.rs', lines 21:0-30:1
     Visibility: public -/
 structure lifecycle.emitting_lifecycle_state.EmittingLifecycleState where
   pending_emit : Bool
@@ -326,20 +326,20 @@ structure lifecycle.emitting_lifecycle_state.EmittingLifecycleState where
   out_failed : Bool
 
 /-- [fraktor_stream_kernel_domain::lifecycle::first_element_gate::FirstElementGate]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/first_element_gate.rs', lines 21:0-24:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/first_element_gate.rs', lines 21:0-24:1
     Visibility: public -/
 structure lifecycle.first_element_gate.FirstElementGate where
   armed : Bool
 
 /-- [fraktor_stream_kernel_domain::lifecycle::shutdown_counter::ShutdownCounter]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/shutdown_counter.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/shutdown_counter.rs', lines 21:0-26:1
     Visibility: public -/
 structure lifecycle.shutdown_counter.ShutdownCounter where
   active_ports : Std.U32
   keep_going : Bool
 
 /-- [fraktor_stream_kernel_domain::port::port_phase::PortPhase]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_phase.rs', lines 21:0-30:1
+    Source: 'crates/stream/kernel-domain/src/port/port_phase.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive port.port_phase.PortPhase where
@@ -349,7 +349,7 @@ inductive port.port_phase.PortPhase where
 | Pushing : port.port_phase.PortPhase
 
 /-- [fraktor_stream_kernel_domain::port::port_state::PortState]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 27:0-36:1
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 27:0-36:1
     Visibility: public -/
 structure port.port_state.PortState where
   phase : port.port_phase.PortPhase
@@ -358,7 +358,7 @@ structure port.port_state.PortState where
   in_failed : Bool
 
 /-- [fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 28:0-35:1
+    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 28:0-35:1
     Visibility: public -/
 structure port.port_chase_state.PortChaseState where
   port : port.port_state.PortState
@@ -366,7 +366,7 @@ structure port.port_chase_state.PortChaseState where
   chased_pull : Bool
 
 /-- [fraktor_stream_kernel_domain::port::transitions::port_transition::PortTransition]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/transitions/port_transition.rs', lines 23:0-30:1
+    Source: 'crates/stream/kernel-domain/src/port/transitions/port_transition.rs', lines 23:0-30:1
     Visibility: public -/
 structure port.transitions.port_transition.PortTransition where
   state : port.port_state.PortState
@@ -374,7 +374,7 @@ structure port.transitions.port_transition.PortTransition where
   closed_port : Bool
 
 /-- [fraktor_stream_kernel_domain::port::port_protocol_error::PortProtocolError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_protocol_error.rs', lines 21:0-30:1
+    Source: 'crates/stream/kernel-domain/src/port/port_protocol_error.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive port.port_protocol_error.PortProtocolError where
@@ -384,7 +384,7 @@ inductive port.port_protocol_error.PortProtocolError where
 | CannotPushWithoutPull : port.port_protocol_error.PortProtocolError
 
 /-- [fraktor_stream_kernel_domain::port::transitions::port_chase_transition::PortChaseTransition]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/transitions/port_chase_transition.rs', lines 23:0-30:1
+    Source: 'crates/stream/kernel-domain/src/port/transitions/port_chase_transition.rs', lines 23:0-30:1
     Visibility: public -/
 structure port.transitions.port_chase_transition.PortChaseTransition where
   state : port.port_chase_state.PortChaseState
@@ -392,7 +392,7 @@ structure port.transitions.port_chase_transition.PortChaseTransition where
   closed_port : Bool
 
 /-- [fraktor_stream_kernel_domain::port::port_event::PortEvent]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_event.rs', lines 21:0-36:1
+    Source: 'crates/stream/kernel-domain/src/port/port_event.rs', lines 21:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive port.port_event.PortEvent where
@@ -405,21 +405,21 @@ inductive port.port_event.PortEvent where
 | NoEvent : port.port_event.PortEvent
 
 /-- [fraktor_stream_kernel_domain::supervision::recover_budget_error::RecoverBudgetError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/supervision/recover_budget_error.rs', lines 23:0-26:1
+    Source: 'crates/stream/kernel-domain/src/supervision/recover_budget_error.rs', lines 23:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.recover_budget_error.RecoverBudgetError where
 | Exhausted : supervision.recover_budget_error.RecoverBudgetError
 
 /-- [fraktor_stream_kernel_domain::supervision::recover_with_budget::RecoverWithBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/supervision/recover_with_budget.rs', lines 25:0-30:1
+    Source: 'crates/stream/kernel-domain/src/supervision/recover_with_budget.rs', lines 25:0-30:1
     Visibility: public -/
 structure supervision.recover_with_budget.RecoverWithBudget where
   max_retries : Std.I32
   attempts : Std.I32
 
 /-- [fraktor_stream_kernel_domain::supervision::supervision_directive::SupervisionDirective]
-    Source: 'crates/fraktor-stream-kernel-domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervision_directive.SupervisionDirective where
@@ -428,7 +428,7 @@ inductive supervision.supervision_directive.SupervisionDirective where
 | Restart : supervision.supervision_directive.SupervisionDirective
 
 /-- [fraktor_stream_kernel_domain::supervision::supervision_outcome::SupervisionOutcome]
-    Source: 'crates/fraktor-stream-kernel-domain/src/supervision/supervision_outcome.rs', lines 23:0-30:1
+    Source: 'crates/stream/kernel-domain/src/supervision/supervision_outcome.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervision_outcome.SupervisionOutcome where
@@ -437,7 +437,7 @@ inductive supervision.supervision_outcome.SupervisionOutcome where
 | FailStage : supervision.supervision_outcome.SupervisionOutcome
 
 /-- [fraktor_stream_kernel_domain::traversal::island_cursor::IslandCursor]
-    Source: 'crates/fraktor-stream-kernel-domain/src/traversal/island_cursor.rs', lines 21:0-28:1
+    Source: 'crates/stream/kernel-domain/src/traversal/island_cursor.rs', lines 21:0-28:1
     Visibility: public -/
 structure traversal.island_cursor.IslandCursor where
   island_id : Std.U32
@@ -445,7 +445,7 @@ structure traversal.island_cursor.IslandCursor where
   skipped_slots : Std.U32
 
 /-- [fraktor_stream_kernel_domain::traversal::keep_kind::KeepKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/traversal/keep_kind.rs', lines 21:0-30:1
+    Source: 'crates/stream/kernel-domain/src/traversal/keep_kind.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive traversal.keep_kind.KeepKind where
@@ -455,7 +455,7 @@ inductive traversal.keep_kind.KeepKind where
 | None : traversal.keep_kind.KeepKind
 
 /-- [fraktor_stream_kernel_domain::traversal::mat_op_kind::MatOpKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/traversal/mat_op_kind.rs', lines 21:0-32:1
+    Source: 'crates/stream/kernel-domain/src/traversal/mat_op_kind.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive traversal.mat_op_kind.MatOpKind where
@@ -466,7 +466,7 @@ inductive traversal.mat_op_kind.MatOpKind where
 | Compose : traversal.mat_op_kind.MatOpKind
 
 /-- [fraktor_stream_kernel_domain::traversal::wire_locality::WireLocality]
-    Source: 'crates/fraktor-stream-kernel-domain/src/traversal/wire_locality.rs', lines 22:0-27:1
+    Source: 'crates/stream/kernel-domain/src/traversal/wire_locality.rs', lines 22:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive traversal.wire_locality.WireLocality where

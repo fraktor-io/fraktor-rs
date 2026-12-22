@@ -2,7 +2,7 @@
   "issue": 1759,
   "tracking_issue": 1759,
   "behavior": "同じ直列化器の別名を許し、別の値による ID の重複と構築子からの再入で ActorSystem の起動を止める。",
-  "spec": "crates/fraktor-actor/specs/serialization_extension_creation.qnt",
+  "spec": "crates/actor/bundle/specs/serialization_extension_creation.qnt",
   "module": "serialization_extension_creation",
   "run": "twoAliasesSameInstanceTest",
   "replay": "serialization-extension-creation",

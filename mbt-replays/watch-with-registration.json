@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/watch_with_registration.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/watch_with_registration_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/watch_with_registration.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/watch_with_registration_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",

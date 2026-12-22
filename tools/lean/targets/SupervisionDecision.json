@@ -3,11 +3,11 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs",
-    "crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs",
-    "crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs",
-    "crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs",
-    "crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs"
+    "crates/actor/kernel-domain/src/supervision/supervision_directive.rs",
+    "crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs",
+    "crates/actor/kernel-domain/src/supervision/supervision_policy.rs",
+    "crates/actor/kernel-domain/src/supervision/strategy_selection_input.rs",
+    "crates/actor/kernel-domain/src/supervision/strategy_selection.rs"
   ],
   "lean_paths": [
     "tools/lean/SupervisionDecision.lean",

@@ -1,9 +1,9 @@
 import CatchUpTickBudget.Funs
 
 /-! Proofs of `CatchUpTurn::plan` and `CatchUpTickBudget::{new, turn}`
-(`crates/fraktor-actor-kernel-domain/src/actor/`, #1710), extracted by Aeneas into
+(`crates/actor/kernel-domain/src/actor/`, #1710), extracted by Aeneas into
 `CatchUpTickBudget.Funs`, against the Spec translated from
-`crates/fraktor-actor/specs/scheduler_catch_up.qnt`:
+`crates/actor/bundle/specs/scheduler_catch_up.qnt`:
 
 | `scheduler_catch_up.qnt` | theorem |
 |---|---|

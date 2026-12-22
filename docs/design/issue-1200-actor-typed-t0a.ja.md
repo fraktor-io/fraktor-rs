@@ -121,7 +121,7 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 
 ## 試験の置き場所と host
 
-計画 §5.2 の判断 1 のとおり、typed の lib には host の要らない純粋な試験だけを置く。1本目では lib に試験を置かない。17件はすべてテストキットを使うので、`crates/fraktor-testkit-typed/tests/` に、ノードごとに1ファイルで置く（`terminated_spec.rs`、`or_else_spec.rs`、2本目の `stash_buffer_spec.rs`）。（#1830 で Cargo 自動検出の `tests/` 直下へ移行済み。）
+計画 §5.2 の判断 1 のとおり、typed の lib には host の要らない純粋な試験だけを置く。1本目では lib に試験を置かない。17件はすべてテストキットを使うので、`crates/actor/testkit-typed/tests/` に、ノードごとに1ファイルで置く（`terminated_spec.rs`、`or_else_spec.rs`、2本目の `stash_buffer_spec.rs`）。（#1830 で Cargo 自動検出の `tests/` 直下へ移行済み。）
 
 試験のバイナリは kernel の `ActorPath` と `Address` を使うが、系は作らないので実行の host の記号を参照しない。kernel の doctest が host なしでリンクできているのと同じ形である。`fraktor-actor-typed` は no_std で組めることを、CI の thumbv7em の `cargo check` に足した。
 
@@ -130,7 +130,7 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 2本目は `StashBuffer` と `StashBufferSpec` の13件である。
 
 - **置き場所。** `fraktor-actor-typed` の `stash` モジュールに、`StashBuffer<T>` と `StashOverflowException` を置いた。`Behaviors::with_stash` も足した。
-- **共有と再入。** 原典の試験は、unstash の途中の behavior から同じ buffer に `stash` と `clear` を呼ぶ（3件）。そのため buffer は複製できるハンドル（`Arc` と spin の `Mutex`）にした。メッセージを読むか変えるときだけロックを取り、behavior を解釈している間はロックも借用も持たない。メッセージを読むときは、buffer のロックの中でそのメッセージを取り出して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼び、もう一度ロックを取って戻す（#1312）。どのロックの下でも利用者のコードを呼ばず、`T: Send` だけで buffer が `Send` と `Sync` になる。`Arc<T>` で共有すると `T: Sync` が要り、メッセージごとのロックの下で呼ぶと同じメッセージへの再入で止まる。貸し出し中の同じメッセージをもう一度読むと、止まる代わりに位置を名指した理由つきで panic する。これは原典との差として `docs/pekko-differences.md` に「環境の違い」で載せた（どれも `stash_buffer_lock_test.rs`）。貸し出しの状態は `crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt` に書き、clear か取り出し以外でメッセージを失わないことを不変条件にした。Rust の再生 `stash_buffer_lending_mbt_test` は `lend(i)` の段を `exists` の中で再帰して再生し、貸し出し中の先頭を消してから断る壊した版を退ける。取り出す件数は呼んだ時点の `min(n, size)` で固め、1件ごとに空かどうかを見直す（原典の `take(math.min(numberOfMessages, size))` と `hasNext = nonEmpty`）。原典が `finally` で「unstash の途中の behavior」を戻すところは、drop で戻す。
+- **共有と再入。** 原典の試験は、unstash の途中の behavior から同じ buffer に `stash` と `clear` を呼ぶ（3件）。そのため buffer は複製できるハンドル（`Arc` と spin の `Mutex`）にした。メッセージを読むか変えるときだけロックを取り、behavior を解釈している間はロックも借用も持たない。メッセージを読むときは、buffer のロックの中でそのメッセージを取り出して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼び、もう一度ロックを取って戻す（#1312）。どのロックの下でも利用者のコードを呼ばず、`T: Send` だけで buffer が `Send` と `Sync` になる。`Arc<T>` で共有すると `T: Sync` が要り、メッセージごとのロックの下で呼ぶと同じメッセージへの再入で止まる。貸し出し中の同じメッセージをもう一度読むと、止まる代わりに位置を名指した理由つきで panic する。これは原典との差として `docs/pekko-differences.md` に「環境の違い」で載せた（どれも `stash_buffer_lock_test.rs`）。貸し出しの状態は `crates/actor/typed/specs/stash_buffer_lending.qnt` に書き、clear か取り出し以外でメッセージを失わないことを不変条件にした。Rust の再生 `stash_buffer_lending_mbt_test` は `lend(i)` の段を `exists` の中で再帰して再生し、貸し出し中の先頭を消してから断る壊した版を退ける。取り出す件数は呼んだ時点の `min(n, size)` で固め、1件ごとに空かどうかを見直す（原典の `take(math.min(numberOfMessages, size))` と `hasNext = nonEmpty`）。原典が `finally` で「unstash の途中の behavior」を戻すところは、drop で戻す。
 - **context を引数に取る。** 原典の `StashBuffer` は作るときに context を持つが、Rust では behavior が借りる context と寿命が重なる。そこで `unstash` と `unstash_all` が context を引数に取る。
 - **`ActorContext` に足した口。** `current_behavior`（`same` で始めた unstash が続ける behavior）、`on_unhandled`、`send_to_dead_letters`（behavior が止まったときの残り）。stub の context は、現在の behavior、unhandled の記録、dead letters の inbox を持つ。`StubbedActorContext::new(name)` で作った context は behavior を動かしていないので、`current_behavior` を聞くと panic する（原典の試験が渡す「呼ばれない provider」と同じ）。
 - **原典が例外を投げるところ。** 溢れは classic の kernel の stash の前例に合わせ、`try_stash` が `StashOverflowException` を返し、`stash` はその文面で panic する。原典の文面（`Couldn't add [..] because stash with capacity [..] is full`）を使う。空の `head` は `None` を返す（原典は `NoSuchElementException`）。`unhandled` で始める unstash は原典の文面で panic する。
@@ -139,7 +139,7 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 
 ### Quint の仕様と MBT
 
-`crates/fraktor-actor-typed/specs/stash_buffer.qnt` に、原典の `StashBufferImpl` だけから仕様を書いた。1つの action が1回の `unstash` の呼び出しで、behavior が取り出した1件目、2件目……にどう反応するか（何もしない、1件か2件 stash する、clear する、clear してから stash する）を引数で与える。こうすると、壊した版のモデルでも同じ手順を取れ、違いは状態に出る。
+`crates/actor/typed/specs/stash_buffer.qnt` に、原典の `StashBufferImpl` だけから仕様を書いた。1つの action が1回の `unstash` の呼び出しで、behavior が取り出した1件目、2件目……にどう反応するか（何もしない、1件か2件 stash する、clear する、clear してから stash する）を引数で与える。こうすると、壊した版のモデルでも同じ手順を取れ、違いは状態に出る。
 
 | 不変条件 | 中身 |
 |:--|:--|
@@ -155,9 +155,9 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 - 不変条件は破れない。`stash`・`clear`・`unstash` の3つの action と、4つの反応（`stash`、`stashTwice`、`clear`、`clearThenStash`）がどれも1回以上起きる。呼び出しの中の溢れと、件数で止まって buffer に残る呼び出しも起きる。
 - 壊した版の2つが不変条件を破る。`takes_what_it_stashed`（buffer が空になるまで取り出す）は `callTakesAtMostItsStartSize` を、`clear_misses_the_call`（呼び出しの中の clear が残りを消さない）は `clearedNeverDelivered` を破る。
 
-Rust の再生（`crates/fraktor-testkit-typed/tests/stash_buffer_mbt_test.rs`）は、6つの run を本物の `StashBuffer` と stub の context で再生し、各段の buffer の中身、取り出した順、溢れの数を照合する。負の対照として、壊した版のモデルから作った軌跡を再生し、呼び出しの段で分かれることを確かめる。前者は、モデルが stash した 3 を取り出すのに対し、実装は `[1, 2]` で止めて 3 を残す。後者は、モデルが clear で消えたメッセージを取り出すのに対し、実装は取り出さない。
+Rust の再生（`crates/actor/testkit-typed/tests/stash_buffer_mbt_test.rs`）は、6つの run を本物の `StashBuffer` と stub の context で再生し、各段の buffer の中身、取り出した順、溢れの数を照合する。負の対照として、壊した版のモデルから作った軌跡を再生し、呼び出しの段で分かれることを確かめる。前者は、モデルが stash した 3 を取り出すのに対し、実装は `[1, 2]` で止めて 3 を残す。後者は、モデルが clear で消えたメッセージを取り出すのに対し、実装は取り出さない。
 
-classic の `crates/fraktor-actor/specs/bounded_stash.qnt` とは仕組みが違う。classic の `unstashAll` は stash を mailbox の先頭に戻し、溢れは古いものから dead letters へ落とす。共通の不変条件は FIFO と容量の上限で、typed は呼び出しの中で同期に解釈し、件数を呼んだ時点の大きさで抑え、入らないメッセージを拒む。
+classic の `crates/actor/bundle/specs/bounded_stash.qnt` とは仕組みが違う。classic の `unstashAll` は stash を mailbox の先頭に戻し、溢れは古いものから dead letters へ落とす。共通の不変条件は FIFO と容量の上限で、typed は呼び出しの中で同期に解釈し、件数を呼んだ時点の大きさで抑え、入らないメッセージを拒む。
 
 ## 確かめ方
 

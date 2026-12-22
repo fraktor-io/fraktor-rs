@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-testkit/specs/script_runner.qnt",
+  "spec": "crates/stream/testkit/specs/script_runner.qnt",
   "main": "script_runner",
   "invariant": "invariant",
   "max_steps": 9,

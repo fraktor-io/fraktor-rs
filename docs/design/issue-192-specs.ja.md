@@ -31,7 +31,7 @@ Rust のテスト関数は実行件数に合わせて立てる（FunctionRefSpec
 
 ### 1.1 ProviderSelectionSpec の対応表
 
-置き場所は `crates/fraktor-actor/tests/provider_selection_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のパスをコメントで残す）。
+置き場所は `crates/actor/bundle/tests/provider_selection_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のパスをコメントで残す）。
 
 原典の各ケースは3点を確認する。(1) 選択値の `fqcn`、(2) `hasCluster`、(3) 設定文字列を `Settings` に読ませたときの `ProviderClass` が (1) と一致すること。(3) は HOCON の設定ファイルと Typesafe Config に固有であり、fraktor-rs には設定ファイルの仕組みが無い（§2.1）。移植では (3) を「設定文字列から選択値への変換 `ProviderSelection::from_setting`（原典の `ProviderSelection.apply` の写し、§2.1）が同じ対応を与えること」に置き換える。**この置き換えはケースの除外ではなく、移植の忠実さの判断として扱う（オーナー決定、2026-11-26。G0b の決定 E と #154 の D1 の前例。§5 の E1）。** 数えている4ケースはすべて、HOCON の代わりの型付きの入力で原典と同じことを確かめる。
 
@@ -44,7 +44,7 @@ Rust のテスト関数は実行件数に合わせて立てる（FunctionRefSpec
 
 ### 1.2 ActorWithBoundedStashSpec の対応表
 
-置き場所は `crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs`。全5件を移す。ただし全件が §2.2 の新規実装（stash の容量、bounded な mailbox、dispatcher／mailbox のプログラム的な定義と alias 解決、DeadLetter の観測手段）を前提にする。設定は原典では HOCON の文字列であり、移植では Rust の値で与える（§5 の E2。ケースの除外ではなく忠実さの判断）。
+置き場所は `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs`。全5件を移す。ただし全件が §2.2 の新規実装（stash の容量、bounded な mailbox、dispatcher／mailbox のプログラム的な定義と alias 解決、DeadLetter の観測手段）を前提にする。設定は原典では HOCON の文字列であり、移植では Rust の値で与える（§5 の E2。ケースの除外ではなく忠実さの判断）。
 
 原典の設定の要点: dispatcher 1／mailbox 1 は mailbox 容量10・stash 容量20、dispatcher 2／mailbox 2 は mailbox 容量100・stash 容量20、alias は `aliased-1 = dispatcher-1`、`aliased-2 = aliased-1` の2段。bounded mailbox の push timeout は 500ms だが、ケースの観測には現れない振る舞いであり、移さない（§5 の E2 に1行で書く忠実さの判断）。
 
@@ -58,7 +58,7 @@ Rust のテスト関数は実行件数に合わせて立てる（FunctionRefSpec
 
 ### 1.3 FunctionRefSpec の対応表
 
-置き場所は `crates/fraktor-actor/tests/function_ref_spec.rs`。9件のうち8件を移し、1件（ケース9）は除外としてオーナーが承認した（§5 の E3）。
+置き場所は `crates/actor/bundle/tests/function_ref_spec.rs`。9件のうち8件を移し、1件（ケース9）は除外としてオーナーが承認した（§5 の E3）。
 
 原典の補助型: `Super` は `GetForwarder` を受けると自セルの `addFunctionRef` で転送関数を登録して FunctionRef を返し、`DropForwarder` で `removeFunctionRef` する。`SupSuper` は `Super` を子に持ち、すべてを転送する（non-toplevel の生成経路）。
 
@@ -77,7 +77,7 @@ Rust のテスト関数は実行件数に合わせて立てる（FunctionRefSpec
 
 ## 2. 本体の有無と、新しく足すもの
 
-`crates/fraktor-actor` と `crates/fraktor-testkit` を調べた結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor/testkit` を調べた結果は次のとおりである。
 
 | 対象 | 既存の有無 |
 |:---|:---|
@@ -89,7 +89,7 @@ Rust のテスト関数は実行件数に合わせて立てる（FunctionRefSpec
 
 ### 2.1 ProviderSelection の公開 API（新規）
 
-置き場所は `crates/fraktor-actor/src/kernel/actor/provider_selection.rs` と `provider_selection/provider_selection_value.rs`、`provider_selection_test.rs`（単体テスト）とする。原典の定義場所（`ActorSystem.scala`）に合わせ、公開面は `kernel::actor` の下に置く。
+置き場所は `crates/actor/bundle/src/kernel/actor/provider_selection.rs` と `provider_selection/provider_selection_value.rs`、`provider_selection_test.rs`（単体テスト）とする。原典の定義場所（`ActorSystem.scala`）に合わせ、公開面は `kernel::actor` の下に置く。
 
 **入口は1つにし、原典の `ProviderSelection.apply`（`ActorSystem.scala:136-143`）をそのまま写す（レビュー H3 で修正）。** 以前の設計の `from_key`／`from_fqcn` の2関数への分割は取り下げる。2つに分けると、Local の FQCN の扱いと、FQCN をキー側へ渡した場合の結果が原典と変わってしまうためである。
 
@@ -134,16 +134,16 @@ no_std: `Custom` の `String` が alloc、それ以外は core のみで書け�
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/stash_overflow_exception.rs`（新規） | `StashOverflowException`（`InvalidActorNameException` の前例と同じく、例外の名前を保った値の型） |
-| `crates/fraktor-actor/src/kernel/actor/dispatch_settings.rs`（新規） | `DispatchSettings`（dispatcher／mailbox の定義と alias の表。`Setup` として `ActorSystemSetup` に載る） |
-| `crates/fraktor-actor/src/kernel/actor/props.rs`（変更） | `with_mailbox(name)` と `mailbox()` を足す（`with_dispatcher` と対の、名前の記録） |
-| `crates/fraktor-actor/src/kernel/actor/actor_context.rs`（変更） | `try_stash()` を足し、`stash()` の文書の「not ported」を更新する |
-| `crates/fraktor-actor/src/kernel/actor/actor_system_value.rs`（変更） | `with_setup` の文書（「setup は起動と実行に影響しない」）を更新する。`DispatchSettings` は実行に影響する Setup であるためである（レビュー L5） |
-| `crates/fraktor-actor/src/kernel/executor/executor_value.rs`（変更） | spawn 時に定義を解決して actor ごとに保持する。stash の容量検査、`unstash_all` のあふれの dead letters 送り、DeadLetter の発行（§2.3） |
-| `crates/fraktor-actor/src/kernel/actor/dead_letter.rs`（#191 で新設。本 issue では新設しない） | #191 の `DeadLetter` の値の型をそのまま使う（§2.3。再レビュー2の中2で実物に合わせて修正） |
-| `crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs` | 原典5ケース |
-| `crates/fraktor-actor/tests/bounded_stash_property_test.rs` | PBT／モデル照合（§3。原典外で台帳の件数に含めない） |
-| `crates/fraktor-actor/specs/bounded_stash.qnt` | Quint（§4） |
+| `crates/actor/bundle/src/kernel/actor/stash_overflow_exception.rs`（新規） | `StashOverflowException`（`InvalidActorNameException` の前例と同じく、例外の名前を保った値の型） |
+| `crates/actor/bundle/src/kernel/actor/dispatch_settings.rs`（新規） | `DispatchSettings`（dispatcher／mailbox の定義と alias の表。`Setup` として `ActorSystemSetup` に載る） |
+| `crates/actor/bundle/src/kernel/actor/props.rs`（変更） | `with_mailbox(name)` と `mailbox()` を足す（`with_dispatcher` と対の、名前の記録） |
+| `crates/actor/bundle/src/kernel/actor/actor_context.rs`（変更） | `try_stash()` を足し、`stash()` の文書の「not ported」を更新する |
+| `crates/actor/bundle/src/kernel/actor/actor_system_value.rs`（変更） | `with_setup` の文書（「setup は起動と実行に影響しない」）を更新する。`DispatchSettings` は実行に影響する Setup であるためである（レビュー L5） |
+| `crates/actor/bundle/src/kernel/executor/executor_value.rs`（変更） | spawn 時に定義を解決して actor ごとに保持する。stash の容量検査、`unstash_all` のあふれの dead letters 送り、DeadLetter の発行（§2.3） |
+| `crates/actor/bundle/src/kernel/actor/dead_letter.rs`（#191 で新設。本 issue では新設しない） | #191 の `DeadLetter` の値の型をそのまま使う（§2.3。再レビュー2の中2で実物に合わせて修正） |
+| `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs` | 原典5ケース |
+| `crates/actor/bundle/tests/bounded_stash_property_test.rs` | PBT／モデル照合（§3。原典外で台帳の件数に含めない） |
+| `crates/actor/bundle/specs/bounded_stash.qnt` | Quint（§4） |
 
 容量の型は、0を型で表せなくする形にする（レビュー M1）。原典の `Stash.scala:185` は `capacity <= 0` を**無制限**として扱い（既定の `stash-capacity` は -1）、mailbox の容量0は `LinkedBlockingDeque(0)` が例外を投げて作れない。したがって「容量0」を境界の意味として固定する以前の設計は取り下げる。
 
@@ -194,7 +194,7 @@ impl ActorContext<'_> {
 - **同じメッセージの二重 stash は、容量違反とは別の契約違反として panic のままにする（レビュー L4）。** 既存の契約（最新の stash と同じ配送の二重 stash は panic）があり、`try_stash` でも `Err` にはしない。容量の数えが契約違反と混ざってずれることを防ぐためである。
 - **容量の解決は、stash 容量だけがキーごとの3段フォールバックをする（レビュー M9、再レビュー N1）。** mailbox 容量は、原典の `getMailboxType` のとおり、mailbox が指定されていればその定義だけ（未指定は既定＝無制限）で決まり、dispatcher へはフォールバックしない。mailbox が指定されていない場合だけ dispatcher の mailbox 定義を使う。
 - **キーごとのフォールバックは stash 容量だけにする（レビュー M9、再レビュー N1）。** 原典の `Mailboxes.stashCapacityFromConfig`（`Mailboxes.scala:314-321`）は、mailbox の設定、dispatcher の設定、既定の mailbox の設定の順に、キーごとに未指定を次の段で埋める。ただし移植では、キーごとのフォールバックは stash 容量にだけ適用する。mailbox 容量は、mailbox が指定されていればその定義の値（未指定なら無制限）で決まり、dispatcher の定義へはフォールバックしない（直前の項目と同じ）。`Option` の `None`（未指定）と `Some(Unlimited)`（無制限の明示）を区別するのはこのためである。どちらも指定が無ければ無制限（現在の振る舞い）。
-- **定義に無い名前はエラーにしない（レビュー H2 で修正）。** `DispatchSettings` に載っていない dispatcher／mailbox 名は、現在の振る舞い（名前の記録だけ、無制限）のままにする。green の `SupervisorMiscSpec`（`crates/fraktor-actor/tests/supervisor_misc_spec.rs`）が、定義の無い `"pinned-dispatcher"` と `"test-dispatcher"` を使っており、未定義を spawn のエラーにするとこのノードが壊れるためである。エラーにするのは、alias の循環、alias の行き先が未定義の場合、alias の段数が原典の上限20（`MaxDispatcherAliasDepth`）を超えた場合だけである。
+- **定義に無い名前はエラーにしない（レビュー H2 で修正）。** `DispatchSettings` に載っていない dispatcher／mailbox 名は、現在の振る舞い（名前の記録だけ、無制限）のままにする。green の `SupervisorMiscSpec`（`crates/actor/bundle/tests/supervisor_misc_spec.rs`）が、定義の無い `"pinned-dispatcher"` と `"test-dispatcher"` を使っており、未定義を spawn のエラーにするとこのノードが壊れるためである。エラーにするのは、alias の循環、alias の行き先が未定義の場合、alias の段数が原典の上限20（`MaxDispatcherAliasDepth`）を超えた場合だけである。
 - **解決エラーの出し方は、既存の署名を変えない panic とする（H2）。** `ActorSystem::actor_of` は `ActorRef` を返し、`ActorContext::actor_of` は `Result<_, InvalidActorNameException>` を返すため、どちらの署名にも新しいエラー型を載せる余地が無い。spawn 時の解決で `DispatchResolutionError` が出たら、その値をメッセージに含めて panic する（原典の `ConfigurationException` に対応する経路）。解決そのものは `resolve_dispatcher`／`resolve_mailbox` が `Result` で返すので、単体テストでは panic を介さずに確かめられる。別の `try_` 系 API は足さない。
 - **alias は名前の解決だけに効く。** alias の段数は原典どおり上限20とし、解決は定義に届くまで辿る。解決の結果は spawn の時点で固定され、後から定義を変えても既存の actor には効かない。同じ名前は定義と別名のどちらか一方にだけ存在する。定義を登録すると同名の別名が消え、別名を登録すると同名の定義が消える（後から登録した方が残る）。
 - **容量が効くのは `unstash_all` の時点だけにする（レビュー M10 で修正）。** 以前の設計の「通常の `tell` のあふれを即座に dead letters へ送る」は取り下げる。どのケースもその振る舞いを観測せず、配送ごとの件数えはホットパスに入り、PR #236（actor ごとの mailbox）の数え方とも置き換わる見込みが高いためである。移植の実行系は shard ごとに1本のキューを持ち actor ごとの mailbox が無いので、`unstash_all` の前置で、その時点の滞留件数を走査して数え、容量を超える分を dead letters へ送る（ケース1・2・5が確かめるのはこの経路だけである）。通常の `tell` は今の無制限のままにし、その旨をゴールの文書と PR 本文に書く。bounded mailbox の push timeout（500ms 待って失敗）は、同期的な kernel の実行系には対応が無いので移さない（E2）。
@@ -231,7 +231,7 @@ DeadLetter の発行は、#191 の型と経路を使う（再レビュー2の中
 
 ### 2.4 FunctionRef の公開 API（新規）
 
-置き場所は `crates/fraktor-actor/src/kernel/actor/function_ref.rs` と `function_ref/function_ref_value.rs`、単体テスト `function_ref_value_test.rs` とする。既存の `ActorSystem::function_ref`（システム直下）は互換のため残し、内部の登録表を共有する。
+置き場所は `crates/actor/bundle/src/kernel/actor/function_ref.rs` と `function_ref/function_ref_value.rs`、単体テスト `function_ref_value_test.rs` とする。既存の `ActorSystem::function_ref`（システム直下）は互換のため残し、内部の登録表を共有する。
 
 **`FunctionRef` は `ActorRef` の newtype（id＋世代の値）だけにする（レビュー H1 で修正。方向はオーナー決定、2026-11-26）。** 以前の設計は `FunctionRef` に `WeakActorSystem`（`alloc::rc::Weak<RefCell<Executor>>`）を持たせていたが、この形は `!Send`／`!Sync` になり、`Message::new` の `M: Any + Send + Sync` を満たせないため、FunctionRef そのものをメッセージとして運ぶ原典のケース（`replyTo ! ref`、`DropForwarder(ref)`）が書けない。レビューは一時クレートの `cargo check` で E0277 を確認している。所有権の決定（`docs/guides/porting-rules.md` の「ref は実体へのポインタではなくハンドル（id＋世代）」「処理系への参照はその場で渡す」）にも反する。
 
@@ -311,7 +311,7 @@ no_std: ハンドラは `Arc<dyn Fn>`（alloc）、登録表は alloc の表で�
 | 極端に長い文字列（10,000文字） | 切り詰めや複製の事故が無いこと | PBT（長さの候補に含める） |
 | NUL や非 ASCII を含む文字列 | Rust の `String` は保持できる。そのまま `Custom` になる | PBT |
 
-PBT は足す。`crates/fraktor-actor/tests/provider_selection_property_test.rs` に置き、固定 seed の SplitMix64（前例と同じく外部依存は足さない。`proptest` の採否は [#212](https://github.com/fraktor-io/fraktor-rs/issues/212) で決める）で任意の文字列について S1〜S4 を確かめる。文字列の候補には、組み込みキー3つ、**3つの FQCN（Local の FQCN が `Custom` になる非対称性を含む）**、その大文字・空白違い、空文字、長い文字列、非 ASCII を混ぜる。以前の設計の S3（キーと fqcn は別の名前空間）を PBT で固定することはしない。違う意味論を固めてしまうためである。
+PBT は足す。`crates/actor/bundle/tests/provider_selection_property_test.rs` に置き、固定 seed の SplitMix64（前例と同じく外部依存は足さない。`proptest` の採否は [#212](https://github.com/fraktor-io/fraktor-rs/issues/212) で決める）で任意の文字列について S1〜S4 を確かめる。文字列の候補には、組み込みキー3つ、**3つの FQCN（Local の FQCN が `Custom` になる非対称性を含む）**、その大文字・空白違い、空文字、長い文字列、非 ASCII を混ぜる。以前の設計の S3（キーと fqcn は別の名前空間）を PBT で固定することはしない。違う意味論を固めてしまうためである。
 
 ### bounded stash
 
@@ -362,7 +362,7 @@ PBT は足す。`bounded_stash_property_test.rs` で、固定 seed の操作列�
 | 親の停止と除去の競合する順序（止まる直前の除去、停止後の除去の呼び出し） | 停止したセルの context からは除去を呼べないので、競合は「停止処理の中で登録表が二重に片付けられる」形になる。二重の `Terminated` が出ないこと | モデル照合、Quint（§4） |
 | 大量の生成と除去（名前の生成の衝突） | 生成名の衝突で別人の宛先になる | PBT（生成と除去の列） |
 
-PBT（モデル照合）は足す。`crates/fraktor-actor/tests/function_ref_model_test.rs` に置き、固定 seed の操作列（生成、除去、watch、unwatch、親の停止、送信）を、登録表の参照モデル（登録中の集合、watch の対応、届いた `Terminated` の集合）と照合して F1〜F6 を確かめる。乱数は固定 seed の SplitMix64 で、失敗時は seed と手の番号を表示する。
+PBT（モデル照合）は足す。`crates/actor/bundle/tests/function_ref_model_test.rs` に置き、固定 seed の操作列（生成、除去、watch、unwatch、親の停止、送信）を、登録表の参照モデル（登録中の集合、watch の対応、届いた `Terminated` の集合）と照合して F1〜F6 を確かめる。乱数は固定 seed の SplitMix64 で、失敗時は seed と手の番号を表示する。
 
 ## 4. 状態遷移と Quint の判断
 
@@ -372,7 +372,7 @@ PBT（モデル照合）は足す。`crates/fraktor-actor/tests/function_ref_mod
 
 stash は、件数・容量・滞留件数の3つの数と「stash 中／mailbox 滞留中／dead letters 済み／処理済み」の位置を持つ状態機械であり、B3（あふれで落ちるのが古い側であること）と B4（停止で全件が1回ずつ dead letters へ行くこと）は、遷移の列の全体で成り立つ性質である。容量の境界（ちょうど容量、容量＋1）を取り違える誤りは、固定のケースの組み合わせをすり抜けうる。
 
-- 置き場所は `crates/fraktor-actor/specs/bounded_stash.qnt` の1ファイル、1モジュールとする（CI の `scripts/quint-check-specs.sh` の対象 `crates/*/specs/*.qnt` に載せる。TokenBucket の前例と同じ形）。
+- 置き場所は `crates/actor/bundle/specs/bounded_stash.qnt` の1ファイル、1モジュールとする（CI の `scripts/quint-check-specs.sh` の対象 `crates/*/specs/*.qnt` に載せる。TokenBucket の前例と同じ形）。
 - 状態：`stashed: List[int]`（メッセージの通し番号、古い順）、`queued: List[int]`（mailbox の滞留、古い順）、`dead: List[int]`（発行順）、`handled: List[int]`、設定は `pure val`（stash 容量と mailbox 容量の組。容量は `Unlimited` と小さい `Limited` 値のインスタンスを置き、0は置かない。M1）。
 - 遷移：`tell`（mailbox の上限つきで滞留へ積む。通常配送が滞留している状態を作るために要る。M3）、`stashNext`、`unstashAll`、`stop`、`handleOne`（滞留の先頭を処理済みにする）。`init` と `step` を明記する。`step` は `any { init, tell, stashNext, unstashAll, stop, handleOne }` の形で、stop の後も1手以上進むことを CI（`scripts/quint-check-specs.sh` の `quint run`）が確かめられるようにする（token_bucket の前例）。
 - 不変条件：`stashWithinCapacity`（B1）、`noLossNoDuplication`（すべての通し番号が、stash・滞留・dead・処理済みのどこか1か所にちょうど1回ずつ現れる）、`deadLettersAreOldestOnOverflow`（B3。あふれで dead へ行った集合は、その時点で最も古い分であり、dead の並びはその中で新しい被害者から先である）、まとめて `val invariant`。
@@ -383,7 +383,7 @@ stash は、件数・容量・滞留件数の3つの数と「stash 中／mailbox
 
 FunctionRef の登録表は、生成・除去・親の停止という3つの遷移で watch の対応が変わる状態機械であり、F2／F4 の「`Terminated` がちょうど1回」は列の性質である。除去と親の停止の片付けが二重に走る誤りは、固定ケースでは順序の組み合わせ次第で通ってしまう。
 
-- 置き場所は `crates/fraktor-actor/specs/function_ref.qnt` の1ファイル、1モジュールとする。
+- 置き場所は `crates/actor/bundle/specs/function_ref.qnt` の1ファイル、1モジュールとする。
 - 状態：`registered: Set[int]`（FunctionRef の通し番号）、`parentOf: int -> int`（actor と FunctionRef の親子の木。祖先の停止の連鎖を探索するために置く。M8）、`deliveryWatchers: Set[(int, int)]`（配送の登録。通知のときに消える）、`watching: Set[(int, int)]`（FunctionRef の watching 集合。配送の登録とは別の変数であり、相手の終了では消えず、unwatch か自分の停止で消える。M4）、`terminatedSent: Set[(int, int)]`（届けた `Terminated` の組）。watcher は FunctionRef の番号と外部の probe を表す番兵の両方を含む。
 - 遷移：`addRef(parent)`、`removeRef(ref)`、`stopParent(parent)`（子と、その子が作った FunctionRef へ連鎖する）、`stopRef(ref)`（FunctionRef 自身の停止。watching を空にする）、`watch(watcher, ref)`、`unwatch(watcher, ref)`。`init` と `step` は bounded stash と同じ形で明記する。
 - 不変条件：`terminatedExactlyOnce`（同じ組の `Terminated` は1回まで）、`terminatedOnlyAfterEnd`（`Terminated` が届いた対象は登録から外れている）、`noForwardAfterRemoval`（登録外の番号へは転送が起きない。ゴーストの転送回数で表す）、`watchSurvivesUntilUnwatchOrSelfStop`（F3。相手が終わっても watching は残り、unwatch か自分の停止でだけ消える）、まとめて `val invariant`。
@@ -423,9 +423,9 @@ E1（ProviderSelection の Settings／HOCON の部分）と E2（bounded stash �
 
 | ノード id | total／ported／passing | rust.test_file | status |
 |:---|:---|:---|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ProviderSelectionSpec.scala` | 4／4／4、excluded []（E1 は除外ではなく忠実さの判断） | `crates/fraktor-actor/tests/provider_selection_spec.rs` | green |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala` | 5／5／5、excluded []（E2 は除外ではなく忠実さの判断） | `crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs` | green |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/FunctionRefSpec.scala` | 9／8／8、除外1件（`cases.excluded` に `approved_by: j5ik2o` と `approved_at: 2026-11-26` を記録する） | `crates/fraktor-actor/tests/function_ref_spec.rs` | green（除外1件を含む） |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ProviderSelectionSpec.scala` | 4／4／4、excluded []（E1 は除外ではなく忠実さの判断） | `crates/actor/bundle/tests/provider_selection_spec.rs` | green |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala` | 5／5／5、excluded []（E2 は除外ではなく忠実さの判断） | `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs` | green |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/FunctionRefSpec.scala` | 9／8／8、除外1件（`cases.excluded` に `approved_by: j5ik2o` と `approved_at: 2026-11-26` を記録する） | `crates/actor/bundle/tests/function_ref_spec.rs` | green（除外1件を含む） |
 
 あわせて `rust.crate` に `fraktor-actor`、`verified_against: v2.0.0` を書き、`docs/baseline/v2.0.0-undocumented-nodes.tsv` を作り直して対象ノードの記載をそろえる（#188 の前例と同じ）。内部 API を呼ぶ単体テスト（ProviderSelection の対応、DispatchSettings の解決、FunctionRef の除去の範囲）は `rust.cases_outside_test_file` に記録する。ゴールの完了判定は `ledger/tools/rollup.py --goal <ゴールID>` の終了コードで行う。
 

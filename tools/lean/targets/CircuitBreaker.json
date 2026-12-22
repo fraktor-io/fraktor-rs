@@ -3,10 +3,10 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/pattern.rs",
-    "crates/fraktor-actor-kernel-domain/src/pattern/circuit_breaker_machine.rs",
-    "crates/fraktor-actor-kernel-domain/src/pattern/circuit_breaker_phase.rs",
-    "crates/fraktor-actor-kernel-domain/src/pattern/reset_timeout_backoff.rs"
+    "crates/actor/kernel-domain/src/pattern.rs",
+    "crates/actor/kernel-domain/src/pattern/circuit_breaker_machine.rs",
+    "crates/actor/kernel-domain/src/pattern/circuit_breaker_phase.rs",
+    "crates/actor/kernel-domain/src/pattern/reset_timeout_backoff.rs"
   ],
   "lean_paths": [
     "tools/lean/CircuitBreaker.lean",

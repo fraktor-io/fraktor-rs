@@ -48,7 +48,7 @@ TEST_RUNS = {
     # The kernel crate's own lib tests are off: its unit tests link the test
     # host through tools/kernel-source-tests, whose root holds the kernel's
     # module tree under `kernel_crate`.
-    "crates/fraktor-actor-kernel": TestRun(
+    "crates/actor/kernel": TestRun(
         manifest_path="tools/kernel-source-tests/Cargo.toml",
         no_default_features=True,
         features=("test-support", "blocking-api"),

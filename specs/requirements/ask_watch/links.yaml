@@ -2,7 +2,7 @@
 domain: ask_watch
 domain_code: SAW
 quint:
-  spec: crates/fraktor-stream-kernel/specs/ask_watch.qnt
+  spec: crates/stream/kernel/specs/ask_watch.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -34,11 +34,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-ask-watch.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements_simple_ask
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_asked_elements_when_replies_are_status_success
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::produce_future_elements_in_order
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/flow_ask_spec.rs::produce_asked_elements
+    - crates/stream/kernel/tests/flow_ask_spec.rs::produce_asked_elements_simple_ask
+    - crates/stream/kernel/tests/flow_ask_spec.rs::produce_asked_elements_when_replies_are_status_success
+    - crates/stream/kernel/tests/flow_ask_spec.rs::produce_future_elements_in_order
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1458-1492
   SCN-SAW-002:
@@ -57,10 +57,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-ask-watch.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_ask_timeout_failure
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_ask_failure
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_wrong_type_skips_under_stop_mutant
+    - crates/stream/kernel/tests/flow_ask_spec.rs::signal_ask_timeout_failure
+    - crates/stream/kernel/tests/flow_ask_spec.rs::signal_ask_failure
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_wrong_type_skips_under_stop_mutant
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1399-1407
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1522-1528
@@ -79,10 +79,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-ask-watch.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::a_failure_mid_stream_must_skip_element_with_resume_strategy
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::resume_after_ask_failure
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::resume_after_multiple_failures
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/flow_ask_spec.rs::a_failure_mid_stream_must_skip_element_with_resume_strategy
+    - crates/stream/kernel/tests/flow_ask_spec.rs::resume_after_ask_failure
+    - crates/stream/kernel/tests/flow_ask_spec.rs::resume_after_multiple_failures
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1475-1482
   SCN-SAW-004:
@@ -104,12 +104,12 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-ask-watch.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::signal_failure_when_target_actor_is_terminated
-    - crates/fraktor-stream-kernel/tests/flow_watch_spec.rs::pass_through_elements_while_actor_is_alive
-    - crates/fraktor-stream-kernel/tests/flow_watch_spec.rs::signal_failure_when_target_actor_is_terminated
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_keep_watch_name_in_ask_mutant
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_name_watch_as_ask_mutant
+    - crates/stream/kernel/tests/flow_ask_spec.rs::signal_failure_when_target_actor_is_terminated
+    - crates/stream/kernel/tests/flow_watch_spec.rs::pass_through_elements_while_actor_is_alive
+    - crates/stream/kernel/tests/flow_watch_spec.rs::signal_failure_when_target_actor_is_terminated
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_keep_watch_name_in_ask_mutant
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_rejects_name_watch_as_ask_mutant
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1617-1630
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1530-1534
@@ -129,9 +129,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-ask-watch.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/flow_ask_spec.rs::should_handle_cancel_properly
-    - crates/fraktor-stream-kernel/tests/flow_watch_spec.rs::should_handle_cancel_properly
-    - crates/fraktor-stream-kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/flow_ask_spec.rs::should_handle_cancel_properly
+    - crates/stream/kernel/tests/flow_watch_spec.rs::should_handle_cancel_properly
+    - crates/stream/kernel/tests/ask_watch_mbt_test.rs::ask_watch_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660
 negative_control_runs:

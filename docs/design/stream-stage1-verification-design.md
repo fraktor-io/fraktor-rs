@@ -17,7 +17,7 @@ English | [日本語](stream-stage1-verification-design.ja.md)
 
 Following the one-domain-per-`.qnt` rule in `tools/requirements-trace/requirements_trace.py` (`docs/design/stream-port-plan.md` §4.1), the 4 domains for stage 1 are laid out as follows.
 
-| Domain (`specs/requirements/<domain>/`) | Code | Clean-room `.qnt` (stage 1A location: `crates/fraktor-actor/specs/`, moved to `crates/fraktor-stream-kernel/specs/` in stage 1B) | `quint-verify/*.json` | Primary upstream `file:line` |
+| Domain (`specs/requirements/<domain>/`) | Code | Clean-room `.qnt` (stage 1A location: `crates/actor/bundle/specs/`, moved to `crates/stream/kernel/specs/` in stage 1B) | `quint-verify/*.json` | Primary upstream `file:line` |
 |---|---|---|---|---|
 | `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`, `GraphStage.scala:735-752,872-893`, `SourceSpec.scala:56-64` |
 | `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt` (assumes no pending `Emitting`; deferring `GraphStage.scala:971-974,1241-1246` belongs to stage 2 legacy-1886) | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`, `GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
@@ -28,9 +28,9 @@ Following the one-domain-per-`.qnt` rule in `tools/requirements-trace/requiremen
 
 ## 2. 1:1 Rust MBT replay design for stage 1B
 
-In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` specs connects 1:1 to a Rust MBT replay test, `mbt-replays/<id>.json`, and `scripts/quint_fixtures/<name>.py`. Replay tests live in `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs`. In-island replays step `GraphInterpreter::execute(event_limit)` directly without an actor runtime (`stream-port-plan.md` §4.3).
+In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` specs connects 1:1 to a Rust MBT replay test, `mbt-replays/<id>.json`, and `scripts/quint_fixtures/<name>.py`. Replay tests live in `crates/stream/kernel/tests/<qnt>_mbt_test.rs`. In-island replays step `GraphInterpreter::execute(event_limit)` directly without an actor runtime (`stream-port-plan.md` §4.3).
 
-### 2.1 `port_protocol.qnt` -> `crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs`
+### 2.1 `port_protocol.qnt` -> `crates/stream/kernel/tests/port_protocol_mbt_test.rs`
 
 - Planned replay registration: `mbt-replays/stream-port-protocol.json` (plus negative controls)
 - Target Rust implementation: `fraktor-stream-kernel-domain::port_state` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
@@ -47,7 +47,7 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 | `bugDoubleCompleteTest` | Negative control | `port_protocol_rejects_broken_modes` (`double_complete`) | Replay rejects a broken delivery that allows re-notification after terminal close |
 | `bugFailWithoutOutClosedTest` | Negative control | `port_protocol_rejects_broken_modes` (`fail_without_out_closed`) | Replay rejects a broken transition that sets `InFailed` without setting `OutClosed` |
 
-### 2.2 `stage_lifecycle.qnt` -> `crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs`
+### 2.2 `stage_lifecycle.qnt` -> `crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs`
 
 - Planned replay registration: `mbt-replays/stream-stage-lifecycle.json`
 - Target Rust implementation: `fraktor-stream-kernel-domain::stage_shutdown` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
@@ -65,7 +65,7 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 | `bugHandlerAfterStopTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`handler_after_stop`) | Replay rejects invoking a handler after stop |
 | `bugFailWithoutClosingOutTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`fail_without_close_out`) | Replay rejects a broken transition that fails without closing the output port |
 
-### 2.3 `virtual_publisher.qnt` -> `crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs`
+### 2.3 `virtual_publisher.qnt` -> `crates/stream/kernel/tests/virtual_publisher_mbt_test.rs`
 
 - Planned replay registration: `mbt-replays/stream-virtual-publisher.json`
 - Target Rust implementation: `fraktor-stream-kernel::kernel::boundary::VirtualPublisher`
@@ -82,7 +82,7 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 | `bugDeliverOnSubscribeWithoutPublisherTest` | Negative control | `virtual_publisher_rejects_broken_modes` (`subscribe_without_pub`) | Replay rejects a broken variant that attaches without a real publisher registered |
 | `bugKeepPublisherStateAfterSubscribeTest` | Negative control | `virtual_publisher_rejects_broken_modes` (`keep_publisher_ref`) | Replay rejects a broken variant that fails to transition to `Inert` after attachment |
 
-### 2.4 `boundary_demand.qnt` -> `crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs`
+### 2.4 `boundary_demand.qnt` -> `crates/stream/kernel/tests/boundary_demand_mbt_test.rs`
 
 - Planned replay registration: `mbt-replays/stream-boundary-demand.json`
 - Target Rust implementation: `fraktor-stream-kernel-domain::boundary_demand` + `fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
@@ -108,7 +108,7 @@ The table below defines the pure decision functions and theorem statements place
 
 ### 3.1 Proof targets and theorem statements
 
-| Module (`crates/fraktor-stream-kernel-domain/src/`) | Pure functions and value types | Upstream `file:line` | Lean 4 theorem statements (summary) |
+| Module (`crates/stream/kernel-domain/src/`) | Pure functions and value types | Upstream `file:line` | Lean 4 theorem statements (summary) |
 |---|---|---|---|
 | `port_state.rs` | `PortState`, `pull_in`, `deliver_pull`, `push_out`, `deliver_push`, `complete_out`, `fail_out`, `cancel_in`, `decode_event` | `GraphInterpreter.scala:46-58,646-700,884-935`, `GraphStage.scala:735-752,872-893` | 1. `theorem pull_preserves_phase_exclusivity`: From any state with at most one active phase, a successful `pull_in` yields a state with at most one active phase.<br>2. `theorem push_requires_out_ready`: If `push_out` returns `Ok`, the input state is `OutReady` and not closed.<br>3. `theorem decode_never_push_after_cancel`: When `InClosed` is set, `decode_event` never returns `PortEvent.Push`.<br>4. `theorem decode_push_before_close`: When `OutClosed ∧ Pushing ∧ ¬InClosed` all hold, `decode_event` returns `PortEvent.PushAndReenqueueClose`.<br>5. `theorem fail_sets_out_closed`: After `fail_out`, if `InFailed` is set then `OutClosed` is always set. |
 | `boundary_demand.rs` | `request_batch_size(buf_size)`, `dequeue_replenish(batch_rem, batch_size, upstream_completed)`, `add_demand_saturating(current, n)`, `consume_demand(current)` | `ActorGraphInterpreter.scala:174,209-223,295-299,457-461,584-594` | 1. `theorem batch_size_bounds`: For `size > 0`, `1 ≤ request_batch_size size ∧ request_batch_size size ≤ size`.<br>2. `theorem replenish_preserves_budget`: When `batch_rem ≤ batch_size` and the budget invariant holds, `in_flight + buf_count ≤ buf_size` still holds after `dequeue_replenish`.<br>3. `theorem saturating_demand_never_negative`: When `n ≥ 1` and `d ≥ 0`, `d ≤ add_demand_saturating d n ≤ i64::MAX`.<br>4. `theorem consume_demand_decrements_positive`: For `d > 0`, `consume_demand d = d - 1` (upstream decrement contract at `ActorGraphInterpreter.scala:458`).<br>5. `theorem non_positive_request_rejected`: For `n < 1`, `validate_request n = Err(NonPositiveRequest)`. |

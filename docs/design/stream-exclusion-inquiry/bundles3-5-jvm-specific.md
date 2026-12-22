@@ -63,7 +63,7 @@ English | [日本語](bundles3-5-jvm-specific.ja.md)
 
 | # | File | Case | Property protected | Rust fulfillment basis (`file:line`, or target stage if unimplemented) | Replacement test if any gap remains |
 |---:|---|---|---|---|---|
-| 1 | `InstrumentationPointsSpec.scala` | The pekko-stream methods instrumented by the OpenTelemetry Java agent should :: include GraphInterpreter.processPush(Connection) | Protects the internal `GraphInterpreter.processPush(Connection)` method targeted by OpenTelemetry Java Agent bytecode instrumentation | Rust has no JVM bytecode instrumentation. The existing `tracing` layer lives in `crates/fraktor-actor/src/adaptor/tracing_logger.rs:84` (`TracingLogger`, `#1219`, `#1354`); separately, Stage 2 adds `tracing` instrumentation at `GraphInterpreter` push/pull boundaries for observability | Add a Stage 2 test verifying `tracing` spans/events are emitted at `GraphInterpreter` push/pull boundaries |
+| 1 | `InstrumentationPointsSpec.scala` | The pekko-stream methods instrumented by the OpenTelemetry Java agent should :: include GraphInterpreter.processPush(Connection) | Protects the internal `GraphInterpreter.processPush(Connection)` method targeted by OpenTelemetry Java Agent bytecode instrumentation | Rust has no JVM bytecode instrumentation. The existing `tracing` layer lives in `crates/actor/bundle/src/adaptor/tracing_logger.rs:84` (`TracingLogger`, `#1219`, `#1354`); separately, Stage 2 adds `tracing` instrumentation at `GraphInterpreter` push/pull boundaries for observability | Add a Stage 2 test verifying `tracing` spans/events are emitted at `GraphInterpreter` push/pull boundaries |
 
 ## Bundle 5: `TlsEngineSelectionSpec` (2 cases)
 

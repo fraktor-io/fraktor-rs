@@ -3,12 +3,12 @@ domain: stream_stage10_file_io
 domain_code: SFI
 quint:
   specs:
-  - spec: crates/fraktor-stream-kernel/specs/io_file.qnt
+  - spec: crates/stream/kernel/specs/io_file.qnt
     model_internal:
     - io_file::init
     - io_file::step
     - io_file::idle
-  - spec: crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt
+  - spec: crates/stream/adaptor-std/specs/std_file_channel_opener.qnt
     # Each linked run begins at init and follows step under the invariant root.
 pekko:
   ref: v2.0.0
@@ -40,12 +40,12 @@ scenarios:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
     rust_tests:
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
-    - crates/fraktor-stream/tests/file_sink_spec.rs::write_lines_to_a_file
-    - crates/fraktor-stream/tests/file_sink_spec.rs::complete_materialized_future_with_an_exception_when_upstream_fails
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
+    - crates/stream/bundle/tests/file_sink_spec.rs::write_lines_to_a_file
+    - crates/stream/bundle/tests/file_sink_spec.rs::complete_materialized_future_with_an_exception_when_upstream_fails
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:56-90
   SCN-SFI-002:
@@ -74,11 +74,11 @@ scenarios:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
     rust_tests:
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
-    - crates/fraktor-stream/tests/file_sink_spec.rs::complete_with_failure_when_file_cannot_be_open
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
+    - crates/stream/bundle/tests/file_sink_spec.rs::complete_with_failure_when_file_cannot_be_open
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:56-110
   SCN-SFI-003:
@@ -105,12 +105,12 @@ scenarios:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
     rust_tests:
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
-    - crates/fraktor-stream/tests/file_source_spec.rs::read_contents_from_a_file
-    - crates/fraktor-stream/tests/file_source_spec.rs::complete_only_when_all_contents_of_a_file_have_been_signalled
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
+    - crates/stream/bundle/tests/file_source_spec.rs::read_contents_from_a_file
+    - crates/stream/bundle/tests/file_source_spec.rs::complete_only_when_all_contents_of_a_file_have_been_signalled
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:92-133
   SCN-SFI-004:
@@ -138,12 +138,12 @@ scenarios:
     - mbt-replays/stream-std-file-channel-opener.json
     - mbt-replays/stream-io-file.json
     rust_tests:
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
-    - crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
-    - crates/fraktor-stream/tests/file_source_spec.rs::be_able_to_read_not_whole_file
-    - crates/fraktor-stream/tests/file_source_spec.rs::on_error_with_failure_and_return_a_failed_io_result_when_trying_to_read_from_file_which_does_not_exist
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_replays_public_port
+    - crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs::std_file_channel_opener_rejects_mutants
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_file_mbt_test.rs::io_file_rejects_negative_controls
+    - crates/stream/bundle/tests/file_source_spec.rs::be_able_to_read_not_whole_file
+    - crates/stream/bundle/tests/file_source_spec.rs::on_error_with_failure_and_return_a_failed_io_result_when_trying_to_read_from_file_which_does_not_exist
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:75-149
 negative_control_runs:
@@ -152,7 +152,7 @@ negative_control_runs:
     - EARS-SFI-005
     breaks:
     - io_file::ioResultCompletedOnce
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
   io_file::bugReportStaleBytesTest:
@@ -161,7 +161,7 @@ negative_control_runs:
     - EARS-SFI-002
     breaks:
     - io_file::sinkReportsWrittenBytes
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
   io_file::bugSucceedWithUnwrittenElementTest:
@@ -169,7 +169,7 @@ negative_control_runs:
     - EARS-SFI-003
     breaks:
     - io_file::sinkSuccessOnlyWithoutPendingWrite
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
   io_file::bugAbruptStopLeaksChannelTest:
@@ -177,7 +177,7 @@ negative_control_runs:
     - EARS-SFI-003
     breaks:
     - io_file::stoppedSinkClosedOnce
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
   io_file::bugSourceCancelLeaksChannelTest:
@@ -185,7 +185,7 @@ negative_control_runs:
     - EARS-SFI-006
     breaks:
     - io_file::stoppedSourceClosedOnce
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
   io_file::bugCompleteBeforeChunksDeliveredTest:
@@ -193,7 +193,7 @@ negative_control_runs:
     - EARS-SFI-005
     breaks:
     - io_file::sourceCompletesAfterAllChunks
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
   io_file::bugReadAheadOnReentrantPullTest:
@@ -201,7 +201,7 @@ negative_control_runs:
     - EARS-SFI-004
     breaks:
     - io_file::readAheadBounded
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_file_mbt_test.rs
       が Quint の run のトレース（io_file_traces.json、scripts/quint_fixtures/stream_io_file.py）を実物の段へ再生し、io_file_rejects_negative_controls
       が変異仕様のトレース（io_file_sink_finish_fails_traces.json・io_file_source_never_completes_traces.json）を退ける（#1900 段 10B-1）
 source_cases:
@@ -313,5 +313,5 @@ gaps:
   issue: '#79'
   ears_ids:
   - EARS-SFI-007
-  note: 開けないファイルの失敗は副作用の無い分岐で、Quint は srcOpenFails の到達だけを示し負の run を持たない。Rust では crates/fraktor-stream/tests/file_source_spec.rs（FileSourceSpec
+  note: 開けないファイルの失敗は副作用の無い分岐で、Quint は srcOpenFails の到達だけを示し負の run を持たない。Rust では crates/stream/bundle/tests/file_source_spec.rs（FileSourceSpec
     の 228・241 行）と io_file_mbt_test.rs の sourceFailuresTest・sinkOpenFailureTest の再生で確かめる

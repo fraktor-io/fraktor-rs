@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/local_receptionist.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/local_receptionist_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/local_receptionist.qnt",
+  "source": "crates/actor/testkit-typed/tests/local_receptionist_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "mode": "fixture",
@@ -18,5 +18,5 @@
     "local-receptionist-conflict-on-queued-notice"
   ],
   "test": "local_receptionist_replays_the_runs",
-  "fixture": "crates/fraktor-testkit-typed/tests/local_receptionist_traces.json"
+  "fixture": "crates/actor/testkit-typed/tests/local_receptionist_traces.json"
 }

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/child_terminated_siblings.qnt",
+  "spec": "crates/actor/bundle/specs/child_terminated_siblings.qnt",
   "main": "child_terminated_siblings",
   "invariant": "invariant",
   "max_steps": 5,

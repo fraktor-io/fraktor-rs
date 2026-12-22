@@ -11,8 +11,8 @@
 
 | | 件数 |
 |:---|--:|
-| `crates/fraktor-actor` | 47 |
-| `crates/fraktor-testkit` | 8 |
+| `crates/actor/bundle` | 47 |
+| `crates/actor/testkit` | 8 |
 | 実装 | 25 |
 | 単体テスト（`src` の下の `*_test.rs`） | 26 |
 | 統合テスト（`tests/`） | 4 |
@@ -56,58 +56,58 @@ awk -F'\t' 'NR > 1 && $7 == "crates" && $8 == "保留" {print $1}' docs/design/i
 
 | # | パス | 種別 | 宣言する公開型 | 名前の近い原典（手がかり） | レビュー 2 回目の標本 | 照合の結果 | 見た原典と根拠 |
 |--:|:---|:---|:---|:---|:---|:---|:---|
-| 1 | `crates/fraktor-actor/src/adaptor.rs` | 実装 |  | `Adapter.scala` |  | | |
-| 2 | `crates/fraktor-actor/src/adaptor/ask_error.rs` | 実装 | `AskError` |  |  | | |
-| 3 | `crates/fraktor-actor/src/adaptor/ask_future_test.rs` | 単体テスト |  | `Future.scala` |  | | |
-| 4 | `crates/fraktor-actor/src/adaptor/channel_boundary.rs` | 実装 | `ChannelBoundary` |  |  | | |
-| 5 | `crates/fraktor-actor/src/adaptor/channel_boundary_test.rs` | 単体テスト |  |  |  | | |
-| 6 | `crates/fraktor-actor/src/adaptor/status_ask_error.rs` | 実装 | `StatusAskError` |  |  | | |
-| 7 | `crates/fraktor-actor/src/adaptor/status_ask_future.rs` | 実装 | `StatusAskFuture` |  | 迷う（`askWithStatus` の API の移植） | | |
-| 8 | `crates/fraktor-actor/src/adaptor/unsupported_host_dns_platform_error.rs` | 実装 | `UnsupportedHostDnsPlatformError` |  |  | | |
-| 9 | `crates/fraktor-actor/src/adaptor/windows_ip_helper.rs` | 実装 |  |  | 自分で書いた | | |
-| 10 | `crates/fraktor-actor/src/adaptor/windows_ip_helper_test.rs` | 単体テスト |  |  |  | | |
-| 11 | `crates/fraktor-actor/src/kernel.rs` | 実装 |  |  |  | | |
-| 12 | `crates/fraktor-actor/src/kernel/actor/terminated_test.rs` | 単体テスト |  | `TerminatedSpec.scala` |  | | |
-| 13 | `crates/fraktor-actor/src/kernel/actor_ref/actor_ref_value_test.rs` | 単体テスト |  | `ActorRef.scala` |  | | |
-| 14 | `crates/fraktor-actor/src/kernel/address/address_value_test.rs` | 単体テスト |  |  |  | | |
-| 15 | `crates/fraktor-actor/src/kernel/address/uri_parts.rs` | 実装 | `UriParts`, `RelativeUriParts` |  | 自分で書いた | | |
-| 16 | `crates/fraktor-actor/src/kernel/address/uri_parts_test.rs` | 単体テスト |  |  |  | | |
-| 17 | `crates/fraktor-actor/src/kernel/byte_iterator/byte_iterator_value_test.rs` | 単体テスト |  | `ByteIterator.scala`, `ByteIteratorSpec.scala` | 自分で書いた | | |
-| 18 | `crates/fraktor-actor/src/kernel/byte_string/byte_string_builder_test.rs` | 単体テスト |  | `ByteStringBuilderSpec.scala`, `ByteStringUtils.scala` |  | | |
-| 19 | `crates/fraktor-actor/src/kernel/byte_string/byte_string_value_test.rs` | 単体テスト |  | `ByteString.scala`, `ByteStringParser.scala` | 自分で書いた | | |
-| 20 | `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value_test.rs` | 単体テスト |  | `DoubleLinkedList.scala`, `DoubleLinkedListSpec.scala` | 自分で書いた | | |
-| 21 | `crates/fraktor-actor/src/kernel/event.rs` | 実装 |  | `Events.scala`, `EventBus.scala` |  | | |
-| 22 | `crates/fraktor-actor/src/kernel/event/actor_event_bus_test.rs` | 単体テスト |  | `EventBus.scala` |  | | |
-| 23 | `crates/fraktor-actor/src/kernel/event/event_stream_bus_test.rs` | 単体テスト |  | `EventStream.scala`, `EventStreamTest.java` |  | | |
-| 24 | `crates/fraktor-actor/src/kernel/executor.rs` | 実装 |  |  |  | | |
-| 25 | `crates/fraktor-actor/src/kernel/frequency_sketch/string_hash_code_test.rs` | 単体テスト |  |  |  | | |
-| 26 | `crates/fraktor-actor/src/kernel/io.rs` | 実装 |  | `IO.scala` |  | | |
-| 27 | `crates/fraktor-actor/src/kernel/io/dns.rs` | 実装 |  | `Dns.scala` |  | | |
-| 28 | `crates/fraktor-actor/src/kernel/io/dns/id_generation_error_test.rs` | 単体テスト |  | `IdGenerator.scala` |  | | |
-| 29 | `crates/fraktor-actor/src/kernel/io/dns/message_flags_test.rs` | 単体テスト |  | `Messages.scala`, `MessageFormats.java` | 自分で書いた | | |
-| 30 | `crates/fraktor-actor/src/kernel/io/dns/record_class_code_test.rs` | 単体テスト |  | `RecordClass.scala` |  | | |
-| 31 | `crates/fraktor-actor/src/kernel/io/dns/record_type_code_test.rs` | 単体テスト |  | `RecordType.scala` |  | | |
-| 32 | `crates/fraktor-actor/src/kernel/io/dns/resolv_conf_test.rs` | 単体テスト |  | `ResolvConfParser.scala` | 自分で書いた | | |
-| 33 | `crates/fraktor-actor/src/kernel/message/message_value_test.rs` | 単体テスト |  |  |  | | |
-| 34 | `crates/fraktor-actor/src/kernel/recency_list/recency_list_value_test.rs` | 単体テスト |  | `RecencyList.scala`, `RecencyListSpec.scala` | 自分で書いた | | |
-| 35 | `crates/fraktor-actor/src/kernel/segmented_recency_list/segmented_recency_list_value_test.rs` | 単体テスト |  | `SegmentedRecencyList.scala`, `SegmentedRecencyListSpec.scala` |  | | |
-| 36 | `crates/fraktor-actor/src/kernel/setup.rs` | 実装 |  |  |  | | |
-| 37 | `crates/fraktor-actor/src/kernel/supervision/restart_window.rs` | 実装 | `RestartWindow` | `RestartSink.scala`, `RestartFlow.scala` |  | | |
-| 38 | `crates/fraktor-actor/src/kernel/timeout/timeout_value_test.rs` | 単体テスト |  |  |  | | |
-| 39 | `crates/fraktor-actor/src/kernel/version/pre_release_kind.rs` | 実装 | `PreReleaseKind` |  |  | | |
-| 40 | `crates/fraktor-actor/src/kernel/version/pre_release_kind_test.rs` | 単体テスト |  |  |  | | |
-| 41 | `crates/fraktor-actor/src/kernel/version/release_version_test.rs` | 単体テスト |  |  | 自分で書いた | | |
-| 42 | `crates/fraktor-actor/src/kernel/version/version_parse_error_test.rs` | 単体テスト |  |  |  | | |
-| 43 | `crates/fraktor-actor/src/lib.rs` | 実装 |  |  |  | | |
-| 44 | `crates/fraktor-actor/tests/g0f_review_d_republished_message.rs` | 統合テスト |  |  |  | | |
-| 45 | `crates/fraktor-actor/tests/g0f_review_g_dropped_bus.rs` | 統合テスト |  |  |  | | |
-| 46 | `crates/fraktor-actor/tests/independent_watch_compatibility.rs` | 統合テスト |  |  |  | | |
-| 47 | `crates/fraktor-actor/tests/unhandled_message_forwarder_ownership.rs` | 統合テスト |  |  | 自分で書いた | | |
-| 48 | `crates/fraktor-testkit/src/default_timeout.rs` | 実装 |  | `DefaultTimeoutSpec.scala` |  | | |
-| 49 | `crates/fraktor-testkit/src/fraktorspec.rs` | 実装 |  | `FSMActorSpec.scala` |  | | |
-| 50 | `crates/fraktor-testkit/src/implicit_sender.rs` | 実装 |  | `ImplicitSenderSpec.scala` |  | | |
-| 51 | `crates/fraktor-testkit/src/manual_scheduler/manual_scheduler_task.rs` | 実装 | `ManualSchedulerTask` |  | 自分で書いた | | |
-| 52 | `crates/fraktor-testkit/src/manual_scheduler/registration.rs` | 実装 | `Registration` |  | 自分で書いた | | |
-| 53 | `crates/fraktor-testkit/src/manual_scheduler/registration_id.rs` | 実装 | `RegistrationId` |  |  | | |
-| 54 | `crates/fraktor-testkit/src/test_kit/expected_messages.rs` | 実装 |  |  |  | | |
-| 55 | `crates/fraktor-testkit/src/test_kit_extension/test_time_factor.rs` | 実装 | `TestTimeFactor` | `TestActor.scala`, `TestActors.scala` | 自分で書いた | | |
+| 1 | `crates/actor/bundle/src/adaptor.rs` | 実装 |  | `Adapter.scala` |  | | |
+| 2 | `crates/actor/bundle/src/adaptor/ask_error.rs` | 実装 | `AskError` |  |  | | |
+| 3 | `crates/actor/bundle/src/adaptor/ask_future_test.rs` | 単体テスト |  | `Future.scala` |  | | |
+| 4 | `crates/actor/bundle/src/adaptor/channel_boundary.rs` | 実装 | `ChannelBoundary` |  |  | | |
+| 5 | `crates/actor/bundle/src/adaptor/channel_boundary_test.rs` | 単体テスト |  |  |  | | |
+| 6 | `crates/actor/bundle/src/adaptor/status_ask_error.rs` | 実装 | `StatusAskError` |  |  | | |
+| 7 | `crates/actor/bundle/src/adaptor/status_ask_future.rs` | 実装 | `StatusAskFuture` |  | 迷う（`askWithStatus` の API の移植） | | |
+| 8 | `crates/actor/bundle/src/adaptor/unsupported_host_dns_platform_error.rs` | 実装 | `UnsupportedHostDnsPlatformError` |  |  | | |
+| 9 | `crates/actor/bundle/src/adaptor/windows_ip_helper.rs` | 実装 |  |  | 自分で書いた | | |
+| 10 | `crates/actor/bundle/src/adaptor/windows_ip_helper_test.rs` | 単体テスト |  |  |  | | |
+| 11 | `crates/actor/bundle/src/kernel.rs` | 実装 |  |  |  | | |
+| 12 | `crates/actor/bundle/src/kernel/actor/terminated_test.rs` | 単体テスト |  | `TerminatedSpec.scala` |  | | |
+| 13 | `crates/actor/bundle/src/kernel/actor_ref/actor_ref_value_test.rs` | 単体テスト |  | `ActorRef.scala` |  | | |
+| 14 | `crates/actor/bundle/src/kernel/address/address_value_test.rs` | 単体テスト |  |  |  | | |
+| 15 | `crates/actor/bundle/src/kernel/address/uri_parts.rs` | 実装 | `UriParts`, `RelativeUriParts` |  | 自分で書いた | | |
+| 16 | `crates/actor/bundle/src/kernel/address/uri_parts_test.rs` | 単体テスト |  |  |  | | |
+| 17 | `crates/actor/bundle/src/kernel/byte_iterator/byte_iterator_value_test.rs` | 単体テスト |  | `ByteIterator.scala`, `ByteIteratorSpec.scala` | 自分で書いた | | |
+| 18 | `crates/actor/bundle/src/kernel/byte_string/byte_string_builder_test.rs` | 単体テスト |  | `ByteStringBuilderSpec.scala`, `ByteStringUtils.scala` |  | | |
+| 19 | `crates/actor/bundle/src/kernel/byte_string/byte_string_value_test.rs` | 単体テスト |  | `ByteString.scala`, `ByteStringParser.scala` | 自分で書いた | | |
+| 20 | `crates/actor/bundle/src/kernel/double_linked_list/double_linked_list_value_test.rs` | 単体テスト |  | `DoubleLinkedList.scala`, `DoubleLinkedListSpec.scala` | 自分で書いた | | |
+| 21 | `crates/actor/bundle/src/kernel/event.rs` | 実装 |  | `Events.scala`, `EventBus.scala` |  | | |
+| 22 | `crates/actor/bundle/src/kernel/event/actor_event_bus_test.rs` | 単体テスト |  | `EventBus.scala` |  | | |
+| 23 | `crates/actor/bundle/src/kernel/event/event_stream_bus_test.rs` | 単体テスト |  | `EventStream.scala`, `EventStreamTest.java` |  | | |
+| 24 | `crates/actor/bundle/src/kernel/executor.rs` | 実装 |  |  |  | | |
+| 25 | `crates/actor/bundle/src/kernel/frequency_sketch/string_hash_code_test.rs` | 単体テスト |  |  |  | | |
+| 26 | `crates/actor/bundle/src/kernel/io.rs` | 実装 |  | `IO.scala` |  | | |
+| 27 | `crates/actor/bundle/src/kernel/io/dns.rs` | 実装 |  | `Dns.scala` |  | | |
+| 28 | `crates/actor/bundle/src/kernel/io/dns/id_generation_error_test.rs` | 単体テスト |  | `IdGenerator.scala` |  | | |
+| 29 | `crates/actor/bundle/src/kernel/io/dns/message_flags_test.rs` | 単体テスト |  | `Messages.scala`, `MessageFormats.java` | 自分で書いた | | |
+| 30 | `crates/actor/bundle/src/kernel/io/dns/record_class_code_test.rs` | 単体テスト |  | `RecordClass.scala` |  | | |
+| 31 | `crates/actor/bundle/src/kernel/io/dns/record_type_code_test.rs` | 単体テスト |  | `RecordType.scala` |  | | |
+| 32 | `crates/actor/bundle/src/kernel/io/dns/resolv_conf_test.rs` | 単体テスト |  | `ResolvConfParser.scala` | 自分で書いた | | |
+| 33 | `crates/actor/bundle/src/kernel/message/message_value_test.rs` | 単体テスト |  |  |  | | |
+| 34 | `crates/actor/bundle/src/kernel/recency_list/recency_list_value_test.rs` | 単体テスト |  | `RecencyList.scala`, `RecencyListSpec.scala` | 自分で書いた | | |
+| 35 | `crates/actor/bundle/src/kernel/segmented_recency_list/segmented_recency_list_value_test.rs` | 単体テスト |  | `SegmentedRecencyList.scala`, `SegmentedRecencyListSpec.scala` |  | | |
+| 36 | `crates/actor/bundle/src/kernel/setup.rs` | 実装 |  |  |  | | |
+| 37 | `crates/actor/bundle/src/kernel/supervision/restart_window.rs` | 実装 | `RestartWindow` | `RestartSink.scala`, `RestartFlow.scala` |  | | |
+| 38 | `crates/actor/bundle/src/kernel/timeout/timeout_value_test.rs` | 単体テスト |  |  |  | | |
+| 39 | `crates/actor/bundle/src/kernel/version/pre_release_kind.rs` | 実装 | `PreReleaseKind` |  |  | | |
+| 40 | `crates/actor/bundle/src/kernel/version/pre_release_kind_test.rs` | 単体テスト |  |  |  | | |
+| 41 | `crates/actor/bundle/src/kernel/version/release_version_test.rs` | 単体テスト |  |  | 自分で書いた | | |
+| 42 | `crates/actor/bundle/src/kernel/version/version_parse_error_test.rs` | 単体テスト |  |  |  | | |
+| 43 | `crates/actor/bundle/src/lib.rs` | 実装 |  |  |  | | |
+| 44 | `crates/actor/bundle/tests/g0f_review_d_republished_message.rs` | 統合テスト |  |  |  | | |
+| 45 | `crates/actor/bundle/tests/g0f_review_g_dropped_bus.rs` | 統合テスト |  |  |  | | |
+| 46 | `crates/actor/bundle/tests/independent_watch_compatibility.rs` | 統合テスト |  |  |  | | |
+| 47 | `crates/actor/bundle/tests/unhandled_message_forwarder_ownership.rs` | 統合テスト |  |  | 自分で書いた | | |
+| 48 | `crates/actor/testkit/src/default_timeout.rs` | 実装 |  | `DefaultTimeoutSpec.scala` |  | | |
+| 49 | `crates/actor/testkit/src/fraktorspec.rs` | 実装 |  | `FSMActorSpec.scala` |  | | |
+| 50 | `crates/actor/testkit/src/implicit_sender.rs` | 実装 |  | `ImplicitSenderSpec.scala` |  | | |
+| 51 | `crates/actor/testkit/src/manual_scheduler/manual_scheduler_task.rs` | 実装 | `ManualSchedulerTask` |  | 自分で書いた | | |
+| 52 | `crates/actor/testkit/src/manual_scheduler/registration.rs` | 実装 | `Registration` |  | 自分で書いた | | |
+| 53 | `crates/actor/testkit/src/manual_scheduler/registration_id.rs` | 実装 | `RegistrationId` |  |  | | |
+| 54 | `crates/actor/testkit/src/test_kit/expected_messages.rs` | 実装 |  |  |  | | |
+| 55 | `crates/actor/testkit/src/test_kit_extension/test_time_factor.rs` | 実装 | `TestTimeFactor` | `TestActor.scala`, `TestActors.scala` | 自分で書いた | | |

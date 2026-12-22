@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_supervision.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/typed_supervision_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/typed_supervision.qnt",
+  "source": "crates/actor/testkit-typed/tests/typed_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "typed_supervision_rejects_parent_logs_typed_actor_failed_mutant",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit-typed/tests/typed_supervision_parent_logs_typed_actor_failed_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/typed_supervision_parent_logs_typed_actor_failed_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

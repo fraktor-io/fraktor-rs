@@ -2,7 +2,7 @@
 domain: actor_ref_source
 domain_code: SAS
 quint:
-  spec: crates/fraktor-stream-kernel/specs/actor_ref_source.qnt
+  spec: crates/stream/kernel/specs/actor_ref_source.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -35,10 +35,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_source_delivers_owned_out_of_type_value
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::emit_received_messages_to_the_stream
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::push_directly_without_buffer_round_trip_when_buffer_is_empty_and_demand_exists
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_source_delivers_owned_out_of_type_value
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::emit_received_messages_to_the_stream
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::push_directly_without_buffer_round_trip_when_buffer_is_empty_and_demand_exists
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:110-127
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:185-196
@@ -58,8 +58,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::buffer_when_needed
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::buffer_when_needed
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:128-163
   SCN-SAS-003:
@@ -76,8 +76,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_fail_when_0_buffer_space_and_demand_is_signalled
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::not_fail_when_0_buffer_space_and_demand_is_signalled
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:164-177
   SCN-SAS-004:
@@ -95,12 +95,12 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_status_success
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_a_status_success_companion
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_a_status_success_with_completion_strategy_draining
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_buffer_elements_after_receiving_status_success
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::complete_and_materialize_the_stream_after_receiving_completion_message
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_status_success
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_a_status_success_companion
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_a_status_success_with_completion_strategy_draining
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::not_buffer_elements_after_receiving_status_success
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::complete_and_materialize_the_stream_after_receiving_completion_message
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:103-105
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:114-119
@@ -119,9 +119,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_signal_buffered_elements_but_complete_immediately_the_stream_after_receiving_a_status_success_with_completion_strategy_immediately
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::fail_the_stream_when_receiving_failure_message
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::not_signal_buffered_elements_but_complete_immediately_the_stream_after_receiving_a_status_success_with_completion_strategy_immediately
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::fail_the_stream_when_receiving_failure_message
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:98-108
   SCN-SAS-006:
@@ -139,9 +139,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::ignore_poison_pill_and_not_emit_it_as_a_data_element
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::ignore_kill_and_not_emit_it_as_a_data_element
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::ignore_poison_pill_and_not_emit_it_as_a_data_element
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::ignore_kill_and_not_emit_it_as_a_data_element
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:76-87
   SCN-SAS-007:
@@ -157,18 +157,18 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::terminate_when_the_stream_is_cancelled
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_fail_when_0_buffer_space_and_demand_is_signalled
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_fail_when_messages_are_sent_after_stream_completion
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::terminate_when_the_stream_is_cancelled
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::not_fail_when_0_buffer_space_and_demand_is_signalled
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::not_fail_when_messages_are_sent_after_stream_completion
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:92-96
   SCN-SAS-008:
     quint_excluded_reason: アクターのパス名と監督者セルの起動の競合は実行時の配線の性質で、ステージの状態遷移ではない。段 9B の Rust 試験で確かめる（GAP-SAS-002）
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::set_actor_name_equal_to_stage_name
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::be_possible_to_run_immediately_reproducer_of_26714
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::materialize_even_when_the_stream_supervisor_is_not_yet_started
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::set_actor_name_equal_to_stage_name
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::be_possible_to_run_immediately_reproducer_of_26714
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::materialize_even_when_the_stream_supervisor_is_not_yet_started
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:67-75
   SCN-SAS-009:
@@ -179,8 +179,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::rejects_backpressure_before_materialization
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_spec.rs::rejects_backpressure_before_materialization
+    - crates/stream/kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:753-761
   SCN-SAS-010:
@@ -192,11 +192,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_reads_the_original_type_in_send_order
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_borrows_the_shared_string_in_send_order
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::integer_map_rejects_the_wrong_type_before_calling_the_mapper
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_source_delivers_owned_out_of_type_value
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::both_sources_deliver_owned_strings_before_and_after_sharing
+    - crates/stream/kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_reads_the_original_type_in_send_order
+    - crates/stream/kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_borrows_the_shared_string_in_send_order
+    - crates/stream/kernel/tests/actor_ref_source_payload_interop_test.rs::integer_map_rejects_the_wrong_type_before_calling_the_mapper
+    - crates/stream/kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_source_delivers_owned_out_of_type_value
+    - crates/stream/kernel/tests/actor_ref_source_owned_payload_test.rs::both_sources_deliver_owned_strings_before_and_after_sharing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:110-127
 negative_control_runs:

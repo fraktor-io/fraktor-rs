@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/erased_context_effects.qnt",
-  "out": "crates/fraktor-testkit-typed/tests/erased_context_effects_traces.json",
+  "spec": "crates/actor/typed/specs/erased_context_effects.qnt",
+  "out": "crates/actor/testkit-typed/tests/erased_context_effects_traces.json",
   "fields": ["events"],
   "projection": {"bigint": "integer"},
   "runs": ["deferredRestartTest"],

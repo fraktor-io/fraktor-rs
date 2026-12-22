@@ -2,7 +2,7 @@
 domain: substream_flatten_concat
 domain_code: SFC
 quint:
-  spec: crates/fraktor-stream-kernel/specs/substream_flatten_concat.qnt
+  spec: crates/stream/kernel/specs/substream_flatten_concat.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -34,7 +34,7 @@ scenarios:
     - emitFromActiveSource
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-246
   SCN-SFC-002:
@@ -54,7 +54,7 @@ scenarios:
     - onUpstreamFinish
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-120
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-212
@@ -70,7 +70,7 @@ scenarios:
     - stopOrFailCancelsAllInflight
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85
   SCN-SFC-004:
@@ -85,7 +85,7 @@ scenarios:
     - dropQueuedInflightOnCancel
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
+    - crates/stream/kernel/src/kernel/operators/flatten_stage_test.rs::replays_flatten_sources
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
 negative_control_runs:

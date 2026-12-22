@@ -91,9 +91,9 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 ## 置き場所
 
-- 本番の actor 処理は `crates/fraktor-actor/src` に置く（red で gap が実証された場合だけ）
-- 統合テストは `crates/fraktor-actor/tests/ticket669_spec.rs` に置く（1 ノード 1 ファイル。actor を検証するテストを actor crate の `tests/` に置く既存の規則に従う）
-- testkit 側の補助が要る場合は `crates/fraktor-testkit/src` に置く。ただし、このゴールに必要な 7 能力は実装済みであり、testkit の追加を前提にしない
+- 本番の actor 処理は `crates/actor/bundle/src` に置く（red で gap が実証された場合だけ）
+- 統合テストは `crates/actor/bundle/tests/ticket669_spec.rs` に置く（1 ノード 1 ファイル。actor を検証するテストを actor crate の `tests/` に置く既存の規則に従う）
+- testkit 側の補助が要る場合は `crates/actor/testkit/src` に置く。ただし、このゴールに必要な 7 能力は実装済みであり、testkit の追加を前提にしない
 
 ## 前半タスク（この準備タスク）の境界
 
@@ -105,8 +105,8 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 ### 初回 red を先に採証する（fail-first）
 
-- まず `crates/fraktor-actor/tests/ticket669_spec.rs` に原典どおりの 2 ケースを移植し、失敗テストと実際の赤い結果を先行させる。`cargo test -p fraktor-actor --test ticket669_spec` を実行し、コンパイル失敗またはアサーション失敗の生の結果を、実行コマンド・終了値・診断とともに記録する。
-- red が出た場合だけ、その失敗が原典の契約に直結する本番の actor 処理を `crates/fraktor-actor/src` に追加する。実証されない本番変更は行わない。
+- まず `crates/actor/bundle/tests/ticket669_spec.rs` に原典どおりの 2 ケースを移植し、失敗テストと実際の赤い結果を先行させる。`cargo test -p fraktor-actor --test ticket669_spec` を実行し、コンパイル失敗またはアサーション失敗の生の結果を、実行コマンド・終了値・診断とともに記録する。
+- red が出た場合だけ、その失敗が原典の契約に直結する本番の actor 処理を `crates/actor/bundle/src` に追加する。実証されない本番変更は行わない。
 - 最初から成功した場合の扱いは上記「原典ケース数の実測と named グループの制約」と「already_green / unexpected_pass の扱い」に従う。`already_green` と判定できない `unexpected_pass` のときは red を捏造せず停止して報告する（このゴールは green へ遷移させず終えない）。
 
 ### 等価性レビュー
@@ -127,7 +127,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 - AC4: `cargo clippy --workspace --all-targets -- -D warnings` が通る
 - AC5: `cargo fmt --check` が通る
 - AC6: `node scripts/aislop-check-bootstrap.mjs check`（`npm run check:aislop` と同じ）が通る
-- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` が違反 0 で終わる
+- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` が違反 0 で終わる
 - AC8: `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue98` が 0 を返す（対象ノードが green）
 - AC9: 同じ rollup を `--goal G0a` から `--goal G0f` で実行し、すべて 0 を返す（G0a〜G0f の退行なし）
 - AC10: `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue98` が 0 を返す
@@ -146,7 +146,7 @@ cargo test -p fraktor-testkit
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 node scripts/aislop-check-bootstrap.mjs check
-cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor
+cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle
 uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue98
 for g in G0a G0b G0c G0d G0e G0f; do uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal $g; done
 uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue98

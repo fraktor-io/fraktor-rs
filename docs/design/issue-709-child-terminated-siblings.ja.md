@@ -4,7 +4,7 @@
 
 - 状態：案 B に決定（運用担当、2026-12-03）。2 本目の試験も残す。実装は `run_child_terminated_hook` の 1 行で、ビルドの再開後に §6 の 1〜3 を測る
 - 基点：main の `37a7d86d0`（#702 のマージ後）。設計と RED は #702 の HEAD（`76dedd452`）の上で書き、載せ直した
-- 試験：`crates/fraktor-actor/tests/child_terminated_siblings_test.rs`（直す前は RED を想定。ローカルの Rust ビルドを止めている間に書いたので、検証は GitHub の CI に任せる）
+- 試験：`crates/actor/bundle/tests/child_terminated_siblings_test.rs`（直す前は RED を想定。ローカルの Rust ビルドを止めている間に書いたので、検証は GitHub の CI に任せる）
 
 ## 1. 原典の振る舞い（Pekko v2.0.0）
 
@@ -55,7 +55,7 @@ B の注意点は次のとおりである。
 
 ## 5. RED の試験
 
-`crates/fraktor-actor/tests/child_terminated_siblings_test.rs` に 2 本を書いた。どちらも、`default_strategy().with_child_terminated(...)` のフックが受け取った（終わった子の名前、残りの子の名前の列）を記録して比べる。
+`crates/actor/bundle/tests/child_terminated_siblings_test.rs` に 2 本を書いた。どちらも、`default_strategy().with_child_terminated(...)` のフックが受け取った（終わった子の名前、残りの子の名前の列）を記録して比べる。
 
 | 試験 | 筋書き | 原典での期待 | いまの実装の予想 | A | B |
 |:---|:---|:---|:---|:---|:---|
@@ -66,10 +66,10 @@ B の注意点は次のとおりである。
 
 既存の Quint の仕様（`actor_termination.qnt` ほか）は、フックに渡す子の一覧をモデルにしていない。そこで、原典だけを読んで最小の仕様を足した。
 
-- 仕様：`crates/fraktor-actor/specs/child_terminated_siblings.qnt`。親が 1 つ、子が `a` と `b` の 2 つである。子は `beginReceive` から `endReceive` までメッセージを処理し、処理していない間だけ止まれる（`stop`、通知は親の列に積まれる）。`parentRun` は、原典の `processAllSystemMessages` と同じく、積まれた通知を順にすべて処理し、そのたびにフックの呼び出し（終わった子と、残りの子の集合）を記録する。
+- 仕様：`crates/actor/bundle/specs/child_terminated_siblings.qnt`。親が 1 つ、子が `a` と `b` の 2 つである。子は `beginReceive` から `endReceive` までメッセージを処理し、処理していない間だけ止まれる（`stop`、通知は親の列に積まれる）。`parentRun` は、原典の `processAllSystemMessages` と同じく、積まれた通知を順にすべて処理し、そのたびにフックの呼び出し（終わった子と、残りの子の集合）を記録する。
 - 不変条件 `invariant`：i 番目のフックの呼び出しが受け取る子は、全部の子から、i 番目までに処理した子を除いたものと等しい。実行中の子も、止まり終えて通知を待っている子も含む。
 - `quint test` の run は 2 本で、§5 の 2 つの筋書きに当たる（`runningSiblingTest`、`queuedSiblingTest`）。CI の quint ジョブ（`scripts/quint-check-specs.sh`）が、型検査、run、`invariant` の 20 手 1 万本のランダム実行を流す。
-- fixture：`crates/fraktor-actor/tests/child_terminated_siblings_traces.json`。`scripts/child_terminated_siblings_traces.py` が、seed `0x709` の `quint test --out-itf` から、`input`、`target`、`calls` だけを平文 JSON に書き出す（`--check` で差分を確かめられる）。
+- fixture：`crates/actor/bundle/tests/child_terminated_siblings_traces.json`。`scripts/child_terminated_siblings_traces.py` が、seed `0x709` の `quint test --out-itf` から、`input`、`target`、`calls` だけを平文 JSON に書き出す（`--check` で差分を確かめられる）。
 - 再生：`child_terminated_siblings_test.rs` の `replay_running_sibling_test` と `replay_queued_sibling_test` が fixture を読み、各手のあとで、実装のフックの呼び出しが仕様の `calls` と一致するかを比べる。`begin_receive` から `end_receive` までの手は、その子の `receive` の中で `context.system()` を通して行う。統合テストなので `#[ignore]` は付けない。
 - 負の対照（仕様の側、実測済み）：`parentRun` が記録する残りの子を「開いている子」（`container` から実行中の子と止まった子を除いたもの。修正前の `has_cell` の絞り込みに当たる）に変えた版を作った。その版では、`quint run --invariant=invariant` が違反を見つけ、`quint test` の 2 本も落ちた（2026-12-04）。
 - 負の対照（実装の側、未実測）：修正前の `open_children_of` に戻した実装に再生を当てると、`replay_running_sibling_test` は `parent_run` で `[{b, {}}]`、`replay_queued_sibling_test` は `parent_run` で `[{a, {}}, {b, {}}]` となって落ちる見込みである。ローカルの Rust ビルドを止めているため、ビルドの再開後に実測する。

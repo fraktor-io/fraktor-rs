@@ -24,10 +24,10 @@
 
 ## 仕事の内容
 
-1. ワークスペースの骨格を作る：`crates/fraktor-actor`（kernel／adaptor の
+1. ワークスペースの骨格を作る：`crates/actor/bundle`（kernel／adaptor の
    モジュール分けを含む、port & adapter 段階1の形）。他のクレートは作らない
 2. 2件のテストを移植する。置き場所は案Cの規則により
-   `crates/fraktor-actor/tests/` にノード1件＝ファイル1件。
+   `crates/actor/bundle/tests/` にノード1件＝ファイル1件。
    移植時にケースの実数を数え、台帳の `cases` に記録する
 3. テストが赤くなることを確認する（red）。台帳の status を red にする
 4. ActorPath の最小実装で緑にする（green）。台帳の status と `rust` 欄
@@ -36,7 +36,7 @@
 
 ## write_scope
 
-- `crates/fraktor-actor/**`
+- `crates/actor/bundle/**`
 - `ledger/nodes.yaml`（ただし対象2ノードの欄のみ。他ノードへの変更は差分で検出され、
   完了条件を満たさない）
 - ワークスペース直下の `Cargo.toml`、`rust-toolchain.toml` 等の初期設定ファイル

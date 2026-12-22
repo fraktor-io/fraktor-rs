@@ -814,7 +814,7 @@ SPEC_INPUT_PATHS = [
     "crates/actor/bundle/tests/fsm_timing_traces.json",
     "crates/fraktor-actor/tests/fixtures/test_actor_ref/handle_traces.json",
     "crates/actor/bundle/tests/fixtures/test_actor_ref/handle_traces.json",
-    "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt",
+    "crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/0x1756.txt",
     "tools/no-std-reentry-verify/tests/typed_pipe_to_self_deferred_traces.json",
     "tools/xtask/generate.py",
     "tools/xtask/tests/workflows.json",
@@ -848,8 +848,8 @@ OTHER_PATHS = [
     "crates/actor/bundle/src/lib.rs",
     "crates/fraktor-actor/tests/ask_test.rs",
     "crates/actor/bundle/tests/ask_test.rs",
-    "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt.bak",
-    "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/notes.txt",
+    "crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/0x1756.txt.bak",
+    "crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/notes.txt",
     "docs/fixtures/test_fsm_ref_decision/0x1756.txt",
     "docs/design/merge-queue-heavy-jobs.md",
     "scripts/check_pr.sh",
@@ -2647,7 +2647,7 @@ class LineCountWorkflowTests(unittest.TestCase):
         (tokei_dir / "loc.json").write_text(
             json.dumps(
                 {
-                    "Rust": {"code": 4321, "reports": [{"name": "./crates/fraktor-actor/src/lib.rs", "stats": {"code": 4321}}]},
+                    "Rust": {"code": 4321, "reports": [{"name": "./crates/actor/bundle/src/lib.rs", "stats": {"code": 4321}}]},
                     "Total": {"code": 1_234_567},
                 }
             ),
@@ -3810,20 +3810,20 @@ LABELER_CONFIG = ROOT / ".github" / "labeler.yml"
 LABELER_PIN = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3"
 LABELER_GLOBS = {
     "area:actor-classic": [
-        "crates/fraktor-actor/**",
-        "crates/fraktor-actor-kernel/**",
-        "crates/fraktor-actor-kernel-domain/**",
-        "crates/fraktor-actor-port/**",
-        "crates/fraktor-actor-adaptor-*/**",
-        "crates/fraktor-testkit/**",
+        "crates/actor/bundle/**",
+        "crates/actor/kernel/**",
+        "crates/actor/kernel-domain/**",
+        "crates/actor/port/**",
+        "crates/actor/adaptor-*/**",
+        "crates/actor/testkit/**",
     ],
     "area:actor-typed": [
-        "crates/fraktor-actor-typed/**",
-        "crates/fraktor-actor-typed-domain/**",
-        "crates/fraktor-testkit-typed/**",
+        "crates/actor/typed/**",
+        "crates/actor/typed-domain/**",
+        "crates/actor/testkit-typed/**",
     ],
-    "area:stream": ["crates/fraktor-stream*/**"],
-    "area:remote": ["crates/fraktor-remote*/**"],
+    "area:stream": ["crates/stream/**"],
+    "area:remote": ["crates/remote/**"],
     "area:examples": ["examples/**"],
     "area:formal-verification": [
         "**/*.qnt",
@@ -3849,7 +3849,7 @@ LABELER_GLOBS = {
 # The pre-v5 schema: a bare glob list per label. v5 and later read it as no match at all.
 LABELER_V4_CONFIG = """
 area:stream:
-  - 'crates/fraktor-stream*/**'
+  - 'crates/stream/**'
 """
 
 
@@ -4030,20 +4030,20 @@ class LabelerConfig(unittest.TestCase):
 
     def test_paths_take_their_area_labels(self):
         cases = {
-            "crates/fraktor-actor-kernel/src/lib.rs": {"area:actor-classic"},
-            "crates/fraktor-actor-adaptor-tokio/src/lib.rs": {"area:actor-classic"},
-            "crates/fraktor-actor-typed/src/lib.rs": {"area:actor-typed"},
-            "crates/fraktor-stream-typed/src/lib.rs": {"area:stream"},
-            "crates/fraktor-remote-kernel/src/lib.rs": {"area:remote"},
-            "crates/fraktor-actor-kernel/specs/lifecycle.qnt": {"area:actor-classic", "area:formal-verification"},
+            "crates/actor/kernel/src/lib.rs": {"area:actor-classic"},
+            "crates/actor/adaptor-tokio/src/lib.rs": {"area:actor-classic"},
+            "crates/actor/typed/src/lib.rs": {"area:actor-typed"},
+            "crates/stream/typed/src/lib.rs": {"area:stream"},
+            "crates/remote/kernel/src/lib.rs": {"area:remote"},
+            "crates/actor/kernel/specs/lifecycle.qnt": {"area:actor-classic", "area:formal-verification"},
             "specs/actor/mailbox.qnt": {"area:formal-verification"},
             ".github/release-gate.py": {"area:release", "ci"},
             ".github/workflows/labeler.yml": {"ci"},
             "README.md": {"documentation"},
-            "crates/fraktor-remote/README.md": {"area:remote", "documentation"},
+            "crates/remote/bundle/README.md": {"area:remote", "documentation"},
             ".hidden/.notes.md": {"documentation"},
             "tools/xtask/specs/release_path.qnt": {"area:formal-verification", "area:release", "ci"},
-            "crates/fraktor-actor-adaptor-a/b/src/lib.rs": {"area:actor-classic"},
+            "crates/actor/adaptor-a/b/src/lib.rs": {"area:actor-classic"},
             "crates/fraktor-actor-typed-other/lib.rs": set(),
             "Cargo.lock": set(),
         }

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_log.qnt",
+  "spec": "crates/stream/kernel/specs/stream_log.qnt",
   "main": "stream_log",
   "invariant": "invariant",
   "max_steps": 6,

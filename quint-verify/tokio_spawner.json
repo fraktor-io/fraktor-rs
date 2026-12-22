@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_spawner.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_spawner.qnt",
   "main": "tokio_spawner",
   "invariant": "invariant",
   "max_steps": 8,

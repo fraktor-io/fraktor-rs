@@ -1,16 +1,16 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt",
-  "source": "crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs",
+  "spec": "crates/remote/kernel/specs/remote_failure_detector.qnt",
+  "source": "crates/remote/kernel/tests/remote_failure_detector_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-remote-kernel/tests/remote_failure_detector_bug_record_outage_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_failure_detector_bug_evict_newest_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_failure_detector_bug_accept_at_threshold_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_failure_detector_bug_ignore_min_deviation_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_failure_detector_bug_ignore_acceptable_pause_traces.json"
+    "crates/remote/kernel/tests/remote_failure_detector_bug_record_outage_traces.json",
+    "crates/remote/kernel/tests/remote_failure_detector_bug_evict_newest_traces.json",
+    "crates/remote/kernel/tests/remote_failure_detector_bug_accept_at_threshold_traces.json",
+    "crates/remote/kernel/tests/remote_failure_detector_bug_ignore_min_deviation_traces.json",
+    "crates/remote/kernel/tests/remote_failure_detector_bug_ignore_acceptable_pause_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

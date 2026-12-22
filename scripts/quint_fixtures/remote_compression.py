@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-remote-kernel/specs/remote_compression.qnt` (#2404).
+"""Fixture for `crates/remote/kernel/specs/remote_compression.qnt` (#2404).
 
 `dictionaryRoundTripTest` and `bucketBoundsTest` have no actions; `compression_table_spec.rs`
 and the domain tests cover them.
@@ -10,8 +10,8 @@ from __future__ import annotations
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/remote_compression.qnt",
-    out="crates/fraktor-remote-kernel/tests/remote_compression_traces.json",
+    spec="crates/remote/kernel/specs/remote_compression.qnt",
+    out="crates/remote/kernel/tests/remote_compression_traces.json",
     runs=(
         "advertiseAndReadNewTableTest",
         "retainedTablesAndWrapTest",

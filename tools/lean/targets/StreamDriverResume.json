@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/fraktor-stream-kernel-domain/Cargo.toml",
-    "crates/fraktor-stream-kernel-domain/src/lib.rs",
-    "crates/fraktor-stream-kernel-domain/src/interpreter.rs",
-    "crates/fraktor-stream-kernel-domain/src/interpreter/driver_resume_decision.rs"
+    "crates/stream/kernel-domain/Cargo.toml",
+    "crates/stream/kernel-domain/src/lib.rs",
+    "crates/stream/kernel-domain/src/interpreter.rs",
+    "crates/stream/kernel-domain/src/interpreter/driver_resume_decision.rs"
   ],
   "lean_paths": [
     "tools/lean/StreamDriverResume.lean",
@@ -11,7 +11,7 @@
   ],
   "axioms_file": "StreamDriverResume/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-stream-kernel-domain",
+    "crate_dir": "crates/stream/kernel-domain",
     "start_from": "crate::interpreter::driver_resume_decision::DriverResumeDecision::evaluate,crate::interpreter::driver_resume_decision::DriverResumeDecision::is_resume_pending",
     "rustc_cap_lints": true,
     "cargo_args": [

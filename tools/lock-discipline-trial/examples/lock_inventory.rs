@@ -5,7 +5,7 @@
 //! from moving to the port.
 //!
 //! Run with `cargo run --example lock_inventory`. It reads the non-test
-//! sources of `crates/fraktor-actor-kernel/src` (not `*_test.rs`, not
+//! sources of `crates/actor/kernel/src` (not `*_test.rs`, not
 //! `kernel/tests/`), with `//` comments removed, and prints a Markdown table.
 //! `test_support/` is shipped under the `test-support` feature and is
 //! counted on rows of its own.
@@ -125,7 +125,7 @@ fn mark(flag: bool) -> &'static str {
 }
 
 fn main() {
-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/fraktor-actor-kernel/src");
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/actor/kernel/src");
   let mut paths = Vec::new();
   sources(&root, &mut paths);
   paths.sort();

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-persistence/specs/tokio_persistence_bundle_cancel.qnt",
+  "spec": "crates/persistence/bundle/specs/tokio_persistence_bundle_cancel.qnt",
   "main": "tokio_persistence_bundle_cancel",
   "invariant": "invariant",
   "max_steps": 8,

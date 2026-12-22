@@ -17,48 +17,48 @@ This record covers the remaining `green` nodes after Batch 1 ([batch-1.md](batch
 
 | Node (under `.../org/apache/pekko/`) | Goal | Cases | Commits touching test file on `v2.0.0` branch | Rust |
 |:---|:---|---:|:---|:---|
-| `actor/ActorLifeCycleSpec.scala` | G0d | 7 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/actor_life_cycle_spec.rs` |
-| `actor/setup/ActorSystemSetupSpec.scala` | G0issue150 | 5 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/actor_system_setup_spec.rs` |
-| `actor/setup/ActorSystemSetupTest.java` | G0issue150 | 1 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/fraktor-actor/tests/actor_system_setup_test.rs` |
-| `actor/ActorTimeoutSpec.scala` | G0issue101 | 2 | Same blob | `crates/fraktor-actor/tests/actor_timeout_spec.rs` |
-| `actor/AddressSpec.scala` | AddressSpec | 1 | `9dfca01566` #3348 | `crates/fraktor-actor/tests/address_spec.rs` |
-| `actor/AddressTest.java` | None | 1 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/fraktor-actor/tests/address_test.rs` |
-| `util/ByteStringBuilderSpec.scala` | G0issue133 | 3 | Same blob | `crates/fraktor-actor/tests/byte_string_builder_spec.rs` |
-| `util/ByteStringInputStreamSpec.scala` | G0issue130 | 3 | Same blob | `crates/fraktor-actor/tests/byte_string_input_stream_spec.rs` |
-| `util/ByteStringTest.java` | G0issue133 | 2 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/fraktor-actor/tests/byte_string_test.rs` |
-| `io/dns/DnsSettingsSpec.scala` | G0issue154 | 10 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/dns_settings_spec.rs` |
-| `io/dns/internal/DomainNameSpec.scala` | G0issue142 | 6 | Same blob | `crates/fraktor-actor/tests/domain_name_spec.rs` |
-| `event/EventBusSpec.scala` | G0f | 42 | `870d4499cc` #2235, `08ea94bb4b` #2001 | `crates/fraktor-actor/tests/event_bus_spec.rs` |
-| `actor/ForwardActorSpec.scala` | G0c | 2 | Same blob | `crates/fraktor-actor/tests/forward_actor_spec.rs` |
-| `util/FrequencyListSpec.scala` | G0issue128 | 3 | `ab12a8f5ec` #2766, `870d4499cc` #2235 | `crates/fraktor-actor/tests/frequency_list_spec.rs` |
-| `actor/HotSwapSpec.scala` | G0e | 7 | `9dfca01566` #3348 | `crates/fraktor-actor/tests/hot_swap_spec.rs` |
-| `io/dns/IdGeneratorSpec.scala` | G0issue154 | 2 | `9dfca01566` #3348 | `crates/fraktor-actor/tests/id_generator_spec.rs` |
-| `actor/routing/ListenerSpec.scala` | G0issue113 | 1 | Same blob | `crates/fraktor-actor/tests/listener_spec.rs` |
-| `event/LoggingAdapterTest.java` | G0issue110 | 4 | `4d942a0ca7` #3088, `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/fraktor-actor/tests/logging_adapter_test.rs` |
-| `io/dns/internal/MessageSpec.scala` | G0issue142 | 1 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/message_spec.rs` |
-| `io/dns/NameserverAddressParserSpec.scala` | G0issue136 | 4 | Same blob | `crates/fraktor-actor/tests/nameserver_address_parser_spec.rs` |
-| `PekkoVersionSpec.scala` | G0issue139 | 13 | Same blob | `crates/fraktor-actor/tests/fraktor_version_spec.rs` |
-| `util/RecencyListSpec.scala` | G0issue124 | 1 | `ab12a8f5ec` #2766, `870d4499cc` #2235 | `crates/fraktor-actor/tests/recency_list_spec.rs` |
-| `actor/RelativeActorPathSpec.scala` | G0a | 4 | `fef71efd85` #3539, `8353a4f16c` #3301 | `crates/fraktor-actor/tests/relative_actor_path_spec.rs` |
-| `io/dns/internal/ResolvConfParserSpec.scala` | G0issue136 | 9 | Same blob | `crates/fraktor-actor/tests/resolv_conf_parser_spec.rs` |
-| `actor/RestartStrategySpec.scala` | G0issue117 | 5 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/restart_strategy_spec.rs` |
-| `util/SegmentedRecencyListSpec.scala` | G0issue126 | 4 | `ab12a8f5ec` #2766, `870d4499cc` #2235 | `crates/fraktor-actor/tests/segmented_recency_list_spec.rs` |
-| `pattern/StatusReplyTest.java` | G0issue103 | 6 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/fraktor-actor/tests/status_reply_test.rs` |
-| `actor/SupervisorMiscSpec.scala` | G0e | 6 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/supervisor_misc_spec.rs` |
-| `actor/SupervisorTreeSpec.scala` | G0issue96 | 1 | Same blob | `crates/fraktor-actor/tests/supervisor_tree_spec.rs` |
-| `actor/Ticket669Spec.scala` | G0issue98 | 2 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/ticket669_spec.rs` |
-| `actor/UidClashTest.scala` | G0issue115 | 1 | Same blob | `crates/fraktor-actor/tests/uid_clash_test.rs` |
-| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/fraktor-testkit/tests/default_timeout_spec.rs` |
-| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | Same blob | `crates/fraktor-testkit/tests/explicitly_triggered_scheduler_spec.rs` |
-| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/fraktor-testkit/tests/implicit_sender_spec.rs` |
-| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048, `870d4499cc` #2235, `8254acc0e8` #2234 | `crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs` |
-| `testkit/TestActorsSpec.scala` | G0b | 2 | Same blob | `crates/fraktor-testkit/tests/test_actors_spec.rs` |
-| `testkit/TestEventListenerSpec.scala` | G0d | 9 | Same blob | `crates/fraktor-testkit/tests/test_event_listener_spec.rs` |
-| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/fraktor-testkit/tests/test_probe_spec.rs` |
-| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | Same blob | `crates/fraktor-testkit/tests/test_time_spec.rs` |
+| `actor/ActorLifeCycleSpec.scala` | G0d | 7 | `870d4499cc` #2235 | `crates/actor/bundle/tests/actor_life_cycle_spec.rs` |
+| `actor/setup/ActorSystemSetupSpec.scala` | G0issue150 | 5 | `870d4499cc` #2235 | `crates/actor/bundle/tests/actor_system_setup_spec.rs` |
+| `actor/setup/ActorSystemSetupTest.java` | G0issue150 | 1 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/actor/bundle/tests/actor_system_setup_test.rs` |
+| `actor/ActorTimeoutSpec.scala` | G0issue101 | 2 | Same blob | `crates/actor/bundle/tests/actor_timeout_spec.rs` |
+| `actor/AddressSpec.scala` | AddressSpec | 1 | `9dfca01566` #3348 | `crates/actor/bundle/tests/address_spec.rs` |
+| `actor/AddressTest.java` | None | 1 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/actor/bundle/tests/address_test.rs` |
+| `util/ByteStringBuilderSpec.scala` | G0issue133 | 3 | Same blob | `crates/actor/bundle/tests/byte_string_builder_spec.rs` |
+| `util/ByteStringInputStreamSpec.scala` | G0issue130 | 3 | Same blob | `crates/actor/bundle/tests/byte_string_input_stream_spec.rs` |
+| `util/ByteStringTest.java` | G0issue133 | 2 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/actor/bundle/tests/byte_string_test.rs` |
+| `io/dns/DnsSettingsSpec.scala` | G0issue154 | 10 | `870d4499cc` #2235 | `crates/actor/bundle/tests/dns_settings_spec.rs` |
+| `io/dns/internal/DomainNameSpec.scala` | G0issue142 | 6 | Same blob | `crates/actor/bundle/tests/domain_name_spec.rs` |
+| `event/EventBusSpec.scala` | G0f | 42 | `870d4499cc` #2235, `08ea94bb4b` #2001 | `crates/actor/bundle/tests/event_bus_spec.rs` |
+| `actor/ForwardActorSpec.scala` | G0c | 2 | Same blob | `crates/actor/bundle/tests/forward_actor_spec.rs` |
+| `util/FrequencyListSpec.scala` | G0issue128 | 3 | `ab12a8f5ec` #2766, `870d4499cc` #2235 | `crates/actor/bundle/tests/frequency_list_spec.rs` |
+| `actor/HotSwapSpec.scala` | G0e | 7 | `9dfca01566` #3348 | `crates/actor/bundle/tests/hot_swap_spec.rs` |
+| `io/dns/IdGeneratorSpec.scala` | G0issue154 | 2 | `9dfca01566` #3348 | `crates/actor/bundle/tests/id_generator_spec.rs` |
+| `actor/routing/ListenerSpec.scala` | G0issue113 | 1 | Same blob | `crates/actor/bundle/tests/listener_spec.rs` |
+| `event/LoggingAdapterTest.java` | G0issue110 | 4 | `4d942a0ca7` #3088, `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/actor/bundle/tests/logging_adapter_test.rs` |
+| `io/dns/internal/MessageSpec.scala` | G0issue142 | 1 | `870d4499cc` #2235 | `crates/actor/bundle/tests/message_spec.rs` |
+| `io/dns/NameserverAddressParserSpec.scala` | G0issue136 | 4 | Same blob | `crates/actor/bundle/tests/nameserver_address_parser_spec.rs` |
+| `PekkoVersionSpec.scala` | G0issue139 | 13 | Same blob | `crates/actor/bundle/tests/fraktor_version_spec.rs` |
+| `util/RecencyListSpec.scala` | G0issue124 | 1 | `ab12a8f5ec` #2766, `870d4499cc` #2235 | `crates/actor/bundle/tests/recency_list_spec.rs` |
+| `actor/RelativeActorPathSpec.scala` | G0a | 4 | `fef71efd85` #3539, `8353a4f16c` #3301 | `crates/actor/bundle/tests/relative_actor_path_spec.rs` |
+| `io/dns/internal/ResolvConfParserSpec.scala` | G0issue136 | 9 | Same blob | `crates/actor/bundle/tests/resolv_conf_parser_spec.rs` |
+| `actor/RestartStrategySpec.scala` | G0issue117 | 5 | `870d4499cc` #2235 | `crates/actor/bundle/tests/restart_strategy_spec.rs` |
+| `util/SegmentedRecencyListSpec.scala` | G0issue126 | 4 | `ab12a8f5ec` #2766, `870d4499cc` #2235 | `crates/actor/bundle/tests/segmented_recency_list_spec.rs` |
+| `pattern/StatusReplyTest.java` | G0issue103 | 6 | `ec27d6dd8c` #2724, `00b0a99278` #2081 | `crates/actor/bundle/tests/status_reply_test.rs` |
+| `actor/SupervisorMiscSpec.scala` | G0e | 6 | `870d4499cc` #2235 | `crates/actor/bundle/tests/supervisor_misc_spec.rs` |
+| `actor/SupervisorTreeSpec.scala` | G0issue96 | 1 | Same blob | `crates/actor/bundle/tests/supervisor_tree_spec.rs` |
+| `actor/Ticket669Spec.scala` | G0issue98 | 2 | `870d4499cc` #2235 | `crates/actor/bundle/tests/ticket669_spec.rs` |
+| `actor/UidClashTest.scala` | G0issue115 | 1 | Same blob | `crates/actor/bundle/tests/uid_clash_test.rs` |
+| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/actor/testkit/tests/default_timeout_spec.rs` |
+| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | Same blob | `crates/actor/testkit/tests/explicitly_triggered_scheduler_spec.rs` |
+| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348, `870d4499cc` #2235 | `crates/actor/testkit/tests/implicit_sender_spec.rs` |
+| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048, `870d4499cc` #2235, `8254acc0e8` #2234 | `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` |
+| `testkit/TestActorsSpec.scala` | G0b | 2 | Same blob | `crates/actor/testkit/tests/test_actors_spec.rs` |
+| `testkit/TestEventListenerSpec.scala` | G0d | 9 | Same blob | `crates/actor/testkit/tests/test_event_listener_spec.rs` |
+| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/actor/testkit/tests/test_probe_spec.rs` |
+| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | Same blob | `crates/actor/testkit/tests/test_time_spec.rs` |
 
 - Each Rust test file header was updated to record verification against v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) and the commits above, while preserving the original v1.7.1 source line as history.
-- `testkit/.../PekkoSpec.scala` is a fixture (0 cases), and `crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs` has no upstream version header, so nothing was added to it. Its diff consists only of Scala 3 wildcards and `JavaConverters` replacements.
+- `testkit/.../PekkoSpec.scala` is a fixture (0 cases), and `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` has no upstream version header, so nothing was added to it. Its diff consists only of Scala 3 wildcards and `JavaConverters` replacements.
 - All 39 nodes were set to `verified_against: v2.0.0` in the ledger. Combined with `UnsynchronizedByteArrayInputStreamSpec` from #168, only `ActorSystemScala213PlusSpec` remains at `v1.7.1` among `green` nodes (see Retirement and carryover below).
 
 ## Goal document citation updates (13 supplemental items)
@@ -81,7 +81,7 @@ For the 13 recorded divergences re-evaluated in the prior survey supplement, a "
 
 This single case, deferred in #169, is recorded in the ledger in a separate PR.
 
-- Facts: `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` does not exist in v2.0.0. Upstream #2486 added this `scala-2.13+` file on `1.x` (`3be76d1be7`) and placed the same case ("Scala's Using automatically terminates ActorSystem") in `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala` at L345-351 on `2.0` (`d5ee8a63e3`). Rust test `crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs` passes 1 case.
+- Facts: `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` does not exist in v2.0.0. Upstream #2486 added this `scala-2.13+` file on `1.x` (`3be76d1be7`) and placed the same case ("Scala's Using automatically terminates ActorSystem") in `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala` at L345-351 on `2.0` (`d5ee8a63e3`). Rust test `crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs` passes 1 case.
 - Ledger: the old-ID node was moved to the top-level `retired` section, preserving its v1.7.1 verification fields and adding `retired.at`, `reason`, and `successor`. The frozen snapshot `docs/baseline/pekko-v1.7.1/ledger.yaml` and the Rust regression test were left intact.
 - In the successor `ActorSystemSpec`, the carried-over case was recorded under `cases.carried` (case name, retired source ID, v2.0.0 location, Rust test, verified tag `v2.0.0`, and run result). `cases` is `20/1/1`, `status` stays `unported` (the suite is not marked `green`), and top-level `verified_against` is omitted because `unported` nodes do not carry it.
 - Checks: rules are defined under "Retirement and carryover" in `docs/decisions/ledger-schema-draft.md`. `ledger/tools/lineage.py` enforces the same rules across `rollup`, `check_needs`, goal completion gates, and CI `check-ledger`. Invalid carryover fails the check, blocks goal completion on the successor, and prevents capability credit. Regression tests live in `goal_complete_gate_test.py` and `ledger/tools/retired_lineage_test.py` (added to CI).

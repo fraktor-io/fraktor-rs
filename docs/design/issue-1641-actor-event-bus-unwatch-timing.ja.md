@@ -5,7 +5,7 @@
 - 対象 issue：[#1641](https://github.com/fraktor-io/fraktor-rs/issues/1641)
 - 作成系統・モデル：`antigravity / gemini-4-neon-medium`
 - 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`）
-- RED 試験：`crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs`
+- RED 試験：`crates/actor/bundle/tests/actor_event_bus_unwatch_timing_test.rs`
 
 ---
 
@@ -16,7 +16,7 @@
 | `subscribe(X, A)` に続き `subscribe(X, B)` | `EventBus.scala:309-330, 419-422`：CAS 成功ごとに `Register(X, seqNr)` を送信。`ActorClassificationUnsubscriber.scala:44-50` で毎回 `registered watch for X in <bus>` を出力し `context.watch(X)` を呼ぶ。`DeathWatch.scala:36-47` の `watching` は集合（参照カウンタ無し）なので 2 回目の `watch(X)` は no-op。 | `actor_event_bus.rs:140-158`：`SharedSubscriptions::watch(&X)` が未監視の初回のみ `true` を返すため、`registered watch` デバッグ事象は 1 回のみ出力。 |
 | `unsubscribe(X, A)`（`B` の購読が残る状態） | `EventBus.scala:366-383, 427-430`：他組の有無を見ず、CAS 成功ごとに無条件で `Unregister(X, seqNr)` を送信。`ActorClassificationUnsubscriber.scala:55-61` で即座に `unregistered watch of X in <bus>` を出力し `context.unwatch(X)` を呼ぶ。`DeathWatch.scala:68-77` は `watching -= X` で即座に監視を解除する。 | `actor_event_bus.rs:166-177`：`!self.subscriptions.holds_subscription_of(subscriber)` を確認し、他に購読が残る間は `unwatch` も `unregistered watch` 出力も行わない。 |
 | 上記の後に `X` が停止し、`publish(event(B))` を呼ぶ | `ActorClassificationUnsubscriber` は既に `X` を `unwatch` 済みのため `Terminated(X)` を受け取らない（`ActorClassificationUnsubscriber.scala:66-73` は不発）。結果、`(B, X)` が `mappings` に残り続け、`publish(event(B))` は停止済み `X` へ `X ! event`（`EventBus.scala:398`）して **`DeadLetter`** を発生させ、`unsubscribe(X, B)` も **`true`** を返す。 | `X` の監視が継続しているため停止コールバック（`actor_event_bus.rs:104-119`）が発火し、`(B, X)` が削除される。`publish(event(B))` は `DeadLetter` を出さず、`unsubscribe(X, B)` は **`false`** を返す。 |
-| 原典 `EventBusSpec.scala` の記述 | `EventBusSpec.scala:248-280`：テスト名は `"must unregister subscriber only after it unsubscribes from all of it's subscriptions"` だが、`unsubscribe(subs, a1)` 直後に `unregistered watch` が**出ていないこと**は検証せず、`unsubscribe(subs, a2)` 後に `fishForMessage` で `unregistered watch` を拾うだけのため、実装が `a1` 解除時に出していても通過してしまう。 | `crates/fraktor-actor/tests/event_bus_spec.rs:962-1002`：原典 Spec のテスト名どおり「最後の組の解除時のみ watch 解除」として実装・検証している。 |
+| 原典 `EventBusSpec.scala` の記述 | `EventBusSpec.scala:248-280`：テスト名は `"must unregister subscriber only after it unsubscribes from all of it's subscriptions"` だが、`unsubscribe(subs, a1)` 直後に `unregistered watch` が**出ていないこと**は検証せず、`unsubscribe(subs, a2)` 後に `fishForMessage` で `unregistered watch` を拾うだけのため、実装が `a1` 解除時に出していても通過してしまう。 | `crates/actor/bundle/tests/event_bus_spec.rs:962-1002`：原典 Spec のテスト名どおり「最後の組の解除時のみ watch 解除」として実装・検証している。 |
 
 ---
 
@@ -31,7 +31,7 @@
 
 ## 3. 差を示す RED 試験
 
-`crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs` に、上記 2 つの観察可能な差をそれぞれ検証する RED 試験を配置した（実装は未変更）：
+`crates/actor/bundle/tests/actor_event_bus_unwatch_timing_test.rs` に、上記 2 つの観察可能な差をそれぞれ検証する RED 試験を配置した（実装は未変更）：
 
 1. `partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko`
 2. `termination_after_partial_unsubscribe_leaves_remaining_subscription_and_dead_letters_as_in_pekko`

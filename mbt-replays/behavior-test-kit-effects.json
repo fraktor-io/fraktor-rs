@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_mbt_test.rs",
+  "spec": "crates/actor/testkit-typed/specs/behavior_test_kit_effects.qnt",
+  "source": "crates/actor/testkit-typed/tests/behavior_test_kit_effects_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit-typed",
   "mode": "fixture",
@@ -11,7 +11,7 @@
   "generator": "scripts/quint_run_fixtures.py",
   "role": "positive",
   "test": "behavior_test_kit_effects_replays_positive_runs",
-  "fixture": "crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/behavior_test_kit_effects_traces.json",
   "negative_controls": [
     "behavior-test-kit-effects-cancel-inactive-records",
     "behavior-test-kit-effects-restart-not-overriding",

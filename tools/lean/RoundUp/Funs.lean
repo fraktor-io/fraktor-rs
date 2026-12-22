@@ -26,12 +26,12 @@ noncomputable section
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::actor::scheduler::round_up::NANOS_PER_SEC]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs', lines 25:0-25:42 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs', lines 25:0-25:42 -/
 @[global_simps, irreducible]
 def kernel.actor.scheduler.round_up.NANOS_PER_SEC : Std.U128 := 1000000000#u128
 
 /-- [fraktor_actor_kernel::kernel::actor::scheduler::round_up::round_up]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs', lines 34:0-47:1 -/
+    Source: 'crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs', lines 34:0-47:1 -/
 def kernel.actor.scheduler.round_up.round_up
   (delay : core.time.Duration) (tick_duration : core.time.Duration) :
   Result core.time.Duration

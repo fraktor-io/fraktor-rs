@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs"
+    "crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs"
   ],
   "lean_paths": [
     "tools/lean/ActorSystemName.lean",
@@ -8,7 +8,7 @@
   ],
   "axioms_file": "ActorSystemName/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel",
+    "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::actor::actor_system::invalid_actor_system_name_exception::InvalidActorSystemNameException::check",
     "rustc_cap_lints": true,
     "cargo_args": [

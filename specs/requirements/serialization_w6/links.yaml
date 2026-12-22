@@ -2,7 +2,7 @@
 domain: serialization_w6
 domain_code: ASER
 quint:
-  spec: crates/fraktor-actor/specs/async_serializer_sync_call.qnt
+  spec: crates/actor/bundle/specs/async_serializer_sync_call.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, initWith, idle]
@@ -16,15 +16,15 @@ scenarios:
   SCN-ASER-001:
     quint_excluded_reason: Lookup of bindings and round-trips through the asynchronous entry points are stateless. They are checked against the tests in the original source.
     rust_tests:
-      - crates/fraktor-actor/tests/async_serialize_spec.rs::find_async_serializers
+      - crates/actor/bundle/tests/async_serialize_spec.rs::find_async_serializers
   SCN-ASER-002:
     quint_runs: [waitReadyTest, roundTripTest]
     quint_invariants: [oneWarningPerCall]
     quint_actions: [callSync, pollOnce]
     mbt_replays: [mbt-replays/async-serializer-sync-call.json]
     rust_tests:
-      - crates/fraktor-actor/tests/async_serialize_spec.rs::logs_warning_if_sync_methods_called
-      - crates/fraktor-actor/tests/async_serialize_spec.rs::sync_round_trip_through_the_async_operations_warns_once_per_call
+      - crates/actor/bundle/tests/async_serialize_spec.rs::logs_warning_if_sync_methods_called
+      - crates/actor/bundle/tests/async_serialize_spec.rs::sync_round_trip_through_the_async_operations_warns_once_per_call
   SCN-ASER-003:
     quint_runs: [waitPendingTest, waitFailureTest]
     quint_invariants: [noFabricatedValue, waitingBuildNeverGivesUp]

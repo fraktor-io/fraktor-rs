@@ -21,14 +21,14 @@ set_option maxRecDepth 2048
 namespace fraktor_edge_domain
 
 /-- [fraktor_edge_domain::edge_credit_budget::EdgeCreditBudget]
-    Source: 'crates/fraktor-edge-domain/src/edge_credit_budget.rs', lines 7:0-10:1
+    Source: 'crates/edge/domain/src/edge_credit_budget.rs', lines 7:0-10:1
     Visibility: public -/
 structure edge_credit_budget.EdgeCreditBudget where
   capacity : Std.U16
   available : Std.U16
 
 /-- [fraktor_edge_domain::edge_profile::EdgeProfile]
-    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 9:0-17:1
+    Source: 'crates/edge/domain/src/edge_profile.rs', lines 9:0-17:1
     Visibility: public -/
 structure edge_profile.EdgeProfile where
   max_frame_bytes : Std.U16
@@ -40,7 +40,7 @@ structure edge_profile.EdgeProfile where
   max_backoff_millis : Std.U32
 
 /-- [fraktor_edge_domain::edge_reconnect_backoff::EdgeReconnectBackoff]
-    Source: 'crates/fraktor-edge-domain/src/edge_reconnect_backoff.rs', lines 7:0-11:1
+    Source: 'crates/edge/domain/src/edge_reconnect_backoff.rs', lines 7:0-11:1
     Visibility: public -/
 structure edge_reconnect_backoff.EdgeReconnectBackoff where
   min_millis : Std.U32
@@ -48,7 +48,7 @@ structure edge_reconnect_backoff.EdgeReconnectBackoff where
   delay_millis : Std.U32
 
 /-- [fraktor_edge_domain::offline::edge_offline_policy::EdgeOfflinePolicy]
-    Source: 'crates/fraktor-edge-domain/src/offline/edge_offline_policy.rs', lines 10:0-15:1
+    Source: 'crates/edge/domain/src/offline/edge_offline_policy.rs', lines 10:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive offline.edge_offline_policy.EdgeOfflinePolicy where
@@ -56,7 +56,7 @@ inductive offline.edge_offline_policy.EdgeOfflinePolicy where
 | DropOldest : offline.edge_offline_policy.EdgeOfflinePolicy
 
 /-- [fraktor_edge_domain::session::edge_session_state::EdgeSessionState]
-    Source: 'crates/fraktor-edge-domain/src/session/edge_session_state.rs', lines 9:0-20:1
+    Source: 'crates/edge/domain/src/session/edge_session_state.rs', lines 9:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive session.edge_session_state.EdgeSessionState where
@@ -67,7 +67,7 @@ inductive session.edge_session_state.EdgeSessionState where
 | Reconnecting : session.edge_session_state.EdgeSessionState
 
 /-- [fraktor_edge_domain::offline::edge_outbound_decision::EdgeOutboundDecision]
-    Source: 'crates/fraktor-edge-domain/src/offline/edge_outbound_decision.rs', lines 7:0-18:1
+    Source: 'crates/edge/domain/src/offline/edge_outbound_decision.rs', lines 7:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive offline.edge_outbound_decision.EdgeOutboundDecision where
@@ -78,19 +78,19 @@ inductive offline.edge_outbound_decision.EdgeOutboundDecision where
 | DropNewest : offline.edge_outbound_decision.EdgeOutboundDecision
 
 /-- [fraktor_edge_domain::sequence::edge_sequence::EdgeSequence]
-    Source: 'crates/fraktor-edge-domain/src/sequence/edge_sequence.rs', lines 10:0-10:29
+    Source: 'crates/edge/domain/src/sequence/edge_sequence.rs', lines 10:0-10:29
     Visibility: public -/
 @[reducible]
 def sequence.edge_sequence.EdgeSequence := Std.U32
 
 /-- [fraktor_edge_domain::sequence::edge_inbound_sequence::EdgeInboundSequence]
-    Source: 'crates/fraktor-edge-domain/src/sequence/edge_inbound_sequence.rs', lines 11:0-13:1
+    Source: 'crates/edge/domain/src/sequence/edge_inbound_sequence.rs', lines 11:0-13:1
     Visibility: public -/
 structure sequence.edge_inbound_sequence.EdgeInboundSequence where
   last : Option sequence.edge_sequence.EdgeSequence
 
 /-- [fraktor_edge_domain::session::edge_session_event::EdgeSessionEvent]
-    Source: 'crates/fraktor-edge-domain/src/session/edge_session_event.rs', lines 7:0-20:1
+    Source: 'crates/edge/domain/src/session/edge_session_event.rs', lines 7:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive session.edge_session_event.EdgeSessionEvent where
@@ -102,7 +102,7 @@ inductive session.edge_session_event.EdgeSessionEvent where
 | BackoffElapsed : session.edge_session_event.EdgeSessionEvent
 
 /-- [fraktor_edge_domain::session::edge_session_error::EdgeSessionError]
-    Source: 'crates/fraktor-edge-domain/src/session/edge_session_error.rs', lines 14:0-22:1
+    Source: 'crates/edge/domain/src/session/edge_session_error.rs', lines 14:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive session.edge_session_error.EdgeSessionError where

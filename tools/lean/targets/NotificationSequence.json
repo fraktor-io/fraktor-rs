@@ -1,8 +1,8 @@
 {
   "depends_on": ["RestartHistory"],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/event/notification_sequence.rs",
-    "crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus.rs"
+    "crates/actor/kernel-domain/src/event/notification_sequence.rs",
+    "crates/actor/kernel/src/kernel/event/actor_event_bus.rs"
   ],
   "lean_paths": [
     "tools/lean/NotificationSequence.lean",

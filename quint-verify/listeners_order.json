@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/listeners_order.qnt",
+  "spec": "crates/actor/bundle/specs/listeners_order.qnt",
   "main": "listeners_order",
   "invariant": "invariant",
   "max_steps": 5,

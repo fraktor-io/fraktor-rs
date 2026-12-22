@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-testkit/specs/test_probe_poison_pill.qnt (#1166, #1191)."""
+"""The fixture of crates/actor/testkit/specs/test_probe_poison_pill.qnt (#1166, #1191)."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-testkit/specs/test_probe_poison_pill.qnt",
-    out="crates/fraktor-testkit/tests/test_probe_poison_pill_traces.json",
+    spec="crates/actor/testkit/specs/test_probe_poison_pill.qnt",
+    out="crates/actor/testkit/tests/test_probe_poison_pill_traces.json",
     runs=(
         "poisonPillStopsTheWatchedProbeTest",
         "poisonPillStopsAnUnwatchedProbeTest",

@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-persistence-port/specs/persistence_journal_port.qnt",
-  "source": "crates/fraktor-persistence-kernel/tests/persistence_journal_port_mbt_test.rs",
+  "spec": "crates/persistence/port/specs/persistence_journal_port.qnt",
+  "source": "crates/persistence/kernel/tests/persistence_journal_port_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-port",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-persistence-kernel/tests/persistence_journal_port_BugLostPrefix_traces.json",
-    "crates/fraktor-persistence-kernel/tests/persistence_journal_port_BugLostRejection_traces.json",
-    "crates/fraktor-persistence-kernel/tests/persistence_journal_port_BugSkippedTie_traces.json"
+    "crates/persistence/kernel/tests/persistence_journal_port_BugLostPrefix_traces.json",
+    "crates/persistence/kernel/tests/persistence_journal_port_BugLostRejection_traces.json",
+    "crates/persistence/kernel/tests/persistence_journal_port_BugSkippedTie_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-persistence-kernel",

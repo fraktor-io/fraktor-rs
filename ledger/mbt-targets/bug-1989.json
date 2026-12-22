@@ -1,7 +1,7 @@
 {
   "issue": 1989,
   "behavior": "BehaviorTestKit の子（型を消して start する）も withTimers を使え、start の間に取った scheduler の記録と動いているタイマーの表を、試験が子を読んだ後の子の test kit へそのまま引き継ぐ（Pekko v2.0.0 StubbedActorContext.scala:115-129・EffectfulActorContext.scala:163-209）",
-  "spec": "crates/fraktor-actor-typed/specs/actor_context_timers.qnt",
+  "spec": "crates/actor/typed/specs/actor_context_timers.qnt",
   "module": "actor_context_timers",
   "run": "timersCarryOverTheTakeOverTest",
   "replay": "actor-context-timers",

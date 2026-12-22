@@ -3,7 +3,7 @@ domain: classic_tail_chopping_example
 domain_code: CTC
 quint:
   specs:
-  - spec: crates/fraktor-actor/specs/classic_tail_chopping_example.qnt
+  - spec: crates/actor/bundle/specs/classic_tail_chopping_example.qnt
     model_internal:
     - step
 pekko:

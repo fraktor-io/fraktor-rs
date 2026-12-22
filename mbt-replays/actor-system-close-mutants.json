@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/actor_system_close.qnt",
-  "source": "crates/fraktor-actor/tests/actor_system_close_replay_test.rs",
+  "spec": "crates/actor/bundle/specs/actor_system_close.qnt",
+  "source": "crates/actor/bundle/tests/actor_system_close_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -11,5 +11,5 @@
   "generator": "scripts/actor_system_close_traces.py",
   "role": "negative",
   "test": "actor_system_close_replay_rejects_a_wait_that_does_not_drive",
-  "fixture": "crates/fraktor-actor/tests/actor_system_close_does_not_drive_traces.json"
+  "fixture": "crates/actor/bundle/tests/actor_system_close_does_not_drive_traces.json"
 }

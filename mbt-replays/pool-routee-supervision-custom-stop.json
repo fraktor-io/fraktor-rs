@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -18,7 +18,7 @@
   "test": "pool_custom_stop_removes_routees_and_stops_router_when_empty",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/pool_routee_supervision_traces.json",
+  "fixture": "crates/actor/bundle/tests/pool_routee_supervision_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt"
+  "spec": "crates/actor/bundle/specs/pool_routee_supervision.qnt"
 }

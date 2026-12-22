@@ -6,7 +6,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala` | `crates/fraktor-actor/tests/listener_spec.rs` | 1 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala` | `crates/actor/bundle/tests/listener_spec.rs` | 1 |
 
 原典のケース名は `listen`。除外は 0 件。台帳の `extends-pekko-spec` と `pekko-spec` は G0b、`test-actor` は G0b、`test-probe`・`fish-for-message`・`expect-no-message` は G0c で充足している（`ledger/capabilities.yaml` の `provided_by` と再照合済み）。最終テストは `expect_msg*` を使わず、順不問の受信を `fish_for_message`、無配送を `expect_no_message` で観測するため、needs は `fish-for-message` を記す。
 
@@ -41,7 +41,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `ListenerSpec
 
 ## 負の対照
 
-`crates/fraktor-actor/src/kernel/broadcast/subscriber_registry.rs` に次の変異を一つずつ一時適用し、`cargo test -p fraktor-actor --test listener_spec listen -- --exact`（原典ケース 1 件のみ。補助ケースは実行しない）の失敗を観測して毎回復元した。各実行は 1 件・0 passed/1 failed・exit 101。最終差分に変異は含めていない。
+`crates/actor/bundle/src/kernel/broadcast/subscriber_registry.rs` に次の変異を一つずつ一時適用し、`cargo test -p fraktor-actor --test listener_spec listen -- --exact`（原典ケース 1 件のみ。補助ケースは実行しない）の失敗を観測して毎回復元した。各実行は 1 件・0 passed/1 failed・exit 101。最終差分に変異は含めていない。
 
 | 変異 | 診断（exit 101、実行 1 件、0 passed/1 failed） |
 |:---|:---|
@@ -59,7 +59,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `ListenerSpec
 | `cargo test --workspace` | 0 | 363 passed、0 failed、0 ignored（44 結果） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、Release/locked） | 0 | violations 0、parse_failures 0 |
+| syn-check（`crates/actor/bundle`、Release/locked） | 0 | violations 0、parse_failures 0 |
 | `cargo test -p fraktor-actor --test listener_spec listen -- --exact` | 0 | 1 passed、0 failed、1 filtered out（原典 1 件のみ） |
 | `python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue113` | 0 | `ゴール G0issue113: needs 閉性 OK` |
 | `python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue113` | 0 | 対象ノード 1 件 green、`完了: 全ノードが green か do_not_port` |

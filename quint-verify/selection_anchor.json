@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/selection_anchor.qnt",
+  "spec": "crates/actor/bundle/specs/selection_anchor.qnt",
   "main": "selection_anchor",
   "invariant": "invariant",
   "max_steps": 6,

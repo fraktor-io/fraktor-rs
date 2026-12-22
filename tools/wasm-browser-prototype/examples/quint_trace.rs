@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Writes the replay fixtures of `wasm_host_signal` (under
-//! `crates/fraktor-actor-adaptor-wasm`) and `wasm_instance_slot` (under this
+//! `crates/actor/adaptor-wasm`) and `wasm_instance_slot` (under this
 //! crate): for each spec, one for its runs and one per mutant, a copy of the
 //! spec with one switch flipped and the runs' expectations removed. Pass
 //! `--check` to compare instead of write.
@@ -31,7 +31,7 @@ struct Spec {
 
 const SPECS: [Spec; 2] = [
   Spec {
-    dir: "../../crates/fraktor-actor-adaptor-wasm",
+    dir: "../../crates/actor/adaptor-wasm",
     main: "wasm_host_signal",
     prefix: "host_signal",
     runs: &[

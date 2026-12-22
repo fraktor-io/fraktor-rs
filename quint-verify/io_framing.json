@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_framing.qnt",
+  "spec": "crates/stream/kernel/specs/io_framing.qnt",
   "main": "io_framing",
   "invariant": "invariant",
   "max_steps": 6,

@@ -74,8 +74,8 @@ fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
 
 | Location | Specs Placed Here | Rationale |
 |:---|:---|:---|
-| `crates/fraktor-stream-kernel` tests | System-free specs (Phase 2 interpreter specs; upstream uses `GraphInterpreterSpecKit` without actors or materializers) | Runs solely against the `no_std` kernel public surface |
-| `crates/fraktor-stream-testkit/tests/` | Specs requiring an `ActorSystem` and materializer (Phase 1 single `SourceSpec` case, testkit specs, and most of Phase 3+) | `testkit` provides the `std` system (bundle `fraktor-actor`) via `fraktor-testkit`; matches the precedent of placing typed specs under `fraktor-testkit-typed/tests/` (`actor-typed-plan.md` §3.3, #1830) |
+| `crates/stream/kernel` tests | System-free specs (Phase 2 interpreter specs; upstream uses `GraphInterpreterSpecKit` without actors or materializers) | Runs solely against the `no_std` kernel public surface |
+| `crates/stream/testkit/tests/` | Specs requiring an `ActorSystem` and materializer (Phase 1 single `SourceSpec` case, testkit specs, and most of Phase 3+) | `testkit` provides the `std` system (bundle `fraktor-actor`) via `fraktor-testkit`; matches the precedent of placing typed specs under `fraktor-testkit-typed/tests/` (`actor-typed-plan.md` §3.3, #1830) |
 
 Placement is decided per spec in each phase issue and recorded in `rust.test_file` in the ledger.
 
@@ -128,7 +128,7 @@ Organize by responsibility rather than a flat directory. Enforce one type per fi
 |:---|:---|:---|
 | Entire domain crate | Yes | Zero dependencies |
 | `shape`, `graph`, `stage`, `interpreter`, `boundary`, `materializer`, `attributes`, `supervision`, `dsl`, `operators`, `control` | Yes (`alloc`) | Built on the `no_std` actor kernel |
-| Catching panics in user functions and routing to decider | `std` only | Port `execution_host().catch` does not catch panics under default `no_std` (`crates/fraktor-actor-port/src/host.rs:51`, `actor-typed-plan.md` §5.2 Decision 3); see §2.3 |
+| Catching panics in user functions and routing to decider | `std` only | Port `execution_host().catch` does not catch panics under default `no_std` (`crates/actor/port/src/host.rs:51`, `actor-typed-plan.md` §5.2 Decision 3); see §2.3 |
 | File, TCP, TLS, `InputStream` bridging, compression | No (`adaptor-std` / `adaptor-tokio`) | OS I/O (compression has `no_std` implementations, but starts in `adaptor-std`) |
 | Blocking conversions (synchronous pull in `StreamConverters`) | No | Requires blocking thread waits |
 
@@ -186,7 +186,7 @@ pub trait InHandler: Send {
 - **Ownership.** The interpreter owns stages and connections in `Vec`s addressed by index. Before invoking a handler, it takes the handler out of its slot (`Option::take`) and borrows the stage state and `StageContext` (borrowing connections, the event queue, and the stage's handler slots) as disjoint struct fields. Neither `RefCell` nor `Arc` is needed (Prototype Q2).
 - **Dynamic handler replacement.** `setHandler` writes directly into the slot. When the running handler returns, if the slot is still `None` the original handler is restored; if populated, the original handler is dropped. Calling `getHandler` within the same invocation sees the new handler, matching upstream `complete` (`:910-914`) checking `getHandler(out)` for `Emitting` (Prototype Q2).
 - **Typing.** User-facing `Source<Out, Mat>` etc. carry type parameters, while internal stages are type-erased (§2.7). Elements travel in connection slots as `Box<dyn Any + Send>` and are downcast on `grab`.
-- **`Send` bound.** Islands run inside actors, and actors are `Send` (`crates/fraktor-actor-kernel/src/kernel/actor.rs:188`), so stage state and elements require `Send + 'static`. Elements crossing island boundaries travel in actor messages, which require `Send + Sync` (`crates/fraktor-actor-kernel/src/kernel/message/message_value.rs:127`). Whether to require `Sync` on elements is decided in Phase 3 (§2.16 unverified items). Both are type bounds and do not alter observable upstream behavior.
+- **`Send` bound.** Islands run inside actors, and actors are `Send` (`crates/actor/kernel/src/kernel/actor.rs:188`), so stage state and elements require `Send + 'static`. Elements crossing island boundaries travel in actor messages, which require `Send + Sync` (`crates/actor/kernel/src/kernel/message/message_value.rs:127`). Whether to require `Sync` on elements is decided in Phase 3 (§2.16 unverified items). Both are type bounds and do not alter observable upstream behavior.
 
 ### 2.2 Port State and `GraphInterpreter`
 
@@ -209,7 +209,7 @@ Upstream: exceptions inside handlers fail the stage via `reportStageError` (`imp
 | Handlers | Return `Result<(), StreamError>`; `Err` enters the `reportStageError` path | — |
 | `no_std` | Panics in default `map` cannot be caught and unwind out of the island actor | `Result` variants (`try_map`, etc.) still reach the decider identically to upstream under `no_std` |
 
-- **Why default behavior matches upstream.** Under `std`, `catch` uses `catch_unwind` (`crates/fraktor-actor-port/src/host.rs:51`, implemented by `adaptor-std`). Throwing-function cases in `FlowSupervisionSpec` and `InterpreterSupervisionSpec` pass panicking closures to default `map` and assert identical observable behavior (a Phase 4 acceptance criterion).
+- **Why default behavior matches upstream.** Under `std`, `catch` uses `catch_unwind` (`crates/actor/port/src/host.rs:51`, implemented by `adaptor-std`). Throwing-function cases in `FlowSupervisionSpec` and `InterpreterSupervisionSpec` pass panicking closures to default `map` and assert identical observable behavior (a Phase 4 acceptance criterion).
 - **Why callers not using extensions see zero change.** `try_*` adds new method names without changing the signature or behavior of default `map`.
 
 **Handling the `no_std` gap (pending owner approval).** This differs from prior precedents (#730, #737, which recorded `no_std` dispatch panics as environment differences): those were system-fatal dispatch panics, whereas here user-function failures cannot trigger `Resume`/`Restart` deciders at all if the `no_std` host does not catch panics, while `Result` variants work identically to upstream even in `no_std`. The owner agreed with this assessment; the approval request will be submitted together with the stream implementation-start request. Do not modify `docs/pekko-differences.md` until then. The two unapproved options are:
@@ -243,7 +243,7 @@ Rust design:
 
 Upstream: `TimerGraphStageLogic` (`stage/GraphStage.scala:1952-2102`) stores a generation number (`timerIdGen`, `:1956`) and `Cancellable` per timer key, schedules via the materializer's scheduler, delivers notifications through an async callback (`:1958-1963`), and drops stale generations (`:1966-1980`).
 
-Rust design: schedule via actor kernel `Scheduler::schedule_once` (`crates/fraktor-actor-kernel/src/kernel/scheduler/scheduler_trait.rs:37`) and deliver notifications to the island actor through a §2.4 callback. The `key -> (generation, Cancellable)` map lives in stage state and is never shared outside the island. If #1226 (scheduling `ReceiveTimeout` and FSM timers via the scheduler port) lands first, reuse that path.
+Rust design: schedule via actor kernel `Scheduler::schedule_once` (`crates/actor/kernel/src/kernel/scheduler/scheduler_trait.rs:37`) and deliver notifications to the island actor through a §2.4 callback. The `key -> (generation, Cancellable)` map lives in stage state and is never shared outside the island. If #1226 (scheduling `ReceiveTimeout` and FSM timers via the scheduler port) lands first, reuse that path.
 
 ### 2.6 `ActorGraphInterpreter` and Island Boundaries
 
@@ -265,7 +265,7 @@ Rust design:
 
 - User-facing `Source<Out, Mat>`, `Flow<In, Out, Mat>`, and `Sink<In, Mat>` are generic and accept typed combinators such as `via_mat(flow, combine: fn(L, R) -> M)`.
 - Internal `Traversal` is type-erased, carrying materialized values on a `Box<dyn Any + Send>` stack. At typed DSL boundaries (`via_mat`, etc.), `Transform` and `Compose` wrap typed functions in closures that downcast erased stack values, invoke the function, and re-box the result. Downcasting occurs solely inside those wrapper closures and at `run` when returning `Mat`. Just like upstream's `Any` stack, outer type parameters guarantee type consistency (a failed downcast is an internal bug and panics).
-- `SystemMaterializer` is an actor extension (`register_extension`, `crates/fraktor-actor-kernel/src/kernel/actor_system/actor_system_value.rs:595`) spawning `MaterializerGuardian` via `system_actor_of` (`actor_system_guardians.rs:103`). Upstream runs this guardian on the internal dispatcher (`SystemMaterializer.scala:65-71`), which `fraktor` does not yet have (#256).
+- `SystemMaterializer` is an actor extension (`register_extension`, `crates/actor/kernel/src/kernel/actor_system/actor_system_value.rs:595`) spawning `MaterializerGuardian` via `system_actor_of` (`actor_system_guardians.rs:103`). Upstream runs this guardian on the internal dispatcher (`SystemMaterializer.scala:65-71`), which `fraktor` does not yet have (#256).
 
 ### 2.8 Fusing and Async Boundaries
 
@@ -319,7 +319,7 @@ Rust design: the island actor holds a `Vec` of shells and appends child shells i
 1. #1286 (structurally preventing lock reentrancy) is in flight with open PRs (#1741, #1838) adding `LockCell` call sites; 49 files reference `LockCell` on `main` `185e492f4`, so moving the definition would conflict with those PRs.
 2. `port` holds execution-environment capability traits and contract types (`issue-931-crate-split.md` §1.3). `LockCell` is a kernel implementation enforcing invariant I16; `syn-check`'s `lock-callback` exempts `RawLock::lock`/`try_lock` bodies specifically based on I16 and `kernel/sync/lock_cell.rs` (`tools/syn-check/notes/lock-callback.md`).
 
-**L1 is selected.** Stream's kernel defines its own closed-interval lock in its `sync` module on top of actor port's `LockFactory` and `RawLock` (`crates/fraktor-actor-port/src/sync.rs`), without modifying actor kernel.
+**L1 is selected.** Stream's kernel defines its own closed-interval lock in its `sync` module on top of actor port's `LockFactory` and `RawLock` (`crates/actor/port/src/sync.rs`), without modifying actor kernel.
 
 Coverage of stream's lock by `lock-callback` is verified in three ways:
 
@@ -383,7 +383,7 @@ Per owner direction (2026-12-07), each phase prepares the following before imple
 
 ### 4.2 `.qnt` Assignment and Candidate Invariants
 
-Location: `crates/fraktor-stream-kernel/specs/`.
+Location: `crates/stream/kernel/specs/`.
 
 | `.qnt` | Scope | Candidate Invariants | Upstream Reference | Phase |
 |:---|:---|:---|:---|:---|
@@ -401,7 +401,7 @@ Even stateless or non-ordering behaviors (such as operator value transformations
 
 ### 4.3 MBT Replay Structure
 
-- Replays live in `crates/fraktor-stream-kernel/tests/<qnt-name>_mbt_test.rs`, adding `itf` and `quint-connect` as dev-dependencies just like actor kernel.
+- Replays live in `crates/stream/kernel/tests/<qnt-name>_mbt_test.rs`, adding `itf` and `quint-connect` as dev-dependencies just like actor kernel.
 - Intra-island replays run without an `ActorSystem`, stepping the interpreter via `execute` through a test harness equivalent to `GraphInterpreterSpecKit` (`stream-testkit/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpecKit.scala:253-460`), matching upstream interpreter tests (`NoMaterializer`, `:43-84`). This defines the `no_std` kernel's public surface: stage assembly, wiring, `execute(event_limit)`, and upstream/downstream test boundary stages.
 - Registrations follow one file per entry (`ledger/mbt-targets/<ID>.json`, `mbt-replays/<replay-id>.json`, `quint-verify/<qnt-name>.json`).
 

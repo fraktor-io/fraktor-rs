@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::record_escape]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 40:2-45:3
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 40:2-45:3
     Visibility: public -/
 def executor.fatal_delivery_state.FatalDeliveryState.record_escape
   (self : executor.fatal_delivery_state.FatalDeliveryState) :
@@ -40,7 +40,7 @@ def executor.fatal_delivery_state.FatalDeliveryState.record_escape
       false)
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::begin_handling]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 49:2-54:3
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 49:2-54:3
     Visibility: public -/
 def executor.fatal_delivery_state.FatalDeliveryState.begin_handling
   (self : executor.fatal_delivery_state.FatalDeliveryState) :
@@ -58,7 +58,7 @@ def executor.fatal_delivery_state.FatalDeliveryState.begin_handling
       false)
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::request_shutdown]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 58:2-63:3
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 58:2-63:3
     Visibility: public -/
 def executor.fatal_delivery_state.FatalDeliveryState.request_shutdown
   (self : executor.fatal_delivery_state.FatalDeliveryState) :
@@ -77,7 +77,7 @@ def executor.fatal_delivery_state.FatalDeliveryState.request_shutdown
       false)
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::begin_shutdown]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 67:2-72:3
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 67:2-72:3
     Visibility: public -/
 def executor.fatal_delivery_state.FatalDeliveryState.begin_shutdown
   (self : executor.fatal_delivery_state.FatalDeliveryState) :
@@ -94,7 +94,7 @@ def executor.fatal_delivery_state.FatalDeliveryState.begin_shutdown
     ok (executor.fatal_delivery_state.FatalDeliveryState.Handling, true)
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::finish]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 76:2-81:3
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 76:2-81:3
     Visibility: public -/
 def executor.fatal_delivery_state.FatalDeliveryState.finish
   (self : executor.fatal_delivery_state.FatalDeliveryState) :
@@ -112,7 +112,7 @@ def executor.fatal_delivery_state.FatalDeliveryState.finish
       false)
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::is_shutdown_requested]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 85:2-87:3
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 85:2-87:3
     Visibility: public -/
 def executor.fatal_delivery_state.FatalDeliveryState.is_shutdown_requested
   (self : executor.fatal_delivery_state.FatalDeliveryState) : Result Bool := do

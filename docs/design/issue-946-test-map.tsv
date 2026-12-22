@@ -8,11 +8,11 @@ ran	unittests src/lib.rs [fraktor_actor]::adaptor::std_lock_factory::*	unittests
 ran	unittests src/lib.rs [fraktor_actor]::adaptor::system_host_dns_configuration::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::system_host_dns_configuration::*
 ran	unittests src/lib.rs [fraktor_actor]::adaptor::windows_adapter::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::windows_adapter::*
 ran	unittests src/lib.rs [fraktor_actor]::adaptor::windows_ip_helper::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::windows_ip_helper::*
-source	crates/fraktor-actor/src/adaptor/channel_boundary_test.rs::*	crates/fraktor-actor-adaptor-std/src/channel_boundary_test.rs::*
-source	crates/fraktor-actor/src/adaptor/condvar_signal_test.rs::*	crates/fraktor-actor-adaptor-std/src/condvar_signal_test.rs::*
-source	crates/fraktor-actor/src/adaptor/random_id_generator_test.rs::*	crates/fraktor-actor-adaptor-std/src/random_id_generator_test.rs::*
-source	crates/fraktor-actor/src/adaptor/revolver_scheduler_driver_test.rs::*	crates/fraktor-actor-adaptor-std/src/revolver_scheduler_driver_test.rs::*
-source	crates/fraktor-actor/src/adaptor/std_lock_factory_test.rs::*	crates/fraktor-actor-adaptor-std/src/std_lock_factory_test.rs::*
-source	crates/fraktor-actor/src/adaptor/system_host_dns_configuration_test.rs::*	crates/fraktor-actor-adaptor-std/src/system_host_dns_configuration_test.rs::*
-source	crates/fraktor-actor/src/adaptor/windows_adapter_test.rs::*	crates/fraktor-actor-adaptor-std/src/windows_adapter_test.rs::*
-source	crates/fraktor-actor/src/adaptor/windows_ip_helper_test.rs::*	crates/fraktor-actor-adaptor-std/src/windows_ip_helper_test.rs::*
+source	crates/actor/bundle/src/adaptor/channel_boundary_test.rs::*	crates/actor/adaptor-std/src/channel_boundary_test.rs::*
+source	crates/actor/bundle/src/adaptor/condvar_signal_test.rs::*	crates/actor/adaptor-std/src/condvar_signal_test.rs::*
+source	crates/actor/bundle/src/adaptor/random_id_generator_test.rs::*	crates/actor/adaptor-std/src/random_id_generator_test.rs::*
+source	crates/actor/bundle/src/adaptor/revolver_scheduler_driver_test.rs::*	crates/actor/adaptor-std/src/revolver_scheduler_driver_test.rs::*
+source	crates/actor/bundle/src/adaptor/std_lock_factory_test.rs::*	crates/actor/adaptor-std/src/std_lock_factory_test.rs::*
+source	crates/actor/bundle/src/adaptor/system_host_dns_configuration_test.rs::*	crates/actor/adaptor-std/src/system_host_dns_configuration_test.rs::*
+source	crates/actor/bundle/src/adaptor/windows_adapter_test.rs::*	crates/actor/adaptor-std/src/windows_adapter_test.rs::*
+source	crates/actor/bundle/src/adaptor/windows_ip_helper_test.rs::*	crates/actor/adaptor-std/src/windows_ip_helper_test.rs::*

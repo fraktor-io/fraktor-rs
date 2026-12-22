@@ -30,7 +30,7 @@ start-reference-address = ["deadline-kernel/start-reference-address"]
 
 [dependencies]
 deadline-kernel = { path = "../kernel" }
-fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../../../crates/actor/port" }
 deadline-host-with-deadlines = { path = "../host-with-deadlines", optional = true }
 deadline-host-only = { path = "../host-only", optional = true }
 deadline-old-host = { path = "../old-host", optional = true }

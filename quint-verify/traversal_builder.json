@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/traversal_builder.qnt",
+  "spec": "crates/stream/kernel/specs/traversal_builder.qnt",
   "main": "traversal_builder",
   "invariant": "invariant",
   "max_steps": 6,

@@ -2,7 +2,7 @@
 
 [English](./issue-1279-tokio-tick-shutdown-drop.md) | 日本語
 
-#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt` に当てる。
+#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt` に当てる。
 
 ## 対象の bug
 
@@ -44,7 +44,7 @@ Pekko v2.0.0 の `terminate()` は終了を始めてすぐ戻る（`ActorSystem.
 
 ## 再生と負の対照
 
-再生は `crates/fraktor-actor/tests/port_contract/tick_shutdown_replay.rs` の `replay_idle_abort` である。
+再生は `crates/actor/bundle/tests/port_contract/tick_shutdown_replay.rs` の `replay_idle_abort` である。
 
 - `cancelIdleDrive` は `driver.abort()` だけを呼ぶ。current-thread runtime では、試験の task が譲るまで Future は drop されない。
 - `handOffTermination` と `dropBugTerminatesInline` は、callback が走り始めたスレッドを受け取り、worker かどうかを `callbackOnWorker` と比べる。違えば、その段を食い違いとして返す。

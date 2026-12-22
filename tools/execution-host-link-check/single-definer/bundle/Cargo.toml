@@ -18,5 +18,5 @@ tokio = ["std"]
 
 [dependencies]
 fraktor-actor-kernel = { path = "../../kernel" }
-fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../../../crates/actor/port" }
 fraktor-actor-adaptor-std = { path = "../../adaptor-std", optional = true }

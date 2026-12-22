@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence-kernel/specs/persistence_recovery_and_journal.qnt",
-  "out": "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_traces.json",
+  "spec": "crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt",
+  "out": "crates/persistence/kernel/tests/persistence_recovery_and_journal_traces.json",
   "fields": [
     "phase",
     "recoveryNone",

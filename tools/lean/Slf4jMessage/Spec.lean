@@ -1,11 +1,11 @@
 /-
 The message `Slf4jLogger` hands on for a log event, as the tracing logger writes it and as the
 typed testkit converts and matches it (#1408). Translated from the Quint models
-`crates/fraktor-actor/specs/tracing_logger_message.qnt` (replayed against `TracingLogger` by
-`crates/fraktor-actor/tests/tracing_logger_message_mbt_test.rs`) and
-`crates/fraktor-testkit-typed/specs/logging_event_message.qnt` (replayed against
+`crates/actor/bundle/specs/tracing_logger_message.qnt` (replayed against `TracingLogger` by
+`crates/actor/bundle/tests/tracing_logger_message_mbt_test.rs`) and
+`crates/actor/testkit-typed/specs/logging_event_message.qnt` (replayed against
 `LoggingEvent::from_log_event` and `LoggingTestKit::matches` by
-`crates/fraktor-testkit-typed/tests/logging_event_message_mbt_test.rs`). The models name the lines
+`crates/actor/testkit-typed/tests/logging_event_message_mbt_test.rs`). The models name the lines
 of Pekko v2.0.0 they follow (`Slf4jLogger.scala:94-127`, `TestAppender.scala:104`,
 `LoggingTestKitImpl.scala:64-74`).
 

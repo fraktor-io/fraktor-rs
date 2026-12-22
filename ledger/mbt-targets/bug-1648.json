@@ -1,7 +1,7 @@
 {
   "issue": 1648,
   "behavior": "ask の返信アドレスは /temp の下に登録され、/temp/<名前> の選択はその ask に届いて終える。.. ・* ・孫・未登録の名前は dead letters に届き、/temp そのものへの選択は捨てられる。終えた ask のアドレスは登録から外れる",
-  "spec": "crates/fraktor-actor/specs/temp_container.qnt",
+  "spec": "crates/actor/bundle/specs/temp_container.qnt",
   "module": "temp_container",
   "run": "replyThroughSelectionTest",
   "replay": "temp-container",

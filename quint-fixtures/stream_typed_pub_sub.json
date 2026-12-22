@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt",
-  "out": "crates/fraktor-stream-typed/tests/stream_typed_pub_sub_traces.json",
+  "spec": "crates/stream/kernel/specs/stream_typed_materializer_pubsub.qnt",
+  "out": "crates/stream/typed/tests/stream_typed_pub_sub_traces.json",
   "fields": [
     "pubSubOverflowStrategy",
     "topicAlive",

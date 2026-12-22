@@ -4,50 +4,50 @@ stage 5A Quint specifications:
 
 | Theorem | Quint spec | Quint invariant / action |
 |---|---|---|
-| `wire_rejects_already_wired` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectDuplicateRejected`, `noDoubleWireAccepted` |
-| `wire_marks_unwired_port` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectEdge00` |
-| `unexposed_unwired_port_is_unsettled` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `finalizeGraph`, `builtGraphHasNoHiddenUnwiredPorts` |
-| `wired_exposed_port_is_unsettled` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `finalizeGraph` (`not(in1Wired and in1Exposed)`), `builtGraphHasNoHiddenUnwiredPorts` |
-| `free_port_search_picks_only_unwired` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectAutoFanIn`, `autoAllocNeverPicksWiredPort` |
-| `free_port_search_keeps_first` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectAutoFanIn` (lowest free index) |
-| `free_port_search_exhausted_rejects` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectAutoExhaustedRejected` |
-| `finalize_built_iff_all_settled` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `finalizeGraph`, `builtGraphHasNoHiddenUnwiredPorts` |
-| `failed_wiring_rejects_builder` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectDuplicateRejected` / `connectAutoExhaustedRejected` |
-| `rejected_builder_stays_rejected` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `buildStatus == 2` is terminal |
-| `broadcast_non_eager_requires_eager_cancel` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `init` (`port1NonEager` only with `eagerCancel`) |
-| `broadcast_eager_cancel_respects_non_eager_mask` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `bcastCancel1`, `bcastEagerCancelRespectsNonEagerMask` |
-| `broadcast_eager_finish_cancels` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `bcastCancel1`, `bcastEagerCancelRespectsNonEagerMask` |
-| `broadcast_last_downstream_always_cancels` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `bcastCancel1` (`not(out0Open)`) |
-| `broadcast_pulls_upstream_iff_pending_zero` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `bcastPull0` / `bcastPull1`, `bcastNeverPullsBeforeAllRunningPulled` |
-| `broadcast_never_pulls_twice` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `bcastNeverPullsBeforeAllRunningPulled` |
-| `broadcast_on_pull_decrements_pending` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `bcastPull0` / `bcastPull1` |
-| `broadcast_push_resets_pending_to_running` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `bcastPush` |
-| `balance_wait_for_all_blocks_dispatch` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `balPull0`, `balanceWaitForAllRespected` |
-| `balance_without_wait_dispatches_at_once` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `balPull0` (`not(waitForAll)`) |
-| `balance_eager_finish_cancels` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `balCancel1` (`eagerCancel`) |
-| `balance_release_on_unpulled_cancel` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `balCancel1`, `balanceWaitForAllRespected` |
-| `fan_in_eager_finish_closes_all` | `crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt` | `upstream0Finish` / `upstream1Finish` (`willEagerClose`) |
-| `fan_in_normal_finish_decrements` | `crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt` | `upstream0Finish` / `upstream1Finish` |
-| `fan_in_never_completes_with_pending` | `crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt` | `mergeEmit` / `upstream0Finish` / `upstream1Finish` (`allDrained`) |
-| `fan_in_completes_when_closed_and_drained` | `crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt` | `mergeEmit` (`stageState' = 1`) |
-| `priority_offer_skips_unavailable` | `crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt` | `mergePrioritizedPick`, `prioritizedOnlyPicksAvailableWithPositiveWeight` |
-| `priority_start_rejects_no_available` | `crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt` | `mergePrioritizedPick` (`in0Avail or in1Avail`) |
-| `concat_advance_moves_by_one` | `crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt` | `concatActiveFinish` |
-| `concat_exhausted_cursor_stays` | `crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt` | `concatActiveFinish` (`stageState' = 1`) |
-| `interleave_counter_stays_below_segment_size` | `crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt` | `interleavePush`, `interleaveCounterBoundedAndWraps` |
-| `independent_bidi_leaves_other_channel_open` | `crates/fraktor-stream-kernel/specs/bidi_coupled_flow.qnt` | `uncoupledChannelsStayIndependent` |
-| `coupled_bidi_completes_other_channel` | `crates/fraktor-stream-kernel/specs/bidi_coupled_flow.qnt` | `ch1Complete`, `ch2Complete`, `coupledAnyCompleteCompletesBoth`; normal `ch1Cancel`, `ch2Cancel` |
-| `coupled_bidi_fails_other_channel` | `crates/fraktor-stream-kernel/specs/bidi_coupled_flow.qnt` | `ch1Fail`, `ch2Fail`, `coupledAnyFailOrCancelPropagates` |
-| `or_else_primary_closes_open_fallback` | `crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt` | `orElsePrimaryPush`, `orElseCancelsSecondaryOnFirstPrimaryPush` |
-| `or_else_closed_primary_switches_iff_fallback_open` | `crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt` | `orElsePrimaryFinish` |
-| `or_else_open_primary_remains_selected` | `crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt` | `orElsePrimaryPush` |
-| `wire_tap_observer_does_not_control_upstream` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `wireTapTapCancel`, `wireTapNeverCancelsMainOnTapClose` |
-| `wire_tap_main_controls_upstream` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `wireTapMainPull` |
-| `port_bounds_accepts_in_range` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectEdge00` (in-range stage/port bounds) |
-| `port_bounds_rejects_out_of_range` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `UnknownPort` out-of-range guard |
-| `mat_owner_check_accepts_same_owner` | `crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt` | `createSlot0`, `mapSideBranch`, `discardSideBranch` (same builder owner) |
-| `mat_owner_check_rejects_foreign_owner` | `crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt` | `ForeignMatValue` cross-builder guard |
-| `mat_owner_reindex_shifts_by_offset` | `crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt` | `add_partial_with_attributes` slot/node offset preservation |
+| `wire_rejects_already_wired` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `connectDuplicateRejected`, `noDoubleWireAccepted` |
+| `wire_marks_unwired_port` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `connectEdge00` |
+| `unexposed_unwired_port_is_unsettled` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `finalizeGraph`, `builtGraphHasNoHiddenUnwiredPorts` |
+| `wired_exposed_port_is_unsettled` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `finalizeGraph` (`not(in1Wired and in1Exposed)`), `builtGraphHasNoHiddenUnwiredPorts` |
+| `free_port_search_picks_only_unwired` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `connectAutoFanIn`, `autoAllocNeverPicksWiredPort` |
+| `free_port_search_keeps_first` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `connectAutoFanIn` (lowest free index) |
+| `free_port_search_exhausted_rejects` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `connectAutoExhaustedRejected` |
+| `finalize_built_iff_all_settled` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `finalizeGraph`, `builtGraphHasNoHiddenUnwiredPorts` |
+| `failed_wiring_rejects_builder` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `connectDuplicateRejected` / `connectAutoExhaustedRejected` |
+| `rejected_builder_stays_rejected` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `buildStatus == 2` is terminal |
+| `broadcast_non_eager_requires_eager_cancel` | `crates/stream/kernel/specs/fanout_routing.qnt` | `init` (`port1NonEager` only with `eagerCancel`) |
+| `broadcast_eager_cancel_respects_non_eager_mask` | `crates/stream/kernel/specs/fanout_routing.qnt` | `bcastCancel1`, `bcastEagerCancelRespectsNonEagerMask` |
+| `broadcast_eager_finish_cancels` | `crates/stream/kernel/specs/fanout_routing.qnt` | `bcastCancel1`, `bcastEagerCancelRespectsNonEagerMask` |
+| `broadcast_last_downstream_always_cancels` | `crates/stream/kernel/specs/fanout_routing.qnt` | `bcastCancel1` (`not(out0Open)`) |
+| `broadcast_pulls_upstream_iff_pending_zero` | `crates/stream/kernel/specs/fanout_routing.qnt` | `bcastPull0` / `bcastPull1`, `bcastNeverPullsBeforeAllRunningPulled` |
+| `broadcast_never_pulls_twice` | `crates/stream/kernel/specs/fanout_routing.qnt` | `bcastNeverPullsBeforeAllRunningPulled` |
+| `broadcast_on_pull_decrements_pending` | `crates/stream/kernel/specs/fanout_routing.qnt` | `bcastPull0` / `bcastPull1` |
+| `broadcast_push_resets_pending_to_running` | `crates/stream/kernel/specs/fanout_routing.qnt` | `bcastPush` |
+| `balance_wait_for_all_blocks_dispatch` | `crates/stream/kernel/specs/fanout_routing.qnt` | `balPull0`, `balanceWaitForAllRespected` |
+| `balance_without_wait_dispatches_at_once` | `crates/stream/kernel/specs/fanout_routing.qnt` | `balPull0` (`not(waitForAll)`) |
+| `balance_eager_finish_cancels` | `crates/stream/kernel/specs/fanout_routing.qnt` | `balCancel1` (`eagerCancel`) |
+| `balance_release_on_unpulled_cancel` | `crates/stream/kernel/specs/fanout_routing.qnt` | `balCancel1`, `balanceWaitForAllRespected` |
+| `fan_in_eager_finish_closes_all` | `crates/stream/kernel/specs/fanin_merge_variants.qnt` | `upstream0Finish` / `upstream1Finish` (`willEagerClose`) |
+| `fan_in_normal_finish_decrements` | `crates/stream/kernel/specs/fanin_merge_variants.qnt` | `upstream0Finish` / `upstream1Finish` |
+| `fan_in_never_completes_with_pending` | `crates/stream/kernel/specs/fanin_merge_variants.qnt` | `mergeEmit` / `upstream0Finish` / `upstream1Finish` (`allDrained`) |
+| `fan_in_completes_when_closed_and_drained` | `crates/stream/kernel/specs/fanin_merge_variants.qnt` | `mergeEmit` (`stageState' = 1`) |
+| `priority_offer_skips_unavailable` | `crates/stream/kernel/specs/fanin_merge_variants.qnt` | `mergePrioritizedPick`, `prioritizedOnlyPicksAvailableWithPositiveWeight` |
+| `priority_start_rejects_no_available` | `crates/stream/kernel/specs/fanin_merge_variants.qnt` | `mergePrioritizedPick` (`in0Avail or in1Avail`) |
+| `concat_advance_moves_by_one` | `crates/stream/kernel/specs/concat_interleave_orelse.qnt` | `concatActiveFinish` |
+| `concat_exhausted_cursor_stays` | `crates/stream/kernel/specs/concat_interleave_orelse.qnt` | `concatActiveFinish` (`stageState' = 1`) |
+| `interleave_counter_stays_below_segment_size` | `crates/stream/kernel/specs/concat_interleave_orelse.qnt` | `interleavePush`, `interleaveCounterBoundedAndWraps` |
+| `independent_bidi_leaves_other_channel_open` | `crates/stream/kernel/specs/bidi_coupled_flow.qnt` | `uncoupledChannelsStayIndependent` |
+| `coupled_bidi_completes_other_channel` | `crates/stream/kernel/specs/bidi_coupled_flow.qnt` | `ch1Complete`, `ch2Complete`, `coupledAnyCompleteCompletesBoth`; normal `ch1Cancel`, `ch2Cancel` |
+| `coupled_bidi_fails_other_channel` | `crates/stream/kernel/specs/bidi_coupled_flow.qnt` | `ch1Fail`, `ch2Fail`, `coupledAnyFailOrCancelPropagates` |
+| `or_else_primary_closes_open_fallback` | `crates/stream/kernel/specs/concat_interleave_orelse.qnt` | `orElsePrimaryPush`, `orElseCancelsSecondaryOnFirstPrimaryPush` |
+| `or_else_closed_primary_switches_iff_fallback_open` | `crates/stream/kernel/specs/concat_interleave_orelse.qnt` | `orElsePrimaryFinish` |
+| `or_else_open_primary_remains_selected` | `crates/stream/kernel/specs/concat_interleave_orelse.qnt` | `orElsePrimaryPush` |
+| `wire_tap_observer_does_not_control_upstream` | `crates/stream/kernel/specs/fanout_routing.qnt` | `wireTapTapCancel`, `wireTapNeverCancelsMainOnTapClose` |
+| `wire_tap_main_controls_upstream` | `crates/stream/kernel/specs/fanout_routing.qnt` | `wireTapMainPull` |
+| `port_bounds_accepts_in_range` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `connectEdge00` (in-range stage/port bounds) |
+| `port_bounds_rejects_out_of_range` | `crates/stream/kernel/specs/graph_dsl_topology.qnt` | `UnknownPort` out-of-range guard |
+| `mat_owner_check_accepts_same_owner` | `crates/stream/kernel/specs/blueprint_reuse_values.qnt` | `createSlot0`, `mapSideBranch`, `discardSideBranch` (same builder owner) |
+| `mat_owner_check_rejects_foreign_owner` | `crates/stream/kernel/specs/blueprint_reuse_values.qnt` | `ForeignMatValue` cross-builder guard |
+| `mat_owner_reindex_shifts_by_offset` | `crates/stream/kernel/specs/blueprint_reuse_values.qnt` | `add_partial_with_attributes` slot/node offset preservation |
 -/
 import StreamStage5.Types
 import StreamStage5.Funs

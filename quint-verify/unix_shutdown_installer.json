@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-std/specs/unix_shutdown_installer.qnt",
+  "spec": "crates/actor/adaptor-std/specs/unix_shutdown_installer.qnt",
   "main": "unix_shutdown_installer",
   "invariant": "invariant",
   "max_steps": 6,

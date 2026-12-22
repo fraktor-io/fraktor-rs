@@ -2,7 +2,7 @@
 domain: rate_buffer_ops
 domain_code: SRB
 quint:
-  spec: crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt
+  spec: crates/stream/kernel/specs/rate_buffer_ops.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -37,14 +37,14 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-rate-buffer-ops.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
-    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
-    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::pass_elements_through_normally_in_backpressured_mode
-    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::accept_elements_that_fit_in_the_buffer_while_downstream_is_silent
-    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::drop_head_elements_if_buffer_is_full_and_configured_so
-    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::drop_tail_elements_if_buffer_is_full_and_configured_so
-    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::drop_all_elements_if_buffer_is_full_and_configured_so
-    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::fail_upstream_if_buffer_is_full_and_configured_so
+    - crates/stream/kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
+    - crates/stream/kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
+    - crates/stream/testkit/tests/flow_buffer_spec.rs::pass_elements_through_normally_in_backpressured_mode
+    - crates/stream/testkit/tests/flow_buffer_spec.rs::accept_elements_that_fit_in_the_buffer_while_downstream_is_silent
+    - crates/stream/testkit/tests/flow_buffer_spec.rs::drop_head_elements_if_buffer_is_full_and_configured_so
+    - crates/stream/testkit/tests/flow_buffer_spec.rs::drop_tail_elements_if_buffer_is_full_and_configured_so
+    - crates/stream/testkit/tests/flow_buffer_spec.rs::drop_all_elements_if_buffer_is_full_and_configured_so
+    - crates/stream/testkit/tests/flow_buffer_spec.rs::fail_upstream_if_buffer_is_full_and_configured_so
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1052
     - stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala:34-98
@@ -65,13 +65,13 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-rate-buffer-ops.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
-    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
-    - crates/fraktor-stream-testkit/tests/flow_batch_spec.rs::backpressure_subscriber_when_upstream_is_slower
-    - crates/fraktor-stream-testkit/tests/flow_batch_spec.rs::restart_and_continue_when_pending_element_cost_fn_throws_during_flush
-    - crates/fraktor-stream-testkit/tests/flow_batch_weighted_spec.rs::not_aggregate_heavy_elements
-    - crates/fraktor-stream-testkit/tests/flow_conflate_spec.rs::conflate_elements_while_downstream_is_silent
-    - crates/fraktor-stream-testkit/tests/flow_conflate_spec.rs::resume_when_aggregate_throws_and_a_resuming_decider_is_used
+    - crates/stream/kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
+    - crates/stream/kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
+    - crates/stream/testkit/tests/flow_batch_spec.rs::backpressure_subscriber_when_upstream_is_slower
+    - crates/stream/testkit/tests/flow_batch_spec.rs::restart_and_continue_when_pending_element_cost_fn_throws_during_flush
+    - crates/stream/testkit/tests/flow_batch_weighted_spec.rs::not_aggregate_heavy_elements
+    - crates/stream/testkit/tests/flow_conflate_spec.rs::conflate_elements_while_downstream_is_silent
+    - crates/stream/testkit/tests/flow_conflate_spec.rs::resume_when_aggregate_throws_and_a_resuming_decider_is_used
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1057-1195
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2525
@@ -88,13 +88,13 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-rate-buffer-ops.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
-    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
-    - crates/fraktor-stream-testkit/tests/flow_expand_spec.rs::do_not_drop_last_element
-    - crates/fraktor-stream-testkit/tests/flow_expand_spec.rs::complete_immediately_on_upstream_finish_if_expanded_is_true
-    - crates/fraktor-stream-testkit/tests/flow_expand_spec.rs::backpressure_publisher_when_subscriber_is_slower
-    - crates/fraktor-stream-testkit/tests/flow_extrapolate_spec.rs::always_emit_the_initial_element_first
-    - crates/fraktor-stream-testkit/tests/flow_extrapolate_spec.rs::fail_stream_when_extrapolator_iterator_throws_during_upstream_completion
+    - crates/stream/kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
+    - crates/stream/kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
+    - crates/stream/testkit/tests/flow_expand_spec.rs::do_not_drop_last_element
+    - crates/stream/testkit/tests/flow_expand_spec.rs::complete_immediately_on_upstream_finish_if_expanded_is_true
+    - crates/stream/testkit/tests/flow_expand_spec.rs::backpressure_publisher_when_subscriber_is_slower
+    - crates/stream/testkit/tests/flow_extrapolate_spec.rs::always_emit_the_initial_element_first
+    - crates/stream/testkit/tests/flow_extrapolate_spec.rs::fail_stream_when_extrapolator_iterator_throws_during_upstream_completion
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1219-1319
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2555-2610

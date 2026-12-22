@@ -91,9 +91,9 @@ Implications of this constraint:
 
 ## Placement
 
-- Production actor logic goes under `crates/fraktor-actor/src` (only if a gap is proven by red).
-- The integration test goes in `crates/fraktor-actor/tests/ticket669_spec.rs` (1 file per node, following the existing convention of placing actor verification tests in the actor crate's `tests/`).
-- Any required testkit helpers go under `crates/fraktor-testkit/src`. However, all 7 capabilities required by this goal are already implemented, so no testkit additions are assumed.
+- Production actor logic goes under `crates/actor/bundle/src` (only if a gap is proven by red).
+- The integration test goes in `crates/actor/bundle/tests/ticket669_spec.rs` (1 file per node, following the existing convention of placing actor verification tests in the actor crate's `tests/`).
+- Any required testkit helpers go under `crates/actor/testkit/src`. However, all 7 capabilities required by this goal are already implemented, so no testkit additions are assumed.
 
 ## Boundary of Part 1 (This Preparation Task)
 
@@ -105,8 +105,8 @@ The subsequent goal run must satisfy the following:
 
 ### Capture Initial Red First (Fail-First)
 
-- First port the 2 upstream cases faithfully into `crates/fraktor-actor/tests/ticket669_spec.rs`, producing the failing test and actual red result first. Run `cargo test -p fraktor-actor --test ticket669_spec` and record the raw compile or assertion failure together with the command, exit code, and diagnostics.
-- Only when red occurs, add production actor logic under `crates/fraktor-actor/src` directly tied to the upstream contract that failed. Do not make unproven production changes.
+- First port the 2 upstream cases faithfully into `crates/actor/bundle/tests/ticket669_spec.rs`, producing the failing test and actual red result first. Run `cargo test -p fraktor-actor --test ticket669_spec` and record the raw compile or assertion failure together with the command, exit code, and diagnostics.
+- Only when red occurs, add production actor logic under `crates/actor/bundle/src` directly tied to the upstream contract that failed. Do not make unproven production changes.
 - If it passes on the first run, follow "Measured Upstream Case Count and Named-Group Constraint" and "Handling `already_green` / `unexpected_pass`" below. When classified as `unexpected_pass` and not provably `already_green`, do not fabricate a red; stop and report (do not transition this goal to `green` or close it).
 
 ### Equivalence Review
@@ -127,7 +127,7 @@ The subsequent goal run must satisfy the following:
 - AC4: `cargo clippy --workspace --all-targets -- -D warnings` passes.
 - AC5: `cargo fmt --check` passes.
 - AC6: `node scripts/aislop-check-bootstrap.mjs check` (same as `npm run check:aislop`) passes.
-- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` finishes with 0 violations.
+- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` finishes with 0 violations.
 - AC8: `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue98` exits 0 (target node is green).
 - AC9: Running the same rollup for `--goal G0a` through `--goal G0f` exits 0 for all 6 (no G0a–G0f regressions).
 - AC10: `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue98` exits 0.
@@ -146,7 +146,7 @@ cargo test -p fraktor-testkit
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 node scripts/aislop-check-bootstrap.mjs check
-cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor
+cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle
 uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue98
 for g in G0a G0b G0c G0d G0e G0f; do uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal $g; done
 uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue98

@@ -74,7 +74,7 @@ Several Lean targets share one `crate_dir`, as the `StreamStage5`, `StreamStage6
 Cohesion limits from `tools/syn-check` `package-cohesion` apply from day one: at most 20 direct leaves per directory and at most 5 leaves sharing a filename prefix. No new `cohesion.lock` entry is allowed, because the checker rejects new or raised locks.
 
 ```text
-crates/fraktor-config-domain/src/
+crates/config/domain/src/
   lib.rs
   text/        char_class.rs, path_expr.rs, path_error.rs, segment_span.rs, nesting_budget.rs
   literal/     number_shape.rs, escape_decoding.rs, keyword_prefix.rs, unquoted_rule.rs,
@@ -285,7 +285,7 @@ The current check, `scripts/check_crate_dependencies.py`, is a Python CI script.
 - `.github/workflows/ci.yml` and `scripts/check_pr.sh` call it next to the existing Python check. This is a CI change and goes through CI-change review.
 - The Python script stays unchanged in Phase 1. Packages outside its `ALLOWED` map are only checked against `DOMAIN_USERS`, so config crates pass it untouched.
 - Phase 2 is different. `ALLOWED` has rows for `fraktor-actor`, `fraktor-actor-typed`, and `fraktor-stream`, and any local `fraktor-*` dependency outside a row is a violation, optional ones included. Each Phase 2 facade slice therefore adds its config crates to that row, or the dependency check moves to `xtask` first. This is open decision OD-17.
-- `scripts/select_pr_ci_jobs.py` and its `xtask-domain` shadow (`selection.rs`) map changed paths to heavy PR jobs and fail closed for unknown `crates/` paths. A tooling precursor maps `crates/fraktor-config*/` to no heavy job, because no heavy job builds a config crate. Without it, every config PR runs all six heavy jobs.
+- `scripts/select_pr_ci_jobs.py` and its `xtask-domain` shadow (`selection.rs`) map changed paths to heavy PR jobs and fail closed for unknown `crates/` paths. A tooling precursor maps `crates/config/*/` to no heavy job, because no heavy job builds a config crate. Without it, every config PR runs all six heavy jobs.
 
 ### 9.2 Other per-crate touches
 
@@ -301,7 +301,7 @@ The current check, `scripts/check_crate_dependencies.py`, is a Python CI script.
 | `docs/verification/public-api-coverage.tsv`, `public-api-evidence.json` | Rows and profiles for each new public item in the slice that adds it. |
 | `.github/release_workspace.py` | No change. It selects every library under `crates/`, so the family joins the lockstep release set automatically. It stays `publish = false` until cutover. |
 | `deny.toml` | No change. The family adds no external crate. |
-| PR job selectors | `scripts/select_pr_ci_jobs.py`, `tools/xtask/xtask-domain/src/selection.rs`, and a parity case in `scripts/select_fast_gates_parity_cases.json` gain one rule for `crates/fraktor-config*/`, in a tooling precursor. |
+| PR job selectors | `scripts/select_pr_ci_jobs.py`, `tools/xtask/xtask-domain/src/selection.rs`, and a parity case in `scripts/select_fast_gates_parity_cases.json` gain one rule for `crates/config/*/`, in a tooling precursor. |
 | `.github/workflows/codspeed.yml` | No change. It triggers on `crates/*/src/**` and `crates/*/Cargo.toml`, and builds every `[[bench]]` that `benchmarks/codspeed/Cargo.toml` declares, with `--locked`. |
 | Standalone lockfiles | `fuzz/Cargo.lock` and `benchmarks/codspeed/Cargo.lock` change whenever a config crate they reach gains a dependency, as when the kernel takes the port. In Phase 2, a lockfile changes only where a standalone package takes a facade's default features. Measured: an optional dependency that no feature activates does not enter a standalone lockfile. That makes `benchmarks/actor-compare/Cargo.lock` and `benchmarks/codspeed/Cargo.lock` change for `fraktor-actor`, and `tools/no-std-reentry-verify/Cargo.lock` for `fraktor-actor-typed`. |
 
@@ -321,7 +321,7 @@ Fuzzing follows the shared harness of #983. That harness is a standalone `fuzz/`
 
 The fuzz crate depends on `fraktor-config-kernel` by path. Config fuzz targets add no external crate to `fuzz/Cargo.lock` beyond what #983 already admits, including `libfuzzer-sys` under its crate-scoped `NCSA` license exception, and keep `check_cargo_deny_licenses` passing. `libfuzzer-sys` and `arbitrary` appear only in `fuzz/Cargo.lock`, so the product crates keep zero external dependencies and the root `Cargo.lock` is untouched. `scripts/check_cargo_deny_licenses.py` already covers every tracked `Cargo.lock`, including the one under `fuzz/`.
 
-**Regression feedback.** Every crash or hang the fuzzer finds is minimized with `cargo fuzz tmin` and committed in the fix PR as `crates/fraktor-config-kernel/tests/fuzz_regressions/<target>-<short-hash>.bin`. A stable-Rust `cargo test` (`fuzz_regressions_test.rs`) replays every file in that directory and asserts the same oracle. A hang is asserted as a budget error, not a wall-clock timeout, so the test stays deterministic. The bug PR's shift-left section names `Test Strength` and points at the added file.
+**Regression feedback.** Every crash or hang the fuzzer finds is minimized with `cargo fuzz tmin` and committed in the fix PR as `crates/config/kernel/tests/fuzz_regressions/<target>-<short-hash>.bin`. A stable-Rust `cargo test` (`fuzz_regressions_test.rs`) replays every file in that directory and asserts the same oracle. A hang is asserted as a budget error, not a wall-clock timeout, so the test stays deterministic. The bug PR's shift-left section names `Test Strength` and points at the added file.
 
 ### 9.5 Benchmark
 
@@ -330,7 +330,7 @@ One CodSpeed case follows #984. `benchmarks/codspeed/benches/config.rs` adds `co
 ## 10. Kernel, adaptor, and facade module layout
 
 ```text
-crates/fraktor-config-kernel/src/
+crates/config/kernel/src/
   lib.rs, config.rs, config_error.rs, parse.rs, value.rs, resolve.rs, include.rs, query.rs, render.rs
   parse/     token.rs, tokenizer.rs, parser.rs, parse_error.rs, path_key.rs, unquoted.rs, multiline.rs
   value/     config_value.rs, config_object.rs, config_list.rs, config_path.rs, origin.rs,
@@ -340,12 +340,12 @@ crates/fraktor-config-kernel/src/
   include/   include_directive.rs, include_context.rs, include_options.rs, relativize.rs
   query/     conversion.rs, duration_query.rs, size_query.rs, list_query.rs
   render/    render_options.rs, renderer.rs
-crates/fraktor-config-port/src/
+crates/config/port/src/
   lib.rs, env_provider.rs, env_error.rs, include_resolver.rs, include_request.rs,
   include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
-crates/fraktor-config-adaptor-std/src/
+crates/config/adaptor-std/src/
   lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs, source_syntax_probe.rs
-crates/fraktor-config/src/
+crates/config/bundle/src/
   lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
 ```
 

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/async_callback_lifecycle.qnt",
+  "spec": "crates/stream/kernel/specs/async_callback_lifecycle.qnt",
   "main": "async_callback_lifecycle",
   "invariant": "invariant",
   "max_steps": 6,

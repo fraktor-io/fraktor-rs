@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/router_management.qnt",
-  "source": "crates/fraktor-actor/tests/router_management_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/router_management.qnt",
+  "source": "crates/actor/bundle/tests/router_management_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -10,6 +10,6 @@
   "job": "check",
   "step": "cargo test",
   "role": "negative",
-  "fixture": "crates/fraktor-actor/tests/router_management_positional_keep_prefix_traces.json",
+  "fixture": "crates/actor/bundle/tests/router_management_positional_keep_prefix_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

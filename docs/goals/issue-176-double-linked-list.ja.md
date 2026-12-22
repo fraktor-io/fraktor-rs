@@ -14,7 +14,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 | 状態 |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala` | `crates/fraktor-actor/tests/double_linked_list_spec.rs` | 12 | green（12/12/12） |
+| `actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala` | `crates/actor/bundle/tests/double_linked_list_spec.rs` | 12 | green（12/12/12） |
 
 台帳は原典 12 件、移植 12 件、成功 12 件、除外 0 件、作らない 0 件、`verified_against: v2.0.0`。`needs` は空のままで、TestKit の機能は使わない。
 
@@ -73,13 +73,13 @@
 
 | ファイル | 内容 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/double_linked_list.rs` | モジュールの宣言と再エクスポート |
-| `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>`。原典の `insertBefore`、`insertAfter`、`link`、`unlink`、`shiftWhile` を同じ手順で持つ |
-| `crates/fraktor-actor/src/kernel/double_linked_list/node_id.rs` | `NodeId`。`Copy`、`Eq`、`Ord`、`Hash` |
+| `crates/actor/bundle/src/kernel/double_linked_list.rs` | モジュールの宣言と再エクスポート |
+| `crates/actor/bundle/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>`。原典の `insertBefore`、`insertAfter`、`link`、`unlink`、`shiftWhile` を同じ手順で持つ |
+| `crates/actor/bundle/src/kernel/double_linked_list/node_id.rs` | `NodeId`。`Copy`、`Eq`、`Ord`、`Hash` |
 
 ## 回帰のテスト（原典外、台帳の件数に含めない）
 
-`crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value_test.rs` の 9 件。
+`crates/actor/bundle/src/kernel/double_linked_list/double_linked_list_value_test.rs` の 9 件。
 
 | テスト | 確かめること |
 |:---|:---|

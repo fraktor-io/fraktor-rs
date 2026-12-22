@@ -22,14 +22,14 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::termination_signal::termination_state::{fraktor_stream_kernel_domain::termination_signal::termination_state::TerminationState}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/termination_signal/termination_state.rs', lines 38:2-40:3
+    Source: 'crates/stream/kernel-domain/src/termination_signal/termination_state.rs', lines 38:2-40:3
     Visibility: public -/
 def termination_signal.termination_state.TerminationState.new
   : Result termination_signal.termination_state.TerminationState := do
   ok termination_signal.termination_state.TerminationState.Open
 
 /-- [fraktor_stream_kernel_domain::termination_signal::termination_state::{fraktor_stream_kernel_domain::termination_signal::termination_state::TerminationState}::try_complete]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/termination_signal/termination_state.rs', lines 45:2-50:3
+    Source: 'crates/stream/kernel-domain/src/termination_signal/termination_state.rs', lines 45:2-50:3
     Visibility: public -/
 def termination_signal.termination_state.TerminationState.try_complete
   (self : termination_signal.termination_state.TerminationState)
@@ -44,7 +44,7 @@ def termination_signal.termination_state.TerminationState.try_complete
     ok (self, false)
 
 /-- [fraktor_stream_kernel_domain::termination_signal::termination_state::{fraktor_stream_kernel_domain::termination_signal::termination_state::TerminationState}::register]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/termination_signal/termination_state.rs', lines 56:2-61:3
+    Source: 'crates/stream/kernel-domain/src/termination_signal/termination_state.rs', lines 56:2-61:3
     Visibility: public -/
 def termination_signal.termination_state.TerminationState.register
   (self : termination_signal.termination_state.TerminationState) :
@@ -58,7 +58,7 @@ def termination_signal.termination_state.TerminationState.register
       kind)
 
 /-- [fraktor_stream_kernel_domain::termination_signal::termination_state::{fraktor_stream_kernel_domain::termination_signal::termination_state::TerminationState}::signal]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/termination_signal/termination_state.rs', lines 65:2-70:3
+    Source: 'crates/stream/kernel-domain/src/termination_signal/termination_state.rs', lines 65:2-70:3
     Visibility: public -/
 def termination_signal.termination_state.TerminationState.signal
   (self : termination_signal.termination_state.TerminationState) :

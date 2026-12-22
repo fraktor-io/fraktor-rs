@@ -12,8 +12,8 @@
 
 | id | Rust の統合テスト | 原典 | 移植 | 成功 | 除外 |
 |:---|:---|---:|---:|---:|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/VersionSpec.scala` | `crates/fraktor-actor/tests/version_spec.rs` | 8 | 8 | 8 | 0 |
-| `actor-tests/src/test/scala/org/apache/pekko/PekkoVersionSpec.scala` | `crates/fraktor-actor/tests/fraktor_version_spec.rs` | 13 | 13 | 13 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/VersionSpec.scala` | `crates/actor/bundle/tests/version_spec.rs` | 8 | 8 | 8 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/PekkoVersionSpec.scala` | `crates/actor/bundle/tests/fraktor_version_spec.rs` | 13 | 13 | 13 | 0 |
 
 合計は原典21件・移植21件・成功21件・除外0件。`needs` はどちらも空で、TestKit の機能は使わない。原典件数は `" in {"` の数で数えた。`ignore` と `pending` はない。アサーションは原典と同じ順・同じ入力で1対1に移した（49個と26個）。
 
@@ -142,7 +142,7 @@ kernel の `version` モジュールに足した。どれも `core` と `alloc` 
 | `cargo test -p fraktor-actor --test fraktor_version_spec -- --test-threads=1` | 101 | compile-red。`E0432 unresolved import fraktor_actor::kernel::version`（L23）。宣言13件、実行0件、除外0件 |
 | `verify_red.py`（ノードごと。原典 `9a54d129` を `PEKKO_ORIGINAL_ROOT` に置いて実行） | 0 | 2ノードとも `expected_compile_error`、`excluded: 0`。台帳はすでに red で、書き換えなし |
 
-already_green ではない。製品に `kernel::version` モジュールがなく、2本ともコンパイルに失敗した。第2工程と自己レビューの修正では統合テストを変えていない（`git diff b3d9f23 -- crates/fraktor-actor/tests` は空）。
+already_green ではない。製品に `kernel::version` モジュールがなく、2本ともコンパイルに失敗した。第2工程と自己レビューの修正では統合テストを変えていない（`git diff b3d9f23 -- crates/actor/bundle/tests` は空）。
 
 ## 実装後の実測
 
@@ -156,7 +156,7 @@ PR #141 の指摘対応の後の HEAD で、担当が自分の作業ツリーで
 | `cargo test --workspace` | 0 | 64 スイート、602 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`。違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`。違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
 

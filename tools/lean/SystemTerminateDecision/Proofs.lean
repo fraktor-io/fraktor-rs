@@ -1,8 +1,8 @@
 import RestartHistory.Funs
 
 /-! Proofs about `SystemTerminateDecision`
-(`crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs`, #144)
-against the Spec translated from `crates/fraktor-actor/specs/coordinated_shutdown_system.qnt`:
+(`crates/actor/kernel-domain/src/actor/system_terminate_decision.rs`, #144)
+against the Spec translated from `crates/actor/bundle/specs/coordinated_shutdown_system.qnt`:
 
 | `coordinated_shutdown_system.qnt` | theorem |
 |---|---|
@@ -17,7 +17,7 @@ against the Spec translated from `crates/fraktor-actor/specs/coordinated_shutdow
 
 namespace SystemTerminateDecision.Spec
 
-/-- Decision outcomes from `crates/fraktor-actor/specs/coordinated_shutdown_system.qnt`. -/
+/-- Decision outcomes from `crates/actor/bundle/specs/coordinated_shutdown_system.qnt`. -/
 inductive Decision | doNothing | exitImmediately | terminateOnly | terminateAndExit
   deriving DecidableEq, Repr
 

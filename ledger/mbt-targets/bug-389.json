@@ -1,7 +1,7 @@
 {
   "issue": 389,
   "behavior": "FSM のタイマーの上限は設定された tick の長さに従う",
-  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
   "module": "fsm_timing",
   "run": "configuredTickNamedDelayLimitTest",
   "replay": "fsm-timing-boundaries",

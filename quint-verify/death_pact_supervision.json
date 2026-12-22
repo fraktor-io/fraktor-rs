@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/death_pact_supervision.qnt",
+  "spec": "crates/actor/bundle/specs/death_pact_supervision.qnt",
   "main": "death_pact_supervision",
   "invariant": "invariant",
   "max_steps": 5,

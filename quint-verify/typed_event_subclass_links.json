@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt",
+  "spec": "crates/actor/typed/specs/typed_event_subclass_links.qnt",
   "main": "typed_event_subclass_links",
   "invariant": "invariant",
   "max_steps": 6,

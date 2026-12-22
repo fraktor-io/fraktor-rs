@@ -6,7 +6,7 @@ Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の `actor/src/main/
 
 | id | Rust | 原典のケース数 |
 | --- | --- | ---: |
-| `actor-tests/src/test/scala/org/apache/pekko/pattern/PatternSpec.scala` | `crates/fraktor-actor/tests/pattern_spec.rs` | 8（移植済み8件。ノードは #1478 まで red） |
+| `actor-tests/src/test/scala/org/apache/pekko/pattern/PatternSpec.scala` | `crates/actor/bundle/tests/pattern_spec.rs` | 8（移植済み8件。ノードは #1478 まで red） |
 
 ## Rust の API
 
@@ -41,7 +41,7 @@ Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の `actor/src/main/
 
 ## Unwatch の試験
 
-`crates/fraktor-actor-kernel/src/kernel/pattern/graceful_stop_test.rs` が、system メッセージを記録する target と、決定を手で走らせて取り消しを数える期限のタイマで確かめる。
+`crates/actor/kernel/src/kernel/pattern/graceful_stop_test.rs` が、system メッセージを記録する target と、決定を手で走らせて取り消しを数える期限のタイマで確かめる。
 
 - 期限切れ：結果を読まなくても、期限の後に `Watch` に続いて同じ一時の参照の `Unwatch` が届く
 - target の `Terminated` が先：`Unwatch` は届かず、期限のタイマはその場で取り消され、結果は `true`。実時間を待たない

@@ -20,7 +20,7 @@ D2 は承認済み（オーナー、2026-11-26、オーナー承認）で、
 | ファイル | 中身 |
 |:---|:---|
 | `docs/design/issue-234-multithread-executor.md` | この文書 |
-| `crates/fraktor-actor/specs/mailbox_scheduling.qnt` | §5 の Quint 仕様。CI の `quint` ジョブが typecheck・test・run を流す |
+| `crates/actor/bundle/specs/mailbox_scheduling.qnt` | §5 の Quint 仕様。CI の `quint` ジョブが typecheck・test・run を流す |
 | `docs/guides/porting-rules.md` | 所有権モデルの決定文書。D2 の承認を受けて、末尾に「改訂（2026-11-26）」の節を足した。条件 5 は、速さでは止めない形にした |
 | `docs/guides/porting-rules.md` | 新しい決定。速さより Pekko の意味論を優先する（オーナー、2026-11-26） |
 | `docs/guides/porting-and-design.md` | crate の作りの決定。fraktor-actor の kernel について no_std の要求が確定した節を足した（段 0 の根拠） |
@@ -649,7 +649,7 @@ T9〜T11 は状態遷移なので、実装する段（§6 の段 6）で `dispat
 
 ### 5.1 仕様のファイル
 
-`crates/fraktor-actor/specs/mailbox_scheduling.qnt`（この PR に入れる）。1 つのアクターのメールボックスを、
+`crates/actor/bundle/specs/mailbox_scheduling.qnt`（この PR に入れる）。1 つのアクターのメールボックスを、
 送り手 2 人、プールのスレッド 2 本、外からの操作（Suspend、Resume、Terminate）、親の監督の判断で動かす。
 
 仕様の `Terminate` は、**子のいないアクターの停止のすべて**を表す。それを処理した実行が `finishTerminate` まで進み、
@@ -921,7 +921,7 @@ S5〜S7 が大きいのは、今の実行器が宛先を線形に探すためで
 | 4a〜4c | S1〜S4 | 測って報告する |
 | 5 | S1〜S7（手で回す dispatcher のまま）と P1〜P3 | 測って報告する |
 
-測る道具：`7ecb3f5` を測った計測は scratchpad の写しにある。段 1 の issue で、`crates/fraktor-actor/tests/` に
+測る道具：`7ecb3f5` を測った計測は scratchpad の写しにある。段 1 の issue で、`crates/actor/bundle/tests/` に
 `#[ignore]` を付けた計測のテストとして入れる（`cargo test --release -- --ignored` で流す）。交互に流す手順は、
 `scripts/` の小さなスクリプトにする。
 
@@ -1599,7 +1599,7 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
   `condition-one-coverage` のジョブで流し、期待する数は上の表である。呼び出しの中で作って捨てる複製も数に入る
 - Rust（残る参照）：同じ試験が、送ったあと・受信の中・idle になったあとに `strong_count` を読み、待ち行列の封筒が宛先を
   持たないこと、実行が持つメールボックスの参照が 1 つであること、漏れた複製が無いことを確かめる
-- Quint：`crates/fraktor-actor/specs/condition_one_clones.qnt` が、経路（予約に勝たない、勝つ、断られる）ごとの手順と
+- Quint：`crates/actor/bundle/specs/condition_one_clones.qnt` が、経路（予約に勝たない、勝つ、断られる）ごとの手順と
   上の表の上限を持つ。`withinTheTable` は区間の複製と原子操作が表を超えないこと、`releasedAtTheEnd` は区間の終わりに
   複製が残らないことである。`scripts/quint_condition_one_mutants.py` が、一時の複製を足す、宛先を残す、戻りの辺を 2 回
   たどる、の 3 つの変異に反例が出ることを確かめる（CI の quint の specs）。モデルが確かめるのは表の上限であり、コードとの
@@ -1789,7 +1789,7 @@ S5〜S7 を足し、§7.5 の交互の手順で、A＝段に入る直前の main
 
 ロックの回数は、条件 1 の数え上げのテストが数えた値（`LockCell::with`）である。計測の途中で、実行のたびにセル全体を値で 2 回写していたのを箱に入れて直した（S3 で 240 ns から 174 ns。11.11.13）。
 
-testkit の待ち（`crates/fraktor-testkit/tests/wait_latency_bench.rs`、別のスレッドからの送信から `expect_msg` が返るまで、200 回）：test actor へ直接は中央値 10 µs、p99 59 µs、最大 0.15 ms。アクターを経て test actor へは中央値 14 µs、p99 0.22 ms、最大 0.39 ms。`POLL_INTERVAL`（10 ms）の眠りには落ちていない。
+testkit の待ち（`crates/actor/testkit/tests/wait_latency_bench.rs`、別のスレッドからの送信から `expect_msg` が返るまで、200 回）：test actor へ直接は中央値 10 µs、p99 59 µs、最大 0.15 ms。アクターを経て test actor へは中央値 14 µs、p99 0.22 ms、最大 0.39 ms。`POLL_INTERVAL`（10 ms）の眠りには落ちていない。
 
 ### 11.12 段 4a で決めること（[Issue #253](https://github.com/fraktor-io/fraktor-rs/issues/253)）
 
@@ -3548,14 +3548,14 @@ c1 が `Creation` で待ち、g がまだ子として残ることを固定する
 red のテストを書くのに使える面。観測の口は 2 種類ある：**今の公開 API か testkit**（`ActorRef::tell`、`ActorContext::stop`、
 `ActorSystem::run_one`／`run_until_idle`、`SupervisorStrategy`、`EventSink`／`EventFilter`、`TestProbe`、`is_actor_terminated`）で
 読めるか、**`pub(crate)` の読み口をテストから読む**かである。`pub(crate)` でしか読めないのは、次の表の `suspend` の行（`Mailbox` の
-`is_suspended` と `suspend_count`）だけで、これは testkit ではなく `crates/fraktor-actor` の `#[cfg(test)]` の単体テストで読む
+`is_suspended` と `suspend_count`）だけで、これは testkit ではなく `crates/actor/bundle` の `#[cfg(test)]` の単体テストで読む
 （11.13.8 の表で `pub(crate)` にそろえる）。ほかの面は公開 API か testkit で読める：
 
 | 面 | 何を読むか |
 |:---|:---|
 | フックの回数と順 | `pre_start`、`pre_restart`、`post_restart`、`post_stop` の各回数と順（テストのアクターが共有の記録に積む） |
 | 再起動の回数 | 再起動の許しの上限（`SupervisorStrategy::one_for_one(max_retries)`、`all_for_one(max_retries, RestartWindow)`）に達した回で、Restart が停止に変わること（`is_actor_terminated`、`post_restart` の回数）。decider（`Decider = dyn Fn(&ActorRef, FailureKind) -> Directive`）は回数を受け取らないので、decider の引数では読めない |
-| suspend | 子が通常のメッセージを処理しないこと（公開 API で読める。親の失敗のあと、判断の前に子へ送ったメッセージが、判断の効果のあとまで `receive` に届かない）。整合のための中を読む場合は、`pub(crate)` の `Mailbox` の `is_suspended` と `suspend_count`（4b で本番の読み口になる。11.13.8）を、`crates/fraktor-actor` の `#[cfg(test)]` の単体テストから読む。testkit からは読めない |
+| suspend | 子が通常のメッセージを処理しないこと（公開 API で読める。親の失敗のあと、判断の前に子へ送ったメッセージが、判断の効果のあとまで `receive` に届かない）。整合のための中を読む場合は、`pub(crate)` の `Mailbox` の `is_suspended` と `suspend_count`（4b で本番の読み口になる。11.13.8）を、`crates/actor/bundle` の `#[cfg(test)]` の単体テストから読む。testkit からは読めない |
 | 失敗の publish | イベントの受け手（`EventSink`）が受ける失敗の数と、その子の path |
 | 1 手ずつの順 | `run_one` は、通常のメッセージを 1 件渡すまで、system message だけの実行を続けて回す（`run_one_goes_past_a_run_that_handles_only_system_messages`）。そのため、親の `Failed` の処理と子の `Recreate` の処理（どちらも system message だけの実行）は、`run_one` の 1 回では分かれない。開始の失敗（`Create`）も同じ。分けて読むには、次のどちらかを使う。(1) 子の失敗を渡した `run_one` のあとで、親に通常のメッセージを 1 件送る。次の `run_one` は、親の実行が `Failed` を処理してからその通常のメッセージを渡した時点で返るので、そこで子の `pre_restart` がまだ記録されていないことを読む。(2) decider、親の `receive`、子の `pre_restart` が共有の記録に積む順を読む。どちらも、親はメールボックスを持つアクターにする（ガーディアンの下の子は、その場で判断される。11.13.4） |
 | 停止と名前 | `is_actor_terminated`、同じ名前で作れるか |
@@ -3652,21 +3652,21 @@ red のテストを書くのに使える面。観測の口は 2 種類ある：*
 |:---|:---|:---|
 | 1 | `executor_value_test.rs` の `a_held_failure_of_a_child_that_has_left_the_table_is_dropped`（`asked == 0`） | **期待は `asked == 0` の 1 つ**（PR #300 の設計の直し 2 回目で決めた。前の版の「1 と 0 の両方ありうる」は、このテストの順では誤り）。原典の順を追うと、テストの送る順（`g`、`p`、`c` に `boom`）では、`g` の失敗の `Suspend` が `p` に届き、`p` の `faultSuspend`（`dungeon/FaultHandling.scala:124-128`）が `c` に `Suspend` を送るので、`c` は自分の `boom` を取る前に suspend される（メールボックスの実行は system message を先に処理し（`dispatch/Mailbox.scala:262-272` の `run` が `:265` の `processAllSystemMessages` のあとで `:266` の `processMailbox`）、suspend されたメールボックスは通常のメッセージを取らない（`:283` の `shouldProcessMessage`、`:136`））。`c` は失敗せず、`Failed(c)` は作られない。`c` は `p` の再起動の既定の `pre_restart` で止まり、`boom` は dead letters に行く。decider は呼ばれず、`asked == 0`。`p` が `Failed(c)` を判断しうるのは、`p` が suspend されていない間に `Failed(c)` が届く順だけで、このテストの順では起きない。`Failed(c)` が取っておかれたとしても、`c` が表から外れたあとに戻れば、原典は「dropping Failed from unknown child」で捨てる（`dungeon/FaultHandling.scala:307-324`）ので 0 のままである。644ba80 で実測した：このテストの順で `asked == 0`、dead letters に `boom`（`c` が `boom` を取らなかった）、`p:post_restart` は 2 回。**このテストは名前の性質（取っておいた失敗が捨てられる）を確かめていない**（`c` が失敗しない）。直し方は 11.13.18 の 6 |
 | 2 | `actor_system_value_test.rs` の `a_panicking_child_terminated_hook_leaves_the_parent_alive_and_logs_once` | **期待を書き換える**。親は停止中でない（11.13.4 の C7）。フックの失敗は親の失敗になり（11.13.3）、親の親（ガーディアン）が `Restart` を出す（親はガーディアンの子なので効果がある。11.13.4）。親は再起動され、`ping`/`pong` に答え続ける。`EventFilter` の 1 回はそのまま。親の再起動のフックの回数を記録に足す |
-| 3 | `crates/fraktor-actor/tests/supervisor_misc_spec.rs` の `be_able_to_create_a_similar_kid_in_the_fault_handling_strategy` | **期待は変えない（親は止まる）**。前の版はここに「2 と同じく親が再起動する」と書いたが、誤り（#334）。親は停止中で（`system.stop` の途中）、フックが子を作ろうとした失敗は親の失敗になって親の親に `Failed` が届くが、**親は再起動せずに止まる**（11.13.4 の C11。`dungeon/Children.scala:313-314`、`dungeon/FaultHandling.scala:205`・`:215-234`・`:345-348`）。本番も止まる。テストは原典（`SupervisorMiscSpec.scala:160` の `occurrences = 1`）と同じく 1 回目の publish を 1 回と数えるだけで、親の再起動を期待していない。`Robert` の作り直しを確かめる形に書き換えてはいけない（原典と違う振る舞い、停止中の親の再起動を固めることになる） |
+| 3 | `crates/actor/bundle/tests/supervisor_misc_spec.rs` の `be_able_to_create_a_similar_kid_in_the_fault_handling_strategy` | **期待は変えない（親は止まる）**。前の版はここに「2 と同じく親が再起動する」と書いたが、誤り（#334）。親は停止中で（`system.stop` の途中）、フックが子を作ろうとした失敗は親の失敗になって親の親に `Failed` が届くが、**親は再起動せずに止まる**（11.13.4 の C11。`dungeon/Children.scala:313-314`、`dungeon/FaultHandling.scala:205`・`:215-234`・`:345-348`）。本番も止まる。テストは原典（`SupervisorMiscSpec.scala:160` の `occurrences = 1`）と同じく 1 回目の publish を 1 回と数えるだけで、親の再起動を期待していない。`Robert` の作り直しを確かめる形に書き換えてはいけない（原典と違う振る舞い、停止中の親の再起動を固めることになる） |
 | 4 | `actor_system_value_test.rs` の `a_child_whose_post_restart_fails_runs_post_stop_once`、`a_child_whose_factory_fails_on_restart_runs_post_stop_once` | **期待は変えない（読むだけ）**。設計の「`suppress_post_stop` で回さない」（11.13.6 の手順 1）は**2 度目**の `post_stop` を抑える意味で、既定の `pre_restart` が回す 1 回目は回る。テストの「`post_stop` は 1 回」と同じ。red の工程で確認する |
-| 5 | `crates/fraktor-actor/tests/supervision_all_for_one_regression.rs` の `all_siblings_restart_and_only_the_failed_child_inherits_the_message_sender`、`initialization_failure_stops_all_siblings_and_obeys_restart_permission` | **期待を書き換える**。設計は「`forall` の短絡で、最初に断られた子までに許しを求め（その子たちの回数は `requestRestartPermission` の枝のとおりに変わる）、そのあとの子は据え置き」（11.13.5）。兄弟の許しの回数は、この短絡と `requestRestartPermission` の枝で決まる値を期待する。`all_for_one(2)` で 2 人とも 2 世代目になるテストは、許しが 2 回出る限り通る（回数を別途記録して確かめるなら、短絡の値を書く）。短絡の順は原典では子の名前の順で、実装は挿入順（11.13.5 の「順の差」、#333）。この 2 つのテストは挿入順と名前の順が同じなので、どちらでも同じ値になる |
-| 6 | `crates/fraktor-actor/tests/uid_clash_test.rs` の `the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart` | **期待は変えない（順だけ実装で決める）**。設計は、失敗の `Suspend` を子に送るのは判断の前（11.13.3 の 3）で、`pre_restart` で親が止めた子は `Termination` で止まる（`Suspend` を処理してから `Terminate`）。`Terminated` は来ない・`old` は止まっている、はそのまま。`Suspend` と `Terminate` の列の順は実装で決め、どちらでもテストの期待は変えない |
+| 5 | `crates/actor/bundle/tests/supervision_all_for_one_regression.rs` の `all_siblings_restart_and_only_the_failed_child_inherits_the_message_sender`、`initialization_failure_stops_all_siblings_and_obeys_restart_permission` | **期待を書き換える**。設計は「`forall` の短絡で、最初に断られた子までに許しを求め（その子たちの回数は `requestRestartPermission` の枝のとおりに変わる）、そのあとの子は据え置き」（11.13.5）。兄弟の許しの回数は、この短絡と `requestRestartPermission` の枝で決まる値を期待する。`all_for_one(2)` で 2 人とも 2 世代目になるテストは、許しが 2 回出る限り通る（回数を別途記録して確かめるなら、短絡の値を書く）。短絡の順は原典では子の名前の順で、実装は挿入順（11.13.5 の「順の差」、#333）。この 2 つのテストは挿入順と名前の順が同じなので、どちらでも同じ値になる |
+| 6 | `crates/actor/bundle/tests/uid_clash_test.rs` の `the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart` | **期待は変えない（順だけ実装で決める）**。設計は、失敗の `Suspend` を子に送るのは判断の前（11.13.3 の 3）で、`pre_restart` で親が止めた子は `Termination` で止まる（`Suspend` を処理してから `Terminate`）。`Terminated` は来ない・`old` は止まっている、はそのまま。`Suspend` と `Terminate` の列の順は実装で決め、どちらでもテストの期待は変えない |
 
 「意味が弱まる」6 件（落ちない見込み。**弱めたままにしない**。確かめる対象を設計の振る舞いに置き換える）：
 
 | # | テスト | 設計としての扱い |
 |:---|:---|:---|
 | 1 | `actor_system_value_test.rs` の `a_child_follows_the_strategy_of_its_restarted_parent` | **元の形のまま、期待を 0 から 1 にする（差し替えは要らない。[#320](https://github.com/fraktor-io/fraktor-rs/issues/320)）**。前の版はここに「4b は親の `pre_restart` が子を止めるので、子への `boom` が dead letters に行く」と書き、cd788ad は子を止めて作り直す `RecreatesItsKidWithAStoppingStrategy` に差し替えたが、前提が誤り：元のテストの `ChangesStrategyOnRestart` の `pre_restart` は空で、子を残す。4b では、残った子は親の後半の生き残りの `Recreate` で 1 回再起動され（`dungeon/FaultHandling.scala:280`、`:293-294`）、そのあとの `boom` で新しい親の戦略（`Stop`）に止められる。元の形（main `ed9fba5` の `ChangesStrategyOnRestart`）に戻し、親の再起動のあとの `kid_post_restarts` の期待を `0` から `1` にするだけで、元の性質（再起動で残った子に、新しい親の戦略が効く）が残る。差し替えた形では、作り直した子に新しい個体の戦略が効くという当たり前のことしか確かめられない。PR #300 の設計の読み切りで、元の形を 890918a の本番で流して確かめた（親の再起動のあと `kid_term=false kid_post_restarts=1`、`boom` のあと `kid_term=true`） |
-| 2 | `crates/fraktor-actor/tests/supervisor_misc_spec.rs` の `be_able_to_create_named_children_in_its_constructor` | **確かめる対象を置き換える**。4b は親の後半が `bob` にも `Recreate` を送るので、`bob` の `pre_start` が 2 回目に回る。`pre_start` の回数だけを読む形から、`bob` の再起動を記録で確かめる形（`bob` の `pre_restart`/`post_restart`）に変える |
-| 3 | `crates/fraktor-actor/tests/receive_timeout_review_followup3_test.rs` の `hook_timeout_set_while_parent_stops_does_not_reach_dead_letters` | **期待は変えない（読むだけ）**。`Termination` で待つ親の状態が 4b では状態 2 になり、`Failed` を取っておくが、タイムアウトの配達の条件は変わらない（11.13.8 の `Termination` の状態）。red の工程で、取っておく `Failed` が無いことを確かめる |
-| 4 | `crates/fraktor-actor/tests/restart_strategy_spec.rs` の `stops_and_notifies_parent_with_only_time_range` | **期待は変えない（読むだけ）**。監視する親は `pre_restart` を上書きしないので子は残らない。4b で親に届くのは `Failed`（system message）で、`Terminated` の数は 1 のまま（11.13.2、11.13.4） |
-| 5 | `crates/fraktor-actor/tests/supervisor_tree_spec.rs` の `be_able_to_kill_the_middle_actor_and_see_itself_and_its_child_restarted` | **確かめる対象を置き換える**。4b は `last` が `Suspend` を先に受け、`middle` の後半の `Recreate` で再起動される。2 秒の `expect_no_message` は「`last` が suspend されたまま動かない」でも通ってしまうので、`last` の `pre_restart`/`post_restart` が記録に載ることを足す（suspend のまま残ったことを見逃さない） |
-| 6 | `crates/fraktor-actor/tests/g0f_review_a_no_duplicate_failure_delivery.rs` の `g0f_review_a_failure_reaches_the_stream_exactly_once` | **期待は変えない（読むだけ）**。4b でも `Kill` ごとに 1 回 publish し、`Failed` は publish しない（11.13.4 の 2 の `publish_child_failure` が 1 回）。回数が 2 にならないことを確かめる形のまま |
+| 2 | `crates/actor/bundle/tests/supervisor_misc_spec.rs` の `be_able_to_create_named_children_in_its_constructor` | **確かめる対象を置き換える**。4b は親の後半が `bob` にも `Recreate` を送るので、`bob` の `pre_start` が 2 回目に回る。`pre_start` の回数だけを読む形から、`bob` の再起動を記録で確かめる形（`bob` の `pre_restart`/`post_restart`）に変える |
+| 3 | `crates/actor/bundle/tests/receive_timeout_review_followup3_test.rs` の `hook_timeout_set_while_parent_stops_does_not_reach_dead_letters` | **期待は変えない（読むだけ）**。`Termination` で待つ親の状態が 4b では状態 2 になり、`Failed` を取っておくが、タイムアウトの配達の条件は変わらない（11.13.8 の `Termination` の状態）。red の工程で、取っておく `Failed` が無いことを確かめる |
+| 4 | `crates/actor/bundle/tests/restart_strategy_spec.rs` の `stops_and_notifies_parent_with_only_time_range` | **期待は変えない（読むだけ）**。監視する親は `pre_restart` を上書きしないので子は残らない。4b で親に届くのは `Failed`（system message）で、`Terminated` の数は 1 のまま（11.13.2、11.13.4） |
+| 5 | `crates/actor/bundle/tests/supervisor_tree_spec.rs` の `be_able_to_kill_the_middle_actor_and_see_itself_and_its_child_restarted` | **確かめる対象を置き換える**。4b は `last` が `Suspend` を先に受け、`middle` の後半の `Recreate` で再起動される。2 秒の `expect_no_message` は「`last` が suspend されたまま動かない」でも通ってしまうので、`last` の `pre_restart`/`post_restart` が記録に載ることを足す（suspend のまま残ったことを見逃さない） |
+| 6 | `crates/actor/bundle/tests/g0f_review_a_no_duplicate_failure_delivery.rs` の `g0f_review_a_failure_reaches_the_stream_exactly_once` | **期待は変えない（読むだけ）**。4b でも `Kill` ごとに 1 回 publish し、`Failed` は publish しない（11.13.4 の 2 の `publish_child_failure` が 1 回）。回数が 2 にならないことを確かめる形のまま |
 
 **表に無かった書き換え**（PR #300 の 890918a までのテストの差分を、main `ed9fba5` と比べて見直したもの。消えた・変わった assert を
 すべて読んだ）：
@@ -3892,7 +3892,7 @@ fresh な状態に `Create` を 1 通だけ先頭に置く。継承した Suspen
 再現はリポジトリのルートで行う。
 
 ```sh
-spec=crates/fraktor-actor/specs/actor_termination.qnt
+spec=crates/actor/bundle/specs/actor_termination.qnt
 quint typecheck "$spec"
 quint test "$spec" --seed=0x349 --max-samples=1
 python3 scripts/quint_actor_termination_evidence.py witnesses --steps 20 --samples 1000 --seed 0x349
@@ -3913,7 +3913,7 @@ python3 scripts/quint_actor_termination_evidence.py witnesses --steps 20 --sampl
 | ガーディアンの許可切れ後の期待キューを [Recreate] に変更 | guardianRestartBudgetTest |
 | 親の許可切れ後、健全な c2 の期待キューを [Recreate] に変更 | parentRestartBudgetTest |
 
-**(c) 状態と action と本番の対応**（本番の行は 644ba80 の `crates/fraktor-actor/src/kernel/executor/executor_value.rs`。別のファイルは名前を書く。`actor_cell.rs` と `dispatch/mailbox.rs` は 890918a から変わっていない）：
+**(c) 状態と action と本番の対応**（本番の行は 644ba80 の `crates/actor/bundle/src/kernel/executor/executor_value.rs`。別のファイルは名前を書く。`actor_cell.rs` と `dispatch/mailbox.rs` は 890918a から変わっていない）：
 
 | モデル | 本番 |
 |:---|:---|
@@ -5428,7 +5428,7 @@ main 4e56e0a。コードは同じ。S1・S4 の形は読み手の実測と同じ
 | V2 | V1 ＋ `:2244` を消す | DL | DL | `g` | DL | 送り手 | 流していない | 流していない（V3 と振る舞いが同じ） |
 | V3 | V2 ＋ 2 つの欄を `FailedMessage` 1 つにまとめる | DL | DL | `g` | DL | **送り手** | 流していない | 153 本の binary、1767 件が通り、落ちたのは既存の 4 件 |
 | V4 | V3 ＋ 消す所を後半の頭から前半の終わりに移す | DL | DL | `g` | DL | DL | 流していない | 153 本、1768 件、落ちたのは同じ 4 件 |
-| **V5（採る）** | V4 ＋ `:2227`・`:4141` を DL、`:2453` を記録、`invoke` の頭の消しを早い `return` の前に | DL | DL | `g` | DL | DL | すべて原典どおり | 154 本、1773 件（試作の 10 件を含む。G1 はそのあとで、V5 と変異と 4e56e0a で別に流した）、落ちたのは同じ 4 件。`cargo check -p fraktor-actor --no-default-features` が通る。`tools/syn-check` は `crates/fraktor-actor/src` で違反 0 |
+| **V5（採る）** | V4 ＋ `:2227`・`:4141` を DL、`:2453` を記録、`invoke` の頭の消しを早い `return` の前に | DL | DL | `g` | DL | DL | すべて原典どおり | 154 本、1773 件（試作の 10 件を含む。G1 はそのあとで、V5 と変異と 4e56e0a で別に流した）、落ちたのは同じ 4 件。`cargo check -p fraktor-actor --no-default-features` が通る。`tools/syn-check` は `crates/actor/bundle/src` で違反 0 |
 
 V5 の消しを守るテストを、変異で確かめた（V5 から 1 か所ずつ外して試作のテストを流した）：
 
@@ -5516,7 +5516,7 @@ V5 の消しを守るテストを、変異で確かめた（V5 から 1 か所�
 | 一時的（原典どおりに戻す） | `currentMessage` のない時のフックの sender（巻き込まれて再起動する兄弟の `pre_restart` ほか） | `ActorCell.scala:572・578・615-618・661-676・662-666`、`dungeon/FaultHandling.scala:101・104・110・254・288・306・335`、`dungeon/DeathWatch.scala:82-94` | 直した。フックは原典の `currentMessage` に当たる 1 つの記録（送り手と型）を見て、無ければ dead letters を見る。対象は巻き込まれた兄弟と生き残りの `pre_restart`、`pre_start`、`post_restart`、子の終了のフック、開始をやり直した子と子を待つ間に止まった個体の `post_stop`。記録は開始の失敗では書かず、`invoke` の頭（取り消された `Terminated` も含む）と再起動の前半の終わりで消す（設計 11.13.22） | #311 | #311 の PR | closed |
 ```
 
-**テストの担当（Sonnet）への申し送り**：置き場は `crates/fraktor-actor/tests/supervision_all_for_one_regression.rs`（冒頭で「失敗した
+**テストの担当（Sonnet）への申し送り**：置き場は `crates/actor/bundle/tests/supervision_all_for_one_regression.rs`（冒頭で「失敗した
 メッセージの送り手を lifecycle hook から隔てること」を固定すると名乗っている）。all-for-one でない R6・R8・R12〜R17 も、同じ送り手の
 決まりを固定するのでここに置く（冒頭のコメントの一文に、`pre_start`・`post_restart`・子の終了のフックを足す）。dead letters の path は
 `spec.system().dead_letters().path().to_string()` から取る（字で書かない。原典の `deadLetters` の path は `/deadLetters`、試作では
@@ -7017,11 +7017,11 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 - **Pinned**：アクターごとの実行器は mailbox が閉じたときに止める（#1565）。既定の dispatcher が Pinned の場合、mailbox に属さない仕事の実行器はシステムの終了時に止める（#1566）
 - **`dispatcher_execution_context.qnt` の直し**：停止のあとのタスクが 2 回断られる run（`shutdownCausesDoubleRejectionTest`）は原典と違っていた。作り直して走る run（`shutdownRecreatesExecutorTest`）に替えた
 
-**形式検証**は `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` が停止予約と住人の関係を定義し、`tools/lean/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
+**形式検証**は `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` が停止予約と住人の関係を定義し、`tools/lean/DispatcherLifecycle` が Rust の状態遷移との対応と不変条件を証明する。MBT は本物の実行器と scheduler で 8 本を再生する。scheduler を破棄した後に再度アイドルになったときも、予約数と停止回数を比較する。負の対照は `noRecreate`、`ignoreInhabitants`、`forgetSchedule` の 3 本である。
 
 ### 11.15 段 7b の配送を段 6 より先に入れる（[Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259)）
 
-オーナーの可否（2026-12-07、可）により、段 7b のうち CallingThread の配送だけを、段 6（#257）より先に入れる。寿命（住人の数、自動停止、作り直し、システムの終了で止める）は #257 に残す。独立レビューの担当は立てない（オーナー 2026-12-03）。代わりに、下の Quint の確かめを書く。仕様は `crates/fraktor-actor/specs/calling_thread_dispatch.qnt`。
+オーナーの可否（2026-12-07、可）により、段 7b のうち CallingThread の配送だけを、段 6（#257）より先に入れる。寿命（住人の数、自動停止、作り直し、システムの終了で止める）は #257 に残す。独立レビューの担当は立てない（オーナー 2026-12-03）。代わりに、下の Quint の確かめを書く。仕様は `crates/actor/bundle/specs/calling_thread_dispatch.qnt`。
 
 #### 配送が寿命に頼らないこと
 
@@ -7052,12 +7052,12 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 
 #### 別のスレッドの CallingThread の run が許可を持つ間の待ち（運用判断、案A）
 
-送り手のスレッドが許可を取って run を回す間に、ほかのスレッドが系を駆動すると、DispatcherPrerequisites の無い系では `Executor::lend` が「already borrowed」で panic していた（`crates/fraktor-actor/tests/calling_thread_drive_test.rs` が示す）。原典はアクターごとのロック（`ctdLock`、:310-336）を待ち、ほかの仕事を動かすスレッドは失敗しない。
+送り手のスレッドが許可を取って run を回す間に、ほかのスレッドが系を駆動すると、DispatcherPrerequisites の無い系では `Executor::lend` が「already borrowed」で panic していた（`crates/actor/bundle/tests/calling_thread_drive_test.rs` が示す）。原典はアクターごとのロック（`ctdLock`、:310-336）を待ち、ほかの仕事を動かすスレッドは失敗しない。
 
 - `Executor::try_lend_calling_thread` が、許可を新しく取る CallingThread の run を `GatedExecutor::enter_calling_thread_run` で印す。印は許可より長く持ち、印が下りたときには許可は返っている。
 - 待ちの無い系の `take_permit` は、印が立っている間だけ、許可が空くまで待つ（`take_refusing_permit`）。待つのは、名前の付いた文脈で、ほかに待たれる許可を持たない呼び出しだけ（W1）。印の run を持つ文脈は、待たれる許可を持つ文脈として `WAITING_HOLDS` に数え、ほかの系で待たずに断られる。同じスレッドの再入と、印の無い同時の使用は、今までどおり「already borrowed」で見つける（`kernel/sync.rs` は変えない）。
 - 止まり合い：許可を持つ側（送り手のスレッドの run）が、待つ側の進みを待つ kernel の道は無い。run の中の系への呼び出しは同じ文脈なので許可を使い回し、ほかの系の印の run とは W1 で互いに断る。利用者の受信が、待つスレッドの次の手を待つ場合は止まり合うが、原典で `ctdLock` を待つスレッドの次の手を待つ場合と同じである。
-- 仕様：`crates/fraktor-actor/specs/execution_permit.qnt` に `ctOwner`（印の run の持ち主）と `callCallingThread` を足し、印の間の呼び出しが待つこと（`callingThreadRunIsWaitedFor`）、印の持ち主が許可の持ち主であること（`ctOwnerHolds`）、待ちの輪が無いこと（既存の `noWaitCycle`・`waiterHoldsNothing` を印の許可に広げた）を不変条件にした。負の対照は、印を見ずに断る版（`refuses-calling-thread-waiter`）と、印の run が許可を待つ者に渡さず空ける版（`calling-thread-run-leaves-it-free`）で、kernel の MBT（`execution_permit_mbt_test.rs`）の再生が退ける。
+- 仕様：`crates/actor/bundle/specs/execution_permit.qnt` に `ctOwner`（印の run の持ち主）と `callCallingThread` を足し、印の間の呼び出しが待つこと（`callingThreadRunIsWaitedFor`）、印の持ち主が許可の持ち主であること（`ctOwnerHolds`）、待ちの輪が無いこと（既存の `noWaitCycle`・`waiterHoldsNothing` を印の許可に広げた）を不変条件にした。負の対照は、印を見ずに断る版（`refuses-calling-thread-waiter`）と、印の run が許可を待つ者に渡さず空ける版（`calling-thread-run-leaves-it-free`）で、kernel の MBT（`execution_permit_mbt_test.rs`）の再生が退ける。
 - 待ちは系全体の許可を待つので、原典がそのアクターだけを待つのと違う。これは #1831 の行に含める（#1224 で戻す）。
 - 印の run が取る許可は1つとして数える（`ctOwner` は系ごとに1つ）。待ちの無い系では印が `WAITING_HOLDS` に1つ数え、待ちのある系では許可そのものが数え、印は数えない。印も数えると、同じ系の許可を2つ持つと見なされ、`sleep_released` が許可を返さずに眠る（PR #1980 のレビュー。`gated_executor_test.rs` の `a_calling_thread_run_that_sleeps_gives_the_permit_to_a_waiter` と、`execution_permit.qnt` の `stepCallingThreadSleep` を固定して再生する `calling_thread_run_sleep_matches_quint`。無作為の trace はこの順にほとんど届かない）。
 - 待つ側は、許可を取れなかったときに、取る前と後で印の数と印の入った回数（`calling_thread_entries`）を読み比べ、印が無く回数も変わらないときだけ「already borrowed」で panic する。印は許可の取る前から返した後まで立つので、これで印の run が続けて許可を取る間も待ち続ける（`a_driver_keeps_waiting_while_calling_thread_runs_follow_each_other`）。待つ者の数は許可を取ってから減らす。
@@ -7069,7 +7069,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 
 #### 行103・行186 を閉じる条件
 
-- 行103：`TestFSMRefSpec` の「allow access to state data」（`TestFSMRefSpec.scala:38-40`）が、`tell` の後の `settle` なしで通る（Neon の RED、`crates/fraktor-testkit/tests/test_fsm_ref_spec.rs` の `allows_access_to_state_data`）。
+- 行103：`TestFSMRefSpec` の「allow access to state data」（`TestFSMRefSpec.scala:38-40`）が、`tell` の後の `settle` なしで通る（Neon の RED、`crates/actor/testkit/tests/test_fsm_ref_spec.rs` の `allows_access_to_state_data`）。
 - 行186：test actor を CallingThread の dispatcher に載せ、`TestProbeSpec` の「reply to futures」（:32-39）・「reply to messages」（:41-48）・「properly send and reply to messages」（:50-57）が `expect_msg_within(0, ..)` のまま、時間切れの settle に頼らずに通る。AutoPilot が `tell` から戻る前に走ることを、送った直後に AutoPilot の副作用を読む試験で確かめる。
 - testkit の dispatcher（`pekko.test.calling-thread-dispatcher`）を定義しない系（`FraktorSpec` を使わない `ActorSystem::new`）では、test actor は既定の dispatcher で動き、時間切れの待ちが系を settle する（#1213 の形）。原典では testkit の `reference.conf` が常にこの dispatcher を定義するので、定義の無い系で `TestKit` を使えない（`Dispatcher [pekko.test.calling-thread-dispatcher] not configured`）。fraktor はこの場合も動く拡張で、定義のある系の振る舞いは原典と同じ。
 - 送り手のスレッドで回す run の中でメールボックスの queue が panic したとき、その巻き戻りでの予約し直しは送り手のスレッドで回さずに積む（`submit_queued`）。回すと巻き戻りの中で同じ `dequeue` に入り直す（`calling_thread_unwind_test.rs`）。原典の `runQueue` は失敗で止まり、送り手に投げ直す（:279-306）。test actor の生成の間に止めておいた run も、生成が巻き戻ったときは積み、系の終わりには `stop_all` が集めてロックの外で捨てる。止めるかどうかの判断と止めた run の追加は、取り出しと同じロックの中で行う。

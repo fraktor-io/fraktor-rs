@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/bounded_queue.qnt",
+  "spec": "crates/stream/kernel/specs/bounded_queue.qnt",
   "main": "bounded_queue",
   "invariant": "invariant",
   "max_steps": 6,

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence/specs/tokio_persistence_bundle_cancel.qnt",
-  "source": "crates/fraktor-persistence/tests/tokio_persistence_bundle_cancel_mbt_test.rs",
+  "spec": "crates/persistence/bundle/specs/tokio_persistence_bundle_cancel.qnt",
+  "source": "crates/persistence/bundle/tests/tokio_persistence_bundle_cancel_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence",
   "role": "negative",

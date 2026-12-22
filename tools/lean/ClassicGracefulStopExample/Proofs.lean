@@ -1,6 +1,6 @@
 import ClassicGracefulStopExample.Spec
 
-/-! Translated from `crates/fraktor-actor/specs/classic_graceful_stop_example.qnt`:
+/-! Translated from `crates/actor/bundle/specs/classic_graceful_stop_example.qnt`:
 * `stopDecision`: `stopsOn` holds for the worker while shutting down, and for no
   other target or phase.
 * `job` and `handleCoordinator`: `forwards`, `refuses` and `afterShutdown`, which

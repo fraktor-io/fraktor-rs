@@ -113,21 +113,21 @@ class ReadCargoTest(unittest.TestCase):
             json.dumps(
                 {
                     "reason": "build-script-executed",
-                    "package_id": "path+file:///w/crates/fraktor-actor-port#0.0.0",
+                    "package_id": "path+file:///w/crates/actor/port#0.0.0",
                     "out_dir": "/t/build/fraktor-actor-port-1/out",
                 }
             ),
             json.dumps(
                 {
                     "reason": "build-script-executed",
-                    "package_id": "path+file:///w/crates/fraktor-actor-kernel#0.0.0",
+                    "package_id": "path+file:///w/crates/actor/kernel#0.0.0",
                     "out_dir": "/t/build/fraktor-actor-kernel-2/out",
                 }
             ),
             json.dumps(
                 {
                     "reason": "build-script-executed",
-                    "package_id": "path+file:///w/crates/fraktor-actor#0.0.0",
+                    "package_id": "path+file:///w/crates/actor/bundle#0.0.0",
                     "out_dir": "/t/build/fraktor-actor-3/out",
                 }
             ),
@@ -154,7 +154,7 @@ class ReadCargoTest(unittest.TestCase):
         line = json.dumps(
             {
                 "reason": "build-script-executed",
-                "package_id": "fraktor-actor-kernel 0.0.0 (path+file:///w/crates/fraktor-actor-kernel)",
+                "package_id": "fraktor-actor-kernel 0.0.0 (path+file:///w/crates/actor/kernel)",
                 "out_dir": "/t/out",
             }
         )

@@ -3,8 +3,8 @@ domain: circuit_breaker
 domain_code: CBR
 quint:
   specs:
-  - spec: crates/fraktor-actor/specs/circuit_breaker.qnt
-  - spec: crates/fraktor-actor/specs/circuit_breaker_drop_reentrancy.qnt
+  - spec: crates/actor/bundle/specs/circuit_breaker.qnt
+  - spec: crates/actor/bundle/specs/circuit_breaker_drop_reentrancy.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -37,7 +37,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:804-857
   SCN-CBR-002:
@@ -58,7 +58,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:927-994
   SCN-CBR-003:
@@ -80,7 +80,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1052-1065
   SCN-CBR-004:
@@ -95,7 +95,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/circuit-breaker.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_matches_quint_spec
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1007-1045
   SCN-CBR-005:
@@ -109,8 +109,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_matches_quint_spec
-    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs::weak_upgrade_tracks_live_owners_across_drop_sequences
+    - crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_matches_quint_spec
+    - crates/actor/kernel/src/kernel/pattern/circuit_breaker/value_test.rs::weak_upgrade_tracks_live_owners_across_drop_sequences
   SCN-CBR-006:
     quint_runs:
     - circuit_breaker_drop_reentrancy::syncCancelReleasesJudgmentBeforeReturnTest
@@ -125,9 +125,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_matches_quint_spec
-    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs::sync_return_includes_reentrant_drop_when_cancellation_releases_the_task
-    - crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs::a_failure_judgment_that_calls_back_on_drop_is_dropped_outside_the_lock
+    - crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_matches_quint_spec
+    - crates/actor/kernel/src/kernel/pattern/circuit_breaker/value_test.rs::sync_return_includes_reentrant_drop_when_cancellation_releases_the_task
+    - crates/actor/kernel/src/kernel/pattern/circuit_breaker/value_test.rs::a_failure_judgment_that_calls_back_on_drop_is_dropped_outside_the_lock
 negative_control_runs:
   circuit_breaker::bugDoubleSettleTest:
     ears_ids:
@@ -137,7 +137,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugNotifiesFailureFirstTest:
     ears_ids:
     - EARS-CBR-001
@@ -146,7 +146,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugNotifiesTimeoutFirstTest:
     ears_ids:
     - EARS-CBR-001
@@ -155,7 +155,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugProbeTwiceTest:
     ears_ids:
     - EARS-CBR-002
@@ -164,7 +164,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugKeepCountOnCloseTest:
     ears_ids:
     - EARS-CBR-002
@@ -173,7 +173,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugDropCancelsTimerTest:
     ears_ids:
     - EARS-CBR-002
@@ -182,7 +182,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugArmsRefusedResetTest:
     ears_ids:
     - EARS-CBR-003
@@ -191,7 +191,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugNotifiesQuietOpenTest:
     ears_ids:
     - EARS-CBR-003
@@ -200,7 +200,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugNotifiesOpenBeforeResetTest:
     ears_ids:
     - EARS-CBR-003
@@ -209,7 +209,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker::bugStampsBeforeTransitionTest:
     ears_ids:
     - EARS-CBR-004
@@ -218,7 +218,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_mbt_test.rs::circuit_breaker_rejects_broken_mutants
   circuit_breaker_drop_reentrancy::weakUpgradeExpiresAfterLastDropTest:
     ears_ids:
     - EARS-CBR-005
@@ -227,7 +227,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_rejects_broken_mutants
   circuit_breaker_drop_reentrancy::syncCancelReleasesJudgmentBeforeReturnTest:
     ears_ids:
     - EARS-CBR-006
@@ -236,6 +236,6 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/circuit-breaker-drop-reentrancy-mutants.json
     rust_tests:
-    - crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_rejects_broken_mutants
+    - crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_mbt_test.rs::circuit_breaker_drop_reentrancy_rejects_broken_mutants
 source_cases: []
 gaps: []

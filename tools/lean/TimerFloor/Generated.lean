@@ -21,12 +21,12 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::executor::timer_floor::{fraktor_actor_kernel::kernel::executor::timer_floor::TimerFloor}::NONE]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/executor/timer_floor.rs', lines 33:2-33:29 -/
+    Source: 'crates/actor/kernel/src/kernel/executor/timer_floor.rs', lines 33:2-33:29 -/
 @[global_simps, irreducible]
 def kernel.executor.timer_floor.TimerFloor.NONE : Std.U64 := core.num.U64.MAX
 
 /-- [fraktor_actor_kernel::kernel::executor::timer_floor::{fraktor_actor_kernel::kernel::executor::timer_floor::TimerFloor}::bound]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/executor/timer_floor.rs', lines 63:2-69:3 -/
+    Source: 'crates/actor/kernel/src/kernel/executor/timer_floor.rs', lines 63:2-69:3 -/
 def kernel.executor.timer_floor.TimerFloor.bound
   (nanos : Std.U128) : Result Std.U64 := do
   let i ←
@@ -36,7 +36,7 @@ def kernel.executor.timer_floor.TimerFloor.bound
   else kernel.executor.timer_floor.TimerFloor.NONE - 1#u64
 
 /-- [fraktor_actor_kernel::kernel::executor::timer_floor::{fraktor_actor_kernel::kernel::executor::timer_floor::TimerFloor}::reaches]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/executor/timer_floor.rs', lines 72:2-74:3 -/
+    Source: 'crates/actor/kernel/src/kernel/executor/timer_floor.rs', lines 72:2-74:3 -/
 def kernel.executor.timer_floor.TimerFloor.reaches
   (floor : Std.U64) (now : Std.U64) : Result Bool := do
   ok (now >= floor)

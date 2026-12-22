@@ -1,10 +1,10 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_event_stream_forwarder.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/typed_event_stream_forwarder_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/typed_event_stream_forwarder.qnt",
+  "source": "crates/actor/testkit-typed/tests/typed_event_stream_forwarder_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
-  "fixture": "crates/fraktor-testkit-typed/tests/typed_event_stream_forwarder_delivers_per_topic_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/typed_event_stream_forwarder_delivers_per_topic_traces.json",
   "test": "typed_event_stream_forwarder_rejects_delivering_per_topic",
   "mode": "fixture",
   "generator": "scripts/quint_run_fixtures.py",

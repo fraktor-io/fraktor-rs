@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal_wait.qnt",
-  "out": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_wait_traces.json",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_signal_wait.qnt",
+  "out": "crates/actor/adaptor-tokio/tests/tokio_signal_wait_traces.json",
   "fields": ["s"],
   "projection": {"bigint": "integer", "keys": ["raised", "hasPendingNotified", "waiter", "secondHasPendingNotified", "secondWaiter", "notifyCount", "consumeCount"]},
   "runs": ["notifyBetweenArmAndParkIsNotLostTest", "notifyWhileParkedWakesWaiterTest", "timeoutRecheckCapturesConcurrentNotifyTest", "twoParkedWaitersBothWakeAndOneConsumesTest", "twoParkedWaitersThenNotifyTest"],

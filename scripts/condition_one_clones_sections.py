@@ -3,7 +3,7 @@
 """Writes the clones and walks back of each path of condition_one_clones.qnt (#1158).
 
 `quint run` with a fixed seed walks sections of every path of
-crates/fraktor-actor/specs/condition_one_clones.qnt, one step of a section at a
+crates/actor/bundle/specs/condition_one_clones.qnt, one step of a section at a
 time. The state just before each `nextSection` is a finished section; its
 `clones` and `upgrades` are what one message of that path costs. Every finished
 section of a path must agree, and the trace must finish a section of each
@@ -30,7 +30,7 @@ from pathlib import Path
 from quint_condition_one_mutants import MUTANTS, QUINT, SPEC
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURE = ROOT / "crates/fraktor-actor/tests/condition_one_clones_sections.json"
+FIXTURE = ROOT / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 SEED = "0x1"
 STEPS = 40
 PATHS = ("Queued", "Wins", "Refused")

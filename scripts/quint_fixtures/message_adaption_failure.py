@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor-typed/specs/message_adaption_failure.qnt (#2316).
+"""The fixture of crates/actor/typed/specs/message_adaption_failure.qnt (#2316).
 
 Integers as numbers; statuses, handled messages and signals as strings.
 """
@@ -17,8 +17,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/message_adaption_failure.qnt",
-    out="crates/fraktor-testkit-typed/tests/message_adaption_failure_traces.json",
+    spec="crates/actor/typed/specs/message_adaption_failure.qnt",
+    out="crates/actor/testkit-typed/tests/message_adaption_failure_traces.json",
     runs=(
         "namedChildStopsWithoutParentTest",
         "anonymousChildStopsWithoutParentTest",

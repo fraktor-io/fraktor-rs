@@ -2,7 +2,7 @@
 domain: async_island_boundary
 domain_code: SAI
 quint:
-  spec: crates/fraktor-stream-kernel/specs/async_island_boundary.qnt
+  spec: crates/stream/kernel/specs/async_island_boundary.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -37,8 +37,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-async-island-boundary.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
-    - crates/fraktor-stream-testkit/tests/fusing_spec.rs::same_island_stages_fuse_while_async_boundaries_create_cross_island_wires
+    - crates/stream/kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
+    - crates/stream/testkit/tests/fusing_spec.rs::same_island_stages_fuse_while_async_boundaries_create_cross_island_wires
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:241-405
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:795-875
@@ -63,9 +63,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-async-island-boundary.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
-    - crates/fraktor-stream-testkit/tests/fusing_spec.rs::boundary_batch_delivery_respects_demand_and_stops_on_failure
-    - crates/fraktor-stream-testkit/tests/actor_graph_interpreter_spec.rs::subfused_shell_keeps_actor_alive_after_initial_shell_completes
+    - crates/stream/kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
+    - crates/stream/testkit/tests/fusing_spec.rs::boundary_batch_delivery_respects_demand_and_stops_on_failure
+    - crates/stream/testkit/tests/actor_graph_interpreter_spec.rs::subfused_shell_keeps_actor_alive_after_initial_shell_completes
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:125-137
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:251-284
@@ -89,10 +89,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-async-island-boundary.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
-    - crates/fraktor-stream-testkit/tests/actor_graph_interpreter_spec.rs::abrupt_post_stop_aborts_both_active_and_uninitialized_shells
-    - crates/fraktor-stream-testkit/tests/actor_materializer_spec.rs::reject_materialization_after_shutdown
-    - crates/fraktor-stream-testkit/tests/flow_detacher_spec.rs::detacher_holds_last_element_across_upstream_completion_until_pulled
+    - crates/stream/kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
+    - crates/stream/testkit/tests/actor_graph_interpreter_spec.rs::abrupt_post_stop_aborts_both_active_and_uninitialized_shells
+    - crates/stream/testkit/tests/actor_materializer_spec.rs::reject_materialization_after_shutdown
+    - crates/stream/testkit/tests/flow_detacher_spec.rs::detacher_holds_last_element_across_upstream_completion_until_pulled
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1081
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-450

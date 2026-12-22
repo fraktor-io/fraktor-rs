@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor/src/adaptor/tracing_logger.rs",
-    "crates/fraktor-testkit-typed/src/logging_test_kit/logging_event.rs",
-    "crates/fraktor-testkit-typed/src/logging_test_kit.rs",
-    "crates/fraktor-testkit-typed/src/logging_test_kit/logging_test_kit_impl.rs"
+    "crates/actor/bundle/src/adaptor/tracing_logger.rs",
+    "crates/actor/testkit-typed/src/logging_test_kit/logging_event.rs",
+    "crates/actor/testkit-typed/src/logging_test_kit.rs",
+    "crates/actor/testkit-typed/src/logging_test_kit/logging_test_kit_impl.rs"
   ],
   "lean_paths": [
     "tools/lean/Slf4jMessage.lean",

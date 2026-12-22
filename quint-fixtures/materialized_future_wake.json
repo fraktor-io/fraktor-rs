@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/materialized_future_wake.qnt",
-  "out": "crates/fraktor-stream-kernel/tests/materialized_future_wake_traces.json",
+  "spec": "crates/stream/kernel/specs/materialized_future_wake.qnt",
+  "out": "crates/stream/kernel/tests/materialized_future_wake_traces.json",
   "fields": ["outcome", "wakesA", "wakesB", "seenA", "seenB", "polled"],
   "projection": {"bigint": "integer"},
   "runs": ["twoClonesFinishTest", "cloneFailTest", "pollAfterFinishTest"],

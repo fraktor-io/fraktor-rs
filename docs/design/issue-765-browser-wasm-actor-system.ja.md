@@ -23,34 +23,34 @@
 
 ### 2.1 ホスト境界
 
-- **プロセス単位の `ExecutionHost` リンク規約**: `fraktor-actor-port` は `ExecutionHost`（`crates/fraktor-actor-port/src/host.rs:49-133`）と `define_execution_host!`（`crates/fraktor-actor-port/src/host.rs:335-364`）を定義し、最終バイナリに 1 つだけリンクする。
-  - `fraktor-actor-kernel` を `blocking-api` 無効でビルドする場合は `define_execution_host!(Host)` だけでリンクできる（`crates/fraktor-actor-port/src/host.rs:200-202`）。
-  - `blocking-api` 有効時は `ActorSystem::try_start` が `#[cfg(feature = "blocking-api")]` 下で無条件に `deadline_timer()` を呼ぶため `define_execution_host!(Host, deadlines)` が必須になる（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:181-182`）。
-  - すべての `ActorSystem` 起動は `execution_host::random_u64()` から UID を生成する（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/system_uid.rs:38`、`crates/fraktor-actor-kernel/src/kernel/execution_host.rs:75-77`）。
-  - `receive` からの再入判定は `execution_host::context_id().or_else(|| self.boundary_reentry_context_id())` で行う（`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:6130`、`crates/fraktor-actor-kernel/src/kernel/event/event_stream.rs:861`）。
-- **既存の `fraktor-actor` の `no_std` ホストは Wasm では使えない**: `std` 無効の `fraktor-actor` がリンクする `NoopExecutionHost`（`crates/fraktor-actor/src/lib.rs:43-84`）は以下の制約を持つ。
-  - `random_u64()` が必ずパニックする（`crates/fraktor-actor/src/lib.rs:75-80`）。
-  - `context_id()` が `None` を返す（`crates/fraktor-actor/src/lib.rs:68-70`）ため、`ShardBoundary::reentry_context_id()` が `Some(...)` を返さない限り再入が拒否される。
-  - `crates/fraktor-actor/Cargo.toml:22` が `links = "fraktor_actor_execution_host"` を宣言しているため、独自の Wasm ホストを定義するバイナリは `fraktor-actor` バンドルではなく `fraktor-actor-kernel`（`default-features = false`）と `fraktor-actor-port` に直接依存する必要がある。
-- **システム単位の `ShardBoundary`**: `ShardBoundary`（`crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228`）はスレッド・OS 系フックをすべて既定で `None` にしている。
-  - `thread_factory`（`shard_boundary.rs:86-88`）が `None` のとき、`LightArrayRevolverScheduler::start_background` はスレッドを起動しない（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:309-312`）。
+- **プロセス単位の `ExecutionHost` リンク規約**: `fraktor-actor-port` は `ExecutionHost`（`crates/actor/port/src/host.rs:49-133`）と `define_execution_host!`（`crates/actor/port/src/host.rs:335-364`）を定義し、最終バイナリに 1 つだけリンクする。
+  - `fraktor-actor-kernel` を `blocking-api` 無効でビルドする場合は `define_execution_host!(Host)` だけでリンクできる（`crates/actor/port/src/host.rs:200-202`）。
+  - `blocking-api` 有効時は `ActorSystem::try_start` が `#[cfg(feature = "blocking-api")]` 下で無条件に `deadline_timer()` を呼ぶため `define_execution_host!(Host, deadlines)` が必須になる（`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:181-182`）。
+  - すべての `ActorSystem` 起動は `execution_host::random_u64()` から UID を生成する（`crates/actor/kernel/src/kernel/actor/actor_system/system_uid.rs:38`、`crates/actor/kernel/src/kernel/execution_host.rs:75-77`）。
+  - `receive` からの再入判定は `execution_host::context_id().or_else(|| self.boundary_reentry_context_id())` で行う（`crates/actor/kernel/src/kernel/executor/executor_value.rs:6130`、`crates/actor/kernel/src/kernel/event/event_stream.rs:861`）。
+- **既存の `fraktor-actor` の `no_std` ホストは Wasm では使えない**: `std` 無効の `fraktor-actor` がリンクする `NoopExecutionHost`（`crates/actor/bundle/src/lib.rs:43-84`）は以下の制約を持つ。
+  - `random_u64()` が必ずパニックする（`crates/actor/bundle/src/lib.rs:75-80`）。
+  - `context_id()` が `None` を返す（`crates/actor/bundle/src/lib.rs:68-70`）ため、`ShardBoundary::reentry_context_id()` が `Some(...)` を返さない限り再入が拒否される。
+  - `crates/actor/bundle/Cargo.toml:22` が `links = "fraktor_actor_execution_host"` を宣言しているため、独自の Wasm ホストを定義するバイナリは `fraktor-actor` バンドルではなく `fraktor-actor-kernel`（`default-features = false`）と `fraktor-actor-port` に直接依存する必要がある。
+- **システム単位の `ShardBoundary`**: `ShardBoundary`（`crates/actor/kernel/src/kernel/executor/shard_boundary.rs:36-228`）はスレッド・OS 系フックをすべて既定で `None` にしている。
+  - `thread_factory`（`shard_boundary.rs:86-88`）が `None` のとき、`LightArrayRevolverScheduler::start_background` はスレッドを起動しない（`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:309-312`）。
   - `default_dispatcher_executor_factory`、`internal_dispatcher_executor_factory`、`blocking_io_dispatcher_executor_factory`（`shard_boundary.rs:98-112`）が `None` のとき、すべてのメールボックス実行はシングルスレッドの手動ディスパッチャ（`ManualExecutor`）上に留まる。
   - `reentry_context_id`（`shard_boundary.rs:188-190`）で `Some(1)` を返せば、単一スレッドの `receive` からの再入が許可される。
-  - `wake_signal`（`shard_boundary.rs:208-210`）は、`ManualExecutor` が実行可能状態へ遷移したとき（`crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`）とタイマー登録時（`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`）に通知される。
+  - `wake_signal`（`shard_boundary.rs:208-210`）は、`ManualExecutor` が実行可能状態へ遷移したとき（`crates/actor/kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`）とタイマー登録時（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`）に通知される。
 
 ### 2.2 経過時間ソース
 
 - **本番用の単調増加クロック経路は `test-support` なしで既に存在する**:
-  - `ShardBoundary::monotonic_time(&self) -> Option<Duration>`（`crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:49-51`）が本番のプラットフォーム単調クロック・ポートである。
-  - `LightArrayRevolverScheduler::new_with_catcher` は `SchedulerClock::new(ClockBase::System(boundary))` を構築し（`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:656`）、`boundary.monotonic_time().unwrap_or(Duration::ZERO)` を読む（`light_array_revolver_scheduler.rs:112`）。
-  - `Executor::clock_now` は設定済みのクロックを読み、なければ `self.boundary.monotonic_time()` にフォールバックする（`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:2549-2551`）。
-  - `ActorSystem::uptime()` も `boundary.monotonic_time()` を直接読む（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/platform.rs:37-40`）。
+  - `ShardBoundary::monotonic_time(&self) -> Option<Duration>`（`crates/actor/kernel/src/kernel/executor/shard_boundary.rs:49-51`）が本番のプラットフォーム単調クロック・ポートである。
+  - `LightArrayRevolverScheduler::new_with_catcher` は `SchedulerClock::new(ClockBase::System(boundary))` を構築し（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:656`）、`boundary.monotonic_time().unwrap_or(Duration::ZERO)` を読む（`light_array_revolver_scheduler.rs:112`）。
+  - `Executor::clock_now` は設定済みのクロックを読み、なければ `self.boundary.monotonic_time()` にフォールバックする（`crates/actor/kernel/src/kernel/executor/executor_value.rs:2549-2551`）。
+  - `ActorSystem::uptime()` も `boundary.monotonic_time()` を直接読む（`crates/actor/kernel/src/kernel/actor/actor_system/platform.rs:37-40`）。
 - **`test-support` なしでのスケジューラ進行**:
-  - `ActorSystem::advance_scheduler_tick(&self) -> TickOutcome` は `#[cfg(feature = "test-support")]` でゲートされている（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410`）。
+  - `ActorSystem::advance_scheduler_tick(&self) -> TickOutcome` は `#[cfg(feature = "test-support")]` でゲートされている（`crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410`）。
   - 一方で本番 API の `ActorSystem::run_one()`（`actor_system_value.rs:524-528`）および `ActorSystem::run_until_idle()`（`actor_system_value.rs:513-516`）は、`test-support` なしで `self.scheduler.fire_due_tasks()`（`light_array_revolver_scheduler.rs:783-789`）を呼ぶ。
-  - 正の遅延を持つタスクの起算点は `ingest_queue` がホイールへ投入したティックになる（`light_array_revolver_scheduler.rs:617-621`、`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/wheel_state.rs:89-114`）。投入は `fire_due_tasks()` / `next_tick()` の中で行われる。
+  - 正の遅延を持つタスクの起算点は `ingest_queue` がホイールへ投入したティックになる（`light_array_revolver_scheduler.rs:617-621`、`crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs:89-114`）。投入は `fire_due_tasks()` / `next_tick()` の中で行われる。
 - **次タイマーまでの待機時間取得はクレート内限定**:
-  - `ActorSystem::next_async_wait(&self) -> Option<Duration>`（`actor_system_value.rs:547-552`）は `Executor::time_until_next_timer()`（`executor_value.rs:2562-2565`）と `LightArrayRevolverScheduler::time_until_next_tick()`（`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:791-805`）の最小値を返す。
+  - `ActorSystem::next_async_wait(&self) -> Option<Duration>`（`actor_system_value.rs:547-552`）は `Executor::time_until_next_timer()`（`executor_value.rs:2562-2565`）と `LightArrayRevolverScheduler::time_until_next_tick()`（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:791-805`）の最小値を返す。
   - しかし可視性が `pub(super)`（`async_drive.rs:84, 113` の `ActorSystem::drive_async` 専用）のため、外部の Wasm ホストは固定周期ポーリングなしで次回の `setTimeout` 遅延を取得できない。
   - また `time_until_next_tick()` は最長 1 `tick_duration` 先の次ティックまでの時間を返し、将来のバケットにある最短タスク期限そのものではない（`light_array_revolver_scheduler.rs:798-803`、`wheel_state.rs:82-85`）。
 
@@ -64,14 +64,14 @@
   - ホイールが空なら `skip_idle_ticks()` が O(1) で `now` へ追いつく（`light_array_revolver_scheduler.rs:318-333, 787`）。
   - ホイールにタスクが 1 件以上載った状態でブラウザ・タブが長時間スロットルされると、`fire_due_tasks()` は 1 回の `run_one()` 呼び出しの中で経過した全ティックを同期的に進め、その間ブラウザへ制御を返さない。
 - **残作業の判定**:
-  - `ManualExecutor::has_runnable(&self) -> bool`（`crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:447-449`）は `pub(crate)` である。外部ホストはステップ上限到達（`steps == max_steps`）または `WakeSignal::notify()` のエッジで継続要否を判定する。
+  - `ManualExecutor::has_runnable(&self) -> bool`（`crates/actor/kernel/src/kernel/dispatch/manual_executor.rs:447-449`）は `pub(crate)` である。外部ホストはステップ上限到達（`steps == max_steps`）または `WakeSignal::notify()` のエッジで継続要否を判定する。
 
 ### 2.4 クリーンアップと世代分離
 
 - **非ブロッキング終了**:
   - `ActorSystem::terminate(&self) -> TerminationFuture`（`actor_system_value.rs:587-605`）は終了を開始するだけでブロックしない。
   - シングルスレッドの手動ディスパッチャでは、`when_terminated().is_completed()`（`termination_future.rs:118-120`）が `true` になるまでホストが `run_one()` を有界に駆動する。
-  - **`ActorSystem::terminate_and_run()` の注意点**: `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` は無界の `drain_end_until_idle()` を呼び、`while ... { hint::spin_loop(); }`（`terminate_and_run.rs:35-37`）で待つ。ブラウザ・ホストでは `terminate_and_run()` を使わず、`terminate()` と有界の `run_one()` を使う。
+  - **`ActorSystem::terminate_and_run()` の注意点**: `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` は無界の `drain_end_until_idle()` を呼び、`while ... { hint::spin_loop(); }`（`terminate_and_run.rs:35-37`）で待つ。ブラウザ・ホストでは `terminate_and_run()` を使わず、`terminate()` と有界の `run_one()` を使う。
 - **カーネル終了時に閉じられる資源**:
   - 最終クローズ（`executor_value.rs:7930-7961`）で、`custom_scheduler` と `self.scheduler` のクローズ（`LightArrayRevolverScheduler::close()` は `runs_on_close` でない保留タスクを破棄、`light_array_revolver_scheduler.rs:418-444`）、function-ref 境界のクローズ、全メールボックスのクローズ、`ManualExecutor` のクローズ（`manual.close()` は以後の投入を拒否、`manual_executor.rs:616-618`）、および内部テーブルの解放を行う。
   - `Executor::close` が閉じるのは function-ref 境界（`executor_value.rs:7934-7938`）である。システム自身の `ShardBoundary` はホスト側が所有するため、古い外部ポストが溜まらないよう、終了完了時にホスト側からも明示的に `close()` して切り離す必要がある。
@@ -85,24 +85,24 @@
 
 | # | 領域 | 不足能力・リスク | コード位置（`b4b54800`） | 分類 |
 |---|---|---|---|---|
-| G1 | 登録 | Wasm 向け名前付き拡張登録（`wasm_library_extensions!`、`fraktor.extensions.v1`、承認ローダ経路）が `b4b54800` 時点で未整備だった。`#751`（PR #815、`339beefb`）で `main` に反映済み。 | `crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs`、`crates/fraktor-actor-kernel/src/kernel/actor/extension/wasm_manifest.rs` | `#751` で解消済み |
-| G2 | ホスト境界 | `wasm32-unknown-unknown` 用 `ExecutionHost` 実装がない。`fraktor-actor` の `NoopExecutionHost::random_u64()` はパニックし、`context_id()` は `None`。 | `crates/fraktor-actor/src/lib.rs:43-84`、`crates/fraktor-actor-port/src/host.rs:49-133` | ホスト／プロトタイプ |
-| G3 | ホスト境界 | ブラウザ単調時計と起床通知に接続された非ブロッキング単一スレッド `ShardBoundary` 実装がない。 | `crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228` | ホスト／プロトタイプ |
-| G4 | 経過時間 | `ActorSystem::next_async_wait(&self) -> Option<Duration>` が `pub(super)` のため、外部ホストはポーリングなしでは、タイマー／スケジューラ・ティックの保留有無も、次のブラウザ・タイマーを設定する時期も取得できない。 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`、`light_array_revolver_scheduler.rs:791-805` | カーネル公開 API（要レビュー） |
-| G5 | 有界ポンプ | `LightArrayRevolverScheduler::fire_due_tasks()` が `run_one()` 内で無界にティックを消費するため、タブ・スロットル復帰時に 1 ターンが長大化し得る。 | `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:783-789` | カーネル挙動（要レビュー） |
-| G6 | 有界ポンプ | `ActorSystem::advance_scheduler_tick()` は `#[cfg(feature = "test-support")]`。本番では `ShardBoundary::monotonic_time()` + `run_one()` で進める方針を明文化する必要がある。 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410, 524-528` | 設計・文書化 |
-| G7 | クリーンアップ | `ActorSystem::terminate_and_run()` は無界ドレインと `hint::spin_loop()` を含むため、ブラウザでは `terminate()` + 有界 `run_one()` で駆動する必要がある。 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` | ホスト／プロトタイプ |
+| G1 | 登録 | Wasm 向け名前付き拡張登録（`wasm_library_extensions!`、`fraktor.extensions.v1`、承認ローダ経路）が `b4b54800` 時点で未整備だった。`#751`（PR #815、`339beefb`）で `main` に反映済み。 | `crates/actor/kernel/src/kernel/actor/extension/library_extension.rs`、`crates/actor/kernel/src/kernel/actor/extension/wasm_manifest.rs` | `#751` で解消済み |
+| G2 | ホスト境界 | `wasm32-unknown-unknown` 用 `ExecutionHost` 実装がない。`fraktor-actor` の `NoopExecutionHost::random_u64()` はパニックし、`context_id()` は `None`。 | `crates/actor/bundle/src/lib.rs:43-84`、`crates/actor/port/src/host.rs:49-133` | ホスト／プロトタイプ |
+| G3 | ホスト境界 | ブラウザ単調時計と起床通知に接続された非ブロッキング単一スレッド `ShardBoundary` 実装がない。 | `crates/actor/kernel/src/kernel/executor/shard_boundary.rs:36-228` | ホスト／プロトタイプ |
+| G4 | 経過時間 | `ActorSystem::next_async_wait(&self) -> Option<Duration>` が `pub(super)` のため、外部ホストはポーリングなしでは、タイマー／スケジューラ・ティックの保留有無も、次のブラウザ・タイマーを設定する時期も取得できない。 | `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`、`light_array_revolver_scheduler.rs:791-805` | カーネル公開 API（要レビュー） |
+| G5 | 有界ポンプ | `LightArrayRevolverScheduler::fire_due_tasks()` が `run_one()` 内で無界にティックを消費するため、タブ・スロットル復帰時に 1 ターンが長大化し得る。 | `crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:783-789` | カーネル挙動（要レビュー） |
+| G6 | 有界ポンプ | `ActorSystem::advance_scheduler_tick()` は `#[cfg(feature = "test-support")]`。本番では `ShardBoundary::monotonic_time()` + `run_one()` で進める方針を明文化する必要がある。 | `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410, 524-528` | 設計・文書化 |
+| G7 | クリーンアップ | `ActorSystem::terminate_and_run()` は無界ドレインと `hint::spin_loop()` を含むため、ブラウザでは `terminate()` + 有界 `run_one()` で駆動する必要がある。 | `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` | ホスト／プロトタイプ |
 | G8 | 世代分離 | 終了時にホスト・コールバックを解放し、世代 `G` の古いコールバック／参照／タイマーが世代 `G+1` に影響しないことを示す、Wasm インスタンス単位の世代スロットと古いコールバックのゲートが存在しない。 | 該当なし（新規プロトタイプ／ホスト層） | ホスト／プロトタイプ |
 | G9 | 検証 | 同一 Wasm 成果物に対する Browser／Node 別レポート出力と、Rust `xtask` / `xtask-domain` による検証ロジックが未整備。 | 該当なし（新規プロトタイプ + `xtask` 層） | 検証・グルー |
 
 ## 4. `#751` との依存境界（非衝突の確認）
 
 `#751` はクローズ済みで、修正は `339beefb`（PR #815）として `main` にマージされた。変更対象は以下に限定されている。
-- `crates/fraktor-actor-kernel/src/kernel/actor/extension.rs`
-- `crates/fraktor-actor-kernel/src/kernel/actor/extension/{library_extension.rs,wasm_manifest.rs}`
-- `crates/fraktor-actor-kernel/tests/{extension_registry_mbt_test.rs,extension_registry*_traces.json}` と `crates/fraktor-actor-kernel/tests/support/wasm_registration/*`
-- `crates/fraktor-actor/specs/extension_registry.qnt`、`mbt-replays/extension-registry*.json`、`scripts/quint_fixtures/extension_registry.py`
-- `crates/fraktor-testkit/tests/library_extension_from_another_crate_test.rs`
+- `crates/actor/kernel/src/kernel/actor/extension.rs`
+- `crates/actor/kernel/src/kernel/actor/extension/{library_extension.rs,wasm_manifest.rs}`
+- `crates/actor/kernel/tests/{extension_registry_mbt_test.rs,extension_registry*_traces.json}` と `crates/actor/kernel/tests/support/wasm_registration/*`
+- `crates/actor/bundle/specs/extension_registry.qnt`、`mbt-replays/extension-registry*.json`、`scripts/quint_fixtures/extension_registry.py`
+- `crates/actor/testkit/tests/library_extension_from_another_crate_test.rs`
 - `tools/wasm-registration/{README.md,loader.cjs,replay.sh}`
 - `docs/design/original-apache.tsv`、`docs/verification/public-api-coverage.tsv`、`docs/verification/public-api-evidence.json`
 
@@ -182,7 +182,7 @@
 |---|---|---|
 | **D1: 次タイマー遅延の取得（G4）** | (A) `ActorSystem` に `pub fn next_timer_delay(&self) -> Option<Duration>` を追加し既存の `next_async_wait()`（`actor_system_value.rs:547-552`）へ委譲する。(B) カーネル API は無変更のまま、タイマー登録中はブラウザ側で `tick_duration` 周期でポーリングする。 | **(A)** は内部実装済みの読み取り専用メソッドを 1 つ公開するだけで、不要なブラウザ起床を避けられる。`fraktor-actor-kernel` を編集する前に公開 API レビューが必要。 |
 | **D2: スケジューラの有界キャッチアップ（G5）** | (A) `LightArrayRevolverScheduler` に有界ティック予算のオプションまたは `fire_due_tasks_bounded(max_ticks)` を追加し、タブ・スロットル復帰時のキャッチアップをブラウザのターンをまたいで分割できるようにする。(B) `#765` の 5pt スコープでは `fire_due_tasks()` を無変更とし、タブ・スロットル復帰時の有界化は後続 issue として切る。 | **(B)** で `#765` の最小スコープ（5pt）に収めてカーネル差分をほぼゼロに保つ。プロトタイプを超えてタブ・スロットル復帰時の対応が必要なら、追跡用の後続 issue を起票する。 |
-| **D3: プロトタイプ・クレートの配置** | (A) `tools/wasm-browser-prototype/` に独立配置（`tools/wasm-registration/` と同様、既定ワークスペース外）。(B) `crates/fraktor-actor-adaptor-wasm/` をワークスペースへ追加。 | **(A)**（本番パッケージングは `#765` のスコープ外）。ブラウザでの挙動が安定した後にのみ、ワークスペースのアダプタ・クレートへ昇格する。 |
+| **D3: プロトタイプ・クレートの配置** | (A) `tools/wasm-browser-prototype/` に独立配置（`tools/wasm-registration/` と同様、既定ワークスペース外）。(B) `crates/actor/adaptor-wasm/` をワークスペースへ追加。 | **(A)**（本番パッケージングは `#765` のスコープ外）。ブラウザでの挙動が安定した後にのみ、ワークスペースのアダプタ・クレートへ昇格する。 |
 
 ## 7. 採った判断と実装
 

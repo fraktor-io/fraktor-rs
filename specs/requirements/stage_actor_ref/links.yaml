@@ -2,7 +2,7 @@
 domain: stage_actor_ref
 domain_code: SSA
 quint:
-  spec: crates/fraktor-stream-kernel/specs/stage_actor_ref.qnt
+  spec: crates/stream/kernel/specs/stage_actor_ref.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -31,10 +31,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-stage-actor-ref.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::receive_messages
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::be_able_to_be_replied_to
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::run_non_eager_stage_actor_messages_in_the_graph_interpreter
-    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::receive_messages
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::be_able_to_be_replied_to
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::run_non_eager_stage_actor_messages_in_the_graph_interpreter
+    - crates/stream/kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:396-470
   SCN-SSA-002:
@@ -51,9 +51,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-stage-actor-ref.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::yield_the_same_self_ref_each_time
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::be_able_to_become
-    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::yield_the_same_self_ref_each_time
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::be_able_to_become
+    - crates/stream/kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1589-1602
   SCN-SSA-003:
@@ -77,10 +77,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-stage-actor-ref.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::be_watchable
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::reply_terminated_when_terminated_stage_is_watched
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::be_un_watchable
-    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::be_watchable
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::reply_terminated_when_terminated_stage_is_watched
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::be_un_watchable
+    - crates/stream/kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:302-308
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660
@@ -96,8 +96,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-stage-actor-ref.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::ignore_and_log_warnings_for_poison_pill_and_kill_messages
-    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::ignore_and_log_warnings_for_poison_pill_and_kill_messages
+    - crates/stream/kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:255-268
   SCN-SSA-005:
@@ -118,16 +118,16 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-stage-actor-ref.json
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
+    - crates/stream/kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs::stage_actor_ref_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:283-296
     - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:1038-1045
   SCN-SSA-006:
     quint_excluded_reason: StageActor の親のパスと処理スレッドは実行時の配線の性質で、ステージの状態遷移ではない。段 9B の Rust 試験で確かめる（GAP-SSA-002）
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::run_non_eager_stage_actor_messages_in_the_graph_interpreter
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::keep_eagerly_materialized_stage_actors_usable_before_stream_demand
-    - crates/fraktor-stream-kernel/tests/stage_actor_ref_spec.rs::keep_eagerly_materialized_stage_actors_attached_to_the_stream_supervisor
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::run_non_eager_stage_actor_messages_in_the_graph_interpreter
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::keep_eagerly_materialized_stage_actors_usable_before_stream_demand
+    - crates/stream/kernel/tests/stage_actor_ref_spec.rs::keep_eagerly_materialized_stage_actors_attached_to_the_stream_supervisor
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:213-249
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1612-1625

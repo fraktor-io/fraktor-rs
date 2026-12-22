@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/selection_incarnation.qnt",
+  "spec": "crates/actor/bundle/specs/selection_incarnation.qnt",
   "main": "selection_incarnation",
   "invariant": "invariant",
   "max_steps": 8,

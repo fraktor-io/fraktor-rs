@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_end::PipePollEnd]
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_end.rs', lines 23:0-30:1
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_end.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive context.pipe_poll_end.PipePollEnd where
@@ -30,7 +30,7 @@ inductive context.pipe_poll_end.PipePollEnd where
 | Release : context.pipe_poll_end.PipePollEnd
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_state::PipePollState]
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs', lines 36:0-47:1
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_state.rs', lines 36:0-47:1
     Visibility: public -/
 @[discriminant isize]
 inductive context.pipe_poll_state.PipePollState where
@@ -41,7 +41,7 @@ inductive context.pipe_poll_state.PipePollState where
 | Done : context.pipe_poll_state.PipePollState
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_state::{fraktor_actor_typed_domain::context::pipe_poll_state::PipePollState}::on_wake]:
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs', lines 57:2-63:3
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_state.rs', lines 57:2-63:3
     Visibility: public -/
 def context.pipe_poll_state.PipePollState.on_wake
   (self : context.pipe_poll_state.PipePollState) :
@@ -60,7 +60,7 @@ def context.pipe_poll_state.PipePollState.on_wake
     ok (context.pipe_poll_state.PipePollState.Done, false)
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_state::{fraktor_actor_typed_domain::context::pipe_poll_state::PipePollState}::on_poll_start]:
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs', lines 69:2-74:3
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_state.rs', lines 69:2-74:3
     Visibility: public -/
 def context.pipe_poll_state.PipePollState.on_poll_start
   (self : context.pipe_poll_state.PipePollState) :
@@ -79,7 +79,7 @@ def context.pipe_poll_state.PipePollState.on_poll_start
     ok (context.pipe_poll_state.PipePollState.Done, false)
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_state::{fraktor_actor_typed_domain::context::pipe_poll_state::PipePollState}::on_run_dropped]:
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs', lines 82:2-87:3
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_state.rs', lines 82:2-87:3
     Visibility: public -/
 def context.pipe_poll_state.PipePollState.on_run_dropped
   (self : context.pipe_poll_state.PipePollState) :
@@ -98,7 +98,7 @@ def context.pipe_poll_state.PipePollState.on_run_dropped
     ok (context.pipe_poll_state.PipePollState.Done, false)
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_state::{fraktor_actor_typed_domain::context::pipe_poll_state::PipePollState}::on_system_stop]:
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs', lines 96:2-101:3
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_state.rs', lines 96:2-101:3
     Visibility: public -/
 def context.pipe_poll_state.PipePollState.on_system_stop
   (self : context.pipe_poll_state.PipePollState) :
@@ -117,7 +117,7 @@ def context.pipe_poll_state.PipePollState.on_system_stop
     ok (context.pipe_poll_state.PipePollState.Done, false)
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_state::{fraktor_actor_typed_domain::context::pipe_poll_state::PipePollState}::on_poll_end]:
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs', lines 109:2-119:3
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_state.rs', lines 109:2-119:3
     Visibility: public -/
 def context.pipe_poll_state.PipePollState.on_poll_end
   (self : context.pipe_poll_state.PipePollState) (ready : Bool) :
@@ -139,7 +139,7 @@ def context.pipe_poll_state.PipePollState.on_poll_end
       ok (context.pipe_poll_state.PipePollState.Done, false)
 
 /-- [fraktor_actor_typed_domain::context::pipe_poll_state::{fraktor_actor_typed_domain::context::pipe_poll_state::PipePollState}::on_pending_poll_end]:
-    Source: 'crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs', lines 129:2-136:3
+    Source: 'crates/actor/typed-domain/src/context/pipe_poll_state.rs', lines 129:2-136:3
     Visibility: public -/
 def context.pipe_poll_state.PipePollState.on_pending_poll_end
   (self : context.pipe_poll_state.PipePollState) :

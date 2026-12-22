@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/graph_dsl_async_islands.qnt` (#114)."""
+"""Fixture for `crates/stream/kernel/specs/graph_dsl_async_islands.qnt` (#114)."""
 
 from quint_fixtures import Mutant, stream_fixture
 

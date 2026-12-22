@@ -7,11 +7,11 @@ domain: receive_timeout
 domain_code: RT
 quint:
   specs:
-    - spec: crates/fraktor-actor/specs/receive_timeout.qnt
+    - spec: crates/actor/bundle/specs/receive_timeout.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step]
-    - spec: crates/fraktor-actor-typed/specs/typed_receive_timeout.qnt
+    - spec: crates/actor/typed/specs/typed_receive_timeout.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step, stepWith]
@@ -30,12 +30,12 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_off_timeout
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::does_not_receive_timeout_when_not_specified
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_on_timeout_in_not_influence_handler
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_off_timeout_in_not_influence_handler
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::removes_or_changes_timeout_while_handling_not_influence_message
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::gets_timeout
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::can_turn_off_timeout
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::does_not_receive_timeout_when_not_specified
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::can_turn_on_timeout_in_not_influence_handler
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::can_turn_off_timeout_in_not_influence_handler
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::removes_or_changes_timeout_while_handling_not_influence_message
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-78
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:90-103
@@ -46,7 +46,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::processInfluencing]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::reschedules_timeout_after_regular_receive
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::reschedules_timeout_after_regular_receive
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
@@ -57,8 +57,8 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::processNotInfluencing, receive_timeout::processReceiveTimeout]
     mbt_excluded_reason: Observed by the random exploration in receive_timeout_mbt and not-influencing-cancels in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_not_influence_messages
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_only_not_influence_messages
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_not_influence_messages
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_only_not_influence_messages
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
@@ -69,7 +69,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes]
     mbt_excluded_reason: Observed by receive_timeout_sender_mbt and self-sender / keeps-the-deadline in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::receive_timeout_has_no_sender_and_a_reply_to_it_is_a_dead_letter
+      - crates/actor/bundle/tests/receive_timeout_lifecycle_test.rs::receive_timeout_has_no_sender_and_a_reply_to_it_is_a_dead_letter
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78
       - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:355-359
@@ -93,7 +93,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::stop]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::cancels_receive_timeout_task_when_actor_stops
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::cancels_receive_timeout_task_when_actor_stops
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:160-185
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:343-350
@@ -110,7 +110,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated]
     mbt_excluded_reason: Observed by receive_timeout_child_stop_mbt and hook-checks-rearm in mbt-replays/receive-timeout-mutants.json
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::child_stop_keeps_the_parent_deadline_with_a_child_terminated_hook
+      - crates/actor/bundle/tests/receive_timeout_lifecycle_test.rs::child_stop_keeps_the_parent_deadline_with_a_child_terminated_hook
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
   SCN-RT-010:
@@ -119,7 +119,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated, receive_timeout::deadlineComes, receive_timeout::processReceiveTimeout]
     mbt_excluded_reason: Observed by receive_timeout_child_stop_mbt and hook-checks-cancel in mbt-replays/receive-timeout-mutants.json
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::timeout_turned_off_in_a_child_terminated_hook_still_fires_the_scheduled_deadline
+      - crates/actor/bundle/tests/receive_timeout_lifecycle_test.rs::timeout_turned_off_in_a_child_terminated_hook_still_fires_the_scheduled_deadline
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-72
@@ -129,7 +129,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated, receive_timeout::processNotInfluencing]
     mbt_excluded_reason: Observed by quint test and the random exploration in receive_timeout_mbt
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::timeout_set_in_a_child_terminated_hook_is_scheduled_by_the_next_message
+      - crates/actor/bundle/tests/receive_timeout_lifecycle_test.rs::timeout_set_in_a_child_terminated_hook_is_scheduled_by_the_next_message
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:56-72
@@ -139,7 +139,7 @@ scenarios:
     quint_actions: [receive_timeout::poisonPillAtZeroTimeout]
     mbt_excluded_reason: Observed by receive_timeout_zero_poison_pill_mbt and poison-pill-drops-one-timeout / both-timeouts-before-poison-pill in mbt-replays/receive-timeout-mutants.json
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::poison_pill_fires_the_due_receive_timeout_into_dead_letters
+      - crates/actor/bundle/tests/receive_timeout_lifecycle_test.rs::poison_pill_fires_the_due_receive_timeout_into_dead_letters
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:671-673
@@ -150,7 +150,7 @@ scenarios:
     quint_actions: [receive_timeout::fsmWithZeroTimeouts]
     mbt_excluded_reason: Observed by receive_timeout_zero_fsm_mbt and fsm-loses-state-timeout in mbt-replays/receive-timeout-mutants.json
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::zero_state_timeout_arrives_before_a_zero_receive_timeout_set_at_start
+      - crates/actor/bundle/tests/receive_timeout_lifecycle_test.rs::zero_state_timeout_arrives_before_a_zero_receive_timeout_set_at_start
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:700-702
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:901-913
@@ -161,7 +161,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::setTimeoutNotInfluencing]
     mbt_excluded_reason: Observed by receive_timeout_record_mbt (notInfluencingSetReschedulesTest and firstSetInNotInfluencingTest) and not-influencing-set-ignores-the-version in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_on_timeout_in_not_influence_handler
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::can_turn_on_timeout_in_not_influence_handler
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-93
@@ -172,9 +172,9 @@ scenarios:
     quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadline]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/fraktor-testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_small_receive_timeout
-      - crates/fraktor-testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_large_receive_timeout
-      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor/testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_small_receive_timeout
+      - crates/actor/testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_large_receive_timeout
+      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:204-221
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
@@ -187,7 +187,7 @@ scenarios:
     quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
   SCN-RT-017:
@@ -196,8 +196,8 @@ scenarios:
     quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::staleTimeout]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/fraktor-testkit-typed/tests/cancel_receive_timeout_spec.rs::a_typed_actor_with_receive_timeout_must_silently_discard_a_stale_receive_timeout_after_cancel_receive_timeout
-      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor/testkit-typed/tests/cancel_receive_timeout_spec.rs::a_typed_actor_with_receive_timeout_must_silently_discard_a_stale_receive_timeout_after_cancel_receive_timeout
+      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
@@ -208,7 +208,7 @@ scenarios:
     quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadline, typed_receive_timeout::staleTimeout]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
@@ -218,7 +218,7 @@ scenarios:
     quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
   SCN-RT-020:
@@ -227,7 +227,7 @@ scenarios:
     quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
   SCN-RT-021:
@@ -236,7 +236,7 @@ scenarios:
     quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
@@ -246,7 +246,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeout, receive_timeout::processClassified]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::classifies_messages_that_do_not_influence_the_timeout
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::classifies_messages_that_do_not_influence_the_timeout
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
@@ -257,7 +257,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeoutWithDur, receive_timeout::deadlineComes]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::receive_timeout_carries_the_configured_duration
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::receive_timeout_carries_the_configured_duration
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:105-120
@@ -267,7 +267,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeoutWithDur, receive_timeout::processClassified, receive_timeout::deadlineComes]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_not_influence_messages_scheduled_with_timers
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_not_influence_messages_scheduled_with_timers
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
@@ -278,7 +278,7 @@ scenarios:
     quint_actions: [receive_timeout::setTimeoutWithDur, receive_timeout::setTimeoutMultiNotInfluencing, receive_timeout::deadlineComes]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::changing_timeout_multiple_times_in_not_influence_handler_uses_the_last_setting
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::changing_timeout_multiple_times_in_not_influence_handler_uses_the_last_setting
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-78
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:297-327
@@ -288,7 +288,7 @@ scenarios:
     quint_actions: [receive_timeout::restartSettingTimeout, receive_timeout::deadlineComes]
     mbt_replays: [mbt-replays/receive-timeout-schedule.json]
     rust_tests:
-      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_when_scheduled_immediately_on_restart
+      - crates/actor/bundle/tests/receive_timeout_spec.rs::gets_timeout_when_scheduled_immediately_on_restart
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:287-291
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:330-341

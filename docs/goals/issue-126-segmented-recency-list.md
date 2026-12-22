@@ -6,7 +6,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/SegmentedRecencyListSpec.scala` | `crates/fraktor-actor/tests/segmented_recency_list_spec.rs` | 4 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/SegmentedRecencyListSpec.scala` | `crates/actor/bundle/tests/segmented_recency_list_spec.rs` | 4 |
 
 台帳は原典4件、移植4件、成功4件、除外0件。`needs` は空のままで、TestKit の機能は使わない。
 
@@ -120,7 +120,7 @@ write_tests の作業フェーズは 07:41:16Z に終わり、テスト1ファ�
 | `cargo test --workspace` | 0 | 54 スイート、レビュー対応後 450 passed / 0 failed / 0 ignored（対応前 449） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` | 0 | `clean: true`、147 files、違反0 |
+| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` | 0 | `clean: true`、147 files、違反0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 
 台帳は `G0issue126` と `G0a`〜`G0f` の各々で `check_needs.py` と `rollup.py` を実行し、14コマンドすべて終了値0だった（needs 閉性 OK、全対象ノード green）。

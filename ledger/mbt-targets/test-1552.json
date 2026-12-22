@@ -2,7 +2,7 @@
   "issue": 1552,
   "tracking_issue": 1552,
   "behavior": "合成 Behavior の orElse フォールスルー順序と委譲 BehaviorInterceptor は、重複一致メッセージを含め先頭一致ハンドラのみを実行してそのハンドラの次状態へ遷移し他ハンドラの状態を保ち、全未一致時はフォールバックへ委譲し、停止・異常エラー・PostStop 時に状態破壊せず停止またはエラー伝播する（Pekko v2.0.0 OrElseSpec.scala:145-236・BehaviorInterceptor.scala:62-97）",
-  "spec": "crates/fraktor-actor-typed/specs/behavior_or_else.qnt",
+  "spec": "crates/actor/typed/specs/behavior_or_else.qnt",
   "module": "behavior_or_else",
   "run": "firstMatchingSequenceTest",
   "replay": "behavior-or-else",

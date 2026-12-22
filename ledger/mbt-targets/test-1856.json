@@ -2,7 +2,7 @@
   "issue": 1856,
   "tracking_issue": 1856,
   "behavior": "同一状態への goto() 遷移（gotoSameState）でも onTransition と Transition(s, s) 通知が発火することを fsm_transition.qnt と fsm_transition_mbt_test に組み込み、通知省略変異を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 FSM.scala:893-899・FSMTransitionSpec.scala:151）",
-  "spec": "crates/fraktor-actor/specs/fsm_transition.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_transition.qnt",
   "module": "fsm_transition",
   "run": "gotoSameStateNotifiesListenersTest",
   "replay": "fsm-transition",

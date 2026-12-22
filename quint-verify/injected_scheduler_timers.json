@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-testkit/specs/injected_scheduler_timers.qnt",
+  "spec": "crates/actor/testkit/specs/injected_scheduler_timers.qnt",
   "main": "injected_scheduler_timers",
   "invariant": "invariant",
   "max_steps": 6,

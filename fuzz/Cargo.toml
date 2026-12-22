@@ -15,14 +15,14 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4.13"
 # The bundle links the execution host the kernel's symbols need (#999).
-fraktor-actor = { path = "../crates/fraktor-actor" }
-fraktor-actor-kernel = { path = "../crates/fraktor-actor-kernel" }
-fraktor-config-domain = { path = "../crates/fraktor-config-domain" }
-fraktor-config-kernel = { path = "../crates/fraktor-config-kernel" }
-fraktor-remote-kernel = { path = "../crates/fraktor-remote-kernel" }
-fraktor-remote-kernel-domain = { path = "../crates/fraktor-remote-kernel-domain" }
-fraktor-stream-adaptor-deflate = { path = "../crates/fraktor-stream-adaptor-deflate" }
-fraktor-stream-kernel = { path = "../crates/fraktor-stream-kernel" }
+fraktor-actor = { path = "../crates/actor/bundle" }
+fraktor-actor-kernel = { path = "../crates/actor/kernel" }
+fraktor-config-domain = { path = "../crates/config/domain" }
+fraktor-config-kernel = { path = "../crates/config/kernel" }
+fraktor-remote-kernel = { path = "../crates/remote/kernel" }
+fraktor-remote-kernel-domain = { path = "../crates/remote/kernel-domain" }
+fraktor-stream-adaptor-deflate = { path = "../crates/stream/adaptor-deflate" }
+fraktor-stream-kernel = { path = "../crates/stream/kernel" }
 
 # Its own workspace, so the root workspace does not list or exclude it.
 [workspace]

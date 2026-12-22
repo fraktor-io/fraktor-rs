@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-actor/specs/ask_temp_path.qnt",
-  "source": "crates/fraktor-actor/tests/ask_temp_path_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/ask_temp_path.qnt",
+  "source": "crates/actor/bundle/tests/ask_temp_path_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-actor/tests/ask_temp_path_ref_uses_selection_prefix_traces.json",
-    "crates/fraktor-actor/tests/ask_temp_path_selection_uses_ref_prefix_traces.json",
-    "crates/fraktor-actor/tests/ask_temp_path_complete_drops_path_traces.json"
+    "crates/actor/bundle/tests/ask_temp_path_ref_uses_selection_prefix_traces.json",
+    "crates/actor/bundle/tests/ask_temp_path_selection_uses_ref_prefix_traces.json",
+    "crates/actor/bundle/tests/ask_temp_path_complete_drops_path_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-actor",

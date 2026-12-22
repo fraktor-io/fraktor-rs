@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/system_scheduler_drive.qnt (#1421).
+"""The fixture of crates/actor/bundle/specs/system_scheduler_drive.qnt (#1421).
 
 Every positive run of the spec; the two `bug*Test` runs show the defects
 with bug actions the replay does not take. Each mutant changes the drives

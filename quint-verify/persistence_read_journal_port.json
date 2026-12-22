@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-persistence-port/specs/persistence_read_journal_port.qnt",
+  "spec": "crates/persistence/port/specs/persistence_read_journal_port.qnt",
   "main": "persistence_read_journal_port",
   "invariant": "invariant",
   "max_steps": 3,

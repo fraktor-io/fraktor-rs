@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/system_actor_supervision.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/system_actor_supervision_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/system_actor_supervision.qnt",
+  "source": "crates/actor/testkit-typed/tests/system_actor_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "system_actor_supervision_rejects_missing_stop_supervision",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit-typed/tests/system_actor_supervision_no_stop_supervision_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/system_actor_supervision_no_stop_supervision_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

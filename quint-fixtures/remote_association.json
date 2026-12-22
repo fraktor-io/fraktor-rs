@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_association.qnt",
-  "out": "crates/fraktor-remote-kernel/tests/remote_association_traces.json",
+  "spec": "crates/remote/kernel/specs/remote_association.qnt",
+  "out": "crates/remote/kernel/tests/remote_association_traces.json",
   "fields": [
     "inc1",
     "inc2",

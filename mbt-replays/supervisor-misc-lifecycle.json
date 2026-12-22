@@ -1,10 +1,10 @@
 {
-  "spec": "crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt",
-  "fixture": "crates/fraktor-actor/tests/supervisor_misc_lifecycle_traces.json",
+  "spec": "crates/actor/bundle/specs/supervisor_misc_lifecycle.qnt",
+  "fixture": "crates/actor/bundle/tests/supervisor_misc_lifecycle_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-actor",
   "target": "supervisor_misc_lifecycle_mbt_test",
-  "source": "crates/fraktor-actor/tests/supervisor_misc_lifecycle_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/supervisor_misc_lifecycle_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "positive",

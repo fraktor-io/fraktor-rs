@@ -2,7 +2,7 @@
 domain: cancellation_lifecycle
 domain_code: SCL
 quint:
-  spec: crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt
+  spec: crates/stream/kernel/specs/cancellation_lifecycle.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -34,11 +34,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_excludes_bug_modes
-    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::propagate_failure_propagates_failure
-    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::fail_stage_fails_if_no_failure_cancellation
-    - crates/fraktor-stream-testkit/tests/flow_on_complete_spec.rs::yield_the_first_error
+    - crates/stream/kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
+    - crates/stream/kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_excludes_bug_modes
+    - crates/stream/testkit/tests/cancellation_strategy_spec.rs::propagate_failure_propagates_failure
+    - crates/stream/testkit/tests/cancellation_strategy_spec.rs::fail_stage_fails_if_no_failure_cancellation
+    - crates/stream/testkit/tests/flow_on_complete_spec.rs::yield_the_first_error
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:932-951
     - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala:33-105
@@ -55,9 +55,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
-    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_applies_given_strategy_after_delay
-    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_prevents_further_elements_from_coming_through
+    - crates/stream/kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
+    - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_applies_given_strategy_after_delay
+    - crates/stream/testkit/tests/cancellation_strategy_spec.rs::after_delay_prevents_further_elements_from_coming_through
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:552
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:768-795
@@ -77,9 +77,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
-    - crates/fraktor-stream-testkit/tests/flow_do_on_first_spec.rs::restart_and_continue_with_pass_through_once_f_succeeds_on_retry
-    - crates/fraktor-stream-testkit/tests/flow_do_on_cancel_spec.rs::be_invoked_once_on_downstream_cancellation_on_failure
+    - crates/stream/kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
+    - crates/stream/testkit/tests/flow_do_on_first_spec.rs::restart_and_continue_with_pass_through_once_f_succeeds_on_retry
+    - crates/stream/testkit/tests/flow_do_on_cancel_spec.rs::be_invoked_once_on_downstream_cancellation_on_failure
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnCancel.scala:46-55
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnFirst.scala:34-77

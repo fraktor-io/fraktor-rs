@@ -3,10 +3,10 @@ import ShutdownHookPolicy.Spec
 
 /-! Proofs of `ShutdownHookPolicy::{should_register_system_hook, should_admit_user_hook,
 should_cleanup_system_hook}` in
-`crates/fraktor-actor-kernel-domain/src/actor/shutdown_hook_policy.rs` (#390).
+`crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs` (#390).
 
 Source of specification (Quint master):
-`crates/fraktor-actor/specs/coordinated_shutdown_system.qnt`:
+`crates/actor/bundle/specs/coordinated_shutdown_system.qnt`:
 * `shouldRegisterSystemHook(jvmShutdownHooks, runByShutdownHook)` and `invariant`
   (`system.systemHookRegistered == shouldRegisterSystemHook(system.jvmShutdownHooks, system.runByShutdownHook)`)
 * `shouldAdmitUserHook(shutdownStarted, hasShutdownHooks)` in `addUserHook` and `reenterAddUserHook`

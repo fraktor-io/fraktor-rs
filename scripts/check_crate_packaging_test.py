@@ -214,7 +214,7 @@ members = [
         workspace_toml = """[workspace]
 members = [
     "crates/fraktor-existing",
-    "crates/fraktor-stream-typed",
+    "crates/stream/typed",
 ]
 """
         new_crate_toml = """[package]
@@ -227,7 +227,7 @@ publish = false
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_repo(root, crate_rel="crates/fraktor-existing")
-            new_crate = root / "crates" / "fraktor-stream-typed"
+            new_crate = root / "crates" / "stream" / "typed"
             (new_crate / "src").mkdir(parents=True)
             (new_crate / "src/lib.rs").touch()
             (new_crate / "Cargo.toml").write_text(new_crate_toml, encoding="utf-8")
@@ -237,9 +237,9 @@ publish = false
             self.assertEqual(
                 [(v.crate, v.code) for v in violations],
                 [
-                    ("crates/fraktor-stream-typed", "missing-file"),
-                    ("crates/fraktor-stream-typed", "missing-file"),
-                    ("crates/fraktor-stream-typed", "missing-qnt-exclude"),
+                    ("crates/stream/typed", "missing-file"),
+                    ("crates/stream/typed", "missing-file"),
+                    ("crates/stream/typed", "missing-qnt-exclude"),
                 ],
             )
             self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 1)

@@ -1,7 +1,7 @@
 {
   "issue": 1142,
   "behavior": "idle 中に駆動 Future を中止しても、同じ current-thread runtime の別 task が終了 callback に返信できる",
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt",
   "module": "tokio_tick_shutdown",
   "run": "abortIdleDriveTest",
   "replay": "tokio-tick-shutdown",

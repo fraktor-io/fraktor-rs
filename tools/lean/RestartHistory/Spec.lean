@@ -1,8 +1,8 @@
 /-
 The restart permission, translated from the Quint model
-`crates/fraktor-actor/specs/restart_permission.qnt` (#1687), which is checked by Quint Verify
+`crates/actor/bundle/specs/restart_permission.qnt` (#1687), which is checked by Quint Verify
 and replayed against the Rust code by
-`crates/fraktor-actor-kernel/src/kernel/supervision/restart_permission_mbt_test.rs`.
+`crates/actor/kernel/src/kernel/supervision/restart_permission_mbt_test.rs`.
 The model names the lines of Pekko v2.0.0
 `actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala` it follows (47-50, 56-62,
 64-86).

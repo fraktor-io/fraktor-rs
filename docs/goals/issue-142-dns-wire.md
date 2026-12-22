@@ -14,8 +14,8 @@ Issue #143 の「原典実装」のリンク先 `internal/Message.scala` は、�
 
 | id | Rust の統合テスト | 原典 | 移植 | 成功 | 除外 |
 |:---|:---|---:|---:|---:|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/DomainNameSpec.scala` | `crates/fraktor-actor/tests/domain_name_spec.rs` | 6 | 6 | 6 | 0 |
-| `actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/MessageSpec.scala` | `crates/fraktor-actor/tests/message_spec.rs` | 1 | 1 | 1 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/DomainNameSpec.scala` | `crates/actor/bundle/tests/domain_name_spec.rs` | 6 | 6 | 6 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/MessageSpec.scala` | `crates/actor/bundle/tests/message_spec.rs` | 1 | 1 | 1 | 0 |
 
 合計は原典7件・移植7件・成功7件・除外0件。`needs` はどちらも空で、TestKit の機能は使わない。原典件数は `" in {"` の数で数えた。`ignore` と `pending` はない。
 
@@ -126,7 +126,7 @@ PR 作成後、既出の指摘に対応した HEAD を固定して行う（`docs
 | `cargo test -p fraktor-actor --test message_spec -- --test-threads=1` | 101 | compile-red。`E0432 unresolved imports Message, RecordClass, RecordType`（L23）。宣言1件、実行0件、除外0件 |
 | `verify_red.py`（ノードごと。原典を `PEKKO_ORIGINAL_ROOT` に置いて実行） | 0 | 2ノードとも `expected_compile_error`、`excluded: 0`、`red_recorded: true` |
 
-already_green ではない。製品に DNS メッセージを読む型がなく、2本ともコンパイルに失敗した。実装のコミットでは統合テストを変えていない（`git diff f8c4d03 e2aa776 -- crates/fraktor-actor/tests` は空）。
+already_green ではない。製品に DNS メッセージを読む型がなく、2本ともコンパイルに失敗した。実装のコミットでは統合テストを変えていない（`git diff f8c4d03 e2aa776 -- crates/actor/bundle/tests` は空）。
 
 ## 実装後の実測
 
@@ -140,7 +140,7 @@ already_green ではない。製品に DNS メッセージを読む型がなく�
 | `cargo test --workspace` | 0 | 66 スイート、662 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py` | 0 | 成功 |

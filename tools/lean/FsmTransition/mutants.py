@@ -18,7 +18,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEAN = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(LEAN))
-DOMAIN_CRATE = "crates/fraktor-actor-kernel-domain"
+DOMAIN_CRATE = "crates/actor/kernel-domain"
 FSM = os.path.join(DOMAIN_CRATE, "src", "fsm")
 TERM_DECISION = os.path.join(FSM, "fsm_termination_decision.rs")
 TRANS_DECISION = os.path.join(FSM, "fsm_transition_decision.rs")

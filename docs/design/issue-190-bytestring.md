@@ -6,7 +6,7 @@
 
 結論を先に書く。原典のケースは、数え直すと **246件**であり、依頼の目安249件とは3件違う（§1）。246件を、原典の節（`must` のまとまりと `when` のまとまり）に沿って **7群** に分ける。各群は32〜43件であり、依存の順は 群1（`ByteString` 本体の基本操作）→ 群2（範囲操作と等価性）→ 群3（内部表現ごとの検索）→ 群4（`ByteStringIterator`）→ 群5（`ByteStringBuilder` の基礎と符号化の基本と整数の性質群）→ 群6（`ByteStringBuilder` の浮動小数点と `Short` の性質群）→ 群7（直列化と数値の読み取りと表現の横断）である（§2）。台帳のノードは1件だけなので、群1〜6 は `status: red`（`verified_against` 未設定）のまま `ported` と `passing` を積み上げる。#190 の完了時（群7のうち直列化以外の26件を移した時点）も `status: red`（246/239/239）のままとし、`verified_against` は付けない。`status: green` と `verified_against: v2.0.0` は、後続の issue で直列化7件を移したときに付ける（§6）。
 
-最初の群である群1は、ほかの群に依存しない。既存の `ByteString`（`crates/fraktor-actor/src/kernel/byte_string/byte_string_value.rs`）の内部表現をオフセット付きチャンク列（`ByteChunk { bytes: Arc<[u8]>, start, len }`）へ拡張したうえで、呼び出し側の配列をコピーせずに包む生成（`from_shared` / `from_shared_range`、原典の `fromArrayUnsafe`）・長さ・要素取得・ゼロコピー切り出し（`take`、`drop`、`slice`、`split_at` など）・同じ配列で隣り合う断片を1つに戻す連結（`concat`）・`is_compact`・`compact`・3引数 `copy_to_array`・UTF-8 と RFC 4648 Base64 変換（`encode_base64` / `decode_base64`）・空の振る舞いを分けた2系統のスライス取得（`as_byte_slices` / `as_non_empty_byte_slices`）・原典準拠の `Display` を足す設計を §4 に書く。足す本体はすべて `core` と `alloc` だけで書けるため、kernel の no_std 性質は変わらない。
+最初の群である群1は、ほかの群に依存しない。既存の `ByteString`（`crates/actor/bundle/src/kernel/byte_string/byte_string_value.rs`）の内部表現をオフセット付きチャンク列（`ByteChunk { bytes: Arc<[u8]>, start, len }`）へ拡張したうえで、呼び出し側の配列をコピーせずに包む生成（`from_shared` / `from_shared_range`、原典の `fromArrayUnsafe`）・長さ・要素取得・ゼロコピー切り出し（`take`、`drop`、`slice`、`split_at` など）・同じ配列で隣り合う断片を1つに戻す連結（`concat`）・`is_compact`・`compact`・3引数 `copy_to_array`・UTF-8 と RFC 4648 Base64 変換（`encode_base64` / `decode_base64`）・空の振る舞いを分けた2系統のスライス取得（`as_byte_slices` / `as_non_empty_byte_slices`）・原典準拠の `Display` を足す設計を §4 に書く。足す本体はすべて `core` と `alloc` だけで書けるため、kernel の no_std 性質は変わらない。
 
 後続へ分けるものと適応の扱いは §5 にまとめた。群7の Java 直列化テスト **全7件**（原典2461–2527行）は、`fraktor-rs` の現行コードベースに直列化の枠組み（`SerializationExtension` や `serde` 等）が存在しない。そのため #190 では移植せず、除外にもせず、どの区分にも数えずに後続の issue へ分ける（2026-11-27 のオーナー決定。§5.1）。7件はすべて群7に属するので、群1の第2段はこの扱いに左右されない。同一性検査（`eq` / `theSameInstanceAs`）については、空の実体の一致を確かめるケース（群3の507行・532行、群7の2830–2832行）は空の値等価＋`is_empty()`＋`is_compact()`＋非空断片数0へ適応し、**非空の `eq` / `theSameInstanceAs`**（群1の2231行・2254/2257行・2301行、群7の2534行・2796行・2807行）は値等価へ弱めずバッキング配列のポインタ共有で検証する（§5.2）。それ以外の JVM と Scala の癖（`ByteBuffer`、Base64、負の添字、見つからない場合の `-1` など）は、`docs/guides/porting-and-design.md`、`docs/guides/porting-rules.md`、および `docs/goals/issue-130-byte-reading.md` の前例に従い、Rust で同じ振る舞いを作れるものは伺わずに写す。
 
@@ -190,7 +190,7 @@
 
 ### 群4：`ByteStringIterator`（37件、原典3028–3419行）
 
-既存の本体は `ByteIterator`（`crates/fraktor-actor/src/kernel/byte_iterator/byte_iterator_value.rs`）であり、`from_array`、複製（`Clone`）、`index_of` と `index_of_from`、`get_short` と `get_int` と `get_long`、クレート内部の `copy_into` と `skip_bytes` を持つ。足す本体は、`get_float` と `get_double`、公開の `get_byte` と `get_bytes` と `get_bytes_as`（`ByteString` を返す形）、バッファへの写し（原典の `copyToBuffer`。`ByteBuffer` ではなく `&mut [u8]` へ写し、写した件数を返す形）、イテレータ自身の切り出しと走査（`slice`、`take`、`drop`、`span`、`take_while`、`drop_while`、`index_where`）である。`duplicate` は既存の `Clone` に対応させる。`InputStream` のラッパーのケースは、既存の `ByteStringInputStream` で確かめる。
+既存の本体は `ByteIterator`（`crates/actor/bundle/src/kernel/byte_iterator/byte_iterator_value.rs`）であり、`from_array`、複製（`Clone`）、`index_of` と `index_of_from`、`get_short` と `get_int` と `get_long`、クレート内部の `copy_into` と `skip_bytes` を持つ。足す本体は、`get_float` と `get_double`、公開の `get_byte` と `get_bytes` と `get_bytes_as`（`ByteString` を返す形）、バッファへの写し（原典の `copyToBuffer`。`ByteBuffer` ではなく `&mut [u8]` へ写し、写した件数を返す形）、イテレータ自身の切り出しと走査（`slice`、`take`、`drop`、`span`、`take_while`、`drop_while`、`index_where`）である。`duplicate` は既存の `Clone` に対応させる。`InputStream` のラッパーのケースは、既存の `ByteStringInputStream` で確かめる。
 
 | 原典の行 | 原典の節（must／when） | ケース |
 |---:|:---|:---|
@@ -234,7 +234,7 @@
 
 ### 群5：`ByteStringBuilder` の基礎と符号化の基本と整数の性質群（37件、原典3422–3664行）
 
-既存の本体は `ByteStringBuilder`（`crates/fraktor-actor/src/kernel/byte_string/byte_string_builder.rs`）であり、`add_all`、`append`、`result` だけを持つ。足す本体は、1バイトの追加、`put_byte` と `put_bytes`、符号化（`put_short`、`put_int`、`put_long`、`put_long_part`、`put_float`、`put_double`。どれも `ByteOrder` を取る形とし、既存の `ByteOrder` を使う）、空かどうかの判定（`is_empty` と長さ）である。`OutputStream` のラッパーのケースは、ビルダーへバイト列を書く小さなアダプタで確かめる。`putInt` と `putLong` の性質群が確かめる `ByteBuffer` との往復は、JDK の型を作らず、値の `to_be_bytes` と `to_le_bytes` が作る参照バイト列との一致として写す（§5.3）。
+既存の本体は `ByteStringBuilder`（`crates/actor/bundle/src/kernel/byte_string/byte_string_builder.rs`）であり、`add_all`、`append`、`result` だけを持つ。足す本体は、1バイトの追加、`put_byte` と `put_bytes`、符号化（`put_short`、`put_int`、`put_long`、`put_long_part`、`put_float`、`put_double`。どれも `ByteOrder` を取る形とし、既存の `ByteOrder` を使う）、空かどうかの判定（`is_empty` と長さ）である。`OutputStream` のラッパーのケースは、ビルダーへバイト列を書く小さなアダプタで確かめる。`putInt` と `putLong` の性質群が確かめる `ByteBuffer` との往復は、JDK の型を作らず、値の `to_be_bytes` と `to_le_bytes` が作る参照バイト列との一致として写す（§5.3）。
 
 | 原典の行 | 原典の節（must／when） | ケース |
 |---:|:---|:---|
@@ -359,7 +359,7 @@
 
 ### 4.1 内部表現の拡張（`ByteChunk` とゼロコピー共有）
 
-既存の `ByteString`（`crates/fraktor-actor/src/kernel/byte_string/byte_string_value.rs:39`）は `arrays: Vec<Arc<[u8]>>` を保持しており、各断片に `(start, len)` を持たない。このままでは (1) チャンクの途中で `take`・`drop`・`slice` するときに必ずバイト列コピーが起きる、(2) バッキング配列の一部だけを参照する非コンパクトな単一断片（`is_compact() == false`、原典の `ByteString1`）を表現できない、(3) 群1の2250行（`compacting`）・2294–2308行（`asByteBuffersUnsafe wraps the backing arrays without copying`）および群7の2835–2844行（部分使用バッファのゼロコピー受け渡し）の契約を満たせない。
+既存の `ByteString`（`crates/actor/bundle/src/kernel/byte_string/byte_string_value.rs:39`）は `arrays: Vec<Arc<[u8]>>` を保持しており、各断片に `(start, len)` を持たない。このままでは (1) チャンクの途中で `take`・`drop`・`slice` するときに必ずバイト列コピーが起きる、(2) バッキング配列の一部だけを参照する非コンパクトな単一断片（`is_compact() == false`、原典の `ByteString1`）を表現できない、(3) 群1の2250行（`compacting`）・2294–2308行（`asByteBuffersUnsafe wraps the backing arrays without copying`）および群7の2835–2844行（部分使用バッファのゼロコピー受け渡し）の契約を満たせない。
 
 そこで群1で、非公開（`pub(crate)`）のチャンク表現を導入し、`ByteString`・`ByteStringBuilder`・`ByteIterator` の3型を同じチャンク表現へそろえる。公開型は増やさず、`tools/syn-check` の `type-per-file`・`module-wiring`・`cfg-std-forbid` を守る。
 
@@ -402,7 +402,7 @@ pub(crate) struct ByteChunk {
   - 呼び出し側は `Arc<[u8]>` の複製（`Arc::clone`）を渡し、手元に残した `Arc` を同一性の比較の基準に使える。これが原典の「呼び出し側が持つ配列 `array` と同じインスタンスであること」（`theSameInstanceAs`）の写しになる。群7の2529行（`fromArrayUnsafe` と `toArrayUnsafe` の同一性）も、この生成関数を使う。
   - 別名 `crate::kernel::sync::Arc` は `pub(crate)` のままでよい。型の別名は展開されるので、公開関数の引数に使ってもコンパイルできる（`rustc` で確かめた）。統合テストが走る対象はポインタ幅の原子操作を持つので、テストは `std::sync::Arc<[u8]>` を渡す。
   - `ByteString::as_input_stream(&self)` の `mark_supported` は引き続き `self.chunks.len() <= 1` とする（原典の単一断片＝マーク可、複数断片＝マーク不可と同じ）。
-  - `ByteIterator`（`crates/fraktor-actor/src/kernel/byte_iterator/byte_iterator_value.rs`）は `Vec<ByteChunk>` を走査するよう改め、`ByteStringBuilder`（`byte_string_builder.rs`）も `Vec<ByteChunk>` を保持して `append` のゼロコピー共有を維持する。既存の公開 API と既存テストの意味論は一切変えない。
+  - `ByteIterator`（`crates/actor/bundle/src/kernel/byte_iterator/byte_iterator_value.rs`）は `Vec<ByteChunk>` を走査するよう改め、`ByteStringBuilder`（`byte_string_builder.rs`）も `Vec<ByteChunk>` を保持して `append` のゼロコピー共有を維持する。既存の公開 API と既存テストの意味論は一切変えない。
 - **非空の `eq` / `theSameInstanceAs` の検証方法**：
   - 統合テスト（`tests/byte_string_spec.rs`）では、`as_non_empty_byte_slices()` が返す各 `&[u8]` の先頭ポインタ（`slice.as_ptr()`）と長さ（`slice.len()`）で、コピーせず同じバッキング配列を共有していることを検証する（値等価に弱めない）。比較の基準 `base_ptr` は、**呼び出し側が `from_shared` / `from_shared_range` に渡した `Arc<[u8]>` の先頭** `Arc::as_ptr(&array).cast::<u8>()` とする（`ByteString` の中から取り出したポインタを基準にはしない）。部分スライスは `base_ptr.wrapping_add(offset)` に一致すること、長さが原典の `limit - position` に一致することを確かめる。
   - 原典2294–2308行は次のように写す。`let array: Arc<[u8]> = Arc::from(&[0u8, 1, 2, 3, 4, 5][..]); let base = Arc::as_ptr(&array).cast::<u8>();` とする。
@@ -414,7 +414,7 @@ pub(crate) struct ByteChunk {
 
 ### 4.2 公開 API の対応表
 
-足す公開メソッドはすべて `crates/fraktor-actor/src/kernel/byte_string/byte_string_value.rs` の `ByteString` に置き、`core` と `alloc` だけで書く。新しい公開型と新しい公開モジュールは作らない。既存の関数と同じ働きの公開関数が無いことは、追加の前に同ファイルと `byte_iterator_value.rs` と `byte_string_input_stream.rs` で確かめた。
+足す公開メソッドはすべて `crates/actor/bundle/src/kernel/byte_string/byte_string_value.rs` の `ByteString` に置き、`core` と `alloc` だけで書く。新しい公開型と新しい公開モジュールは作らない。既存の関数と同じ働きの公開関数が無いことは、追加の前に同ファイルと `byte_iterator_value.rs` と `byte_string_input_stream.rs` で確かめた。
 
 | 原典（Pekko の `ByteString`） | Rust の対応（この群で足す形） | 備考 |
 |:---|:---|:---|
@@ -495,7 +495,7 @@ pub(crate) struct ByteChunk {
 2. **不変条件の維持。** `ByteString` の全 `ByteChunk` は `len > 0 && start + len <= bytes.len()` を満たす（空チャンクを持たない）。切り出しの結果が空になる場合は `empty()` を返す。
 3. **不変性とゼロコピー共有。** 操作は元の値を変えず、`take`・`drop`・`take_right`・`drop_right`・`slice`・`split_at`・`concat` はバイトを写さずに `Arc<[u8]>` を共有する。非空に対する `take(len)`、`compact()`（すでにコンパクトなとき）、`slice(0, len)`、`from_shared` / `from_shared_range`、および `as_non_empty_byte_slices()` はバッキング配列のポインタ共有を保つ。`concat` は、両側が同じ配列の隣り合う単一チャンクのときに限り1チャンクへ結合し、それ以外では結合しない（原典 `ByteString.scala:667-669`）。
 4. **張り付き（例外を投げない切り出しとあふれ防止）。** `take`、`drop`、`take_right`、`drop_right`、`slice`、`split_at`、`copy_to_array` は、どんな `usize` の入力（`usize::MAX` を含む）でも算術あふれで panic せず、Scala と同じ張り付き方・クランプ方をする。
-5. **往復と独立参照一致。** `from_string(s).decode_string() == s`、`bs.encode_base64().decode_base64() == Some(bs)` を満たす。任意のバイト列の `decode_string` は、**RFC 3629 / Unicode 標準の maximal subpart 則とサロゲート置換契約に基づく固定の契約ベクタ**（`crates/fraktor-actor/tests/byte_string_spec.rs` の `utf8_contract_vectors()`、§8.2）およびサロゲート網羅試験と一致し、同時にテスト側に書いた参照デコーダ（§8.2）とも一致する。参照デコーダは規則を2度目に書いたもので独立した期待値ではなく、固定の契約ベクタと網羅試験がその役を担う（製品の実装も参照デコーダも、どちらも契約ベクタを作らない）。`encode_base64` の出力は、テスト側の独立参照エンコーダと一致する。この参照エンコーダは RFC 4648 §4 の定義どおりにビット列を6ビットずつ区切る形で書き、製品の実装（3バイト単位の変換）とは別の形にする。参照エンコーダ自体は RFC 4648 §10 既知ベクタと、外部ツール（Python の `base64.b64encode`）が出した出力で確かめる。
+5. **往復と独立参照一致。** `from_string(s).decode_string() == s`、`bs.encode_base64().decode_base64() == Some(bs)` を満たす。任意のバイト列の `decode_string` は、**RFC 3629 / Unicode 標準の maximal subpart 則とサロゲート置換契約に基づく固定の契約ベクタ**（`crates/actor/bundle/tests/byte_string_spec.rs` の `utf8_contract_vectors()`、§8.2）およびサロゲート網羅試験と一致し、同時にテスト側に書いた参照デコーダ（§8.2）とも一致する。参照デコーダは規則を2度目に書いたもので独立した期待値ではなく、固定の契約ベクタと網羅試験がその役を担う（製品の実装も参照デコーダも、どちらも契約ベクタを作らない）。`encode_base64` の出力は、テスト側の独立参照エンコーダと一致する。この参照エンコーダは RFC 4648 §4 の定義どおりにビット列を6ビットずつ区切る形で書き、製品の実装（3バイト単位の変換）とは別の形にする。参照エンコーダ自体は RFC 4648 §10 既知ベクタと、外部ツール（Python の `base64.b64encode`）が出した出力で確かめる。
 6. **原典準拠の表示形式。** `Display` は空の `"ByteString()"`、`b as i8` の符号付き10進、`", "` 区切り、および `len > 100` での `... and [<len - 100>] more` 切り詰めを正確に満たす。
 
 壊しうる入力と、その扱いは次のとおりである。
@@ -526,7 +526,7 @@ pub(crate) struct ByteChunk {
 
 ### 4.4 PBT の要否
 
-**PBT を足す。** 群1の原典のケースは、大半が ScalaCheck の `check` で書かれた性質そのものである（「have correct size」の6件、「be sequential」の2件、「behave like a Vector」の21件など）。移植では外部依存を足さず、既存の前例（`crates/fraktor-actor/tests/frequency_sketch_property_test.rs` と同じ固定 seed の SplitMix64）で入力を作る PBT として書き、**失敗時のアサーションメッセージに必ずシード値と反復番号を出力する**（再現可能にする）。
+**PBT を足す。** 群1の原典のケースは、大半が ScalaCheck の `check` で書かれた性質そのものである（「have correct size」の6件、「be sequential」の2件、「behave like a Vector」の21件など）。移植では外部依存を足さず、既存の前例（`crates/actor/bundle/tests/frequency_sketch_property_test.rs` と同じ固定 seed の SplitMix64）で入力を作る PBT として書き、**失敗時のアサーションメッセージに必ずシード値と反復番号を出力する**（再現可能にする）。
 
 - **原典の生成器の参照行**：`genSimpleByteString`（**L43–49**）、`arbitraryByteString`（**L51–58**）、`arbitraryByteStringSlice`（**L62–71**）、`arbitraryByteStringGrouped`（**L73–80**）。（L92–110 は直列化と型検査のヘルパであり生成器ではない。）
 - **生成器の構成**：§4.1 の `ByteChunk` 拡張と `.slice(from, until)` を使い、`genSimpleByteString`（`ByteString(b).slice(from, until)`）をそのまま写すことで、**空・コンパクト単一チャンク・非コンパクト単一スライス（`is_compact() == false`）・2断片連結・多断片連結（3断片以上）**の5形態をまんべんなく生成する。
@@ -543,7 +543,7 @@ pub(crate) struct ByteChunk {
 
 **群4・群5と並行読み（2026-12-06、#190 の続きの移植）：Quint は書かない。** 理由は次のとおり。
 
-- 群4の `ByteIterator` は、1つの持ち主が `&mut self` で前から順に消費するだけで、操作の入れ替わりも、複数の主体の割り込みも起きない。複製（L3058 の `duplicate`）は `Clone` で独立した写しを作り、元と状態を共有しない（`crates/fraktor-actor-kernel/src/kernel/byte_iterator/byte_iterator_value.rs` の `#[derive(Clone)]` と、`chunks`・`current`・`offset` だけを持つ構造）。消費の順序に関わる性質は、原典の `likeVecIt`（L210-L216）と同じく、同じ操作を `Vec` の反復子（モデル）に当てて、結果と残りを比べる PBT で直接に確かめている。
+- 群4の `ByteIterator` は、1つの持ち主が `&mut self` で前から順に消費するだけで、操作の入れ替わりも、複数の主体の割り込みも起きない。複製（L3058 の `duplicate`）は `Clone` で独立した写しを作り、元と状態を共有しない（`crates/actor/kernel/src/kernel/byte_iterator/byte_iterator_value.rs` の `#[derive(Clone)]` と、`chunks`・`current`・`offset` だけを持つ構造）。消費の順序に関わる性質は、原典の `likeVecIt`（L210-L216）と同じく、同じ操作を `Vec` の反復子（モデル）に当てて、結果と残りを比べる PBT で直接に確かめている。
 - 群5・群6の `ByteStringBuilder` も、1つの持ち主が `&mut self` で末尾に足していく直線的な変化で、並行の主体が無い。`result` が返した値は不変の `ByteString` で、後の書き込みで変わらない（`Arc` の共有配列を書き換えない）。
 - L2112（複数スレッドからの並行読み）は、原典では `byteAtUnchecked` が前回の断片を共有の記憶に残すので、競合で誤ったバイトを返さないことを確かめる。fraktor の `ByteString` は不変で、そのような共有の記憶を持たない（`get` は `&self` で断片を数えるだけ）。読みどうしは状態を変えないので、並行の性質はモデルにしても「読みは値を変えない」の言い換えにしかならない。試験は原典どおり 8 スレッドで読み、誤りが 0 であることを確かめる。
 
@@ -564,7 +564,7 @@ pub(crate) struct ByteChunk {
 
 **現行 `fraktor-rs` の調査結果（`origin/main` `68a48a7` 時点で再確認）**：
 
-- ワークスペースの2クレート（`crates/fraktor-actor`、`crates/fraktor-testkit`）を全検索した結果、`serde` の依存も、`SerializationExtension` / `Serializer` 等の直列化モジュール・拡張も **一切存在しない**（`crates/` 内に現れる `Serializer` 語は `kernel/io/dns/` の DNS ワイヤ形式パーサのコメント参照のみ）。
+- ワークスペースの2クレート（`crates/actor/bundle`、`crates/actor/testkit`）を全検索した結果、`serde` の依存も、`SerializationExtension` / `Serializer` 等の直列化モジュール・拡張も **一切存在しない**（`crates/` 内に現れる `Serializer` 語は `kernel/io/dns/` の DNS ワイヤ形式パーサのコメント参照のみ）。
 - `docs/goals/issue-192-specs.md:32`（`FunctionRefSpec` の E3）でも「fraktor にはメッセージの直列化が無い」ことが確認されている。また `docs/guides/porting-and-design.md:58` でも直列化バインディングは後段の任意クレートとして位置づけられている。
 
 **`not_built` に入れない理由**（決定の背景）：
@@ -620,7 +620,7 @@ pub(crate) struct ByteChunk {
 - **`verified_against` は #190 の範囲では付けない**（欄なし／`null` のまま）。`pekko_baseline.py` は判定済み以外の `status`（`unported`・`red`）に `verified_against` が付くと即エラーにする。`verified_against: v2.0.0` は、後続の issue で直列化7件を移して `status: green` にするときに付け、あわせて `report_ledger_1to1.py check`（`docs/baseline/v2.0.0-undocumented-nodes.tsv` または報告書）を同期する。
 - **`pekko.test_cases_approx`（121）と `needs.premise_flags`（`['java-serialization']`）は手で変更しない。** 前者は凍結済み baseline 由来の概数、後者は `extract_needs.py` が原典から機械抽出する欄であり、手編集は規約違反となる。更新するのは `cases.total`（246）と `cases.ported` / `cases.passing` だけである。`cases.excluded` は `[]` のままにし、`cases.not_built` の欄は足さない。
 - **`cases.total` は246のまま減らさない。** `total` は Pekko 側のケースの総数である（`docs/decisions/ledger-schema-draft.md:89`）。直列化7件は数からは外さない（§5.1）。
-- **群1〜6 と #190 の完了時の `status` は `red` とする**（`ExtensionSpec`・`ReceiveTimeoutSpec` の先例と同じ）。群1完了時に `rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/byte_string_spec.rs`、`goal: G0issue190`、`triage.kind: pending`、`triage.reason`（完了済みの群と残りの群の記録）を設定する。なお、台帳に `status: red` のノードが複数ある状態で `verify_green.py` を呼ぶとフォールバック検索が曖昧エラーになるため、実行時は `--crate fraktor-actor`（および対象ノード指定）を明示する。
+- **群1〜6 と #190 の完了時の `status` は `red` とする**（`ExtensionSpec`・`ReceiveTimeoutSpec` の先例と同じ）。群1完了時に `rust.crate: fraktor-actor`、`rust.test_file: crates/actor/bundle/tests/byte_string_spec.rs`、`goal: G0issue190`、`triage.kind: pending`、`triage.reason`（完了済みの群と残りの群の記録）を設定する。なお、台帳に `status: red` のノードが複数ある状態で `verify_green.py` を呼ぶとフォールバック検索が曖昧エラーになるため、実行時は `--crate fraktor-actor`（および対象ノード指定）を明示する。
 - **#190 の完了時の `triage.reason`** は、`ReceiveTimeoutSpec`（`ledger/nodes.yaml` の同ノード）の書き方にならって次の趣旨を書く。「移植239件は成功している。Java 直列化7件（原典2461–2527行）は後続の issue #NNN（`actor-tests:PrimitivesSerializationSpec` の移植の前提）へ分け、数からは外さない。2026-11-27 にオーナーが、台帳のノードを red（246/239/239）のまま #190 を完了とすることを決めた（`docs/design/issue-190-bytestring.md` §5.1）」。`#NNN` は #190 を閉じるときに起こす後続の issue の番号である。
 
 | 段 | `cases.total` | `cases.ported` | `cases.passing` | `cases.excluded` | `status` | `verified_against` |
@@ -643,12 +643,12 @@ pub(crate) struct ByteChunk {
 - `rollup.py --goal G0issue190`：`red` は `DONE_STATUSES` に入らないので、終了コード1（未完了）になる。red のまま完了とした `G0issue200`（`ReceiveTimeoutSpec`）と `G0issue193`（`ExtensionSpec`）も同じ状態である。`.github/workflows/ci.yml` は `rollup.py --goal` と `goal_complete_gate.py` の本体を実行しない（実行するのは `ledger/tools/*_test.py`、`check-ledger`、`check-refs`、`relocate_nodes.py check`、`report_ledger_1to1.py check`）ので、CI は落ちない。
 - **`green` にしてはいけない。** green の条件は `passing == ported` かつ `ported + 承認済みの excluded == total`（`docs/decisions/ledger-schema-draft.md:111-112, 190-191`）であり、239 + 0 ≠ 246 なので満たさない。ところが、このノードには `cases.not_built` の欄が無いので、`rollup.py` の件数の検査（`mixed_not_built_problems`）は走らず、`pekko_baseline.py` も `green`＋`v2.0.0` を通す。誤って `green` にしても機械では止まらないので、#190 を閉じるときの台帳の更新では、上の表の最後の行の形を手で確かめる。
 
-移植するテストの置き場所は、ノードが1件なので `crates/fraktor-actor/tests/byte_string_spec.rs` の1ファイルとし、群ごとにモジュールを足していく形とする。
+移植するテストの置き場所は、ノードが1件なので `crates/actor/bundle/tests/byte_string_spec.rs` の1ファイルとし、群ごとにモジュールを足していく形とする。
 
 ## 7. 第2段への引き継ぎ
 
-1. Claude Opus の担当が、群1の43件と PBT（§4.4）を `crates/fraktor-actor/tests/byte_string_spec.rs` へ red で書く（あわせて `ByteChunk` の `Arc::ptr_eq` や `ByteString::empty().grouped(0)` の `#[should_panic]` を `byte_string_value_test.rs` に置く）。muse はテストを書き換えず、§4 の設計どおりの実装だけを書く。単体テストには、§4.1 の `concat` の結合規則（`split_at` で分けて連結し直すと1チャンクに戻り、`is_compact()`・断片の数・`mark_supported` が原典と一致すること、隣り合わない場合と別の配列の場合は結合しないこと）と、`from_shared` / `from_shared_range` の範囲の張り付けと空の扱いも置く。群7の直列化7件は #190 の範囲外（後続の issue）であり、群1の第2段はその扱いに左右されない。
-2. 実装の置き場所は `crates/fraktor-actor/src/kernel/byte_string/byte_string_value.rs`（必要に応じて `ByteChunk` 用の非公開子モジュール）、`byte_string_builder.rs`、および `ByteChunk` 対応のための `crates/fraktor-actor/src/kernel/byte_iterator/byte_iterator_value.rs` とする。新規ファイル `crates/fraktor-actor/tests/byte_string_spec.rs` には Pekko 由来の Apache-2.0 ライセンスヘッダを付け、`docs/design/issue-206-file-origin.tsv` にも登録する。
+1. Claude Opus の担当が、群1の43件と PBT（§4.4）を `crates/actor/bundle/tests/byte_string_spec.rs` へ red で書く（あわせて `ByteChunk` の `Arc::ptr_eq` や `ByteString::empty().grouped(0)` の `#[should_panic]` を `byte_string_value_test.rs` に置く）。muse はテストを書き換えず、§4 の設計どおりの実装だけを書く。単体テストには、§4.1 の `concat` の結合規則（`split_at` で分けて連結し直すと1チャンクに戻り、`is_compact()`・断片の数・`mark_supported` が原典と一致すること、隣り合わない場合と別の配列の場合は結合しないこと）と、`from_shared` / `from_shared_range` の範囲の張り付けと空の扱いも置く。群7の直列化7件は #190 の範囲外（後続の issue）であり、群1の第2段はその扱いに左右されない。
+2. 実装の置き場所は `crates/actor/bundle/src/kernel/byte_string/byte_string_value.rs`（必要に応じて `ByteChunk` 用の非公開子モジュール）、`byte_string_builder.rs`、および `ByteChunk` 対応のための `crates/actor/bundle/src/kernel/byte_iterator/byte_iterator_value.rs` とする。新規ファイル `crates/actor/bundle/tests/byte_string_spec.rs` には Pekko 由来の Apache-2.0 ライセンスヘッダを付け、`docs/design/issue-206-file-origin.tsv` にも登録する。
 3. 必須検査は `.github/workflows/ci.yml` と同一の以下すべてを通す（Quint の仕様は無いため Quint の検査は不要、§4.5）：
    - `cargo fmt --check`
    - `cargo clippy --workspace --all-targets -- -D warnings`
@@ -680,7 +680,7 @@ pub(crate) struct ByteChunk {
     - **空の入力は `""`。** 原典は復号器を呼ぶ前に `isEmpty` で戻る（`ByteString.scala:208`・`:211`・`:631`・`:636`）。実装も同じ（`byte_string_value.rs` の `decode_string`）。
     - **置換の結果は入力中の本物の U+FFFD（`EF BF BD`）と区別できない。** `[0x80]` と `[0xEF, 0xBF, 0xBD]` はどちらも U+FFFD 1つになり、元バイト列は戻せない。したがって `decode_string` の往復は主張しない（§4.3 の往復は正当な UTF-8 の `from_string` についてだけ）。
     - **依存する Java 実行環境は版まで特定する。** 期待値の表と件数の照合は Java 26（`26.0.2.1`）の `new String(bytes, StandardCharsets.UTF_8)` の実行結果で取った。別の版・別の実装で同じ結果になるかは、この設計では確かめていない。設計が保証するのは、この実行結果と一致することである。
-    - **独立した期待値。** 現行構成では、`crates/fraktor-actor/tests/byte_string_spec.rs` の `utf8_contract_vectors()` に、RFC 3629 / Unicode 標準の maximal subpart 則とサロゲート置換契約に基づく入力バイト列と期待文字列の組（49 件）を固定の公開契約ベクタとして置いている（旧固定表ファイルは削除済み）。テスト（`byte_string_spec.rs`）は製品の `decode_string` と、テスト側の参照デコーダの**両方**をこの契約ベクタおよびサロゲート網羅試験と突き合わせる。既存の手書きベクタ（8件と40件）はそのまま残す。参照デコーダは契約ベクタを作らないので、実装を写したもの同士を比べるだけの PBT ではなくなる。
+    - **独立した期待値。** 現行構成では、`crates/actor/bundle/tests/byte_string_spec.rs` の `utf8_contract_vectors()` に、RFC 3629 / Unicode 標準の maximal subpart 則とサロゲート置換契約に基づく入力バイト列と期待文字列の組（49 件）を固定の公開契約ベクタとして置いている（旧固定表ファイルは削除済み）。テスト（`byte_string_spec.rs`）は製品の `decode_string` と、テスト側の参照デコーダの**両方**をこの契約ベクタおよびサロゲート網羅試験と突き合わせる。既存の手書きベクタ（8件と40件）はそのまま残す。参照デコーダは契約ベクタを作らないので、実装を写したもの同士を比べるだけの PBT ではなくなる。
     - **`0xED` のサロゲート列を狙う生成器。** 一様乱数では `0xED` × `0xA0..=0xBF` の並びは偶然にしか現れないので、§4.4 に書くとおり、`0xED` と `0xA0..=0xBF` の並び、途中で切れた `0xED` の列、サロゲートに隣り合うスカラー、ほかの不正形を組み立てる生成器をテストに足した（4,000 件のうち 2,615 件が `0xED,0xA0..=0xBF` を含む）。さらに `0xED` × `0xA0..=0xBF` × 全第3バイト（16,384 件）と、`0xED,0x80..=0x9F` のスカラー（4,096 件）を全数で確かめるテストを足した。
     - **規則を書くときの穴（レビューで見つかった）。** この節の規則を読む人が迷わないよう、次の6点を規則と例に書き足した。(a) 4バイト目以降は別の単位であること、(b) `0xED` が連続する場合の単位の切れ方、(c) 第3バイトが継続でない任意のバイト（`0xC0`・`0x00` の例）で単位が2バイトで終わること、(d) `0xED` が前の不正な列に飲み込まれない根拠、(e) 「2バイト消費」が `0xED` 専用でなく3バイト列一般の規則であること、(f) `0xED,0x80..=0x9F` が正当な U+D000〜U+D7FF であることとの整合。上の各項がこの6点である。
     - **検証の件数。** 次の4族を生成し、Java 実行環境の出力と照合した。
@@ -742,7 +742,7 @@ PR #290 の §8.2（`decode_string` の不正な UTF-8 の置換）に対する�
 |:---|:---|:---|
 | 1. §8.2 と §4.2 で「`from_utf8_lossy` と同じ」「同じでない」がどちらも無条件文 | 直した | どちらも消さずに、「基本は `from_utf8_lossy` と同じ、例外は `0xED` のサロゲート列」の1文に直した（§8.2 の第1項と §4.2 の行）。空の入力が `""` であること、範囲版は切り出してから同じ規則であること、UTF-8 以外を扱わないことを1行ずつ足した |
 | 2. 規則の書き方の穴 (a)〜(f) | 直した | §8.2 の例外の項を例つきで書き直した。(a) 4バイト目以降は別の単位（`[0xED, 0xA0, 0x80, 0x80]` は2つ）、(b) `0xED` の連続（`[0xED, 0xA0, 0xED, 0xA0, 0x80]` は2つ）、(c) 第3バイトが継続でない任意のバイト（`0xC0` は U+FFFD と U+FFFD、`0x00` は U+FFFD と NUL）、(d) `0xED` が前の単位に飲み込まれない根拠（`0xED` は `0xC0` のビットを持ち継続バイトでない、JVM の不正な単位も継続バイトでないバイトで止まる）、(e) 「2バイト消費」は `0xED` 専用でない（`[0xE1, 0x80, 0x41]`）、(f) `0xED,0x80..=0x9F` が U+D000〜U+D7FF であることとの整合（`[0xED, 0x9F, 0xBF]` は U+D7FF、`[0xEE, 0x80, 0x80]` は U+E000） |
-| 3. `reference_decode_utf8` が実装の写しで、独立した期待値ではない | 直した | 現行構成では `crates/fraktor-actor/tests/byte_string_spec.rs` 内の `utf8_contract_vectors()`（RFC 3629 / Unicode 公開契約ベクタ 49 件）を固定の期待値として置く（旧固定表ファイルは削除済み）。テストは製品の `decode_string` と参照デコーダの**両方**をこの契約ベクタと突き合わせる。`0xED` × `0xA0..=0xBF` × 全第3バイト（16,384 件）と、`0xED,0x80..=0x9F`（4,096 件）、サロゲート列を狙う生成器（4,000 件、うち 2,615 件が例外を含む）を足した。既存の 8 件・40 件のベクタと PBT はそのまま残した |
+| 3. `reference_decode_utf8` が実装の写しで、独立した期待値ではない | 直した | 現行構成では `crates/actor/bundle/tests/byte_string_spec.rs` 内の `utf8_contract_vectors()`（RFC 3629 / Unicode 公開契約ベクタ 49 件）を固定の期待値として置く（旧固定表ファイルは削除済み）。テストは製品の `decode_string` と参照デコーダの**両方**をこの契約ベクタと突き合わせる。`0xED` × `0xA0..=0xBF` × 全第3バイト（16,384 件）と、`0xED,0x80..=0x9F`（4,096 件）、サロゲート列を狙う生成器（4,000 件、うち 2,615 件が例外を含む）を足した。既存の 8 件・40 件のベクタと PBT はそのまま残した |
 | 4. 設計に書かれていない前提 | 直した | §8.2 に、断片を `to_vec()` で平らにしてから復号すること（コピー、§4.3 のゼロコピー項の対象外）、範囲版は切り出してから同じ規則、空は `""`、U+FFFD は入力中の本物と区別できない、依存する Java 実行環境の版（Java 26.0.2.1）を書き、§4.3 の壊しうる入力の表と PBT の節にも写した |
 | 5. 「約1,080万件」が確かめられない | 直した | §8.2 に `lead-high` の長さ別の全件数と4族の照合結果を記載した（単発の検証スクリプトは検証完了後に削除済み） |
 

@@ -58,9 +58,9 @@ On a throwaway branch `probe/1021-links-resolve`, a stand-in kernel crate `crate
 
 ### Revised Recommendation (T1')
 
-- Isolate test-side dependency resolution. `tools/kernel-source-tests` (its own workspace, `publish = false`) compiles the S10 kernel crate source (`crates/fraktor-actor-kernel/src/lib.rs`) as its own library via `[lib] path`, mirrors the kernel crate's dependencies and features, and adds `tools/kernel-test-host` (with `links`) as a dev-dependency.
+- Isolate test-side dependency resolution. `tools/kernel-source-tests` (its own workspace, `publish = false`) compiles the S10 kernel crate source (`crates/actor/kernel/src/lib.rs`) as its own library via `[lib] path`, mirrors the kernel crate's dependencies and features, and adds `tools/kernel-test-host` (with `links`) as a dev-dependency.
 - Run kernel unit tests via `cargo test --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support` (#964 job), testing the exact same kernel source.
 - The root workspace's kernel crate does not reference the test host (not even as a dev-dependency), so the test host never enters root workspace resolution.
 - Because the test host keeps `links`, Cargo still rejects any graph that mixes it with a production host.
-- Caveat: `[dependencies]` and `[features]` in `tools/kernel-source-tests` must stay in sync with `crates/fraktor-actor-kernel/Cargo.toml`. Enforce parity in CI with a small manifest comparison script.
+- Caveat: `[dependencies]` and `[features]` in `tools/kernel-source-tests` must stay in sync with `crates/actor/kernel/Cargo.toml`. Enforce parity in CI with a small manifest comparison script.
 - `tools/kernel-test-host` declares no `[workspace]` of its own (it resolves as a path dependency of `tools/kernel-source-tests`). Standalone `cargo check --manifest-path tools/kernel-test-host/Cargo.toml` no longer applies; check it through `tools/kernel-source-tests`.

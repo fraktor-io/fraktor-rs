@@ -3,14 +3,14 @@ domain: remote_envelope
 domain_code: REN
 quint:
   specs:
-  - spec: crates/fraktor-remote-kernel/specs/remote_envelope.qnt
+  - spec: crates/remote/kernel/specs/remote_envelope.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - reopen
-  - spec: crates/fraktor-remote-kernel/specs/remote_inbound_connection.qnt
+  - spec: crates/remote/kernel/specs/remote_inbound_connection.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -37,7 +37,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:102-116
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:421-484
@@ -56,9 +56,9 @@ scenarios:
     - mbt-replays/remote-envelope.json
     mbt_excluded_reason: The run remote_envelope::literalAndCompressedHeadersTest has state transitions, but the fixture generator cannot read the wire data constructed from bindings inside the run. The run is not replayed. The quint test command and the tests for literal and fully compressed headers in envelope_buffer_spec.rs cover it. The other runs are replayed.
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
-    - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_mixed_literals
-    - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_compressed_literals
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_mixed_literals
+    - crates/remote/kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_compressed_literals
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:493-559
     - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala:77-224
@@ -73,7 +73,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:468-491
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:1023-1024
@@ -93,9 +93,9 @@ scenarios:
     - mbt-replays/remote-envelope-mutants.json
     mbt_excluded_reason: The run remote_envelope::redundantControlFieldWidthsTest checks how tags and lengths are read without any state transitions. The Rust test calls HandshakeRsp::decode with a response containing redundantly encoded tags and lengths and a large UID.
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_rejects_each_mutant
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::handshake_response_accepts_redundant_tag_and_length_without_truncating_uid
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_rejects_each_mutant
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::handshake_response_accepts_redundant_tag_and_length_without_truncating_uid
     pekko_sources:
     - remote/src/main/protobuf/ArteryControlFormats.proto:24-57
     - remote/src/main/protobuf/ArteryControlFormats.proto:78-91
@@ -107,7 +107,7 @@ scenarios:
     quint_actions: []
     mbt_excluded_reason: The run remote_envelope::bufferCopyTest evaluates a stateless expression and is not replayed. The quint test command checks the expression. The Rust test envelope_buffer_spec.rs::produce_an_identical_copy verifies the same copy directly.
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::produce_an_identical_copy
+    - crates/remote/kernel/tests/envelope_buffer_spec.rs::produce_an_identical_copy
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:571-579
     - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala:226-245
@@ -121,7 +121,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:36-54
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:126-177
@@ -136,7 +136,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-envelope.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:486-491
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:512-538
@@ -160,11 +160,11 @@ scenarios:
     - mbt-replays/remote-inbound-connection.json
     - mbt-replays/remote-inbound-connection-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_rejects_each_mutant
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::literal_lengths_are_read_as_signed_shorts
-    - crates/fraktor-remote-kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_rejects_each_mutant
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_rejects_each_mutant
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::literal_lengths_are_read_as_signed_shorts
+    - crates/remote/kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_runs_replay
+    - crates/remote/kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:528-536
     - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:547-560
@@ -186,10 +186,10 @@ scenarios:
     - mbt-replays/remote-inbound-connection.json
     - mbt-replays/remote-inbound-connection-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::an_undecodable_envelope_is_dropped_and_the_next_frame_is_read
-    - crates/fraktor-remote-kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_rejects_each_mutant
+    - crates/remote/kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::an_undecodable_envelope_is_dropped_and_the_next_frame_is_read
+    - crates/remote/kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_runs_replay
+    - crates/remote/kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:420-425
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:560-564

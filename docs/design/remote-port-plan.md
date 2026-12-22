@@ -188,7 +188,7 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 
 ### 4.2 クリーンルーム Quint 仕様設計（Rust 固有異常遷移 3 観点＋リモート固有 3 境界）
 
-置き場は `crates/fraktor-remote-kernel/specs/`。各 `.qnt` は Apalache 検証 48 秒上限（CI 目安 60 秒の 80%）以内に収まるよう状態空間を設計し、**Rust 固有異常遷移 3 観点（2026-12-10 承認）** および **リモート固有 3 境界（不正フレーム・上限超過・旧 UID 遅延パケット）** を遷移・不変条件・負の対照（`bug*Test` / `mutantStep`）へ必ず組み込む。
+置き場は `crates/remote/kernel/specs/`。各 `.qnt` は Apalache 検証 48 秒上限（CI 目安 60 秒の 80%）以内に収まるよう状態空間を設計し、**Rust 固有異常遷移 3 観点（2026-12-10 承認）** および **リモート固有 3 境界（不正フレーム・上限超過・旧 UID 遅延パケット）** を遷移・不変条件・負の対照（`bug*Test` / `mutantStep`）へ必ず組み込む。
 
 | `.qnt` 仕様 | 担当段 | ① `pop` 後〜完了前（`in-flight` / `deferred`） | ② 未実行 `Drop`（切断・shutdown・cancel） | ③ コールバック再入 | リモート固有 3 境界（不正フレーム・上限超過・旧 UID 遅延パケット） |
 |---|---|---|---|---|---|
@@ -202,7 +202,7 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 ### 4.3 1:1 MBT と負の対照
 
 - 各 `.qnt` につき `mbt-replays/remote-<x>.json`（`role: positive`）と `mbt-replays/remote-<x>-negative.json`（`role: negative`）を 1:1 で登録する。
-- 試験は `crates/fraktor-remote-kernel/tests/<x>_mbt_test.rs` に置き、偽の `RemoteTransportPort` / `RemoteTimerPort` 上で実状態機械を駆動してトレースを再生する（形骸化した手書き smoke MBT は禁止）。
+- 試験は `crates/remote/kernel/tests/<x>_mbt_test.rs` に置き、偽の `RemoteTransportPort` / `RemoteTimerPort` 上で実状態機械を駆動してトレースを再生する（形骸化した手書き smoke MBT は禁止）。
 - 壊した実装（例: クォランティン済み旧 UID を通す、`maximumFrameSize` 超過を通す、`Ack` 前にキューを消す）で負の対照が確実に失敗することを同一 PR で実証する。
 
 ### 4.4 Lean 4 証明（`sorry 0`）

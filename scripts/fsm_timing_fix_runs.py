@@ -1,4 +1,4 @@
-"""The named runs of crates/fraktor-actor/specs/fsm_timing.qnt for the fixes
+"""The named runs of crates/actor/bundle/specs/fsm_timing.qnt for the fixes
 #356, #424, #361 and #369, for scripts/fsm_timing_traces.py (#1419).
 
 Each run is written with the passing run and the mutants of

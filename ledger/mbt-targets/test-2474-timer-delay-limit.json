@@ -1,7 +1,7 @@
 {
   "issue": 2474,
   "behavior": "上限を超える名前付きタイマーの予約は失敗する。状態タイムアウトは遷移適用後に上限を検査する。",
-  "spec": "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_timer_boundaries.qnt",
   "module": "fsm_timer_boundaries",
   "run": "stateDelayAfterTransitionTest",
   "replay": "fsm-timer-boundaries",

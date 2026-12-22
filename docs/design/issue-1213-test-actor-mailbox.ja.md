@@ -36,7 +36,7 @@
 
 ## 合わせて直したところ
 
-- `crates/fraktor-actor/tests/death_watch_spec.rs` の `only_notify_when_watching` は、test actor が function ref だったので、受け手を監視しない中継のアクターにしていた。原典どおり test actor へ直接送る形に戻した。
+- `crates/actor/bundle/tests/death_watch_spec.rs` の `only_notify_when_watching` は、test actor が function ref だったので、受け手を監視しない中継のアクターにしていた。原典どおり test actor へ直接送る形に戻した。
 - kernel の `WeakActorSystem::register_supervisor_strategy`（test-support、doc(hidden)）は、function ref の test actor に子の戦略を記録するための口で、呼び元が無くなったので消した。
 
 ## 検証

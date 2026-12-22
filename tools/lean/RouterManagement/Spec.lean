@@ -1,7 +1,7 @@
 /-
 The size change of a pool without a resizer for `AdjustPoolSize`, translated from the Quint model
-`crates/fraktor-actor/specs/router_management.qnt` (#145), which is checked by Quint Verify
-and replayed against the Rust code by `crates/fraktor-actor/tests/router_management_mbt_test.rs`.
+`crates/actor/bundle/specs/router_management.qnt` (#145), which is checked by Quint Verify
+and replayed against the Rust code by `crates/actor/bundle/tests/router_management_mbt_test.rs`.
 The model names Pekko v2.0.0 `routing/RoutedActorCell.scala:203-216`.
 
 What is translated:

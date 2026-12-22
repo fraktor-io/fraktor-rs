@@ -1,8 +1,8 @@
 {
-  "spec": "crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt",
+  "spec": "crates/actor/bundle/specs/supervisor_misc_lifecycle.qnt",
   "package": "fraktor-actor",
   "target": "supervisor_misc_lifecycle_mbt_test",
-  "source": "crates/fraktor-actor/tests/supervisor_misc_lifecycle_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/supervisor_misc_lifecycle_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "negative",
@@ -11,13 +11,13 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/fraktor-actor/tests/supervisor_misc_lifecycle_top_level_logs_config_traces.json",
-    "crates/fraktor-actor/tests/supervisor_misc_lifecycle_child_leaks_reserved_name_traces.json",
-    "crates/fraktor-actor/tests/supervisor_misc_lifecycle_stress_processes_while_suspended_traces.json",
-    "crates/fraktor-actor/tests/supervisor_misc_lifecycle_stress_stops_while_suspended_traces.json",
-    "crates/fraktor-actor/tests/supervisor_misc_lifecycle_pinned_detaches_on_restart_traces.json",
-    "crates/fraktor-actor/tests/supervisor_misc_lifecycle_hook_reuses_old_uid_traces.json",
-    "crates/fraktor-actor/tests/supervisor_misc_lifecycle_hook_allows_create_while_terminating_traces.json"
+    "crates/actor/bundle/tests/supervisor_misc_lifecycle_top_level_logs_config_traces.json",
+    "crates/actor/bundle/tests/supervisor_misc_lifecycle_child_leaks_reserved_name_traces.json",
+    "crates/actor/bundle/tests/supervisor_misc_lifecycle_stress_processes_while_suspended_traces.json",
+    "crates/actor/bundle/tests/supervisor_misc_lifecycle_stress_stops_while_suspended_traces.json",
+    "crates/actor/bundle/tests/supervisor_misc_lifecycle_pinned_detaches_on_restart_traces.json",
+    "crates/actor/bundle/tests/supervisor_misc_lifecycle_hook_reuses_old_uid_traces.json",
+    "crates/actor/bundle/tests/supervisor_misc_lifecycle_hook_allows_create_while_terminating_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

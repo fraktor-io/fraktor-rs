@@ -148,7 +148,7 @@ mod replay {
       json!([
         {"name": "demo", "manifest_path": manifest},
         {"name": "fraktor-examples", "manifest_path": dir.join("examples/Cargo.toml")},
-        {"name": "fraktor-remote-port", "manifest_path": dir.join("crates/fraktor-remote-port/Cargo.toml")},
+        {"name": "fraktor-remote-port", "manifest_path": dir.join("crates/remote/port/Cargo.toml")},
       ])
     } else {
       json!([{"name": "demo", "manifest_path": manifest}])

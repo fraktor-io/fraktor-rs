@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/lock_owner.qnt",
+  "spec": "crates/actor/bundle/specs/lock_owner.qnt",
   "main": "lock_owner",
   "invariant": "invariant",
   "max_steps": 4,

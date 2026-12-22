@@ -33,14 +33,14 @@ upstream:
   license: Apache-2.0
 quint:
   specs:
-    - spec: crates/fraktor-config-kernel/specs/config_resolution.qnt
+    - spec: crates/config/kernel/specs/config_resolution.qnt
       model_internal: [init, step]
 scenarios:
   SCN-CRES-004:
     quint_runs: [selfReferenceSeesPriorValue]
     quint_invariants: [selfRefReadsBelow]
     mbt_replays: [mbt-replays/config-resolution.json]
-    rust_tests: [crates/fraktor-config-kernel/tests/resolution_test.rs::self_reference_appends_to_prior_value]
+    rust_tests: [crates/config/kernel/tests/resolution_test.rs::self_reference_appends_to_prior_value]
     lean_theorems: [ConfigResolve.window_excludes_current]
     fuzz_targets: [config_resolve]
     upstream_sources:
@@ -240,7 +240,7 @@ None of these extracted functions loops, so each target uses `["-split-files"]`.
 
 | Target | Oracle | Regression home |
 |---|---|---|
-| `config_parse` | no panic. Result is `Ok` or `ConfigError::Parse`. Budgets hold. libFuzzer `-timeout=10` flags superlinear time. | `crates/fraktor-config-kernel/tests/fuzz_regressions/config_parse-*.bin` |
+| `config_parse` | no panic. Result is `Ok` or `ConfigError::Parse`. Budgets hold. libFuzzer `-timeout=10` flags superlinear time. | `crates/config/kernel/tests/fuzz_regressions/config_parse-*.bin` |
 | `config_resolve` | no panic. Result is resolved, `Cycle`, `UnresolvedSubstitution`, or `ExpansionExceeded`. The expansion budget holds. | `.../fuzz_regressions/config_resolve-*.bin` |
 | `config_include` | no panic. Depth and byte budgets hold. Cycles are reported. | `.../fuzz_regressions/config_include-*.bin` |
 

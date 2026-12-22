@@ -33,7 +33,7 @@
    配送が入れ子になり、際限なく続くとスタックがあふれる（オーナーの調べ役の実験で深さ 51、
    送り直し 1000 回でスタックがあふれた）。`tell` が返った時点で購読者が受け取っている
    という今の同期の観察を保ったまま、入れ子を防ぐ形を決める。あわせて
-   `crates/fraktor-actor/src/kernel/actor_ref/actor_ref_value.rs` の `tell` の rustdoc
+   `crates/actor/bundle/src/kernel/actor_ref/actor_ref_value.rs` の `tell` の rustdoc
    （HEAD の 84〜92 行目）が事実と違う点を、実装と同時に直す。
 2. #296 の中 2 と低：dead letters の経路が入っていないメールボックスの予備の道、
    取り出しの重なり、二重持ちの状態、要らない clone、経緯のコメント、弱い確かめ、
@@ -745,7 +745,7 @@ Quint：`dead_letter_listener.qnt` の `receiveSuppressed`（129〜139 行目）
 
 ### 7.1 #296 中 1 のテスト（公開面だけで書ける）
 
-置き場所は新しい `crates/fraktor-actor/tests/dead_letters_trampoline_test.rs` に限る。
+置き場所は新しい `crates/actor/bundle/tests/dead_letters_trampoline_test.rs` に限る。
 既存の `dead_letters_on_sender_thread_test.rs` へ足さない。今のコードでは送り直し
 1000 回が `fatal runtime error: stack overflow, aborting`（SIGABRT）でプロセスごと
 落ちるので、同じファイルの既存のテストも結果を出せなくなる（レビュー中 5）。
@@ -840,7 +840,7 @@ red の間は `cargo test --test dead_letters_trampoline_test` のようにこ�
 
 実装の段の前に、次の手順で洗う。洗い出し自体はテストの担当の仕事に含める。
 
-1. `crates/fraktor-actor/tests` と `src` の単体テストから、dead letters の件数を
+1. `crates/actor/bundle/tests` と `src` の単体テストから、dead letters の件数を
    確かめているテストをすべて挙げる（`DeadLetter` と `SuppressedDeadLetter` の
    購読、dead letter のログの記録の両方）。
 2. そのうち、失敗と監督の流れ（suspend と resume を含む）か、アクターの停止の

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_sink.qnt",
-  "out": "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_traces.json",
+  "spec": "crates/stream/adaptor-std/specs/std_blocking_byte_sink.qnt",
+  "out": "crates/stream/adaptor-std/tests/std_blocking_byte_sink_traces.json",
   "fields": ["events", "closed", "outcome"],
   "projection": {"bigint": "integer"},
   "runs": ["completeWriteTest", "retryFlushTest", "failedCloseTest"],

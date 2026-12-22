@@ -3,9 +3,9 @@ domain: basic_sources_sinks
 domain_code: SBS
 quint:
   specs:
-  - spec: crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
+  - spec: crates/stream/kernel/specs/basic_sources_sinks.qnt
     model_internal: [init, step, idle]
-  - spec: crates/fraktor-stream-testkit/specs/graph_seq_sink.qnt
+  - spec: crates/stream/testkit/specs/graph_seq_sink.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -48,7 +48,7 @@ scenarios:
     - basic_sources_sinks::failedSourcePreStart
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
+    - crates/stream/kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:285-301
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
@@ -65,7 +65,7 @@ scenarios:
     - basic_sources_sinks::maybeAbruptStop
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
+    - crates/stream/kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
   SCN-SBS-003:
@@ -86,7 +86,7 @@ scenarios:
     - basic_sources_sinks::neverSinkUpstreamComplete
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
+    - crates/stream/kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-229
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:494-510
@@ -107,8 +107,8 @@ scenarios:
     - mbt-replays/stream-graph-seq-sink.json
     - mbt-replays/stream-graph-seq-sink-negative.json
     rust_tests:
-    - crates/fraktor-stream-testkit/tests/graph_seq_sink_mbt_test.rs::replay_graph_seq_sink
-    - crates/fraktor-stream-testkit/tests/graph_seq_sink_mbt_test.rs::reject_graph_seq_sink_mutants
+    - crates/stream/testkit/tests/graph_seq_sink_mbt_test.rs::replay_graph_seq_sink
+    - crates/stream/testkit/tests/graph_seq_sink_mbt_test.rs::reject_graph_seq_sink_mutants
     pekko_sources:
     - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-42
 negative_control_runs:

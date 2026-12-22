@@ -1,17 +1,17 @@
 {
   "rust_paths": [
-    "crates/fraktor-edge-domain/*",
-    "crates/fraktor-edge-domain/src/edge_credit_budget.rs",
-    "crates/fraktor-edge-domain/src/edge_profile.rs",
-    "crates/fraktor-edge-domain/src/edge_reconnect_backoff.rs",
-    "crates/fraktor-edge-domain/src/offline/edge_offline_policy.rs",
-    "crates/fraktor-edge-domain/src/offline/edge_outbound_decision.rs",
-    "crates/fraktor-edge-domain/src/sequence/edge_inbound_sequence.rs",
-    "crates/fraktor-edge-domain/src/sequence/edge_sequence.rs",
-    "crates/fraktor-edge-domain/src/session/edge_session_error.rs",
-    "crates/fraktor-edge-domain/src/session/edge_session_event.rs",
-    "crates/fraktor-edge-domain/src/session/edge_session_state.rs",
-    "crates/fraktor-edge-domain/src/session/edge_session_transition.rs"
+    "crates/edge/domain/*",
+    "crates/edge/domain/src/edge_credit_budget.rs",
+    "crates/edge/domain/src/edge_profile.rs",
+    "crates/edge/domain/src/edge_reconnect_backoff.rs",
+    "crates/edge/domain/src/offline/edge_offline_policy.rs",
+    "crates/edge/domain/src/offline/edge_outbound_decision.rs",
+    "crates/edge/domain/src/sequence/edge_inbound_sequence.rs",
+    "crates/edge/domain/src/sequence/edge_sequence.rs",
+    "crates/edge/domain/src/session/edge_session_error.rs",
+    "crates/edge/domain/src/session/edge_session_event.rs",
+    "crates/edge/domain/src/session/edge_session_state.rs",
+    "crates/edge/domain/src/session/edge_session_transition.rs"
   ],
   "lean_paths": [
     "tools/lean/EdgeSession.lean",
@@ -19,7 +19,7 @@
   ],
   "axioms_file": "EdgeSession/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-edge-domain",
+    "crate_dir": "crates/edge/domain",
     "start_from": "crate::session::edge_session_transition::EdgeSessionTransition::next_state,crate::edge_credit_budget::EdgeCreditBudget::new,crate::edge_credit_budget::EdgeCreditBudget::full,crate::edge_credit_budget::EdgeCreditBudget::capacity,crate::edge_credit_budget::EdgeCreditBudget::available,crate::edge_credit_budget::EdgeCreditBudget::can_send,crate::edge_credit_budget::EdgeCreditBudget::try_consume,crate::edge_credit_budget::EdgeCreditBudget::replenish,crate::edge_credit_budget::EdgeCreditBudget::admissible_grant,crate::edge_credit_budget::EdgeCreditBudget::reconnect_window,crate::edge_profile::EdgeProfile::constrained,crate::edge_profile::EdgeProfile::standard,crate::edge_profile::EdgeProfile::max_frame_bytes,crate::edge_profile::EdgeProfile::initial_credits,crate::edge_profile::EdgeProfile::max_outbound_queue,crate::edge_profile::EdgeProfile::empty_credit_budget,crate::edge_profile::EdgeProfile::max_offline_queue,crate::edge_profile::EdgeProfile::connect_timeout_millis,crate::edge_profile::EdgeProfile::reconnect_backoff,crate::edge_reconnect_backoff::EdgeReconnectBackoff::new,crate::edge_reconnect_backoff::EdgeReconnectBackoff::delay_millis,crate::edge_reconnect_backoff::EdgeReconnectBackoff::advance,crate::edge_reconnect_backoff::EdgeReconnectBackoff::reset,crate::offline::edge_offline_policy::EdgeOfflinePolicy::decide,crate::offline::edge_offline_policy::EdgeOfflinePolicy::decide_offline,crate::sequence::edge_sequence::EdgeSequence::new,crate::sequence::edge_sequence::EdgeSequence::value,crate::sequence::edge_sequence::EdgeSequence::successor,crate::sequence::edge_sequence::EdgeSequence::is_newer_than,crate::sequence::edge_inbound_sequence::EdgeInboundSequence::new,crate::sequence::edge_inbound_sequence::EdgeInboundSequence::last,crate::sequence::edge_inbound_sequence::EdgeInboundSequence::admits,crate::sequence::edge_inbound_sequence::EdgeInboundSequence::accept,crate::session::edge_session_state::EdgeSessionState::deadline_event",
     "rustc_cap_lints": true,
     "cargo_args": [

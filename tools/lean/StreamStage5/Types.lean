@@ -21,14 +21,14 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::graph_ops::balance_demand::BalanceDemand]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/balance_demand.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/balance_demand.rs', lines 21:0-26:1
     Visibility: public -/
 structure graph_ops.balance_demand.BalanceDemand where
   need_downstream_pulls : Std.U32
   downstreams_running : Std.U32
 
 /-- [fraktor_stream_kernel_domain::graph_ops::bidi_termination::BidiTermination]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/bidi_termination.rs', lines 23:0-28:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/bidi_termination.rs', lines 23:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.bidi_termination.BidiTermination where
@@ -36,7 +36,7 @@ inductive graph_ops.bidi_termination.BidiTermination where
 | Coupled : graph_ops.bidi_termination.BidiTermination
 
 /-- [fraktor_stream_kernel_domain::lifecycle::stage_outcome::StageOutcome]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/stage_outcome.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/stage_outcome.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive lifecycle.stage_outcome.StageOutcome where
@@ -44,48 +44,48 @@ inductive lifecycle.stage_outcome.StageOutcome where
 | Fail : lifecycle.stage_outcome.StageOutcome
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_cancel_policy::BroadcastCancelPolicy]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 21:0-23:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 21:0-23:1
     Visibility: public -/
 structure graph_ops.broadcast_cancel_policy.BroadcastCancelPolicy where
   eager_cancel : Bool
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_demand::BroadcastDemand]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_demand.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_demand.rs', lines 21:0-26:1
     Visibility: public -/
 structure graph_ops.broadcast_demand.BroadcastDemand where
   pending_count : Std.U32
   downstreams_running : Std.U32
 
 /-- [fraktor_stream_kernel_domain::graph_ops::concat_cursor::ConcatCursor]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/concat_cursor.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/concat_cursor.rs', lines 21:0-26:1
     Visibility: public -/
 structure graph_ops.concat_cursor.ConcatCursor where
   active : Std.U32
   input_ports : Std.U32
 
 /-- [fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::FanInUpstreams]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 21:0-26:1
     Visibility: public -/
 structure graph_ops.fan_in_upstreams.FanInUpstreams where
   running : Std.U32
   eager_complete : Bool
 
 /-- [fraktor_stream_kernel_domain::graph_ops::free_port_search::FreePortSearch]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/free_port_search.rs', lines 23:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/free_port_search.rs', lines 23:0-26:1
     Visibility: public -/
 structure graph_ops.free_port_search.FreePortSearch where
   found : Bool
   index : Std.Usize
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_slot.rs', lines 23:0-28:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 23:0-28:1
     Visibility: public -/
 structure graph_ops.port_slot.PortSlot where
   wired : Bool
   exposed : Bool
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_wiring_error::GraphWiringError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_wiring_error.rs', lines 21:0-36:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_wiring_error.rs', lines 21:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.graph_wiring_error.GraphWiringError where
@@ -98,7 +98,7 @@ inductive graph_ops.graph_wiring_error.GraphWiringError where
 | ForeignMatValue : graph_ops.graph_wiring_error.GraphWiringError
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_build_status.rs', lines 23:0-30:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.graph_build_status.GraphBuildStatus where
@@ -107,7 +107,7 @@ inductive graph_ops.graph_build_status.GraphBuildStatus where
 | Rejected : graph_ops.graph_build_status.GraphBuildStatus
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_config_error::InterleaveConfigError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_config_error.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_config_error.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.interleave_config_error.InterleaveConfigError where
@@ -115,7 +115,7 @@ inductive graph_ops.interleave_config_error.InterleaveConfigError where
 | ZeroSegmentSize : graph_ops.interleave_config_error.InterleaveConfigError
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_cursor.rs', lines 23:0-34:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 23:0-34:1
     Visibility: public -/
 structure graph_ops.interleave_cursor.InterleaveCursor where
   counter : Std.U32
@@ -125,7 +125,7 @@ structure graph_ops.interleave_cursor.InterleaveCursor where
   running : Std.U32
 
 /-- [fraktor_stream_kernel_domain::graph_ops::or_else_input::OrElseInput]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/or_else_input.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/or_else_input.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.or_else_input.OrElseInput where
@@ -133,13 +133,13 @@ inductive graph_ops.or_else_input.OrElseInput where
 | Fallback : graph_ops.or_else_input.OrElseInput
 
 /-- [fraktor_stream_kernel_domain::graph_ops::partition_downstreams::PartitionDownstreams]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/partition_downstreams.rs', lines 21:0-24:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/partition_downstreams.rs', lines 21:0-24:1
     Visibility: public -/
 structure graph_ops.partition_downstreams.PartitionDownstreams where
   running : Std.U32
 
 /-- [fraktor_stream_kernel_domain::graph_ops::partition_target::PartitionTarget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/partition_target.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/partition_target.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.partition_target.PartitionTarget where
@@ -147,13 +147,13 @@ inductive graph_ops.partition_target.PartitionTarget where
 | OutOfBounds : graph_ops.partition_target.PartitionTarget
 
 /-- [fraktor_stream_kernel_domain::graph_ops::priority_draw::PriorityDraw]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/priority_draw.rs', lines 23:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/priority_draw.rs', lines 23:0-26:1
     Visibility: public -/
 structure graph_ops.priority_draw.PriorityDraw where
   remaining : Std.U64
 
 /-- [fraktor_stream_kernel_domain::graph_ops::priority_pick::PriorityPick]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/priority_pick.rs', lines 23:0-28:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/priority_pick.rs', lines 23:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.priority_pick.PriorityPick where
@@ -163,7 +163,7 @@ inductive graph_ops.priority_pick.PriorityPick where
   graph_ops.priority_pick.PriorityPick
 
 /-- [fraktor_stream_kernel_domain::graph_ops::wire_tap_branch::WireTapBranch]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/wire_tap_branch.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/graph_ops/wire_tap_branch.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.wire_tap_branch.WireTapBranch where

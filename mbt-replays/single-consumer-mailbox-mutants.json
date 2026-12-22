@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/single_consumer_mailbox.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/single_consumer_mailbox.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

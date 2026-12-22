@@ -6,7 +6,7 @@
 
 Pekko の TestFSMRef.setState は省略された期限を Option(null) として applyState に渡す。makeTransition は未登録先なら終了処理に進む。登録先では遷移ハンドラと通知を実行し、currentState を更新する。その後、明示の最大有限値は予約を作らず、その他の非負の有限値はその値で予約し、省略時だけ更新後の状態から既定値を引く。したがって、明示の最大有限値と同じ数値が既定値として選ばれた場合は通常の上限検査に進む。[TestFSMRef.scala 66–71](https://github.com/apache/pekko/blob/v2.0.0/testkit/src/main/scala/org/apache/pekko/testkit/TestFSMRef.scala#L66-L71) [FSM.scala 886–912](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/FSM.scala#L886-L912)
 
-固定 main の `crates/fraktor-actor/src/kernel/actor/fsm.rs` では、通常遷移の `apply_next` が更新済みの `current` から `state_timeouts` を引く。同期経路の `handle_sync_set_state` も、`make_transition` が真で通常の `flush_timer_ops_result` が成功した位置で、この既定値の検索式を利用できる。通常遷移全体を呼ぶと、予約方法と失敗を返す経路まで変わる。同期側では以下の順で値だけを選び、既存の追加予約と返信処理につなぐ。
+固定 main の `crates/actor/bundle/src/kernel/actor/fsm.rs` では、通常遷移の `apply_next` が更新済みの `current` から `state_timeouts` を引く。同期経路の `handle_sync_set_state` も、`make_transition` が真で通常の `flush_timer_ops_result` が成功した位置で、この既定値の検索式を利用できる。通常遷移全体を呼ぶと、予約方法と失敗を返す経路まで変わる。同期側では以下の順で値だけを選び、既存の追加予約と返信処理につなぐ。
 
 |要求の timeout|選択|
 |---|---|
@@ -24,7 +24,7 @@ Pekko の TestFSMRef.setState は省略された期限を Option(null) として
 
 ## 保存モデルとの照合（旧版の記録）
 
-保存版は `5114e7e16c30de18661d4528509327f7c164872b` の `docs/design/issue-370-375-set-state-timer.md` と `crates/fraktor-actor/specs/test_fsm_ref.qnt`。当時の公開 SetState 一経路の設計に対し、固定 main では下表の applySetState を**同期要求**に対応させる。モデルの状態1は既定なし、2は有限、3は超過。scheduled は未発火予約、stSid は最新参照、generation は配送印の世代、lastCall は完了した呼び出しの観測。実装の取消索引や返信の所有は別途検査する。[保存版設計](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/docs/design/issue-370-375-set-state-timer.md) [保存モデル](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/crates/fraktor-actor/specs/test_fsm_ref.qnt)
+保存版は `5114e7e16c30de18661d4528509327f7c164872b` の `docs/design/issue-370-375-set-state-timer.md` と `crates/actor/bundle/specs/test_fsm_ref.qnt`。当時の公開 SetState 一経路の設計に対し、固定 main では下表の applySetState を**同期要求**に対応させる。モデルの状態1は既定なし、2は有限、3は超過。scheduled は未発火予約、stSid は最新参照、generation は配送印の世代、lastCall は完了した呼び出しの観測。実装の取消索引や返信の所有は別途検査する。[保存版設計](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/docs/design/issue-370-375-set-state-timer.md) [保存モデル](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/crates/fraktor-actor/specs/test_fsm_ref.qnt)
 
 |保存した run|同期経路で確認すること|
 |---|---|
@@ -38,7 +38,7 @@ Pekko の TestFSMRef.setState は省略された期限を Option(null) として
 
 ## 現行 CI モデルと実経路の対応
 
-`91de2a3` の CI 対象は明示値だけで単一予約を作り、同期呼び出しでも世代を進めていた。今回、その同じ `crates/fraktor-actor/specs/test_fsm_ref.qnt` の既存 action と負の対照を更新した。上の保存版の23件と、以下の現行モデルの試験件数は別集計である。
+`91de2a3` の CI 対象は明示値だけで単一予約を作り、同期呼び出しでも世代を進めていた。今回、その同じ `crates/actor/bundle/specs/test_fsm_ref.qnt` の既存 action と負の対照を更新した。上の保存版の23件と、以下の現行モデルの試験件数は別集計である。
 
 |現行モデル|実経路と対象の観測|
 |---|---|

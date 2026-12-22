@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/restart_pending_child.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/stage4a/restart_pending_child_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/restart_pending_child.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/stage4a/restart_pending_child_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -11,11 +11,11 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "fixtures": [
-    "crates/fraktor-actor/tests/restart_pending_child_early_replacement_traces.json",
-    "crates/fraktor-actor/tests/restart_pending_child_double_replacement_traces.json",
-    "crates/fraktor-actor/tests/restart_pending_child_stop_restarts_traces.json",
-    "crates/fraktor-actor/tests/restart_pending_child_duplicate_probe_traces.json",
-    "crates/fraktor-actor/tests/restart_pending_child_probe_to_failed_instance_traces.json"
+    "crates/actor/bundle/tests/restart_pending_child_early_replacement_traces.json",
+    "crates/actor/bundle/tests/restart_pending_child_double_replacement_traces.json",
+    "crates/actor/bundle/tests/restart_pending_child_stop_restarts_traces.json",
+    "crates/actor/bundle/tests/restart_pending_child_duplicate_probe_traces.json",
+    "crates/actor/bundle/tests/restart_pending_child_probe_to_failed_instance_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

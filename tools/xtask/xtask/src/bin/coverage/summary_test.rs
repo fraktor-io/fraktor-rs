@@ -12,7 +12,7 @@ fn sample_metadata(root: &Path) -> Value {
       { "name": "fraktor-beta", "manifest_path": root.join("crates/fraktor-beta/Cargo.toml") },
       { "name": "fraktor-testkit-pbt", "manifest_path": root.join("tools/fraktor-testkit-pbt/Cargo.toml") },
       { "name": "fraktor-examples", "manifest_path": root.join("examples/Cargo.toml") },
-      { "name": "fraktor-remote-port", "manifest_path": root.join("crates/fraktor-remote-port/Cargo.toml") },
+      { "name": "fraktor-remote-port", "manifest_path": root.join("crates/remote/port/Cargo.toml") },
     ]
   })
 }

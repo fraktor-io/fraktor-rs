@@ -1,7 +1,7 @@
 {
   "issue": 553,
   "behavior": "A shutdown handler registration (atexit or SetConsoleCtrlHandler) that fails during an add_hook is not recorded as installed: the next add_hook retries only that registration, and a registration that succeeded is never repeated",
-  "spec": "crates/fraktor-actor-adaptor-std/specs/shutdown_handler_setup.qnt",
+  "spec": "crates/actor/adaptor-std/specs/shutdown_handler_setup.qnt",
   "module": "shutdown_handler_setup",
   "run": "retryFailedAtexitTest",
   "replay": "shutdown-handler-setup",

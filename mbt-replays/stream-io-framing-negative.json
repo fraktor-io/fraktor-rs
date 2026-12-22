@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_framing.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/io_framing.qnt",
+  "source": "crates/stream/kernel/tests/io_framing_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
@@ -11,8 +11,8 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/fraktor-stream-kernel/tests/io_framing_double_count_emit_traces.json",
-    "crates/fraktor-stream-kernel/tests/io_framing_fail_allowed_truncation_traces.json"
+    "crates/stream/kernel/tests/io_framing_double_count_emit_traces.json",
+    "crates/stream/kernel/tests/io_framing_fail_allowed_truncation_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

@@ -2,7 +2,7 @@
 domain: substream_lifecycle
 domain_code: SSU
 quint:
-  spec: crates/fraktor-stream-kernel/specs/substream_lifecycle.qnt
+  spec: crates/stream/kernel/specs/substream_lifecycle.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -29,7 +29,7 @@ scenarios:
     - subSinkSecondMaterializeFails
     mbt_replays: [mbt-replays/stream-substream-lifecycle.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
+    - crates/stream/kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:817-886
   SCN-SSU-002:
@@ -51,8 +51,8 @@ scenarios:
     - mbt-replays/stream-substream-lifecycle.json
     - mbt-replays/stream-substream-lifecycle-mutants.json
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_lifecycle_test.rs::rejects_substream_lifecycle_defects
+    - crates/stream/kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
+    - crates/stream/kernel/src/kernel/substream/substream_lifecycle_test.rs::rejects_substream_lifecycle_defects
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1711-1865
   SCN-SSU-003:
@@ -67,7 +67,7 @@ scenarios:
     - parentStageTerminateClosesChildren
     mbt_replays: [mbt-replays/stream-substream-lifecycle.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
+    - crates/stream/kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:949-973
   SCN-SSU-004:
@@ -85,7 +85,7 @@ scenarios:
     - parentStageTerminateClosesChildren
     mbt_replays: [mbt-replays/stream-substream-lifecycle.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
+    - crates/stream/kernel/src/kernel/substream/substream_lifecycle_test.rs::replays_substream_lifecycle
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:933-958
 negative_control_runs:

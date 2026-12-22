@@ -1,6 +1,6 @@
-"""Regenerates the fixtures of crates/fraktor-actor/tests/test_actor_ref_mbt_test.rs (#898, #1101).
+"""Regenerates the fixtures of crates/actor/bundle/tests/test_actor_ref_mbt_test.rs (#898, #1101).
 
-Spec: crates/fraktor-actor/specs/test_actor_ref.qnt, written the way
+Spec: crates/actor/bundle/specs/test_actor_ref.qnt, written the way
 scripts/quint_run_fixtures.py writes its fixtures, in two files:
 
 - callers_traces.json: the runs that read a TestActorRef from its callers and
@@ -25,8 +25,8 @@ from quint_fixtures import ROOT, Fixture, Mutant
 from quint_run_fixtures import generate
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor/specs/test_actor_ref.qnt",
-    out="crates/fraktor-actor/tests/fixtures/test_actor_ref/callers_traces.json",
+    spec="crates/actor/bundle/specs/test_actor_ref.qnt",
+    out="crates/actor/bundle/tests/fixtures/test_actor_ref/callers_traces.json",
     runs=("endCheckFromEveryCallerTest", "startedReadKeepsTheDeadlineTest"),
     fields=("answer", "timeouts"),
     mutants=(
@@ -53,8 +53,8 @@ FIXTURE = Fixture(
 )
 
 HANDLE = Fixture(
-    spec="crates/fraktor-actor/specs/test_actor_ref.qnt",
-    out="crates/fraktor-actor/tests/fixtures/test_actor_ref/handle_traces.json",
+    spec="crates/actor/bundle/specs/test_actor_ref.qnt",
+    out="crates/actor/bundle/tests/fixtures/test_actor_ref/handle_traces.json",
     runs=(
         "readSeesProcessedMessagesTest",
         "probeWaitsForStartTest",

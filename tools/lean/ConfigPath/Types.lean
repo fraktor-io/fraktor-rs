@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::text::budget_error::BudgetError]
-    Source: 'crates/fraktor-config-domain/src/text/budget_error.rs', lines 7:0-16:1
+    Source: 'crates/config/domain/src/text/budget_error.rs', lines 7:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive text.budget_error.BudgetError where
@@ -31,7 +31,7 @@ inductive text.budget_error.BudgetError where
 | TokensExceeded : text.budget_error.BudgetError
 
 /-- [fraktor_config_domain::text::char_class::CharClass]
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 7:0-17:1
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 7:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive text.char_class.CharClass where
@@ -41,7 +41,7 @@ inductive text.char_class.CharClass where
 | Ordinary : text.char_class.CharClass
 
 /-- [fraktor_config_domain::text::nesting_budget::NestingBudget]
-    Source: 'crates/fraktor-config-domain/src/text/nesting_budget.rs', lines 13:0-20:1
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 13:0-20:1
     Visibility: public -/
 structure text.nesting_budget.NestingBudget where
   depth : Std.U32
@@ -52,7 +52,7 @@ structure text.nesting_budget.NestingBudget where
   max_tokens : Std.U64
 
 /-- [fraktor_config_domain::text::path_error::PathError]
-    Source: 'crates/fraktor-config-domain/src/text/path_error.rs', lines 7:0-14:1
+    Source: 'crates/config/domain/src/text/path_error.rs', lines 7:0-14:1
     Visibility: public -/
 @[discriminant isize]
 inductive text.path_error.PathError where
@@ -61,7 +61,7 @@ inductive text.path_error.PathError where
 | DepthExceeded : text.path_error.PathError
 
 /-- [fraktor_config_domain::text::segment_span::SegmentSpan]
-    Source: 'crates/fraktor-config-domain/src/text/segment_span.rs', lines 7:0-10:1
+    Source: 'crates/config/domain/src/text/segment_span.rs', lines 7:0-10:1
     Visibility: public -/
 structure text.segment_span.SegmentSpan where
   start : Std.Usize

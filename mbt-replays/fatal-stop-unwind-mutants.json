@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/fatal_stop_unwind.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/fatal_stop_unwind_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/fatal_stop_unwind.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/fatal_stop_unwind_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "generator": "scripts/quint_run_fixtures.py",
-  "fixture": "crates/fraktor-actor/tests/fatal_stop_unwind_unwind_leaves_fatal_clear_traces.json",
+  "fixture": "crates/actor/bundle/tests/fatal_stop_unwind_unwind_leaves_fatal_clear_traces.json",
   "test": "kernel_crate::kernel::executor::executor_value::tests::fatal_stop_unwind_mbt_test::fatal_stop_rejects_the_unwind_that_leaves_the_mark_clear"
 }

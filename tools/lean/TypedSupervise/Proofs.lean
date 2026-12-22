@@ -1,11 +1,11 @@
 import TypedSupervise.Generated
 
 /-! Proofs of pure typed supervision decisions in
-`crates/fraktor-actor-typed/src/internal/supervision/supervisor_decision.rs`
+`crates/actor/typed/src/internal/supervision/supervisor_decision.rs`
 (#2196, PR 4 of #2191).
 
 Source of specification (Pekko v2.0.0 `Supervision.scala` and
-`crates/fraktor-actor-typed/specs/typed_supervision.qnt`):
+`crates/actor/typed/specs/typed_supervision.qnt`):
 * `decide_restart_on_start` (the first start, `handleExceptionOnStart`):
   - `Backoff` always prepares restart on start failure.
   - `Restart` with unlimited restarts (`none`) propagates immediately to prevent

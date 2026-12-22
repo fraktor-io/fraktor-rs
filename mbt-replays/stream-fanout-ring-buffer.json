@@ -1,13 +1,13 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/fanout_ring_buffer.qnt",
+  "source": "crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "positive",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-stream-kernel/tests/fanout_ring_buffer_traces.json",
-    "crates/fraktor-stream-kernel/tests/fanout_publisher_traces.json"
+    "crates/stream/kernel/tests/fanout_ring_buffer_traces.json",
+    "crates/stream/kernel/tests/fanout_publisher_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [

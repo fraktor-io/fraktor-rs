@@ -81,7 +81,7 @@
 
 | ケース（v2.0.0） | 原典の位置と観測 | Rust で等価に書けない理由 | 代わりの確認（件数に含めない） |
 |:---|:---|:---|:---|
-| not copy the backing array | `actor-tests/src/test/scala/org/apache/pekko/io/UnsynchronizedByteArrayInputStreamSpec.scala` L165–171。配列からストリームを作った後に配列の先頭を書き換え、`read()` が新しい値を返す | port のストリームは `ByteString::from_array` が作った時点のコピーを読むので、外部の書き換えは見えない。安全な Rust では、借りている配列を書き換えられない。共有の可変バッファは公開 API に足さない | `crates/fraktor-actor/tests/byte_string_input_stream_no_copy_test.rs` の `building_a_stream_does_not_copy_the_bytes_of_the_byte_string`。公開 API だけを使い、`as_input_stream` がバイト列をコピーしないことを、テストのバイナリ専用の計数アロケータで確かめる。1 ファイル 1 テストで隔離し、上限は入力長の 1/16 とした（正確なバイト数は約束しない）。1 配列でも 2 配列の連結でも成り立つ |
+| not copy the backing array | `actor-tests/src/test/scala/org/apache/pekko/io/UnsynchronizedByteArrayInputStreamSpec.scala` L165–171。配列からストリームを作った後に配列の先頭を書き換え、`read()` が新しい値を返す | port のストリームは `ByteString::from_array` が作った時点のコピーを読むので、外部の書き換えは見えない。安全な Rust では、借りている配列を書き換えられない。共有の可変バッファは公開 API に足さない | `crates/actor/bundle/tests/byte_string_input_stream_no_copy_test.rs` の `building_a_stream_does_not_copy_the_bytes_of_the_byte_string`。公開 API だけを使い、`as_input_stream` がバイト列をコピーしないことを、テストのバイナリ専用の計数アロケータで確かめる。1 ファイル 1 テストで隔離し、上限は入力長の 1/16 とした（正確なバイト数は約束しない）。1 配列でも 2 配列の連結でも成り立つ |
 | reject negative skip | 同 L66–70。`skip(-1)` が `IllegalArgumentException` を投げる | `skip` は `usize` を受けるので、負の値を渡すコードはコンパイルできない。実行時の拒否は書けない | `ByteStringInputStream::skip` の rustdoc の `compile_fail` 例（`skip(-1)`。`cargo test --doc` で実行）と、`byte_string_input_stream_test.rs` の `skip_at_its_boundaries_zero_exactly_the_rest_and_past_the_rest`（`skip(0)`、残りちょうど、残り超過、`usize::MAX`） |
 
 - 実測（公開 API のみ、計数アロケータ）：1 MiB の `ByteString::from_array` は 1,048,608 バイトを確保する（範囲のコピー）。そのうえで `as_input_stream` は 32 バイトしか確保せず、配列を `Arc` で共有する。
@@ -105,7 +105,7 @@
 ## ActorSystemScala213PlusSpec（G0issue99）
 
 - 先行調査の報告書は「v2.0.0 でファイルが削除された」としていたが、訂正する。共通祖先 `0ca804c7af` にこのファイルはない。上流の #2486（ActorSystem の `close`）は、1.x 系統では `3be76d1be7` で scala-2.13+ の新しいファイルとして入った。2.0 系統では `d5ee8a63e3` で `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala` の中に入った。ケース「Scala's Using automatically terminates ActorSystem」の本体は、両方で同じである。
-- Rust のテスト `crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs` は残した。冒頭の出典に移動先を書いた（`6dcfe2d`）。1 passed。
+- Rust のテスト `crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs` は残した。冒頭の出典に移動先を書いた（`6dcfe2d`）。1 passed。
 - 台帳：旧 id のノードは green、v1.7.1、1/1/1 のまま、履歴として残す。`--list-unverified` には「v2.0.0 で未照合」として出続ける。`ActorSystemSpec` のノード（unported、v2.0.0 で 20 ケース）は unported のままにする。移植済みの 1 件は、この記録にだけ書く。二重には数えない。退役と承継を機械でどう集計するかは、#166 が main に入った後に別の差分で決める。
 
 ## PR #168 のレビュー対応

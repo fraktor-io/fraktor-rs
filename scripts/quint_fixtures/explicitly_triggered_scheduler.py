@@ -1,12 +1,12 @@
-"""The fixture of crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt (#1548, #573)."""
+"""The fixture of crates/actor/testkit/specs/explicitly_triggered_scheduler.qnt (#1548, #573)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt",
-    out="crates/fraktor-testkit/tests/explicitly_triggered_scheduler_traces.json",
+    spec="crates/actor/testkit/specs/explicitly_triggered_scheduler.qnt",
+    out="crates/actor/testkit/tests/explicitly_triggered_scheduler_traces.json",
     runs=(
         "executeScheduledTaskTest",
         "executeScheduledTaskWithInitialDelayTest",

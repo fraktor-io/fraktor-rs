@@ -1,11 +1,11 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt",
-  "source": "crates/fraktor-remote-kernel/tests/restart_counter_spec.rs",
+  "spec": "crates/remote/kernel/specs/remote_restart_counter.qnt",
+  "source": "crates/remote/kernel/tests/restart_counter_spec.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "positive",
   "mode": "fixture",
-  "fixture": "crates/fraktor-remote-kernel/tests/remote_restart_counter_traces.json",
+  "fixture": "crates/remote/kernel/tests/remote_restart_counter_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
     "remote-restart-counter-mutants"

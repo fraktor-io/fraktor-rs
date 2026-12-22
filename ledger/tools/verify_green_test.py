@@ -177,12 +177,12 @@ def _move_first_outside_case(root: Path, file: str) -> None:
 def _kernel_crate(root: Path) -> None:
     """The kernel crate's shape: lib tests off, run through tools/kernel-source-tests."""
     write(
-        root / "crates/fraktor-actor-kernel/Cargo.toml",
+        root / "crates/actor/kernel/Cargo.toml",
         '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\ntest = false\n',
     )
-    write(root / "crates/fraktor-actor-kernel/src/lib.rs", "pub mod kernel;\n")
-    write(root / "crates/fraktor-actor-kernel/src/kernel.rs", "#[cfg(test)]\nmod a_test;\n")
-    _move_first_outside_case(root, "crates/fraktor-actor-kernel/src/kernel/a_test.rs")
+    write(root / "crates/actor/kernel/src/lib.rs", "pub mod kernel;\n")
+    write(root / "crates/actor/kernel/src/kernel.rs", "#[cfg(test)]\nmod a_test;\n")
+    _move_first_outside_case(root, "crates/actor/kernel/src/kernel/a_test.rs")
     runner = root / "tools/kernel-source-tests"
     write(
         runner / "Cargo.toml",
@@ -190,7 +190,7 @@ def _kernel_crate(root: Path) -> None:
         "[features]\ndefault = []\nblocking-api = []\ntest-support = []\n\n[workspace]\n",
     )
     write(runner / "src/lib.rs", '#[path = "kernel_src"]\nmod kernel_crate {\n  pub mod kernel;\n}\n')
-    (runner / "src/kernel_src").symlink_to("../../../crates/fraktor-actor-kernel/src")
+    (runner / "src/kernel_src").symlink_to("../../../crates/actor/kernel/src")
 
 
 def _crate_without_run(root: Path) -> None:

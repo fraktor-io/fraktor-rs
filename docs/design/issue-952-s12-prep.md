@@ -15,16 +15,16 @@ S11 の前半は PR #1066 で、まだ main にも `j5ik2o/issue-950-s10-2` に�
 
 | 点 | 場所 | 内容 |
 |:--|:--|:--|
-| 型 | `crates/fraktor-actor-adaptor-tokio/src/scheduler.rs:47-50` | `scheduler: Arc<dyn SchedulerTick>` と `task: JoinHandle<()>` だけを持つ |
+| 型 | `crates/actor/adaptor-tokio/src/scheduler.rs:47-50` | `scheduler: Arc<dyn SchedulerTick>` と `task: JoinHandle<()>` だけを持つ |
 | 起動 | 同 :55-59 | `handle.spawn(drive(..))`。runtime は呼び手が渡す `&Handle` |
 | step | 同 :81-94（`drive`）、:83 | `scheduler.next_tick()` を async の task の中で同期に呼ぶ。runtime の worker で走る |
 | 待ち | 同 :84、:89 | `Advanced` は `yield_now`、`Sleep(d)` は `tokio::time::sleep(d.max(1ms))` |
 | close | 同 :69-72 | `scheduler.close()` のあと `task.abort()`。終わりは待たない |
 | Drop | 同 :75-79 | `close()` を呼ぶだけ |
 | doc | 同 :42-46、:61-68 | step が worker で走ること、close が終わりを待たないことを書き、どちらも #1069 に回している |
-| 対照（std） | `crates/fraktor-actor-adaptor-std/src/scheduler.rs:58-62`、:88-105 | 専用のスレッド `fraktor-scheduler`。`close` が `handle.join()`（:102）で終わりを待つ。自分のスレッドからの `close` は join しない（:101） |
-| port の契約 | `crates/fraktor-actor-port/src/scheduler/scheduler_tick.rs:27-37` | `next_tick`、`close`、`is_closed` の3つだけ。終わりの待ちは契約に無い |
-| kernel の実体 | `crates/fraktor-actor/src/kernel/scheduler/light_array_revolver_scheduler.rs:504-516` | `SchedulerTick` を実装。callback は step の中で走る（#1069 の本文。実行の経路の確認は未確認） |
+| 対照（std） | `crates/actor/adaptor-std/src/scheduler.rs:58-62`、:88-105 | 専用のスレッド `fraktor-scheduler`。`close` が `handle.join()`（:102）で終わりを待つ。自分のスレッドからの `close` は join しない（:101） |
+| port の契約 | `crates/actor/port/src/scheduler/scheduler_tick.rs:27-37` | `next_tick`、`close`、`is_closed` の3つだけ。終わりの待ちは契約に無い |
+| kernel の実体 | `crates/actor/bundle/src/kernel/scheduler/light_array_revolver_scheduler.rs:504-516` | `SchedulerTick` を実装。callback は step の中で走る（#1069 の本文。実行の経路の確認は未確認） |
 
 ### 1.2 S11 が変えたこと、残したこと
 

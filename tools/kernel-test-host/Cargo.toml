@@ -13,5 +13,5 @@ links = "fraktor_actor_execution_host"
 build = "build.rs"
 
 [dependencies]
-fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../crates/actor/port" }
 

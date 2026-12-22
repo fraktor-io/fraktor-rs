@@ -35,7 +35,7 @@ Pekko v2.0.0 のテストを正とする規約の要約です。型の写し方�
 
 ## Spec 移植の基準
 
-- 置き場所は検証対象クレートの `tests/` 配下に、ノード 1 件＝ファイル 1 件（actor のテストは `crates/fraktor-actor/tests/`）。ファイル冒頭に出典（基準タグとリポジトリ相対パス。例：`Pekko v2.0.0: actor-tests/src/test/...`）をコメントで残す。
+- 置き場所は検証対象クレートの `tests/` 配下に、ノード 1 件＝ファイル 1 件（actor のテストは `crates/actor/bundle/tests/`）。ファイル冒頭に出典（基準タグとリポジトリ相対パス。例：`Pekko v2.0.0: actor-tests/src/test/...`）をコメントで残す。
 - Pekko 側のテスト名・ケース分割に対応が追える命名にする。
 - 時間依存（sleep や eventually 等）は実時間待ちにせず、port 越しの仮想時間で書ける形を優先する。実時間待ちが避けられない場合は `FRAKTOR_TEST_TIME_FACTOR` を適用する。
 - テストは本番の API を呼び出し、検証したい意味論をテスト内の私有実装で再現しない。

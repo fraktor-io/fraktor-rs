@@ -18,32 +18,32 @@ from mbt_registry_fixture import READERS, read_registry, write_registry  # noqa:
 ROOT = Path(__file__).resolve().parents[1]
 REPLAYS = mbt_registry.REPLAYS_FILE
 TARGETS = mbt_registry.TARGETS_FILE
-RECEIVE_SPEC = "crates/fraktor-actor/specs/terminate_from_receive.qnt"
-SYSTEM_SPEC = "crates/fraktor-actor/specs/system_termination.qnt"
-FATAL_SPEC = "crates/fraktor-actor/specs/fatal_stop_unwind.qnt"
+RECEIVE_SPEC = "crates/actor/bundle/specs/terminate_from_receive.qnt"
+SYSTEM_SPEC = "crates/actor/bundle/specs/system_termination.qnt"
+FATAL_SPEC = "crates/actor/bundle/specs/fatal_stop_unwind.qnt"
 
 SYNTHETIC_REPLAYS = {
     SYSTEM_SPEC: {
         "system-termination": {
-            "source": "crates/fraktor-actor/tests/system_termination_mbt_test.rs",
+            "source": "crates/actor/bundle/tests/system_termination_mbt_test.rs",
             "package": "fraktor-actor",
             "target": "system_termination_mbt_test",
             "test": "system_termination_runs_replay_on_the_system",
             "job": "check",
             "step": "cargo test",
-            "fixture": "crates/fraktor-actor/tests/system_termination_traces.json",
+            "fixture": "crates/actor/bundle/tests/system_termination_traces.json",
             "generator": "scripts/quint_run_fixtures.py",
         }
     },
     RECEIVE_SPEC: {
         "terminate-from-receive": {
-            "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+            "source": "crates/actor/bundle/tests/terminate_from_receive_replay_test.rs",
             "package": "fraktor-actor",
             "target": "terminate_from_receive_replay_test",
             "test": "terminate_from_receive_replay",
             "job": "check",
             "step": "cargo test",
-            "fixture": "crates/fraktor-actor/tests/terminate_from_receive_traces.json",
+            "fixture": "crates/actor/bundle/tests/terminate_from_receive_traces.json",
             "generator": "scripts/terminate_from_receive_traces.py",
         }
     },
@@ -100,7 +100,7 @@ def commit_all(root, message):
     return git(root, "rev-parse", "HEAD").strip()
 
 
-def write_minimal_workspace(root, members=(("fraktor-actor", "crates/fraktor-actor"),)):
+def write_minimal_workspace(root, members=(("fraktor-actor", "crates/actor/bundle"),)):
     write_text(
         root,
         "Cargo.toml",
@@ -615,7 +615,7 @@ class EvidencePolicyTests(unittest.TestCase):
                 "step": "quint-connect MBT",
             },
             "testkit-r": {
-                "source": "crates/fraktor-testkit/src/t.rs",
+                "source": "crates/actor/testkit/src/t.rs",
                 "package": "fraktor-testkit",
                 "target": "fraktor_testkit",
                 "test": "tk_mbt_test::one",
@@ -623,7 +623,7 @@ class EvidencePolicyTests(unittest.TestCase):
                 "step": "quint-connect MBT",
             },
             "actor-r": {
-                "source": "crates/fraktor-actor/tests/actor_selection_ask_mbt.rs",
+                "source": "crates/actor/bundle/tests/actor_selection_ask_mbt.rs",
                 "package": "fraktor-actor",
                 "target": "actor_selection_ask_mbt",
                 "test": "ask_one",
@@ -685,7 +685,7 @@ class EvidencePolicyTests(unittest.TestCase):
                         "binaries": [
                             {
                                 "package": "fraktor-testkit",
-                                "manifest": "crates/fraktor-testkit/Cargo.toml",
+                                "manifest": "crates/actor/testkit/Cargo.toml",
                                 "target": "fraktor_testkit",
                                 "listed": True,
                                 "mode": "ignored",
@@ -709,7 +709,7 @@ class EvidencePolicyTests(unittest.TestCase):
                         "binaries": [
                             {
                                 "package": "fraktor-actor",
-                                "manifest": "crates/fraktor-actor/Cargo.toml",
+                                "manifest": "crates/actor/bundle/Cargo.toml",
                                 "target": "actor_selection_ask_mbt",
                                 "listed": True,
                                 "mode": "ignored",

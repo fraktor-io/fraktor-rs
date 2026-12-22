@@ -1,7 +1,7 @@
 {
   "issue": 1713,
   "behavior": "typed のアクターが stash の unstash の途中で失敗すると、PostStop は失敗したメッセージを扱っていた振る舞いに届く。unstash が入れ子なら、いちばん外の unstash の振る舞いに届く（Pekko の UnstashException がいちばん外で包む）。unstash が戻った後の失敗は、アクターの振る舞いに届く",
-  "spec": "crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt",
+  "spec": "crates/actor/typed/specs/stash_unstash_failure.qnt",
   "module": "stash_unstash_failure",
   "run": "failWhileUnstashingTest",
   "replay": "stash-unstash-failure",

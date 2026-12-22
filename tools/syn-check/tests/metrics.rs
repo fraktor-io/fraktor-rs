@@ -286,14 +286,14 @@ fn prod_and_test_scopes_are_separated_by_attributes_and_paths() {
       }
     }
   "#;
-  let mixed = analyze_source(Path::new("crates/fraktor-actor/src/sample.rs"), src);
+  let mixed = analyze_source(Path::new("crates/actor/bundle/src/sample.rs"), src);
   assert_eq!(metric_for(&mixed.functions, "prod_fn").scope, Scope::Prod);
   assert_eq!(metric_for(&mixed.functions, "unit_test").scope, Scope::Test);
   assert_eq!(metric_for(&mixed.functions, "helper").scope, Scope::Test);
 
   for test_path in [
-    "crates/fraktor-actor/src/sample_test.rs",
-    "crates/fraktor-actor/tests/integration.rs",
+    "crates/actor/bundle/src/sample_test.rs",
+    "crates/actor/bundle/tests/integration.rs",
     "examples/examples/demo.rs",
   ] {
     let m = analyze_source(Path::new(test_path), "pub fn f() { if true {} }");

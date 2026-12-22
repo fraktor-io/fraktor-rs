@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/fsm_timer_cadence.qnt.
+"""The fixture of crates/actor/bundle/specs/fsm_timer_cadence.qnt.
 
 Every positive run of the spec. Each mutant starts the spec in one of the
 broken modes its `bug*Test` runs check, and keeps the run in which the broken

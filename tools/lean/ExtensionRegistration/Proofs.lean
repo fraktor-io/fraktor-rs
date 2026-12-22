@@ -1,7 +1,7 @@
 import ExtensionRegistration.Funs
 import ExtensionRegistration.Spec
 
-/- crates/fraktor-actor/specs/extension_registry.qnt: `reenters`, used by `mayWait` and `reenter`. -/
+/- crates/actor/bundle/specs/extension_registry.qnt: `reenters`, used by `mayWait` and `reenter`. -/
 namespace ExtensionRegistration.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! #150, #378, #420: MBT replay of the deferred-poller-creation runs of
-//! `crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt` on a `no_std`
+//! `crates/actor/typed/specs/typed_pipe_to_self.qnt` on a `no_std`
 //! host without a wait signal (`TestExecutionHost`), with zero production test hooks.
 
 use std::{

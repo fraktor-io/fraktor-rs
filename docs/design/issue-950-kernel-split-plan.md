@@ -6,7 +6,7 @@
 
 ## 前提
 
-- kernel の crate を本当に分ける（`src/kernel` を `crates/fraktor-actor-kernel` へ動かす）のは、ask の固有メソッドの移動と同じ PR でないと組めない。バンドルの adaptor が、kernel の型（`ActorRef`、`ActorSelection`）に固有メソッドを足しているためである。
+- kernel の crate を本当に分ける（`src/kernel` を `crates/actor/kernel` へ動かす）のは、ask の固有メソッドの移動と同じ PR でないと組めない。バンドルの adaptor が、kernel の型（`ActorRef`、`ActorSelection`）に固有メソッドを足しているためである。
 - だから、分ける前に、ask に依らない下ごしらえを、別の PR として先に入れる。
 
 ## 段の順
@@ -23,12 +23,12 @@
 
 ### S10-3：kernel の crate を分ける（ask の判断の後）
 
-1. `crates/fraktor-actor-kernel` を作り、`src/kernel.rs` と `src/kernel/**` を `git mv` で動かす。crate の根は `pub mod kernel;`（設計 D5。型のパスは `fraktor_actor_kernel::kernel::<module>::<型>`）。
+1. `crates/actor/kernel` を作り、`src/kernel.rs` と `src/kernel/**` を `git mv` で動かす。crate の根は `pub mod kernel;`（設計 D5。型のパスは `fraktor_actor_kernel::kernel::<module>::<型>`）。
 2. cfg `fraktor_blocking_api` を、kernel の crate の feature `blocking-api` に置き換える。バンドルの `std` が `fraktor-actor-kernel/blocking-api` を有効にし、バンドルの `build.rs` から cfg を出す2行を消す（S7 の案 α の、S10 での形）。
 3. `test-support` は、バンドルの `test-support` が `fraktor-actor-kernel/test-support` を有効にする。
 4. バンドルの `fraktor_actor::kernel::…` のパスを保つ（判断が要る。下の表の1）。
 5. ask の固有メソッド6つと型9つを kernel の crate に移す（の判断の形で）。
-6. ~~`tools/kernel-source-tests` の `[lib] path` を `crates/fraktor-actor-kernel/src/lib.rs` に向け、`#[path]` のインラインのモジュールを消す~~。kernel の crate の根は試験用の host を名指せないので、kernel-source-tests は自分の小さな根を保ち、`#[path]` の先を kernel の crate のソースにする（coordinator の決定。下の「試験と計測の前と後」）。root の kernel の crate は、試験用の host を dev 依存に置かない（links の衝突。#1021 の補足）。
+6. ~~`tools/kernel-source-tests` の `[lib] path` を `crates/actor/kernel/src/lib.rs` に向け、`#[path]` のインラインのモジュールを消す~~。kernel の crate の根は試験用の host を名指せないので、kernel-source-tests は自分の小さな根を保ち、`#[path]` の先を kernel の crate のソースにする（coordinator の決定。下の「試験と計測の前と後」）。root の kernel の crate は、試験用の host を dev 依存に置かない（links の衝突。#1021 の補足）。
 7. 依存の向きの検査（`scripts/check_crate_dependencies.py`）に kernel を足す。kernel は port だけに依存する（normal、dev、build）。adaptor-std は kernel を知らない。
 8. パスを書いたもの（設計 §9.5）：ライセンスの線引きの一覧（`issue-206-file-origin.tsv`）、動かした試験の対応表（`[fraktor_actor]::kernel::` → `[fraktor_actor_kernel]::kernel::`）、CI の cargo-mutants の対象のパス、`scripts/issue-263/irq-model` の `#[path]`、`check_fast_gates` などのパス。
 
@@ -117,7 +117,7 @@ A2 を後に回したまま、crate を分けることはできない。ask の�
 
 ## 対象（固定）
 
-パスは repo の根から。`A/` は `crates/fraktor-actor/src`、`K/` は分けた後の `crates/fraktor-actor-kernel/src`、`P/` は `crates/fraktor-actor-port/src`、`S/` は `crates/fraktor-actor-adaptor-std/src`。行番号は e8439f098 の時点。
+パスは repo の根から。`A/` は `crates/actor/bundle/src`、`K/` は分けた後の `crates/actor/kernel/src`、`P/` は `crates/actor/port/src`、`S/` は `crates/actor/adaptor-std/src`。行番号は e8439f098 の時点。
 
 ### バンドルの根の `kernel`（1件）
 
@@ -180,7 +180,7 @@ port の定義は動かないので、17件の型名の表示は変わらない�
 |:--|:--|:--|:--|
 | PORT | `fraktor-actor-kernel`（移る間は `fraktor-actor` も） | `fraktor_actor_port` | 17（変えない） |
 | ADAPTOR_STD | `fraktor-actor` | `fraktor_actor_adaptor_std` | 10（変えない） |
-| KERNEL_CRATE（新しい出所） | `fraktor-actor` | `fraktor_actor_kernel`。依存は `{path="../fraktor-actor-kernel"}`、`std` が `fraktor-actor-kernel/blocking-api` を有効にすること | 11（下の内訳） |
+| KERNEL_CRATE（新しい出所） | `fraktor-actor` | `fraktor_actor_kernel`。依存は `{path="../kernel"}`、`std` が `fraktor-actor-kernel/blocking-api` を有効にすること | 11（下の内訳） |
 | KERNEL（同じ crate の `crate::kernel::...`） | `fraktor-actor` | — | 1（`TerminationWaitError`）。移る間だけ残し、分割の PR で消す |
 
 KERNEL_CRATE の11件の内訳（規則の PR の 60be633b2、`port_reexport.rs` の `KERNEL_CRATE`）。どれも承認の範囲の中で、ほかは足していない。
@@ -234,9 +234,9 @@ port の定義は動かないので、表示が変わるのは、kernel の crat
 
 | 決定 | 中身 |
 |:--|:--|
-| kernel-source-tests の根 | `tools/kernel-source-tests/src/lib.rs` を保ち、`#[path = "kernel_src"] mod kernel_crate { pub mod kernel; }` で kernel の crate のソースに届く。`tools/kernel-source-tests/src/kernel_src` は、`../../../crates/fraktor-actor-kernel/src` を指す相対の symlink（git の mode 120000）で、分割のスクリプトが作る（下の(b)の cargo-mutants）。試験用の host（`kernel_test_host`）を名指すのはこの根だけで、製品のコードは名指さない。モジュールの名前は `bundle_source` から `kernel_crate` に変わる |
-| 軌跡と spec の置き場所 | 変えない。kernel の試験の `include_str!` 24件は同じファイルを相対のパスで指し、MBT が開く `specs/<名前>.qnt` 29か所は、試験が走るディレクトリ `tools/kernel-source-tests` から `../../crates/fraktor-actor/specs/` を指す |
-| 線引きの行 | `crates/fraktor-actor-kernel/src/lib.rs` に、バンドルの `src/lib.rs` と同じ行（自分で書いた、保留）を足す |
+| kernel-source-tests の根 | `tools/kernel-source-tests/src/lib.rs` を保ち、`#[path = "kernel_src"] mod kernel_crate { pub mod kernel; }` で kernel の crate のソースに届く。`tools/kernel-source-tests/src/kernel_src` は、`../../../crates/actor/kernel/src` を指す相対の symlink（git の mode 120000）で、分割のスクリプトが作る（下の(b)の cargo-mutants）。試験用の host（`kernel_test_host`）を名指すのはこの根だけで、製品のコードは名指さない。モジュールの名前は `bundle_source` から `kernel_crate` に変わる |
+| 軌跡と spec の置き場所 | 変えない。kernel の試験の `include_str!` 24件は同じファイルを相対のパスで指し、MBT が開く `specs/<名前>.qnt` 29か所は、試験が走るディレクトリ `tools/kernel-source-tests` から `../../crates/actor/bundle/specs/` を指す |
+| 線引きの行 | `crates/actor/kernel/src/lib.rs` に、バンドルの `src/lib.rs` と同じ行（自分で書いた、保留）を足す |
 | kernel の crate の lib の試験 | `[lib] test = false`。doc の試験は残す。単体試験と MBT は kernel-source-tests（T1'）だけで流れる |
 
 ### (a) 実際に流れた kernel の試験：前と後
@@ -250,10 +250,10 @@ port の定義は動かないので、表示が変わるのは、kernel の crat
 | 1 | `check` / `cargo test` / `unittests src/lib.rs [fraktor_actor]::kernel::*` | `cargo test --workspace`。バンドルの `std`（blocking の cfg が付く）と、testkit の依存がそろえる `test-support` | `kernel-no-std` / `kernel unit tests with the blocking waits (#950)` / `unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::*`。`--features test-support,blocking-api`（`place` の行） |
 | 2 | `quint (mbt)` / `quint-connect MBT` / `unittests src/lib.rs [fraktor_actor]::kernel::*_mbt_test::*`（`--ignored`） | 1と同じ | 同じ step / `unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::*`。`--features test-support,blocking-api _mbt_test:: -- --ignored`（`place` の行）。バンドルの行は、adaptor の ask の MBT が A2 で動くまで残す |
 | 3 | `kernel-no-std` / `kernel unit tests without std (#964)` / `unittests src/lib.rs [kernel_source_tests]::bundle_source::kernel::*` | `--features test-support`（blocking なし） | 同じ step、同じ組み立て / `…::kernel_crate::kernel::*`（`ran` の行） |
-| 4 | `check` / `cargo test` / `doc [fraktor_actor]::crates/fraktor-actor/src/kernel*` | `cargo test --workspace` | 同じ step / `doc [fraktor_actor_kernel]::crates/fraktor-actor-kernel/src/kernel*`（`ran` の行） |
+| 4 | `check` / `cargo test` / `doc [fraktor_actor]::crates/actor/bundle/src/kernel*` | `cargo test --workspace` | 同じ step / `doc [fraktor_actor_kernel]::crates/actor/kernel/src/kernel*`（`ran` の行） |
 
 - 後の組み立ては、前の組み立ての feature を含む（`test-support` と blocking）。kernel の試験に、`not(feature = "test-support")` や `feature = "std"` で組まれる試験は無い（`git grep`）。だから後の名前の集まりは、前より小さくならない見込みである。確かめるのは次の比べである。
-- 前の一覧（今の CI の出力から）：main の run 47374193404（f6212effa、push、成功）を `python3 scripts/compare_test_runs.py list --run 47374193404 --select 'unittests src/lib.rs [fraktor_actor]::kernel::' --select 'doc [fraktor_actor]::crates/fraktor-actor/src/kernel' --select 'unittests src/lib.rs [kernel_source_tests]::'` で読んだ数：1は 1008（ok 929、ignored 79）、2は 79（ok）、4は 9、3は 0（この main には S10-1 の `kernel-no-std` の job がまだ無い）。この main は `kernel::util` を解く前で、名前の形も分割の基と違う。
+- 前の一覧（今の CI の出力から）：main の run 47374193404（f6212effa、push、成功）を `python3 scripts/compare_test_runs.py list --run 47374193404 --select 'unittests src/lib.rs [fraktor_actor]::kernel::' --select 'doc [fraktor_actor]::crates/actor/bundle/src/kernel' --select 'unittests src/lib.rs [kernel_source_tests]::'` で読んだ数：1は 1008（ok 929、ignored 79）、2は 79（ok）、4は 9、3は 0（この main には S10-1 の `kernel-no-std` の job がまだ無い）。この main は `kernel::util` を解く前で、名前の形も分割の基と違う。
 - ブランチの CI で測った（coordinator、2026-12-05）。
   - 単体試験（1）：main 8b4f9a0bd（run 47390371286、job `check`）の `[fraktor_actor]::kernel::` は 1002。試作の `kernel-no-std` の blocking の step（run 47388114562、試験用の host の直しの前）は 996。差は「無くなった」8と「増えた」2で、10件とも基のずれである。無くなった8（例：`receive_timeout_child_stop_mbt`、`a_callback_stops_an_unwatched_sibling_once`、`guardian_non_cell_watch_and_function_ref_watch_wait_for_termination`、`death_watch_replay_rejects_the_broken_modes_as_named`）は試作のソースに無く main にある。増えた2は main が名前を変えた旧い名前である。分割で落ちた試験は無い。
   - 試験用の host の直し（43c698cb7）の後、試作の blocking の step は、ローカルの macOS で 923 passed、0 failed、73 ignored。
@@ -264,15 +264,15 @@ port の定義は動かないので、表示が変わるのは、kernel の crat
 
 | job | 前 | 後 |
 |:--|:--|:--|
-| `fsm-timer-scan-coverage` | バイナリ：`cargo test -p fraktor-actor --lib --features test-support --no-run` の `fraktor_actor`（`std` で blocking も付く）。試験：`kernel::executor::executor_value::tests::` の3つ（`cancelling_an_absent_state_timer_needs_no_scan`、`cancelling_the_ordinary_state_slot_needs_no_scan`、`cancelling_the_latest_extra_state_timer_only_considers_local_state_reservations`）を `--exact` で、group（none、peer-state、own-named、peer-named）と大きさ（1000、2000）と、setup と cancel の2つの mode で流す。測る所：`crates/fraktor-actor/src/kernel/executor/executor_value.rs` の `cancel_fsm_state_timer` と `remove_fsm_timer` の入口、`fsm_timers` の走査と引き当ての実行の数。期待値は 0、0、3。run 47374193404 では「row processing」の行が42 | バイナリ：`cargo test --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run` の `kernel_source_tests`。試験：同じ3つを `kernel_crate::kernel::executor::executor_value::tests::` で。group、大きさ、mode、2つのメソッド、期待値は同じ。測るファイル：`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs`（`#[path]` で組んだ同じファイル。llvm-cov のファイル名は `resolve()` で比べる） |
-| `condition-one-coverage` | バイナリ：`cargo test -p fraktor-actor --lib --no-run` の `fraktor_actor`（`std`、testkit がそろえる `test-support`）。試験：`kernel::tests::ownership::` の6つ（`s1_queued_messages_hold_only_their_sender`、`s3_a_send_to_itself_under_run_one_releases_its_handles`、`testkit_a_send_that_wins_the_reservation_releases_its_run`、`s4_two_actors_that_answer_each_other_release_their_handles`、`refused_a_send_to_a_stopped_actor_releases_its_handles`、`refused_with_the_default_listener_queues_its_dead_letters`）を、1000 と 2000 のメッセージで。測る所：`crates/fraktor-actor/src/kernel` の `actor_ref/actor_ref_value.rs`、`actor_ref/endpoint.rs`、`dispatch/mailbox.rs`、`sync/lock_cell.rs` の clone と walk back の場所（paths、mailbox_endpoints、boundary_endpoints、routed_endpoints、runs、upgrades、locks）。1メッセージあたりの数を期待値と比べる | バイナリ：fsm と同じ `kernel_source_tests`（`--features test-support,blocking-api`）。試験：同じ6つを `kernel_crate::kernel::tests::ownership::` で。測るファイルは `crates/fraktor-actor-kernel/src/kernel` の同じ4つ。種類、メッセージの数、期待値は同じ |
-| `cargo-mutants`（`jobs=cargo-mutants` のときだけ） | 木：root の workspace。`-p fraktor-actor --test-package fraktor-actor --features std`（`--lib`）。変える所：`-f crates/fraktor-actor/src/kernel/frequency_sketch/counter_matrix.rs` の関数。流す試験：lib の試験のうち `kernel::frequency_sketch::` を含む名前。`--in-place`、timeout 75、build timeout 480 | 木：`--dir tools/kernel-source-tests`、`--no-default-features --features test-support,blocking-api`（`--lib`）。変える所：`-f counter_matrix.rs`（区切りの無い glob はどのディレクトリの同じ名前にも当たる。repo に1つだけ）。木の中では `src/kernel_src/kernel/frequency_sketch/counter_matrix.rs` に見える。流す試験：`kernel::frequency_sketch::` を含む名前（`kernel_crate::kernel::frequency_sketch::…` に当たる）。ほかの引数は同じ。終わりの `git diff --exit-code` に `tools/kernel-source-tests` を足した |
+| `fsm-timer-scan-coverage` | バイナリ：`cargo test -p fraktor-actor --lib --features test-support --no-run` の `fraktor_actor`（`std` で blocking も付く）。試験：`kernel::executor::executor_value::tests::` の3つ（`cancelling_an_absent_state_timer_needs_no_scan`、`cancelling_the_ordinary_state_slot_needs_no_scan`、`cancelling_the_latest_extra_state_timer_only_considers_local_state_reservations`）を `--exact` で、group（none、peer-state、own-named、peer-named）と大きさ（1000、2000）と、setup と cancel の2つの mode で流す。測る所：`crates/actor/bundle/src/kernel/executor/executor_value.rs` の `cancel_fsm_state_timer` と `remove_fsm_timer` の入口、`fsm_timers` の走査と引き当ての実行の数。期待値は 0、0、3。run 47374193404 では「row processing」の行が42 | バイナリ：`cargo test --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run` の `kernel_source_tests`。試験：同じ3つを `kernel_crate::kernel::executor::executor_value::tests::` で。group、大きさ、mode、2つのメソッド、期待値は同じ。測るファイル：`crates/actor/kernel/src/kernel/executor/executor_value.rs`（`#[path]` で組んだ同じファイル。llvm-cov のファイル名は `resolve()` で比べる） |
+| `condition-one-coverage` | バイナリ：`cargo test -p fraktor-actor --lib --no-run` の `fraktor_actor`（`std`、testkit がそろえる `test-support`）。試験：`kernel::tests::ownership::` の6つ（`s1_queued_messages_hold_only_their_sender`、`s3_a_send_to_itself_under_run_one_releases_its_handles`、`testkit_a_send_that_wins_the_reservation_releases_its_run`、`s4_two_actors_that_answer_each_other_release_their_handles`、`refused_a_send_to_a_stopped_actor_releases_its_handles`、`refused_with_the_default_listener_queues_its_dead_letters`）を、1000 と 2000 のメッセージで。測る所：`crates/actor/bundle/src/kernel` の `actor_ref/actor_ref_value.rs`、`actor_ref/endpoint.rs`、`dispatch/mailbox.rs`、`sync/lock_cell.rs` の clone と walk back の場所（paths、mailbox_endpoints、boundary_endpoints、routed_endpoints、runs、upgrades、locks）。1メッセージあたりの数を期待値と比べる | バイナリ：fsm と同じ `kernel_source_tests`（`--features test-support,blocking-api`）。試験：同じ6つを `kernel_crate::kernel::tests::ownership::` で。測るファイルは `crates/actor/kernel/src/kernel` の同じ4つ。種類、メッセージの数、期待値は同じ |
+| `cargo-mutants`（`jobs=cargo-mutants` のときだけ） | 木：root の workspace。`-p fraktor-actor --test-package fraktor-actor --features std`（`--lib`）。変える所：`-f crates/actor/bundle/src/kernel/frequency_sketch/counter_matrix.rs` の関数。流す試験：lib の試験のうち `kernel::frequency_sketch::` を含む名前。`--in-place`、timeout 75、build timeout 480 | 木：`--dir tools/kernel-source-tests`、`--no-default-features --features test-support,blocking-api`（`--lib`）。変える所：`-f counter_matrix.rs`（区切りの無い glob はどのディレクトリの同じ名前にも当たる。repo に1つだけ）。木の中では `src/kernel_src/kernel/frequency_sketch/counter_matrix.rs` に見える。流す試験：`kernel::frequency_sketch::` を含む名前（`kernel_crate::kernel::frequency_sketch::…` に当たる）。ほかの引数は同じ。終わりの `git diff --exit-code` に `tools/kernel-source-tests` を足した |
 
 - 3つとも、後の試験と測る行は前と同じで、feature は前を含む。変わるのは、試験を流す host（バンドルの std の host から `kernel-test-host`）と、名前の頭（`kernel_crate::`）である。
 - cargo-mutants（ブランチの CI、coordinator が流した）：
-  - 根を `#[path = "../../../crates/fraktor-actor-kernel/src"]` にすると、変異は0件だった（run 47388126866）。cargo-mutants は `#[path]` をパッケージのディレクトリの外へたどらない。
-  - 根を、パッケージの中の symlink `src/kernel_src`（`../../../crates/fraktor-actor-kernel/src` を指す）と `#[path = "kernel_src"]` にすると、36件（34 caught、2 unviable）で、どれも `src/kernel_src/kernel/frequency_sketch/counter_matrix.rs` にあった（試作 67e16542d、run 47391923722）。
-  - 分ける前のコード（S10-1 のブランチ、run 47395505406）も 36件（34 caught、2 unviable）で、`crates/fraktor-actor/src/kernel/frequency_sketch/counter_matrix.rs` にあった。symlink の形で、測る変異の集まりは前と同じである。分割のスクリプトはこの symlink を作る。
+  - 根を `#[path = "../../../crates/actor/kernel/src"]` にすると、変異は0件だった（run 47388126866）。cargo-mutants は `#[path]` をパッケージのディレクトリの外へたどらない。
+  - 根を、パッケージの中の symlink `src/kernel_src`（`../../../crates/actor/kernel/src` を指す）と `#[path = "kernel_src"]` にすると、36件（34 caught、2 unviable）で、どれも `src/kernel_src/kernel/frequency_sketch/counter_matrix.rs` にあった（試作 67e16542d、run 47391923722）。
+  - 分ける前のコード（S10-1 のブランチ、run 47395505406）も 36件（34 caught、2 unviable）で、`crates/actor/bundle/src/kernel/frequency_sketch/counter_matrix.rs` にあった。symlink の形で、測る変異の集まりは前と同じである。分割のスクリプトはこの symlink を作る。
   - Windows の checkout では、git の symlink を symlink として置くのに `core.symlinks` が要る。CI の windows の job は、adaptor-std の試験と、fraktor-actor と adaptor-std の clippy だけを流し、kernel-source-tests も cargo-mutants も組まないので、影響を受けない。
 - coverage の2つの job（分割の版で測った）：fsm-timer-scan-coverage は、main 8b4f9a0bd（run 47390371286）と分割の版（run 47399517381）で、42行の結果（試験、群、大きさ、メソッドごとの行の処理の数と期待）が、名前の接頭辞 `kernel_crate::` を除いて一致した。condition-one-coverage も、main と分割の版（run 47399522909）で、6つの試験の結果の行（経路、端点、run、upgrade、錠、Arc の複製、原子の操作の数）が一致した。試験用の host でも、測る対象と値は変わらない。
 
@@ -315,7 +315,7 @@ Linux で `cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings` �
 
 | 証跡 | 方法 |
 |:--|:--|
-| 旧パスを使う外部のコンパイル | `crates/fraktor-testkit`（189行が `fraktor_actor::kernel::...` を使う）、`tools/no-test-support-verify`、`tools/execution-host-link-check`、`tests/ask_type_names.rs` |
+| 旧パスを使う外部のコンパイル | `crates/actor/testkit`（189行が `fraktor_actor::kernel::...` を使う）、`tools/no-test-support-verify`、`tools/execution-host-link-check`、`tests/ask_type_names.rs` |
 | 型の同一性 | 旧パスと新パスの型を、同じ関数の引数に渡す試験（`fn same(_: fraktor_actor::adaptor::AskError) {}` に `fraktor_actor_kernel::kernel::pattern::AskError` を渡す）。17件、`TerminationWaitError`、9件 |
 | std の有無 | `--no-default-features` で、`fraktor_actor::adaptor` の型が無いこと、`fraktor_actor::kernel` の型があること（`tools/no-test-support-verify`） |
 | 公開面の差分 | `scripts/pub_api_diff.py` で、分ける前と後の公開名の一覧を比べる。増えるのは `fraktor_actor_kernel` の crate だけで、`fraktor_actor` の公開名は減らない |
@@ -355,12 +355,12 @@ Linux で `cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings` �
 
 | 利用 | 種類 | (a) のときの形 | 理由 |
 |:--|:--|:--|:--|
-| `crates/fraktor-testkit/tests/library_extension_from_another_crate_test.rs:47` | 利用者の入口の試験 | 旧パス `fraktor_actor::library_extension!` のまま | linkme に依存しない外の crate が、バンドルのパスで登録できることを確かめる試験である |
-| `crates/fraktor-actor/tests/extension_spec.rs:173`、`:176` | 利用者の入口の試験 | 旧パスのまま | バンドルの利用者として、拡張の登録の振る舞い（Pekko の ExtensionSpec）を確かめる |
+| `crates/actor/testkit/tests/library_extension_from_another_crate_test.rs:47` | 利用者の入口の試験 | 旧パス `fraktor_actor::library_extension!` のまま | linkme に依存しない外の crate が、バンドルのパスで登録できることを確かめる試験である |
+| `crates/actor/bundle/tests/extension_spec.rs:173`、`:176` | 利用者の入口の試験 | 旧パスのまま | バンドルの利用者として、拡張の登録の振る舞い（Pekko の ExtensionSpec）を確かめる |
 | `tools/embedded-link-check/src/main.rs:43` | 利用者の入口（ボードの最終のバイナリ） | 旧パスのまま | ボードの利用者は、バンドル `fraktor-actor` に `default-features = false` で依存する（`Cargo.toml:18`）。この検査は、その利用者の最終のバイナリで、登録が `-Tfraktor-ext.x` で FLASH に置かれることを確かめる。定義元のパスに変えるには、`fraktor-actor-kernel` への依存を足すことになり、利用者の形から離れる。(b) のときは、定義元のパスと kernel の crate への依存に変える |
 | `kernel/extension/library_extension.rs` の doc の例（`fraktor_actor::library_extension!(MetricsId)` と `use fraktor_actor::kernel::...`） | kernel の crate の doctest | 定義元 `fraktor_actor_kernel::library_extension!` と `fraktor_actor_kernel::kernel::...` | doctest は kernel の crate の中で組まれ、kernel の crate はバンドルに依存できない（依存の向き）。(a)(b)(c) のどれでも変える（S10-2 の手順 3） |
 | `kernel/actor_system/actor_system_value.rs:129`、`:509` と `library_extension.rs` の doc のリンク（`crate::library_extension`） | intra-doc link | そのまま | `crate::` は分けた後は kernel の crate の根を指し、定義元に当たる |
-| `crates/fraktor-actor/Cargo.toml:12`、`:27`、`build.rs:20`、`tools/kernel-source-tests/src/lib.rs:4` | コメント | 文の中の名前だけ | コードの参照ではない |
+| `crates/actor/bundle/Cargo.toml:12`、`:27`、`build.rs:20`、`tools/kernel-source-tests/src/lib.rs:4` | コメント | 文の中の名前だけ | コードの参照ではない |
 
 利用者の入口の試験3つのほかに、macro を呼ぶコードは無い。(a) のとき、中の利用を定義元に寄せる直しは、doc の例だけである。
 
@@ -431,7 +431,7 @@ A2 はオーナーが承認した（オーナー承認、公開の仕様）。�
 | edd73b493 | 06:58:59 | 1s | 0 | 同上 `--features test-support,blocking-api` | 942 passed、86 ignored。移した ask の試験 21本（`ask_future` 17、`status_reply` 4）を含む。ignored はどれも MBT |
 | edd73b493 | 06:59:00〜06:59:05 | 0〜2s | 0 | `cargo test -p fraktor-actor --test` の `actor_selection_ask_spec`、`actor_status_ask_spec`、`cross_system_death_watch_test`、`identify_auto_receive_test`、`actor_system_spec`、`ask_type_names`、`kernel_type_names`、`kernel_util_compatibility`、`status_reply_spec`、`status_reply_test`、`actor_timeout_spec` | 12、11、10、11、15、4、4、13、20、6、2 passed |
 | edd73b493 | 06:59:05 | 1s | 0 | `cargo fmt --check` | 通った |
-| edd73b493 | 06:59:06 | 0〜1s | 0 | syn-check（`crates/fraktor-actor-kernel`、`fraktor-actor`、`fraktor-actor-port`、`fraktor-actor-adaptor-std`）と、その試験 | 違反 0（504、219、33、28 ファイル）。試験は通った |
+| edd73b493 | 06:59:06 | 0〜1s | 0 | syn-check（`crates/actor/kernel`、`fraktor-actor`、`fraktor-actor-port`、`fraktor-actor-adaptor-std`）と、その試験 | 違反 0（504、219、33、28 ファイル）。試験は通った |
 | edd73b493 | 06:58:31 | 9s | 0 | `python3 tools/execution-host-link-check/check.py` | 82 行（41 の構成 × debug と release）、ok 68、記録だけ 14、unexpected 0 |
 | edd73b493 | 06:59:08 | 0s | 0 | `python3 tools/execution-host-link-check/check_test.py` | 29 passed |
 | 42f681615 | 06:59:35 | 12s | 0 | `cargo test -p fraktor-actor --test kernel_type_names`、`--test kernel_util_compatibility`、`--test ask_type_names`（分ける前の版。旧い表示の実測） | 3、13、3 passed |
@@ -442,7 +442,7 @@ A2 はオーナーが承認した（オーナー承認、公開の仕様）。�
 
 ### 本物の kernel の crate の対照 (iii)（`tools/execution-host-link-check/real-kernel/`）
 
-本物の `crates/fraktor-actor-kernel` を `blocking-api` で組み、バイナリが自分で host を定めて系を1つ開始し、ask を呼ばない。
+本物の `crates/actor/kernel` を `blocking-api` で組み、バイナリが自分で host を定めて系を1つ開始し、ask を呼ばない。
 
 | 行 | macOS debug | macOS release | Linux、Windows |
 |:--|:--|:--|:--|
@@ -453,14 +453,14 @@ fixture の kernel で測った §24 の選んだ仕組み（系の開始で `de
 
 ### (2) の時点で組めないもの、落ちるもの
 
-- `fraktor_actor::library_extension!` を使う3か所（`crates/fraktor-actor/tests/extension_spec.rs`、`crates/fraktor-testkit/tests/library_extension_from_another_crate_test.rs`、`tools/embedded-link-check/src/main.rs`）は、(3) のコミットまで組めない。`--all-targets` の clippy とワークスペースの試験は (3) の後で通る見込み。
+- `fraktor_actor::library_extension!` を使う3か所（`crates/actor/bundle/tests/extension_spec.rs`、`crates/actor/testkit/tests/library_extension_from_another_crate_test.rs`、`tools/embedded-link-check/src/main.rs`）は、(3) のコミットまで組めない。`--all-targets` の clippy とワークスペースの試験は (3) の後で通る見込み。
 - `ledger/tools/pekko_baseline.py check-ledger`：(1) で `FrequencySketchSpec` の `rust.cases_outside_test_file` の2件（`frequency_sketch_value_test.rs`、`fast_frequency_sketch_test.rs`）が kernel の crate に移り、外の試験が `rust.crate` の `src` の下にあることを求めていた台帳の検査は落ちていた。決定 A で、(1) の続きのコミットで直した（下の「残る判断と未測」）。
 - `scripts/s10_3_split_kernel_test.py`：試験は今の木にスクリプトを流すので、(2) の後は ci.yml とバンドルの manifest が「旧とも新とも違う」で3本落ちていた。スクリプトとその試験は、分割の PR の前に消した（下の「残る判断と未測」）。
 - CI 待ち：ワークスペースの全試験、MBT（kernel-source-tests の ask の MBT を含む）、kernel の crate の doc の試験（ワークスペースの feature の統合の下）、Linux と Windows のリンクの対照、試験の前と後の比べ（`compare_test_runs.py runs`）。
 
 ### `fraktor_actor::library_extension!` の旧パス（(3)、承認済み）
 
-(3) はバンドルの `src/lib.rs` の `pub use fraktor_actor_kernel::library_extension;` とその doc だけのコミットである。今の main の規則（`KERNEL_CRATE`）はこの名前を許さないので、(3) を入れた木の syn-check は1件の違反になる（`crates/fraktor-actor/src/lib.rs:19:1: module-wiring`）。CI は base の syn-check を流すので、規則の変更は先の PR で入れる必要がある。このブランチでは規則を変えていない。規則の変更は #1102（オーナーの承認）で main 9e53237c0 に入ったので、この版の (3) のバンドルの違反は 0 になる。
+(3) はバンドルの `src/lib.rs` の `pub use fraktor_actor_kernel::library_extension;` とその doc だけのコミットである。今の main の規則（`KERNEL_CRATE`）はこの名前を許さないので、(3) を入れた木の syn-check は1件の違反になる（`crates/actor/bundle/src/lib.rs:19:1: module-wiring`）。CI は base の syn-check を流すので、規則の変更は先の PR で入れる必要がある。このブランチでは規則を変えていない。規則の変更は #1102（オーナーの承認）で main 9e53237c0 に入ったので、この版の (3) のバンドルの違反は 0 になる。
 
 先に入れる規則の PR の中身（行番号は main b9b748ee0）：
 
@@ -468,7 +468,7 @@ fixture の kernel で測った §24 の選んだ仕組み（系の開始で `de
 |:--|:--|
 | `tools/syn-check/src/rules/module_wiring/port_reexport.rs:142`〜`:143` | `KERNEL_CRATE` の `allowed` の `("src/lib.rs", &[], "kernel"),`（:142）の次に `("src/lib.rs", &[], "library_extension"),` を足す。:126〜:132 の doc に の答えで承認したことを足す |
 | `tools/syn-check/notes/module-wiring.md:65`、`:68`、`:70` | `KERNEL_CRATE` の件数 11 を 12 にし、`src/lib.rs` の行に `pub use fraktor_actor_kernel::library_extension;`（`fraktor_actor::library_extension!` の旧パスを保つ）を足す |
-| `tools/syn-check/tests/ui/synthetic/module-wiring/port_reexport/split_allowed/crates/fraktor-actor/src/lib.rs` | 通る行として `pub use fraktor_actor_kernel::library_extension;` を足す（試験 `the_layout_after_the_kernel_split_passes`、main の `tests/module_wiring.rs:384`） |
+| `tools/syn-check/tests/ui/synthetic/module-wiring/port_reexport/split_allowed/crates/actor/bundle/src/lib.rs` | 通る行として `pub use fraktor_actor_kernel::library_extension;` を足す（試験 `the_layout_after_the_kernel_split_passes`、main の `tests/module_wiring.rs:384`） |
 | `.../port_reexport/bundle_kernel_rejected/`（試験 `reexports_from_the_kernel_crate_outside_the_approved_ones_fail`、:426） | 落ちる対照を足す：kernel の crate の根のもう1つの macro `pub use fraktor_actor_kernel::_linkme_macro_LIBRARY_EXTENSIONS;`、別名 `pub use fraktor_actor_kernel::library_extension as register;`、ワイルドカード `pub use fraktor_actor_kernel::*;`、別のファイル（`src/adaptor.rs`）からの同じ行、モジュールを通る道 `pub use fraktor_actor_kernel::kernel::library_extension;`、インラインのモジュールの中と関数本体の中。kernel の crate 自身と3つ目の crate（`third_crate`）が同じ行を書くと落ちることも足す |
 
 実測（macOS、2026-12-05、コミットしない書き換え）：(3) を入れた木で、`port_reexport.rs` に上の1行を足して syn-check を組み直すと、バンドルの違反は 1 から 0 になり、kernel の crate も 0 のまま、`cargo test --manifest-path tools/syn-check/Cargo.toml --test module_wiring` は 33 passed だった。書き換えは戻した。

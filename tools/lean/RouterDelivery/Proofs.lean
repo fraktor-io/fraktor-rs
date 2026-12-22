@@ -1,6 +1,6 @@
 /-
 Proofs about `ConsistentHashRing` and `TailChoppingSchedule`
-(`crates/fraktor-actor-kernel-domain/src/routing/`, #1254) against `RouterDelivery.Spec`.
+(`crates/actor/kernel-domain/src/routing/`, #1254) against `RouterDelivery.Spec`.
 -/
 import RestartHistory.Funs
 import RouterDelivery.Spec

@@ -33,7 +33,7 @@
 
 ### 対応表：DeadLetterSuspensionSpec（1 件）
 
-移す先は `crates/fraktor-actor/tests/dead_letter_suspension_spec.rs` である。
+移す先は `crates/actor/bundle/tests/dead_letter_suspension_spec.rs` である。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -55,7 +55,7 @@
 
 ### 対応表：DeadLetterSupressionSpec（2 件）
 
-移す先は `crates/fraktor-actor/tests/dead_letter_supression_spec.rs` である。
+移す先は `crates/actor/bundle/tests/dead_letter_supression_spec.rs` である。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -105,14 +105,14 @@
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/dead_letter.rs` | `DeadLetter` |
-| `crates/fraktor-actor/src/kernel/actor/suppressed_dead_letter.rs` | `SuppressedDeadLetter` |
-| `crates/fraktor-actor/src/kernel/actor/dropped.rs` | `Dropped` |
-| `crates/fraktor-actor/src/kernel/actor/all_dead_letters.rs` | `AllDeadLetters`（チャンネルの印の型、ZST）と `AnyDeadLetter`（見る側の列挙型） |
-| `crates/fraktor-actor/src/kernel/actor/dead_letters_shared.rs` | `DeadLettersShared`（ハンドラと executor が共有する欄。H3、§2.2） |
-| `crates/fraktor-actor/src/kernel/actor/dead_letter_suppression.rs` | `DeadLetterSuppression`（印の trait）と、印の登録 |
-| `crates/fraktor-actor/src/kernel/event/dead_letter_listener.rs` | `DeadLetterListener`（§2.3） |
-| `crates/fraktor-actor/src/kernel/actor_system/dead_letter_settings.rs` | `DeadLetterSettings` と `DeadLetterLogLimit`（§2.3） |
+| `crates/actor/bundle/src/kernel/actor/dead_letter.rs` | `DeadLetter` |
+| `crates/actor/bundle/src/kernel/actor/suppressed_dead_letter.rs` | `SuppressedDeadLetter` |
+| `crates/actor/bundle/src/kernel/actor/dropped.rs` | `Dropped` |
+| `crates/actor/bundle/src/kernel/actor/all_dead_letters.rs` | `AllDeadLetters`（チャンネルの印の型、ZST）と `AnyDeadLetter`（見る側の列挙型） |
+| `crates/actor/bundle/src/kernel/actor/dead_letters_shared.rs` | `DeadLettersShared`（ハンドラと executor が共有する欄。H3、§2.2） |
+| `crates/actor/bundle/src/kernel/actor/dead_letter_suppression.rs` | `DeadLetterSuppression`（印の trait）と、印の登録 |
+| `crates/actor/bundle/src/kernel/event/dead_letter_listener.rs` | `DeadLetterListener`（§2.3） |
+| `crates/actor/bundle/src/kernel/actor_system/dead_letter_settings.rs` | `DeadLetterSettings` と `DeadLetterLogLimit`（§2.3） |
 
 公開 API の形（シグネチャは要点だけを示す）:
 
@@ -225,7 +225,7 @@ impl ActorSystem {
 
 原典は `ActorSystem` の開始時に `LogDeadLetters > 0` ならリスナーを作る。移植はシステム生成の経路を変えないため、明示の開始呼び出しにする（設計レビューの論点 3 もこの形を推奨した）。開始のときに、時計（`Clock`）、deadLetters の参照、終了の旗を捕まえる。`FraktorSpec` が設定文字列を持たないことと合わせ、テストはアクターを作る前に `start_dead_letter_listener(settings)` を 1 回呼ぶ。
 
-Info の届け方（M5）。testkit の `EventFilter::intercept` は event stream ではなく `event_sink` を読む。executor は失敗と unhandled について stream と sink の両方へ同じイベントを出す前例がある（`publish_child_failure`、`publish_unhandled`）。リスナーも同じく、Info を event stream と event sink の両方へ出す。あわせて testkit へ `EventFilter::info()` と `start` の前方一致を足す（`crates/fraktor-testkit/src/event_filter/`）。SuspensionSpec はこの 2 つを使って原典の形のまま書く。
+Info の届け方（M5）。testkit の `EventFilter::intercept` は event stream ではなく `event_sink` を読む。executor は失敗と unhandled について stream と sink の両方へ同じイベントを出す前例がある（`publish_child_failure`、`publish_unhandled`）。リスナーも同じく、Info を event stream と event sink の両方へ出す。あわせて testkit へ `EventFilter::info()` と `start` の前方一致を足す（`crates/actor/testkit/src/event_filter/`）。SuspensionSpec はこの 2 つを使って原典の形のまま書く。
 
 状態機械の中身は原典の `DeadLetterListener` の字面どおりに写す。
 
@@ -244,7 +244,7 @@ Message [<型名>] from <sender> to <recipient> was unhandled. [<count>] dead le
 送信者が実在しない場合（`deadLetters` 自身である場合）に `from` を省く規則は原典の `isReal` のとおりに写す。`<sender>` と `<recipient>` の表示は、どちらも参照のパス文字列（`ref.path().to_string()`）である（L5。`ActorRef` の `Debug` は `ActorRef(id, generation n)` であり、文面には使わない）。型名は `i32` になってよい（論点 4）。テストの期待値は文字列の直書きではなく `core::any::type_name::<i32>()` で組む。型名の取り出しは、`Message` の中身に非公開の trait を挟む形にする（L8）。
 
 ```rust
-// crates/fraktor-actor/src/kernel/message/message_value.rs の中だけの trait
+// crates/actor/bundle/src/kernel/message/message_value.rs の中だけの trait
 trait Payload: Any + Send + Sync { fn type_name(&self) -> &'static str; }
 impl<T: Any + Send + Sync> Payload for T { fn type_name(&self) -> &'static str { core::any::type_name::<T>() } }
 // Message は Arc<dyn Payload> を持ち、pub(crate) fn payload_type_name(&self) -> &'static str を足す
@@ -283,7 +283,7 @@ impl ActorSelection {
 - パスが停止したアクター、または存在しないパスを指せば、宛先はそのパスを持つ「空の参照」として扱い、§2.2 の振り分け規則で publish する。このときの `recipient` はその空の参照である。ケース 1 の後半が message だけを見るのはこのためであり、移植もケース 1 は message だけを比べ、ケース 2 は宛先まで比べる。
 - ワイルドカードを含む選択、アンカーからの相対選択、`Identify` への応答は作らない。ケースは使わない。これらはケースの「作らない」区分には当たらない（ケースは全件移す）。
 
-配置は `crates/fraktor-actor/src/kernel/actor_selection.rs` とし、解決は executor の `deliver` の中で選択の封筒を判別して行う。台帳には `ActorSelectionSpec`（目安 28 件、unported）があり、この最小実装はその前段になる。
+配置は `crates/actor/bundle/src/kernel/actor_selection.rs` とし、解決は executor の `deliver` の中で選択の封筒を判別して行う。台帳には `ActorSelectionSpec`（目安 28 件、unported）があり、この最小実装はその前段になる。
 
 ### 2.6 no_std
 
@@ -338,7 +338,7 @@ impl ActorSelection {
 
 置き場所は、設計レビューの M6 と論点 7 の推奨どおりに分ける。本体は CI が毎回検査する場所に置き、負の対照は設計の側に置く。
 
-- 本体：`crates/fraktor-actor/specs/dead_letter_listener.qnt`。1 つのモジュールにし、`invariant` を不変条件の積として定義し、名前が `*Test` で終わる run を持たせる（run を持たない本体だけのファイルは CI の検査が「defines no run」で落とすためである）。CI の検査は `scripts/quint-check-specs.sh` であり、`docs/design/specs/` はその対象の外である。
+- 本体：`crates/actor/bundle/specs/dead_letter_listener.qnt`。1 つのモジュールにし、`invariant` を不変条件の積として定義し、名前が `*Test` で終わる run を持たせる（run を持たない本体だけのファイルは CI の検査が「defines no run」で落とすためである）。CI の検査は `scripts/quint-check-specs.sh` であり、`docs/design/specs/` はその対象の外である。
 - 負の対照：`docs/design/specs/dead_letter_listener_test.qnt`。bug のモジュールごとに、`.expect(not(<不変条件>))` を持つ run を書き、`quint test --main=<bug のモジュール> --match=<run 名> docs/design/specs/dead_letter_listener_test.qnt` で流す。`quint verify` は Apalache が要り、CI にも入れない方針（`docs/design/quint-in-ci.md`）なので使わない。seed は run の定義では固定できず、要る場合は CLI の `--seed` で渡して結果に記録する（再レビューの低 5）。第 2 段の完了報告に、流した結果を添える。
 
 本体の中身は次のとおりである。
@@ -399,7 +399,7 @@ impl ActorSelection {
 4. **ログの型名（§2.3）。** `i32` でよい。期待値は `core::any::type_name::<i32>()` で組み、取り出しは `Message` の中の非公開の `Payload` trait で行う（レビューの論点 4 の推奨）。
 5. **ConsistencySpec（§1）。** オーナー決定（2026-11-26）でこの issue から外し、[#235](https://github.com/fraktor-io/fraktor-rs/issues/235) へ分けた。未移植のままであり、除外ではない。
 6. **ActorSelection（§2.5）。** この issue に含める。`tell` は選択の封筒を送り、解決は配送のときに行う。解決の対象はセルと function ref の両方である（レビューの論点 6 の推奨）。
-7. **Quint（§5）。** リスナーの一時停止に限る。本体は `crates/fraktor-actor/specs/dead_letter_listener.qnt` に 1 モジュールで置き、負の対照は `docs/design/specs/` に置く（レビューの論点 7 の推奨）。
+7. **Quint（§5）。** リスナーの一時停止に限る。本体は `crates/actor/bundle/specs/dead_letter_listener.qnt` に 1 モジュールで置き、負の対照は `docs/design/specs/` に置く（レビューの論点 7 の推奨）。
 8. **作らないもの（§2.3、§2.5）。** ActorSelection のワイルドカードと `Identify` は作らない。リスナーの終了中の抑制は未移植とし、設定の値だけを持つ（レビューの論点 8 の推奨）。
 
 ## 9. 設計レビュー（PR #230、HEAD c5a102e）への回答
@@ -416,7 +416,7 @@ impl ActorSelection {
 | M3（棚上げとキューの残りの宛先） | 直した。転送を `DeadLetter` に包む形に変え、経路 2 の規則を「宛先を保ったまま publish する」に直した |
 | M4（`AllDeadLetters` の同名の trait） | 直した。trait を置かず、印の型と見る側の列挙型 `AnyDeadLetter` にした（論点 1 の推奨） |
 | M5（`EventFilter` に Info と前方一致が無い） | 直した。testkit への追加と、Info を event sink へも出す経路を §2.3 と §7 に書いた |
-| M6（Quint の置き場所） | 直した。本体を `crates/fraktor-actor/specs/dead_letter_listener.qnt` の 1 モジュールにし、`invariant` と `*Test` の run を持たせ、負の対照と流すコマンドを §5 に書いた |
+| M6（Quint の置き場所） | 直した。本体を `crates/actor/bundle/specs/dead_letter_listener.qnt` の 1 モジュールにし、`invariant` と `*Test` の run を持たせ、負の対照と流すコマンドを §5 に書いた |
 | M7（期間 0 の行と L5 の食い違い） | 直した。§6 を「1 刻み以上進んだ後の最初の 1 件が再開になる」に直し、Quint の run も合わせた |
 | M8（ConsistencySpec の形の変更） | オーナー決定（2026-11-26）で、この issue から外して #235 へ分けた（§1）。 |
 | L1（期間の表示） | 直した。文面を `[2.000 s]` とし、`%.4g` 相当の整形を足すことを §2.3 に書いた |

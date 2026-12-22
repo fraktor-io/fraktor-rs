@@ -254,7 +254,7 @@ host の記号の型について、2つの案を両方作った。本物の crat
 | 印 | host の記号と期限の記号の値に入る | 3つ目の記号 `__fraktor_actor_port_execution_host_provider_v0_0_0`（`&'static u8`）。`define_execution_host!` の2つの形がどちらも定める |
 | 期限の記号 | `__fraktor_actor_port_deadline_timer_v0_1_0` が `(&'static u8, &'static dyn DeadlineTimer)` を返す | `__fraktor_actor_port_deadline_timer_v0_0_0` が同じ組を返す |
 | 版 | port の版を 0.1.0 に上げる。名前の違う記号なので、A2 の前の定義と混ざらない | 0.0.0 のまま。Cargo.lock は変わらない |
-| 置き場所 | `tools/execution-host-link-check/deadline/port-v0-1-0`（fixture） | `crates/fraktor-actor-port`（本物） |
+| 置き場所 | `tools/execution-host-link-check/deadline/port-v0-1-0`（fixture） | `crates/actor/port`（本物） |
 
 本物の crate の変更（案 b）：
 
@@ -281,7 +281,7 @@ host の記号の型について、2つの案を両方作った。本物の crat
 | ef3fd0cff | 01:27:01 | 0s | 0 | `cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf` | 通った |
 | ef3fd0cff | 01:27:01 | 1s | 0 | `cargo clippy -p fraktor-actor-port -p fraktor-actor-adaptor-std -p fraktor-actor --all-targets -- -D warnings` | 通った |
 | ef3fd0cff | 01:27:02 | 1s | 0 | `cargo fmt --check` | 通った |
-| ef3fd0cff | 01:27:03〜01:27:04 | 0s | 0 | syn-check（`crates/fraktor-actor-port`、`crates/fraktor-actor-adaptor-std`、`crates/fraktor-actor`） | 違反 0、抑制 0 |
+| ef3fd0cff | 01:27:03〜01:27:04 | 0s | 0 | syn-check（`crates/actor/port`、`crates/actor/adaptor-std`、`crates/actor/bundle`） | 違反 0、抑制 0 |
 | ef3fd0cff | 01:27:14 | 0s | 0 | `python3 tools/execution-host-link-check/check_test.py` | 24 passed |
 | ef3fd0cff | 01:27:14 | 13s | 0 | `python3 tools/execution-host-link-check/check.py` | 92 行（期限の行 44）、unexpected 0、記録だけ 8（期限の行） |
 
@@ -427,7 +427,7 @@ run 47376404713 の execution-host-link-check（ubuntu-latest のジョブ 14519
 | 4d5d344df | 01:55:25 | 0s | 0 | `cargo check -j 4 -p fraktor-actor-port --target thumbv7em-none-eabihf` | 通った |
 | 4d5d344df | 01:55:25 | 0s | 0 | `cargo clippy -j 4 -p fraktor-actor-port -p fraktor-actor-adaptor-std -p fraktor-actor --all-targets -- -D warnings` | 通った |
 | 4d5d344df | 01:55:25 | 2s | 0 | `cargo fmt --check` | 通った |
-| 4d5d344df | 01:55:27 | 0〜1s | 0 | syn-check（`crates/fraktor-actor-port`、`crates/fraktor-actor-adaptor-std`、`crates/fraktor-actor`） | 違反 0、抑制 0 |
+| 4d5d344df | 01:55:27 | 0〜1s | 0 | syn-check（`crates/actor/port`、`crates/actor/adaptor-std`、`crates/actor/bundle`） | 違反 0、抑制 0 |
 | 5869103f3 | 02:02:30 | 0s | 0 | `python3 tools/execution-host-link-check/check_test.py` | 27 passed |
 | 5869103f3 | 02:02:30 | 20s | 0 | `python3 tools/execution-host-link-check/check.py` | 100 行、unexpected 0、記録だけ 8（期限の行のうち） |
 

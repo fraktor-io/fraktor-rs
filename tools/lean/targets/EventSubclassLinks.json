@@ -1,8 +1,8 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-typed-domain/src/eventstream.rs",
-    "crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs",
-    "crates/fraktor-actor-typed-domain/src/eventstream/subclass_route.rs"
+    "crates/actor/typed-domain/src/eventstream.rs",
+    "crates/actor/typed-domain/src/eventstream/subclass_links.rs",
+    "crates/actor/typed-domain/src/eventstream/subclass_route.rs"
   ],
   "lean_paths": [
     "tools/lean/EventSubclassLinks.lean",
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "EventSubclassLinks/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-typed-domain",
+    "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::eventstream::subclass_links::SubclassLinks::new,crate::eventstream::subclass_links::SubclassLinks::declare,crate::eventstream::subclass_links::SubclassLinks::reaches",
     "rustc_cap_lints": true,
     "cargo_args": [

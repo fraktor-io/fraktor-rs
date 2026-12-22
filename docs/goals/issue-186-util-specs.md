@@ -12,9 +12,9 @@ The design is in [docs/design/issue-186-util-specs.md](../design/issue-186-util-
 
 | id | Rust integration test | Upstream cases |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/PrettyDurationSpec.scala` | `crates/fraktor-actor/tests/pretty_duration_spec.rs` | 13 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/GlobSpec.scala` | `crates/fraktor-actor/tests/glob_spec.rs` | 6 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/SwitchSpec.scala` | `crates/fraktor-actor/tests/switch_spec.rs` | 6 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/PrettyDurationSpec.scala` | `crates/actor/bundle/tests/pretty_duration_spec.rs` | 13 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/GlobSpec.scala` | `crates/actor/bundle/tests/glob_spec.rs` | 6 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/SwitchSpec.scala` | `crates/actor/bundle/tests/switch_spec.rs` | 6 |
 
 All 3 nodes are green.
 
@@ -24,10 +24,10 @@ The `thread-sleep` prerequisite flag on the `Switch` node was removed. Upstream 
 
 ## Deliverables
 
-- Implementation: `crates/fraktor-actor/src/kernel/pretty_duration/` (`PrettyDurationInput` and its `impl`, formatting in `pretty_duration_format.rs`), `crates/fraktor-actor/src/kernel/glob/` (`GlobPattern`), `crates/fraktor-actor/src/kernel/switch/` (`Switch`, `LockedSwitch`, drop guard)
-- Ported tests: `crates/fraktor-actor/tests/pretty_duration_spec.rs` (13 cases), `glob_spec.rs` (6 cases), `switch_spec.rs` (6 cases)
-- Non-upstream tests: `pretty_duration_format_test.rs` (fixed `HALF_UP` cases for `%g` and out-of-`i64` range), `pretty_duration_property_test.rs`, `glob_property_test.rs`, `switch_model_test.rs`, `switch_extra_test.rs` (S5, rollback on panic, no-arg variant), `crates/fraktor-actor/src/kernel/switch/switch_value_test.rs` (drop guard unit tests)
-- Quint: `crates/fraktor-actor/specs/switch.qnt`
+- Implementation: `crates/actor/bundle/src/kernel/pretty_duration/` (`PrettyDurationInput` and its `impl`, formatting in `pretty_duration_format.rs`), `crates/actor/bundle/src/kernel/glob/` (`GlobPattern`), `crates/actor/bundle/src/kernel/switch/` (`Switch`, `LockedSwitch`, drop guard)
+- Ported tests: `crates/actor/bundle/tests/pretty_duration_spec.rs` (13 cases), `glob_spec.rs` (6 cases), `switch_spec.rs` (6 cases)
+- Non-upstream tests: `pretty_duration_format_test.rs` (fixed `HALF_UP` cases for `%g` and out-of-`i64` range), `pretty_duration_property_test.rs`, `glob_property_test.rs`, `switch_model_test.rs`, `switch_extra_test.rs` (S5, rollback on panic, no-arg variant), `crates/actor/bundle/src/kernel/switch/switch_value_test.rs` (drop guard unit tests)
+- Quint: `crates/actor/bundle/specs/switch.qnt`
 - Ledger: marked all 3 target nodes green and updated `PrettyDurationSpec` to 13 actual cases. Regenerated `docs/baseline/v2.0.0-undocumented-nodes.tsv` via `report_ledger_1to1.py list-undocumented` to list the 3 nodes as undocumented (`no-report`)
 
 ## Process

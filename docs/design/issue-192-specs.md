@@ -31,7 +31,7 @@ Rust test functions match the executed case count (`FunctionRefSpec` uses separa
 
 ### 1.1 Mapping: ProviderSelectionSpec
 
-Target file: `crates/fraktor-actor/tests/provider_selection_spec.rs` (one node per file, with a header comment citing the upstream path).
+Target file: `crates/actor/bundle/tests/provider_selection_spec.rs` (one node per file, with a header comment citing the upstream path).
 
 Each upstream case checks three things: (1) the selection's `fqcn`, (2) `hasCluster`, and (3) that `ProviderClass` parsed by `Settings` from a config string matches (1). Check (3) is specific to HOCON config files and Typesafe Config, which `fraktor-rs` does not have (§2.1). The port replaces (3) with checking that `ProviderSelection::from_setting` (mirroring upstream `ProviderSelection.apply`, §2.1) maps the setting string to the same selection value. **This substitution is a porting-fidelity decision rather than a case exclusion (owner decision, 2026-11-26; following G0b decision E and #154 D1; see §5 E1).** All four counted cases verify the same behavior as upstream using typed inputs instead of HOCON.
 
@@ -44,7 +44,7 @@ Each upstream case checks three things: (1) the selection's `fqcn`, (2) `hasClus
 
 ### 1.2 Mapping: ActorWithBoundedStashSpec
 
-Target file: `crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs`. All 5 cases are ported. All depend on the §2.2 additions (stash capacity, bounded mailbox, programmatic dispatcher/mailbox definitions and alias resolution, and DeadLetter observation). Config comes from Rust values instead of HOCON strings (§5 E2; fidelity decision, not a case exclusion).
+Target file: `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs`. All 5 cases are ported. All depend on the §2.2 additions (stash capacity, bounded mailbox, programmatic dispatcher/mailbox definitions and alias resolution, and DeadLetter observation). Config comes from Rust values instead of HOCON strings (§5 E2; fidelity decision, not a case exclusion).
 
 Key upstream config values: dispatcher 1 / mailbox 1 have mailbox capacity 10 and stash capacity 20; dispatcher 2 / mailbox 2 have mailbox capacity 100 and stash capacity 20; aliases chain in two steps (`aliased-1 = dispatcher-1`, `aliased-2 = aliased-1`). The bounded mailbox push timeout is 500ms, which does not appear in case observations and is not ported (recorded as a one-line fidelity decision in §5 E2).
 
@@ -58,7 +58,7 @@ Key upstream config values: dispatcher 1 / mailbox 1 have mailbox capacity 10 an
 
 ### 1.3 Mapping: FunctionRefSpec
 
-Target file: `crates/fraktor-actor/tests/function_ref_spec.rs`. Eight of 9 cases are ported, and 1 (Case 9) is excluded with owner approval (§5 E3).
+Target file: `crates/actor/bundle/tests/function_ref_spec.rs`. Eight of 9 cases are ported, and 1 (Case 9) is excluded with owner approval (§5 E3).
 
 Upstream helper actors: `Super` handles `GetForwarder` by registering a forwarding function via its cell's `addFunctionRef` and returning the `FunctionRef`, and handles `DropForwarder` via `removeFunctionRef`. `SupSuper` spawns `Super` as a child and forwards all messages to it (non-toplevel creation path).
 
@@ -76,7 +76,7 @@ Upstream helper actors: `Super` handles `GetForwarder` by registering a forwardi
 
 ## 2. Existing implementation and additions
 
-Inspection of `crates/fraktor-actor` and `crates/fraktor-testkit`:
+Inspection of `crates/actor/bundle` and `crates/actor/testkit`:
 
 | Item | Existing status |
 |:---|:---|
@@ -88,7 +88,7 @@ Inspection of `crates/fraktor-actor` and `crates/fraktor-testkit`:
 
 ### 2.1 ProviderSelection public API (new)
 
-Files: `crates/fraktor-actor/src/kernel/actor/provider_selection.rs`, `provider_selection/provider_selection_value.rs`, and `provider_selection_test.rs` (unit tests). Public surface lives under `kernel::actor`, matching upstream `ActorSystem.scala`.
+Files: `crates/actor/bundle/src/kernel/actor/provider_selection.rs`, `provider_selection/provider_selection_value.rs`, and `provider_selection_test.rs` (unit tests). Public surface lives under `kernel::actor`, matching upstream `ActorSystem.scala`.
 
 **Use a single entry point mirroring upstream `ProviderSelection.apply` (`ActorSystem.scala:136-143`, fixed per review H3).** The earlier split into `from_key` and `from_fqcn` is withdrawn because it diverges from upstream on Local FQCN handling and on passing an FQCN to the key entry point.
 
@@ -133,16 +133,16 @@ File layout and contents:
 
 | File | Contents |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/stash_overflow_exception.rs` (new) | `StashOverflowException` (value type preserving exception name, following `InvalidActorNameException`) |
-| `crates/fraktor-actor/src/kernel/actor/dispatch_settings.rs` (new) | `DispatchSettings` (dispatcher/mailbox definitions and alias table; registered as `Setup` in `ActorSystemSetup`) |
-| `crates/fraktor-actor/src/kernel/actor/props.rs` (modified) | Add `with_mailbox(name)` and `mailbox()` (pairing with `with_dispatcher`) |
-| `crates/fraktor-actor/src/kernel/actor/actor_context.rs` (modified) | Add `try_stash()` and update the "not ported" doc comment on `stash()` |
-| `crates/fraktor-actor/src/kernel/actor/actor_system_value.rs` (modified) | Update `with_setup` doc comment ("setup does not affect startup or execution"), since `DispatchSettings` affects execution (review L5) |
-| `crates/fraktor-actor/src/kernel/executor/executor_value.rs` (modified) | Resolve definitions at spawn and store per actor; check stash capacity, send `unstash_all` overflow to dead letters, publish `DeadLetter` (§2.3) |
-| `crates/fraktor-actor/src/kernel/actor/dead_letter.rs` (added in #191; not created here) | Reuse #191's `DeadLetter` value type directly (§2.3; updated in re-review 2 Medium 2 to match actual code) |
-| `crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs` | 5 upstream cases |
-| `crates/fraktor-actor/tests/bounded_stash_property_test.rs` | PBT / model check (§3; outside upstream, excluded from ledger counts) |
-| `crates/fraktor-actor/specs/bounded_stash.qnt` | Quint spec (§4) |
+| `crates/actor/bundle/src/kernel/actor/stash_overflow_exception.rs` (new) | `StashOverflowException` (value type preserving exception name, following `InvalidActorNameException`) |
+| `crates/actor/bundle/src/kernel/actor/dispatch_settings.rs` (new) | `DispatchSettings` (dispatcher/mailbox definitions and alias table; registered as `Setup` in `ActorSystemSetup`) |
+| `crates/actor/bundle/src/kernel/actor/props.rs` (modified) | Add `with_mailbox(name)` and `mailbox()` (pairing with `with_dispatcher`) |
+| `crates/actor/bundle/src/kernel/actor/actor_context.rs` (modified) | Add `try_stash()` and update the "not ported" doc comment on `stash()` |
+| `crates/actor/bundle/src/kernel/actor/actor_system_value.rs` (modified) | Update `with_setup` doc comment ("setup does not affect startup or execution"), since `DispatchSettings` affects execution (review L5) |
+| `crates/actor/bundle/src/kernel/executor/executor_value.rs` (modified) | Resolve definitions at spawn and store per actor; check stash capacity, send `unstash_all` overflow to dead letters, publish `DeadLetter` (§2.3) |
+| `crates/actor/bundle/src/kernel/actor/dead_letter.rs` (added in #191; not created here) | Reuse #191's `DeadLetter` value type directly (§2.3; updated in re-review 2 Medium 2 to match actual code) |
+| `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs` | 5 upstream cases |
+| `crates/actor/bundle/tests/bounded_stash_property_test.rs` | PBT / model check (§3; outside upstream, excluded from ledger counts) |
+| `crates/actor/bundle/specs/bounded_stash.qnt` | Quint spec (§4) |
 
 Capacity types make zero unrepresentable (review M1). Upstream `Stash.scala:185` treats `capacity <= 0` as **unlimited** (default `stash-capacity` is `-1`), and `LinkedBlockingDeque(0)` throws on mailbox capacity 0. The earlier design treating capacity 0 as a boundary is withdrawn.
 
@@ -193,7 +193,7 @@ Design decisions:
 - **Double-stashing the same message remains a panic as a separate contract violation (review L4).** The existing contract (stashing the same delivery twice panics) stays a panic even in `try_stash`, keeping capacity counts separate from contract violations.
 - **Per-key 3-stage fallback applies only to stash capacity (review M9, re-review N1).** Matching upstream `getMailboxType`, mailbox capacity uses only the mailbox definition when a mailbox is specified (defaulting to unlimited if unspecified) and does not fall back to the dispatcher. Only when no mailbox is specified does mailbox capacity use the dispatcher's mailbox definition.
 - **Keep per-key fallback scoped to stash capacity (review M9, re-review N1).** Upstream `Mailboxes.stashCapacityFromConfig` (`Mailboxes.scala:314-321`) falls back per key across mailbox config, dispatcher config, and default mailbox config. The port applies this per-key fallback only to stash capacity, while mailbox capacity follows the rule above without falling back from mailbox to dispatcher. Distinguishing `None` (unspecified) from `Some(Unlimited)` (explicitly unlimited) enables this. When neither specifies a limit, capacity is unlimited (current behavior).
-- **Unknown names do not error (review H2).** Dispatcher/mailbox names absent from `DispatchSettings` keep current behavior (name recorded only, unlimited). Green `SupervisorMiscSpec` (`crates/fraktor-actor/tests/supervisor_misc_spec.rs`) uses undefined `"pinned-dispatcher"` and `"test-dispatcher"`, so failing spawn on unknown names would break that node. Errors occur only for alias cycles, undefined alias targets, and alias chains exceeding upstream `MaxDispatcherAliasDepth` (20).
+- **Unknown names do not error (review H2).** Dispatcher/mailbox names absent from `DispatchSettings` keep current behavior (name recorded only, unlimited). Green `SupervisorMiscSpec` (`crates/actor/bundle/tests/supervisor_misc_spec.rs`) uses undefined `"pinned-dispatcher"` and `"test-dispatcher"`, so failing spawn on unknown names would break that node. Errors occur only for alias cycles, undefined alias targets, and alias chains exceeding upstream `MaxDispatcherAliasDepth` (20).
 - **Surface resolution errors via panic without changing signatures (H2).** `ActorSystem::actor_of` returns `ActorRef` and `ActorContext::actor_of` returns `Result<_, InvalidActorNameException>`, leaving no room for a new error type in either signature. On `DispatchResolutionError` during spawn, panic with the error in the message (matching upstream `ConfigurationException`). Because `resolve_dispatcher` and `resolve_mailbox` return `Result`, unit tests check resolution directly without panics. No extra `try_` APIs are added.
 - **Aliases affect name resolution only.** Alias depth caps at 20 as in upstream, resolving until a definition is reached. Resolved capacities are fixed at spawn time; later changes to definitions do not affect existing actors. A name exists as either a definition or an alias, never both: registering a definition removes any same-named alias, and registering an alias removes any same-named definition (last write wins).
 - **Enforce mailbox capacity only at `unstash_all` (review M10).** The earlier design of sending normal `tell` overflows straight to dead letters is withdrawn. No case observes that behavior, counting on every delivery hits the hot path, and PR #236 (per-actor mailboxes) will replace that counting anyway. Because the current runtime uses one queue per shard with no per-actor mailbox, `unstash_all` scans current queued messages for that actor before prepending and sends excess messages to dead letters (the only path tested by Cases 1, 2, and 5). Normal `tell` remains unbounded, documented in the goal doc and PR body. Bounded mailbox push timeout (500ms wait) has no counterpart in the synchronous kernel and is not ported (E2).
@@ -229,7 +229,7 @@ DeadLetter publication reuses #191's types and path (updated in re-review 2 Medi
 
 ### 2.4 FunctionRef public API (new)
 
-Files: `crates/fraktor-actor/src/kernel/actor/function_ref.rs`, `function_ref/function_ref_value.rs`, and unit tests `function_ref_value_test.rs`. Existing `ActorSystem::function_ref` (system-root) remains for compatibility and shares the internal registry.
+Files: `crates/actor/bundle/src/kernel/actor/function_ref.rs`, `function_ref/function_ref_value.rs`, and unit tests `function_ref_value_test.rs`. Existing `ActorSystem::function_ref` (system-root) remains for compatibility and shares the internal registry.
 
 **Make `FunctionRef` a newtype around `ActorRef` (ID + generation only; fixed per review H1, direction settled by owner decision 2026-11-26).** The earlier design stored `WeakActorSystem` (`alloc::rc::Weak<RefCell<Executor>>`), making `FunctionRef` `!Send` and `!Sync`, which violated `Message::new`'s `M: Any + Send + Sync` bound and prevented sending `FunctionRef` as a message (`replyTo ! ref`, `DropForwarder(ref)`). Review confirmed `E0277` with a scratch `cargo check`. It also violated the ownership decision (`docs/guides/porting-rules.md`: refs are value handles of ID + generation, and runtime references are passed at call sites).
 
@@ -308,7 +308,7 @@ Adversarial inputs:
 | Very long strings (10,000 chars) | Must not truncate or corrupt on clone | PBT (included in length pool) |
 | Strings containing NUL or non-ASCII | Rust `String` preserves them verbatim as `Custom` | PBT |
 
-Add PBT in `crates/fraktor-actor/tests/provider_selection_property_test.rs` using fixed-seed SplitMix64 (no external dependencies; `proptest` adoption is decided in [#212](https://github.com/fraktor-io/fraktor-rs/issues/212)) to check S1 to S4 over arbitrary strings. The candidate pool mixes the 3 built-in keys, **all 3 FQCNs (including the Local FQCN -> `Custom` asymmetry)**, case/whitespace variants, empty strings, long strings, and non-ASCII strings. Do not pin the withdrawn S3 ("separate namespaces") in PBT, as that would cement the wrong semantics.
+Add PBT in `crates/actor/bundle/tests/provider_selection_property_test.rs` using fixed-seed SplitMix64 (no external dependencies; `proptest` adoption is decided in [#212](https://github.com/fraktor-io/fraktor-rs/issues/212)) to check S1 to S4 over arbitrary strings. The candidate pool mixes the 3 built-in keys, **all 3 FQCNs (including the Local FQCN -> `Custom` asymmetry)**, case/whitespace variants, empty strings, long strings, and non-ASCII strings. Do not pin the withdrawn S3 ("separate namespaces") in PBT, as that would cement the wrong semantics.
 
 ### Bounded stash
 
@@ -359,7 +359,7 @@ Adversarial inputs:
 | Interleaving parent stop and removal (removal just before or after stop) | Stopped cell context cannot call removal, so races reduce to double cleanup during stop; must not emit duplicate `Terminated` | Model check, Quint (§4) |
 | Mass creation and removal (name-generation collisions) | Name collision hijacking another ref's target | PBT (create/remove sequences) |
 
-Add PBT (model check) in `crates/fraktor-actor/tests/function_ref_model_test.rs` driving fixed-seed SplitMix64 sequences (create, remove, watch, unwatch, stop parent, send) against a reference registry model (active set, watch map, delivered `Terminated` set) to check F1 to F6, printing seed and step number on failure.
+Add PBT (model check) in `crates/actor/bundle/tests/function_ref_model_test.rs` driving fixed-seed SplitMix64 sequences (create, remove, watch, unwatch, stop parent, send) against a reference registry model (active set, watch map, delivered `Terminated` set) to check F1 to F6, printing seed and step number on failure.
 
 ## 4. State transitions and Quint decisions
 
@@ -369,7 +369,7 @@ Add PBT (model check) in `crates/fraktor-actor/tests/function_ref_model_test.rs`
 
 Stash is a state machine tracking count, capacity, queued count, and message locations (stashed, queued, dead-lettered, handled). B3 (oldest dropped on overflow) and B4 (every message reaches dead letters once on stop) are multi-step trace properties, and off-by-one boundary bugs can slip past fixed cases.
 
-- File: `crates/fraktor-actor/specs/bounded_stash.qnt` (single file, single module, picked up by CI's `scripts/quint-check-specs.sh` matching `crates/*/specs/*.qnt`, following `TokenBucket`).
+- File: `crates/actor/bundle/specs/bounded_stash.qnt` (single file, single module, picked up by CI's `scripts/quint-check-specs.sh` matching `crates/*/specs/*.qnt`, following `TokenBucket`).
 - State: `stashed: List[int]` (message IDs, oldest first), `queued: List[int]` (mailbox queue, oldest first), `dead: List[int]` (emission order), `handled: List[int]`; config as `pure val` (stash and mailbox capacity pairs, using `Unlimited` and small `Limited` instances, never 0; M1).
 - Transitions: `tell` (enqueues up to mailbox limit so non-empty queues can form; M3), `stashNext`, `unstashAll`, `stop`, `handleOne` (moves head of queue to handled). Define `init` and `step` explicitly as `any { init, tell, stashNext, unstashAll, stop, handleOne }` so CI `quint run` can take steps even after `stop` (following `token_bucket`).
 - Invariants: `stashWithinCapacity` (B1), `noLossNoDuplication` (every ID appears in exactly one of stashed, queued, dead, or handled), `deadLettersAreOldestOnOverflow` (B3: dropped set is oldest and emitted newest-victim-first), combined as `val invariant`.
@@ -380,7 +380,7 @@ Stash is a state machine tracking count, capacity, queued count, and message loc
 
 The `FunctionRef` registry is a state machine whose watch relationships evolve across creation, removal, and parent termination. F2/F4 ("`Terminated` delivered exactly once") are trace properties where double cleanup across removal and parent stop can slip past fixed cases.
 
-- File: `crates/fraktor-actor/specs/function_ref.qnt` (single file, single module).
+- File: `crates/actor/bundle/specs/function_ref.qnt` (single file, single module).
 - State: `registered: Set[int]` (`FunctionRef` IDs), `parentOf: int -> int` (parent-child tree for cascading ancestor stop; M8), `deliveryWatchers: Set[(int, int)]` (delivery registrations, cleared on notification), `watching: Set[(int, int)]` (`FunctionRef`'s own watching set, separate from delivery registrations, cleared only on `unwatch` or self-stop; M4), `terminatedSent: Set[(int, int)]` (delivered `Terminated` pairs). Watchers include both `FunctionRef` IDs and a sentinel for external probes.
 - Transitions: `addRef(parent)`, `removeRef(ref)`, `stopParent(parent)` (cascades to children and their `FunctionRef`s), `stopRef(ref)` (self-stop clearing `watching`), `watch(watcher, ref)`, `unwatch(watcher, ref)`. Define `init` and `step` like bounded stash.
 - Invariants: `terminatedExactlyOnce` (at most one `Terminated` per pair), `terminatedOnlyAfterEnd` (notified target is unregistered), `noForwardAfterRemoval` (zero forwards to unregistered IDs via ghost counter), `watchSurvivesUntilUnwatchOrSelfStop` (F3), combined as `val invariant`.
@@ -420,9 +420,9 @@ Do not touch the ledger in Phase 1. Phase 2 updates the three target nodes as fo
 
 | Node ID | total / ported / passing | rust.test_file | status |
 |:---|:---|:---|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ProviderSelectionSpec.scala` | 4 / 4 / 4, `excluded: []` (E1 is a fidelity decision, not an exclusion) | `crates/fraktor-actor/tests/provider_selection_spec.rs` | green |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala` | 5 / 5 / 5, `excluded: []` (E2 is a fidelity decision, not an exclusion) | `crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs` | green |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/FunctionRefSpec.scala` | 9 / 8 / 8, 1 excluded (`cases.excluded` records `approved_by: j5ik2o`, `approved_at: 2026-11-26`) | `crates/fraktor-actor/tests/function_ref_spec.rs` | green (with 1 exclusion) |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ProviderSelectionSpec.scala` | 4 / 4 / 4, `excluded: []` (E1 is a fidelity decision, not an exclusion) | `crates/actor/bundle/tests/provider_selection_spec.rs` | green |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala` | 5 / 5 / 5, `excluded: []` (E2 is a fidelity decision, not an exclusion) | `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs` | green |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/FunctionRefSpec.scala` | 9 / 8 / 8, 1 excluded (`cases.excluded` records `approved_by: j5ik2o`, `approved_at: 2026-11-26`) | `crates/actor/bundle/tests/function_ref_spec.rs` | green (with 1 exclusion) |
 
 Also set `rust.crate: fraktor-actor` and `verified_against: v2.0.0`, and regenerate `docs/baseline/v2.0.0-undocumented-nodes.tsv` to align the target nodes (following #188). Record internal-API unit tests (`ProviderSelection` mapping, `DispatchSettings` resolution, `FunctionRef` removal scope) under `rust.cases_outside_test_file`. Verify goal completion via the exit code of `ledger/tools/rollup.py --goal <goal_id>`.
 

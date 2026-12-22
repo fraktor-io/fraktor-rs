@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/materialized_future_wake.qnt",
+  "spec": "crates/stream/kernel/specs/materialized_future_wake.qnt",
   "main": "materialized_future_wake",
   "invariant": "invariant",
   "max_steps": 8,

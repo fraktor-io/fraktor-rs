@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/event_sink_replacement.qnt",
+  "spec": "crates/actor/bundle/specs/event_sink_replacement.qnt",
   "main": "event_sink_replacement",
   "invariant": "invariant",
   "max_steps": 5,

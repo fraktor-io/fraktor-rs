@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use source::{locate, Located, Pos};
 
 const TEST_MODULE: &str = "kernel_crate::kernel::executor::executor_value::tests::";
-const SOURCE: &str = "crates/fraktor-actor-kernel/src";
+const SOURCE: &str = "crates/actor/kernel/src";
 const GROUPS: [&str; 3] = ["peer-state", "own-named", "peer-named"];
 const LOW: u32 = 1000;
 const HIGH: u32 = 2000;

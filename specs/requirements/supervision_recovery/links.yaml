@@ -2,7 +2,7 @@
 domain: supervision_recovery
 domain_code: SSR
 quint:
-  spec: crates/fraktor-stream-kernel/specs/supervision_recovery.qnt
+  spec: crates/stream/kernel/specs/supervision_recovery.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -44,13 +44,13 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-supervision-recovery.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_excludes_bug_modes
-    - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::support_resume
-    - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::support_restart
-    - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::stop_and_complete_stream_with_failure_by_default
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_try_map_shares_the_decider_path
-    - crates/fraktor-stream-testkit/tests/flow_on_error_continue_spec.rs::can_complete_with_all_exceptions
+    - crates/stream/kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
+    - crates/stream/kernel/tests/supervision_recovery_test.rs::supervision_recovery_excludes_bug_modes
+    - crates/stream/testkit/tests/flow_supervision_spec.rs::support_resume
+    - crates/stream/testkit/tests/flow_supervision_spec.rs::support_restart
+    - crates/stream/testkit/tests/flow_supervision_spec.rs::stop_and_complete_stream_with_failure_by_default
+    - crates/stream/kernel/tests/supervision_recovery_test.rs::supervision_recovery_try_map_shares_the_decider_path
+    - crates/stream/testkit/tests/flow_on_error_continue_spec.rs::can_complete_with_all_exceptions
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-106
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-85
@@ -69,10 +69,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-supervision-recovery.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
-    - crates/fraktor-stream-testkit/tests/flow_recover_spec.rs::recover_when_there_is_a_handler
-    - crates/fraktor-stream-testkit/tests/flow_on_error_complete_spec.rs::can_complete_with_all_exceptions
-    - crates/fraktor-stream-testkit/tests/flow_wire_tap_spec.rs::not_cause_subsequent_stages_to_be_failed_if_throws
+    - crates/stream/kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
+    - crates/stream/testkit/tests/flow_recover_spec.rs::recover_when_there_is_a_handler
+    - crates/stream/testkit/tests/flow_on_error_complete_spec.rs::can_complete_with_all_exceptions
+    - crates/stream/testkit/tests/flow_wire_tap_spec.rs::not_cause_subsequent_stages_to_be_failed_if_throws
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:279-326
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:973-998
@@ -91,10 +91,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-supervision-recovery.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
-    - crates/fraktor-stream-testkit/tests/flow_recover_with_spec.rs::terminate_with_exception_after_set_number_of_retries
-    - crates/fraktor-stream-testkit/tests/flow_recover_with_spec.rs::exhaust_retries_with_failed_source_and_then_fail
-    - crates/fraktor-stream-testkit/tests/flow_map_error_spec.rs::map_error_when_there_is_a_handler
+    - crates/stream/kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
+    - crates/stream/testkit/tests/flow_recover_with_spec.rs::terminate_with_exception_after_set_number_of_retries
+    - crates/stream/testkit/tests/flow_recover_with_spec.rs::exhaust_retries_with_failed_source_and_then_fail
+    - crates/stream/testkit/tests/flow_map_error_spec.rs::map_error_when_there_is_a_handler
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:327-352
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2355-2435

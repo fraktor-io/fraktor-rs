@@ -41,7 +41,7 @@
 
 ## 実測（12/6、作業ブランチ）
 
-- 並行の 2 本：このブランチから 2 本の枝を作り、同じディレクトリ（`crates/fraktor-actor-kernel/src/kernel/`）に新しい `.rs` を 1 つずつ足した（Apache-2.0 のヘッダーつき、一覧は触らない）。`git merge-tree` は、どちらの順でも競合なし。合わせた版で、`check_changed_origins.py --base <main>` は「変えた .rs 12 件（新しいファイル 2 件）で食い違いは無い」、`license_headers.py --check --manifest` は errors 0。
+- 並行の 2 本：このブランチから 2 本の枝を作り、同じディレクトリ（`crates/actor/kernel/src/kernel/`）に新しい `.rs` を 1 つずつ足した（Apache-2.0 のヘッダーつき、一覧は触らない）。`git merge-tree` は、どちらの順でも競合なし。合わせた版で、`check_changed_origins.py --base <main>` は「変えた .rs 12 件（新しいファイル 2 件）で食い違いは無い」、`license_headers.py --check --manifest` は errors 0。
 - キューで落ちた形：main の上に、この検査を知らないコミット（新しい `.rs` を 1 つ足し、一覧は触らない）を置き、その上にこのブランチを合わせた（merge group と同じ形）。`check_changed_origins.py --base <main>` は食い違い 0、`license_headers.py --check --manifest` は errors 0。同じ版で、最初の形（`classify_file_origin.py --check`）は食い違いを出して落ちる。
 - 負の対照（`check_changed_origins.py`）：
   - 既存のファイル（`kernel/extension.rs`）のヘッダーの Lightbend の年を替える → `notice-lost` で 1。

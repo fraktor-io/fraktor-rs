@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/dead_letter_listener.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/event/dead_letter_listener_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/dead_letter_listener.qnt",
+  "source": "crates/actor/kernel/src/kernel/event/dead_letter_listener_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

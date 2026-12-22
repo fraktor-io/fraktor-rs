@@ -37,14 +37,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SLICE_SOURCE = (
-    HERE.parents[1]
-    / "crates"
-    / "fraktor-actor-kernel"
-    / "src"
-    / "kernel"
-    / "actor"
-    / "extension"
-    / "library_extension.rs"
+    HERE.parents[1] / "crates" / "actor" / "kernel" / "src" / "kernel" / "actor" / "extension" / "library_extension.rs"
 )
 TARGET = "thumbv7em-none-eabihf"
 BINARY = "embedded-link-check"
@@ -67,7 +60,7 @@ SHT_PROGBITS = 1
 # The package id of fraktor-actor-kernel, whose build script writes the
 # linker script, in both of cargo's spellings. The bundle fraktor-actor runs a
 # build script too, for `links`, and its OUT_DIR holds no linker script.
-FRAKTOR_ACTOR_ID = re.compile(r"/crates/fraktor-actor-kernel(#|\)| )")
+FRAKTOR_ACTOR_ID = re.compile(r"/crates/actor/kernel(#|\)| )")
 
 
 @dataclass(frozen=True)

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::literal::bool_word::BoolWord]
-    Source: 'crates/fraktor-config-domain/src/literal/bool_word.rs', lines 7:0-14:1
+    Source: 'crates/config/domain/src/literal/bool_word.rs', lines 7:0-14:1
     Visibility: public -/
 @[discriminant isize]
 inductive literal.bool_word.BoolWord where
@@ -30,7 +30,7 @@ inductive literal.bool_word.BoolWord where
 | None : literal.bool_word.BoolWord
 
 /-- [fraktor_config_domain::literal::escape_decoding::EscapeDecoding]
-    Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 7:0-23:1
+    Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 7:0-23:1
     Visibility: public -/
 @[discriminant isize]
 inductive literal.escape_decoding.EscapeDecoding where
@@ -41,7 +41,7 @@ inductive literal.escape_decoding.EscapeDecoding where
 | LoneSurrogate : literal.escape_decoding.EscapeDecoding
 
 /-- [fraktor_config_domain::literal::field_separator::FieldSeparator]
-    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 9:0-20:1
+    Source: 'crates/config/domain/src/literal/field_separator.rs', lines 9:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive literal.field_separator.FieldSeparator where
@@ -52,7 +52,7 @@ inductive literal.field_separator.FieldSeparator where
 | None : literal.field_separator.FieldSeparator
 
 /-- [fraktor_config_domain::text::char_class::CharClass]
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 7:0-17:1
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 7:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive text.char_class.CharClass where
@@ -62,7 +62,7 @@ inductive text.char_class.CharClass where
 | Ordinary : text.char_class.CharClass
 
 /-- [fraktor_config_domain::literal::keyword_prefix::KeywordPrefix]
-    Source: 'crates/fraktor-config-domain/src/literal/keyword_prefix.rs', lines 7:0-16:1
+    Source: 'crates/config/domain/src/literal/keyword_prefix.rs', lines 7:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive literal.keyword_prefix.KeywordPrefix where
@@ -72,7 +72,7 @@ inductive literal.keyword_prefix.KeywordPrefix where
 | None : literal.keyword_prefix.KeywordPrefix
 
 /-- [fraktor_config_domain::literal::number_shape::NumberShape]
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 7:0-16:1
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 7:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive literal.number_shape.NumberShape where

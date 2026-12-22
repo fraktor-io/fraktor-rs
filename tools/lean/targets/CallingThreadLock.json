@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/executor.rs",
-    "crates/fraktor-actor-kernel-domain/src/executor/calling_thread_lock_decision.rs"
+    "crates/actor/kernel-domain/src/executor.rs",
+    "crates/actor/kernel-domain/src/executor/calling_thread_lock_decision.rs"
   ],
   "lean_paths": [
     "tools/lean/CallingThreadLock.lean",
@@ -14,7 +14,7 @@
   ],
   "axioms_file": "CallingThreadLock/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::executor::calling_thread_lock_decision::CallingThreadLockDecision::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

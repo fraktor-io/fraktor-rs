@@ -10,67 +10,67 @@ scenarios:
   SCN-PDM-001:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean criteria_matches_spec); the replay state machine is modelled in Quint with the persistence kernel.
     rust_tests:
-    - crates/fraktor-persistence-domain/src/event_sourcing_test.rs::criteria_match_only_within_every_inclusive_bound
+    - crates/persistence/domain/src/event_sourcing_test.rs::criteria_match_only_within_every_inclusive_bound
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/SnapshotProtocol.scala:186-191
   SCN-PDM-002:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean recovery_snapshot_within_replay_bound, recovery_none_and_default_bounds).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
-    - crates/fraktor-persistence-domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
+    - crates/persistence/domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
+    - crates/persistence/domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:103-112
     - persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:55
   SCN-PDM-003:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean snapshot_every_rejects_zero).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/event_sourcing_test.rs::snapshot_every_rejects_zero_counts_and_snapshots_at_multiples
+    - crates/persistence/domain/src/event_sourcing_test.rs::snapshot_every_rejects_zero_counts_and_snapshots_at_multiples
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-34
   SCN-PDM-004:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean events_to_delete_never_beyond_snapshot, events_deleted_only_on_request).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
+    - crates/persistence/domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-935
   SCN-PDM-005:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean revision_accepts_only_successor, revision_rejects_stale).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
+    - crates/persistence/domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala:50-63
   SCN-PDM-006:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean sequence_nr_next_spec).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/event_sourcing_test.rs::sequence_nr_successor_is_strictly_greater_until_the_maximum
+    - crates/persistence/domain/src/event_sourcing_test.rs::sequence_nr_successor_is_strictly_greater_until_the_maximum
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
   SCN-PDM-007:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean persistence_mode_write_spec).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
-    - crates/fraktor-persistence-domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
+    - crates/persistence/domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
+    - crates/persistence/domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
   SCN-PDM-008:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
-    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
-    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-319
   SCN-PDM-009:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean redelivery_policy_spec).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
   SCN-PDM-010:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean persist_starts_only_from_ready, stopped_is_terminal, stop_request_is_kept, command_gate_spec).
     rust_tests:
-    - crates/fraktor-persistence-domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
-    - crates/fraktor-persistence-domain/src/effector_test.rs::persisting_is_illegal_outside_ready
-    - crates/fraktor-persistence-domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
-    - crates/fraktor-persistence-domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
+    - crates/persistence/domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
+    - crates/persistence/domain/src/effector_test.rs::persisting_is_illegal_outside_ready
+    - crates/persistence/domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
+    - crates/persistence/domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:43-72
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765

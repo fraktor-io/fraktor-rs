@@ -119,7 +119,7 @@ pub fn resolve_scope(
       | Some(pkg) => {
         touched.insert(pkg);
         // Cross-crate test fixture reader (#1960): fraktor-actor/tests/*.json is read by fraktor-actor-kernel.
-        if path.starts_with("crates/fraktor-actor/tests/")
+        if path.starts_with("crates/actor/bundle/tests/")
           && path.ends_with(".json")
           && graph.contains_key("fraktor-actor-kernel")
         {

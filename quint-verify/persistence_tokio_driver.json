@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-persistence-adaptor-tokio/specs/persistence_tokio_driver.qnt",
+  "spec": "crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt",
   "main": "persistence_tokio_driver",
   "invariant": "invariant",
   "max_steps": 8,

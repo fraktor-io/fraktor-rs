@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-testkit/specs/descriptor_reads.qnt",
+  "spec": "crates/actor/testkit/specs/descriptor_reads.qnt",
   "main": "descriptor_reads",
   "invariant": "invariant",
   "max_steps": 2,

@@ -1,9 +1,9 @@
 """Regenerates the fatal delivery fixtures for #393 and #737.
 
-Spec: crates/fraktor-actor/specs/fatal_delivery.qnt, runs exitOnTest and
+Spec: crates/actor/bundle/specs/fatal_delivery.qnt, runs exitOnTest and
 exitOffTest, with seed 0x393 and the quint pinned in package-lock.json. The
 fixture maps each run to its states, keeping only the fields its replay in
-crates/fraktor-actor/tests/fatal_delivery_replay_test.rs reads, with the ITF
+crates/actor/bundle/tests/fatal_delivery_replay_test.rs reads, with the ITF
 integers written as plain JSON numbers.
 
 For #737, `quint run` records each `fatal_delivery_contexts.qnt` scenario
@@ -24,10 +24,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/fraktor-actor/specs/fatal_delivery.qnt"
-FIXTURE = ROOT / "crates/fraktor-actor/tests/fatal_delivery_traces.json"
-CONTEXT_SPEC = "crates/fraktor-actor/specs/fatal_delivery_contexts.qnt"
-CONTEXT_FIXTURE = ROOT / "crates/fraktor-actor/tests/fatal_delivery_contexts_traces.json"
+SPEC = "crates/actor/bundle/specs/fatal_delivery.qnt"
+FIXTURE = ROOT / "crates/actor/bundle/tests/fatal_delivery_traces.json"
+CONTEXT_SPEC = "crates/actor/bundle/specs/fatal_delivery_contexts.qnt"
+CONTEXT_FIXTURE = ROOT / "crates/actor/bundle/tests/fatal_delivery_contexts_traces.json"
 CONTEXTS = ("ReusedPermit", "OtherSystem", "DuringTerminate", "Reserved", "WaitingForHook")
 QUINT = str(ROOT / "node_modules/.bin/quint")
 SEED = "0x393"

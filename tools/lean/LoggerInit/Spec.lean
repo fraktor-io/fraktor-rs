@@ -1,8 +1,8 @@
 /-
 The logger-initialization verdict, translated from the Quint model
-`crates/fraktor-actor/specs/event_stream_subscriptions.qnt` (#1925), which is checked by
+`crates/actor/bundle/specs/event_stream_subscriptions.qnt` (#1925), which is checked by
 Quint Verify and replayed against the Rust code by
-`crates/fraktor-actor-kernel/src/kernel/event/event_stream_subscriptions_mbt_test.rs`.
+`crates/actor/kernel/src/kernel/event/event_stream_subscriptions_mbt_test.rs`.
 The model names the lines of Pekko v2.0.0
 `actor/src/main/scala/org/apache/pekko/event/Logging.scala` it follows (123-185, 216-243).
 

@@ -22,7 +22,7 @@ class ManifestCheckTest(unittest.TestCase):
             target.parent.mkdir(parents=True)
             shutil.copy(REPO / manifest, target)
         # The path dependencies must resolve to the same directories in the copy.
-        for crate in ("crates/fraktor-actor-port", "crates/fraktor-actor-kernel-domain", "tools/kernel-test-host"):
+        for crate in ("crates/actor/port", "crates/actor/kernel-domain", "tools/kernel-test-host"):
             (self.root / crate).mkdir(parents=True, exist_ok=True)
 
     def tearDown(self) -> None:
@@ -73,8 +73,8 @@ class ManifestCheckTest(unittest.TestCase):
     def test_a_workspace_dependency_path_mismatch_fails(self) -> None:
         self.edit(
             Path("Cargo.toml"),
-            'fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-port" }',
-            'fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-kernel-domain" }',
+            'fraktor-actor-port = { version = "0.2.0", path = "crates/actor/port" }',
+            'fraktor-actor-port = { version = "0.2.0", path = "crates/actor/kernel-domain" }',
         )
         self.assertEqual(check.main(["--repo", str(self.root)]), 1)
 

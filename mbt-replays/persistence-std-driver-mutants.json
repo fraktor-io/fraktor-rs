@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-persistence-adaptor-std/specs/persistence_std_driver.qnt",
-  "source": "crates/fraktor-persistence-adaptor-std/tests/persistence_std_driver_mbt_test.rs",
+  "spec": "crates/persistence/adaptor-std/specs/persistence_std_driver.qnt",
+  "source": "crates/persistence/adaptor-std/tests/persistence_std_driver_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-adaptor-std",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-persistence-adaptor-std/tests/persistence_std_driver_BugMissedWake_traces.json",
-    "crates/fraktor-persistence-adaptor-std/tests/persistence_std_driver_BugDuplicateDelivery_traces.json",
-    "crates/fraktor-persistence-adaptor-std/tests/persistence_std_driver_BugSkippedBoundaryWriter_traces.json"
+    "crates/persistence/adaptor-std/tests/persistence_std_driver_BugMissedWake_traces.json",
+    "crates/persistence/adaptor-std/tests/persistence_std_driver_BugDuplicateDelivery_traces.json",
+    "crates/persistence/adaptor-std/tests/persistence_std_driver_BugSkippedBoundaryWriter_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-persistence-adaptor-std",

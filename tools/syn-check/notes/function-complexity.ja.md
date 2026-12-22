@@ -20,7 +20,7 @@
 main `bc554f2a` の通常検査では、次の警告が出ました。
 
 ```text
-crates/fraktor-actor-adaptor-std/src/dns/windows_ip_helper.rs:106:1: warning[function-complexity]: adapters cognitive 16, limit 15
+crates/actor/adaptor-std/src/dns/windows_ip_helper.rs:106:1: warning[function-complexity]: adapters cognitive 16, limit 15
   help: Extract independent decisions into named functions or use early returns to reduce nesting; rerun the structural check.
 ```
 

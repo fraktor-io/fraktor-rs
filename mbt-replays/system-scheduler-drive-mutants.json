@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/system_scheduler_drive_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/system_scheduler_drive_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "negative",
@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/system_scheduler_drive.qnt",
+  "spec": "crates/actor/bundle/specs/system_scheduler_drive.qnt",
   "test": "system_scheduler_drive_rejects_each_mutant",
-  "fixture": "crates/fraktor-actor/tests/system_scheduler_drive_drive_skips_scheduler_traces.json"
+  "fixture": "crates/actor/bundle/tests/system_scheduler_drive_drive_skips_scheduler_traces.json"
 }

@@ -9,7 +9,7 @@ use std::rc::Rc;
 #[allow(dead_code)] // The native controls additionally call the wrapping assertion.
 mod checks;
 mod critical;
-#[path = "../../../crates/fraktor-actor-kernel/src/kernel/id_allocator.rs"]
+#[path = "../../../crates/actor/kernel/src/kernel/id_allocator.rs"]
 mod id_allocator;
 #[path = "../irq.rs"]
 mod irq;

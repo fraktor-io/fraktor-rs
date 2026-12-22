@@ -1,25 +1,25 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/typed_pipe_to_self_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/typed_pipe_to_self.qnt",
+  "source": "crates/actor/testkit-typed/tests/typed_pipe_to_self_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-typed/src/context/actor_context.rs",
-    "crates/fraktor-actor-typed/src/context/pipe_to_self_request.rs",
-    "crates/fraktor-actor-typed/src/internal/context/pipe_poller.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor/adapter.rs",
-    "crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/pipe/poll_actor.rs",
-    "crates/fraktor-actor-typed/src/context/piped_run.rs"
+    "crates/actor/typed/src/context/actor_context.rs",
+    "crates/actor/typed/src/context/pipe_to_self_request.rs",
+    "crates/actor/typed/src/internal/context/pipe_poller.rs",
+    "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs",
+    "crates/actor/typed/src/internal/adapter/actor/adapter.rs",
+    "crates/actor/typed-domain/src/context/pipe_poll_state.rs",
+    "crates/actor/typed/src/internal/adapter/pipe/poll_actor.rs",
+    "crates/actor/typed/src/context/piped_run.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "typed_pipe_to_self_mbt_test",
   "test": "typed_pipe_to_self_rejects_a_poller_that_keeps_the_done_future",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit-typed/tests/typed_pipe_to_self_keeps_the_done_future_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/typed_pipe_to_self_keeps_the_done_future_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/pattern/ask_awaiter.rs",
-    "crates/fraktor-actor-kernel-domain/src/pattern/awaiter_poll.rs"
+    "crates/actor/kernel-domain/src/pattern/ask_awaiter.rs",
+    "crates/actor/kernel-domain/src/pattern/awaiter_poll.rs"
   ],
   "lean_paths": [
     "tools/lean/AskAwaiter.lean",

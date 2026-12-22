@@ -33,7 +33,7 @@ ActorSystemDispatcherSpec は、ファイル名と台帳の id が単数形（`A
 
 ### 対応表：PropsCreationSpec（5件）
 
-移す先は `crates/fraktor-actor/tests/props_creation_spec.rs` である。原典のアクターは、引数を1つ取る `OneParamActor`（引数の型は中身を持たない `A`）と、引数を2つ取る `TwoParamActor`（`A` と `B`）であり、どちらの `receive` も `Actor.emptyBehavior` である。移植では、引数をクロージャが捕まえる形にする。引数の型 `A` と `B` は、テストの中に置く中身を持たない構造体で写す。
+移す先は `crates/actor/bundle/tests/props_creation_spec.rs` である。原典のアクターは、引数を1つ取る `OneParamActor`（引数の型は中身を持たない `A`）と、引数を2つ取る `TwoParamActor`（`A` と `B`）であり、どちらの `receive` も `Actor.emptyBehavior` である。移植では、引数をクロージャが捕まえる形にする。引数の型 `A` と `B` は、テストの中に置く中身を持たない構造体で写す。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -73,7 +73,7 @@ Rust では、ケース1からケース4は実質的に同じ形（引数を捕�
 
 ### 対応表：ExtensionSpec（8件）
 
-移す先は `crates/fraktor-actor/tests/extension_spec.rs` である。原典の拡張は3つある。`TestExtension` はシステムを保持する拡張、`FailingTestExtension` は生成の途中で名前 `uniqueName` のアクターを作ってから例外を投げる拡張、`InstanceCountingExtension` は作られた回数を数える拡張である。移植でも、テストの中に同じ3つの拡張と、それぞれの識別子を置く。形の写し方は §2 の API に合わせる。`TestExtension` が保持するのはシステムの名前であり、ケース1は名前の一致で観測する。回数を数える識別子は、数え手（`Arc<AtomicUsize>`）を識別子の値の中に持つ（§2 の要点7）。
+移す先は `crates/actor/bundle/tests/extension_spec.rs` である。原典の拡張は3つある。`TestExtension` はシステムを保持する拡張、`FailingTestExtension` は生成の途中で名前 `uniqueName` のアクターを作ってから例外を投げる拡張、`InstanceCountingExtension` は作られた回数を数える拡張である。移植でも、テストの中に同じ3つの拡張と、それぞれの識別子を置く。形の写し方は §2 の API に合わせる。`TestExtension` が保持するのはシステムの名前であり、ケース1は名前の一致で観測する。回数を数える識別子は、数え手（`Arc<AtomicUsize>`）を識別子の値の中に持つ（§2 の要点7）。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -98,10 +98,10 @@ Rust では、ケース1からケース4は実質的に同じ形（引数を捕�
 
 | 原典の対象 | fraktor-rs の現状 | この issue で足すもの |
 |:---|:---|:---|
-| `org.apache.pekko.actor.Props`（作り手、`classOf` と引数、Java の `Creator`） | `crates/fraktor-actor/src/kernel/actor/props.rs` の `Props` がすでにある。`Props::new<F, A>(factory: F) -> Self`（`F: Fn() -> A + Send + Sync`、`A: Actor`）、`Props::empty()`、`with_dispatcher(name)`、`dispatcher()` を持つ。型の文書に書かれているとおり、移植は作り手だけを保持し、クラスと引数の列は保持しない。単体テスト `props_test.rs` もすでにある | 名前付きでトップレベルのアクターを作る口（`ActorSystem::actor_of_with_name`。`Result` を返す形）と、トップレベルの名前の登録表と名前の検証の接続を足す（下の節）。`Props` 自体は変えない |
-| `org.apache.pekko.actor.ActorSystem` の dispatcher（`Dispatchers.lookup`、別名、内部 dispatcher、ガーディアン） | 無い。`ActorSystem`（`crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs`）の型の文書は「Dispatchers, guardians, and extensions belong to later goals」と明記する。`Props::with_dispatcher` は名前を記録するだけで、解釈はしない。実行は `Executor`（`crates/fraktor-actor/src/kernel/executor/executor_value.rs`）が1つのシャードの列を持ち、テストのスレッドが回す形であり、dispatcher の登録表も、id の解決も、ガーディアンという概念も無い | 無し（#268 の担当であり、この issue では足さない） |
-| `org.apache.pekko.actor.Extension`、`ExtensionId`、`ExtensionIdProvider`、システムの拡張の登録表（`registerExtension`、`extension`、`hasExtension`） | 無い。`crates/` の全体に `Extension` を名前に含む型は、testkit の `TestKitSettings`（文書では `TestKitExtension` の設定と説明されるが、型としてはシステムから取得する形ではなく `TestKitSettings::from_system(&system)` で直接作る）と、event の購読まわりだけであり、拡張の登録表は無い。型で引く表の前例は `ActorSystemSetup`（`crates/fraktor-actor/src/kernel/setup/actor_system_setup.rs`）であり、具体型の `TypeId` をキーにして setup を保持する | 拡張の登録表と公開 API を新しく足す（下の節） |
-| testkit（`PekkoSpec`、`TestProbe`、`EventFilter`、暗黙の送信者） | `crates/fraktor-testkit` に `FraktorSpec`、`TestKit`、`TestProbe`、`EventFilter` がすでにある。台帳の `needs` は、PropsCreationSpec が `extends-pekko-spec` と `pekko-spec`、ActorSystemDispatcherSpec がそれらに加えて `test-actor`、`implicit-sender`、`expect-msg`、`expect-no-message`、`test-probe`、ExtensionSpec が `test-kit` と `event-filter` である。ExtensionSpec の移植6件は `EventFilter` を使わない。原典が `EventFilter` を使うのは、作らない区分を提案するケース4だけである | 無し |
+| `org.apache.pekko.actor.Props`（作り手、`classOf` と引数、Java の `Creator`） | `crates/actor/bundle/src/kernel/actor/props.rs` の `Props` がすでにある。`Props::new<F, A>(factory: F) -> Self`（`F: Fn() -> A + Send + Sync`、`A: Actor`）、`Props::empty()`、`with_dispatcher(name)`、`dispatcher()` を持つ。型の文書に書かれているとおり、移植は作り手だけを保持し、クラスと引数の列は保持しない。単体テスト `props_test.rs` もすでにある | 名前付きでトップレベルのアクターを作る口（`ActorSystem::actor_of_with_name`。`Result` を返す形）と、トップレベルの名前の登録表と名前の検証の接続を足す（下の節）。`Props` 自体は変えない |
+| `org.apache.pekko.actor.ActorSystem` の dispatcher（`Dispatchers.lookup`、別名、内部 dispatcher、ガーディアン） | 無い。`ActorSystem`（`crates/actor/bundle/src/kernel/actor_system/actor_system_value.rs`）の型の文書は「Dispatchers, guardians, and extensions belong to later goals」と明記する。`Props::with_dispatcher` は名前を記録するだけで、解釈はしない。実行は `Executor`（`crates/actor/bundle/src/kernel/executor/executor_value.rs`）が1つのシャードの列を持ち、テストのスレッドが回す形であり、dispatcher の登録表も、id の解決も、ガーディアンという概念も無い | 無し（#268 の担当であり、この issue では足さない） |
+| `org.apache.pekko.actor.Extension`、`ExtensionId`、`ExtensionIdProvider`、システムの拡張の登録表（`registerExtension`、`extension`、`hasExtension`） | 無い。`crates/` の全体に `Extension` を名前に含む型は、testkit の `TestKitSettings`（文書では `TestKitExtension` の設定と説明されるが、型としてはシステムから取得する形ではなく `TestKitSettings::from_system(&system)` で直接作る）と、event の購読まわりだけであり、拡張の登録表は無い。型で引く表の前例は `ActorSystemSetup`（`crates/actor/bundle/src/kernel/setup/actor_system_setup.rs`）であり、具体型の `TypeId` をキーにして setup を保持する | 拡張の登録表と公開 API を新しく足す（下の節） |
+| testkit（`PekkoSpec`、`TestProbe`、`EventFilter`、暗黙の送信者） | `crates/actor/testkit` に `FraktorSpec`、`TestKit`、`TestProbe`、`EventFilter` がすでにある。台帳の `needs` は、PropsCreationSpec が `extends-pekko-spec` と `pekko-spec`、ActorSystemDispatcherSpec がそれらに加えて `test-actor`、`implicit-sender`、`expect-msg`、`expect-no-message`、`test-probe`、ExtensionSpec が `test-kit` と `event-filter` である。ExtensionSpec の移植6件は `EventFilter` を使わない。原典が `EventFilter` を使うのは、作らない区分を提案するケース4だけである | 無し |
 
 ### この設計の前提（どの main を前提にするか）
 
@@ -109,7 +109,7 @@ Rust では、ケース1からケース4は実質的に同じ形（引数を捕�
 
 ### 新しく足す拡張の API
 
-置き場所は、リポジトリの1型1ファイルの並びに合わせて、`crates/fraktor-actor/src/kernel/extension.rs`（モジュールの入口）と、その下の3ファイルとする。
+置き場所は、リポジトリの1型1ファイルの並びに合わせて、`crates/actor/bundle/src/kernel/extension.rs`（モジュールの入口）と、その下の3ファイルとする。
 
 - `extension/extension_trait.rs`：`Extension` トレイト
 - `extension/extension_id_trait.rs`：`ExtensionId` トレイト
@@ -225,7 +225,7 @@ impl ExtensionStartup {
 1. **キーは識別子の具体型の `TypeId` である。** Pekko は識別子のオブジェクトの同一性で引く。Rust には単一の実体を表すオブジェクトの慣習が無いため、`ActorSystemSetup` の前例どおり具体型で引く。同じ型の識別子の値は、値が違っても同じ識別子である。このことを API の文書に書く。
 2. **登録表は `ActorSystem` の通常のフィールド `BTreeMap<TypeId, ExtensionEntry>` であり、`Rc` も `RefCell` も使わない。** `ExtensionEntry` は `Creating`、`Created(Arc<dyn Any + Send + Sync>)`、`Failed(ExtensionError)` の3通りを持つ非公開の enum である。生成と登録が `&mut` であるため、内側の可変性は要らない。#234 の設計 §2.4 が段1で `Arc` にすると決めた4か所には触れず、所有権モデルの「極力、単独所有」にも合う。保持する値が `Arc<dyn Any + Send + Sync>` であるため、表そのものは `Send + Sync` の条件を満たし、段1の置き換えの対象にも入らない。取得のときに `E::Ext` へ `downcast` して返す。
 3. **生成の手順は「印を入れてから生成を呼ぶ」順にする。** 登録は、表に無ければ `Creating` を入れてから `create_extension` を呼び、結果で `Created` か `Failed` へ置き換える。生成の途中で同じ識別子が再入してきた場合は、`Creating` を見て、生成中の要求であることを示す `ExtensionError` を返す。生成の途中で別の識別子を取得することはできる（入れ子の登録がそのまま動く）。
-4. **生成の途中で panic した場合は、panic をそのまま伝え、`Creating` の印は残る。** kernel は panic を捕まえる仕組みを持たないため、失敗として保存することはできない（捕まえるのは adaptor の `UnwindCatcher` で、監督の経路だけが使う）。印が残った識別子への後の要求は、最初の panic の中身ではなく、生成中を示す `Err` を返す。Pekko は例外を受け止めて失敗として保存し、後の要求でも同じ例外を投げ直すため、利用者が見る失敗の中身はここだけ原典と違う。この違いを、API の文書にこの文面まで含めて書く。巻き戻しと再入の振る舞いは、台帳の外の単体テスト（`crates/fraktor-actor/src/kernel/extension/` の下の `*_test.rs`）で確かめる。再入した生成が `Err` を返し、外側の生成がその `Err` を伝えて `Failed` になることと、panic が伝わり、印が残って後の要求が `Err` になることの2件である。
+4. **生成の途中で panic した場合は、panic をそのまま伝え、`Creating` の印は残る。** kernel は panic を捕まえる仕組みを持たないため、失敗として保存することはできない（捕まえるのは adaptor の `UnwindCatcher` で、監督の経路だけが使う）。印が残った識別子への後の要求は、最初の panic の中身ではなく、生成中を示す `Err` を返す。Pekko は例外を受け止めて失敗として保存し、後の要求でも同じ例外を投げ直すため、利用者が見る失敗の中身はここだけ原典と違う。この違いを、API の文書にこの文面まで含めて書く。巻き戻しと再入の振る舞いは、台帳の外の単体テスト（`crates/actor/bundle/src/kernel/extension/` の下の `*_test.rs`）で確かめる。再入した生成が `Err` を返し、外側の生成がその `Err` を伝えて `Failed` になることと、panic が伝わり、印が残って後の要求が `Err` になることの2件である。
 5. **開始時の読み込みは、システムの値を組み立てたあとに、ライブラリ側の列から先に行う。** 拡張の生成は `&mut ActorSystem` を受け取り、`actor_of` と `actor_of_with_name` を呼べる必要があるためである。`with_extensions` は、既存の生成の手順でシステムを作り、次に `ExtensionStartup` の列を順に `register_extension` し、失敗したらシステムを `terminate` してから `Err` を返す。列の中で同じ識別子が重なった場合は、列の種類（通常かライブラリか）を問わず、作るのは1回だけである（ケース6の性質）。
 6. **失敗は値で保存し、生成はやり直さない。** 生成が `Err` を返した識別子については、その `ExtensionError` を保存し、後の `register_extension` と `extension` はすべて同じ値を返す。原典が同じ例外を2回出すことの写しである。
 7. **回数を数える識別子は、数え手を識別子の値の中に持つ。** `static` の数え手は使わない。Rust のテストは同じバイナリの中で並行して走るため、原典の `InstanceCountingExtension` のような大域の数え手は、テストの間で数が混ざる。識別子が `Arc<AtomicUsize>` を持ち、テストは識別子を渡す前にその `Arc` の複製を手元に残して、後で回数を読む。性質テスト（§5）も同じ持ち方にする。
@@ -235,7 +235,7 @@ impl ExtensionStartup {
 名前が重なったときと、名前が使えないときの振る舞いを決める。Pekko の `ActorRefFactory.actorOf(props, name)` の文書は、名前が不正な場合と使われている場合に `InvalidActorNameException` を投げることを約束しており、意味論優先の指針では守るべき約束である。
 
 - **署名は `Result` を返す形にする。** 前例の `ActorContext::actor_of(&mut self, props, name) -> Result<ActorRef, InvalidActorNameException>` に合わせる。
-- **名前の検証は、既存の `ActorPath::validate_path_element` をそのまま使う。** この検証は main にすでにある（`crates/fraktor-actor/src/kernel/actor_path/actor_path_value.rs`）。空文字も、先頭の `$`、不正な `%` エスケープ、非 ASCII、禁止文字とその位置も、すべてこの1本の文面で足りる。検証に失敗した場合は、その文面をそのまま持つ `InvalidActorNameException` を返す。文面を持つ生成子が `InvalidActorNameException` に無ければ、この issue で足す。[Issue #194](https://github.com/fraktor-io/fraktor-rs/issues/194) の設計 §2.2 も、同じ検証を生成の経路へつなぐ計画であり、生成子と接続の置き場所は、先に実装した側の形に合わせる。
+- **名前の検証は、既存の `ActorPath::validate_path_element` をそのまま使う。** この検証は main にすでにある（`crates/actor/bundle/src/kernel/actor_path/actor_path_value.rs`）。空文字も、先頭の `$`、不正な `%` エスケープ、非 ASCII、禁止文字とその位置も、すべてこの1本の文面で足りる。検証に失敗した場合は、その文面をそのまま持つ `InvalidActorNameException` を返す。文面を持つ生成子が `InvalidActorNameException` に無ければ、この issue で足す。[Issue #194](https://github.com/fraktor-io/fraktor-rs/issues/194) の設計 §2.2 も、同じ検証を生成の経路へつなぐ計画であり、生成子と接続の置き場所は、先に実装した側の形に合わせる。
 - **トップレベルの名前の登録表を executor に置く。** 今の executor が名前の重なりを断るのは、親ごとの登録表（`spawn_named_child_under` が見る `parents` の `children`）だけであり、トップレベルのアクター（親が `None`）には登録表が無い。そこで、生きているトップレベルのアクターの名前を数える登録表を足す。名前は、生成が成功したあとに登録し、そのアクターが停止したら返す（止まったアクターの名前は再び使える。`InvalidActorNameException::name_taken` の文書が子の名前について書いている扱いと同じである）。生きているアクターと同じ名前は `InvalidActorNameException::name_taken(name)` で断り、アクターは作らない。
 - **終了済みのシステムで呼んだ場合は、`InvalidActorNameException::terminating()` を返す。** panic にはしない。`spawn_named_child_under` の前例に合わせた。
 - **自動生成の名前（`actor_of` の `$` で始まる名前）は、この登録表に入れない。** 利用者が付けた名前と重なることは、検証が先頭の `$` を断るため起きない。
@@ -282,7 +282,7 @@ dispatcher についての性質（別名の解決が循環で止まること、
 
 ## 5. PBT を足すか
 
-ExtensionSpec の登録表にだけ足す。対象は I1、I2、I4 であり、置き場所は `crates/fraktor-actor/tests/extension_property_test.rs` とする。原典外のテストなので、台帳の件数には含めない。外部の依存は足さず、既存の性質テスト（`frequency_sketch_property_test.rs` など）と同じく固定 seed の SplitMix64 で入力を作る。数え手は §2 の要点7のとおり識別子の値の中に持ち、試行の間でもテストの間でも数が混ざらないようにする。
+ExtensionSpec の登録表にだけ足す。対象は I1、I2、I4 であり、置き場所は `crates/actor/bundle/tests/extension_property_test.rs` とする。原典外のテストなので、台帳の件数には含めない。外部の依存は足さず、既存の性質テスト（`frequency_sketch_property_test.rs` など）と同じく固定 seed の SplitMix64 で入力を作る。数え手は §2 の要点7のとおり識別子の値の中に持ち、試行の間でもテストの間でも数が混ざらないようにする。
 
 | 番号 | 性質 | 確かめる不変条件 |
 |:---|:---|:---|
@@ -297,11 +297,11 @@ PropsCreationSpec には PBT を足さない。作り手は入力の空間を持
 
 この issue では Quint を書かない。理由は3つある。レビューは、この判断を条件つきで認めた。条件は、巻き戻しと再入に単体テストを置くこと（§2 の要点4で置く）と、段5で複数のスレッドから使えるようになるときの仕様を §9 の引き継ぎに書くこと（書いた）である。
 
-第1に、ActorSystemDispatcherSpec が関わる状態遷移（メールボックスの予約、suspend と再開、dispatcher の寿命）は、#234 の設計がすでに Quint で担っている。段2までの仕様は `crates/fraktor-actor/specs/mailbox_scheduling.qnt`（[PR #236](https://github.com/fraktor-io/fraktor-rs/pull/236) で main に入り済み）であり、dispatcher の寿命の仕様 `dispatcher_lifecycle.qnt` は段6で足す計画である。この issue で別の仕様を書くと、同じ状態遷移を2つの仕様が持つことになる。その Spec 自体も #268 へ移った。
+第1に、ActorSystemDispatcherSpec が関わる状態遷移（メールボックスの予約、suspend と再開、dispatcher の寿命）は、#234 の設計がすでに Quint で担っている。段2までの仕様は `crates/actor/bundle/specs/mailbox_scheduling.qnt`（[PR #236](https://github.com/fraktor-io/fraktor-rs/pull/236) で main に入り済み）であり、dispatcher の寿命の仕様 `dispatcher_lifecycle.qnt` は段6で足す計画である。この issue で別の仕様を書くと、同じ状態遷移を2つの仕様が持つことになる。その Spec 自体も #268 へ移った。
 
 第2に、ExtensionSpec の登録表は、状態遷移を持つものの、単一スレッドで動く4つの状態（未生成、生成中、生成済み、失敗を保存済み）だけであり、並行する実行の重なりも、時間で変わる状態も無い。確かめる性質は I1 から I6 で尽きており、固定のテストと §5 の性質で覆える。行き詰まりや取りこぼしのような、順序の組み合わせでしか出ない欠陥の形が無い。
 
-第3に、PropsCreationSpec には状態遷移が無い。作り手の呼び出しは1回の生成であり、stash のような保持の仕組みも使わない。なお、この2つの Spec のケースはどれも stash を使わない。stash の容量とあふれたときの振る舞い（`StashOverflowException`）は、既存の実装でも未移植であり（`crates/fraktor-actor/src/kernel/actor/actor_context.rs` の `stash` の文書）、この issue の対象にはならない。
+第3に、PropsCreationSpec には状態遷移が無い。作り手の呼び出しは1回の生成であり、stash のような保持の仕組みも使わない。なお、この2つの Spec のケースはどれも stash を使わない。stash の容量とあふれたときの振る舞い（`StashOverflowException`）は、既存の実装でも未移植であり（`crates/actor/bundle/src/kernel/actor/actor_context.rs` の `stash` の文書）、この issue の対象にはならない。
 
 ## 7. 台帳の見込みと、区分の提案
 
@@ -351,7 +351,7 @@ PropsCreationSpec と ExtensionSpec の2ノードが green になると、`docs/
 - **公開 API**：追加だけである。`fraktor_actor::kernel::extension` の型4つと、`ActorSystem` のメソッド4つ（`with_extensions`、`register_extension`、`extension`、`has_extension`）と、名前付きの生成の口（`actor_of_with_name`）を足す。既存の型、関数、構築子の署名と振る舞いは変えない。
 - **台帳**：対象の3ノードのうち2ノード（PropsCreationSpec、ExtensionSpec）の状態、件数、`verified_against: v2.0.0` を更新する。ActorSystemDispatcherSpec のノードは #193 では変えない（#268 の対象）。
 - **台帳のツール**：変更が必ず入る。ExtensionSpec のノードは移植6件と作らない区分2件の混在になり、レビューが現物で確かめたとおり、混在の勘定は `ledger/tools/verify_green.py` と `verify_red.py` に未実装である（`not_built` の語が0件）。第2段の範囲に、ツールの変更とその Python テストを含める。PropsCreationSpec の判断（§8 の判断材料1）の結果によっては、そちらのノードも混在になる。
-- **#234 への引き継ぎ**：3件ある。第1に、拡張の登録表は段1（[PR #266](https://github.com/fraktor-io/fraktor-rs/pull/266)）の `Arc` への置き換えの対象には入らない。登録表は通常のフィールドであり、保持する値は `Arc<dyn Any + Send + Sync>` であるためである。第2に、段5（[Issue #256](https://github.com/fraktor-io/fraktor-rs/issues/256)）で `ActorSystem` が複数のスレッドから使えるようになったら、生成中の識別子への要求は、Pekko の文書の約束どおり完了を待つ形に直す。そのときに、Quint の仕様 `crates/fraktor-actor/specs/extension_registry.qnt` を書く（§6 の条件）。第3に、段0b（[Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)。CAS の無い target）の範囲に、拡張の登録表が新しく加わる。CAS の無い target（thumbv6m）では、`Arc<E::Ext>` を `Arc<dyn Any + Send + Sync>` へ変える箇所が `portable_atomic_util::Arc` で書けない（再レビューが試作で確かめた E0308）。今の CI（thumbv7em）は落ちない。#243 が直す「`Arc<dyn …>` を作る所」の一覧に、登録表のこの箇所を加える。
+- **#234 への引き継ぎ**：3件ある。第1に、拡張の登録表は段1（[PR #266](https://github.com/fraktor-io/fraktor-rs/pull/266)）の `Arc` への置き換えの対象には入らない。登録表は通常のフィールドであり、保持する値は `Arc<dyn Any + Send + Sync>` であるためである。第2に、段5（[Issue #256](https://github.com/fraktor-io/fraktor-rs/issues/256)）で `ActorSystem` が複数のスレッドから使えるようになったら、生成中の識別子への要求は、Pekko の文書の約束どおり完了を待つ形に直す。そのときに、Quint の仕様 `crates/actor/bundle/specs/extension_registry.qnt` を書く（§6 の条件）。第3に、段0b（[Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)。CAS の無い target）の範囲に、拡張の登録表が新しく加わる。CAS の無い target（thumbv6m）では、`Arc<E::Ext>` を `Arc<dyn Any + Send + Sync>` へ変える箇所が `portable_atomic_util::Arc` で書けない（再レビューが試作で確かめた E0308）。今の CI（thumbv7em）は落ちない。#243 が直す「`Arc<dyn …>` を作る所」の一覧に、登録表のこの箇所を加える。
 - **構築子の組み合わせ**：`with_extensions` は、setup とも失敗の受け手（failure catcher）とも組み合わせられない。段1の [PR #266](https://github.com/fraktor-io/fraktor-rs/pull/266) は `with_setup_and_failure_catcher` を足すため、構築子の組み合わせはさらに増える。今回のケースは組み合わせを必要としないため、この issue では扱わない。
 - **アクターの中から拡張を取る経路**：Pekko の `context.system.extension` に当たる経路は、この issue の範囲の外である。今回のケースはどれも使わない。必要になったときに、別の issue で扱う。
 - **保存済みのデータと上流**：影響は無い。保存済みの形式は変えず、Pekko の上流へ送るものも無い。
@@ -360,10 +360,10 @@ PropsCreationSpec と ExtensionSpec の2ノードが green になると、`docs/
 
 ## 10. 第2段の進め方（設計レビューが通ってから）
 
-1. `crates/fraktor-actor/tests/props_creation_spec.rs` に移植する5件を書き、台帳の PropsCreationSpec を red にして、失敗を確認する（red）。本体は既存であるため、テストは最初の実行から通る可能性がある。その場合は #185 の DurationSpec と同じく、red が立たないことをそのまま記録する。オーナーの判断（§8 の判断材料1）が出ていない場合は、判断が出るまでケース2からケース5の台帳の記録に「オーナーの判断待ち」と書く。
-2. `crates/fraktor-actor/tests/extension_spec.rs` に移植する5件（ケース5を除く）を書き、台帳の ExtensionSpec を red にして、失敗を確認する（red）。新しい API が無いため、コンパイルの失敗（E0432、E0599）が red になる。ケース5は、オーナーの判断（§8 の判断材料5）が出てから足す。
-3. §2 の拡張の API と `actor_of_with_name` を実装し、テストを通す（green）。あわせて、登録表の単体テスト（再入と巻き戻し）を `crates/fraktor-actor/src/kernel/extension/` の下に置き、`ExtensionStartup` の rustdoc に代替例の `compile_fail` の doctest を置く。`actor_of_with_name` の単体テストも置く。重なった名前が断られること、止まったアクターの名前が再び使えること、不正な名前（空文字、先頭の `$`、非 ASCII）が `validate_path_element` の文面で断られ、アクターが作られないこと、終了済みのシステムでは `terminating()` が返ることの4点を確かめる。実装の途中で設計と違う形が必要になった場合は、実装でごまかさず、設計への差し戻しとして報告する。
-4. `crates/fraktor-actor/tests/extension_property_test.rs` に §5 の性質を足す。
+1. `crates/actor/bundle/tests/props_creation_spec.rs` に移植する5件を書き、台帳の PropsCreationSpec を red にして、失敗を確認する（red）。本体は既存であるため、テストは最初の実行から通る可能性がある。その場合は #185 の DurationSpec と同じく、red が立たないことをそのまま記録する。オーナーの判断（§8 の判断材料1）が出ていない場合は、判断が出るまでケース2からケース5の台帳の記録に「オーナーの判断待ち」と書く。
+2. `crates/actor/bundle/tests/extension_spec.rs` に移植する5件（ケース5を除く）を書き、台帳の ExtensionSpec を red にして、失敗を確認する（red）。新しい API が無いため、コンパイルの失敗（E0432、E0599）が red になる。ケース5は、オーナーの判断（§8 の判断材料5）が出てから足す。
+3. §2 の拡張の API と `actor_of_with_name` を実装し、テストを通す（green）。あわせて、登録表の単体テスト（再入と巻き戻し）を `crates/actor/bundle/src/kernel/extension/` の下に置き、`ExtensionStartup` の rustdoc に代替例の `compile_fail` の doctest を置く。`actor_of_with_name` の単体テストも置く。重なった名前が断られること、止まったアクターの名前が再び使えること、不正な名前（空文字、先頭の `$`、非 ASCII）が `validate_path_element` の文面で断られ、アクターが作られないこと、終了済みのシステムでは `terminating()` が返ることの4点を確かめる。実装の途中で設計と違う形が必要になった場合は、実装でごまかさず、設計への差し戻しとして報告する。
+4. `crates/actor/bundle/tests/extension_property_test.rs` に §5 の性質を足す。
 5. 台帳のツールの混在の勘定（§9）を実装し、その Python テストを足す。台帳の2ノードを §7 の見込みどおりに更新し、`docs/baseline/v2.0.0-undocumented-nodes.tsv` を作り直す。
 6. CI と同じ検査を流す。`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、台帳の Python テスト（`ledger/tools`）、ライセンスヘッダーの検査（`python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`）である。Quint の仕様は無いので、Quint の検査は無い。
 7. PR をドラフトから外し、必須のチェックが通る状態にする。マージはしない。PR 本文の1行目は、作らない区分の承認が済むまで `Refs #193` のままにする。

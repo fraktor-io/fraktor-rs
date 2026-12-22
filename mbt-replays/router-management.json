@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/router_management.qnt",
-  "source": "crates/fraktor-actor/tests/router_management_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/router_management.qnt",
+  "source": "crates/actor/bundle/tests/router_management_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -16,11 +16,11 @@
     "router-management-skip-empty-pool-growth",
     "router-management-immediate-stop"
   ],
-  "fixture": "crates/fraktor-actor/tests/router_management_traces.json",
+  "fixture": "crates/actor/bundle/tests/router_management_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "target_files": [
-    "crates/fraktor-actor-kernel-domain/src/routing/effective_pool_size_change.rs",
-    "crates/fraktor-actor-kernel/src/kernel/executor/routing.rs",
-    "crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint.rs"
+    "crates/actor/kernel-domain/src/routing/effective_pool_size_change.rs",
+    "crates/actor/kernel/src/kernel/executor/routing.rs",
+    "crates/actor/kernel/src/kernel/routing/routed_endpoint.rs"
   ]
 }

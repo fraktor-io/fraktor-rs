@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/named_execution_context.qnt (#1750)."""
+"""The fixture of crates/actor/bundle/specs/named_execution_context.qnt (#1750)."""
 
 from __future__ import annotations
 

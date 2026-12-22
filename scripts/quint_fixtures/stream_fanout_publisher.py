@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt",
-    out="crates/fraktor-stream-kernel/tests/fanout_publisher_traces.json",
+    spec="crates/stream/kernel/specs/fanout_ring_buffer.qnt",
+    out="crates/stream/kernel/tests/fanout_publisher_traces.json",
     runs=(
         "fanoutPartialCancelAndLateSubscriberTest",
         "fanoutBothCursorsDrainAndLateSubWhileNonEmptyTest",

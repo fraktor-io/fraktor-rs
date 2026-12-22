@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/deploy_fallback.qnt",
-  "source": "crates/fraktor-actor/tests/deploy_fallback_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/deploy_fallback.qnt",
+  "source": "crates/actor/bundle/tests/deploy_fallback_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -11,5 +11,5 @@
   "generator": "scripts/quint_run_fixtures.py",
   "role": "negative",
   "test": "deploy_fallback_replay_rejects_the_both_enabled_not_refused_mutant",
-  "fixture": "crates/fraktor-actor/tests/deploy_fallback_both_enabled_not_refused_traces.json"
+  "fixture": "crates/actor/bundle/tests/deploy_fallback_both_enabled_not_refused_traces.json"
 }

@@ -1,0 +1,270 @@
+[package]
+name = "fraktor-testkit-typed"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "BehaviorTestKit, ActorTestKit, and test probes for fraktor-rs typed actors"
+keywords = ["actor", "typed", "testing", "testkit", "fraktor"]
+categories = ["development-tools::testing", "concurrency"]
+publish = false
+exclude = ["**/*.qnt"]
+autotests = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "actor_context_adapter_ask_mbt_test"
+path = "tests/actor_context_adapter_ask_mbt_test.rs"
+
+[[test]]
+name = "actor_context_adapter_real_system_mbt_test"
+path = "tests/actor_context_adapter_real_system_mbt_test.rs"
+
+[[test]]
+name = "actor_context_log_real_system_mbt_test"
+path = "tests/actor_context_log_real_system_mbt_test.rs"
+
+[[test]]
+name = "actor_context_system_stub_mbt_test"
+path = "tests/actor_context_system_stub_mbt_test.rs"
+
+[[test]]
+name = "actor_context_timers_mbt_test"
+path = "tests/actor_context_timers_mbt_test.rs"
+
+[[test]]
+name = "actor_timers_real_system_mbt_test"
+path = "tests/actor_timers_real_system_mbt_test.rs"
+
+[[test]]
+name = "behavior_or_else_mbt_test"
+path = "tests/behavior_or_else_mbt_test.rs"
+
+[[test]]
+name = "classic_actor_system_provider_mbt_test"
+path = "tests/classic_actor_system_provider_mbt_test.rs"
+
+[[test]]
+name = "classic_actor_system_to_typed_mbt_test"
+path = "tests/classic_actor_system_to_typed_mbt_test.rs"
+
+[[test]]
+name = "failure_description_mbt_test"
+path = "tests/failure_description_mbt_test.rs"
+
+[[test]]
+name = "local_pubsub_mbt_test"
+path = "tests/local_pubsub_mbt_test.rs"
+
+[[test]]
+name = "local_receptionist_mbt_test"
+path = "tests/local_receptionist_mbt_test.rs"
+
+[[test]]
+name = "logging_event_message_mbt_test"
+path = "tests/logging_event_message_mbt_test.rs"
+
+[[test]]
+name = "logging_test_kit_mbt_test"
+path = "tests/logging_test_kit_mbt_test.rs"
+
+[[test]]
+name = "behavior_test_kit_effects_mbt_test"
+path = "tests/behavior_test_kit_effects_mbt_test.rs"
+
+[[test]]
+name = "manual_time_mbt_test"
+path = "tests/manual_time_mbt_test.rs"
+
+[[test]]
+name = "message_adaption_failure_mbt_test"
+path = "tests/message_adaption_failure_mbt_test.rs"
+
+[[test]]
+name = "nested_failure_mbt_test"
+path = "tests/nested_failure_mbt_test.rs"
+
+[[test]]
+name = "spawn_protocol_mbt_test"
+path = "tests/spawn_protocol_mbt_test.rs"
+
+[[test]]
+name = "stash_buffer_lending_mbt_test"
+path = "tests/stash_buffer_lending_mbt_test.rs"
+
+[[test]]
+name = "stash_buffer_mbt_test"
+path = "tests/stash_buffer_mbt_test.rs"
+
+[[test]]
+name = "stash_unstash_failure_mbt_test"
+path = "tests/stash_unstash_failure_mbt_test.rs"
+
+[[test]]
+name = "system_actor_supervision_mbt_test"
+path = "tests/system_actor_supervision_mbt_test.rs"
+
+[[test]]
+name = "typed_actor_adapter_receive_mbt_test"
+path = "tests/typed_actor_adapter_receive_mbt_test.rs"
+
+[[test]]
+name = "typed_ask_pattern_mbt_test"
+path = "tests/typed_ask_pattern_mbt_test.rs"
+
+[[test]]
+name = "typed_behavior_interceptor_mbt_test"
+path = "tests/typed_behavior_interceptor_mbt_test.rs"
+
+[[test]]
+name = "typed_actor_system_close_mbt_test"
+path = "tests/typed_actor_system_close_mbt_test.rs"
+
+[[test]]
+name = "typed_behavior_lifecycle_mbt_test"
+path = "tests/typed_behavior_lifecycle_mbt_test.rs"
+
+[[test]]
+name = "typed_stop_and_mdc_mbt_test"
+path = "tests/typed_stop_and_mdc_mbt_test.rs"
+
+[[test]]
+name = "typed_children_sweep_mbt_test"
+path = "tests/typed_children_sweep_mbt_test.rs"
+
+[[test]]
+name = "typed_classic_adapter_mbt_test"
+path = "tests/typed_classic_adapter_mbt_test.rs"
+
+[[test]]
+name = "typed_event_stream_forwarder_mbt_test"
+path = "tests/typed_event_stream_forwarder_mbt_test.rs"
+
+[[test]]
+name = "typed_group_router_mbt_test"
+path = "tests/typed_group_router_mbt_test.rs"
+
+[[test]]
+name = "typed_pipe_to_self_mbt_test"
+path = "tests/typed_pipe_to_self_mbt_test.rs"
+
+[[test]]
+name = "typed_pool_router_mbt_test"
+path = "tests/typed_pool_router_mbt_test.rs"
+
+[[test]]
+name = "typed_props_all_mailboxes_mbt_test"
+path = "tests/typed_props_all_mailboxes_mbt_test.rs"
+
+[[test]]
+name = "typed_props_spawn_mbt_test"
+path = "tests/typed_props_spawn_mbt_test.rs"
+
+[[test]]
+name = "typed_receive_timeout_mbt_test"
+path = "tests/typed_receive_timeout_mbt_test.rs"
+
+[[test]]
+name = "typed_scheduler_adapter_mbt_test"
+path = "tests/typed_scheduler_adapter_mbt_test.rs"
+
+[[test]]
+name = "typed_supervision_mbt_test"
+path = "tests/typed_supervision_mbt_test.rs"
+
+[[test]]
+name = "typed_test_probe_fishing_mbt_test"
+path = "tests/typed_test_probe_fishing_mbt_test.rs"
+
+[[test]]
+name = "typed_try_receive_result_mbt_test"
+path = "tests/typed_try_receive_result_mbt_test.rs"
+
+[[test]]
+name = "typed_watch_lifecycle_mbt_test"
+path = "tests/typed_watch_lifecycle_mbt_test.rs"
+
+[[test]]
+name = "watch_with_failure_text_mbt_test"
+path = "tests/watch_with_failure_text_mbt_test.rs"
+
+[[test]]
+name = "actor_context_delegate_spec"
+path = "tests/actor_context_delegate_spec.rs"
+
+[[test]]
+name = "actor_ref_ignore_spec"
+path = "tests/actor_ref_ignore_spec.rs"
+
+[[test]]
+name = "actor_ref_resolver_spec"
+path = "tests/actor_ref_resolver_spec.rs"
+
+[[test]]
+name = "event_stream_doc_spec"
+path = "tests/event_stream_doc_spec.rs"
+
+[[test]]
+name = "event_stream_spec"
+path = "tests/event_stream_spec.rs"
+
+[[test]]
+name = "extension_doc_spec"
+path = "tests/extension_doc_spec.rs"
+
+[[test]]
+name = "extensions_spec"
+path = "tests/extensions_spec.rs"
+
+[[test]]
+name = "typed_extensions_mbt_test"
+path = "tests/typed_extensions_mbt_test.rs"
+
+[[test]]
+name = "typed_actor_ref_ignore_mbt_test"
+path = "tests/typed_actor_ref_ignore_mbt_test.rs"
+
+[[test]]
+name = "typed_context_delegate_resolver_mbt_test"
+path = "tests/typed_context_delegate_resolver_mbt_test.rs"
+
+[[test]]
+name = "erased_failure_mbt_test"
+path = "tests/erased_failure_mbt_test.rs"
+
+[[test]]
+name = "classic_typed_watch_mbt_test"
+path = "tests/classic_typed_watch_mbt_test.rs"
+
+[[test]]
+name = "typed_classic_named_spawn_mbt_test"
+path = "tests/typed_classic_named_spawn_mbt_test.rs"
+
+[[test]]
+name = "reliable_delivery_spec"
+path = "tests/reliable_delivery_spec.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+fraktor-actor = { workspace = true }
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-typed = { workspace = true, features = ["blocking-api"] }
+fraktor-testkit = { workspace = true }
+regex-lite = "=0.1.9"
+
+[dev-dependencies]
+quint-connect = "0.1.2"
+tempfile = "3"
+fraktor-actor-port = { path = "../port" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

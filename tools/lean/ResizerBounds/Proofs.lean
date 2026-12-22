@@ -1,7 +1,7 @@
 /-
 Proofs about `ResizerBounds`
-(`crates/fraktor-actor-kernel-domain/src/routing/resizer_bounds.rs`, #1771), against the
-Spec translated from `crates/fraktor-actor/specs/resizable_pool.qnt`:
+(`crates/actor/kernel-domain/src/routing/resizer_bounds.rs`, #1771), against the
+Spec translated from `crates/actor/bundle/specs/resizable_pool.qnt`:
 
 | `resizable_pool.qnt`               | theorem                                   |
 |------------------------------------|-------------------------------------------|

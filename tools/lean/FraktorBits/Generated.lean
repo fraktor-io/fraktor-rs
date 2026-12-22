@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::collections::frequency_sketch::bits::{fraktor_actor_kernel::kernel::collections::frequency_sketch::bits::Bits}::ceiling_power_of_two]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs', lines 50:2-53:3 -/
+    Source: 'crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs', lines 50:2-53:3 -/
 def kernel.collections.frequency_sketch.bits.Bits.ceiling_power_of_two
   (value : Std.I32) : Result Std.I32 := do
   let i ← lift (core.num.I32.wrapping_sub value 1#i32)
@@ -30,7 +30,7 @@ def kernel.collections.frequency_sketch.bits.Bits.ceiling_power_of_two
   ok (core.num.I32.wrapping_shl 1#i32 i1)
 
 /-- [fraktor_actor_kernel::kernel::collections::frequency_sketch::bits::{fraktor_actor_kernel::kernel::collections::frequency_sketch::bits::Bits}::is_power_of_two]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs', lines 58:2-60:3 -/
+    Source: 'crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs', lines 58:2-60:3 -/
 def kernel.collections.frequency_sketch.bits.Bits.is_power_of_two
   (value : Std.I32) : Result Bool := do
   let i ← lift (core.num.I32.wrapping_sub value 1#i32)
@@ -38,7 +38,7 @@ def kernel.collections.frequency_sketch.bits.Bits.is_power_of_two
   ok (i1 = 0#i32)
 
 /-- [fraktor_actor_kernel::kernel::collections::frequency_sketch::bits::{fraktor_actor_kernel::kernel::collections::frequency_sketch::bits::Bits}::power_of_two_exponent]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs', lines 65:2-67:3 -/
+    Source: 'crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs', lines 65:2-67:3 -/
 def kernel.collections.frequency_sketch.bits.Bits.power_of_two_exponent
   (value : Std.I32) : Result Std.I32 := do
   let i ← lift (core.num.I32.wrapping_sub value 1#i32)

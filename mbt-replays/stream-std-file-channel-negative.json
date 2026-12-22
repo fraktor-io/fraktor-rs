@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel.qnt",
-  "source": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_mbt_test.rs",
+  "spec": "crates/stream/adaptor-std/specs/std_file_channel.qnt",
+  "source": "crates/stream/adaptor-std/tests/std_file_channel_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-adaptor-std",
   "role": "negative",
@@ -11,9 +11,9 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/fraktor-stream-adaptor-std/tests/std_file_channel_false_success_traces.json",
-    "crates/fraktor-stream-adaptor-std/tests/std_file_channel_lost_write_traces.json",
-    "crates/fraktor-stream-adaptor-std/tests/std_file_channel_moved_cursor_traces.json"
+    "crates/stream/adaptor-std/tests/std_file_channel_false_success_traces.json",
+    "crates/stream/adaptor-std/tests/std_file_channel_lost_write_traces.json",
+    "crates/stream/adaptor-std/tests/std_file_channel_moved_cursor_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

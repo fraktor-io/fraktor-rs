@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-This target proves that `RestartHistory::request_permission` (`crates/fraktor-actor-kernel-domain/src/supervision/restart_history.rs`) returns the same answer and transitions to the same state as `requestWith("none", ...)` in the Quint model `crates/fraktor-actor/specs/restart_permission.qnt`. The model cites exact lines from Pekko v2.0.0 `FaultHandling.scala:47-86` (`ChildRestartStats.requestRestartPermission`) and is verified with Quint Verify and Rust replay (`restart_permission_mbt_test.rs`). The Rust code lives in `fraktor-actor-kernel-domain`, a zero-dependency crate that holds only decision logic (#1760, owner decision), and Charon translates the entire crate with `--lib`. The kernel only calls the decision logic. The public limit type `RestartLimit` remains in the kernel and holds the domain type `RetryLimit`.
+This target proves that `RestartHistory::request_permission` (`crates/actor/kernel-domain/src/supervision/restart_history.rs`) returns the same answer and transitions to the same state as `requestWith("none", ...)` in the Quint model `crates/actor/bundle/specs/restart_permission.qnt`. The model cites exact lines from Pekko v2.0.0 `FaultHandling.scala:47-86` (`ChildRestartStats.requestRestartPermission`) and is verified with Quint Verify and Rust replay (`restart_permission_mbt_test.rs`). The Rust code lives in `fraktor-actor-kernel-domain`, a zero-dependency crate that holds only decision logic (#1760, owner decision), and Charon translates the entire crate with `--lib`. The kernel only calls the decision logic. The public limit type `RestartLimit` remains in the kernel and holds the domain type `RetryLimit`.
 
 ## Contents
 
@@ -24,7 +24,7 @@ This target proves that `RestartHistory::request_permission` (`crates/fraktor-ac
 - `now` is non-zero. The model clock starts at 1.
 - Any stored window start is also non-zero (`StartNonZero h`). The theorem preserves this in the next state, so it holds as long as `now` is never 0. A history whose window opened at time 0 does not satisfy this precondition even if the next `now` is non-zero.
 
-The proof holds only when these three preconditions are met. Pekko uses 0 for the window start to mark "no window" (`FaultHandling.scala:73`). Because of this, a window opened at time 0 reopens on the next request in Pekko, whereas in `fraktor` it stays `Some(0)`. A clock can return 0 (a paused test `TokioClock` returns `Duration::ZERO` right after startup; see `crates/fraktor-actor-adaptor-tokio/src/tokio_clock_test.rs`), so the result can diverge from upstream in that case.
+The proof holds only when these three preconditions are met. Pekko uses 0 for the window start to mark "no window" (`FaultHandling.scala:73`). Because of this, a window opened at time 0 reopens on the next request in Pekko, whereas in `fraktor` it stays `Some(0)`. A clock can return 0 (a paused test `TokioClock` returns `Duration::ZERO` right after startup; see `crates/actor/adaptor-tokio/src/tokio_clock_test.rs`), so the result can diverge from upstream in that case.
 
 ## Running
 
@@ -49,7 +49,7 @@ Run `mutants.py` only when you want to verify the negative controls (`scripts/bu
 
 ## Mutated code and Spec
 
-`python3 mutants.py` re-extracts each of the 9 mutations below (code mutations modify files under `crates/fraktor-actor-kernel-domain`) and runs `lake build`. Only proof failures in `Proofs.lean` count as `KILLED`. Heartbeat exhaustion is reported as `TIMEOUT`, and errors in generated outputs or models are reported as `BUILD-FAILED`. All 9 mutations result in `KILLED`. The unmodified `control` passes.
+`python3 mutants.py` re-extracts each of the 9 mutations below (code mutations modify files under `crates/actor/kernel-domain`) and runs `lake build`. Only proof failures in `Proofs.lean` count as `KILLED`. Heartbeat exhaustion is reported as `TIMEOUT`, and errors in generated outputs or models are reported as `BUILD-FAILED`. All 9 mutations result in `KILLED`. The unmodified `control` passes.
 
 | Name | Mutation | Upstream line |
 |---|---|---|

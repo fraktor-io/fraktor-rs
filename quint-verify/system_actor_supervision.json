@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/system_actor_supervision.qnt",
+  "spec": "crates/actor/typed/specs/system_actor_supervision.qnt",
   "main": "system_actor_supervision",
   "invariant": "invariant",
   "max_steps": 4,

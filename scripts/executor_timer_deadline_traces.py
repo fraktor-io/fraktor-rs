@@ -1,6 +1,6 @@
-"""Regenerates crates/fraktor-actor/tests/executor_timer_deadline_traces.json (#739).
+"""Regenerates crates/actor/bundle/tests/executor_timer_deadline_traces.json (#739).
 
-Spec: crates/fraktor-actor/specs/executor_timer_deadline.qnt. The pinned Quint
+Spec: crates/actor/bundle/specs/executor_timer_deadline.qnt. The pinned Quint
 generates sampled traces with `quint run --mbt` and named runs with
 `quint test --out-itf` for the spec and a one-rule copy for each mutant.
 
@@ -41,8 +41,8 @@ from pathlib import Path
 from quint_run_fixtures import actions
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/fraktor-actor/specs/executor_timer_deadline.qnt"
-FIXTURE = ROOT / "crates/fraktor-actor/tests/executor_timer_deadline_traces.json"
+SPEC = "crates/actor/bundle/specs/executor_timer_deadline.qnt"
+FIXTURE = ROOT / "crates/actor/bundle/tests/executor_timer_deadline_traces.json"
 SEED = "0x777"
 SAMPLES = 60
 MUTANT_SAMPLES = 240

@@ -1,6 +1,6 @@
 import ClassicPipeToExample.Spec
 
-/-! Source: `crates/fraktor-actor/specs/classic_pipe_to_example.qnt`.
+/-! Source: `crates/actor/bundle/specs/classic_pipe_to_example.qnt`.
 `update` preserves `bounded` and `rejectedOnlyAtCapacity`. Counting occupied
 slots connects the Rust vacancy scan to the Quint guard. `classify` and
 `complete` cover the three storage replies. `restart` changes the owner

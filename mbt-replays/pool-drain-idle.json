@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/pool_drain_idle.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/pool_drain_idle_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/pool_drain_idle.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/pool_drain_idle_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",

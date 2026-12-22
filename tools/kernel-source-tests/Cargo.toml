@@ -20,8 +20,8 @@ blocking-api = []
 test-support = []
 
 [dependencies]
-fraktor-actor-kernel-domain = { path = "../../crates/fraktor-actor-kernel-domain" }
-fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+fraktor-actor-kernel-domain = { path = "../../crates/actor/kernel-domain" }
+fraktor-actor-port = { path = "../../crates/actor/port" }
 linkme = "=0.3.38"
 portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }

@@ -20,8 +20,8 @@ embassy = ["fraktor-actor/embassy"]
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
 critical-section = { version = "1.2", default-features = false }
-fraktor-actor = { path = "../../crates/fraktor-actor", default-features = false }
-fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
+fraktor-actor = { path = "../../crates/actor/bundle", default-features = false }
+fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
 
 # A board's release build. #852 measured the placement with LTO.
 [profile.release]

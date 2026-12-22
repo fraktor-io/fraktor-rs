@@ -1,7 +1,7 @@
 /-
 Proofs about `ReceiveTimeoutState`
-(`crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs`, #1704),
-against the Spec translated from `crates/fraktor-actor/specs/receive_timeout.qnt`:
+(`crates/actor/kernel-domain/src/receive_timeout/receive_timeout_state.rs`, #1704),
+against the Spec translated from `crates/actor/bundle/specs/receive_timeout.qnt`:
 
 | `receive_timeout.qnt`           | theorem                                          |
 |---------------------------------|--------------------------------------------------|

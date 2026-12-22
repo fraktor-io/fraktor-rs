@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-actor/specs/circuit_breaker_drop_reentrancy.qnt",
-  "source": "crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/circuit_breaker_drop_reentrancy.qnt",
+  "source": "crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "circuit_breaker_drop_reentrancy_mbt_test",
   "test": "circuit_breaker_drop_reentrancy_rejects_broken_mutants",
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_upgrade_after_last_drop_traces.json",
-    "crates/fraktor-actor/tests/circuit_breaker_drop_reentrancy_defer_drop_on_cancel_release_traces.json"
+    "crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_upgrade_after_last_drop_traces.json",
+    "crates/actor/bundle/tests/circuit_breaker_drop_reentrancy_defer_drop_on_cancel_release_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "layer": "runtime",

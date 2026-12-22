@@ -12,7 +12,7 @@ This document records the design as of near-completion of the implementation (fo
 
 | id | Rust | Upstream cases | Status |
 |:---|:---|---:|:---|
-| `testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala` | `crates/fraktor-testkit/tests/coroner_spec.rs` | 4 | green (4/2/2, 2 excluded) |
+| `testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala` | `crates/actor/testkit/tests/coroner_spec.rs` | 4 | green (4/2/2, 2 excluded) |
 | `testkit/src/test/scala/org/apache/pekko/testkit/AbstractSpec.scala` | none | 0 | green (fixture, 0/0/0) |
 
 Case counts were counted directly from the v2.0.0 upstream sources rather than using ledger approximations.
@@ -29,7 +29,7 @@ Case counts were counted directly from the v2.0.0 upstream sources rather than u
 
 ## What changes and what does not
 
-Changed (all in `crates/fraktor-testkit`, a `std` test crate, not `kernel`):
+Changed (all in `crates/actor/testkit`, a `std` test crate, not `kernel`):
 
 - `test_kit::TestLatch` (new): countdown latch with `new(count, settings)`, `count_down`, `is_open`, `open`, `reset`, `ready(&ActorSystem, max)`, and `DEFAULT_TIMEOUT`. Clones share the count and the timestamp when the count reached 0 under the same lock. Implements `Send + Sync` so it can be moved into `Props::new` factories.
 - `test_kit::ReceiveWhile` (new): limits for `receive_while` (`max`, `idle`, `messages`). Defaults match Pekko (no `max` uses remaining `within` time or dilated single-expect default; no `idle` is unbounded; no `messages` is unbounded).
@@ -71,8 +71,8 @@ In `ledger/capabilities.yaml`, `provided_by` for `test-latch` and `receive-while
 
 Neither node in `G0issue180` (`CoronerSpec`, `AbstractSpec`) uses these two capabilities, so `check_needs.py --goal G0issue180` does not exercise them. Evidence that the capabilities work comes from unit tests:
 
-- `test-latch`: all tests in `crates/fraktor-testkit/src/test_kit/test_latch_test.rs` (property P1, opening from an actor or another thread, deadlines, time factor, opening after deadline, terminated systems).
-- `receive-while`: `receive_while_*` in `crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` (including property P2), `receive_while_takes_the_messages_of_the_probe` in `test_probe_test.rs`, and `receive_while_reads_the_test_actor_of_the_spec` in `fraktor_spec_test.rs`.
+- `test-latch`: all tests in `crates/actor/testkit/src/test_kit/test_latch_test.rs` (property P1, opening from an actor or another thread, deadlines, time factor, opening after deadline, terminated systems).
+- `receive-while`: `receive_while_*` in `crates/actor/testkit/src/test_kit/test_kit_value_test.rs` (including property P2), `receive_while_takes_the_messages_of_the_probe` in `test_probe_test.rs`, and `receive_while_reads_the_test_actor_of_the_spec` in `fraktor_spec_test.rs`.
 
 Two constraints apply to these capabilities and are tracked in follow-up issues (#197, #200, #201):
 
@@ -106,7 +106,7 @@ Coroner `WatchHandle`:
 
 ## State transitions and Quint
 
-`TestLatch`, `receive_while`, and `WatchHandle` all have state transitions, and `WatchHandle` also has a two-thread race. Each was modeled in Quint under `crates/fraktor-testkit/specs/` and checked against the invariants above.
+`TestLatch`, `receive_while`, and `WatchHandle` all have state transitions, and `WatchHandle` also has a two-thread race. Each was modeled in Quint under `crates/actor/testkit/specs/` and checked against the invariants above.
 
 | Spec | Modeled elements | Invariants (combined into `invariant`) |
 |:---|:---|:---|
@@ -205,7 +205,7 @@ Tests were placed before production code (`62e41bd`, production code unchanged):
 | `cargo test -p fraktor-testkit --lib` | 84 passed (after Fix 1) |
 | `cargo test --workspace` | 77 suites, 941 passed / 0 failed (after Fix 1) |
 | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | Passed |
-| syn-check (`crates/fraktor-testkit`) | 0 violations, 0 suppressions |
+| syn-check (`crates/actor/testkit`) | 0 violations, 0 suppressions |
 | `npm run check:aislop` | Matches accepted baseline |
 | `verify_green.py --crate fraktor-testkit` | `all_pass: true` |
 | `pekko_baseline.py check-ledger`, `check-refs`, `relocate_nodes.py check` | Passed |

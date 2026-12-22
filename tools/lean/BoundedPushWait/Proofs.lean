@@ -1,13 +1,13 @@
 /-! Bounded-queue wait decisions (#1512).
 
 Source specification (Quint):
-* `crates/fraktor-actor/specs/bounded_push_wait.qnt`:
+* `crates/actor/bundle/specs/bounded_push_wait.qnt`:
   - `immediateNeverBlocks`
   - `infiniteNeverTimesOut`
   - `enterWait` / `timeOut`
 
 Rust counterpart:
-* `crates/fraktor-actor-kernel/src/kernel/dispatch/push_wait_decision.rs`:
+* `crates/actor/kernel/src/kernel/dispatch/push_wait_decision.rs`:
   - `PushWaitDecision::decide`
 
 Informal argument:

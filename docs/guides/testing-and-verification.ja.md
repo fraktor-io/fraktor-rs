@@ -30,7 +30,7 @@
 
 `LightArrayRevolverScheduler` は、正の遅延を指定した単発の仕事をタイマーホイールに取り込んだ tick から遅延を数える。実システムの配送を調べるときは、試験で進められる `fraktor_actor_port::Clock` を `ActorSystem::set_clock` で設定し、`ActorSystem::scheduler()` に仕事を登録する。登録後すぐに `run_one` または `run_until_idle` を呼び、仕事をタイマーホイールに取り込ませる。その時計を期限より先に進めてから、再び系を駆動する。
 
-たとえば tick が 10 ms の系では、時刻 0 ms に `schedule_once_message` で 50 ms 後の配送を登録し、0 ms のまま一度駆動する。設定した時計を 70 ms に進めて `run_until_idle` を呼ぶとメッセージが届く。登録後の初回駆動が 70 ms なら、そこで仕事を取り込み、配送には期限以降の駆動が要る。時計の設定、登録、駆動のコードは `ControlledClock` と `World` を参照。[実システムを使った試験](../../crates/fraktor-actor/tests/system_scheduler_drive_mbt_test.rs)
+たとえば tick が 10 ms の系では、時刻 0 ms に `schedule_once_message` で 50 ms 後の配送を登録し、0 ms のまま一度駆動する。設定した時計を 70 ms に進めて `run_until_idle` を呼ぶとメッセージが届く。登録後の初回駆動が 70 ms なら、そこで仕事を取り込み、配送には期限以降の駆動が要る。時計の設定、登録、駆動のコードは `ControlledClock` と `World` を参照。[実システムを使った試験](../../crates/actor/bundle/tests/system_scheduler_drive_mbt_test.rs)
 
 コールバックを単独で試すときは、テストキットの `ManualScheduler::new()` で独立したスケジューラを作る。そのインスタンスの `schedule_once` にコールバックを登録すると、その時計の登録時刻から遅延を数える。同じインスタンスの `time_passes` は、自分の時計を進め、その間に期限を迎えた登録済みのコールバックを呼び出し中に実行する。
 
@@ -59,7 +59,7 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
   - Pekko v2.0.0 のテストと文書が約束する振る舞いを Quint に記述する。状態遷移や順序を持たない振る舞いを修正・追加する場合も、対応する値や判定を `.qnt` に記述する。
   - 原典のケースと Quint の対応は、領域の `specs/requirements/<領域>/links.yaml` で記録する。原典のケースは `ledger/nodes.yaml` のノード ID とケース名で指定する。ケース除外や環境差で範囲から外す場合は、理由と承認の根拠を記録する。
   - Pekko 互換の振る舞いを表す `.qnt` の作成・更新は、原則として Pekko v2.0.0 原典のコードとテストのみを読んで書く（実装側の癖を仕様に持ち込まない）。
-  - ただし、Pekko に対応物が無い Rust 固有の経路（例：`crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt` の Tokio worker 上の Future drop）や、並行・再試行の不具合修正で失敗経路を既存 `.qnt` に追加する場合は、対象の Rust 実装の経路を確認してモデル化してよい。そのうち原典に無い固有経路である場合に限り、原典に無い固有経路である旨を `.qnt` のコメントおよび PR 本文（または設計文書）に明記する。
+  - ただし、Pekko に対応物が無い Rust 固有の経路（例：`crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt` の Tokio worker 上の Future drop）や、並行・再試行の不具合修正で失敗経路を既存 `.qnt` に追加する場合は、対象の Rust 実装の経路を確認してモデル化してよい。そのうち原典に無い固有経路である場合に限り、原典に無い固有経路である旨を `.qnt` のコメントおよび PR 本文（または設計文書）に明記する。
   - 出どころ：開発原則（2026-11-29、オーナー承認 2026-12-01）、`docs/guides/coding-rules.md`
 - **Quint の合格条件（4 点）**：
   - Quint が通ったことだけを合格の根拠にせず、設計文書または PR 本文に次を示す。(a) わざと壊した版（ミュータント）で各不変条件ごとに `[violation]`（反例）を返すこと（不変条件が変異を検出することの証拠。非空虚性が必要な場合は前提の到達可能性を別途確認する）、(b) 各 action が実行の中で 1 回以上起きること、(c) 状態・action と本番コードの関数・状態の対応表、(d) 検査の規模（上限と除外・見られない範囲）。

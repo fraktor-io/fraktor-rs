@@ -10,8 +10,8 @@ kernel に、TinyLFU のための count-min sketch を 2 つ足した。Pekko v2
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel.rs` | `pub mod frequency_sketch;` の 1 行 |
-| `crates/fraktor-actor/src/kernel/frequency_sketch.rs` | モジュールの宣言と再エクスポート |
+| `crates/actor/bundle/src/kernel.rs` | `pub mod frequency_sketch;` の 1 行 |
+| `crates/actor/bundle/src/kernel/frequency_sketch.rs` | モジュールの宣言と再エクスポート |
 | `.../frequency_sketch/frequency_sketch_value.rs` | `FrequencySketch<A, H>` |
 | `.../frequency_sketch/fast_frequency_sketch.rs` | `FastFrequencySketch<A, H>` |
 | `.../frequency_sketch/counter_matrix.rs` | 両者が共有するカウンタの行列 `CounterMatrix` |
@@ -27,9 +27,9 @@ kernel に、TinyLFU のための count-min sketch を 2 つ足した。Pekko v2
 | `.../frequency_sketch/frequency_sketch_settings.rs`、`fast_frequency_sketch_settings.rs` | 設定 |
 | `.../frequency_sketch/frequency_sketch_error.rs` | `FrequencySketchError` |
 | `.../frequency_sketch/*_test.rs` | 原典外の単体テスト（JVM の値に固定） |
-| `crates/fraktor-actor/tests/frequency_sketch_spec.rs` | 原典 22 ケースのうち 20 件。残る 2 件は `src/` の単体テスト（§8） |
-| `crates/fraktor-actor/tests/frequency_sketch_property_test.rs` | PBT（§3 の P1〜P5、P7）。P6 は `bits_test.rs`（§8）。原典外で、台帳の件数に含めない |
-| `crates/fraktor-actor/tests/frequency_sketch_allocation_test.rs` | 深さ 0 の構築が行を確保しないことの確認（最大の確保要求を記録する global allocator を持つ単独のバイナリ）。原典外で、台帳の件数に含めない |
+| `crates/actor/bundle/tests/frequency_sketch_spec.rs` | 原典 22 ケースのうち 20 件。残る 2 件は `src/` の単体テスト（§8） |
+| `crates/actor/bundle/tests/frequency_sketch_property_test.rs` | PBT（§3 の P1〜P5、P7）。P6 は `bits_test.rs`（§8）。原典外で、台帳の件数に含めない |
+| `crates/actor/bundle/tests/frequency_sketch_allocation_test.rs` | 深さ 0 の構築が行を確保しないことの確認（最大の確保要求を記録する global allocator を持つ単独のバイナリ）。原典外で、台帳の件数に含めない |
 | `docs/design/specs/frequency_sketch.qnt`、`frequency_sketch_test.qnt` | Quint のモデルとインスタンス（§4） |
 | `ledger/nodes.yaml` | 対象ノードを green（22/22/22、`verified_against: v2.0.0`）に |
 | `docs/baseline/v2.0.0-undocumented-nodes.tsv` | 移植した仕様を `no-report` として 1 行追加 |
@@ -109,7 +109,7 @@ PBT は、固定 seed の SplitMix64 で設定と入力を選び、ランダム�
 
 除外は付けない。深さ 0、リセットの無効（0、負、NaN、1e12）、すべてのカウンタの大きさ、空文字、非 ASCII、サロゲートペア、長い文字列を、入力の抽選にすべて入れた。32／64 ビットのカウンタで `2^31` を超える値は、1 回の実行の更新が最大 2000 回なので PBT でも Quint でも届かず、単体テストも踏まない。I8 の切り詰めは原典の `toInt` を写したもので、この範囲の実行の検査は無い。
 
-**実装（案 1、依存なし）。** `crates/fraktor-actor/tests/frequency_sketch_property_test.rs`。
+**実装（案 1、依存なし）。** `crates/actor/bundle/tests/frequency_sketch_property_test.rs`。
 
 - `check_run` を 300 seed 流す。設定は、容量 1〜200（4 分の 1 は 1〜3）、倍率 1/2/4/8/16、リセット倍率 0／負／0.5／1／2／10／NaN／1e12、カウンタ 2/4/8/16/32/64 ビット、深さ 0/1/2/3/4/5/8。3 分の 1 は `FastFrequencySketch`。
 - 値は最大 40 件の文字列の組から選び、50／300／2000 手を流す。1 手ごとに P1〜P4 を確かめる。

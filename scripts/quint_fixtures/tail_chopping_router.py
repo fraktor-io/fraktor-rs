@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/tail_chopping_router.qnt."""
+"""The fixture of crates/actor/bundle/specs/tail_chopping_router.qnt."""
 
 from __future__ import annotations
 

@@ -15,8 +15,8 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-adaptor-std/specs/std_thread_pool_factory.qnt",
-    out="crates/fraktor-actor-adaptor-std/tests/std_thread_pool_factory_traces.json",
+    spec="crates/actor/adaptor-std/specs/std_thread_pool_factory.qnt",
+    out="crates/actor/adaptor-std/tests/std_thread_pool_factory_traces.json",
     runs=(
         "aFactoryMakesPoolsOfItsThreadsTest",
         "aPinnedPoolHasOneThreadTest",

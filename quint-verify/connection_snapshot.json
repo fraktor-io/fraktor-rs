@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/connection_snapshot.qnt",
+  "spec": "crates/stream/kernel/specs/connection_snapshot.qnt",
   "main": "connection_snapshot",
   "invariant": "invariant",
   "max_steps": 6,

@@ -11,7 +11,7 @@ This PR includes 5 files.
 | File | Contents |
 |:---|:---|
 | `docs/design/issue-234-multithread-executor.md` | This document |
-| `crates/fraktor-actor/specs/mailbox_scheduling.qnt` | The Quint specification in §5. The CI `quint` job runs typecheck, test, and run |
+| `crates/actor/bundle/specs/mailbox_scheduling.qnt` | The Quint specification in §5. The CI `quint` job runs typecheck, test, and run |
 | `docs/guides/porting-rules.md` | Ownership model decision document. Following D2 approval, appended a "Revision (2026-11-26)" section. Condition 5 was changed so speed does not block progress |
 | `docs/guides/porting-rules.md` | New decision: prioritize Pekko semantics over speed (owner, 2026-11-26) |
 | `docs/guides/porting-and-design.md` | Crate structure decision. Added a section recording that the `no_std` requirement for the `fraktor-actor` kernel is settled (basis for Stage 0) |
@@ -657,7 +657,7 @@ Because T9–T11 are state transitions, Stage 6 (§6) will add `dispatcher_lifec
 
 ### 5.1 Specification File
 
-`crates/fraktor-actor/specs/mailbox_scheduling.qnt` (included in this PR). Drives one actor's mailbox with 2 senders, 2 pool
+`crates/actor/bundle/specs/mailbox_scheduling.qnt` (included in this PR). Drives one actor's mailbox with 2 senders, 2 pool
 threads, external control actions (`Suspend`, `Resume`, `Terminate`), and parent supervision decisions.
 
 `Terminate` in this spec represents **the full termination of a childless actor**: the run handling it proceeds through
@@ -930,7 +930,7 @@ the owner via the reviewer (condition 1 is part of the owner-approved scope; re-
 | 5 | S1–S7 (manual dispatcher) and P1–P3 | Measure and report |
 
 Harness: the benchmark used on `7ecb3f5` lives in a scratchpad copy. In Stage 1, add it as an `#[ignore]` test in
-`crates/fraktor-actor/tests/` (run via `cargo test --release -- --ignored`) and put the interleaved runner in a small script
+`crates/actor/bundle/tests/` (run via `cargo test --release -- --ignored`) and put the interleaved runner in a small script
 under `scripts/`.
 
 ## 8. Which Upstream Specs Become Verifiable
@@ -1613,7 +1613,7 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
   envelopes carry no recipient, an active run holds 1 mailbox ref, and no clones leak
-- Quint: `crates/fraktor-actor/specs/condition_one_clones.qnt` models per-path steps (lose scheduling, win scheduling,
+- Quint: `crates/actor/bundle/specs/condition_one_clones.qnt` models per-path steps (lose scheduling, win scheduling,
   rejected) and the table bounds (`withinTheTable`, `releasedAtTheEnd`). `scripts/quint_condition_one_mutants.py` confirms 3
   mutations (extra temp clone, retained recipient, double back-ref `upgrade`) produce counterexamples in CI `quint` specs;
   the model checks table bounds while the Rust coverage test ties them to code
@@ -1798,7 +1798,7 @@ Protocol §7.5 (`scripts/stage1-bench.sh`, A = `main` before stage `b591452`, B 
 Lock counts come from `LockCell::with` in the Condition 1 counting test. Boxing the cell mid-benchmark reduced S3 from 240 ns
 to 174 ns (11.11.13).
 
-Testkit waiting (`crates/fraktor-testkit/tests/wait_latency_bench.rs`, cross-thread send to `expect_msg` return, 200 samples):
+Testkit waiting (`crates/actor/testkit/tests/wait_latency_bench.rs`, cross-thread send to `expect_msg` return, 200 samples):
 direct to test actor median 10 µs, p99 59 µs, max 0.15 ms; via actor to test actor median 14 µs, p99 0.22 ms, max 0.39 ms.
 Does not fall back to `POLL_INTERVAL` (10 ms) sleep.
 
@@ -3311,14 +3311,14 @@ Spec simplifications (additions/changes to 4a's 11.12.11 list):
 Observable surfaces for writing red tests come in two kinds: **existing public API / testkit** (`ActorRef::tell`,
 `ActorContext::stop`, `ActorSystem::run_one`/`run_until_idle`, `SupervisorStrategy`, `EventSink`/`EventFilter`, `TestProbe`,
 `is_actor_terminated`) and **`pub(crate)` inspection hooks**. Only the `suspend` row (`Mailbox::is_suspended` and
-`suspend_count`) requires `pub(crate)` inside `crates/fraktor-actor` `#[cfg(test)]` unit tests (promoted in 11.13.8); all
+`suspend_count`) requires `pub(crate)` inside `crates/actor/bundle` `#[cfg(test)]` unit tests (promoted in 11.13.8); all
 other surfaces use public API or testkit:
 
 | Surface | What to Observe |
 |:---|:---|
 | Hook counts and order | Counts and order of `pre_start`, `pre_restart`, `post_restart`, `post_stop` (recorded in shared log) |
 | Restart count | Limit exhaustion switching `Restart` to `Stop` (`SupervisorStrategy::one_for_one(max_retries)`, `all_for_one(max_retries, RestartWindow)`) via `is_actor_terminated` and `post_restart` count (decider `Fn(&ActorRef, FailureKind) -> Directive` does not receive counts) |
-| `suspend` | Child does not process normal messages until parent decision takes effect (public API); internal consistency checks read `pub(crate)` `Mailbox::is_suspended` and `suspend_count` (11.13.8) from `crates/fraktor-actor` `#[cfg(test)]` unit tests |
+| `suspend` | Child does not process normal messages until parent decision takes effect (public API); internal consistency checks read `pub(crate)` `Mailbox::is_suspended` and `suspend_count` (11.13.8) from `crates/actor/bundle` `#[cfg(test)]` unit tests |
 | Failure publish | Count of failures received by `EventSink` and child path |
 | Step-by-step order | `run_one` drives system-message-only runs until delivering 1 normal message (`run_one_goes_past_a_run_that_handles_only_system_messages`), so parent's `Failed` and child's `Recreate` are not split by a single `run_one`. Split them either by (1) sending 1 normal message to parent after child's failure so `run_one` stops after parent handles `Failed` + normal message before child's `pre_restart`, or (2) recording order across decider, parent `receive`, and child `pre_restart` (use a mailbox-backed parent, not guardian; 11.13.4) |
 | Stop and names | `is_actor_terminated`, whether name can be reused |
@@ -3388,21 +3388,21 @@ weaken**: update changed expectations in a separate test-only triage commit (11.
 |:---|:---|:---|
 | 1 | `executor_value_test.rs` `a_held_failure_of_a_child_that_has_left_the_table_is_dropped` (`asked == 0`) | **Single expectation `asked == 0`** (settled in PR #300 rev 2; prior "0 or 1" was wrong for this send order). Sending `boom` to `g`, `p`, `c` suspends `p` then `c` via `faultSuspend` before `c` takes `boom` (`Mailbox.scala:262-272`, `:283`), so `c` never fails (`boom` goes to dead letters when `p`'s `pre_restart` stops `c`), and even stashed `Failed(c)` would be dropped on return (`FaultHandling.scala:307-324`). Confirmed on `644ba80`: `asked == 0`, `boom` in dead letters, `p:post_restart` = 2. **Does not actually test its name** (`c` never fails); fix in 11.13.18 item 6 |
 | 2 | `actor_system_value_test.rs` `a_panicking_child_terminated_hook_leaves_the_parent_alive_and_logs_once` | **Update expectation**: non-stopping parent (11.13.4 C7) fails on hook panic (11.13.3), guardian issues `Restart` (11.13.4), parent restarts and keeps answering `ping`/`pong`; keep `EventFilter` 1 and assert parent restart hook count |
-| 3 | `crates/fraktor-actor/tests/supervisor_misc_spec.rs` `be_able_to_create_a_similar_kid_in_the_fault_handling_strategy` | **Keep expectation unchanged (parent stops)** (prior "parent restarts" was wrong; #334). Stopping parent (11.13.4 C11) rejects child spawn (`Children.scala:313-314`), calls `finishTerminate()` (`FaultHandling.scala:345-348`), and stops; test checks `occurrences = 1` like upstream `SupervisorMiscSpec.scala:160` without expecting parent restart |
+| 3 | `crates/actor/bundle/tests/supervisor_misc_spec.rs` `be_able_to_create_a_similar_kid_in_the_fault_handling_strategy` | **Keep expectation unchanged (parent stops)** (prior "parent restarts" was wrong; #334). Stopping parent (11.13.4 C11) rejects child spawn (`Children.scala:313-314`), calls `finishTerminate()` (`FaultHandling.scala:345-348`), and stops; test checks `occurrences = 1` like upstream `SupervisorMiscSpec.scala:160` without expecting parent restart |
 | 4 | `actor_system_value_test.rs` `a_child_whose_post_restart_fails_runs_post_stop_once`, `a_child_whose_factory_fails_on_restart_runs_post_stop_once` | **Keep unchanged (read-only)**: `suppress_post_stop` (11.13.6 step 1) suppresses the **2nd** `post_stop`, keeping the 1st from default `pre_restart` (still 1) |
-| 5 | `crates/fraktor-actor/tests/supervision_all_for_one_regression.rs` `all_siblings_restart_and_only_the_failed_child_inherits_the_message_sender`, `initialization_failure_stops_all_siblings_and_obeys_restart_permission` | **Update expectation** to match `forall` short-circuit and `requestRestartPermission` branches (11.13.5); both tests create children in alphabetical order so insertion order matches name order (#333) |
-| 6 | `crates/fraktor-actor/tests/uid_clash_test.rs` `the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart` | **Keep unchanged (order chosen in implementation)**: `Suspend` precedes decision (11.13.3 step 3), `old` stops under `Termination`, no `Terminated` arrives |
+| 5 | `crates/actor/bundle/tests/supervision_all_for_one_regression.rs` `all_siblings_restart_and_only_the_failed_child_inherits_the_message_sender`, `initialization_failure_stops_all_siblings_and_obeys_restart_permission` | **Update expectation** to match `forall` short-circuit and `requestRestartPermission` branches (11.13.5); both tests create children in alphabetical order so insertion order matches name order (#333) |
+| 6 | `crates/actor/bundle/tests/uid_clash_test.rs` `the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart` | **Keep unchanged (order chosen in implementation)**: `Suspend` precedes decision (11.13.3 step 3), `old` stops under `Termination`, no `Terminated` arrives |
 
 6 "weakened" items (likely still pass; **do not leave weakened** — update target to verify 4b behavior):
 
 | # | Test | Design Disposition |
 |:---|:---|:---|
 | 1 | `actor_system_value_test.rs` `a_child_follows_the_strategy_of_its_restarted_parent` | **Keep original shape, change `kid_post_restarts` 0 → 1 (no replacement needed; [#320](https://github.com/fraktor-io/fraktor-rs/issues/320))**. Prior draft misread `ChangesStrategyOnRestart`: its `pre_restart` is empty (keeps child), so survivor `Recreate` restarts child once (`FaultHandling.scala:280`, `:293-294`) and subsequent `boom` hits parent's new `Stop` strategy. Restoring `ed9fba5` shape with `kid_post_restarts == 1` preserves the original property (confirmed on `890918a`: `kid_term=false kid_post_restarts=1`, then `kid_term=true`) |
-| 2 | `crates/fraktor-actor/tests/supervisor_misc_spec.rs` `be_able_to_create_named_children_in_its_constructor` | **Update target**: parent's survivor `Recreate` runs `bob`'s `pre_start` a 2nd time; assert `bob`'s `pre_restart`/`post_restart` in log instead of only `pre_start` count |
-| 3 | `crates/fraktor-actor/tests/receive_timeout_review_followup3_test.rs` `hook_timeout_set_while_parent_stops_does_not_reach_dead_letters` | **Keep unchanged (read-only)**: State 2 `Termination` does not change timeout delivery conditions (11.13.8); confirm no stashed `Failed` in red |
-| 4 | `crates/fraktor-actor/tests/restart_strategy_spec.rs` `stops_and_notifies_parent_with_only_time_range` | **Keep unchanged (read-only)**: default `pre_restart` leaves no survivors; `Terminated` count stays 1 |
-| 5 | `crates/fraktor-actor/tests/supervisor_tree_spec.rs` `be_able_to_kill_the_middle_actor_and_see_itself_and_its_child_restarted` | **Update target**: 2 s `expect_no_message` would pass even if `last` stayed suspended; assert `last`'s `pre_restart`/`post_restart` appear in log |
-| 6 | `crates/fraktor-actor/tests/g0f_review_a_no_duplicate_failure_delivery.rs` `g0f_review_a_failure_reaches_the_stream_exactly_once` | **Keep unchanged (read-only)**: still publishes once per `Kill` via `publish_child_failure` |
+| 2 | `crates/actor/bundle/tests/supervisor_misc_spec.rs` `be_able_to_create_named_children_in_its_constructor` | **Update target**: parent's survivor `Recreate` runs `bob`'s `pre_start` a 2nd time; assert `bob`'s `pre_restart`/`post_restart` in log instead of only `pre_start` count |
+| 3 | `crates/actor/bundle/tests/receive_timeout_review_followup3_test.rs` `hook_timeout_set_while_parent_stops_does_not_reach_dead_letters` | **Keep unchanged (read-only)**: State 2 `Termination` does not change timeout delivery conditions (11.13.8); confirm no stashed `Failed` in red |
+| 4 | `crates/actor/bundle/tests/restart_strategy_spec.rs` `stops_and_notifies_parent_with_only_time_range` | **Keep unchanged (read-only)**: default `pre_restart` leaves no survivors; `Terminated` count stays 1 |
+| 5 | `crates/actor/bundle/tests/supervisor_tree_spec.rs` `be_able_to_kill_the_middle_actor_and_see_itself_and_its_child_restarted` | **Update target**: 2 s `expect_no_message` would pass even if `last` stayed suspended; assert `last`'s `pre_restart`/`post_restart` appear in log |
+| 6 | `crates/actor/bundle/tests/g0f_review_a_no_duplicate_failure_delivery.rs` `g0f_review_a_failure_reaches_the_stream_exactly_once` | **Keep unchanged (read-only)**: still publishes once per `Kill` via `publish_child_failure` |
 
 **Unlisted rewrites** (found by auditing every changed/dropped assertion in `ed9fba5..890918a` of PR #300):
 
@@ -3586,7 +3586,7 @@ reaches an already-created or terminating actor under `Fixed`.
 Reproduce from repository root:
 
 ```sh
-spec=crates/fraktor-actor/specs/actor_termination.qnt
+spec=crates/actor/bundle/specs/actor_termination.qnt
 quint typecheck "$spec"
 quint test "$spec" --seed=0x349 --max-samples=1
 python3 scripts/quint_actor_termination_evidence.py witnesses --steps 20 --samples 1000 --seed 0x349
@@ -3608,7 +3608,7 @@ Negative controls on the 2 new `run`s (reverted between runs; all 4 exited 1 wit
 | Change expected queue after guardian exhaustion to `[Recreate]` | `guardianRestartBudgetTest` |
 | Change healthy `c2` expected queue after parent exhaustion to `[Recreate]` | `parentRestartBudgetTest` |
 
-**(c) Mapping between model state/actions and production** (lines in `644ba80` `crates/fraktor-actor/src/kernel/executor/executor_value.rs`;
+**(c) Mapping between model state/actions and production** (lines in `644ba80` `crates/actor/bundle/src/kernel/executor/executor_value.rs`;
 `actor_cell.rs` and `dispatch/mailbox.rs` unchanged from `890918a`):
 
 | Model | Production |
@@ -4776,7 +4776,7 @@ No other unlisted divergences found. Closing row for `docs/pekko-differences.md`
 | Temporary (restore upstream) | Hook `sender()` without `currentMessage` (restarted siblings' `pre_restart`, etc.) | `ActorCell.scala:572, 578, 615-618, 661-676, 662-666`, `dungeon/FaultHandling.scala:101, 104, 110, 254, 288, 306, 335`, `dungeon/DeathWatch.scala:82-94` | Fixed. Hooks read a single `currentMessage`-equivalent record (sender + type) and fall back to dead letters when absent (involved siblings/survivors `pre_restart`, `pre_start`, `post_restart`, child termination hooks, and `post_stop` after start retry or mid-restart wait). Never written on start failure; cleared at top of `invoke` (including cancelled `Terminated`) and end of restart first half (design 11.13.22) | #311 | #311 PR | closed |
 ```
 
-**Handoff to test author (Sonnet)**: place in `crates/fraktor-actor/tests/supervision_all_for_one_regression.rs`, deriving
+**Handoff to test author (Sonnet)**: place in `crates/actor/bundle/tests/supervision_all_for_one_regression.rs`, deriving
 dead letters path from `spec.system().dead_letters().path().to_string()` and indexing by actor path + hook (not cross-sibling
 order due to #333):
 
@@ -5594,11 +5594,11 @@ Decisions:
 - **Pinned**: Per-actor executors stop when the mailbox closes (#1565). When the default dispatcher is Pinned, the executor for non-mailbox work stops at system shutdown (#1566)
 - **Fix to `dispatcher_execution_context.qnt`**: The run where a post-shutdown task was rejected twice (`shutdownCausesDoubleRejectionTest`) differed from upstream. Replaced with a run that recreates and executes (`shutdownRecreatesExecutorTest`)
 
-**Formal verification**: `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` defines the relationship between shutdown scheduling and inhabitants, and `tools/lean/DispatcherLifecycle` proves correspondence with Rust state transitions and invariants. MBT replays 8 traces against real executors and the real scheduler, including comparing schedule counts and shutdown counts when going idle again after the scheduler is dropped. The three negative controls are `noRecreate`, `ignoreInhabitants`, and `forgetSchedule`.
+**Formal verification**: `crates/actor/bundle/specs/dispatcher_lifecycle.qnt` defines the relationship between shutdown scheduling and inhabitants, and `tools/lean/DispatcherLifecycle` proves correspondence with Rust state transitions and invariants. MBT replays 8 traces against real executors and the real scheduler, including comparing schedule counts and shutdown counts when going idle again after the scheduler is dropped. The three negative controls are `noRecreate`, `ignoreInhabitants`, and `forgetSchedule`.
 
 ### 11.15 Landing Stage 7b Dispatch Ahead of Stage 6 ([Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259))
 
-By owner approval (2026-12-07, approved), land only CallingThread dispatch from Stage 7b ahead of Stage 6 (#257). Lifecycle (inhabitant count, automatic shutdown, recreation, stopping on system shutdown) stays in #257. No separate independent reviewer is assigned (Owner, 2026-12-03); instead, write the Quint verification below. Spec: `crates/fraktor-actor/specs/calling_thread_dispatch.qnt`.
+By owner approval (2026-12-07, approved), land only CallingThread dispatch from Stage 7b ahead of Stage 6 (#257). Lifecycle (inhabitant count, automatic shutdown, recreation, stopping on system shutdown) stays in #257. No separate independent reviewer is assigned (Owner, 2026-12-03); instead, write the Quint verification below. Spec: `crates/actor/bundle/specs/calling_thread_dispatch.qnt`.
 
 #### Dispatch Does Not Depend on Lifecycle
 
@@ -5629,12 +5629,12 @@ Per-thread queues (`CallingThreadMailbox.q`, :356-362; `gatherFromAllOtherQueues
 
 #### Waiting While Another Thread's CallingThread Run Holds the Permit (Operations Decision, Option A)
 
-When another thread drove the system while a sender thread held the permit to execute a CallingThread run, systems without `DispatcherPrerequisites` panicked with `"already borrowed"` in `Executor::lend` (demonstrated by `crates/fraktor-actor/tests/calling_thread_drive_test.rs`). Upstream waits on the per-actor lock (`ctdLock`, :310-336), so threads driving other work do not fail.
+When another thread drove the system while a sender thread held the permit to execute a CallingThread run, systems without `DispatcherPrerequisites` panicked with `"already borrowed"` in `Executor::lend` (demonstrated by `crates/actor/bundle/tests/calling_thread_drive_test.rs`). Upstream waits on the per-actor lock (`ctdLock`, :310-336), so threads driving other work do not fail.
 
 - `Executor::try_lend_calling_thread` marks a CallingThread run that newly acquires the permit via `GatedExecutor::enter_calling_thread_run`. The mark outlives the permit, so when the mark is cleared, the permit has already been returned.
 - In non-waiting systems, `take_permit` waits until the permit is free only while the mark is set (`take_refusing_permit`). Only calls in a named context holding no other waited-for permit may wait (W1). A context holding a marked run is counted in `WAITING_HOLDS` as holding a waited-for permit, so it is refused without waiting on other systems. Same-thread reentrancy and unmarked concurrent access are still caught as `"already borrowed"` as before (`kernel/sync.rs` is unchanged).
 - Deadlock freedom: There is no kernel path where the permit holder (the sender thread's run) waits for progress from the waiting thread. Calls into the system inside the run share the same context and reuse the permit, and cross-system marked runs refuse each other under W1. If user receive logic waits for the waiting thread's next step, they deadlock, which matches waiting for the next step of a thread blocked on `ctdLock` in upstream.
-- Specification: Added `ctOwner` (owner of the marked run) and `callCallingThread` to `crates/fraktor-actor/specs/execution_permit.qnt`, with invariants that calls during a marked run wait (`callingThreadRunIsWaitedFor`), the mark owner holds the permit (`ctOwnerHolds`), and no wait cycle exists (extending existing `noWaitCycle` and `waiterHoldsNothing` to marked permits). Negative controls — refusing without checking the mark (`refuses-calling-thread-waiter`) and the marked run leaving the permit free instead of handing it to a waiter (`calling-thread-run-leaves-it-free`) — are rejected by kernel MBT replay (`execution_permit_mbt_test.rs`).
+- Specification: Added `ctOwner` (owner of the marked run) and `callCallingThread` to `crates/actor/bundle/specs/execution_permit.qnt`, with invariants that calls during a marked run wait (`callingThreadRunIsWaitedFor`), the mark owner holds the permit (`ctOwnerHolds`), and no wait cycle exists (extending existing `noWaitCycle` and `waiterHoldsNothing` to marked permits). Negative controls — refusing without checking the mark (`refuses-calling-thread-waiter`) and the marked run leaving the permit free instead of handing it to a waiter (`calling-thread-run-leaves-it-free`) — are rejected by kernel MBT replay (`execution_permit_mbt_test.rs`).
 - Waiting waits on the system-wide permit, differing from upstream waiting only on that actor. This is included in the #1831 entry (reverted in #1224).
 - The permit acquired by a marked run is counted once (`ctOwner` is one per system). In non-waiting systems the mark counts as 1 in `WAITING_HOLDS`; in waiting systems the permit itself counts and the mark does not. Counting the mark as well would treat the thread as holding 2 permits on the same system, causing `sleep_released` to sleep without releasing the permit (PR #1980 review; covered by `a_calling_thread_run_that_sleeps_gives_the_permit_to_a_waiter` in `gated_executor_test.rs` and `calling_thread_run_sleep_matches_quint` replaying a pinned `stepCallingThreadSleep` trace from `execution_permit.qnt`, since random traces rarely hit this sequence).
 - When a waiter fails to acquire the permit, it compares the mark count and mark entry count (`calling_thread_entries`) before and after the attempt, panicking with `"already borrowed"` only when no mark is active and the count did not change. Because the mark is held from before permit acquisition until after release, the waiter keeps waiting across back-to-back marked runs (`a_driver_keeps_waiting_while_calling_thread_runs_follow_each_other`). Waiter count is decremented only after acquiring the permit.
@@ -5646,7 +5646,7 @@ When another thread drove the system while a sender thread held the permit to ex
 
 #### Conditions for Closing Rows 103 and 186
 
-- Row 103: `TestFSMRefSpec`'s "allow access to state data" (`TestFSMRefSpec.scala:38-40`) passes without `settle` after `tell` (Neon's RED, `allows_access_to_state_data` in `crates/fraktor-testkit/tests/test_fsm_ref_spec.rs`).
+- Row 103: `TestFSMRefSpec`'s "allow access to state data" (`TestFSMRefSpec.scala:38-40`) passes without `settle` after `tell` (Neon's RED, `allows_access_to_state_data` in `crates/actor/testkit/tests/test_fsm_ref_spec.rs`).
 - Row 186: Place the test actor on the CallingThread dispatcher so `TestProbeSpec`'s "reply to futures" (:32-39), "reply to messages" (:41-48), and "properly send and reply to messages" (:50-57) pass with `expect_msg_within(0, ..)` without relying on timeout-driven settle. Verify that `AutoPilot` runs before `tell` returns via a test that reads `AutoPilot`'s side effect immediately after sending.
 - In systems that do not define the testkit dispatcher (`pekko.test.calling-thread-dispatcher`) (`ActorSystem::new` without `FraktorSpec`), the test actor runs on the default dispatcher and timeout waits settle the system (the #1213 behavior). In upstream, testkit's `reference.conf` always defines this dispatcher, so `TestKit` cannot be used without it (`Dispatcher [pekko.test.calling-thread-dispatcher] not configured`). Supporting this case in fraktor is a compatible extension; behavior in systems that define the dispatcher matches upstream.
 - When the mailbox queue panics during a run driven on the sender's thread, re-reservation during unwind enqueues instead of driving on the sender's thread (`submit_queued`); driving would re-enter the same `dequeue` during unwind (`calling_thread_unwind_test.rs`). Upstream's `runQueue` stops on failure and rethrows to the sender (:279-306). Runs held during test actor creation are likewise enqueued if creation unwinds, and on system shutdown `stop_all` collects and drops them outside the lock. Deciding whether to hold and appending a held run occur under the same lock as draining them.

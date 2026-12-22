@@ -88,7 +88,7 @@ fn another_context_runs_concurrently_while_a_receive_runs() {
 }
 
 /// #688's spawn, stop and watch from `receive`
-/// (`crates/fraktor-actor/tests/system_reentry_test.rs`) on the declared
+/// (`crates/actor/bundle/tests/system_reentry_test.rs`) on the declared
 /// context: they take effect before the `receive` returns.
 #[test]
 fn spawn_and_stop_from_receive_take_effect_before_the_receive_returns() {

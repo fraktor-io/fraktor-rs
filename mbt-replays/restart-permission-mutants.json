@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/restart_permission.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/supervision/restart_permission_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/restart_permission.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/supervision/restart_permission_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

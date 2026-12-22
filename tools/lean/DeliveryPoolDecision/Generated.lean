@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_adaptor_std
 
 /-- [fraktor_actor_adaptor_std::delivery_pool_decision::DeliveryPoolDecision]
-    Source: 'crates/fraktor-actor-adaptor-std/src/delivery_pool_decision.rs', lines 26:0-37:1 -/
+    Source: 'crates/actor/adaptor-std/src/delivery_pool_decision.rs', lines 26:0-37:1 -/
 @[discriminant isize]
 inductive delivery_pool_decision.DeliveryPoolDecision where
 | NotifyIdle : delivery_pool_decision.DeliveryPoolDecision
@@ -31,7 +31,7 @@ inductive delivery_pool_decision.DeliveryPoolDecision where
 | Done : delivery_pool_decision.DeliveryPoolDecision
 
 /-- [fraktor_actor_adaptor_std::delivery_pool_decision::{fraktor_actor_adaptor_std::delivery_pool_decision::DeliveryPoolDecision}::on_submit]:
-    Source: 'crates/fraktor-actor-adaptor-std/src/delivery_pool_decision.rs', lines 42:2-50:3 -/
+    Source: 'crates/actor/adaptor-std/src/delivery_pool_decision.rs', lines 42:2-50:3 -/
 def delivery_pool_decision.DeliveryPoolDecision.on_submit
   (queue_len : Std.Usize) (idle_workers : Std.Usize) :
   Result delivery_pool_decision.DeliveryPoolDecision
@@ -44,7 +44,7 @@ def delivery_pool_decision.DeliveryPoolDecision.on_submit
     else ok delivery_pool_decision.DeliveryPoolDecision.SpawnWorker
 
 /-- [fraktor_actor_adaptor_std::delivery_pool_decision::{fraktor_actor_adaptor_std::delivery_pool_decision::DeliveryPoolDecision}::on_spawn_failure]:
-    Source: 'crates/fraktor-actor-adaptor-std/src/delivery_pool_decision.rs', lines 55:2-63:3 -/
+    Source: 'crates/actor/adaptor-std/src/delivery_pool_decision.rs', lines 55:2-63:3 -/
 def delivery_pool_decision.DeliveryPoolDecision.on_spawn_failure
   (queue_len : Std.Usize) (total_workers : Std.Usize) :
   Result delivery_pool_decision.DeliveryPoolDecision
@@ -57,7 +57,7 @@ def delivery_pool_decision.DeliveryPoolDecision.on_spawn_failure
     else ok delivery_pool_decision.DeliveryPoolDecision.NotifyExisting
 
 /-- [fraktor_actor_adaptor_std::delivery_pool_decision::{fraktor_actor_adaptor_std::delivery_pool_decision::DeliveryPoolDecision}::should_retire]:
-    Source: 'crates/fraktor-actor-adaptor-std/src/delivery_pool_decision.rs', lines 67:2-74:3 -/
+    Source: 'crates/actor/adaptor-std/src/delivery_pool_decision.rs', lines 67:2-74:3 -/
 def delivery_pool_decision.DeliveryPoolDecision.should_retire
   (queue_len : Std.Usize) (total_workers : Std.Usize)
   (min_idle_workers : Std.Usize) (timed_out : Bool) :

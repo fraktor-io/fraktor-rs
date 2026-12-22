@@ -2,13 +2,13 @@
 
 English | [日本語](issue-103-status-reply.ja.md)
 
-[GitHub #103](https://github.com/fraktor-io/fraktor-rs/issues/103) targets the 6 cases of Pekko v1.7.1's [Java classic StatusReplyTest](https://github.com/apache/pekko/blob/v1.7.1/actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java). The ledger node is `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java`. On the Rust side, `crates/fraktor-actor/tests/status_reply_test.rs` has 6 cases with 0 exclusions.
+[GitHub #103](https://github.com/fraktor-io/fraktor-rs/issues/103) targets the 6 cases of Pekko v1.7.1's [Java classic StatusReplyTest](https://github.com/apache/pekko/blob/v1.7.1/actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java). The ledger node is `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java`. On the Rust side, `crates/actor/bundle/tests/status_reply_test.rs` has 6 cases with 0 exclusions.
 
 ## Target Nodes
 
 | id | Rust integration test | Upstream case count |
 | --- | --- | --- |
-| `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java` | `crates/fraktor-actor/tests/status_reply_test.rs` | 6 |
+| `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java` | `crates/actor/bundle/tests/status_reply_test.rs` | 6 |
 
 ## Upstream Case Mapping
 

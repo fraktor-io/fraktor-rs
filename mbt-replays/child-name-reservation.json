@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/child_name_reservation.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/child_name_reservation_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/child_name_reservation.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/child_name_reservation_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
@@ -11,11 +11,11 @@
   "role": "positive",
   "negative_controls": ["child-name-reservation-mutants"],
   "test": "kernel_crate::kernel::executor::executor_value::tests::child_name_reservation_mbt_test::child_name_reservation_replays_the_quint_runs",
-  "fixture": "crates/fraktor-actor/tests/child_name_reservation_traces.json",
+  "fixture": "crates/actor/bundle/tests/child_name_reservation_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/executor/live_actors.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_impl.rs"
+    "crates/actor/kernel/src/kernel/executor/live_actors.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_path.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs"
   ]
 }

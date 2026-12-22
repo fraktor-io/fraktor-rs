@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/bounded_blocking_queue.qnt (#1385).
+"""The fixture of crates/actor/bundle/specs/bounded_blocking_queue.qnt (#1385).
 
 The runs the replay takes are the positive runs: the `bug*Test` runs show a
 defect through a `bug` argument the replay has no call for. Each mutant takes

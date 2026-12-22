@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_group_router.qnt",
+  "spec": "crates/actor/typed/specs/typed_group_router.qnt",
   "main": "typed_group_router",
   "invariant": "invariant",
   "max_steps": 8,

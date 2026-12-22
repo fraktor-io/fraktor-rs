@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-persistence-port/specs/persistence_read_journal_port.qnt",
-  "source": "crates/fraktor-persistence-kernel/tests/persistence_read_journal_port_mbt_test.rs",
+  "spec": "crates/persistence/port/specs/persistence_read_journal_port.qnt",
+  "source": "crates/persistence/kernel/tests/persistence_read_journal_port_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-port",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-persistence-kernel/tests/persistence_read_journal_port_BugInclusive_traces.json",
-    "crates/fraktor-persistence-kernel/tests/persistence_read_journal_port_BugIgnoreLimit_traces.json",
-    "crates/fraktor-persistence-kernel/tests/persistence_read_journal_port_BugLateDelivery_traces.json"
+    "crates/persistence/kernel/tests/persistence_read_journal_port_BugInclusive_traces.json",
+    "crates/persistence/kernel/tests/persistence_read_journal_port_BugIgnoreLimit_traces.json",
+    "crates/persistence/kernel/tests/persistence_read_journal_port_BugLateDelivery_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-persistence-kernel",

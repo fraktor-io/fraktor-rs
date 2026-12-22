@@ -1,9 +1,9 @@
 import TimerFloor.Generated
 
 /-! Properties of the floor of the executor's timer deadlines in
-`crates/fraktor-actor-kernel/src/kernel/executor/timer_floor.rs` (#2322).
+`crates/actor/kernel/src/kernel/executor/timer_floor.rs` (#2322).
 
-Source of specification (Quint): `crates/fraktor-actor/specs/executor_timer_deadline.qnt`,
+Source of specification (Quint): `crates/actor/bundle/specs/executor_timer_deadline.qnt`,
 `floorCoversTheShortTimer`: the floor is never later than an indexed deadline, so a look at
 or after the deadline finds the timer.
 

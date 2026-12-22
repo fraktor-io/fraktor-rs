@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/supervisor_strategy.qnt",
+  "spec": "crates/actor/bundle/specs/supervisor_strategy.qnt",
   "main": "supervisor_strategy",
   "invariant": "invariant",
   "max_steps": 4,

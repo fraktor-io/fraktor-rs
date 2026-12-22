@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_timer_buncher_example.qnt",
+    spec="crates/actor/typed/specs/typed_timer_buncher_example.qnt",
     out="examples/tests/fixtures/typed_timer_buncher_example_traces.json",
     runs=("maxSizeOneTest", "fullBatchTest"),
     fields=("seen",),

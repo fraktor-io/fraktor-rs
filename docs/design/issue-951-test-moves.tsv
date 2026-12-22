@@ -2,4 +2,4 @@
 place	adaptor-tokio	adaptor-tokio and the port contracts (#951)	unittests src/lib.rs [fraktor_actor_adaptor_tokio]::*	check	cargo test	unittests src/lib.rs [fraktor_actor_adaptor_tokio]::*
 place	adaptor-tokio	adaptor-tokio and the port contracts (#951)	tests/port_contract/main.rs [port_contract]::*	check	cargo test (port contracts with tokio)	tests/port_contract/main.rs [port_contract]::*
 # 種別	前の名前	後の名前
-source	tools/port-contract-verify/tests/port_contract/*	crates/fraktor-actor/tests/port_contract/*
+source	tools/port-contract-verify/tests/port_contract/*	crates/actor/bundle/tests/port_contract/*

@@ -38,19 +38,19 @@ class TargetSelectionTests(unittest.TestCase):
 
     def test_unrelated_files_skip_all_targets(self) -> None:
         selected = lean_verify_ci.select_targets(
-            self.targets, {"README.md", "crates/fraktor-actor/src/lib.rs", "docs/notes.md"}, run_all=False
+            self.targets, {"README.md", "crates/actor/bundle/src/lib.rs", "docs/notes.md"}, run_all=False
         )
         self.assertEqual(selected, [])
 
     def test_single_rust_file_selects_matching_target_only(self) -> None:
         selected = lean_verify_ci.select_targets(
-            self.targets, {"crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs"}, run_all=False
+            self.targets, {"crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs"}, run_all=False
         )
         self.assertEqual([t["name"] for t in selected], ["FraktorBits"])
 
     def test_round_up_rust_change_selects_round_up_model_and_correspondence(self) -> None:
         selected = lean_verify_ci.select_targets(
-            self.targets, {"crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs"}, run_all=False
+            self.targets, {"crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs"}, run_all=False
         )
         names = [t["name"] for t in selected]
         self.assertEqual(names, ["RoundUp", "RoundUpModel"])
@@ -58,9 +58,7 @@ class TargetSelectionTests(unittest.TestCase):
 
     def test_receive_timeout_rust_change_selects_restart_history_dependents_and_receive_timeout(self) -> None:
         selected = lean_verify_ci.select_targets(
-            self.targets,
-            {"crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs"},
-            run_all=False,
+            self.targets, {"crates/actor/kernel-domain/src/receive_timeout/receive_timeout_state.rs"}, run_all=False
         )
         names = [t["name"] for t in selected]
         self.assertIn("RestartHistory", names)
@@ -78,7 +76,7 @@ class TargetSelectionTests(unittest.TestCase):
 
     def test_dependency_rust_change_selects_dependent_proofs(self) -> None:
         selected = lean_verify_ci.select_targets(
-            self.targets, {"crates/fraktor-actor-kernel-domain/src/executor/permit_acquire_decision.rs"}, run_all=False
+            self.targets, {"crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs"}, run_all=False
         )
         names = [t["name"] for t in selected]
         self.assertIn("RestartHistory", names)

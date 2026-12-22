@@ -2,7 +2,7 @@
 domain: remote_system_message
 domain_code: RSM
 quint:
-  spec: crates/fraktor-remote-kernel/specs/remote_system_message.qnt
+  spec: crates/remote/kernel/specs/remote_system_message.qnt
   invariant_root: safetyProperties
   step_action: step
   model_internal:
@@ -33,9 +33,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
-    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_ack_for_expected_message
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_delivered_with_real_actors
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/system_message_acker_spec.rs::send_ack_for_expected_message
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_delivered_with_real_actors
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-169
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:195-213
@@ -54,11 +54,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
-    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_ack_for_duplicate_message
-    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_message
-    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_first_message
-    - crates/fraktor-remote-kernel/tests/system_message_acker_spec.rs::keep_track_of_sequence_numbers_per_sending_system
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/system_message_acker_spec.rs::send_ack_for_duplicate_message
+    - crates/remote/kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_message
+    - crates/remote/kernel/tests/system_message_acker_spec.rs::send_nack_for_unexpected_first_message
+    - crates/remote/kernel/tests/system_message_acker_spec.rs::keep_track_of_sequence_numbers_per_sending_system
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:351-412
     - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala:67-133
@@ -81,13 +81,13 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_flushed_on_shutdown
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_resent_when_some_in_the_middle_are_lost
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_resent_when_first_is_lost
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_resent_when_last_is_lost
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::deliver_all_during_stress_and_random_dropping
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::deliver_all_during_throttling_and_random_dropping
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_flushed_on_shutdown
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_resent_when_some_in_the_middle_are_lost
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_resent_when_first_is_lost
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_resent_when_last_is_lost
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::deliver_all_during_stress_and_random_dropping
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::deliver_all_during_throttling_and_random_dropping
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
@@ -107,8 +107,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_ignored_when_ack_is_from_stale_remote_incarnation
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_ignored_when_ack_is_from_stale_remote_incarnation
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
@@ -130,7 +130,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
@@ -149,7 +149,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-283
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-315
@@ -172,8 +172,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::stopped_stage_does_not_reopen_on_new_incarnation
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::stopped_stage_does_not_reopen_on_new_incarnation
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
@@ -195,9 +195,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::be_delivered_when_concurrent_idle_stopping
-    - crates/fraktor-remote-kernel/tests/system_message_delivery_spec.rs::not_be_delivered_when_concurrent_idle_stopping
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::be_delivered_when_concurrent_idle_stopping
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::not_be_delivered_when_concurrent_idle_stopping
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:709-735
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
@@ -220,7 +220,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
@@ -243,7 +243,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-606
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-283
@@ -259,7 +259,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-594
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:278-283
@@ -280,7 +280,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235

@@ -11,7 +11,7 @@ use std::{
 use workflow_verify::xtask_cli;
 
 const PERSISTENCE_SOURCE: &str =
-  include_str!("../../../crates/fraktor-persistence-kernel/tests/persistence_port_future_mbt_test.rs");
+  include_str!("../../../crates/persistence/kernel/tests/persistence_port_future_mbt_test.rs");
 const QUINT_SHARDS_SOURCE: &str = include_str!("../../../tools/quint-shards-domain/tests/quint_shards_replay_test.rs");
 
 const REGISTRATIONS: &[(&str, &str)] = &[
@@ -39,7 +39,7 @@ const REGISTRATIONS: &[(&str, &str)] = &[
   ),
 ];
 
-const PERSISTENCE_PATH: &str = "crates/fraktor-persistence-kernel/tests/persistence_port_future_mbt_test.rs";
+const PERSISTENCE_PATH: &str = "crates/persistence/kernel/tests/persistence_port_future_mbt_test.rs";
 const QUINT_SHARDS_PATH: &str = "tools/quint-shards-domain/tests/quint_shards_replay_test.rs";
 
 const C05_OLD: &str = r#"#[test]

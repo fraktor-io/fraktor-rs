@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The execution host and the deadline timer of the port at version 0.99.0:
-//! the same as `crates/fraktor-actor-port/src/host.rs` and `deadline.rs`,
+//! the same as `crates/actor/port/src/host.rs` and `deadline.rs`,
 //! with the version in the symbols' names changed.
 
 #![no_std]

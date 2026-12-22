@@ -1,7 +1,7 @@
 {
   "issue": 145,
   "behavior": "When AdjustPoolSize(change) with change <= 0 is sent to a non-resizable pool router with 0 routees, effectiveChange = max(1, currentSize + change) - currentSize yields +1 and spawns one routee (Pekko v2.0.0 RoutedActorCell.scala:203-216)",
-  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "spec": "crates/actor/bundle/specs/router_management.qnt",
   "module": "router_management",
   "run": "emptyPoolNegativeChangeTest",
   "replay": "router-management",

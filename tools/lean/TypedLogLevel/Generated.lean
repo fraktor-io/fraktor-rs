@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed
 
 /-- [fraktor_actor_typed::logging::log_level::LogLevel]
-    Source: 'crates/fraktor-actor-typed/src/logging/log_level.rs', lines 26:0-37:1
+    Source: 'crates/actor/typed/src/logging/log_level.rs', lines 26:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive logging.log_level.LogLevel where
@@ -32,7 +32,7 @@ inductive logging.log_level.LogLevel where
 | Trace : logging.log_level.LogLevel
 
 /-- [fraktor_actor_typed::logging::log_level::{fraktor_actor_typed::logging::log_level::LogLevel}::rank]:
-    Source: 'crates/fraktor-actor-typed/src/logging/log_level.rs', lines 43:2-51:3
+    Source: 'crates/actor/typed/src/logging/log_level.rs', lines 43:2-51:3
     Visibility: public -/
 def logging.log_level.LogLevel.rank
   (self : logging.log_level.LogLevel) : Result Std.U8 := do
@@ -44,7 +44,7 @@ def logging.log_level.LogLevel.rank
   | logging.log_level.LogLevel.Trace => ok 5#u8
 
 /-- [fraktor_actor_typed::logging::log_level::{fraktor_actor_typed::logging::log_level::LogLevel}::from_classic_code]:
-    Source: 'crates/fraktor-actor-typed/src/logging/log_level.rs', lines 56:2-64:3
+    Source: 'crates/actor/typed/src/logging/log_level.rs', lines 56:2-64:3
     Visibility: public -/
 def logging.log_level.LogLevel.from_classic_code
   (code : Std.U8) : Result (Option logging.log_level.LogLevel) := do
@@ -56,7 +56,7 @@ def logging.log_level.LogLevel.from_classic_code
   | _ => ok none
 
 /-- [fraktor_actor_typed::logging::log_level::{fraktor_actor_typed::logging::log_level::LogLevel}::to_classic_code]:
-    Source: 'crates/fraktor-actor-typed/src/logging/log_level.rs', lines 69:2-77:3
+    Source: 'crates/actor/typed/src/logging/log_level.rs', lines 69:2-77:3
     Visibility: public -/
 def logging.log_level.LogLevel.to_classic_code
   (self : logging.log_level.LogLevel) : Result (Option Std.U8) := do
@@ -68,7 +68,7 @@ def logging.log_level.LogLevel.to_classic_code
   | logging.log_level.LogLevel.Trace => ok none
 
 /-- [fraktor_actor_typed::logging::log_level::{fraktor_actor_typed::logging::log_level::LogLevel}::is_enabled_for_classic_level_code]:
-    Source: 'crates/fraktor-actor-typed/src/logging/log_level.rs', lines 113:2-124:3
+    Source: 'crates/actor/typed/src/logging/log_level.rs', lines 113:2-124:3
     Visibility: public -/
 def logging.log_level.LogLevel.is_enabled_for_classic_level_code
   (self : logging.log_level.LogLevel) (stream_level_code : Std.U8) :
@@ -88,7 +88,7 @@ def logging.log_level.LogLevel.is_enabled_for_classic_level_code
       | logging.log_level.LogLevel.Trace => ok (stream_level_code >= 4#u8)
 
 /-- [fraktor_actor_typed::logging::log_level::{fraktor_actor_typed::logging::log_level::LogLevel}::matches_filter]:
-    Source: 'crates/fraktor-actor-typed/src/logging/log_level.rs', lines 129:2-134:3
+    Source: 'crates/actor/typed/src/logging/log_level.rs', lines 129:2-134:3
     Visibility: public -/
 def logging.log_level.LogLevel.matches_filter
   (self : logging.log_level.LogLevel)
@@ -103,7 +103,7 @@ def logging.log_level.LogLevel.matches_filter
     ok (i = i1)
 
 /-- [fraktor_actor_typed::logging::log_level::{fraktor_actor_typed::logging::log_level::LogLevel}::keeps_cause]:
-    Source: 'crates/fraktor-actor-typed/src/logging/log_level.rs', lines 138:2-143:3
+    Source: 'crates/actor/typed/src/logging/log_level.rs', lines 138:2-143:3
     Visibility: public -/
 def logging.log_level.LogLevel.keeps_cause
   (self : logging.log_level.LogLevel) : Result Bool := do

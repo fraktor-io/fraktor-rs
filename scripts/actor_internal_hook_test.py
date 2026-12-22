@@ -38,8 +38,8 @@ class ActorInternalHookTests(unittest.TestCase):
         (cls.root / "Cargo.toml").write_text(
             '[package]\nname = "external-actor-probe"\nversion = "0.0.0"\n'
             'edition = "2021"\n\n[dependencies]\n'
-            f"fraktor-actor = {{ path = {json.dumps(str(crates / 'fraktor-actor'))} }}\n"
-            f"fraktor-actor-kernel = {{ path = {json.dumps(str(crates / 'fraktor-actor-kernel'))} }}\n"
+            f"fraktor-actor = {{ path = {json.dumps(str(crates / 'actor' / 'bundle'))} }}\n"
+            f"fraktor-actor-kernel = {{ path = {json.dumps(str(crates / 'actor' / 'kernel'))} }}\n"
         )
 
     def check(self, source):

@@ -9,7 +9,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java` | `crates/fraktor-actor/tests/logging_adapter_test.rs` | 4 |
+| `actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java` | `crates/actor/bundle/tests/logging_adapter_test.rs` | 4 |
 
 原典のケース名は `mustFormatMessage`、`mustCallMdcForEveryLog`、`mustSupportMdcNull`、`mustBeAbleToCreateLogEventsWithOldConstructor`。除外は 0 件。`ActorWithMDC.java` はケースではなく、`mustCallMdcForEveryLog` と `mustSupportMdcNull` が使うアクターであり、独立したケースとしては数えない。第1工程でテストを移植して red を採証し、第2工程で実装と台帳更新を行った。
 
@@ -66,7 +66,7 @@ Pekko commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `LoggingAdapterTest.
 
 ### 製品未変更の根拠
 
-- `git status --short` でこの作業ツリーの未追跡・変更は `crates/fraktor-actor/tests/logging_adapter_test.rs` と本ゴール文書のみ。製品クレート、依存定義、既存テストは未変更。
+- `git status --short` でこの作業ツリーの未追跡・変更は `crates/actor/bundle/tests/logging_adapter_test.rs` と本ゴール文書のみ。製品クレート、依存定義、既存テストは未変更。
 - 診断コード `E0432`・`E0599` は「製品に入口が存在しない」ことを示し、テスト側の型・パス誤りではない。テスト本体の構文・型エラーは上記 2 件以外にない。
 - 第1工程の統合 SHA `50859f1c4d0817858f46a4f355ce1dfc79038f38` を Orca 子ワークスペースで再実行し、同じ2診断と終了値101を確認した。対象テスト以外の製品差分がないことを Git で照合した。生出力は正規チェックアウトの `.fraktor-state/issue-110-evidence/stage1-orca-red.log` に保存した。
 - 作業 SHA: `fac859141be2fa970cbc0beaf3fdf649c4db0e98`。
@@ -84,10 +84,10 @@ Pekko commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `LoggingAdapterTest.
 
 | 対象 | ファイル | 内容 |
 |:---|:---|:---|
-| `LogPublisher` と書式化 | `crates/fraktor-actor/src/kernel/actor/Logging/log_publisher.rs` | `new`/`log`/`error`/`set_mdc`/`clear_mdc`、`format_template`（不足 `{}` 保持、余剰 ` WARNING arguments left: N`） |
+| `LogPublisher` と書式化 | `crates/actor/bundle/src/kernel/actor/Logging/log_publisher.rs` | `new`/`log`/`error`/`set_mdc`/`clear_mdc`、`format_template`（不足 `{}` 保持、余剰 ` WARNING arguments left: N`） |
 | 4 イベントの MDC | `Logging/{error,warning,info,debug}.rs` | `with_mdc`（crate 内限定） |
 | 共有原因 | `Logging/error.rs` | `shared_cause` フィールド、`with_shared_cause`、`cause()` |
-| 弱参照公開 | `crates/fraktor-actor/src/kernel/event.rs` | `pub(crate) use event_stream_bus::EventStreamBusWeak;` |
+| 弱参照公開 | `crates/actor/bundle/src/kernel/event.rs` | `pub(crate) use event_stream_bus::EventStreamBusWeak;` |
 | 公開 | `Logging.rs` | `pub use log_publisher::LogPublisher;` |
 
 原典は DEBUG 設定で4レベルのログを観測する。Rust では `LogPublisher` が発行する4クラスをテストで直接購読する。`EventStream::set_log_level` は既定ロガーの購読を調整し、個別の購読先は購読したレベルのイベントを受け取る。
@@ -104,7 +104,7 @@ Pekko commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `LoggingAdapterTest.
 | `cargo test -p fraktor-testkit` | 0 | 全テストターゲット通過（失敗 0） | |
 | `cargo fmt --check` | 0 | 差分なし | |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告・エラーなし | |
-| `cargo run --manifest-path tools/syn-check/Cargo.toml --release --locked -- crates/fraktor-actor` | 0 | `violations: 0`（117 ファイル） | 構造規約（type-per-file・module-wiring 等）に適合 |
+| `cargo run --manifest-path tools/syn-check/Cargo.toml --release --locked -- crates/actor/bundle` | 0 | `violations: 0`（117 ファイル） | 構造規約（type-per-file・module-wiring 等）に適合 |
 | `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue110` | 0 | `needs 閉性 OK`（ノード 1 件） | |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue110` | 0 | `status 内訳 {'green': 1}`、完了 | |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0a`〜`G0f` | 0 | 各ゴール `status 内訳` は全て green、完了 | 既存ゴールの status は変更していない |
@@ -132,14 +132,14 @@ cargo test -p fraktor-actor
 cargo test -p fraktor-testkit
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --manifest-path tools/syn-check/Cargo.toml --release --locked -- crates/fraktor-actor
+cargo run --manifest-path tools/syn-check/Cargo.toml --release --locked -- crates/actor/bundle
 uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue110
 uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue110
 ```
 
 ## 台帳更新
 
-`ledger/nodes.yaml` の `actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java` のみを `goal: G0issue110`、`status: green`、`cases 4/4/4`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/logging_adapter_test.rs` に更新した。既存の `needs`（`testkit: ['test-kit', 'expect-msg']`、`premise_flags: []`）と `depends_on_impl` は維持し、対象外ノード・G0a〜G0f は変更していない。
+`ledger/nodes.yaml` の `actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java` のみを `goal: G0issue110`、`status: green`、`cases 4/4/4`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/actor/bundle/tests/logging_adapter_test.rs` に更新した。既存の `needs`（`testkit: ['test-kit', 'expect-msg']`、`premise_flags: []`）と `depends_on_impl` は維持し、対象外ノード・G0a〜G0f は変更していない。
 
 ## 第 1 工程の初回 red の記録（歴史的記録）
 
@@ -161,7 +161,7 @@ uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml -
 | `cargo test -p fraktor-testkit` | 0 | 7結果、計61 passed / 0 failed / 0 ignored | `testkit.log` |
 | `cargo fmt --check` | 0 | 整形差分なし。stableでは利用できない既存rustfmt設定の警告あり | `fmt.log` |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 型検査成功、警告・エラーなし | `clippy.log` |
-| `cargo run --manifest-path tools/syn-check/Cargo.toml --release --locked -- crates/fraktor-actor` | 0 | 117ファイル、violations 0、parse_failures 0、suppressions 0 | `syn-check.log` |
+| `cargo run --manifest-path tools/syn-check/Cargo.toml --release --locked -- crates/actor/bundle` | 0 | 117ファイル、violations 0、parse_failures 0、suppressions 0 | `syn-check.log` |
 | `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue110` | 0 | 1ノード、needs閉性OK | `check-needs.log` |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue110` | 0 | 1ノード、green 1、完了 | `rollup-G0issue110.log` |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0a` | 0 | 2ノード、green 2、完了 | `rollup-G0a.log` |

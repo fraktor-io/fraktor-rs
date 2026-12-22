@@ -1,11 +1,11 @@
 {
-  "spec": "crates/fraktor-actor/specs/dispatcher_creation.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/pool/dispatcher_creation_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/dispatcher_creation.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/pool/dispatcher_creation_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs",
-    "crates/fraktor-actor-kernel/src/kernel/dispatch/pool/pool_attachment.rs"
+    "crates/actor/kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs",
+    "crates/actor/kernel/src/kernel/dispatch/pool/pool_attachment.rs"
   ],
   "role": "negative",
   "mode": "fixture",
@@ -16,11 +16,11 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "fixtures": [
-    "crates/fraktor-actor/tests/dispatcher_creation_forget_waiters_traces.json",
-    "crates/fraktor-actor/tests/dispatcher_creation_racing_create_traces.json",
-    "crates/fraktor-actor/tests/dispatcher_creation_reentry_waits_traces.json",
-    "crates/fraktor-actor/tests/dispatcher_creation_retain_old_generation_traces.json",
-    "crates/fraktor-actor/tests/dispatcher_creation_leave_drops_task_traces.json"
+    "crates/actor/bundle/tests/dispatcher_creation_forget_waiters_traces.json",
+    "crates/actor/bundle/tests/dispatcher_creation_racing_create_traces.json",
+    "crates/actor/bundle/tests/dispatcher_creation_reentry_waits_traces.json",
+    "crates/actor/bundle/tests/dispatcher_creation_retain_old_generation_traces.json",
+    "crates/actor/bundle/tests/dispatcher_creation_leave_drops_task_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

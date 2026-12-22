@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal.qnt",
-  "out": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_traces.json",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_signal.qnt",
+  "out": "crates/actor/adaptor-tokio/tests/tokio_signal_traces.json",
   "fields": ["blocked", "pending", "trues", "falses"],
   "projection": {"bigint": "integer"},
   "runs": ["notifyBeforeWaitConsumesOnceTest", "notifyWhileBlockedWakesWaiterTest", "twoBlockedWaitsConsumeOneNotifyTest", "cancelPendingWaitKeepsNotifyTest", "notifyThenTwoWaitsTest"],

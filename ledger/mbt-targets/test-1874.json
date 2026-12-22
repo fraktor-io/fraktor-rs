@@ -2,7 +2,7 @@
   "issue": 1874,
   "tracking_issue": 1874,
   "behavior": "stop(Failure(cause), newData) を含むすべての停止時に、onTermination ハンドラが要求された stopping (reason, state, data) を受け取ることを fsm_termination.qnt の handlerSawStoppingArgs（invariant）で縛り、旧データ渡し変異（stopWithDataBugOldData）を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 FSM.scala:874-899,924-946）",
-  "spec": "crates/fraktor-actor/specs/fsm_termination.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_termination.qnt",
   "module": "fsm_termination",
   "run": "stopWithDataTest",
   "replay": "fsm-termination",

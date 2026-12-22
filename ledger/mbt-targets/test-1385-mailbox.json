@@ -2,7 +2,7 @@
   "issue": 1385,
   "tracking_issue": 1385,
   "behavior": "BoundedPriorityMailbox・BoundedStablePriorityMailbox のキュー（BoundedPriorityQueue）は、メールボックスの手順（門の中で enqueue、門の外で wait_for_room、もう一度 enqueue、閉じるときは drain のあと wake_waiting_senders）で、原典の BoundedBlockingQueue と同じく、満杯の送り手を notFull で待たせ、dequeue で空きができたら先に待った送り手から起こし、起きた送り手は大きさを確かめ直してから入れる",
-  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "spec": "crates/actor/bundle/specs/bounded_blocking_queue.qnt",
   "module": "bounded_blocking_queue",
   "run": "putBlocksUntilTakeTest",
   "replay": "bounded-priority-queue-mailbox",

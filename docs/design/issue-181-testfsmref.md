@@ -14,7 +14,7 @@
 - 「A TestFSMRef Companion Object must」の下に4件
 - 合計6件。台帳の目安6件と一致する
 
-移す先は `crates/fraktor-testkit/tests/test_fsm_ref_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のコメントを残す）である。
+移す先は `crates/actor/testkit/tests/test_fsm_ref_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のコメントを残す）である。
 
 | 番号 | 原典のケース | Rust のテスト名 | 区分 |
 |:---:|:---|:---|:---|
@@ -37,13 +37,13 @@
 
 | 原典の本体 | fraktor-rs の現状 |
 |:---|:---|
-| `FSM`（状態関数、`goto`、`stay`、`using`、遷移の通知） | ある。`crates/fraktor-actor/src/kernel/actor/fsm.rs` の `Fsm<S, D>` と `fsm_state.rs` の `FsmState<S, D>`（[Issue #194](https://github.com/fraktor-io/fraktor-rs/issues/194)、PR #244 で `FsmView` が入った）。状態関数は `Props` の factory の中で `Fsm` の値として組み立てる形である |
+| `FSM`（状態関数、`goto`、`stay`、`using`、遷移の通知） | ある。`crates/actor/bundle/src/kernel/actor/fsm.rs` の `Fsm<S, D>` と `fsm_state.rs` の `FsmState<S, D>`（[Issue #194](https://github.com/fraktor-io/fraktor-rs/issues/194)、PR #244 で `FsmView` が入った）。状態関数は `Props` の factory の中で `Fsm` の値として組み立てる形である |
 | `FSM.stateName`、`FSM.stateData`（本体の外から読む口） | 無い。`Fsm::current` は非公開で、外から読めるのは状態関数へ渡す `FsmView<S>`（`listener_count` と `state_name` だけ、データは無い）だけである |
 | `FSM.applyState`（`TestFSMRef.setState` の実体） | 無い。遷移は `Fsm::make_transition`（非公開）がイベント処理の中でだけ行う |
 | FSM のタイマ（`startTimerWithFixedDelay`、`startTimerAtFixedRate`、`startSingleTimer`、`cancelTimer`、`isTimerActive`、`isStateTimerActive`） | 無い。`fsm.rs` のモジュール文書が「Timers, state timeouts, and `onTermination` are not part of it」と明記している |
 | `StateTimeout` | 無い。`crates/` の全体に同名の型は無い |
 | `ActorContext` から scheduler を取る口 | 無い。`ActorContext` の公開メソッドにスケジューリングは無く、`ActorSystem` にも scheduler の公開口は無い（testkit には `ManualScheduler` があるが、アクターへはつながっていない） |
-| `TestActorRef`（`TestFSMRef` の親クラス） | 無い。`crates/fraktor-testkit` に同名の型は無い。[Issue #182](https://github.com/fraktor-io/fraktor-rs/issues/182) で別に移す対象である |
+| `TestActorRef`（`TestFSMRef` の親クラス） | 無い。`crates/actor/testkit` に同名の型は無い。[Issue #182](https://github.com/fraktor-io/fraktor-rs/issues/182) で別に移す対象である |
 | `TestFSMRef` | 無い。台帳の `needs` の `test-fsm-ref` が未充足である |
 | 任意の親の下に子を作る口（ケース5と6の supervisor 指定） | ある。`ActorSystem::downgrade()` が返す `WeakActorSystem::spawn_child(parent, props, name, strategy)` が、親と名前を指定した生成を持つ |
 | guardian（ケース3の既定の supervisor） | ある。`ActorSystem::resolve_actor_ref` で `/user` のパスを解決できる |
@@ -53,14 +53,14 @@
 
 ## 3. 新しく足すものと、公開 API の形
 
-置き場所の決め方を先に書く。`TestFSMRef` は testkit の型なので `crates/fraktor-testkit` に置く。`TestActorRef`（#182）と重なる部分は、生成（supervisor と名前の指定、ランダムな名前）と、本体への同期アクセスの土台である。本件では汎用の `TestActorRef` を作らず、FSM 専用の最小の土台（共有ハンドルと制御メッセージ）に閉じる。理由は2つある。第一に、#182 の対象は `TestActorRefSpec` の23件で、要求する面が本件より広く、本件に引き込むと範囲が膨らむ。第二に、土台の形（本体を返さず、複製と制御メッセージで表すこと）自体は #182 と共有できるので、#182 の設計のときに、本件の `FsmHandle` と制御メッセージの置き場所を共有化の候補として引き継げるよう、この文書に形を残す。
+置き場所の決め方を先に書く。`TestFSMRef` は testkit の型なので `crates/actor/testkit` に置く。`TestActorRef`（#182）と重なる部分は、生成（supervisor と名前の指定、ランダムな名前）と、本体への同期アクセスの土台である。本件では汎用の `TestActorRef` を作らず、FSM 専用の最小の土台（共有ハンドルと制御メッセージ）に閉じる。理由は2つある。第一に、#182 の対象は `TestActorRefSpec` の23件で、要求する面が本件より広く、本件に引き込むと範囲が膨らむ。第二に、土台の形（本体を返さず、複製と制御メッセージで表すこと）自体は #182 と共有できるので、#182 の設計のときに、本件の `FsmHandle` と制御メッセージの置き場所を共有化の候補として引き継げるよう、この文書に形を残す。
 
 ### 3.1 fraktor-actor（kernel）に足すもの
 
 新しい型は、syn チェッカーの型ごとに1ファイルの決まりに従い、1型1ファイルで置く。シグネチャは設計の形であり、名前の細部は実装のときに既存の命名へ合わせる。
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/fsm_handle.rs
+// crates/actor/bundle/src/kernel/actor/fsm_handle.rs
 /// 状態とデータの複製と、タイマの有効な名前の集合を持つ共有ハンドル。
 /// `Fsm` が遷移のたびに書き、テスト側がいつでも読む。
 #[derive(Clone)]
@@ -88,14 +88,14 @@ impl<S: Clone, D: Clone> FsmHandle<S, D> {
 - ハンドルの共有には、kernel の `Arc`（`kernel::sync` のもの。ポインタ幅の原子操作が無いターゲットでは `portable-atomic-util` から来る）と `spin::Mutex` を使う。
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/state_timeout.rs
+// crates/actor/bundle/src/kernel/actor/state_timeout.rs
 /// 状態タイムアウトが発火したときに、機械が自分へ届けるイベント。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StateTimeout;
 ```
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/fsm.rs への追加（形）
+// crates/actor/bundle/src/kernel/actor/fsm.rs への追加（形）
 impl<S, D> Fsm<S, D> {
   /// 状態関数の無い状態への移動を含む、原典の `applyState` に当たる遷移を、
   /// 制御メッセージ経由で受け付けるための内部の入り口（公開しない）。
@@ -124,7 +124,7 @@ impl<S, D> Fsm<S, D> {
 `Fsm` の中に、名前からタイマへの表を持つ。
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/fsm_timer.rs（形）
+// crates/actor/bundle/src/kernel/actor/fsm_timer.rs（形）
 pub(crate) struct FsmTimer {
   name: String,            // 空文字も許す（§5）
   message: Message,        // 発火時に自分へ送るメッセージ
@@ -144,7 +144,7 @@ pub(crate) struct FsmTimer {
 ### 3.3 fraktor-testkit に足す `TestFsmRef`
 
 ```rust
-// crates/fraktor-testkit/src/test_fsm_ref.rs と test_fsm_ref/test_fsm_ref_value.rs
+// crates/actor/testkit/src/test_fsm_ref.rs と test_fsm_ref/test_fsm_ref_value.rs
 pub struct TestFsmRef<S, D> {
   actor: ActorRef,
   handle: FsmHandle<S, D>,
@@ -274,7 +274,7 @@ supervisor を指定する生成には、名前の拒否を `Result` で返す�
 
 ### PBT は足す
 
-原典外の性質テストを `crates/fraktor-testkit/tests/test_fsm_ref_property_test.rs` に足す。依存は足さず、既存の移植（#177 など）と同じく固定 seed の SplitMix64 で抽選する（`proptest` の採否は [Issue #212](https://github.com/fraktor-io/fraktor-rs/issues/212) の判断に従う）。
+原典外の性質テストを `crates/actor/testkit/tests/test_fsm_ref_property_test.rs` に足す。依存は足さず、既存の移植（#177 など）と同じく固定 seed の SplitMix64 で抽選する（`proptest` の採否は [Issue #212](https://github.com/fraktor-io/fraktor-rs/issues/212) の判断に従う）。
 
 | 番号 | 性質 | 確かめる不変条件 |
 |:---:|:---|:---|
@@ -285,9 +285,9 @@ supervisor を指定する生成には、名前の拒否を `Result` で返す�
 
 ### Quint は書く
 
-判断：書く。理由は、`set_state` がイベント処理を通らない外部からの状態の書き換えであり、既存の `crates/fraktor-actor/specs/fsm_transition.qnt`（#194）はイベントによる遷移だけをモデルにしていて、外部からの書き換えとタイマの表と状態タイマの世代を取りこぼすためである。固定のテストは I4 と I5 の列の性質（置き換え、取り消し、古い世代の発火の抑止）を狭い範囲でしか見ない。
+判断：書く。理由は、`set_state` がイベント処理を通らない外部からの状態の書き換えであり、既存の `crates/actor/bundle/specs/fsm_transition.qnt`（#194）はイベントによる遷移だけをモデルにしていて、外部からの書き換えとタイマの表と状態タイマの世代を取りこぼすためである。固定のテストは I4 と I5 の列の性質（置き換え、取り消し、古い世代の発火の抑止）を狭い範囲でしか見ない。
 
-範囲は小さく絞る。仕様が扱う状態は kernel の `Fsm` のものなので、置き場所は既存の `fsm_transition.qnt` と並ぶ `crates/fraktor-actor/specs/test_fsm_ref.qnt` の1ファイルだけとする。CI の検査スクリプト（`scripts/quint-check-specs.sh`）はファイルを1本ずつ確かめ（typecheck、`Test` で終わる run の存在と全件の通過、`invariant` での模擬実行で歩数が1を超えること）、2ファイルに分けると、run が無い側と init や step が無い側が落ちるためである。書き方は CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` を1つにまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する形にする（`fsm_transition.qnt` の前例どおり。バグの遷移自体は実行できて不変条件を破るため）。
+範囲は小さく絞る。仕様が扱う状態は kernel の `Fsm` のものなので、置き場所は既存の `fsm_transition.qnt` と並ぶ `crates/actor/bundle/specs/test_fsm_ref.qnt` の1ファイルだけとする。CI の検査スクリプト（`scripts/quint-check-specs.sh`）はファイルを1本ずつ確かめ（typecheck、`Test` で終わる run の存在と全件の通過、`invariant` での模擬実行で歩数が1を超えること）、2ファイルに分けると、run が無い側と init や step が無い側が落ちるためである。書き方は CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` を1つにまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する形にする（`fsm_transition.qnt` の前例どおり。バグの遷移自体は実行できて不変条件を破るため）。
 
 - 状態：今の状態名とデータ、タイマの表（名前から、世代と繰り返しの区分と個体 ID への対応）、状態タイマの有無と世代、機械の世代、届く前の印の集合（名前付きタイマの印は (名前, 世代, 個体 ID)、状態タイマの印は世代）
 - 表の個体 ID は、モデルの判定用の単調な識別子である（実装の世代とは別に持つ）。世代が衝突する誤り（行ごとに振り直す形）では、古い印と新しい行の世代が同じ値になり、世代だけでは古い印の誤受理を不変条件で区別できないためである。受信の判定は世代だけで行い、不変条件は、受け付けた印の個体 ID が今の行の個体 ID と一致すること（古い印を受け付けていないこと）を確かめる。表の行には繰り返しの区分も持たせ、単一タイマが受け付けの後で消えること（I9）を表せるようにする。再起動の遷移（`restart`。表を空にし、開始状態へ戻し、世代の数えは戻さない）も遷移に含める
@@ -300,7 +300,7 @@ supervisor を指定する生成には、名前の拒否を `Result` で返す�
 
 ## 7. 第2段の進め方（この設計が通ってから）
 
-1. red：`crates/fraktor-testkit/tests/test_fsm_ref_spec.rs` に6件を書き、台帳の対象ノードを red にする。失敗が「型が無い」ことによることを確かめる。
+1. red：`crates/actor/testkit/tests/test_fsm_ref_spec.rs` に6件を書き、台帳の対象ノードを red にする。失敗が「型が無い」ことによることを確かめる。
 2. 本体：§3 の順に、fraktor-actor のハンドルと制御メッセージとタイマの表、fraktor-testkit の `TestFsmRef` を足す。新しいファイルには、自作のものも含めて Apache-2.0 のヘッダーを付ける。タイマの発火は §3.4 で確定した形で実装する。新しい関数や公開 API を足す前に、同じ働きの既存の関数を探し、並行の別の PR と同じ口を足していないかも確かめる（本件では `try_spawn_child` について確かめた記録が §3.3 にある）。レビューの経過をコードのコメントに書かない。理由は設計の文書と PR に書く。
 3. green：6件を通し、台帳の対象ノードを green（6/6/6、`verified_against: v2.0.0`）にする。ケース1の状態タイムアウトが案の確定待ちで保留になった場合は、その時点で止めて報告する（台帳を green にしない）。
 4. 検査：CI と同じ検査を流す（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、ledger/tools の Python テスト、Quint の typecheck と run と負の対照、syn チェッカー）。加えて、dev-dependency を引かない `cargo clippy -p fraktor-actor --lib -- -D warnings` を流す。ワークスペースの検査は dev-dependency 経由で `test-support` が有効になってしまうため、feature を切った形（既定の公開 API に testkit 向けの面が出ていないこと）は、この1本で確かめる。
@@ -337,7 +337,7 @@ supervisor を指定する生成には、名前の拒否を `Result` で返す�
 | 中6 | 直す | 制御メッセージのうち状態タイマと世代に触れるのは状態の設定だけ、と §3.1 に書いた。停止と再起動での表の後始末も §3.2 と I10 に書いた |
 | 中7 | 直す | Quint のモデルで印の発行と受信を分け、届く前の印の集合と、割り込みの手と、不変条件3件と負の対照2件を足した（§6） |
 | 低1 | 直す | ハンドルの共有は kernel の `Arc` と `spin::Mutex` を使う、と §3.1 に書いた |
-| 低2 | 直す | Quint の置き場所を `crates/fraktor-actor/specs/` へ移し、CI の決まりに合わせた書き方を §6 に書いた |
+| 低2 | 直す | Quint の置き場所を `crates/actor/bundle/specs/` へ移し、CI の決まりに合わせた書き方を §6 に書いた |
 | 低3 | 直す | 発火の直後は次の通常のメッセージまで `is_state_timer_active()` が真のままになる原典の癖を写す、と I5 に決めた |
 | 低4 | 直す | FSMActorSpec との関係を §3.4 の範囲の外に書いた。ハンドルは kernel の表を写し、FSM の内側からのタイマの API は後追いの件で扱う |
 | 低5 | 直す | 同期性の注をケース2にも広げ、待ちを通し番号でも待てる形にした（§1 の注1） |
@@ -407,12 +407,12 @@ supervisor を指定する生成には、名前の拒否を `Result` で返す�
 
 ### 10.2 実装前の fraktor（3204849）
 
-- `TestFsmRef::set_state`（`crates/fraktor-testkit/src/test_fsm_ref/test_fsm_ref_value.rs:319-334`）は、遷移先を先に決める（`:321-324`）。`state_name` が `None` なら、`FsmHandle::state_name`（`crates/fraktor-actor/src/kernel/actor/test_support/fsm_handle.rs:102`）のスナップショットから決める。次に `FsmControl::SetState` を `send_control`（`:252-254`）で送る（`:327`）。送るだけなので、遷移はまだ起きていない。
+- `TestFsmRef::set_state`（`crates/actor/testkit/src/test_fsm_ref/test_fsm_ref_value.rs:319-334`）は、遷移先を先に決める（`:321-324`）。`state_name` が `None` なら、`FsmHandle::state_name`（`crates/actor/bundle/src/kernel/actor/test_support/fsm_handle.rs:102`）のスナップショットから決める。次に `FsmControl::SetState` を `send_control`（`:252-254`）で送る（`:327`）。送るだけなので、遷移はまだ起きていない。
 - 上限の判定は、送ったあとに呼んだ側で行う（`:328-333`）。上で決めた遷移先に `has_state_function`（`fsm_handle.rs:257`）があり、長さが上限を超え、`i64::MAX` ナノ秒でなければ panic する。`None` のときの遷移先は、まだ回っていない制御メッセージを反映していない。
-- 遷移は、系を回して制御メッセージが処理されたとき（テストの `settle`）に起きる。場所は `Fsm::handle_control` の `SetState` の枝（`crates/fraktor-actor/src/kernel/actor/fsm.rs:833-864`）である。最初に状態タイマを取り消し（`:838`、#370 の差）、`make_transition` を呼ぶ（`:846`）。成り立てば、上限以下で `i64::MAX` ナノ秒でない長さのときだけ状態タイマを張る（`:848-857`）。成り立たなければ `terminate` を呼ぶ（`:858-861`）。アクターの側は panic しない。
+- 遷移は、系を回して制御メッセージが処理されたとき（テストの `settle`）に起きる。場所は `Fsm::handle_control` の `SetState` の枝（`crates/actor/bundle/src/kernel/actor/fsm.rs:833-864`）である。最初に状態タイマを取り消し（`:838`、#370 の差）、`make_transition` を呼ぶ（`:846`）。成り立てば、上限以下で `i64::MAX` ナノ秒でない長さのときだけ状態タイマを張る（`:848-857`）。成り立たなければ `terminate` を呼ぶ（`:858-861`）。アクターの側は panic しない。
 - この枝は、`make_transition` のあとに `flush_timer_ops`（`:382-416`）を呼ばない。遷移ハンドラが `FsmView` で張ったタイマは `pending_ops` に残る。`Executor` にも `FsmHandle` の記録にも届かないので、`is_timer_active` は偽のままで、タイマは撃たない（#380）。ふつうのイベントの道 `apply_next` は、遷移の前後で flush する（`:489`・`:491`）。
 - タイマの口 `start_timer`（`:372-390`）と `cancel_timer`（`:398-402`）も、制御メッセージを送るだけである。
-- そのため、移植のテストは `set_state`・`start_timer_with_fixed_delay`・`cancel_timer` の直後に状態や登録を読む前に `settle` を挟む（`crates/fraktor-testkit/tests/test_fsm_ref_spec.rs:177`・`:181`・`:199`・`:202`）。ファイル冒頭の注（`:25-29`）と §1 の注1がその理由を書いている。台帳の `testkit:TestFSMRefSpec`（`ledger/nodes.yaml:33617-33642`）は `unported`（ported 5／6）で、triage の理由は「原典 :41-46 は setState のすぐ次で読む。移植は settle を挟む（#390）」（`:33627`）である。
+- そのため、移植のテストは `set_state`・`start_timer_with_fixed_delay`・`cancel_timer` の直後に状態や登録を読む前に `settle` を挟む（`crates/actor/testkit/tests/test_fsm_ref_spec.rs:177`・`:181`・`:199`・`:202`）。ファイル冒頭の注（`:25-29`）と §1 の注1がその理由を書いている。台帳の `testkit:TestFSMRefSpec`（`ledger/nodes.yaml:33617-33642`）は `unported`（ported 5／6）で、triage の理由は「原典 :41-46 は setState のすぐ次で読む。移植は settle を挟む（#390）」（`:33627`）である。
 - `make_transition`（`fsm.rs:665-732`）は、最初に `self.current.take()` で今の状態を抜き出す（`:673`）。遷移ハンドラを回してから、`self.current` に戻す（`:703`・`:720`）。今の道では、ハンドラが panic すると監督が個体を作り直すので、抜けたままの個体は残らない。
 
 原典と違う所は次の 4 つである。
@@ -457,7 +457,7 @@ B に §10.4 の 2 の `make_transition` の組み替えを入れた木（2 回�
 
 - A は、先に `tell` で送ったものより前に遷移する（P4）。値は黙って原典と違ってしまう。property のテストもこれで落ちた。
 - C は、遷移ハンドラの失敗が監督へ行く（P9）。原典の「呼んだ側へ抜ける」にならない。
-- この表で結果の決まる入力では、組み替え後の B は P6・P7 以外で原典と合った。タイマを張ってから失敗する入力は §10.7 の 8 で扱う。P6・P7 は、`Executor::lend` の `try_lock`（`crates/fraktor-actor/src/kernel/sync.rs:62`）から来る。#384・#392 と同じ根である（§10.6）。A も P7 では同じく落ちる。
+- この表で結果の決まる入力では、組み替え後の B は P6・P7 以外で原典と合った。タイマを張ってから失敗する入力は §10.7 の 8 で扱う。P6・P7 は、`Executor::lend` の `try_lock`（`crates/actor/bundle/src/kernel/sync.rs:62`）から来る。#384・#392 と同じ根である（§10.6）。A も P7 では同じく落ちる。
 - B の P11 は、`make_transition` が `self.current` を抜いたままハンドラを回すことから来る（§10.2 の最後）。直接の道では、失敗したあとも同じ個体が残るので、目に見える。§10.4 の 2 の組み替えで直ることを、P9b で確かめた。
 
 **採る形：B**。理由は次の 3 つである。
@@ -517,7 +517,7 @@ B に §10.4 の 2 の `make_transition` の組み替えを入れた木（2 回�
 
 ### 10.5 Quint
 
-`crates/fraktor-actor/specs/test_fsm_ref.qnt` を直した（指示の `crates/fraktor-testkit/specs/` ではなく、#181 の §6 の決定どおり `fraktor-actor` の下にある）。`fsm_timing.qnt` は直さない。`fsm_timing.qnt` には `set_state` も制御メッセージも無く（`setState` で検索して 0 件）、機械の内側のタイマだけを扱うからである。
+`crates/actor/bundle/specs/test_fsm_ref.qnt` を直した（指示の `crates/actor/testkit/specs/` ではなく、#181 の §6 の決定どおり `fraktor-actor` の下にある）。`fsm_timing.qnt` は直さない。`fsm_timing.qnt` には `set_state` も制御メッセージも無く（`setState` で検索して 0 件）、機械の内側のタイマだけを扱うからである。
 
 **直す理由**：今のモデルの `setState` は、もともと 1 歩で遷移とスナップショットの書き込みを済ませる。直したあとの形と同じである。しかし、状態 9（状態関数が無い）が今の状態になることが無く、上限の判定もモデルに無いので、#390 の割れ目を表せなかった。次のものを足した。
 

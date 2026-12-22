@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/event_stream_subchannel.qnt (#2094)."""
+"""The fixture of crates/actor/bundle/specs/event_stream_subchannel.qnt (#2094)."""
 
 from __future__ import annotations
 

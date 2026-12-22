@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/supervisor_interpreter_abort.qnt",
+  "spec": "crates/stream/kernel/specs/supervisor_interpreter_abort.qnt",
   "main": "supervisor_interpreter_abort",
   "invariant": "invariant",
   "max_steps": 6,

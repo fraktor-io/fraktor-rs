@@ -35,8 +35,8 @@ Fraktor does not implement HOCON (`docs/guides/porting-and-design.md`). Typed se
 
 ## Tests
 
-- Case 20: `does_not_include_username_in_to_string` in `crates/fraktor-actor/tests/actor_system_spec.rs`. Listed under `tests_not_counted` `deferred` in the ledger like other ported cases under partial-inheritance rules.
+- Case 20: `does_not_include_username_in_to_string` in `crates/actor/bundle/tests/actor_system_spec.rs`. Listed under `tests_not_counted` `deferred` in the ledger like other ported cases under partial-inheritance rules.
 - Negative control: returning `None` from the test boundary's `user_name()` fails case 20 with `"the settings name the user"` (verified locally, not committed).
-- OS username resolution in the `std` boundary is verified separately by `crates/fraktor-actor/tests/settings_user_name_redaction_test.rs` (#1619), spawning child processes with `USER` and `LOGNAME` unset or overridden and checking that `id -un` is redacted while env var names are not (Unix only).
+- OS username resolution in the `std` boundary is verified separately by `crates/actor/bundle/tests/settings_user_name_redaction_test.rs` (#1619), spawning child processes with `USER` and `LOGNAME` unset or overridden and checking that `id -un` is redacted while env var names are not (Unix only).
 - Kernel unit tests: `settings_test.rs` (formatting name and setups, redacting username, no-op on empty username) and `log_configuration_publishes_the_settings_at_info_with_the_system_source` in `actor_system_value_test.rs`.
 - MBT: not applicable. Stateless string formatting and replacement involves no state transitions, ordering, locking, or re-entry (category C in #877).

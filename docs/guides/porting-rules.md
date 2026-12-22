@@ -35,7 +35,7 @@ Summary of porting rules grounded in Apache Pekko v2.0.0 test specs. For detaile
 
 ## Spec Porting Standards
 
-- Place one ported spec file per ledger node under the target crate's `tests/` directory (actor specs live under `crates/fraktor-actor/tests/`). Include a header comment citing the upstream baseline tag and path (for example `Pekko v2.0.0: actor-tests/src/test/...`).
+- Place one ported spec file per ledger node under the target crate's `tests/` directory (actor specs live under `crates/actor/bundle/tests/`). Include a header comment citing the upstream baseline tag and path (for example `Pekko v2.0.0: actor-tests/src/test/...`).
 - Name Rust tests so correspondence to upstream test names and case splits is traceable.
 - Prefer virtual time over `port` traits instead of real-time sleeps; when real-time waits are unavoidable, apply `FRAKTOR_TEST_TIME_FACTOR`.
 - Tests must exercise production APIs rather than re-implementing behavior inside private test doubles.

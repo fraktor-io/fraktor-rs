@@ -2,7 +2,7 @@
 domain: actor_ref_backpressure_source
 domain_code: SAP
 quint:
-  spec: crates/fraktor-stream-kernel/specs/actor_ref_backpressure_source.qnt
+  spec: crates/stream/kernel/specs/actor_ref_backpressure_source.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -41,11 +41,11 @@ scenarios:
     - mbt-replays/stream-actor-ref-backpressure-source.json
     - mbt-replays/stream-actor-ref-backpressure-source-ack-before-push.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_backpressure_source_delivers_owned_out_of_type_value
-    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::emit_received_messages_to_the_stream_and_ack
-    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::complete_after_receiving_status_success
-    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::not_buffer_elements_after_receiving_status_success
-    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_backpressure_source_delivers_owned_out_of_type_value
+    - crates/stream/kernel/tests/actor_ref_backpressure_source_spec.rs::emit_received_messages_to_the_stream_and_ack
+    - crates/stream/kernel/tests/actor_ref_backpressure_source_spec.rs::complete_after_receiving_status_success
+    - crates/stream/kernel/tests/actor_ref_backpressure_source_spec.rs::not_buffer_elements_after_receiving_status_success
+    - crates/stream/kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:62-97
   SCN-SAP-002:
@@ -61,8 +61,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-backpressure-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::fail_when_consumer_does_not_await_ack
-    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_backpressure_source_spec.rs::fail_when_consumer_does_not_await_ack
+    - crates/stream/kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:73-76
   SCN-SAP-003:
@@ -80,8 +80,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-backpressure-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::fail_after_receiving_status_failure
-    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/actor_ref_backpressure_source_spec.rs::fail_after_receiving_status_failure
+    - crates/stream/kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:62-72
   SCN-SAP-004:
@@ -98,7 +98,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-backpressure-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    - crates/stream/kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660
   SCN-SAP-005:
@@ -110,11 +110,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-actor-ref-backpressure-source.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_reads_the_original_type_in_send_order
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_borrows_the_shared_string_in_send_order
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::integer_map_rejects_the_wrong_type_before_calling_the_mapper
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_backpressure_source_delivers_owned_out_of_type_value
-    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::both_sources_deliver_owned_strings_before_and_after_sharing
+    - crates/stream/kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_reads_the_original_type_in_send_order
+    - crates/stream/kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_borrows_the_shared_string_in_send_order
+    - crates/stream/kernel/tests/actor_ref_source_payload_interop_test.rs::integer_map_rejects_the_wrong_type_before_calling_the_mapper
+    - crates/stream/kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_backpressure_source_delivers_owned_out_of_type_value
+    - crates/stream/kernel/tests/actor_ref_source_owned_payload_test.rs::both_sources_deliver_owned_strings_before_and_after_sharing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:62-97
 negative_control_runs:

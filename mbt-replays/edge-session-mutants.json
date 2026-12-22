@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
-  "source": "crates/fraktor-edge-kernel/tests/edge_kernel/edge_session_mbt_test.rs",
+  "spec": "crates/edge/kernel/specs/edge_session.qnt",
+  "source": "crates/edge/kernel/tests/edge_kernel/edge_session_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-edge-kernel",
   "role": "negative",

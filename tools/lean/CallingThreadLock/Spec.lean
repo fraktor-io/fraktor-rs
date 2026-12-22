@@ -1,6 +1,6 @@
 /-
 The per-actor CallingThread lock decision translated from the Quint model
-`crates/fraktor-actor/specs/parallel_executor_lifecycle.qnt` (#1224, #2179).
+`crates/actor/bundle/specs/parallel_executor_lifecycle.qnt` (#1224, #2179).
 
 What is translated:
 
@@ -23,7 +23,7 @@ inductive Action where
   | done
   deriving DecidableEq, Repr
 
-/-- `decideCallingThreadLock` from `crates/fraktor-actor/specs/parallel_executor_lifecycle.qnt`. -/
+/-- `decideCallingThreadLock` from `crates/actor/bundle/specs/parallel_executor_lifecycle.qnt`. -/
 def decideCallingThreadLock (isHeldByCurrent isFree hasWork : Bool) : Action :=
   if isHeldByCurrent then .enqueueOnly
   else if !hasWork then .done

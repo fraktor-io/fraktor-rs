@@ -10,7 +10,7 @@
 
 - `xtask-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。Shared セレクタコア（`selection` / `graph` / `derive` / `evidence` の識別子束縛）を保持します。
 - `xtask`: 読み取り専用 CLI（`inventory` / `shadow` / `trees` / `compare`）とソース・マニフェスト走査（`syntax` / `augment`）。`xtask-domain` にのみ依存し、逆方向の依存は持ちません。
-- `fsm-timer-scan-domain`: 依存ゼロ・I/O なしの `#![no_std]` ライブラリ。FSM タイマー走査カバレッジ検査（#1163）の判定を保持します。対象は取り消し実行とセットアップのみの実行のカウンタ差（`extra`）、メソッドが読む行数（`scan`）、1 サンプルの入口と行数の判定（`entered` / `scanned`）とその期待行数（`expected_rows`）、1,000 件と 2,000 件の実行で最も変わったカウンタ（`compare` / `grown`）です。`xtask fsm-timer-scan-coverage` が `crates/fraktor-actor-kernel/src` の構文木から測定対象のメソッドを探し、llvm-cov のカウンタを読み、これらの判定の結果を報告します。判定は `tools/lean/FsmTimerScan.lean` が Aeneas 抽出結果の上で証明し、`tools/xtask/tests/fsm_timer_scan.rs` がコマンドをこれらの判定に照らして再生します。
+- `fsm-timer-scan-domain`: 依存ゼロ・I/O なしの `#![no_std]` ライブラリ。FSM タイマー走査カバレッジ検査（#1163）の判定を保持します。対象は取り消し実行とセットアップのみの実行のカウンタ差（`extra`）、メソッドが読む行数（`scan`）、1 サンプルの入口と行数の判定（`entered` / `scanned`）とその期待行数（`expected_rows`）、1,000 件と 2,000 件の実行で最も変わったカウンタ（`compare` / `grown`）です。`xtask fsm-timer-scan-coverage` が `crates/actor/kernel/src` の構文木から測定対象のメソッドを探し、llvm-cov のカウンタを読み、これらの判定の結果を報告します。判定は `tools/lean/FsmTimerScan.lean` が Aeneas 抽出結果の上で証明し、`tools/xtask/tests/fsm_timer_scan.rs` がコマンドをこれらの判定に照らして再生します。
 
 ### 必須アーキテクチャ不変条件
 

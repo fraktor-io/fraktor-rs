@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-testkit/specs/receive_while.qnt",
+  "spec": "crates/actor/testkit/specs/receive_while.qnt",
   "main": "receive_while",
   "invariant": "invariant",
   "max_steps": 5,

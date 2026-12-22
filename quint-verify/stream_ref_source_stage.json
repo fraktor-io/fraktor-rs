@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_ref_source_stage.qnt",
+  "spec": "crates/stream/kernel/specs/stream_ref_source_stage.qnt",
   "main": "stream_ref_source_stage",
   "invariant": "invariant",
   "max_steps": 6,

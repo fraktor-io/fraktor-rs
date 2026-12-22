@@ -2,7 +2,7 @@
 domain: stream_timers_timeout
 domain_code: STT
 quint:
-  spec: crates/fraktor-stream-kernel/specs/stream_timers_timeout.qnt
+  spec: crates/stream/kernel/specs/stream_timers_timeout.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

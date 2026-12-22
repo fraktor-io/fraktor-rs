@@ -1,7 +1,7 @@
 category: 環境の違い（Rust のスレッドには割り込みの印が無い。写していないのではない）
 topic: 処理の中でスレッドの割り込みの印だけを付けて戻るアクター
 pekko_source: '`actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:107, 458-478`（InterruptNicely が返事をしてから `Thread.currentThread().interrupt()` で印だけを付けて戻り、後のメッセージが失敗なく処理される）'
-current_behavior: 'Rust の標準のスレッドには JVM の割り込みの印（`Thread.interrupt()`・`Thread.interrupted()`）が無く、印を残すという刺激そのものを作れない。ActorModelSpec の 458 行のケースは除外し、印を付ける部分を除いた InterruptNicely に 6 件の返事が順に届き、再起動が起きないことを補助の試験 `crates/fraktor-actor/tests/actor_model_spec.rs` の `interrupt_nicely_replies_without_a_restart` で確かめる。割り込みは再現していない。例外を投げる 423 行のケースは、試験の中の ActorInterruptedException（原因の文 Ping!）で移した。オーナーの承認（オーナー承認、2026-12-13）'
+current_behavior: 'Rust の標準のスレッドには JVM の割り込みの印（`Thread.interrupt()`・`Thread.interrupted()`）が無く、印を残すという刺激そのものを作れない。ActorModelSpec の 458 行のケースは除外し、印を付ける部分を除いた InterruptNicely に 6 件の返事が順に届き、再起動が起きないことを補助の試験 `crates/actor/bundle/tests/actor_model_spec.rs` の `interrupt_nicely_replies_without_a_restart` で確かめる。割り込みは再現していない。例外を投げる 423 行のケースは、試験の中の ActorInterruptedException（原因の文 Ping!）で移した。オーナーの承認（オーナー承認、2026-12-13）'
 issue: '#1750'
 resolution_plan: 直さない（環境の違い）
 status: —

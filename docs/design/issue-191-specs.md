@@ -33,7 +33,7 @@ By owner decision (2026-11-26), `ConsistencySpec` (recount 1) is removed from th
 
 ### Mapping: DeadLetterSuspensionSpec (1 case)
 
-Target file: `crates/fraktor-actor/tests/dead_letter_suspension_spec.rs`.
+Target file: `crates/actor/bundle/tests/dead_letter_suspension_spec.rs`.
 
 | # | Upstream case | Rust test name | Port / Skip |
 |:---:|:---|:---|:---|
@@ -55,7 +55,7 @@ Upstream log text uses `java.lang.Integer` as the message type name. The port us
 
 ### Mapping: DeadLetterSupressionSpec (2 cases)
 
-Target file: `crates/fraktor-actor/tests/dead_letter_supression_spec.rs`.
+Target file: `crates/actor/bundle/tests/dead_letter_supression_spec.rs`.
 
 | # | Upstream case | Rust test name | Port / Skip |
 |:---:|:---|:---|:---|
@@ -105,14 +105,14 @@ Following `unhandled_message.rs`, new types live under `kernel/actor/`:
 
 | File | Contents |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/dead_letter.rs` | `DeadLetter` |
-| `crates/fraktor-actor/src/kernel/actor/suppressed_dead_letter.rs` | `SuppressedDeadLetter` |
-| `crates/fraktor-actor/src/kernel/actor/dropped.rs` | `Dropped` |
-| `crates/fraktor-actor/src/kernel/actor/all_dead_letters.rs` | `AllDeadLetters` (channel marker ZST) and `AnyDeadLetter` (inspection enum) |
-| `crates/fraktor-actor/src/kernel/actor/dead_letters_shared.rs` | `DeadLettersShared` (state shared between handler and executor; H3, §2.2) |
-| `crates/fraktor-actor/src/kernel/actor/dead_letter_suppression.rs` | `DeadLetterSuppression` (marker trait) and registration |
-| `crates/fraktor-actor/src/kernel/event/dead_letter_listener.rs` | `DeadLetterListener` (§2.3) |
-| `crates/fraktor-actor/src/kernel/actor_system/dead_letter_settings.rs` | `DeadLetterSettings` and `DeadLetterLogLimit` (§2.3) |
+| `crates/actor/bundle/src/kernel/actor/dead_letter.rs` | `DeadLetter` |
+| `crates/actor/bundle/src/kernel/actor/suppressed_dead_letter.rs` | `SuppressedDeadLetter` |
+| `crates/actor/bundle/src/kernel/actor/dropped.rs` | `Dropped` |
+| `crates/actor/bundle/src/kernel/actor/all_dead_letters.rs` | `AllDeadLetters` (channel marker ZST) and `AnyDeadLetter` (inspection enum) |
+| `crates/actor/bundle/src/kernel/actor/dead_letters_shared.rs` | `DeadLettersShared` (state shared between handler and executor; H3, §2.2) |
+| `crates/actor/bundle/src/kernel/actor/dead_letter_suppression.rs` | `DeadLetterSuppression` (marker trait) and registration |
+| `crates/actor/bundle/src/kernel/event/dead_letter_listener.rs` | `DeadLetterListener` (§2.3) |
+| `crates/actor/bundle/src/kernel/actor_system/dead_letter_settings.rs` | `DeadLetterSettings` and `DeadLetterLogLimit` (§2.3) |
 
 Public API outline (key signatures only):
 
@@ -225,7 +225,7 @@ Limit edge values match upstream (L4): `0` maps to `Off` (do not create the list
 
 Upstream starts the listener automatically during `ActorSystem` startup when `LogDeadLetters > 0`. To avoid altering the system creation path, the port uses an explicit startup call (recommended in design review Discussion Point 3). Startup captures the `Clock`, the `deadLetters` ref, and the termination flag. Because `FraktorSpec` has no config-string constructor, tests call `start_dead_letter_listener(settings)` once before spawning actors.
 
-Info delivery (M5): testkit `EventFilter::intercept` reads `event_sink`, not the event stream. Following `publish_child_failure` and `publish_unhandled`, the listener publishes Info events to both the event stream and the event sink. We also add `EventFilter::info()` and `start` prefix matching to testkit (`crates/fraktor-testkit/src/event_filter/`), letting `DeadLetterSuspensionSpec` keep its upstream structure.
+Info delivery (M5): testkit `EventFilter::intercept` reads `event_sink`, not the event stream. Following `publish_child_failure` and `publish_unhandled`, the listener publishes Info events to both the event stream and the event sink. We also add `EventFilter::info()` and `start` prefix matching to testkit (`crates/actor/testkit/src/event_filter/`), letting `DeadLetterSuspensionSpec` keep its upstream structure.
 
 The state machine mirrors upstream `DeadLetterListener` directly:
 
@@ -244,7 +244,7 @@ Message [<type_name>] from <sender> to <recipient> was unhandled. [<count>] dead
 Omitting `from` when the sender is not a real actor (i.e. `deadLetters` itself) follows upstream `isReal`. Both `<sender>` and `<recipient>` format as path strings (`ref.path().to_string()`), not `ActorRef`'s `Debug` output `ActorRef(id, generation n)` (L5). Using `i32` as the type name is acceptable (Discussion Point 4), and tests build expectations with `core::any::type_name::<i32>()` instead of hardcoded strings. Type-name extraction uses a private trait inside `Message` (L8):
 
 ```rust
-// Private trait inside crates/fraktor-actor/src/kernel/message/message_value.rs
+// Private trait inside crates/actor/bundle/src/kernel/message/message_value.rs
 trait Payload: Any + Send + Sync { fn type_name(&self) -> &'static str; }
 impl<T: Any + Send + Sync> Payload for T { fn type_name(&self) -> &'static str { core::any::type_name::<T>() } }
 // Message holds Arc<dyn Payload> and adds pub(crate) fn payload_type_name(&self) -> &'static str
@@ -283,7 +283,7 @@ Resolution rules are scoped to what this issue's cases require:
 - If the path points to a stopped actor or does not exist, treat the target as an empty ref with that path and publish via §2.2 routing rules, setting `recipient` to that empty ref. This is why Case 1 checks only the message in its second half while Case 2 checks the recipient as well.
 - Wildcard selections, relative selections from an anchor, and `Identify` responses are not implemented because no case uses them. This does not count as skipping a case (all cases are ported).
 
-`ActorSelection` lives in `crates/fraktor-actor/src/kernel/actor_selection.rs`, and `Executor::deliver` handles selection envelopes. The ledger includes `ActorSelectionSpec` (estimate 28, unported), for which this minimal implementation serves as a foundation.
+`ActorSelection` lives in `crates/actor/bundle/src/kernel/actor_selection.rs`, and `Executor::deliver` handles selection envelopes. The ledger includes `ActorSelectionSpec` (estimate 28, unported), for which this minimal implementation serves as a foundation.
 
 ### 2.6 no_std
 
@@ -338,7 +338,7 @@ Suspension is a time-dependent state transition whose failure modes only appear 
 
 File placement follows design review M6 and Discussion Point 7: the main spec lives where CI checks it on every run, and negative controls live under `docs/design/specs/`:
 
-- Main spec: `crates/fraktor-actor/specs/dead_letter_listener.qnt`. Single module defining `invariant` as the conjunction of invariants, with runs named `*Test` (CI rejects files with no runs via `defines no run`). CI runs `scripts/quint-check-specs.sh`, which excludes `docs/design/specs/`.
+- Main spec: `crates/actor/bundle/specs/dead_letter_listener.qnt`. Single module defining `invariant` as the conjunction of invariants, with runs named `*Test` (CI rejects files with no runs via `defines no run`). CI runs `scripts/quint-check-specs.sh`, which excludes `docs/design/specs/`.
 - Negative controls: `docs/design/specs/dead_letter_listener_test.qnt`. One buggy module per fault with a run using `.expect(not(<invariant>))`, executed via `quint test --main=<bug_module> --match=<run_name> docs/design/specs/dead_letter_listener_test.qnt`. `quint verify` requires Apalache and is not used in CI (`docs/design/quint-in-ci.md`). Seeds cannot be pinned inside a run definition, so pass `--seed` on the CLI when needed and record it in the results (re-review Low 5). Phase 2 reports will include the run output.
 
 Main spec contents:
@@ -399,7 +399,7 @@ The initial 8 discussion points received recommendations in PR #230 independent 
 4. **Logged type name (§2.3).** `i32` is acceptable. Build expectations with `core::any::type_name::<i32>()` and extract names via private `Payload` trait inside `Message` (review Discussion Point 4).
 5. **`ConsistencySpec` (§1).** Removed from this issue by owner decision (2026-11-26) and moved to [#235](https://github.com/fraktor-io/fraktor-rs/issues/235). Remains unported, not excluded.
 6. **`ActorSelection` (§2.5).** Included in this issue. `tell` posts a selection envelope resolved during delivery across both cells and function refs (review Discussion Point 6).
-7. **Quint (§5).** Scoped to listener suspension. Main spec in single module `crates/fraktor-actor/specs/dead_letter_listener.qnt`; negative controls in `docs/design/specs/` (review Discussion Point 7).
+7. **Quint (§5).** Scoped to listener suspension. Main spec in single module `crates/actor/bundle/specs/dead_letter_listener.qnt`; negative controls in `docs/design/specs/` (review Discussion Point 7).
 8. **Omissions (§2.3, §2.5).** Skip `ActorSelection` wildcards and `Identify`. Leave shutdown suppression unported while keeping the setting field (review Discussion Point 8).
 
 ## 9. Responses to design review (PR #230, HEAD c5a102e)
@@ -416,7 +416,7 @@ Verdict was "changes requested" (3 High, 8 Medium, 8 Low). All findings were ado
 | M3 (Recipient of drained stash and queue) | Fixed. Wrapped forwarded messages in `DeadLetter` and updated path 2 to preserve recipient on publish. |
 | M4 (Same-named `AllDeadLetters` trait) | Fixed. Removed trait and used marker struct plus `AnyDeadLetter` enum (Discussion Point 1). |
 | M5 (`EventFilter` lacks Info and prefix match) | Fixed. Added testkit extensions and event-sink publication for Info in §2.3 and §7. |
-| M6 (Quint placement) | Fixed. Put main spec in single module `crates/fraktor-actor/specs/dead_letter_listener.qnt` with `invariant` and `*Test` runs, and documented negative controls and command in §5. |
+| M6 (Quint placement) | Fixed. Put main spec in single module `crates/actor/bundle/specs/dead_letter_listener.qnt` with `invariant` and `*Test` runs, and documented negative controls and command in §5. |
 | M7 (Duration 0 row contradicted L5) | Fixed. Updated §6 so resumption happens on the first message after advancing at least 1 tick, and aligned the Quint run. |
 | M8 (`ConsistencySpec` shape change) | Moved to #235 by owner decision (2026-11-26; §1). |
 | L1 (Duration formatting) | Fixed. Specified `[2.000 s]` and `%.4g`-style formatting in §2.3. |

@@ -1,7 +1,7 @@
 {
   "issue": 1588,
   "behavior": "監督の logFailure（Restart・Stop の Error、Resume の Warning）と、preRestart・postStop・handleChildTerminated・postRestart の失敗の Error を、その場で呼ばれる購読者が受けて panic しても、publish の場で捨てる（原典 ActorCell.publish・SupervisorStrategy.publish）。子は再起動・再開され、失敗は系を駆動する呼び手へ巻き戻らない。アクター自身の log.error（LoggingAdapter 相当）は捨てず、購読者の失敗はそのアクターの失敗になる",
-  "spec": "crates/fraktor-actor/specs/debug_subscriber_failure.qnt",
+  "spec": "crates/actor/bundle/specs/debug_subscriber_failure.qnt",
   "module": "debug_subscriber_failure",
   "run": "failingSubscriberLeavesSupervisionTest",
   "replay": "debug-subscriber-failure",

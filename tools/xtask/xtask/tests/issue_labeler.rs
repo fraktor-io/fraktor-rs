@@ -37,7 +37,7 @@ fn cli_classify_matches_real_labeler_yml() {
   assert_eq!(
     xtask_classify(
       "Investigate release path",
-      "Check `tools/xtask/specs/release_path.qnt` and `crates/fraktor-remote/README.md`.",
+      "Check `tools/xtask/specs/release_path.qnt` and `crates/remote/bundle/README.md`.",
       Some("Bug"),
       &[],
     ),

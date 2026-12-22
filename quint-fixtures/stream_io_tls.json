@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_tls.qnt",
-  "out": "crates/fraktor-stream-kernel/tests/io_tls_traces.json",
+  "spec": "crates/stream/kernel/specs/io_tls.qnt",
+  "out": "crates/stream/kernel/tests/io_tls_traces.json",
   "fields": [
     "st"
   ],

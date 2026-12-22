@@ -1,10 +1,10 @@
 {
-  "spec": "crates/fraktor-actor/specs/recency_list.qnt",
-  "source": "crates/fraktor-actor-kernel/tests/recency_list_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/recency_list.qnt",
+  "source": "crates/actor/kernel/tests/recency_list_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/collections/recency_list/recency_list_value.rs"
+    "crates/actor/kernel/src/kernel/collections/recency_list/recency_list_value.rs"
   ],
   "role": "negative",
   "mode": "fixture",
@@ -14,11 +14,11 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/fraktor-actor-kernel/tests/recency_list_replaces_held_value_traces.json",
-    "crates/fraktor-actor-kernel/tests/recency_list_keeps_stale_stamp_traces.json",
-    "crates/fraktor-actor-kernel/tests/recency_list_removes_boundary_outside_traces.json",
-    "crates/fraktor-actor-kernel/tests/recency_list_removes_boundary_within_traces.json",
-    "crates/fraktor-actor-kernel/tests/recency_list_skips_from_least_recent_traces.json"
+    "crates/actor/kernel/tests/recency_list_replaces_held_value_traces.json",
+    "crates/actor/kernel/tests/recency_list_keeps_stale_stamp_traces.json",
+    "crates/actor/kernel/tests/recency_list_removes_boundary_outside_traces.json",
+    "crates/actor/kernel/tests/recency_list_removes_boundary_within_traces.json",
+    "crates/actor/kernel/tests/recency_list_skips_from_least_recent_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

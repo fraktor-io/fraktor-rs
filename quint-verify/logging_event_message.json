@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-testkit-typed/specs/logging_event_message.qnt",
+  "spec": "crates/actor/testkit-typed/specs/logging_event_message.qnt",
   "main": "logging_event_message",
   "invariant": "invariant",
   "max_steps": 3,

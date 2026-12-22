@@ -45,7 +45,7 @@ class DetectDocsCiChangesTests(unittest.TestCase):
             root = Path(tmp)
             _create_targets(root)
             for event in ("pull_request", "merge_group"):
-                result = mod.detect_docs_ci_changes(event, ["crates/fraktor-actor/src/lib.rs"], repo_root=root)
+                result = mod.detect_docs_ci_changes(event, ["crates/actor/bundle/src/lib.rs"], repo_root=root)
                 self.assertEqual(
                     result,
                     {
@@ -158,7 +158,7 @@ class DetectDocsCiChangesTests(unittest.TestCase):
                 )
             # Pure Rust push skips docs-hygiene.
             self.assertEqual(
-                mod.detect_docs_ci_changes("push", ["crates/fraktor-actor/src/lib.rs"], repo_root=root),
+                mod.detect_docs_ci_changes("push", ["crates/actor/bundle/src/lib.rs"], repo_root=root),
                 {"run-website": False, "run-semantic-verify": False, "run_docs_hygiene": False, "docs-changed": False},
             )
             # Missing SHA / diff failure fails closed to run_docs_hygiene=True.
@@ -172,11 +172,11 @@ class DetectDocsCiChangesTests(unittest.TestCase):
             root = Path(tmp)
             _create_targets(root)
             self.assertEqual(
-                mod.detect_docs_ci_changes("push", ["crates/fraktor-actor/src/lib.rs"], repo_root=root),
+                mod.detect_docs_ci_changes("push", ["crates/actor/bundle/src/lib.rs"], repo_root=root),
                 {"run-website": True, "run-semantic-verify": True, "run_docs_hygiene": False, "docs-changed": True},
             )
             self.assertEqual(
-                mod.detect_docs_ci_changes("workflow_dispatch", ["crates/fraktor-actor/src/lib.rs"], repo_root=root),
+                mod.detect_docs_ci_changes("workflow_dispatch", ["crates/actor/bundle/src/lib.rs"], repo_root=root),
                 {"run-website": True, "run-semantic-verify": True, "run_docs_hygiene": True, "docs-changed": True},
             )
 

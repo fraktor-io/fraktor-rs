@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
+  "spec": "crates/edge/kernel/specs/edge_session.qnt",
   "main": "edge_session",
   "invariant": "invariant",
   "max_steps": 7,

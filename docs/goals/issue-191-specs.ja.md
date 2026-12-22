@@ -10,8 +10,8 @@
 
 | id | Rust | 原典のケース数 | 状態 |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_suspension_spec.rs` | 1 | green（1/1/1） |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_supression_spec.rs` | 2 | green（2/2/2） |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala` | `crates/actor/bundle/tests/dead_letter_suspension_spec.rs` | 1 | green（1/1/1） |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala` | `crates/actor/bundle/tests/dead_letter_supression_spec.rs` | 2 | green（2/2/2） |
 
 ケースの数は v2.0.0 の原典で数えた。台帳の近似値（SupressionSpec は 0 と誤っていた）は使っていない。
 
@@ -19,7 +19,7 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 
 ## 何を変えたか
 
-すべて `crates/fraktor-actor` と `crates/fraktor-testkit` である。設計の §3 の不変条件（配送 D1〜D7、リスナー L1〜L7）に沿って実装した。
+すべて `crates/actor/bundle` と `crates/actor/testkit` である。設計の §3 の不変条件（配送 D1〜D7、リスナー L1〜L7）に沿って実装した。
 
 - dead letter の型（新規）：`DeadLetter`、`SuppressedDeadLetter`、`Dropped`、`AllDeadLetters`（チャンネルの目印と `AnyDeadLetter` のビュー）、抑制の目印トレイト `DeadLetterSuppression`、`DeadLetterSettings` と `DeadLetterLogLimit`。
 - 振り分け（新規）：`DeadLettersShared` が抑制の集合（`BTreeSet<TypeId>`、no_std）とバスへの弱い参照を持ち、配送できない封筒、deadLetters 宛ての配送、解決できない宛先を、設計の規則どおりに振り分ける。停止したアクター宛ての `DeadLetter` は D7 により捨て、バスへ流さない（原典 `Mailboxes.scala` の 69〜71 行）。
@@ -44,13 +44,13 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 
 | 仕様 | モデルにしたもの | 不変条件 |
 |:---|:---|:---|
-| `crates/fraktor-actor/specs/dead_letter_listener.qnt` | モード（Logging／Suspended）、数、時刻、期限、上限と止める期間（状態変数として `initWith` で入れる。`const` にすると CI が QNT500 で落ちる） | `countIsUnsuppressedSeen`（L1）、`noLogWhileSuspended`（L2）、`suspendAtLimit`（L3）、`resumeResetsCount`（L4）、`deadlineIsStrict`（L5） |
+| `crates/actor/bundle/specs/dead_letter_listener.qnt` | モード（Logging／Suspended）、数、時刻、期限、上限と止める期間（状態変数として `initWith` で入れる。`const` にすると CI が QNT500 で落ちる） | `countIsUnsuppressedSeen`（L1）、`noLogWhileSuspended`（L2）、`suspendAtLimit`（L3）、`resumeResetsCount`（L4）、`deadlineIsStrict`（L5） |
 
 検査の結果（quint 0.32.0、CI の `scripts/quint-check-specs.sh` 経由）：
 
 | コマンド | 結果 |
 |:---|:---|
-| `quint typecheck crates/fraktor-actor/specs/dead_letter_listener.qnt` | 成功 |
+| `quint typecheck crates/actor/bundle/specs/dead_letter_listener.qnt` | 成功 |
 | `quint test`（`limit4Test`、`limit1Test`、`limit2shortTest`、`unlimitedTest`） | 4 件 pass |
 | `quint run --invariant=invariant --max-steps=20 --max-samples=10000` | 違反なし |
 
@@ -66,7 +66,7 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 
 ## PBT の性質
 
-`crates/fraktor-actor/tests/dead_letter_routing_property_test.rs`。新しい依存は足していない。乱数は SplitMix64 で、種は固定の 24 個、各 40 手順である。
+`crates/actor/bundle/tests/dead_letter_routing_property_test.rs`。新しい依存は足していない。乱数は SplitMix64 で、種は固定の 24 個、各 40 手順である。
 
 | 性質 | 内容 |
 |:---|:---|
@@ -94,7 +94,7 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 | `cargo clippy --workspace --all-targets -- -D warnings` | 成功 |
 | `cargo fmt --check` | 成功（stable。nightly の rustfmt は既存ファイルの書式と違うので使っていない） |
 | `scripts/quint-check-specs.sh` | 全 6 仕様 pass（この仕様を含む） |
-| syn checker（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 違反 0、抑制 0 |
+| syn checker（`crates/actor/bundle`、`crates/actor/testkit`） | 違反 0、抑制 0 |
 | `npm run check:aislop` | 既知の指摘と一致 |
 | 台帳の検査（`pekko_baseline.py check-ledger`、`check-refs`、`relocate_nodes.py check`、`report_ledger_1to1.py check`） | 成功 |
 | ライセンスヘッダー検査（`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`） | 成功（903 件、missing 0、errors 0）。線引き一覧の再生成とも一致 |
@@ -103,7 +103,7 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 
 PR #215（ライセンスヘッダー、ab8a616）を含む main を取り込んだ。競合は自動で解け、両方の変更が残っている。CI に入ったヘッダー検査に合わせ、新規ファイル 13 件に `Apache-2.0` のヘッダーを原典を指定して付けた（`tools/license-headers/license_headers.py --apply --kind pekko --source <原典>`）。`DeadLetterListener` は、main 側で入った #186 の `PrettyDurationInput` を使うように変え、自前の書式関数を消した。
 
-- `crates/fraktor-actor/tests/dead_letter_routing_property_test.rs` は自作である。当初は線引き一覧で「自分で書いた／保留」になり、ヘッダーを付けていなかったが、運用規則（2026-11-26）で、新しく足すファイルは自作も含めてまず `Apache-2.0` と決まった。`保留` は既存のファイルで出どころが決まらないものの区分であり、新しいファイルをヘッダー無しにしてよいという意味ではない。このファイルに `Apache-2.0` のヘッダーを付け、一覧では「要確認／Apache-2.0」（決定 2 の一括）になった。自作であることは、PR 本文にパスと理由を書いて宣言している。
+- `crates/actor/bundle/tests/dead_letter_routing_property_test.rs` は自作である。当初は線引き一覧で「自分で書いた／保留」になり、ヘッダーを付けていなかったが、運用規則（2026-11-26）で、新しく足すファイルは自作も含めてまず `Apache-2.0` と決まった。`保留` は既存のファイルで出どころが決まらないものの区分であり、新しいファイルをヘッダー無しにしてよいという意味ではない。このファイルに `Apache-2.0` のヘッダーを付け、一覧では「要確認／Apache-2.0」（決定 2 の一括）になった。自作であることは、PR 本文にパスと理由を書いて宣言している。
 - 線引き一覧を作る `tools/license-headers/classify_file_origin.py` が、新しいファイルを `保留` と出していたので、あわせて直した。前の一覧に無い crates のファイルには「要確認」の印を付け、決定 2 の一括で `Apache-2.0` と出す。印は次回以降の作り直しでも引き継ぐ。テスト 4 件を足した。CodeRabbit の指摘で、引き継ぎの条件（一括の決定で `Apache-2.0` になっていた行は、途中で別の理由の印が付いて消えても扱いを続ける）と、履歴の読み元（出力先ではなく決まった場所の一覧）も直し、テストを 1 件足した。
 - PR #229 がマージされて main が進んだため、main を取り込み直した（`a1761c6`）。線引き一覧は競合したので、両方の親の一覧の和集合を前の状態として作り直し、差分が上の PBT の 1 行だけであることを確かめた。
 - main 側で #188 の新規ファイル 10 件（`ImmutableIntMap` と `TokenBucket` の実装とテスト）にヘッダーが無く、取り込んだ時点で検査が落ちる状態だった。この PR で原典を指定してヘッダーを付けた（判断が要る変更ではなく、検査を通すための機械的な付与）。

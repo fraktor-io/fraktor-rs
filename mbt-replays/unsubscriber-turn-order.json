@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/unsubscriber_turn_order.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/unsubscriber_turn_order_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/unsubscriber_turn_order.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/actor_system/unsubscriber_turn_order_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",

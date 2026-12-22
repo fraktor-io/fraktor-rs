@@ -1,7 +1,7 @@
 {
   "issue": 1429,
   "behavior": "debug を有効にした stream の unsubscriber は、購読者が止まる前に送られた Register を処理し、その watching の debug を出してから、その購読者の Terminated を処理する。止まったことの debug は watching の後に出る",
-  "spec": "crates/fraktor-actor/specs/unsubscriber_turn_order.qnt",
+  "spec": "crates/actor/bundle/specs/unsubscriber_turn_order.qnt",
   "module": "unsubscriber_turn_order",
   "run": "terminatedWaitsForThePostedRegisterTest",
   "replay": "unsubscriber-turn-order",

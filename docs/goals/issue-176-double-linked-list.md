@@ -14,7 +14,7 @@ The design (invariants, PBT properties, Quint specification and check results, e
 
 | id | Rust integration test | Upstream cases | Status |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala` | `crates/fraktor-actor/tests/double_linked_list_spec.rs` | 12 | green (12/12/12) |
+| `actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala` | `crates/actor/bundle/tests/double_linked_list_spec.rs` | 12 | green (12/12/12) |
 
 The ledger records 12 upstream cases, 12 ported, 12 passing, 0 excluded, 0 `do_not_port`, and `verified_against: v2.0.0`. `needs` remains empty because no TestKit features are used.
 
@@ -73,13 +73,13 @@ This is a compile failure, not `already_green`. The ledger was updated in this c
 
 | File | Description |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/double_linked_list.rs` | Module declarations and re-exports |
-| `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>`. Follows the upstream steps for `insertBefore`, `insertAfter`, `link`, `unlink`, and `shiftWhile` |
-| `crates/fraktor-actor/src/kernel/double_linked_list/node_id.rs` | `NodeId` (`Copy`, `Eq`, `Ord`, `Hash`) |
+| `crates/actor/bundle/src/kernel/double_linked_list.rs` | Module declarations and re-exports |
+| `crates/actor/bundle/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>`. Follows the upstream steps for `insertBefore`, `insertAfter`, `link`, `unlink`, and `shiftWhile` |
+| `crates/actor/bundle/src/kernel/double_linked_list/node_id.rs` | `NodeId` (`Copy`, `Eq`, `Ord`, `Hash`) |
 
 ## Regression tests (non-upstream, excluded from ledger counts)
 
-9 tests in `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value_test.rs`:
+9 tests in `crates/actor/bundle/src/kernel/double_linked_list/double_linked_list_value_test.rs`:
 
 | Test | What it verifies |
 |:---|:---|

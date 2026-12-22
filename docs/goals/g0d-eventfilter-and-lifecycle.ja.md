@@ -93,20 +93,20 @@ requires: [G0c]（PR #36 が main に入り、`rollup.py --goal G0a`〜`G0c` が
 ## 置き場所
 
 - ログイベントの型（Logging の Error/Warning、Error.NoCause、発信元の表現を含む）は
-  `crates/fraktor-actor/src` に置く。actor の実行時（Kill の失敗、監督による再起動）がイベントを
+  `crates/actor/bundle/src` に置く。actor の実行時（Kill の失敗、監督による再起動）がイベントを
   発行するため、testkit 側に置くと fraktor-testkit → fraktor-actor の通常依存と逆向きの通常依存が
   要って循環する。原典も LogEvent は actor モジュールの Logging.scala にある（依存分析の節を参照）
-- EventFilter・TestEventListener は `crates/fraktor-testkit/src` に置き、actor 側のログイベントの型を
+- EventFilter・TestEventListener は `crates/actor/testkit/src` に置き、actor 側のログイベントの型を
   参照する（TestKit の能力のため。actor から testkit へは dev-dependency のみ）
-- 最小のイベントストリーム、ライフサイクル、become の実装は `crates/fraktor-actor/src` に置く
-- TestEventListenerSpec のテストは `crates/fraktor-testkit/tests/` に置く（1 ノード 1 ファイル）
-- ActorLifeCycleSpec のテストは `crates/fraktor-actor/tests/` に置く（案C 規則 3。actor-tests は
+- 最小のイベントストリーム、ライフサイクル、become の実装は `crates/actor/bundle/src` に置く
+- TestEventListenerSpec のテストは `crates/actor/testkit/tests/` に置く（1 ノード 1 ファイル）
+- ActorLifeCycleSpec のテストは `crates/actor/bundle/tests/` に置く（案C 規則 3。actor-tests は
   主たる検証対象の actor のテストに置き、fraktor-testkit は dev-dependency で使う）
 
 ## write_scope
 
-- `crates/fraktor-testkit/**`
-- `crates/fraktor-actor/**`
+- `crates/actor/testkit/**`
+- `crates/actor/bundle/**`
 - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
 - `ledger/nodes.yaml`。対象 2 ノードの欄だけ
 

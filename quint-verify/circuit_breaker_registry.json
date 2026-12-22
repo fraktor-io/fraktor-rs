@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/circuit_breaker_registry.qnt",
+  "spec": "crates/actor/bundle/specs/circuit_breaker_registry.qnt",
   "main": "circuit_breaker_registry",
   "invariant": "invariant",
   "max_steps": 4,

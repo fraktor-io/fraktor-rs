@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/actor/deploy_setting.rs"
+    "crates/actor/kernel-domain/src/actor/deploy_setting.rs"
   ],
   "lean_paths": [
     "tools/lean/DeploySetting.lean",

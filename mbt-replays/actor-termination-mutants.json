@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/actor_termination_tests.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/actor_termination_tests.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "kernel_crate::kernel::executor::executor_value::tests::stage4a::actor_termination_mbt_test::actor_termination_replay_rejects_each_broken_mode",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/actor_termination_notify_before_post_stop_traces.json",
+  "fixture": "crates/actor/bundle/tests/actor_termination_notify_before_post_stop_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

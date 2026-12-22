@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel.qnt",
-  "out": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_traces.json",
+  "spec": "crates/stream/adaptor-std/specs/std_file_channel.qnt",
+  "out": "crates/stream/adaptor-std/tests/std_file_channel_traces.json",
   "fields": ["contents", "position", "closed", "outcome"],
   "projection": {"bigint": "integer"},
   "runs": ["overwriteTest", "closeBeforeWriteTest", "failedForceTest"],

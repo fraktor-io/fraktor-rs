@@ -201,10 +201,10 @@ fn syn_case(case: &str, script: &mut String) -> String {
     ),
     | "syn-listed" => (
       "--workspace",
-      "crates/fraktor-actor crates/fraktor-stream examples",
+      "crates/actor/bundle crates/stream/bundle examples",
       format!(
         "the syn-check scan must cover every crates/* directory and examples, missing \
-         crates/fraktor-actor-adaptor-embassy, crates/fraktor-actor-adaptor-std, crates/fraktor-actor-adaptor-tokio and {} \
+         crates/actor/adaptor-embassy, crates/actor/adaptor-std, crates/actor/adaptor-tokio and {} \
          more, unexpected none {first}",
         crate_dirs().len() - 5
       ),

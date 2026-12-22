@@ -74,7 +74,7 @@ fn make_issue(number: u64, title: &str, body: &str, existing: &[&str]) -> IssueS
 fn parses_real_labeler_config_and_rejects_v4_shape() {
   let rules = load_repo_rules();
   assert_eq!(rules.len(), 10);
-  let v4 = r#"{"area:stream": ["crates/fraktor-stream*/**"]}"#;
+  let v4 = r#"{"area:stream": ["crates/stream/**"]}"#;
   assert!(parse_labeler_config(v4).is_err());
 }
 
@@ -139,16 +139,16 @@ fn hourly_reconciliation_paginates_over_100_items_and_excludes_prs() {
     if num == 50 {
       // PR item matching a path must be excluded.
       item.is_pull_request = true;
-      item.input.body = "See `crates/fraktor-remote/src/lib.rs`".to_string();
+      item.input.body = "See `crates/remote/bundle/src/lib.rs`".to_string();
     }
     if num == 75 {
-      item.input.body = "See `crates/fraktor-actor-typed/src/lib.rs`".to_string();
+      item.input.body = "See `crates/actor/typed/src/lib.rs`".to_string();
       client.push_live(item.clone());
     }
     page1.push(item);
   }
   let mut page2 = Vec::new();
-  let item_101 = make_issue(101, "feat(stream): add stage", "See `crates/fraktor-stream/src/lib.rs`", &["points:3"]);
+  let item_101 = make_issue(101, "feat(stream): add stage", "See `crates/stream/bundle/src/lib.rs`", &["points:3"]);
   client.push_live(item_101.clone());
   page2.push(item_101);
 

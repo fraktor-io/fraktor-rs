@@ -1,7 +1,7 @@
 {
   "issue": 1452,
   "behavior": "ask の期限は宛先の系の scheduler に載り、その系が終了すると、期限の来ていない ask の期限は捨てられる。ask は期限を過ぎても未完了のままで、pipe の宛先にも watcher にも何も届かない。後から返事が届けば ask は完了する。終了の時点で期限を過ぎていた ask は期限切れになる。ScatterGather の各問い合わせの期限も routee の系に載り、pool の系だけの終了では期限で失敗する",
-  "spec": "crates/fraktor-actor/specs/ask_pipe_timeout.qnt",
+  "spec": "crates/actor/bundle/specs/ask_pipe_timeout.qnt",
   "module": "ask_pipe_timeout",
   "run": "terminateThenExpireTest",
   "replay": "ask-pipe-timeout",

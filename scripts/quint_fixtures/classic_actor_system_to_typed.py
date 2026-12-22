@@ -9,8 +9,8 @@ def project(_field: str, systems: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/classic_actor_system_to_typed.qnt",
-    out="crates/fraktor-testkit-typed/tests/classic_actor_system_to_typed_traces.json",
+    spec="crates/actor/typed/specs/classic_actor_system_to_typed.qnt",
+    out="crates/actor/testkit-typed/tests/classic_actor_system_to_typed_traces.json",
     fields=("systems",),
     project=project,
     runs=("sameInstanceTest", "keepsCacheTest", "terminateTest", "dropOwnerTest", "concurrentFirstConversionsTest"),

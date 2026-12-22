@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
+  "spec": "crates/actor/typed/specs/typed_pipe_to_self.qnt",
   "source": "tools/no-std-reentry-verify/tests/pipe_to_self_poller_creation.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
@@ -12,12 +12,12 @@
     "typed-pipe-to-self-deferred-delivers-behind-system-stop"
   ],
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/actor/extension/pending_extension.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/pipe/to_self_poller.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs",
-    "crates/fraktor-actor-typed/src/context/pipe_to_self_request.rs"
+    "crates/actor/kernel/src/kernel/actor/extension/pending_extension.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
+    "crates/actor/typed/src/internal/adapter/pipe/to_self_poller.rs",
+    "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs",
+    "crates/actor/typed/src/context/pipe_to_self_request.rs"
   ],
   "manifest": "tools/no-std-reentry-verify/Cargo.toml",
   "target": "pipe_to_self_poller_creation",

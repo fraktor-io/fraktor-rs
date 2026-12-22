@@ -33,7 +33,7 @@ from direct_spin_mutex_scan import (  # noqa: E402
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-KERNEL_SRC_REL = Path("crates/fraktor-actor-kernel/src")
+KERNEL_SRC_REL = Path("crates/actor/kernel/src")
 DEFAULT_BASELINE_REL = Path("scripts/direct-spin-mutex-baseline.json")
 DEFAULT_EXCLUSIONS_REL = Path("scripts/direct-spin-mutex-exclusions.json")
 REQUIRED_NOTICE = "この一覧に足すにはオーナーの許可が要る"
@@ -45,7 +45,7 @@ FIX_HINT = (
 APPROVED_EXCLUSION_DIGESTS = frozenset(
     {
         "1b8ef506546654da81651ab9c36707da8be41897190035e890cfca093bbc96f4",  # kernel-sync-lock
-        "cabcb0ebb6ad29433a9ea63b05d17220082d7cbf17b56aeebcf988bd6e235e22",  # spin-raw-lock
+        "867e72f7881336471d02e02b6a13f734e8106b9b5c2568da8b358388d02c81dc",  # spin-raw-lock
         "bcc541bb746849cb366a541a91aba0f813d58befe9ce02e95cb4213a9e9629c6",  # gated-executor-permit
     }
 )

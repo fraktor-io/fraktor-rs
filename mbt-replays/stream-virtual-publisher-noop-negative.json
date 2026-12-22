@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/virtual_publisher.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/virtual_publisher.qnt",
+  "source": "crates/stream/kernel/tests/virtual_publisher_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
@@ -12,7 +12,7 @@
   "step": "cargo test",
   "test": "virtual_publisher_rejects_noop_side_effects",
   "fixtures": [
-    "crates/fraktor-stream-kernel/tests/virtual_publisher_noop_cancels_traces.json",
-    "crates/fraktor-stream-kernel/tests/virtual_publisher_noop_logs_traces.json"
+    "crates/stream/kernel/tests/virtual_publisher_noop_cancels_traces.json",
+    "crates/stream/kernel/tests/virtual_publisher_noop_logs_traces.json"
   ]
 }

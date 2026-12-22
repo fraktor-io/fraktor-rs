@@ -14,7 +14,7 @@ Both checks enqueue `Terminate` with `stopMode`. Next, `finishTerminateWith` mus
 Each command must report an invariant counterexample. The broken modes notify the watcher twice, omit the error log or leave the child open. Omit `--init` to check the fixed behavior.
 
 ```sh
-spec=crates/fraktor-actor/specs/actor_termination
+spec=crates/actor/bundle/specs/actor_termination
 quint verify "$spec.qnt" --main=actor_termination_check --invariant=invariant --max-steps=5 --init=duplicateInit
 quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=unloggedInit
 quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=abortedInit
@@ -96,7 +96,7 @@ These checks run on required CI paths.
 | `quint run` positive control | Checks both specs with `--invariant=invariant --max-steps=50`, dividing 10,000 samples per spec across shards | Same stage (`scripts/quint-check-specs.sh`) |
 | `quint run` negative controls | 9 broken copies from `scripts/quint_actor_termination_evidence.py` that must break the invariant. Fixes the seed and requires `[violation]` for each. Also verifies that the counterexample (`--mbt` ITF) contains the first diverging step where the mutated action (`runSysMode`, `receiveMode`, `stopMode`) produces the expected delta (for example, `suspend` does not increment when an actor starts awaiting child termination, or a system message is queued into a closed mailbox), and confirms 100 `quint run` traces of the unmodified spec never take that `(action, delta)` pair | `quint mutants of actor_termination.qnt` in the `mutants` stage of the same job (`scripts/quint_actor_termination_mutants.py`) |
 | Fixture and spec parity | Regenerates 1 positive fixture and 25 negative fixtures from the runs and 25 mutants in `scripts/quint_fixtures/actor_termination.py` | `fixtures` stage of the same job (`scripts/quint_run_fixtures.py --check`) |
-| 1:1 Rust MBT | `mbt-replays/actor-termination.json` (positive), `mbt-replays/actor-termination-mutants.json` and `mbt-replays/actor-termination-release-name-after-hook.json` (negative). Replays on the real kernel and rejects the delayed-name-release mutant at the hook step | `kernel-no-std` job; runs on PRs changing `crates/fraktor-actor/tests/*` fixtures and pushes to `main`, with `MBT replays are selected` confirming test selection |
+| 1:1 Rust MBT | `mbt-replays/actor-termination.json` (positive), `mbt-replays/actor-termination-mutants.json` and `mbt-replays/actor-termination-release-name-after-hook.json` (negative). Replays on the real kernel and rejects the delayed-name-release mutant at the hook step | `kernel-no-std` job; runs on PRs changing `crates/actor/bundle/tests/*` fixtures and pushes to `main`, with `MBT replays are selected` confirming test selection |
 
 The `specs`, `fixtures`, and `mutants` stages of the `quint` job run on PRs and merge groups that modify spec inputs (`.qnt`, fixtures, registries, `scripts/quint*`) per `scripts/ci_quint_parts.py`, and all stages run on pushes to `main`. The `mutants` stage (5-minute limit) was split out for this check and `quint_condition_one_mutants.py` because the `specs` stage approached its 20-minute limit (18.4 minutes on `ubuntu-latest` for a 2026-12-11 `main` push, two 20-minute timeouts, and two timeouts in the 2026-12-10 merge group, #2333).
 

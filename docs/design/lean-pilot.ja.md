@@ -10,7 +10,7 @@ Rust の純粋な計算から Lean 4 の定義を生成し、性質を証明で�
 
 ## 結果の要約
 
-- `Bits::ceiling_power_of_two` と `Bits::power_of_two_exponent`（`crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs`）は、Charon と Aeneas を通すと、手で書いた外部の模型なしで 49 行の Lean になった。
+- `Bits::ceiling_power_of_two` と `Bits::power_of_two_exponent`（`crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs`）は、Charon と Aeneas を通すと、手で書いた外部の模型なしで 49 行の Lean になった。
 - 性質を2つ証明した（`Proofs.lean`、104 行）。使った公理は Lean の標準の3つ（`propext`、`Classical.choice`、`Quot.sound`）だけである。
 - 試作の CI は1回約6分だった。`Bits` の抽出と変換は Charon と Aeneas を合わせて10秒以内で、残りの大半は Lean のライブラリの取得とビルドだった。
 - Rust の式を同値に書き換えると、再生成の差分の検査がそれを捉えた。証明の直しは、2回とも10行前後で済んだ。

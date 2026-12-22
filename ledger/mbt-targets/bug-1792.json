@@ -1,7 +1,7 @@
 {
   "issue": 1792,
   "behavior": "未監視アクターへの外部 DWN 直接注入遷移 injectExternalDWN（notifiesParent = false）を step に追加し、正常系では Terminated を積まずに捨て、DeliverDwnWhenNotWatching 変異では noTerminatedWithoutWatch を破る",
-  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "spec": "crates/actor/bundle/specs/death_watch.qnt",
   "module": "death_watch",
   "run": "externalDwnIgnoredWhenNotWatchingTest",
   "replay": "death-watch",

@@ -1,6 +1,6 @@
 import ManualRegistration.Spec
 
-/-! Source: crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt,
+/-! Source: crates/actor/testkit/specs/explicitly_triggered_scheduler.qnt,
     registrationFits and registrationBoundaries. -/
 
 namespace ManualRegistration

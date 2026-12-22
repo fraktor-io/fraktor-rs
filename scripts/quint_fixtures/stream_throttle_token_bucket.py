@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/throttle_token_bucket.qnt` (#1893)."""
+"""Fixture for `crates/stream/kernel/specs/throttle_token_bucket.qnt` (#1893)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/throttle_token_bucket.qnt",
-    out="crates/fraktor-stream-kernel/tests/throttle_token_bucket_traces.json",
+    spec="crates/stream/kernel/specs/throttle_token_bucket.qnt",
+    out="crates/stream/kernel/tests/throttle_token_bucket_traces.json",
     runs=("shapingDelayAndUpstreamFinishTest", "enforcingFailOnDeficitTest"),
     fields=(
         "mode",

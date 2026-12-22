@@ -2,7 +2,7 @@
 domain: fanout_routing
 domain_code: FOR
 quint:
-  spec: crates/fraktor-stream-kernel/specs/fanout_routing.qnt
+  spec: crates/stream/kernel/specs/fanout_routing.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -41,9 +41,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-routing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
-    - crates/fraktor-stream-testkit/tests/graph_broadcast_spec.rs::cancel_upstream_when_downstreams_cancel
-    - crates/fraktor-stream-testkit/tests/graph_broadcast_spec.rs::continue_to_remaining_outputs_when_a_non_eager_output_cancels
+    - crates/stream/kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
+    - crates/stream/testkit/tests/graph_broadcast_spec.rs::cancel_upstream_when_downstreams_cancel
+    - crates/stream/testkit/tests/graph_broadcast_spec.rs::continue_to_remaining_outputs_when_a_non_eager_output_cancels
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:678-748
   SCN-FOR-002:
@@ -59,9 +59,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-routing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
-    - crates/fraktor-stream-testkit/tests/graph_balance_spec.rs::support_waiting_for_demand_from_all_non_cancelled_downstream_subscriptions
-    - crates/fraktor-stream-testkit/tests/graph_partition_spec.rs::must_fail_stage_if_partitioner_outcome_is_out_of_bound
+    - crates/stream/kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
+    - crates/stream/testkit/tests/graph_balance_spec.rs::support_waiting_for_demand_from_all_non_cancelled_downstream_subscriptions
+    - crates/stream/testkit/tests/graph_partition_spec.rs::must_fail_stage_if_partitioner_outcome_is_out_of_bound
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:873-1078
   SCN-FOR-003:
@@ -75,9 +75,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-routing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
-    - crates/fraktor-stream-testkit/tests/graph_wire_tap_spec.rs::wire_tap_must_continue_if_tap_sink_cancels
-    - crates/fraktor-stream-testkit/tests/graph_wire_tap_spec.rs::wire_tap_keeps_only_the_latest_undemanded_element
+    - crates/stream/kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
+    - crates/stream/testkit/tests/graph_wire_tap_spec.rs::wire_tap_must_continue_if_tap_sink_cancels
+    - crates/stream/testkit/tests/graph_wire_tap_spec.rs::wire_tap_keeps_only_the_latest_undemanded_element
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:784-838
 negative_control_runs:

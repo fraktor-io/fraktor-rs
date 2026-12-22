@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/linear_transform_fold.qnt",
+  "spec": "crates/stream/kernel/specs/linear_transform_fold.qnt",
   "main": "linear_transform_fold",
   "invariant": "invariant",
   "max_steps": 6,

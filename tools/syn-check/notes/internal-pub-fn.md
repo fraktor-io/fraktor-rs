@@ -4,7 +4,7 @@ Forbids `pub fn` (including `pub async fn`, `pub const fn`, and `pub unsafe fn`)
 
 ## Why
 
-Repeated PR reviews (such as PR #184 `group_router_impl.rs:77` and stream TCP `pub fn snapshot`) caught `pub fn` helpers exposed inside `src/internal/**` or non-re-exported internal modules with zero production callers, existing solely for tests. Because modules like `crates/fraktor-actor-typed/src/internal` are `pub mod internal`, `rustc`'s `dead_code` lint does not flag unused `pub fn` helpers reachable from external test crates.
+Repeated PR reviews (such as PR #184 `group_router_impl.rs:77` and stream TCP `pub fn snapshot`) caught `pub fn` helpers exposed inside `src/internal/**` or non-re-exported internal modules with zero production callers, existing solely for tests. Because modules like `crates/actor/typed/src/internal` are `pub mod internal`, `rustc`'s `dead_code` lint does not flag unused `pub fn` helpers reachable from external test crates.
 
 ## What Is Reported
 

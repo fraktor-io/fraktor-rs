@@ -1,7 +1,7 @@
 {
   "issue": 2598,
   "behavior": "typed は classic の期限を越えて同じ拡張の完了を待つ。typed の利用が作成時に決まった系は、待てるかに依らずどのホストでも、ログフィルターの後、設定済みロガー・他の拡張・guardian より前に一度だけ準備する。classic 単独の系は準備しない。準備を重ねるときは、各拡張の最初の準備を登録した順に一度だけ走らせ、途中の失敗で残りを止める。起動の後の観測は起動の結果を変えない。",
-  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "spec": "crates/actor/bundle/specs/extension_registry.qnt",
   "module": "extension_registry",
   "run": "typedPastDeadlineTest",
   "replay": "extension-registry",

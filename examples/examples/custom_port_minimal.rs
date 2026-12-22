@@ -93,7 +93,7 @@ impl WakeSignal for ManualWakeSignal {
   /// this example's own thread can raise the signal, so a wait could never be woken early; the
   /// loop drives the system with `run_until_idle`, which delivers until nothing is left instead
   /// of sleeping on the signal. A real port must sleep, as `CondvarSignal` in
-  /// `crates/fraktor-actor-adaptor-std/src/condvar/signal.rs` does.
+  /// `crates/actor/adaptor-std/src/condvar/signal.rs` does.
   fn wait(&self, _max: Duration) -> bool {
     self.raised.swap(false, Ordering::AcqRel)
   }
@@ -197,7 +197,7 @@ impl ExecutionHost for CustomExecutionHost {
   ///
   /// The contract asks for a number that differs from one process to the next, which a real host
   /// reads from the platform's source of randomness, as
-  /// `crates/fraktor-actor-adaptor-std/src/host.rs` does. This example prints no uid, so the
+  /// `crates/actor/adaptor-std/src/host.rs` does. This example prints no uid, so the
   /// fixed sequence does not change its output.
   fn random_u64(&self) -> u64 {
     NEXT_UID.fetch_add(1, Ordering::AcqRel)
@@ -209,7 +209,7 @@ impl ExecutionHost for CustomExecutionHost {
 /// This is the smallest shape that lets `define_execution_host!` accept the host, and it is
 /// enough here only because this example sends no `ask`, the path that arms a deadline. A real
 /// port must run the decision once its delay elapses unless the returned job cancelled it first.
-/// See `crates/fraktor-actor-adaptor-std/src/deadline.rs` for an implementation that does.
+/// See `crates/actor/adaptor-std/src/deadline.rs` for an implementation that does.
 impl DeadlineTimer for CustomExecutionHost {
   fn schedule_after(&self, _delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
     let pending = Arc::new(Mutex::new(Some(decide)));
@@ -240,7 +240,7 @@ fn poll_once<F: Future>(future: F) -> F::Output {
 /// panics unless it is ready at once, `spawn_blocking` runs the work on the caller's thread
 /// rather than away from the executor's workers, and `detached_dropper` drops the value in place
 /// and waits for its destructor. The example only spawns work that is ready at once. A real port
-/// hands tasks to an executor, as `crates/fraktor-actor-adaptor-tokio/src/task_spawner.rs` does.
+/// hands tasks to an executor, as `crates/actor/adaptor-tokio/src/task_spawner.rs` does.
 impl TaskSpawner for InlineTaskSpawner {
   type Error = Infallible;
   type Join<T: Send + 'static> = Ready<Result<T, Self::Error>>;

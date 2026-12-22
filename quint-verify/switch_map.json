@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/switch_map.qnt",
+  "spec": "crates/stream/kernel/specs/switch_map.qnt",
   "main": "switch_map",
   "invariant": "invariant",
   "max_steps": 6,

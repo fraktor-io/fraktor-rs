@@ -1,11 +1,11 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/death_watch_heartbeat.qnt",
-  "source": "crates/fraktor-remote-kernel/tests/remote_watcher_runtime_test.rs",
+  "spec": "crates/remote/kernel/specs/death_watch_heartbeat.qnt",
+  "source": "crates/remote/kernel/tests/remote_watcher_runtime_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "positive",
   "mode": "fixture",
-  "fixture": "crates/fraktor-remote-kernel/tests/death_watch_heartbeat_traces.json",
+  "fixture": "crates/remote/kernel/tests/death_watch_heartbeat_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
     "death-watch-heartbeat-mutants"

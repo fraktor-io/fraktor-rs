@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt",
-  "source": "crates/fraktor-actor/tests/coordinated_shutdown_duplicate_drop_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/coordinated_shutdown_duplicate_drop.qnt",
+  "source": "crates/actor/bundle/tests/coordinated_shutdown_duplicate_drop_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -14,5 +14,5 @@
     "coordinated-shutdown-duplicate-drop-no-drop-cleanup"
   ],
   "test": "coordinated_shutdown_duplicate_drop_replays_positive_runs",
-  "fixture": "crates/fraktor-actor/tests/coordinated_shutdown_duplicate_drop_traces.json"
+  "fixture": "crates/actor/bundle/tests/coordinated_shutdown_duplicate_drop_traces.json"
 }

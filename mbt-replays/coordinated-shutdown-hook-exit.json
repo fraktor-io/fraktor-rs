@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
-  "source": "crates/fraktor-actor/tests/coordinated_shutdown_hook_exit_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/coordinated_shutdown_system.qnt",
+  "source": "crates/actor/bundle/tests/coordinated_shutdown_hook_exit_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -14,5 +14,5 @@
     "coordinated-shutdown-hook-exit-negative"
   ],
   "test": "coordinated_shutdown_hook_exit_replays_hook_running_scenarios",
-  "fixture": "crates/fraktor-actor/tests/coordinated_shutdown_system_traces.json"
+  "fixture": "crates/actor/bundle/tests/coordinated_shutdown_system_traces.json"
 }

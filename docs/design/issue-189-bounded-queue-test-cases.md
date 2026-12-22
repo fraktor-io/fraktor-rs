@@ -47,7 +47,7 @@ Pekko v2.0.0 の原典 62 件のうち、`BoundedQueue` と `BlockingBoundedQueu
 
 残る 41 ケースは、#1385 で写した `BoundedBlockingQueue`（`fraktor_actor_kernel::kernel::bounded_blocking_queue`）に対して移した。背後のキューと 2 つの condition を、原典の `QueueSetupHelper` と同じく差し込み、記録した呼び出しの順も原典どおりに確かめる。区分 B は原典の API の形（背後のキューの注入、排出先の引数との同一性、`java.util.Iterator.remove`、`null` の引数）に関わるケース、区分 C は `MessageQueue` に無い操作のケースで、どちらも除外せずに移した。設計は `docs/design/issue-1385-bounded-blocking-queue-and-priority-mailboxes.md`。
 
-テストは `crates/fraktor-actor/tests/bounded_queue_spec.rs` の `mod bounded_blocking_queue` にある。同じモジュールで、上の 21 件も `BoundedBlockingQueue` に対して流す（62 件すべてを原典のクラスの写しで確かめる）。
+テストは `crates/actor/bundle/tests/bounded_queue_spec.rs` の `mod bounded_blocking_queue` にある。同じモジュールで、上の 21 件も `BoundedBlockingQueue` に対して流す（62 件すべてを原典のクラスの写しで確かめる）。
 
 | 原典の節 | 開始行 | 区分 | Rust テスト（`bounded_blocking_queue::`） |
 |---|---:|---|---|

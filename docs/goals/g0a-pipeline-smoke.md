@@ -22,15 +22,15 @@ They depend only on `ActorPath` value semantics and do not touch the interim exe
 
 ## Scope of work
 
-1. Create the workspace skeleton: `crates/fraktor-actor` (including `kernel` and `adaptor` module separation in the port & adapter phase 1 layout). Do not create other crates.
-2. Port the 2 tests. Following Plan C rules, place them under `crates/fraktor-actor/tests/` with one file per node. Count the actual test cases while porting and record them in the ledger's `cases` field.
+1. Create the workspace skeleton: `crates/actor/bundle` (including `kernel` and `adaptor` module separation in the port & adapter phase 1 layout). Do not create other crates.
+2. Port the 2 tests. Following Plan C rules, place them under `crates/actor/bundle/tests/` with one file per node. Count the actual test cases while porting and record them in the ledger's `cases` field.
 3. Confirm the tests fail (red). Set the ledger status to `red`.
 4. Make the tests pass with a minimal `ActorPath` implementation (green). Update the ledger `status` and `rust` fields (`crate` and `test_file`).
 5. Confirm that `rollup.py --goal G0a` exits with code 0.
 
 ## write_scope
 
-- `crates/fraktor-actor/**`
+- `crates/actor/bundle/**`
 - `ledger/nodes.yaml` (only the entries for the 2 target nodes; edits to other nodes are caught in the diff and fail completion criteria)
 - Initial workspace root configuration files such as `Cargo.toml` and `rust-toolchain.toml`
 

@@ -15,7 +15,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ExtensionSpec.scala` | `crates/fraktor-actor/tests/extension_spec.rs` | 8 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ExtensionSpec.scala` | `crates/actor/bundle/tests/extension_spec.rs` | 8 |
 
 6件を移植した。作らない区分の2件は、オーナーが 2026-11-26 に承認した（オーナー承認の問い1）。ノードの `goal` は、#193 のときの `G0issue193` から、このゴールに移した。
 
@@ -59,7 +59,7 @@ ESP32 と RISC-V の link.x は確かめていない。
 
 ## 5. テスト
 
-`crates/fraktor-actor/tests/extension_spec.rs`：
+`crates/actor/bundle/tests/extension_spec.rs`：
 
 | 原典のケース | テスト | 形 |
 |:---|:---|:---|
@@ -68,7 +68,7 @@ ESP32 と RISC-V の link.x は確かめていない。
 
 原典の設定の読み戻し（`listedExtensions.count(...)` が1／3）は、#193 と同じ理由で移さない。
 
-`crates/fraktor-actor/src/kernel/extension/library_extension_test.rs`（台帳の外の単体テスト）：このバイナリの登録が検査を通ること、印の無い要素は登録の関数を呼ぶ前に拒まれること、番兵が列の外にあると拒まれること、fraktor 由来の数が期待と違うと拒まれること、検査を通った列はすべて実行されること。
+`crates/actor/bundle/src/kernel/extension/library_extension_test.rs`（台帳の外の単体テスト）：このバイナリの登録が検査を通ること、印の無い要素は登録の関数を呼ぶ前に拒まれること、番兵が列の外にあると拒まれること、fraktor 由来の数が期待と違うと拒まれること、検査を通った列はすべて実行されること。
 
 ## 6. 問いと答え
 
@@ -79,9 +79,9 @@ ESP32 と RISC-V の link.x は確かめていない。
 
 ## 7. 抑制の1行と別の crate からの展開
 
-linkme の再公開 `pub use linkme;`（`crates/fraktor-actor/src/lib.rs`）は、syn-check の module-wiring が外部クレートの再エクスポートとして違反にする。マクロの展開から linkme を参照する経路はほかに無いため、抑制コメントを1行置いた。オーナーが「1行だけ許可」と承認した（オーナー承認。抑制が効くのはこの1文だけであることを syn-check で確かめた。直後に外部クレートの再エクスポートをもう1文置くとその文は違反になり、コメントを外すと元の文が違反になる。
+linkme の再公開 `pub use linkme;`（`crates/actor/bundle/src/lib.rs`）は、syn-check の module-wiring が外部クレートの再エクスポートとして違反にする。マクロの展開から linkme を参照する経路はほかに無いため、抑制コメントを1行置いた。オーナーが「1行だけ許可」と承認した（オーナー承認。抑制が効くのはこの1文だけであることを syn-check で確かめた。直後に外部クレートの再エクスポートをもう1文置くとその文は違反になり、コメントを外すと元の文が違反になる。
 
-linkme に依存しない別の crate（fraktor-testkit）から実際にマクロを展開する試験 `crates/fraktor-testkit/tests/library_extension_from_another_crate_test.rs` を置いた。展開は fraktor-actor が再公開した linkme を通るときだけコンパイルでき、登録が何も渡さない系に届くことを確かめる。ローカルの Rust ビルドを止めていた間に書いたため、この試験の実行は GitHub の CI で確かめる。
+linkme に依存しない別の crate（fraktor-testkit）から実際にマクロを展開する試験 `crates/actor/testkit/tests/library_extension_from_another_crate_test.rs` を置いた。展開は fraktor-actor が再公開した linkme を通るときだけコンパイルでき、登録が何も渡さない系に届くことを確かめる。ローカルの Rust ビルドを止めていた間に書いたため、この試験の実行は GitHub の CI で確かめる。
 
 ## 8. 設計と差分の照合、確かめたこと
 

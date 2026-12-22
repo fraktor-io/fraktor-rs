@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt",
+  "spec": "crates/stream/kernel/specs/concat_interleave_orelse.qnt",
   "main": "concat_interleave_orelse",
   "invariant": "invariant",
   "max_steps": 6,

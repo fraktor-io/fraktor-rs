@@ -1,12 +1,12 @@
-"""The fixture of crates/fraktor-actor-typed/specs/typed_supervision.qnt (#2196)."""
+"""The fixture of crates/actor/typed/specs/typed_supervision.qnt (#2196)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_supervision.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_supervision_traces.json",
+    spec="crates/actor/typed/specs/typed_supervision.qnt",
+    out="crates/actor/testkit-typed/tests/typed_supervision_traces.json",
     runs=(
         "noStdActorErrorRestartAndLimitTest",
         "typeMismatchEscalatesTest",

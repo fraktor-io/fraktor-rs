@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/closed_mailbox_routing.qnt."""
+"""The fixture of crates/actor/bundle/specs/closed_mailbox_routing.qnt."""
 
 from __future__ import annotations
 

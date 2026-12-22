@@ -5,7 +5,7 @@
 domain: death_watch
 domain_code: DW
 quint:
-  spec: crates/fraktor-actor/specs/death_watch.qnt
+  spec: crates/actor/bundle/specs/death_watch.qnt
   invariant_root: invariant
   step_action: step
   # Model helpers not linked to a requirement (initialization and the step container).
@@ -36,8 +36,8 @@ scenarios:
     quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/cross_system_death_watch_test.rs::r5_cross_system_normal_actors_watch_watch_with_and_unwatch
-      - crates/fraktor-actor/tests/cross_system_death_watch_test.rs::another_system_can_register_a_watch_on_behalf_of_a_mailbox_actor
+      - crates/actor/bundle/tests/cross_system_death_watch_test.rs::r5_cross_system_normal_actors_watch_watch_with_and_unwatch
+      - crates/actor/bundle/tests/cross_system_death_watch_test.rs::another_system_can_register_a_watch_on_behalf_of_a_mailbox_actor
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-66
   SCN-DW-003:
@@ -47,7 +47,7 @@ scenarios:
     mbt_replays: [mbt-replays/death-watch.json]
     mbt_excluded_reason: allActionsWitnessTest and watchUnwatchWatchBeforeDeliveryWitnessTest interleave inputs between delivery and processing, so quint test checks them
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::notify_with_current_monitors_with_one_terminated_message_when_an_actor_is_stopped
+      - crates/actor/bundle/tests/death_watch_spec.rs::notify_with_current_monitors_with_one_terminated_message_when_an_actor_is_stopped
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:68-80
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:200-216
@@ -57,7 +57,7 @@ scenarios:
     quint_actions: [unwatch, routeClosed, deliverDWN, receiveTerminatedWith]
     mbt_excluded_reason: allActionsWitnessTest is in excluded_runs of mbt-replays/death-watch.json. quint test checks it
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::discard_terminated_when_unwatched_between_sysmsg_and_processing
+      - crates/actor/bundle/tests/death_watch_spec.rs::discard_terminated_when_unwatched_between_sysmsg_and_processing
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:68-94
   SCN-DW-005:
@@ -75,7 +75,7 @@ scenarios:
     quint_actions: [beginStop, finishStop, deliverDWN]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::only_notify_when_watching
+      - crates/actor/bundle/tests/death_watch_spec.rs::only_notify_when_watching
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-120
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
@@ -86,8 +86,8 @@ scenarios:
     mbt_replays: [mbt-replays/death-watch.json]
     mbt_excluded_reason: normalMailboxFifoWitnessTest, stoppingWatcherNotifiedOnStopWitnessTest, duplicateUidKeepsHeadPermissionWitnessTest, and rewatchAfterUnwatchOrderWitnessTest interleave inputs during delivery or normal processing, so quint test checks them
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::notify_with_one_terminated_message_when_an_actor_is_stopped
-      - crates/fraktor-actor/tests/death_watch_spec.rs::notify_with_all_monitors_with_one_terminated_message_when_an_actor_is_stopped
+      - crates/actor/bundle/tests/death_watch_spec.rs::notify_with_one_terminated_message_when_an_actor_is_stopped
+      - crates/actor/bundle/tests/death_watch_spec.rs::notify_with_all_monitors_with_one_terminated_message_when_an_actor_is_stopped
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
@@ -98,7 +98,7 @@ scenarios:
     quint_actions: [restart, deliverWatchRequest, finishStop, deliverDWN]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/uid_clash_test.rs::the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart
+      - crates/actor/bundle/tests/uid_clash_test.rs::the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/Actor.scala:627-633
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-114
@@ -109,7 +109,7 @@ scenarios:
     mbt_replays: [mbt-replays/death-watch.json]
     mbt_excluded_reason: rewatchBeforeReceiveTerminatedWitnessTest interleaves a re-watch before receiving the earlier notice, so quint test checks it
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::notify_with_one_terminated_message_when_an_actor_is_already_dead
+      - crates/actor/bundle/tests/death_watch_spec.rs::notify_with_one_terminated_message_when_an_actor_is_already_dead
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:62-63
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:711-722
@@ -145,7 +145,7 @@ scenarios:
     mbt_replays: [mbt-replays/death-watch.json]
     mbt_excluded_reason: cancelledHeadPreservesNewerObligationWitnessTest interleaves inputs between delivery and processing, so quint test checks it
     rust_tests:
-      - crates/fraktor-actor/tests/uid_clash_test.rs::the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart
+      - crates/actor/bundle/tests/uid_clash_test.rs::the_terminated_message_for_an_old_child_stopped_in_pre_restart_does_not_arrive_after_restart
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala:67-112
   SCN-DW-014:
@@ -154,7 +154,7 @@ scenarios:
     quint_actions: [restart, recreateChild, watch, deliverWatchRequest]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::be_able_to_watch_a_child_with_the_same_name_after_the_old_died
+      - crates/actor/bundle/tests/death_watch_spec.rs::be_able_to_watch_a_child_with_the_same_name_after_the_old_died
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala:67-112
   SCN-DW-015:
@@ -163,7 +163,7 @@ scenarios:
     quint_actions: [injectExternalDWN, deliverDWN]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::only_notify_when_watching
+      - crates/actor/bundle/tests/death_watch_spec.rs::only_notify_when_watching
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-120
   SCN-DW-016:
@@ -180,8 +180,8 @@ scenarios:
     quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::notify_with_a_terminated_message_once_when_an_actor_is_stopped_but_not_when_restarted
-      - crates/fraktor-actor/tests/supervisor_hierarchy_spec.rs::send_notification_to_supervisor_when_permanent_failure
+      - crates/actor/bundle/tests/death_watch_spec.rs::notify_with_a_terminated_message_once_when_an_actor_is_stopped_but_not_when_restarted
+      - crates/actor/bundle/tests/supervisor_hierarchy_spec.rs::send_notification_to_supervisor_when_permanent_failure
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:194-213
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-303
@@ -191,7 +191,7 @@ scenarios:
     quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith, recreateChild]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/death_watch_spec.rs::be_able_to_watch_a_child_with_the_same_name_after_the_old_died
+      - crates/actor/bundle/tests/death_watch_spec.rs::be_able_to_watch_a_child_with_the_same_name_after_the_old_died
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:46-59
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:247-254
@@ -336,7 +336,7 @@ source_cases:
     case: fail a monitor which does not handle Terminated()
     other_domain:
       domain: death_pact_supervision
-      spec: crates/fraktor-actor/specs/death_pact_supervision.qnt
+      spec: crates/actor/bundle/specs/death_pact_supervision.qnt
       reason: DeathPactException from an unhandled Terminated and supervision Stop are owned by death_pact_supervision.qnt
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala
     case: be able to watch a child with the same name after the old died
@@ -351,13 +351,13 @@ source_cases:
     case: watch with custom message
     other_domain:
       domain: watch_with_registration
-      spec: crates/fraktor-actor/specs/watch_with_registration.qnt
+      spec: crates/actor/bundle/specs/watch_with_registration.qnt
       reason: Registration of the termination message for watchWith is owned by watch_with_registration.qnt (there is an invariant gap in #1798)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala
     case: stash watchWith termination message correctly
     other_domain:
       domain: watch_with_stash
-      spec: crates/fraktor-actor/specs/watch_with_stash.qnt
+      spec: crates/actor/bundle/specs/watch_with_stash.qnt
       reason: watch_with_stash.qnt covers stash and unstashAll for the watchWith termination message
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala
     case: not arrive after restart
@@ -366,5 +366,5 @@ source_cases:
     case: log DeathWatch events if requested
     other_domain:
       domain: death_watch_debug
-      spec: crates/fraktor-actor/specs/death_watch_debug.qnt
+      spec: crates/actor/bundle/specs/death_watch_debug.qnt
       reason: Logging of death watch under debug.lifecycle is owned by death_watch_debug.qnt

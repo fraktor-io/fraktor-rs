@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::supervision::hook_outcome_resolution::HookOutcomeResolution]
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 33:0-42:1
+    Source: 'crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 33:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.hook_outcome_resolution.HookOutcomeResolution where
@@ -31,7 +31,7 @@ inductive supervision.hook_outcome_resolution.HookOutcomeResolution where
 | DeathPact : supervision.hook_outcome_resolution.HookOutcomeResolution
 
 /-- [fraktor_actor_kernel_domain::supervision::hook_outcome_resolution::{fraktor_actor_kernel_domain::supervision::hook_outcome_resolution::HookOutcomeResolution}::resolve]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 55:2-71:3
+    Source: 'crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 55:2-71:3
     Visibility: public -/
 def supervision.hook_outcome_resolution.HookOutcomeResolution.resolve
   (caught_panic : Bool) (returned_error : Bool) (has_death_pact : Bool) :
@@ -53,7 +53,7 @@ def supervision.hook_outcome_resolution.HookOutcomeResolution.resolve
     else ok supervision.hook_outcome_resolution.HookOutcomeResolution.Completed
 
 /-- [fraktor_actor_kernel_domain::supervision::hook_outcome_resolution::{fraktor_actor_kernel_domain::supervision::hook_outcome_resolution::HookOutcomeResolution}::is_failed]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 76:2-78:3
+    Source: 'crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs', lines 76:2-78:3
     Visibility: public -/
 def supervision.hook_outcome_resolution.HookOutcomeResolution.is_failed
   (self : supervision.hook_outcome_resolution.HookOutcomeResolution) :

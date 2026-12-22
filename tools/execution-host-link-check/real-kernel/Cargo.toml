@@ -1,5 +1,5 @@
 # Control (iii) of A2 on the real kernel crate (#931 S10, #950): the
-# crates/fraktor-actor-kernel the repository ships, with blocking-api, and an
+# crates/actor/kernel the repository ships, with blocking-api, and an
 # execution host this binary defines itself. Without the feature `deadlines`
 # the host is registered with `define_execution_host!(Host)` alone, and the
 # kernel's system start, which reads the deadline timer under blocking-api,
@@ -26,8 +26,8 @@ autobins = false
 deadlines = []
 
 [dependencies]
-fraktor-actor-kernel = { path = "../../../crates/fraktor-actor-kernel", features = ["blocking-api"] }
-fraktor-actor-port = { path = "../../../crates/fraktor-actor-port" }
+fraktor-actor-kernel = { path = "../../../crates/actor/kernel", features = ["blocking-api"] }
+fraktor-actor-port = { path = "../../../crates/actor/port" }
 
 # Names the host it runs on, starts a system, and never asks.
 [[bin]]

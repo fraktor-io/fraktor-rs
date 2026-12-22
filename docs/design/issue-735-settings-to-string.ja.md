@@ -35,8 +35,8 @@ fraktor は HOCON の設定体系を作らない（`docs/guides/porting-and-desi
 
 ## 試験
 
-- ケース 20：`crates/fraktor-actor/tests/actor_system_spec.rs` の `does_not_include_username_in_to_string`。台帳では、ほかの移植済みのケースと同じく `tests_not_counted` の `deferred` に載せる（部分引き継ぎ規則）
+- ケース 20：`crates/actor/bundle/tests/actor_system_spec.rs` の `does_not_include_username_in_to_string`。台帳では、ほかの移植済みのケースと同じく `tests_not_counted` の `deferred` に載せる（部分引き継ぎ規則）
 - 負の対照：試験の境界の `user_name()` を `None` にすると、ケース 20 は「the settings name the user」で落ちる（手元で確かめた。コミットしない）
-- std の境界が OS から名前を取ることは、ケース 20 ではなく `crates/fraktor-actor/tests/settings_user_name_redaction_test.rs` が確かめる（#1619）。`USER`・`LOGNAME` を外した子のプロセスと、両方に別の名前を入れた子のプロセスで、`id -un` の名前が伏せられ、環境変数の名前は伏せられないことを見る（Unix のみ）
+- std の境界が OS から名前を取ることは、ケース 20 ではなく `crates/actor/bundle/tests/settings_user_name_redaction_test.rs` が確かめる（#1619）。`USER`・`LOGNAME` を外した子のプロセスと、両方に別の名前を入れた子のプロセスで、`id -un` の名前が伏せられ、環境変数の名前は伏せられないことを見る（Unix のみ）
 - kernel の単体試験：`settings_test.rs`（名前と setup を描く、名前を置き換える、空の名前は何も置き換えない）、`actor_system_value_test.rs` の `log_configuration_publishes_the_settings_at_info_with_the_system_source`
 - MBT：対象外。状態を持たない文字列の描き方と置き換えで、状態の遷移・順序・ロック・再入に関わらない（#877 の C 区分）

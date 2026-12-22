@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/serialization_extension_creation.qnt",
-  "source": "crates/fraktor-actor/tests/serialization_extension_creation_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/serialization_extension_creation.qnt",
+  "source": "crates/actor/bundle/tests/serialization_extension_creation_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
@@ -14,14 +14,14 @@
   "negative_controls": [
     "serialization-extension-creation-mutants"
   ],
-  "fixture": "crates/fraktor-actor/tests/serialization_extension_creation_traces.json",
+  "fixture": "crates/actor/bundle/tests/serialization_extension_creation_traces.json",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs",
-    "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_builder.rs",
-    "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_extension.rs",
-    "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_value.rs",
-    "crates/fraktor-actor-kernel/src/kernel/serialization/serializer_registry.rs",
-    "crates/fraktor-actor-kernel-domain/src/serialization/serializer_id_verdict.rs"
+    "crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs",
+    "crates/actor/kernel/src/kernel/actor/extension/library_extension.rs",
+    "crates/actor/kernel/src/kernel/serialization/serialization_builder.rs",
+    "crates/actor/kernel/src/kernel/serialization/serialization_extension.rs",
+    "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
+    "crates/actor/kernel/src/kernel/serialization/serializer_registry.rs",
+    "crates/actor/kernel-domain/src/serialization/serializer_id_verdict.rs"
   ]
 }

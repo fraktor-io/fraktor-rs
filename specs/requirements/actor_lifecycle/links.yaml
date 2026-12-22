@@ -4,106 +4,106 @@ domain: actor_lifecycle
 domain_code: LC
 quint:
   specs:
-  - spec: crates/fraktor-actor/specs/actor_system_name.qnt
+  - spec: crates/actor/bundle/specs/actor_system_name.qnt
     invariant_root: invariant
     step_action: step
-  - spec: crates/fraktor-actor/specs/actor_system_scope_termination.qnt
+  - spec: crates/actor/bundle/specs/actor_system_scope_termination.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - idle
-  - spec: crates/fraktor-actor/specs/actor_system_lifecycle_status.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-    - idle
-  - spec: crates/fraktor-actor/specs/top_level_attach.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-  - spec: crates/fraktor-actor/specs/termination_callback_end.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-  - spec: crates/fraktor-actor/specs/system_termination.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-  - spec: crates/fraktor-actor/specs/actor_system_close.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-  - spec: crates/fraktor-actor/specs/custom_guardian.qnt
+  - spec: crates/actor/bundle/specs/actor_system_lifecycle_status.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/fraktor-actor/specs/coordinated_shutdown_dag.qnt
+  - spec: crates/actor/bundle/specs/top_level_attach.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/bundle/specs/termination_callback_end.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/bundle/specs/system_termination.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/bundle/specs/actor_system_close.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/bundle/specs/custom_guardian.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/fraktor-actor/specs/coordinated_shutdown_tasks.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-  - spec: crates/fraktor-actor/specs/coordinated_shutdown_system.qnt
+  - spec: crates/actor/bundle/specs/coordinated_shutdown_dag.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt
+  - spec: crates/actor/bundle/specs/coordinated_shutdown_tasks.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/bundle/specs/coordinated_shutdown_system.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/fraktor-actor/specs/coordinated_shutdown_watcher.qnt
+  - spec: crates/actor/bundle/specs/coordinated_shutdown_duplicate_drop.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/fraktor-actor/specs/constructor_children.qnt
+  - spec: crates/actor/bundle/specs/coordinated_shutdown_watcher.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/fraktor-actor/specs/child_terminated_siblings.qnt
+  - spec: crates/actor/bundle/specs/constructor_children.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/fraktor-actor/specs/user_guardian_supervision.qnt
+    - idle
+  - spec: crates/actor/bundle/specs/child_terminated_siblings.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/fraktor-actor-adaptor-std/specs/unix_shutdown_installer.qnt
+  - spec: crates/actor/bundle/specs/user_guardian_supervision.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/adaptor-std/specs/unix_shutdown_installer.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -130,8 +130,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status.json
     rust_tests:
-    - crates/fraktor-actor/tests/actor_system_lifecycle_status_mbt_test.rs::actor_system_lifecycle_status_replays_positive_runs
-    - crates/fraktor-actor/tests/actor_life_cycle_spec.rs::have_a_non_null_context_after_termination
+    - crates/actor/bundle/tests/actor_system_lifecycle_status_mbt_test.rs::actor_system_lifecycle_status_replays_positive_runs
+    - crates/actor/bundle/tests/actor_life_cycle_spec.rs::have_a_non_null_context_after_termination
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala:193-230
   SCN-LC-002:
@@ -146,8 +146,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status.json
     rust_tests:
-    - crates/fraktor-actor/tests/actor_system_lifecycle_status_mbt_test.rs::actor_system_lifecycle_status_replays_positive_runs
-    - crates/fraktor-actor/tests/actor_system_spec.rs::returns_is_terminated_status_correctly
+    - crates/actor/bundle/tests/actor_system_lifecycle_status_mbt_test.rs::actor_system_lifecycle_status_replays_positive_runs
+    - crates/actor/bundle/tests/actor_system_spec.rs::returns_is_terminated_status_correctly
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1033-1135
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:253-264
@@ -161,8 +161,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/actor-system-lifecycle-status.json
     rust_tests:
-    - crates/fraktor-actor/tests/actor_system_lifecycle_status_mbt_test.rs::actor_system_lifecycle_status_replays_positive_runs
-    - crates/fraktor-actor/tests/actor_system_spec.rs::does_not_include_username_in_to_string
+    - crates/actor/bundle/tests/actor_system_lifecycle_status_mbt_test.rs::actor_system_lifecycle_status_replays_positive_runs
+    - crates/actor/bundle/tests/actor_system_spec.rs::does_not_include_username_in_to_string
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:491-495
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:412-428
@@ -191,12 +191,12 @@ scenarios:
     - mbt-replays/termination-callback-end.json
     - mbt-replays/termination-callback-end-callback-failure.json
     rust_tests:
-    - crates/fraktor-actor/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_end_from_a_callback
-    - crates/fraktor-actor/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_register_on_termination_failure_reported
-    - crates/fraktor-actor/tests/system_termination_test.rs::issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns
-    - crates/fraktor-actor/tests/actor_system_spec.rs::runs_termination_callbacks_in_order
-    - crates/fraktor-actor/tests/actor_system_spec.rs::rejects_termination_callback_when_already_terminated
-    - crates/fraktor-actor/tests/actor_system_spec.rs::runs_or_rejects_termination_callback_when_shutting_down
+    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_end_from_a_callback
+    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_register_on_termination_failure_reported
+    - crates/actor/bundle/tests/system_termination_test.rs::issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns
+    - crates/actor/bundle/tests/actor_system_spec.rs::runs_termination_callbacks_in_order
+    - crates/actor/bundle/tests/actor_system_spec.rs::rejects_termination_callback_when_already_terminated
+    - crates/actor/bundle/tests/actor_system_spec.rs::runs_or_rejects_termination_callback_when_shutting_down
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-665
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1119
@@ -228,9 +228,9 @@ scenarios:
     - mbt-replays/termination-callback-end.json
     - mbt-replays/termination-callback-end-terminate.json
     rust_tests:
-    - crates/fraktor-actor/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_end_from_a_callback
-    - crates/fraktor-actor/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_terminate_from_a_callback
-    - crates/fraktor-actor/tests/actor_system_spec.rs::completes_termination_after_termination_callbacks
+    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_end_from_a_callback
+    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_terminate_from_a_callback
+    - crates/actor/bundle/tests/actor_system_spec.rs::completes_termination_after_termination_callbacks
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1033-1135
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:237-251
@@ -249,7 +249,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/system-termination.json
     rust_tests:
-    - crates/fraktor-actor/tests/system_termination_mbt_test.rs::system_termination_runs_replay_on_the_system
+    - crates/actor/bundle/tests/system_termination_mbt_test.rs::system_termination_runs_replay_on_the_system
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:680-685
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1135
@@ -272,8 +272,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/top-level-attach.json
     rust_tests:
-    - crates/fraktor-actor/tests/top_level_attach_mbt_test.rs::top_level_attach_replays_its_runs
-    - crates/fraktor-actor/tests/actor_system_spec.rs::reliably_creates_waves_of_actors
+    - crates/actor/bundle/tests/top_level_attach_mbt_test.rs::top_level_attach_replays_its_runs
+    - crates/actor/bundle/tests/actor_system_spec.rs::reliably_creates_waves_of_actors
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296
@@ -296,7 +296,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/top-level-attach.json
     rust_tests:
-    - crates/fraktor-actor/tests/top_level_attach_mbt_test.rs::top_level_attach_replays_its_runs
+    - crates/actor/bundle/tests/top_level_attach_mbt_test.rs::top_level_attach_replays_its_runs
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
   SCN-LC-009:
@@ -316,7 +316,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/top-level-attach.json
     rust_tests:
-    - crates/fraktor-actor/tests/top_level_attach_mbt_test.rs::top_level_attach_replays_its_runs
+    - crates/actor/bundle/tests/top_level_attach_mbt_test.rs::top_level_attach_replays_its_runs
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:303-329
@@ -353,8 +353,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/system-termination.json
     rust_tests:
-    - crates/fraktor-actor/tests/system_termination_mbt_test.rs::system_termination_runs_replay_on_the_system
-    - crates/fraktor-actor/tests/actor_system_spec.rs::shuts_down_when_user_fails
+    - crates/actor/bundle/tests/system_termination_mbt_test.rs::system_termination_runs_replay_on_the_system
+    - crates/actor/bundle/tests/actor_system_spec.rs::shuts_down_when_user_fails
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1135
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
@@ -374,9 +374,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/actor-system-close.json
     rust_tests:
-    - crates/fraktor-actor/tests/actor_system_close_replay_test.rs::actor_system_close_replay_drives_to_the_end
-    - crates/fraktor-actor/tests/actor_system_close_replay_test.rs::actor_system_close_replay_times_out
-    - crates/fraktor-actor/tests/actor_system_spec.rs::close_method_terminates_actor_system
+    - crates/actor/bundle/tests/actor_system_close_replay_test.rs::actor_system_close_replay_drives_to_the_end
+    - crates/actor/bundle/tests/actor_system_close_replay_test.rs::actor_system_close_replay_times_out
+    - crates/actor/bundle/tests/actor_system_spec.rs::close_method_terminates_actor_system
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:700-715
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1155
@@ -402,8 +402,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/custom-guardian.json
     rust_tests:
-    - crates/fraktor-actor/tests/custom_guardian_mbt_test.rs::custom_guardian_runs_replay_on_the_system
-    - crates/fraktor-actor/tests/actor_system_spec.rs::does_not_allow_top_level_actor_creation_with_custom_guardian
+    - crates/actor/bundle/tests/custom_guardian_mbt_test.rs::custom_guardian_runs_replay_on_the_system
+    - crates/actor/bundle/tests/actor_system_spec.rs::does_not_allow_top_level_actor_creation_with_custom_guardian
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
@@ -424,9 +424,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag.json
     rust_tests:
-    - crates/fraktor-actor/tests/coordinated_shutdown_dag_mbt_test.rs::coordinated_shutdown_dag_replays_positive_runs
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_sort_phases_in_topological_order
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_detect_cycles_in_phases
+    - crates/actor/bundle/tests/coordinated_shutdown_dag_mbt_test.rs::coordinated_shutdown_dag_replays_positive_runs
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_sort_phases_in_topological_order
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_detect_cycles_in_phases
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:336-360
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:72-123
@@ -446,11 +446,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/coordinated-shutdown-dag.json
     rust_tests:
-    - crates/fraktor-actor/tests/coordinated_shutdown_dag_mbt_test.rs::coordinated_shutdown_dag_replays_positive_runs
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_have_pre_defined_phases_from_config
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_parse_phases_from_config
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_default_exit_code_to_0
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_default_exit_code_to_minus_1_when_the_reason_is_cluster_downing
+    - crates/actor/bundle/tests/coordinated_shutdown_dag_mbt_test.rs::coordinated_shutdown_dag_replays_positive_runs
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_have_pre_defined_phases_from_config
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_parse_phases_from_config
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_default_exit_code_to_0
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_default_exit_code_to_minus_1_when_the_reason_is_cluster_downing
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:310-335
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:124-140
@@ -484,14 +484,14 @@ scenarios:
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-runs.json
     rust_tests:
-    - crates/fraktor-actor-kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_mbt_test.rs::coordinated_shutdown_replays_every_run_of_the_spec
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_run_ordered_phases
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_cancel_shutdown_tasks
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_honor_registration_and_cancellation_in_later_phases
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_cancel_tasks_across_threads
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_run_from_a_given_phase
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_only_run_once
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_be_possible_to_add_tasks_in_later_phase_from_task_in_earlier_phase
+    - crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_mbt_test.rs::coordinated_shutdown_replays_every_run_of_the_spec
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_run_ordered_phases
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_cancel_shutdown_tasks
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_honor_registration_and_cancellation_in_later_phases
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_cancel_tasks_across_threads
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_run_from_a_given_phase
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_only_run_once
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_be_possible_to_add_tasks_in_later_phase_from_task_in_earlier_phase
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:564-640
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:697-785
@@ -512,10 +512,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/coordinated-shutdown-tasks-runs.json
     rust_tests:
-    - crates/fraktor-actor-kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_mbt_test.rs::coordinated_shutdown_replays_every_run_of_the_spec
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_continue_after_timeout_or_failure
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_abort_if_recover_is_off
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_skip_tasks_in_disabled_phase
+    - crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_mbt_test.rs::coordinated_shutdown_replays_every_run_of_the_spec
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_continue_after_timeout_or_failure
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_abort_if_recover_is_off
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_skip_tasks_in_disabled_phase
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:697-785
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:403-485
@@ -543,11 +543,11 @@ scenarios:
     - mbt-replays/coordinated-shutdown-system.json
     - mbt-replays/coordinated-shutdown-timeout-exit.json
     rust_tests:
-    - crates/fraktor-actor/tests/coordinated_shutdown_system_mbt_test.rs::coordinated_shutdown_system_replays_every_run_of_the_spec
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_terminate_actor_system
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_be_run_by_actor_system_terminate
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_not_be_run_by_actor_system_terminate_when_run_by_actor_system_terminate_is_off
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_not_allow_terminate_actor_system_off_and_run_by_actor_system_terminate_on
+    - crates/actor/bundle/tests/coordinated_shutdown_system_mbt_test.rs::coordinated_shutdown_system_replays_every_run_of_the_spec
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_terminate_actor_system
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_be_run_by_actor_system_terminate
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_not_be_run_by_actor_system_terminate_when_run_by_actor_system_terminate_is_off
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_not_allow_terminate_actor_system_off_and_run_by_actor_system_terminate_on
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:697-785
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:238-276
@@ -581,13 +581,13 @@ scenarios:
     mbt_replays:
     - mbt-replays/coordinated-shutdown-watcher.json
     rust_tests:
-    - crates/fraktor-actor/tests/coordinated_shutdown_watcher_mbt_test.rs::coordinated_shutdown_watcher_replays_positive_runs
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_re_register_the_same_task_if_requested
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_support_actor_termination_tasks_with_a_stop_message
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_support_actor_termination_tasks_without_a_stop_message
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_support_actor_termination_tasks_for_actors_that_are_already_shutdown
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_allow_watching_the_same_actor_twice_in_the_same_phase
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_allow_watching_the_same_actor_twice_in_different_phases
+    - crates/actor/bundle/tests/coordinated_shutdown_watcher_mbt_test.rs::coordinated_shutdown_watcher_replays_positive_runs
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_re_register_the_same_task_if_requested
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_support_actor_termination_tasks_with_a_stop_message
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_support_actor_termination_tasks_without_a_stop_message
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_support_actor_termination_tasks_for_actors_that_are_already_shutdown
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_allow_watching_the_same_actor_twice_in_the_same_phase
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_allow_watching_the_same_actor_twice_in_different_phases
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:648-695
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:206-237
@@ -611,7 +611,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/constructor-children.json
     rust_tests:
-    - crates/fraktor-actor-kernel/src/kernel/executor/constructor_children_mbt_test.rs::replays_constructor_children
+    - crates/actor/kernel/src/kernel/executor/constructor_children_mbt_test.rs::replays_constructor_children
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-295
   SCN-LC-020:
@@ -625,10 +625,10 @@ scenarios:
     - child_terminated_siblings::endReceive
     - child_terminated_siblings::parentRun
     - child_terminated_siblings::stop
-    mbt_excluded_reason: child_terminated_siblings::runningSiblingTest and child_terminated_siblings::queuedSiblingTest are replayed directly from ITF fixtures in crates/fraktor-actor/tests/child_terminated_siblings_test.rs without a separate mbt-replays/*.json registration yet.
+    mbt_excluded_reason: child_terminated_siblings::runningSiblingTest and child_terminated_siblings::queuedSiblingTest are replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs without a separate mbt-replays/*.json registration yet.
     rust_tests:
-    - crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_running_sibling_test
-    - crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_queued_sibling_test
+    - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_running_sibling_test
+    - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_queued_sibling_test
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
   SCN-LC-021:
@@ -675,14 +675,14 @@ scenarios:
     - mbt-replays/coordinated-shutdown-duplicate-drop.json
     - mbt-replays/coordinated-shutdown-hook-exit.json
     rust_tests:
-    - crates/fraktor-actor/tests/coordinated_shutdown_system_mbt_test.rs::coordinated_shutdown_system_replays_every_run_of_the_spec
-    - crates/fraktor-actor/tests/coordinated_shutdown_duplicate_drop_mbt_test.rs::coordinated_shutdown_duplicate_drop_replays_positive_runs
-    - crates/fraktor-actor/tests/coordinated_shutdown_hook_exit_mbt_test.rs::coordinated_shutdown_hook_exit_replays_hook_running_scenarios
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_off_terminate_off
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_off
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_on
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_jvm_shutdown_hooks_off
-    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_access_extension_after_system_termination
+    - crates/actor/bundle/tests/coordinated_shutdown_system_mbt_test.rs::coordinated_shutdown_system_replays_every_run_of_the_spec
+    - crates/actor/bundle/tests/coordinated_shutdown_duplicate_drop_mbt_test.rs::coordinated_shutdown_duplicate_drop_replays_positive_runs
+    - crates/actor/bundle/tests/coordinated_shutdown_hook_exit_mbt_test.rs::coordinated_shutdown_hook_exit_replays_hook_running_scenarios
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_off_terminate_off
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_off
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_on
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_jvm_shutdown_hooks_off
+    - crates/actor/bundle/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_access_extension_after_system_termination
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:216-296
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
@@ -705,9 +705,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/user-guardian-supervision.json
     rust_tests:
-    - crates/fraktor-actor/tests/guardian_supervisor_strategy_test.rs::user_guardian_supervision_replays_quint_traces
-    - crates/fraktor-actor/tests/actor_system_spec.rs::allows_configuration_of_the_guardian_supervisor_strategy
-    - crates/fraktor-actor/tests/actor_system_spec.rs::shuts_down_when_user_escalates
+    - crates/actor/bundle/tests/guardian_supervisor_strategy_test.rs::user_guardian_supervision_replays_quint_traces
+    - crates/actor/bundle/tests/actor_system_spec.rs::allows_configuration_of_the_guardian_supervisor_strategy
+    - crates/actor/bundle/tests/actor_system_spec.rs::shuts_down_when_user_escalates
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-324
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392
@@ -728,8 +728,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/unix-shutdown-installer.json
     rust_tests:
-    - crates/fraktor-actor-adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs::installer_replays_positive_runs
-    - crates/fraktor-actor-adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs::installer_rejects_negative_controls
+    - crates/actor/adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs::installer_replays_positive_runs
+    - crates/actor/adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs::installer_rejects_negative_controls
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
   SCN-LC-024:
@@ -751,9 +751,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/actor-system-name.json
     rust_tests:
-    - crates/fraktor-actor/tests/actor_system_name_mbt_test.rs::actor_system_name_replays_positive_runs
-    - crates/fraktor-actor/tests/actor_system_spec.rs::rejects_common_invalid_names
-    - crates/fraktor-actor/tests/actor_system_spec.rs::rejects_all_invalid_names
+    - crates/actor/bundle/tests/actor_system_name_mbt_test.rs::actor_system_name_replays_positive_runs
+    - crates/actor/bundle/tests/actor_system_spec.rs::rejects_common_invalid_names
+    - crates/actor/bundle/tests/actor_system_spec.rs::rejects_all_invalid_names
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
   SCN-LC-025:
@@ -769,8 +769,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/actor-system-name.json
     rust_tests:
-    - crates/fraktor-actor/tests/actor_system_name_mbt_test.rs::actor_system_name_replays_positive_runs
-    - crates/fraktor-actor/tests/actor_system_spec.rs::allows_valid_names
+    - crates/actor/bundle/tests/actor_system_name_mbt_test.rs::actor_system_name_replays_positive_runs
+    - crates/actor/bundle/tests/actor_system_spec.rs::allows_valid_names
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:163-165
   SCN-LC-026:
@@ -792,8 +792,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/actor-system-scope-termination.json
     rust_tests:
-    - crates/fraktor-actor/tests/actor_system_scope_termination_mbt_test.rs::actor_system_scope_termination_replays_positive_runs
-    - crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs::leaving_scope_terminates_the_actor_system
+    - crates/actor/bundle/tests/actor_system_scope_termination_mbt_test.rs::actor_system_scope_termination_replays_positive_runs
+    - crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs::leaving_scope_terminates_the_actor_system
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
 negative_control_runs:
@@ -1448,9 +1448,9 @@ negative_control_runs:
     - EARS-LC-016
     breaks:
     - child_terminated_siblings::invariant
-    mbt_excluded_reason: child_terminated_siblings::bugRunningSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_running_sibling without a separate mbt-replays/*.json registration yet.
+    mbt_excluded_reason: child_terminated_siblings::bugRunningSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_running_sibling without a separate mbt-replays/*.json registration yet.
     rust_tests:
-    - crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_running_sibling
+    - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_running_sibling
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
   child_terminated_siblings::bugQueuedSiblingLeftOutBreaksInvariantTest:
@@ -1458,9 +1458,9 @@ negative_control_runs:
     - EARS-LC-016
     breaks:
     - child_terminated_siblings::invariant
-    mbt_excluded_reason: child_terminated_siblings::bugQueuedSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_queued_sibling without a separate mbt-replays/*.json registration yet.
+    mbt_excluded_reason: child_terminated_siblings::bugQueuedSiblingLeftOutBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_queued_sibling without a separate mbt-replays/*.json registration yet.
     rust_tests:
-    - crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_queued_sibling
+    - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_leaves_out_a_queued_sibling
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
   child_terminated_siblings::bugTerminatedChildKeptBreaksInvariantTest:
@@ -1468,9 +1468,9 @@ negative_control_runs:
     - EARS-LC-016
     breaks:
     - child_terminated_siblings::invariant
-    mbt_excluded_reason: child_terminated_siblings::bugTerminatedChildKeptBreaksInvariantTest is replayed directly from ITF fixtures in crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child without a separate mbt-replays/*.json registration yet.
+    mbt_excluded_reason: child_terminated_siblings::bugTerminatedChildKeptBreaksInvariantTest is replayed directly from ITF fixtures in crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child without a separate mbt-replays/*.json registration yet.
     rust_tests:
-    - crates/fraktor-actor/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child
+    - crates/actor/bundle/tests/child_terminated_siblings_test.rs::replay_rejects_a_hook_that_keeps_the_terminated_child
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
   user_guardian_supervision::bugDecidedInChildTurnTest:
@@ -1564,37 +1564,37 @@ source_cases:
   case: invoke preRestart, preStart, postRestart when using OneForOneStrategy
   other_domain:
     domain: actor_termination
-    spec: crates/fraktor-actor/specs/actor_termination.qnt
+    spec: crates/actor/bundle/specs/actor_termination.qnt
     reason: Restart hook ordering (preRestart, preStart, postRestart) under OneForOneStrategy is modeled in actor_termination.qnt (pending domain ledger).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: default for preRestart and postRestart is to call postStop and preStart respectively
   other_domain:
     domain: actor_termination
-    spec: crates/fraktor-actor/specs/actor_termination.qnt
+    spec: crates/actor/bundle/specs/actor_termination.qnt
     reason: Default preRestart/postRestart delegation to postStop and preStart is modeled in actor_termination.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: not invoke preRestart and postRestart when never restarted using OneForOneStrategy
   other_domain:
     domain: actor_termination
-    spec: crates/fraktor-actor/specs/actor_termination.qnt
+    spec: crates/actor/bundle/specs/actor_termination.qnt
     reason: Normal actor stop without restart skipping preRestart and postRestart is modeled in actor_termination.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: log failures in postStop
   other_domain:
     domain: actor_termination
-    spec: crates/fraktor-actor/specs/actor_termination.qnt
+    spec: crates/actor/bundle/specs/actor_termination.qnt
     reason: postStop failure logging and termination completion are modeled in actor_termination.qnt (tracked in #59).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: clear the behavior stack upon restart
   other_domain:
     domain: hot_swap
-    spec: crates/fraktor-actor/specs/hot_swap.qnt
+    spec: crates/actor/bundle/specs/hot_swap.qnt
     reason: Behavior stack (become/unbecome) reset upon actor restart is modeled in hot_swap.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: not break supervisor strategy due to unhandled exception in preStart
   other_domain:
     domain: actor_termination
-    spec: crates/fraktor-actor/specs/actor_termination.qnt
+    spec: crates/actor/bundle/specs/actor_termination.qnt
     reason: Unhandled preStart failure supervision and retry budget are modeled in actor_termination.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: have a non null context after termination
@@ -1616,13 +1616,13 @@ source_cases:
   case: log dead letters
   other_domain:
     domain: event_stream
-    spec: crates/fraktor-actor/specs/dead_letter_listener.qnt
+    spec: crates/actor/bundle/specs/dead_letter_listener.qnt
     reason: Dead-letter logging is owned by the event_stream domain (dead_letter_listener.qnt).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: log dead letters sent without sender reference
   other_domain:
     domain: event_stream
-    spec: crates/fraktor-actor/specs/dead_letter_listener.qnt
+    spec: crates/actor/bundle/specs/dead_letter_listener.qnt
     reason: Dead-letter logging without sender reference is owned by the event_stream domain (dead_letter_listener.qnt).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: run termination callbacks in order
