@@ -1805,7 +1805,7 @@ pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl<S, D
 pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind	data-value
 pub enum fraktor_actor_kernel::kernel::bytes::ByteBufferError	serialization-buffer
 pub enum fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder	gap-collections
-pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	gap-collections
+pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	wildcard-index
 pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbox
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy	data-value
@@ -3234,10 +3234,10 @@ pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::Segmen
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::remove_overall_least_recent_outside(&mut self, duration: Duration) -> Vec<A>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::update(&mut self, value: A) -> &mut Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::update_limits(&mut self, limits: &[usize])	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::find(&self, elems: &[& str]) -> Option<&T>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert(&self, elems: &[& str], value: T) -> Result<Self, WildcardIndexError>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::new() -> Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::find(&self, elems: &[& str]) -> Option<&T>	wildcard-index
+pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert(&self, elems: &[& str], value: T) -> Result<Self, WildcardIndexError>	wildcard-index
+pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::is_empty(&self) -> bool	wildcard-index
+pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::new() -> Self	wildcard-index
 pub fn fraktor_actor_kernel::kernel::dispatch::DispatchFailureReporting::report<E>(event_stream: &EventStream, event: E) where E: LogEvent + Any + Send + Sync	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites::new(signals: Arc<dyn WakeSignalFactory>) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites::with_lock_factory(self, locks: Arc<dyn LockFactory>) -> Self	data-value
@@ -7031,7 +7031,7 @@ pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::depth: i32	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::reset_multiplier: f64	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::width_multiplier: i32	gap-collections
-pub fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError::DoubleWildcardAsSuffix { element: String }	gap-collections
+pub fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError::DoubleWildcardAsSuffix { element: String }	wildcard-index
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherConfig::id: String	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherConfig::kind: DispatcherKind	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Balancing	gap-actor-mailbox
@@ -9168,7 +9168,7 @@ pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuf
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	message-buffer
 pub struct fraktor_actor_kernel::kernel::collections::recency_list::RecencyList<A>	recency-list
 pub struct fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList<A>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex<T>	gap-collections
+pub struct fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex<T>	wildcard-index
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatchFailureReporting	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatcherConfig	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites	gap-actor-mailbox

@@ -5087,5 +5087,14 @@
       "crates/remote/kernel/specs/watcher_termination.qnt#invariant"
     ],
     "scope": "RemoteWatcher::terminated removes all observers of the target, forwards confirmation once per observer and suppresses notifications on address loss. The replay checks effects, active bindings and watch counts across two nodes."
+  },
+  "wildcard-index": {
+    "mbt": [
+      "wildcard-index"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/wildcard_index.qnt#invariant"
+    ],
+    "scope": "WildcardIndex: one run per case of Pekko's WildcardIndexSpec, plus runs for the order of precedence without backtracking, the fallback to the double-wildcard tree, and the port's own rules (a suffix pattern inserted again keeps its subtree, the root emptiness counts suffix children, and the first matching suffix in key order wins). After every step the replay compares what the operation returned (the value find answers, or the element DoubleWildcardAsSuffix names) and is_empty. FindBefore looks into the index each insert was called on, which stays unchanged."
   }
 }
