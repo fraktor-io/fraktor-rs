@@ -163,6 +163,7 @@ GATE_INPUTS = {
         "scripts/check_examples_output*.py",
         "scripts/quint_lean_inventory*.py",
         "docs/design/quint-lean-coverage.md",
+        "docs/verification/mbt-fixture-exceptions.md",
         "*.qnt",
         "tools/opencode-router/*",
         "*_test.py",

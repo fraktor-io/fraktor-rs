@@ -66,7 +66,9 @@
 | `layer` | `string` | 必須 | `"runtime"` / `"io-adaptor"` / `"domain"` のみ許可（違反: `INVALID_LAYER`） |
 | `target_crate` | `string` | 必須 | ワークスペースクレート名または `tools/*` パッケージ名と一致し、`layer` と整合する（違反: `LAYER_CRATE_MISMATCH`） |
 | `role` | `string` | 必須 | `"positive"` または `"negative"` |
-| `mode` | `string` | 必須 | `"fixture"` または `"quint-connect"` |
+| `mode` | `string` | 必須 | `"quint-connect"`（新規登録の標準、#2158）または `"fixture"`（`mbt-replays/frozen-fixtures.lock` の凍結済み既存登録、または承認済み例外のみ） |
+| `fixture_exception_kind` | `string` | 凍結外の `mode == "fixture"` 時に必須 | `"simulation"`・`"cli-replay"`・`"negative-control"` のみ許可。`mode == "quint-connect"` では禁止（#2158） |
+| `fixture_exception_reason` | `string` | `fixture_exception_kind` と併用必須 | `quint-connect` で表現できない理由の非空 1 行文字列。`docs/verification/mbt-fixture-exceptions.md` と 1 対 1 一致必須（#2158） |
 | `negative_controls` | `string[]` | `role == "positive"` 時に必須（非空） | 各要素が `mbt-replays/<id>.json` に実在し、`role == "negative"` かつ同一 `spec` であること（違反: `MISSING_NEGATIVE_CONTROL` / `INVALID_NEGATIVE_CONTROL_REF`） |
 | `package` / `manifest` | `string` | どちらか一方必須 | 既存 `scripts/mbt_test_selection.py` と同一 |
 | `target`, `test`, `job`, `step` | `string` | 必須 | `(package\|manifest, target, test)` の組は全 `mbt-replays/*.json` で一意（違反: `DUPLICATE_REPLAY_TEST`）。`test` 関数名は `source` 内に実在すること（違反: `DEAD_REGISTRATION`） |
@@ -173,3 +175,13 @@
 `scripts/check_mbt_gate_traces_test.py` が合成リポジトリでの Fail-First（トレースを読まない MBT の追加、fixture の読み込みの削除、コメントだけの言及、負の対照の削除・正への付け替え、置き直したベースラインのファイルが違反を許さないこと）と、実リポジトリで違反が 0 件であることを確かめる。後者は fast gates の python ゲートで毎回流れる。
 
 `--io-adaptor` はこの節の診断を対象の再生・仕様・アダプタ配下のファイルに絞る。全層のトレース検査は `scripts/check_mbt_gate_traces_test.py` と `--trace-rules` が担う。
+
+## 8. `quint-connect` 標準化・既存 fixture 凍結・例外ポリシー（#2158）
+
+新規の MBT 登録は `"mode": "quint-connect"` を標準とし、静的な JSON fixture を事前コミットするのではなく、試験実行時に Quint 仕様から ITF トレースを生成して再生する。
+
+この方針は `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy` により毎回の差分で機械強制する（`scripts/check_fast_gates.sh` に配線し、`xtask check-workflows` で確認。負の対照は `tools/xtask/tests/replay_policy.rs`）。
+
+- **厳密非増加の凍結ロック（`mbt-replays/frozen-fixtures.lock`）**：`main` 上の既存 `"mode": "fixture"` 登録は一括移行せず凍結する。base コミットに対して新規行を追加することは禁止し、登録を削除したとき・`"mode": "quint-connect"` へ移行したとき・承認済み例外へ切り替えたときは即座にロックから削除する（`LOCK_GREW`・`STALE_LOCK_ENTRY`・`UNAPPROVED_FIXTURE`）。
+- **変更時移行（migrate-on-touch）**：凍結中の登録が参照する `fixture` / `fixtures` JSON ファイルを変更した場合、または凍結中の登録の意味フィールド（`spec`・`test`・`mode`・`fixture`/`fixtures`・`generator`）を変更した場合、`"mode": "quint-connect"` へ移行して `frozen-fixtures.lock` から外すか、承認済み例外として明示登録するまでゲートを落とす（`FROZEN_FIXTURE_TOUCHED`・`FROZEN_REGISTRATION_TOUCHED`）。
+- **承認済み例外カテゴリのみ許可**：`frozen-fixtures.lock` 外で `"mode": "fixture"` を使う場合は、`"fixture_exception_kind"`（`"simulation"`・`"cli-replay"`・`"negative-control"` のみ）、空でない 1 行の `"fixture_exception_reason"`、リポジトリ内に実在する再生成ツールパス `"generator"`、および [MBT Fixture 例外台帳](../verification/mbt-fixture-exceptions.ja.md)（機械照合対象の英語版 `docs/verification/mbt-fixture-exceptions.md`）との 1 対 1 一致を必須とする（`INVALID_EXCEPTION`・`EXCEPTION_INVENTORY_DRIFT`）。
