@@ -30,7 +30,6 @@ use std::rc::Rc;
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   control_junction::{InboundControlAction, InboundControlJunction, JunctionMessage},
@@ -203,10 +202,9 @@ fn receive_quarantined_over_wire(
     ZeroClock,
   );
   let mut inbound = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, NoopSerializer);
-  let mut manifests = InboundCompression::new(0);
   let mut dropped = Vec::new();
   inbound
-    .receive(&wire.drain(), &mut remote_assoc, OwnControlLane, &mut manifests, |_, _| {}, |err| dropped.push(err))
+    .receive(&wire.drain(), &mut remote_assoc, OwnControlLane, |_, _| {}, |err| dropped.push(err))
     .expect("well-formed Quarantined control frames");
   assert!(dropped.is_empty(), "valid Quarantined frames must not be dropped: {dropped:?}");
   inbound.take_quarantined_events()

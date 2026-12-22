@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/remote_compression_drop.qnt",
+  "source": "crates/remote/kernel/tests/remote_compression_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-compression-drop-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_compression_drop_mbt_test",
+  "test": "remote_compression_drop_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote compression drop MBT"
+}

@@ -9,7 +9,6 @@ use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_remote_adaptor_std::RecordingFlightRecorder;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   envelope::EnvelopeError,
@@ -164,17 +163,13 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
     artery.advanced().tcp_magic_values(),
     StrictSerializer { accepted_manifest: "m.v1" },
   );
-  let mut manifests_a = InboundCompression::new(0);
-  let mut manifests_b = InboundCompression::new(0);
 
   // Pull initial handshake; deliver only the 5-byte connection header and drop the HandshakeReq
   // frame.
   assoc_a.pull();
   let chunks = tx_a.drain_chunks();
   assert_eq!(chunks.len(), 2);
-  in_b
-    .receive(&chunks[0], &mut assoc_b, OwnControlLane, &mut manifests_b, |_, _| {}, |_| {})
-    .expect("connection header accepted");
+  in_b.receive(&chunks[0], &mut assoc_b, OwnControlLane, |_, _| {}, |_| {}).expect("connection header accepted");
   assert!(assoc_a.phase().retry_armed());
 
   // Advance clock by retry_interval, fire retry, and deliver after partition heal.
@@ -185,12 +180,10 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   assoc_a.on_timer(TimerKey::HandshakeRetry);
 
   for chunk in tx_a.drain_chunks() {
-    in_b
-      .receive(&chunk, &mut assoc_b, OwnControlLane, &mut manifests_b, |_, _| {}, |_| {})
-      .expect("retry handshake req");
+    in_b.receive(&chunk, &mut assoc_b, OwnControlLane, |_, _| {}, |_| {}).expect("retry handshake req");
   }
   for chunk in tx_b.drain_chunks() {
-    in_a.receive(&chunk, &mut assoc_a, OwnControlLane, &mut manifests_a, |_, _| {}, |_| {}).expect("handshake rsp");
+    in_a.receive(&chunk, &mut assoc_a, OwnControlLane, |_, _| {}, |_| {}).expect("handshake rsp");
   }
   assert!(assoc_a.phase().passes_user_messages());
   assert_eq!(assoc_a.state().peer_uid(), Some(22));
@@ -241,15 +234,13 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
     artery.advanced().tcp_magic_values(),
     StrictSerializer { accepted_manifest: "m.v2" },
   );
-  let mut manifests_a = InboundCompression::new(0);
-  let mut manifests_b = InboundCompression::new(0);
 
   assoc_a.pull();
   for chunk in tx_a.drain_chunks() {
-    in_b.receive(&chunk, &mut assoc_b, OwnControlLane, &mut manifests_b, |_, _| {}, |_| {}).expect("hs req");
+    in_b.receive(&chunk, &mut assoc_b, OwnControlLane, |_, _| {}, |_| {}).expect("hs req");
   }
   for chunk in tx_b.drain_chunks() {
-    in_a.receive(&chunk, &mut assoc_a, OwnControlLane, &mut manifests_a, |_, _| {}, |_| {}).expect("hs rsp");
+    in_a.receive(&chunk, &mut assoc_a, OwnControlLane, |_, _| {}, |_| {}).expect("hs rsp");
   }
 
   assoc_a.offer("reject".to_owned()).expect("offer rejected");
@@ -265,14 +256,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   let mut dropped = Vec::new();
   for chunk in tx_a.drain_chunks() {
     in_b
-      .receive(
-        &chunk,
-        &mut assoc_b,
-        OwnControlLane,
-        &mut manifests_b,
-        |_, msg| delivered.push(msg),
-        |err| dropped.push(err),
-      )
+      .receive(&chunk, &mut assoc_b, OwnControlLane, |_, msg| delivered.push(msg), |err| dropped.push(err))
       .expect("mismatched manifest frame handled");
   }
   assert!(delivered.is_empty());

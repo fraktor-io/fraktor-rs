@@ -75,7 +75,7 @@ impl<S> InboundConnection<S> {
   }
 
   /// Reads frames and replies to handshakes through `reply`. For each admitted user frame,
-  /// resolves its manifest in the peer's `manifests` table and passes the original envelope
+  /// resolves its manifest in the association's table for the peer and passes the original envelope
   /// and decoded message to `deliver` once. Literal manifests bypass the table.
   ///
   /// An unknown manifest or a rejected payload goes to `dropped`, then reading continues
@@ -90,7 +90,6 @@ impl<S> InboundConnection<S> {
     bytes: &[u8],
     association: &mut ArteryAssociation<M, O, T, C>,
     mut reply: impl ReplyRoute<O>,
-    manifests: &mut InboundCompression<String>,
     mut deliver: impl FnMut(&InboundEnvelope, M),
     mut dropped: impl FnMut(EnvelopeError),
   ) -> Result<(), ConnectionError>
@@ -110,7 +109,7 @@ impl<S> InboundConnection<S> {
       };
       let control = frame.stream == StreamId::Control;
       let buffer: Vec<u8> = frame.bytes.to_vec();
-      if let Err(error) = self.dispatch(buffer, control, association, &mut reply, manifests, &mut deliver) {
+      if let Err(error) = self.dispatch(buffer, control, association, &mut reply, &mut deliver) {
         dropped(error);
       }
       self.framing.consume_frame().map_err(ConnectionError::Framing)?;
@@ -131,7 +130,6 @@ impl<S> InboundConnection<S> {
     control: bool,
     association: &mut ArteryAssociation<M, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
-    manifests: &mut InboundCompression<String>,
     deliver: &mut impl FnMut(&InboundEnvelope, M),
   ) -> Result<(), EnvelopeError>
   where
@@ -152,7 +150,7 @@ impl<S> InboundConnection<S> {
         association,
         reply,
         |event| quarantined_events.push(event),
-        |user| {
+        |user, manifests| {
           let message = user.deserialize(&self.serializer, manifests)?;
           deliver(user, message);
           Ok(())
@@ -170,7 +168,7 @@ impl<S> InboundConnection<S> {
     association: &mut ArteryAssociation<M, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     on_quarantined: impl FnOnce(ThisActorSystemQuarantinedEvent),
-    deliver: impl FnOnce(&InboundEnvelope) -> Result<(), EnvelopeError>,
+    deliver: impl FnOnce(&InboundEnvelope, &mut InboundCompression<String>) -> Result<(), EnvelopeError>,
   ) -> Result<(), EnvelopeError>
   where
     O: HandshakeOutlet<M>,
@@ -195,10 +193,10 @@ impl<S> InboundConnection<S> {
             return Ok(());
           }
         }
-        if envelope.header().serializer != ControlManifest::ARTERY_SERIALIZER
-          && association.admit_user(envelope.header().origin_uid)
-        {
-          deliver(envelope)?;
+        if envelope.header().serializer != ControlManifest::ARTERY_SERIALIZER {
+          if let Some(compression) = association.admitted_compression(envelope.header().origin_uid) {
+            deliver(envelope, compression.manifests_mut().inbound_mut())?;
+          }
         }
       },
     }

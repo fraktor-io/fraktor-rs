@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The compression tables of one association (`Association.scala:204-233`,
+//! `InboundCompressions.scala:112-205`).
+
+use alloc::string::String;
+
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+
+use super::PeerCompression;
+
+/// The actor-ref and class-manifest tables an association shares with its current peer. Both kinds
+/// are dropped together, so neither can outlive the peer incarnation it was built for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssociationCompression {
+  actor_refs: PeerCompression<ActorRef>,
+  manifests: PeerCompression<String>,
+}
+
+impl AssociationCompression {
+  pub(crate) const fn new(peer_uid: u64) -> Self {
+    Self { actor_refs: PeerCompression::new(peer_uid), manifests: PeerCompression::new(peer_uid) }
+  }
+
+  /// The actor-ref tables.
+  #[must_use]
+  pub const fn actor_refs(&self) -> &PeerCompression<ActorRef> {
+    &self.actor_refs
+  }
+
+  /// The actor-ref tables, mutably.
+  pub const fn actor_refs_mut(&mut self) -> &mut PeerCompression<ActorRef> {
+    &mut self.actor_refs
+  }
+
+  /// The class-manifest tables.
+  #[must_use]
+  pub const fn manifests(&self) -> &PeerCompression<String> {
+    &self.manifests
+  }
+
+  /// The class-manifest tables, mutably.
+  pub const fn manifests_mut(&mut self) -> &mut PeerCompression<String> {
+    &mut self.manifests
+  }
+
+  /// A handshake registered `peer_uid`; the tables of another incarnation are dropped
+  /// (`Association.scala:296-320`).
+  pub(crate) fn on_handshake(&mut self, peer_uid: u64) {
+    self.actor_refs.on_new_incarnation(peer_uid);
+    self.manifests.on_new_incarnation(peer_uid);
+  }
+
+  /// The peer was quarantined; its tables are dropped in both directions
+  /// (`Association.scala:585-586`).
+  pub(crate) fn on_quarantine(&mut self) {
+    self.actor_refs.clear();
+    self.manifests.clear();
+  }
+
+  /// The outbound lane restarted. Its new encoder starts from empty tables (`Codecs.scala:89`),
+  /// while the inbound tables outlive the streams (`ArteryTransport.scala:308`).
+  pub(crate) fn on_lane_restart(&mut self) {
+    self.actor_refs.clear_outbound();
+    self.manifests.clear_outbound();
+  }
+}

@@ -12,7 +12,6 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
-  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OwnControlLane},
   control::UniqueAddress,
   handshake::{ArteryAssociation, AssociationState, HandshakeTransportSettings},
@@ -142,8 +141,6 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
   );
   let mut inbound_a = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), PingSerializer);
   let mut inbound_b = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), PingSerializer);
-  let mut manifests_a = InboundCompression::new(0);
-  let mut manifests_b = InboundCompression::new(0);
   let (mut hdr_a, mut hdr_b) = (false, false);
 
   let mut recv_a = |assoc: &mut _| {
@@ -151,7 +148,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_a);
     let mut msgs = Vec::new();
     inbound_a
-      .receive(&wire, assoc, OwnControlLane, &mut manifests_a, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
+      .receive(&wire, assoc, OwnControlLane, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
       .expect("inbound a");
     msgs
   };
@@ -160,7 +157,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_b);
     let mut msgs = Vec::new();
     inbound_b
-      .receive(&wire, assoc, OwnControlLane, &mut manifests_b, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
+      .receive(&wire, assoc, OwnControlLane, |_, m| msgs.push(m), |e| panic!("dropped: {e:?}"))
       .expect("inbound b");
     msgs
   };
