@@ -30,6 +30,9 @@ use std::{
 };
 
 const FRAME_HEADER_LEN: usize = 12;
+const LOG_FRAME_DELIM: u8 = 0x00;
+const LOG_HEADER_RAW_LEN: usize = 16;
+const LOG_HEADER_COBS_LEN: usize = LOG_HEADER_RAW_LEN + 1;
 static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_ROOTS: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
 
@@ -211,7 +214,7 @@ pub(crate) fn decode_single_frame(magic: [u8; 4], data: &[u8]) -> io::Result<&[u
   Ok(body)
 }
 
-pub(crate) fn decode_next_frame(magic: [u8; 4], data: &[u8], offset: usize) -> io::Result<Option<(&[u8], usize)>> {
+fn decode_next_frame(magic: [u8; 4], data: &[u8], offset: usize) -> io::Result<Option<(&[u8], usize)>> {
   if offset == data.len() {
     return Ok(None);
   }
@@ -234,6 +237,160 @@ pub(crate) fn decode_next_frame(magic: [u8; 4], data: &[u8], offset: usize) -> i
     return Err(invalid("corrupted frame payload checksum"));
   }
   Ok(Some((&data[header_end..body_end], body_end)))
+}
+
+pub(crate) fn encode_log_frame(magic: [u8; 4], body: &[u8]) -> io::Result<Vec<u8>> {
+  let cobs_body = cobs_encode(body);
+  let cobs_len = u32::try_from(cobs_body.len()).map_err(|_| invalid("log frame exceeds u32 length"))?;
+  let mut header = [0u8; LOG_HEADER_RAW_LEN];
+  header[0..4].copy_from_slice(&magic);
+  header[4..8].copy_from_slice(&cobs_len.to_le_bytes());
+  header[8..12].copy_from_slice(&crc32(body).to_le_bytes());
+  let header_crc = crc32(&header[0..12]);
+  header[12..16].copy_from_slice(&header_crc.to_le_bytes());
+  let cobs_header = cobs_encode(&header);
+  let mut frame = Vec::with_capacity(1 + LOG_HEADER_COBS_LEN + cobs_body.len());
+  frame.push(LOG_FRAME_DELIM);
+  frame.extend_from_slice(&cobs_header);
+  frame.extend_from_slice(&cobs_body);
+  Ok(frame)
+}
+
+pub(crate) fn decode_next_log_frame(
+  magic: [u8; 4],
+  data: &[u8],
+  offset: usize,
+) -> io::Result<Option<(Vec<u8>, usize)>> {
+  if offset == data.len() {
+    return Ok(None);
+  }
+  if data.get(offset).copied() != Some(LOG_FRAME_DELIM) {
+    return Err(invalid("invalid log frame delimiter"));
+  }
+  let body_start = offset + 1;
+  let next_delim = data[body_start..].iter().position(|&b| b == LOG_FRAME_DELIM).map(|rel| body_start + rel);
+  let chunk_end = next_delim.unwrap_or(data.len());
+  let at_eof = next_delim.is_none();
+  let chunk = &data[body_start..chunk_end];
+  if chunk.len() < LOG_HEADER_COBS_LEN {
+    if !at_eof {
+      return Err(invalid("torn log frame header before suffix"));
+    }
+    validate_truncated_log_header_prefix(magic, chunk)?;
+    return Err(io::Error::new(ErrorKind::UnexpectedEof, "truncated log frame header"));
+  }
+  let (cobs_body_len, expected_crc) = decode_log_header(magic, &chunk[..LOG_HEADER_COBS_LEN])?;
+  let expected_chunk_len =
+    LOG_HEADER_COBS_LEN.checked_add(cobs_body_len).ok_or_else(|| invalid("log frame length overflow"))?;
+  if chunk.len() < expected_chunk_len {
+    if !at_eof {
+      return Err(invalid("torn log frame payload before suffix"));
+    }
+    return Err(io::Error::new(ErrorKind::UnexpectedEof, "truncated log frame payload"));
+  }
+  if chunk.len() > expected_chunk_len {
+    return Err(invalid("trailing bytes in log frame"));
+  }
+  let body = cobs_decode(&chunk[LOG_HEADER_COBS_LEN..expected_chunk_len])?;
+  if crc32(&body) != expected_crc {
+    return Err(invalid("corrupted log frame payload checksum"));
+  }
+  Ok(Some((body, chunk_end)))
+}
+
+fn validate_truncated_log_header_prefix(magic: [u8; 4], chunk: &[u8]) -> io::Result<()> {
+  if chunk.is_empty() {
+    return Ok(());
+  }
+  let first_code = usize::from(chunk[0]);
+  if !(magic.len() + 1..=LOG_HEADER_COBS_LEN).contains(&first_code) {
+    return Err(invalid("invalid log frame magic"));
+  }
+  let magic_len = (chunk.len() - 1).min(magic.len());
+  if chunk[1..1 + magic_len] != magic[..magic_len] {
+    return Err(invalid("invalid log frame magic"));
+  }
+  let mut idx = 0usize;
+  while idx < chunk.len() {
+    let code = usize::from(chunk[idx]);
+    if code == 0 || idx + code > LOG_HEADER_COBS_LEN {
+      return Err(invalid("invalid log frame header encoding"));
+    }
+    idx += code;
+  }
+  Ok(())
+}
+
+fn decode_log_header(magic: [u8; 4], encoded: &[u8]) -> io::Result<(usize, u32)> {
+  let header = cobs_decode(encoded)?;
+  if header.len() != LOG_HEADER_RAW_LEN {
+    return Err(invalid("corrupted log frame header length"));
+  }
+  if header[0..4] != magic {
+    return Err(invalid("invalid log frame magic"));
+  }
+  let expected_header_crc = u32::from_le_bytes(header[12..16].try_into().map_err(|_| invalid("header crc"))?);
+  if crc32(&header[0..12]) != expected_header_crc {
+    return Err(invalid("corrupted log frame header checksum"));
+  }
+  let cobs_body_len = u32::from_le_bytes(header[4..8].try_into().map_err(|_| invalid("len"))?) as usize;
+  let body_crc = u32::from_le_bytes(header[8..12].try_into().map_err(|_| invalid("crc"))?);
+  Ok((cobs_body_len, body_crc))
+}
+
+fn cobs_encode(input: &[u8]) -> Vec<u8> {
+  let mut out = Vec::with_capacity(input.len() + input.len() / 254 + 2);
+  let mut code_idx = 0usize;
+  out.push(0);
+  let mut code = 1u8;
+  for &byte in input {
+    if byte == 0 {
+      out[code_idx] = code;
+      code_idx = out.len();
+      out.push(0);
+      code = 1;
+    } else {
+      out.push(byte);
+      code += 1;
+      if code == 0xFF {
+        out[code_idx] = code;
+        code_idx = out.len();
+        out.push(0);
+        code = 1;
+      }
+    }
+  }
+  out[code_idx] = code;
+  out
+}
+
+fn cobs_decode(input: &[u8]) -> io::Result<Vec<u8>> {
+  if input.is_empty() {
+    return Err(invalid("empty COBS frame"));
+  }
+  let mut out = Vec::with_capacity(input.len());
+  let mut idx = 0usize;
+  while idx < input.len() {
+    let code = input[idx];
+    if code == 0 {
+      return Err(invalid("unexpected zero byte in COBS data"));
+    }
+    idx += 1;
+    let copy_len = usize::from(code - 1);
+    let end = idx.checked_add(copy_len).ok_or_else(|| invalid("COBS length overflow"))?;
+    if end > input.len() {
+      return Err(invalid("truncated COBS block"));
+    }
+    if input[idx..end].contains(&0) {
+      return Err(invalid("unexpected zero byte in COBS block"));
+    }
+    out.extend_from_slice(&input[idx..end]);
+    idx = end;
+    if code < 0xFF && idx < input.len() {
+      out.push(0);
+    }
+  }
+  Ok(out)
 }
 
 pub(crate) fn invalid(msg: &str) -> io::Error {

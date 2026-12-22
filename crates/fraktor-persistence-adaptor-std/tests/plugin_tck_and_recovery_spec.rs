@@ -159,10 +159,10 @@ fn file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs() {
 struct StubReadJournal;
 
 impl ReadJournalPort for StubReadJournal {
-  type IdsFuture<'a> = Ready<Result<Vec<String>, ReadJournalError>>;
+  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
   type EventsByIdFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
   type EventsByTagFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
-  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
+  type IdsFuture<'a> = Ready<Result<Vec<String>, ReadJournalError>>;
 
   fn persistence_ids<'a>(&'a self, _: Option<&'a str>, _: usize) -> Self::IdsFuture<'a> {
     ready(Ok(Vec::new()))
@@ -443,8 +443,9 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   let tmp_file = journal_dir.join("j_6f7264657273.log.9999.1.tmp");
   fs::write(&tmp_file, b"partial-temp-data").expect("plant tmp");
   let log_file = journal_dir.join("j_6f7264657273.log");
+  let existing_log = fs::read(&log_file).expect("read existing log");
   let mut handle = OpenOptions::new().append(true).open(&log_file).expect("open log");
-  handle.write_all(b"FJ01\x99\x00\x00\x00corrupt-tail").expect("append crash tail");
+  handle.write_all(&existing_log[..24]).expect("append crash tail");
   drop(handle);
 
   {

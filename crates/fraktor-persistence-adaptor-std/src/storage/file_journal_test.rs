@@ -31,7 +31,7 @@ use fraktor_persistence_port::{
 };
 use fraktor_persistence_testkit::dilated;
 
-use super::{encode_batch_frame, FileJournal, OwnedRead};
+use super::{encode_batch_frame, encode_high_water, FileJournal, OwnedRead};
 use crate::{
   driver::SyncDriver,
   storage::{
@@ -240,11 +240,12 @@ fn open_fails_closed_without_truncating_on_mid_log_payload_or_magic_corruption()
 
 #[test]
 fn open_fails_closed_without_truncating_when_torn_frame_precedes_valid_suffix() {
-  for torn_len in [2usize, 6, 20] {
+  for (torn_len, payload_len) in [(1usize, 3usize), (2, 3), (6, 3), (17, 3), (20, 3), (24, 512)] {
     let dir = TempDir::new("torn-before-valid");
     let drv = driver();
     let r1 = record("orders", 1);
-    let r2 = record("orders", 2);
+    let mut r2 = record("orders", 2);
+    r2.payload = vec![0xAB; payload_len];
     let r3 = record("orders", 3);
     let log_path = {
       let mut journal = FileJournal::open(dir.path()).expect("open journal");
@@ -277,7 +278,7 @@ fn open_recovers_genuine_truncated_eof_crash_tails_at_header_and_payload() {
   let r2 = record("orders", 2);
   let frame2 = encode_batch_frame(&[r2]).expect("encode frame2");
 
-  for tail_len in [2usize, 6, 12, frame2.len() / 2] {
+  for tail_len in [1usize, 2, 6, 12, 17, 18, frame2.len() / 2, frame2.len() - 1] {
     let dir = TempDir::new("eof-tail");
     let drv = driver();
     let (log_path, valid_bytes) = {
@@ -297,6 +298,59 @@ fn open_recovers_genuine_truncated_eof_crash_tails_at_header_and_payload() {
     assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
     let rows = drv.drive(recovered.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
     assert_eq!(rows, vec![r1.clone()]);
+  }
+}
+
+#[test]
+fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames() {
+  let r1 = record("orders", 1);
+  let embedded_hw = encode_high_water("orders", 99).expect("encode high-water");
+  let embedded_batch = encode_batch_frame(&[record("orders", 99)]).expect("encode batch");
+  let mut embedded_combined = Vec::new();
+  embedded_combined.extend_from_slice(&embedded_hw);
+  embedded_combined.extend_from_slice(&[0x00; 300]);
+  embedded_combined.extend_from_slice(&[0xAB; 300]);
+  embedded_combined.extend_from_slice(&embedded_batch);
+
+  for (label, embedded_payload) in
+    [("embedded-hw", embedded_hw), ("embedded-batch", embedded_batch), ("embedded-combined", embedded_combined)]
+  {
+    let mut r2 = record("orders", 2);
+    r2.payload = embedded_payload;
+    let frame2 = encode_batch_frame(slice::from_ref(&r2)).expect("encode frame2");
+    let cut_points = [frame2.len() / 2, frame2.len().saturating_sub(46), frame2.len() - 10, frame2.len() - 1];
+
+    for cut in cut_points {
+      let dir = TempDir::new(label);
+      let drv = driver();
+      let (log_path, valid_bytes) = {
+        let mut journal = FileJournal::open(dir.path()).expect("open journal");
+        let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
+        drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+        let path = journal.core.log_path("orders");
+        let valid = fs::read(&path).expect("read valid log");
+        (path, valid)
+      };
+
+      let mut handle = OpenOptions::new().append(true).open(&log_path).expect("open log");
+      handle.write_all(&frame2[..cut]).expect("append truncated batch with embedded frame payload");
+      drop(handle);
+
+      let mut recovered = FileJournal::open(dir.path()).expect("incomplete batch with embedded frame must recover");
+      assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
+      assert_eq!(drv.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("highest"), 1);
+      let rows = drv.drive(recovered.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+      assert_eq!(rows, vec![r1.clone()]);
+
+      let b2 = JournalWriteBatch::new("orders".into(), vec![r2.clone()]).expect("b2");
+      drv.drive(recovered.write_messages(vec![b2])).expect("driver").expect("write full embedded batch");
+      drop(recovered);
+
+      let reopened = FileJournal::open(dir.path()).expect("reopen after full embedded batch");
+      let reopened_rows =
+        drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay reopened");
+      assert_eq!(reopened_rows, vec![r1.clone(), r2.clone()]);
+    }
   }
 }
 

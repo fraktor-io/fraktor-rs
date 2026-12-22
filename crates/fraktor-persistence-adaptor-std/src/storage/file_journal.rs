@@ -31,8 +31,8 @@ use fraktor_persistence_port::journal::{
 use crate::{
   driver::{BlockingPortFuture, IoExecutor},
   storage::atomic_io::{
-    atomic_write_file, cleanup_temp_files, decode_next_frame, encode_entity_key, encode_frame, invalid, sync_dir,
-    write_bytes, write_str, Cursor, RootLock,
+    atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame, invalid,
+    sync_dir, write_bytes, write_str, Cursor, RootLock,
   },
 };
 
@@ -296,10 +296,10 @@ impl FileJournalCore {
 }
 
 impl JournalPort for FileJournal {
-  type WriteFuture<'a> = BlockingPortFuture<WriteResult>;
-  type ReplayFuture<'a> = BlockingPortFuture<ReplayResult>;
   type DeleteFuture<'a> = BlockingPortFuture<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = BlockingPortFuture<Result<u64, JournalError>>;
+  type ReplayFuture<'a> = BlockingPortFuture<ReplayResult>;
+  type WriteFuture<'a> = BlockingPortFuture<WriteResult>;
 
   fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let core = Arc::clone(&self.core);
@@ -347,17 +347,14 @@ fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Res
   let data = fs::read(path)?;
   let (mut offset, mut truncated) = (0usize, false);
   while offset < data.len() {
-    match decode_next_frame(JOURNAL_MAGIC, &data, offset) {
+    match decode_next_log_frame(JOURNAL_MAGIC, &data, offset) {
       | Ok(Some((body, next))) => {
-        let frame = decode_frame_body(body)?;
+        let frame = decode_frame_body(&body)?;
         apply_highest(&frame, highest);
         offset = next;
       },
       | Ok(None) => break,
       | Err(err) if err.kind() == ErrorKind::UnexpectedEof => {
-        if has_valid_trailing_frame(&data, offset) {
-          return Err(invalid("torn or corrupted frame before valid journal suffix"));
-        }
         truncated = true;
         break;
       },
@@ -369,22 +366,6 @@ fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Res
     truncate_and_sync(&mut file, offset as u64)?;
   }
   Ok(())
-}
-
-fn has_valid_trailing_frame(data: &[u8], offset: usize) -> bool {
-  let mut pos = offset + 1;
-  while pos + JOURNAL_MAGIC.len() <= data.len() {
-    if data[pos..pos + JOURNAL_MAGIC.len()] == JOURNAL_MAGIC
-      && matches!(
-        decode_next_frame(JOURNAL_MAGIC, data, pos),
-        Ok(Some((body, _))) if decode_frame_body(body).is_ok()
-      )
-    {
-      return true;
-    }
-    pos += 1;
-  }
-  false
 }
 
 fn apply_highest(frame: &JournalFrame, highest: &mut BTreeMap<String, u64>) {
@@ -404,9 +385,9 @@ fn apply_highest(frame: &JournalFrame, highest: &mut BTreeMap<String, u64>) {
 
 fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
   let (mut frames, mut offset) = (Vec::new(), 0usize);
-  while let Some((body, next)) = decode_next_frame(JOURNAL_MAGIC, data, offset).map_err(io_err)? {
+  while let Some((body, next)) = decode_next_log_frame(JOURNAL_MAGIC, data, offset).map_err(io_err)? {
     offset = next;
-    frames.push(decode_frame_body(body).map_err(io_err)?);
+    frames.push(decode_frame_body(&body).map_err(io_err)?);
   }
   Ok(frames)
 }
@@ -430,13 +411,13 @@ fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut Vec<u8>)
 fn collect_replay_page(data: &[u8], read: &OwnedRead) -> ReplayResult {
   let (mut collected, mut skipped, mut offset) = (Vec::new(), 0u64, 0usize);
   while offset < data.len() {
-    let Some((body, next)) = decode_next_frame(JOURNAL_MAGIC, data, offset)
+    let Some((body, next)) = decode_next_log_frame(JOURNAL_MAGIC, data, offset)
       .map_err(|e| ReplayFailure { prefix: collected.clone(), cause: io_err(e) })?
     else {
       break;
     };
     offset = next;
-    let frame = decode_frame_body(body).map_err(|e| ReplayFailure { prefix: collected.clone(), cause: io_err(e) })?;
+    let frame = decode_frame_body(&body).map_err(|e| ReplayFailure { prefix: collected.clone(), cause: io_err(e) })?;
     if let JournalFrame::Batch(records) = frame {
       if push_matching(records, read, &mut skipped, &mut collected) {
         return Ok(collected);
@@ -488,14 +469,14 @@ fn encode_batch_frame(records: &[JournalRecord]) -> io::Result<Vec<u8>> {
     }
     body.push(u8::from(r.deleted));
   }
-  encode_frame(JOURNAL_MAGIC, &body)
+  encode_log_frame(JOURNAL_MAGIC, &body)
 }
 
 fn encode_high_water(pid: &str, highest: u64) -> io::Result<Vec<u8>> {
   let mut body = vec![TAG_HIGH_WATER];
   write_str(&mut body, pid)?;
   body.extend_from_slice(&highest.to_le_bytes());
-  encode_frame(JOURNAL_MAGIC, &body)
+  encode_log_frame(JOURNAL_MAGIC, &body)
 }
 
 fn decode_frame_body(body: &[u8]) -> io::Result<JournalFrame> {
