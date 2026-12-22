@@ -103,9 +103,11 @@ mod tests;
 // It is a choice inside what Pekko allows, not a promise to users, so it is
 // written here and not in the rustdoc (docs/decisions/pekko-semantics-first.md).
 // A normal send to a mailbox with a settled queue of its own takes no gate,
-// as Pekko's `Mailbox.enqueue` takes no lock: `admissions` lets it on to the
-// queue while the mailbox is open, and `close` waits for it before draining
-// (#2325). A router's head and a queue still being built send inside it. A
+// as Pekko's `Mailbox.enqueue` takes no lock (#2325). A queue that closes on
+// its drain, as the default one does, takes the message or hands it back by
+// itself (#95). For any other, `admissions` lets the send on to the queue
+// while the mailbox is open, and `close` waits for it before draining. A
+// router's head and a queue still being built send inside the gate. A
 // mailbox with a queue of its own takes the gate and then the queue's lock;
 // nothing takes them the other way round. Nothing that runs inside the gate
 // is user code: queues classify an envelope before the gate is taken
@@ -464,11 +466,7 @@ impl<C: MailboxCell> Mailbox<C> {
     // lock (invariant I16).
     let envelope = self.queue.classify(envelope);
     if without_gate {
-      return match self.admissions.admit(envelope, |envelope| self.queue.enqueue_classified(envelope)) {
-        | Ok(Ok(())) => Offer::Accepted,
-        | Ok(Err(refused)) => Offer::Full(refused),
-        | Err(closed) => Offer::Closed(closed.into_envelope()),
-      };
+      return self.offer_without_gate(envelope);
     }
     let status = &self.status;
     let queue = &self.queue;
@@ -485,6 +483,23 @@ impl<C: MailboxCell> Mailbox<C> {
         }
       }
     })
+  }
+
+  /// Hands a classified message to a settled queue of the mailbox's own. The
+  /// close finds it on the queue, or this sender gets it back: from the queue
+  /// when that closes on its drain, and otherwise from the admissions.
+  fn offer_without_gate(&self, envelope: ClassifiedEnvelope) -> Offer {
+    let enqueue = |envelope| self.queue.enqueue_classified(envelope);
+    let enqueued =
+      if self.queue.closes_on_drain() { Ok(enqueue(envelope)) } else { self.admissions.admit(envelope, enqueue) };
+    match enqueued {
+      | Ok(Ok(())) => Offer::Accepted,
+      // The drained queue has room, so a sender told that it is full would
+      // offer again for good.
+      | Ok(Err(refused)) if self.status.is_closed() => Offer::Closed(refused),
+      | Ok(Err(refused)) => Offer::Full(refused),
+      | Err(closed) => Offer::Closed(closed.into_envelope()),
+    }
   }
 
   /// Puts a system message on the system queue and raises the "has system
@@ -716,7 +731,9 @@ impl<C: MailboxCell> Mailbox<C> {
     // Draining inside the gate means that nobody sees the mailbox closed
     // with messages or a cell still in its slot, and that a second `close`
     // cannot return before the first has taken everything. Nothing is dropped
-    // inside: what was held is moved out and returned.
+    // inside: what was held is moved out and returned. Senders are admitted
+    // only to a queue that does not close on its drain, so a close waits for
+    // none on any other.
     let status = &self.status;
     let queue = &self.queue;
     let shares_queue = self.shares_queue;

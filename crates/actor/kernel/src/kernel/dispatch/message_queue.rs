@@ -72,10 +72,11 @@ mod tests;
 /// inside a lock (invariant I16): [`classify`](Self::classify) runs outside
 /// every lock and may call a function the user gave the queue;
 /// [`enqueue_classified`](Self::enqueue_classified) runs inside the queue's
-/// lock. For a mailbox with a queue of its own it also runs either inside
-/// the mailbox's gate or, once the queue has settled, between the sender's
-/// admission and its retirement, which a close waits for. So it only moves
-/// the envelope in and never drops one there.
+/// lock, where it has one. For a mailbox with a queue of its own it also runs
+/// inside the mailbox's gate or, once the queue has settled, without it: on a
+/// queue that [closes on its drain](Self::closes_on_drain) alone, and on any
+/// other between the sender's admission and its retirement, which a close
+/// waits for. So it only moves the envelope in and never drops one there.
 pub trait MessageQueue: Send + Sync {
   /// Gives `envelope` its place before it is queued. The default gives every
   /// envelope the same priority, for a queue that keeps arrival order.
@@ -84,18 +85,21 @@ pub trait MessageQueue: Send + Sync {
   }
 
   /// Puts a classified envelope on the queue, or hands the envelope back when
-  /// the queue has no room. A rejected envelope goes to dead letters.
+  /// the queue has no room or is closed. A rejected envelope goes to dead
+  /// letters.
   ///
   /// # Errors
   ///
-  /// Returns the envelope when a bounded queue is full.
+  /// Returns the envelope when a bounded queue is full, or when the queue
+  /// [closes on its drain](Self::closes_on_drain) and was drained.
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope>;
 
   /// Classifies `envelope` and puts it on the queue.
   ///
   /// # Errors
   ///
-  /// Returns the envelope when a bounded queue is full.
+  /// Returns the envelope when
+  /// [`enqueue_classified`](Self::enqueue_classified) does.
   fn enqueue(&self, envelope: Envelope) -> Result<(), Envelope> {
     self.enqueue_classified(self.classify(envelope))
   }
@@ -108,8 +112,8 @@ pub trait MessageQueue: Send + Sync {
   /// (`BoundedQueueBasedMessageQueue.enqueue`). A sender that waited inside
   /// its offer would hold up the closer and the consumer, so the mailbox
   /// calls this outside the offer and then offers again the same way it did
-  /// before: inside the gate, or through the same admission, where it looks
-  /// at whether the mailbox is closed as well as at the room.
+  /// before, inside the gate or without it, and looks at whether the mailbox
+  /// is closed as well as at the room.
   ///
   /// `spent` is how long this send has already waited; the queue adds the
   /// time it waits now. `false` means the sender waits no more: the push
@@ -150,6 +154,19 @@ pub trait MessageQueue: Send + Sync {
   /// A mailbox with a queue of its own calls this when it closes and sends
   /// what it gets to dead letters (Pekko's `cleanUp`).
   fn drain(&self) -> Vec<Envelope>;
+
+  /// Returns whether [`drain`](Self::drain) also closes the queue for good:
+  /// an envelope that comes after it is handed back, also to a sender that
+  /// was on its way when the drain ran.
+  ///
+  /// A closing mailbox must not leave an envelope behind on its queue. It
+  /// waits for the senders on their way to a queue that would still take
+  /// their envelopes after the drain, which is the default. A queue that
+  /// returns `true` turns them away by itself, so the mailbox neither counts
+  /// its senders nor waits for them.
+  fn closes_on_drain(&self) -> bool {
+    false
+  }
 
   /// Puts `envelopes` at the front of the queue, keeping their order, ahead
   /// of everything already queued (Pekko's `DequeBasedMessageQueue.enqueueFirst`,
@@ -198,6 +215,10 @@ impl<T: MessageQueue + ?Sized> MessageQueue for Arc<T> {
 
   fn drain(&self) -> Vec<Envelope> {
     (**self).drain()
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    (**self).closes_on_drain()
   }
 
   fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {

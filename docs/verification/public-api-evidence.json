@@ -1450,10 +1450,11 @@
     "mbt": [
       "bounded-push-wait",
       "control-aware-mailbox",
+      "mailbox-closing-queue",
       "mailbox-send-admission",
       "priority-mailbox"
     ],
-    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
+    "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close. closes_on_drain decides whether a send goes straight to the queue or is admitted first and awaited by the close."
   },
   "message-queue-enqueue-first": {
     "mbt": [
@@ -5121,9 +5122,10 @@
   },
   "unbounded-queue": {
     "mbt": [
-      "mailbox-send-admission"
+      "mailbox-closing-queue",
+      "unbounded-queue"
     ],
-    "scope": "UnboundedQueue stores normal envelopes in FIFO order and supports gate-free admitted sends paired with sealed close draining."
+    "scope": "UnboundedQueue hands out envelopes once each in the order senders put them on it. Senders take no lock, a sender that stops on its way holds up neither another sender nor the consumer, and the drain takes what is left and closes the queue for good."
   },
   "utc-from-epoch": {
     "lean": [
