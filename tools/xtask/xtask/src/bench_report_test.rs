@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+use check_domain::bench_report::Reading;
+use serde_json::json;
+
+use super::{cpu_model, in_unit, picoseconds, Case, SCENARIOS};
+
+fn rounded(value: f64) -> String {
+  format!("{value:.3}")
+}
+
+#[test]
+fn converts_batch_times_to_the_units_of_the_readme() {
+  // 1,000 round trips in 1.55 ms.
+  assert_eq!(rounded(in_unit(false, 1_000, 1_550_000_000)), "1.550");
+  // The README's profiling section pairs 5.72 ms per 10,000 messages with 1.748M msg/s.
+  assert_eq!(rounded(in_unit(true, 10_000, 5_720_000_000)), "1.748");
+}
+
+#[test]
+fn a_rate_swaps_the_bounds_of_the_time() {
+  let reading =
+    Reading::Measured { batch: 10_000, lower: 2_000_000_000, median: 2_500_000_000, upper: 4_000_000_000 };
+  let shown = |scenario| {
+    let case = Case { implementation: "actix", scenario, reading, detail: String::new() };
+    let cell = case.cell().unwrap();
+    [cell.low, cell.median, cell.high].map(rounded)
+  };
+  assert_eq!(shown(&SCENARIOS[1]), ["2.500", "4.000", "5.000"]);
+  assert_eq!(shown(&SCENARIOS[0]), ["0.200", "0.250", "0.400"]);
+}
+
+#[test]
+fn rejects_times_that_are_not_whole_picoseconds_in_range() {
+  assert_eq!(picoseconds(&json!(1.2346), "x"), Ok(1235));
+  assert_eq!(picoseconds(&json!(-1.0), "x"), Err("estimates.json: median x -1 ns is out of range".into()));
+  assert_eq!(picoseconds(&json!(1e300), "x").unwrap_err().split(" ns ").last(), Some("is out of range"));
+  assert_eq!(picoseconds(&json!(null), "x"), Err("estimates.json: median x is not a number".into()));
+}
+
+#[test]
+fn reads_the_first_cpu_model_of_proc_cpuinfo() {
+  let text =
+    "processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel\t\t: 1\nmodel name\t: AMD EPYC 7763 64-Core Processor\n\n\
+              processor\t: 1\nmodel name\t: other\n";
+  assert_eq!(cpu_model(text), Some("AMD EPYC 7763 64-Core Processor"));
+  assert_eq!(cpu_model("processor\t: 0\nBogoMIPS\t: 50.00\n"), None);
+}

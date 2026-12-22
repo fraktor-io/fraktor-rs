@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/bench_report.qnt",
+  "source": "tools/xtask/tests/bench_report_mbt.rs",
+  "layer": "domain",
+  "target_crate": "check-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "bench_report_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "positive",
+  "test": "replays_every_report",
+  "target_files": [
+    "tools/xtask/check-domain/src/bench_report.rs",
+    "tools/xtask/xtask/src/bench_report.rs"
+  ],
+  "negative_controls": [
+    "bench-report-failed-run-shown",
+    "bench-report-missing-case-shown",
+    "bench-report-malformed-case-shown"
+  ]
+}

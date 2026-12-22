@@ -15,14 +15,17 @@ fraktor-rs の classic・typed を std と Tokio のワーカーで動かし、�
 - PR ごとの決定的なシングルスレッド回帰追跡は [`benchmarks/codspeed`](../codspeed/README.ja.md) に置き、[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) が `fraktor-rs` のホットパスを CodSpeed の `simulation` モードで測る。
 - マルチスレッドでのランタイム間ウォールクロック比較は `benchmarks/actor-compare` に置く。
 
-[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) は、UTC の日次スケジュールと `workflow_dispatch` で `benchmarks/actor-compare` のコンパイル・実行時の劣化を防ぐ。このワークフローは GitHub ホストの `ubuntu-latest` だけで動き、PR やマージキューのゲートには含めない。次の 2 コマンドを実行する。
+[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) は、UTC の日次スケジュールと `workflow_dispatch` で `benchmarks/actor-compare` のコンパイル・実行時の劣化を防ぎ、計測もする。このワークフローは GitHub ホストの `ubuntu-latest` だけで動き、PR やマージキューのゲートには含めない。2 つの検査のあとに全ケースを計測する。
 
 ```sh
 cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked -- --test
 cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/actor-compare/Cargo.toml check licenses bans sources
+cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked
 ```
 
-ウォールクロック比較の計測値は共有 CI ランナーでは採らず、専用ハードウェア上で定期的に測る。
+結果は実行ごとに実行ページへ表で示し、`actor-compare-results` アーティファクトとして 90 日間残す。中身は表（`summary.md`）、数値（`results.json`）、Criterion の JSON ファイル（`criterion/`）。このクレートは Criterion を `html_reports` なしでビルドするため、HTML レポートは出ない。ベンチマークが失敗したとき、またはケースに欠落・読めない出力・未知のものがあるときは、表を出さずに実行を失敗させる。表は [`xtask bench-report`](../../tools/xtask/README.ja.md#ベンチマーク結果) が作り、実装とシナリオの一覧もそこにある。ベンチマークの構成を変えるときは、そちらも同じように変える。
+
+共有ランナーの数値は参考値である。ハードウェアも負荷も実行ごとに変わるため、Apple M4 Pro で手動計測した[下の表](#初回実測の中央値と範囲)とは比べない。
 
 ## 実行
 

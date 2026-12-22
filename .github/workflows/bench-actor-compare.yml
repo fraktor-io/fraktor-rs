@@ -16,11 +16,11 @@ concurrency:
 
 jobs:
   actor-compare-smoke:
-    name: Actor compare smoke and deny check
+    name: Actor compare smoke, deny check and measurement
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
@@ -29,8 +29,35 @@ jobs:
           save-if: false
           workspaces: benchmarks/actor-compare
       - name: Run actor-compare benchmark smoke tests
+        id: smoke
         run: cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked -- --test
       - name: Install cargo-deny
         run: cargo install cargo-deny --version 0.20.2 --locked
       - name: Check actor-compare dependencies with cargo-deny
         run: cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/actor-compare/Cargo.toml check licenses bans sources
+      # A cargo-deny failure still fails the run, but does not hide the figures.
+      - name: Measure actor-compare
+        id: measure
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          # A fresh directory, so that the report reads only what this run measured.
+          CRITERION_HOME: ${{ runner.temp }}/actor-compare/criterion
+        run: cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked
+      - name: Show the results table
+        id: report
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        env:
+          BENCH_RUNNER: GitHub-hosted ubuntu-latest (${{ runner.os }} ${{ runner.arch }}), shared
+          MEASURE_OUTCOME: ${{ steps.measure.outcome }}
+        run: >-
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --
+          bench-report "$MEASURE_OUTCOME" "$RUNNER_TEMP/actor-compare/criterion" "$RUNNER_TEMP/actor-compare"
+      - name: Upload the results
+        if: ${{ !cancelled() && steps.report.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: actor-compare-results
+          path: ${{ runner.temp }}/actor-compare
+          if-no-files-found: error
+          retention-days: 90

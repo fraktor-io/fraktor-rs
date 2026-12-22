@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/bench_report.qnt",
+  "source": "tools/xtask/tests/bench_report_mbt.rs",
+  "layer": "domain",
+  "target_crate": "check-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "bench_report_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "negative",
+  "test": "rejects_a_table_for_a_failed_run"
+}
