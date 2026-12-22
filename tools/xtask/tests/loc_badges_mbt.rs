@@ -2,7 +2,36 @@
 //! Replays every state of the `specs/loc_badges.qnt` trace through the real `loc-badges` CLI.
 use loc_badges_domain::{abbreviate, Scale};
 use serde_json::{json, Map, Value};
-use std::{fs, process::Command};
+use std::{collections::BTreeSet, fs, path::Path, process::Command};
+
+fn write_workspace_for_seen(dir: &Path, seen: &Value) {
+  let mut crates = BTreeSet::new();
+  for entry in seen.as_array().unwrap() {
+    let raw = entry[0].as_str().unwrap();
+    let stripped = raw.strip_prefix("./").unwrap_or(raw);
+    if let Some(rest) = stripped.strip_prefix("crates/") {
+      if let Some((name, _)) = rest.split_once('/') {
+        crates.insert(name.to_owned());
+      }
+    }
+  }
+  if crates.is_empty() {
+    crates.insert("fraktor-actor".to_owned());
+  }
+  let mut members = Vec::new();
+  for name in &crates {
+    let rel_dir = format!("crates/{name}");
+    let manifest = dir.join(&rel_dir).join("Cargo.toml");
+    fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    fs::write(&manifest, format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")).unwrap();
+    let src = dir.join(&rel_dir).join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("lib.rs"), "").unwrap();
+    members.push(format!("\"{rel_dir}\""));
+  }
+  fs::write(dir.join("Cargo.toml"), format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.join(", ")))
+    .unwrap();
+}
 
 const LABELS: [(&str, &str); 7] = [
   ("Rust product code (badge)", "product"),
@@ -32,9 +61,11 @@ fn observe(seen: &Value, total: &Value) -> Value {
     "Total": {"blanks": 0, "code": total, "comments": 0, "reports": [], "children": {}, "inaccurate": false},
   });
   let dir = tempfile::tempdir().unwrap();
+  write_workspace_for_seen(dir.path(), seen);
   let source = dir.path().join("tokei.json");
   fs::write(&source, tokei.to_string()).unwrap();
   let output = Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .current_dir(dir.path())
     .env_remove("GITHUB_STEP_SUMMARY")
     .arg(&source)
     .arg(dir.path())
@@ -128,11 +159,13 @@ fn unpartitioned_rust_code_is_rejected_at_the_first_report() {
     "Total": {"code": model["total"]},
   });
   let dir = tempfile::tempdir().unwrap();
+  write_workspace_for_seen(dir.path(), &model["seen"]);
   let source = dir.path().join("tokei.json");
   fs::write(&source, tokei.to_string()).unwrap();
   let out = dir.path().join("out");
   fs::create_dir(&out).unwrap();
   let output = Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .current_dir(dir.path())
     .env_remove("GITHUB_STEP_SUMMARY")
     .arg(&source)
     .arg(&out)

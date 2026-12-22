@@ -47,6 +47,27 @@ fn write(dir: &Path, path: &str, text: &str) {
 /// modified (even `id`) or added (odd `id`), and an absent one is deleted.
 fn repository(dir: &Path, changes: &[(String, i64, bool)], script_ok: bool) {
   git(dir, &["init", "-q"]);
+  let mut crate_dirs = std::collections::BTreeSet::new();
+  for (path, _, _) in changes {
+    if let Some((crate_dir, _)) = path.rsplit_once("/specs/") {
+      if crate_dir.starts_with("crates/") {
+        crate_dirs.insert(crate_dir.to_owned());
+      }
+    }
+  }
+  if crate_dirs.is_empty() {
+    crate_dirs.insert("crates/c0".to_owned());
+  }
+  for (idx, crate_dir) in crate_dirs.iter().enumerate() {
+    write(
+      dir,
+      &format!("{crate_dir}/Cargo.toml"),
+      &format!("[package]\nname = \"c{idx}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+    );
+    write(dir, &format!("{crate_dir}/src/lib.rs"), "");
+  }
+  let members: Vec<String> = crate_dirs.iter().map(|d| format!("\"{d}\"")).collect();
+  write(dir, "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.join(", ")));
   write(
     dir,
     "scripts/quint-check-specs.sh",
@@ -171,4 +192,77 @@ fn rejects_usage_errors_without_running_the_script() {
     assert_eq!(String::from_utf8_lossy(&output.stderr), "quint-pr-specs: usage: quint-pr-specs --base <rev>\n");
     assert!(!dir.path().join("ran.txt").exists(), "{args:?}");
   }
+}
+
+#[test]
+fn checks_grouped_layout_and_flat_to_grouped_migration() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "scripts/quint-check-specs.sh", "printf '%s\\n' \"$@\" > ran.txt\nexit 0\n");
+  write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/fraktor-actor-kernel\"]\nresolver = \"2\"\n");
+  write(
+    root,
+    "crates/fraktor-actor-kernel/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(root, "crates/fraktor-actor-kernel/src/lib.rs", "");
+  write(root, "crates/fraktor-actor-kernel/specs/actor.qnt", "base\n");
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-q", "-m", "base flat"]);
+
+  // Move crate from flat layout in base to 2-level layout in HEAD.
+  fs::remove_dir_all(root.join("crates/fraktor-actor-kernel")).unwrap();
+  write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/actor/kernel\"]\nresolver = \"2\"\n");
+  write(
+    root,
+    "crates/actor/kernel/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(root, "crates/actor/kernel/src/lib.rs", "");
+  write(root, "crates/actor/kernel/specs/actor.qnt", "head\n");
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-q", "-m", "head grouped"]);
+
+  let output = run(root, "HEAD^1");
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  assert!(stdout.contains("quint-pr-specs: crates/fraktor-actor-kernel/specs/actor.qnt is deleted"), "{stdout}");
+  assert_eq!(fs::read_to_string(root.join("ran.txt")).unwrap(), "crates/actor/kernel/specs/actor.qnt\n");
+}
+
+#[test]
+fn fails_closed_on_hidden_crate_and_zero_crates() {
+  // Hidden (unregistered) crate under crates/
+  let hidden = tempfile::tempdir().unwrap();
+  let root = hidden.path();
+  repository(root, &[("crates/actor/kernel/specs/s.qnt".into(), 0, true)], true);
+  write(
+    root,
+    "crates/actor/rogue/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-rogue\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(root, "crates/actor/rogue/src/lib.rs", "");
+  let out = run(root, "HEAD^1");
+  assert_eq!(out.status.code(), Some(1));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("crates/actor/rogue/Cargo.toml"), "{stderr}");
+
+  // Zero workspace crates under crates/
+  let empty = tempfile::tempdir().unwrap();
+  let root = empty.path();
+  git(root, &["init", "-q"]);
+  write(root, "Cargo.toml", "[workspace]\nmembers = [\"examples\"]\nresolver = \"2\"\n");
+  write(root, "examples/Cargo.toml", "[package]\nname = \"ex\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+  write(root, "examples/src/lib.rs", "");
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-q", "-m", "base"]);
+  write(root, "examples/src/lib.rs", "// change\n");
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-q", "-m", "head"]);
+  let out = run(root, "HEAD^1");
+  assert_eq!(out.status.code(), Some(1));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("no workspace crates found under crates/"), "{stderr}");
 }

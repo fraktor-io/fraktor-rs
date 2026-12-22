@@ -2642,7 +2642,7 @@ class LineCountWorkflowTests(unittest.TestCase):
         (tokei_dir / "loc.json").write_text(
             json.dumps(
                 {
-                    "Rust": {"code": 4321, "reports": [{"name": "./crates/a/src/lib.rs", "stats": {"code": 4321}}]},
+                    "Rust": {"code": 4321, "reports": [{"name": "./crates/fraktor-actor/src/lib.rs", "stats": {"code": 4321}}]},
                     "Total": {"code": 1_234_567},
                 }
             ),

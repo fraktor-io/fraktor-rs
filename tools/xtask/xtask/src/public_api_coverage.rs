@@ -19,6 +19,8 @@ use std::{
 
 use public_api_coverage_domain::{gate_verdict, GateCounts, GateOutcome};
 
+use crate::workspace_crates::load_product_crates;
+
 use self::{
   evidence::check_evidence,
   inventory::collect_inventory,
@@ -77,7 +79,8 @@ fn count_violation_categories(errors: &[String]) -> GateCounts {
 }
 
 fn run_check(root: &Path, dump_inventory: bool) -> Result<(), String> {
-  let inventory = collect_inventory(root).map_err(|e| format!("public API coverage: {e}"))?;
+  let product_crates = load_product_crates(root).map_err(|e| format!("public API coverage: {e}"))?;
+  let inventory = collect_inventory(root, &product_crates).map_err(|e| format!("public API coverage: {e}"))?;
   if dump_inventory {
     let json = serde_json::to_string_pretty(&inventory).map_err(|e| format!("public API coverage: {e}"))?;
     println!("{json}");
@@ -88,7 +91,7 @@ fn run_check(root: &Path, dump_inventory: bool) -> Result<(), String> {
   let profiles = load_profiles(root, &mut errors).map_err(|e| format!("public API coverage: {e}"))?;
   let counts =
     check_entries(root, &inventory, &rows, &profiles, &mut errors).map_err(|e| format!("public API coverage: {e}"))?;
-  let batch = check_evidence(root, &rows, &profiles, &mut errors);
+  let batch = check_evidence(root, &product_crates, &rows, &profiles, &mut errors);
 
   let verified = counts.get("verified").copied().unwrap_or(0);
   let summary = AXES

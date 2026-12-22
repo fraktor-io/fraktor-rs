@@ -27,10 +27,10 @@ type Report = BTreeSet<String>;
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  run:        String,
-  step:       usize,
+  run: String,
+  step: usize,
   only_model: Vec<String>,
-  only_cli:   Vec<String>,
+  only_cli: Vec<String>,
 }
 
 /// Tests replay in parallel threads of one process, so each repository takes its own number.
@@ -330,4 +330,58 @@ fn spec_kind_fails_closed_on_an_unreadable_specs_directory() {
   let stderr = String::from_utf8(output.stderr).unwrap();
   let shown = root.join("crates/lib-a/specs").display().to_string();
   assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {shown}: ")), "{stderr}");
+}
+
+#[test]
+fn spec_kind_grouped_layout_matches_flat_layout_and_fails_on_hidden_or_zero_crates() {
+  let root = env::temp_dir().join(format!("spec-kind-grouped-{}-{}", id(), TREES.fetch_add(1, Ordering::Relaxed)));
+  let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+  for (name, dir) in [("lib-a", "crates/actor/lib-a"), ("lib-b", "crates/stream/lib-b"), ("demo-examples", "examples")]
+  {
+    write(&root, &format!("{dir}/Cargo.toml"), &package(name));
+    write(&root, &format!("{dir}/src/lib.rs"), "");
+  }
+  write(
+    &root,
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/actor/lib-a\", \"crates/stream/lib-b\", \"examples\"]\nresolver = \"2\"\n",
+  );
+  fs::create_dir_all(root.join("mbt-replays")).unwrap();
+  write(&root, "crates/actor/lib-a/specs/a.qnt", "// spec-kind: interface\nmodule m {}\n");
+  write(&root, "crates/stream/lib-b/specs/b.qnt", "module m {}\n");
+  write(&root, "crates/actor/lib-a/tests/r.rs", "use lib_b::Probe;\n");
+  let entry = serde_json::json!({
+    "spec": "crates/actor/lib-a/specs/a.qnt",
+    "source": "crates/actor/lib-a/tests/r.rs",
+    "target_crate": "lib-a",
+    "role": "positive",
+  });
+  write(&root, "mbt-replays/r.json", &entry.to_string());
+
+  let output = run_cli(&root);
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert_eq!(output.status.code(), Some(1));
+  assert!(stderr.contains("[KIND_UNDECLARED] crates/stream/lib-b/specs/b.qnt:"), "{stderr}");
+  assert!(!stderr.contains("INTERFACE_REPLAY_OFF_SURFACE"), "grouped library lib-b must be recognized:\n{stderr}");
+
+  // Hiding a crate (unregistered Cargo.toml under crates/) fails naming its manifest.
+  write(&root, "crates/actor/rogue/Cargo.toml", &package("lib-rogue"));
+  write(&root, "crates/actor/rogue/src/lib.rs", "");
+  let hidden = run_cli(&root);
+  fs::remove_dir_all(&root).unwrap();
+  assert_eq!(hidden.status.code(), Some(1));
+  let hidden_err = String::from_utf8(hidden.stderr).unwrap();
+  assert!(hidden_err.contains("crates/actor/rogue/Cargo.toml"), "{hidden_err}");
+
+  // Zero workspace crates under crates/ fails.
+  let empty = env::temp_dir().join(format!("spec-kind-empty-{}-{}", id(), TREES.fetch_add(1, Ordering::Relaxed)));
+  write(&empty, "examples/Cargo.toml", &package("demo-examples"));
+  write(&empty, "examples/src/lib.rs", "");
+  write(&empty, "Cargo.toml", "[workspace]\nmembers = [\"examples\"]\nresolver = \"2\"\n");
+  fs::create_dir_all(empty.join("mbt-replays")).unwrap();
+  let empty_out = run_cli(&empty);
+  fs::remove_dir_all(&empty).unwrap();
+  assert_eq!(empty_out.status.code(), Some(1));
+  let empty_err = String::from_utf8(empty_out.stderr).unwrap();
+  assert!(empty_err.contains("no workspace crates found under crates/"), "{empty_err}");
 }

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! AST public API inventory collection via `tools/syn-check`'s `pub_api_list` binary.
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, BTreeSet},
   env, fs,
   path::{Path, PathBuf},
   process::Command,
 };
+
+use crate::workspace_crates::{missing_crates, WorkspaceCrate};
 
 pub(super) type Inventory = BTreeMap<String, Vec<(String, u64)>>;
 
@@ -18,27 +20,14 @@ fn syn_check_manifest(root: &Path) -> PathBuf {
   }
 }
 
-fn discover_crate_dirs(root: &Path) -> Result<Vec<String>, String> {
-  let crates_dir = root.join("crates");
-  if !crates_dir.is_dir() {
-    return Err("no crate library roots found under crates/".into());
-  }
-  let mut manifests = Vec::new();
-  for entry in fs::read_dir(&crates_dir).map_err(|e| format!("{}: {e}", crates_dir.display()))? {
-    let dir = entry.map_err(|e| e.to_string())?.path();
-    let manifest = dir.join("Cargo.toml");
-    if manifest.is_file() {
-      manifests.push(manifest);
-    }
-  }
-  manifests.sort();
-
+fn discover_crate_dirs(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<Vec<String>, String> {
   let mut crates = Vec::new();
-  for manifest in manifests {
+  let mut visited = BTreeSet::new();
+  for krate in product_crates {
+    let crate_dir = root.join(&krate.rel_dir);
+    let manifest = crate_dir.join("Cargo.toml");
     let text = fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let parsed: toml::Value = toml::from_str(&text).map_err(|e| format!("{}: {e}", manifest.display()))?;
-    let crate_dir = manifest.parent().ok_or_else(|| format!("{}: missing parent", manifest.display()))?;
-    let rel = crate_dir.strip_prefix(root).unwrap_or(crate_dir).to_string_lossy().replace('\\', "/");
     if let Some(lib) = parsed.get("lib").and_then(toml::Value::as_table) {
       let path = lib.get("path").and_then(toml::Value::as_str).unwrap_or("src/lib.rs");
       if path != "src/lib.rs" || lib.contains_key("name") {
@@ -46,9 +35,14 @@ fn discover_crate_dirs(root: &Path) -> Result<Vec<String>, String> {
       }
     }
     if !crate_dir.join("src/lib.rs").is_file() {
-      return Err(format!("{rel}/src/lib.rs: missing library root"));
+      return Err(format!("{}/src/lib.rs: missing library root", krate.rel_dir));
     }
-    crates.push(rel);
+    visited.insert(krate.name.clone());
+    crates.push(krate.rel_dir.clone());
+  }
+  let missed = missing_crates(product_crates, &visited);
+  if !missed.is_empty() {
+    return Err(format!("missed workspace crate(s): {}", missed.join(", ")));
   }
   if crates.is_empty() {
     return Err("no crate library roots found under crates/".into());
@@ -56,8 +50,8 @@ fn discover_crate_dirs(root: &Path) -> Result<Vec<String>, String> {
   Ok(crates)
 }
 
-pub(super) fn collect_inventory(root: &Path) -> Result<Inventory, String> {
-  let crates = discover_crate_dirs(root)?;
+pub(super) fn collect_inventory(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<Inventory, String> {
+  let crates = discover_crate_dirs(root, product_crates)?;
   let output = if let Ok(bin) = env::var("FRAKTOR_PUB_API_LIST_BIN") {
     Command::new(bin)
       .arg("--locations")

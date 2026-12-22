@@ -29,18 +29,24 @@ fn synthetic_metadata(root: &str, entries: &[(&str, &str)]) -> Value {
 
 #[test]
 fn parses_flat_and_grouped_layouts_with_identical_names() {
-  let flat = parse_product_crates(&synthetic_metadata("/repo", &[
-    ("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),
-    ("fraktor-testkit", "crates/fraktor-testkit"),
-    ("fraktor-examples", "examples"),
-  ]))
+  let flat = parse_product_crates(&synthetic_metadata(
+    "/repo",
+    &[
+      ("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),
+      ("fraktor-testkit", "crates/fraktor-testkit"),
+      ("fraktor-examples", "examples"),
+    ],
+  ))
   .unwrap();
 
-  let grouped = parse_product_crates(&synthetic_metadata("/repo", &[
-    ("fraktor-actor-kernel", "crates/actor/kernel"),
-    ("fraktor-testkit", "crates/actor/testkit"),
-    ("fraktor-examples", "examples"),
-  ]))
+  let grouped = parse_product_crates(&synthetic_metadata(
+    "/repo",
+    &[
+      ("fraktor-actor-kernel", "crates/actor/kernel"),
+      ("fraktor-testkit", "crates/actor/testkit"),
+      ("fraktor-examples", "examples"),
+    ],
+  ))
   .unwrap();
 
   assert_eq!(flat.len(), 2);
@@ -52,16 +58,16 @@ fn parses_flat_and_grouped_layouts_with_identical_names() {
 
 #[test]
 fn rejects_duplicate_name_duplicate_dir_and_invalid_paths() {
-  let dup_name = synthetic_metadata("/repo", &[
-    ("fraktor-actor-kernel", "crates/actor/kernel"),
-    ("fraktor-actor-kernel", "crates/stream/kernel"),
-  ]);
+  let dup_name = synthetic_metadata(
+    "/repo",
+    &[("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-actor-kernel", "crates/stream/kernel")],
+  );
   assert!(parse_product_crates(&dup_name).unwrap_err().contains("duplicate workspace package name"));
 
-  let dup_dir = synthetic_metadata("/repo", &[
-    ("fraktor-actor-kernel", "crates/actor/kernel"),
-    ("fraktor-stream-kernel", "crates/actor/kernel"),
-  ]);
+  let dup_dir = synthetic_metadata(
+    "/repo",
+    &[("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-stream-kernel", "crates/actor/kernel")],
+  );
   assert!(parse_product_crates(&dup_dir).unwrap_err().contains("duplicate workspace crate directory"));
 
   let direct_crates = synthetic_metadata("/repo", &[("bad", "crates")]);
@@ -232,4 +238,45 @@ fn load_product_crates_handles_symlinks_and_cycles_under_crates() {
   symlink(root.join("external/does_not_exist"), root.join("crates/dangling_link")).unwrap();
   let dangling_err = load_product_crates(root).unwrap_err();
   assert!(dangling_err.contains("dangling_link"), "{dangling_err}");
+}
+
+#[test]
+fn find_crate_for_path_respects_slash_boundaries_and_longest_match() {
+  let crates = parse_product_crates(&synthetic_metadata(
+    "/repo",
+    &[
+      ("fraktor-actor-kernel", "crates/actor/kernel"),
+      ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
+      ("fraktor-actor", "crates/actor"),
+    ],
+  ))
+  .unwrap();
+
+  let (krate, rest) = find_crate_for_path(&crates, "crates/actor/kernel-domain/src/lib.rs").unwrap();
+  assert_eq!(krate.name, "fraktor-actor-kernel-domain");
+  assert_eq!(rest, "src/lib.rs");
+
+  let (krate, rest) = find_crate_for_path(&crates, "./crates/actor/kernel/specs/actor.qnt").unwrap();
+  assert_eq!(krate.name, "fraktor-actor-kernel");
+  assert_eq!(rest, "specs/actor.qnt");
+
+  let (krate, rest) = find_crate_for_path(&crates, "crates/actor/src/lib.rs").unwrap();
+  assert_eq!(krate.name, "fraktor-actor");
+  assert_eq!(rest, "src/lib.rs");
+
+  assert!(find_crate_for_path(&crates, "crates/actor").is_none());
+  assert!(find_crate_for_path(&crates, "crates/actor/").is_none());
+  assert!(find_crate_for_path(&crates, "crates/actor/kernel-extra/src/lib.rs")
+    .is_some_and(|(c, _)| c.name == "fraktor-actor"));
+  assert!(find_crate_for_path(&crates, "tools/xtask/src/lib.rs").is_none());
+
+  // Without a parent `crates/actor` crate, `kernel-extra` and bare `kernel` must not match `kernel`.
+  let sibling_only = parse_product_crates(&synthetic_metadata(
+    "/repo",
+    &[("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain")],
+  ))
+  .unwrap();
+  assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel").is_none());
+  assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel/").is_none());
+  assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel-extra/src/lib.rs").is_none());
 }

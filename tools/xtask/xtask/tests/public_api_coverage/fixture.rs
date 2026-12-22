@@ -127,7 +127,8 @@ impl CoverageFixture {
       "lean": [format!("{LEAN}#count_eq_zero")]
     });
     let fixture = Self { dir, replays, profile };
-    fixture.write("crates/demo/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n");
+    fixture.write("Cargo.toml", "[workspace]\nmembers = [\"crates/demo\"]\nresolver = \"2\"\n");
+    fixture.write("crates/demo/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
     fixture.write(LIB, "pub fn count() -> u8 { 0 }\n");
     fixture.write(LEDGER, &format!("api\tprofile\n{BASE_API}\tcounter\n"));
     fixture.write(BASELINE, "");

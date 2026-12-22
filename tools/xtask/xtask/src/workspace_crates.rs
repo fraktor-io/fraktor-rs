@@ -18,7 +18,7 @@ mod tests;
 /// One workspace product crate under `crates/`, resolved from `cargo metadata --no-deps`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceCrate {
-  pub name:    String,
+  pub name: String,
   pub rel_dir: String,
 }
 
@@ -101,6 +101,23 @@ pub fn missing_crates<'a>(expected: &'a [WorkspaceCrate], visited_names: &BTreeS
     expected.iter().filter(|c| !visited_names.contains(&c.name)).map(|c| c.name.as_str()).collect();
   missing.sort_unstable();
   missing
+}
+
+/// Resolves a repository-relative POSIX path to its owning workspace crate (longest `rel_dir`
+/// match respecting `/` path boundaries) and the non-empty remainder inside that crate.
+pub fn find_crate_for_path<'a>(crates: &'a [WorkspaceCrate], path: &'a str) -> Option<(&'a WorkspaceCrate, &'a str)> {
+  let normalized = path.strip_prefix("./").unwrap_or(path);
+  crates
+    .iter()
+    .filter_map(|krate| {
+      let rest = normalized.strip_prefix(&krate.rel_dir)?;
+      let rest = rest.strip_prefix('/')?;
+      if rest.is_empty() {
+        return None;
+      }
+      Some((krate, rest))
+    })
+    .max_by_key(|(krate, _)| krate.rel_dir.len())
 }
 
 fn verify_no_unregistered_manifests(root: &Path, crates: &[WorkspaceCrate]) -> Result<(), String> {

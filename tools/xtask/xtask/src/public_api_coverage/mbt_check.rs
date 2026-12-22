@@ -11,6 +11,8 @@ use std::{
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::workspace_crates::{find_crate_for_path, WorkspaceCrate};
+
 use super::rust_scan::{closing_index, has_fn_decl, lex_rust};
 
 const VALID_LAYERS: [&str; 3] = ["domain", "io-adaptor", "runtime"];
@@ -354,7 +356,12 @@ fn contains_word_colon2(clean: &str, ident: &str) -> bool {
   false
 }
 
-fn imports_target_crate(rel_source: &str, target_crate: Option<&str>, clean: &str) -> bool {
+fn imports_target_crate(
+  rel_source: &str,
+  target_crate: Option<&str>,
+  product_crates: &[WorkspaceCrate],
+  clean: &str,
+) -> bool {
   let Some(target) = target_crate.filter(|s| !s.is_empty()) else {
     return contains_word_colon2(clean, "crate") || clean.contains("fraktor_");
   };
@@ -362,8 +369,8 @@ fn imports_target_crate(rel_source: &str, target_crate: Option<&str>, clean: &st
   if contains_word_colon2(clean, &crate_ident) {
     return true;
   }
-  let in_same =
-    rel_source.starts_with(&format!("crates/{target}/")) || rel_source.starts_with(&format!("tools/{target}/"));
+  let in_same = find_crate_for_path(product_crates, rel_source).is_some_and(|(krate, _)| krate.name == target)
+    || rel_source.starts_with(&format!("tools/{target}/"));
   in_same && contains_word_colon2(clean, "crate")
 }
 
@@ -592,6 +599,7 @@ fn find_swallowed_action_wildcards(clean: &str, masked: &str) -> Vec<String> {
 
 pub(super) fn check_mbt_source_quality(
   root: &Path,
+  product_crates: &[WorkspaceCrate],
   replays: &[ReplayEntry],
   cache: &mut BTreeMap<String, CachedSourceQuality>,
   violations: &mut Vec<Violation>,
@@ -613,7 +621,7 @@ pub(super) fn check_mbt_source_quality(
     });
     let target_crate = entry.data.get("target_crate").and_then(Value::as_str);
     let pair = (rel.to_owned(), target_crate.unwrap_or("").to_owned());
-    if checked_pairs.insert(pair) && !imports_target_crate(rel, target_crate, &quality.clean) {
+    if checked_pairs.insert(pair) && !imports_target_crate(rel, target_crate, product_crates, &quality.clean) {
       fail(
         violations,
         "NO_PRODUCTION_CRATE_IMPORT",
