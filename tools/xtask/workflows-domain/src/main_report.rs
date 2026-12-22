@@ -49,7 +49,8 @@ impl NoticedBy {
   /// nobody notices, so `xtask check-workflows` then asks for a new decision.
   pub const fn triggers(self) -> &'static [&'static str] {
     match self {
-      // Quint Net reads the runs of a schedule, of a push, and those that Heavy Dispatch starts.
+      // Quint Net reads the runs on `main` of a schedule, of a push and by hand, and those that Heavy
+      // Dispatch starts.
       | Self::QuintNet => &["pull_request", "push", "schedule", "workflow_call", "workflow_dispatch"],
       | Self::RequiredCheck => &["merge_group", "pull_request"],
       | Self::PullRequest => &["pull_request", "pull_request_review", "pull_request_review_comment"],
@@ -105,7 +106,7 @@ pub const REPORT_ROWS: [ReportRow; 45] = [
   row("codeql.yml", FailureReport::Each),
   row("codspeed.yml", FailureReport::Each),
   row("docs-ci.yml", FailureReport::Each),
-  row("docs-deploy.yml", FailureReport::Each),
+  row("docs-deploy.yml", FailureReport::Not(NoticedBy::QuintNet)),
   row("draft-ready.yml", FailureReport::Streak),
   row("fuzz.yml", FailureReport::Each),
   row("heavy-dispatch.yml", FailureReport::Streak),
