@@ -15,9 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Pekko v2.0.0 ReliableDeliverySpec, point-to-point usage with and without ask,
-//! relative producer and consumer speeds, and destination replacement.
+//! relative producer and consumer speeds, and replacement of the destination
+//! and of the producer.
 
 mod reliable_delivery_ask_mbt_test;
+mod reliable_delivery_producer_change_mbt_test;
 
 use std::{
   cell::RefCell,
@@ -112,6 +114,80 @@ fn allows_replacement_of_destination() {
   second_end.expect_terminated(&second_controller);
 
   kit.stop(&producer);
+  kit.shutdown_test_kit();
+}
+
+// ReliableDeliverySpec.scala L167-212: "allow replacement of producer"
+#[test]
+fn allows_replacement_of_producer() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryProducerReplacement");
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let consumer = kit.spawn(ConsumerController::with_window(20));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+
+  for messages in [[1, 2], [3, 4]] {
+    let producer = kit.spawn(ProducerController::create("p-1"));
+    let requests = kit.create_test_probe::<RequestNext<u64>>();
+    producer.tell(ProducerController::start(requests.actor_ref().clone()));
+    producer.tell(ProducerController::register_consumer(consumer.clone()));
+    for message in messages {
+      requests.receive_message().send_next_to.tell(message);
+      let delivery = deliveries.receive_message();
+      assert_eq!(delivery.message, message);
+      delivery.confirm_to.tell(Confirmed);
+    }
+    kit.stop(&producer);
+    requests.expect_terminated(&producer);
+  }
+  kit.stop(&consumer);
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerImpl.scala L296-307: messages of the previous producer are
+// discarded once the consumer registers to another one, and the delivery in
+// flight is still confirmed to the producer that sent it.
+#[test]
+fn registering_to_another_producer_discards_the_messages_of_the_previous_one() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryProducerChange");
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let consumer = kit.spawn(ConsumerController::with_window(4));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+
+  let old_requests = kit.create_test_probe::<RequestNext<u64>>();
+  let old_producer = kit.spawn(ProducerController::create("old"));
+  old_producer.tell(ProducerController::start(old_requests.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(old_producer.clone()));
+  for n in 1..=3 {
+    old_requests.receive_message().send_next_to.tell(n);
+  }
+  let in_flight = deliveries.receive_message();
+  assert_eq!((in_flight.producer_id.as_str(), in_flight.message), ("old", 1));
+
+  let new_requests = kit.create_test_probe::<RequestNext<u64>>();
+  let new_producer = kit.spawn(ProducerController::create("new"));
+  new_producer.tell(ProducerController::start(new_requests.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(new_producer.clone()));
+  let request = new_requests.receive_message();
+  in_flight.confirm_to.tell(Confirmed);
+  deliveries.expect_no_message();
+  request.send_next_to.tell(100);
+  let delivery = deliveries.receive_message();
+  assert_eq!((delivery.producer_id.as_str(), delivery.seq_nr, delivery.message), ("new", 1, 100));
+  delivery.confirm_to.tell(Confirmed);
+
+  let unused = old_requests.receive_message();
+  assert_eq!(unused.current_seq_nr, 4);
+  unused.send_next_to.tell(4);
+  deliveries.expect_no_message();
+  consumer.tell(ConsumerController::register_to_producer_controller(old_producer.clone()));
+  for n in 2..=4 {
+    let delivery = deliveries.receive_message();
+    assert_eq!((delivery.producer_id.as_str(), delivery.message), ("old", n), "resent from the first unconfirmed");
+    delivery.confirm_to.tell(Confirmed);
+  }
+  kit.stop(&old_producer);
+  kit.stop(&new_producer);
+  kit.stop(&consumer);
   kit.shutdown_test_kit();
 }
 

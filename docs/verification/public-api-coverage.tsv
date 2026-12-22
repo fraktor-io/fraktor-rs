@@ -436,6 +436,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	g
 pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::delivery::ConsumerController::register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed::delivery::ProducerController::register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ProducerController::start(producer: ActorRef<RequestNext<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
@@ -465,6 +466,7 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide(received: u64, seq: u64, first: bool, associated: bool, registering: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::acknowledge(self, seq: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
