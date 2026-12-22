@@ -3,11 +3,12 @@
     "tools/syn-check/complexity-domain/Cargo.toml",
     "tools/syn-check/complexity-domain/src/lib.rs"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/ComplexityPolicy.lean",
-    "tools/lean/ComplexityPolicy/*"
+    "tools/lean/tooling/ComplexityPolicy.lean",
+    "tools/lean/tooling/ComplexityPolicy/*"
   ],
-  "axioms_file": "ComplexityPolicy/Axioms.lean",
+  "axioms_file": "tooling/ComplexityPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/syn-check/complexity-domain",
     "start_from": "crate::classify,crate::ledger_source",
@@ -16,8 +17,8 @@
     "llbc_name": "ComplexityPolicy.llbc",
     "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/ComplexityPolicy/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/ComplexityPolicy/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/ComplexityPolicy/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/ComplexityPolicy/Funs.lean"}
     ]
   }
 }

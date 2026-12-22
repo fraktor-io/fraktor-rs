@@ -10,11 +10,12 @@
     "crates/stream/kernel-domain/src/async_slots/map_async_parallelism_error.rs",
     "crates/stream/kernel-domain/src/async_slots/ordered_emit_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/StreamAsyncSlots.lean",
-    "tools/lean/StreamAsyncSlots/*"
+    "tools/lean/product/StreamAsyncSlots.lean",
+    "tools/lean/product/StreamAsyncSlots/*"
   ],
-  "axioms_file": "StreamAsyncSlots/Axioms.lean",
+  "axioms_file": "product/StreamAsyncSlots/Axioms.lean",
   "extract": {
     "crate_dir": "crates/stream/kernel-domain",
     "start_from": "crate::async_slots::map_async_parallelism::MapAsyncParallelism::validate,crate::async_slots::map_async_parallelism::MapAsyncParallelism::get,crate::async_slots::in_flight_budget::InFlightBudget::new,crate::async_slots::in_flight_budget::InFlightBudget::held,crate::async_slots::in_flight_budget::InFlightBudget::has_room,crate::async_slots::in_flight_budget::InFlightBudget::take,crate::async_slots::in_flight_budget::InFlightBudget::release,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_invoke,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_start,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_stop,crate::async_slots::async_callback_phase::AsyncCallbackPhase::runs_handler,crate::async_slots::ordered_emit_decision::OrderedEmitDecision::decide,crate::async_slots::directive_cache::DirectiveCache::new,crate::async_slots::directive_cache::DirectiveCache::needs_evaluation,crate::async_slots::directive_cache::DirectiveCache::resolve",
@@ -30,11 +31,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/StreamAsyncSlots/Types.lean"
+        "committed": "tools/lean/product/StreamAsyncSlots/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/StreamAsyncSlots/Funs.lean"
+        "committed": "tools/lean/product/StreamAsyncSlots/Funs.lean"
       }
     ]
   }

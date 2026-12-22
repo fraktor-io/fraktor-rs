@@ -35,7 +35,7 @@
 //   (`firstReenters`). A host that names the caller's execution context
 //   refuses the call back, which would otherwise wait for itself; the call
 //   gets no executor and the factory goes on (`CreationJoin::of`, proved in
-//   tools/lean/DispatcherLifecycle). The racing host of this spec names no
+//   tools/lean/product/DispatcherLifecycle). The racing host of this spec names no
 //   context either, so the call back cannot be told from another caller: it
 //   makes and installs an executor of its own, and `first`'s is shut down
 //   unused when its factory returns.

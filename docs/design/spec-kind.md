@@ -99,7 +99,7 @@ The header is the line after a first SPDX or editor-mode line, otherwise the fir
 
 | Part | Verified by |
 |---|---|
-| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/SpecKind.lean`), the Quint model, and the replay |
+| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/tooling/SpecKind.lean`), the Quint model, and the replay |
 | Reading the header lines of `.qnt` files, and walking `crates/*/specs` and `tools/*/specs` | Tested only: the replay, `spec_kind_reads_headers_and_kinds`, `spec_kind_reads_tools_specs_and_rejects_bad_inputs` |
 | Reading `mbt-replays/` (positive registrations only), `cargo metadata` and the other manifests | Tested only: the replay (a tool in its own workspace), `spec_kind_names_a_tool_outside_the_root_workspace`, `spec_kind_skips_negative_registrations` |
 | The crate names a replay source roots a path at | Tested only: the replay (a non-library package arrives only by `use`) |

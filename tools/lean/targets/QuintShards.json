@@ -6,11 +6,12 @@
     "tools/quint-shards-domain/src/domain.rs",
     "tools/quint-shards-domain/src/domain/*"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/QuintShards.lean",
-    "tools/lean/QuintShards/*"
+    "tools/lean/tooling/QuintShards.lean",
+    "tools/lean/tooling/QuintShards/*"
   ],
-  "axioms_file": "QuintShards/Axioms.lean",
+  "axioms_file": "tooling/QuintShards/Axioms.lean",
   "extract": {
     "crate_dir": "tools/quint-shards-domain",
     "start_from": "crate::domain::change_facts::ChangeFacts::checks_all,crate::domain::shard_plan::agrees,crate::domain::empty_shards::empty_shards,crate::domain::shard_balance::wall_floor,crate::domain::shard_balance::outlier_count,crate::domain::shard_balance::over_sharded",
@@ -19,8 +20,8 @@
     "llbc_name": "QuintShards.llbc",
     "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/QuintShards/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/QuintShards/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/QuintShards/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/QuintShards/Funs.lean"}
     ]
   }
 }

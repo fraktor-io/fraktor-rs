@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/bench_report.rs",
     "tools/xtask/specs/bench_report.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/BenchReport.lean",
-    "tools/lean/BenchReport/*"
+    "tools/lean/tooling/BenchReport.lean",
+    "tools/lean/tooling/BenchReport/*"
   ],
-  "axioms_file": "BenchReport/Axioms.lean",
+  "axioms_file": "tooling/BenchReport/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
     "start_from": "crate::bench_report::judge,crate::bench_report::all_usable,crate::bench_report::report",
@@ -24,11 +25,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/BenchReport/Types.lean"
+        "committed": "tools/lean/tooling/BenchReport/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/BenchReport/Funs.lean"
+        "committed": "tools/lean/tooling/BenchReport/Funs.lean"
       }
     ]
   }

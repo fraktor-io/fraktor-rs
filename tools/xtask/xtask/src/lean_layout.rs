@@ -19,7 +19,7 @@ use super::domain_primitives::{
 mod tests;
 
 const LAKEFILE: &str = "tools/lean/lakefile.lean";
-const DIRECTORIES: Directories<'static> = Directories { product: "", tooling: "", examples: "" };
+const DIRECTORIES: Directories<'static> = Directories { product: "product", tooling: "tooling", examples: "examples" };
 
 fn directory(dirs: Directories<'static>, group: Group) -> &'static str {
   match group {

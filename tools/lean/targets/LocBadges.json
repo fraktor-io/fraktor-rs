@@ -1,7 +1,8 @@
 {
   "rust_paths": ["tools/xtask/loc-badges-domain/src/*", "tools/xtask/src/bin/loc_badges.rs", "tools/xtask/specs/loc_badges.qnt"],
-  "lean_paths": ["tools/lean/LocBadges.lean", "tools/lean/LocBadges/*"],
-  "axioms_file": "LocBadges/Axioms.lean",
+  "src_dir": "tooling",
+  "lean_paths": ["tools/lean/tooling/LocBadges.lean", "tools/lean/tooling/LocBadges/*"],
+  "axioms_file": "tooling/LocBadges/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/loc-badges-domain",
     "start_from": "crate::step,crate::category,crate::abbreviate",
@@ -10,8 +11,8 @@
     "llbc_name": "LocBadges.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/LocBadges/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/LocBadges/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/LocBadges/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/LocBadges/Funs.lean"}
     ]
   }
 }

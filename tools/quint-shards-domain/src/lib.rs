@@ -6,7 +6,7 @@
 //! the registered-weight LPT split of `scripts/mbt_registry.py`, taken as
 //! given. The specs are indices and a split is the shard index of each spec,
 //! so the model cannot hold a spec twice or lose one. The Lean proofs in
-//! `tools/lean/QuintShards` are written against it, and `differential.py`
+//! `tools/lean/tooling/QuintShards` are written against it, and `differential.py`
 //! compares it with the Python.
 //!
 //! `domain::shard_balance` judges a split from measured weights: which items

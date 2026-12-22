@@ -332,7 +332,7 @@ fraktor での置き場：
 ### 4.1 形の決まり
 
 - `fraktor-actor-kernel-domain` は今 `alloc` を使っていない。抽出に通っている関数は、スカラーと列挙と `Copy` の構造体だけを受ける（例：`DispatcherLookupVerdict::resolve_inherited_ref`、`crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs`）。スライスを受ける関数の抽出の実績は、この crate にはまだ無い（`grep -rn '&\[' crates/actor/kernel-domain/src` で試験の外は 0 件）。だから直列化の判定も、列を受けずにスカラーで受ける形にする。列の処理（並べ替え、候補の集め方）は kernel に残し、Quint と MBT で見る。
-- crate 全体が 1 本で抽出される（`tools/lean/targets/RestartHistory.json`、`start_from: null`、生成物は `tools/lean/RestartHistory/Types.lean`・`Funs.lean`）。domain を触る PR は、生成物をすべて作り直す。だから domain を触る段は並べられない（§7）。新しい証明は `DispatcherResolution`（`tools/lean/targets/DispatcherResolution.json`、`depends_on: ["RestartHistory"]`）と同じく、生成物に依存する別のターゲット `SerializationVerdicts` として置く。
+- crate 全体が 1 本で抽出される（`tools/lean/targets/RestartHistory.json`、`start_from: null`、生成物は `tools/lean/product/RestartHistory/Types.lean`・`Funs.lean`）。domain を触る PR は、生成物をすべて作り直す。だから domain を触る段は並べられない（§7）。新しい証明は `DispatcherResolution`（`tools/lean/targets/DispatcherResolution.json`、`depends_on: ["RestartHistory"]`）と同じく、生成物に依存する別のターゲット `SerializationVerdicts` として置く。
 - Lean の定理の文は、Quint Verify が通った `.qnt` の不変条件と action から翻訳する（`docs/guides/lean-aeneas.md` §2）。だから各判定の段では、`.qnt` を先に書き、Verify を通してから定理を書く。
 
 ### 4.2 判定と定理
@@ -599,7 +599,7 @@ fraktor での置き場：
 
 ### 7.2 並べ方の決まり
 
-- **domain を触る段は1本ずつ。** W1 → W2 → W4 → W5 → W7 の順に進める。どれも `fraktor-actor-kernel-domain` を触り、生成物（`tools/lean/RestartHistory/Types.lean`・`Funs.lean`）を作り直すので、並べるとぶつかる。
+- **domain を触る段は1本ずつ。** W1 → W2 → W4 → W5 → W7 の順に進める。どれも `fraktor-actor-kernel-domain` を触り、生成物（`tools/lean/product/RestartHistory/Types.lean`・`Funs.lean`）を作り直すので、並べるとぶつかる。
 - **domain を触らない段は並べてよい。** W3・W3b・W6 は kernel だけを触る。ぶつかるのは `src/kernel/serialization.rs` の `mod` の行の足し合わせだけである。
 - **各段は単独で通る。** どの段も、その段で移す原典のケースが全部通り、`bash scripts/check_pr.sh` と `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf` が通った状態で終わる。
 - **始める前の判断。** W1 の前に判断 J5（拡張の登録の仕方）と J6（識別子の予約）、W5 の前に判断 J4、W7 の前に判断 J7、W8 の前に判断 J8 が要る。判断 J2 と J3 は、その違いを記録する段（W4・W6・W2）の前に要る。

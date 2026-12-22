@@ -7,13 +7,14 @@
     "crates/actor/kernel-domain/src/executor/termination_settle_decision.rs",
     "crates/actor/kernel-domain/src/executor/termination_settle_input.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TerminationSettle.lean",
-    "tools/lean/TerminationSettle/*",
-    "tools/lean/RestartHistory/Types.lean",
-    "tools/lean/RestartHistory/Funs.lean"
+    "tools/lean/product/TerminationSettle.lean",
+    "tools/lean/product/TerminationSettle/*",
+    "tools/lean/product/RestartHistory/Types.lean",
+    "tools/lean/product/RestartHistory/Funs.lean"
   ],
-  "axioms_file": "TerminationSettle/Axioms.lean",
+  "axioms_file": "product/TerminationSettle/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::executor::termination_settle_decision::TerminationSettleDecision::decide",
@@ -28,11 +29,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/TerminationSettle/Types.lean"
+        "committed": "tools/lean/product/TerminationSettle/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/TerminationSettle/Funs.lean"
+        "committed": "tools/lean/product/TerminationSettle/Funs.lean"
       }
     ]
   }

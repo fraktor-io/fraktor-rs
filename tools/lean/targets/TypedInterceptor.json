@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/typed/src/internal/behavior/interceptor_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TypedInterceptor.lean",
-    "tools/lean/TypedInterceptor/*"
+    "tools/lean/product/TypedInterceptor.lean",
+    "tools/lean/product/TypedInterceptor/*"
   ],
-  "axioms_file": "TypedInterceptor/Axioms.lean",
+  "axioms_file": "product/TypedInterceptor/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed",
     "start_from": "crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_message_routing,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_deduplicate,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_transform_is_same,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_transform_match",
@@ -19,7 +20,7 @@
     "generated_files": [
       {
         "generated": "TypedInterceptor.lean",
-        "committed": "tools/lean/TypedInterceptor/Generated.lean"
+        "committed": "tools/lean/product/TypedInterceptor/Generated.lean"
       }
     ]
   }

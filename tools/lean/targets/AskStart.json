@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/kernel/src/kernel/pattern/ask_start.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/AskStart.lean",
-    "tools/lean/AskStart/*"
+    "tools/lean/product/AskStart.lean",
+    "tools/lean/product/AskStart/*"
   ],
-  "axioms_file": "AskStart/Axioms.lean",
+  "axioms_file": "product/AskStart/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::pattern::ask_start::AskStart::decide",
@@ -17,7 +18,7 @@
     "generated_files": [
       {
         "generated": "AskStart.lean",
-        "committed": "tools/lean/AskStart/Generated.lean"
+        "committed": "tools/lean/product/AskStart/Generated.lean"
       }
     ]
   }

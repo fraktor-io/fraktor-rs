@@ -5,11 +5,12 @@
     "tools/xtask/xtask/src/public_api_coverage/*",
     "tools/xtask/specs/public_api_coverage.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/PublicApiCoverage.lean",
-    "tools/lean/PublicApiCoverage/*"
+    "tools/lean/tooling/PublicApiCoverage.lean",
+    "tools/lean/tooling/PublicApiCoverage/*"
   ],
-  "axioms_file": "PublicApiCoverage/Axioms.lean",
+  "axioms_file": "tooling/PublicApiCoverage/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/public-api-coverage-domain",
     "start_from": "crate::validate_exclusion_profile,crate::validate_evidence_profile,crate::validate_exclusion_for_api,crate::classify_entry,crate::plan_replay_registration,crate::combine_outcomes,crate::batched_ref_verdict,crate::per_ref_verdict,crate::baseline_snapshot_valid,crate::gate_verdict",
@@ -18,8 +19,8 @@
     "llbc_name": "PublicApiCoverage.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/PublicApiCoverage/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/PublicApiCoverage/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/PublicApiCoverage/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/PublicApiCoverage/Funs.lean"}
     ]
   }
 }

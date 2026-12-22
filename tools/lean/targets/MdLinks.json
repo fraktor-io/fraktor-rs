@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/md_links.rs",
     "tools/xtask/specs/md_links.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/MdLinks.lean",
-    "tools/lean/MdLinks/*"
+    "tools/lean/tooling/MdLinks.lean",
+    "tools/lean/tooling/MdLinks/*"
   ],
-  "axioms_file": "MdLinks/Axioms.lean",
+  "axioms_file": "tooling/MdLinks/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/md-links-domain",
     "start_from": "crate::verdict",
@@ -17,8 +18,8 @@
     "llbc_name": "MdLinks.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/MdLinks/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/MdLinks/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/MdLinks/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/MdLinks/Funs.lean"}
     ]
   }
 }

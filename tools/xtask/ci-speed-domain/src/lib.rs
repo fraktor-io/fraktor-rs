@@ -5,7 +5,7 @@
 //! metric. [`watch::step`] turns a sequence of those verdicts into at most one open notice. Neither
 //! names a cause: a slowdown can come from a CI change, the product code, or busy runners.
 //!
-//! The master of both rules is `tools/xtask/specs/ci_speed.qnt`; `tools/lean/CiSpeed.lean` proves
+//! The master of both rules is `tools/xtask/specs/ci_speed.qnt`; `tools/lean/tooling/CiSpeed.lean` proves
 //! them.
 #![no_std]
 

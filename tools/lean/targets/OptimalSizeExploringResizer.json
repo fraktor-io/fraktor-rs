@@ -8,10 +8,11 @@
     "crates/actor/kernel-domain/src/routing/optimal_resizer_policy.rs",
     "crates/actor/kernel-domain/src/routing/underutilization_snapshot.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/OptimalSizeExploringResizer.lean",
-    "tools/lean/OptimalSizeExploringResizer/*"
+    "tools/lean/product/OptimalSizeExploringResizer.lean",
+    "tools/lean/product/OptimalSizeExploringResizer/*"
   ],
-  "axioms_file": "OptimalSizeExploringResizer/Axioms.lean",
+  "axioms_file": "product/OptimalSizeExploringResizer/Axioms.lean",
   "extract": null
 }

@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/wasm32_check.rs",
     "tools/xtask/specs/wasm32_check.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/Wasm32Check.lean",
-    "tools/lean/Wasm32Check/*"
+    "tools/lean/tooling/Wasm32Check.lean",
+    "tools/lean/tooling/Wasm32Check/*"
   ],
-  "axioms_file": "Wasm32Check/Axioms.lean",
+  "axioms_file": "tooling/Wasm32Check/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/wasm32-check-domain",
     "start_from": "crate::verdict,crate::cause",
@@ -17,8 +18,8 @@
     "llbc_name": "Wasm32Check.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/Wasm32Check/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/Wasm32Check/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/Wasm32Check/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/Wasm32Check/Funs.lean"}
     ]
   }
 }

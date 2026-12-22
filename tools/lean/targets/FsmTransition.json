@@ -11,9 +11,10 @@
     "crates/actor/kernel-domain/src/fsm/fsm_transition_decision.rs",
     "crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/FsmTransition.lean",
-    "tools/lean/FsmTransition/*"
+    "tools/lean/product/FsmTransition.lean",
+    "tools/lean/product/FsmTransition/*"
   ],
-  "axioms_file": "FsmTransition/Axioms.lean"
+  "axioms_file": "product/FsmTransition/Axioms.lean"
 }

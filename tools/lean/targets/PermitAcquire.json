@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/PermitAcquire.lean",
-    "tools/lean/PermitAcquire/*"
+    "tools/lean/product/PermitAcquire.lean",
+    "tools/lean/product/PermitAcquire/*"
   ],
-  "axioms_file": "PermitAcquire/Axioms.lean",
+  "axioms_file": "product/PermitAcquire/Axioms.lean",
   "extract": null
 }

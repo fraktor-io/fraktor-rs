@@ -70,7 +70,7 @@ violations or parse failures, and exited with status 0.
 The negative controls supply a missing prefix, omit the count rule, run the real CLI with the error policy against warning-policy states, and run it with the warning policy against error-policy states, respectively.
 The CLI passes the leaf and the complete expected filename, including the extension, to [`wrong_name`](../type-file-name-domain/src/lib.rs) as byte slices.
 The [Lean target](../../lean/targets/TypeFileName.json) selects this function and the severity classifier for extraction.
-The [refinement](../../lean/TypeFileName/Proofs.lean) compares their results with [the model](../../lean/TypeFileName/Spec.lean).
+The [refinement](../../lean/tooling/TypeFileName/Proofs.lean) compares their results with [the model](../../lean/tooling/TypeFileName/Spec.lean).
 Visibility, the second declaration, severity findings, and the exit status are modeled separately.
 The CLI tests cover path selection, Rust parsing, raw identifiers, `heck` conversion, and diagnostic rendering outside the extraction boundary.
 

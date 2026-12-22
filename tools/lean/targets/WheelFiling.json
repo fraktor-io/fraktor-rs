@@ -4,8 +4,9 @@
     "crates/actor/kernel-domain/src/actor/tasks_to_file.rs",
     "crates/actor/kernel-domain/src/actor/wheel_slot.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/WheelFiling/*"
+    "tools/lean/product/WheelFiling/*"
   ],
   "roots": [
     "WheelFiling.Types",
@@ -13,7 +14,7 @@
     "WheelFiling.Proofs",
     "WheelFiling.Axioms"
   ],
-  "axioms_file": "WheelFiling/Axioms.lean",
+  "axioms_file": "product/WheelFiling/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::actor::wheel_slot::WheelSlot::for_task,crate::actor::wheel_slot::WheelSlot::bucket_of,crate::actor::tasks_to_file::tasks_to_file,crate::actor::sleep_before_tick::sleep_before_tick",
@@ -28,11 +29,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/WheelFiling/Types.lean"
+        "committed": "tools/lean/product/WheelFiling/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/WheelFiling/Funs.lean"
+        "committed": "tools/lean/product/WheelFiling/Funs.lean"
       }
     ]
   }

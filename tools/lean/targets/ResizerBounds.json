@@ -5,10 +5,11 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/routing/resizer_bounds.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/ResizerBounds.lean",
-    "tools/lean/ResizerBounds/*"
+    "tools/lean/product/ResizerBounds.lean",
+    "tools/lean/product/ResizerBounds/*"
   ],
-  "axioms_file": "ResizerBounds/Axioms.lean",
+  "axioms_file": "product/ResizerBounds/Axioms.lean",
   "extract": null
 }

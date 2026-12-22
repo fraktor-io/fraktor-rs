@@ -3,11 +3,12 @@
     "tools/xtask/workflows-domain/src/xtask_tests.rs",
     "tools/xtask/specs/xtask_tests.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/XtaskTestsPolicy.lean",
-    "tools/lean/XtaskTestsPolicy/*"
+    "tools/lean/tooling/XtaskTestsPolicy.lean",
+    "tools/lean/tooling/XtaskTestsPolicy/*"
   ],
-  "axioms_file": "XtaskTestsPolicy/Axioms.lean",
+  "axioms_file": "tooling/XtaskTestsPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/workflows-domain",
     "start_from": "crate::xtask_tests::xtask_test_run,crate::xtask_tests::counts_manifest",
@@ -16,8 +17,8 @@
     "llbc_name": "XtaskTestsPolicy.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/XtaskTestsPolicy/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/XtaskTestsPolicy/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/XtaskTestsPolicy/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/XtaskTestsPolicy/Funs.lean"}
     ]
   }
 }

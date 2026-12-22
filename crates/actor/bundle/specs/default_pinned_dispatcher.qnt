@@ -52,7 +52,7 @@ module default_pinned_dispatcher {
       .union(if (s.actor1Slot > 0) Set(s.actor1Slot) else Set())
       .union(if (s.actor2Slot > 0) Set(s.actor2Slot) else Set())
 
-  // Pure policy operators (translated 1:1 to `tools/lean/DispatcherResolution/Spec.lean`).
+  // Pure policy operators (translated 1:1 to `tools/lean/product/DispatcherResolution/Spec.lean`).
   // Kind tags: "None" | "Default" | "ForkJoin" | "Pinned" | "Balancing" | "Manual" | "CallingThread"
   // Placements: "SharedPoolSlot" | "DedicatedPinnedExecutor" | "Manual"
 

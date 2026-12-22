@@ -92,7 +92,7 @@ requirements:
 - id: SRS-LC-009
   parent: SRS-LC-000
   title: ActorSystem name validation
-  description: Accept a name exactly when it starts with an ASCII letter or digit and each remaining character is an ASCII letter, digit, hyphen or underscore. The theorem rust_check_matches_spec in tools/lean/ActorSystemName/Proofs.lean relates the character check to this rule.
+  description: Accept a name exactly when it starts with an ASCII letter or digit and each remaining character is an ASCII letter, digit, hyphen or underscore. The theorem rust_check_matches_spec in tools/lean/product/ActorSystemName/Proofs.lean relates the character check to this rule.
   status: reverse-draft
   sources:
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-165

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Pure start-wait step decisions shared by `TestActorRef::wait_for_start`
-//! and `TestFsmRef::start` (#2008), proven in `tools/lean/StartWait/Proofs.lean`.
+//! and `TestFsmRef::start` (#2008), proven in `tools/lean/product/StartWait/Proofs.lean`.
 
 use core::time::Duration;
 

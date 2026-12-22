@@ -2,9 +2,10 @@
   "rust_paths": [
     "examples/src/classic_tail_chopping/tail_chopping.rs"
   ],
+  "src_dir": "examples",
   "lean_paths": [
-    "tools/lean/ClassicTailChopping.lean"
+    "tools/lean/examples/ClassicTailChopping.lean"
   ],
-  "axioms_file": "ClassicTailChopping.lean",
+  "axioms_file": "examples/ClassicTailChopping.lean",
   "extract": null
 }

@@ -15,10 +15,11 @@
     "crates/actor/kernel-domain/src/dispatch/execution_context_target.rs",
     "crates/actor/kernel-domain/src/dispatch/observer_lifecycle.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/DispatcherResolution.lean",
-    "tools/lean/DispatcherResolution/*"
+    "tools/lean/product/DispatcherResolution.lean",
+    "tools/lean/product/DispatcherResolution/*"
   ],
-  "axioms_file": "DispatcherResolution/Axioms.lean",
+  "axioms_file": "product/DispatcherResolution/Axioms.lean",
   "extract": null
 }

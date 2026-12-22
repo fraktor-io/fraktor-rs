@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/actor/kernel/src/kernel/executor/timer_floor.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TimerFloor.lean",
-    "tools/lean/TimerFloor/*"
+    "tools/lean/product/TimerFloor.lean",
+    "tools/lean/product/TimerFloor/*"
   ],
-  "axioms_file": "TimerFloor/Axioms.lean",
+  "axioms_file": "product/TimerFloor/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::executor::timer_floor::TimerFloor::bound,crate::kernel::executor::timer_floor::TimerFloor::reaches",
@@ -20,7 +21,7 @@
     "generated_files": [
       {
         "generated": "Generated.lean",
-        "committed": "tools/lean/TimerFloor/Generated.lean"
+        "committed": "tools/lean/product/TimerFloor/Generated.lean"
       }
     ]
   }

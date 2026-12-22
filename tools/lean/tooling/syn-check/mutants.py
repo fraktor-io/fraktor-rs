@@ -1,6 +1,6 @@
 """Break the engine or the rule's data one way at a time and check that the proofs no longer build.
 
-usage: python3 mutants.py [name ...]   (run from tools/lean/syn-check; it takes the
+usage: python3 mutants.py [name ...]   (run from tools/lean/tooling/syn-check; it takes the
 machine-wide Lean lock through ../scripts/build.sh, #1697)
 Each mutant is copied to a scratch directory, translated with extract.sh, and its `SynCheck`
 library is built with lake in a copy of the tools/lean project.

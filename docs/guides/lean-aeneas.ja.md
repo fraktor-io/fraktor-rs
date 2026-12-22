@@ -100,7 +100,7 @@
   - `tools/lean/scripts/build.sh lint <Target...>`（Layer 1 なしで約 0.1 秒）：Lean 4.36 の静的 lint（`import` より前の `/-- ... -/`・`/-! ... -/`、`WP.` なしの未修飾 `spec_ok`、非推奨の `if_pos`/`if_neg`/`dif_pos`/`dif_neg`、`sorry`/`admit`/`sorryAx`/独自 `axiom`）に加え、`check_lean_targets.py`・`check_lean_axioms_isolation.py`・`check_lean_omega.py` を流す。共有 Layer 1 ストアが初期化済みであれば単一ターゲットの `lean` 検査も続けて実行し、未初期化の場合はシード手順のヒントを表示して静的検査のみで正常終了する。
   - `tools/lean/scripts/build.sh check <Target...>`（Layer 1 ありで約 5〜10 秒）：CI と同じ `lean-layer1` のキーと内容ダイジェスト規約で読み取り専用の共有 Layer 1 ストア（既定 `$HOME/.cache/lean/layer1`、`FRAKTOR_LEAN_LAYER1_STORE` で上書き可）を検証し、要求されたターゲットのローカルモジュール DAG（`Types -> Funs -> Proofs/<Target> -> Axioms`）だけを一時スクラッチディレクトリへ `LEAN_PATH` 経由でコンパイルする。非生成ファイルには `-DwarningAsError=true` を適用して Lean 4.36 のエラーと警告を報告し（`--allow-warnings` で警告のみ表示可）、`#print axioms` も検証する。共有ストアや worktree 側の `.lake/` は一切変更せず、Layer 1 が未初期化・改ざんされている場合はシードコマンドを案内して非 0 で終了する。
   - `tools/lean/scripts/build.sh seed-layer1`：`$HOME/.cache/lean/lean.lock` を取得して `$HOME/.cache/lean/layer1/<key>` を 1 回だけ構築・封印するシーダー。すべての git worktree から検証済み読み取り専用 Layer 1 を重複なしで共有できる（`--dry-run` でキーと手順を確認可能）。
-- `tools/lean/syn-check/` と `tools/lean/ledger-domain/` の `extract.sh` は、スクリプト自身が `build.sh` を経由する。再生成にはそのまま直接実行する。`tools/lean/ledger-domain/check.sh` は `lake build` と公理の監査を流す。これは CI で `lean-verify.yml` が `LedgerDomain` の対象として流すので、手元では流さない。`mutants.py` と `ledger-domain/negative_control.sh` は必要なときだけ流す負の対照で、これも `build.sh` を経由する。
+- `tools/lean/tooling/syn-check/` と `tools/lean/tooling/ledger-domain/` の `extract.sh` は、スクリプト自身が `build.sh` を経由する。再生成にはそのまま直接実行する。`tools/lean/tooling/ledger-domain/check.sh` は `lake build` と公理の監査を流す。これは CI で `lean-verify.yml` が `LedgerDomain` の対象として流すので、手元では流さない。`mutants.py` と `ledger-domain/negative_control.sh` は必要なときだけ流す負の対照で、これも `build.sh` を経由する。
 - `build.sh` は何かを流す前に `xtask lean-lock` を通じて機械全体で1つのロック（`$HOME/.cache/lean/lean.lock`）を取る。Lean は機械全体で同時1本になり、2本目は1本目が終わるまで待つ。ロックの中で始めたスクリプトがもう一度 `build.sh` を呼んでも、自分を待つことはない。GitHub Actions はロックを取らない。[build.sh の試験](../../tools/xtask/tests/lean_lock.rs) と [lean-lint の試験](../../tools/xtask/tests/lean_lint.rs) がこれを確かめる。Charon・Aeneas やローカル Lean 検査を呼ぶときは必ず `build.sh` を通す。[実行時の強制手段](../../AGENTS.ja.md#ルールと強制手段の対応表)
 
 ## 7. ドメインクレート向け Trait Laws チェックリストとテンプレート
@@ -126,7 +126,7 @@
 
 ### 再利用可能な Lean 4 テンプレート
 
-参照実装: [tools/lean/Address/TraitLaws.lean](../../tools/lean/Address/TraitLaws.lean) と [tools/lean/Address/Axioms.lean](../../tools/lean/Address/Axioms.lean)。
+参照実装: [tools/lean/product/Address/TraitLaws.lean](../../tools/lean/product/Address/TraitLaws.lean) と [tools/lean/product/Address/Axioms.lean](../../tools/lean/product/Address/Axioms.lean)。
 
 ```lean
 import <ExtractedTarget>.Funs

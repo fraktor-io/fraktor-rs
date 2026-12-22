@@ -6,11 +6,11 @@
   },
   "constraint": "Non-empty ASCII string starting with [a-zA-Z0-9] followed by zero or more characters in [a-zA-Z0-9-_] (matching Pekko ActorSystemImpl name validation).",
   "lean_predicate": {
-    "file": "tools/lean/ActorSystemName/Spec.lean",
+    "file": "tools/lean/product/ActorSystemName/Spec.lean",
     "symbol": "ActorSystemName.Spec.isValidSystemName"
   },
   "correspondence_theorem": {
-    "file": "tools/lean/ActorSystemName/Proofs.lean",
+    "file": "tools/lean/product/ActorSystemName/Proofs.lean",
     "symbol": "ActorSystemName.Proofs.constructor_accepts_iff_predicate"
   }
 }

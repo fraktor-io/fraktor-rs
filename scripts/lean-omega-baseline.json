@@ -1,10 +1,10 @@
 {
   "files": {
-    "tools/lean/CoreTime.lean": 3,
-    "tools/lean/PoolDrain/Proofs.lean": 5,
-    "tools/lean/RoundUpModel.lean": 2,
-    "tools/lean/StreamDomain/Proofs.lean": 23,
-    "tools/lean/StreamStage6/Proofs.lean": 3,
-    "tools/lean/UtcTimeOfDay/Proofs.lean": 8
+    "tools/lean/product/CoreTime.lean": 3,
+    "tools/lean/product/PoolDrain/Proofs.lean": 5,
+    "tools/lean/product/RoundUpModel.lean": 2,
+    "tools/lean/product/StreamDomain/Proofs.lean": 23,
+    "tools/lean/product/StreamStage6/Proofs.lean": 3,
+    "tools/lean/product/UtcTimeOfDay/Proofs.lean": 8
   }
 }

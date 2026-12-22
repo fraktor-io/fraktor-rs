@@ -6,12 +6,13 @@
     "crates/actor/kernel-domain/src/pattern/ask_awaiter.rs",
     "crates/actor/kernel-domain/src/pattern/awaiter_poll.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/AskAwaiter.lean",
-    "tools/lean/AskAwaiter/*",
-    "tools/lean/RestartHistory/Types.lean",
-    "tools/lean/RestartHistory/Funs.lean"
+    "tools/lean/product/AskAwaiter.lean",
+    "tools/lean/product/AskAwaiter/*",
+    "tools/lean/product/RestartHistory/Types.lean",
+    "tools/lean/product/RestartHistory/Funs.lean"
   ],
-  "axioms_file": "AskAwaiter/Axioms.lean",
+  "axioms_file": "product/AskAwaiter/Axioms.lean",
   "extract": null
 }

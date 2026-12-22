@@ -19,7 +19,7 @@
 // The fixture's mutants skip the routes above `parent`, skip the routes below
 // `child`, keep routes from a class to itself, or drop the equal-class case of
 // `doesReach`; each breaks `invariant`.
-// Lean 4 correspondence: `tools/lean/EventSubclassLinks/`.
+// Lean 4 correspondence: `tools/lean/product/EventSubclassLinks/`.
 module typed_event_subclass_links {
   type Added = { from: int, to: int, below: bool, above: bool }
 

@@ -5,11 +5,12 @@
     "tools/xtask/xtask/src/bin/signal_policy.rs",
     "tools/xtask/specs/signal_policy.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/SignalPolicy.lean",
-    "tools/lean/SignalPolicy/*"
+    "tools/lean/tooling/SignalPolicy.lean",
+    "tools/lean/tooling/SignalPolicy/*"
   ],
-  "axioms_file": "SignalPolicy/Axioms.lean",
+  "axioms_file": "tooling/SignalPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/signal-policy-domain",
     "start_from": "crate::signal_allowed",
@@ -18,8 +19,8 @@
     "llbc_name": "SignalPolicy.llbc",
     "aeneas_flags": ["-split-files"],
     "generated_files": [
-      {"generated": "Types.lean", "committed": "tools/lean/SignalPolicy/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/SignalPolicy/Funs.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/SignalPolicy/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/SignalPolicy/Funs.lean"}
     ]
   }
 }

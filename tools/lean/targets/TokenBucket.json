@@ -3,12 +3,13 @@
     "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs",
     "crates/actor/port/src/clock.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TokenBucket.lean",
-    "tools/lean/TokenBucket/*",
-    "tools/lean/CoreTime.lean"
+    "tools/lean/product/TokenBucket.lean",
+    "tools/lean/product/TokenBucket/*",
+    "tools/lean/product/CoreTime.lean"
   ],
-  "axioms_file": "TokenBucket/Axioms.lean",
+  "axioms_file": "product/TokenBucket/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::timing::token_bucket::token_bucket_value::TokenBucket::offer",
@@ -24,19 +25,19 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/TokenBucket/Types.lean"
+        "committed": "tools/lean/product/TokenBucket/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/TokenBucket/Funs.lean"
+        "committed": "tools/lean/product/TokenBucket/Funs.lean"
       },
       {
         "generated": "TypesExternal_Template.lean",
-        "committed": "tools/lean/TokenBucket/TypesExternal_Template.lean"
+        "committed": "tools/lean/product/TokenBucket/TypesExternal_Template.lean"
       },
       {
         "generated": "FunsExternal_Template.lean",
-        "committed": "tools/lean/TokenBucket/FunsExternal_Template.lean"
+        "committed": "tools/lean/product/TokenBucket/FunsExternal_Template.lean"
       }
     ]
   }

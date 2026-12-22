@@ -2,11 +2,12 @@
   "rust_paths": [
     "crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/StreamNumericAck.lean",
-    "tools/lean/StreamNumericAck/*"
+    "tools/lean/product/StreamNumericAck.lean",
+    "tools/lean/product/StreamNumericAck/*"
   ],
-  "axioms_file": "StreamNumericAck/Axioms.lean",
+  "axioms_file": "product/StreamNumericAck/Axioms.lean",
   "extract": {
     "crate_dir": "crates/stream/kernel-domain",
     "start_from": "crate::actor_interop::numeric_ack::NumericAck::matches",
@@ -17,7 +18,7 @@
     "generated_files": [
       {
         "generated": "StreamNumericAck.lean",
-        "committed": "tools/lean/StreamNumericAck/Generated.lean"
+        "committed": "tools/lean/product/StreamNumericAck/Generated.lean"
       }
     ]
   }

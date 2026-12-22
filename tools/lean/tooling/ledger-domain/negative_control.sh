@@ -4,8 +4,8 @@
 # Each mutant is a copy of the crate; the committed Lean is restored on exit.
 # It runs Charon, Aeneas, cargo and lake build, under the machine-wide Lean lock:
 #
-#   tools/lean/ledger-domain/negative_control.sh            # every mutant
-#   tools/lean/ledger-domain/negative_control.sh mixed-passing
+#   tools/lean/tooling/ledger-domain/negative_control.sh            # every mutant
+#   tools/lean/tooling/ledger-domain/negative_control.sh mixed-passing
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 lean_root="$here"

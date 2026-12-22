@@ -4,11 +4,12 @@
     "tools/xtask/xtask/src/merge_group_gate.rs",
     "tools/xtask/specs/merge_group_gate.qnt"
   ],
+  "src_dir": "tooling",
   "lean_paths": [
-    "tools/lean/MergeGroupGate.lean",
-    "tools/lean/MergeGroupGate/*"
+    "tools/lean/tooling/MergeGroupGate.lean",
+    "tools/lean/tooling/MergeGroupGate/*"
   ],
-  "axioms_file": "MergeGroupGate/Axioms.lean",
+  "axioms_file": "tooling/MergeGroupGate/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
     "start_from": "crate::merge_group_gate::ci_quint_runs,crate::merge_group_gate::quint_verify_pr_runs,crate::merge_group_gate::quint_verify_full_schedule_runs,crate::merge_group_gate::downstream_workflow_run_triggered,crate::merge_group_gate::report_hourly_quint,crate::merge_group_gate::merge_group_stage2_runs,crate::merge_group_gate::nextest_shards_complete,crate::merge_group_gate::fraktor_ci_gate,crate::merge_group_gate::quint_verify_gate,crate::merge_group_gate::lean_verify_gate,crate::merge_group_gate::wait_for_first,crate::merge_group_gate::hourly_source,crate::merge_group_gate::reports_job,crate::merge_group_gate::reports_run,crate::merge_group_gate::issue_action",
@@ -25,11 +26,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/MergeGroupGate/Types.lean"
+        "committed": "tools/lean/tooling/MergeGroupGate/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/MergeGroupGate/Funs.lean"
+        "committed": "tools/lean/tooling/MergeGroupGate/Funs.lean"
       }
     ]
   }

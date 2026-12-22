@@ -4,11 +4,12 @@
     "crates/actor/typed/src/delivery/producer.rs",
     "crates/actor/typed/src/delivery/consumer.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/TypedDelivery.lean",
-    "tools/lean/TypedDelivery/*"
+    "tools/lean/product/TypedDelivery.lean",
+    "tools/lean/product/TypedDelivery/*"
   ],
-  "axioms_file": "TypedDelivery/Axioms.lean",
+  "axioms_file": "product/TypedDelivery/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::next,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::apply_request,crate::delivery_window::DeliveryWindow::acknowledge",
@@ -19,7 +20,7 @@
     "generated_files": [
       {
         "generated": "TypedDelivery.lean",
-        "committed": "tools/lean/TypedDelivery/Generated.lean"
+        "committed": "tools/lean/product/TypedDelivery/Generated.lean"
       }
     ]
   }

@@ -28,5 +28,5 @@ tools/lean/scripts/build.sh lake env lean FsmTransition/Axioms.lean
 Run `mutants.py` only when you want to verify the negative controls. It runs inside the `tools/lean/scripts/build.sh` lock.
 
 ```sh
-tools/lean/scripts/build.sh run python3 tools/lean/FsmTransition/mutants.py
+tools/lean/scripts/build.sh run python3 tools/lean/product/FsmTransition/mutants.py
 ```

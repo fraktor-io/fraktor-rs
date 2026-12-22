@@ -3,9 +3,9 @@
     "tools/syn-check/judge/*"
   ],
   "lean_paths": [
-    "tools/lean/syn-check/*"
+    "tools/lean/tooling/syn-check/*"
   ],
-  "axioms_file": "syn-check/Axioms.lean",
+  "axioms_file": "tooling/syn-check/Axioms.lean",
   "extract": {
     "crate_dir": "tools/syn-check/judge",
     "start_from": null,
@@ -21,9 +21,9 @@
     "generated_files": [
       {
         "generated": "Judge.lean",
-        "committed": "tools/lean/syn-check/SynCheck/Judge.lean"
+        "committed": "tools/lean/tooling/syn-check/SynCheck/Judge.lean"
       }
     ]
   },
-  "src_dir": "syn-check"
+  "src_dir": "tooling/syn-check"
 }

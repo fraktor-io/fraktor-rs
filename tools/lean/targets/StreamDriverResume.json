@@ -5,11 +5,12 @@
     "crates/stream/kernel-domain/src/interpreter.rs",
     "crates/stream/kernel-domain/src/interpreter/driver_resume_decision.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/StreamDriverResume.lean",
-    "tools/lean/StreamDriverResume/*"
+    "tools/lean/product/StreamDriverResume.lean",
+    "tools/lean/product/StreamDriverResume/*"
   ],
-  "axioms_file": "StreamDriverResume/Axioms.lean",
+  "axioms_file": "product/StreamDriverResume/Axioms.lean",
   "extract": {
     "crate_dir": "crates/stream/kernel-domain",
     "start_from": "crate::interpreter::driver_resume_decision::DriverResumeDecision::evaluate,crate::interpreter::driver_resume_decision::DriverResumeDecision::is_resume_pending",
@@ -25,11 +26,11 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/StreamDriverResume/Types.lean"
+        "committed": "tools/lean/product/StreamDriverResume/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/StreamDriverResume/Funs.lean"
+        "committed": "tools/lean/product/StreamDriverResume/Funs.lean"
       }
     ]
   }

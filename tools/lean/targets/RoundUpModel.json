@@ -2,12 +2,13 @@
   "rust_paths": [
     "crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/RoundUpModel.lean",
+    "tools/lean/product/RoundUpModel.lean",
     "tools/lean/correspondence/*",
-    "tools/lean/RoundUpModel/*"
+    "tools/lean/product/RoundUpModel/*"
   ],
-  "axioms_file": "RoundUpModel/Axioms.lean",
+  "axioms_file": "product/RoundUpModel/Axioms.lean",
   "extract": null,
   "default_target": false
 }

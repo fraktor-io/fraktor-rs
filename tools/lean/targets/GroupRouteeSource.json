@@ -3,11 +3,12 @@
     "crates/actor/typed-domain/src/routing.rs",
     "crates/actor/typed-domain/src/routing/group_routee_source.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/GroupRouteeSource.lean",
-    "tools/lean/GroupRouteeSource/*"
+    "tools/lean/product/GroupRouteeSource.lean",
+    "tools/lean/product/GroupRouteeSource/*"
   ],
-  "axioms_file": "GroupRouteeSource/Axioms.lean",
+  "axioms_file": "product/GroupRouteeSource/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::routing::group_routee_source::GroupRouteeSource::select",
@@ -20,7 +21,7 @@
     "generated_files": [
       {
         "generated": "GroupRouteeSource.lean",
-        "committed": "tools/lean/GroupRouteeSource/Generated.lean"
+        "committed": "tools/lean/product/GroupRouteeSource/Generated.lean"
       }
     ]
   }

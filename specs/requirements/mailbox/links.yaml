@@ -349,7 +349,7 @@ scenarios:
   SCN-MBX-031:
     quint_runs: [bounded_push_wait::pushTimeoutConversionsTest]
     quint_invariants: [bounded_push_wait::durationConversionPreservesValue]
-    mbt_excluded_reason: 状態遷移を持たない純粋な変換。抽出した from_duration・is_immediate・ZERO・INFINITE を tools/lean/BoundedPushWait/PushTimeoutProofs.lean の7定理が全入力で縛る
+    mbt_excluded_reason: 状態遷移を持たない純粋な変換。抽出した from_duration・is_immediate・ZERO・INFINITE を tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean の7定理が全入力で縛る
     rust_tests:
       - crates/actor/bundle/tests/bounded_mailbox_push_timeout_test.rs::bounded_mailbox_routes_overflow_to_dead_letters_on_sender_thread_after_push_timeout
       - crates/actor/bundle/tests/bounded_mailbox_push_timeout_test.rs::infinite_push_timeout_waits_until_mailbox_closes_and_dead_letters

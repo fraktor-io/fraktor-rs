@@ -144,7 +144,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
   - 核の切り出しでは、domain のファイルは git の移動ではなく新しいファイルになる。そのため、切り出し元の kernel のファイルのヘッダにある著作権・帰属の表示を、切り出し先の domain のファイルのヘッダへ原文どおり写す（`docs/design/issue-206-license-policy.md:104-106`、Apache-2.0 第 4 条 (c)）。たとえば W1 の `push_timeout.rs` から切り出すなら、ASF の表示、`This file is part of the Apache Pekko project, which was derived from Akka.`、`Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>`、`This file has been modified from the Apache Pekko original.` の各行を、元の順のまま写す。切り出し元に第三者の著作権表示（一覧の `第三者の表示` の列に出ているもの）があれば、それも原文どおり写す。
 - 試験（`*_test.rs`）を型と一緒に domain へ移す。kernel の呼び出し側は定義の元のパスで import する。
 - `tools/lean/targets/<Name>.json` の該当ターゲットの `rust_paths` と `extract`（`crate_dir`・`start_from`・`cargo_args`）を domain に向け、Charon と Aeneas で生成物を作り直す。手元の Lean は `heavy-queue run --kind lean` で包む。
-- RestartHistory のターゲットは `start_from` を持たず、kernel-domain の crate 全体（`rust_paths: crates/actor/kernel-domain/*`）を抽出する。domain にファイルを足すと、どの Wave でも `tools/lean/RestartHistory/Types.lean`・`Funs.lean` などの生成物が変わる。そのため Wave は1本ずつ順にマージし、並べて開かない。
+- RestartHistory のターゲットは `start_from` を持たず、kernel-domain の crate 全体（`rust_paths: crates/actor/kernel-domain/*`）を抽出する。domain にファイルを足すと、どの Wave でも `tools/lean/product/RestartHistory/Types.lean`・`Funs.lean` などの生成物が変わる。そのため Wave は1本ずつ順にマージし、並べて開かない。
 - 振る舞いは変えないので、既存の `.qnt` と MBT は、Rust のパスの書き換えだけで通るはずである。通らなければ、その Wave で直す。
 
 下の表の「名前が出るファイル」は、移す型の名前が `grep -rlw` で現れるファイルの数で、`470039464` で数えた。kernel の外の crate は公開型の名前の一致で、核の切り出しでは書き換えない。

@@ -4,12 +4,13 @@
     "crates/actor/kernel-domain/src/supervision/restart_history.rs",
     "crates/actor/kernel-domain/src/supervision/retry_limit.rs"
   ],
+  "src_dir": "product",
   "lean_paths": [
-    "tools/lean/RestartHistory.lean",
-    "tools/lean/RestartHistory/*",
-    "tools/lean/CoreTime.lean"
+    "tools/lean/product/RestartHistory.lean",
+    "tools/lean/product/RestartHistory/*",
+    "tools/lean/product/CoreTime.lean"
   ],
-  "axioms_file": "RestartHistory/Axioms.lean",
+  "axioms_file": "product/RestartHistory/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
     "start_from": null,
@@ -24,19 +25,19 @@
     "generated_files": [
       {
         "generated": "Types.lean",
-        "committed": "tools/lean/RestartHistory/Types.lean"
+        "committed": "tools/lean/product/RestartHistory/Types.lean"
       },
       {
         "generated": "Funs.lean",
-        "committed": "tools/lean/RestartHistory/Funs.lean"
+        "committed": "tools/lean/product/RestartHistory/Funs.lean"
       },
       {
         "generated": "TypesExternal_Template.lean",
-        "committed": "tools/lean/RestartHistory/TypesExternal_Template.lean"
+        "committed": "tools/lean/product/RestartHistory/TypesExternal_Template.lean"
       },
       {
         "generated": "FunsExternal_Template.lean",
-        "committed": "tools/lean/RestartHistory/FunsExternal_Template.lean"
+        "committed": "tools/lean/product/RestartHistory/FunsExternal_Template.lean"
       }
     ]
   }

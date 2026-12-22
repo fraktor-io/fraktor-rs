@@ -54,8 +54,8 @@ class CheckLeanTargetsTests(unittest.TestCase):
             root = Path(tmp)
             copy_minimal_repo(root)
             errors = check_lean_targets.check_target_paths(root, lean_verify_ci.load_targets(root))
-            self.assertTrue(any("tools/lean/syn-check/SynCheck.lean" in e for e in errors), errors)
-            self.assertTrue(any("tools/lean/RoundUp.lean" in e for e in errors), errors)
+            self.assertTrue(any("tools/lean/tooling/syn-check/SynCheck.lean" in e for e in errors), errors)
+            self.assertTrue(any("tools/lean/product/RoundUp.lean" in e for e in errors), errors)
 
     def test_pull_request_paths_filter_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,7 +89,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_minimal_repo(root)
-            proof = root / "tools/lean/PermitAcquire/Proofs.lean"
+            proof = root / "tools/lean/product/PermitAcquire/Proofs.lean"
             proof.parent.mkdir(parents=True, exist_ok=True)
             proof.write_text("import RestartHistory.Funs\n", encoding="utf-8")
             targets = lean_verify_ci.load_targets(root)
@@ -103,7 +103,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_minimal_repo(root)
-            nested = root / "tools/lean/syn-check/SynCheck/Spec.lean"
+            nested = root / "tools/lean/tooling/syn-check/SynCheck/Spec.lean"
             nested.parent.mkdir(parents=True, exist_ok=True)
             nested.write_text("import RestartHistory.Funs\n", encoding="utf-8")
             errors = check_lean_targets.check_lean_import_dependencies(root, lean_verify_ci.load_targets(root))
@@ -130,7 +130,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_minimal_repo(root)
-            proof = root / "tools/lean/PoolDrain/Proofs.lean"
+            proof = root / "tools/lean/product/PoolDrain/Proofs.lean"
             proof.parent.mkdir(parents=True, exist_ok=True)
             proof.write_text("import Alternate.Funs\nimport Mathlib.Tactic\n", encoding="utf-8")
             targets = lean_verify_ci.load_targets(root)
