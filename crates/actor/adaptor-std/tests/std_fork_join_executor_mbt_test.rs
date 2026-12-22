@@ -464,6 +464,13 @@ fn strands_a_task(model: &Observed, real: &Observed) -> bool {
   model.waiting == real.waiting + 1 && model.running.len() + 1 == real.running.len()
 }
 
+/// The model never uses the panicked worker 1 again: a task it left waits, or
+/// the other worker runs what the replacement runs in the pool.
+fn misses_the_replacement(model: &Observed, real: &Observed) -> bool {
+  let moved = model.waiting == real.waiting && model.running.values().eq(real.running.values());
+  !model.running.contains_key(&1) && real.running.contains_key(&1) && (strands_a_task(model, real) || moved)
+}
+
 fn loses_waiting_tasks(model: &Observed, real: &Observed) -> bool {
   model.waiting < real.waiting && model.running == real.running
 }
@@ -511,7 +518,7 @@ const MUTANTS: &[Mutant] = &[
     init: "startAbandon",
     step: "replayPanicStep",
     actions: &["panic1", "replaySubmit", "fork1"],
-    differs: strands_a_task,
+    differs: misses_the_replacement,
   },
 ];
 
