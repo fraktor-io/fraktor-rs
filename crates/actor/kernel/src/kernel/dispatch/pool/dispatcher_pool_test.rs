@@ -21,7 +21,7 @@ use alloc::boxed::Box;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 use portable_atomic::{AtomicUsize, Ordering};
 
-use super::{DispatcherPool, PoolSlot, Ticket};
+use super::{DispatcherPool, PoolSlot};
 use crate::kernel::sync::Arc;
 
 // Replays specs/dispatcher_pool_slots.qnt traces on the pool (#1565).
@@ -33,17 +33,15 @@ use std::panic;
 use std::thread;
 impl DispatcherPool {
   /// A pool of `executors` made once, whose slot `default_slot` runs the
-  /// work that belongs to no mailbox, handing each the tickets `ticket`
-  /// makes, and reporting through `rejected` a task an executor refused
-  /// twice.
+  /// work that belongs to no mailbox, reporting through `rejected` a task an
+  /// executor refused twice.
   pub(crate) fn new(
     executors: Vec<Arc<dyn DispatcherExecutor>>,
     default_slot: Option<usize>,
-    ticket: Box<dyn Fn(usize) -> Ticket + Send + Sync>,
     rejected: Box<dyn Fn() + Send + Sync>,
   ) -> Self {
     let slots = executors.into_iter().map(PoolSlot::Fixed).collect();
-    Self::from_slots(slots, default_slot, ticket, rejected)
+    Self::from_slots(slots, default_slot, rejected)
   }
 
   pub(crate) fn parked_slots(&self) -> Vec<usize> {
@@ -75,8 +73,7 @@ impl DispatcherExecutor for Counting {
 
 fn pool() -> DispatcherPool {
   let default: Arc<dyn DispatcherExecutor> = Arc::new(Counting::default());
-  let ticket = Box::new(|_slot: usize| -> Ticket { Box::new(|| {}) });
-  DispatcherPool::new(vec![default], Some(0), ticket, Box::new(|| {}))
+  DispatcherPool::new(vec![default], Some(0), Box::new(|| {}))
 }
 
 #[test]
@@ -103,9 +100,9 @@ fn a_slot_is_never_given_to_a_second_executor() {
   let second: Arc<Counting> = Arc::new(Counting::default());
   let next = pool.add(second.clone());
   assert_ne!(next, slot, "a new pinned actor gets a new slot");
-  assert!(!pool.dispatch(slot), "a ticket for the removed slot reaches no executor");
+  assert!(!pool.dispatch(slot, Box::new(|| {})), "a ticket for the removed slot reaches no executor");
   assert_eq!(second.executed.load(Ordering::Acquire), 0, "nor the executor added after it");
-  assert!(pool.dispatch(next));
+  assert!(pool.dispatch(next, Box::new(|| {})));
   assert_eq!(second.executed.load(Ordering::Acquire), 1);
 }
 

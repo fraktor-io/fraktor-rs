@@ -57,6 +57,13 @@ impl MailboxStatus {
     self.load().is_closed()
   }
 
+  /// Returns whether the mailbox is closed, in the one order of all `SeqCst`
+  /// accesses. The thread that has just left a run in the mailbox asks this:
+  /// when it reads an open mailbox, the close finds the run.
+  pub(crate) fn is_closed_seq_cst(&self) -> bool {
+    MailboxStatusWord::from_raw(self.0.load(Ordering::SeqCst)).is_closed()
+  }
+
   /// Returns whether the scheduled bit is set (Pekko's `isScheduled`).
   pub(crate) fn is_scheduled(&self) -> bool {
     self.load().is_scheduled()
@@ -168,8 +175,9 @@ impl MailboxStatus {
     }
   }
 
-  /// Sets the closed bit and returns whether this call closed the mailbox.
+  /// Sets the closed bit and returns whether this call closed the mailbox. It
+  /// is `SeqCst` for [`is_closed_seq_cst`](Self::is_closed_seq_cst).
   pub(crate) fn become_closed(&self) -> bool {
-    MailboxStatusWord::from_raw(self.0.fetch_or(MailboxStatusWord::CLOSED, Ordering::AcqRel)).become_closed_won()
+    MailboxStatusWord::from_raw(self.0.fetch_or(MailboxStatusWord::CLOSED, Ordering::SeqCst)).become_closed_won()
   }
 }

@@ -29,11 +29,13 @@ mod processing_guard;
 mod reservation_tracker;
 mod run;
 mod run_outcome;
+mod run_ref;
 mod run_report;
 mod sender_admissions;
 mod status;
 mod system_batch_guard;
 mod system_queue;
+mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
@@ -66,11 +68,13 @@ use processing_guard::ProcessingGuard;
 pub(crate) use reservation_tracker::ReservationTracker;
 pub(crate) use run::MailboxRun;
 pub(crate) use run_outcome::RunOutcome;
+pub(crate) use run_ref::RunRef;
 pub(crate) use run_report::RunReport;
 pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
 use system_batch_guard::SystemBatchGuard;
 pub(crate) use system_queue::SystemQueue;
+use waiting_run::WaitingRun;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]
@@ -96,6 +100,12 @@ mod tests;
 /// Every path reserves this way: a sender, a sender of a system message, and
 /// the end of a run.
 ///
+/// **The waiting run.** A run of a mailbox with an executor waits in the
+/// mailbox itself, and its ticket names it (#105). Whoever takes it there
+/// owns it. The end of the system looks for these runs in its actor table, so
+/// a mailbox outside the table keeps none, and once the end has been asked
+/// for every run waits in the list of the system.
+///
 /// **The way back.** A mailbox of an actor knows the dispatcher that runs it
 /// only through a `Weak`, the one edge out of the mailbox.
 // The gate keeps a closed mailbox from accepting new messages while allowing a
@@ -114,6 +124,8 @@ mod tests;
 // (invariant I16).
 pub(crate) struct Mailbox<C> {
   status: MailboxStatus,
+  /// The run that waits for a thread of the mailbox's executor (#105).
+  waiting: WaitingRun,
   processing: AtomicBool,
   started: AtomicBool,
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
@@ -189,6 +201,7 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     Self {
       status: MailboxStatus::new(),
+      waiting: WaitingRun::new(),
       processing: AtomicBool::new(false),
       started: AtomicBool::new(true),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
@@ -399,6 +412,22 @@ impl<C: MailboxCell> Mailbox<C> {
       Self::schedule(mailbox);
     }
     result
+  }
+
+  /// Lets the run of this mailbox wait in it from now on, as its actor comes
+  /// into the table of the system.
+  pub(crate) fn enter_table(&self) {
+    self.waiting.enter_table();
+  }
+
+  /// Returns whether a run waits in the mailbox.
+  pub(crate) fn has_waiting_run(&self) -> bool {
+    self.waiting.is_waiting()
+  }
+
+  /// Takes the run that waits in `mailbox`, for the end of the system.
+  pub(crate) fn take_waiting_run(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
+    mailbox.waiting.take_any().map(|number| MailboxRun::numbered(Arc::clone(mailbox), number))
   }
 
   /// Reserves the mailbox and, when this call wins, hands the run to the
@@ -760,6 +789,11 @@ impl<C: MailboxCell> Mailbox<C> {
     match held {
       | None => CloseDrain::empty(),
       | Some((messages, system, cell)) => {
+        // The run goes after the closed bit is up, so a sender that leaves
+        // one later finds the mailbox closed and takes it back.
+        if self.waiting.take_any().is_some() {
+          self.release_reservation();
+        }
         // Senders waiting for room in the drained queue are woken outside
         // the gate, and each finds the mailbox closed.
         if !shares_queue {

@@ -1,4 +1,5 @@
 import MailboxRouting.Proofs
+import MailboxRouting.WaitingRun
 
 #print axioms MailboxRouting.Proofs.closed_routing_invariant
 #print axioms MailboxRouting.Proofs.closed_watch_answered
@@ -24,3 +25,19 @@ import MailboxRouting.Proofs
 #print axioms MailboxRouting.Proofs.status_open_unsuspended_can_be_scheduled
 #print axioms MailboxRouting.Proofs.status_closed_refuses_suspend
 #print axioms MailboxRouting.Proofs.status_closed_refuses_resume
+#print axioms MailboxRouting.Proofs.waiting_run_is_waiting_refines
+#print axioms MailboxRouting.Proofs.waiting_run_is_in_table_refines
+#print axioms MailboxRouting.Proofs.waiting_run_number_refines
+#print axioms MailboxRouting.Proofs.waiting_run_new_refines
+#print axioms MailboxRouting.Proofs.waiting_run_enter_table_refines
+#print axioms MailboxRouting.Proofs.abs_waiting_run_add_unit
+#print axioms MailboxRouting.Proofs.waiting_run_draw_refines
+#print axioms MailboxRouting.Proofs.waiting_run_leave_refines
+#print axioms MailboxRouting.Proofs.waiting_run_taken_refines
+#print axioms MailboxRouting.Proofs.waiting_run_start_valid
+#print axioms MailboxRouting.Proofs.waiting_run_steps_keep_valid
+#print axioms MailboxRouting.Proofs.abs_waiting_run_injective
+#print axioms MailboxRouting.Proofs.waiting_run_waiting_refines
+#print axioms MailboxRouting.Proofs.waiting_run_claim_takes_exactly_its_run
+#print axioms MailboxRouting.Proofs.waiting_run_claim_refines
+#print axioms MailboxRouting.Proofs.waiting_run_old_number_claims_nothing

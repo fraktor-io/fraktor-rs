@@ -5546,6 +5546,8 @@ Two fixes to `await_envelope` sleeping (PR #1376 review):
 | kernel `setup` | `BootstrapSetup` (`with_default_execution_context`) | `BootstrapSetup.defaultExecutionContext`. When supplied, the default dispatcher drives mailboxes with it (never rejects; throughput is 5 from `reference.conf`) |
 | kernel `dispatch` | `DispatcherPool` (placed in `ManualExecutor`) | "Tickets" below |
 
+> Changed by [#105](issue-105-direct-hand-over.md): while the system runs, the run of a mailbox waits in the mailbox and its ticket names it. Only work of no mailbox, hand-driven systems, and the end of the system still use the queue described here.
+
 **Driving with tickets**: Upstream passes the mailbox itself to the executor (`Dispatcher.registerForExecution`). Because 5a keeps the permit, tasks remain in `ManualExecutor`'s queue, preserving all existing queue-ordering rules (`/user` turns, `UserGuardianFailure`'s `after_run`, `prioritize_run`, `take_runs_of` for closed mailboxes, `close` on shutdown, `is_empty` for reserved termination). A caller pushing a task to the queue submits one "ticket" to that task's dispatcher executor. A ticket holds a `Weak` reference to the system gate, waits for and acquires the permit, and runs the first runnable task belonging to that dispatcher. A ticket that finds no runnable task is a no-op. When the queue transitions from "not runnable" to "runnable" (such as when a `/user` turn finishes), tickets are re-submitted to each dispatcher with remaining work. Extra tickets are harmless.
 
 - Run tasks belong to the mailbox's dispatcher; all other tasks (envelopes from boundaries, etc.) belong to the default dispatcher. In systems where the default dispatcher has no executor, non-Run tasks are driven manually as today

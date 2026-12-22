@@ -1,0 +1,27 @@
+# hand-over-order (#105, no legacy lint)
+
+A run of an actor waits in the actor's mailbox and no lock guards it. Two sides meet there.
+
+- A sender leaves its run in the mailbox, then reads whether the mailbox has closed and whether the end of the system has been asked for.
+- A close and the end first record that, then take the run that waits.
+
+Each side writes one word and then reads the word the other side writes. At least one of them must see the other, or a run stays in the mailbox and its actor never runs again or never stops. Only `SeqCst` gives that promise. With `Release` and `Acquire` both sides may read the old value.
+
+The rule therefore rejects every weaker ordering on both sides.
+
+| File | Covered |
+|---|---|
+| `crates/actor/kernel/src/kernel/dispatch/mailbox/waiting_run.rs` | the whole file |
+| `crates/actor/kernel/src/kernel/dispatch/mailbox/status.rs` | `is_closed_seq_cst`, `become_closed` |
+| `crates/actor/kernel/src/kernel/executor/settle_attention.rs` | `raise_end`, `is_end_raised` |
+
+A covered function must also name `SeqCst`, so that it cannot delegate to a weaker access. A covered function or file that is gone is a violation too. The check of the crate root (`crates/actor/kernel/src/lib.rs`) reports a missing file. A change that moves one of them moves its entry in `GUARDED` as well.
+
+## Why a rule
+
+`specs/dispatcher_direct_run.qnt` interleaves the steps of all threads, so it already assumes one order of all accesses. A weaker ordering in the code leaves the model green. Tests on x86-64 stay green as well, because a locked read-modify-write is a full fence there. Miri can show the effect of a weaker ordering in the race tests of the kernel, but no CI job runs them there.
+
+## What it does not see
+
+- An ordering inside a macro call, because syn does not parse macro bodies.
+- An access to one of the words from another file. The words are private fields, and the functions of these files are the only way to them.

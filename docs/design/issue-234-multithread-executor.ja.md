@@ -6954,6 +6954,8 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 | kernel `setup` | `BootstrapSetup`（`with_default_execution_context`） | `BootstrapSetup.defaultExecutionContext`。与えると既定の dispatcher がそれで mailbox を回す（断らない。throughput は `reference.conf` の 5） |
 | kernel `dispatch` | `DispatcherPool`（`ManualExecutor` に入れる） | 下の「切符」 |
 
+> [#105](issue-105-direct-hand-over.md) で変わった。系が動いている間、mailbox の run は mailbox の中で待ち、切符がその run を名指しする。ここに書いた列を使うのは、mailbox の無い仕事、手で回す系、系の終了だけである。
+
 **切符で回す**：原典は mailbox そのものを実行器に渡す（`Dispatcher.registerForExecution`）。5a は permit を残すので、仕事は今の
 `ManualExecutor` の列に置いたままにし、列の順序の決まり（`/user` の番、`UserGuardianFailure` の `after_run`、`prioritize_run`、
 閉じた mailbox の `take_runs_of`、終了の `close`、予約された終了の `is_empty`）をそのまま使う。仕事を列に積んだ呼び手は、その

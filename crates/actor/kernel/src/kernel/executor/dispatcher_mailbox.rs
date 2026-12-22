@@ -43,7 +43,7 @@ use super::{
   executor_value::{Executor, ExecutorState, SharedTables, ACTOR_LOG_CLASS, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
   spawn::SpawnOrigin,
 };
-use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
 use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{
@@ -60,7 +60,7 @@ use crate::kernel::{
     Props,
   },
   dispatch::{
-    mailbox::Mailbox,
+    mailbox::{Mailbox, RunRef},
     message_queue::{
       BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
       UnboundedQueue, UnstartedQueue,
@@ -406,7 +406,16 @@ impl SharedTables {
       if pool.has_default_executor() {
         self.dispatcher_execution_context.mark_pool_backed();
       }
-      self.manual.install_pool(pool);
+      let gate = self.self_handle.clone();
+      let ticket = move |slot: usize, named: Option<RunRef<ActorCell>>| -> Ticket {
+        let gate = gate.clone();
+        Box::new(move || {
+          if let Some(gate) = gate.upgrade() {
+            Executor::run_pooled_ticket(&gate, slot, named);
+          }
+        })
+      };
+      self.manual.install_pool(pool, Box::new(ticket));
     }
   }
 
@@ -494,15 +503,6 @@ impl SharedTables {
           if bootstrap_context { prior_default_factory.clone() } else { Some(Arc::clone(&registration.factory)) };
         (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
       });
-    let ticket_gate = gate.clone();
-    let ticket = Box::new(move |slot: usize| -> Ticket {
-      let gate = ticket_gate.clone();
-      Box::new(move || {
-        if let Some(gate) = gate.upgrade() {
-          Executor::run_pooled_ticket(&gate, slot);
-        }
-      })
-    });
     let rejected = Box::new(move || {
       if let Some(gate) = gate.upgrade() {
         Executor::lend(&gate, |executor| {
@@ -512,20 +512,33 @@ impl SharedTables {
         });
       }
     });
-    let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, ticket, rejected);
+    let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, rejected);
     Some((pool, slots, pinned, default_fallback))
   }
 
-  /// Runs the first runnable task of the executor `slot` of the pools, on a
+  /// Runs the run `named` if it still waits in its mailbox, and else the first
+  /// runnable task of the executor `slot` of the pools in the list, on a
   /// thread of that executor (#256), in the one run frame of the ticket (#94).
-  pub(super) fn run_ticket(&self, slot: usize) {
+  ///
+  /// The frame comes before the run is taken: in between, a decision about
+  /// the end of the system would see neither a waiting run nor a running one
+  /// (#105). A system that has closed lets no frame in, and no run waits in a
+  /// mailbox then, because the close has moved them into the list.
+  pub(super) fn run_ticket(&self, slot: usize, named: Option<RunRef<ActorCell>>) {
     let Some(in_run) = super::executor_value::InRunGuard::try_enter(self) else {
       return;
     };
     self.fire_due_timers();
-    match ManualExecutor::pop_for(&self.manual, slot) {
+    let task = match named.map(RunRef::claim) {
+      | Some(Ok(run)) => Some((ManualTask::Run(run), None)),
+      | Some(Err(_)) | None => ManualExecutor::pop_for(&self.manual, slot),
+    };
+    match task {
       | Some(task) => self.run_ticket_task(in_run, task),
-      | None => self.manual.park_ticket(slot),
+      | None => {
+        self.manual.park_ticket(slot);
+        in_run.finish();
+      },
     }
   }
 
