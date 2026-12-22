@@ -51,7 +51,6 @@ GATE_DIRECT_SCRIPTS = {
     ),
     "license": ("tools/license-headers/license_headers.py", "tools/license-headers/check_changed_origins.py"),
     "hygiene": (
-        "scripts/check_src_hygiene.py",
         "scripts/check_ignored_tests.py",
         "scripts/check_typed_actor_context_tests.py",
         "scripts/check_direct_spin_mutex.py",

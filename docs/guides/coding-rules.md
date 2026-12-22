@@ -22,13 +22,13 @@ The first half summarizes rules mechanically enforced by `tools/syn-check` and C
 ## Port & Adaptor Boundaries
 
 - **Crate layout** (#931; design in `docs/design/issue-931-crate-split.md`): The actor stack is split into `fraktor-actor-port` (`no_std`), `fraktor-actor-kernel-domain` (`no_std`, zero dependencies), `fraktor-actor-kernel` (`no_std`, depends on `port` and `kernel-domain`), `fraktor-actor-adaptor-std` and `fraktor-actor-adaptor-tokio` (both depend on `port`), and the composition bundle `fraktor-actor`.
-- **Port & Adaptor rule**: The `kernel` must not know about `adaptor` (do not reference `crate::adaptor` or `fraktor_actor::adaptor`, including in doc links; enforced by `scripts/check_src_hygiene.py`). Adaptors depend only on `port`, never know or drive `kernel`. Execution, waiting, shutdown progression, completion, and deadline decisions belong to `kernel`; `kernel` borrows only wait primitives and wall-clock time from `port`. Inbound adaptors also enter through `port`.
+- **Port & Adaptor rule**: The `kernel` must not know about `adaptor` (do not reference `crate::adaptor` or `fraktor_actor::adaptor`, including in doc links; enforced by `xtask src-hygiene`). Adaptors depend only on `port`, never know or drive `kernel`. Execution, waiting, shutdown progression, completion, and deadline decisions belong to `kernel`; `kernel` borrows only wait primitives and wall-clock time from `port`. Inbound adaptors also enter through `port`.
 - **`port-adaptor-boundary`**: Public structs in `adaptor` (`src/adaptor.rs`, `src/adaptor/**`, adaptor crates) must not hold concrete kernel API types (types ending in `Api`) as fields, nor wrap a kernel type in an `inner` field of a same-named struct. Define traits in `port` (or `kernel`) and depend on those traits from `adaptor`.
 - **`cfg-std-forbid`**: Non-test `kernel` code (`src/kernel.rs` and `src/kernel/**`) must not use `#[cfg(feature = "std")]`, `use std::...`, or `use alloc::sync::{Arc, Weak}`. Use `core`, `alloc`, and `crate::kernel::sync::{Arc, Weak}`, or move `std`-dependent code to an adaptor. Keep `kernel` and `port` `no_std` and compiling for `thumbv7em-none-eabihf`. Tests may use `std`.
 
-## Production Code Hygiene (`scripts/check_src_hygiene.py`)
+## Production Code Hygiene (`xtask src-hygiene`)
 
-- In non-test production code under `crates/*/src`, do not write `let _ =`, review-progress phrases (`re-review`, `design of #`, `item <N>`, or their Japanese equivalents), or bare `#[allow(dead_code)]` / `#[allow(unused_imports)]`. Use `#[expect(..., reason = "...")]` for temporary unused items. Do not increase `#[cfg_attr(..., allow(dead_code|unused_imports))]`.
+- In non-test production code under workspace crate `src/` directories, do not write `let _ =`, review-progress phrases (`re-review`, `design of #`, `item <N>`, or their Japanese equivalents), bare `#[allow(dead_code)]` / `#[allow(unused_imports)]`, or `#[cfg_attr(..., allow(dead_code|unused_imports))]`. Use `#[expect(..., reason = "...")]` for temporary unused items.
 - Record review history in design docs or pull requests, not in source code comments.
 
 ## Naming and Documentation

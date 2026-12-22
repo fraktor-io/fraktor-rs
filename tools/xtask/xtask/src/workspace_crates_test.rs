@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{collections::BTreeSet, fs};
+
+use serde_json::json;
+use tempfile::tempdir;
+
+use super::*;
+
+fn synthetic_metadata(root: &str, entries: &[(&str, &str)]) -> Value {
+  let mut member_ids = Vec::new();
+  let mut packages = Vec::new();
+  for (name, rel_dir) in entries {
+    let id = format!("path+file://{root}/{rel_dir}#{name}@0.1.0");
+    member_ids.push(json!(id));
+    packages.push(json!({
+      "id": id,
+      "name": name,
+      "manifest_path": format!("{root}/{rel_dir}/Cargo.toml"),
+    }));
+  }
+  json!({
+    "workspace_root": root,
+    "workspace_members": member_ids,
+    "packages": packages
+  })
+}
+
+#[test]
+fn parses_flat_and_grouped_layouts_with_identical_names() {
+  let flat = parse_product_crates(&synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),
+    ("fraktor-testkit", "crates/fraktor-testkit"),
+    ("fraktor-examples", "examples"),
+  ]))
+  .unwrap();
+
+  let grouped = parse_product_crates(&synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-testkit", "crates/actor/testkit"),
+    ("fraktor-examples", "examples"),
+  ]))
+  .unwrap();
+
+  assert_eq!(flat.len(), 2);
+  assert_eq!(
+    flat.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+    grouped.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()
+  );
+}
+
+#[test]
+fn rejects_duplicate_name_duplicate_dir_and_invalid_paths() {
+  let dup_name = synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-actor-kernel", "crates/stream/kernel"),
+  ]);
+  assert!(parse_product_crates(&dup_name).unwrap_err().contains("duplicate workspace package name"));
+
+  let dup_dir = synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-stream-kernel", "crates/actor/kernel"),
+  ]);
+  assert!(parse_product_crates(&dup_dir).unwrap_err().contains("duplicate workspace crate directory"));
+
+  let direct_crates = synthetic_metadata("/repo", &[("bad", "crates")]);
+  assert!(parse_product_crates(&direct_crates).unwrap_err().contains("directly at crates/Cargo.toml"));
+
+  let outside = json!({
+    "workspace_root": "/repo",
+    "workspace_members": ["id1"],
+    "packages": [{
+      "id": "id1",
+      "name": "escape",
+      "manifest_path": "/other/crates/escape/Cargo.toml",
+    }]
+  });
+  assert!(parse_product_crates(&outside).unwrap_err().contains("outside workspace_root"));
+}
+
+#[test]
+fn property_order_depth_and_missing_crate_completeness() {
+  let mut seed: u64 = 0x5EED_2184_1234_5678;
+  let mut next = || {
+    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    (seed >> 33) as usize
+  };
+
+  let groups = ["actor", "stream", "remote", "edge", "config"];
+  let roles = ["kernel", "port", "bundle", "testkit"];
+
+  for trial in 0..64 {
+    let count = 3 + (next() % 6);
+    let mut specs = Vec::new();
+    let mut used_names = BTreeSet::new();
+    let mut used_dirs = BTreeSet::new();
+    for idx in 0..count {
+      let g = groups[next() % groups.len()];
+      let r = roles[next() % roles.len()];
+      let name = format!("fraktor-{g}-{r}-{idx}");
+      let rel_dir = match 1 + (next() % 3) {
+        | 1 => format!("crates/{name}"),
+        | 2 => format!("crates/{g}/{r}-{idx}"),
+        | _ => format!("crates/{g}/sub/{r}-{idx}"),
+      };
+      if used_names.insert(name.clone()) && used_dirs.insert(rel_dir.clone()) {
+        specs.push((name, rel_dir));
+      }
+    }
+
+    let entries: Vec<(&str, &str)> = specs.iter().map(|(n, d)| (n.as_str(), d.as_str())).collect();
+    let inv_a = parse_product_crates(&synthetic_metadata("/ws", &entries)).unwrap();
+
+    // Order-independent under package permutation.
+    let mut shuffled = entries.clone();
+    for i in (1..shuffled.len()).rev() {
+      let j = next() % (i + 1);
+      shuffled.swap(i, j);
+    }
+    let inv_b = parse_product_crates(&synthetic_metadata("/ws", &shuffled)).unwrap();
+    assert_eq!(inv_a, inv_b, "trial {trial}: permutation changed output");
+    assert_eq!(inv_a.len(), specs.len(), "trial {trial}: depth dropped a crate");
+
+    // Hiding any subset reports every hidden crate name, sorted.
+    let mut hidden = Vec::new();
+    let mut visited = BTreeSet::new();
+    for (i, c) in inv_a.iter().enumerate() {
+      if i == 0 || next() % 3 == 0 {
+        hidden.push(c.name.as_str());
+      } else {
+        visited.insert(c.name.clone());
+      }
+    }
+    hidden.sort_unstable();
+    assert_eq!(missing_crates(&inv_a, &visited), hidden, "trial {trial}");
+  }
+}
+
+#[test]
+fn load_product_crates_rejects_unregistered_and_nested_manifests() {
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/actor/kernel\"]\nresolver = \"2\"\n").unwrap();
+  let write_pkg = |dir: &str, name: &str| {
+    let src = root.join(dir).join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+      root.join(dir).join("Cargo.toml"),
+      format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+    )
+    .unwrap();
+    fs::write(src.join("lib.rs"), "pub fn ok() {}\n").unwrap();
+  };
+  write_pkg("crates/actor/kernel", "fraktor-actor-kernel");
+  assert_eq!(load_product_crates(root).unwrap().len(), 1);
+
+  // Add an unregistered sibling crate and a nested crate under crates/.
+  write_pkg("crates/actor/rogue", "fraktor-actor-rogue");
+  write_pkg("crates/actor/kernel/nested", "fraktor-actor-nested");
+  let err = load_product_crates(root).unwrap_err();
+  assert!(err.contains("crates/actor/rogue/Cargo.toml"), "{err}");
+  assert!(err.contains("crates/actor/kernel/nested/Cargo.toml"), "{err}");
+}
