@@ -84,9 +84,8 @@ impl Clock for PausingClock {
     let now = self.time.monotonic();
     if let Some(pause) = self.pause_of_this_read() {
       pause.captured.send(()).expect("the test waits for the read");
-      if pause.resume.recv_timeout(dilated(GIVE_UP)) == Err(mpsc::RecvTimeoutError::Timeout) {
-        panic!("the clock read was not resumed");
-      }
+      let resumed = pause.resume.recv_timeout(dilated(GIVE_UP));
+      assert_ne!(resumed, Err(mpsc::RecvTimeoutError::Timeout), "the clock read was not resumed");
     }
     now
   }
