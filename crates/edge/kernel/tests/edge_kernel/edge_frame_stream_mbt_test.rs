@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
   model_value::{check, integer_pick},
-  replay::{agreed_actions, first_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
+  replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
 };
 
 const SPEC: &str = "specs/edge_frame_stream.qnt";
@@ -117,7 +117,7 @@ impl State<StreamDriver> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
-  let driver = LoggedDriver::new(StreamDriver::new(), &log);
+  let driver = LoggedDriver::over_every_walk(StreamDriver::new(), &log);
   let config = Config {
     test_name: format!("edge_frame_stream {init}"),
     gen_config: RunConfig {
@@ -141,21 +141,40 @@ fn edge_frame_stream_matches_quint_spec() {
   assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
 }
 
-/// Every walk below breaks one rule of the byte stream, and the replay must stop at `takeNext` on
-/// the fields that the rule is about.
+/// Every walk below breaks one rule of the byte stream. Each walk that disagrees must first do so at
+/// `takeNext`, in one of the ways that the broken rule can show.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn edge_frame_stream_rejects_each_mutant() {
-  let expected: [(&str, &[&str]); 6] = [
-    ("initWaitsForOversizedPayload", &["lastOutcome"]),
-    ("initTakesCutOffPayload", &["lastOutcome", "lastSeq", "lastSize", "taken"]),
-    ("initSkipsUnknownKind", &["lastOutcome", "lastSeq", "lastSize", "taken"]),
-    ("initRefusesLargestPayload", &["lastOutcome"]),
-    ("initLosesFrameAfterFrame", &["lastSeq"]),
-    ("initKeepsHeaderOfTakenFrame", &["lastOutcome", "lastSeq", "lastSize", "taken"]),
+  // One side takes a frame, and the other one waits or refuses it.
+  const TAKEN: &[&str] = &["lastOutcome", "lastSeq", "lastSize", "taken"];
+  // The same, but the frame before it had the same size.
+  const TAKEN_AT_SAME_SIZE: &[&str] = &["lastOutcome", "lastSeq", "taken"];
+  // Neither side takes a frame, but one waits and the other one refuses.
+  const ANSWERED: &[&str] = &["lastOutcome"];
+  // Both sides take a frame, but not the same one.
+  const OTHER_FRAME: &[&str] = &["lastSeq"];
+
+  let expected: [(&str, &[&[&str]]); 6] = [
+    // The decoder refuses the header. The model waits for the payload, or takes it once it is whole.
+    // No earlier frame has that size.
+    ("initWaitsForOversizedPayload", &[ANSWERED, TAKEN]),
+    // The decoder waits for the payload that the model takes.
+    ("initTakesCutOffPayload", &[TAKEN, TAKEN_AT_SAME_SIZE]),
+    // The decoder refuses the header. The model waits for the payload, or takes it once it is whole.
+    ("initSkipsUnknownKind", &[ANSWERED, TAKEN, TAKEN_AT_SAME_SIZE]),
+    // The model refuses the header. The decoder waits for the payload, or takes it once it is whole.
+    // No earlier frame has that size.
+    ("initRefusesLargestPayload", &[ANSWERED, TAKEN]),
+    // Both take a frame, and the model has skipped one.
+    ("initLosesFrameAfterFrame", &[OTHER_FRAME]),
+    // The decoder waits. The model counts a header too many, so it refuses or takes the next frame
+    // too early.
+    ("initKeepsHeaderOfTakenFrame", &[ANSWERED, TAKEN, TAKEN_AT_SAME_SIZE]),
   ];
-  for (mutant, fields) in expected {
+  for (mutant, allowed) in expected {
     let (outcome, log) = replay(mutant);
-    assert_eq!(first_divergence(mutant, outcome, log), Divergence::new("takeNext", fields), "`{mutant}`");
+    let allowed: Vec<_> = allowed.iter().map(|fields| Divergence::new("takeNext", fields)).collect();
+    assert_every_divergence(mutant, outcome, log, &allowed);
   }
 }

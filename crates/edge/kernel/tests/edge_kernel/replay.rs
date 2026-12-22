@@ -13,7 +13,7 @@ pub(crate) const SAMPLES: usize = 400;
 pub(crate) const STEPS: usize = 30;
 
 /// Named place where a mutant of the spec stops agreeing with the implementation.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Divergence {
   pub(crate) action: String,
   pub(crate) fields: Vec<String>,
@@ -30,6 +30,10 @@ struct Log {
   actions: BTreeSet<String>,
   current: String,
   divergence: Option<Divergence>,
+  /// First divergence of each diverging walk, while every walk is replayed.
+  walks: Option<BTreeSet<Divergence>>,
+  /// Whether the current walk has diverged, so that the rest of it says nothing more.
+  diverged: bool,
 }
 
 /// Log that a test reads after the runner has consumed the driver.
@@ -45,6 +49,13 @@ pub(crate) struct LoggedDriver<D> {
 impl<D> LoggedDriver<D> {
   pub(crate) fn new(driver: D, log: &SharedLog) -> Self {
     Self { driver, log: log.clone() }
+  }
+
+  /// Replays every walk, even after one has diverged. `quint-connect` reads the walks in the order
+  /// of the file system, so the walk that diverges first differs between machines.
+  pub(crate) fn over_every_walk(driver: D, log: &SharedLog) -> Self {
+    log.0.borrow_mut().walks = Some(BTreeSet::new());
+    Self::new(driver, log)
   }
 }
 
@@ -65,8 +76,17 @@ impl<S: PartialEq + Serialize> PartialEq for LoggedState<S> {
     let agrees = self.state == other.state;
     if let (false, Some(log)) = (agrees, self.log.as_ref().or(other.log.as_ref())) {
       let mut log = log.0.borrow_mut();
-      log.divergence =
-        Some(Divergence { action: log.current.clone(), fields: differing_fields(&self.state, &other.state) });
+      if log.diverged {
+        return true;
+      }
+      let divergence = Divergence { action: log.current.clone(), fields: differing_fields(&self.state, &other.state) };
+      let Some(walks) = &mut log.walks else {
+        log.divergence = Some(divergence);
+        return false;
+      };
+      walks.insert(divergence);
+      log.diverged = true;
+      return true;
     }
     agrees
   }
@@ -93,6 +113,11 @@ where
     let mut log = self.log.0.borrow_mut();
     log.actions.insert(step.action_taken.clone());
     log.current.clone_from(&step.action_taken);
+    // Only the first action of a walk is an `init`.
+    log.diverged &= !step.action_taken.starts_with("init");
+    if log.diverged {
+      return Ok(());
+    }
     drop(log);
     self.driver.step(step)
   }
@@ -115,6 +140,8 @@ pub(crate) fn agreed_actions(outcome: Result<()>, log: SharedLog) -> BTreeSet<St
   if let Err(error) = outcome {
     panic!("the implementation diverges at {:?}: {error:#}", log.divergence);
   }
+  let diverging = log.walks.unwrap_or_default();
+  assert!(diverging.is_empty(), "the implementation diverges at {diverging:?}");
   log.actions
 }
 
@@ -125,4 +152,48 @@ pub(crate) fn first_divergence(mutant: &str, outcome: Result<()>, log: SharedLog
     | (Err(error), None) => panic!("`{mutant}` failed without a differing state: {error:#}"),
     | (Ok(()), _) => panic!("`{mutant}` agrees with the implementation"),
   }
+}
+
+/// Checks that some walk of `mutant` diverges, and that each one first diverges as `allowed` lists.
+pub(crate) fn assert_every_divergence(mutant: &str, outcome: Result<()>, log: SharedLog, allowed: &[Divergence]) {
+  if let Err(error) = outcome {
+    panic!("`{mutant}` stopped the replay: {error:#}");
+  }
+  let found = log.0.take().walks.unwrap_or_default();
+  assert!(!found.is_empty(), "`{mutant}` agrees with the implementation");
+  let unexpected: Vec<_> = found.iter().filter(|divergence| !allowed.contains(divergence)).collect();
+  assert!(unexpected.is_empty(), "`{mutant}` diverges at {unexpected:?}, but only {allowed:?} show its broken rule");
+}
+
+/// Log of two walks that diverge in different ways.
+fn log_of_two_divergences() -> (SharedLog, [Divergence; 2]) {
+  let found = || [Divergence::new("take", &["size"]), Divergence::new("take", &["taken"])];
+  let log = Log { walks: Some(found().into()), ..Log::default() };
+  (SharedLog(Rc::new(RefCell::new(log))), found())
+}
+
+#[test]
+fn every_listed_divergence_is_accepted() {
+  let (log, allowed) = log_of_two_divergences();
+  assert_every_divergence("mutant", Ok(()), log, &allowed);
+}
+
+#[test]
+#[should_panic(expected = "`mutant` diverges at [Divergence { action: \"take\", fields: [\"taken\"] }]")]
+fn one_unlisted_divergence_among_listed_ones_is_reported() {
+  let (log, [listed, _]) = log_of_two_divergences();
+  assert_every_divergence("mutant", Ok(()), log, &[listed]);
+}
+
+#[test]
+#[should_panic(expected = "`mutant` agrees with the implementation")]
+fn a_mutant_that_never_diverges_is_reported() {
+  assert_every_divergence("mutant", Ok(()), SharedLog::default(), &[]);
+}
+
+#[test]
+#[should_panic(expected = "the implementation diverges at {Divergence")]
+fn a_divergence_of_the_correct_spec_is_reported() {
+  let (log, _) = log_of_two_divergences();
+  agreed_actions(Ok(()), log);
 }
