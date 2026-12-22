@@ -75,6 +75,21 @@ fn credit_budget_enforces_bounds_and_saturation() {
 }
 
 #[test]
+fn credit_budget_admissible_grant_and_reconnect_window_account_for_buffered_messages() {
+  let budget = EdgeCreditBudget::new(8, 3);
+  assert_eq!(budget.admissible_grant(10, 0), 5);
+  assert_eq!(budget.admissible_grant(10, 2), 3);
+  assert_eq!(budget.admissible_grant(2, 2), 2);
+  assert_eq!(budget.admissible_grant(10, 5), 0);
+  assert_eq!(budget.admissible_grant(10, 12), 0);
+
+  assert_eq!(EdgeCreditBudget::reconnect_window(8, 0), 8);
+  assert_eq!(EdgeCreditBudget::reconnect_window(8, 3), 5);
+  assert_eq!(EdgeCreditBudget::reconnect_window(8, 8), 0);
+  assert_eq!(EdgeCreditBudget::reconnect_window(8, 12), 0);
+}
+
+#[test]
 fn edge_profiles_expose_constrained_and_standard_defaults() {
   let constrained = EdgeProfile::constrained();
   assert_eq!(constrained.max_frame_bytes(), 2048);

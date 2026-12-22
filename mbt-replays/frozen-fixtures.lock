@@ -250,8 +250,6 @@ mbt-replays/domain-primitives-missing-theorem-target.json
 mbt-replays/domain-primitives-missing-theorem.json
 mbt-replays/domain-primitives-misspelled-rust-path.json
 mbt-replays/domain-primitives.json
-mbt-replays/edge-session-mutants.json
-mbt-replays/edge-session.json
 mbt-replays/erased-context-access-lost-boundary.json
 mbt-replays/erased-context-access-lost-child.json
 mbt-replays/erased-context-access-skipped-callback.json

@@ -11,6 +11,7 @@ deduplication rules:
 | `.qnt` | theorem |
 |---|---|
 | `creditsBounded` (`EdgeCreditBudget::new`, `full`, `replenish`) | `credit_budget_new_bounded`, `credit_budget_full_bounded`, `credit_budget_replenish_bounded` |
+| `grantSome`, `handshakeAccept` (`EdgeCreditBudget::admissible_grant`, `reconnect_window`) | `credit_budget_admissible_grant_spec`, `credit_budget_reconnect_window_spec` |
 | `inactiveHasNoCredits` (`EdgeProfile::empty_credit_budget`) | `profile_empty_budget_bounded` |
 | `tellActive` credit guard and debit (`can_send`, `try_consume`) | `credit_budget_can_send_spec`, `credit_budget_try_consume_spec` |
 | `connect`, `openLink`, `handshakeAccept`, `handshakeReject`, `closeLink` | `session_transition_refines`, `session_transition_total`, `session_all_states_reachable`, `session_active_only_from_handshaking` |
@@ -107,6 +108,49 @@ theorem credit_budget_replenish_bounded (b : EdgeCreditBudget) (count : U16) :
   unfold EdgeCreditBudget.replenish CreditBudgetInvariant
   simp only [lift, bind_ok]
   split_ifs <;> simp only [WP.spec_ok] <;> exact ⟨by scalar_tac, trivial⟩
+
+private theorem u16_saturating_sub_val (x y : U16) :
+    (core.num.U16.saturating_sub x y).val = x.val - y.val := by
+  simp only [core.num.U16.saturating_sub, UScalar.saturating_sub, UScalar.val, BitVec.toNat_ofNat]
+  have hmax : Max.max 0 (x.bv.toNat - y.bv.toNat) = x.bv.toNat - y.bv.toNat :=
+    Nat.max_eq_right (Nat.zero_le _)
+  rw [hmax]
+  exact Nat.mod_eq_of_lt (by scalar_tac)
+
+/- Informal outline: unfold `admissible_grant`, simplify `lift`/`bind_ok` for both `saturating_sub`
+   calls, rewrite their `Nat` values via `u16_saturating_sub_val`, and split on `count < room`.
+   Both branches satisfy `admitted ≤ count`, the exact buffer-aware formula, preservation of
+   `available + admitted + buffered ≤ capacity`, and zero admission once `available + buffered`
+   reaches `capacity`. -/
+/-- `EdgeCreditBudget::admissible_grant` bounds grants by `count` and remaining buffer headroom. -/
+theorem credit_budget_admissible_grant_spec (b : EdgeCreditBudget) (count buffered : U16) :
+    EdgeCreditBudget.admissible_grant b count buffered ⦃ admitted =>
+      admitted.val ≤ count.val ∧
+      admitted.val = min count.val (b.capacity.val - b.available.val - buffered.val) ∧
+      (b.available.val + buffered.val ≤ b.capacity.val →
+        b.available.val + admitted.val + buffered.val ≤ b.capacity.val) ∧
+      (b.capacity.val ≤ b.available.val + buffered.val → admitted.val = 0) ⦄ := by
+  unfold EdgeCreditBudget.admissible_grant
+  simp only [lift, bind_ok]
+  have h1 := u16_saturating_sub_val b.capacity b.available
+  have h2 := u16_saturating_sub_val (core.num.U16.saturating_sub b.capacity b.available) buffered
+  split_ifs <;> simp only [WP.spec_ok] <;>
+    exact ⟨by scalar_tac, by scalar_tac, fun _ => by scalar_tac, fun _ => by scalar_tac⟩
+
+/- Informal outline: unfold `reconnect_window` and rewrite with `u16_saturating_sub_val`,
+   so `window ≤ capacity`, `window + buffered = capacity` when `buffered ≤ capacity`,
+   and `window = 0` when `capacity ≤ buffered`. -/
+/-- `EdgeCreditBudget::reconnect_window` shrinks the offered window by undrained buffered messages. -/
+theorem credit_budget_reconnect_window_spec (capacity buffered : U16) :
+    EdgeCreditBudget.reconnect_window capacity buffered ⦃ window =>
+      window.val ≤ capacity.val ∧
+      window.val = capacity.val - buffered.val ∧
+      (buffered.val ≤ capacity.val → window.val + buffered.val = capacity.val) ∧
+      (capacity.val ≤ buffered.val → window.val = 0) ⦄ := by
+  unfold EdgeCreditBudget.reconnect_window
+  simp only [WP.spec_ok]
+  have h := u16_saturating_sub_val capacity buffered
+  exact ⟨by scalar_tac, by scalar_tac, fun _ => by scalar_tac, fun _ => by scalar_tac⟩
 
 /- Informal outline: `empty_credit_budget` delegates to `EdgeCreditBudget.new p.initial_credits 0`;
    since `0 ≤ p.initial_credits`, `available = 0 ≤ capacity = p.initial_credits` in both `if` branches. -/

@@ -4,13 +4,20 @@
 
 use crate::{frame::EdgeFrame, EdgeLinkError};
 
-/// Outbound frame sink representing a bidirectional edge transport link.
+/// Bidirectional edge transport link that never blocks.
 pub trait EdgeLinkPort {
   /// Sends a single framed message over the link.
   ///
   /// # Errors
   /// Returns [`EdgeLinkError`] when the link cannot accept or transmit the frame.
   fn send_frame(&mut self, frame: &EdgeFrame) -> Result<(), EdgeLinkError>;
+
+  /// Takes the next received frame, or `None` when no complete frame has arrived yet.
+  ///
+  /// # Errors
+  /// Returns [`EdgeLinkError`] when the link is closed, fails, or received bytes that do not form a
+  /// frame.
+  fn try_recv_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError>;
 
   /// Closes the underlying transport link.
   fn close(&mut self);

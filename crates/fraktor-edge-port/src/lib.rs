@@ -21,9 +21,11 @@ mod edge_clock_port;
 mod edge_codec_port;
 mod edge_link_error;
 mod edge_link_port;
+mod edge_timer_port;
 pub mod frame;
 
 pub use edge_clock_port::EdgeClockPort;
 pub use edge_codec_port::EdgeCodecPort;
 pub use edge_link_error::EdgeLinkError;
 pub use edge_link_port::EdgeLinkPort;
+pub use edge_timer_port::EdgeTimerPort;

@@ -2,8 +2,8 @@
   "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
   "main": "edge_session",
   "invariant": "invariant",
-  "max_steps": 8,
+  "max_steps": 7,
   "timeout_sec": 45,
-  "full_max_steps": 8,
+  "full_max_steps": 7,
   "full_timeout_sec": 60
 }

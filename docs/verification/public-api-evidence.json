@@ -790,6 +790,22 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "edge-bundle": {
+    "pbt": [
+      "crates/fraktor-edge/tests/edge_config_test.rs#each_configuration_selects_its_profile_and_keeps_queued_messages",
+      "crates/fraktor-edge/tests/edge_config_test.rs#both_entry_points_apply_each_configuration_and_talk_to_each_other"
+    ],
+    "scope": "EdgeConfig hands its profile and offline policy to the client bridge and the gateway proxy, checked for both profiles and both policies by filling each offline queue past its capacity."
+  },
+  "edge-client-bridge": {
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
+    ],
+    "scope": "EdgeClientBridge lifecycle, credits, offline queue, deduplication, and reconnect deadlines replayed against edge_session.qnt with negative controls."
+  },
   "edge-credit-budget": {
     "lean": [
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_new_bounded",
@@ -797,15 +813,36 @@
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_can_send_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded"
+      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_admissible_grant_spec",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_reconnect_window_spec"
     ],
     "mbt": [
       "edge-session"
     ],
     "quint": [
-      "crates/fraktor-edge-kernel/specs/edge_session.qnt#creditsBounded"
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#creditsBounded",
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#windowRespectsBuffer"
     ],
     "scope": "Credit budgets never exceed their capacity and are spent only when credit is left."
+  },
+  "edge-gateway-proxy": {
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
+    ],
+    "scope": "EdgeGatewayProxy handshake, rejection, credits, offline queue, targeting, and repeated acknowledgement replayed against edge_session.qnt with negative controls."
+  },
+  "edge-message": {
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
+    ],
+    "scope": "Messages keep their target and payload across the link, and every tell outcome accounts for its message once."
   },
   "edge-offline-policy": {
     "lean": [
@@ -859,15 +896,6 @@
       "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
     ],
     "scope": "Session transition table and the meaning of the armed deadline in each state."
-  },
-  "edge-session-runtime": {
-    "mbt": [
-      "edge-session"
-    ],
-    "quint": [
-      "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
-    ],
-    "scope": "Sans-IO edge client bridge and gateway proxy replayed against edge_session.qnt with negative controls."
   },
   "embassy-driver": {
     "pbt": [

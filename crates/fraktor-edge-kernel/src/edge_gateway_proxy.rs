@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Sans-IO gateway-side proxy state machine for a single edge peer.
+//! Gateway end of an edge session.
 
 use alloc::vec::Vec;
-use core::mem;
 
 use fraktor_edge_domain::{
+  offline::EdgeOfflinePolicy,
   session::{EdgeSessionError, EdgeSessionEvent, EdgeSessionState, EdgeSessionTransition},
   EdgeCreditBudget, EdgeProfile,
 };
@@ -14,283 +14,220 @@ use fraktor_edge_port::{
   EdgeLinkError, EdgeLinkPort,
 };
 
-/// Sans-IO gateway proxy managing handshake, liveness, credits, and inbound data for one edge peer.
+use crate::{
+  flow::{SessionFlow, SessionOffer},
+  message::{EdgeMessage, EdgeTellOutcome},
+};
+
+/// Handshake that opened the active session, kept until the edge device sends another frame.
+#[derive(Debug, Clone)]
+struct AcceptedHandshake {
+  frame: EdgeFrame,
+  answer: SessionOffer,
+}
+
+/// Sans-IO gateway proxy that stands for the actors of one edge device inside the cluster.
+///
+/// The proxy performs no I/O. Its host tells it the messages meant for the device's actors, reports
+/// link events, and hands the drained messages to local actors. Delivery is at most once: messages
+/// handed to a link that then closes are not sent again.
 #[derive(Debug, Clone)]
 pub struct EdgeGatewayProxy {
-  profile: EdgeProfile,
   state: EdgeSessionState,
-  next_seq: u32,
-  credits_granted: u16,
-  peer_credits: EdgeCreditBudget,
-  last_inbound_seq: Option<u32>,
-  last_handshake_seq: Option<u32>,
-  last_handshake_requested: u16,
-  last_handshake_grant: u16,
-  delivered: Vec<Vec<u8>>,
+  flow: SessionFlow,
+  accepted_handshake: Option<AcceptedHandshake>,
 }
 
 impl EdgeGatewayProxy {
-  /// Creates a new gateway proxy in [`EdgeSessionState::Disconnected`] using `profile`.
+  /// Creates a proxy in [`EdgeSessionState::Disconnected`]. `policy` selects the message to lose
+  /// when the offline queue is full.
   #[must_use]
-  pub const fn new(profile: EdgeProfile) -> Self {
-    Self {
-      profile,
-      state: EdgeSessionState::Disconnected,
-      next_seq: 1,
-      credits_granted: 0,
-      peer_credits: profile.empty_credit_budget(),
-      last_inbound_seq: None,
-      last_handshake_seq: None,
-      last_handshake_requested: 0,
-      last_handshake_grant: 0,
-      delivered: Vec::new(),
-    }
+  pub const fn new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self {
+    Self { state: EdgeSessionState::Disconnected, flow: SessionFlow::new(profile, policy), accepted_handshake: None }
   }
 
-  /// Returns the current [`EdgeSessionState`] tracked for the peer.
+  /// Returns the current session state.
   #[must_use]
   pub const fn state(&self) -> EdgeSessionState {
     self.state
   }
 
-  /// Returns the cumulative credits granted in the current active session.
+  /// Returns the credits granted by the edge device, which limit [`Self::tell`].
   #[must_use]
-  pub const fn credits_granted(&self) -> u16 {
-    self.credits_granted
+  pub const fn credits(&self) -> EdgeCreditBudget {
+    self.flow.credits()
   }
 
-  /// Returns a slice of payloads delivered to the proxy sink so far.
+  /// Returns the credits granted to the edge device and not used yet.
   #[must_use]
-  pub fn delivered(&self) -> &[Vec<u8>] {
-    &self.delivered
+  pub const fn inbound_window(&self) -> EdgeCreditBudget {
+    self.flow.inbound_window()
   }
 
-  /// Drains and returns all payloads delivered to the proxy sink.
-  pub fn drain_delivered(&mut self) -> Vec<Vec<u8>> {
-    mem::take(&mut self.delivered)
+  /// Returns the number of messages in the offline queue.
+  #[must_use]
+  pub fn queued_messages(&self) -> usize {
+    self.flow.queued()
   }
 
-  /// Processes an inbound [`EdgeFrame`] from the edge client peer.
+  /// Removes and returns the messages received from the edge device, making room to grant credits
+  /// again.
+  pub fn drain_delivered(&mut self) -> Vec<EdgeMessage> {
+    self.flow.drain_received()
+  }
+
+  /// Removes and returns the messages of the offline queue, so that a stopping host can send them
+  /// to dead letters.
+  pub fn drain_queued(&mut self) -> Vec<EdgeMessage> {
+    self.flow.drain_queued()
+  }
+
+  /// Sends `message` while the session is active, and otherwise applies the offline policy to it.
   ///
   /// # Errors
-  /// Returns [`EdgeLinkError::MalformedFrame`] for unexpected frame kinds, duplicate/stale
-  /// sequence numbers, malformed handshakes, or state mismatches, [`EdgeLinkError::Closed`] if
-  /// a data or ping frame arrives before activation, [`EdgeLinkError::FrameTooLarge`] for
-  /// oversized payloads, [`EdgeLinkError::Backpressure`] when peer credits are exhausted or the
-  /// inbound delivery buffer or outbound reply queue is full, or propagates any error from `link`.
-  pub fn on_inbound(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
-    self.ensure_frame_sized(frame.payload())?;
-    match frame.kind() {
-      | EdgeFrameKind::Handshake => self.handle_handshake(frame, link),
-      | EdgeFrameKind::Ping => {
-        self.ensure_active()?;
-        self.ensure_newer_seq(frame.seq())?;
-        self.ensure_outbound_capacity(link)?;
-        let pong = self.allocate_frame(EdgeFrameKind::Pong, frame.payload().to_vec());
-        link.send_frame(&pong)?;
-        self.last_inbound_seq = Some(frame.seq());
-        Ok(())
-      },
-      | EdgeFrameKind::Data => {
-        self.ensure_active()?;
-        self.ensure_newer_seq(frame.seq())?;
-        if !self.peer_credits.can_send(1) {
-          return Err(EdgeLinkError::Backpressure);
-        }
-        if self.delivered.len() >= usize::from(self.profile.max_outbound_queue()) {
-          return Err(EdgeLinkError::Backpressure);
-        }
-        if !self.peer_credits.try_consume(1) {
-          return Err(EdgeLinkError::Backpressure);
-        }
-        self.delivered.push(frame.payload().to_vec());
-        self.last_inbound_seq = Some(frame.seq());
-        Ok(())
-      },
-      | EdgeFrameKind::CreditGrant
-      | EdgeFrameKind::Pong
-      | EdgeFrameKind::HandshakeAck
-      | EdgeFrameKind::HandshakeReject => Err(EdgeLinkError::MalformedFrame),
-    }
+  /// Returns [`EdgeLinkError::FrameTooLarge`] if the message does not fit a frame in any state,
+  /// [`EdgeLinkError::Backpressure`] if the active session has no credit or the link's send queue
+  /// is full, or any error of `link`. The message is then neither sent nor queued.
+  pub fn tell(&mut self, message: &EdgeMessage, link: &mut dyn EdgeLinkPort) -> Result<EdgeTellOutcome, EdgeLinkError> {
+    self.flow.tell(self.state, message, link)
   }
 
-  /// Sends an explicit `CreditGrant` frame advertising only the effective credit increment
-  /// admitted by the receiver ledger under the negotiated session capacity.
+  /// Grants the edge device up to `count` more credits and returns the number granted.
   ///
-  /// When the peer's tracked credit budget is already at capacity (for example while previously
-  /// sent data frames are still in flight), no frame is emitted and `Ok(())` is returned so
-  /// client and gateway credit ledgers cannot diverge.
+  /// Less than `count` is granted when the device would exceed the session capacity, or when
+  /// received messages still wait to be drained.
   ///
   /// # Errors
-  /// Returns [`EdgeLinkError::Closed`] when the proxy is not active,
-  /// [`EdgeLinkError::Backpressure`] if the outbound link queue reached `max_outbound_queue`,
-  /// or propagates any error from `link`.
-  pub fn grant_credits(&mut self, count: u16, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+  /// Returns [`EdgeLinkError::Closed`] if the session is not active,
+  /// [`EdgeLinkError::Backpressure`] if the link's send queue is full, or any error of `link`.
+  pub fn grant_credits(&mut self, count: u16, link: &mut dyn EdgeLinkPort) -> Result<u16, EdgeLinkError> {
     self.ensure_active()?;
-    let headroom = self.peer_credits.capacity().saturating_sub(self.peer_credits.available());
-    let admitted = count.min(headroom);
-    if admitted == 0 {
-      return Ok(());
-    }
-    self.ensure_outbound_capacity(link)?;
-    let grant = self.allocate_frame(EdgeFrameKind::CreditGrant, admitted.to_be_bytes().to_vec());
-    link.send_frame(&grant)?;
-    self.credits_granted = self.credits_granted.saturating_add(admitted);
-    self.peer_credits.replenish(admitted);
-    Ok(())
+    self.flow.grant_credits(count, link)
   }
 
-  /// Sends a `HandshakeReject` frame to deny an incoming handshake and resets to
-  /// [`EdgeSessionState::Disconnected`].
+  /// Handles a frame received from the edge device, then sends queued messages that have credit.
+  ///
+  /// A `Handshake` opens the session. When the link delivers that frame again, the proxy repeats
+  /// its acknowledgement and grants nothing more.
+  ///
+  /// # Errors
+  /// Returns [`EdgeLinkError::DuplicateFrame`] for a frame that is not newer than the last accepted
+  /// one, [`EdgeLinkError::FrameTooLarge`] for an oversized frame, [`EdgeLinkError::MalformedFrame`]
+  /// for an undecodable or unexpected frame, [`EdgeLinkError::Closed`] for a session frame before
+  /// the session is active, [`EdgeLinkError::Backpressure`] for a message sent without credit or a
+  /// reply that does not fit the link's send queue, or any error of `link`.
+  pub fn on_inbound(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+    match frame.kind() {
+      | EdgeFrameKind::Handshake if self.state == EdgeSessionState::Active => {
+        return self.repeat_handshake_ack(frame, link);
+      },
+      | EdgeFrameKind::Handshake => {
+        self.flow.screen(frame)?;
+        self.accept_handshake(frame, link)?;
+      },
+      | EdgeFrameKind::Data | EdgeFrameKind::CreditGrant | EdgeFrameKind::Ping => {
+        self.ensure_active()?;
+        self.flow.screen(frame)?;
+        self.flow.on_session_frame(frame, link)?;
+        self.accepted_handshake = None;
+      },
+      | EdgeFrameKind::HandshakeAck | EdgeFrameKind::HandshakeReject | EdgeFrameKind::Pong => {
+        self.flow.screen(frame)?;
+        return Err(EdgeLinkError::MalformedFrame);
+      },
+    }
+    self.flow.commit(frame);
+    self.flow.flush(link)
+  }
+
+  /// Handles every frame waiting in `link`, skipping duplicates, and returns the number accepted.
+  ///
+  /// # Errors
+  /// Returns the first error other than [`EdgeLinkError::DuplicateFrame`] of [`Self::on_inbound`]
+  /// or `link`. The frame that caused it is lost.
+  ///
+  /// This includes a `Ping` or a `Handshake` whose reply does not fit the link's send queue.
+  /// Keeping the frame instead would stop both ends from receiving when both send queues are full.
+  pub fn poll_link(&mut self, link: &mut dyn EdgeLinkPort) -> Result<usize, EdgeLinkError> {
+    self.flow.flush(link)?;
+    let mut accepted = 0;
+    while let Some(frame) = link.try_recv_frame()? {
+      match self.on_inbound(&frame, link) {
+        | Ok(()) => accepted += 1,
+        | Err(EdgeLinkError::DuplicateFrame) => {},
+        | Err(error) => return Err(error),
+      }
+    }
+    Ok(accepted)
+  }
+
+  /// Refuses the edge device with a `HandshakeReject` frame. The offline queue is kept.
+  ///
+  /// The host calls this instead of passing the `Handshake` frame to [`Self::on_inbound`].
   ///
   /// # Errors
   /// Returns [`EdgeLinkError::MalformedFrame`] if the session is already active,
-  /// [`EdgeLinkError::Backpressure`] if the outbound link queue reached `max_outbound_queue`,
-  /// or propagates any error from `link`.
+  /// [`EdgeLinkError::Backpressure`] if the link's send queue is full, or any error of `link`.
   pub fn reject_handshake(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
     if self.state == EdgeSessionState::Active {
       return Err(EdgeLinkError::MalformedFrame);
     }
-    self.ensure_outbound_capacity(link)?;
-    let reject = self.allocate_frame(EdgeFrameKind::HandshakeReject, Vec::new());
-    link.send_frame(&reject)?;
+    self.flow.send_control(EdgeFrameKind::HandshakeReject, Vec::new(), link)?;
     self.state = EdgeSessionState::Disconnected;
-    self.clear_session_accounting();
     Ok(())
   }
 
-  /// Records peer link disconnection, transitioning into [`EdgeSessionState::Reconnecting`] and
-  /// clearing granted credit accounting.
+  /// Records that the edge device's link closed. The offline queue is kept for its next session.
+  ///
+  /// The host must report this before it hands over frames of a new link, because the device may
+  /// have restarted its frame numbers.
   ///
   /// # Errors
-  /// Returns [`EdgeSessionError::InvalidTransition`] if the current state cannot close.
+  /// Returns [`EdgeSessionError::InvalidTransition`] if the session is not active.
   pub fn on_peer_disconnected(&mut self) -> Result<(), EdgeSessionError> {
     self.state = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::LinkClosed)?;
-    self.clear_session_accounting();
+    self.flow.close();
+    self.accepted_handshake = None;
     Ok(())
   }
 
-  fn handle_handshake(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
-    let requested = decode_u16_exact(frame.payload())?;
-    if self.state == EdgeSessionState::Active {
-      return self.resend_handshake_ack(frame.seq(), requested, link);
-    }
-    self.ensure_newer_seq(frame.seq())?;
-    let handshaking = self.transition_to_handshaking()?;
-    let active = EdgeSessionTransition::next_state(handshaking, EdgeSessionEvent::HandshakeAccepted)
-      .map_err(|_| EdgeLinkError::MalformedFrame)?;
-    self.ensure_outbound_capacity(link)?;
-    let initial = requested.min(self.profile.initial_credits());
-    let ack = self.allocate_frame(EdgeFrameKind::HandshakeAck, initial.to_be_bytes().to_vec());
-    link.send_frame(&ack)?;
-    self.state = active;
-    self.credits_granted = initial;
-    self.peer_credits = EdgeCreditBudget::full(initial);
-    self.last_inbound_seq = Some(frame.seq());
-    self.last_handshake_seq = Some(frame.seq());
-    self.last_handshake_requested = requested;
-    self.last_handshake_grant = initial;
+  fn accept_handshake(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+    let request = SessionOffer::decode(frame.payload())?;
+    let next = self.state_after_handshake().map_err(|_| EdgeLinkError::MalformedFrame)?;
+    let answer = self.flow.offer();
+    self.flow.send_control(EdgeFrameKind::HandshakeAck, answer.encode(), link)?;
+    self.state = next;
+    self.flow.open(request);
+    self.accepted_handshake = Some(AcceptedHandshake { frame: frame.clone(), answer });
     Ok(())
   }
 
-  fn resend_handshake_ack(
-    &mut self,
-    seq: u32,
-    requested: u16,
-    link: &mut dyn EdgeLinkPort,
-  ) -> Result<(), EdgeLinkError> {
-    let awaiting_first_active_frame = self.last_inbound_seq == self.last_handshake_seq;
-    let same_or_newer = self.last_handshake_seq == Some(seq) || self.is_newer_inbound_seq(seq);
-    if !awaiting_first_active_frame || !same_or_newer || requested != self.last_handshake_requested {
-      return Err(EdgeLinkError::MalformedFrame);
-    }
-    self.ensure_outbound_capacity(link)?;
-    let ack = self.allocate_frame(EdgeFrameKind::HandshakeAck, self.last_handshake_grant.to_be_bytes().to_vec());
-    link.send_frame(&ack)?;
-    self.last_handshake_seq = Some(seq);
-    self.last_inbound_seq = Some(seq);
-    Ok(())
-  }
-
-  fn transition_to_handshaking(&self) -> Result<EdgeSessionState, EdgeLinkError> {
-    match self.state {
-      | EdgeSessionState::Disconnected => {
-        let connecting = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::ConnectRequested)
-          .map_err(|_| EdgeLinkError::MalformedFrame)?;
-        EdgeSessionTransition::next_state(connecting, EdgeSessionEvent::LinkOpened)
-          .map_err(|_| EdgeLinkError::MalformedFrame)
+  fn repeat_handshake_ack(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+    match &self.accepted_handshake {
+      | Some(accepted) if accepted.frame == *frame => {
+        self.flow.send_control(EdgeFrameKind::HandshakeAck, accepted.answer.encode(), link)
       },
-      | EdgeSessionState::Reconnecting => {
-        let connecting = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::BackoffElapsed)
-          .map_err(|_| EdgeLinkError::MalformedFrame)?;
-        EdgeSessionTransition::next_state(connecting, EdgeSessionEvent::LinkOpened)
-          .map_err(|_| EdgeLinkError::MalformedFrame)
-      },
-      | EdgeSessionState::Connecting => EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::LinkOpened)
-        .map_err(|_| EdgeLinkError::MalformedFrame),
-      | EdgeSessionState::Handshaking => Ok(EdgeSessionState::Handshaking),
-      | EdgeSessionState::Active => Err(EdgeLinkError::MalformedFrame),
+      | _ => Err(EdgeLinkError::MalformedFrame),
     }
   }
 
-  fn clear_session_accounting(&mut self) {
-    self.credits_granted = 0;
-    self.peer_credits = self.profile.empty_credit_budget();
-    self.last_handshake_seq = None;
-    self.last_handshake_requested = 0;
-    self.last_handshake_grant = 0;
+  /// Runs the handshake through the shared transition table. The proxy does not dial, so a received
+  /// handshake stands for the connection steps that the edge device has already taken.
+  fn state_after_handshake(&self) -> Result<EdgeSessionState, EdgeSessionError> {
+    let dialed = match self.state {
+      | EdgeSessionState::Reconnecting => EdgeSessionEvent::BackoffElapsed,
+      | _ => EdgeSessionEvent::ConnectRequested,
+    };
+    [dialed, EdgeSessionEvent::LinkOpened, EdgeSessionEvent::HandshakeAccepted]
+      .into_iter()
+      .try_fold(self.state, EdgeSessionTransition::next_state)
   }
 
   fn ensure_active(&self) -> Result<(), EdgeLinkError> {
-    if self.state != EdgeSessionState::Active {
-      return Err(EdgeLinkError::Closed);
+    if self.state == EdgeSessionState::Active {
+      Ok(())
+    } else {
+      Err(EdgeLinkError::Closed)
     }
-    Ok(())
-  }
-
-  fn ensure_frame_sized(&self, payload: &[u8]) -> Result<(), EdgeLinkError> {
-    if payload.len() > usize::from(self.profile.max_frame_bytes()) {
-      return Err(EdgeLinkError::FrameTooLarge);
-    }
-    Ok(())
-  }
-
-  fn ensure_outbound_capacity(&self, link: &dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
-    if link.queued_outbound_frames() >= usize::from(self.profile.max_outbound_queue()) {
-      return Err(EdgeLinkError::Backpressure);
-    }
-    Ok(())
-  }
-
-  fn is_newer_inbound_seq(&self, seq: u32) -> bool {
-    match self.last_inbound_seq {
-      | None => true,
-      | Some(last) => is_newer_seq(seq, last),
-    }
-  }
-
-  fn ensure_newer_seq(&self, seq: u32) -> Result<(), EdgeLinkError> {
-    if !self.is_newer_inbound_seq(seq) {
-      return Err(EdgeLinkError::MalformedFrame);
-    }
-    Ok(())
-  }
-
-  fn allocate_frame(&mut self, kind: EdgeFrameKind, payload: Vec<u8>) -> EdgeFrame {
-    let seq = self.next_seq;
-    self.next_seq = self.next_seq.wrapping_add(1);
-    EdgeFrame::new(seq, kind, payload)
-  }
-}
-
-fn is_newer_seq(seq: u32, last: u32) -> bool {
-  let diff = seq.wrapping_sub(last);
-  diff != 0 && diff < (u32::MAX / 2)
-}
-
-fn decode_u16_exact(bytes: &[u8]) -> Result<u16, EdgeLinkError> {
-  match bytes {
-    | [hi, lo] => Ok(u16::from_be_bytes([*hi, *lo])),
-    | _ => Err(EdgeLinkError::MalformedFrame),
   }
 }

@@ -1,18 +1,18 @@
 {
   "issue": 2065,
-  "behavior": "EdgeClientBridge and EdgeGatewayProxy enforce the edge session lifecycle, bounded credit flow control, wire handshake rejection, and credit reset on disconnect under EdgeProfile::constrained.",
+  "behavior": "EdgeClientBridge talking to EdgeGatewayProxy enforces the edge session lifecycle, buffer-aware credit flow control, reconnect receive-window accounting, the bounded offline queue, frame deduplication, and the reconnect deadline under EdgeProfile::constrained.",
   "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
   "module": "edge_session",
   "run": "fullLifecycleTest",
   "replay": "edge-session",
   "evidence": {
-    "operation": "Drive EdgeClientBridge and EdgeGatewayProxy through connect, openLink, handshakeAccept, ping, sendData, grantCredits, closeLink, backoffElapsed, reconnect, backpressure exhaustion, and wire handshakeReject.",
-    "observation": "The client receives the gateway's real HandshakeAck and HandshakeReject frames unchanged, credits stay within [0, 8] and reset to 0 when inactive, and all six invariant-violating Quint mutants diverge at their named steps and fields.",
+    "operation": "Drive EdgeClientBridge and EdgeGatewayProxy over an in-memory link through every action of the spec: connect, openLink, handshakeAccept, handshakeReject, ping, tellSome, drainDelivered, loseInFlight, grantSome, redeliverData, closeLink, deadlineElapsed, earlyDeadline, and stopBridge.",
+    "observation": "The state, credits of both ends, queue length, drained deliveries, lost messages, armed delay, and outcome agree with 400 random walks of the spec, and each of the eleven spec mutants diverges at its named action and fields.",
     "pending": {
-      "reach": "The local edge-session replay reaches all actions across fullLifecycleTest, backpressureAndGrantTest, and handshakeRejectTest. A CI job for edge_session_replays_all_runs is pending.",
-      "quint": "Fixture generation verified Quint invariant violations for all five invariants across six mutants (BugKeepCreditsOnClose, BugUnboundedCreditGrant, BugSendWithoutCredit, BugInvalidStateOnConnect, BugNegativeDeliveredOnSend, BugInvalidOutcomeOnReject). A CI verification job is pending.",
-      "rust": "The local negative replay edge_session_rejects_broken_traces rejects all six mutant trace fixtures at their exact step, action, and field. A CI job is pending.",
-      "before_fix": "fraktor-edge-kernel is newly introduced under #2065; there is no prior implementation to run."
+      "reach": "The local edge_session_matches_quint_spec replay asserts that the walks take all fourteen actions. The run of the quint job (shard 2) is pending.",
+      "quint": "Local quint test passes all 8 runs including reconnectWithUndrainedBufferTest, and quint verify reports no violation of all eight invariants within 7 steps. A CI verification job is pending.",
+      "rust": "The local edge_session_rejects_each_mutant replay names the action and fields of all eleven mutants, including buffer-aware grant admission and reconnect receive-window accounting. The run of the quint job (shard 2) is pending.",
+      "before_fix": "The behavior is newly introduced under #2065; there is no prior implementation to run."
     }
   }
 }

@@ -31,6 +31,7 @@ SHARDS = 3
 UNIT_OWNERS: dict[str, int] = {
     "fraktor-testkit": 1,
     "fraktor-actor-adaptor-embassy": 2,
+    "fraktor-edge-kernel": 2,
     "fraktor-persistence-adaptor-tokio": 2,
     "fraktor-persistence": 2,
     "fraktor-actor": 3,
@@ -54,6 +55,11 @@ KERNEL_CARGO_CMD: tuple[str, ...] = (
 
 UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (1, "quint-connect MBT", ("cargo", "test", "-p", "fraktor-testkit", "--lib", "_mbt_test::", "--", "--ignored")),
+    (
+        2,
+        "Edge session and gateway proxy MBT",
+        ("cargo", "test", "-p", "fraktor-edge-kernel", "--test", "edge_kernel", "_mbt_test::", "--", "--ignored"),
+    ),
     (
         2,
         "Embassy host signal MBT",

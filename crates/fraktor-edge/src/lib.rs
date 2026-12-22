@@ -16,16 +16,6 @@
 )]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
-extern crate alloc;
+mod edge_config;
 
-mod edge_bundle;
-#[cfg(feature = "client")]
-mod edge_client_bundle;
-#[cfg(feature = "gateway")]
-mod edge_gateway_bundle;
-
-pub use edge_bundle::EdgeBundle;
-#[cfg(feature = "client")]
-pub use edge_client_bundle::EdgeClientBundle;
-#[cfg(feature = "gateway")]
-pub use edge_gateway_bundle::EdgeGatewayBundle;
+pub use edge_config::EdgeConfig;
