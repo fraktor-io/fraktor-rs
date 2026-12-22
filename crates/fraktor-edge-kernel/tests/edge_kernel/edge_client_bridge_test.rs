@@ -256,3 +256,29 @@ fn polling_with_a_full_send_queue_loses_a_ping_but_no_message() {
   exchange(&mut client, &mut link, &mut gateway, &mut gateway_link).expect("answer");
   assert_eq!(client.pong_count(), 1);
 }
+
+#[test]
+fn one_frame_links_deliver_offline_queues_in_both_directions_without_stalling() {
+  let (mut client_link, mut gateway_link) = TestLink::pair();
+  client_link.send_capacity = Some(1);
+  gateway_link.send_capacity = Some(1);
+
+  let (clock, mut timer) = (TestClock::default(), TestTimer::default());
+  let mut client = EdgeClientBridge::new(EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest);
+  let mut gateway = EdgeGatewayProxy::new(EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest);
+
+  for number in 0..3 {
+    assert_eq!(client.tell(&message(number), &mut client_link), Ok(EdgeTellOutcome::Queued));
+    assert_eq!(gateway.tell(&message(10 + number), &mut gateway_link), Ok(EdgeTellOutcome::Queued));
+  }
+
+  client.connect(&clock, &mut timer).expect("connect");
+  client.on_link_opened(&mut client_link).expect("send handshake");
+
+  exchange(&mut client, &mut client_link, &mut gateway, &mut gateway_link).expect("exchange without stalling");
+
+  assert_eq!((client.state(), gateway.state()), (EdgeSessionState::Active, EdgeSessionState::Active));
+  assert_eq!((client.queued_messages(), gateway.queued_messages()), (0, 0));
+  assert_eq!(gateway.drain_delivered(), [message(0), message(1), message(2)]);
+  assert_eq!(client.drain_received(), [message(10), message(11), message(12)]);
+}

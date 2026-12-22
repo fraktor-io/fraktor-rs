@@ -34,7 +34,7 @@ impl InboundFlow {
 
   pub(super) fn offer(&self) -> SessionOffer {
     let capacity = self.profile.initial_credits();
-    SessionOffer { capacity, window: capacity.saturating_sub(self.buffered()) }
+    SessionOffer { capacity, window: EdgeCreditBudget::reconnect_window(capacity, self.buffered()) }
   }
 
   pub(super) const fn open(&mut self, window: EdgeCreditBudget) {
@@ -75,8 +75,7 @@ impl InboundFlow {
 
   /// Limits a grant to the credits that the peer is missing and the buffer has room for.
   pub(super) fn admissible_grant(&self, count: u16) -> u16 {
-    let headroom = self.window.capacity().saturating_sub(self.window.available());
-    count.min(headroom.saturating_sub(self.buffered()))
+    self.window.admissible_grant(count, self.buffered())
   }
 
   pub(super) fn replenish(&mut self, count: u16) {

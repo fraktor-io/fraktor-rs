@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Replays `specs/edge_session.qnt` on `EdgeClientBridge` talking to `EdgeGatewayProxy`.
+
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
+use fraktor_edge_kernel::{
+  message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
+  EdgeClientBridge, EdgeGatewayProxy,
+};
+use fraktor_edge_port::{frame::EdgeFrameKind, EdgeLinkError, EdgeLinkPort};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  model_value::{check, integer_pick, message_number, policy_pick, repetition_outcome, state_name},
+  replay::{agreed_actions, first_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
+  test_link::{exchange, TestLink},
+  test_time::{TestClock, TestTimer},
+};
+
+const SPEC: &str = "specs/edge_session.qnt";
+const TARGET: EdgeActorId = EdgeActorId::new(7);
+
+/// Fields of the spec's state that the public API shows.
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Observed {
+  state: String,
+  credits: i64,
+  queued: i64,
+  delivered: i64,
+  last_delivered: i64,
+  dropped: i64,
+  refused: i64,
+  undelivered: i64,
+  pongs: i64,
+  armed_ms: i64,
+  last_outcome: String,
+}
+
+struct SessionDriver {
+  client: EdgeClientBridge,
+  client_link: TestLink,
+  gateway: EdgeGatewayProxy,
+  gateway_link: TestLink,
+  clock: TestClock,
+  timer: TestTimer,
+  told: u32,
+  delivered: u64,
+  seen_delivered: u32,
+  last_delivered: u32,
+  partial_flush: bool,
+  dropped: u64,
+  refused: u64,
+  undelivered: u64,
+  armed_ms: u64,
+  last_outcome: &'static str,
+}
+
+impl SessionDriver {
+  fn new(policy: EdgeOfflinePolicy) -> Self {
+    let (client_link, gateway_link) = TestLink::pair();
+    Self {
+      client: EdgeClientBridge::new(EdgeProfile::constrained(), policy),
+      client_link,
+      gateway: EdgeGatewayProxy::new(EdgeProfile::constrained(), policy),
+      gateway_link,
+      clock: TestClock::default(),
+      timer: TestTimer::default(),
+      told: 0,
+      delivered: 0,
+      seen_delivered: 0,
+      last_delivered: 0,
+      partial_flush: false,
+      dropped: 0,
+      refused: 0,
+      undelivered: 0,
+      armed_ms: 0,
+      last_outcome: "ok",
+    }
+  }
+
+  /// Lets both ends handle the frames in flight without draining gateway deliveries.
+  fn deliver(&mut self) -> Result {
+    let queued_before = self.client.queued_messages();
+    exchange(&mut self.client, &mut self.client_link, &mut self.gateway, &mut self.gateway_link)?;
+    let queued_after = self.client.queued_messages();
+    if queued_after < queued_before {
+      self.partial_flush = queued_after > 0;
+    }
+    Ok(())
+  }
+
+  /// Drains buffered messages from the gateway and checks target and ordering.
+  fn drain_delivered(&mut self) -> Result {
+    for message in self.gateway.drain_delivered() {
+      let number = message_number(&message)?;
+      check(message.target() == TARGET, "a message reached the wrong actor")?;
+      check(number > self.seen_delivered, "messages arrive once and in order")?;
+      self.delivered += 1;
+      self.seen_delivered = number;
+    }
+    if !self.partial_flush && self.seen_delivered > self.last_delivered {
+      self.last_delivered = self.seen_delivered;
+    }
+    self.partial_flush = false;
+    self.last_outcome = "drained";
+    Ok(())
+  }
+
+  fn tell(&mut self) -> Result<&'static str> {
+    self.told += 1;
+    let message = EdgeMessage::new(TARGET, self.told.to_be_bytes().to_vec());
+    let label = match self.client.tell(&message, &mut self.client_link) {
+      | Ok(EdgeTellOutcome::Sent) => "ok",
+      | Ok(EdgeTellOutcome::Queued) => "queued",
+      | Ok(EdgeTellOutcome::QueuedAfterEviction(_) | EdgeTellOutcome::Dropped) => {
+        self.dropped += 1;
+        "dropped"
+      },
+      | Err(EdgeLinkError::Backpressure) => {
+        self.refused += 1;
+        "backpressure"
+      },
+      | Err(error) => return Err(error.into()),
+    };
+    Ok(label)
+  }
+
+  fn close_link(&mut self) -> Result {
+    self.client.on_link_closed(&self.clock, &mut self.timer)?;
+    if self.gateway.state() == EdgeSessionState::Active {
+      self.gateway.on_peer_disconnected()?;
+    }
+    (self.client_link, self.gateway_link) = TestLink::pair();
+    self.last_outcome = "closed";
+    Ok(())
+  }
+
+  fn fire_deadline(&mut self, at: u64) -> Result {
+    let attempt_expires =
+      matches!(self.client.state(), EdgeSessionState::Connecting | EdgeSessionState::Handshaking) && at >= self.timer.0;
+    self.clock.0 = self.clock.0.max(at);
+    let state = self.client.on_deadline(&self.clock, &mut self.timer, &mut self.client_link)?;
+    check(state == self.client.state(), "on_deadline returns the state it leaves")?;
+    check(self.client_link.closed == attempt_expires, "only an expired attempt closes the link")?;
+    if attempt_expires {
+      (self.client_link, self.gateway_link) = TestLink::pair();
+    }
+    Ok(())
+  }
+
+  fn take(&mut self, step: &Step) -> Result {
+    self.last_outcome = "ok";
+    match step.action_taken.as_str() {
+      | init if init.starts_with("init") => *self = Self::new(policy_pick(step)?),
+      | "connect" => self.client.connect(&self.clock, &mut self.timer)?,
+      | "openLink" => {
+        (self.client_link, self.gateway_link) = TestLink::pair();
+        self.client.on_link_opened(&mut self.client_link)?;
+      },
+      | "handshakeAccept" => self.deliver()?,
+      | "handshakeReject" => {
+        self.gateway_link.try_recv_frame()?;
+        self.gateway.reject_handshake(&mut self.gateway_link)?;
+        self.client.poll_link(&mut self.client_link)?;
+        self.last_outcome = "rejected";
+      },
+      | "ping" => {
+        self.client.send_ping(vec![1, 2, 3], &mut self.client_link)?;
+        self.deliver()?;
+      },
+      | "tellSome" => {
+        for _ in 0..integer_pick(step, "n")? {
+          self.last_outcome = self.tell()?;
+          if self.client.state() == EdgeSessionState::Active {
+            self.deliver()?;
+          }
+        }
+      },
+      | "drainDelivered" => self.drain_delivered()?,
+      | "loseInFlight" => {
+        let outcome = self.tell()?;
+        check(outcome == "ok", "a session with credit sends")?;
+        self.close_link()?;
+      },
+      | "grantSome" => {
+        self.gateway.grant_credits(integer_pick(step, "n")?, &mut self.gateway_link)?;
+        self.deliver()?;
+      },
+      | "redeliverData" => {
+        let frame = self.gateway_link.last_received(EdgeFrameKind::Data).ok_or(EdgeLinkError::Closed)?;
+        self.last_outcome = repetition_outcome(self.gateway.on_inbound(&frame, &mut self.gateway_link));
+        self.deliver()?;
+      },
+      | "closeLink" => self.close_link()?,
+      | "deadlineElapsed" => {
+        self.fire_deadline(self.timer.0)?;
+        self.last_outcome = "deadline";
+      },
+      | "earlyDeadline" => {
+        self.fire_deadline(self.timer.0 - 1)?;
+        self.last_outcome = "early";
+      },
+      | "stopBridge" => {
+        self.undelivered += u64::try_from(self.client.drain_queued().len())?;
+        self.last_outcome = "stopped";
+      },
+      | other => return check(false, &format!("the driver does not know the action `{other}`")),
+    }
+    Ok(())
+  }
+}
+
+impl Driver for SessionDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    let armed = self.timer.0;
+    self.take(step)?;
+    if self.timer.0 != armed {
+      self.armed_ms = self.timer.0 - self.clock.0;
+    }
+    check(
+      self.client.credits().available() == self.gateway.inbound_window().available(),
+      "both ends count the same credits",
+    )
+  }
+}
+
+impl State<SessionDriver> for Observed {
+  fn from_driver(driver: &SessionDriver) -> Result<Self> {
+    Ok(Self {
+      state: state_name(driver.client.state()),
+      credits: i64::from(driver.client.credits().available()),
+      queued: i64::try_from(driver.client.queued_messages())?,
+      delivered: i64::try_from(driver.delivered)?,
+      last_delivered: i64::from(driver.last_delivered),
+      dropped: i64::try_from(driver.dropped)?,
+      refused: i64::try_from(driver.refused)?,
+      undelivered: i64::try_from(driver.undelivered)?,
+      pongs: i64::from(driver.client.pong_count()),
+      armed_ms: i64::try_from(driver.armed_ms)?,
+      last_outcome: driver.last_outcome.to_owned(),
+    })
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec.
+fn replay(init: &str) -> (Result<()>, SharedLog) {
+  let log = SharedLog::default();
+  let driver = LoggedDriver::new(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
+  let config = Config {
+    test_name: format!("edge_session {init}"),
+    gen_config: RunConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      init: Some(init.to_string()),
+      step: None,
+      max_samples: Some(SAMPLES),
+      max_steps: Some(STEPS),
+      seed: SEED.to_string(),
+    },
+  };
+  (run_test(driver, config), log)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn edge_session_matches_quint_spec() {
+  let (outcome, log) = replay("init");
+  let actions = agreed_actions(outcome, log);
+  let expected = [
+    "closeLink",
+    "connect",
+    "deadlineElapsed",
+    "drainDelivered",
+    "earlyDeadline",
+    "grantSome",
+    "handshakeAccept",
+    "handshakeReject",
+    "init",
+    "loseInFlight",
+    "openLink",
+    "ping",
+    "redeliverData",
+    "stopBridge",
+    "tellSome",
+  ];
+  assert_eq!(actions, expected.map(str::to_owned).into());
+}
+
+/// Every walk below breaks one rule of the protocol, and the replay must stop at the action and on
+/// the fields that the rule is about.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn edge_session_rejects_each_mutant() {
+  let expected = [
+    ("initKeepsCreditsOnClose", Divergence::new("closeLink", &["credits"])),
+    ("initGrantsPastCapacity", Divergence::new("grantSome", &["credits"])),
+    ("initGrantsPastBufferRoom", Divergence::new("grantSome", &["credits"])),
+    ("initIgnoresBufferedOnReconnect", Divergence::new("handshakeAccept", &["credits"])),
+    ("initSendsWithoutCredit", Divergence::new("tellSome", &["credits", "lastOutcome", "refused"])),
+    ("initQueuesPastCapacity", Divergence::new("tellSome", &["dropped", "lastOutcome", "queued"])),
+    ("initEvictsTheNewMessage", Divergence::new("drainDelivered", &["lastDelivered"])),
+    ("initKeepsTheFlushedQueue", Divergence::new("handshakeAccept", &["queued"])),
+    ("initDeliversADuplicate", Divergence::new("drainDelivered", &["delivered"])),
+    ("initNeverCapsTheBackoff", Divergence::new("closeLink", &["armedMs"])),
+    ("initForgetsUndeliveredMessages", Divergence::new("stopBridge", &["undelivered"])),
+  ];
+  let found = expected.each_ref().map(|(mutant, _)| {
+    let (outcome, log) = replay(mutant);
+    (*mutant, first_divergence(mutant, outcome, log))
+  });
+  assert_eq!(found, expected);
+}

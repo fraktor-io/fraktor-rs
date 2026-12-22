@@ -491,11 +491,13 @@ pub const fn fraktor_edge::EdgeConfig::offline_policy(&self) -> EdgeOfflinePolic
 pub const fn fraktor_edge::EdgeConfig::profile(&self) -> EdgeProfile	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::standard() -> Self	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::with_offline_policy(mut self, offline_policy: EdgeOfflinePolicy) -> Self	edge-bundle
+pub const fn fraktor_edge_domain::EdgeCreditBudget::admissible_grant(&self, count: u16, buffered: u16) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::available(&self) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::capacity(&self) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::full(capacity: u16) -> Self	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: u16) -> Self	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::reconnect_window(capacity: u16, buffered: u16) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeProfile::connect_timeout_millis(&self) -> u32	edge-profile-dto

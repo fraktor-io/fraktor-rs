@@ -86,6 +86,28 @@ def edge_credit_budget.EdgeCreditBudget.replenish
   then ok { self with available := self.capacity }
   else ok { self with available := sum }
 
+/-- [fraktor_edge_domain::edge_credit_budget::{fraktor_edge_domain::edge_credit_budget::EdgeCreditBudget}::admissible_grant]:
+    Source: 'crates/fraktor-edge-domain/src/edge_credit_budget.rs', lines 64:2-72:3
+    Visibility: public -/
+def edge_credit_budget.EdgeCreditBudget.admissible_grant
+  (self : edge_credit_budget.EdgeCreditBudget) (count : Std.U16)
+  (buffered : Std.U16) :
+  Result Std.U16
+  := do
+  let headroom ←
+    lift (core.num.U16.saturating_sub self.capacity self.available)
+  let room ← lift (core.num.U16.saturating_sub headroom buffered)
+  if count < room
+  then ok count
+  else ok room
+
+/-- [fraktor_edge_domain::edge_credit_budget::{fraktor_edge_domain::edge_credit_budget::EdgeCreditBudget}::reconnect_window]:
+    Source: 'crates/fraktor-edge-domain/src/edge_credit_budget.rs', lines 77:2-79:3
+    Visibility: public -/
+def edge_credit_budget.EdgeCreditBudget.reconnect_window
+  (capacity : Std.U16) (buffered : Std.U16) : Result Std.U16 := do
+  ok (core.num.U16.saturating_sub capacity buffered)
+
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::constrained]:
     Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 22:2-32:3
     Visibility: public -/

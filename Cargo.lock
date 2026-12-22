@@ -429,6 +429,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-edge-domain",
  "fraktor-edge-port",
+ "quint-connect",
  "serde",
  "serde_json",
 ]

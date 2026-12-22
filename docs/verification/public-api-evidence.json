@@ -813,13 +813,16 @@
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_can_send_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded"
+      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_admissible_grant_spec",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_reconnect_window_spec"
     ],
     "mbt": [
       "edge-session"
     ],
     "quint": [
-      "crates/fraktor-edge-kernel/specs/edge_session.qnt#creditsBounded"
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#creditsBounded",
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#windowRespectsBuffer"
     ],
     "scope": "Credit budgets never exceed their capacity and are spent only when credit is left."
   },

@@ -98,9 +98,16 @@ impl OutboundFlow {
       let Some(message) = self.queue.pop_front() else {
         break;
       };
-      if let Err(error) = self.send_message(&message, link) {
-        self.queue.push_front(message);
-        return Err(error);
+      match self.send_message(&message, link) {
+        | Ok(()) => {},
+        | Err(EdgeLinkError::Backpressure) => {
+          self.queue.push_front(message);
+          break;
+        },
+        | Err(error) => {
+          self.queue.push_front(message);
+          return Err(error);
+        },
       }
     }
     Ok(())

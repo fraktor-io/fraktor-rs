@@ -57,4 +57,24 @@ impl EdgeCreditBudget {
     let sum = self.available.saturating_add(count);
     self.available = if sum > self.capacity { self.capacity } else { sum };
   }
+
+  /// Limits a credit grant `count` to the credits missing from [`Self::capacity`] after accounting
+  /// for `buffered` undrained messages.
+  #[must_use]
+  pub const fn admissible_grant(&self, count: u16, buffered: u16) -> u16 {
+    let headroom = self.capacity.saturating_sub(self.available);
+    let room = headroom.saturating_sub(buffered);
+    if count < room {
+      count
+    } else {
+      room
+    }
+  }
+
+  /// Returns the receive window that can be offered on a new session given `capacity` and
+  /// `buffered` undrained messages from previous sessions.
+  #[must_use]
+  pub const fn reconnect_window(capacity: u16, buffered: u16) -> u16 {
+    capacity.saturating_sub(buffered)
+  }
 }
