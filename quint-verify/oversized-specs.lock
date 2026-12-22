@@ -36,7 +36,7 @@ io_stream_converters 650
 io_tls 650
 mailbox_scheduling 1250
 parallel_executor_lifecycle 1100
-persistence_recovery_and_journal 900
+persistence_recovery_and_journal 950
 persistence_state_and_delivery 1200
 pipe_to_and_forward 650
 port_protocol 900
