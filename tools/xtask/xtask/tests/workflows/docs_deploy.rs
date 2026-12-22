@@ -4,9 +4,11 @@
 
 use std::{
   fs,
+  path::Path,
   process::{Command, Output},
 };
 
+use serde_json::{from_str, json, Value};
 use tempfile::{tempdir, TempDir};
 
 const WRANGLER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs-deploy-stub/wrangler");
@@ -138,4 +140,32 @@ fn an_incomplete_site_is_not_uploaded() {
   let error = failure(&site.publish_with_credentials(&[]));
   assert!(error.contains("has no api/index.html"), "{error}");
   assert!(site.calls().is_empty());
+}
+
+/// Why the empty `sharp` no longer stands in for the real one, whose libvips is LGPL.
+fn sharp_fault(stand_in: &Value, lock: &Value) -> Option<String> {
+  let packages = lock["packages"].as_object().unwrap();
+  if let Some(name) = packages.keys().find(|name| name.contains("@img/")) {
+    return Some(format!("the lock file contains {name}"));
+  }
+  let required = &packages["node_modules/miniflare"]["dependencies"]["sharp"];
+  (stand_in["version"] != *required)
+    .then(|| format!("no-sharp has version {}, but Miniflare requires {required}", stand_in["version"]))
+}
+
+#[test]
+fn the_empty_sharp_has_the_version_that_miniflare_requires() {
+  // A pull request that changes only `website/` is docs-only and does not run this test. The
+  // scheduled run on `main` does (#2241).
+  let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../website/deploy");
+  let read = |file: &str| -> Value { from_str(&fs::read_to_string(deploy.join(file)).unwrap()).unwrap() };
+  let (stand_in, lock) = (read("no-sharp/package.json"), read("package-lock.json"));
+  assert_eq!(sharp_fault(&stand_in, &lock), None);
+
+  let old = json!({"version": "0.0.1"});
+  assert!(sharp_fault(&old, &lock).unwrap().starts_with("no-sharp has version \"0.0.1\", but Miniflare requires"));
+  let mut real = lock.clone();
+  real["packages"]["node_modules/@img/sharp-linux-x64"] = json!({});
+  let error = sharp_fault(&stand_in, &real);
+  assert_eq!(error.as_deref(), Some("the lock file contains node_modules/@img/sharp-linux-x64"));
 }
