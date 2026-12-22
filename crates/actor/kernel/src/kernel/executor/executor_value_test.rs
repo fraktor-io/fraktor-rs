@@ -4656,6 +4656,40 @@ mod stage4a {
     assert!(again.is_ok(), "the name of the stopped child is still taken");
   }
 
+  // Creates a child and then fails its `pre_start`.
+  struct FailsAfterItsChild(Log);
+
+  impl Actor for FailsAfterItsChild {
+    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      context.actor_of(Node::new("child", &self.0).props(), "child").expect("the name is free");
+      panic!("the start fails");
+    }
+
+    fn supervisor_strategy(&self) -> SupervisorStrategy {
+      let log = Arc::clone(&self.0);
+      SupervisorStrategy::default_strategy()
+        .with_child_terminated(move |_, _, _| log.lock().unwrap().push(String::from("hook")))
+    }
+
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+  }
+
+  // Pekko calls the hook only while `actor ne null`
+  // (`dungeon/FaultHandling.scala:334`).
+  #[test]
+  fn a_parent_whose_start_failed_runs_no_child_terminated_hook() {
+    let mut system = with_catcher("Stage4aHookWithoutInstance");
+    let log = new_log();
+    let held = Arc::clone(&log);
+    let parent = system.actor_of(Props::new(move || FailsAfterItsChild(Arc::clone(&held))));
+    system.run_until_idle();
+
+    assert!(system.is_actor_terminated(&parent));
+    assert_eq!(entries(&log), ["child:pre_start", "child:post_stop"]);
+  }
+
   #[test]
   fn a_failed_start_of_a_child_that_also_stopped_is_still_decided() {
     let mut system = with_catcher("Stage4aStartFailedAndStopped");
