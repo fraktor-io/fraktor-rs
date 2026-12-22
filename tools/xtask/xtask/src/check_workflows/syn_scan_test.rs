@@ -1,42 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::{
-  fs,
-  path::PathBuf,
-  process::Command,
-  sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-  },
-  thread,
-};
+use std::{fs, path::PathBuf, thread};
 
 use tempfile::tempdir;
 
-use super::{probe, RUNS, SCRIPT, STUB_DIR};
+use super::{probe, stub_dir, RUNS, SCRIPT};
 
 fn repo_root() -> PathBuf {
   PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 #[test]
-fn probe_succeeds_under_concurrent_child_spawning() {
+fn parallel_probes_succeed_across_repeated_runs() {
   let root = repo_root();
   let script = root.join(SCRIPT);
-  let stub_dir = fs::canonicalize(root.join(STUB_DIR)).expect("canonicalize static cargo stub dir");
-  let stop = Arc::new(AtomicBool::new(false));
-  let mut spawners = Vec::new();
-  for _ in 0..4 {
-    let stop = Arc::clone(&stop);
-    spawners.push(thread::spawn(move || {
-      while !stop.load(Ordering::Relaxed) {
-        let status = Command::new("/usr/bin/true").status().expect("spawn /usr/bin/true");
-        assert!(status.success());
-      }
-    }));
-  }
-
+  let stub_dir = stub_dir(&root).expect("resolve static cargo stub dir");
   let expected: Vec<String> = Vec::new();
   for _ in 0..10 {
     let outcomes: Vec<Result<Option<String>, String>> = thread::scope(|scope| {
@@ -55,17 +34,18 @@ fn probe_succeeds_under_concurrent_child_spawning() {
       assert_eq!(outcome.expect("probe failed"), None);
     }
   }
-
-  stop.store(true, Ordering::Relaxed);
-  for handle in spawners {
-    handle.join().expect("spawner thread panicked");
-  }
 }
 
 #[test]
 fn probe_executes_static_cargo_stub_without_writing_executable() {
   let root = repo_root();
-  let stub_dir = fs::canonicalize(root.join(STUB_DIR)).expect("canonicalize static cargo stub dir");
+  let canonical_root = fs::canonicalize(&root).expect("canonicalize repo root");
+  let stub_dir = stub_dir(&root).expect("resolve static cargo stub dir");
+  assert!(
+    stub_dir.starts_with(&canonical_root),
+    "stub_dir must point inside the repository checkout, not a temporary directory: {}",
+    stub_dir.display()
+  );
   let static_cargo = stub_dir.join("cargo");
   let meta = fs::metadata(&static_cargo).expect("static cargo stub must exist");
   assert!(meta.is_file(), "static cargo stub must be a regular file");

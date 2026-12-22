@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Runs `scripts/syn_check.sh` against a stand-in cargo and checks the scan it starts (#1873).
-use std::{fs, path::Path, process::Command, thread};
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+  thread,
+};
 
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
@@ -116,13 +121,18 @@ fn listing(paths: &[&str]) -> String {
   }
 }
 
+fn stub_dir(root: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+  let dir = root.join(STUB_DIR);
+  fs::canonicalize(&dir).map_err(|err| format!("{STUB_DIR}: {err}").into())
+}
+
 /// Run the checkout's own script, so its crates, files and environment are the ones CI and
 /// `scripts/check_pr.sh` see, under every failure status and with and without CI. A change the runs
 /// cannot see, such as narrowing on another variable, still fails the reviewed digest.
 pub(super) fn check() -> Check {
   let expected = expected_paths()?;
   let expected_slice = expected.as_slice();
-  let stub_dir = fs::canonicalize(STUB_DIR).map_err(|err| format!("{STUB_DIR}: {err}"))?;
+  let stub_dir = stub_dir(Path::new("."))?;
   let stub_dir_path = stub_dir.as_path();
   let reviewed = format!("{:x}", Sha256::digest(fs::read(SCRIPT)?)) == SYN_CHECK_SCRIPT;
   // Every run is judged in RUNS order before the digest, so the diagnostic names what a run saw.
