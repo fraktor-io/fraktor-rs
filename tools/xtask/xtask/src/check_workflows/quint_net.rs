@@ -73,7 +73,7 @@ pub(super) fn check(doc: &Value) -> Result<(), String> {
       }
     },
     "workflow_run": {
-      "workflows": ["CI", "Main Smoke", "Quint Verify"],
+      "workflows": ["CI", "Main Smoke", "Quint Verify", "Docs deploy"],
       "types": ["completed"],
       "branches": ["main"]
     }

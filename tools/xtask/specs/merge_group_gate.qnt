@@ -46,7 +46,8 @@ module merge_group_gate {
   var delivery: { phase: str, launches: int, url: str, callback: bool, first: str, latest: str, receipts: int, actor: str, trigger: str }
 
   pure val sources = ["quint", "ci", "actor", "trigger", "title", "full", "other"]
-  pure val sourceSet = Set("quint", "ci", "actor", "trigger", "title", "full", "other")
+  // "deploy" is a run of docs-deploy.yml, on any event (#2241).
+  pure val sourceSet = Set("quint", "ci", "actor", "trigger", "title", "full", "other", "deploy")
   pure def eligible(source: str): bool = and {
     source != "actor", source != "trigger",
     source == "ci" or (source == "quint" and source != "title" and source != "full")
@@ -100,7 +101,8 @@ module merge_group_gate {
   var net: { issues: str -> int, last: Set[str] }
   var lastFailed: Set[str]
 
-  pure val failedSets = Set(Set(), Set("quint (specs)"), Set("check-tests", "check"), Set("check"))
+  pure val failedSets = Set(Set(), Set("quint (specs)"), Set("check-tests", "check"), Set("check"),
+    Set("Deploy to Cloudflare Pages"))
 
   // ci.yml's check fails whenever check-tests does, so then it is no cause of its own.
   pure def causes(result: str, failed: Set[str]): Set[str] =
@@ -108,7 +110,7 @@ module merge_group_gate {
     else if (failed.contains("check-tests")) failed.exclude(Set("check"))
     else failed
 
-  pure val causeSet = Set("quint (specs)", "check-tests", "check", "run")
+  pure val causeSet = Set("quint (specs)", "check-tests", "check", "Deploy to Cloudflare Pages", "run")
 
   pure def publish(n, reported) = {
     issues: causeSet.mapBy(c => if (reported.contains(c) and n.issues.get(c) == 0) 1 else n.issues.get(c)),
@@ -361,23 +363,27 @@ module merge_group_gate {
 
   // After the 20 deliveries: Main Smoke fails, the hourly CI fails for the same cause, a run fails
   // with no failed job, a push run is superseded, check fails alone, and a run is cancelled after a
-  // job failed (#2219).
+  // job failed (#2219). Then the documentation deployment fails on a push, on the daily run and on
+  // a manual run, for one cause (#2241).
   pure val mainRuns = [
-    { idx: 7, result: "failure", failed: Set("check-tests", "check") },
-    { idx: 8, result: "failure", failed: Set("check-tests", "check") },
-    { idx: 8, result: "failure", failed: Set() },
-    { idx: 7, result: "cancelled", failed: Set() },
-    { idx: 7, result: "failure", failed: Set("check") },
-    { idx: 7, result: "cancelled", failed: Set("check-tests", "check") },
+    { idx: 7, source: "quint", result: "failure", failed: Set("check-tests", "check") },
+    { idx: 8, source: "quint", result: "failure", failed: Set("check-tests", "check") },
+    { idx: 8, source: "quint", result: "failure", failed: Set() },
+    { idx: 7, source: "quint", result: "cancelled", failed: Set() },
+    { idx: 7, source: "quint", result: "failure", failed: Set("check") },
+    { idx: 7, source: "quint", result: "cancelled", failed: Set("check-tests", "check") },
+    { idx: 7, source: "deploy", result: "failure", failed: Set("Deploy to Cloudflare Pages") },
+    { idx: 8, source: "deploy", result: "failure", failed: Set("Deploy to Cloudflare Pages") },
+    { idx: 9, source: "deploy", result: "failure", failed: Set("Deploy to Cloudflare Pages") },
   ]
 
   // One choice each: the replay reads its inputs from the choices in the trace.
   action replay = {
     val late = index >= 20
-    val delivered = mainRuns[if (late) (index - 20) % 6 else 0]
+    val delivered = mainRuns[if (late) (index - 20) % 9 else 0]
     nondet idx = Set(if (late) delivered.idx else if (index < 10) index else 9).oneOf()
     nondet main = Set(index != 13).oneOf()
-    nondet source = Set(if (late or index < 14) "quint" else sources[(index - 13) % 7]).oneOf()
+    nondet source = Set(if (late) delivered.source else if (index < 14) "quint" else sources[(index - 13) % 7]).oneOf()
     nondet result = Set(if (late) delivered.result else if (index < 14) outcomes[(index + 3) % 4] else "failure").oneOf()
     nondet failed = Set(if (late) delivered.failed else Set("quint (specs)")).oneOf()
     fire(evalAt(idx), main, source, result, failed)

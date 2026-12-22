@@ -14,6 +14,12 @@ pub(super) const NET_PARTS: [&str; 8] = [
   "Quint Full specs",
   "quint-parts",
 ];
+/// The job of `docs-deploy.yml` that receives no credentials and does not contact Cloudflare.
+pub(super) const DEPLOY_BUILD_JOB: &str = "Build and verify the site";
+/// The jobs of `docs-deploy.yml` and the cause of a run without a failed job. `quint_net_test.rs`
+/// compares them with the workflow, because an unknown name would get the text of a CI failure
+/// (#2241).
+pub(super) const DEPLOY_JOBS: [&str; 3] = [DEPLOY_BUILD_JOB, "Deploy to Cloudflare Pages", "Docs deploy workflow run"];
 /// `check` in `ci.yml` fails whenever one of its `check-*` lanes does.
 pub(super) const LANE_SUMMARY_JOB: &str = "check";
 pub(super) const LANE_PREFIX: &str = "check-";
