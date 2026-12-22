@@ -25,6 +25,10 @@ PHASE_LINE = re.compile(r"quint check phases:(?: [a-z]+=[0-9]+ms)+")
 PHASE = re.compile(r" ([a-z]+)=([0-9]+)ms")
 # More than a second, which is the least a bash without EPOCHREALTIME can time.
 SLOW_SECONDS = 1.1
+# For the control whose laps never restart the clock. Its phases count this sleep three times and
+# its check once. The two extra sleeps have to cover the rounding to whole seconds and any stall
+# between the start of the check and its first lap, which adds to the total but to no lap.
+LONG_SECONDS = 3
 MODEL = """module shared {
   var value: int
   action init = value' = 0
@@ -56,8 +60,7 @@ def fake_quint(command, *args):
     if stat.S_ISFIFO(os.fstat(1).st_mode):
         sys.stdout = open(os.devnull, "w")
     print(f"stderr {command} {spec}", file=sys.stderr, flush=True)
-    if mode == f"slow {command}":
-        time.sleep(SLOW_SECONDS)
+    time.sleep({f"slow {command}": SLOW_SECONDS, f"long {command}": LONG_SECONDS}.get(mode, 0))
     if command == "typecheck":
         if mode == "barrier":
             Path(f"{Path(spec).parent.parent.name}.ready").touch()
@@ -312,7 +315,7 @@ class QuintCheckSpecsTest(unittest.TestCase):
         broken = {
             "hides": (phase_line, "", "ok", ["no phase line after the seconds line"]),
             "drops": ('  lap "$dir" test\n', "", "ok", ["phases typecheck run"]),
-            "accumulates": ("  lap_at=$now\n", "", "slow typecheck", ["phases outlast the check"]),
+            "accumulates": ("  lap_at=$now\n", "", "long typecheck", ["phases outlast the check"]),
         }
         for mistake, (old, new, mode, gaps) in broken.items():
             with self.subTest(mistake=mistake):
