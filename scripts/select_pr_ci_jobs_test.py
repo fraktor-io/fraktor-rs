@@ -554,7 +554,8 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
             lines = output_file.read_text(encoding="utf-8").splitlines()
             self.assertEqual(
                 lines,
-                [f"{job}=false" for job in mod.HEAVY_JOBS] + [f"{mod.DOCS_ONLY}=true", f"{mod.RUN_CHECK_TOOLS}=false"],
+                [f"{job}=false" for job in mod.HEAVY_JOBS]
+                + [f"{mod.DOCS_ONLY}=true", f"{mod.RUN_CHECK_TOOLS}=false"],
             )
 
     def test_cli_git_diff_and_empty_or_invalid_base_fail_closed(self) -> None:
@@ -657,7 +658,8 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads(buf.getvalue()), {**_only("kernel-no-std"), mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+                json.loads(buf.getvalue()),
+                {**_only("kernel-no-std"), mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True},
             )
 
 
