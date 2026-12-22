@@ -141,7 +141,7 @@ impl FlowStage for Rechunker {
   }
 }
 
-static RECHUNK: LazyLock<Arc<dyn FlowStage<Mat = NotUsed>>> = LazyLock::new(|| Arc::new(Rechunker));
+static RECHUNK: LazyLock<Arc<Rechunker>> = LazyLock::new(|| Arc::new(Rechunker));
 
 fn bytes(text: &str) -> ByteString {
   ByteString::from_string(text)
@@ -217,7 +217,7 @@ fn allow_truncated_frames_if_configured_so() {
 
 #[test]
 fn support_simple_framing_adapter() {
-  let rechunk = GraphFlow::from_flow_stage(Rechunker);
+  let rechunk = GraphFlow::from_flow_stage::<Rechunker>(RECHUNK.clone());
   let codec = Framing::simple_framing_protocol(1024)
     .atop(BidiFlow::from_flows(rechunk.clone(), rechunk))
     .atop(Framing::simple_framing_protocol(1024).reversed())

@@ -30195,7 +30195,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 5B-2（#1891）で 10 件中 9 件を移植。未移植は short circuit identity in atop（BidiFlowSpec.scala:135-146。atop の結果と元の BidiFlow の等しさを見る）で #1891 で追跡。また semi_shortcuted_atop_with_identity_still_works は #2500（#2504）の一時的なずれを隠しているため移植済みに数えない。"
+    reason: "段 5B-2（#1891）で 10 件中 9 件を移植。未移植は short circuit identity in atop（BidiFlowSpec.scala:135-146。atop の結果と元の BidiFlow の等しさを見る）で #1891 で追跡。"
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -30204,16 +30204,12 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 8
-    passing: 8
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/bidi_flow_spec.rs
-    tests_not_counted:
-    - test: semi_shortcuted_atop_with_identity_still_works
-      kind: deferred
-      reason: "#2500（#2504）：原典 BidiFlowSpec.scala:148-174 は同一 myBidi・identity を 8 回組み込むが、fraktor はクロージャで毎回作り直しているため移植済みに数えない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
   name: stream-tests:BoundedSourceQueueSpec
@@ -32072,7 +32068,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 8B（#1896）で原典 18 件のうち 16 件を flow_kill_switch_spec.rs へ移植・緑化済み。原典 pending の use its name on the flows it hands out（FlowKillSwitchSpec.scala:309-316）は写さず、原典の実装の toString（KillSwitch.scala:292 の KillSwitch(name)、:297 の SharedKillSwitchFlow(switch: name)）を自前の試験 shared_kill_switch_names_itself_and_the_flows_it_hands_out で確かめる（#77、#1234、#[ignore] なし、GAP-SKS-001）。provide flows that materialize to its owner KillSwitch は、実体化の戻り値として共有 switch を取得する機能を #2504 で追跡する。"
+    reason: "段 8B（#1896）で原典 18 件のうち 17 件を flow_kill_switch_spec.rs へ移植・緑化済み。原典 pending の use its name on the flows it hands out（FlowKillSwitchSpec.scala:309-316）は写さず、原典の実装の toString（KillSwitch.scala:292 の KillSwitch(name)、:297 の SharedKillSwitchFlow(switch: name)）を自前の試験 shared_kill_switch_names_itself_and_the_flows_it_hands_out で確かめる（#77、#1234、#[ignore] なし、GAP-SKS-001）。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -32081,8 +32077,8 @@ nodes:
     coverage: approx
   cases:
     total: 18
-    ported: 16
-    passing: 16
+    ported: 17
+    passing: 17
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -32093,7 +32089,7 @@ nodes:
       reason: "#1234 で足した、原典 v2.0.0 が pending の use its name on the flows it hands out の代わり。原典の実装の toString（KillSwitch.scala:292,297）を確かめる自前の試験で、件数に含めない。"
     - test: a_cloned_shared_kill_switch_stops_its_flow
       kind: auxiliary
-      reason: "共有 switch の複製でフローを停止する補助試験。実体化の戻り値として共有 switch を取得するケースは #2504 で追跡する。"
+      reason: "共有 switch の複製でフローを停止する補助試験。実体化の戻り値として共有 switch を取得する原典のケースは shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_switch で数える。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
   name: stream-tests:FlowLimitSpec
@@ -32588,7 +32584,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 5B-2（#1891）で原典 12 件を移植。原典の in new OrElseProbedFlow を原典ケースの静的抽出が拾えない（#1846）ため cases.total は空にする。work_in_the_example は #2500（#2504）の一時的なずれを隠しているため移植済みに数えない。"
+    reason: "段 5B-2（#1891）で原典 12 件を移植。原典の in new OrElseProbedFlow を原典ケースの静的抽出が拾えない（#1846）ため cases.total は空にする。"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -32597,8 +32593,8 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 11
-    passing: 11
+    ported: 12
+    passing: 12
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -32607,9 +32603,6 @@ nodes:
     - test: completes_after_primary_emits_even_while_fallback_cancellation_is_pending
       kind: auxiliary
       reason: "#1891 の Rust の遅延キャンセルで、一次入力が放出済みのときに予備入力へ切り替わらないことを検査する。"
-    - test: work_in_the_example
-      kind: deferred
-      reason: "#2500（#2504）：原典 FlowOrElseSpec.scala:145-157 は同一 source2 を 2 回 orElse に渡すが、fraktor は毎回作り直しているため移植済みに数えない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   name: stream-tests:FlowPrefixAndTailSpec
@@ -32726,7 +32719,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 4B (#1889) で 42 件中 31 件を flow_recover_with_spec.rs へ移植・緑化。残り 11 件は Source.future（GAP-SSR-001、#1893）と Source.fromJavaStream（GAP-SSR-002）に依存し、specs/requirements/supervision_recovery/links.yaml の GAP として追跡。また oneThenBoom を作り直している 2 件は #2500（#2504）の一時的なずれのため移植済みに数えない。"
+    reason: "Stage 4B (#1889) で 42 件中 31 件を flow_recover_with_spec.rs へ移植・緑化。残り 11 件は Source.future（GAP-SSR-001、#1893）と Source.fromJavaStream（GAP-SSR-002）に依存し、specs/requirements/supervision_recovery/links.yaml の GAP として追跡。"
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32735,19 +32728,12 @@ nodes:
     coverage: approx
   cases:
     total: 42
-    ported: 29
-    passing: 29
+    ported: 31
+    passing: 31
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_recover_with_spec.rs
-    tests_not_counted:
-    - test: recover_infinitely_when_negative_minus_one_number_of_attempts_given
-      kind: deferred
-      reason: "#2500（#2504）：原典 FlowRecoverWithSpec.scala:369-379 は同一 oneThenBoom を本体と回復先で再利用するが、fraktor は毎回作り直しているため移植済みに数えない。"
-    - test: recover_infinitely_when_negative_smaller_than_minus_one_number_of_attempts_given
-      kind: deferred
-      reason: "#2500（#2504）：原典 FlowRecoverWithSpec.scala:382-391 は同一 oneThenBoom を本体と回復先で再利用するが、fraktor は毎回作り直しているため移植済みに数えない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
   name: stream-tests:FlowReduceSpec
@@ -33020,7 +33006,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 4B (#1889) で 5 件中 3 件（Stop・Resume・Restart）を flow_supervision_spec.rs へ移植したが、原典は同一 failingMap を 3 試験で再利用するため #2500（#2504）の一時的なずれとして移植済みに数えない。null を emit する 2 件（complete stream with NPE failure when null is emitted / resume stream when null is emitted）は Rust の要素型が null を表せず写せないため未移植。除外にするかはオーナー判断待ち"
+    reason: "Stage 4B (#1889) で 5 件中 3 件（Stop・Resume・Restart）を flow_supervision_spec.rs へ移植・緑化。原典どおり同一 failingMap を 3 試験で再利用する。null を emit する 2 件（complete stream with NPE failure when null is emitted / resume stream when null is emitted）は Rust の要素型が null を表せず写せないため未移植。除外にするかはオーナー判断待ち"
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -33029,22 +33015,12 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 0
-    passing: 0
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_supervision_spec.rs
-    tests_not_counted:
-    - test: stop_and_complete_stream_with_failure_by_default
-      kind: deferred
-      reason: "#2500（#2504）：原典 FlowSupervisionSpec.scala:32,40-52 は同一 failingMap を 3 試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
-    - test: support_resume
-      kind: deferred
-      reason: "#2500（#2504）：原典 FlowSupervisionSpec.scala:32,40-52 は同一 failingMap を 3 試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
-    - test: support_restart
-      kind: deferred
-      reason: "#2500（#2504）：原典 FlowSupervisionSpec.scala:32,40-52 は同一 failingMap を 3 試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
   name: stream-tests:FlowSwitchSpec
@@ -33203,7 +33179,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で原典 28 件のうち 27 件を仮想時計の AsyncTimeProbe で flow_throttle_spec.rs に移植し通過。work for real scenario with automatic burst size の 1 件は原典の上限が JVM の Thread.sleep の超過に頼るため補助試験として tests_not_counted に置き、sharedThrottle を作り直している 1 件も #2500（#2504）の一時的なずれのため移植済みに数えない。"
+    reason: "段 6B-1（#1893）で原典 28 件のうち 27 件を仮想時計の AsyncTimeProbe で flow_throttle_spec.rs に移植し通過。work for real scenario with automatic burst size の 1 件は原典の上限が JVM の Thread.sleep の超過に頼るため補助試験として tests_not_counted に置く。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['thread-sleep', 'random', 'nano-time']
@@ -33212,8 +33188,8 @@ nodes:
     coverage: approx
   cases:
     total: 28
-    ported: 26
-    passing: 26
+    ported: 27
+    passing: 27
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -33222,9 +33198,6 @@ nodes:
     - test: throttle_for_various_cost_elements_must_work_for_real_scenario_with_automatic_burst_size
       kind: auxiliary
       reason: "原典 FlowThrottleSpec.scala:405-470 の TimingTest。上限 350/s は JVM の Thread.sleep(5) の超過で守られる値で、仮想時計では自動バースト 30 トークンが 500 ms 窓に入り 360/s になる。上限に +62/s を足した補助試験として置き、移植済みに数えない（#1893）。"
-    - test: throttle_for_single_cost_elements_must_work_if_there_are_two_throttles_in_different_streams
-      kind: deferred
-      reason: "#2500（#2504）：原典 FlowThrottleSpec.scala:73-79 は同一 sharedThrottle を 2 本の流れで 2 回ずつ組み込んで状態非共有を確かめるが、fraktor は毎回作り直しているため移植済みに数えない。"
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowThrottleTest.java
   name: stream-tests:FlowThrottleTest
@@ -33689,10 +33662,10 @@ nodes:
     module: stream-tests
     class: FramingSpec
     test_cases_approx: 16
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "rechunk 設計図を反復実体化・2 回組み込みする 5 件は #2500（#2504）の一時的なずれのため移植済みに数えず red とする。"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: ['random']
@@ -33701,29 +33674,14 @@ nodes:
     coverage: approx
   cases:
     total: 16
-    ported: 11
-    passing: 11
+    ported: 16
+    passing: 16
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/framing_spec.rs
-    tests_not_counted:
-    - test: work_with_various_delimiters_and_test_sequences
-      kind: deferred
-      reason: "#2500（#2504）：原典 FramingSpec.scala:84,101-113 は同一 rechunk を反復実体化するが、fraktor は毎回作り直しているため移植済みに数えない。"
-    - test: support_simple_framing_adapter
-      kind: deferred
-      reason: "#2500（#2504）：原典 FramingSpec.scala:84,366 は同一 rechunk を BidiFlow.fromFlowsMat(rechunk, rechunk) に 2 回組み込むが、fraktor は毎回作り直しているため移植済みに数えない。"
-    - test: work_with_various_byte_orders_frame_lengths_and_offsets
-      kind: deferred
-      reason: "#2500（#2504）：原典 FramingSpec.scala:84,210-226 は同一 rechunk を反復実体化するが、fraktor は毎回作り直しているため移植済みに数えない。"
-    - test: work_with_various_byte_orders_frame_lengths_and_offsets_using_compute_frame_size
-      kind: deferred
-      reason: "#2500（#2504）：原典 FramingSpec.scala:84,266 は同一 rechunk を反復実体化するが、fraktor は毎回作り直しているため移植済みに数えない。"
-    - test: length_field_report_truncated_frames
-      kind: deferred
-      reason: "#2500（#2504）：原典 FramingSpec.scala:84,346 は同一 rechunk を反復実体化するが、fraktor は毎回作り直しているため移植済みに数えない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FramingTest.java
   name: stream-tests:FramingTest
   kind: test
@@ -33852,10 +33810,10 @@ nodes:
     module: stream-tests
     class: GraphBalanceSpec
     test_cases_approx: 13
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "同一 sink を複数回組み込む 2 件は #2500（#2504）の一時的なずれのため移植済みに数えず red とする。"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33864,20 +33822,14 @@ nodes:
     coverage: approx
   cases:
     total: 13
-    ported: 11
-    passing: 11
+    ported: 13
+    passing: 13
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/graph_balance_spec.rs
-    tests_not_counted:
-    - test: work_with_5_way_balance
-      kind: deferred
-      reason: "#2500（#2504）：原典 GraphBalanceSpec.scala:144-160 は同一 sink を 5 回組み込むが、fraktor は設計図が再利用できず 5 個作り直しているため移植済みに数えない。"
-    - test: balance_between_all_three_outputs
-      kind: deferred
-      reason: "#2500（#2504）：原典 GraphBalanceSpec.scala:164-180 は同一 outputs を 3 回組み込むが、fraktor は設計図が再利用できず 3 個作り直しているため移植済みに数えない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
   name: stream-tests:GraphBroadcastSpec
   kind: test
@@ -33885,10 +33837,10 @@ nodes:
     module: stream-tests
     class: GraphBroadcastSpec
     test_cases_approx: 13
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "同一 headSink を複数回組み込む 2 件は #2500（#2504）の一時的なずれのため移植済みに数えず red とする。"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -33897,20 +33849,14 @@ nodes:
     coverage: approx
   cases:
     total: 13
-    ported: 11
-    passing: 11
+    ported: 13
+    passing: 13
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/graph_broadcast_spec.rs
-    tests_not_counted:
-    - test: work_with_n_way_broadcast
-      kind: deferred
-      reason: "#2500（#2504）：原典 GraphBroadcastSpec.scala:80-100 は同一 headSink を 5 回組み込むが、fraktor は設計図が再利用できず 5 個作り直しているため移植済みに数えない。"
-    - test: work_with_22_way_broadcast
-      kind: deferred
-      reason: "#2500（#2504）：原典 GraphBroadcastSpec.scala:102-140 は同一 headSink を 22 回組み込むが、fraktor は設計図が再利用できず 22 個作り直しているため移植済みに数えない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala
   name: stream-tests:GraphConcatSpec
   kind: test
@@ -34112,7 +34058,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 2 件を graph_mat_value_spec.rs へ移植。うち reusable_traversal_materializes_independent_values は #2500（#2516）の一時的なずれのため低層 Traversal で迂回しており移植済みに数えない（残余ケース/GAP 追跡中）。"
+    reason: "Stage 3B (#1888) で代表ケース 2 件を graph_mat_value_spec.rs へ移植。うち reusable_traversal_materializes_independent_values は公開 DSL の欠け（#112）のため低層 Traversal で迂回しており移植済みに数えない（残余ケース/GAP 追跡中）。"
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'stream-testkit']
     premise_flags: []
@@ -34130,7 +34076,7 @@ nodes:
     tests_not_counted:
     - test: reusable_traversal_materializes_independent_values
       kind: deferred
-      reason: "#2500（#2516）：原典 GraphMatValueSpec.scala:276-293 は同一 Source.fromGraph を 2 回 runWith するが、fraktor は公開 DSL ではなく低層 Traversal で迂回しているため移植済みに数えない。"
+      reason: "#112：原典 GraphMatValueSpec.scala:276-293 は同一 Source.fromGraph を 2 回 runWith するが、fraktor は公開 DSL ではなく低層 Traversal で迂回しているため移植済みに数えない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeLatestSpec.scala
   name: stream-tests:GraphMergeLatestSpec
@@ -35857,7 +35803,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で原典 27 件をすべて retry_flow_spec.rs に移植し通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。また failEvenValuesFlow・failAllValuesFlow を作り直しまたは別ステージで迂回している 7 件は #2500（#2504）の一時的なずれのため移植済みに数えない。"
+    reason: "段 6B-1（#1893）で原典 27 件をすべて retry_flow_spec.rs に移植し通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。また work with a buffer in the inner flow の 1 件は、FlowWithContext.fromTuples に buffer を含むフローを渡せず（#75）別ステージで迂回しているため移植済みに数えない。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['nano-time']
@@ -35866,34 +35812,16 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 20
-    passing: 20
+    ported: 26
+    passing: 26
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/retry_flow_spec.rs
     tests_not_counted:
-    - test: retry_flow_with_backoff_and_context_should_send_elements_through
-      kind: deferred
-      reason: "#2500（#2504）：原典 RetryFlowSpec.scala:35,150 は同一 failEvenValuesFlow を複数試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
-    - test: retry_flow_with_backoff_and_context_should_send_failures_through_after_retrying
-      kind: deferred
-      reason: "#2500（#2504）：原典 RetryFlowSpec.scala:41,165 は同一 failAllValuesFlow を複数試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
-    - test: retry_flow_with_backoff_and_context_should_send_elements_through_with_retrying
-      kind: deferred
-      reason: "#2500（#2504）：原典 RetryFlowSpec.scala:35,174 は同一 failEvenValuesFlow を複数試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
     - test: retry_flow_with_backoff_and_context_should_work_with_a_buffer_in_the_inner_flow
       kind: deferred
-      reason: "#2500（#2504）：原典 RetryFlowSpec.scala:35,219-225 は同一 failEvenValuesFlow を buffer の後ろに組み込むが、fraktor は専用の StageLogic を新規生成して迂回しているため移植済みに数えない。"
-    - test: backing_off_should_have_min_backoff
-      kind: deferred
-      reason: "#2500（#2504）：原典 RetryFlowSpec.scala:35,241 は同一 failEvenValuesFlow を複数試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
-    - test: backing_off_should_use_min_backoff_for_every_try
-      kind: deferred
-      reason: "#2500（#2504）：原典 RetryFlowSpec.scala:41,259 は同一 failAllValuesFlow を複数試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
-    - test: aborting_should_propagate_error_from_upstream
-      kind: deferred
-      reason: "#2500（#2504）：原典 RetryFlowSpec.scala:35,316 は同一 failEvenValuesFlow を複数試験で再利用するが、fraktor は試験ごとに作り直しているため移植済みに数えない。"
+      reason: "#75：原典 RetryFlowSpec.scala:35,219-225 は buffer と同一 failEvenValuesFlow をつないだフローを FlowWithContext.fromTuples に渡すが、fraktor の FlowWithContext は任意のフローを受け取れず、専用の StageLogic で迂回しているため移植済みに数えない。"
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/RetryFlowTest.java
   name: stream-tests:RetryFlowTest
@@ -37656,10 +37584,10 @@ nodes:
     module: stream-tests
     class: CompressionWithoutZstdSpec
     test_cases_approx: 1
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））で移植。原典 CompressionWithoutZstdSpec.scala:81-84 は同一 Source(data) を 3 回実体化するが、fraktor は毎回入力を作り直しているため #2500（#2504）の一時的なずれとして移植済みに数えず red とする。"
+    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））で移植。"
   needs:
     testkit: null
     premise_flags: null
@@ -37668,8 +37596,8 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 0
-    passing: 0
+    ported: 1
+    passing: 1
     excluded: []
   rust:
     crate: fraktor-stream-adaptor-deflate
@@ -37678,10 +37606,8 @@ nodes:
     - test: deflater_rejects_nonempty_input_after_finishing
       kind: auxiliary
       reason: "#1900 の終了済み deflater が未消費の入力を成功として返さないことを確かめる回帰試験。"
-    - test: compression_support_gzip_and_deflate_without_zstd_jni_on_the_classpath
-      kind: deferred
-      reason: "#2500（#2504）：原典 CompressionWithoutZstdSpec.scala:81-84 は同一 Source(data) を 3 回実体化するが、fraktor は毎回入力を作り直しているため移植済みに数えない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdAutoFlushSpec.scala
   name: stream-tests:ZstdAutoFlushSpec
   kind: test
@@ -37689,10 +37615,10 @@ nodes:
     module: stream-tests
     class: ZstdAutoFlushSpec
     test_cases_approx: 0
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））。ファイル内のケースは 0 件で、継承した CoderSpec と ZstdSpec のケースを zstd_spec.rs の zstd_auto_flush_spec で流す。継承先の ZstdSpec に #2500（#2504）の一時的なずれがあるため red とする。"
+    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））。ファイル内のケースは 0 件で、継承した CoderSpec と ZstdSpec のケースを zstd_spec.rs の zstd_auto_flush_spec で流す。"
   needs:
     testkit: null
     premise_flags: null
@@ -37708,6 +37634,7 @@ nodes:
     crate: fraktor-stream
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
   name: stream-tests:ZstdSpec
   kind: test
@@ -37715,10 +37642,10 @@ nodes:
     module: stream-tests
     class: ZstdSpec
     test_cases_approx: 24
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））で移植。decompress_with_a_copy_of_the_dictionary は #2500（#2504）の一時的なずれのため移植済みに数えず red とする。"
+    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））で移植。"
   needs:
     testkit: null
     premise_flags: null
@@ -37727,8 +37654,8 @@ nodes:
     coverage: approx
   cases:
     total: 24
-    ported: 23
-    passing: 23
+    ported: 24
+    passing: 24
     excluded: []
   rust:
     crate: fraktor-stream
@@ -37743,10 +37670,8 @@ nodes:
     - test: reject_a_frame_that_references_bytes_outside_the_dictionary_slice
       kind: auxiliary
       reason: "#1900 の辞書スライスの外を参照するフレームでスライスが守られることを確かめる回帰試験。"
-    - test: decompress_with_a_copy_of_the_dictionary
-      kind: deferred
-      reason: "#2500（#2504）：原典 ZstdSpec.scala:282-292 は同一 decompress 設計図を 2 回実体化して辞書コピーの独立を確かめるが、fraktor はループ内で作り直しているため移植済みに数えない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
   name: stream-tests:FlowAlsoToSpec
   kind: test
