@@ -1817,6 +1817,18 @@ def actor.shutdown_hook_policy.ShutdownHookPolicy.should_cleanup_system_hook
   then ok false
   else ok has_system_hook
 
+/-- [fraktor_actor_kernel_domain::actor::sleep_before_tick::sleep_before_tick]:
+    Source: 'crates/actor/kernel-domain/src/actor/sleep_before_tick.rs', lines 30:0-38:1
+    Visibility: public -/
+def actor.sleep_before_tick.sleep_before_tick
+  (until_tick_nanos : Std.I64) (tick_nanos : Std.I64) : Result Std.I64 := do
+  if until_tick_nanos <= 0#i64
+  then ok 0#i64
+  else
+    if until_tick_nanos > tick_nanos
+    then ok tick_nanos
+    else ok until_tick_nanos
+
 /-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/system_terminate_decision.rs', lines 28:9-28:14
     Visibility: public -/
@@ -1958,6 +1970,155 @@ def actor.system_terminate_decision.SystemTerminateDecision.decide
       ok
         actor.system_terminate_decision.SystemTerminateDecision.ExitImmediately
     else ok actor.system_terminate_decision.SystemTerminateDecision.DoNothing
+
+/-- [fraktor_actor_kernel_domain::actor::tasks_to_file::tasks_to_file]:
+    Source: 'crates/actor/kernel-domain/src/actor/tasks_to_file.rs', lines 31:0-38:1
+    Visibility: public -/
+def actor.tasks_to_file.tasks_to_file
+  (scheduled : Std.U64) (noted : Std.U64) (waiting : Std.Usize) :
+  Result Std.Usize
+  := do
+  let later ← lift (core.num.U64.wrapping_sub scheduled noted)
+  let i ← lift (UScalar.cast .U64 waiting)
+  if later >= i
+  then ok 0#usize
+  else let i1 ← lift (UScalar.cast .Usize later)
+       waiting - i1
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:9-29:14
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.Insts.CoreCloneClone.clone
+  (self : actor.wheel_slot.WheelSlot) : Result actor.wheel_slot.WheelSlot := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:9-29:14 -/
+@[reducible]
+def actor.wheel_slot.WheelSlot.Insts.CoreCloneClone : core.clone.Clone
+  actor.wheel_slot.WheelSlot := {
+  clone := actor.wheel_slot.WheelSlot.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:16-29:20 -/
+@[reducible]
+def actor.wheel_slot.WheelSlot.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.wheel_slot.WheelSlot := {
+  cloneInst := actor.wheel_slot.WheelSlot.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:22-29:27
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.Insts.CoreFmtDebug.fmt
+  (self : actor.wheel_slot.WheelSlot) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugI32 self.offset
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) self.bucket
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "WheelSlot offset bucket") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:22-29:27 -/
+@[reducible]
+def actor.wheel_slot.WheelSlot.Insts.CoreFmtDebug : core.fmt.Debug
+  actor.wheel_slot.WheelSlot := {
+  fmt := actor.wheel_slot.WheelSlot.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot> for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:29-29:38
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot.eq
+  (self : actor.wheel_slot.WheelSlot) (other : actor.wheel_slot.WheelSlot) :
+  Result Bool
+  := do
+  if self.offset = other.offset
+  then ok (self.bucket = other.bucket)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot> for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot :
+  core.cmp.PartialEq actor.wheel_slot.WheelSlot actor.wheel_slot.WheelSlot := {
+  eq := actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:29-29:38 -/
+@[reducible]
+def actor.wheel_slot.WheelSlot.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq actor.wheel_slot.WheelSlot := {
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:40-29:42
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor.wheel_slot.WheelSlot) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:40-29:42 -/
+@[reducible]
+def actor.wheel_slot.WheelSlot.Insts.CoreCmpEq : core.cmp.Eq
+  actor.wheel_slot.WheelSlot := {
+  partialEqInst := actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot
+  assert_fields_are_eq :=
+    actor.wheel_slot.WheelSlot.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::bucket_of]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 66:2-68:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.bucket_of
+  (tick : Std.I32) (wheel_mask : Std.Usize) : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize tick)
+  ok (i &&& wheel_mask)
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::for_task]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 49:2-62:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.for_task
+  (elapsed_nanos : Std.I64) (tick_nanos : Std.I64) (delay_ticks : Std.I32)
+  (wheel_tick : Std.I32) (wheel_mask : Std.Usize) :
+  Result actor.wheel_slot.WheelSlot
+  := do
+  let tick ← lift (IScalar.cast .I128 tick_nanos)
+  let i ← lift (IScalar.cast .I128 elapsed_nanos)
+  let i1 ← lift (IScalar.cast .I128 delay_ticks)
+  let i2 ← i1 * tick
+  let due_nanos ← i + i2
+  let i3 ← due_nanos + tick
+  let i4 ← i3 - 1#i128
+  let i5 ← i4 / tick
+  let due_tick ← lift (IScalar.cast .I32 i5)
+  let ahead ← lift (core.num.I32.wrapping_sub due_tick wheel_tick)
+  let offset ← if ahead < 0#i32
+                 then ok 0#i32
+                 else ok ahead
+  let i6 ← lift (core.num.I32.wrapping_add wheel_tick offset)
+  let i7 ← actor.wheel_slot.WheelSlot.bucket_of i6 wheel_mask
+  ok { offset, bucket := i7 }
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::offset]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 73:2-75:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.impl.offset
+  (self : actor.wheel_slot.WheelSlot) : Result Std.I32 := do
+  ok self.offset
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::bucket]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 79:2-81:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.impl.bucket
+  (self : actor.wheel_slot.WheelSlot) : Result Std.Usize := do
+  ok self.bucket
 
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14

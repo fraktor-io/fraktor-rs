@@ -17,8 +17,8 @@
 //! Test-side reads of [`WheelState`](super::WheelState).
 
 use alloc::boxed::Box;
-use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use core::iter;
 
 use super::super::{InlineTaskExecutor, SchedulerTask, TaskExecutor, TaskHolder};
 use super::WheelState;
@@ -49,8 +49,7 @@ fn the_wheel_knows_whether_its_buckets_hold_a_task() {
   let mut wheel = WheelState::new(8, 10, Some(0));
   assert!(!wheel.has_tasks());
 
-  let mut pending = VecDeque::from([holder(3)]);
-  assert!(wheel.ingest_queue(&mut pending, 0).is_empty());
+  assert!(wheel.ingest_queue([holder(3)].into_iter(), 0).is_empty());
   assert!(wheel.has_tasks());
   let mut due = Vec::new();
   for _ in 0..8 {
@@ -59,12 +58,21 @@ fn the_wheel_knows_whether_its_buckets_hold_a_task() {
   assert_eq!(due.len(), 1, "the task came due within one round");
   assert!(!wheel.has_tasks());
 
-  let mut pending = VecDeque::from([holder(20)]);
-  assert!(wheel.ingest_queue(&mut pending, 0).is_empty());
+  assert!(wheel.ingest_queue([holder(20)].into_iter(), 0).is_empty());
   for _ in 0..8 {
     assert!(wheel.advance_bucket().is_empty(), "a task rounds away stays in its bucket");
   }
   assert!(wheel.has_tasks());
-  assert_eq!(wheel.clear_all(&mut VecDeque::new()).len(), 1);
+  assert_eq!(wheel.clear_all(iter::empty()).len(), 1);
   assert!(!wheel.has_tasks());
+}
+
+#[test]
+fn a_task_filed_behind_the_wheel_goes_into_the_next_bucket() {
+  let mut wheel = WheelState::new(8, 10, Some(0));
+  for _ in 0..5 {
+    assert!(wheel.advance_bucket().is_empty());
+  }
+  assert!(wheel.ingest_queue([holder(2)].into_iter(), 0).is_empty());
+  assert_eq!(wheel.advance_bucket().len(), 1, "tick 2 has passed, so tick 5 takes the task");
 }

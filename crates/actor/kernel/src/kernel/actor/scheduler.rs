@@ -27,6 +27,7 @@ mod repeat_control;
 mod repeating_message_task;
 mod round_up;
 mod schedule_error;
+mod scheduled_tasks;
 mod scheduler_log_event;
 mod scheduler_task;
 mod scheduler_trait;

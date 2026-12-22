@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Where the timer wheel of the scheduler files a task (#2276).
+
+#[cfg(test)]
+#[path = "wheel_slot_test.rs"]
+mod tests;
+
+/// The bucket of the timer wheel that takes a task, and how many ticks the
+/// wheel steps before it reaches the task.
+///
+/// A thread reads the clock before it takes the wheel's lock, so the wheel may
+/// have passed the tick the task is due at when the task is filed. The task
+/// then goes into the bucket the wheel steps next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WheelSlot {
+  offset: i32,
+  bucket: usize,
+}
+
+impl WheelSlot {
+  /// Returns the slot of a task that is due `delay_ticks` ticks after
+  /// `elapsed_nanos`, the time read from the clock, counted from the start of
+  /// the wheel. The due time is rounded up to a whole tick, as Pekko's
+  /// `checkQueue` does.
+  ///
+  /// `wheel_tick` is the tick the wheel steps next. It wraps around, and so
+  /// does the due tick, so their difference holds while it fits in an `i32`.
+  /// `wheel_mask` is the number of buckets, a power of two, minus one.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `tick_nanos` is zero.
+  #[must_use]
+  pub const fn for_task(
+    elapsed_nanos: i64,
+    tick_nanos: i64,
+    delay_ticks: i32,
+    wheel_tick: i32,
+    wheel_mask: usize,
+  ) -> Self {
+    let tick = tick_nanos as i128;
+    let due_nanos = elapsed_nanos as i128 + delay_ticks as i128 * tick;
+    let due_tick = ((due_nanos + tick - 1) / tick) as i32;
+    let ahead = due_tick.wrapping_sub(wheel_tick);
+    let offset = if ahead < 0 { 0 } else { ahead };
+    Self { offset, bucket: Self::bucket_of(wheel_tick.wrapping_add(offset), wheel_mask) }
+  }
+
+  /// Returns the bucket the wheel steps at `tick`.
+  #[must_use]
+  pub const fn bucket_of(tick: i32, wheel_mask: usize) -> usize {
+    (tick as usize) & wheel_mask
+  }
+
+  /// Returns how many ticks the wheel steps before the tick that runs the
+  /// task.
+  #[must_use]
+  pub const fn offset(&self) -> i32 {
+    self.offset
+  }
+
+  /// Returns the bucket that takes the task.
+  #[must_use]
+  pub const fn bucket(&self) -> usize {
+    self.bucket
+  }
+}

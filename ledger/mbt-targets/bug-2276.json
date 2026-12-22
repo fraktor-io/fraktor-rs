@@ -1,0 +1,8 @@
+{
+  "issue": 2276,
+  "behavior": "時計を読んでから車輪のロックを取るまでに止まったスレッドが、古い時刻のまま予約を車輪に入れない。読んだあとに積まれた予約は待ち行列に残し、車輪が通り過ぎた tick に当たる予約は次の tick に入れ、眠る時間は1 tick までにする。だから予約は遅延より早く撃たれず、車輪がもう一周するまで待たされもしない",
+  "spec": "crates/actor/bundle/specs/scheduler_clock_read.qnt",
+  "module": "scheduler_clock_read",
+  "run": "aTaskScheduledAfterTheReadWaitsTest",
+  "replay": "scheduler-clock-read"
+}

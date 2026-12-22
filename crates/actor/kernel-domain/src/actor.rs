@@ -23,7 +23,10 @@ mod catch_up_turn;
 mod deploy_setting;
 mod selection_anchor;
 mod shutdown_hook_policy;
+mod sleep_before_tick;
 mod system_terminate_decision;
+mod tasks_to_file;
+mod wheel_slot;
 
 pub use actor_path_uid::ActorPathUid;
 pub use address::Address;
@@ -32,4 +35,7 @@ pub use catch_up_turn::CatchUpTurn;
 pub use deploy_setting::DeploySetting;
 pub use selection_anchor::SelectionAnchor;
 pub use shutdown_hook_policy::ShutdownHookPolicy;
+pub use sleep_before_tick::sleep_before_tick;
 pub use system_terminate_decision::SystemTerminateDecision;
+pub use tasks_to_file::tasks_to_file;
+pub use wheel_slot::WheelSlot;

@@ -18,16 +18,16 @@
 //! Apache Pekko's `LightArrayRevolverScheduler`.
 
 use alloc::boxed::Box;
-use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::{CatchUpTickBudget, CatchUpTurn};
+use fraktor_actor_kernel_domain::actor::{sleep_before_tick, CatchUpTickBudget, CatchUpTurn};
 use fraktor_actor_port::scheduler::SchedulerTick;
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
 
+use super::scheduled_tasks::ScheduledTasks;
 use super::wheel_state::WheelState;
 use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
@@ -193,7 +193,10 @@ struct SchedulerInner {
   in_tick: AtomicBool,
   shutdown_timeout: Duration,
   stopped: AtomicBool,
-  queue: LockCell<VecDeque<Arc<TaskHolder>>>,
+  queue: LockCell<ScheduledTasks>,
+  /// [`ScheduledTasks::count`], stored under the queue's lock and read
+  /// without it on every step.
+  scheduled_count: AtomicU64,
   wheel: LockCell<WheelState>,
   clock_generation: AtomicU64,
   catch_up_tick_budget: Option<CatchUpTickBudget>,
@@ -220,7 +223,8 @@ impl SchedulerInner {
       in_tick: AtomicBool::new(false),
       shutdown_timeout: settings.shutdown_timeout(),
       stopped: AtomicBool::new(false),
-      queue: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::queue", VecDeque::new()),
+      queue: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::queue", ScheduledTasks::new()),
+      scheduled_count: AtomicU64::new(0),
       clock_generation: AtomicU64::new(0),
       catch_up_tick_budget: settings.catch_up_tick_budget(),
       wheel: LockCell::new(
@@ -302,7 +306,10 @@ impl SchedulerInner {
     let ticks = (delay.as_nanos() / self.tick_duration.as_nanos()) as i32;
     let holder = Arc::new(TaskHolder::new(task, ticks, executor));
     let queued = Arc::clone(&holder);
-    self.queue.with(|queue| queue.push_back(queued));
+    self.queue.with(|queue| {
+      queue.push(queued);
+      self.scheduled_count.store(queue.count(), Ordering::Release);
+    });
 
     if self.is_closed() && holder.cancel() {
       return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
@@ -310,6 +317,26 @@ impl SchedulerInner {
     self.clock.notify_scheduled();
     self.wake_driver();
     Ok(Arc::from(Box::new(holder) as Box<dyn Cancellable>))
+  }
+
+  /// Returns how many tasks were scheduled so far.
+  ///
+  /// The clock may be code from outside the scheduler, so it is read before
+  /// the wheel lock is taken, and another thread may schedule tasks or move
+  /// the wheel in between. A step that files tasks notes this count before it
+  /// reads the clock and files only the tasks counted: the delay of a later
+  /// task would start in the past (#2276). A count that is out of date only
+  /// leaves a task in the queue for the next step.
+  fn scheduled_count(&self) -> u64 {
+    self.scheduled_count.load(Ordering::Acquire)
+  }
+
+  /// Limits `sleep` to one tick. The wheel is at most one tick ahead of the
+  /// clock, so a longer sleep comes from a time read before another thread
+  /// moved the wheel (#2276). Only a thread that is paused while it installs
+  /// a clock can leave the wheel further ahead; the sleeps then add up.
+  fn sleep_at_most_a_tick(&self, sleep_nanos: i64) -> Duration {
+    Duration::from_nanos(sleep_before_tick(sleep_nanos, self.tick_duration.as_nanos() as i64) as u64)
   }
 
   /// Returns whether a task waits to be ingested or in the wheel.
@@ -358,6 +385,7 @@ impl SchedulerInner {
     }
     let (sleep_nanos, tasks_to_run) = loop {
       let generation = self.clock_generation.load(Ordering::Acquire);
+      let scheduled = self.scheduled_count();
       let platform_clock = matches!(driver, TickDriver::PlatformClock);
       let now_nanos = if platform_clock {
         // An installed clock may be driven by hand. Its caller owns the ticks.
@@ -380,7 +408,7 @@ impl SchedulerInner {
         }
         let sleep_time = wheel.sleep_time_nanos(now_nanos);
         if sleep_time > 0 {
-          let immediate = self.queue.with(|queue| wheel.ingest_queue(queue, now_nanos));
+          let immediate = self.queue.with(|queue| wheel.ingest_queue(queue.take_up_to(scheduled), now_nanos));
           Some((Some(sleep_time), immediate))
         } else {
           Some((None, wheel.advance_bucket()))
@@ -398,7 +426,7 @@ impl SchedulerInner {
     }
 
     match sleep_nanos {
-      | Some(nanos) => TickOutcome::Sleep(Duration::from_nanos(nanos as u64)),
+      | Some(nanos) => TickOutcome::Sleep(self.sleep_at_most_a_tick(nanos)),
       | None => TickOutcome::Advanced,
     }
   }
@@ -412,13 +440,14 @@ impl SchedulerInner {
     }
     let immediate = loop {
       let generation = self.clock_generation.load(Ordering::Acquire);
+      let scheduled = self.scheduled_count();
       let now_nanos = self.clock_nanos();
       let taken = self.wheel.with(|wheel| {
         if generation != self.clock_generation.load(Ordering::Relaxed) {
           return None;
         }
         if wheel.sleep_time_nanos(now_nanos) > 0 {
-          Some(self.queue.with(|queue| wheel.ingest_queue(queue, now_nanos)))
+          Some(self.queue.with(|queue| wheel.ingest_queue(queue.take_up_to(scheduled), now_nanos)))
         } else {
           Some(Vec::new())
         }
@@ -473,7 +502,7 @@ impl SchedulerInner {
     }
     self.wake_driver();
     let tick_ended = self.await_driver_tick();
-    let drained = self.wheel.with(|wheel| self.queue.with(|queue| wheel.clear_all(queue)));
+    let drained = self.wheel.with(|wheel| self.queue.with(|queue| wheel.clear_all(queue.take_all())));
     if !tick_ended {
       for holder in drained {
         holder.discard();
@@ -555,7 +584,7 @@ impl SchedulerInner {
   }
 
   fn discard_all(&self) {
-    let drained = self.wheel.with(|wheel| self.queue.with(|queue| wheel.clear_all(queue)));
+    let drained = self.wheel.with(|wheel| self.queue.with(|queue| wheel.clear_all(queue.take_all())));
     for holder in drained {
       holder.discard();
     }
@@ -912,7 +941,7 @@ impl LightArrayRevolverScheduler {
         (generation == self.inner.clock_generation.load(Ordering::Relaxed)).then(|| wheel.sleep_time_nanos(now))
       });
       if let Some(sleep) = sleep {
-        return Some(Duration::from_nanos(sleep.max(0) as u64));
+        return Some(self.inner.sleep_at_most_a_tick(sleep));
       }
     }
   }

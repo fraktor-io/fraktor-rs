@@ -2781,6 +2781,21 @@
     ],
     "scope": "The catch-up tick budget of a drive turn (#1710): a budgeted turn steps at most the budget, the next turn goes on from there, and without a budget, and in run_until_idle, one turn steps every elapsed tick. Replayed on a real LightArrayRevolverScheduler under a manual clock, with negative controls for a step over the budget, dropped catch-up, a dropped tick, a reordered bucket and a default that stops."
   },
+  "scheduler-clock-read": {
+    "mbt": [
+      "scheduler-clock-read"
+    ],
+    "lean": [
+      "tools/lean/WheelFiling/Proofs.lean#never_early",
+      "tools/lean/WheelFiling/Proofs.lean#never_behind_the_wheel",
+      "tools/lean/WheelFiling/Proofs.lean#no_extra_turn",
+      "tools/lean/WheelFiling/Proofs.lean#waits_at_most_the_delay_and_a_tick",
+      "tools/lean/WheelFiling/Proofs.lean#bucket_is_where_the_wheel_arrives",
+      "tools/lean/WheelFiling/Proofs.lean#files_exactly_the_noted_tasks",
+      "tools/lean/WheelFiling/Proofs.lean#sleeps_at_most_a_tick"
+    ],
+    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276): which queued tasks the step files, the wheel slot of each, and how long the step sleeps. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for the old order, a task filed behind the wheel and a sleep longer than a tick."
+  },
   "scheduler-setup-injection": {
     "mbt": [
       "explicitly-triggered-scheduler"

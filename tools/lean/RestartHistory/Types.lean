@@ -88,6 +88,13 @@ inductive actor.system_terminate_decision.SystemTerminateDecision where
 | TerminateOnly : actor.system_terminate_decision.SystemTerminateDecision
 | TerminateAndExit : actor.system_terminate_decision.SystemTerminateDecision
 
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:0-33:1
+    Visibility: public -/
+structure actor.wheel_slot.WheelSlot where
+  offset : Std.I32
+  bucket : Std.Usize
+
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
     Visibility: public -/
