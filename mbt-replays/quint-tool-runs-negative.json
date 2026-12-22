@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/quint_tool_runs.qnt",
+  "source": "tools/xtask/tests/quint_tool_runs_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-tool-runs-domain",
+  "target_files": [
+    "tools/xtask/quint-tool-runs-domain/src/lib.rs",
+    "tools/xtask/src/quint_tool_runs.rs",
+    "tools/xtask/src/bin/quint-tool-runs.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_tool_runs_mbt",
+  "test": "rejects_quint_tool_runs_mutants",
+  "job": "check",
+  "step": "Workflow replays"
+}

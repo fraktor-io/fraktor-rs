@@ -569,6 +569,21 @@ pub fn select_specs(
   Ok(selection)
 }
 
+/// The paths `git diff <base> <head>` names, renames split into a deletion and an addition.
+pub fn changed_paths(root: &Path, base: &str, head: &str) -> Result<BTreeSet<String>, String> {
+  let output = Command::new("git")
+    .arg("-C")
+    .arg(root)
+    .args(["diff", "-z", "--name-only", "--no-renames", base, head, "--"])
+    .output()
+    .map_err(|err| format!("cannot run git diff: {err}"))?;
+  if !output.status.success() {
+    return Err(format!("cannot diff {base} against {head}: {}", String::from_utf8_lossy(&output.stderr).trim()));
+  }
+  let text = String::from_utf8(output.stdout).map_err(|_| "git diff printed a non-UTF-8 path".to_string())?;
+  Ok(text.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
+}
+
 /// Filesystem-backed `FileTree` for the repository working tree at `root`.
 pub struct WorkTree {
   root: PathBuf,

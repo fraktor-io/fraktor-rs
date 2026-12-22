@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/quint_tool_runs.qnt",
+  "main": "quint_tool_runs",
+  "invariant": "safe",
+  "max_steps": 3,
+  "timeout_sec": 30,
+  "full_max_steps": 6,
+  "full_timeout_sec": 90
+}

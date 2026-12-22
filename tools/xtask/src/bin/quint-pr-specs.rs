@@ -27,7 +27,7 @@ use std::{
 use quint_pr_specs_domain::{verdict, SpecChange, Verdict};
 use serde_json::json;
 use workflow_verify::{
-  quint_content::{load_registrations, select_specs, FileTree, GitTree, Selection, WorkTree},
+  quint_content::{changed_paths, load_registrations, select_specs, FileTree, GitTree, Selection, WorkTree},
   workspace_crates::{find_crate_for_path, load_product_crates, WorkspaceCrate},
 };
 
@@ -206,7 +206,7 @@ fn run_select_registered(root: &Path, base: &str, head: Option<&str>) -> ExitCod
 
 fn compute_crate_selection(root: &Path, base: &str, head: Option<&str>) -> Result<Selection, String> {
   let head_rev = head.unwrap_or("HEAD");
-  let changed_paths = changed(root, base, head_rev)?;
+  let changed_paths = changed_paths(root, base, head_rev)?;
   let mut base_tree = GitTree::new(root.to_path_buf(), base)?;
   let base_crate_specs = discover_git_crate_specs(&mut base_tree)?;
 
@@ -273,7 +273,7 @@ fn compute_crate_selection(root: &Path, base: &str, head: Option<&str>) -> Resul
 
 fn compute_registered_selection(root: &Path, base: &str, head: Option<&str>) -> Result<Selection, String> {
   let head_rev = head.unwrap_or("HEAD");
-  let changed_paths = changed(root, base, head_rev)?;
+  let changed_paths = changed_paths(root, base, head_rev)?;
   let mut base_tree = GitTree::new(root.to_path_buf(), base)?;
   let base_regs = load_registrations(&mut base_tree)?;
   let base_candidates: Vec<String> = base_regs.by_spec.keys().cloned().collect();
@@ -343,21 +343,6 @@ fn run_typechecks(root: &Path, specs: &[String]) -> Result<(), String> {
   } else {
     Err(failures.join("\n"))
   }
-}
-
-/// The paths `git diff <base> <head>` names, renames split into a deletion and an addition.
-fn changed(root: &Path, base: &str, head: &str) -> Result<BTreeSet<String>, String> {
-  let output = Command::new("git")
-    .arg("-C")
-    .arg(root)
-    .args(["diff", "-z", "--name-only", "--no-renames", base, head, "--"])
-    .output()
-    .map_err(|err| format!("cannot run git diff: {err}"))?;
-  if !output.status.success() {
-    return Err(format!("cannot diff {base} against {head}: {}", String::from_utf8_lossy(&output.stderr).trim()));
-  }
-  let text = String::from_utf8(output.stdout).map_err(|_| "git diff printed a non-UTF-8 path".to_string())?;
-  Ok(text.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
 }
 
 fn is_direct_spec(rest: &str) -> bool {

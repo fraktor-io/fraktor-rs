@@ -84,6 +84,21 @@ legacy-213 で扱う。
 スクリプト `scripts/quint-check-specs.sh` は、`jq` を使う。`ubuntu-latest` と macOS には、
 はじめから入っている。
 
+### `tools/` の仕様の `run`
+
+上のスクリプトは `crates/` の仕様だけを見る。`tools/` の仕様は Quint Verify が `init`・`step`・不変条件を
+検査するが、`run` は流さない。このため 161 本の `run` がどこでも実行されていなかった（#2279）。
+`tools/xtask/src/bin/quint-tool-runs.rs` がこれを実行する。
+
+- `tools/` の `*.qnt` をすべて見つける。PR では、中身・import・登録が変わった仕様だけを `select_specs`（#2228）で選ぶ。
+  ほかに型を検査する段が無いので、移動やコメントだけの変更でも選ぶ。それ以外のイベントでは全仕様を見る
+- `quint parse` の IR から、ファイルのどのモジュールの `run` も名前で集める。`quint test --main=<モジュール>` の JSON の
+  `passed`・`failed` と名前で突き合わせ、実行されなかった `run`（名前が `Test` で終わらないものを含む）があれば落とす
+- `run` が 1 本も無い仕様は落とす。例外の一覧は置かない
+- 不変条件の模擬はしない（Quint Verify が見る）
+
+`quint (mbt 2/3)` の 1 段として、PR と `main` の定期の run の両方で流れる。判定は `quint-tool-runs-domain` にある。
+
 ## 必須のチェックに入れるか：入れる
 
 `ci.yml` に足したジョブは、`main-pr-ci.yml` の `Fraktor CI Gate` が `needs.ci.result` で

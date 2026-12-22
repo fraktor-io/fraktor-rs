@@ -696,7 +696,7 @@ jobs:
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim --test trace_evidence
-          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p quint-tool-runs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
           cargo test --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
       - name: tool domain and correspondence tests (#1920)
@@ -1064,6 +1064,9 @@ jobs:
   # nothing when it changes none (owner decision of 2026-12-19, Refs #1352):
   # quint-pr-specs in tools/xtask picks them (quint_pr_specs.qnt) and passes
   # them to scripts/quint-check-specs.sh.
+  # The same shard executes the named runs of the specs under tools/ with
+  # quint-tool-runs (#2279): on a pull request those of the changed specs, and
+  # in the scheduled run on main those of every spec.
   # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
   # quint are skipped (#959) because PRs pass the MBT part before enqueueing and
   # the hourly run on main runs every part.
@@ -1237,6 +1240,11 @@ jobs:
       - name: quint typecheck, test, and a short run of the changed specs
         if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
+      # scripts/quint-check-specs.sh covers only crates/. This executes the named runs of the
+      # specs under tools/: the changed specs' on a pull request, all of them otherwise (#2279).
+      - name: quint runs of the tools specs
+        if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-tool-runs -- --event "$GITHUB_EVENT_NAME"
       - name: quint declared fixtures match the specs
         if: ${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}
         env:

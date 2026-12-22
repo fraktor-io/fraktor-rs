@@ -24,4 +24,27 @@ module recovery {
     (result == "reject") == Set(3,5,7,8).contains(phase),
     result != "resend"
   }
+
+  run lostAnswerIsNeverResentTest =
+    init
+      .then(lost)
+      .then(absent)
+      .expect(result == "reconcile-only")
+      .then(wrong)
+      .expect(result == "reject")
+      .then(confirmed)
+      .expect(result == "confirmed-no-resend" and safe)
+
+  run onlyTheOwnerReviewsInTimeTest =
+    init
+      .then(lost)
+      .then(absent)
+      .then(wrong)
+      .then(confirmed)
+      .then(impersonator)
+      .expect(result == "reject")
+      .then(owner)
+      .expect(result == "reviewed-draft")
+      .then(expired)
+      .expect(result == "reject" and safe)
 }

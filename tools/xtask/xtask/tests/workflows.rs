@@ -1114,6 +1114,23 @@ fn workflow_and_local_drift_are_rejected() {
       QUINT_CADENCE,
     ),
     (ci, "--bin quint-pr-specs -- --base HEAD^1\n", "--bin quint-pr-specs -- --base HEAD\n", QUINT_CADENCE),
+    // The runs of the specs under tools/ (#2279) left unexecuted, limited to one event, or optional.
+    (
+      ci,
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-tool-runs -- --event \
+       \"$GITHUB_EVENT_NAME\"\n",
+      "        run: echo skipped\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "        if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}\n        run: cargo run",
+      "        if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n        run: \
+       cargo run",
+      QUINT_CADENCE,
+    ),
+    (ci, "--event \"$GITHUB_EVENT_NAME\"\n", "--event pull_request\n", QUINT_CADENCE),
+    (ci, "--event \"$GITHUB_EVENT_NAME\"\n", "--event \"$GITHUB_EVENT_NAME\" || true\n", QUINT_CADENCE),
     // The hourly specs part given a spec list instead of checking every spec with no argument.
     (
       ci,

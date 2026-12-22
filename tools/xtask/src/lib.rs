@@ -2,6 +2,7 @@
 //! Offline observations of the Python workflows for comparison with Quint.
 
 pub mod quint_content;
+pub mod quint_tool_runs;
 #[path = "../xtask/src/workspace_crates.rs"]
 pub mod workspace_crates;
 

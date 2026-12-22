@@ -9,6 +9,8 @@ const MUTANTS_CLONES_CMD: &str = "python3 scripts/quint_condition_one_mutants.py
 const MUTANTS_TERM_CMD: &str = "python3 scripts/quint_actor_termination_mutants.py";
 const PR_SPECS_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1";
+const TOOL_RUNS_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-tool-runs -- --event \"$GITHUB_EVENT_NAME\"";
 const RUN_FIXTURES_CMD: &str = "python3 scripts/quint_fixture_checks.py";
 const DECLARED_FIXTURES_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"";
 const INSTALL_SHIM_CMD: &str =
@@ -65,6 +67,11 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
       && s["if"] == "${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}"
       && exact_single_command(s, PR_SPECS_CMD)
   });
+  let tool_runs_ok = steps.iter().any(|s| {
+    s["name"] == "quint runs of the tools specs"
+      && s["if"] == "${{ matrix.part == 'mbt' && matrix.shard == 2 }}"
+      && exact_single_command(s, TOOL_RUNS_CMD)
+  });
   let fixtures_ok = steps.iter().any(|s| {
     s["name"] == "quint run fixtures match the specs"
       && s["if"] == "${{ matrix.part == 'fixtures' }}"
@@ -88,6 +95,7 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
     && mutants_ok
     && mbt_steps_ok(steps)
     && pr_specs_ok
+    && tool_runs_ok
     && fixtures_ok
     && ran_last
 }

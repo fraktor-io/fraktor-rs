@@ -56,4 +56,23 @@ module check_runner {
     cancelled implies phase == "Cancelled",
     Set("Running", "EvidenceCollected").contains(phase) implies parity
   }
+
+  // Both kinds of evidence, then the verification.
+  run evidenceThenVerifyTest =
+    init
+      .then(advance("inventory"))
+      .then(advance("start"))
+      .then(advance("tests"))
+      .expect(phase == "Running" and tests and not(lints))
+      .then(advance("lints"))
+      .expect(phase == "EvidenceCollected")
+      .then(advance("verify"))
+      .expect(phase == "Verified" and safe)
+
+  run verifyWithoutEvidenceFailsTest =
+    init
+      .then(advance("inventory"))
+      .then(advance("start"))
+      .then(advance("verify"))
+      .expect(phase == "Failed" and safe)
 }

@@ -34,4 +34,19 @@ module release {
     nominate(2, 2, 2, 0) == "reject",
     nominate(2, 2, 1, 2) == "reject"
   }
+
+  run tagThenPublishThenNothingTest =
+    init
+      .expect(selected == "tag")
+      .then(cancel)
+      .then(equalRefs)
+      .expect(selected == "tag")
+      .then(stale)
+      .expect(selected == "reject")
+      .then(reserved)
+      .expect(selected == "publish")
+      .then(completed)
+      .expect(selected == "none")
+      .then(replay)
+      .expect(selected == "none" and safe)
 }

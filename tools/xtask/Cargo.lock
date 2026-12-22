@@ -837,6 +837,10 @@ name = "quint-shards-domain"
 version = "0.0.0"
 
 [[package]]
+name = "quint-tool-runs-domain"
+version = "0.1.0"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1515,6 +1519,7 @@ dependencies = [
  "quint-fixtures-domain",
  "quint-pr-specs-domain",
  "quint-shards-domain",
+ "quint-tool-runs-domain",
  "retry-backoff-domain",
  "selection-scope-domain",
  "serde",
