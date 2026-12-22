@@ -13,6 +13,7 @@ use super::{
   gate_task::{order_lpt, parse_tasks, GateTask},
   run_tasks_stdio_with,
   scheduler::{resolve_jobs, run_tasks_with, DEFAULT_MAX_JOBS},
+  split_light,
   task_result::{execute_task, report_result, TaskResult},
 };
 
@@ -466,4 +467,17 @@ fn failing_replay_policy_preserves_violations_warnings_and_gha_annotations() {
   assert!(stderr.contains("[FAIL] (mbt) xtask mbt-replay-policy (exit=1,"), "{stderr}");
   assert!(stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/new.json: forbidden\n"), "{stderr}");
   assert!(stderr.contains("warning[legacy-fixture-compat]: mbt-replays/a.json: frozen\n"), "{stderr}");
+}
+
+#[test]
+fn a_light_run_keeps_checks_and_named_python_tests() {
+  let tasks = parse_tasks(
+    "hygiene\tscripts/check_ignored_tests.py\tx\npython\tscripts/a_test.py\tx\npython\tscripts/b_test.py\tx\n\
+     python\t.github/tests/test_c.py\tx\npublic-api\txtask public-api-coverage\tx\nmbt\txtask md-links\tx\n",
+  )
+  .unwrap();
+  let (kept, left) = split_light(tasks, &["scripts/a.py".to_owned()]);
+  let labels = |tasks: Vec<GateTask>| tasks.into_iter().map(|task| task.label).collect::<Vec<_>>();
+  assert_eq!(labels(kept), ["scripts/check_ignored_tests.py", "scripts/a_test.py", "xtask md-links"]);
+  assert_eq!(labels(left), ["scripts/b_test.py", ".github/tests/test_c.py", "xtask public-api-coverage"]);
 }

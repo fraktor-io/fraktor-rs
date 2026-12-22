@@ -99,7 +99,7 @@ for t in json.load(sys.stdin).get("targets", []):
       echo "error: 'tools/lean/scripts/build.sh' and 'lake' are required for Lean Verify when Lean targets change (#2062)." >&2
       exit 2
     fi
-    if { ! $light || [ "${#regen_targets[@]}" -gt 0 ]; } && [ ! -d "$repo_root/tools/lean/.aeneas/backends/lean" ]; then
+    if { ! $light || [ "${#regen_targets[@]}" -gt 0 ]; } && [ ! -d "${AENEAS_DIR:-$repo_root/tools/lean/.aeneas}/backends/lean" ]; then
       echo "error: 'tools/lean/.aeneas/backends/lean' is missing; unpack the Aeneas release into tools/lean/.aeneas (see docs/guides/lean-aeneas.md) and rerun: bash scripts/check_pr.sh" >&2
       exit 2
     fi
