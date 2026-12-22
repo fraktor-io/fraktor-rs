@@ -86,9 +86,13 @@ impl WheelState {
 
   /// Moves all tasks from `pending` into the wheel buckets and returns any
   /// tasks whose `ticks == 0` for immediate execution outside the lock.
+  ///
+  /// Another thread may have moved the wheel since `now_nanos` was read. A
+  /// task due at a tick the wheel has passed goes into the next bucket, where
+  /// it is late by at most a tick, not by a turn of the wheel (#2276).
   pub(crate) fn ingest_queue(
     &mut self,
-    pending: &mut VecDeque<Arc<TaskHolder>>,
+    pending: impl Iterator<Item = Arc<TaskHolder>>,
     now_nanos: i64,
   ) -> Vec<Arc<TaskHolder>> {
     let start = self.ensure_started(now_nanos);
@@ -96,14 +100,14 @@ impl WheelState {
     let elapsed = i128::from(now_nanos.wrapping_sub(start));
     let tick_nanos = i128::from(self.tick_nanos);
 
-    while let Some(holder) = pending.pop_front() {
+    for holder in pending {
       let ticks = holder.ticks();
       if ticks == 0 {
         immediate.push(holder);
       } else {
         let future_tick = ((elapsed + i128::from(ticks) * tick_nanos + tick_nanos - 1) / tick_nanos) as i32;
-        let offset = future_tick.wrapping_sub(self.tick);
-        let bucket = (future_tick as usize) & self.wheel_mask;
+        let offset = future_tick.wrapping_sub(self.tick).max(0);
+        let bucket = (self.tick.wrapping_add(offset) as usize) & self.wheel_mask;
         holder.set_ticks(offset);
         self.wheel[bucket].push_back(holder);
         self.held += 1;
@@ -180,13 +184,13 @@ impl WheelState {
 
   /// Drains every wheel bucket followed by `pending`, returning all remaining
   /// task holders in wheel-then-queue order.
-  pub(crate) fn clear_all(&mut self, pending: &mut VecDeque<Arc<TaskHolder>>) -> Vec<Arc<TaskHolder>> {
+  pub(crate) fn clear_all(&mut self, pending: impl Iterator<Item = Arc<TaskHolder>>) -> Vec<Arc<TaskHolder>> {
     let mut drained = Vec::new();
     for bucket in &mut self.wheel {
       drained.extend(bucket.drain(..));
     }
     self.held = 0;
-    drained.extend(pending.drain(..));
+    drained.extend(pending);
     drained
   }
 }

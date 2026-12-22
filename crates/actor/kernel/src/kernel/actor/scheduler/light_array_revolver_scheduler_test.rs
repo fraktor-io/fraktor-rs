@@ -59,6 +59,12 @@ mod scheduler_worker_mbt_test;
 
 // Replays specs/scheduler_catch_up.qnt traces on the scheduler (#1710).
 mod scheduler_catch_up_mbt_test;
+
+// A thread paused between its clock read and the wheel lock (#2276).
+mod stale_clock_read_test;
+
+// Replays specs/scheduler_clock_read.qnt traces on the scheduler (#2276).
+mod scheduler_clock_read_mbt_test;
 impl super::SchedulerInner {
   pub(super) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
     let replaced = self.failure_catcher.with(|slot| mem::replace(slot, catcher));

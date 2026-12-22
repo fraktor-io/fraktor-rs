@@ -1,0 +1,18 @@
+{
+  "spec": "crates/actor/bundle/specs/scheduler_clock_read.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_clock_read_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "scheduler-clock-read-files-behind",
+    "scheduler-clock-read-files-unseen",
+    "scheduler-clock-read-sleeps-long"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::scheduler_clock_read_mbt_test::scheduler_clock_read_matches_quint_spec"
+}
