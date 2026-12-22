@@ -24,6 +24,7 @@ Usage: python3 tools/embedded-link-check/check.py
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -74,10 +75,12 @@ class Scenario:
     name: str
     scripts: tuple[str, ...]
     expect: str
+    features: tuple[str, ...] = ()
 
 
 SCENARIOS = (
     Scenario("with -Tfraktor-ext.x", ("link.x", SCRIPT), IN_FLASH),
+    Scenario("with -Tfraktor-ext.x (embassy)", ("link.x", SCRIPT), IN_FLASH, ("embassy",)),
     Scenario("control: without -Tfraktor-ext.x", ("link.x",), OUTSIDE_FLASH),
 )
 
@@ -207,8 +210,10 @@ def read_cargo(returncode: int, stdout: str) -> Build:
     return Build(returncode, out_dir, executable, tuple(errors))
 
 
-def link(scenario: Scenario, profile: str) -> Build:
-    command = ["cargo", "rustc", "--locked", "--bin", BINARY, "--target", TARGET, "--message-format=json"]
+def link(scenario: Scenario, profile: str, target: str = TARGET) -> Build:
+    command = ["cargo", "rustc", "--locked", "--bin", BINARY, "--target", target, "--message-format=json"]
+    if scenario.features:
+        command += ["--features", ",".join(scenario.features)]
     if profile == "release":
         command.append("--release")
     command += ["--", "-L", f"native={HERE}"]
@@ -217,26 +222,26 @@ def link(scenario: Scenario, profile: str) -> Build:
     built = subprocess.run(command, cwd=HERE, capture_output=True, text=True, check=False)
     build = read_cargo(built.returncode, built.stdout)
     if built.returncode != 0:
-        print(f"--- {scenario.name} ({profile}): {' '.join(command)}", file=sys.stderr)
+        print(f"--- {scenario.name} ({profile}, {target}): {' '.join(command)}", file=sys.stderr)
         print("".join(build.errors) or built.stderr, file=sys.stderr)
     return build
 
 
-def clean(profile: str) -> None:
+def clean(profile: str, target: str = TARGET) -> None:
     """Drops fraktor-actor-kernel's build of the profile, so that its build script
     runs again into an empty OUT_DIR: a script left by an earlier run must
     not pass for one this run wrote."""
-    command = ["cargo", "clean", "-p", "fraktor-actor-kernel", "--target", TARGET]
+    command = ["cargo", "clean", "-p", "fraktor-actor-kernel", "--target", target]
     if profile == "release":
         command.append("--release")
     subprocess.run(command, cwd=HERE, check=True)
 
 
 def check(
-    scenario: Scenario, profile: str, slice: str, region: Region, known: RegistrationMarks
+    scenario: Scenario, profile: str, slice: str, region: Region, known: RegistrationMarks, target: str = TARGET
 ) -> tuple[bool, str, str]:
     """Whether OUT_DIR holds the script, where the section came to, and a detail."""
-    build = link(scenario, profile)
+    build = link(scenario, profile, target)
     written = build.out_dir is not None and (build.out_dir / SCRIPT).is_file()
     if build.returncode != 0 or build.executable is None:
         lines = [line.strip() for error in build.errors for line in error.splitlines()]
@@ -246,13 +251,17 @@ def check(
     return written, outcome, detail
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verify embedded cortex-m-rt linking with -Tfraktor-ext.x.")
+    parser.add_argument("--target", default=TARGET, help=f"Rust target triple (default: {TARGET})")
+    args = parser.parse_args(argv)
+    target = args.target
     source = SLICE_SOURCE.read_text()
     slice = slice_name(source)
     known = marks(source)
     region = flash((HERE / "memory.x").read_text())
     rows = [
-        f"### Embedded link check, {TARGET}",
+        f"### Embedded link check, {target}",
         "",
         f"Section: `linkme_{slice}`, FLASH {region.origin:#010x} + {region.length:#x}",
         "",
@@ -263,9 +272,9 @@ def main() -> int:
     ]
     failed = 0
     for profile in PROFILES:
-        clean(profile)
+        clean(profile, target)
         for scenario in SCENARIOS:
-            written, observed, detail = check(scenario, profile, slice, region, known)
+            written, observed, detail = check(scenario, profile, slice, region, known, target)
             ok = written and observed == scenario.expect
             failed += not ok
             verdict = "ok" if ok else "**unexpected**"

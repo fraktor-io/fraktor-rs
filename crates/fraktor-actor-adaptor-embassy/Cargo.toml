@@ -7,25 +7,41 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "no_std Embassy runtime host adapter skeleton for fraktor-rs actors"
+description = "no_std Embassy runtime host adapter for fraktor-rs actors"
 keywords = ["actor", "embassy", "embedded", "no-std", "fraktor"]
 categories = ["concurrency", "asynchronous", "embedded", "no-std"]
 publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 
+[features]
+default = []
+embassy-time = ["dep:embassy-time"]
+
 [[test]]
 name = "ping_pong"
 path = "tests/ping_pong.rs"
+
+[[test]]
+name = "embassy_runtime"
+path = "tests/embassy_runtime.rs"
+
+[[test]]
+name = "embassy_host_signal_mbt"
+path = "tests/embassy_host_signal_mbt.rs"
 
 [lints]
 workspace = true
 
 [dependencies]
 critical-section = { version = "1.2", default-features = false }
+embassy-time = { version = "0.5", optional = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { version = "0.5", features = ["mock-driver"] }
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }

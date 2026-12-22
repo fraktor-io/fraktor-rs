@@ -13,23 +13,24 @@ extern crate alloc;
 // here names it.
 extern crate fraktor_actor as _;
 
-use alloc::sync::Arc;
+use alloc::boxed::Box;
 use core::alloc::{GlobalAlloc, Layout};
-use core::cell::UnsafeCell;
+use core::cell::{Cell, UnsafeCell};
 use core::panic::PanicInfo;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::ptr;
 use core::time::Duration;
 
 use cortex_m as _;
 use cortex_m_rt::entry;
+use critical_section::Mutex;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
+use fraktor_actor_kernel::kernel::sync::Arc;
+use fraktor_actor_kernel::library_extension;
 
 /// An extension this binary registers at link time.
-use core::ptr;
-use fraktor_actor_kernel::library_extension;
 struct RegisteredHere;
 
 impl Extension for RegisteredHere {}
@@ -70,7 +71,8 @@ impl ShardBoundary for LocalBoundary {
 
 #[entry]
 fn main() -> ! {
-  let system = ActorSystem::new("embedded", Arc::new(LocalBoundary));
+  let boundary: Arc<dyn ShardBoundary> = Arc::from(Box::new(LocalBoundary) as Box<dyn ShardBoundary>);
+  let system = ActorSystem::new("embedded", boundary);
   assert!(system.has_extension(&RegisteredHereId));
   loop {}
 }
@@ -83,33 +85,34 @@ fn panic(_info: &PanicInfo) -> ! {
 const ARENA: usize = 64 * 1024;
 
 /// Hands out a fixed arena once, as far as it goes.
+/// Synchronizes via `critical_section` so the binary links on ARMv6-M targets
+/// without native pointer-width CAS (`thumbv6m-none-eabi`) as well as ARMv7E-M
+/// and ARMv8-M (`thumbv7em-none-eabihf`, `thumbv8m.main-none-eabihf`).
 struct Bump {
   arena: UnsafeCell<[u8; ARENA]>,
-  next: AtomicUsize,
+  next: Mutex<Cell<usize>>,
 }
 
-// SAFETY: `next` hands each byte of the arena out at most once.
+// SAFETY: `next` hands each byte of the arena out at most once inside a critical section.
 unsafe impl Sync for Bump {}
 
 unsafe impl GlobalAlloc for Bump {
   unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
     let base = self.arena.get() as usize;
-    let mut next = self.next.load(Ordering::Relaxed);
-    loop {
+    critical_section::with(|cs| {
+      let next = self.next.borrow(cs).get();
       let start = (base + next + layout.align() - 1) & !(layout.align() - 1);
       let end = start - base + layout.size();
       if end > ARENA {
         return ptr::null_mut();
       }
-      match self.next.compare_exchange_weak(next, end, Ordering::Relaxed, Ordering::Relaxed) {
-        | Ok(_) => return start as *mut u8,
-        | Err(seen) => next = seen,
-      }
-    }
+      self.next.borrow(cs).set(end);
+      start as *mut u8
+    })
   }
 
   unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {}
 }
 
 #[global_allocator]
-static ALLOCATOR: Bump = Bump { arena: UnsafeCell::new([0; ARENA]), next: AtomicUsize::new(0) };
+static ALLOCATOR: Bump = Bump { arena: UnsafeCell::new([0; ARENA]), next: Mutex::new(Cell::new(0)) };

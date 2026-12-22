@@ -14,9 +14,30 @@ const DEFAULT_MAILBOX_ID: &str = "pekko.actor.default-mailbox";
 
 /// Bounded runtime defaults for Cortex-M Embassy targets (#2063).
 ///
-/// Embedded microcontrollers such as RP2040 (264 KB SRAM, Cortex-M0+) and
-/// RP2350 (520 KB SRAM, Cortex-M33) benefit from smaller timer wheels and
-/// bounded mailbox capacities compared to server defaults.
+/// Embedded microcontrollers such as RP2040 (264 KB SRAM, Cortex-M0+,
+/// `thumbv6m-none-eabi`) and RP2350 (520 KB SRAM, Cortex-M33,
+/// `thumbv8m.main-none-eabihf`) benefit from smaller
+/// `LightArrayRevolverScheduler` timer wheels and bounded mailbox capacities
+/// compared to server defaults.
+///
+/// Embedded runtime contract:
+/// - **Bounded mailboxes**: configures `pekko.actor.default-mailbox` with
+///   [`PushTimeout::Immediate`] so full mailboxes apply immediate overflow
+///   semantics instead of blocking the single cooperative executor.
+/// - **ISR-to-task handoff**: interrupt handlers must only call
+///   `critical_section`-backed entry points such as
+///   [`EmbassyBoundary::try_post`](crate::EmbassyBoundary::try_post),
+///   [`EmbassyBoundary::post`](crate::EmbassyBoundary::post),
+///   [`EmbassyWakeSignal::notify`](crate::EmbassyWakeSignal::notify), or
+///   [`EmbassyWakeSignal::on_timer`](crate::EmbassyWakeSignal::on_timer),
+///   and must never acquire a `spin::Mutex` inside an ISR.
+/// - **Supervision under `panic = "abort"`**: panics abort on bare-metal
+///   targets; actors report recoverable failures by returning
+///   `Err(ActorError::...)` from `Actor::receive` or lifecycle hooks so parent
+///   supervisors can apply `Resume`, `Restart`, `Stop`, or `Escalate`.
+/// - **Linker script**: final Cortex-M binaries link with
+///   `-Tlink.x -Tfraktor-ext.x` so `linkme_LIBRARY_EXTENSIONS` lands in FLASH
+///   after `.rodata`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EmbassyProfile {
   mailbox_capacity: usize,
@@ -37,7 +58,7 @@ impl EmbassyProfile {
     }
   }
 
-  /// Balanced defaults sized for RP2350 (`thumbv7em-none-eabihf`, 520 KB SRAM).
+  /// Balanced defaults sized for RP2350 (`thumbv8m.main-none-eabihf`, 520 KB SRAM).
   #[must_use]
   pub const fn rp2350() -> Self {
     Self {

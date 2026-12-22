@@ -802,9 +802,23 @@
     ],
     "scope": "Sans-IO edge client bridge and gateway proxy replayed against edge_session.qnt with negative controls."
   },
-  "embassy-actor-walking-skeleton-pending": {
-    "exclude": "pending-issue:#2063",
-    "reason": "Walking skeleton seam for no_std Embassy host adapter (EmbassyExecutionHost, EmbassyHost, EmbassyWakeSignal, EmbassyTaskSpawner, EmbassyTaskJoin, EmbassyBoundary, EmbassyDriver, EmbassyProfile); formal Quint/MBT evidence and hardware embassy-time bindings are tracked in #2063."
+  "embassy-host-adapter": {
+    "mbt": [
+      "embassy-host-signal"
+    ],
+    "quint": [
+      "crates/fraktor-actor-adaptor-embassy/specs/embassy_host_signal.qnt#invariant"
+    ],
+    "scope": "Drives a real ActorSystem on no_std Cortex-M Embassy targets via EmbassyDriver, EmbassyBoundary, EmbassyClock, EmbassyTimeClock, EmbassyTaskSpawner, EmbassyTaskJoin, EmbassyExecutionHost, and EmbassyProfile."
+  },
+  "embassy-host-signal": {
+    "mbt": [
+      "embassy-host-signal"
+    ],
+    "quint": [
+      "crates/fraktor-actor-adaptor-embassy/specs/embassy_host_signal.qnt#invariant"
+    ],
+    "scope": "Replays EmbassyWakeSignal multi-waiter notify/wait_async/on_timer/drop, bounded ISR-safe EmbassyBoundary try_post/post/poll/close, and monotonic EmbassyClock transitions against the Quint model via quint-connect with negative controls."
   },
   "erased-actor-context-effects": {
     "mbt": [

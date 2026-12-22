@@ -10,11 +10,16 @@ license = "Apache-2.0"
 publish = false
 description = "Links fraktor-actor for a Cortex-M board and shows where library_extension! registrations land."
 
+[features]
+default = []
+embassy = ["fraktor-actor/embassy"]
+
 [dependencies]
 # The board's critical section, which fraktor-actor and portable-atomic
 # need on a target without 64-bit atomics.
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
+critical-section = { version = "1.2", default-features = false }
 fraktor-actor = { path = "../../crates/fraktor-actor", default-features = false }
 fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
 

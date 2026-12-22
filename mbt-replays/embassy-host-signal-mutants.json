@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-embassy/specs/embassy_host_signal.qnt",
+  "source": "crates/fraktor-actor-adaptor-embassy/tests/embassy_host_signal_mbt.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-embassy",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-embassy",
+  "target": "embassy_host_signal_mbt",
+  "job": "quint",
+  "step": "Embassy host signal MBT",
+  "test": "embassy_host_signal_rejects_each_mutant"
+}
