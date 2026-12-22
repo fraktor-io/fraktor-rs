@@ -394,7 +394,7 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
       .with_pool_slot(Some(0)),
   );
   let path = ActorPath::from_string("pekko://DropUnregister").expect("valid path");
-  let actor = ActorRef::for_mailbox(1, Arc::new(path), Arc::clone(&mailbox));
+  let actor = ActorRef::for_mailbox(1, path, Arc::clone(&mailbox));
   mailbox.attach_observer(&actor);
   mailbox.observer.notify_registered();
   assert_eq!(interceptor.registers.load(Ordering::SeqCst), 1);
@@ -511,7 +511,7 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
       .with_pool_slot(Some(0)),
   );
   let path = ActorPath::from_string("pekko://PanicRegister").expect("valid path");
-  let actor = ActorRef::for_mailbox(1, Arc::new(path), Arc::clone(&mailbox));
+  let actor = ActorRef::for_mailbox(1, path, Arc::clone(&mailbox));
   mailbox.attach_observer(&actor);
 
   let caught = catch_unwind(AssertUnwindSafe(|| {

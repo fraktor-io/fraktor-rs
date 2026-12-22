@@ -71,7 +71,7 @@ fn listeners() -> Vec<ActorRef> {
     .map(|(rank, (elements, uid))| {
       let root = RootActorPath::new(Address::new("pekko", "ListenersOrder"));
       let path = elements.iter().fold(ActorPath::from_root(root), |path, element| path.with_child(element));
-      ActorRef::new(100 - rank as u64, 0, Arc::new(path), Arc::new(ChannelBoundary::new())).with_uid(*uid)
+      ActorRef::new(100 - rank as u64, 0, path, Arc::new(ChannelBoundary::new())).with_uid(*uid)
     })
     .collect()
 }

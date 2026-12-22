@@ -304,8 +304,7 @@ impl SharedTables {
       },
     };
     let props = if kind == ActorRefKind::RouterHead { Self::head_failing_with_queue(props, &mailbox) } else { props };
-    let self_ref =
-      ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&mailbox));
+    let self_ref = ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), path.clone(), Arc::clone(&mailbox));
     let installed = self.install_actor(
       self_ref,
       Arc::clone(&mailbox),

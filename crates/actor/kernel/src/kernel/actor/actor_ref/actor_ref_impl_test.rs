@@ -49,7 +49,7 @@ impl ShardBoundary for SilentBoundary {
 fn reference(id: u64, generation: u32, name: &str) -> ActorRef {
   let root = RootActorPath::new(Address::new("pekko", "RefSpec"));
   let path = ActorPath::from_root(root).with_child(name);
-  ActorRef::new(id, generation, Arc::new(path), Arc::new(SilentBoundary))
+  ActorRef::new(id, generation, path, Arc::new(SilentBoundary))
 }
 
 #[test]
@@ -156,7 +156,7 @@ impl ActorRef {
 
   /// Returns how many handles share this handle's path.
   pub(crate) fn path_strong_count(&self) -> usize {
-    Arc::strong_count(&self.path)
+    self.path.strong_count()
   }
 
   /// Returns how many strong handles this handle's endpoint has, whatever
@@ -194,7 +194,7 @@ fn a_weak_handle_does_not_keep_the_actor_alive() {
 fn reference_at(id: u64, system: &str, elements: &[&str], uid: i32) -> ActorRef {
   let root = RootActorPath::new(Address::new("pekko", system));
   let path = elements.iter().fold(ActorPath::from_root(root), |path, element| path.with_child(element));
-  ActorRef::new(id, 0, Arc::new(path), Arc::new(SilentBoundary)).with_uid(uid)
+  ActorRef::new(id, 0, path, Arc::new(SilentBoundary)).with_uid(uid)
 }
 
 // Pekko v2.0.0 ActorPath.scala:335-339 and :509-522, ActorRef.scala:127-131.

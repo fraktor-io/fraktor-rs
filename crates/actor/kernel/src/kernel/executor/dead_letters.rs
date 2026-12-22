@@ -76,9 +76,9 @@ impl SharedTables {
     // boundary -> handler -> handle, and dropping a system would leak the
     // boundary, the handler, and the shared routing state with it. The
     // slot is filled in once, here, so it sits in a `spin::Once` that the
-    // handler reads without a lock, and it holds the path in an `Arc`, so
-    // rebuilding the handle for one message clones no path.
-    type HandleParts = (u64, Arc<ActorPath>, Weak<DeadLettersEndpoint>);
+    // handler reads without a lock, and a path shares its elements, so
+    // rebuilding the handle for one message copies no text.
+    type HandleParts = (u64, ActorPath, Weak<DeadLettersEndpoint>);
     let slot: Arc<spin::Once<HandleParts>> = Arc::new(spin::Once::new());
     let slot_in_handler = slot.clone();
     let handler = Arc::from(Box::new(move |sender: &ActorRef, message: Message| {
@@ -93,7 +93,6 @@ impl SharedTables {
       Arc::from(Box::new(executor::FunctionBoundary::new(handler)) as Box<dyn executor::ShardBoundary>);
     let endpoint = Arc::new(DeadLettersEndpoint { boundary, owner });
     let id = next_actor_id();
-    let path = Arc::new(path);
     slot.call_once(|| (id, path.clone(), Arc::downgrade(&endpoint)));
     ActorRef::for_dead_letters(id, path, endpoint)
   }

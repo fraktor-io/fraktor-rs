@@ -104,11 +104,11 @@ impl ActorRefKind {
 pub(crate) const UNDEFINED_UID: i32 = 0;
 
 impl ActorRef {
-  pub(crate) fn new(id: u64, generation: u32, path: Arc<ActorPath>, boundary: Arc<dyn ShardBoundary>) -> Self {
+  pub(crate) fn new(id: u64, generation: u32, path: ActorPath, boundary: Arc<dyn ShardBoundary>) -> Self {
     Self::at_endpoint(id, generation, path, Endpoint::Boundary(boundary))
   }
 
-  fn at_endpoint(id: u64, generation: u32, path: Arc<ActorPath>, endpoint: Endpoint) -> Self {
+  fn at_endpoint(id: u64, generation: u32, path: ActorPath, endpoint: Endpoint) -> Self {
     Self {
       id,
       generation,
@@ -173,7 +173,7 @@ impl ActorRef {
       id: self.id,
       generation: self.generation,
       uid: self.uid,
-      path: Arc::clone(&self.path),
+      path: self.path.clone(),
       endpoint,
       owner_executor: self.owner_executor,
       detached: self.detached,
@@ -181,14 +181,14 @@ impl ActorRef {
     }
   }
 
-  pub(crate) fn for_dead_letters(id: u64, path: Arc<ActorPath>, endpoint: Arc<DeadLettersEndpoint>) -> Self {
+  pub(crate) fn for_dead_letters(id: u64, path: ActorPath, endpoint: Arc<DeadLettersEndpoint>) -> Self {
     Self::at_endpoint(id, 0, path, Endpoint::DeadLetters(endpoint)).with_kind(ActorRefKind::DeadLetters)
   }
 
   /// Creates an ask reply address that handles its own stop and DeathWatch messages.
   pub(crate) fn for_temporary_reply(
     id: u64,
-    path: Arc<ActorPath>,
+    path: ActorPath,
     boundary: Arc<dyn ShardBoundary>,
     route: SystemRoute,
   ) -> Self {
@@ -223,7 +223,7 @@ impl ActorRef {
   }
 
   /// Creates the handle of an actor whose messages go to `mailbox`.
-  pub(crate) fn for_mailbox(id: u64, path: Arc<ActorPath>, mailbox: Arc<Mailbox<ActorCell>>) -> Self {
+  pub(crate) fn for_mailbox(id: u64, path: ActorPath, mailbox: Arc<Mailbox<ActorCell>>) -> Self {
     Self {
       id,
       generation: 0,
@@ -237,7 +237,7 @@ impl ActorRef {
   }
 
   /// Creates the handle of a pool router head whose messages route through `routed`.
-  pub(crate) fn for_routed(id: u64, path: Arc<ActorPath>, routed: Arc<RoutedEndpoint>) -> Self {
+  pub(crate) fn for_routed(id: u64, path: ActorPath, routed: Arc<RoutedEndpoint>) -> Self {
     Self {
       id,
       generation: 0,
@@ -431,7 +431,7 @@ impl ActorRef {
 
   /// Returns the path of the actor.
   pub fn path(&self) -> ActorPath {
-    (*self.path).clone()
+    self.path.clone()
   }
 
   /// Returns whether this handle's mailbox is already closed, as a stopped
@@ -635,7 +635,7 @@ impl ActorRef {
 
   /// Returns whether the actor's path is `path`, without copying it.
   pub(crate) fn has_path(&self, path: &ActorPath) -> bool {
-    *self.path == *path
+    self.path == *path
   }
 
   /// Returns the key of the identity of the actor: its identifier and
@@ -720,7 +720,7 @@ impl ActorRef {
       id: self.id,
       generation: self.generation,
       uid: self.uid,
-      path: Arc::clone(&self.path),
+      path: self.path.clone(),
       endpoint: Endpoint::Boundary(Arc::from(Box::new(executor::NoOpBoundary) as Box<dyn ShardBoundary>)),
       owner_executor: None,
       detached: true,
@@ -898,7 +898,7 @@ static IGNORE_REF: Once<ActorRef> = Once::new();
 
 /// Creates one handle with a fresh identifier and generation zero.
 pub(crate) fn next_actor_ref(path: ActorPath, boundary: Arc<dyn ShardBoundary>) -> ActorRef {
-  ActorRef::new(next_actor_id(), 0, Arc::new(path), boundary)
+  ActorRef::new(next_actor_id(), 0, path, boundary)
 }
 
 impl Clone for ActorRef {
@@ -907,7 +907,7 @@ impl Clone for ActorRef {
       id: self.id,
       generation: self.generation,
       uid: self.uid,
-      path: Arc::clone(&self.path),
+      path: self.path.clone(),
       endpoint: self.endpoint.clone(),
       owner_executor: self.owner_executor,
       detached: self.detached,
@@ -919,7 +919,7 @@ impl Clone for ActorRef {
 impl PartialEq for ActorRef {
   fn eq(&self, other: &Self) -> bool {
     match (self.kind == ActorRefKind::Remote, other.kind == ActorRefKind::Remote) {
-      | (true, true) => *self.path == *other.path && self.uid.get() == other.uid.get(),
+      | (true, true) => self.path == other.path && self.uid.get() == other.uid.get(),
       | (false, false) => self.id == other.id && self.generation == other.generation,
       | (true, false) | (false, true) => false,
     }

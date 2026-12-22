@@ -2176,7 +2176,7 @@ impl SharedTables {
         | Ok(built) => built,
         | Err(payload) => execution_host::resume_panic(payload),
       };
-    let guardian = ActorRef::for_mailbox(next_actor_id(), Arc::new(path), Arc::clone(&mailbox))
+    let guardian = ActorRef::for_mailbox(next_actor_id(), path, Arc::clone(&mailbox))
       .with_kind(ActorRefKind::Child)
       .with_parent(&self.root_guardian);
     self.user_guardian = guardian.clone();

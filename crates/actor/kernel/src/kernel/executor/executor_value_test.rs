@@ -8009,7 +8009,7 @@ mod full_bounded_mailbox {
       Arc::clone(&executor.refused_route),
     ));
     let path = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "FullBoundedMailbox"))).with_child("full");
-    let target = ActorRef::for_mailbox(super::next_actor_id(), Arc::new(path), mailbox);
+    let target = ActorRef::for_mailbox(super::next_actor_id(), path, mailbox);
 
     target.tell("first", sender.clone());
     target.tell("second", sender.clone());
@@ -10452,7 +10452,7 @@ mod stage4c2_tests {
 
   fn boundary_alias(executor: &SharedTables, actor: &ActorRef) -> ActorRef {
     let (id, generation) = actor.key();
-    ActorRef::new(id, generation, Arc::new(actor.path()), executor.boundary.clone())
+    ActorRef::new(id, generation, actor.path(), executor.boundary.clone())
   }
 
   struct RegistersOnStop {

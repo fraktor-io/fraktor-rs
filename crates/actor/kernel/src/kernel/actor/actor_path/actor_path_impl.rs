@@ -356,6 +356,11 @@ impl Hash for ActorPath {
 /// still holds stays as it is.
 impl Drop for ActorPath {
   fn drop(&mut self) {
+    // Most paths are clones, and the node outlives them. The count is read
+    // first, because `get_mut` writes to it.
+    if Arc::strong_count(&self.node) > 1 {
+      return;
+    }
     if !matches!(Arc::get_mut(&mut self.node), Some(PathNode::Child { parent, .. }) if !parent.is_root()) {
       return;
     }
