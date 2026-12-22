@@ -19,10 +19,12 @@
 use alloc::{format, string::String, sync::Arc};
 use core::sync::atomic::AtomicUsize;
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem, extension::Extension,
-  ActorContext as ClassicActorContext, ActorCreationError, Props as ClassicProps,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::extension::Extension;
+use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
+use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use spin::Mutex;
 
 use crate::{

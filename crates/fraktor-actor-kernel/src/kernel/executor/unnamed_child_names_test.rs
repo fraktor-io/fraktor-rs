@@ -22,7 +22,8 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::kernel::actor::{PoolKind, RouterConfig};
+use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::router_config::RouterConfig;
 
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::supervision::ActorError;

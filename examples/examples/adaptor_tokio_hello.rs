@@ -18,9 +18,10 @@ use std::{
 };
 
 use fraktor_actor::adaptor::spawn_system;
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::{
   adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply},
   run_example,

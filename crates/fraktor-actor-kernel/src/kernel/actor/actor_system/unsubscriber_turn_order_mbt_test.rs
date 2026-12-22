@@ -57,20 +57,22 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use crate::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
-  actor::setup::ActorSystemSetup,
-  actor::{
-    logging::{Debug, LogEvent},
-    DebugSettings,
-  },
-  event::{EventClass, EventStream},
-  executor::Executor,
-  message::Message,
-  sync::Arc,
-  tests::{assert_all_rejected, pick_bool, rejected_as_named_with_start, run_mbt, ChannelBoundary},
-};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::Debug;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::event::EventClass;
+use crate::kernel::event::EventStream;
+use crate::kernel::executor::Executor;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_all_rejected;
+use crate::kernel::tests::pick_bool;
+use crate::kernel::tests::rejected_as_named_with_start;
+use crate::kernel::tests::run_mbt;
+use crate::kernel::tests::ChannelBoundary;
 
 use std::io;
 const SPEC: &str = "../../crates/fraktor-actor/specs/unsubscriber_turn_order.qnt";

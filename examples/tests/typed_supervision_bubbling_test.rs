@@ -16,7 +16,9 @@
 
 //! Checks the boss, middle manager, and worker of the typed supervision bubbling example.
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::typed_supervision_bubbling::{boss, Command};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 

@@ -33,7 +33,8 @@ use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
   SchedulerTask, TaskExecutor, TaskHolder,
 };
-use crate::kernel::actor::{check_max_delay, SchedulerSettings};
+use crate::kernel::actor::actor_system::configuration::check_max_delay;
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::scheduler::TickOutcome;

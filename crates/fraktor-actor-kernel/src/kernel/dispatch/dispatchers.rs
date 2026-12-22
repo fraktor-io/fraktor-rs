@@ -29,13 +29,16 @@ use fraktor_actor_port::{
   DispatcherExecutorFactory,
 };
 
-use crate::kernel::{
-  actor::{check_max_delay, deploy::classify_dispatcher_ref, setup::Setup, ConfigurationException},
-  dispatch::{
-    pool::DispatcherExecutorRegistration, DispatcherConfig, DispatcherKind, MessageDispatcherInterceptor, Throughput,
-  },
-  sync::Arc,
-};
+use crate::kernel::actor::actor_system::configuration::check_max_delay;
+use crate::kernel::actor::deploy::classify_dispatcher_ref;
+use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::setup::Setup;
+use crate::kernel::dispatch::pool::DispatcherExecutorRegistration;
+use crate::kernel::dispatch::DispatcherConfig;
+use crate::kernel::dispatch::DispatcherKind;
+use crate::kernel::dispatch::MessageDispatcherInterceptor;
+use crate::kernel::dispatch::Throughput;
+use crate::kernel::sync::Arc;
 
 /// The `shutdown-timeout` of Pekko's `default-dispatcher`
 /// (`reference.conf:617-618`), which every dispatcher inherits unless its

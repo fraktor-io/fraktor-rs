@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::kernel::actor::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationException;
 
 /// The reason a [`CoordinatedShutdownConfig`](super::CoordinatedShutdownConfig)
 /// was rejected.

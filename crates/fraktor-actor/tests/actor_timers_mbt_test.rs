@@ -73,24 +73,28 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
-use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, NotInfluenceReceiveTimeout, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
-  SchedulerSettings,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::message_queue::ControlMessage;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
 use serde::Deserialize;
 
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::supervision;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::LoggingSettings;
 const TICK: Duration = Duration::from_millis(10);
 /// The spec's unit of time, a multiple of the tick.
 const UNIT: Duration = Duration::from_millis(100);

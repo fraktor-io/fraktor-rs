@@ -22,7 +22,7 @@ use alloc::string::String;
 use core::fmt;
 
 use super::deployment_section::DeploymentSection;
-use crate::kernel::actor::CustomRouterConfig;
+use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::sync::Arc;
 
 /// A function that creates a user's router from a section.

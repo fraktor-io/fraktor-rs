@@ -30,6 +30,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
 };
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionException};
+use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
@@ -37,7 +38,6 @@ use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
-use crate::kernel::actor::ActorCreationError;
 use crate::kernel::actor::FunctionRef;
 use crate::kernel::actor::Props;
 use crate::kernel::executor::BoundaryGate;
@@ -75,7 +75,7 @@ use crate::kernel::actor::actor_path::ActorPath;
 /// the boundary names the caller's execution context
 /// (`ShardBoundary::reentry_context_id`); otherwise it takes the permit
 /// again and is refused in the same way (#689).
-use crate::kernel::actor::InvalidActorNameException;
+use crate::kernel::actor::error::InvalidActorNameException;
 use crate::kernel::event::{EventStream, EventStreamBusWeak};
 #[cfg(feature = "test-support")]
 use crate::kernel::sync;
@@ -151,7 +151,7 @@ impl WeakActorSystem {
   /// named request goes through the same registry as
   /// [`ActorSystem::actor_of`](crate::kernel::actor::actor_system::ActorSystem) and a
   /// name a live child uses is refused with
-  /// [`InvalidActorNameException`](crate::kernel::actor::InvalidActorNameException).
+  /// [`InvalidActorNameException`](crate::kernel::actor::error::InvalidActorNameException).
   /// The handle cannot return an error to its caller, so a refused name ends the
   /// call with the message Pekko throws from `attachChild`.
   ///
@@ -898,7 +898,7 @@ impl WeakActorSystem {
   /// such as the timers of `ActorContext::timers()`, without holding the
   /// system's permit, so the messages that work sends are among those the call
   /// delivers (#938). With a catch-up tick budget
-  /// ([`SchedulerSettings::with_catch_up_tick_budget`](crate::kernel::actor::SchedulerSettings::with_catch_up_tick_budget))
+  /// ([`SchedulerSettings::with_catch_up_tick_budget`](crate::kernel::actor::actor_system::configuration::SchedulerSettings::with_catch_up_tick_budget))
   /// it steps at most that many wheel ticks; the next call goes on from
   /// there (#1710).
   pub fn run_one(&self) -> bool {

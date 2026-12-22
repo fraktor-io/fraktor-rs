@@ -35,13 +35,15 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
-use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
-  actor::setup::ActorSystemSetup,
-  actor::{Actor, ActorContext, PoisonPill, Props, SchedulerSettings},
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 
 use core::mem;

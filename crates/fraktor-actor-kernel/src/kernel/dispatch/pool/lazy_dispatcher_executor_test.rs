@@ -29,11 +29,11 @@ use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 use super::LazyDispatcherExecutor;
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{
   AlreadyCancelled, Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
   WeakScheduler,
 };
-use crate::kernel::actor::SchedulerSettings;
 use crate::kernel::dispatch::{
   pool::{DispatcherPool, PoolAttachment, Ticket},
   DEFAULT_SHUTDOWN_TIMEOUT,

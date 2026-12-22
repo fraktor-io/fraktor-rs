@@ -28,17 +28,21 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, deploy::OptimalSizeExploringResizerSection,
-    supervision::ActorError, Actor, ActorContext, PoolKind, Props, RouterConfig,
-  },
-  message::Message,
-  routing::{
-    management::{GetRoutees, Routees},
-    DefaultOptimalSizeExploringResizer, OptimalSizeExploringResizer, Routee,
-  },
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
+use fraktor_actor_kernel::kernel::routing::management::Routees;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer;
+use fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer;
+use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_actor_port::Clock;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;

@@ -56,9 +56,10 @@ use crate::kernel::{
       CapacityLimit, DispatchResolutionError, MailboxKind, MailboxRequirement, MailboxSemantics, PushTimeout,
       DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
     },
+    error::ConfigurationException,
     logging::Error,
     supervision::ErrorCause,
-    ConfigurationException, Props,
+    Props,
   },
   dispatch::{
     mailbox::Mailbox,

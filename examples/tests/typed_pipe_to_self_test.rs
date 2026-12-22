@@ -25,7 +25,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::typed_pipe_to_self::{
   customer_repository, Command, Customer, CustomerDataAccess, Done, UpdateFuture, UpdateResult,
   MAX_OPERATIONS_IN_PROGRESS,

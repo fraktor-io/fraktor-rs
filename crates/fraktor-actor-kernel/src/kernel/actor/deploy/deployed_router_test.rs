@@ -17,16 +17,22 @@
 use alloc::{string::String, vec};
 
 use super::DeployedRouter;
-use crate::kernel::{
-  actor::{
-    deploy::{DefaultResizer, Deploy, DeployedResizer, GroupKind, OptimalSizeExploringResizerSection},
-    supervision::{RestartLimit, RestartWindow, SupervisorStrategy},
-    FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig,
-  },
-  dispatch::DEFAULT_DISPATCHER_ID,
-  routing::DefaultOptimalSizeExploringResizer,
-  sync::Arc,
-};
+use crate::kernel::actor::deploy::DefaultResizer;
+use crate::kernel::actor::deploy::Deploy;
+use crate::kernel::actor::deploy::DeployedResizer;
+use crate::kernel::actor::deploy::GroupKind;
+use crate::kernel::actor::deploy::OptimalSizeExploringResizerSection;
+use crate::kernel::actor::supervision::RestartLimit;
+use crate::kernel::actor::supervision::RestartWindow;
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::Props;
+use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use crate::kernel::routing::router_config::FromConfig;
+use crate::kernel::routing::router_config::GroupRouterConfig;
+use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::router_config::RouterConfig;
+use crate::kernel::routing::DefaultOptimalSizeExploringResizer;
+use crate::kernel::sync::Arc;
 
 fn section_pool(nr_of_instances: i32) -> DeployedRouter {
   DeployedRouter::Pool { kind: PoolKind::RoundRobin, nr_of_instances, resizer: None, use_pool_dispatcher: false }

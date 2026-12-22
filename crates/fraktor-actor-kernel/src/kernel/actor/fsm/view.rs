@@ -29,14 +29,14 @@ use crate::kernel::sync::{Arc, LockCell};
 #[path = "view_test.rs"]
 mod tests;
 
-use crate::kernel::actor::scheduler_settings;
+use crate::kernel::actor::actor_system::configuration::check_max_delay;
 /// The longest delay an FSM timer or state timeout may be armed with
 /// under the default scheduler settings.
 ///
 /// Mirrors Pekko's `LightArrayRevolverScheduler.checkMaxDelay` at the
 /// scheduler's default tick of 10 ms: a delay whose ticks do not fit in
 /// an `Int` is rejected, so the limit is 10 ms times `i32::MAX` (about
-/// 248 days). A [`SchedulerSettings`](crate::kernel::actor::SchedulerSettings)
+/// 248 days). A [`SchedulerSettings`](crate::kernel::actor::actor_system::configuration::SchedulerSettings)
 /// placed in the system's setup changes the tick and with it the limit;
 /// this constant states the limit of the default tick. Arming a timer or
 /// a state timeout with a longer delay panics when it is armed.
@@ -128,7 +128,7 @@ pub(crate) fn check_named_delay(
   delay: Duration,
   tick_duration: Duration,
 ) {
-  match scheduler_settings::check_max_delay(tick_duration, delay) {
+  match check_max_delay(tick_duration, delay) {
     | Ok(()) => {},
     | Err(message) => {
       cancel_before_reject(timers, name);

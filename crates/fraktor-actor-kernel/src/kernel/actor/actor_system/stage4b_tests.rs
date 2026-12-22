@@ -46,11 +46,11 @@ use super::stage4b_suspend_counts;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::ActorSystem,
+    actor_system::{configuration::LoggingSettings, ActorSystem},
     logging::{EventSink, LogEvent, LogLevel, LoggersSetup},
     setup::ActorSystemSetup,
     supervision::{ActorError, Directive, FailureCause, RestartWindow, SupervisorStrategy},
-    Actor, ActorContext, LoggingSettings, Props,
+    Actor, ActorContext, Props,
   },
   message::Message,
   sync::Arc,

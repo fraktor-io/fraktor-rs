@@ -33,7 +33,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, supervision::ActorError, InvalidMessageException};
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,

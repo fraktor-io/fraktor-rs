@@ -36,14 +36,13 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef as ClassicActorRef,
-  actor::setup::ActorSystemSetup,
-  actor::supervision::ActorError,
-  actor::{dead_letter::DeadLetter, SchedulerSettings},
-  event::EventClass,
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,

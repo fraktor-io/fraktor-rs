@@ -17,13 +17,14 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::actor_system::ActorSystem,
-  actor::logging::LogLevel,
-  actor::setup::ActorSystemSetup,
-  actor::{Actor, ActorContext, LoggingSettings, Props},
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_examples::run_example;

@@ -66,9 +66,9 @@ use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::ImplicitSender;
 
 use core::any;
+use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException;
 use fraktor_actor_kernel::kernel::actor::supervision;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::InvalidActorNameException;
 use fraktor_actor_kernel::kernel::actor::Terminated;
 const SPEC_SYSTEM_NAME: &str = "SupervisorMiscSpec";
 

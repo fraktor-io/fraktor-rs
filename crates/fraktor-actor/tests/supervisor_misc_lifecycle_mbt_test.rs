@@ -35,21 +35,33 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory, UnwindCatcher};
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
-    setup::ActorSystemSetup,
-    supervision::{Directive, FailureCause, RestartLimit, RestartWindow, SupervisorStrategy},
-    Actor, ActorContext, ActorCreationError, ConfigurationException, Kill, PoolKind, Props, RouterConfig, Terminated,
-  },
-  dispatch::{
-    message_queue::{MessageQueue, MessageQueueFactory},
-    DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
-  },
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::Directive;
+use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Kill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue;
+use fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
+use fraktor_actor_kernel::kernel::dispatch::Throughput;
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, ImplicitSender};
 use serde::Deserialize;

@@ -16,7 +16,9 @@
 
 //! Checks the parent and child actors of the typed supervision lifecycle example.
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_examples::typed_supervision_lifecycle::{
   parent_that_keeps_children, parent_that_recreates_children, ChildCommand, Fail, ParentEvent,

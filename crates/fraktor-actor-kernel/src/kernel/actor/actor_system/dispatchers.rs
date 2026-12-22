@@ -17,8 +17,8 @@
 //! The entries of an actor system that look up its dispatchers.
 
 use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
+use crate::kernel::actor::error::ConfigurationException;
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::actor::ConfigurationException;
 use crate::kernel::dispatch::{MessageDispatcher, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use crate::kernel::executor::Executor;
 use crate::kernel::sync::Arc;

@@ -36,11 +36,12 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings},
-  message::Message,
-  routing::consistent_hashing::ConsistentHashableEnvelope,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope;
 use fraktor_examples::{
   classic_consistent_hashing_router::{cache_pool_props, Entry, Evict, Get},
   run_example,

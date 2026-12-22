@@ -19,8 +19,10 @@
 
 use crate::kernel::{
   actor::actor_path::ActorPath,
+  actor::deploy::DefaultResizer,
   actor::supervision::{Directive, RestartWindow, SupervisorStrategy},
-  actor::{deploy::DefaultResizer, FromConfig, PoolKind, Props, RouterConfig},
+  actor::Props,
+  routing::router_config::{FromConfig, PoolKind, RouterConfig},
 };
 
 fn resizer(lower_bound: u32) -> DefaultResizer {

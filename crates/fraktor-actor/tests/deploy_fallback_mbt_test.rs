@@ -32,25 +32,43 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_system::ActorSystem,
-    deploy::{
-      CustomRouterRegistry, DefaultResizer, Deploy, DeployError, DeployedResizer, DeployedRouter, Deployer,
-      DeploymentSection, GroupKind, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
-      RouterSelection, Scope,
-    },
-    dispatch_settings::{DispatchSettings, MailboxDefinition},
-    setup::ActorSystemSetup,
-    supervision::{ActorError, RestartLimit, RestartWindow, SupervisorStrategy},
-    Actor, ActorContext, CustomRouterConfig, FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig,
-  },
-  message::Message,
-  routing::{
-    consistent_hashing::ConsistentHashMapping, management::GetRoutees, management::Routees, Routee, Router,
-    RoutingLogic,
-  },
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry;
+use fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer;
+use fraktor_actor_kernel::kernel::actor::deploy::Deploy;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
+use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
+use fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection;
+use fraktor_actor_kernel::kernel::actor::deploy::ResizerSection;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::actor::deploy::Scope;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping;
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
+use fraktor_actor_kernel::kernel::routing::management::Routees;
+use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::Routee;
+use fraktor_actor_kernel::kernel::routing::Router;
+use fraktor_actor_kernel::kernel::routing::RoutingLogic;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use itf::de::decode_value;
 use serde::Deserialize;

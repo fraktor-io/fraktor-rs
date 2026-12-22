@@ -18,9 +18,9 @@
 
 use alloc::sync::Arc;
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef, ActorContext as ClassicActorContext, ActorCreationError,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 
 use crate::{
   actor_ref::ActorRef, adapter::PropsAdapter, behavior::Behavior, internal::adapter::classic::ClassicRef, props::Props,

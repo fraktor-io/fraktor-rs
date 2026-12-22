@@ -36,12 +36,16 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogClass, LogEvent, LogPublisher};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   CauseReadBusy, Directive, FailureCause, FailureKind, GuardianSupervisorStrategy, SupervisorStrategy,
 };
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, ActorKilledException, Kill, Props};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Kill;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 

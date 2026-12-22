@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-/// The failure of an actor that received [`Kill`](super::Kill).
+/// The failure of an actor that received [`Kill`](crate::kernel::actor::Kill).
 ///
 /// Mirrors `org.apache.pekko.actor.ActorKilledException`, the exception
 /// `ActorCell` throws for a `Kill` message, carrying the message `Kill`.

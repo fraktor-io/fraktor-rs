@@ -28,10 +28,11 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings},
-  pattern::{ErrorMessage, StatusAskError},
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
+use fraktor_actor_kernel::kernel::pattern::StatusAskError;
 use fraktor_actor_typed::pattern::AskPattern;
 use fraktor_examples::{
   run_example,
