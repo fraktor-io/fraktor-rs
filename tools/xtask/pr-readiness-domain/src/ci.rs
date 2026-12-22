@@ -82,10 +82,12 @@ pub struct Suite {
 /// Whether a run counts for the PR. It must be fresh: created at or after the moment the PR last
 /// became Ready or its head last changed. A Main PR CI run then counts; its Draft-time shape is
 /// left out by `main_state`, and another PR's run on its head tested the same code. Others count
-/// only when its "CI Success tag #<PR>" job for this PR succeeded. That job is skipped in a
+/// only when they have the "CI Success tag #<PR>" job of this PR. That job is skipped in a
 /// Draft-time run and names another PR in that PR's run, so neither stands in for this PR's absent
 /// run, and a fork PR's runs count without a branch to match. A run still going without its tag
-/// holds the head at pending.
+/// holds the head at pending. A finished run whose tag job failed, was cancelled or has not
+/// finished is still this PR's run (#1864): it counts, and `gate_job` with the tag job keeps it
+/// from passing.
 pub fn counts(main: bool, fresh: bool, tag: Job, state: Run) -> Count {
   if !fresh {
     Count::Ignored
@@ -95,7 +97,8 @@ pub fn counts(main: bool, fresh: bool, tag: Job, state: Run) -> Count {
     match (tag, state) {
       | (Job::Succeeded, _) => Count::Counted,
       | (_, Run::Running) => Count::Running,
-      | _ => Count::Ignored,
+      | (Job::Failed | Job::Running, _) => Count::Counted,
+      | (Job::Missing | Job::Skipped, _) => Count::Ignored,
     }
   }
 }
@@ -125,7 +128,7 @@ pub fn merge_job(a: Job, b: Job) -> Job {
 }
 
 /// Combines a workflow suite's own state with its terminal gate job (e.g. `Fraktor CI Gate`,
-/// `Lean Verify Gate`, or `readiness-tests`). A missing or running gate holds the suite open;
+/// `Lean Verify Gate`, or `readiness-tests`) or its tag job on a PR head. A missing or running gate holds the suite open;
 /// a skipped or failed gate fails the suite even if GitHub reported the suite completed.
 pub fn gate_job(state: Run, gate_check: Job) -> Run {
   let gate = match gate_check {

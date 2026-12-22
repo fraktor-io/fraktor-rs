@@ -48,6 +48,9 @@ import PrReadiness
 #print axioms PrReadiness.stale_run_never_counts
 #print axioms PrReadiness.counted_iff_tagged
 #print axioms PrReadiness.untagged_finished_run_ignored
+#print axioms PrReadiness.broken_tag_counts_as_broken
+#print axioms PrReadiness.broken_tag_beside_green_run_fails
+#print axioms PrReadiness.failed_tag_is_not_ignored
 #print axioms PrReadiness.untagged_running_run_holds
 #print axioms PrReadiness.second_suite_verdict
 #print axioms PrReadiness.merge_group_invalid_event_refuses

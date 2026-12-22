@@ -29,13 +29,13 @@ module ci_success_tag {
   // skipped, or while it is still going.
   pure def counts(x: Suite, wf: str): bool =
     x.wf == wf and x.fresh and x.file and x.pr and
-      (Set("mine", "failed", "cancelled", "none").contains(x.tag) or x.state == "queued" or x.state == "running")
+      ((x.tag != "draft" and x.tag != "other") or x.state == "queued" or x.state == "running")
   // What a counted run shows: a run that passed without its tag never shows success.
   pure def shown(x: Suite): str =
     if (x.state == "queued") "running"
-    else if (x.state == "success" and Set("failed", "cancelled").contains(x.tag)) "failure"
-    else if (x.state == "success" and x.tag == "none") "running"
-    else x.state
+    else if (x.state != "success" or x.tag == "mine") x.state
+    else if (x.tag == "none") "running"
+    else "failure"
   pure def rank(state: str): int =
     if (state == "failure" or state == "cancelled") 3
     else if (state == "queued" or state == "running") 2
@@ -44,7 +44,7 @@ module ci_success_tag {
   // The worst counted run of `wf`, or "missing" when none counts.
   pure def observed(s: List[Suite], wf: str): str =
     s.foldl("missing", (acc, x) =>
-      if (counts(x, wf) and rank(shown(x)) > rank(acc)) shown(x) else acc)
+      if (counts(x, wf)) { val now = shown(x) if (rank(now) > rank(acc)) now else acc } else acc)
   // This model's part of CI Success: Lean Verify and PR readiness tests, each the worst of its
   // counted runs.
   pure def tagPart(isDraft: bool, lean: str, tests: str): str =
@@ -166,12 +166,10 @@ module ci_success_tag {
     status == "success" implies all {
       not(draft), observed(suites, "Lean Verify") == "success", observed(suites, "PR readiness tests") == "success"
     },
-    // No counted run failed: a late or another PR's green run never hides one.
+    // Every counted run passed with its own passed tag: a late or another PR's green run never hides
+    // a failed one, nor one whose tag job did not succeed (#1864).
     status == "success" implies suites.foldl(true, (each, x) =>
-      each and (not(counts(x, "Lean Verify") or counts(x, "PR readiness tests")) or shown(x) == "success")),
-    // No finished run of this PR passes without its tag job passing (#1864).
-    status == "success" implies suites.foldl(true, (each, x) =>
-      each and not(x.fresh and x.file and x.pr and Set("failed", "cancelled", "none").contains(x.tag))),
+      each and (not(counts(x, "Lean Verify") or counts(x, "PR readiness tests")) or (x.state == "success" and x.tag == "mine"))),
     draft implies status != "success",
     phase.in(Set(1, 2, 3, 4, 5, 6, 7, 14, 15, 17, 21, 24, 25, 26, 28, 30, 33, 34, 36, 41)) implies status == "pending",
     phase.in(Set(8, 10, 12, 19, 20, 29, 35, 38, 39)) implies status == "failure",
