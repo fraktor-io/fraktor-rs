@@ -155,6 +155,7 @@ mod event_stream_spec;
 mod explicit_ask_spec;
 mod extension_spec;
 mod external_child_spawn_regression_test;
+mod fork_join_pool_starvation_spec;
 mod forward_actor_spec;
 mod fraktor_version_spec;
 mod frequency_list_spec;

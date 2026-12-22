@@ -54,17 +54,30 @@ scripts/bench_actor_compare.sh --locked -- '^ping_pong/fraktor_'
 
 ## スレッドの数を変えた比較
 
-`ACTOR_COMPARE_THREADS` にスレッドの数をカンマで区切って渡すと、既定の 32 ケースの後に `ping_pong_threads/<実装>/<スレッドの数>` と `mpsc_contention_threads/<実装>/<スレッドの数>` を測る。渡さなければ走らない。処理と完了条件は `ping_pong`・`mpsc_contention` と同じ。`ACTOR_COMPARE_REVERSE=1` では、実装の順とスレッドの数の順が両方逆になる。
+`ACTOR_COMPARE_THREADS` にスレッドの数をカンマで区切って渡すと、既定の 32 ケースの後に、下の表のシナリオを `<シナリオ>/<実装>/<スレッドの数>` として測る。渡さなければ走らない。`ACTOR_COMPARE_REVERSE=1` では、実装の順とスレッドの数の順が両方逆になる。
 
 ```sh
 ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threads/'
+```
+
+| シナリオ | 1 回の処理と完了条件 |
+| --- | --- |
+| `ping_pong_threads`・`mpsc_contention_threads` | `ping_pong`・`mpsc_contention` と同じ。同時に動けるアクターは多くて 2 つ。 |
+| `ping_pong_64_pairs_threads` | 64 組のアクターが、それぞれ 300 往復を同時に行う。すべての組で、両方の受信数とチェックサムを確かめる。 |
+| `burst_<A>_actors_<T>us_threads` | 測る側のスレッドが、待っている `A` 個のアクターに `T` µs の計算を 1 つずつ渡し、全員の返事を待つ。組み合わせは、20 µs が 8・16・64 個、100 µs が 8・16 個、計算なしが 64 個。executor がスレッドを起こす速さが出る。 |
+
+シナリオは選べる。8 スレッドで 8 個のアクターに渡す場合は次のとおり。
+
+```sh
+ACTOR_COMPARE_THREADS=8 scripts/bench_actor_compare.sh --locked -- '^burst_8_actors_'
 ```
 
 「同じスレッドの数」は、アクターを処理するスレッドの数とし、実装ごとに次の設定に当てた。スレッドの数が 1 のときは、各実装とも既定のケースと同じ構成になる。
 
 | 実装 | スレッドの数 N に当てた設定 | 根拠 |
 | --- | --- | --- |
-| `fraktor_classic_std`・`fraktor_typed_std` | 既定ディスパッチャの `ThreadPoolExecutorFactory::new(N)` | ディスパッチャのプールのスレッドの数そのもの。 |
+| `fraktor_classic_std`・`fraktor_typed_std` | 既定ディスパッチャの `ForkJoinExecutorFactory::new(N)` | std の既定ディスパッチャが使う executor のスレッドの数そのもの。 |
+| `fraktor_classic_thread_pool` | 既定ディスパッチャの `ThreadPoolExecutorFactory::new(N)` | [#118](https://github.com/fraktor-io/fraktor-rs/issues/118) より前に既定ディスパッチャを動かしていた、列が1本のプール。1回の実行の中で比べるため。 |
 | `fraktor_classic_tokio` | ワーカー N 本の Tokio ランタイムに `TokioSpawner` をつなぐ | 同じ fraktor を、Tokio のスケジューラで動かす。ワーカーのスレッドからの `spawn` は、そのワーカーの LIFO の枠に入る。 |
 | `actix` | Arbiter を N 本（1 本目はシステムのもの）作り、アクターを生成順に順番に配る | Arbiter は 1 スレッドのイベントループで、アクターは生成した Arbiter から動かない。Actix で N 本のスレッドを使う手はこれになる。`ping_pong` の 2 アクターは、N が 2 以上なら別のスレッドに載る。`mpsc_contention` の受け手は 1 つなので、N を変えても 1 本で動く。 |
 | `ractor` | ワーカー N 本の Tokio ランタイム | Ractor のアクターは Tokio のタスクで、ランタイムのワーカーで動く。 |

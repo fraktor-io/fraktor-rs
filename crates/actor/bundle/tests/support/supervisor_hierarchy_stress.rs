@@ -31,7 +31,7 @@ use std::time::Instant;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
-use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -1126,8 +1126,8 @@ pub(crate) fn run_survive_being_stressed() {
 fn run_survive_being_stressed_inner() {
   let cache = Arc::new(StateCache::default());
   let scheduler = ManualWorkScheduler::new();
-  let default_pool = Arc::new(ThreadPoolExecutorFactory::default_dispatcher());
-  let hierarchy_pool = Arc::new(ThreadPoolExecutorFactory::default_dispatcher());
+  let default_pool = Arc::new(ForkJoinExecutorFactory::default_dispatcher());
+  let hierarchy_pool = Arc::new(ForkJoinExecutorFactory::default_dispatcher());
   let interceptor = Arc::new(HierarchyInterceptor { cache: Arc::clone(&cache) });
   let dispatchers = Dispatchers::with_defaults()
     .with_executor(DEFAULT_DISPATCHER_ID, default_pool, Throughput::new(5))

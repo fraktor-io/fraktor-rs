@@ -26,7 +26,6 @@ use fraktor_actor_port::{
 };
 
 use super::ThreadPoolExecutorFactory;
-use crate::thread_pool::scaled_pool_size;
 
 use std::thread;
 #[test]
@@ -54,22 +53,6 @@ fn a_pinned_executor_has_one_thread_whatever_the_factory_has() {
   for _ in 0..8 {
     assert_eq!(named.recv_timeout(dilated(Duration::from_secs(5))).unwrap().as_deref(), Some("Factory-pinned-1"));
   }
-}
-
-#[test]
-fn default_dispatcher_uses_pekko_reference_conf_bounds() {
-  let factory = ThreadPoolExecutorFactory::default_dispatcher();
-  let threads = factory.threads().get();
-  assert_eq!(threads, scaled_pool_size(8, 1.0, 64));
-  assert!((8..=64).contains(&threads));
-}
-
-#[test]
-fn internal_dispatcher_uses_pekko_reference_conf_bounds() {
-  let factory = ThreadPoolExecutorFactory::internal_dispatcher();
-  let threads = factory.threads().get();
-  assert_eq!(threads, scaled_pool_size(4, 1.0, 64));
-  assert!((4..=64).contains(&threads));
 }
 
 #[test]
@@ -121,38 +104,4 @@ fn create_with_empty_settings_inherits_factory_threads() {
   let names = observe_concurrent_worker_names(&*executor, 1);
   assert_eq!(names.into_iter().collect::<Vec<_>>(), vec!["Factory-default-1"]);
   executor.shutdown();
-}
-
-/// Pekko v2.0.0 `reference.conf` sizes the `default-dispatcher` and the
-/// `internal-dispatcher` with `parallelism-factor = 1.0` and
-/// `parallelism-max = 64`, and `parallelism-min` of 8 and 4.
-fn pekko_fork_join_size(processors: usize, parallelism_min: usize) -> usize {
-  processors.max(parallelism_min).min(64)
-}
-
-#[test]
-fn the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count() {
-  for processors in 1..=256 {
-    assert_eq!(
-      ThreadPoolExecutorFactory::default_dispatcher_for(processors).threads().get(),
-      pekko_fork_join_size(processors, 8),
-      "default-dispatcher with {processors} processors"
-    );
-    assert_eq!(
-      ThreadPoolExecutorFactory::internal_dispatcher_for(processors).threads().get(),
-      pekko_fork_join_size(processors, 4),
-      "internal-dispatcher with {processors} processors"
-    );
-  }
-}
-
-#[test]
-fn the_scaled_dispatchers_size_by_the_processors_of_this_machine() {
-  let processors = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-  for (name, factory, parallelism_min) in [
-    ("default-dispatcher", ThreadPoolExecutorFactory::default_dispatcher(), 8),
-    ("internal-dispatcher", ThreadPoolExecutorFactory::internal_dispatcher(), 4),
-  ] {
-    assert_eq!(factory.threads().get(), pekko_fork_join_size(processors, parallelism_min), "{name}");
-  }
 }

@@ -54,17 +54,30 @@ Actor system and worker-pool startup/shutdown, actor creation/teardown for the f
 
 ## Thread-Count Scaling Comparison
 
-Setting `ACTOR_COMPARE_THREADS` to a comma-separated list of thread counts runs `ping_pong_threads/<impl>/<threads>` and `mpsc_contention_threads/<impl>/<threads>` after the 32 default cases (skipped when unset). Workloads and completion checks match `ping_pong` and `mpsc_contention`. `ACTOR_COMPARE_REVERSE=1` reverses both implementation order and thread-count order.
+Setting `ACTOR_COMPARE_THREADS` to a comma-separated list of thread counts runs the scenarios below as `<scenario>/<impl>/<threads>` after the 32 default cases (skipped when unset). `ACTOR_COMPARE_REVERSE=1` reverses both implementation order and thread-count order.
 
 ```sh
 ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threads/'
+```
+
+| Scenario | Batch Workload and Completion Condition |
+| --- | --- |
+| `ping_pong_threads`, `mpsc_contention_threads` | Same as `ping_pong` and `mpsc_contention`. At most two actors can run at once. |
+| `ping_pong_64_pairs_threads` | 64 pairs of actors run 300 round-trips each at the same time; verifies both receive counts and checksums of every pair. |
+| `burst_<A>_actors_<T>us_threads` | The benchmark thread gives each of `A` idle actors `T` µs of busy work and waits for one reply from each. The pairs are 8, 16 and 64 actors with 20 µs, 8 and 16 with 100 µs, and 64 with no work. It shows how fast an executor wakes its threads. |
+
+One scenario can be chosen, for example the bursts of 8 actors on 8 threads:
+
+```sh
+ACTOR_COMPARE_THREADS=8 scripts/bench_actor_compare.sh --locked -- '^burst_8_actors_'
 ```
 
 "Same thread count" means the number of threads executing actors, mapped per implementation as follows (at `N = 1`, each configuration matches the default case):
 
 | Implementation | Configuration for `N` Threads | Rationale |
 | --- | --- | --- |
-| `fraktor_classic_std`, `fraktor_typed_std` | Default dispatcher `ThreadPoolExecutorFactory::new(N)` | Directly sets the dispatcher thread-pool size. |
+| `fraktor_classic_std`, `fraktor_typed_std` | Default dispatcher `ForkJoinExecutorFactory::new(N)` | Directly sets the number of threads of the executor the std default dispatcher uses. |
+| `fraktor_classic_thread_pool` | Default dispatcher `ThreadPoolExecutorFactory::new(N)` | The single-queue pool that ran the default dispatcher before [#118](https://github.com/fraktor-io/fraktor-rs/issues/118), for a comparison in one run. |
 | `fraktor_classic_tokio` | `TokioSpawner` connected to an `N`-worker Tokio runtime | Runs the same `fraktor` kernel on Tokio's scheduler; `spawn` from a worker thread uses that worker's LIFO slot. |
 | `actix` | `N` Arbiters (first is the system arbiter), assigning actors round-robin in creation order | An Arbiter is a single-threaded event loop and actors stay pinned to their Arbiter. For `N >= 2`, the two `ping_pong` actors run on separate threads; `mpsc_contention` has one receiver and stays on one thread. |
 | `ractor` | `N`-worker Tokio runtime | Ractor actors are Tokio tasks scheduled on runtime workers. |

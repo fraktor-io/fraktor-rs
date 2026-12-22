@@ -10,7 +10,7 @@ use std::{
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
+use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory};
 use fraktor_actor_adaptor_tokio::TokioSpawner;
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -63,8 +63,10 @@ impl DispatcherExecutorFactory for TokioDispatcherFactory {
 
 /// What runs the default dispatcher's mailboxes.
 pub(super) enum Executor {
+  /// A `ForkJoinExecutor` of this many threads, as the std default dispatcher.
+  ForkJoin(NonZeroUsize),
   /// A `ThreadPoolExecutor` of this many threads.
-  Pool(NonZeroUsize),
+  ThreadPool(NonZeroUsize),
   /// Tasks spawned on a Tokio runtime.
   Tokio(TokioSpawner),
 }
@@ -72,7 +74,8 @@ pub(super) enum Executor {
 fn setup(executor: Executor) -> ActorSystemSetup {
   let dispatcher: Arc<dyn DispatcherExecutorFactory> = match executor {
     | Executor::Tokio(spawner) => Arc::new(TokioDispatcherFactory(spawner)),
-    | Executor::Pool(threads) => Arc::new(ThreadPoolExecutorFactory::new(threads)),
+    | Executor::ForkJoin(threads) => Arc::new(ForkJoinExecutorFactory::new(threads)),
+    | Executor::ThreadPool(threads) => Arc::new(ThreadPoolExecutorFactory::new(threads)),
   };
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, dispatcher, Throughput::new(5));
   ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)

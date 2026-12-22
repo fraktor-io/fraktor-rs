@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks;
 use fraktor_actor_adaptor_std::{
-  thread_pool::ThreadPoolExecutorFactory, user_name, StdProcessExit, StdThreadFactory, SystemClock, UnwindCatcher,
+  thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
+  user_name, StdProcessExit, StdThreadFactory, SystemClock, UnwindCatcher,
 };
 use fraktor_actor_adaptor_tokio::{TokioChannel, TokioSignal};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
@@ -73,11 +74,11 @@ impl ShardBoundary for TokioBoundary {
   }
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    Some(Arc::new(ThreadPoolExecutorFactory::default_dispatcher()))
+    Some(Arc::new(ForkJoinExecutorFactory::default_dispatcher()))
   }
 
   fn internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    Some(Arc::new(ThreadPoolExecutorFactory::internal_dispatcher()))
+    Some(Arc::new(ForkJoinExecutorFactory::internal_dispatcher()))
   }
 
   fn blocking_io_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
