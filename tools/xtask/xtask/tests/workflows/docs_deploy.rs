@@ -4,12 +4,14 @@
 
 use std::{
   fs,
+  path::Path,
   process::{Command, Output},
 };
 
 use tempfile::{tempdir, TempDir};
 
 const WRANGLER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs-deploy-stub/wrangler");
+const CARGO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs-deploy-stub/cargo");
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const EXISTING: &str = r#"[{"Project Name":"fraktor-docs"}]"#;
 const PRODUCTION: &str = r#"{"type":"pages-deploy-detailed","environment":"production","url":"deployment-url"}"#;
@@ -138,4 +140,39 @@ fn an_incomplete_site_is_not_uploaded() {
   let error = failure(&site.publish_with_credentials(&[]));
   assert!(error.contains("has no api/index.html"), "{error}");
   assert!(site.calls().is_empty());
+}
+
+fn api_docs(root: &Path, status: &str) -> Output {
+  Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["docs-deploy", "api-docs"])
+    .current_dir(root)
+    .env("CARGO", CARGO)
+    .env("CARGO_TARGET_DIR", root.join("elsewhere"))
+    .env("RUSTDOCFLAGS", "--cap-lints warn")
+    .env("FAKE_CALLS", root.join("calls"))
+    .env("FAKE_DOC_STATUS", status)
+    .output()
+    .unwrap()
+}
+
+#[test]
+fn the_api_reference_is_built_with_every_warning_as_an_error() {
+  let root = tempdir().unwrap();
+  let output = api_docs(root.path(), "0");
+  assert!(output.status.success(), "{output:?}");
+  assert_eq!(
+    fs::read_to_string(root.path().join("calls")).unwrap(),
+    "RUSTDOCFLAGS=-D warnings doc --locked --workspace --exclude fraktor-examples --exclude fraktor-testkit-pbt --lib \
+     --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio,fraktor-persistence/tokio,\
+     fraktor-edge/client,fraktor-edge/gateway,fraktor-actor-adaptor-embassy/embassy-time --target-dir target\n"
+  );
+  assert!(fs::read_to_string(root.path().join("target/doc/index.html")).unwrap().contains("fake_crate"));
+}
+
+#[test]
+fn a_failed_cargo_doc_fails_and_writes_no_crate_list() {
+  let root = tempdir().unwrap();
+  let error = failure(&api_docs(root.path(), "101"));
+  assert!(error.contains("docs-deploy: cargo doc failed: exit status: 101"), "{error}");
+  assert!(!root.path().join("target/doc/index.html").exists());
 }

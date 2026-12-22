@@ -1977,6 +1977,21 @@ fn workflow_and_local_drift_are_rejected() {
       "layout=false",
     ),
     (ci, "          targets: wasm32-unknown-unknown\n", "", "layout=false"),
+    (ci, "      - name: Rustdoc warnings (#2233)\n        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-docs\n", "", "expected reviewed step: Rustdoc warnings (#2233)"),
+    (
+      ci,
+      "      - name: Rustdoc warnings (#2233)\n",
+      "      - name: Rustdoc warnings (#2233)\n        if: false\n",
+      "expected reviewed step: Rustdoc warnings (#2233)",
+    ),
+    (
+      ci,
+      "      - name: Rustdoc warnings (#2233)\n",
+      "      - name: Rustdoc warnings (#2233)\n        continue-on-error: true\n",
+      "layout=false",
+    ),
+    (ci, "-- docs-deploy api-docs\n", "-- docs-deploy api-docs || true\n", "expected reviewed step: Rustdoc warnings (#2233)"),
+    (script, "-p xtask -- docs-deploy api-docs\n", "-p xtask -- md-links\n", "missing local command"),
     (
       ci,
       "      - name: syn checker\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n        run: |\n          bash scripts/syn_check.sh\n",

@@ -336,6 +336,14 @@ fn check_lints_steps(steps: &[Value]) -> bool {
     eprintln!("expected reviewed step: wasm32 compile gate (#1711)");
     return false;
   }
+  let rustdoc_cmd = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-docs";
+  let rustdoc_ok = steps
+    .iter()
+    .any(|s| s["name"] == "Rustdoc warnings (#2233)" && s["run"] == rustdoc_cmd && s.get("if").is_none());
+  if !rustdoc_ok {
+    eprintln!("expected reviewed step: Rustdoc warnings (#2233)");
+    return false;
+  }
   let uses_remote_rust_cache = steps
     .iter()
     .any(|s| s["uses"].as_str().is_some_and(|u| u.to_ascii_lowercase().starts_with("swatinem/rust-cache@")));

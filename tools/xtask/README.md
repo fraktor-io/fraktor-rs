@@ -105,5 +105,5 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 ## Documentation Site Deployment
 
-- `xtask docs-deploy api-index <rustdoc dir>`: writes the `index.html` that lists every documented crate, because `cargo doc` writes none for a workspace, and removes Cargo's `.lock` (#2229).
+- `xtask docs-deploy api-docs`: builds the API reference of the library crates into `target/doc` and fails on a rustdoc warning (#2233). It then writes the `index.html` that lists every documented crate, because `cargo doc` writes none for a workspace, and removes Cargo's `.lock` (#2229). The job `check-lints` of `ci.yml`, `.github/workflows/docs-deploy.yml` and `scripts/check_pr.sh` run it, so a pull request and the deployment check the same crates and features.
 - `xtask docs-deploy publish <site dir> <wrangler> <commit sha>`: uploads the built site to the Cloudflare Pages project `fraktor-docs` as a production deployment. It fails when `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is missing, creates the project only when a readable project list does not contain it, and fails when Cloudflare reports an environment other than production. `.github/workflows/docs-deploy.yml` is its only caller.

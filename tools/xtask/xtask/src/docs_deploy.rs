@@ -15,8 +15,10 @@ const PROJECT: &str = "fraktor-docs";
 const PRODUCTION_BRANCH: &str = "main";
 const TOKEN: &str = "CLOUDFLARE_API_TOKEN";
 const ACCOUNT: &str = "CLOUDFLARE_ACCOUNT_ID";
-const USAGE: &str =
-  "usage: docs-deploy api-index <rustdoc dir> | docs-deploy publish <site dir> <wrangler> <commit sha>";
+/// The features whose public items the API reference shows (#2229).
+const API_FEATURES: &str = "fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio,fraktor-persistence/tokio,\
+                            fraktor-edge/client,fraktor-edge/gateway,fraktor-actor-adaptor-embassy/embassy-time";
+const USAGE: &str = "usage: docs-deploy api-docs | docs-deploy publish <site dir> <wrangler> <commit sha>";
 
 #[derive(Debug, PartialEq, Eq)]
 enum ProjectState {
@@ -126,6 +128,22 @@ fn api_index(doc: &Path) -> Result<(), String> {
   Ok(())
 }
 
+/// Builds the API reference into `target/doc` and fails on a rustdoc warning. Pull requests and the
+/// deployment run this one command, so both see the same crates and features (#2233).
+fn api_docs() -> Result<(), String> {
+  let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+  let status = Command::new(cargo)
+    .args(["doc", "--locked", "--workspace", "--exclude", "fraktor-examples", "--exclude", "fraktor-testkit-pbt"])
+    .args(["--lib", "--no-deps", "--features", API_FEATURES, "--target-dir", "target"])
+    .env("RUSTDOCFLAGS", "-D warnings")
+    .status()
+    .map_err(|err| format!("docs-deploy: cannot start cargo doc: {err}"))?;
+  if !status.success() {
+    return Err(format!("docs-deploy: cargo doc failed: {status}"));
+  }
+  api_index(Path::new("target/doc"))
+}
+
 struct Wrangler {
   program: PathBuf,
   output:  PathBuf,
@@ -201,7 +219,7 @@ fn publish(site: &Path, program: &Path, commit: &str) -> Result<(), String> {
 
 pub(crate) fn execute(args: &[String]) -> Result<(), String> {
   match args {
-    | [mode, doc] if mode == "api-index" => api_index(Path::new(doc)),
+    | [mode] if mode == "api-docs" => api_docs(),
     | [mode, site, wrangler, commit] if mode == "publish" => publish(Path::new(site), Path::new(wrangler), commit),
     | _ => Err(USAGE.into()),
   }

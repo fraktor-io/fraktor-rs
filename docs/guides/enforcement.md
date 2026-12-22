@@ -6,6 +6,7 @@ For exact commands and the rules enforced by each gate, see the [Rule-to-Enforce
 
 - Locally, run only light checks: fmt, clippy, the tests you touched, `quint test` and Apalache for changed `.qnt` files, and Lean extraction regeneration when Rust under a Lean target changes. Heavy checks, including the full `check_pr.sh` and the Lean proof check, run in PR CI. Open the PR as a Draft. Promotion to Ready is done by the landing automation or the maintainer; do not run `gh pr ready` yourself (#632).
 
+- When you change public Rust items or their documentation, run `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-docs`. It fails on a rustdoc warning, and a Draft does not run it (#2233).
 - Run workspace-wide verification with `--all`.
 - By default, `check_pr.sh` verifies changed crates and their dependents, diff-scoped fast gates, and affected Quint and Lean targets.
 - `.qnt` files are included in the Rust verification scope because Rust tests read them. Diffs that do not touch Rust skip the Rust stage. If only `tools/syn-check/` changed, the Rust stage runs the checker's own tests and structural checks across all crates. If any file inspected by `aislop` changed, `aislop` runs even when the Rust stage is skipped.

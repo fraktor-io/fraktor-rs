@@ -40,16 +40,7 @@ jobs:
       - uses: ./.github/actions/workspace-rust
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Build the API reference
-        shell: bash
-        env:
-          RUSTDOCFLAGS: -D warnings
-          FEATURES: >-
-            fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio,fraktor-persistence/tokio,fraktor-edge/client,fraktor-edge/gateway,fraktor-actor-adaptor-embassy/embassy-time
-        run: |
-          set -euo pipefail
-          cargo doc --locked --workspace --exclude fraktor-examples --exclude fraktor-testkit-pbt \
-            --lib --no-deps --features "$FEATURES"
-          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-index target/doc
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-docs
       - name: Build and verify the site
         shell: bash
         env:

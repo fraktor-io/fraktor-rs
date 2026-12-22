@@ -547,6 +547,10 @@ jobs:
       - name: Workspace doctests
         id: Docs
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests
+      # The command that builds the API reference for docs-deploy.yml, so a warning cannot stop a
+      # later deployment. Without an id, the receipt does not list it; a failure still fails the job.
+      - name: Rustdoc warnings (#2233)
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-docs
       # Suppression comments are forbidden (#1044). This does not depend on
       # the checker, so it holds while the checker itself is being changed.
       - name: No syn-check suppression comments

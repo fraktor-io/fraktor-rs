@@ -6,6 +6,7 @@
 
 - 手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。`check_pr.sh` の全体や Lean の証明の検査などの重い検査は PR の CI で流す。PR を Draft で開く。Ready への昇格は landing automation か maintainer が行う。自分では `gh pr ready` を打たない（#632）。
 
+- 公開する Rust の項目やその説明を変えたときは、`cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-docs` を実行する。rustdoc の警告があれば失敗する。Draft の CI では動かない（#2233）。
 - ワークスペース全体の検査は `--all` を付けて実行する。
 - `check_pr.sh` の既定では、変更した crate とそれに依存する crate、変更に関わる軽量ゲート、Quint と Lean の対象を検査する。
 - `.qnt` は Rust の試験が読むので Rust の検査対象に含める。Rust を変えない差分では Rust の段を省く。`tools/syn-check/` だけを変えた場合、Rust の段ではチェッカー自体の試験と各 crate の構造検査を実行する。aislop が読むファイルに差分があれば、Rust の段を省く場合も aislop を実行する。

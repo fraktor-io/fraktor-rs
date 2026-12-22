@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in Cargo for tools/xtask/xtask/tests/workflows/docs_deploy.rs (#2233). It documents one crate and builds nothing.
+echo "RUSTDOCFLAGS=$RUSTDOCFLAGS $*" >> "$FAKE_CALLS"
+mkdir -p target/doc/fake_crate
+: > target/doc/fake_crate/all.html
+exit "$FAKE_DOC_STATUS"

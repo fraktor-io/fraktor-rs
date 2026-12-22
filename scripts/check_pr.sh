@@ -527,6 +527,7 @@ rust_stages=(
   "[rust 4/7] cargo check (no_std, thumbv7em)"
   "[rust 4/7] no-test-support verify (#440)"
   "[rust 5/7] no-std reentry verify (#689)"
+  "[rust 5/7] rustdoc warnings (#2233)"
 )
 syn_check_stages=(
   "[rust 6/7] syn-check tests"
@@ -769,6 +770,10 @@ else
   skip "${rust_stages[6]}" "fraktor-actor is not in the scope"
   skip "${rust_stages[7]}" "fraktor-actor is not in the scope"
 fi
+
+# Links between crates need the whole workspace, so every scope builds all of it (#2233).
+stage "[rust 5/7] rustdoc warnings (#2233)"
+CARGO_BUILD_JOBS="$jobs" cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-docs
 
 if [ "$scope" = all ]; then
   syn_checker_at_base
