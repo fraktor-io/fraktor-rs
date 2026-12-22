@@ -1750,9 +1750,9 @@ jobs:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: scripts/issue-263/irq-model
       - name: armv5te linker and qemu-user
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user
       - name: armv5te has no 64-bit atomics
         run: |
           rustc --print cfg --target armv5te-unknown-linux-gnueabi | grep target_has_atomic

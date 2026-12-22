@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Install Ubuntu packages
+description: Limit the time of the package download and try a second mirror when the first one is slow (#2265).
+inputs:
+  packages:
+    description: Space-separated Ubuntu packages
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download and install the packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        MIRRORS: /etc/apt/apt-mirrors.txt
+      run: |
+        read -r -a packages <<< "$PACKAGES"
+        # apt leaves a mirror that stops answering, but not one that is slow. The slowest
+        # normal download took 52 seconds. apt keeps what an interrupted attempt downloaded.
+        download() {
+          sudo timeout --kill-after=10 "$1" bash -c \
+            'apt-get update && apt-get install -y --no-install-recommends --download-only "$@"' download "${packages[@]}"
+        }
+        if ! download 120; then
+          echo "::warning::package download failed or took more than 120 seconds; trying again: $PACKAGES"
+          # The runner image lists its mirrors in order of priority. Leave the slow one.
+          if [ -n "$(sed -n 2p "$MIRRORS" 2>/dev/null)" ]; then
+            sudo sed -i.slow 1d "$MIRRORS"
+          fi
+          if ! download 300; then
+            echo "::error::package download failed or timed out twice, see the apt-get output above: $PACKAGES" >&2
+            exit 1
+          fi
+        fi
+        # Only the download has a limit: an interrupted dpkg leaves packages half configured.
+        sudo apt-get install -y --no-install-recommends --no-download "${packages[@]}"

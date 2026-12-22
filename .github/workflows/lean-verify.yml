@@ -376,10 +376,9 @@ jobs:
 
       - name: Install Veil build prerequisites
         if: steps.hourly.outputs.veil == 'true'
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libc++-dev libc++abi-dev unzip
+        uses: ./.github/actions/apt-install
+        with:
+          packages: clang libc++-dev libc++abi-dev unzip
 
       - name: Install elan
         if: steps.hourly.outputs.veil == 'true'
