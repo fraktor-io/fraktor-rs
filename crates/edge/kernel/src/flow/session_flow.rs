@@ -79,6 +79,15 @@ impl SessionFlow {
     self.outbound.tell(state, message, link)
   }
 
+  pub(crate) fn tell_or_queue(
+    &mut self,
+    state: EdgeSessionState,
+    message: &EdgeMessage,
+    link: &mut dyn EdgeLinkPort,
+  ) -> Result<EdgeTellOutcome, EdgeLinkError> {
+    self.outbound.tell_or_queue(state, message, link)
+  }
+
   pub(crate) fn flush(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
     self.outbound.flush(link)
   }

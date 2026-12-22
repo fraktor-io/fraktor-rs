@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
   model_value::{check, integer_pick, message_number, policy_pick, repetition_outcome, state_name},
-  replay::{agreed_actions, first_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
+  replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
   test_link::{exchange, TestLink},
   test_time::{TestClock, TestTimer},
 };
@@ -34,7 +34,6 @@ struct Observed {
   last_received: i64,
   last_target: i64,
   dropped: i64,
-  refused: i64,
   dead_lettered: i64,
   last_outcome: String,
 }
@@ -52,7 +51,6 @@ struct ProxyDriver {
   last_received: u32,
   last_target: u32,
   dropped: u64,
-  refused: u64,
   dead_lettered: u64,
   last_outcome: &'static str,
 }
@@ -73,7 +71,6 @@ impl ProxyDriver {
       last_received: 0,
       last_target: 0,
       dropped: 0,
-      refused: 0,
       dead_lettered: 0,
       last_outcome: "ok",
     }
@@ -114,10 +111,6 @@ impl ProxyDriver {
       | Ok(EdgeTellOutcome::QueuedAfterEviction(_) | EdgeTellOutcome::Dropped) => {
         self.dropped += 1;
         "dropped"
-      },
-      | Err(EdgeLinkError::Backpressure) => {
-        self.refused += 1;
-        "backpressure"
       },
       | Err(error) => return Err(error.into()),
     };
@@ -208,7 +201,6 @@ impl State<ProxyDriver> for Observed {
       last_received: i64::from(driver.last_received),
       last_target: i64::from(driver.last_target),
       dropped: i64::try_from(driver.dropped)?,
-      refused: i64::try_from(driver.refused)?,
       dead_lettered: i64::try_from(driver.dead_lettered)?,
       last_outcome: driver.last_outcome.to_owned(),
     })
@@ -218,7 +210,7 @@ impl State<ProxyDriver> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> (Result<()>, SharedLog) {
   let log = SharedLog::default();
-  let driver = LoggedDriver::new(ProxyDriver::new(EdgeOfflinePolicy::DropNewest), &log);
+  let driver = LoggedDriver::over_every_walk(ProxyDriver::new(EdgeOfflinePolicy::DropNewest), &log);
   let config = Config {
     test_name: format!("edge_gateway_proxy {init}"),
     gen_config: RunConfig {
@@ -255,70 +247,56 @@ fn edge_gateway_proxy_matches_quint_spec() {
   assert_eq!(actions, expected.map(str::to_owned).into());
 }
 
-struct ExpectedDivergence {
-  actions: &'static [&'static str],
-  required_fields: &'static [&'static str],
-  optional_fields: &'static [&'static str],
-}
-
-impl ExpectedDivergence {
-  const fn exact(actions: &'static [&'static str], required_fields: &'static [&'static str]) -> Self {
-    Self { actions, required_fields, optional_fields: &[] }
-  }
-
-  fn assert_matches(&self, mutant: &str, found: &Divergence) {
-    assert!(
-      self.actions.contains(&found.action.as_str()),
-      "`{mutant}` diverged on unexpected action `{}` (expected one of {:?})",
-      found.action,
-      self.actions
-    );
-    for field in self.required_fields {
-      assert!(
-        found.fields.iter().any(|actual| actual == field),
-        "`{mutant}` at `{}` missed required field `{field}` (got {:?})",
-        found.action,
-        found.fields
-      );
-    }
-    for field in &found.fields {
-      assert!(
-        self.required_fields.contains(&field.as_str()) || self.optional_fields.contains(&field.as_str()),
-        "`{mutant}` at `{}` diverged on unexpected field `{field}` (required {:?}, optional {:?})",
-        found.action,
-        self.required_fields,
-        self.optional_fields
-      );
-    }
-  }
-}
-
-/// Every walk below breaks one rule of the protocol, and the replay must stop at the action and on
-/// the fields that the rule is about.
+/// Every walk below breaks one rule of the protocol. Each walk that disagrees must first do so in
+/// one of the ways that the broken rule can show.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn edge_gateway_proxy_rejects_each_mutant() {
-  let expected = [
+  // The action, and the fields that differ after it.
+  type Way = (&'static str, &'static [&'static str]);
+  let expected: [(&str, &[Way]); 11] = [
+    // The device receives messages that the proxy keeps, for the actor of the newest received one or
+    // not. The queue is empty before, so it has room for all of them.
     (
       "initSendsWithoutCredit",
-      ExpectedDivergence {
-        actions: &["tellSome"],
-        required_fields: &["credits", "lastOutcome", "lastReceived", "received", "refused"],
-        optional_fields: &["lastTarget"],
-      },
+      &[
+        ("tellSome", &["credits", "lastOutcome", "lastReceived", "queued", "received"]),
+        ("tellSome", &["credits", "lastOutcome", "lastReceived", "lastTarget", "queued", "received"]),
+      ],
     ),
-    ("initForgetsItsQueueOnReject", ExpectedDivergence::exact(&["rejectEdge"], &["queued"])),
-    ("initDeliversToTheWrongActor", ExpectedDivergence::exact(&["attach", "attachRebooted"], &["lastTarget"])),
-    ("initGrantsAgainOnARepeatedHandshake", ExpectedDivergence::exact(&["redeliverHandshake"], &["credits"])),
-    ("initLosesDeadLetters", ExpectedDivergence::exact(&["stopProxy"], &["deadLettered"])),
-    ("initKeepsCreditsOnDetach", ExpectedDivergence::exact(&["detach"], &["credits"])),
-    ("initReportsALostMessageAsDropped", ExpectedDivergence::exact(&["loseInFlight"], &["dropped"])),
-    ("initQueuesPastCapacity", ExpectedDivergence::exact(&["tellSome"], &["dropped", "lastOutcome", "queued"])),
-    ("initKeepsTheFlushedQueue", ExpectedDivergence::exact(&["attach", "attachRebooted"], &["queued"])),
+    // Only the proxy keeps the messages that wait.
+    ("initForgetsItsQueueOnReject", &[("rejectEdge", &["queued"])]),
+    // Messages that waited arrive with a handshake or with new credit, for another actor.
+    (
+      "initDeliversToTheWrongActor",
+      &[("attach", &["lastTarget"]), ("attachRebooted", &["lastTarget"]), ("grantSome", &["lastTarget"])],
+    ),
+    // Only the model grants the full window again.
+    ("initGrantsAgainOnARepeatedHandshake", &[("redeliverHandshake", &["credits"])]),
+    // Only the proxy returns the messages that wait.
+    ("initLosesDeadLetters", &[("stopProxy", &["deadLettered"])]),
+    // Only the model keeps its credit.
+    ("initKeepsCreditsOnDetach", &[("detach", &["credits"])]),
+    // The proxy has handed the message to the link, so it does not report a drop.
+    ("initReportsALostMessageAsDropped", &[("loseInFlight", &["dropped"])]),
+    // The model queues the messages that the proxy drops.
+    ("initQueuesPastCapacity", &[("tellSome", &["dropped", "lastOutcome", "queued"])]),
+    // The model drops the messages that the proxy queues.
+    ("initDropsWithoutCredit", &[("tellSome", &["dropped", "lastOutcome", "queued"])]),
+    // Only the proxy sends the messages that wait, to the actor of the newest received one or not.
+    (
+      "initLeavesTheQueueOnGrant",
+      &[
+        ("grantSome", &["credits", "lastReceived", "queued", "received"]),
+        ("grantSome", &["credits", "lastReceived", "lastTarget", "queued", "received"]),
+      ],
+    ),
+    // Only the proxy removes the messages that it has sent.
+    ("initKeepsTheFlushedQueue", &[("attach", &["queued"]), ("attachRebooted", &["queued"])]),
   ];
-  for (mutant, rule) in expected {
+  for (mutant, ways) in expected {
     let (outcome, log) = replay(mutant);
-    let found = first_divergence(mutant, outcome, log);
-    rule.assert_matches(mutant, &found);
+    let allowed: Vec<_> = ways.iter().map(|(action, fields)| Divergence::new(action, fields)).collect();
+    assert_every_divergence(mutant, outcome, log, &allowed);
   }
 }

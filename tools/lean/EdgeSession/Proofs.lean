@@ -17,8 +17,8 @@ deduplication rules:
 | `tellActive` credit guard and debit (`can_send`, `try_consume`) | `credit_budget_can_send_spec`, `credit_budget_try_consume_spec` |
 | `connect`, `openLink`, `handshakeAccept`, `handshakeReject`, `closeLink` | `session_transition_refines`, `session_transition_total`, `session_all_states_reachable`, `session_active_only_from_handshaking` |
 | `deadlineElapsed` | `deadline_event_is_permitted`, `deadline_event_none_iff_settled` |
-| `tellActive`, `tellOffline` | `offline_policy_decide_refines` |
-| `offlineQueueBounded` | `decided_queue_stays_bounded` |
+| `tellActive`, `tellOffline`, `tell` of `edge_gateway_proxy.qnt` | `offline_policy_decide_refines`, `waiting_message_is_queued_or_one_is_lost` |
+| `offlineQueueBounded` | `decided_queue_stays_bounded`, `waiting_message_is_queued_or_one_is_lost` |
 | `activeHasEmptyQueue` | `active_session_never_queues` |
 | `deadlineBounded` (`EdgeReconnectBackoff::new`, `advance`, `reset`) | `backoff_new_bounded`, `backoff_advance_bounded`, `backoff_reset_bounded`, `profile_backoff_bounded` |
 | `takeNext` of `edge_frame_stream.qnt` (`EdgeFrameLimit::new`, `progress`) | `frame_limit_new_spec`, `frame_limit_progress_refines` |
@@ -311,6 +311,22 @@ theorem decided_queue_stays_bounded (policy : EdgeOfflinePolicy) (state : EdgeSe
   subst hd
   cases state <;> cases policy <;> simp only [decideSpec] <;> split_ifs <;>
     simp only [queuedAfter] <;> scalar_tac
+
+/- Informal outline: the decision queues exactly when there is room, and every other branch keeps the
+   length of a queue that is full. -/
+/-- A message that must not be refused is queued exactly when there is room. Otherwise one message is
+lost, and the queue stays bounded. `EdgeGatewayProxy::tell` decides this for a message that an active
+session cannot send. -/
+theorem waiting_message_is_queued_or_one_is_lost (policy : EdgeOfflinePolicy)
+    (queued capacity : U16) (hq : queued.val ≤ capacity.val) :
+    EdgeOfflinePolicy.decide_offline policy queued capacity ⦃ d =>
+      (d = .Queue ↔ queued.val < capacity.val) ∧
+      (d = .Queue ∨ d = .EvictOldest ∨ d = .DropNewest) ∧
+      queuedAfter queued.val d ≤ capacity.val ⦄ := by
+  have hc : capacity = 0#u16 ↔ capacity.val = 0 := by scalar_tac
+  have hlt : queued < capacity ↔ queued.val < capacity.val := by scalar_tac
+  cases policy <;> simp only [EdgeOfflinePolicy.decide_offline, hc, hlt] <;>
+    split_ifs <;> simp only [WP.spec_ok, queuedAfter] <;> simp_all <;> scalar_tac
 
 /- Informal outline: replace the decision by `decideSpec`; its active row has only these two results. -/
 /-- An active session sends or refuses: the queue does not grow. -/

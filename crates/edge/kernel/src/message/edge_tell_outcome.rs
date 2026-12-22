@@ -10,10 +10,11 @@ use super::EdgeMessage;
 pub enum EdgeTellOutcome {
   /// The message was handed to the link.
   Sent,
-  /// The session is not active, and the message waits in the offline queue.
+  /// The message cannot be sent yet and waits in the bounded queue.
   Queued,
-  /// The message waits in the offline queue, which lost its oldest message to make room.
+  /// The message waits in the bounded queue, which was full and lost this oldest message to make
+  /// room.
   QueuedAfterEviction(EdgeMessage),
-  /// The offline queue was full, and the message was dropped.
+  /// The bounded queue was full, and the new message was dropped.
   Dropped,
 }

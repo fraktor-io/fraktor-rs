@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Overflow policy of the bounded offline queue.
+//! Overflow policy of the bounded queue of outbound messages.
 
 use super::EdgeOutboundDecision;
 use crate::{session::EdgeSessionState, EdgeCreditBudget};
 
-/// Selects the message to lose when the offline queue is full.
+/// Selects the message to lose when the queue of outbound messages is full.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EdgeOfflinePolicy {
   /// Keep the queued messages and drop the new one, as commands need.
@@ -43,7 +43,10 @@ impl EdgeOfflinePolicy {
     }
   }
 
-  const fn decide_offline(self, queued: u16, capacity: u16) -> EdgeOutboundDecision {
+  /// Decides what to do with a message that cannot be sent now and must not be refused, given a
+  /// queue that holds `queued` of at most `capacity` messages.
+  #[must_use]
+  pub const fn decide_offline(self, queued: u16, capacity: u16) -> EdgeOutboundDecision {
     if queued < capacity {
       EdgeOutboundDecision::Queue
     } else if capacity == 0 {

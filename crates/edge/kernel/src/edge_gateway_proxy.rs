@@ -40,7 +40,7 @@ pub struct EdgeGatewayProxy {
 
 impl EdgeGatewayProxy {
   /// Creates a proxy in [`EdgeSessionState::Disconnected`]. `policy` selects the message to lose
-  /// when the offline queue is full.
+  /// when the queue is full.
   #[must_use]
   pub const fn new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self {
     Self { state: EdgeSessionState::Disconnected, flow: SessionFlow::new(profile, policy), accepted_handshake: None }
@@ -52,7 +52,7 @@ impl EdgeGatewayProxy {
     self.state
   }
 
-  /// Returns the credits granted by the edge device, which limit [`Self::tell`].
+  /// Returns the credits granted by the edge device. [`Self::tell`] sends only within them.
   #[must_use]
   pub const fn credits(&self) -> EdgeCreditBudget {
     self.flow.credits()
@@ -64,7 +64,7 @@ impl EdgeGatewayProxy {
     self.flow.inbound_window()
   }
 
-  /// Returns the number of messages in the offline queue.
+  /// Returns the number of messages that wait to be sent.
   #[must_use]
   pub fn queued_messages(&self) -> usize {
     self.flow.queued()
@@ -76,20 +76,30 @@ impl EdgeGatewayProxy {
     self.flow.drain_received()
   }
 
-  /// Removes and returns the messages of the offline queue, so that a stopping host can send them
-  /// to dead letters.
+  /// Removes and returns the messages that wait to be sent, so that a stopping host can send them to
+  /// dead letters.
+  #[must_use = "the returned messages are lost unless the host sends them to dead letters"]
   pub fn drain_queued(&mut self) -> Vec<EdgeMessage> {
     self.flow.drain_queued()
   }
 
-  /// Sends `message` while the session is active, and otherwise applies the offline policy to it.
+  /// Sends `message`, or queues it under the offline policy while it cannot be sent.
+  ///
+  /// A message waits while the session is not active, has no credit, or finds the link's send queue
+  /// full, because an actor that tells a message cannot be asked to repeat it. Queued messages leave
+  /// first and in order.
+  ///
+  /// A full queue neither refuses the message nor closes the session. It loses one message under the
+  /// offline policy, and the outcome reports it: [`EdgeTellOutcome::Dropped`] for `message` itself,
+  /// or [`EdgeTellOutcome::QueuedAfterEviction`] with the oldest one. The host sends the lost message
+  /// to dead letters.
   ///
   /// # Errors
-  /// Returns [`EdgeLinkError::FrameTooLarge`] if the message does not fit a frame in any state,
-  /// [`EdgeLinkError::Backpressure`] if the active session has no credit or the link's send queue
-  /// is full, or any error of `link`. The message is then neither sent nor queued.
+  /// Returns [`EdgeLinkError::FrameTooLarge`] if the message does not fit a frame in any state, or
+  /// any error of `link` other than [`EdgeLinkError::Backpressure`]. The message is then neither
+  /// sent nor queued.
   pub fn tell(&mut self, message: &EdgeMessage, link: &mut dyn EdgeLinkPort) -> Result<EdgeTellOutcome, EdgeLinkError> {
-    self.flow.tell(self.state, message, link)
+    self.flow.tell_or_queue(self.state, message, link)
   }
 
   /// Grants the edge device up to `count` more credits and returns the number granted.

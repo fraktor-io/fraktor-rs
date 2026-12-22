@@ -72,8 +72,33 @@ impl OutboundFlow {
     if state == EdgeSessionState::Active {
       self.flush(link)?;
     }
-    let queued = u16::try_from(self.queue.len()).unwrap_or(u16::MAX);
-    match self.policy.decide(state, self.credits, queued, self.profile.max_offline_queue()) {
+    let decision = self.policy.decide(state, self.credits, self.queued_count(), self.profile.max_offline_queue());
+    self.carry_out(decision, message, link)
+  }
+
+  /// Does the same as [`Self::tell`], but queues a message that an active session would refuse.
+  pub(super) fn tell_or_queue(
+    &mut self,
+    state: EdgeSessionState,
+    message: &EdgeMessage,
+    link: &mut dyn EdgeLinkPort,
+  ) -> Result<EdgeTellOutcome, EdgeLinkError> {
+    match self.tell(state, message, link) {
+      | Err(EdgeLinkError::Backpressure) => {
+        let decision = self.policy.decide_offline(self.queued_count(), self.profile.max_offline_queue());
+        self.carry_out(decision, message, link)
+      },
+      | told => told,
+    }
+  }
+
+  fn carry_out(
+    &mut self,
+    decision: EdgeOutboundDecision,
+    message: &EdgeMessage,
+    link: &mut dyn EdgeLinkPort,
+  ) -> Result<EdgeTellOutcome, EdgeLinkError> {
+    match decision {
       | EdgeOutboundDecision::Send => {
         self.send_message(message, link)?;
         Ok(EdgeTellOutcome::Sent)
@@ -132,6 +157,10 @@ impl OutboundFlow {
     self.send_frame(EdgeFrameKind::Data, message.encode(), link)?;
     self.credits.try_consume(1);
     Ok(())
+  }
+
+  fn queued_count(&self) -> u16 {
+    u16::try_from(self.queue.len()).unwrap_or(u16::MAX)
   }
 
   fn ensure_sized(&self, payload_len: usize) -> Result<(), EdgeLinkError> {

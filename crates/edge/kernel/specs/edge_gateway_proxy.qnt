@@ -17,11 +17,10 @@
 // - `lastReceived`  -> number of the newest received message (messages are numbered from 1)
 // - `lastTarget`    -> `EdgeMessage::target()` of that message, or 0 before the first one
 // - `dropped`       -> messages lost with `EdgeTellOutcome::{QueuedAfterEviction, Dropped}`
-// - `refused`       -> `EdgeLinkError::Backpressure` results of `EdgeGatewayProxy::tell`
 // - `deadLettered`  -> messages returned by `EdgeGatewayProxy::drain_queued()`
 // - `policy`        -> `EdgeOfflinePolicy` given to `EdgeGatewayProxy::new`
-// - `told`, `lost`, `queueLast`, `queueLastTarget`, `hasDataFrame`, `quiet`, `mutant` are bookkeeping of the
-//   model. `quiet` holds while the handshake is the newest frame the gateway accepted.
+// - `told`, `lost`, `queue`, `hasDataFrame`, `quiet`, `mutant` are bookkeeping of the model. `queue`
+//   holds the waiting messages from slot 0, oldest first. `quiet` holds while the handshake is the newest frame the gateway accepted.
 //
 // Action-to-production mapping:
 // - `attach`              -> handshake of the same `EdgeClientBridge` over a new link
@@ -35,6 +34,11 @@
 // - `detach`              -> `EdgeGatewayProxy::on_peer_disconnected`, `EdgeClientBridge::on_link_closed`
 // - `stopProxy`           -> `EdgeGatewayProxy::drain_queued`
 //
+// A full queue: `tell` never refuses a message and never ends the session. The queue loses the new
+// message (`dropNewest`) or the oldest one (`dropOldest`), and the outcome names it, so that the host
+// can send it to dead letters. `everyMessageAccountedOnce` forbids any other loss: a told message is
+// received, waiting, reported as dropped, lost with a closed link, or returned by `drain_queued`.
+//
 // Model bounds and exclusions:
 // - One edge node with two actors, one gateway proxy, `EdgeProfile::constrained` constants.
 // - The edge device drains all received messages before the next action, so reconnections always
@@ -47,20 +51,25 @@ module edge_gateway_proxy {
   pure val CAPACITY = 8
   pure val OFFLINE_CAPACITY = 8
 
+  type Message = { number: int, target: int }
+
+  // A map over fixed slots, because a list makes the symbolic check several times slower.
+  type Slots = int -> Message
+  pure val SLOTS = 0.to(OFFLINE_CAPACITY - 1)
+  pure val EMPTY: Message = { number: 0, target: 0 }
+
   // Rule that this walk breaks, or "none". Only the `init` actions below choose it.
   var mutant: str
   var policy: str
   var state: str
   var credits: int
   var queued: int
-  var queueLast: int
-  var queueLastTarget: int
+  var queue: Slots
   var told: int
   var received: int
   var lastReceived: int
   var lastTarget: int
   var dropped: int
-  var refused: int
   var lost: int
   var deadLettered: int
   var hasDataFrame: bool
@@ -68,16 +77,45 @@ module edge_gateway_proxy {
   var lastOutcome: str
 
   pure def min(a: int, b: int): int = if (a < b) a else b
+  pure def max(a: int, b: int): int = if (a > b) a else b
 
   action keepSetup = all {
     mutant' = mutant,
     policy' = policy,
   }
 
+  pure def at(waiting: Slots, slot: int): Message = if (SLOTS.contains(slot)) waiting.get(slot) else EMPTY
+
+  // Removes the `gone` oldest of `held` messages.
+  pure def withoutOldest(waiting: Slots, held: int, gone: int): Slots =
+    SLOTS.mapBy(slot => if (slot + gone < held) at(waiting, slot + gone) else EMPTY)
+
+  // Appends the messages `first` to `first + count - 1` to `held` messages, then removes the `gone`
+  // oldest. Messages past the last slot are the newest, and are lost.
+  pure def enqueueAll(waiting: Slots, held: int, first: int, count: int, target: int, gone: int): Slots =
+    SLOTS.mapBy(slot => {
+      val place = slot + gone
+      if (place < held) at(waiting, place)
+      else if (place < held + count) { number: first + place - held, target: target }
+      else EMPTY
+    })
+
+  action clearQueue = all {
+    queue' = SLOTS.mapBy(_ => EMPTY),
+    queued' = 0,
+  }
+
   action keepQueue = all {
+    queue' = queue,
     queued' = queued,
-    queueLast' = queueLast,
-    queueLastTarget' = queueLastTarget,
+  }
+
+  // The edge device receives the `count` oldest waiting messages.
+  action receiveQueued(count: int): bool = all {
+    received' = received + count,
+    lastReceived' = if (count > 0) at(queue, count - 1).number else lastReceived,
+    lastTarget' =
+      if (count > 0 and mutant != "deliversToTheWrongActor") at(queue, count - 1).target else lastTarget,
   }
 
   action keepReceived = all {
@@ -88,7 +126,6 @@ module edge_gateway_proxy {
 
   action keepLosses = all {
     dropped' = dropped,
-    refused' = refused,
     lost' = lost,
     deadLettered' = deadLettered,
   }
@@ -111,21 +148,20 @@ module edge_gateway_proxy {
   action initReportsALostMessageAsDropped = initAs("reportsALostMessageAsDropped")
   action initQueuesPastCapacity = initAs("queuesPastCapacity")
   action initKeepsTheFlushedQueue = initAs("keepsTheFlushedQueue")
+  action initDropsWithoutCredit = initAs("dropsWithoutCredit")
+  action initLeavesTheQueueOnGrant = initAs("leavesTheQueueOnGrant")
 
   action initWith(chosen: str, name: str): bool = all {
     mutant' = name,
     policy' = chosen,
     state' = "disconnected",
     credits' = 0,
-    queued' = 0,
-    queueLast' = 0,
-    queueLastTarget' = 0,
+    clearQueue,
     told' = 0,
     received' = 0,
     lastReceived' = 0,
     lastTarget' = 0,
     dropped' = 0,
-    refused' = 0,
     lost' = 0,
     deadLettered' = 0,
     hasDataFrame' = false,
@@ -139,12 +175,8 @@ module edge_gateway_proxy {
     state != "active",
     state' = "active",
     credits' = CAPACITY - queued,
-    queued' = if (mutant == "keepsTheFlushedQueue") queued else 0,
-    queueLast' = queueLast,
-    queueLastTarget' = queueLastTarget,
-    received' = received + queued,
-    lastReceived' = if (queued > 0) queueLast else lastReceived,
-    lastTarget' = if (queued > 0 and mutant != "deliversToTheWrongActor") queueLastTarget else lastTarget,
+    if (mutant == "keepsTheFlushedQueue") keepQueue else clearQueue,
+    receiveQueued(queued),
     hasDataFrame' = (queued > 0),
     quiet' = true,
     lastOutcome' = outcome,
@@ -162,9 +194,7 @@ module edge_gateway_proxy {
     state' = "disconnected",
     credits' = 0,
     lastOutcome' = "rejected",
-    queued' = if (mutant == "forgetsItsQueueOnReject") 0 else queued,
-    queueLast' = queueLast,
-    queueLastTarget' = queueLastTarget,
+    if (mutant == "forgetsItsQueueOnReject") clearQueue else keepQueue,
     keepReceived,
     keepLosses,
     keepSetup,
@@ -173,44 +203,30 @@ module edge_gateway_proxy {
     quiet' = false,
   }
 
-  action tellActive(n: int, target: int): bool = {
-    val sent = if (mutant == "sendsWithoutCredit") n else min(n, credits)
+  // Messages wait behind older ones and while no credit is left. The offline policy selects those
+  // that a full queue loses.
+  action tell(n: int, target: int): bool = {
+    val sent = if (state != "active") 0 else if (mutant == "sendsWithoutCredit") n else min(n, max(0, credits))
+    val kept = if (state == "active" and mutant == "dropsWithoutCredit") 0 else n - sent
+    val capacity = if (mutant == "queuesPastCapacity") 2 * OFFLINE_CAPACITY else OFFLINE_CAPACITY
+    val overflow = max(0, queued + kept - capacity)
     all {
+      told' = told + n,
       credits' = credits - sent,
-      keepQueue,
+      queue' = enqueueAll(queue, queued, told + sent + 1, kept, target, if (policy == "dropOldest") overflow else 0),
+      queued' = queued + kept - overflow,
+      dropped' = dropped + overflow + n - sent - kept,
       received' = received + sent,
       lastReceived' = if (sent > 0) told + sent else lastReceived,
       lastTarget' = if (sent > 0) target else lastTarget,
-      dropped' = dropped,
-      refused' = refused + n - sent,
       hasDataFrame' = (hasDataFrame or sent > 0),
-      lastOutcome' = if (sent == n) "ok" else "backpressure",
+      lastOutcome' = if (sent == n) "ok" else if (overflow > 0 or kept == 0) "dropped" else "queued",
+      lost' = lost,
+      deadLettered' = deadLettered,
+      state' = state,
+      quiet' = quiet,
+      keepSetup,
     }
-  }
-
-  action tellOffline(n: int, target: int): bool = {
-    val kept = if (mutant == "queuesPastCapacity") n else min(n, OFFLINE_CAPACITY - queued)
-    all {
-      credits' = credits,
-      queued' = queued + kept,
-      queueLast' = if (policy == "dropOldest") told + n else if (kept > 0) told + kept else queueLast,
-      queueLastTarget' = if (policy == "dropOldest" or kept > 0) target else queueLastTarget,
-      keepReceived,
-      dropped' = dropped + n - kept,
-      refused' = refused,
-      hasDataFrame' = hasDataFrame,
-      lastOutcome' = if (kept == n) "queued" else "dropped",
-    }
-  }
-
-  action tell(n: int, target: int): bool = all {
-    if (state == "active") tellActive(n, target) else tellOffline(n, target),
-    told' = told + n,
-    lost' = lost,
-    deadLettered' = deadLettered,
-    state' = state,
-    quiet' = quiet,
-    keepSetup,
   }
 
   action tellSome = {
@@ -228,7 +244,6 @@ module edge_gateway_proxy {
     told' = told + 1,
     lost' = if (mutant == "reportsALostMessageAsDropped") lost else lost + 1,
     dropped' = if (mutant == "reportsALostMessageAsDropped") dropped + 1 else dropped,
-    refused' = refused,
     deadLettered' = deadLettered,
     hasDataFrame' = false,
     quiet' = false,
@@ -238,18 +253,24 @@ module edge_gateway_proxy {
     keepSetup,
   }
 
-  action grant(n: int): bool = all {
-    state == "active",
-    state' = state,
-    credits' = min(credits + n, CAPACITY),
-    quiet' = (quiet and credits == CAPACITY),
-    lastOutcome' = "ok",
-    keepQueue,
-    keepReceived,
-    keepLosses,
-    keepSetup,
-    told' = told,
-    hasDataFrame' = hasDataFrame,
+  // New credit first goes to the messages that wait.
+  action grant(n: int): bool = {
+    val granted = min(credits + n, CAPACITY)
+    val flushed = if (mutant == "leavesTheQueueOnGrant") 0 else min(queued, max(0, granted))
+    all {
+      state == "active",
+      state' = state,
+      credits' = granted - flushed,
+      quiet' = (quiet and credits == CAPACITY),
+      lastOutcome' = "ok",
+      queue' = withoutOldest(queue, queued, flushed),
+      queued' = queued - flushed,
+      receiveQueued(flushed),
+      keepLosses,
+      keepSetup,
+      told' = told,
+      hasDataFrame' = (hasDataFrame or flushed > 0),
+    }
   }
 
   action grantSome = {
@@ -307,12 +328,9 @@ module edge_gateway_proxy {
   action stopProxy = all {
     state' = state,
     credits' = credits,
-    queued' = 0,
+    clearQueue,
     deadLettered' = if (mutant == "losesDeadLetters") deadLettered else deadLettered + queued,
-    queueLast' = queueLast,
-    queueLastTarget' = queueLastTarget,
     dropped' = dropped,
-    refused' = refused,
     lost' = lost,
     lastOutcome' = "stopped",
     keepReceived,
@@ -339,7 +357,7 @@ module edge_gateway_proxy {
   val inactiveHasNoCredits = (state != "active") implies (credits == 0)
   val offlineQueueBounded = 0 <= queued and queued <= OFFLINE_CAPACITY
   val activeQueueWaitsOnlyWithoutCredits = (state == "active" and queued > 0) implies (credits == 0)
-  val everyMessageAccountedOnce = told == received + queued + dropped + refused + lost + deadLettered
+  val everyMessageAccountedOnce = told == received + queued + dropped + lost + deadLettered
   val receivedMessageHasTarget = (received > 0) iff (lastTarget != 0)
   val invariant = all {
     creditsBounded,
@@ -357,17 +375,28 @@ module edge_gateway_proxy {
     .then(redeliverHandshake)
     .expect(received == 2 and lastTarget == 2 and lastOutcome == "acknowledged")
 
-  run backpressureAndGrantTest = initWith("dropNewest", "none")
+  run messagesWaitForCreditTest = initWith("dropNewest", "none")
     .then(attach)
     .then(tell(8, 1))
-    .then(tell(1, 2))
-    .expect(lastOutcome == "backpressure" and lastTarget == 1)
+    .then(tell(4, 2))
+    .expect(lastOutcome == "queued" and lastTarget == 1 and queued == 4)
     .then(grant(2))
     .then(redeliverHandshake)
-    .expect(lastOutcome == "malformed")
-    .then(tell(1, 2))
+    .expect(lastOutcome == "malformed" and credits == 0 and queued == 2 and lastReceived == 10)
+    .then(detach)
+    .then(tell(1, 1))
+    .then(attach)
     .then(redeliverData)
-    .expect(credits == 1 and received == 9 and lastTarget == 2)
+    .expect(credits == 5 and queued == 0 and received == 13 and lastTarget == 1)
+
+  run fullQueueOfActiveSessionFollowsThePolicyTest = initWith("dropOldest", "none")
+    .then(attach)
+    .then(tell(8, 1))
+    .then(tell(8, 1))
+    .then(tell(4, 2))
+    .expect(lastOutcome == "dropped" and dropped == 4)
+    .then(grant(2))
+    .expect(lastReceived == 14 and queued == 6)
 
   run rebootedEdgeIsAcceptedTest = initWith("dropOldest", "none")
     .then(attach)

@@ -869,7 +869,7 @@
       "crates/edge/kernel/specs/edge_gateway_proxy.qnt#invariant",
       "crates/edge/kernel/specs/edge_session.qnt#invariant"
     ],
-    "scope": "EdgeGatewayProxy handshake, rejection, credits, offline queue, targeting, and repeated acknowledgement replayed against both edge specs with negative controls."
+    "scope": "EdgeGatewayProxy handshake, rejection, credits, bounded queue of messages that wait for credit or a link, targeting, and repeated acknowledgement replayed against both edge specs with negative controls."
   },
   "edge-message": {
     "mbt": [
@@ -887,7 +887,8 @@
     "lean": [
       "tools/lean/EdgeSession/Proofs.lean#offline_policy_decide_refines",
       "tools/lean/EdgeSession/Proofs.lean#decided_queue_stays_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#active_session_never_queues"
+      "tools/lean/EdgeSession/Proofs.lean#active_session_never_queues",
+      "tools/lean/EdgeSession/Proofs.lean#waiting_message_is_queued_or_one_is_lost"
     ],
     "mbt": [
       "edge-session",

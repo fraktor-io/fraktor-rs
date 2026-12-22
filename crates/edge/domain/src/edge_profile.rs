@@ -64,7 +64,7 @@ impl EdgeProfile {
     self.max_outbound_queue
   }
 
-  /// Returns the maximum number of messages kept while the session is not active.
+  /// Returns the maximum number of messages kept while they cannot be sent.
   #[must_use]
   pub const fn max_offline_queue(&self) -> u16 {
     self.max_offline_queue

@@ -1,17 +1,17 @@
 {
   "issue": 2065,
-  "behavior": "EdgeGatewayProxy forwards cluster messages to the actors of one edge device under the device's credits, keeps a bounded queue while the device is away, accepts a rebooted device, and repeats its acknowledgement without granting more.",
+  "behavior": "EdgeGatewayProxy forwards cluster messages to the actors of one edge device under the device's credits, keeps a bounded queue of messages that cannot be sent yet (the device is away or has granted no credit), reports every message that a full queue loses, accepts a rebooted device, and repeats its acknowledgement without granting more.",
   "spec": "crates/edge/kernel/specs/edge_gateway_proxy.qnt",
   "module": "edge_gateway_proxy",
   "run": "rebootedEdgeIsAcceptedTest",
   "replay": "edge-gateway-proxy",
   "evidence": {
     "operation": "Drive EdgeGatewayProxy and EdgeClientBridge over an in-memory link through every action of the spec: attach, attachRebooted, rejectEdge, tellSome, loseInFlight, grantSome, redeliverHandshake, redeliverData, detach, and stopProxy.",
-    "observation": "The state, credits of both ends, queue length, received, dropped, refused, and dead-lettered messages, target of the newest message, and outcome agree with 400 random walks of the spec, and each of the nine spec mutants diverges at its named action and fields.",
+    "observation": "The state, credits of both ends, queue length, received, dropped, and dead-lettered messages, target of the newest message, and outcome agree with 400 random walks of the spec, and each of the eleven spec mutants diverges at its named action and fields.",
     "pending": {
       "reach": "The local edge_gateway_proxy_matches_quint_spec replay asserts that the walks take all ten actions. The run of the quint job (shard 2) is pending.",
       "quint": "Local quint runs report a violation of each of the six invariants for at least one mutant, and quint verify reports no violation within 6 steps. A CI verification job is pending.",
-      "rust": "The local edge_gateway_proxy_rejects_each_mutant replay names the action and fields of all nine mutants. The run of the quint job (shard 2) is pending.",
+      "rust": "The local edge_gateway_proxy_rejects_each_mutant replay names the action and fields of all eleven mutants. The run of the quint job (shard 2) is pending.",
       "before_fix": "The behavior is newly introduced under #2065; there is no prior implementation to run."
     }
   }

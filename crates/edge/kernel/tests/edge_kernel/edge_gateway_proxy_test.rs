@@ -44,7 +44,7 @@ fn a_device_that_offers_less_receives_less() {
   for number in 0..2 {
     assert_eq!(proxy.tell(&message(number), &mut link), Ok(EdgeTellOutcome::Sent));
   }
-  assert_eq!(proxy.tell(&message(2), &mut link), Err(EdgeLinkError::Backpressure));
+  assert_eq!(proxy.tell(&message(2), &mut link), Ok(EdgeTellOutcome::Queued));
 }
 
 #[test]
@@ -56,10 +56,30 @@ fn a_device_that_offers_no_window_leaves_the_queue_waiting_for_credit() {
   }
   proxy.on_inbound(&handshake(1, 8, 0), &mut link).expect("accept");
   assert_eq!(proxy.queued_messages(), 2);
-  assert_eq!(proxy.tell(&message(2), &mut link), Err(EdgeLinkError::Backpressure), "it must not overtake");
+  assert_eq!(proxy.tell(&message(2), &mut link), Ok(EdgeTellOutcome::Queued), "it must not overtake");
 
-  proxy.on_inbound(&EdgeFrame::new(2, EdgeFrameKind::CreditGrant, vec![0, 3]), &mut link).expect("grant");
+  proxy.on_inbound(&EdgeFrame::new(2, EdgeFrameKind::CreditGrant, vec![0, 4]), &mut link).expect("grant");
   assert_eq!((proxy.queued_messages(), proxy.credits().available()), (0, 1));
+  link.take_sent().expect("an acknowledgement");
+  for number in 0..3 {
+    let frame = link.take_sent().expect("a message");
+    assert_eq!((frame.kind(), frame.payload()), (EdgeFrameKind::Data, &[0, 0, 0, 1, number][..]));
+  }
+}
+
+#[test]
+fn a_message_waits_while_the_send_queue_of_the_link_is_full() {
+  let (mut proxy, mut link) = attached(&handshake(1, 8, 8));
+  link.send_capacity = Some(1);
+  assert_eq!(proxy.tell(&message(0), &mut link), Ok(EdgeTellOutcome::Sent));
+  assert_eq!(proxy.tell(&message(1), &mut link), Ok(EdgeTellOutcome::Queued));
+  assert_eq!((proxy.queued_messages(), proxy.credits().available()), (1, 7), "a waiting message costs no credit");
+
+  link.take_sent().expect("the first message");
+  assert_eq!(proxy.poll_link(&mut link), Ok(0));
+  let frame = link.take_sent().expect("the waiting message");
+  assert_eq!((frame.kind(), frame.payload()), (EdgeFrameKind::Data, &[0, 0, 0, 1, 1][..]));
+  assert_eq!((proxy.queued_messages(), proxy.credits().available()), (0, 6));
 }
 
 #[test]
