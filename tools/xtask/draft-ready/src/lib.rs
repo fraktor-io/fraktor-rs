@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+mod changed_files;
 mod limits;
 mod pr_runner_counts;
 mod reconcile_options;
@@ -8,9 +9,11 @@ mod runner_pages;
 
 use std::collections::{BTreeMap, HashSet};
 
+pub use changed_files::{ChangedFiles, ReadyFiles};
 use draft_ready_domain::{
   admission::{
-    active, exempt, free_pr_runners, BackpressureLimit, Budget, DynamicWipInput, Priority, RunnerHeadroomLimit, Verdict,
+    classify_ready_slot, exempt, free_pr_runners, BackpressureLimit, Budget, DynamicWipInput, Priority, ReadySlot,
+    RunnerHeadroomLimit, Verdict,
   },
   skip_policy::{allow_ci_success_tag_skip, allow_veil_spec_skip, CiSuccessTagKind, WorkflowOriginCounts},
 };
@@ -36,6 +39,7 @@ pub struct Snapshot {
   pub pr: Value,
   pub labels: Nodes,
   pub checks: Nodes,
+  pub threads: Nodes,
 }
 
 // Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks
@@ -320,35 +324,180 @@ fn missing_required_check(pr: &Value) -> bool {
     && REQUIRED.iter().any(|(name, _)| !nodes.iter().any(|node| node["name"] == *name))
 }
 
-fn occupies_slot(s: &Snapshot) -> Result<bool, Failure> {
+fn is_conflicting(pr: &Value) -> bool {
+  pr["mergeable"] == "CONFLICTING"
+}
+
+enum ListReviewThreads {
+  Unresolved,
+  AllResolvedComplete,
+  Incomplete,
+}
+
+fn inspect_list_review_threads(pr: &Value) -> ListReviewThreads {
+  let Some(threads) = pr.get("reviewThreads") else {
+    return ListReviewThreads::Incomplete;
+  };
+  let Some(nodes) = threads["nodes"].as_array() else {
+    return ListReviewThreads::Incomplete;
+  };
+  if nodes.iter().any(|n| n["isResolved"] == false) {
+    return ListReviewThreads::Unresolved;
+  }
+  let Some(total) = threads["totalCount"].as_u64() else {
+    return ListReviewThreads::Incomplete;
+  };
+  let Some(has_next) = threads.pointer("/pageInfo/hasNextPage").and_then(Value::as_bool) else {
+    return ListReviewThreads::Incomplete;
+  };
+  let all_resolved = nodes.iter().all(|n| n["isResolved"] == true);
+  if !has_next && total == nodes.len() as u64 && all_resolved {
+    ListReviewThreads::AllResolvedComplete
+  } else {
+    ListReviewThreads::Incomplete
+  }
+}
+
+fn snapshot_has_unresolved_threads(threads: &Nodes) -> Result<bool, Failure> {
+  let mut unresolved = false;
+  for thread in threads.values() {
+    let resolved = thread["isResolved"].as_bool().ok_or(Failure::Skip)?;
+    unresolved |= !resolved;
+  }
+  Ok(unresolved)
+}
+
+fn is_failing_conclusion(conclusion: Option<&str>) -> bool {
+  matches!(conclusion, Some("FAILURE" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE"))
+}
+
+fn is_failing_status_state(state: Option<&str>) -> bool {
+  matches!(state, Some("FAILURE" | "ERROR"))
+}
+
+fn has_any_failed_signal_in_list(pr: &Value) -> bool {
+  pr.pointer("/commits/nodes/0/commit/statusCheckRollup/contexts/nodes").and_then(Value::as_array).is_some_and(
+    |nodes| {
+      nodes.iter().any(|node| {
+        is_failing_conclusion(node["conclusion"].as_str()) || is_failing_status_state(node["state"].as_str())
+      })
+    },
+  )
+}
+
+fn has_failed_checks(checks: &Nodes) -> bool {
+  let mut groups: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
+  for c in checks.values() {
+    match c["__typename"].as_str() {
+      | Some("StatusContext") => {
+        if is_failing_status_state(c["state"].as_str()) {
+          return true;
+        }
+      },
+      | Some("CheckRun") => {
+        if let Some(name) = c["name"].as_str().filter(|n| !n.is_empty()) {
+          groups.entry(name).or_default().push(c);
+        }
+      },
+      | _ => (),
+    }
+  }
+  for runs in groups.values_mut() {
+    let Some(newest) = runs.iter().copied().map(age).max() else {
+      continue;
+    };
+    runs.retain(|c| age(c) == newest);
+    if runs.iter().any(|c| c["status"] == "COMPLETED" && is_failing_conclusion(c["conclusion"].as_str())) {
+      return true;
+    }
+  }
+  false
+}
+
+fn classify_snapshot_slot(s: &Snapshot) -> Result<ReadySlot, Failure> {
   let p = &s.pr;
   if p["state"] != "OPEN" || p["baseRefName"] != "main" || p["isDraft"] != false {
     return Err(Failure::Skip);
   }
   let current = p["headRefOid"].as_str().is_some_and(|v| !v.is_empty())
     && p["headRefOid"] == p["commits"]["nodes"][0]["commit"]["oid"];
-  Ok(active(
+  let green = current && all_green(&s.checks, true);
+  let failed = current && has_failed_checks(&s.checks);
+  Ok(classify_ready_slot(
     p["isInMergeQueue"].as_bool().ok_or(Failure::Skip)?,
     out_of_quota(s.labels.values())?,
-    current && all_green(&s.checks, true),
+    green,
+    is_conflicting(p),
+    snapshot_has_unresolved_threads(&s.threads)?,
+    failed,
   ))
 }
 
-type Drafts<'a> = Vec<(Priority<'a>, &'a str)>;
+struct DraftCandidate<'a> {
+  exempt: bool,
+  created: &'a str,
+  number: u64,
+  id: &'a str,
+  files: ChangedFiles,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct ReadyCounts {
+  healthy: u32,
+  blocked: u32,
+}
+
+struct Inventory<'a> {
+  ready: ReadyCounts,
+  ready_files: ReadyFiles,
+  drafts: Vec<DraftCandidate<'a>>,
+}
+
+fn classify_ready_pr(
+  id: &str,
+  pr: &Value,
+  read: &mut impl FnMut(&str) -> Result<Snapshot, Failure>,
+) -> Result<ReadySlot, Failure> {
+  if is_conflicting(pr) {
+    return Ok(ReadySlot::Blocked);
+  }
+  let list_threads = inspect_list_review_threads(pr);
+  if matches!(list_threads, ListReviewThreads::Unresolved) {
+    return Ok(ReadySlot::Blocked);
+  }
+  if matches!(list_threads, ListReviewThreads::AllResolvedComplete)
+    && missing_required_check(pr)
+    && !has_any_failed_signal_in_list(pr)
+  {
+    return Ok(ReadySlot::Healthy);
+  }
+  match read(id).and_then(|s| classify_snapshot_slot(&s)) {
+    | Ok(slot) => Ok(slot),
+    | Err(Failure::Skip) => {
+      eprintln!("{id} incomplete Ready read counted as healthy active");
+      Ok(ReadySlot::Healthy)
+    },
+    | Err(e @ Failure::Stop(..)) => Err(e),
+  }
+}
 
 fn inventory<'a>(
   prs: &'a Nodes,
   read: &mut impl FnMut(&str) -> Result<Snapshot, Failure>,
-) -> Result<(u32, Drafts<'a>), Failure> {
-  let mut count = 0u32;
+) -> Result<Inventory<'a>, Failure> {
+  let mut ready = ReadyCounts::default();
+  let mut ready_files = ReadyFiles::default();
   let mut drafts = Vec::new();
   for (id, p) in prs {
+    let draft = p["isDraft"].as_bool().ok_or(Failure::Stop("inventory", "invalid isDraft"))?;
+    if !draft {
+      ready_files.record(&ChangedFiles::from_pr(p));
+    }
     if p["isInMergeQueue"].as_bool().ok_or(Failure::Stop("inventory", "invalid isInMergeQueue"))? {
       continue;
     }
     let labels = p["labels"]["nodes"].as_array().ok_or(Failure::Stop("inventory", "invalid labels.nodes"))?;
     let total = p["labels"]["totalCount"].as_u64().ok_or(Failure::Stop("inventory", "invalid labels.totalCount"))?;
-    let draft = p["isDraft"].as_bool().ok_or(Failure::Stop("inventory", "invalid isDraft"))?;
     let priority = if total == labels.len() as u64 {
       out_of_quota(labels.iter())
     } else if total > 100 && labels.len() == 100 {
@@ -362,8 +511,8 @@ fn inventory<'a>(
         if draft {
           eprintln!("{id} incomplete Draft labels skipped");
         } else {
-          eprintln!("{id} incomplete Ready labels counted as active");
-          count = count.saturating_add(1);
+          eprintln!("{id} incomplete Ready labels counted as healthy active");
+          ready.healthy = ready.healthy.saturating_add(1);
         }
         continue;
       },
@@ -373,26 +522,37 @@ fn inventory<'a>(
       let created =
         p["createdAt"].as_str().filter(|v| !v.is_empty()).ok_or(Failure::Stop("inventory", "invalid createdAt"))?;
       let number = p["number"].as_u64().ok_or(Failure::Stop("inventory", "invalid number"))?;
-      drafts.push((Priority::new(priority, created, number), id.as_str()));
-    } else if !priority && missing_required_check(p) {
-      count = count.saturating_add(1);
+      drafts.push(DraftCandidate {
+        exempt: priority,
+        created,
+        number,
+        id: id.as_str(),
+        files: ChangedFiles::from_pr(p),
+      });
     } else if !priority {
-      let busy = match read(id).and_then(|s| occupies_slot(&s)) {
-        | Ok(value) => value,
-        | Err(Failure::Skip) => {
-          eprintln!("{id} incomplete Ready read counted as active");
-          true
-        },
-        | Err(e @ Failure::Stop(..)) => return Err(e),
-      };
-      count = count.saturating_add(u32::from(busy));
+      match classify_ready_pr(id, p, read)? {
+        | ReadySlot::Exempt => (),
+        | ReadySlot::Healthy => ready.healthy = ready.healthy.saturating_add(1),
+        | ReadySlot::Blocked => ready.blocked = ready.blocked.saturating_add(1),
+      }
     }
   }
-  drafts.sort_unstable();
-  Ok((count, drafts))
+  Ok(Inventory { ready, ready_files, drafts })
 }
 
-fn emit_summary(mode: &str, limits: Limits<'_>, count: u32, budget: &Budget) {
+fn pop_next_candidate<'a>(
+  pending: &mut Vec<DraftCandidate<'a>>,
+  ready_files: &ReadyFiles,
+) -> Option<(Priority<'a>, DraftCandidate<'a>)> {
+  let (idx, priority) = pending
+    .iter()
+    .enumerate()
+    .map(|(i, c)| (i, Priority::new(c.exempt, ready_files.overlaps(&c.files), c.created, c.number)))
+    .min_by(|a, b| a.1.cmp(&b.1))?;
+  Some((priority, pending.swap_remove(idx)))
+}
+
+fn emit_summary(mode: &str, limits: Limits<'_>, ready: ReadyCounts, budget: &Budget) {
   let max_queued = match budget.backpressure_limit() {
     | BackpressureLimit::Max(max) => Value::from(max),
     | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Value::Null,
@@ -411,10 +571,14 @@ fn emit_summary(mode: &str, limits: Limits<'_>, count: u32, budget: &Budget) {
       "boost_max_ready": budget.boost_max_ready(),
       "raw_target_mq_depth": limits.raw_target_mq_depth,
       "target_mq_depth": budget.target_mq_depth(),
+      "raw_hard_max_ready": limits.raw_hard_max_ready,
+      "hard_max_ready": budget.hard_max_ready(),
       "mq_depth": limits.mq_depth,
       "effective_cap": budget.cap().unwrap_or(0),
       "invalid_cap": budget.is_invalid(),
-      "active_regular_ready_count": count,
+      "active_regular_ready_count": ready.healthy,
+      "healthy_regular_ready_count": ready.healthy,
+      "blocked_regular_ready_count": ready.blocked,
       "remaining_budget": budget.remaining(),
       "raw_max_queued_runs": limits.raw_max_queued,
       "max_queued_runs": max_queued,
@@ -449,22 +613,25 @@ pub fn reconcile_with_refresh(
   let limits = options.limits;
   let act = options.act;
   let mode = if act { "act" } else { "shadow" };
-  let (count, drafts) = inventory(&prs, &mut read)?;
+  let Inventory { ready, mut ready_files, mut drafts } = inventory(&prs, &mut read)?;
   let free_runners = limits.pr_runners.map(|c| free_pr_runners(c.online, c.busy));
   let mut budget = Budget::new(DynamicWipInput {
     raw_cap: limits.raw_cap,
     raw_boost_max_ready: limits.raw_boost_max_ready,
     raw_target_mq_depth: limits.raw_target_mq_depth,
+    raw_hard_max_ready: limits.raw_hard_max_ready,
     mq_depth: limits.mq_depth,
-    active: count,
+    healthy_ready: ready.healthy,
+    blocked_ready: ready.blocked,
     raw_max_queued: limits.raw_max_queued,
     queued_heavy_runs: limits.queued_heavy_runs,
     raw_min_free_pr_runners: limits.raw_min_free_pr_runners,
     free_pr_runners: free_runners,
   });
-  emit_summary(mode, limits, count, &budget);
+  emit_summary(mode, limits, ready, &budget);
   let mut needs_refresh = false;
-  for (priority, id) in drafts {
+  while let Some((priority, draft)) = pop_next_candidate(&mut drafts, &ready_files) {
+    let id = draft.id;
     if act && !priority.exempt() && needs_refresh && budget.needs_detail(false) {
       let need = RefreshNeed {
         mq_depth: budget.has_pull_boost(),
@@ -487,7 +654,13 @@ pub fn reconcile_with_refresh(
       };
       println!(
         "{}",
-        json!({"mode":mode,"number":priority.number,"verdict":verdict,"remaining_budget":budget.remaining()})
+        json!({
+          "mode": mode,
+          "number": priority.number,
+          "overlaps_ready": priority.overlaps_ready(),
+          "verdict": verdict,
+          "remaining_budget": budget.remaining()
+        })
       );
       continue;
     }
@@ -513,6 +686,7 @@ pub fn reconcile_with_refresh(
             })?;
             needs_refresh = true;
           }
+          ready_files.record(&draft.files);
           if decision == Verdict::OutOfQuota {
             "promote:out-of-quota"
           } else {
@@ -523,7 +697,13 @@ pub fn reconcile_with_refresh(
     };
     println!(
       "{}",
-      json!({"mode":mode,"number":priority.number,"verdict":verdict,"remaining_budget":budget.remaining()})
+      json!({
+        "mode": mode,
+        "number": priority.number,
+        "overlaps_ready": priority.overlaps_ready(),
+        "verdict": verdict,
+        "remaining_budget": budget.remaining()
+      })
     );
   }
   Ok(())

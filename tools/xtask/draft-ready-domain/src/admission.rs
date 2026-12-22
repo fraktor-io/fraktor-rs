@@ -4,38 +4,62 @@
 mod backpressure_limit;
 mod dynamic_wip_input;
 mod pull_boost_policy;
+mod ready_slot;
 mod resource_state;
 mod runner_headroom_limit;
 
 pub use backpressure_limit::BackpressureLimit;
 pub use dynamic_wip_input::DynamicWipInput;
 pub use pull_boost_policy::PullBoostPolicy;
+pub use ready_slot::ReadySlot;
 pub use resource_state::ResourceState;
 pub use runner_headroom_limit::RunnerHeadroomLimit;
+
+pub const DEFAULT_BLOCKED_ALLOWANCE: u32 = 3;
 
 pub fn exempt(label: &str) -> bool {
   label.eq_ignore_ascii_case("bug") || label.eq_ignore_ascii_case("security")
 }
 
-pub fn active(queued: bool, exempt: bool, green: bool) -> bool {
-  !queued && !exempt && !green
+pub fn classify_ready_slot(
+  queued: bool,
+  exempt: bool,
+  green: bool,
+  conflicting: bool,
+  has_unresolved_threads: bool,
+  has_failed_checks: bool,
+) -> ReadySlot {
+  if queued || exempt {
+    ReadySlot::Exempt
+  } else if conflicting || has_unresolved_threads || has_failed_checks {
+    ReadySlot::Blocked
+  } else if green {
+    ReadySlot::Exempt
+  } else {
+    ReadySlot::Healthy
+  }
 }
 
 /// GitHub returns createdAt in canonical UTC order.
-#[derive(Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Priority<'a> {
   regular: bool,
+  overlaps_ready: bool,
   created: &'a str,
   pub number: u64,
 }
 
 impl<'a> Priority<'a> {
-  pub fn new(exempt: bool, created: &'a str, number: u64) -> Self {
-    Self { regular: !exempt, created, number }
+  pub fn new(exempt: bool, overlaps_ready: bool, created: &'a str, number: u64) -> Self {
+    Self { regular: !exempt, overlaps_ready, created, number }
   }
 
   pub fn exempt(&self) -> bool {
     !self.regular
+  }
+
+  pub fn overlaps_ready(&self) -> bool {
+    self.overlaps_ready
   }
 }
 
@@ -97,8 +121,20 @@ pub fn effective_ready_cap(policy: PullBoostPolicy, mq_depth: u32) -> u32 {
   }
 }
 
-pub fn remaining_budget(policy: PullBoostPolicy, mq_depth: u32, active: u32) -> u32 {
-  effective_ready_cap(policy, mq_depth).saturating_sub(active)
+pub fn default_hard_max_ready(boost_max_ready: u32) -> u32 {
+  boost_max_ready.saturating_add(DEFAULT_BLOCKED_ALLOWANCE)
+}
+
+pub fn remaining_budget(policy: PullBoostPolicy, mq_depth: u32, healthy_ready: u32, blocked_ready: u32) -> u32 {
+  let eff_cap = effective_ready_cap(policy, mq_depth);
+  let healthy_room = eff_cap.saturating_sub(healthy_ready);
+  let total_ready = healthy_ready.saturating_add(blocked_ready);
+  let total_room = policy.hard_max_ready.saturating_sub(total_ready);
+  if healthy_room < total_room {
+    healthy_room
+  } else {
+    total_room
+  }
 }
 
 pub fn is_backpressured(limit: BackpressureLimit, queued_heavy_runs: u32) -> bool {
@@ -196,9 +232,11 @@ pub struct Budget {
   base_cap: Option<u32>,
   boost_max_ready: Option<u32>,
   target_mq_depth: Option<u32>,
+  hard_max_ready: Option<u32>,
   policy: Option<PullBoostPolicy>,
   effective_cap: Option<u32>,
-  active: u32,
+  healthy_ready: u32,
+  blocked_ready: u32,
   admitted_regular: u32,
   remaining: u32,
   resources: ResourceState,
@@ -214,18 +252,26 @@ impl Budget {
     };
     let target_mq_depth =
       if input.raw_target_mq_depth.is_empty() { Some(0) } else { parse_u32_strict(input.raw_target_mq_depth) };
-    let (boost_max_ready, policy, effective_cap) = match (base_cap, parsed_boost, target_mq_depth) {
-      | (Some(base), Some(opt_boost), Some(target)) => {
-        let boost = opt_boost.unwrap_or(base);
-        if boost < base {
-          (Some(boost), None, None)
-        } else {
-          let policy = PullBoostPolicy { base_cap: base, boost_max_ready: boost, target_mq_depth: target };
-          (Some(boost), Some(policy), Some(effective_ready_cap(policy, input.mq_depth)))
-        }
-      },
-      | (_, opt_boost, _) => (opt_boost.flatten(), None, None),
+    let parsed_hard_max = if input.raw_hard_max_ready.is_empty() {
+      Some(None)
+    } else {
+      parse_u32_strict(input.raw_hard_max_ready).map(Some)
     };
+    let (boost_max_ready, hard_max_ready, policy, effective_cap) =
+      match (base_cap, parsed_boost, target_mq_depth, parsed_hard_max) {
+        | (Some(base), Some(opt_boost), Some(target), Some(opt_hard)) => {
+          let boost = opt_boost.unwrap_or(base);
+          let hard = opt_hard.unwrap_or_else(|| default_hard_max_ready(boost));
+          if boost < base || hard < boost {
+            (Some(boost), Some(hard), None, None)
+          } else {
+            let policy =
+              PullBoostPolicy { base_cap: base, boost_max_ready: boost, target_mq_depth: target, hard_max_ready: hard };
+            (Some(boost), Some(hard), Some(policy), Some(effective_ready_cap(policy, input.mq_depth)))
+          }
+        },
+        | (_, opt_boost, _, opt_hard) => (opt_boost.flatten(), opt_hard.flatten(), None, None),
+      };
     let (backpressure, queued_heavy_runs) =
       match (parse_backpressure_limit(input.raw_max_queued), input.queued_heavy_runs) {
         | (BackpressureLimit::Max(max), Some(count)) => (BackpressureLimit::Max(max), count),
@@ -238,14 +284,19 @@ impl Budget {
         | (RunnerHeadroomLimit::MinFree(_), None) => (RunnerHeadroomLimit::Unavailable, 0),
         | (limit, free) => (limit, free.unwrap_or(0)),
       };
-    let remaining = effective_cap.unwrap_or(0u32).saturating_sub(input.active);
+    let remaining = match policy {
+      | Some(policy) => remaining_budget(policy, input.mq_depth, input.healthy_ready, input.blocked_ready),
+      | None => 0,
+    };
     Self {
       base_cap,
       boost_max_ready,
       target_mq_depth,
+      hard_max_ready,
       policy,
       effective_cap,
-      active: input.active,
+      healthy_ready: input.healthy_ready,
+      blocked_ready: input.blocked_ready,
       admitted_regular: 0,
       remaining,
       resources: ResourceState { backpressure, queued_heavy_runs, headroom, free_pr_runners: free_runners },
@@ -266,6 +317,18 @@ impl Budget {
 
   pub fn target_mq_depth(&self) -> Option<u32> {
     self.target_mq_depth
+  }
+
+  pub fn hard_max_ready(&self) -> Option<u32> {
+    self.hard_max_ready
+  }
+
+  pub fn healthy_ready(&self) -> u32 {
+    self.healthy_ready
+  }
+
+  pub fn blocked_ready(&self) -> u32 {
+    self.blocked_ready
   }
 
   pub fn remaining(&self) -> u32 {
@@ -322,7 +385,12 @@ impl Budget {
           | Some(observed) => {
             let cap = effective_ready_cap(policy, observed);
             self.effective_cap = Some(cap);
-            self.remaining = remaining_budget(policy, observed, self.active.saturating_add(self.admitted_regular));
+            self.remaining = remaining_budget(
+              policy,
+              observed,
+              self.healthy_ready.saturating_add(self.admitted_regular),
+              self.blocked_ready,
+            );
           },
           | None => {
             self.effective_cap = Some(policy.base_cap);

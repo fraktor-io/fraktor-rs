@@ -344,6 +344,98 @@ theorem free_pr_runners_antitone_busy (online b1 b2 : U32) (h : b1 ≤ b2) :
     rw [u32_saturating_sub_val, u32_saturating_sub_val]
     exact Nat.sub_le_sub_left ((UScalar.le_equiv b1 b2).mp h) online.val)
 
+theorem classify_ready_slot_exempt_when_queued
+    (exempt green conflicting unresolved failed : Bool) :
+    admission.classify_ready_slot true exempt green conflicting unresolved failed =
+      ok admission.ready_slot.ReadySlot.Exempt := rfl
+
+theorem classify_ready_slot_exempt_when_priority
+    (queued green conflicting unresolved failed : Bool) :
+    admission.classify_ready_slot queued true green conflicting unresolved failed =
+      ok admission.ready_slot.ReadySlot.Exempt := by
+  cases queued <;> rfl
+
+theorem classify_ready_slot_blocked_iff
+    (green conflicting unresolved failed : Bool) :
+    admission.classify_ready_slot false false green conflicting unresolved failed =
+      ok admission.ready_slot.ReadySlot.Blocked ↔
+      (conflicting = true ∨ unresolved = true ∨ failed = true) := by
+  cases conflicting <;> cases unresolved <;> cases failed <;> cases green <;>
+    simp [admission.classify_ready_slot]
+
+theorem classify_ready_slot_green_unblocked :
+    admission.classify_ready_slot false false true false false false =
+      ok admission.ready_slot.ReadySlot.Exempt := rfl
+
+theorem classify_ready_slot_healthy_in_flight :
+    admission.classify_ready_slot false false false false false false =
+      ok admission.ready_slot.ReadySlot.Healthy := rfl
+
+theorem default_hard_max_ready_ge_boost (boost : U32) :
+    ∃ hard,
+      admission.default_hard_max_ready boost = ok hard ∧
+      boost ≤ hard :=
+  ⟨core.num.U32.saturating_add boost admission.DEFAULT_BLOCKED_ALLOWANCE,
+    rfl,
+    u32_le_saturating_add_left boost admission.DEFAULT_BLOCKED_ALLOWANCE⟩
+
+private def remainingBudgetPure
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked : U32) : U32 :=
+  let effCap := effectiveCapPure policy mqDepth
+  let healthyRoom := core.num.U32.saturating_sub effCap healthy
+  let totalReady := core.num.U32.saturating_add healthy blocked
+  let totalRoom := core.num.U32.saturating_sub policy.hard_max_ready totalReady
+  if healthyRoom < totalRoom then healthyRoom else totalRoom
+
+private theorem remaining_budget_eq_pure
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked : U32) :
+    admission.remaining_budget policy mqDepth healthy blocked =
+      ok (remainingBudgetPure policy mqDepth healthy blocked) := by
+  unfold admission.remaining_budget remainingBudgetPure
+  simp only [effective_ready_cap_eq_pure, lift, bind_ok]
+  by_cases hlt :
+      core.num.U32.saturating_sub (effectiveCapPure policy mqDepth) healthy <
+        core.num.U32.saturating_sub policy.hard_max_ready
+          (core.num.U32.saturating_add healthy blocked) <;>
+    simp only [hlt, ↓reduceIte]
+
+private theorem remaining_budget_pure_val
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked : U32) :
+    (remainingBudgetPure policy mqDepth healthy blocked).val =
+      min ((effectiveCapPure policy mqDepth).val - healthy.val)
+        (policy.hard_max_ready.val - min (UScalar.max .U32) (healthy.val + blocked.val)) := by
+  unfold remainingBudgetPure
+  dsimp only
+  set hRoom := core.num.U32.saturating_sub (effectiveCapPure policy mqDepth) healthy
+  set tReady := core.num.U32.saturating_add healthy blocked
+  set tRoom := core.num.U32.saturating_sub policy.hard_max_ready tReady
+  have hh : hRoom.val = (effectiveCapPure policy mqDepth).val - healthy.val :=
+    u32_saturating_sub_val _ _
+  have ht : tReady.val = min (UScalar.max .U32) (healthy.val + blocked.val) :=
+    u32_saturating_add_val _ _
+  have hr : tRoom.val = policy.hard_max_ready.val - tReady.val :=
+    u32_saturating_sub_val _ _
+  rw [← hh, ← ht, ← hr]
+  by_cases hlt : hRoom < tRoom
+  · have hlt' : hRoom.val < tRoom.val := (UScalar.lt_equiv hRoom tRoom).mp hlt
+    simp only [hlt, ↓reduceIte, Nat.min_eq_left (Nat.le_of_lt hlt')]
+  · have hle' : tRoom.val ≤ hRoom.val := Nat.not_lt.mp fun h => hlt ((UScalar.lt_equiv hRoom tRoom).mpr h)
+    simp only [hlt, ↓reduceIte, Nat.min_eq_right hle']
+
+private theorem remaining_budget_pure_antitone_mq
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mq1 mq2 healthy blocked : U32)
+    (hmq : mq1 ≤ mq2) :
+    remainingBudgetPure policy mq2 healthy blocked ≤
+      remainingBudgetPure policy mq1 healthy blocked := by
+  refine (UScalar.le_equiv _ _).mpr ?_
+  rw [remaining_budget_pure_val, remaining_budget_pure_val]
+  exact Nat.le_min.mpr
+    ⟨Nat.le_trans (Nat.min_le_left _ _)
+      (Nat.sub_le_sub_right
+        ((UScalar.le_equiv _ _).mp (effective_cap_pure_antitone_mq policy mq1 mq2 hmq))
+        healthy.val),
+     Nat.min_le_right _ _⟩
+
 theorem effective_ready_cap_zero_base
     (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth : U32)
     (h0 : policy.base_cap = 0#u32) :
@@ -381,21 +473,152 @@ theorem effective_ready_cap_antitone_mq_depth
     effective_cap_pure_antitone_mq policy mq1 mq2 hmq⟩
 
 theorem remaining_budget_antitone_mq_depth
-    (policy : admission.pull_boost_policy.PullBoostPolicy) (mq1 mq2 active : U32)
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mq1 mq2 healthy blocked : U32)
     (hmq : mq1 ≤ mq2) :
     ∃ r1 r2,
-      admission.remaining_budget policy mq1 active = ok r1 ∧
-      admission.remaining_budget policy mq2 active = ok r2 ∧
+      admission.remaining_budget policy mq1 healthy blocked = ok r1 ∧
+      admission.remaining_budget policy mq2 healthy blocked = ok r2 ∧
+      r2 ≤ r1 :=
+  ⟨remainingBudgetPure policy mq1 healthy blocked,
+    remainingBudgetPure policy mq2 healthy blocked,
+    remaining_budget_eq_pure policy mq1 healthy blocked,
+    remaining_budget_eq_pure policy mq2 healthy blocked,
+    remaining_budget_pure_antitone_mq policy mq1 mq2 healthy blocked hmq⟩
+
+theorem remaining_budget_antitone_healthy
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth h1 h2 blocked : U32)
+    (hh : h1 ≤ h2) :
+    ∃ r1 r2,
+      admission.remaining_budget policy mqDepth h1 blocked = ok r1 ∧
+      admission.remaining_budget policy mqDepth h2 blocked = ok r2 ∧
       r2 ≤ r1 := by
-  refine ⟨core.num.U32.saturating_sub (effectiveCapPure policy mq1) active,
-    core.num.U32.saturating_sub (effectiveCapPure policy mq2) active, ?_, ?_, ?_⟩
-  · simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_ok]
-  · simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_ok]
-  · exact (UScalar.le_equiv _ _).mpr (by
-      rw [u32_saturating_sub_val, u32_saturating_sub_val]
-      exact Nat.sub_le_sub_right
-        ((UScalar.le_equiv _ _).mp (effective_cap_pure_antitone_mq policy mq1 mq2 hmq))
-        active.val)
+  refine ⟨remainingBudgetPure policy mqDepth h1 blocked,
+    remainingBudgetPure policy mqDepth h2 blocked,
+    remaining_budget_eq_pure policy mqDepth h1 blocked,
+    remaining_budget_eq_pure policy mqDepth h2 blocked, ?_⟩
+  refine (UScalar.le_equiv _ _).mpr ?_
+  rw [remaining_budget_pure_val, remaining_budget_pure_val]
+  have hh' : h1.val ≤ h2.val := (UScalar.le_equiv h1 h2).mp hh
+  have hsum : min (UScalar.max .U32) (h1.val + blocked.val) ≤
+      min (UScalar.max .U32) (h2.val + blocked.val) :=
+    Nat.le_min.mpr ⟨Nat.min_le_left _ _,
+      Nat.le_trans (Nat.min_le_right _ _) (Nat.add_le_add_right hh' blocked.val)⟩
+  exact Nat.le_min.mpr
+    ⟨Nat.le_trans (Nat.min_le_left _ _) (Nat.sub_le_sub_left hh' _),
+     Nat.le_trans (Nat.min_le_right _ _) (Nat.sub_le_sub_left hsum _)⟩
+
+theorem remaining_budget_antitone_blocked
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy b1 b2 : U32)
+    (hb : b1 ≤ b2) :
+    ∃ r1 r2,
+      admission.remaining_budget policy mqDepth healthy b1 = ok r1 ∧
+      admission.remaining_budget policy mqDepth healthy b2 = ok r2 ∧
+      r2 ≤ r1 := by
+  refine ⟨remainingBudgetPure policy mqDepth healthy b1,
+    remainingBudgetPure policy mqDepth healthy b2,
+    remaining_budget_eq_pure policy mqDepth healthy b1,
+    remaining_budget_eq_pure policy mqDepth healthy b2, ?_⟩
+  refine (UScalar.le_equiv _ _).mpr ?_
+  rw [remaining_budget_pure_val, remaining_budget_pure_val]
+  have hb' : b1.val ≤ b2.val := (UScalar.le_equiv b1 b2).mp hb
+  have hsum : min (UScalar.max .U32) (healthy.val + b1.val) ≤
+      min (UScalar.max .U32) (healthy.val + b2.val) :=
+    Nat.le_min.mpr ⟨Nat.min_le_left _ _,
+      Nat.le_trans (Nat.min_le_right _ _) (Nat.add_le_add_left hb' healthy.val)⟩
+  exact Nat.le_min.mpr
+    ⟨Nat.min_le_left _ _,
+     Nat.le_trans (Nat.min_le_right _ _) (Nat.sub_le_sub_left hsum _)⟩
+
+theorem remaining_budget_respects_hard_max_ready
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked : U32) :
+    ∃ rem,
+      admission.remaining_budget policy mqDepth healthy blocked = ok rem ∧
+      (healthy.val + blocked.val ≤ policy.hard_max_ready.val →
+        healthy.val + blocked.val + rem.val ≤ policy.hard_max_ready.val) ∧
+      (policy.hard_max_ready.val ≤ healthy.val + blocked.val → rem = 0#u32) := by
+  refine ⟨remainingBudgetPure policy mqDepth healthy blocked,
+    remaining_budget_eq_pure policy mqDepth healthy blocked, ?_, ?_⟩
+  · intro hle
+    have hmax : policy.hard_max_ready.val ≤ UScalar.max .U32 := by scalar_tac
+    have hsumLeMax : healthy.val + blocked.val ≤ UScalar.max .U32 := Nat.le_trans hle hmax
+    have hrem : (remainingBudgetPure policy mqDepth healthy blocked).val ≤
+        policy.hard_max_ready.val - (healthy.val + blocked.val) := by
+      rw [remaining_budget_pure_val, Nat.min_eq_right hsumLeMax]
+      exact Nat.min_le_right _ _
+    exact Nat.le_trans (Nat.add_le_add_left hrem (healthy.val + blocked.val))
+      (by rw [Nat.add_sub_of_le hle])
+  · intro hge
+    have hmax : policy.hard_max_ready.val ≤ UScalar.max .U32 := by scalar_tac
+    have hleMin : policy.hard_max_ready.val ≤ min (UScalar.max .U32) (healthy.val + blocked.val) :=
+      Nat.le_min.mpr ⟨hmax, hge⟩
+    have hsub : policy.hard_max_ready.val - min (UScalar.max .U32) (healthy.val + blocked.val) = 0 :=
+      Nat.sub_eq_zero_of_le hleMin
+    have hval0 : (remainingBudgetPure policy mqDepth healthy blocked).val = 0 := by
+      rw [remaining_budget_pure_val, hsub, Nat.min_eq_right (Nat.zero_le _)]
+    have h0 : (0#u32).val = 0 := by scalar_tac
+    exact UScalar.eq_of_val_eq (by rw [hval0, h0])
+
+theorem remaining_budget_respects_effective_cap
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked : U32) :
+    ∃ cap rem,
+      admission.effective_ready_cap policy mqDepth = ok cap ∧
+      admission.remaining_budget policy mqDepth healthy blocked = ok rem ∧
+      rem ≤ core.num.U32.saturating_sub cap healthy := by
+  refine ⟨effectiveCapPure policy mqDepth,
+    remainingBudgetPure policy mqDepth healthy blocked,
+    effective_ready_cap_eq_pure policy mqDepth,
+    remaining_budget_eq_pure policy mqDepth healthy blocked, ?_⟩
+  refine (UScalar.le_equiv _ _).mpr ?_
+  rw [remaining_budget_pure_val, u32_saturating_sub_val]
+  exact Nat.min_le_left _ _
+
+theorem remaining_budget_zero_base
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked : U32)
+    (h0 : policy.base_cap = 0#u32) :
+    admission.remaining_budget policy mqDepth healthy blocked = ok 0#u32 := by
+  rw [remaining_budget_eq_pure]
+  have hcap0 : (effectiveCapPure policy mqDepth).val = 0 := by
+    unfold effectiveCapPure
+    simp only [h0, ↓reduceIte]
+    scalar_tac
+  have hval0 : (remainingBudgetPure policy mqDepth healthy blocked).val = 0 := by
+    rw [remaining_budget_pure_val, hcap0, Nat.zero_sub, Nat.min_eq_left (Nat.zero_le _)]
+  have hz : (0#u32).val = 0 := by scalar_tac
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [hval0, hz]))
+
+theorem blocked_ready_non_starvation
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked cap : U32)
+    (resources : admission.resource_state.ResourceState)
+    (hcap : admission.effective_ready_cap policy mqDepth = ok cap)
+    (hvalid : admission.is_valid_resources resources = ok true)
+    (hfree : admission.is_resource_congested resources = ok false)
+    (hHealthyRoom : healthy.val < cap.val)
+    (hTotalRoom : healthy.val + blocked.val < policy.hard_max_ready.val) :
+    ∃ rem,
+      admission.remaining_budget policy mqDepth healthy blocked = ok rem ∧
+      rem ≠ 0#u32 ∧
+      admission.admit_verdict false true resources rem = ok admission.Verdict.WithinCap := by
+  have hcapEq : cap = effectiveCapPure policy mqDepth := by
+    have h := hcap.symm.trans (effective_ready_cap_eq_pure policy mqDepth)
+    simp only [Result.ok.injEq] at h
+    exact h
+  rw [hcapEq] at hHealthyRoom
+  have hmax : policy.hard_max_ready.val ≤ UScalar.max .U32 := by scalar_tac
+  have hsumLeMax : healthy.val + blocked.val ≤ UScalar.max .U32 :=
+    Nat.le_trans (Nat.le_of_lt hTotalRoom) hmax
+  have h1 : 0 < (effectiveCapPure policy mqDepth).val - healthy.val := Nat.sub_pos_of_lt hHealthyRoom
+  have h2 : 0 < policy.hard_max_ready.val - (healthy.val + blocked.val) := Nat.sub_pos_of_lt hTotalRoom
+  have hpos : 0 < (remainingBudgetPure policy mqDepth healthy blocked).val := by
+    rw [remaining_budget_pure_val, Nat.min_eq_right hsumLeMax]
+    exact Nat.lt_min.mpr ⟨h1, h2⟩
+  have hne : remainingBudgetPure policy mqDepth healthy blocked ≠ 0#u32 := by
+    intro hz
+    have h0 : (0#u32).val = 0 := by scalar_tac
+    rw [hz, h0] at hpos
+    exact Nat.lt_irrefl 0 hpos
+  refine ⟨remainingBudgetPure policy mqDepth healthy blocked,
+    remaining_budget_eq_pure policy mqDepth healthy blocked, hne, ?_⟩
+  simp [admission.admit_verdict, hvalid, hfree, hne]
 
 theorem exempt_out_of_quota (configValid : Bool)
     (resources : admission.resource_state.ResourceState) (slotsLeft : U32) :
@@ -517,20 +740,20 @@ private theorem runner_headroom_defers_regular
         admission.is_runner_congested, hgt, hle]
 
 theorem runner_headroom_defers_regular_regardless_of_mq
-    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth active : U32)
+    (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth healthy blocked : U32)
     (limit : admission.backpressure_limit.BackpressureLimit)
     (hbp : admission.is_valid_limit limit = ok true)
     (queued minFree free : U32) (hle : free ≤ minFree) :
     let res : admission.resource_state.ResourceState :=
       ⟨limit, queued, admission.runner_headroom_limit.RunnerHeadroomLimit.MinFree minFree, free⟩
     ∃ rem,
-      admission.remaining_budget policy mqDepth active = ok rem ∧
+      admission.remaining_budget policy mqDepth healthy blocked = ok rem ∧
       admission.admit_verdict false true res rem = ok admission.Verdict.Backpressure ∧
       admission.needs_detail false true res rem = ok false := by
   have hdef := runner_headroom_defers_regular limit hbp queued minFree free
-    (core.num.U32.saturating_sub (effectiveCapPure policy mqDepth) active) hle
-  refine ⟨core.num.U32.saturating_sub (effectiveCapPure policy mqDepth) active, ?_, hdef.1, hdef.2⟩
-  simp only [admission.remaining_budget, effective_ready_cap_eq_pure, bind_ok]
+    (remainingBudgetPure policy mqDepth healthy blocked) hle
+  exact ⟨remainingBudgetPure policy mqDepth healthy blocked,
+    remaining_budget_eq_pure policy mqDepth healthy blocked, hdef.1, hdef.2⟩
 
 theorem at_min_free_threshold_defers_regular (minFree queued slotsLeft : U32)
     (limit : admission.backpressure_limit.BackpressureLimit)
@@ -763,14 +986,14 @@ private theorem is_resource_congested_total (resources : admission.resource_stat
 
 theorem admit_verdict_antitone_mq_depth
     (configValid : Bool) (policy : admission.pull_boost_policy.PullBoostPolicy)
-    (mq1 mq2 active : U32) (resources : admission.resource_state.ResourceState)
+    (mq1 mq2 healthy blocked : U32) (resources : admission.resource_state.ResourceState)
     (hmq : mq1 ≤ mq2) :
     ∃ r1 r2,
-      admission.remaining_budget policy mq1 active = ok r1 ∧
-      admission.remaining_budget policy mq2 active = ok r2 ∧
+      admission.remaining_budget policy mq1 healthy blocked = ok r1 ∧
+      admission.remaining_budget policy mq2 healthy blocked = ok r2 ∧
       (admission.admit_verdict false configValid resources r2 = ok admission.Verdict.WithinCap →
         admission.admit_verdict false configValid resources r1 = ok admission.Verdict.WithinCap) := by
-  obtain ⟨r1, r2, hr1, hr2, hle⟩ := remaining_budget_antitone_mq_depth policy mq1 mq2 active hmq
+  obtain ⟨r1, r2, hr1, hr2, hle⟩ := remaining_budget_antitone_mq_depth policy mq1 mq2 healthy blocked hmq
   refine ⟨r1, r2, hr1, hr2, ?_⟩
   intro hadmit
   obtain ⟨bval, hbval⟩ := is_valid_resources_total resources

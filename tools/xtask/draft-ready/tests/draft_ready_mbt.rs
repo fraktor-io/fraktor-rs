@@ -10,6 +10,7 @@ fn static_limits<'a>(raw_cap: &'a str) -> Limits<'a> {
     raw_cap,
     raw_boost_max_ready: "",
     raw_target_mq_depth: "",
+    raw_hard_max_ready: "",
     mq_depth: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
@@ -33,6 +34,7 @@ fn snapshot(v: &Value) -> Snapshot {
             "timelineItems":{"nodes":[]}}),
     labels: Nodes::new(),
     checks: Nodes::new(),
+    threads: Nodes::new(),
   };
   if v["merge"] != "MISSING" {
     s.pr["mergeable"] = v["merge"].clone();
@@ -167,7 +169,8 @@ fn listing(ids: impl IntoIterator<Item = String>) -> Nodes {
     .map(|(i, id)| {
       let pr = json!({
         "number": i + 1, "createdAt": "2026-01-01T00:00:00Z",
-        "isDraft": true, "isInMergeQueue": false, "labels": {"totalCount": 0, "nodes": []}
+        "isDraft": true, "isInMergeQueue": false, "labels": {"totalCount": 0, "nodes": []},
+        "reviewThreads": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []}
       });
       (id, pr)
     })
@@ -371,6 +374,7 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
       raw_cap,
       raw_boost_max_ready: "",
       raw_target_mq_depth: "",
+      raw_hard_max_ready: "",
       mq_depth: 0,
       raw_max_queued: effective_raw_max_queued,
       queued_heavy_runs,
@@ -450,9 +454,7 @@ fn draft_ready_replays() {
   let rows = trace(include_str!("decisions.json"));
   assert_eq!(rows.len(), 51);
   assert_eq!(replay_queue_detail(&rows, QueueMutant::None), Ok(()));
-  for row in &rows {
-    assert!(matches_scan(&row["admission"]), "{row}");
-  }
+  assert_eq!(replay_scan_admission(&rows, ScanMutant::None), Ok(()));
   for run in [&rows[..], &rows[49..]] {
     let observed = replay(run);
     for (i, step) in observed.iter().enumerate() {
@@ -469,6 +471,46 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
   #[cfg(unix)]
   cli::check(true);
   let rows = trace(include_str!("decisions.json"));
+  assert_eq!(
+    replay_scan_admission(&rows, ScanMutant::ExceedHardMaxReady),
+    Err(ScanDivergence {
+      step: 37,
+      action: "replay",
+      field: "hard_max_ready",
+      expected: vec!["2".into(), "3".into()],
+      actual: vec!["2".into(), "3".into(), "1".into(), "4".into()],
+    })
+  );
+  assert_eq!(
+    replay_scan_admission(&rows, ScanMutant::StarveBehindBlockedReady),
+    Err(ScanDivergence {
+      step: 34,
+      action: "replay",
+      field: "blocked_ready",
+      expected: vec!["2".into(), "3".into(), "1".into()],
+      actual: vec!["2".into(), "3".into()],
+    })
+  );
+  assert_eq!(
+    replay_scan_admission(&rows, ScanMutant::IgnoreMinFreePrRunners),
+    Err(ScanDivergence {
+      step: 19,
+      action: "replay",
+      field: "min_free_pr_runners",
+      expected: vec!["2".into(), "3".into()],
+      actual: vec!["2".into(), "3".into(), "1".into(), "4".into()],
+    })
+  );
+  assert_eq!(
+    replay_scan_admission(&rows, ScanMutant::IgnoreOverlapPreference),
+    Err(ScanDivergence {
+      step: 43,
+      action: "replay",
+      field: "overlap_mode",
+      expected: vec!["2".into(), "3".into(), "4".into()],
+      actual: vec!["2".into(), "3".into(), "1".into()],
+    })
+  );
   assert_eq!(
     replay_queue_detail(&rows, QueueMutant::IgnoreBackpressure),
     Err(QueueDivergence {
@@ -584,6 +626,24 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     (31, "first"),
     (32, "first"),
     (33, "first"),
+    (34, "first"),
+    (35, "first"),
+    (36, "first"),
+    (37, "first"),
+    (37, "bug"),
+    (38, "first"),
+    (38, "second"),
+    (39, "first"),
+    (40, "first"),
+    (40, "bug"),
+    (41, "first"),
+    (42, "first"),
+    (43, "first"),
+    (43, "second"),
+    (44, "first"),
+    (44, "second"),
+    (45, "first"),
+    (46, "first"),
   ] {
     let mut changed = rows[i]["admission"].clone();
     changed[field] = json!(!changed[field].as_bool().unwrap());
@@ -1209,52 +1269,158 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
   assert!(!spoofed.eligible());
 }
 
-fn matches_scan(scan: &Value) -> bool {
-  let expected: Vec<_> = [("bug", "2"), ("security", "3"), ("first", "1"), ("second", "4")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScanMutant {
+  None,
+  ExceedHardMaxReady,
+  StarveBehindBlockedReady,
+  IgnoreMinFreePrRunners,
+  IgnoreOverlapPreference,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ScanDivergence {
+  step: usize,
+  action: &'static str,
+  field: &'static str,
+  expected: Vec<String>,
+  actual: Vec<String>,
+}
+
+fn expected_scan_writes(scan: &Value) -> Vec<String> {
+  let regular_order =
+    if scan["overlapMode"] == "first" { [("second", "4"), ("first", "1")] } else { [("first", "1"), ("second", "4")] };
+  [("bug", "2"), ("security", "3")]
     .into_iter()
+    .chain(regular_order)
     .filter(|(field, _)| scan[*field] == true)
-    .map(|(_, id)| id)
-    .collect();
+    .map(|(_, id)| id.to_owned())
+    .collect()
+}
+
+fn run_scan(scan: &Value, mutant: ScanMutant) -> Vec<String> {
   let queued = if scan["queuedOk"].as_bool().unwrap() { Some(scan["queued"].as_u64().unwrap() as u32) } else { None };
   let pr_runners = if scan["runnersOk"].as_bool().unwrap() {
     Some(PrRunnerCounts { online: scan["freeRunners"].as_u64().unwrap() as u32, busy: 0 })
   } else {
     None
   };
+  let raw_hard_max_ready =
+    if mutant == ScanMutant::ExceedHardMaxReady { "99" } else { scan["hardRaw"].as_str().unwrap() };
+  let raw_min_free_pr_runners =
+    if mutant == ScanMutant::IgnoreMinFreePrRunners { "" } else { scan["minFreeRaw"].as_str().unwrap() };
   let limits = Limits {
     raw_cap: scan["raw"].as_str().unwrap(),
     raw_boost_max_ready: scan["boostRaw"].as_str().unwrap(),
     raw_target_mq_depth: scan["targetRaw"].as_str().unwrap(),
+    raw_hard_max_ready,
     mq_depth: scan["mqDepth"].as_u64().unwrap() as u32,
     raw_max_queued: scan["bpRaw"].as_str().unwrap(),
     queued_heavy_runs: queued,
-    raw_min_free_pr_runners: scan["minFreeRaw"].as_str().unwrap(),
-    pr_runners,
+    raw_min_free_pr_runners,
+    pr_runners: if mutant == ScanMutant::IgnoreMinFreePrRunners { None } else { pr_runners },
   };
-  let actual = admissions_with_limits(limits, scan["ready"].as_str().unwrap(), false);
-  actual == expected
+  let ready = match (mutant, scan["ready"].as_str().unwrap()) {
+    | (ScanMutant::StarveBehindBlockedReady, "conflicting" | "unresolved" | "failed") => "pending",
+    | (_, r) => r,
+  };
+  let overlap_mode =
+    if mutant == ScanMutant::IgnoreOverlapPreference { "none" } else { scan["overlapMode"].as_str().unwrap() };
+  let extra_blocked = scan["extraBlocked"].as_u64().unwrap() as usize;
+  admissions_with_scenario(limits, ready, extra_blocked, overlap_mode, false)
+}
+
+fn matches_scan(scan: &Value) -> bool {
+  run_scan(scan, ScanMutant::None) == expected_scan_writes(scan)
+}
+
+fn replay_scan_admission(rows: &[Value], mutant: ScanMutant) -> Result<(), ScanDivergence> {
+  let field = match mutant {
+    | ScanMutant::None => "admission",
+    | ScanMutant::ExceedHardMaxReady => "hard_max_ready",
+    | ScanMutant::StarveBehindBlockedReady => "blocked_ready",
+    | ScanMutant::IgnoreMinFreePrRunners => "min_free_pr_runners",
+    | ScanMutant::IgnoreOverlapPreference => "overlap_mode",
+  };
+  for (step, row) in rows.iter().enumerate() {
+    let scan = &row["admission"];
+    let expected = expected_scan_writes(scan);
+    let actual = run_scan(scan, mutant);
+    if actual != expected {
+      let action = if step == 0 { "init" } else { "replay" };
+      return Err(ScanDivergence { step, action, field, expected, actual });
+    }
+  }
+  Ok(())
 }
 
 fn admissions(raw: &str, ready: &str, older_four: bool) -> Vec<String> {
-  admissions_with_limits(static_limits(raw), ready, older_four)
+  admissions_with_scenario(static_limits(raw), ready, 0, "none", older_four)
 }
 
-fn admissions_with_limits(limits: Limits<'_>, ready: &str, older_four: bool) -> Vec<String> {
+fn files_json(paths: &[&str]) -> Value {
+  let nodes: Vec<_> = paths.iter().map(|p| json!({"path": p})).collect();
+  json!({"totalCount": nodes.len(), "nodes": nodes})
+}
+
+fn admissions_with_scenario(
+  limits: Limits<'_>,
+  ready: &str,
+  extra_blocked: usize,
+  overlap_mode: &str,
+  older_four: bool,
+) -> Vec<String> {
   let labels = ["regular", "Bug", "SECURITY", "regular"];
   let mut writes = vec![];
-  let mut prs = listing(["4", "3", "2", "1", "5"].map(String::from));
+  let mut ids: Vec<String> = ["4", "3", "2", "1", "5"].into_iter().map(String::from).collect();
+  for idx in 0..extra_blocked {
+    ids.push((100 + idx).to_string());
+  }
+  let mut prs = listing(ids);
   for (id, p) in &mut prs {
     let i = id.parse::<usize>().unwrap();
     p["number"] = json!(i);
     if older_four && i == 4 {
       p["createdAt"] = json!("2025-01-01T00:00:00Z");
     }
-    if i == 5 {
+    if i >= 100 {
+      p["isDraft"] = json!(false);
+      p["isInMergeQueue"] = json!(false);
+      p["mergeable"] = json!("CONFLICTING");
+      p["labels"] = json!({"totalCount": 1, "nodes": [{"name": "regular"}]});
+      p["files"] = files_json(&["extra-blocked.rs"]);
+    } else if i == 5 {
       p["isDraft"] = json!(false);
       p["isInMergeQueue"] = json!(ready == "queue");
-      p["labels"] = json!({"totalCount":1,"nodes":[{"name":ready}]});
+      p["labels"] = json!({"totalCount": 1, "nodes": [{"name": ready}]});
+      if ready == "conflicting" {
+        p["mergeable"] = json!("CONFLICTING");
+      } else if ready == "unresolved" {
+        p["reviewThreads"] = json!({"totalCount": 1, "nodes": [{"isResolved": false}]});
+      } else if ready == "failed" {
+        p["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":{
+          "totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "Run CI / check", "conclusion": "FAILURE"}]
+        }}}}]});
+      }
+      p["files"] = match overlap_mode {
+        | "first" | "both" => files_json(&["shared.rs"]),
+        | "truncated" => json!({"totalCount": 101, "nodes": [{"path": "shared.rs"}]}),
+        | _ => files_json(&["ready-only.rs"]),
+      };
     } else {
-      p["labels"] = json!({"totalCount":1,"nodes":[{"name":labels[i-1]}]});
+      p["labels"] = json!({"totalCount": 1, "nodes": [{"name": labels[i - 1]}]});
+      p["files"] = match (overlap_mode, i) {
+        | ("first", 1) => files_json(&["shared.rs"]),
+        | ("first", 4) => files_json(&["disjoint.rs"]),
+        | ("both", 1 | 4) => files_json(&["shared.rs"]),
+        | ("truncated", 1 | 4) => files_json(&["disjoint.rs"]),
+        | (_, n) => files_json(&[match n {
+          | 1 => "draft-1.rs",
+          | 2 => "draft-2.rs",
+          | 3 => "draft-3.rs",
+          | _ => "draft-4.rs",
+        }]),
+      };
     }
   }
   reconcile(
@@ -1279,6 +1445,11 @@ fn admissions_with_limits(limits: Limits<'_>, ready: &str, older_four: bool) -> 
           | "pending" => check["status"] = json!("IN_PROGRESS"),
           | "skipped" => check["conclusion"] = json!("SKIPPED"),
           | "stale" => s.pr["headRefOid"] = json!("other"),
+          | "conflicting" => s.pr["mergeable"] = json!("CONFLICTING"),
+          | "unresolved" => {
+            s.threads.insert("t1".into(), json!({"id": "t1", "isResolved": false}));
+          },
+          | "failed" => check["conclusion"] = json!("FAILURE"),
           | "ready-veil-paired" => {
             let mut veil = job("Veil spec checks", "Lean Verify");
             veil["conclusion"] = json!("SKIPPED");
@@ -1312,7 +1483,7 @@ fn admissions_with_limits(limits: Limits<'_>, ready: &str, older_four: bool) -> 
         return Ok(s);
       }
       let label = labels[id.parse::<usize>().unwrap() - 1];
-      s.labels.insert("label".into(), json!({"name":label}));
+      s.labels.insert("label".into(), json!({"name": label}));
       Ok(s)
     },
     |id| {
@@ -1455,6 +1626,7 @@ mod cli {
       let mut detail = snapshot.pr;
       detail["id"] = json!(id);
       detail["labels"] = page(vec![]);
+      detail["reviewThreads"] = page(vec![]);
       let checks = snapshot
         .checks
         .into_iter()
@@ -1590,7 +1762,20 @@ case "$6" in
     printf '{"data":{"markPullRequestReadyForReview":{"pullRequest":{"id":"%s","isDraft":false}}}}' "${8#id=}" ;;
   *'node(id:'*)
     echo read >> calls
-    /bin/cat "${8#id=}" ;;
+    id="${8#id=}"
+    threads=""
+    shift 8
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        threads=*) threads="${1#threads=}" ;;
+      esac
+      shift
+    done
+    if [ -n "$threads" ] && [ -f "${id}-threads-${threads}" ]; then
+      /bin/cat "${id}-threads-${threads}"
+    else
+      /bin/cat "$id"
+    fi ;;
   *) exit 2 ;;
 esac
 "#,
@@ -2178,6 +2363,225 @@ esac
     assert!(exempt_stderr.contains("draft-ready: mq-depth: HTTP 403"), "{exempt_stderr}");
     fs::remove_dir_all(dir).unwrap();
   }
+
+  #[test]
+  fn cli_separates_blocked_ready_respects_hard_max_and_prefers_non_overlapping_drafts() {
+    let dir = temp_dir().join(format!("draft-ready-blocked-overlap-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+
+    // Add conflicting Ready PR "3" touching shared.rs; Draft "1" (older) touches shared.rs,
+    // Draft "2" (newer) touches disjoint.rs. With base_cap=1 and hard_max_ready=2,
+    // blocked Ready PR "3" does not starve Draft "2", and disjoint Draft "2" promotes before "1".
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    let nodes = list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap();
+    for node in nodes.iter_mut() {
+      if node["id"] == "1" {
+        node["createdAt"] = json!("2026-01-01T00:00:00Z");
+        node["files"] = json!({"totalCount": 1, "nodes": [{"path": "shared.rs"}]});
+      } else if node["id"] == "2" {
+        node["createdAt"] = json!("2026-01-02T00:00:00Z");
+        node["files"] = json!({"totalCount": 1, "nodes": [{"path": "disjoint.rs"}]});
+      }
+    }
+    nodes.push(json!({
+      "id": "3",
+      "number": 3,
+      "createdAt": "2025-12-01T00:00:00Z",
+      "isDraft": false,
+      "isInMergeQueue": false,
+      "mergeable": "CONFLICTING",
+      "labels": {"totalCount": 0, "nodes": []},
+      "reviewThreads": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
+      "files": {"totalCount": 1, "nodes": [{"path": "shared.rs"}]}
+    }));
+    list["data"]["repository"]["pullRequests"]["totalCount"] = json!(3);
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    reset_calls(&dir);
+
+    let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_HARD_MAX_READY", "2")
+      .output()
+      .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(writes, vec!["2"], "disjoint Draft 2 must promote past blocked Ready PR 3 and overlapping Draft 1");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains(r#""hard_max_ready":2"#), "{stdout}");
+    assert!(stdout.contains(r#""healthy_regular_ready_count":0"#), "{stdout}");
+    assert!(stdout.contains(r#""blocked_regular_ready_count":1"#), "{stdout}");
+    assert!(stdout.contains(r#""overlaps_ready":false"#), "{stdout}");
+    assert!(stdout.contains(r#""verdict":"promote:within-cap""#), "{stdout}");
+    assert!(stdout.contains(r#""verdict":"defer:wip-cap""#), "{stdout}");
+
+    // With hard_max_ready=1, blocked Ready PR 3 fills the hard ceiling -> 0 regular promotions.
+    reset_calls(&dir);
+    let capped = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_HARD_MAX_READY", "1")
+      .output()
+      .unwrap();
+    assert_eq!(capped.status.code(), Some(0), "{capped:?}");
+    let capped_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let capped_writes: Vec<_> = capped_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert!(capped_writes.is_empty(), "hard_max_ready=1 with 1 blocked Ready PR must defer all regular drafts");
+    assert_eq!(capped_calls.lines().filter(|s| *s == "read").count(), 0);
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  fn write_paginated_ready_fixture(dir: &Path, page2_unresolved: bool, truncated_read: bool) {
+    fixtures(dir, "clean");
+    let p1_list: Vec<_> = (0..100).map(|_| json!({"isResolved": true})).collect();
+    let p1_read: Vec<_> = (0..100).map(|i| json!({"id": format!("t{i}"), "isResolved": true})).collect();
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    let nodes = list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap();
+    nodes.retain(|node| node["id"] == "1");
+    nodes.push(json!({
+      "id": "3",
+      "number": 3,
+      "createdAt": "2025-12-01T00:00:00Z",
+      "isDraft": false,
+      "isInMergeQueue": false,
+      "mergeable": "MERGEABLE",
+      "labels": {"totalCount": 0, "nodes": []},
+      "reviewThreads": {
+        "totalCount": 101,
+        "pageInfo": {"hasNextPage": true, "endCursor": "p2"},
+        "nodes": p1_list
+      },
+      "files": {"totalCount": 1, "nodes": [{"path": "ready-only.rs"}]},
+      "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {
+        "totalCount": 1,
+        "nodes": [{"__typename": "CheckRun", "name": "Run CI / fast-gates", "conclusion": "SUCCESS"}]
+      }}}}]}
+    }));
+    list["data"]["repository"]["pullRequests"]["totalCount"] = json!(2);
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+
+    let mut pr3_base: Value = serde_json::from_str(&fs::read_to_string(dir.join("1")).unwrap()).unwrap();
+    pr3_base["data"]["node"]["id"] = json!("3");
+    pr3_base["data"]["node"]["number"] = json!(3);
+    pr3_base["data"]["node"]["isDraft"] = json!(false);
+    pr3_base["data"]["node"]["isInMergeQueue"] = json!(false);
+    pr3_base["data"]["node"]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = page(vec![json!({
+      "id": "c1",
+      "__typename": "CheckRun",
+      "name": "Run CI / check",
+      "status": "IN_PROGRESS",
+      "conclusion": null,
+      "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "Main PR CI"}}}
+    })]);
+    let mut pr3_p1 = pr3_base.clone();
+    pr3_p1["data"]["node"]["reviewThreads"] = if truncated_read {
+      json!({"totalCount": 101, "nodes": p1_read})
+    } else {
+      json!({"totalCount": 101, "pageInfo": {"hasNextPage": true, "endCursor": "p2"}, "nodes": p1_read})
+    };
+    fs::write(dir.join("3"), pr3_p1.to_string()).unwrap();
+
+    let mut pr3_p2 = pr3_base;
+    pr3_p2["data"]["node"]["reviewThreads"] = json!({
+      "totalCount": 101,
+      "pageInfo": {"hasNextPage": false, "endCursor": "p3"},
+      "nodes": [{"id": "t100", "isResolved": !page2_unresolved}]
+    });
+    fs::write(dir.join("3-threads-p2"), pr3_p2.to_string()).unwrap();
+    reset_calls(dir);
+  }
+
+  fn run_act(dir: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(dir)
+      .env_clear()
+      .env("PATH", dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_HARD_MAX_READY", "2")
+      .output()
+      .unwrap()
+  }
+
+  #[test]
+  fn cli_paginates_ready_review_threads_across_pages_and_fails_closed() {
+    let dir = temp_dir().join(format!("draft-ready-thread-pages-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+
+    // 1) Page 2 has an unresolved thread: Ready PR 3 is Blocked even though checks are still pending,
+    //    so Draft 1 promotes under base_cap=1, hard_max_ready=2.
+    write_paginated_ready_fixture(&dir, true, false);
+    let unresolved = run_act(&dir);
+    assert_eq!(unresolved.status.code(), Some(0), "{unresolved:?}");
+    let unresolved_stdout = String::from_utf8(unresolved.stdout).unwrap();
+    assert!(unresolved_stdout.contains(r#""healthy_regular_ready_count":0"#), "{unresolved_stdout}");
+    assert!(unresolved_stdout.contains(r#""blocked_regular_ready_count":1"#), "{unresolved_stdout}");
+    let unresolved_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let unresolved_writes: Vec<_> = unresolved_calls.lines().filter_map(|l| l.strip_prefix("write ")).collect();
+    assert_eq!(unresolved_writes, vec!["1"]);
+
+    // 2) All 101 threads across 2 pages are resolved: Ready PR 3 is Healthy (not falsely Blocked),
+    //    so it fills base_cap=1 and defers Draft 1.
+    write_paginated_ready_fixture(&dir, false, false);
+    let resolved = run_act(&dir);
+    assert_eq!(resolved.status.code(), Some(0), "{resolved:?}");
+    let resolved_stdout = String::from_utf8(resolved.stdout).unwrap();
+    assert!(resolved_stdout.contains(r#""healthy_regular_ready_count":1"#), "{resolved_stdout}");
+    assert!(resolved_stdout.contains(r#""blocked_regular_ready_count":0"#), "{resolved_stdout}");
+    let resolved_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert!(resolved_calls.lines().all(|l| !l.starts_with("write ")));
+
+    // 3) Truncated/missing pageInfo on Ready PR 3 fails closed as Healthy (never over-promotes).
+    write_paginated_ready_fixture(&dir, true, true);
+    let truncated = run_act(&dir);
+    assert_eq!(truncated.status.code(), Some(0), "{truncated:?}");
+    let truncated_stdout = String::from_utf8(truncated.stdout).unwrap();
+    assert!(truncated_stdout.contains(r#""healthy_regular_ready_count":1"#), "{truncated_stdout}");
+    assert!(truncated_stdout.contains(r#""blocked_regular_ready_count":0"#), "{truncated_stdout}");
+    let truncated_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert!(truncated_calls.lines().all(|l| !l.starts_with("write ")));
+
+    // 4) Truncated/missing pageInfo on Draft PR 1 fails closed with defer:incomplete-read.
+    fixtures(&dir, "clean");
+    let mut pr1: Value = serde_json::from_str(&fs::read_to_string(dir.join("1")).unwrap()).unwrap();
+    pr1["data"]["node"]["reviewThreads"] = json!({"totalCount": 101, "nodes": []});
+    fs::write(dir.join("1"), pr1.to_string()).unwrap();
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap().retain(|n| n["id"] == "1");
+    list["data"]["repository"]["pullRequests"]["totalCount"] = json!(1);
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    reset_calls(&dir);
+    let draft_truncated = run_act(&dir);
+    assert_eq!(draft_truncated.status.code(), Some(0), "{draft_truncated:?}");
+    let draft_stdout = String::from_utf8(draft_truncated.stdout).unwrap();
+    assert!(draft_stdout.contains(r#""verdict":"defer:incomplete-read""#), "{draft_stdout}");
+    let draft_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert!(draft_calls.lines().all(|l| !l.starts_with("write ")));
+
+    fs::remove_dir_all(dir).unwrap();
+  }
 }
 
 #[test]
@@ -2199,5 +2603,222 @@ fn deferred_jobs_only_allow_skips_from_their_own_workflow() {
     failed["conclusion"] = json!("FAILURE");
     s.checks.insert("deferred".into(), failed);
     assert!(!s.eligible(), "{name} failure");
+  }
+}
+
+#[test]
+fn blocked_ready_classification_and_hard_max_ready_unit_coverage() {
+  // 1) A Ready PR whose older run failed but whose latest rerun is IN_PROGRESS is healthy (not blocked),
+  //    so with base_cap=1 it occupies the healthy slot and prevents promoting Draft 2.
+  let mut prs = listing(["1".into(), "2".into()]);
+  prs.get_mut("1").unwrap()["isDraft"] = json!(false);
+  let mut writes = Vec::new();
+  reconcile(
+    prs,
+    static_limits("1"),
+    true,
+    |id| {
+      let mut s = clean();
+      if id == "1" {
+        s.pr["isDraft"] = json!(false);
+        s.pr["isInMergeQueue"] = json!(false);
+        let mut old_fail = job("Run CI / check", "Main PR CI");
+        old_fail["databaseId"] = json!(1);
+        old_fail["conclusion"] = json!("FAILURE");
+        let mut rerun_running = job("Run CI / check", "Main PR CI");
+        rerun_running["databaseId"] = json!(2);
+        rerun_running["status"] = json!("IN_PROGRESS");
+        rerun_running["conclusion"] = Value::Null;
+        s.checks.insert("check-old".into(), old_fail);
+        s.checks.insert("check-new".into(), rerun_running);
+      }
+      Ok(s)
+    },
+    |id| {
+      writes.push(id.to_owned());
+      Ok(())
+    },
+  )
+  .unwrap();
+  assert!(writes.is_empty(), "rerun-in-progress Ready PR must count as healthy active");
+
+  // 2) Three blocked Ready PRs (conflicting, unresolved thread, failed StatusContext) with base_cap=2
+  //    and hard_max_ready=4 allow promoting 1 clean Draft (total 3+1=4) and defer the 2nd Draft.
+  let mut prs = listing(["1".into(), "2".into(), "3".into(), "4".into(), "5".into()]);
+  for id in ["1", "2", "3"] {
+    let p = prs.get_mut(id).unwrap();
+    p["isDraft"] = json!(false);
+    p["files"] = files_json(&[if id == "1" { "a.rs" } else { "b.rs" }]);
+  }
+  prs.get_mut("1").unwrap()["mergeable"] = json!("CONFLICTING");
+  prs.get_mut("2").unwrap()["reviewThreads"] = json!({"totalCount": 1, "nodes": [{"isResolved": false}]});
+  prs.get_mut("3").unwrap()["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":{
+    "totalCount": 1, "nodes": [{"__typename": "StatusContext", "state": "ERROR"}]
+  }}}}]});
+  prs.get_mut("4").unwrap()["files"] = files_json(&["c.rs"]);
+  prs.get_mut("5").unwrap()["files"] = files_json(&["d.rs"]);
+  let mut writes = Vec::new();
+  let mut limits = static_limits("2");
+  limits.raw_hard_max_ready = "4";
+  reconcile(
+    prs,
+    limits,
+    true,
+    |id| {
+      let mut s = clean();
+      if id == "3" {
+        s.pr["isDraft"] = json!(false);
+        s.pr["isInMergeQueue"] = json!(false);
+        s.checks.insert("check".into(), job("Run CI / check", "Main PR CI"));
+        s.checks.insert("ext".into(), json!({"__typename": "StatusContext", "context": "ci", "state": "ERROR"}));
+      }
+      Ok(s)
+    },
+    |id| {
+      writes.push(id.to_owned());
+      Ok(())
+    },
+  )
+  .unwrap();
+  assert_eq!(writes, vec!["4"], "3 blocked Ready PRs under hard_max_ready=4 must admit exactly 1 Draft");
+}
+
+#[test]
+fn non_overlapping_draft_selection_respects_mq_ready_files_dynamic_promotions_and_fallbacks() {
+  // 1) Even a Ready PR already inside the Merge Queue contributes to ready_files so Drafts touching
+  //    its hot file defer behind disjoint Drafts.
+  let mut prs = listing(["1".into(), "2".into(), "3".into(), "4".into()]);
+  prs.get_mut("1").unwrap()["isDraft"] = json!(false);
+  prs.get_mut("1").unwrap()["isInMergeQueue"] = json!(true);
+  prs.get_mut("1").unwrap()["files"] = files_json(&["scripts/check_fast_gates.sh"]);
+  // Draft 2 (oldest): overlaps MQ PR 1
+  prs.get_mut("2").unwrap()["createdAt"] = json!("2026-01-01T00:00:00Z");
+  prs.get_mut("2").unwrap()["files"] = files_json(&["scripts/check_fast_gates.sh"]);
+  // Draft 3 (middle): disjoint from MQ PR 1, touches hot2.rs
+  prs.get_mut("3").unwrap()["createdAt"] = json!("2026-01-02T00:00:00Z");
+  prs.get_mut("3").unwrap()["files"] = files_json(&["hot2.rs"]);
+  // Draft 4 (newest): disjoint from MQ PR 1 and Draft 3, touches other.rs
+  prs.get_mut("4").unwrap()["createdAt"] = json!("2026-01-03T00:00:00Z");
+  prs.get_mut("4").unwrap()["files"] = files_json(&["other.rs"]);
+  // Add Draft 5 (created between 3 and 4) that also touches hot2.rs: once Draft 3 is promoted,
+  // dynamic ready_files tracking must promote Draft 4 before Draft 5!
+  prs.insert(
+    "5".into(),
+    json!({
+      "number": 5, "createdAt": "2026-01-02T12:00:00Z",
+      "isDraft": true, "isInMergeQueue": false,
+      "labels": {"totalCount": 0, "nodes": []},
+      "files": files_json(&["hot2.rs"])
+    }),
+  );
+  let mut writes = Vec::new();
+  reconcile(
+    prs,
+    static_limits("2"),
+    true,
+    |_| Ok(clean()),
+    |id| {
+      writes.push(id.to_owned());
+      Ok(())
+    },
+  )
+  .unwrap();
+  assert_eq!(writes, vec!["3", "4"], "must skip MQ-overlapping #2 and post-promotion #3-overlapping #5");
+
+  // 2) Draft with unavailable/truncated files is treated fail-closed as overlapping, so a known
+  //    disjoint Draft beats it; when all Drafts have unavailable files, oldest-first fallback works.
+  let mut prs = listing(["1".into(), "2".into(), "3".into()]);
+  prs.get_mut("1").unwrap()["isDraft"] = json!(false);
+  prs.get_mut("1").unwrap()["isInMergeQueue"] = json!(true);
+  prs.get_mut("1").unwrap()["files"] = files_json(&["a.rs"]);
+  prs.get_mut("2").unwrap()["createdAt"] = json!("2026-01-01T00:00:00Z");
+  prs.get_mut("2").unwrap()["files"] = json!({"totalCount": 101, "nodes": [{"path": "b.rs"}]});
+  prs.get_mut("3").unwrap()["createdAt"] = json!("2026-01-02T00:00:00Z");
+  prs.get_mut("3").unwrap()["files"] = files_json(&["c.rs"]);
+  let mut writes = Vec::new();
+  reconcile(
+    prs,
+    static_limits("1"),
+    true,
+    |_| Ok(clean()),
+    |id| {
+      writes.push(id.to_owned());
+      Ok(())
+    },
+  )
+  .unwrap();
+  assert_eq!(writes, vec!["3"], "known disjoint Draft #3 must beat truncated-files Draft #2");
+}
+
+#[test]
+fn review_thread_pagination_in_list_bypasses_fast_path_and_classifies_accurately() {
+  for list_threads in [
+    json!({"totalCount": 101, "pageInfo": {"hasNextPage": true, "endCursor": "c1"}, "nodes": [{"isResolved": true}]}),
+    json!({"totalCount": 101, "nodes": [{"isResolved": true}]}),
+    json!({"totalCount": 101, "pageInfo": {"hasNextPage": false}, "nodes": [{"isResolved": true}]}),
+  ] {
+    // Even with a missing required check in LIST, truncated reviewThreads must trigger read("1").
+    let mut prs = listing(["1".into(), "2".into()]);
+    let ready = prs.get_mut("1").unwrap();
+    ready["isDraft"] = json!(false);
+    ready["reviewThreads"] = list_threads.clone();
+    ready["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":{
+      "totalCount": 1, "nodes": [{"name": "Run CI / check"}]
+    }}}}]});
+
+    // Unresolved thread returned by paginated Snapshot -> Blocked, Draft 2 promotes.
+    let mut reads = Vec::new();
+    let mut writes = Vec::new();
+    let mut limits = static_limits("1");
+    limits.raw_hard_max_ready = "2";
+    reconcile(
+      prs.clone(),
+      limits,
+      true,
+      |id| {
+        reads.push(id.to_owned());
+        let mut s = clean();
+        if id == "1" {
+          s.pr["isDraft"] = json!(false);
+          s.pr["isInMergeQueue"] = json!(false);
+          s.checks.get_mut("fast").unwrap()["status"] = json!("IN_PROGRESS");
+          s.threads.insert("t100".into(), json!({"id": "t100", "isResolved": false}));
+        }
+        Ok(s)
+      },
+      |id| {
+        writes.push(id.to_owned());
+        Ok(())
+      },
+    )
+    .unwrap();
+    assert!(reads.iter().any(|id| id == "1"), "must read PR 1 when LIST reviewThreads is incomplete");
+    assert_eq!(writes, vec!["2"]);
+
+    // All resolved threads in Snapshot (or malformed isResolved) -> Healthy, Draft 2 deferred.
+    for thread_val in [json!({"id": "t100", "isResolved": true}), json!({"id": "t100"})] {
+      let mut writes = Vec::new();
+      reconcile(
+        prs.clone(),
+        limits,
+        true,
+        |id| {
+          let mut s = clean();
+          if id == "1" {
+            s.pr["isDraft"] = json!(false);
+            s.pr["isInMergeQueue"] = json!(false);
+            s.checks.get_mut("fast").unwrap()["status"] = json!("IN_PROGRESS");
+            s.threads.insert("t100".into(), thread_val.clone());
+          }
+          Ok(s)
+        },
+        |id| {
+          writes.push(id.to_owned());
+          Ok(())
+        },
+      )
+      .unwrap();
+      assert!(writes.is_empty(), "resolved or malformed threads must keep Ready PR 1 Healthy");
+    }
   }
 }

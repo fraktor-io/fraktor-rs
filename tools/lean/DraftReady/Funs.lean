@@ -21,8 +21,41 @@ set_option maxRecDepth 2048
 
 namespace draft_ready_domain
 
+/-- [draft_ready_domain::admission::DEFAULT_BLOCKED_ALLOWANCE]
+    Source: 'src/admission.rs', lines 18:0-18:45
+    Visibility: public -/
+@[global_simps, irreducible]
+def admission.DEFAULT_BLOCKED_ALLOWANCE : Std.U32 := 3#u32
+
+/-- [draft_ready_domain::admission::classify_ready_slot]:
+    Source: 'src/admission.rs', lines 24:0-41:1
+    Visibility: public -/
+def admission.classify_ready_slot
+  (queued : Bool) (exempt : Bool) (green : Bool) (conflicting : Bool)
+  (has_unresolved_threads : Bool) (has_failed_checks : Bool) :
+  Result admission.ready_slot.ReadySlot
+  := do
+  if queued
+  then ok admission.ready_slot.ReadySlot.Exempt
+  else
+    if exempt
+    then ok admission.ready_slot.ReadySlot.Exempt
+    else
+      if conflicting
+      then ok admission.ready_slot.ReadySlot.Blocked
+      else
+        if has_unresolved_threads
+        then ok admission.ready_slot.ReadySlot.Blocked
+        else
+          if has_failed_checks
+          then ok admission.ready_slot.ReadySlot.Blocked
+          else
+            if green
+            then ok admission.ready_slot.ReadySlot.Exempt
+            else ok admission.ready_slot.ReadySlot.Healthy
+
 /-- [draft_ready_domain::admission::free_pr_runners]:
-    Source: 'src/admission.rs', lines 81:0-83:1
+    Source: 'src/admission.rs', lines 105:0-107:1
     Visibility: public -/
 def admission.free_pr_runners
   (online_pr_runners : Std.U32) (busy_pr_runners : Std.U32) :
@@ -31,7 +64,7 @@ def admission.free_pr_runners
   ok (core.num.U32.saturating_sub online_pr_runners busy_pr_runners)
 
 /-- [draft_ready_domain::admission::effective_ready_cap]:
-    Source: 'src/admission.rs', lines 85:0-98:1
+    Source: 'src/admission.rs', lines 109:0-122:1
     Visibility: public -/
 def admission.effective_ready_cap
   (policy : admission.pull_boost_policy.PullBoostPolicy) (mq_depth : Std.U32) :
@@ -55,19 +88,34 @@ def admission.effective_ready_cap
       then ok boosted
       else ok ceiling
 
+/-- [draft_ready_domain::admission::default_hard_max_ready]:
+    Source: 'src/admission.rs', lines 124:0-126:1
+    Visibility: public -/
+def admission.default_hard_max_ready
+  (boost_max_ready : Std.U32) : Result Std.U32 := do
+  ok (core.num.U32.saturating_add boost_max_ready
+    admission.DEFAULT_BLOCKED_ALLOWANCE)
+
 /-- [draft_ready_domain::admission::remaining_budget]:
-    Source: 'src/admission.rs', lines 100:0-102:1
+    Source: 'src/admission.rs', lines 128:0-138:1
     Visibility: public -/
 def admission.remaining_budget
   (policy : admission.pull_boost_policy.PullBoostPolicy) (mq_depth : Std.U32)
-  (active : Std.U32) :
+  (healthy_ready : Std.U32) (blocked_ready : Std.U32) :
   Result Std.U32
   := do
-  let i ← admission.effective_ready_cap policy mq_depth
-  ok (core.num.U32.saturating_sub i active)
+  let eff_cap ← admission.effective_ready_cap policy mq_depth
+  let healthy_room ← lift (core.num.U32.saturating_sub eff_cap healthy_ready)
+  let total_ready ←
+    lift (core.num.U32.saturating_add healthy_ready blocked_ready)
+  let total_room ←
+    lift (core.num.U32.saturating_sub policy.hard_max_ready total_ready)
+  if healthy_room < total_room
+  then ok healthy_room
+  else ok total_room
 
 /-- [draft_ready_domain::admission::is_backpressured]:
-    Source: 'src/admission.rs', lines 104:0-110:1
+    Source: 'src/admission.rs', lines 140:0-146:1
     Visibility: public -/
 def admission.is_backpressured
   (limit : admission.backpressure_limit.BackpressureLimit)
@@ -82,7 +130,7 @@ def admission.is_backpressured
   | admission.backpressure_limit.BackpressureLimit.Invalid => ok false
 
 /-- [draft_ready_domain::admission::is_valid_limit]:
-    Source: 'src/admission.rs', lines 112:0-114:1
+    Source: 'src/admission.rs', lines 148:0-150:1
     Visibility: public -/
 def admission.is_valid_limit
   (limit : admission.backpressure_limit.BackpressureLimit) : Result Bool := do
@@ -95,7 +143,7 @@ def admission.is_valid_limit
   ok (¬ b)
 
 /-- [draft_ready_domain::admission::is_runner_congested]:
-    Source: 'src/admission.rs', lines 116:0-122:1
+    Source: 'src/admission.rs', lines 152:0-158:1
     Visibility: public -/
 def admission.is_runner_congested
   (limit : admission.runner_headroom_limit.RunnerHeadroomLimit)
@@ -110,7 +158,7 @@ def admission.is_runner_congested
   | admission.runner_headroom_limit.RunnerHeadroomLimit.Invalid => ok false
 
 /-- [draft_ready_domain::admission::is_valid_headroom_limit]:
-    Source: 'src/admission.rs', lines 124:0-126:1
+    Source: 'src/admission.rs', lines 160:0-162:1
     Visibility: public -/
 def admission.is_valid_headroom_limit
   (limit : admission.runner_headroom_limit.RunnerHeadroomLimit) :
@@ -126,7 +174,7 @@ def admission.is_valid_headroom_limit
   ok (¬ b)
 
 /-- [draft_ready_domain::admission::is_valid_resources]:
-    Source: 'src/admission.rs', lines 128:0-130:1
+    Source: 'src/admission.rs', lines 164:0-166:1
     Visibility: public -/
 def admission.is_valid_resources
   (resources : admission.resource_state.ResourceState) : Result Bool := do
@@ -136,7 +184,7 @@ def admission.is_valid_resources
   else ok false
 
 /-- [draft_ready_domain::admission::is_resource_congested]:
-    Source: 'src/admission.rs', lines 132:0-135:1
+    Source: 'src/admission.rs', lines 168:0-171:1
     Visibility: public -/
 def admission.is_resource_congested
   (resources : admission.resource_state.ResourceState) : Result Bool := do
@@ -149,7 +197,7 @@ def admission.is_resource_congested
     admission.is_runner_congested resources.headroom resources.free_pr_runners
 
 /-- [draft_ready_domain::admission::next_queued_heavy_runs]:
-    Source: 'src/admission.rs', lines 137:0-142:1
+    Source: 'src/admission.rs', lines 173:0-178:1
     Visibility: public -/
 def admission.next_queued_heavy_runs
   (limit : admission.backpressure_limit.BackpressureLimit)
@@ -173,7 +221,7 @@ def admission.next_queued_heavy_runs
     ok queued_heavy_runs
 
 /-- [draft_ready_domain::admission::next_free_pr_runners]:
-    Source: 'src/admission.rs', lines 144:0-149:1
+    Source: 'src/admission.rs', lines 180:0-185:1
     Visibility: public -/
 def admission.next_free_pr_runners
   (limit : admission.runner_headroom_limit.RunnerHeadroomLimit)
@@ -196,7 +244,7 @@ def admission.next_free_pr_runners
     ok free_runners
 
 /-- [draft_ready_domain::admission::refresh_queued_heavy_runs]:
-    Source: 'src/admission.rs', lines 151:0-162:1
+    Source: 'src/admission.rs', lines 187:0-198:1
     Visibility: public -/
 def admission.refresh_queued_heavy_runs
   (limit : admission.backpressure_limit.BackpressureLimit)
@@ -214,7 +262,7 @@ def admission.refresh_queued_heavy_runs
   | admission.backpressure_limit.BackpressureLimit.Invalid => ok local_queued
 
 /-- [draft_ready_domain::admission::refresh_free_pr_runners]:
-    Source: 'src/admission.rs', lines 164:0-175:1
+    Source: 'src/admission.rs', lines 200:0-211:1
     Visibility: public -/
 def admission.refresh_free_pr_runners
   (limit : admission.runner_headroom_limit.RunnerHeadroomLimit)
@@ -234,7 +282,7 @@ def admission.refresh_free_pr_runners
     ok local_free
 
 /-- [draft_ready_domain::admission::admit_verdict]:
-    Source: 'src/admission.rs', lines 177:0-189:1
+    Source: 'src/admission.rs', lines 213:0-225:1
     Visibility: public -/
 def admission.admit_verdict
   (is_exempt : Bool) (config_valid : Bool)
@@ -260,7 +308,7 @@ def admission.admit_verdict
     else ok admission.Verdict.InvalidCap
 
 /-- [draft_ready_domain::admission::needs_detail]:
-    Source: 'src/admission.rs', lines 191:0-193:1
+    Source: 'src/admission.rs', lines 227:0-229:1
     Visibility: public -/
 def admission.needs_detail
   (is_exempt : Bool) (config_valid : Bool)
@@ -276,7 +324,7 @@ def admission.needs_detail
   | admission.Verdict.InvalidCap => ok false
 
 /-- [draft_ready_domain::admission::isolate_forbidden]:
-    Source: 'src/admission.rs', lines 378:0-380:1
+    Source: 'src/admission.rs', lines 446:0-448:1
     Visibility: public -/
 def admission.isolate_forbidden
   (detail : Bool) (partial_node : Bool) (node_path : Bool) : Result Bool := do

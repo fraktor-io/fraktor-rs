@@ -31,12 +31,22 @@ inductive admission.backpressure_limit.BackpressureLimit where
 | Invalid : admission.backpressure_limit.BackpressureLimit
 
 /-- [draft_ready_domain::admission::pull_boost_policy::PullBoostPolicy]
-    Source: 'src/admission/pull_boost_policy.rs', lines 4:0-8:1
+    Source: 'src/admission/pull_boost_policy.rs', lines 4:0-9:1
     Visibility: public -/
 structure admission.pull_boost_policy.PullBoostPolicy where
   base_cap : Std.U32
   boost_max_ready : Std.U32
   target_mq_depth : Std.U32
+  hard_max_ready : Std.U32
+
+/-- [draft_ready_domain::admission::ready_slot::ReadySlot]
+    Source: 'src/admission/ready_slot.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.ready_slot.ReadySlot where
+| Exempt : admission.ready_slot.ReadySlot
+| Healthy : admission.ready_slot.ReadySlot
+| Blocked : admission.ready_slot.ReadySlot
 
 /-- [draft_ready_domain::admission::runner_headroom_limit::RunnerHeadroomLimit]
     Source: 'src/admission/runner_headroom_limit.rs', lines 4:0-9:1
@@ -58,7 +68,7 @@ structure admission.resource_state.ResourceState where
   free_pr_runners : Std.U32
 
 /-- [draft_ready_domain::admission::Verdict]
-    Source: 'src/admission.rs', lines 43:0-49:1
+    Source: 'src/admission.rs', lines 67:0-73:1
     Visibility: public -/
 @[discriminant isize]
 inductive admission.Verdict where
