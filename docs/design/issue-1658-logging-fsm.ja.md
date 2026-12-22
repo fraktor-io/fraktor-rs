@@ -12,7 +12,7 @@
   - `crates/actor/kernel/src/kernel/actor/fsm_view.rs`
   - `crates/actor/kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs`
   - `crates/actor/kernel/src/kernel/actor/actor_context.rs`
-  - `crates/actor/kernel/src/kernel/executor/executor_value.rs:3140`（`publish_debug`）
+  - `SharedTables::publish_debug`
 
 ---
 

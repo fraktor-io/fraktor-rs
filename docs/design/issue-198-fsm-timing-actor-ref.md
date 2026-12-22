@@ -869,7 +869,7 @@ python3 scripts/quint_fsm_timing_mutants.py --full --samples 5000   # (a) full t
     2. Add a unit test under `crates/actor/bundle/src/kernel/executor/` (where index inspection is `pub(crate)`) verifying that after `system.stop(&target)` and `run_until_idle()`, no FSM deadline entries remain for that actor.
     3. Add a test verifying that `#181` design line 219 (`TestFsmRef::is_timer_active` sees internally started timers) holds via `FsmHandle` synchronization.
 - **Separate follow-up items (not fixed in this issue):**
-  - `publish_unhandled` message format (`executor_value.rs:3389`, `"unhandled message from {path}: {message:?}"`) differs from upstream `TestEventListener.scala:583` (`s"unhandled message from $sender: $msg"`, with `Actor[path]` and unquoted string).
+  - `SharedTables::publish_unhandled` message format (`"unhandled message from {path}: {message:?}"`) differs from upstream `TestEventListener.scala:583` (`s"unhandled message from $sender: $msg"`, with `Actor[path]` and unquoted string).
   - `EventSinkRegistry::publish` counted an event against every matching filter rather than only the newest matching filter (§3.5). Fixed in #382 (PR #583, `e6ae767`).
   - Regex `pattern` support (requires deciding whether to add `regex` to testkit, §3.5).
   - Missing-state transition did not emit error log `"Next state X does not exist"` (§3.1(a)). Fixed in #426 (PR #656, `a19f3c1`).
