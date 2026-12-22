@@ -14,23 +14,26 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use core::ops::Deref;
+
 use super::activity::CellActivity;
 
-/// One frame of a message delivery of an actor, counted in its
-/// [`CellActivity`] from [`enter`](Self::enter) until the guard is dropped,
-/// unwinding included.
-pub(in super::super) struct CellFrame<'a> {
-  activity: &'a CellActivity,
+/// One frame of a message delivery or a lifecycle hook of an actor, counted
+/// in its [`CellActivity`] from [`enter`](Self::enter) until the guard is
+/// dropped, unwinding included. A delivery borrows the record from its cell.
+/// A hook takes the whole cell as `&mut`, so its guard shares the record.
+pub(in super::super) struct CellFrame<A: Deref<Target = CellActivity>> {
+  activity: A,
 }
 
-impl<'a> CellFrame<'a> {
-  pub(in super::super) fn enter(activity: &'a CellActivity) -> Self {
+impl<A: Deref<Target = CellActivity>> CellFrame<A> {
+  pub(in super::super) fn enter(activity: A) -> Self {
     activity.enter_frame();
     Self { activity }
   }
 }
 
-impl Drop for CellFrame<'_> {
+impl<A: Deref<Target = CellActivity>> Drop for CellFrame<A> {
   fn drop(&mut self) {
     self.activity.exit_frame();
   }

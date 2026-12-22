@@ -252,7 +252,6 @@ impl ActorSystem {
     event_stream.set_logger_startup_timeout(logging.logger_startup_timeout());
     Executor::lend(&executor, |executor| executor.set_event_stream(event_stream.clone()));
     event_stream.apply_logging_filter_setup(&setup);
-    Executor::lend(&executor, |executor| executor.set_debug_settings(debug));
     Executor::lend(&executor, |executor| executor.set_dead_letter_bus(event_stream.downgrade()));
     // The four dead letter classes are subclasses of the AllDeadLetters
     // channel, as the trait links declare in Pekko.

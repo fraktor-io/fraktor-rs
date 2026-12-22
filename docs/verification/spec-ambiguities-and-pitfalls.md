@@ -39,11 +39,11 @@ Pekko's `TestAppender` dispatches events per logger starting from the most recen
 
 Registering two filters on the same logger and emitting one event yields count 1 for the newer filter and 0 for the older filter. Emitting two events with occurrences 1 yields verdict `excess`. Quint invariants check subscription presence and result keys; exact counts and verdicts are checked via `nestedSameLoggerTest` and `excessTest` expectations with negative controls and Rust replay. See [`logging_test_kit.qnt:105–160`](../../crates/actor/testkit-typed/specs/logging_test_kit.qnt#L105-L161).
 
-## `is_live` Becomes False Early During Fatal-Stop Cleanup for Delivering Actors
+## A Fatal Stop Takes the Actor Table Away While a Frame May Still Run
 
-Message delivery frames are counted via `CellActivity` shared between the executor's `ActorEntry` table and the cell rather than global `running` (#2322). Fatal-stop cleanup introduces a window between taking the executor table and clearing global `running`, during which `is_live` and `live_actor_at` turn false slightly before hook frames still counted in `running` finish (the mailbox is already closed). See [executor_value.rs, `SharedTables::stop_all`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs).
+The frames of message deliveries (#2322) and of lifecycle hooks (#102) are counted in the `CellActivity` shared between the executor's `ActorEntry` table and the cell rather than in global `running`. Fatal-stop cleanup takes the table without waiting for a run that another execution context entered in the meantime. When such a run exists, the cleanup keeps the `CellActivity` records, so `is_live` stays true until the actor's last frame returns. `live_actor_at` searches the table itself, so a path resolves to no actor once the table is gone. See [executor_value.rs, `SharedTables::stop_all`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs) and [executor_value.rs, `ExecutorState::runs_frame`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs).
 
-Only `fatal_stop_all_publishes_termination_once_after_last_reservation_drops` enters this window, with unchanged observations. See [`executor_value_test.rs:9480`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs#L9480).
+A message delivery is in this state in [executor_value_test.rs, `fatal_stop_all_publishes_termination_once_after_last_reservation_drops`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs), and a lifecycle hook in [executor_value_test.rs, `an_actor_lives_until_its_hook_returns_although_a_fatal_end_closed_the_system`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs).
 
 ## Lowering the Deadline Floor on Repeating-Timer Re-Arm Is Unobservable in Tests
 
