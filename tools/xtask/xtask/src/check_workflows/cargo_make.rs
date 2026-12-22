@@ -153,9 +153,6 @@ pub(super) fn validate(ci: &Json) -> Check {
     if !ci["defaults"]["run"].is_null() || !job["defaults"]["run"].is_null() {
       return Err(format!("ci.yml: {name} must run makers from the repository root with the default shell").into());
     }
-    if job.get("continue-on-error").is_some() {
-      return Err(format!("ci.yml: {name} must propagate failures").into());
-    }
   }
   if !ci["jobs"]["check-tests"].is_null() {
     installs_makers("ci.yml", ci, "check-tests", "Download nextest archive")?;

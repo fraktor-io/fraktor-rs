@@ -2,13 +2,24 @@
 //! Structural workflow contract validators for `ci.yml` and `main-pr-ci.yml` (#1983, #2070).
 use std::collections::BTreeSet;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use workflows_domain::{job_with_continue_on_error, LINTS, SELECT, TESTS};
 use xtask_domain::audit::{
   CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, FSM_TIMER_SCAN_STEP, KERNEL_NO_STD_STEP,
 };
-use workflows_domain::{LINTS, SELECT, TESTS};
 
-use super::cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs};
+use super::{
+  cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs},
+  Check,
+};
+
+pub(super) fn check_ci_job_continue_on_error(jobs: &Map<String, Value>) -> Check {
+  let job_keys: Vec<_> = jobs.iter().map(|(name, job)| (name, job.get("continue-on-error").is_some())).collect();
+  if let Some(name) = job_with_continue_on_error(&job_keys) {
+    return Err(format!("ci.yml: job {name} must not set continue-on-error").into());
+  }
+  Ok(())
+}
 
 fn has_step_run(job: &Value, needle: &str) -> bool {
   job["steps"]
@@ -89,7 +100,6 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
     && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
-    && job["continue-on-error"].is_null()
     && job["strategy"].is_null()
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && all_required_ids
@@ -376,7 +386,6 @@ pub(super) fn check_lints_structural(job: &Value) -> bool {
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
     && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
-    && job["continue-on-error"].is_null()
     && job["strategy"].is_null()
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && check_lints_steps(steps)
@@ -430,7 +439,6 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
   job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT
     && job["permissions"] == json!({"contents":"read"})
-    && job["continue-on-error"].is_null()
     && job["strategy"]["fail-fast"] == false
     && job["strategy"]["matrix"]["shard"] == json!([1, 2])
     && no_continue
@@ -448,7 +456,6 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
         && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
     })
     && pre["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
-    && pre["continue-on-error"].is_null()
     && pre["outputs"]["scope-mode"] == "${{ steps.scope.outputs.scope-mode }}"
     && pre["outputs"]["scope-packages"] == "${{ steps.scope.outputs.scope-packages }}"
     && pre["outputs"]["last-step-result"] == "${{ steps.workflow_replays.outcome }}"
@@ -468,7 +475,6 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
         && cond.contains("needs.merge-group-preflight.result == 'success'")
     })
     && tests["permissions"] == json!({"contents":"read"})
-    && tests["continue-on-error"].is_null()
     && tests["strategy"]["fail-fast"] == true
     && tests["strategy"]["matrix"]["shard"] == json!([1, 2])
     && tests["outputs"]["last-step-result"] == "${{ steps.run.outcome }}"
@@ -516,7 +522,7 @@ fn non_empty_lines(run: &str) -> Vec<&str> {
 
 pub(super) fn kernel_no_std_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
-  if job.get("env").is_some() || job.get("continue-on-error").is_some() {
+  if job.get("env").is_some() {
     return false;
   }
   if job["if"].as_str() != Some(KERNEL_NO_STD_IF) {

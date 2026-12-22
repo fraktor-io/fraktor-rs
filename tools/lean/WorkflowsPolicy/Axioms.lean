@@ -17,6 +17,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.base_syn_accepted
 #print axioms workflows_domain.base_syn_schedule_unpinned_rejected
 #print axioms workflows_domain.base_syn_other_events_changed_rejected
+#print axioms workflows_domain.no_job_continue_on_error_iff
 #print axioms workflows_domain.route_total
 #print axioms workflows_domain.fork_pull_request_stays_on_github
 #print axioms workflows_domain.draft_pull_request_stays_on_github

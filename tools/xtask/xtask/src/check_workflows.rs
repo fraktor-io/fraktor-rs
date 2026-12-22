@@ -243,7 +243,6 @@ fn worker(job: &Value, steps: &[(&str, &str)]) -> bool {
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
     && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
-    && job["continue-on-error"].is_null()
     && job["strategy"].is_null()
     && steps_match(job, steps)
 }
@@ -270,7 +269,6 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs", "schedule-gate"])
         && check["if"] == SELECT
         && check["permissions"] == json!({"contents":"read"})
-        && check["continue-on-error"].is_null()
         && check["strategy"].is_null()
         && steps_match(check, CHECK)
         && check["outputs"]["last-step-result"] == "${{ steps.verify.outcome }}"
@@ -364,8 +362,9 @@ fn mbt_gate_modes() -> Check {
 fn validate(needs: Option<Value>) -> Check {
   mbt_gate_modes()?;
   let ci: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/ci.yml")?)?;
-  let caller: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
   let jobs = ci["jobs"].as_object().ok_or("missing jobs")?;
+  structural::check_ci_job_continue_on_error(jobs)?;
+  let caller: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
@@ -377,8 +376,7 @@ fn validate(needs: Option<Value>) -> Check {
   issue_readers(&ci, &caller)?;
   let selector = &ci["jobs"]["pr-ci-jobs"];
   let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
-  if selector.get("continue-on-error").is_some()
-    || selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES
+  if selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES
     || digest(&json!(&steps[steps.len().saturating_sub(4)..])) != DRAFT_READINESS
   {
     return Err("Draft routing changed in ci.yml".into());
@@ -561,8 +559,6 @@ fn quint_cadence(ci: &Value) -> Check {
   if jobs["quint-parts"]["if"] != QUINT_PARTS_IF
     || jobs["quint"]["if"] != QUINT_IF
     || jobs["quint"]["needs"] != "quint-parts"
-    || jobs["quint-parts"].get("continue-on-error").is_some()
-    || jobs["quint"].get("continue-on-error").is_some()
     || !quint_job::quint_job_structural(&jobs["quint"])
   {
     return Err(

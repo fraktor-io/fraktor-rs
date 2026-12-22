@@ -131,7 +131,6 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     && job["timeout-minutes"] == 30
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 30
     && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
-    && job["continue-on-error"].is_null()
     && job["strategy"].is_null()
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && prereqs_before_workflow

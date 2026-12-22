@@ -1,6 +1,46 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
+module workflows_policy_continue_on_error_model {
+  type Edit = { name: str, yamlValue: str, atJob: bool }
+  pure val continueOnErrorCases: List[List[Edit]] = [
+    [],
+    [{name: "schedule-gate", yamlValue: "true", atJob: true}],
+    [{name: "id-allocator", yamlValue: "false", atJob: true}],
+    [{name: "wasm-browser-runtime", yamlValue: "${{ false }}", atJob: true}],
+    [{name: "windows", yamlValue: "null", atJob: true}],
+    [{name: "Report candidate MBT replay selection", yamlValue: "false", atJob: false}],
+    [{name: "id-allocator", yamlValue: "true", atJob: true}, {name: "windows", yamlValue: "true", atJob: true}]
+  ]
+  pure def rejectedJob(edits: List[Edit]): str =
+    edits.foldl("", (first, edit) => if (first == "" and edit.atJob) edit.name else first)
+  pure val continueOnErrorSafe = continueOnErrorCases.indices().forall(i => {
+    val edits = continueOnErrorCases[i]
+    (rejectedJob(edits) == "") iff not(edits.indices().exists(j => edits[j].atJob))
+  })
+}
+
+module workflows_policy_continue_on_error {
+  import workflows_policy_continue_on_error_model.*
+  var visited: int
+  var status: int
+  var job: str
+
+  action visit(i: int): bool = {
+    nondet edits = Set(continueOnErrorCases[i]).oneOf()
+    val rejected = rejectedJob(edits)
+    all {
+      visited' = i + 1,
+      status' = if (rejected == "") 0 else 1,
+      job' = rejected,
+    }
+  }
+  action init = visit(0)
+  action step = visit(visited % continueOnErrorCases.length())
+  run continueOnErrorTest = init.expect(continueOnErrorSafe)
+}
+
 module workflows_policy_model {
+  import workflows_policy_continue_on_error_model.continueOnErrorSafe
   // One cargo-mutants shard artifact as the aggregate reads it: shard.txt, exit-code.txt, the
   // length of mutants.json, and outcomes.json when cargo-mutants tested anything.
   type Shard = {
@@ -238,6 +278,7 @@ module workflows_policy_model {
   }
   val safe = and {
     selectionSafe,
+    continueOnErrorSafe,
     accepted == Set("valid", "complete", "cm-valid", "cp-edge-fits", "cp-mbt-wait", "cp-long-baseline")
       .contains(scenario),
     accepted implies fault == "none",

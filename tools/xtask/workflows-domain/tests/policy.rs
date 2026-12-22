@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 use workflows_domain::{
-  accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, MainCadence,
-  MainCadenceFault, MainPushConcurrency, MainPushFault, Policy,
+  accepts_workflow, action_allowed, job_with_continue_on_error, main_cadence_fault, main_push_fault,
+  should_run_workflows, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault, Policy,
 };
+
+#[test]
+fn job_key_presence_identifies_the_first_offending_job() {
+  let clean = ("clean", false);
+  let first = ("new-job", true);
+  let second = ("another-job", true);
+  assert_eq!(job_with_continue_on_error::<&str>(&[]), None);
+  assert_eq!(job_with_continue_on_error(&[clean, clean]), None);
+  assert_eq!(job_with_continue_on_error(&[clean, first, second]), Some(&"new-job"));
+  assert_eq!(job_with_continue_on_error(&[clean, clean, second]), Some(&"another-job"));
+}
 
 #[test]
 fn cache_and_completion_truth_table() {
