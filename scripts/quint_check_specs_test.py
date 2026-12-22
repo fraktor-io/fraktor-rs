@@ -19,6 +19,12 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("quint-check-specs.sh").resolve()
 RUN_OPTIONS = ["--invariant=invariant", "--max-steps=20", "--max-samples=10000", "--verbosity=2", "--n-threads=1"]
 SAMPLES = re.compile(r"--max-samples=([1-9][0-9]*)")
+PHASES = ("typecheck", "test", "run")
+SECONDS_LINE = re.compile(r"quint check \(10000 samples\) took ([0-9]+)s")
+PHASE_LINE = re.compile(r"quint check phases:(?: [a-z]+=[0-9]+ms)+")
+PHASE = re.compile(r" ([a-z]+)=([0-9]+)ms")
+# More than a second, which is the least a bash without EPOCHREALTIME can time.
+SLOW_SECONDS = 1.1
 MODEL = """module shared {
   var value: int
   action init = value' = 0
@@ -50,6 +56,8 @@ def fake_quint(command, *args):
     if stat.S_ISFIFO(os.fstat(1).st_mode):
         sys.stdout = open(os.devnull, "w")
     print(f"stderr {command} {spec}", file=sys.stderr, flush=True)
+    if mode == f"slow {command}":
+        time.sleep(SLOW_SECONDS)
     if command == "typecheck":
         if mode == "barrier":
             Path(f"{Path(spec).parent.parent.name}.ready").touch()
@@ -113,6 +121,32 @@ def simulation_gaps(simulated: list[dict[str, int]], specs: list[str]) -> list[s
         for spec in specs
         if [counts[spec] for counts in simulated if spec in counts] != [10000]
     )
+
+
+def phase_times(lines: list[str]) -> list[tuple[str, int]]:
+    """The phases a spec's group lists after the seconds of its check, with the milliseconds of each."""
+    if len(lines) < 2 or not SECONDS_LINE.fullmatch(lines[0]) or not PHASE_LINE.fullmatch(lines[1]):
+        return []
+    return [(name, int(ms)) for name, ms in PHASE.findall(lines[1])]
+
+
+def phase_gaps(lines: list[str], slow: str = "") -> list[str]:
+    """How the group of a spec that passed departs from timing its three phases.
+
+    The line after the seconds of the check lists typecheck, test and run, in
+    that order. Together they fit in those seconds, and `slow`, if named, took a second.
+    """
+    times = phase_times(lines)
+    if not times:
+        return ["no phase line after the seconds line"]
+    if tuple(name for name, _ in times) != PHASES:
+        return ["phases " + " ".join(name for name, _ in times)]
+    gaps = []
+    if sum(ms for _, ms in times) >= (int(SECONDS_LINE.fullmatch(lines[0]).group(1)) + 1) * 1000:
+        gaps.append("phases outlast the check")
+    if slow and dict(times)[slow] < 1000:
+        gaps.append(f"{slow} under a second")
+    return gaps
 
 
 def full_log():
@@ -248,10 +282,47 @@ class QuintCheckSpecsTest(unittest.TestCase):
             groups[failures[4]],
         )
         self.assertIn("Trace length statistics: max=21, min=21", groups[good])
+        # A spec lists the phases it finished: none when the typecheck phase fails, no run when the run does.
+        self.assertEqual(
+            [[name for name, _ in phase_times(groups[spec])] for spec in failures],
+            [[], ["typecheck", "test"], [], ["typecheck", "test"], ["typecheck", "test"]],
+        )
+        self.assertEqual(phase_gaps(groups[good]), [])
         self.assertEqual(
             result.stdout.split("::endgroup::\n")[-1].splitlines(),
             [f"::error file={spec}::quint check failed (see the group for {spec} above)" for spec in failures],
         )
+
+    def test_a_spec_reports_the_time_of_each_phase(self):
+        # Each spec has one slow quint command. The parse of the run names belongs to the typecheck phase.
+        phase_of = {"typecheck": "typecheck", "parse": "typecheck", "test": "test", "run": "run"}
+        specs = {self.spec(f"slow-{command}", f"slow {command}"): phase for command, phase in phase_of.items()}
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        groups = self.groups(result.stdout)
+        for spec, phase in specs.items():
+            with self.subTest(spec=spec):
+                self.assertEqual(phase_gaps(groups[spec], slow=phase), [], groups[spec][:2])
+
+    def test_a_script_that_hides_drops_or_accumulates_a_phase_is_caught(self):
+        # Negative controls: copies of the script that print no phase line, skip the lap of the
+        # test phase, or never restart the clock, so that each lap also counts the phases before it.
+        source = SCRIPT.read_text()
+        phase_line = """  [ -s "$dir/phases" ] && printf 'quint check phases:%s\\n' "$(cat "$dir/phases")"\n"""
+        broken = {
+            "hides": (phase_line, "", "ok", ["no phase line after the seconds line"]),
+            "drops": ('  lap "$dir" test\n', "", "ok", ["phases typecheck run"]),
+            "accumulates": ("  lap_at=$now\n", "", "slow typecheck", ["phases outlast the check"]),
+        }
+        for mistake, (old, new, mode, gaps) in broken.items():
+            with self.subTest(mistake=mistake):
+                self.assertEqual(source.count(old), 1)
+                spec = self.spec(mistake, mode)
+                copy = self.root / f"{mistake}.sh"
+                copy.write_text(source.replace(old, new))
+                result = self.check(script=copy)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(phase_gaps(self.groups(result.stdout)[spec]), gaps)
 
     def test_a_log_that_cannot_take_the_copy_of_quint_output_fails_the_spec(self):
         spec = self.spec("a", "full log")
