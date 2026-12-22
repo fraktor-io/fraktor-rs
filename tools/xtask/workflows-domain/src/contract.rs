@@ -214,7 +214,7 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
   ("lean-verify.yml", "39e46e51f3c70ab8697d0637258b4e0655a94e365541574d9197c63498068736"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "c03938baa696afd6ea4f2e2947703fb631aab95b4b21c84ad8194dca6407f362"),
+  ("quint-verify.yml", "d5bd487ec86dd997b455c1084fe1b1266bc5f0a4b4a311a3dbf1b6c39f44d904"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its
 /// job-level keys, and its reviewed steps, among them the thread cap and the host Layer 1 probe
@@ -322,7 +322,8 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
 /// The `cancel-in-progress` values that are false on a push, so no run started by a push to main is
 /// cancelled.
 pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
-/// The cron of Lean Verify's full proof of main: every 3 hours (staggered), never on a push (#1217, #2173).
+/// The cron of Lean Verify's full proof of main: every 3 hours (staggered), never on a push (#1217,
+/// #2173).
 pub const LEAN_SCHEDULE: &str = "57 */3 * * *";
 /// Only the first attempt of a PR shares a workflow group across runs (#1558).
 pub const LEAN_RUN_GROUP: &str = "${{ github.event_name == 'pull_request' && github.run_attempt == '1'
@@ -400,7 +401,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "02a822f41bf5aa7a83aba850802d376d15f4ad4f93105249b089f837cbada648"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "ba39ca5c1f0a2b24b96bd816e78a069b40be0394518f79179249e60a2147d187"),
+  ("quint-verify.yml", "6bf929ffb812c0f6a854199ba4a729d36ecd354687d353117164a148f87bd050"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -433,9 +434,16 @@ pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merg
 pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
                             'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
                             inputs.jobs == 'quint') }}";
-/// Quint Verify's only crons: the weekly Full run and the hourly shards. It runs on main only,
-/// never on a pull_request, merge group or push (owner decision of 2026-12-19).
-pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "37 */3 * * *"];
+/// Quint Verify's weekly Full cron, aligned to :37 so every gap in its cron union is 180 minutes
+/// (#2189).
+pub const QUINT_VERIFY_FULL_SCHEDULE: &str = "37 18 * * 6";
+/// Quint Verify's 3-hour shard crons (Saturday 18:37 belongs to `QUINT_VERIFY_FULL_SCHEDULE`,
+/// #2189).
+pub const QUINT_VERIFY_HOURLY_SCHEDULES: [&str; 2] = ["37 */3 * * 0-5", "37 0,3,6,9,12,15,21 * * 6"];
+/// Quint Verify's only crons: the weekly Full run and the 3-hour shards. It runs on main only,
+/// never on a pull_request, merge group or push (owner decision of 2026-12-19, #2189).
+pub const QUINT_VERIFY_SCHEDULE: [&str; 3] =
+  [QUINT_VERIFY_FULL_SCHEDULE, QUINT_VERIFY_HOURLY_SCHEDULES[0], QUINT_VERIFY_HOURLY_SCHEDULES[1]];
 /// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.
 pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
@@ -444,8 +452,9 @@ pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
 ];
 /// The `if` of quint-verify.yml's hourly shards. heavy-dispatch.yml dispatches Quint Verify without
 /// a `spec`, and this clause sends that run to the seven shards over every registered spec (#1349).
-pub const QUINT_VERIFY_HOURLY_IF: &str = "!cancelled() && (github.event_name == 'schedule' && github.event.schedule \
-                                          == '37 */3 * * *' && needs.schedule-gate.result == 'success' && \
+pub const QUINT_VERIFY_HOURLY_IF: &str = "!cancelled() && (github.event_name == 'schedule' && (github.event.schedule \
+                                          == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * \
+                                          6') && needs.schedule-gate.result == 'success' && \
                                           needs.schedule-gate.outputs.defer != 'true' || github.event_name == \
                                           'workflow_dispatch' && inputs.spec == '')";
 /// The run name of ci.yml. `xtask heavy-due` recognises the hourly run by the `CI hourly ` prefix,

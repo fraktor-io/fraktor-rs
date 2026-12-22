@@ -1588,26 +1588,27 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         for job_id in ("check-tests-workspace", "check-lints", "check-tools", "fast-gates", "quint-parts"):
             self.assertFalse(eval_if(self.ci["jobs"][job_id]["if"], failed_ci_ctx), job_id)
         quint_hourly_if = load("quint-verify.yml")["jobs"]["quint-verify-hourly"]["if"]
-        self.assertFalse(
-            eval_if(
-                quint_hourly_if,
-                {
-                    "github": {"event_name": "schedule", "event": {"schedule": "37 */3 * * *"}},
-                    "inputs": {"spec": ""},
-                    "needs": {"schedule-gate": {"result": "failure", "outputs": {"defer": ""}}},
-                },
+        for cron in ("37 */3 * * 0-5", "37 0,3,6,9,12,15,21 * * 6"):
+            self.assertFalse(
+                eval_if(
+                    quint_hourly_if,
+                    {
+                        "github": {"event_name": "schedule", "event": {"schedule": cron}},
+                        "inputs": {"spec": ""},
+                        "needs": {"schedule-gate": {"result": "failure", "outputs": {"defer": ""}}},
+                    },
+                )
             )
-        )
-        self.assertTrue(
-            eval_if(
-                quint_hourly_if,
-                {
-                    "github": {"event_name": "schedule", "event": {"schedule": "37 */3 * * *"}},
-                    "inputs": {"spec": ""},
-                    "needs": {"schedule-gate": {"result": "success", "outputs": {"defer": "false"}}},
-                },
+            self.assertTrue(
+                eval_if(
+                    quint_hourly_if,
+                    {
+                        "github": {"event_name": "schedule", "event": {"schedule": cron}},
+                        "inputs": {"spec": ""},
+                        "needs": {"schedule-gate": {"result": "success", "outputs": {"defer": "false"}}},
+                    },
+                )
             )
-        )
         self.assertTrue(
             eval_if(
                 quint_hourly_if,

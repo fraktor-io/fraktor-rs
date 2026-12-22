@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/week_cadence.qnt",
+  "source": "tools/xtask/tests/week_cadence_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "week_cadence_mbt",
+  "test": "rejects_ignoring_sat_to_sun_wrap_around",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "negative"
+}

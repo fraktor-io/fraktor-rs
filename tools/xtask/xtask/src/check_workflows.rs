@@ -31,6 +31,7 @@ type Check = Result<(), Box<dyn Error>>;
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 
 mod app_token;
+mod cadence;
 mod cargo_jobs;
 mod cargo_make;
 mod check_tools;
@@ -361,6 +362,7 @@ fn validate(needs: Option<Value>) -> Check {
     return Err("invalid main PR gate triggers".into());
   }
   validate_workflow_files(&ci, &policy)?;
+  cadence::check()?;
   for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
