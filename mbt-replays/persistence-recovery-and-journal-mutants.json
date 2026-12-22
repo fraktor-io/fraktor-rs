@@ -1,24 +1,13 @@
 {
   "spec": "crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt",
-  "source": "crates/persistence/kernel/tests/persistence_recovery_and_journal_mbt_test.rs",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_recovery_and_journal_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",
   "role": "negative",
-  "mode": "fixture",
-  "fixtures": [
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugStaleAccepted_traces.json",
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugPendingStopResumes_traces.json",
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugRejectionStopsActor_traces.json",
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugDroppedFinalFlush_traces.json",
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugRecoveryNoneSkipsHighest_traces.json",
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugBackoffClearsStash_traces.json",
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugOlderSnapshotClearsNewerRecommendation_traces.json",
-    "crates/persistence/kernel/tests/persistence_recovery_and_journal_BugFailedSnapshotClearsRecommendation_traces.json"
-  ],
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "mode": "quint-connect",
   "package": "fraktor-persistence-kernel",
-  "target": "persistence_recovery_and_journal_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "test": "persistent_actor_rejects_broken_traces"
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "persistence_recovery_and_journal_mbt_test::persistent_actor_rejects_broken_traces"
 }

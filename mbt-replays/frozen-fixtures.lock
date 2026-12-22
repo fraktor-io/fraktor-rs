@@ -457,8 +457,6 @@ mbt-replays/persistence-effector-mutants.json
 mbt-replays/persistence-effector.json
 mbt-replays/persistence-port-future-mutants.json
 mbt-replays/persistence-port-future.json
-mbt-replays/persistence-recovery-and-journal-mutants.json
-mbt-replays/persistence-recovery-and-journal.json
 mbt-replays/persistence-state-and-delivery-mutants.json
 mbt-replays/persistence-state-and-delivery.json
 mbt-replays/persistence-std-driver-mutants.json

@@ -145,7 +145,7 @@
 | 19 | `REPLAY_COMPARISON_MISSING` | 宣言した比較関数が観測値を比較して差で逸脱しない |
 | 20 | `NEGATIVE_CONTROL_MISSING_DIVERGENCE` | 紐付く負の対照が、宣言した呼び出しと比較関数を通じて具体的な逸脱を表明しない |
 
-`fidelity` の規則は Rust の xtask コマンド `mbt-fidelity` にある（#1641）。`scripts/check_mbt_gate.py` は選択した登録が `fidelity` オブジェクトを宣言しているときだけこれを実行し、`--io-adaptor` では同じ層選択を保つ。その他の登録はまだこの規則で検査しない（操作レベルの試作は #1570 に残す）。
+`fidelity` の規則は Rust の xtask コマンド `mbt-fidelity` にある（#1641）。`scripts/check_mbt_gate.py` は選択した登録が `fidelity` オブジェクトを宣言しているときだけこれを実行し、`--io-adaptor` では同じ層選択を保つ。`quint-connect` 方式の登録では、再生ソースと同じ場所にある再生の補助ファイル `mbt_support_test.rs` もたどる。`run_test` の呼び出しは、ライブラリがコードを動かして比較するときに呼ぶ `step`、`from_driver`、`eq` に到達するとみなし、`assert_rejects_mutants` に渡す `Mutant` は `diverges` に書いた逸脱を表明するとみなす。ただし、`run_test` を呼ぶ関数の結果が `diverges` の `Err` に等しいことを、補助関数が表明している場合に限る。その他の登録はまだこの規則で検査しない（操作レベルの試作は #1570 に残す）。
 
 ## 6. 段階適用（段 1 → 段 2 → 段 3）
 

@@ -80,16 +80,25 @@ impl<S: Serialize> PartialEq for ObservedState<S> {
     let progress = implementation.progress.as_ref().expect("the implementation's state is on the right");
     let model = serde_json::to_value(&self.state).expect("model state");
     let actual = serde_json::to_value(&implementation.state).expect("implementation state");
-    let model = model.as_object().expect("a state with named fields");
-    let Some((field, want)) = model.iter().find(|(field, want)| actual.get(field.as_str()) != Some(*want)) else {
+    let Err(difference) = compare(&model, &actual) else {
       return true;
     };
-    let got = actual.get(field).unwrap_or(&Value::Null);
     let step = progress.steps.get() - 1;
-    let action = progress.action.borrow();
-    *progress.divergence.borrow_mut() = Some(format!("step {step} {action}.{field}: expected {want}, got {got}"));
+    *progress.divergence.borrow_mut() = Some(format!("step {step} {}.{difference}", progress.action.borrow()));
     false
   }
+}
+
+/// Names the first field of the model's state that the implementation's state does not have.
+pub(crate) fn compare(model: &Value, implementation: &Value) -> Result<(), String> {
+  for (field, want) in model.as_object().expect("a state with named fields") {
+    let got = implementation.get(field);
+    if got != Some(want) {
+      let got = got.map_or_else(|| "no field".into(), Value::to_string);
+      return Err(format!("{field}: expected {want}, got {got}"));
+    }
+  }
+  Ok(())
 }
 
 impl<D> State<Observed<D>> for ObservedState<D::State>
@@ -152,6 +161,7 @@ where
   D: Driver,
   D::State: Serialize + DeserializeOwned,
 {
+  assert!(!runs.is_empty(), "no run to replay");
   for (run, states) in runs {
     assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
   }
@@ -163,6 +173,7 @@ where
   D: Driver,
   D::State: Serialize + DeserializeOwned,
 {
+  assert!(!mutants.is_empty(), "no mutant to reject");
   let source = fs::read_to_string(spec).expect("read the spec");
   let fixed = SpecCopy::new(spec, "fixed", &source);
   assert_eq!(fixed.violation("invariant"), None, "the invariant holds without a mutation");

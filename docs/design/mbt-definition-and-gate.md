@@ -145,7 +145,7 @@ The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation
 | 19 | `REPLAY_COMPARISON_MISSING` | A declared comparator does not compare observed values and diverge on a difference |
 | 20 | `NEGATIVE_CONTROL_MISSING_DIVERGENCE` | A linked negative control does not assert a concrete divergence through the declared calls and comparators |
 
-The `fidelity` rules live in the Rust xtask command `mbt-fidelity` (#1641). `scripts/check_mbt_gate.py` runs it only when the selected registrations declare a `fidelity` object, and `--io-adaptor` keeps the same layer selection. Other registrations are not checked by this rule yet (#1570 keeps the operation-level prototype).
+The `fidelity` rules live in the Rust xtask command `mbt-fidelity` (#1641). `scripts/check_mbt_gate.py` runs it only when the selected registrations declare a `fidelity` object, and `--io-adaptor` keeps the same layer selection. For a `quint-connect` registration it also follows the replay helper `mbt_support_test.rs` beside the source: a call of `run_test` reaches the driver's `step`, `from_driver` and `eq`, through which the library drives the code and compares, and a `Mutant` passed to `assert_rejects_mutants` asserts the divergence that its `diverges` names, provided that the helper asserts that the function calling `run_test` returns `Err` with it. Other registrations are not checked by this rule yet (#1570 keeps the operation-level prototype).
 
 ## 6. Phased rollout (Stage 1 -> Stage 2 -> Stage 3)
 

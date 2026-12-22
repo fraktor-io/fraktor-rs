@@ -16,8 +16,6 @@
 
 //! 1:1 real-path MBT replay of `persistence_recovery_and_journal.qnt` against `PersistentActor`.
 
-use std::collections::BTreeMap;
-
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria},
@@ -29,12 +27,16 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, ReplayFailure},
   snapshot::{SnapshotError, SnapshotRecord},
 };
+use quint_connect::{Config, Driver as QuintDriver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Frame {
-  action: String,
+use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
+
+const SPEC: &str = "specs/persistence_recovery_and_journal.qnt";
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Observation {
   phase: String,
   recovery_none: bool,
   session_id: u64,
@@ -67,6 +69,8 @@ struct Driver {
   in_backoff: bool,
   recovered_events: Vec<String>,
   delivered_commands: Vec<String>,
+  stale_accepted: bool,
+  last_outcome: String,
 }
 
 fn new_driver() -> Driver {
@@ -116,10 +120,9 @@ fn make_record(seq: u64, writer: &str) -> JournalRecord {
   }
 }
 
-fn snapshot_frame(driver: &Driver, action: &str, stale_accepted: bool, last_outcome: String) -> Frame {
+fn observe(driver: &Driver) -> Observation {
   match driver.actor.as_ref() {
-    | None => Frame {
-      action: action.into(),
+    | None => Observation {
       phase: "idle".into(),
       recovery_none: driver.recovery_none,
       session_id: 1,
@@ -131,15 +134,14 @@ fn snapshot_frame(driver: &Driver, action: &str, stale_accepted: bool, last_outc
       pages_read: driver.pages_read,
       awaiting_ack: driver.awaiting_ack,
       stop_pending: driver.stop_pending,
-      stale_accepted,
+      stale_accepted: driver.stale_accepted,
       recovered_events: driver.recovered_events.clone(),
       stashed_count: 0,
       delivered_commands: driver.delivered_commands.clone(),
       snapshot_recommended: false,
-      last_outcome,
+      last_outcome: driver.last_outcome.clone(),
     },
-    | Some(actor) => Frame {
-      action: action.into(),
+    | Some(actor) => Observation {
       phase: phase_label(actor.phase(), driver.in_backoff),
       recovery_none: driver.recovery_none,
       session_id: actor.session_id(),
@@ -151,12 +153,12 @@ fn snapshot_frame(driver: &Driver, action: &str, stale_accepted: bool, last_outc
       pages_read: driver.pages_read,
       awaiting_ack: driver.awaiting_ack,
       stop_pending: driver.stop_pending,
-      stale_accepted,
+      stale_accepted: driver.stale_accepted,
       recovered_events: driver.recovered_events.clone(),
       stashed_count: actor.stashed_len() as u64,
       delivered_commands: driver.delivered_commands.clone(),
       snapshot_recommended: actor.snapshot_recommended(),
-      last_outcome,
+      last_outcome: driver.last_outcome.clone(),
     },
   }
 }
@@ -276,7 +278,7 @@ fn step_same_page_failure(driver: &mut Driver, prefix_seq: u64) -> String {
 
 fn step_write_phase(driver: &mut Driver, name: &str) -> String {
   match name {
-    | "startPersist" => {
+    | "StartPersist" => {
       let cmd = actor_mut(driver).persist(vec![make_record(0, "writer-b")]).unwrap();
       let PersistenceCommand::WriteBatch { batch_id, .. } = cmd else {
         panic!("expected WriteBatch, got {cmd:?}");
@@ -284,14 +286,14 @@ fn step_write_phase(driver: &mut Driver, name: &str) -> String {
       driver.batch_id = batch_id;
       "persistStarted".into()
     },
-    | "commitWrite" => {
+    | "CommitWrite" => {
       let session = actor_mut(driver).session_id();
       let batch_id = driver.batch_id;
       let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Ok(())]));
       assert!(matches!(outcomes.first(), Some(PersistenceOutcome::Persisted { .. })));
       "persisted".into()
     },
-    | "rejectWrite" => {
+    | "RejectWrite" => {
       let session = actor_mut(driver).session_id();
       let batch_id = driver.batch_id;
       let rejection = JournalError::Rejected("invalid payload".into());
@@ -299,7 +301,7 @@ fn step_write_phase(driver: &mut Driver, name: &str) -> String {
       assert!(matches!(outcomes.first(), Some(PersistenceOutcome::PersistRejected { .. })));
       "rejected".into()
     },
-    | "timeoutWrite" => {
+    | "TimeoutWrite" => {
       let session = actor_mut(driver).session_id();
       let batch_id = driver.batch_id;
       let (outcomes, cmds) = actor_mut(driver).on_timeout(session, batch_id);
@@ -336,19 +338,16 @@ fn step_backoff_elapsed(driver: &mut Driver) -> String {
   label.into()
 }
 
-fn step_command_and_stop(driver: &mut Driver, name: &str, arg: &str) -> String {
-  match name {
-    | "stashCommand" => {
-      let cmd = arg.trim().trim_matches('"');
-      match actor_mut(driver).on_command(cmd.into()) {
-        | PersistenceOutcome::CommandStashed => "commandStashed".into(),
-        | PersistenceOutcome::CommandReady(_) => "commandReady".into(),
-        | PersistenceOutcome::StashOverflow(_) => "stashOverflow".into(),
-        | PersistenceOutcome::CommandDiscarded(_) => "commandDiscarded".into(),
-        | other => panic!("unexpected on_command outcome {other:?}"),
-      }
+fn step_command_and_stop(driver: &mut Driver, step: &Step) -> String {
+  match step.action_taken.as_str() {
+    | "StashCommand" => match actor_mut(driver).on_command(pick(step, "cmd")) {
+      | PersistenceOutcome::CommandStashed => "commandStashed".into(),
+      | PersistenceOutcome::CommandReady(_) => "commandReady".into(),
+      | PersistenceOutcome::StashOverflow(_) => "stashOverflow".into(),
+      | PersistenceOutcome::CommandDiscarded(_) => "commandDiscarded".into(),
+      | other => panic!("unexpected on_command outcome {other:?}"),
     },
-    | "popStashed" => {
+    | "PopStashed" => {
       if let Some(cmd) = actor_mut(driver).pop_stashed() {
         driver.delivered_commands.push(cmd);
         "commandPopped".into()
@@ -356,7 +355,7 @@ fn step_command_and_stop(driver: &mut Driver, name: &str, arg: &str) -> String {
         "stashEmpty".into()
       }
     },
-    | "requestStop" => {
+    | "RequestStop" => {
       let _cmd = actor_mut(driver).request_stop();
       driver.stop_pending = true;
       "stopRequested".into()
@@ -365,42 +364,38 @@ fn step_command_and_stop(driver: &mut Driver, name: &str, arg: &str) -> String {
   }
 }
 
-fn apply_action(driver: &mut Driver, action: &str) -> Frame {
-  let mut stale_accepted = false;
-  let (name, arg) = match action.split_once('(') {
-    | Some((n, rest)) => (n, rest.trim_end_matches(')')),
-    | None => (action, ""),
-  };
-  let last_outcome = match name {
-    | "init" => "init".into(),
-    | "start" => step_start(driver, arg.trim().parse().unwrap()),
-    | "acceptSnapshot" => step_snapshot_decision(driver, arg.trim().parse().unwrap(), true),
-    | "ignoreSnapshot" => step_snapshot_decision(driver, 4, false),
-    | "receiveHighest" => step_receive_highest(driver, arg.trim().parse().unwrap()),
-    | "receiveReplayPage" => {
-      let page: u64 = arg.trim().parse().unwrap();
-      let rows = match page {
+fn apply_action(driver: &mut Driver, step: &Step) {
+  driver.stale_accepted = false;
+  let name = step.action_taken.as_str();
+  driver.last_outcome = match name {
+    | "Init" => "init".into(),
+    | "Start" => step_start(driver, pick(step, "noneMode")),
+    | "AcceptSnapshot" => step_snapshot_decision(driver, pick(step, "seq"), true),
+    | "IgnoreSnapshot" => step_snapshot_decision(driver, 4, false),
+    | "ReceiveHighest" => step_receive_highest(driver, pick(step, "h")),
+    | "ReceiveReplayPage" => {
+      let rows = match pick::<u64>(step, "page") {
         | 1 => vec![make_record(13, "writer-a"), make_record(14, "writer-a")],
         | 2 => vec![make_record(15, "writer-a"), make_record(15, "writer-b")],
         | other => panic!("unexpected replay page {other}"),
       };
       step_replay_page(driver, rows)
     },
-    | "finishReplayPage" => step_replay_page(driver, Vec::new()),
-    | "ackReplayBatch" => step_ack_replay_batch(driver),
-    | "samePageFailure" => step_same_page_failure(driver, arg.trim().parse().unwrap()),
-    | "stashCommand" | "popStashed" | "requestStop" => step_command_and_stop(driver, name, arg),
-    | "startPersist" | "commitWrite" | "rejectWrite" | "timeoutWrite" => step_write_phase(driver, name),
-    | "backoffElapsed" => step_backoff_elapsed(driver),
-    | "snapshotSavedOk" => {
-      let seq: u64 = arg.trim().parse().unwrap();
+    | "FinishReplayPage" => step_replay_page(driver, Vec::new()),
+    | "AckReplayBatch" => step_ack_replay_batch(driver),
+    | "SamePageFailure" => step_same_page_failure(driver, pick(step, "prefixSeq")),
+    | "StashCommand" | "PopStashed" | "RequestStop" => step_command_and_stop(driver, step),
+    | "StartPersist" | "CommitWrite" | "RejectWrite" | "TimeoutWrite" => step_write_phase(driver, name),
+    | "BackoffElapsed" => step_backoff_elapsed(driver),
+    | "SnapshotSavedOk" => {
+      let seq: u64 = pick(step, "seq");
       let session = actor_mut(driver).session_id();
       let (outcomes, _cmds) = actor_mut(driver).on_snapshot_saved(session, seq, Ok(()), true);
       assert_eq!(outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: seq }]);
       "snapshotSaved".into()
     },
-    | "snapshotSavedFailed" => {
-      let seq: u64 = arg.trim().parse().unwrap();
+    | "SnapshotSavedFailed" => {
+      let seq: u64 = pick(step, "seq");
       let session = actor_mut(driver).session_id();
       let (outcomes, cmds) =
         actor_mut(driver).on_snapshot_saved(session, seq, Err(SnapshotError::IoFailure("disk full".into())), true);
@@ -408,97 +403,154 @@ fn apply_action(driver: &mut Driver, action: &str) -> Frame {
       assert!(cmds.is_empty());
       "snapshotSaveFailed".into()
     },
-    | "staleOrLateReply" => {
+    | "StaleOrLateReply" => {
       let stale_session = actor_mut(driver).session_id().saturating_sub(1);
       let batch_id = driver.batch_id;
       let (outcomes, cmds) = actor_mut(driver).on_write_result(stale_session, batch_id, Ok(vec![Ok(())]));
-      stale_accepted = !outcomes.is_empty() || !cmds.is_empty();
+      driver.stale_accepted = !outcomes.is_empty() || !cmds.is_empty();
       "staleIgnored".into()
     },
     | other => panic!("unexpected action {other}"),
   };
-  snapshot_frame(driver, action, stale_accepted, last_outcome)
 }
 
-fn observe(steps: &[Frame]) -> Vec<Frame> {
-  let mut driver = new_driver();
-  let mut out = Vec::with_capacity(steps.len());
-  for step in steps {
-    out.push(apply_action(&mut driver, &step.action));
+impl QuintDriver for Driver {
+  type State = Observation;
+
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
   }
-  out
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    apply_action(self, step);
+    Ok(())
+  }
 }
 
-fn replay(json: &str) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).unwrap();
-  if runs.is_empty() {
-    return Err("empty trace set".into());
+impl State<Driver> for Observation {
+  fn from_driver(driver: &Driver) -> QuintResult<Self> {
+    Ok(observe(driver))
   }
-  for (name, steps) in runs {
-    let actual = observe(&steps);
-    if steps.len() != actual.len() {
-      return Err(format!("{name}: expected {} frames, got {}", steps.len(), actual.len()));
-    }
-    for (index, (expected, observed)) in steps.iter().zip(actual).enumerate() {
-      let fields = serde_json::to_value(expected).unwrap();
-      let actual = serde_json::to_value(observed).unwrap();
-      for (field, want) in fields.as_object().unwrap() {
-        let got = &actual[field];
-        if want != got {
-          return Err(format!("{name} step {index} {}.{field}: expected {want}, got {got}", expected.action));
-        }
-      }
-    }
-  }
-  Ok(())
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_replays_all_runs() {
-  let traces = include_str!("persistence_recovery_and_journal_traces.json");
-  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 10);
-  assert_eq!(replay(traces), Ok(()));
+  let runs: [(&str, usize); 10] = [
+    ("snapshotFourReplayTest", 11),
+    ("snapshotEmptyJournalTest", 6),
+    ("ignoredSnapshotRejectionTest", 9),
+    ("samePageFailureTest", 5),
+    ("timeoutLateCommitTest", 7),
+    ("pendingStopDeferredTest", 5),
+    ("backoffRestartRetryTest", 11),
+    ("recoveryNoneBackoffTest", 9),
+    ("backoffPreservesStashTest", 11),
+    ("overlappingSnapshotRecommendationTest", 14),
+  ];
+  replay_mbt(SPEC, &runs, new_driver);
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistent_actor_rejects_broken_traces() {
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugStaleAccepted_traces.json")),
-    Err("timeoutLateCommitTest step 6 staleOrLateReply.staleAccepted: expected true, got false".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugPendingStopResumes_traces.json")),
-    Err("pendingStopDeferredTest step 4 receiveHighest(0).phase: expected \"ready\", got \"stopping\"".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugRejectionStopsActor_traces.json")),
-    Err("ignoredSnapshotRejectionTest step 8 rejectWrite.phase: expected \"stopped\", got \"ready\"".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugDroppedFinalFlush_traces.json")),
-    Err(
-      "snapshotFourReplayTest step 8 finishReplayPage.recoveredEvents: expected [], got [\"13/writer-a\",\"14/writer-a\",\"15/writer-b\"]"
-        .into()
-    )
-  );
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugRecoveryNoneSkipsHighest_traces.json")),
-    Err("recoveryNoneStartTest step 1 start(true).phase: expected \"ready\", got \"recovering\"".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugBackoffClearsStash_traces.json")),
-    Err("backoffStashRetainedTest step 7 backoffElapsed.stashedCount: expected 0, got 2".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugOlderSnapshotClearsNewerRecommendation_traces.json")),
-    Err(
-      "overlappingSnapshotRecommendationTest step 11 snapshotSavedOk(2).snapshotRecommended: expected false, got true"
-        .into()
-    )
-  );
-  assert_eq!(
-    replay(include_str!("persistence_recovery_and_journal_BugFailedSnapshotClearsRecommendation_traces.json")),
-    Err("overlappingSnapshotRecommendationTest step 12 snapshotSavedFailed(4).snapshotRecommended: expected false, got true".into())
-  );
+  let mutants: [Mutant<'_>; 8] = [
+    Mutant {
+      name: "BugStaleAccepted",
+      run: "timeoutLateCommitTest",
+      edits: &[("staleAccepted' = false,
+    bufferedEvents' = bufferedEvents,", "staleAccepted' = true,
+    bufferedEvents' = bufferedEvents,")],
+      violates: ("staleNeverMutates", "staleOrLateReply"),
+      diverges: "timeoutLateCommitTest step 6 StaleOrLateReply.staleAccepted: expected true, got false",
+    },
+    Mutant {
+      name: "BugPendingStopResumes",
+      run: "pendingStopDeferredTest",
+      edits: &[(r#"phase' = if (skipReplay) (if (stopPending) "stopping" else "ready") else "recovering","#, r#"phase' = if (skipReplay) "ready" else "recovering","#)],
+      violates: ("pendingStopStopsOnDone", "receiveHighest"),
+      diverges: r#"pendingStopDeferredTest step 4 ReceiveHighest.phase: expected "ready", got "stopping""#,
+    },
+    Mutant {
+      name: "BugRejectionStopsActor",
+      run: "ignoredSnapshotRejectionTest",
+      edits: &[(r#"phase == "persisting",
+    phase' = if (stopPending) "stopping" else "ready","#, r#"phase == "persisting",
+    phase' = "stopped","#)],
+      violates: ("rejectionKeepsAlive", "rejectWrite"),
+      diverges: r#"ignoredSnapshotRejectionTest step 8 RejectWrite.phase: expected "stopped", got "ready""#,
+    },
+    Mutant {
+      name: "BugDroppedFinalFlush",
+      run: "snapshotFourReplayTest",
+      edits: &[("recoveredEvents' = recoveredEvents.concat(bufferedEvents),", "recoveredEvents' = recoveredEvents,")],
+      violates: ("flushedOnRecoveryComplete", "finishReplayPage"),
+      diverges: r#"snapshotFourReplayTest step 8 FinishReplayPage.recoveredEvents: expected [], got ["13/writer-a","14/writer-a","15/writer-b"]"#,
+    },
+    Mutant {
+      name: "BugRecoveryNoneSkipsHighest",
+      run: "recoveryNoneStartTest",
+      edits: &[(r#"phase == "idle",
+    phase' = "recovering","#, r#"phase == "idle",
+    phase' = if (noneMode) "ready" else "recovering","#)],
+      violates: ("recoveryNoneReadsHighest", "start"),
+      diverges: r#"recoveryNoneStartTest step 1 Start.phase: expected "ready", got "recovering""#,
+    },
+    Mutant {
+      name: "BugBackoffClearsStash",
+      run: "backoffStashRetainedTest",
+      edits: &[(r#"stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
+    lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot","#, r#"stashedCommands' = [],
+    stashedCount' = 0,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
+    lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot","#)],
+      violates: ("stashConserved", "backoffElapsed"),
+      diverges: "backoffStashRetainedTest step 7 BackoffElapsed.stashedCount: expected 0, got 2",
+    },
+    Mutant {
+      name: "BugOlderSnapshotClearsNewerRecommendation",
+      run: "overlappingSnapshotRecommendationTest",
+      edits: &[("snapshotRecommended' = if (cleared) false else snapshotRecommended,", "snapshotRecommended' = false,")],
+      violates: ("snapshotRecommendationMatchesCoverage", "snapshotSavedOk"),
+      diverges: "overlappingSnapshotRecommendationTest step 11 SnapshotSavedOk.snapshotRecommended: expected false, got true",
+    },
+    Mutant {
+      name: "BugFailedSnapshotClearsRecommendation",
+      run: "overlappingSnapshotRecommendationTest",
+      edits: &[(r#"snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "snapshotSaveFailed","#, r#"snapshotRecommended' = false,
+    lastOutcome' = "snapshotSaveFailed","#)],
+      violates: ("snapshotRecommendationMatchesCoverage", "snapshotSavedFailed"),
+      diverges: "overlappingSnapshotRecommendationTest step 12 SnapshotSavedFailed.snapshotRecommended: expected false, got true",
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, new_driver);
+}
+
+#[test]
+fn every_observed_field_is_compared() {
+  let observed = serde_json::to_value(observe(&new_driver())).expect("a state");
+  assert_eq!(observed.as_object().expect("named fields").len(), 17);
+}
+
+#[test]
+#[should_panic(expected = "no run to replay")]
+fn an_empty_list_of_runs_is_rejected() {
+  replay_mbt(SPEC, &[], new_driver);
+}
+
+#[test]
+#[should_panic(expected = "no mutant to reject")]
+fn an_empty_list_of_mutants_is_rejected() {
+  assert_rejects_mutants(SPEC, &[], new_driver);
 }

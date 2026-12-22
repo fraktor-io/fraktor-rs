@@ -18,6 +18,17 @@ use syn::{
   BinOp, Block, Expr, ExprIf, ExprWhile, Item, Macro, Token,
 };
 
+/// The file that holds the shared replay helper of a `quint-connect` test binary.
+const HELPER: &str = "mbt_support_test.rs";
+/// The entry point of `quint-connect`, and the trait methods through which it calls the driver
+/// and compares its state with the model's.
+const RUNNER: &str = "run_test";
+const CALLBACKS: [&str; 3] = ["step", "from_driver", "eq"];
+/// The helper that asserts the exact divergence of each `Mutant`.
+const REJECTION: &str = "assert_rejects_mutants";
+/// The field of a `Mutant` that holds its exact divergence.
+const DIVERGES: &str = "diverges";
+
 /// The call targets and comparators a fidelity registration requires.
 #[derive(Clone, Debug)]
 struct Contract {
@@ -143,6 +154,8 @@ fn check_replay(
       return Ok(());
     },
   };
+  let connects = entry["mode"] == "quint-connect";
+  let helper = if connects { helper(root, source)? } else { None };
   let mut functions: BTreeMap<String, Vec<&Block>> = BTreeMap::new();
   collect_functions(&parsed.items, &mut functions);
   let name = test.rsplit("::").next().unwrap_or(test);
@@ -150,7 +163,10 @@ fn check_replay(
     violations.push(format!("[REPLAY_FIDELITY_TEST_MISSING] {registration}: `{test}` is not in `{source}`"));
     return Ok(());
   }
-  let reachable = reachable(&functions, name);
+  if let Some(helper) = &helper {
+    collect_functions(&helper.items, &mut functions);
+  }
+  let reachable = reachable(&functions, name, connects);
   let mut calls = BTreeSet::new();
   for (_, block) in &reachable {
     collect_calls(block, &mut calls);
@@ -180,13 +196,23 @@ fn check_replay(
       }
     }
   }
-  if negative && !asserts_concrete_divergence(&reachable, contract) {
+  if negative && !asserts_concrete_divergence(&reachable, contract, connects) {
     violations.push(format!(
       "[NEGATIVE_CONTROL_MISSING_DIVERGENCE] {registration}: `{test}` in `{source}` does not assert a concrete \
        divergence through the replay comparison"
     ));
   }
   Ok(())
+}
+
+/// The replay helper beside a `quint-connect` source, whose functions its tests call.
+fn helper(root: &Path, source: &str) -> Result<Option<syn::File>, String> {
+  let path = root.join(source).with_file_name(HELPER);
+  if !path.exists() {
+    return Ok(None);
+  }
+  let text = fs::read_to_string(&path).map_err(|error| format!("read {}: {error}", path.display()))?;
+  syn::parse_file(&text).map(Some).map_err(|error| format!("parse {}: {error}", path.display()))
 }
 
 fn collect_functions<'a>(items: &'a [Item], functions: &mut BTreeMap<String, Vec<&'a Block>>) {
@@ -212,7 +238,12 @@ fn collect_functions<'a>(items: &'a [Item], functions: &mut BTreeMap<String, Vec
   }
 }
 
-fn reachable<'a>(functions: &BTreeMap<String, Vec<&'a Block>>, test: &str) -> Vec<(String, &'a Block)> {
+/// Follows the calls from `test`, and through the callbacks of the library when it `connects`.
+fn reachable<'a>(
+  functions: &BTreeMap<String, Vec<&'a Block>>,
+  test: &str,
+  connects: bool,
+) -> Vec<(String, &'a Block)> {
   let mut seen = BTreeSet::from([test.to_owned()]);
   let mut pending = VecDeque::from([test.to_owned()]);
   let mut found = Vec::new();
@@ -224,6 +255,9 @@ fn reachable<'a>(functions: &BTreeMap<String, Vec<&'a Block>>, test: &str) -> Ve
       found.push((name.clone(), *block));
       let mut calls = BTreeSet::new();
       collect_calls(block, &mut calls);
+      if connects && calls.contains(RUNNER) {
+        calls.extend(CALLBACKS.map(str::to_owned));
+      }
       for called in calls {
         if functions.contains_key(&called) && seen.insert(called.clone()) {
           pending.push_back(called);
@@ -452,7 +486,7 @@ impl Visit<'_> for ContainsErr {
   }
 }
 
-fn asserts_concrete_divergence(functions: &[(String, &Block)], contract: &Contract) -> bool {
+fn asserts_concrete_divergence(functions: &[(String, &Block)], contract: &Contract, connects: bool) -> bool {
   let mut names: BTreeSet<&str> = contract.operations.iter().chain(&contract.comparators).map(String::as_str).collect();
   names.extend(functions.iter().map(|(name, _)| name.as_str()));
   let mut derived = BTreeSet::new();
@@ -460,7 +494,8 @@ fn asserts_concrete_divergence(functions: &[(String, &Block)], contract: &Contra
     let mut bindings = Bindings { names: &names, derived: &mut derived };
     bindings.visit_block(block);
   }
-  let mut finder = Divergences { names: &names, derived: &derived, found: false };
+  let rejects_mutants = connects && rejects_mutants(functions);
+  let mut finder = Divergences { names: &names, derived: &derived, rejects_mutants, found: false };
   for (_, block) in functions {
     finder.visit_block(block);
   }
@@ -512,14 +547,79 @@ impl Visit<'_> for Mentions<'_> {
   }
 }
 
-struct Divergences<'a> {
-  names:   &'a BTreeSet<&'a str>,
-  derived: &'a BTreeSet<String>,
+/// Whether every `assert_rejects_mutants` asserts that a replay ends with the mutant's `diverges`.
+fn rejects_mutants(functions: &[(String, &Block)]) -> bool {
+  let runs = |block: &Block| {
+    let mut calls = BTreeSet::new();
+    collect_calls(block, &mut calls);
+    calls.contains(RUNNER)
+  };
+  let mut replays: BTreeSet<&str> =
+    functions.iter().filter(|(_, block)| runs(block)).map(|(name, _)| name.as_str()).collect();
+  for (name, _) in functions.iter().filter(|(_, block)| !runs(block)) {
+    replays.remove(name.as_str());
+  }
+  let mut definitions = functions.iter().filter(|(name, _)| name == REJECTION).peekable();
+  definitions.peek().is_some()
+    && definitions.all(|(_, block)| {
+      let mut rejection = Rejection { replays: &replays, found: false };
+      rejection.visit_block(block);
+      rejection.found
+    })
+}
+
+/// Finds `assert_eq!(<replay>(..), Err(..diverges..))`, where `<replay>` calls `run_test` itself.
+struct Rejection<'a> {
+  replays: &'a BTreeSet<&'a str>,
   found:   bool,
+}
+
+impl Visit<'_> for Rejection<'_> {
+  fn visit_expr_closure(&mut self, _: &syn::ExprClosure) {}
+
+  fn visit_macro(&mut self, mac: &Macro) {
+    let arguments = macro_arguments(mac);
+    if mac.path.is_ident("assert_eq") && arguments.len() >= 2 {
+      let expected = BTreeSet::from([DIVERGES.to_owned()]);
+      let mut finder = Identifier { derived: &expected, found: false };
+      finder.visit_expr(&arguments[1]);
+      let replays = called(&arguments[0]).is_some_and(|name| self.replays.contains(name.as_str()));
+      self.found |= replays && finder.found && called(&arguments[1]).is_some_and(|name| name == "Err");
+    }
+  }
+}
+
+/// The function that `expression` itself calls.
+fn called(expression: &Expr) -> Option<String> {
+  let Expr::Call(call) = expression else {
+    return None;
+  };
+  let Expr::Path(path) = &*call.func else {
+    return None;
+  };
+  path.path.get_ident().map(ToString::to_string)
+}
+
+struct Divergences<'a> {
+  names:           &'a BTreeSet<&'a str>,
+  derived:         &'a BTreeSet<String>,
+  rejects_mutants: bool,
+  found:           bool,
 }
 
 impl Visit<'_> for Divergences<'_> {
   fn visit_expr_closure(&mut self, _: &syn::ExprClosure) {}
+
+  /// The divergence that `assert_rejects_mutants` requires of a `Mutant`.
+  fn visit_expr_struct(&mut self, literal: &syn::ExprStruct) {
+    let diverges = |field: &syn::FieldValue| {
+      matches!(&field.member, syn::Member::Named(name) if name == DIVERGES) && concrete(&field.expr)
+    };
+    if self.rejects_mutants && literal.path.is_ident("Mutant") && literal.fields.iter().any(diverges) {
+      self.found = true;
+    }
+    visit::visit_expr_struct(self, literal);
+  }
 
   fn visit_macro(&mut self, mac: &Macro) {
     let name = mac.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
