@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in git for the scripts/check_pr.sh dry run in check_workflows/parity.rs (#2215).
+trap '' PIPE
+if [ "${1:-}" = grep ]; then exit 1; fi
+printf '0000000000000000000000000000000000000000\n' 2>/dev/null || true

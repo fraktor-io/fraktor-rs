@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Local `scripts/check_pr.sh` dry-run recording and CI-to-local parity checks.
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-use std::{
-  collections::BTreeSet,
-  error::Error,
-  fmt::Write as _,
-  fs::{self, Permissions},
-  path::Path,
-  process::Command,
-  thread,
-};
+use std::{collections::BTreeSet, error::Error, fmt::Write as _, fs, path::Path, process::Command, thread};
 
 use serde_json::Value;
 use tempfile::tempdir;
 use workflows_domain::{LOCAL, LOCAL_SELECTED, SELECTED};
 
-use super::Check;
+use super::{syn_scan::reviewed_stubs, Check};
+
+const STUB_DIR: &str = "tools/xtask/xtask/check-pr-stubs";
+/// SHA-256 of each reviewed stand-in for a tool `scripts/check_pr.sh` calls. They are pure POSIX
+/// shell, to avoid spawning the xtask binary ~100 times per dry run (#2134). Each call goes to its
+/// own per-PID file so background jobs in check_pr.sh never interleave, and SIGPIPE is ignored so
+/// pipelines like `rustup ... | grep -qx` under `set -o pipefail` cannot fail.
+const STUBS: &[(&str, &str)] = &[
+  ("arm-linux-gnueabi-gcc", "375dd747dabd066583f5d9dbb5ca5d8c8afdffaca3587e2a672c8548106ff440"),
+  ("cargo", "920de0d3f1b687a8f8afcca299bd4519e094f1f75b23bd7252f3c582ccba3170"),
+  ("git", "961de25ad13b975351b7832267a382adb9a9381cf4bb133c3faf1dedbee23177"),
+  ("jq", "1e6f9c4e6df1e52d7b02827306638f379b0c33fd469e77086d47f06c5fd89164"),
+  ("python3", "16d8afd27d1d2cd71ce20cffdd8d3ff89c0641c339ff2fb849949f4c60a6bf7b"),
+  ("qemu-arm", "07542fb0f516d2ea0be71490ec2a29ab4b04f687295af4c12d7106ea8aec2327"),
+  ("rustc", "4ab13f30ab979c68ff1977a51b049cd05b970f99e1aa75ccf521ea2f8d3bf85f"),
+  ("rustup", "c8e698993802f5ab397ec62855578d088a322d050db87425e271aba0b6cf266a"),
+];
 
 fn normalize(words: &[String]) -> Vec<String> {
   let mut out = vec![];
@@ -32,14 +38,6 @@ fn normalize(words: &[String]) -> Vec<String> {
     }
   }
   out
-}
-
-fn write_shim(bin: &Path, name: &str, script: &str) -> Check {
-  let file = bin.join(name);
-  fs::write(&file, script)?;
-  #[cfg(unix)]
-  fs::set_permissions(file, Permissions::from_mode(0o755))?;
-  Ok(())
 }
 
 fn decode_recorded_calls(calls_dir: &Path) -> Result<String, Box<dyn Error>> {
@@ -80,61 +78,31 @@ fn decode_recorded_calls(calls_dir: &Path) -> Result<String, Box<dyn Error>> {
   Ok(out)
 }
 
-fn local_calls() -> Result<String, Box<dyn Error>> {
+fn local_calls(checkout: &Path) -> Result<String, Box<dyn Error>> {
+  let stubs = reviewed_stubs(checkout, STUB_DIR, STUBS)?;
   let tmp = tempdir()?;
   let root = tmp.path();
   let scripts = root.join("scripts");
-  let bin = root.join("bin");
   let calls = root.join("calls");
   fs::create_dir(&scripts)?;
-  fs::create_dir(&bin)?;
   fs::create_dir(&calls)?;
   fs::create_dir_all(root.join("crates/actor/bundle"))?;
-  fs::copy("scripts/check_pr.sh", scripts.join("check_pr.sh"))?;
-  fs::copy("scripts/syn_check.sh", scripts.join("syn_check.sh"))?;
+  fs::copy(checkout.join("scripts/check_pr.sh"), scripts.join("check_pr.sh"))?;
+  fs::copy(checkout.join("scripts/syn_check.sh"), scripts.join("syn_check.sh"))?;
   for file in
     ["check_fast_gates.sh", "syn_check_at_base.sh", "select_formal_targets.py", "check_cargo_deny_licenses.py"]
   {
     fs::write(scripts.join(file), "")?;
   }
-  // Pure POSIX shell shims avoid spawning the xtask binary ~100 times per dry run (#2134).
-  // Each invocation writes to its own per-PID file so background jobs in check_pr.sh never interleave,
-  // and ignores SIGPIPE so pipelines like `rustup ... | grep -qx` under `set -o pipefail` cannot fail.
-  write_shim(
-    &bin,
-    "git",
-    "#!/bin/sh\ntrap '' PIPE\nif [ \"${1:-}\" = grep ]; then exit 1; fi\nprintf '0000000000000000000000000000000000000000\\n' 2>/dev/null || true\n",
-  )?;
-  write_shim(
-    &bin,
-    "rustup",
-    "#!/bin/sh\ntrap '' PIPE\nprintf 'thumbv6m-none-eabi\\nthumbv7em-none-eabihf\\nthumbv8m.main-none-eabihf\\nwasm32-unknown-unknown\\n' 2>/dev/null || true\n",
-  )?;
-  write_shim(&bin, "jq", "#!/bin/sh\ntrap '' PIPE\nprintf '/bin/sh\\n' 2>/dev/null || true\n")?;
-  for noop in ["rustc", "arm-linux-gnueabi-gcc", "qemu-arm"] {
-    write_shim(&bin, noop, "#!/bin/sh\nexit 0\n")?;
-  }
-  write_shim(
-    &bin,
-    "cargo",
-    "#!/bin/sh\ntrap '' PIPE\nif [ \"${1:-}\" = tree ]; then\n  no_default=0\n  for a in \"$@\"; do\n    case \"$a\" in --no-default-features|-i) no_default=1;; esac\n  done\n  [ \"$no_default\" = 0 ] && { printf 'fraktor-actor-adaptor-std\\n' 2>/dev/null || true; }\nfi\nprintf '%s\\0' 'cargo' \"${RUSTFLAGS:-}\" \"$#\" \"$@\" > \"$WORKFLOW_CALLS/$$\"\n",
-  )?;
-  let selected = LOCAL_SELECTED.join(" ");
-  write_shim(
-    &bin,
-    "python3",
-    &format!(
-      "#!/bin/sh\ntrap '' PIPE\ncase \"${{1:-}}\" in\n  *select_check_pr_jobs.py) printf '{selected}\\n' 2>/dev/null || true;;\n  *check_workflows_check_pr.py) exit 1;;\nesac\nprintf '%s\\0' 'python3' \"${{RUSTFLAGS:-}}\" \"$#\" \"$@\" > \"$WORKFLOW_CALLS/$$\"\n"
-    ),
-  )?;
   let output = Command::new("bash")
     .args(["scripts/check_pr.sh", "--all"])
     .current_dir(root)
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+    .env("PATH", format!("{}:/usr/bin:/bin", stubs.display()))
     .env("HOME", root)
     .env("CI", "true")
     .env("WORKFLOW_CALLS", &calls)
+    .env("WORKFLOW_SELECTED", LOCAL_SELECTED.join(" "))
     .output()?;
   if !output.status.success() {
     return Err(format!("check_pr dry run failed: {}", String::from_utf8_lossy(&output.stderr)).into());
@@ -208,7 +176,7 @@ pub(super) fn parity(ci: &Value) -> Check {
   let (selected, local) = thread::scope(|scope| {
     let selected =
       scope.spawn(|| Command::new("python3").args(["scripts/select_check_pr_jobs.py", "--scope", "all"]).output());
-    let local = local_calls();
+    let local = local_calls(Path::new("."));
     (selected.join().expect("select_check_pr_jobs thread panicked"), local)
   });
   let selected = selected?;
@@ -243,3 +211,7 @@ pub(super) fn parity(ci: &Value) -> Check {
   }
   Ok(())
 }
+
+#[cfg(test)]
+#[path = "parity_test.rs"]
+mod tests;

@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in cargo for the scripts/check_pr.sh dry run in check_workflows/parity.rs (#2215).
+trap '' PIPE
+if [ "${1:-}" = tree ]; then
+  no_default=0
+  for a in "$@"; do
+    case "$a" in --no-default-features|-i) no_default=1;; esac
+  done
+  [ "$no_default" = 0 ] && { printf 'fraktor-actor-adaptor-std\n' 2>/dev/null || true; }
+fi
+printf '%s\0' 'cargo' "${RUSTFLAGS:-}" "$#" "$@" > "$WORKFLOW_CALLS/$$"

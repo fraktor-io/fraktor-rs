@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Runs `scripts/syn_check.sh` against a stand-in cargo and checks the scan it starts (#1873).
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
+  collections::BTreeSet,
   fs,
   path::{Path, PathBuf},
   process::Command,
@@ -19,6 +22,8 @@ use super::Check;
 const SCRIPT: &str = "scripts/syn_check.sh";
 const MANIFEST: &str = "tools/syn-check/Cargo.toml";
 const STUB_DIR: &str = "tools/xtask/xtask/syn-scan-stub";
+/// SHA-256 of the reviewed stand-in cargo; every verdict of [`check`] rests on what it records.
+const STUBS: &[(&str, &str)] = &[("cargo", "08a100312fd3ed4b98a9341f49d4f6d5a975853b43c86cbc3c40aad3dbc8e3a3")];
 const DIGEST: &str = "differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT in contract.rs";
 /// Each run of the script: the value of CI, if set, and the status of the failed scan. Exit 1 is a
 /// violation and exit 2 a usage or I/O error of syn-check; CI and local runs take the same scan.
@@ -29,8 +34,8 @@ fn is_scan(args: &[&str]) -> bool {
 }
 
 /// Every workspace product crate directory of the checkout (from `cargo metadata`) and `examples`.
-fn expected_paths() -> Result<Vec<String>, Box<dyn std::error::Error>> {
-  let mut paths: Vec<String> = crate::workspace_crates::load_product_crates(Path::new("."))
+fn expected_paths(root: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+  let mut paths: Vec<String> = crate::workspace_crates::load_product_crates(root)
     .map_err(|err| format!("{SCRIPT}: {err}"))?
     .into_iter()
     .map(|krate| krate.rel_dir)
@@ -121,28 +126,68 @@ fn listing(paths: &[&str]) -> String {
   }
 }
 
+/// The directory `dir` of committed stand-in executables, once it holds exactly the reviewed
+/// `stubs` (file name and SHA-256).
+///
+/// Callers put it on `PATH` as is. Executing a copy written at runtime can fail with `ETXTBSY` on
+/// Linux (#2200, #2215).
+pub(super) fn reviewed_stubs(
+  root: &Path,
+  dir: &str,
+  stubs: &[(&str, &str)],
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+  let path = fs::canonicalize(root.join(dir)).map_err(|err| format!("{dir}: {err}"))?;
+  let mut found = BTreeSet::new();
+  for entry in fs::read_dir(&path)? {
+    found.insert(entry?.file_name().to_string_lossy().into_owned());
+  }
+  let reviewed: BTreeSet<String> = stubs.iter().map(|(name, _)| (*name).to_owned()).collect();
+  if found != reviewed {
+    return Err(format!("{dir}: expected the stand-ins {reviewed:?}, found {found:?}").into());
+  }
+  for (name, digest) in stubs {
+    let file = path.join(name);
+    #[cfg(unix)]
+    if fs::metadata(&file)?.permissions().mode() & 0o111 == 0 {
+      return Err(format!("{dir}/{name}: the stand-in is not executable").into());
+    }
+    let actual = format!("{:x}", Sha256::digest(fs::read(&file)?));
+    if actual != *digest {
+      return Err(
+        format!("{dir}/{name}: differs from the reviewed stand-in; review the change and pin its SHA-256 {actual}")
+          .into(),
+      );
+    }
+  }
+  Ok(path)
+}
+
 fn stub_dir(root: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-  let dir = root.join(STUB_DIR);
-  fs::canonicalize(&dir).map_err(|err| format!("{STUB_DIR}: {err}").into())
+  reviewed_stubs(root, STUB_DIR, STUBS)
 }
 
 /// Run the checkout's own script, so its crates, files and environment are the ones CI and
 /// `scripts/check_pr.sh` see, under every failure status and with and without CI. A change the runs
 /// cannot see, such as narrowing on another variable, still fails the reviewed digest.
 pub(super) fn check() -> Check {
-  let expected = expected_paths()?;
-  let expected_slice = expected.as_slice();
-  let stub_dir = stub_dir(Path::new("."))?;
+  check_in(Path::new("."))
+}
+
+fn check_in(root: &Path) -> Check {
+  let stub_dir = stub_dir(root)?;
   let stub_dir_path = stub_dir.as_path();
-  let reviewed = format!("{:x}", Sha256::digest(fs::read(SCRIPT)?)) == SYN_CHECK_SCRIPT;
+  let expected = expected_paths(root)?;
+  let expected_slice = expected.as_slice();
+  let script = root.join(SCRIPT);
+  let script_path = script.as_path();
+  let reviewed = format!("{:x}", Sha256::digest(fs::read(script_path)?)) == SYN_CHECK_SCRIPT;
   // Every run is judged in RUNS order before the digest, so the diagnostic names what a run saw.
   let outcomes: Vec<Result<Option<String>, String>> = thread::scope(|scope| {
     let handles: Vec<_> = RUNS
       .into_iter()
       .map(|(ci, failed)| {
-        scope.spawn(move || {
-          probe(Path::new(SCRIPT), stub_dir_path, ci, failed, expected_slice).map_err(|err| err.to_string())
-        })
+        scope
+          .spawn(move || probe(script_path, stub_dir_path, ci, failed, expected_slice).map_err(|err| err.to_string()))
       })
       .collect();
     handles.into_iter().map(|h| h.join().expect("syn_scan probe thread panicked")).collect()
@@ -160,4 +205,4 @@ pub(super) fn check() -> Check {
 
 #[cfg(test)]
 #[path = "syn_scan_test.rs"]
-mod tests;
+pub(super) mod tests;

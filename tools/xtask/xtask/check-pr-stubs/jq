@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in jq for the scripts/check_pr.sh dry run in check_workflows/parity.rs (#2215).
+trap '' PIPE
+printf '/bin/sh\n' 2>/dev/null || true
