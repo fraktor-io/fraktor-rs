@@ -63,14 +63,18 @@ use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterLogLimit;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSettings;
 use fraktor_actor_kernel::kernel::actor::logging::{
   Debug, Error, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitialized, Warning,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
-  Actor, ActorContext, DebugSettings, PoisonPill, Props, UnhandledMessage,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::UnhandledMessage;
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;

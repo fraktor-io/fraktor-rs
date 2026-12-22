@@ -31,7 +31,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_examples::{
   run_example,
   typed_actor_ask_with_status::{dave, hal, DaveCommand, DoorRequest},

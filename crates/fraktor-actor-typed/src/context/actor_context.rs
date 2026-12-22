@@ -26,14 +26,14 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, supervision::ActorError,
-    ActorContext as ClassicActorContext, ActorCreationError, Props as ClassicProps,
-  },
-  message::Message,
-  routing::TimeoutException,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
+use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::TimeoutException;
 use fraktor_actor_port::execution_host;
 
 use crate::{

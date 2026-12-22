@@ -25,17 +25,23 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::{ActorRef, WeakActorRef},
-  actor::actor_system::ActorSystem,
-  actor::setup::ActorSystemSetup,
-  actor::{
-    deploy::{CustomRouterRegistry, Deployer, DeploymentSection, RouterSelection},
-    ActorCreationError, CustomRouterConfig, FromConfig, Props,
-  },
-  message::Message,
-  routing::{CustomRoutee, Routee, Router, RoutingLogic},
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::CustomRoutee;
+use fraktor_actor_kernel::kernel::routing::Routee;
+use fraktor_actor_kernel::kernel::routing::Router;
+use fraktor_actor_kernel::kernel::routing::RoutingLogic;
 
 use std::thread;
 const REENTERING: &str = "reentering";

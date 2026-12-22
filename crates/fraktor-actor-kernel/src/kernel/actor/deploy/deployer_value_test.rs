@@ -26,20 +26,30 @@ use core::time::Duration;
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 
 use super::split_deployment_path;
-use crate::kernel::{
-  actor::{
-    deploy::{
-      CustomRouterRegistry, DefaultResizer, Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection,
-      GroupKind, NumberOfInstances, ResizerSection, RouterSelection,
-    },
-    supervision::{Directive, SupervisorStrategy},
-    CustomRouterConfig, FromConfig, PoolKind, Props, RouterConfig,
-  },
-  collections::wildcard_index::WildcardIndexError,
-  message::Message,
-  routing::{Routee, Router, RoutingLogic},
-  sync::Arc,
-};
+use crate::kernel::actor::deploy::CustomRouterRegistry;
+use crate::kernel::actor::deploy::DefaultResizer;
+use crate::kernel::actor::deploy::Deploy;
+use crate::kernel::actor::deploy::DeployError;
+use crate::kernel::actor::deploy::DeployedRouter;
+use crate::kernel::actor::deploy::Deployer;
+use crate::kernel::actor::deploy::DeploymentSection;
+use crate::kernel::actor::deploy::GroupKind;
+use crate::kernel::actor::deploy::NumberOfInstances;
+use crate::kernel::actor::deploy::ResizerSection;
+use crate::kernel::actor::deploy::RouterSelection;
+use crate::kernel::actor::supervision::Directive;
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::Props;
+use crate::kernel::collections::wildcard_index::WildcardIndexError;
+use crate::kernel::message::Message;
+use crate::kernel::routing::router_config::CustomRouterConfig;
+use crate::kernel::routing::router_config::FromConfig;
+use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::router_config::RouterConfig;
+use crate::kernel::routing::Routee;
+use crate::kernel::routing::Router;
+use crate::kernel::routing::RoutingLogic;
+use crate::kernel::sync::Arc;
 use spin::Mutex;
 
 fn deploy_value(path: &str) -> Deploy {

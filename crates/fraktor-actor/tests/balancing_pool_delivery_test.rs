@@ -23,8 +23,13 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, NumberOfInstances, RouterSelection};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, FromConfig, PoolKind, Props, RouterConfig};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::{
   management::GetRoutees, management::Routees, BalancingRoutingLogic, Broadcast, Routee, RoutingLogic,
 };

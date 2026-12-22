@@ -447,6 +447,15 @@
     ],
     "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
   },
+  "classic-receive-timeout": {
+    "lean": [
+      "tools/lean/ReceiveTimeout/Proofs.lean#set_receive_timeout_refines"
+    ],
+    "mbt": [
+      "receive-timeout-schedule"
+    ],
+    "scope": "Classic actor receive timeout scheduling, cancellation, and NotInfluenceReceiveTimeout message classification replayed against receive_timeout.qnt with negative controls and ReceiveTimeout Lean proofs."
+  },
   "classic-typed-adapter": {
     "mbt": [
       "classic-actor-system-to-typed"

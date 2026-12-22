@@ -14,7 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The message an actor receives when its receive timeout passes.
+//! Receive timeout message, settings, marker trait, and state.
+
+mod not_influence_receive_timeout;
+mod receive_timeout_setting;
+mod receive_timeout_state;
+
+pub use not_influence_receive_timeout::NotInfluenceReceiveTimeout;
+pub use receive_timeout_setting::ReceiveTimeoutSetting;
+pub(crate) use receive_timeout_state::ReceiveTimeoutState;
 
 use core::time::Duration;
 

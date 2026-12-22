@@ -29,10 +29,12 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings, Props},
-  pattern::AskError,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_examples::{
   classic_per_session_child::{Fetch, Home, Keys, LeaveHome, ReadyToLeaveHome, Wallet},
   run_example,

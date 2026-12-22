@@ -66,8 +66,9 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::setup::ActorSystemSetup;
-use crate::kernel::actor::{IllegalStateException, Status};
+use crate::kernel::actor::Status;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::message::Message;
 use crate::kernel::pattern::AskError;

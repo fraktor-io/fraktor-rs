@@ -25,13 +25,18 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef,
-  actor_system::{coordinated_shutdown::CoordinatedShutdownId, ActorSystem, WeakActorSystem},
-  extension::{Extension, ExtensionCreationTimeout, ExtensionError, ExtensionId},
-  setup::ActorSystemSetup,
-  ActorCreationError, IllegalStateException, Props,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::extension::Extension;
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout;
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionId;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Props;
 
 use super::extension_registry_host::{
   dilated, observe_next_wait, panic_text, receive, spawn, Boundary, HostMode, WaitEvent, FACTORY_PANIC,

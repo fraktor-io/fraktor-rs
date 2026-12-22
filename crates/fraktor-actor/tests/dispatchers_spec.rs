@@ -39,17 +39,23 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, NumberOfInstances, RouterSelection};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind};
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
-use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, ActorIdentity, ConfigurationException, FromConfig, Identify, PoolKind,
-  Props, RouterConfig,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::ActorIdentity;
+use fraktor_actor_kernel::kernel::actor::Identify;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::{
   message_queue::ControlMessage, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
   DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

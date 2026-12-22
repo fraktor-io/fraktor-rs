@@ -14,22 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    dead_letter::DeadLetter,
-    dispatch_settings::{DispatchSettings, MailboxKind},
-    setup::ActorSystemSetup,
-    supervision::ActorError,
-    Actor, ActorContext, ActorCreationError, Props,
-  },
-  dispatch::{DispatcherConfig, DispatcherKind, Dispatchers},
-  event::EventClass,
-  message::Message,
-  sync::Arc,
-  tests::{assert_rejects_run_mutants, named_mbt_config, ChannelBoundary, RunMutant},
-};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
+use crate::kernel::actor::dispatch_settings::MailboxKind;
+use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Props;
+use crate::kernel::dispatch::DispatcherConfig;
+use crate::kernel::dispatch::DispatcherKind;
+use crate::kernel::dispatch::Dispatchers;
+use crate::kernel::event::EventClass;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_rejects_run_mutants;
+use crate::kernel::tests::named_mbt_config;
+use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::RunMutant;
 use alloc::{string::String, vec, vec::Vec};
 use core::result;
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};

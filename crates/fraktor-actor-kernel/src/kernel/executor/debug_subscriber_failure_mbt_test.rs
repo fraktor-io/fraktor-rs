@@ -59,20 +59,33 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use crate::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
-  actor::setup::ActorSystemSetup,
-  actor::supervision::{Directive, FailureCause, SupervisorStrategy},
-  actor::{
-    logging::{Debug, Error, LogEvent, LogLevel, Warning},
-    Actor, ActorContext, ActorIdentity, DebugSettings, Identify, Props, Terminated,
-  },
-  event::EventClass,
-  message::Message,
-  sync::Arc,
-  tests::{assert_all_rejected, pick_bool, rejected_as_named_with_start, run_mbt, ChannelBoundary, UnwindCatcher},
-};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::Debug;
+use crate::kernel::actor::logging::Error;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::logging::LogLevel;
+use crate::kernel::actor::logging::Warning;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::supervision::Directive;
+use crate::kernel::actor::supervision::FailureCause;
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::ActorIdentity;
+use crate::kernel::actor::Identify;
+use crate::kernel::actor::Props;
+use crate::kernel::actor::Terminated;
+use crate::kernel::event::EventClass;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_all_rejected;
+use crate::kernel::tests::pick_bool;
+use crate::kernel::tests::rejected_as_named_with_start;
+use crate::kernel::tests::run_mbt;
+use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::UnwindCatcher;
 
 use crate::kernel::actor::supervision::ActorError;
 use core::result;

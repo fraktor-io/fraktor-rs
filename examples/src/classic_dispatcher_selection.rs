@@ -26,11 +26,16 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings, Props},
-  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
-  executor::ShardBoundary,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
+use fraktor_actor_kernel::kernel::dispatch::Throughput;
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{DispatcherExecutorFactory, WakeSignalFactory};
 pub use parent::Parent;
 pub use worker::Worker;

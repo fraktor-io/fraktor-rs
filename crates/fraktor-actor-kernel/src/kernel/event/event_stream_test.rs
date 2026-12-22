@@ -36,22 +36,28 @@ use std::{
 };
 
 use super::EventStream;
-use crate::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    logging::{
-      std_out::StandardOutLogger, Debug, Error, Info, InitializeLogger, LogEvent, LogLevel,
-      LoggerInitializationException, LoggerInitialized, Warning,
-    },
-    setup::ActorSystemSetup,
-    Actor, ActorContext, DebugSettings, Props, UnhandledMessage,
-  },
-  event::EventClass,
-  message::Message,
-  sync::Arc,
-  tests::ChannelBoundary,
-};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::std_out::StandardOutLogger;
+use crate::kernel::actor::logging::Debug;
+use crate::kernel::actor::logging::Error;
+use crate::kernel::actor::logging::Info;
+use crate::kernel::actor::logging::InitializeLogger;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::logging::LogLevel;
+use crate::kernel::actor::logging::LoggerInitializationException;
+use crate::kernel::actor::logging::LoggerInitialized;
+use crate::kernel::actor::logging::Warning;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Props;
+use crate::kernel::actor::UnhandledMessage;
+use crate::kernel::event::EventClass;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::ChannelBoundary;
 
 mod event_stream_init_mbt_test;
 mod event_stream_logging_mbt_test;
@@ -60,8 +66,8 @@ mod event_stream_subscriptions_mbt_test;
 mod event_stream_unsubscribe_order_mbt_test;
 mod event_stream_unsubscriber_mbt_test;
 
+use crate::kernel::actor::error::ConfigurationException;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::actor::ConfigurationException;
 use crate::kernel::actor::Status;
 use core::slice;
 use std::env;

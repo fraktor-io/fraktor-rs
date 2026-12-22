@@ -37,10 +37,10 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, PoisonPill, Props
 use fraktor_actor_kernel::kernel::message::Message;
 
 use core::any::TypeId;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging;
 use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::LoggingSettings;
 const SYSTEM_NAME: &str = "UserGuardianHook";
 const HOOK_FAILED_CAUSE: &str = "IllegalStateException";
 const HOOK_FAILED_MESSAGE: &str = "handleChildTerminated failed";

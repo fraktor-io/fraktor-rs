@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based tests that replay `specs/receive_timeout.qnt` traces against
-//! [`ReceiveTimeoutState`](crate::kernel::actor::ReceiveTimeoutState) and
+//! [`ReceiveTimeoutState`](crate::kernel::actor::receive_timeout::ReceiveTimeoutState) and
 //! [`Executor`](super::super::Executor) via `quint-connect`.
 
 use alloc::{collections::BTreeSet, format, string::ToString, vec, vec::Vec};
@@ -34,26 +34,41 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::{death_watch_executor, ActorKey, Executor, Guardian};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
+use crate::kernel::actor::dispatch_settings::MailboxKind;
+use crate::kernel::actor::dispatch_settings::MailboxSemantics;
+use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::fsm::FsmState;
+use crate::kernel::actor::fsm::StateTimeout;
+use crate::kernel::actor::receive_timeout::ReceiveTimeout;
+use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::supervision::FailureCause;
-use crate::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::supervision::SupervisorStrategy,
-  actor::{
-    dead_letter::DeadLetter,
-    dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
-    fsm::{Fsm, FsmState, StateTimeout},
-    timer::NotInfluenceReceiveTimeoutTimerMsg,
-    Actor, ActorContext, Identify, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
-  },
-  dispatch::{
-    mailbox::Mailbox,
-    message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
-  },
-  event::{EventClass, EventStreamBus},
-  message::{Envelope, Message},
-  sync::Arc,
-  tests::{assert_rejects_run_mutants, pick_bool, pick_enum, pick_i64, run_mbt, RunMutant, UnwindCatcher},
-};
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::timer::NotInfluenceReceiveTimeoutTimerMsg;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Identify;
+use crate::kernel::actor::PoisonPill;
+use crate::kernel::actor::Props;
+use crate::kernel::dispatch::mailbox::Mailbox;
+use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
+use crate::kernel::dispatch::message_queue::MessageQueue;
+use crate::kernel::dispatch::message_queue::MessageQueueFactory;
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
+use crate::kernel::event::EventClass;
+use crate::kernel::event::EventStreamBus;
+use crate::kernel::message::Envelope;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_rejects_run_mutants;
+use crate::kernel::tests::pick_bool;
+use crate::kernel::tests::pick_enum;
+use crate::kernel::tests::pick_i64;
+use crate::kernel::tests::run_mbt;
+use crate::kernel::tests::RunMutant;
+use crate::kernel::tests::UnwindCatcher;
 
 use crate::kernel::actor::supervision::ActorError;
 use core::mem;

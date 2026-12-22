@@ -16,10 +16,10 @@
 
 //! The operations a typed actor context gains from the adapter.
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef, ActorContext as ClassicActorContext, ActorCreationError,
-  Props as ClassicProps,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
+use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 
 use crate::context::ActorContext;
 

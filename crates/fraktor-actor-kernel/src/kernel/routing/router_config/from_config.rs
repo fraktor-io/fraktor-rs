@@ -18,7 +18,9 @@
 
 use alloc::string::String;
 
-use crate::kernel::{actor::supervision::SupervisorStrategy, actor::RouterConfig, routing::Resizer, sync::Arc};
+use crate::kernel::{
+  actor::supervision::SupervisorStrategy, routing::router_config::RouterConfig, routing::Resizer, sync::Arc,
+};
 
 /// Marks a recipe as a router whose kind, routees, and size come from
 /// the deployment section of the path it is created at.
@@ -81,7 +83,7 @@ impl PartialEq for FromConfig {
   /// strategies as Pekko's strategies compare, with an unset strategy read as
   /// `Pool.defaultSupervisorStrategy`, as [`RouterConfig`] compares them.
   ///
-  /// [`RouterConfig`]: crate::kernel::actor::RouterConfig
+  /// [`RouterConfig`]: crate::kernel::routing::router_config::RouterConfig
   fn eq(&self, other: &Self) -> bool {
     let strategy =
       |config: &Self| config.supervisor_strategy.clone().unwrap_or_else(RouterConfig::default_pool_strategy);

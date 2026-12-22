@@ -22,11 +22,11 @@ use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::{actor::actor_system::configuration::FatalErrorSettings, actor::setup::ActorSystemSetup};
 use alloc::{string::String, vec::Vec};
 
+use crate::kernel::actor::actor_system::configuration::LoggingSettings;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::logging::LoggersSetup;
 use crate::kernel::actor::supervision;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::actor::LoggingSettings;
 /// Like `with_catcher`, but a panic that escapes the catcher terminates the
 /// system instead of exiting the test process.
 use alloc::vec;

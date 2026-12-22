@@ -27,10 +27,10 @@ use core::time::Duration;
 use portable_atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::{DriveTurn, DrivenSystem};
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
-use crate::kernel::actor::SchedulerSettings;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;

@@ -10,7 +10,7 @@ English | [日本語](./issue-1658-logging-fsm.ja.md)
 - Existing target files:
   - `crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs`
   - `crates/fraktor-actor-kernel/src/kernel/actor/fsm_view.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/actor/debug_settings.rs`
+  - `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs`
   - `crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs`
   - `crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:3140` (`publish_debug`)
 

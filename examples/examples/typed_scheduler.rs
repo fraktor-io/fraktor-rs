@@ -24,9 +24,11 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::{
-  logging::LogLevel, scheduler::FnSchedulerTask, setup::ActorSystemSetup, LoggingSettings, SchedulerSettings,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_port::Clock;
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_examples::{

@@ -40,7 +40,7 @@ const STRING_SOURCE_LOG_CLASS: i32 = 0;
 /// message ...`, followed by ` in state <label>` when a label is given. The
 /// event is published only while the event stream's log level admits the
 /// receive's level: the system's `pekko.loglevel`
-/// ([`LoggingSettings`](crate::kernel::actor::LoggingSettings), `INFO` by
+/// ([`LoggingSettings`](crate::kernel::actor::actor_system::configuration::LoggingSettings), `INFO` by
 /// default), or the level a later
 /// [`EventStream::set_log_level`](crate::kernel::event::EventStream::set_log_level)
 /// sets. Without a source, the event names the actor: its path,

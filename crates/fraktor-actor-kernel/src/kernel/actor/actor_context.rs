@@ -25,8 +25,12 @@
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
+use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::error::StashOverflowException;
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
+use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, DeathPactException, SupervisorStrategy};
 #[cfg(feature = "test-support")]
@@ -34,15 +38,11 @@ use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::timer::TimerScheduler;
 use crate::kernel::actor::timer::TimerSchedulerImpl;
 use crate::kernel::actor::Actor;
-use crate::kernel::actor::ActorCreationError;
 use crate::kernel::actor::BehaviorStack;
-use crate::kernel::actor::DebugSettings;
 use crate::kernel::actor::DeliveryToken;
 use crate::kernel::actor::FunctionRef;
 use crate::kernel::actor::Props;
-use crate::kernel::actor::ReceiveTimeoutSetting;
 use crate::kernel::actor::Running;
-use crate::kernel::actor::StashOverflowException;
 use crate::kernel::actor::Terminated;
 use crate::kernel::actor::WatchNotice;
 use crate::kernel::dispatch::SystemMessage;
@@ -571,7 +571,7 @@ impl<'a> ActorContext<'a> {
   /// strategy that this actor reports through
   /// `Actor::supervisor_strategy`. A name that a live child of this actor
   /// already uses is refused with
-  /// [`InvalidActorNameException`](crate::kernel::actor::InvalidActorNameException), and a name is
+  /// [`InvalidActorNameException`](crate::kernel::actor::error::InvalidActorNameException), and a name is
   /// reusable once the child that held it has stopped and this actor has
   /// learned of it. Once the name checks pass, the recipe's dispatcher and
   /// mailbox are verified against the system configuration; a refusal leaves

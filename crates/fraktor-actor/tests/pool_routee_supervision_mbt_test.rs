@@ -24,19 +24,36 @@ use std::sync::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    deploy::{Deployer, DeploymentSection, NumberOfInstances, RouterSelection},
-    logging::{EventSink, LogEvent, LogLevel},
-    setup::ActorSystemSetup,
-    supervision::{ActorError, Directive, FailureCause, RestartLimit, RestartWindow, SupervisorStrategy},
-    Actor, ActorContext, ActorKilledException, FromConfig, Kill, PoolKind, Props, RouterConfig, Terminated,
-  },
-  message::Message,
-  routing::{management::AdjustPoolSize, management::GetRoutees, management::Routees, Routee},
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
+use fraktor_actor_kernel::kernel::actor::logging::EventSink;
+use fraktor_actor_kernel::kernel::actor::logging::LogEvent;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::Directive;
+use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Kill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
+use fraktor_actor_kernel::kernel::routing::management::Routees;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_testkit::{
   test_kit::{ReceiveWhile, TestProbe},
   test_kit_extension::TestTimeFactor,

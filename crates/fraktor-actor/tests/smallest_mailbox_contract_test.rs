@@ -22,8 +22,12 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, PoolKind, Props, RouterConfig};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::{Broadcast, Routee, RoutingLogic, SmallestMailboxRoutingLogic};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;

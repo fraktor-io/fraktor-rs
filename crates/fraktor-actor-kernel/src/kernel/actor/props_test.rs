@@ -28,11 +28,11 @@ use crate::kernel::actor::deploy::{
   OptimalSizeExploringResizerSection, ResizerSection, RouterSelection, Scope,
 };
 use crate::kernel::actor::supervision::{Directive, SupervisorStrategy};
-use crate::kernel::actor::FromConfig;
-use crate::kernel::actor::PoolKind;
 use crate::kernel::actor::Props;
-use crate::kernel::actor::RouterConfig;
 use crate::kernel::message::Message;
+use crate::kernel::routing::router_config::FromConfig;
+use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::router_config::RouterConfig;
 
 /// A behaviour that only has to exist, so a recipe can create it.
 use crate::kernel::actor::supervision::ActorError;

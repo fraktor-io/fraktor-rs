@@ -39,21 +39,27 @@ use super::{
   death_watch_executor, AcquireCell, Actor, ActorContext, ActorRef, Envelope, EventStreamBus, Executor, Guardian,
   Message, Next, Props, Terminated,
 };
-use crate::kernel::{
-  actor::{
-    dead_letter::{DeadLetter, SuppressedDeadLetter},
-    dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout},
-    supervision::{ActorError, FailureKind},
-    StashOverflowException,
-  },
-  dispatch::{Failure, RestartCause, SystemMessage},
-  event::EventClass,
-  sync::Arc,
-  tests::{
-    assert_all_rejected, assert_rejects_mutants, assert_rejects_run_mutants, rejected_as_named, run_mbt_with_step,
-    RunMutant, TraceMutant,
-  },
-};
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
+use crate::kernel::actor::dispatch_settings::MailboxDefinition;
+use crate::kernel::actor::dispatch_settings::MailboxKind;
+use crate::kernel::actor::dispatch_settings::PushTimeout;
+use crate::kernel::actor::error::StashOverflowException;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::FailureKind;
+use crate::kernel::dispatch::Failure;
+use crate::kernel::dispatch::RestartCause;
+use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::event::EventClass;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_all_rejected;
+use crate::kernel::tests::assert_rejects_mutants;
+use crate::kernel::tests::assert_rejects_run_mutants;
+use crate::kernel::tests::rejected_as_named;
+use crate::kernel::tests::run_mbt_with_step;
+use crate::kernel::tests::RunMutant;
+use crate::kernel::tests::TraceMutant;
 
 const SPEC: &str = "../../crates/fraktor-actor/specs/bounded_stash.qnt";
 const SEED: &str = "0x12345";

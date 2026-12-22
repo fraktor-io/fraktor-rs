@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::*;
-use crate::kernel::actor::SchedulerSettings;
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::tests::dilated;
 use alloc::{format, vec};
@@ -25,8 +25,11 @@ use std::sync::Mutex;
 
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dispatch_settings::{MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID};
+use crate::kernel::actor::error::StashOverflowException;
+use crate::kernel::actor::fsm::FsmTimerMode;
+use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::supervision::FailureCause;
-use crate::kernel::actor::{fsm::FsmTimerMode, Actor, ReceiveTimeoutSetting, StashOverflowException};
+use crate::kernel::actor::Actor;
 use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},
@@ -612,7 +615,8 @@ fn a_gather_piped_twice_answers_only_the_first_sender() {
 // ScatterGatherFirstCompleted pipes that failure to the asker (#772).
 #[test]
 fn stopping_a_gather_reply_address_fails_the_ask_as_stopped_once() {
-  use crate::kernel::actor::{ActorKilledException, Status};
+  use crate::kernel::actor::error::ActorKilledException;
+  use crate::kernel::actor::Status;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
@@ -2396,13 +2400,13 @@ fn stashing_the_newest_stashed_delivery_again_is_refused_and_another_delivery_is
 // work a run leaves, the stop of a running actor, and a panic that no
 // catcher catches.
 mod stage3 {
+  use crate::kernel::actor::actor_system::configuration::LoggingSettings;
   use crate::kernel::actor::logging::LogLevel;
   use crate::kernel::actor::logging::LoggersSetup;
   use crate::kernel::actor::setup;
   use crate::kernel::actor::supervision;
   use crate::kernel::actor::supervision::ActorError;
   use crate::kernel::actor::supervision::FailureCause;
-  use crate::kernel::actor::LoggingSettings;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
   use crate::kernel::executor;
   use crate::kernel::message;
@@ -3272,13 +3276,13 @@ mod stage3 {
 mod stage4a {
   use super::{arm_observation, observed_run_one, observed_run_task, observed_run_until_idle, take_observation};
   use crate::kernel::actor::actor_path;
+  use crate::kernel::actor::actor_system::configuration::LoggingSettings;
   use crate::kernel::actor::logging::LogLevel;
   use crate::kernel::actor::logging::LoggersSetup;
   use crate::kernel::actor::setup;
   use crate::kernel::actor::supervision;
   use crate::kernel::actor::supervision::ActorError;
   use crate::kernel::actor::supervision::FailureCause;
-  use crate::kernel::actor::LoggingSettings;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
   use alloc::boxed::Box;
   use alloc::vec;
@@ -3299,14 +3303,14 @@ mod stage4a {
   use crate::kernel::actor::dead_letter::AllDeadLetters;
   use crate::kernel::actor::dead_letter::DeadLetter;
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+  use crate::kernel::actor::error::ActorCreationError;
+  use crate::kernel::actor::error::InvalidActorNameException;
   use crate::kernel::actor::supervision::Directive;
   use crate::kernel::actor::supervision::RestartLimit;
   use crate::kernel::actor::supervision::RestartWindow;
   use crate::kernel::actor::supervision::SupervisorStrategy;
   use crate::kernel::actor::Actor;
   use crate::kernel::actor::ActorContext;
-  use crate::kernel::actor::ActorCreationError;
-  use crate::kernel::actor::InvalidActorNameException;
   use crate::kernel::actor::PoisonPill;
   use crate::kernel::actor::Props;
   use crate::kernel::actor::Terminated;
@@ -8226,10 +8230,10 @@ fn cancelling_after_the_newest_state_deadline_fires_removes_the_newest_survivor(
 
 mod actor_creation_configuration {
   use super::*;
-  use crate::kernel::{
-    actor::setup::ActorSystemSetup,
-    actor::{dispatch_settings::MailboxDefinition, ConfigurationException, IllegalStateException},
-  };
+  use crate::kernel::actor::dispatch_settings::MailboxDefinition;
+  use crate::kernel::actor::error::ConfigurationException;
+  use crate::kernel::actor::error::IllegalStateException;
+  use crate::kernel::actor::setup::ActorSystemSetup;
 
   fn assert_no_actor_scheduled(executor: &Executor, actor_count: usize) {
     assert_eq!(executor.actor_count(), actor_count, "refusal allocated a cell");
@@ -8618,7 +8622,8 @@ mod actor_creation_configuration {
   }
 
   fn router_with_dispatcher(head: Option<&str>) -> Props {
-    use crate::kernel::actor::{PoolKind, RouterConfig};
+    use crate::kernel::routing::router_config::PoolKind;
+    use crate::kernel::routing::router_config::RouterConfig;
 
     Props::empty().with_router({
       let mut config = RouterConfig::new(PoolKind::RoundRobin, 1);
@@ -9539,7 +9544,7 @@ mod stage4c2_tests {
   #[test]
   fn relative_path_group_router_releases_endpoint_and_mailbox_after_stop() {
     use crate::kernel::actor::deploy::GroupKind;
-    use crate::kernel::actor::GroupRouterConfig;
+    use crate::kernel::routing::router_config::GroupRouterConfig;
 
     let mut system = ActorSystem::new("RelativeGroupCycleRelease", Arc::new(ChannelBoundary::new()));
     let received = Arc::new(Mutex::new(Vec::<&'static str>::new()));

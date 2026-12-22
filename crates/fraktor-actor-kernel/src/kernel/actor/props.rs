@@ -38,10 +38,10 @@ use fraktor_actor_kernel_domain::actor::DeploySetting;
 
 use crate::kernel::actor::deploy::{Deploy, DeployedRouter, DeploymentSection, Scope};
 use crate::kernel::actor::supervision;
-use crate::kernel::actor::CustomRouterConfig;
-use crate::kernel::actor::FromConfig;
-use crate::kernel::actor::GroupRouterConfig;
-use crate::kernel::actor::RouterConfig;
+use crate::kernel::routing::router_config::CustomRouterConfig;
+use crate::kernel::routing::router_config::FromConfig;
+use crate::kernel::routing::router_config::GroupRouterConfig;
+use crate::kernel::routing::router_config::RouterConfig;
 type ActorFactory = Arc<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>;
 
 /// A recipe that creates an actor when the system is asked to start it.

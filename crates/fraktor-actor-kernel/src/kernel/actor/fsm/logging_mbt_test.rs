@@ -27,20 +27,27 @@ use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
 use spin::Mutex;
 
-use crate::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    fsm::{Fsm, FsmLogEntry, FsmState, FsmStopReason, FsmView},
-    logging::{Debug, LogEvent, LogLevel},
-    setup::ActorSystemSetup,
-    ActorContext, DebugSettings, Props,
-  },
-  event::EventClass,
-  message::Message,
-  sync::Arc,
-  tests::{assert_rejects_run_mutants, named_mbt_config, ChannelBoundary, RunMutant},
-};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::fsm::FsmLogEntry;
+use crate::kernel::actor::fsm::FsmState;
+use crate::kernel::actor::fsm::FsmStopReason;
+use crate::kernel::actor::fsm::FsmView;
+use crate::kernel::actor::logging::Debug;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::logging::LogLevel;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Props;
+use crate::kernel::event::EventClass;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_rejects_run_mutants;
+use crate::kernel::tests::named_mbt_config;
+use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::RunMutant;
 
 const SPEC: &str = "../../crates/fraktor-actor/specs/fsm_logging.qnt";
 const SEED: &str = "0x2474";

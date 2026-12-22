@@ -36,19 +36,22 @@ use core::any::type_name;
 #[cfg(test)]
 use std::sync::Mutex;
 
-use crate::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
-  actor::supervision::{RestartWindow, SupervisorStrategy},
-  actor::{
-    logging::{EventSink, LogEvent},
-    Actor, ActorContext, ActorKilledException, IllegalStateException, Props,
-  },
-  dispatch::Failure,
-  message::Message,
-  sync::Arc,
-  tests::{ChannelBoundary, UnwindCatcher},
-};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::error::ActorKilledException;
+use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::logging::EventSink;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::supervision::RestartWindow;
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Props;
+use crate::kernel::dispatch::Failure;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::UnwindCatcher;
 
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::FailureCause;

@@ -40,7 +40,7 @@ use quint_connect::{
 use serde::Deserialize;
 use spin::Mutex;
 
-use crate::kernel::actor::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::pattern::{after, timeout};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, RunMutant};

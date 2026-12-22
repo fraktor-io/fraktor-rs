@@ -21,11 +21,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::fsm::timer_mark::FsmTimerMode;
 use crate::kernel::actor::fsm::view::{check_named_delay, check_named_period, note_setting, FsmTimerEntry, FsmTimerOp};
 use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmStopReason;
-use crate::kernel::actor::scheduler_settings::check_max_delay;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
 

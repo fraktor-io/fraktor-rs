@@ -21,6 +21,8 @@ use core::time::Duration;
 
 use portable_atomic::{AtomicU64, Ordering};
 
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::fsm::construction::InitialTransition;
 use crate::kernel::actor::fsm::make_transition::{Termination, TerminationHandler};
 use crate::kernel::actor::fsm::state::UnhandledChange;
@@ -36,17 +38,13 @@ use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::StateTimeout;
 use crate::kernel::actor::fsm::SubscribeTransitionCallBack;
 use crate::kernel::actor::fsm::UnsubscribeTransitionCallBack;
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::test_support::fsm::{
+  FsmControl, FsmDataSlot, FsmHandle, FsmStateTimerRecord, FsmSyncProbe, FsmTimerKind, SyncSetState, SyncSetStateReply,
+};
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::{actor_ref::ActorRef, supervision::ActorError};
-#[cfg(feature = "test-support")]
-use crate::kernel::actor::{
-  scheduler_settings::check_max_delay,
-  test_support::fsm::{
-    FsmControl, FsmDataSlot, FsmHandle, FsmStateTimerRecord, FsmSyncProbe, FsmTimerKind, SyncSetState,
-    SyncSetStateReply,
-  },
-};
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;

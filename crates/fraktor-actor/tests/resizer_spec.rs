@@ -35,25 +35,36 @@ use std::sync::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_path::ActorPath,
-    actor_ref::ActorRef,
-    actor_system::{ActorSystem, WeakActorSystem},
-    deploy::{
-      DefaultResizer, DeployError, DeployedResizer, DeployedRouter, Deployer, DeploymentSection,
-      OptimalSizeExploringResizerSection, ResizerSection, RouterSelection,
-    },
-    setup::ActorSystemSetup,
-    supervision::{Directive, SupervisorStrategy},
-    Actor, ActorContext, ActorCreationError, FromConfig, PoolKind, Props, RouterConfig,
-  },
-  message::Message,
-  routing::{
-    management::AdjustPoolSize, management::GetRoutees, management::Routees, DefaultOptimalSizeExploringResizer,
-    Resizer, Routee,
-  },
-};
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection;
+use fraktor_actor_kernel::kernel::actor::deploy::ResizerSection;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::Directive;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
+use fraktor_actor_kernel::kernel::routing::management::Routees;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer;
+use fraktor_actor_kernel::kernel::routing::Resizer;
+use fraktor_actor_kernel::kernel::routing::Routee;
 
 /// The original's `TestLatch`, counted up instead of down.
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

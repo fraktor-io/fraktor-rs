@@ -28,7 +28,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,

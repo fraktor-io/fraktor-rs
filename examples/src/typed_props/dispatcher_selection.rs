@@ -23,16 +23,19 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout},
-    logging::LogLevel,
-    setup::ActorSystemSetup,
-    LoggingSettings,
-  },
-  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
-  executor::ShardBoundary,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
+use fraktor_actor_kernel::kernel::dispatch::Throughput;
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{DispatcherExecutorFactory, WakeSignalFactory};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,

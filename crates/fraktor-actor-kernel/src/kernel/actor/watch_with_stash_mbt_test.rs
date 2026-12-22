@@ -32,7 +32,12 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::{Actor, ActorContext, IllegalStateException, PoisonPill, Props, Terminated};
+use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::PoisonPill;
+use crate::kernel::actor::Props;
+use crate::kernel::actor::Terminated;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{

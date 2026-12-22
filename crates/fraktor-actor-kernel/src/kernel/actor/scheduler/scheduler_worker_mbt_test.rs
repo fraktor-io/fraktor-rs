@@ -37,10 +37,10 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::{dilated, CondvarSignals, RealClock, StdThreads};
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, SchedulerLogEvent, TaskExecutor,
 };
-use crate::kernel::actor::SchedulerSettings;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::UnwindCatcher;
 use fraktor_actor_port::Clock;
