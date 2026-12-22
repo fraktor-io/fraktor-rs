@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in rustup for the scripts/check_pr.sh dry run in check_workflows/parity.rs (#2215).
+trap '' PIPE
+printf 'thumbv6m-none-eabi\nthumbv7em-none-eabihf\nthumbv8m.main-none-eabihf\nwasm32-unknown-unknown\n' 2>/dev/null || true

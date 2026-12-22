@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in python3 for the scripts/check_pr.sh dry run in check_workflows/parity.rs (#2215).
+trap '' PIPE
+case "${1:-}" in
+  *select_check_pr_jobs.py) printf '%s\n' "$WORKFLOW_SELECTED" 2>/dev/null || true;;
+  *check_workflows_check_pr.py) exit 1;;
+esac
+printf '%s\0' 'python3' "${RUSTFLAGS:-}" "$#" "$@" > "$WORKFLOW_CALLS/$$"
