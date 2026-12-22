@@ -34,6 +34,12 @@ mod tests;
 /// (`AbstractDispatcher.scala`); [`scaled_pool_size`]
 /// gives the number the way `ThreadPoolConfig.scaledPoolSize` does. A
 /// pinned dispatcher asks for one thread.
+///
+/// It takes only the number of threads from a dispatcher's settings and always
+/// makes a [`ThreadPoolExecutor`], also when the settings name the
+/// `fork-join-executor`. Register a
+/// [`ForkJoinExecutorFactory`](super::ForkJoinExecutorFactory) to have the
+/// settings choose between the two.
 #[derive(Clone, Copy, Debug)]
 pub struct ThreadPoolExecutorFactory {
   threads: NonZeroUsize,

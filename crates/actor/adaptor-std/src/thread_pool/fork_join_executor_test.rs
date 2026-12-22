@@ -72,6 +72,45 @@ fn a_worker_claims_three_of_its_own_tasks_before_a_waiting_outside_task() {
   assert_eq!(ran.iter().position(|task| *task == "outside"), Some(4), "{ran:?}");
 }
 
+/// Holds a worker with a callback that submits a task for each name it gets.
+/// Reports once when it runs, and once for each submission.
+fn hold_worker(pool: &Arc<ForkJoinExecutor>, ran: &Sender<&'static str>) -> (Sender<&'static str>, Receiver<()>) {
+  let (names, submits) = channel();
+  let (done, reports) = channel();
+  let (inner, ran) = (Arc::clone(pool), ran.clone());
+  submit(pool, move || {
+    done.send(()).unwrap();
+    for name in submits {
+      let ran = ran.clone();
+      submit(&inner, move || ran.send(name).unwrap());
+      done.send(()).unwrap();
+    }
+  });
+  next(&reports);
+  (names, reports)
+}
+
+#[test]
+fn a_worker_of_three_claims_the_oldest_task_of_two_blocked_workers_and_the_outside() {
+  let pool = pool(3);
+  let (sent, received) = channel();
+  let (one, one_reports) = hold_worker(&pool, &sent);
+  let (two, two_reports) = hold_worker(&pool, &sent);
+  let (free, _free_reports) = hold_worker(&pool, &sent);
+
+  one.send("first").unwrap();
+  next(&one_reports);
+  submit(&pool, move || sent.send("second").unwrap());
+  two.send("third").unwrap();
+  next(&two_reports);
+  one.send("fourth").unwrap();
+  next(&one_reports);
+  drop(free);
+
+  let ran: Vec<_> = (0..4).map(|_| next(&received)).collect();
+  assert_eq!(ran, ["first", "second", "third", "fourth"]);
+}
+
 #[test]
 fn a_callback_that_waits_for_its_own_submission_is_served_by_a_sleeping_worker() {
   let pool = pool(2);

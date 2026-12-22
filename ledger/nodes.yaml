@@ -3812,7 +3812,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: '原典1件を #118 の fork-join-executor で移植・通過済み。原典は JDK 17 以降で pending（#31117、JDK 自身のプールの飢餓）だが、対象はディスパッチャの executor なので Rust では除外せずに走らせる。'
+    reason: '原典1件を #118 の ForkJoinExecutor の上で移植・通過済み。忙しいアクター2つの最初のメッセージがプールの別々のスレッドで走ったことと、プールの外では何も走らないことを、スレッド名で確かめる。メールボックスの順番はカーネルの一覧が決めるので、この1件は executor の上限の有無を見分けない。上限は、同じファイルに足した原典にない試験（dispatcher に直接渡したタスク）が確かめる。原典は JDK 17 以降で pending（#31117、JDK 自身のプールの飢餓）だが、Rust では除外せずに走らせる。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg']
     premise_flags: []
@@ -3827,6 +3827,10 @@ nodes:
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/fork_join_pool_starvation_spec.rs
+    tests_not_counted:
+    - test: not_starve_tasks_handed_to_the_dispatcher_under_high_internal_traffic
+      kind: auxiliary
+      reason: "#118 で追加した、ForkJoinExecutor の連続取得の上限を実経路で確かめる補助試験。上限を外すと、最初のタスクが時間切れになる。原典のケースではない。"
   goal: G0issue118
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala-jdk21-only/org/apache/pekko/dispatch/ForkJoinPoolVirtualThreadSpec.scala
