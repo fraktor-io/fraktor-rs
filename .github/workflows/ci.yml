@@ -1242,7 +1242,8 @@ jobs:
         if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
       # scripts/quint-check-specs.sh covers only crates/. This executes the named runs of the
-      # specs under tools/: the changed specs' on a pull request, all of them otherwise (#2279).
+      # specs under tools/: on a pull request those of the changed specs, or of every spec when
+      # quint or this program changed, and on any other event those of every spec (#2279).
       - name: quint runs of the tools specs
         if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-tool-runs -- --event "$GITHUB_EVENT_NAME"
