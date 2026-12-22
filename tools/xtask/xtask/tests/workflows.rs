@@ -2039,6 +2039,7 @@ fn workflow_selection_uses_real_git_and_cli() {
     .env("HOME", root.path())
     .env("PATH", env::var_os("PATH").unwrap())
     .env("REPO", Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+    .env("REAL_CARGO", env!("CARGO"))
     .env("XTASK", env!("CARGO_BIN_EXE_xtask"))
     .args(["-ec", r#"
       git init -q -b main
@@ -2055,6 +2056,9 @@ for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
 PY
       touch docs/design/issue-206-file-origin.tsv
       mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed tools/lean/targets
+      printf '[workspace]\nmembers = ["crates/demo-domain"]\nresolver = "2"\n' > Cargo.toml
+      printf '[package]\nname = "demo-domain"\nversion = "0.1.0"\nedition = "2021"\n' > crates/demo-domain/Cargo.toml
+      printf 'pub mod seed;\n' > crates/demo-domain/src/lib.rs
       printf 'pub struct Seed;\n' > crates/demo-domain/src/seed.rs
       printf 'import Seed.Spec\nimport Seed.Proofs\n' > tools/lean/Seed.lean
       printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/Seed/Spec.lean
@@ -2074,7 +2078,7 @@ PY
       # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
       mkdir -p pekko/.git
       printf '%s\n' '#!/bin/sh' '[ "$1" = --list ] && { echo "    run"; exit 0; }' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
-        '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
+        '[ "$1" = install ] && exit 0' '[ "$1" = metadata ] && exec "$REAL_CARGO" "$@"' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
         '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
