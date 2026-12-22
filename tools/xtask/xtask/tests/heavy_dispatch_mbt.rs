@@ -51,9 +51,16 @@ fn xtask(root: &Path, args: &[String]) -> Output {
   Command::new(binary).args(args).current_dir(root).output().unwrap()
 }
 
+fn specs_root() -> &'static Path {
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("specs/heavy_dispatch.qnt").is_file())
+    .expect("tools/xtask/specs/heavy_dispatch.qnt must exist above CARGO_MANIFEST_DIR")
+}
+
 fn live_quint_test_states(test_name: &str) -> Vec<Value> {
   static SEQ: AtomicUsize = AtomicUsize::new(0);
-  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let root = specs_root();
   let path = env::temp_dir().join(format!(
     "heavy-dispatch-{test_name}-{}-{}.itf.json",
     id(),
@@ -355,7 +362,7 @@ fn run_walk_quint_connect(mutant: Option<Mutant>) -> (Result, Rc<RefCell<Vec<Wal
   let result = run_test(driver, Config {
     test_name:  format!("heavy dispatch walk {mutant:?}"),
     gen_config: RunConfig {
-      spec:        "specs/heavy_dispatch.qnt".into(),
+      spec:        specs_root().join("specs/heavy_dispatch.qnt").to_string_lossy().into_owned(),
       main:        Some("heavy_dispatch".into()),
       init:        None,
       step:        Some("walk".into()),
@@ -372,7 +379,7 @@ fn run_start_walk_quint_connect() -> Result {
   run_test(driver, Config {
     test_name:  "heavy dispatch start_decision walk".into(),
     gen_config: RunConfig {
-      spec:        "specs/heavy_dispatch.qnt".into(),
+      spec:        specs_root().join("specs/heavy_dispatch.qnt").to_string_lossy().into_owned(),
       main:        Some("heavy_dispatch".into()),
       init:        None,
       step:        Some("startWalk".into()),

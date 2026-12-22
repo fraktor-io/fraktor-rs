@@ -320,7 +320,8 @@ fn exception_for_schedule(workflow: HourlyWorkflow, schedule: Option<&str>) -> D
 ///   - `quint-verify.yml`: no `Quint Verify (hourly ...)` job has appeared in `jobs` yet (even if
 ///     `Quint Full specs` is already `skipped` while `schedule-gate` is still running).
 ///   - `ci.yml`: any non-completed qualifying run counts as `Running` (no post-gate job runs on the
-///     deferred path in `ci.yml`, so deferred runs complete within seconds and are then excluded by
+///     deferred path in `ci.yml`, so once `schedule-gate` finishes deferring — typically around 1
+///     minute while building `xtask` — the run completes and is then excluded by
 ///     `is_ci_heavy_job`). Job listing errors still propagate to `LastStart::Unreadable`.
 fn is_started_heavy_run(
   env: &mut impl HeavyEnv,

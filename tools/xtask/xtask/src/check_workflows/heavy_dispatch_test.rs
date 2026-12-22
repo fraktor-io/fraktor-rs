@@ -181,8 +181,72 @@ fn schedule_gates_and_job_names_reject_mutations_on_real_workflows() {
   assert!(super::check_schedule_gates_and_job_names(&ci, &lean, &renamed_qf).is_err());
 
   // 5) Adding an unclassified light job to ci.yml fails with heavy_dispatch.rs guidance.
-  let mut extra_ci_job = ci;
+  let mut extra_ci_job = ci.clone();
   extra_ci_job["jobs"]["light-scheduled-probe"] = json!({"runs-on": "ubuntu-latest"});
   let err = super::check_schedule_gates_and_job_names(&extra_ci_job, &lean, &quint).unwrap_err().to_string();
   assert!(err.contains("heavy_dispatch.rs"), "expected heavy_dispatch.rs guidance, got: {err}");
+
+  // 6) Adding continue-on-error to any gate step or job, or falsifying a gate job `if`, fails
+  //    with the targeted key/if rejection (#2189).
+  let mut ci_step_coe = ci.clone();
+  ci_step_coe["jobs"]["schedule-gate"]["steps"][2]["continue-on-error"] = json!(true);
+  let err = super::check_schedule_gates_and_job_names(&ci_step_coe, &lean, &quint).unwrap_err().to_string();
+  assert!(
+    err.contains("ci.yml: schedule-gate defer step must not set unexpected key `continue-on-error`"),
+    "unexpected error: {err}"
+  );
+
+  let mut lean_step_coe = lean.clone();
+  for step in lean_step_coe["jobs"]["changes"]["steps"].as_array_mut().unwrap() {
+    if step["id"] == "defer" {
+      step["continue-on-error"] = json!(true);
+    }
+  }
+  let err = super::check_schedule_gates_and_job_names(&ci, &lean_step_coe, &quint).unwrap_err().to_string();
+  assert!(
+    err.contains("lean-verify.yml: changes defer step must not set unexpected key `continue-on-error`"),
+    "unexpected error: {err}"
+  );
+
+  let mut quint_step_coe = quint.clone();
+  quint_step_coe["jobs"]["schedule-gate"]["steps"][2]["continue-on-error"] = json!(true);
+  let err = super::check_schedule_gates_and_job_names(&ci, &lean, &quint_step_coe).unwrap_err().to_string();
+  assert!(
+    err.contains("quint-verify.yml: schedule-gate defer step must not set unexpected key `continue-on-error`"),
+    "unexpected error: {err}"
+  );
+
+  let mut quint_job_coe = quint.clone();
+  quint_job_coe["jobs"]["schedule-gate"]["continue-on-error"] = json!(true);
+  let err = super::check_schedule_gates_and_job_names(&ci, &lean, &quint_job_coe).unwrap_err().to_string();
+  assert!(
+    err.contains("quint-verify.yml: schedule-gate job must not set unexpected key `continue-on-error`"),
+    "unexpected error: {err}"
+  );
+
+  let mut lean_job_coe = lean.clone();
+  lean_job_coe["jobs"]["changes"]["continue-on-error"] = json!(true);
+  let err = super::check_schedule_gates_and_job_names(&ci, &lean_job_coe, &quint).unwrap_err().to_string();
+  assert!(
+    err.contains("lean-verify.yml: changes job must not set unexpected key `continue-on-error`"),
+    "unexpected error: {err}"
+  );
+
+  let mut ci_false_if = ci.clone();
+  ci_false_if["jobs"]["schedule-gate"]["if"] = json!("${{ false }}");
+  let err = super::check_schedule_gates_and_job_names(&ci_false_if, &lean, &quint).unwrap_err().to_string();
+  assert!(err.contains("ci.yml: schedule-gate job `if` must be"), "unexpected error: {err}");
+
+  let mut quint_false_if = quint.clone();
+  quint_false_if["jobs"]["schedule-gate"]["if"] = json!("${{ false }}");
+  let err = super::check_schedule_gates_and_job_names(&ci, &lean, &quint_false_if).unwrap_err().to_string();
+  assert!(err.contains("quint-verify.yml: schedule-gate job `if` must be"), "unexpected error: {err}");
+
+  let mut lean_false_if = lean;
+  lean_false_if["jobs"]["changes"]["if"] = json!("${{ false }}");
+  let err = super::check_schedule_gates_and_job_names(&ci, &lean_false_if, &quint).unwrap_err().to_string();
+  assert!(
+    err.contains("lean-verify.yml: changes job must not set unexpected key `if`"),
+    "unexpected error: {err}"
+  );
 }

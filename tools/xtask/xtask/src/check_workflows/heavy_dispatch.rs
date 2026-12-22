@@ -87,10 +87,33 @@ fn needs_contains(job: &Value, required: &str) -> bool {
   }
 }
 
-fn schedule_gate_job_ok(workflow: &str, job: &Value, arg: &str) -> Check {
+fn check_allowed_keys(context: &str, value: &Value, allowed: &[&str]) -> Check {
+  let Some(obj) = value.as_object() else {
+    return Err(format!("{context} must be a YAML mapping (#2189)").into());
+  };
+  for key in obj.keys() {
+    if !allowed.contains(&key.as_str()) {
+      return Err(format!("{context} must not set unexpected key `{key}` (#2189)").into());
+    }
+  }
+  Ok(())
+}
+
+fn schedule_gate_job_ok(workflow: &str, job: &Value, arg: &str, expected_if: &str) -> Check {
+  check_allowed_keys(
+    &format!("{workflow}: schedule-gate job"),
+    job,
+    &["name", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"],
+  )?;
+  if job["if"].as_str().map(str::trim) != Some(expected_if) {
+    return Err(format!("{workflow}: schedule-gate job `if` must be `{expected_if}` (#2189)").into());
+  }
   let Some(steps) = job["steps"].as_array() else {
     return Err(format!("{workflow}: schedule-gate job is missing or has no steps (#2189)").into());
   };
+  if steps.len() != 3 {
+    return Err(format!("{workflow}: schedule-gate job must have exactly 3 steps (#2189)").into());
+  }
   let expected_run =
     format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- schedule-gate {arg}");
   if job["runs-on"] != "ubuntu-latest" {
@@ -108,7 +131,10 @@ fn schedule_gate_job_ok(workflow: &str, job: &Value, arg: &str) -> Check {
         .into(),
     );
   }
+  check_allowed_keys(&format!("{workflow}: schedule-gate checkout step"), &steps[0], &["uses", "with"])?;
+  check_allowed_keys(&format!("{workflow}: schedule-gate workspace-rust step"), &steps[1], &["uses"])?;
   let gate_step = &steps[2];
+  check_allowed_keys(&format!("{workflow}: schedule-gate defer step"), gate_step, &["name", "id", "env", "run"])?;
   if gate_step["id"] != "defer" {
     return Err(format!("{workflow}: schedule-gate step 3 must have id: defer (#2189)").into());
   }
@@ -137,6 +163,12 @@ fn lean_schedule_gate_in_changes_ok(lean: &Value) -> Check {
     );
   }
   let changes = &lean["jobs"]["changes"];
+  // `concurrency` is checked and rejected by `lean_queue` (`LeanQueueFault::Workflow`, #1558).
+  check_allowed_keys(
+    "lean-verify.yml: changes job",
+    changes,
+    &["name", "runs-on", "timeout-minutes", "permissions", "outputs", "steps", "concurrency"],
+  )?;
   let Some(steps) = changes["steps"].as_array() else {
     return Err("lean-verify.yml: changes job has no steps (#2189)".into());
   };
@@ -149,19 +181,27 @@ fn lean_schedule_gate_in_changes_ok(lean: &Value) -> Check {
   if changes["outputs"]["defer_schedule"] != "${{ steps.defer.outputs.defer }}" {
     return Err("lean-verify.yml: changes must expose outputs.defer_schedule from steps.defer (#2189)".into());
   }
-  let has_checkout = steps.iter().any(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")));
-  let has_rust = steps
-    .iter()
-    .any(|s| s["uses"] == "./.github/actions/workspace-rust" && s["if"] == "github.event_name == 'schedule'");
-  if !has_checkout || !has_rust {
+  let Some(checkout_step) = steps.iter().find(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")))
+  else {
     return Err(
       "lean-verify.yml: changes must run actions/checkout and schedule-only ./.github/actions/workspace-rust (#2189)"
         .into(),
     );
-  }
+  };
+  check_allowed_keys("lean-verify.yml: changes checkout step", checkout_step, &["uses", "with"])?;
+  let Some(rust_step) =
+    steps.iter().find(|s| s["uses"] == "./.github/actions/workspace-rust" && s["if"] == "github.event_name == 'schedule'")
+  else {
+    return Err(
+      "lean-verify.yml: changes must run actions/checkout and schedule-only ./.github/actions/workspace-rust (#2189)"
+        .into(),
+    );
+  };
+  check_allowed_keys("lean-verify.yml: changes workspace-rust step", rust_step, &["uses", "if"])?;
   let Some(defer_step) = steps.iter().find(|s| s["id"] == "defer") else {
     return Err("lean-verify.yml: changes is missing id: defer step (#2189)".into());
   };
+  check_allowed_keys("lean-verify.yml: changes defer step", defer_step, &["name", "id", "if", "env", "run"])?;
   if defer_step["if"] != "github.event_name == 'schedule'" {
     return Err("lean-verify.yml: changes defer step must run only on github.event_name == 'schedule' (#2189)".into());
   }
@@ -183,9 +223,19 @@ fn lean_schedule_gate_in_changes_ok(lean: &Value) -> Check {
 
 pub(super) fn check_schedule_gates_and_job_names(ci: &Value, lean: &Value, quint: &Value) -> Check {
   // 1. Unified schedule-gate contract across ci.yml, lean-verify.yml, and quint-verify.yml.
-  schedule_gate_job_ok("ci.yml", &ci["jobs"]["schedule-gate"], "ci")?;
+  schedule_gate_job_ok(
+    "ci.yml",
+    &ci["jobs"]["schedule-gate"],
+    "ci",
+    "${{ github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' }}",
+  )?;
   lean_schedule_gate_in_changes_ok(lean)?;
-  schedule_gate_job_ok("quint-verify.yml", &quint["jobs"]["schedule-gate"], "quint")?;
+  schedule_gate_job_ok(
+    "quint-verify.yml",
+    &quint["jobs"]["schedule-gate"],
+    "quint",
+    "github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6')",
+  )?;
 
   // 2. Pin the 5 job names matched by heavy_dispatch.rs (#2189 Review B).
   if let Some(custom_name) = ci["jobs"]["schedule-gate"].get("name").and_then(Value::as_str) {
