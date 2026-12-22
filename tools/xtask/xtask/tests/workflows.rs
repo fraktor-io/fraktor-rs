@@ -138,6 +138,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
   let domain_primitives =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
+  let lean_layout = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout";
   let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
   let public_api = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
   let goal_complete_gate =
@@ -156,12 +157,14 @@ fn only_xtask_checkers_run_as_cargo() {
     links,
     veil,
     domain_primitives,
+    lean_layout,
     mbt_replay_policy,
     goal_complete_gate,
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
+    &format!(r#"queue_task "lean-layout" "xtask lean-layout" {lean_layout}"#),
     &format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {mbt_replay_policy}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
@@ -2215,17 +2218,18 @@ for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
     path.touch()
 PY
       touch docs/design/issue-206-file-origin.tsv
-      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed tools/lean/targets
+      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/product/Seed tools/lean/targets
       printf '[workspace]\nmembers = ["crates/demo-domain"]\nresolver = "2"\n' > Cargo.toml
       printf '[package]\nname = "demo-domain"\nversion = "0.1.0"\nedition = "2021"\n' > crates/demo-domain/Cargo.toml
       printf 'pub mod seed;\n' > crates/demo-domain/src/lib.rs
       printf 'pub struct Seed;\n' > crates/demo-domain/src/seed.rs
-      printf 'import Seed.Spec\nimport Seed.Proofs\n' > tools/lean/Seed.lean
-      printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/Seed/Spec.lean
-      printf 'namespace Seed.Proofs\ntheorem ok_refines : True := trivial\nend Seed.Proofs\n' > tools/lean/Seed/Proofs.lean
-      printf 'import Seed.Proofs\n#print axioms Seed.Proofs.ok_refines\n' > tools/lean/Seed/Axioms.lean
-      printf '{"rust_paths":["crates/demo-domain/src/seed.rs"],"lean_paths":["tools/lean/Seed.lean","tools/lean/Seed/*"],"axioms_file":"Seed/Axioms.lean","extract":null}\n' > tools/lean/targets/Seed.json
-      printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
+      touch tools/lean/lakefile.lean
+      printf 'import Seed.Spec\nimport Seed.Proofs\n' > tools/lean/product/Seed.lean
+      printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/product/Seed/Spec.lean
+      printf 'namespace Seed.Proofs\ntheorem ok_refines : True := trivial\nend Seed.Proofs\n' > tools/lean/product/Seed/Proofs.lean
+      printf 'import Seed.Proofs\n#print axioms Seed.Proofs.ok_refines\n' > tools/lean/product/Seed/Axioms.lean
+      printf '{"rust_paths":["crates/demo-domain/src/seed.rs"],"lean_paths":["tools/lean/product/Seed.lean","tools/lean/product/Seed/*"],"axioms_file":"product/Seed/Axioms.lean","src_dir":"product","extract":null}\n' > tools/lean/targets/Seed.json
+      printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/product/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/product/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
       files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})

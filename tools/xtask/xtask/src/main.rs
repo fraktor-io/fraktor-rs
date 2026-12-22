@@ -23,6 +23,7 @@ mod fsm_timer_scan;
 mod goal_complete_gate;
 mod heavy_dispatch;
 mod issue_labeler;
+mod lean_layout;
 mod lean_lint;
 mod lean_lock;
 mod ledger_scala_cases;
@@ -159,6 +160,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "protection-pin" => Some(exit_on_err(protection_pin::execute(rest))),
     | "public-api-coverage" => Some(exit_on_err(public_api_coverage::execute(rest))),
     | "docs-deploy" => Some(exit_on_err(docs_deploy::execute(rest))),
+    | "lean-layout" if rest.is_empty() => Some(exit_on_err(lean_layout::run())),
     | "md-links" if rest.is_empty() => Some(exit_on_err(md_links::run())),
     | "ledger-scala-cases" => Some(ledger_scala_cases::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "veil" => {

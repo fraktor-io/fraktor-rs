@@ -11,8 +11,8 @@ use std::{
 use serde_json::Value;
 
 pub(super) const TARGETS_DIR: &str = "tools/lean/targets";
-const TARGET_KEYS: [&str; 8] =
-  ["rust_paths", "lean_paths", "axioms_file", "depends_on", "extract", "src_dir", "roots", "default_target"];
+const TARGET_KEYS: [&str; 9] =
+  ["rust_paths", "lean_paths", "axioms_file", "depends_on", "extract", "src_dir", "roots", "default_target", "group"];
 const INTERPOLATED_PREFIXES: [&str; 6] = ["s!", "m!", "f!", "println!", "dbg_trace", "throwError"];
 const AMBIGUOUS_INTERPOLATION: &str = "ambiguous string interpolation";
 
