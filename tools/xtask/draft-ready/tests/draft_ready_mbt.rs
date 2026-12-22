@@ -34,6 +34,7 @@ fn snapshot(v: &Value) -> Snapshot {
             "timelineItems":{"nodes":[]}}),
     labels: Nodes::new(),
     checks: Nodes::new(),
+    threads: Nodes::new(),
   };
   if v["merge"] != "MISSING" {
     s.pr["mergeable"] = v["merge"].clone();
@@ -168,7 +169,8 @@ fn listing(ids: impl IntoIterator<Item = String>) -> Nodes {
     .map(|(i, id)| {
       let pr = json!({
         "number": i + 1, "createdAt": "2026-01-01T00:00:00Z",
-        "isDraft": true, "isInMergeQueue": false, "labels": {"totalCount": 0, "nodes": []}
+        "isDraft": true, "isInMergeQueue": false, "labels": {"totalCount": 0, "nodes": []},
+        "reviewThreads": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []}
       });
       (id, pr)
     })
@@ -1444,7 +1446,9 @@ fn admissions_with_scenario(
           | "skipped" => check["conclusion"] = json!("SKIPPED"),
           | "stale" => s.pr["headRefOid"] = json!("other"),
           | "conflicting" => s.pr["mergeable"] = json!("CONFLICTING"),
-          | "unresolved" => s.pr["reviewThreads"] = json!({"totalCount": 1, "nodes": [{"isResolved": false}]}),
+          | "unresolved" => {
+            s.threads.insert("t1".into(), json!({"id": "t1", "isResolved": false}));
+          },
           | "failed" => check["conclusion"] = json!("FAILURE"),
           | "ready-veil-paired" => {
             let mut veil = job("Veil spec checks", "Lean Verify");
@@ -1622,6 +1626,7 @@ mod cli {
       let mut detail = snapshot.pr;
       detail["id"] = json!(id);
       detail["labels"] = page(vec![]);
+      detail["reviewThreads"] = page(vec![]);
       let checks = snapshot
         .checks
         .into_iter()
@@ -1757,7 +1762,20 @@ case "$6" in
     printf '{"data":{"markPullRequestReadyForReview":{"pullRequest":{"id":"%s","isDraft":false}}}}' "${8#id=}" ;;
   *'node(id:'*)
     echo read >> calls
-    /bin/cat "${8#id=}" ;;
+    id="${8#id=}"
+    threads=""
+    shift 8
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        threads=*) threads="${1#threads=}" ;;
+      esac
+      shift
+    done
+    if [ -n "$threads" ] && [ -f "${id}-threads-${threads}" ]; then
+      /bin/cat "${id}-threads-${threads}"
+    else
+      /bin/cat "$id"
+    fi ;;
   *) exit 2 ;;
 esac
 "#,
@@ -2378,7 +2396,7 @@ esac
       "isInMergeQueue": false,
       "mergeable": "CONFLICTING",
       "labels": {"totalCount": 0, "nodes": []},
-      "reviewThreads": {"totalCount": 0, "nodes": []},
+      "reviewThreads": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
       "files": {"totalCount": 1, "nodes": [{"path": "shared.rs"}]}
     }));
     list["data"]["repository"]["pullRequests"]["totalCount"] = json!(3);
@@ -2426,6 +2444,142 @@ esac
     let capped_writes: Vec<_> = capped_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
     assert!(capped_writes.is_empty(), "hard_max_ready=1 with 1 blocked Ready PR must defer all regular drafts");
     assert_eq!(capped_calls.lines().filter(|s| *s == "read").count(), 0);
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  fn write_paginated_ready_fixture(dir: &Path, page2_unresolved: bool, truncated_read: bool) {
+    fixtures(dir, "clean");
+    let p1_list: Vec<_> = (0..100).map(|_| json!({"isResolved": true})).collect();
+    let p1_read: Vec<_> = (0..100).map(|i| json!({"id": format!("t{i}"), "isResolved": true})).collect();
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    let nodes = list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap();
+    nodes.retain(|node| node["id"] == "1");
+    nodes.push(json!({
+      "id": "3",
+      "number": 3,
+      "createdAt": "2025-12-01T00:00:00Z",
+      "isDraft": false,
+      "isInMergeQueue": false,
+      "mergeable": "MERGEABLE",
+      "labels": {"totalCount": 0, "nodes": []},
+      "reviewThreads": {
+        "totalCount": 101,
+        "pageInfo": {"hasNextPage": true, "endCursor": "p2"},
+        "nodes": p1_list
+      },
+      "files": {"totalCount": 1, "nodes": [{"path": "ready-only.rs"}]},
+      "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {
+        "totalCount": 1,
+        "nodes": [{"__typename": "CheckRun", "name": "Run CI / fast-gates", "conclusion": "SUCCESS"}]
+      }}}}]}
+    }));
+    list["data"]["repository"]["pullRequests"]["totalCount"] = json!(2);
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+
+    let mut pr3_base: Value = serde_json::from_str(&fs::read_to_string(dir.join("1")).unwrap()).unwrap();
+    pr3_base["data"]["node"]["id"] = json!("3");
+    pr3_base["data"]["node"]["number"] = json!(3);
+    pr3_base["data"]["node"]["isDraft"] = json!(false);
+    pr3_base["data"]["node"]["isInMergeQueue"] = json!(false);
+    pr3_base["data"]["node"]["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = page(vec![json!({
+      "id": "c1",
+      "__typename": "CheckRun",
+      "name": "Run CI / check",
+      "status": "IN_PROGRESS",
+      "conclusion": null,
+      "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "Main PR CI"}}}
+    })]);
+    let mut pr3_p1 = pr3_base.clone();
+    pr3_p1["data"]["node"]["reviewThreads"] = if truncated_read {
+      json!({"totalCount": 101, "nodes": p1_read})
+    } else {
+      json!({"totalCount": 101, "pageInfo": {"hasNextPage": true, "endCursor": "p2"}, "nodes": p1_read})
+    };
+    fs::write(dir.join("3"), pr3_p1.to_string()).unwrap();
+
+    let mut pr3_p2 = pr3_base;
+    pr3_p2["data"]["node"]["reviewThreads"] = json!({
+      "totalCount": 101,
+      "pageInfo": {"hasNextPage": false, "endCursor": "p3"},
+      "nodes": [{"id": "t100", "isResolved": !page2_unresolved}]
+    });
+    fs::write(dir.join("3-threads-p2"), pr3_p2.to_string()).unwrap();
+    reset_calls(dir);
+  }
+
+  fn run_act(dir: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(dir)
+      .env_clear()
+      .env("PATH", dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_HARD_MAX_READY", "2")
+      .output()
+      .unwrap()
+  }
+
+  #[test]
+  fn cli_paginates_ready_review_threads_across_pages_and_fails_closed() {
+    let dir = temp_dir().join(format!("draft-ready-thread-pages-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+
+    // 1) Page 2 has an unresolved thread: Ready PR 3 is Blocked even though checks are still pending,
+    //    so Draft 1 promotes under base_cap=1, hard_max_ready=2.
+    write_paginated_ready_fixture(&dir, true, false);
+    let unresolved = run_act(&dir);
+    assert_eq!(unresolved.status.code(), Some(0), "{unresolved:?}");
+    let unresolved_stdout = String::from_utf8(unresolved.stdout).unwrap();
+    assert!(unresolved_stdout.contains(r#""healthy_regular_ready_count":0"#), "{unresolved_stdout}");
+    assert!(unresolved_stdout.contains(r#""blocked_regular_ready_count":1"#), "{unresolved_stdout}");
+    let unresolved_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let unresolved_writes: Vec<_> = unresolved_calls.lines().filter_map(|l| l.strip_prefix("write ")).collect();
+    assert_eq!(unresolved_writes, vec!["1"]);
+
+    // 2) All 101 threads across 2 pages are resolved: Ready PR 3 is Healthy (not falsely Blocked),
+    //    so it fills base_cap=1 and defers Draft 1.
+    write_paginated_ready_fixture(&dir, false, false);
+    let resolved = run_act(&dir);
+    assert_eq!(resolved.status.code(), Some(0), "{resolved:?}");
+    let resolved_stdout = String::from_utf8(resolved.stdout).unwrap();
+    assert!(resolved_stdout.contains(r#""healthy_regular_ready_count":1"#), "{resolved_stdout}");
+    assert!(resolved_stdout.contains(r#""blocked_regular_ready_count":0"#), "{resolved_stdout}");
+    let resolved_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert!(resolved_calls.lines().all(|l| !l.starts_with("write ")));
+
+    // 3) Truncated/missing pageInfo on Ready PR 3 fails closed as Healthy (never over-promotes).
+    write_paginated_ready_fixture(&dir, true, true);
+    let truncated = run_act(&dir);
+    assert_eq!(truncated.status.code(), Some(0), "{truncated:?}");
+    let truncated_stdout = String::from_utf8(truncated.stdout).unwrap();
+    assert!(truncated_stdout.contains(r#""healthy_regular_ready_count":1"#), "{truncated_stdout}");
+    assert!(truncated_stdout.contains(r#""blocked_regular_ready_count":0"#), "{truncated_stdout}");
+    let truncated_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert!(truncated_calls.lines().all(|l| !l.starts_with("write ")));
+
+    // 4) Truncated/missing pageInfo on Draft PR 1 fails closed with defer:incomplete-read.
+    fixtures(&dir, "clean");
+    let mut pr1: Value = serde_json::from_str(&fs::read_to_string(dir.join("1")).unwrap()).unwrap();
+    pr1["data"]["node"]["reviewThreads"] = json!({"totalCount": 101, "nodes": []});
+    fs::write(dir.join("1"), pr1.to_string()).unwrap();
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap().retain(|n| n["id"] == "1");
+    list["data"]["repository"]["pullRequests"]["totalCount"] = json!(1);
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    reset_calls(&dir);
+    let draft_truncated = run_act(&dir);
+    assert_eq!(draft_truncated.status.code(), Some(0), "{draft_truncated:?}");
+    let draft_stdout = String::from_utf8(draft_truncated.stdout).unwrap();
+    assert!(draft_stdout.contains(r#""verdict":"defer:incomplete-read""#), "{draft_stdout}");
+    let draft_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert!(draft_calls.lines().all(|l| !l.starts_with("write ")));
+
     fs::remove_dir_all(dir).unwrap();
   }
 }
@@ -2594,4 +2748,77 @@ fn non_overlapping_draft_selection_respects_mq_ready_files_dynamic_promotions_an
   )
   .unwrap();
   assert_eq!(writes, vec!["3"], "known disjoint Draft #3 must beat truncated-files Draft #2");
+}
+
+#[test]
+fn review_thread_pagination_in_list_bypasses_fast_path_and_classifies_accurately() {
+  for list_threads in [
+    json!({"totalCount": 101, "pageInfo": {"hasNextPage": true, "endCursor": "c1"}, "nodes": [{"isResolved": true}]}),
+    json!({"totalCount": 101, "nodes": [{"isResolved": true}]}),
+    json!({"totalCount": 101, "pageInfo": {"hasNextPage": false}, "nodes": [{"isResolved": true}]}),
+  ] {
+    // Even with a missing required check in LIST, truncated reviewThreads must trigger read("1").
+    let mut prs = listing(["1".into(), "2".into()]);
+    let ready = prs.get_mut("1").unwrap();
+    ready["isDraft"] = json!(false);
+    ready["reviewThreads"] = list_threads.clone();
+    ready["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":{
+      "totalCount": 1, "nodes": [{"name": "Run CI / check"}]
+    }}}}]});
+
+    // Unresolved thread returned by paginated Snapshot -> Blocked, Draft 2 promotes.
+    let mut reads = Vec::new();
+    let mut writes = Vec::new();
+    let mut limits = static_limits("1");
+    limits.raw_hard_max_ready = "2";
+    reconcile(
+      prs.clone(),
+      limits,
+      true,
+      |id| {
+        reads.push(id.to_owned());
+        let mut s = clean();
+        if id == "1" {
+          s.pr["isDraft"] = json!(false);
+          s.pr["isInMergeQueue"] = json!(false);
+          s.checks.get_mut("fast").unwrap()["status"] = json!("IN_PROGRESS");
+          s.threads.insert("t100".into(), json!({"id": "t100", "isResolved": false}));
+        }
+        Ok(s)
+      },
+      |id| {
+        writes.push(id.to_owned());
+        Ok(())
+      },
+    )
+    .unwrap();
+    assert!(reads.iter().any(|id| id == "1"), "must read PR 1 when LIST reviewThreads is incomplete");
+    assert_eq!(writes, vec!["2"]);
+
+    // All resolved threads in Snapshot (or malformed isResolved) -> Healthy, Draft 2 deferred.
+    for thread_val in [json!({"id": "t100", "isResolved": true}), json!({"id": "t100"})] {
+      let mut writes = Vec::new();
+      reconcile(
+        prs.clone(),
+        limits,
+        true,
+        |id| {
+          let mut s = clean();
+          if id == "1" {
+            s.pr["isDraft"] = json!(false);
+            s.pr["isInMergeQueue"] = json!(false);
+            s.checks.get_mut("fast").unwrap()["status"] = json!("IN_PROGRESS");
+            s.threads.insert("t100".into(), thread_val.clone());
+          }
+          Ok(s)
+        },
+        |id| {
+          writes.push(id.to_owned());
+          Ok(())
+        },
+      )
+      .unwrap();
+      assert!(writes.is_empty(), "resolved or malformed threads must keep Ready PR 1 Healthy");
+    }
+  }
 }

@@ -39,6 +39,7 @@ pub struct Snapshot {
   pub pr: Value,
   pub labels: Nodes,
   pub checks: Nodes,
+  pub threads: Nodes,
 }
 
 // Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks
@@ -327,10 +328,43 @@ fn is_conflicting(pr: &Value) -> bool {
   pr["mergeable"] == "CONFLICTING"
 }
 
-fn has_unresolved_threads(pr: &Value) -> bool {
-  pr.pointer("/reviewThreads/nodes")
-    .and_then(Value::as_array)
-    .is_some_and(|nodes| nodes.iter().any(|n| n["isResolved"] == false))
+enum ListReviewThreads {
+  Unresolved,
+  AllResolvedComplete,
+  Incomplete,
+}
+
+fn inspect_list_review_threads(pr: &Value) -> ListReviewThreads {
+  let Some(threads) = pr.get("reviewThreads") else {
+    return ListReviewThreads::Incomplete;
+  };
+  let Some(nodes) = threads["nodes"].as_array() else {
+    return ListReviewThreads::Incomplete;
+  };
+  if nodes.iter().any(|n| n["isResolved"] == false) {
+    return ListReviewThreads::Unresolved;
+  }
+  let Some(total) = threads["totalCount"].as_u64() else {
+    return ListReviewThreads::Incomplete;
+  };
+  let Some(has_next) = threads.pointer("/pageInfo/hasNextPage").and_then(Value::as_bool) else {
+    return ListReviewThreads::Incomplete;
+  };
+  let all_resolved = nodes.iter().all(|n| n["isResolved"] == true);
+  if !has_next && total == nodes.len() as u64 && all_resolved {
+    ListReviewThreads::AllResolvedComplete
+  } else {
+    ListReviewThreads::Incomplete
+  }
+}
+
+fn snapshot_has_unresolved_threads(threads: &Nodes) -> Result<bool, Failure> {
+  let mut unresolved = false;
+  for thread in threads.values() {
+    let resolved = thread["isResolved"].as_bool().ok_or(Failure::Skip)?;
+    unresolved |= !resolved;
+  }
+  Ok(unresolved)
 }
 
 fn is_failing_conclusion(conclusion: Option<&str>) -> bool {
@@ -394,7 +428,7 @@ fn classify_snapshot_slot(s: &Snapshot) -> Result<ReadySlot, Failure> {
     out_of_quota(s.labels.values())?,
     green,
     is_conflicting(p),
-    has_unresolved_threads(p),
+    snapshot_has_unresolved_threads(&s.threads)?,
     failed,
   ))
 }
@@ -424,10 +458,17 @@ fn classify_ready_pr(
   pr: &Value,
   read: &mut impl FnMut(&str) -> Result<Snapshot, Failure>,
 ) -> Result<ReadySlot, Failure> {
-  if is_conflicting(pr) || has_unresolved_threads(pr) {
+  if is_conflicting(pr) {
     return Ok(ReadySlot::Blocked);
   }
-  if missing_required_check(pr) && !has_any_failed_signal_in_list(pr) {
+  let list_threads = inspect_list_review_threads(pr);
+  if matches!(list_threads, ListReviewThreads::Unresolved) {
+    return Ok(ReadySlot::Blocked);
+  }
+  if matches!(list_threads, ListReviewThreads::AllResolvedComplete)
+    && missing_required_check(pr)
+    && !has_any_failed_signal_in_list(pr)
+  {
     return Ok(ReadySlot::Healthy);
   }
   match read(id).and_then(|s| classify_snapshot_slot(&s)) {
