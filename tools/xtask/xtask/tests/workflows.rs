@@ -137,6 +137,8 @@ fn only_xtask_checkers_run_as_cargo() {
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
   let public_api =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
+  let goal_complete_gate =
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
   let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
   assert!(script.contains(&format!("{install}\n      {destination}\n")));
@@ -150,12 +152,14 @@ fn only_xtask_checkers_run_as_cargo() {
     links,
     veil,
     domain_primitives,
+    goal_complete_gate,
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+    goal_complete_gate,
     "cargo --version",
     install,
     r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run < "$task_manifest""#,
@@ -1942,7 +1946,8 @@ PY
       mkdir -p pekko/.git
       printf '%s\n' '#!/bin/sh' '[ "$1" = --list ] && { echo "    run"; exit 0; }' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
         '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
-        'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
+        'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
+        '[ "$1" = goal-complete-gate ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.

@@ -163,7 +163,6 @@ GATE_INPUTS = {
         "scripts/check_examples_output*.py",
         "scripts/quint_lean_inventory*.py",
         "docs/design/quint-lean-coverage.md",
-        "docs/goals/*",
         "*.qnt",
         "tools/opencode-router/*",
         "*_test.py",
@@ -179,8 +178,9 @@ GATE_INPUTS = {
         "tools/pekko-source/*",
         ".github/workflows/*",
         ".gitignore",
-        # The Scala-case reader the ledger tools run (#1183).
+        # The Scala-case reader and goal-complete-gate in xtask (#1183, #2150).
         "tools/xtask/ledger-scala-cases-domain/*",
+        "tools/xtask/xtask/src/goal_complete_gate*",
         "tools/xtask/xtask/src/ledger_scala_cases.rs",
         "tools/xtask/xtask/src/main.rs",
         "tools/xtask/xtask/Cargo.toml",
@@ -318,19 +318,7 @@ EXTRA_TESTS = (
 # 10 s to 2 min each, 366 s of 397 s in all) run only when a path they read
 # changes. Their inputs are the repo files each one was seen to open or import
 # under an audit hook, widened to directories.
-_GOAL_COMPLETE_GATE_TEST_INPUTS = (
-    "ledger/tools/*",
-    "docs/goals/*",
-    "ledger/nodes.yaml",
-    "tools/pekko-source/*",
-    "scripts/local_rust_pause_guard.py",
-)
-
 SLOW_TEST_INPUTS = {
-    "ledger/tools/goal_complete_gate_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
-    "ledger/tools/goal_complete_gate_lineage_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
-    "ledger/tools/goal_complete_gate_discovery_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
-    "ledger/tools/goal_complete_gate_markdown_test.py": _GOAL_COMPLETE_GATE_TEST_INPUTS,
     # verify_green.py runs the real tools/syn-check through cargo, which the audit hook does not see.
     "ledger/tools/verify_red_test.py": (
         "tools/xtask/ledger-scala-cases-domain/*",

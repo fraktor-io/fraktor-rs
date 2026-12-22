@@ -127,8 +127,8 @@ if selected docs; then
     uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check
   queue_task "docs" "ledger/tools/pekko_baseline.py check-refs" \
     uv run python3 ledger/tools/pekko_baseline.py check-refs
-  queue_task "docs" "ledger/tools/goal_complete_gate.py --check-docs" \
-    uv run --with pyyaml python3 ledger/tools/goal_complete_gate.py --check-docs
+  queue_task "docs" "xtask goal-complete-gate --check-docs" \
+    cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs
 fi
 
 if selected public-api; then
@@ -175,6 +175,8 @@ if selected ledger; then
     uv run python3 ledger/tools/spec_port_gaps_guard.py
   queue_task "ledger" "scripts/check_pekko_differences.py" \
     uv run --with pyyaml python3 scripts/check_pekko_differences.py
+  queue_task "ledger" "xtask goal-complete-gate --check-docs" \
+    cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs
 fi
 
 if selected license; then
