@@ -19,6 +19,7 @@
 use std::{
   cell::{Cell, RefCell},
   env, fmt, fs,
+  io::ErrorKind,
   path::{Path, PathBuf},
   process::{self, Command},
   rc::Rc,
@@ -180,6 +181,19 @@ where
   }
 }
 
+/// Creates a new directory, passing over one that a killed run with the same process ID left.
+fn reserve_temp_dir(prefix: &str) -> PathBuf {
+  let mut attempt = 0_u32;
+  loop {
+    let dir = env::temp_dir().join(format!("{prefix}-{}-{attempt}", process::id()));
+    match fs::create_dir(&dir) {
+      | Ok(()) => return dir,
+      | Err(error) if error.kind() == ErrorKind::AlreadyExists => attempt += 1,
+      | Err(error) => panic!("create temporary directory {}: {error}", dir.display()),
+    }
+  }
+}
+
 /// A copy of a spec in a temporary directory of its own.
 struct SpecCopy {
   dir: PathBuf,
@@ -190,8 +204,7 @@ impl SpecCopy {
   fn new(spec: &str, name: &str, source: &str) -> Self {
     let file = Path::new(spec).file_name().expect("a spec file");
     let stem = Path::new(file).file_stem().expect("a spec name").to_string_lossy();
-    let dir = env::temp_dir().join(format!("fraktor-mbt-{}-{stem}-{name}", process::id()));
-    fs::create_dir(&dir).expect("create the spec directory");
+    let dir = reserve_temp_dir(&format!("fraktor-mbt-{stem}-{name}"));
     let copy = Self { spec: dir.join(file), dir };
     fs::write(&copy.spec, source).expect("write the spec");
     copy
