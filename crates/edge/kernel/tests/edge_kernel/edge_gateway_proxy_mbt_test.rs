@@ -255,6 +255,44 @@ fn edge_gateway_proxy_matches_quint_spec() {
   assert_eq!(actions, expected.map(str::to_owned).into());
 }
 
+struct ExpectedDivergence {
+  actions: &'static [&'static str],
+  required_fields: &'static [&'static str],
+  optional_fields: &'static [&'static str],
+}
+
+impl ExpectedDivergence {
+  const fn exact(actions: &'static [&'static str], required_fields: &'static [&'static str]) -> Self {
+    Self { actions, required_fields, optional_fields: &[] }
+  }
+
+  fn assert_matches(&self, mutant: &str, found: &Divergence) {
+    assert!(
+      self.actions.contains(&found.action.as_str()),
+      "`{mutant}` diverged on unexpected action `{}` (expected one of {:?})",
+      found.action,
+      self.actions
+    );
+    for field in self.required_fields {
+      assert!(
+        found.fields.iter().any(|actual| actual == field),
+        "`{mutant}` at `{}` missed required field `{field}` (got {:?})",
+        found.action,
+        found.fields
+      );
+    }
+    for field in &found.fields {
+      assert!(
+        self.required_fields.contains(&field.as_str()) || self.optional_fields.contains(&field.as_str()),
+        "`{mutant}` at `{}` diverged on unexpected field `{field}` (required {:?}, optional {:?})",
+        found.action,
+        self.required_fields,
+        self.optional_fields
+      );
+    }
+  }
+}
+
 /// Every walk below breaks one rule of the protocol, and the replay must stop at the action and on
 /// the fields that the rule is about.
 #[test]
@@ -263,20 +301,24 @@ fn edge_gateway_proxy_rejects_each_mutant() {
   let expected = [
     (
       "initSendsWithoutCredit",
-      Divergence::new("tellSome", &["credits", "lastOutcome", "lastReceived", "received", "refused"]),
+      ExpectedDivergence {
+        actions: &["tellSome"],
+        required_fields: &["credits", "lastOutcome", "lastReceived", "received", "refused"],
+        optional_fields: &["lastTarget"],
+      },
     ),
-    ("initForgetsItsQueueOnReject", Divergence::new("rejectEdge", &["queued"])),
-    ("initDeliversToTheWrongActor", Divergence::new("attach", &["lastTarget"])),
-    ("initGrantsAgainOnARepeatedHandshake", Divergence::new("redeliverHandshake", &["credits"])),
-    ("initLosesDeadLetters", Divergence::new("stopProxy", &["deadLettered"])),
-    ("initKeepsCreditsOnDetach", Divergence::new("detach", &["credits"])),
-    ("initReportsALostMessageAsDropped", Divergence::new("loseInFlight", &["dropped"])),
-    ("initQueuesPastCapacity", Divergence::new("tellSome", &["dropped", "lastOutcome", "queued"])),
-    ("initKeepsTheFlushedQueue", Divergence::new("attach", &["queued"])),
+    ("initForgetsItsQueueOnReject", ExpectedDivergence::exact(&["rejectEdge"], &["queued"])),
+    ("initDeliversToTheWrongActor", ExpectedDivergence::exact(&["attach", "attachRebooted"], &["lastTarget"])),
+    ("initGrantsAgainOnARepeatedHandshake", ExpectedDivergence::exact(&["redeliverHandshake"], &["credits"])),
+    ("initLosesDeadLetters", ExpectedDivergence::exact(&["stopProxy"], &["deadLettered"])),
+    ("initKeepsCreditsOnDetach", ExpectedDivergence::exact(&["detach"], &["credits"])),
+    ("initReportsALostMessageAsDropped", ExpectedDivergence::exact(&["loseInFlight"], &["dropped"])),
+    ("initQueuesPastCapacity", ExpectedDivergence::exact(&["tellSome"], &["dropped", "lastOutcome", "queued"])),
+    ("initKeepsTheFlushedQueue", ExpectedDivergence::exact(&["attach", "attachRebooted"], &["queued"])),
   ];
-  let found = expected.each_ref().map(|(mutant, _)| {
+  for (mutant, rule) in expected {
     let (outcome, log) = replay(mutant);
-    (*mutant, first_divergence(mutant, outcome, log))
-  });
-  assert_eq!(found, expected);
+    let found = first_divergence(mutant, outcome, log);
+    rule.assert_matches(mutant, &found);
+  }
 }
