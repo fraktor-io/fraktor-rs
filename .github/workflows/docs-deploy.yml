@@ -76,6 +76,7 @@ jobs:
     timeout-minutes: 20
     concurrency:
       group: docs-deploy-production
+      queue: max
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
