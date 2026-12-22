@@ -170,7 +170,8 @@ fn parse_cron_field(field: &str, min: u16, max: u16, wrap_seven: bool) -> Result
 /// Parses a slice of 5-field cron expressions into a 7-day `WeekSchedule`.
 /// Duplicates inside a single cron (`0,0`) collapse to one firing; duplicates across separate
 /// crons are preserved in sorted order so `workflows_domain::cadence::check_week_cadence` rejects
-/// them with `CadenceFault::UnsortedOrDuplicate`.
+/// them with `CadenceFault::UnsortedOrDuplicate` (and days with more than 8 total firings set
+/// `overflow = true` so the domain rejects them with `CadenceFault::TooFrequent`).
 pub(crate) fn parse_crons_to_week(crons: &[String]) -> Result<WeekSchedule, CadenceCheckFault> {
   let mut day_vecs: [Vec<u16>; DAYS_PER_WEEK] = std::array::from_fn(|_| Vec::new());
   for cron in crons {
@@ -198,14 +199,7 @@ pub(crate) fn parse_crons_to_week(crons: &[String]) -> Result<WeekSchedule, Cade
   for (day_idx, mut vec) in day_vecs.into_iter().enumerate() {
     vec.sort_unstable();
     if vec.len() > MAX_DAILY_SLOTS {
-      if let Some(dup) = vec.windows(2).find(|w| w[0] == w[1]).map(|w| w[0]) {
-        let mut minutes = [0u16; MAX_DAILY_SLOTS];
-        minutes[0] = dup;
-        minutes[1] = dup;
-        days[day_idx] = DaySchedule { count: 2, overflow: false, minutes };
-      } else {
-        days[day_idx] = DaySchedule { count: MAX_DAILY_SLOTS, overflow: true, minutes: [0; MAX_DAILY_SLOTS] };
-      }
+      days[day_idx] = DaySchedule { count: MAX_DAILY_SLOTS, overflow: true, minutes: [0; MAX_DAILY_SLOTS] };
     } else {
       let mut minutes = [0u16; MAX_DAILY_SLOTS];
       for (slot_idx, minute) in vec.iter().copied().enumerate() {
@@ -297,25 +291,31 @@ fn permissions_grant_actions_write(perms: &Value) -> bool {
   }
 }
 
+fn is_create_github_app_token(uses: &str) -> bool {
+  let trimmed = uses.trim();
+  let action = trimmed.split_once('@').map_or(trimmed, |(name, _)| name);
+  action.eq_ignore_ascii_case("actions/create-github-app-token")
+}
+
 fn check_app_token_step(workflow: &str, job_id: &str, step: &Value) -> Result<(), CadenceError> {
   let Some(uses) = step.get("uses").and_then(Value::as_str) else {
     return Ok(());
   };
-  if !uses.starts_with("actions/create-github-app-token") {
+  if !is_create_github_app_token(uses) {
     return Ok(());
   }
   let mut has_explicit_permission = false;
   if let Some(with) = step.get("with").and_then(Value::as_object) {
     for (k, v) in with {
-      if k.starts_with("permission-") {
+      if k.to_ascii_lowercase().starts_with("permission-") {
         has_explicit_permission = true;
-        if k.eq_ignore_ascii_case("permission-actions")
-          && v.as_str().is_some_and(|val| val.eq_ignore_ascii_case("write"))
-        {
+        if k.eq_ignore_ascii_case("permission-actions") && v.as_str() != Some("read") {
           return Err(CadenceError {
             workflow: workflow.to_owned(),
             fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
-            detail:   format!("job `{job_id}` grants `permission-actions: write` on GitHub App token (#2189)"),
+            detail:   format!(
+              "job `{job_id}` sets `permission-actions` to a value other than literal `read` on GitHub App token (#2189)"
+            ),
           });
         }
       }
@@ -325,13 +325,13 @@ fn check_app_token_step(workflow: &str, job_id: &str, step: &Value) -> Result<()
     for (k, v) in env_map {
       if k.to_ascii_uppercase().starts_with("INPUT_PERMISSION-") {
         has_explicit_permission = true;
-        if k.eq_ignore_ascii_case("INPUT_PERMISSION-ACTIONS")
-          && v.as_str().is_some_and(|val| val.eq_ignore_ascii_case("write"))
-        {
+        if k.eq_ignore_ascii_case("INPUT_PERMISSION-ACTIONS") && v.as_str() != Some("read") {
           return Err(CadenceError {
             workflow: workflow.to_owned(),
             fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
-            detail:   format!("job `{job_id}` grants `INPUT_PERMISSION-ACTIONS: write` on GitHub App token (#2189)"),
+            detail:   format!(
+              "job `{job_id}` sets `INPUT_PERMISSION-ACTIONS` to a value other than literal `read` on GitHub App token (#2189)"
+            ),
           });
         }
       }
@@ -345,6 +345,56 @@ fn check_app_token_step(workflow: &str, job_id: &str, step: &Value) -> Result<()
         "job `{job_id}` uses `actions/create-github-app-token` without explicit `permission-*` scope (#2189)"
       ),
     });
+  }
+  Ok(())
+}
+
+fn collect_composite_action_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), std::io::Error> {
+  if !dir.is_dir() {
+    return Ok(());
+  }
+  let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+  entries.sort_by_key(|e| e.path());
+  for entry in entries {
+    let path = entry.path();
+    if path.is_dir() {
+      collect_composite_action_files(&path, out)?;
+    } else if matches!(path.file_name().and_then(|n| n.to_str()), Some("action.yml" | "action.yaml")) {
+      out.push(path);
+    }
+  }
+  Ok(())
+}
+
+fn check_composite_actions_in_dir(actions_dir: &Path) -> Result<(), CadenceError> {
+  let mut files = Vec::new();
+  collect_composite_action_files(actions_dir, &mut files).map_err(|e| CadenceError {
+    workflow: actions_dir.display().to_string(),
+    fault:    CadenceCheckFault::IoError,
+    detail:   e.to_string(),
+  })?;
+  for path in files {
+    let rel = path.strip_prefix(actions_dir).unwrap_or(&path).display().to_string();
+    let label = format!("actions/{rel}");
+    let raw = fs::read(&path).map_err(|e| CadenceError {
+      workflow: label.clone(),
+      fault:    CadenceCheckFault::IoError,
+      detail:   e.to_string(),
+    })?;
+    let doc: Value = pr_signal_yaml::parse(&raw).map_err(|e| CadenceError {
+      workflow: label.clone(),
+      fault:    CadenceCheckFault::IoError,
+      detail:   e.to_string(),
+    })?;
+    for step in doc["runs"]["steps"].as_array().into_iter().flatten() {
+      if step.get("uses").and_then(Value::as_str).is_some_and(is_create_github_app_token) {
+        return Err(CadenceError {
+          workflow: label,
+          fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+          detail:   "local composite action must not invoke `actions/create-github-app-token` (#2189)".to_owned(),
+        });
+      }
+    }
   }
   Ok(())
 }
@@ -510,6 +560,9 @@ pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
         detail:   domain_fault_detail(fault, &crons),
       });
     }
+  }
+  if let Some(actions_dir) = workflows_dir.parent().map(|p| p.join("actions")) {
+    check_composite_actions_in_dir(&actions_dir)?;
   }
   if let Some(quint_doc) = docs.get("quint-verify.yml") {
     check_quint_schedule_guards(quint_doc)?;

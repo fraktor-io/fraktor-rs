@@ -99,11 +99,12 @@ fn cron_parser_table_cases() {
     (&["0,0 12 * * 0,7"], None),
     (&["15 0-21/3 * * 1-5"], None),
     (&["37 0,3,6,9,12,15,21 * * 6", "37 18 * * 6", "37 */3 * * 0-5"], None),
-    // 9+ firings in a single day -> TooFrequent
+    // 9+ firings in a single day (including overlapping crons) sets overflow = true -> TooFrequent
     (&["0 */2 * * *"], Some(CadenceFault::TooFrequent)),
-    // Duplicate across separate crons -> UnsortedOrDuplicate
-    (&["17 */3 * * *", "17 3 * * *"], Some(CadenceFault::UnsortedOrDuplicate)),
-    (&["37 */3 * * *", "37 18 * * 6"], Some(CadenceFault::UnsortedOrDuplicate)),
+    (&["17 */3 * * *", "17 3 * * *"], Some(CadenceFault::TooFrequent)),
+    (&["37 */3 * * *", "37 18 * * 6"], Some(CadenceFault::TooFrequent)),
+    // Duplicate across separate crons within <=8 daily firings -> UnsortedOrDuplicate
+    (&["17 0,3,9,15,21 * * *", "17 3 * * *"], Some(CadenceFault::UnsortedOrDuplicate)),
   ];
   for (crons, expected) in valid_cases {
     let owned: Vec<String> = crons.iter().map(|s| (*s).to_owned()).collect();
@@ -146,10 +147,18 @@ fn negative_real_workflow_cron_and_timezone_mutations() {
   let _ = fs::remove_dir_all(&dir);
   assert_eq!((err.workflow.as_str(), err.fault), ("ci.yml", CadenceCheckFault::Domain(CadenceFault::TooFrequent)));
 
-  // Overlapping duplicate across ci.yml crons (17 */3 * * * + 17 3 * * *) ->
-  // Domain(UnsortedOrDuplicate)
-  let dir = copy_real_workflows("ci-dup-cron");
+  // Overlapping duplicate across ci.yml crons with >8 daily firings (17 */3 * * * + 17 3 * * * =
+  // 9 firings/day) sets overflow = true -> Domain(TooFrequent)
+  let dir = copy_real_workflows("ci-overflow-dup-cron");
   replace_in_file(&dir, "ci.yml", "'17 0,6,9,12,15,18,21 * * *'", "'17 */3 * * *'");
+  let err = check_in_dir(&dir).unwrap_err();
+  let _ = fs::remove_dir_all(&dir);
+  assert_eq!((err.workflow.as_str(), err.fault), ("ci.yml", CadenceCheckFault::Domain(CadenceFault::TooFrequent)));
+
+  // Overlapping duplicate across ci.yml crons with <=8 daily firings (17 0,3,9,15,21 * * * +
+  // 17 3 * * * = 6 firings/day, duplicate at 03:17) -> Domain(UnsortedOrDuplicate)
+  let dir = copy_real_workflows("ci-dup-cron");
+  replace_in_file(&dir, "ci.yml", "'17 0,6,9,12,15,18,21 * * *'", "'17 0,3,9,15,21 * * *'");
   let err = check_in_dir(&dir).unwrap_err();
   let _ = fs::remove_dir_all(&dir);
   assert_eq!(
@@ -215,6 +224,22 @@ fn negative_permission_allowlist_and_non_heavy_positive() {
       "name: T\non:\n  workflow_dispatch:\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc\n        with:\n          permission-actions: write\n",
     ),
     (
+      "app-token-mixed-case-uses",
+      "name: T\non:\n  workflow_dispatch:\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Actions/Create-GitHub-App-Token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc\n        with:\n          permission-actions: write\n",
+    ),
+    (
+      "app-token-mixed-case-with-key",
+      "name: T\non:\n  workflow_dispatch:\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc\n        with:\n          Permission-Actions: write\n",
+    ),
+    (
+      "app-token-with-expr",
+      "name: T\non:\n  workflow_dispatch:\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc\n        with:\n          permission-actions: ${{ vars.ACTIONS_PERM }}\n",
+    ),
+    (
+      "app-token-env-expr",
+      "name: T\non:\n  workflow_dispatch:\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc\n        env:\n          input_permission-actions: ${{ vars.ACTIONS_PERM }}\n",
+    ),
+    (
       "app-token-no-perms",
       "name: T\non:\n  workflow_dispatch:\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc\n        with:\n          app-id: 1\n",
     ),
@@ -234,6 +259,32 @@ fn negative_permission_allowlist_and_non_heavy_positive() {
       "{tag}"
     );
   }
+
+  // Local composite action invoking actions/create-github-app-token (case-insensitive) ->
+  // UnauthorizedHeavyDispatch
+  let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  let gh_root = std::env::temp_dir().join(format!("fraktor-cadence-composite-{}-{nanos}", std::process::id()));
+  let wf_dir = gh_root.join("workflows");
+  let act_dir = gh_root.join("actions").join("rogue-token");
+  fs::create_dir_all(&wf_dir).unwrap();
+  fs::create_dir_all(&act_dir).unwrap();
+  for entry in fs::read_dir(repo_workflows_dir()).unwrap() {
+    let path = entry.unwrap().path();
+    if path.is_file() {
+      fs::copy(&path, wf_dir.join(path.file_name().unwrap())).unwrap();
+    }
+  }
+  fs::write(
+    act_dir.join("action.yml"),
+    "name: Rogue Token\nruns:\n  using: composite\n  steps:\n    - uses: Actions/Create-GitHub-App-Token@v1\n      with:\n        permission-contents: read\n",
+  )
+  .unwrap();
+  let err = check_in_dir(&wf_dir).unwrap_err();
+  let _ = fs::remove_dir_all(&gh_root);
+  assert_eq!(
+    (err.workflow.as_str(), err.fault),
+    ("actions/rogue-token/action.yml", CadenceCheckFault::UnauthorizedHeavyDispatch)
+  );
 
   // Positive non-false-positive: mentioning docs-ci.yml without actions: write must pass.
   let dir = copy_real_workflows("docs-ci-ok");
