@@ -372,10 +372,16 @@ fn manifest_edges() {
     let manifest = format!("{owner}/Cargo.toml");
     let dep = source.split_once("/src").unwrap().0;
     let source_manifest = format!("{dep}/Cargo.toml");
+    let dep_pkg = if tag == "pr" { "fraktor-actor" } else { "dep" };
+    let root_toml = if dep.starts_with("crates/") {
+      format!("[workspace]\nmembers=['{dep}']\n[workspace.dependencies]\npath-alias={{path='{dep}'}}")
+    } else {
+      format!("[workspace.dependencies]\npath-alias={{path='{dep}'}}")
+    };
     for (name, text) in [
-      ("Cargo.toml", format!("[workspace.dependencies]\npath-alias={{path='{dep}'}}")),
+      ("Cargo.toml", root_toml),
       (&manifest, "[dependencies]\npath-alias.workspace=true".into()),
-      (&source_manifest, "[package]\nname='dep'".into()),
+      (&source_manifest, format!("[package]\nname='{dep_pkg}'")),
     ] {
       fs::create_dir_all(d.join(name).parent().unwrap()).unwrap();
       fs::write(d.join(name), text).unwrap();

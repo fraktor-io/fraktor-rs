@@ -79,13 +79,13 @@ fn the_paths_of_the_acceptance_examples_are_classified_as_documentation() {
   }
 }
 
-fn python_heavy_jobs(root: &Path, paths: &[String]) -> Vec<String> {
+fn python_heavy_jobs(root: &Path, paths: &[String], crate_map: Option<&BTreeMap<String, String>>) -> Vec<String> {
   let script = r#"
 import json, sys
 sys.path.insert(0, "scripts")
 import select_pr_ci_jobs as jobs
-paths = json.loads(sys.stdin.read())
-selected = jobs.select_pr_ci_jobs("pull_request", paths)
+payload = json.loads(sys.stdin.read())
+selected = jobs.select_pr_ci_jobs("pull_request", payload["paths"], crate_map=payload["crate_map"])
 print(json.dumps(sorted(job for job, run in selected.items() if run)))
 "#;
   let mut child = Command::new("python3")
@@ -97,7 +97,8 @@ print(json.dumps(sorted(job for job, run in selected.items() if run)))
     .spawn()
     .expect("spawn python3");
   use std::io::Write;
-  child.stdin.take().unwrap().write_all(serde_json::to_string(paths).unwrap().as_bytes()).unwrap();
+  let payload = serde_json::json!({ "paths": paths, "crate_map": crate_map });
+  child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
   let output = child.wait_with_output().unwrap();
   assert!(output.status.success(), "select_pr_ci_jobs helper failed: {}", String::from_utf8_lossy(&output.stderr));
   serde_json::from_slice(&output.stdout).unwrap()
@@ -140,18 +141,48 @@ fn config_crate_selection_parity_between_python_and_xtask() {
     config_case["paths"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_owned()).collect();
   assert!(!paths.is_empty());
 
-  assert_eq!(python_heavy_jobs(root, &paths), Vec::<String>::new());
-  assert_eq!(xtask_heavy_jobs(&paths), Vec::<String>::new());
-  for path in &paths {
+  let pkg_names = [
+    "fraktor-config-domain",
+    "fraktor-config-port",
+    "fraktor-config-kernel",
+    "fraktor-config-adaptor-std",
+    "fraktor-config",
+  ];
+  let crate_map: BTreeMap<String, String> = paths
+    .iter()
+    .zip(pkg_names)
+    .map(|(p, pkg)| (p.strip_suffix("/src/lib.rs").unwrap().to_owned(), pkg.to_owned()))
+    .collect();
+  let canonical_paths: Vec<String> = pkg_names.iter().map(|pkg| format!("crates/{pkg}/src/lib.rs")).collect();
+
+  assert_eq!(python_heavy_jobs(root, &paths, Some(&crate_map)), Vec::<String>::new());
+  assert_eq!(xtask_heavy_jobs(&canonical_paths), Vec::<String>::new());
+  for (path, canonical) in paths.iter().zip(&canonical_paths) {
     let single = vec![path.clone()];
-    assert_eq!(python_heavy_jobs(root, &single), xtask_heavy_jobs(&single), "parity mismatch on {path}");
+    let single_canonical = vec![canonical.clone()];
+    assert_eq!(
+      python_heavy_jobs(root, &single, Some(&crate_map)),
+      xtask_heavy_jobs(&single_canonical),
+      "parity mismatch on {path}"
+    );
   }
 
   let unknown = vec!["crates/fraktor-configfoo/src/lib.rs".to_owned()];
-  let py_unknown = python_heavy_jobs(root, &unknown);
+  let py_unknown = python_heavy_jobs(root, &unknown, Some(&crate_map));
   let xtask_unknown = xtask_heavy_jobs(&unknown);
   assert_eq!(py_unknown.len(), 6);
   assert_eq!(py_unknown, xtask_unknown);
+}
+
+fn target_grouped_dir(pkg: &str) -> String {
+  let rest = pkg.strip_prefix("fraktor-").unwrap_or(pkg);
+  if matches!(rest, "testkit" | "testkit-typed") {
+    return format!("crates/actor/{rest}");
+  }
+  match rest.split_once('-') {
+    | Some((group, role)) => format!("crates/{group}/{role}"),
+    | None => format!("crates/{rest}/bundle"),
+  }
 }
 
 #[test]
@@ -163,39 +194,88 @@ fn check_tools_selection_parity_between_python_and_domain_on_every_tracked_path(
   let paths = tracked_paths(root);
   assert!(!paths.is_empty());
 
-  let script = r#"
+  // Load workspace crate dirs -> package names from Cargo.toml manifests.
+  let root_doc: toml::Value = toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).unwrap()).unwrap();
+  let mut actual_map: BTreeMap<String, String> = BTreeMap::new();
+  for entry in root_doc["workspace"]["members"].as_array().unwrap() {
+    let rel_dir = entry.as_str().unwrap();
+    if !rel_dir.starts_with("crates/") {
+      continue;
+    }
+    let pkg_doc: toml::Value = toml::from_str(&fs::read_to_string(root.join(rel_dir).join("Cargo.toml")).unwrap()).unwrap();
+    actual_map.insert(rel_dir.to_owned(), pkg_doc["package"]["name"].as_str().unwrap().to_owned());
+  }
+  let grouped_map: BTreeMap<String, String> =
+    actual_map.values().map(|pkg| (target_grouped_dir(pkg), pkg.clone())).collect();
+
+  let run_py = |check_paths: &[String], cmap: &BTreeMap<String, String>| -> BTreeMap<String, bool> {
+    let script = r#"
 import json, sys
 sys.path.insert(0, "scripts")
 import select_pr_ci_jobs as jobs
-paths = json.loads(sys.stdin.read())
-print(json.dumps({path: jobs.is_product_code_path(path) for path in paths}))
+payload = json.loads(sys.stdin.read())
+cmap = payload["crate_map"]
+print(json.dumps({path: jobs.is_product_code_path(path, crate_map=cmap) for path in payload["paths"]}))
 "#;
-  let mut child = Command::new("python3")
-    .current_dir(root)
-    .args(["-c", script])
-    .stdin(std::process::Stdio::piped())
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::piped())
-    .spawn()
-    .expect("spawn python3");
-  use std::io::Write;
-  child.stdin.take().unwrap().write_all(serde_json::to_string(&paths).unwrap().as_bytes()).unwrap();
-  let output = child.wait_with_output().unwrap();
-  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-  let py_map: BTreeMap<String, bool> = serde_json::from_slice(&output.stdout).unwrap();
+    let mut child = Command::new("python3")
+      .current_dir(root)
+      .args(["-c", script])
+      .stdin(std::process::Stdio::piped())
+      .stdout(std::process::Stdio::piped())
+      .stderr(std::process::Stdio::piped())
+      .spawn()
+      .expect("spawn python3");
+    use std::io::Write;
+    let payload = serde_json::json!({ "paths": check_paths, "crate_map": cmap });
+    child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    serde_json::from_slice(&output.stdout).unwrap()
+  };
 
-  let mut mismatches = Vec::new();
-  for path in &paths {
-    let rust_is_product = !tools_check_domain::path_requires_check_tools(tools_check_domain::classify_path(path));
-    let py_is_product = py_map.get(path).copied().unwrap_or(false);
-    if rust_is_product != py_is_product {
-      mismatches.push((path.clone(), rust_is_product, py_is_product));
+  let normalize = |raw: &str, cmap: &BTreeMap<String, String>| -> Option<String> {
+    if !raw.starts_with("crates/") {
+      return Some(raw.to_owned());
     }
+    cmap
+      .iter()
+      .filter_map(|(dir, pkg)| raw.strip_prefix(dir)?.strip_prefix('/').filter(|r| !r.is_empty()).map(|r| (dir.len(), format!("crates/{pkg}/{r}"))))
+      .max_by_key(|(len, _)| *len)
+      .map(|(_, canonical)| canonical)
+  };
+
+  // Verify parity on actual layout AND simulated two-level layout for all tracked files.
+  let grouped_paths: Vec<String> = paths
+    .iter()
+    .map(|p| {
+      if let Some((dir, pkg)) = actual_map
+        .iter()
+        .filter(|(d, _)| p.starts_with(&format!("{d}/")))
+        .max_by_key(|(d, _)| d.len())
+      {
+        format!("{}/{}", target_grouped_dir(pkg), &p[dir.len() + 1..])
+      } else {
+        p.clone()
+      }
+    })
+    .collect();
+
+  for (label, test_paths, cmap) in [("actual", &paths, &actual_map), ("grouped", &grouped_paths, &grouped_map)] {
+    let py_map = run_py(test_paths, cmap);
+    let mut mismatches = Vec::new();
+    for path in test_paths {
+      let rust_is_product = normalize(path, cmap)
+        .is_some_and(|c| !tools_check_domain::path_requires_check_tools(tools_check_domain::classify_path(&c)));
+      let py_is_product = py_map.get(path).copied().unwrap_or(false);
+      if rust_is_product != py_is_product {
+        mismatches.push((path.clone(), rust_is_product, py_is_product));
+      }
+    }
+    assert!(
+      mismatches.is_empty(),
+      "layout={label}: tools_check_domain and select_pr_ci_jobs disagree on {} path(s): {:?}",
+      mismatches.len(),
+      &mismatches[..mismatches.len().min(10)]
+    );
   }
-  assert!(
-    mismatches.is_empty(),
-    "tools_check_domain and select_pr_ci_jobs disagree on {} path(s): {:?}",
-    mismatches.len(),
-    &mismatches[..mismatches.len().min(10)]
-  );
 }
