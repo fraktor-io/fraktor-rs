@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # A Terminated for an actor other than the worker never reaches the coordinator:
 # the kernel drops a Terminated the actor did not queue by its own watch
-# (crates/actor/kernel/src/kernel/executor/executor_value.rs:5865-5867,
-# 6124-6141; Pekko actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-92),
+# (crates/actor/kernel/src/kernel/executor/executor_value.rs,
+# SharedTables::invoke and SharedTables::prepare_terminated_message; Pekko actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-92),
 # and the coordinator watches only its worker. The stop decision for another
 # target is therefore checked as the pure invariant `stopDecision`, with no
 # action that delivers such a Terminated and no MBT replay of it.

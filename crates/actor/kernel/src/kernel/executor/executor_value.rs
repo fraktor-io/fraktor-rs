@@ -77,7 +77,6 @@ use crate::kernel::actor::actor_ref::next_actor_id;
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::ActorRefKind;
-use crate::kernel::actor::actor_ref::DeadLettersEndpoint;
 use crate::kernel::actor::actor_ref::SystemRoute;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
@@ -94,14 +93,10 @@ use crate::kernel::actor::actor_system::RejectedExecutionException;
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::address::ActorPathExtractor;
 use crate::kernel::actor::address::RelativeActorPath;
-use crate::kernel::actor::dead_letter::AnyDeadLetter;
-use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::dead_letter::DeadLetterSettings;
 use crate::kernel::actor::dead_letter::DeadLettersShared;
 use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
-use crate::kernel::actor::dispatch_settings::MailboxKind;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::logging::empty_mdc;
@@ -177,7 +172,6 @@ use crate::kernel::dispatch::RestartCause;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
-use crate::kernel::event::DeadLetterListener;
 use crate::kernel::event::EventStream;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::event::EventStreamBusWeak;
@@ -210,13 +204,10 @@ use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::actor_system::{ExtensionRegistry, SystemUid};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
-use crate::kernel::actor::Actor;
 use crate::kernel::dispatch::DispatcherPrerequisites;
-use crate::kernel::event;
 use crate::kernel::event::UnsubscriberNotice;
 use crate::kernel::execution_host;
 use crate::kernel::execution_host::catch_unwind;
-use crate::kernel::executor;
 use alloc::collections::btree_map::Entry;
 use alloc::format;
 use alloc::string;
@@ -689,89 +680,6 @@ impl SystemTerminationCallbacks {
   }
 }
 
-/// The dead letter listener as the system actor Pekko starts below
-/// `/system`.
-///
-/// It owns the counting state machine and the stream and sink it
-/// publishes to. Running it as a mailbox actor is what keeps the
-/// `Unlimited` log from cycling: a `DeadLetter` for a stopped `Info`
-/// subscriber that its publication produces is only enqueued here, so
-/// the sender's step returns and the unsubscriber gets its turn before
-/// the next batch runs (Pekko `DeadLetterListener.scala:34-108`,
-/// `Mailbox.scala:262-294`).
-struct DeadLetterListenerActor {
-  listener: DeadLetterListener,
-  shared: Arc<DeadLettersShared>,
-  clock: Option<Arc<dyn Clock>>,
-  boundary: Arc<dyn ShardBoundary>,
-  bus: Option<EventStreamBusWeak>,
-  sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
-}
-
-impl DeadLetterListenerActor {
-  /// Returns the time the state machine counts against: the installed
-  /// clock when there is one, otherwise the boundary's monotonic time.
-  fn now(&self) -> Duration {
-    match self.clock.as_ref() {
-      | Some(clock) => clock.monotonic(),
-      | None => self.boundary.monotonic_time().unwrap_or(Duration::ZERO),
-    }
-  }
-}
-
-impl Actor for DeadLetterListenerActor {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let Some(event) = AnyDeadLetter::from_message(&message) else {
-      return Ok(());
-    };
-    let now = self.now();
-    let shared = self.shared.clone();
-    let text = self.listener.on_event(&event, now, &|candidate: &Message| shared.is_suppressed(candidate));
-    if let Some(text) = text {
-      let info = event::dead_letter_info(&event, &text);
-      if let Some(bus) = self.bus.as_ref() {
-        bus.publish(info.clone());
-      }
-      let current = self.sink.with(|sink| sink.clone());
-      if let Some(current) = current {
-        current.publish(&info);
-      }
-    }
-    if self.listener.is_stopped() {
-      // Pekko's listener calls `context.stop(self)` when the limit stopped
-      // the machine (`DeadLetterListener.scala:104`).
-      let me = context.self_ref();
-      context.stop(&me);
-    }
-    Ok(())
-  }
-
-  /// Restart must not run the default `post_stop`, which would unsubscribe
-  /// the listener, so both restart hooks are empty as in Pekko
-  /// (`DeadLetterListener.scala:62-67`).
-  fn pre_restart(
-    &mut self,
-    _context: &mut ActorContext<'_>,
-    _reason: &FailureCause,
-    _message: Option<&Message>,
-  ) -> Result<(), ActorError> {
-    Ok(())
-  }
-
-  fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
-    Ok(())
-  }
-
-  /// Mirrors `DeadLetterListener.postStop`, which unsubscribes itself
-  /// (`DeadLetterListener.scala:69-70`).
-  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    if let Some(bus) = self.bus.as_ref().and_then(|bus| bus.upgrade()) {
-      bus.unsubscribe_all(&context.self_ref());
-    }
-    Ok(())
-  }
-}
-
 /// A DeathWatch registration of a watcher without a cell (a function
 /// reference, a test actor, or a guardian's unsubscriber).
 pub(super) struct NonCellWatch {
@@ -991,7 +899,7 @@ pub(super) struct ExecutorState {
   /// caught.
   pending_stop_callbacks: Vec<SystemTerminationCallback>,
   drained_system_callbacks: Vec<SystemTerminationCallback>,
-  dead_letter_listener: Option<ActorRef>,
+  pub(super) dead_letter_listener: Option<ActorRef>,
   /// Parents whose `child_terminated` hook attempted to spawn a child while
   /// terminating, keyed per parent actor so concurrent hooks never interfere (C1).
   pub(super) hook_child_creation_refused: BTreeSet<ActorKey>,
@@ -1226,8 +1134,8 @@ pub(crate) struct SharedTables {
   pub(super) root: ActorPath,
   pub(super) event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
   pub(super) control_messages: Arc<LockCell<BTreeSet<TypeId>>>,
-  dead_letters: Arc<ActorRef>,
-  dead_letters_shared: Arc<DeadLettersShared>,
+  pub(super) dead_letters: Arc<ActorRef>,
+  pub(super) dead_letters_shared: Arc<DeadLettersShared>,
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
   pub(super) custom_scheduler: Option<Arc<dyn Scheduler>>,
   pub(super) default_task_executor: Arc<dyn TaskExecutor>,
@@ -2100,13 +2008,6 @@ impl SharedTables {
     self.drain_user_guardian_watch_commands();
   }
 
-  /// Installs the trampoline the dead letter routing rules publish
-  /// through, replacing the kernel's own trampoline the executor was
-  /// created with.
-  pub(crate) fn set_dead_letter_trampoline(&self, trampoline: Arc<dyn DeadLetterTrampoline>) {
-    self.dead_letters_shared.set_dead_letter_trampoline(trampoline);
-  }
-
   /// Takes one from the suspend count of `target` and reserves its mailbox,
   /// which may now have normal messages to run.
   fn resume_mailbox(&self, target: &ActorRef) {
@@ -2127,12 +2028,6 @@ impl SharedTables {
   /// A stopped function reference still carries its creator's identifier.
   pub(crate) fn owns(&self, target: &ActorRef) -> bool {
     self.is_local(target) || target.owner_executor() == Some(self.id)
-  }
-
-  /// Takes the running dead letter listener, if there is one, leaving
-  /// none in its place.
-  pub(crate) fn take_dead_letter_listener(&self) -> Option<ActorRef> {
-    self.inner.with(|s| s.dead_letter_listener.take())
   }
 
   /// Registers `callback` to run with the handle of every actor that stops.
@@ -2161,20 +2056,9 @@ impl SharedTables {
     self.inner.with(|s| s.system_termination_callbacks.register(Box::new(callback)))
   }
 
-  /// Returns the handle that absorbs messages which no actor takes.
-  pub(crate) fn dead_letters(&self) -> ActorRef {
-    self.dead_letters.as_ref().clone()
-  }
-
   /// Returns the parent of `actor`, when one is registered in the tree.
   pub(crate) fn parent_of(&self, actor: &ActorRef) -> Option<ActorRef> {
     self.tree.parent_of(actor)
-  }
-
-  /// Returns a non-owning handle to the dead letters handle of the system,
-  /// for the system handles to read it without borrowing the executor.
-  pub(crate) fn dead_letters_weak(&self) -> Weak<ActorRef> {
-    Arc::downgrade(&self.dead_letters)
   }
 
   /// Runs `run`, a reserved run of a calling-thread mailbox, synchronously on
@@ -2270,69 +2154,6 @@ impl SharedTables {
     .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
   }
 
-  fn create_dead_letters(
-    root: &ActorPath,
-    shared: Arc<DeadLettersShared>,
-    owner: Arc<spin::Once<Weak<SharedTables>>>,
-  ) -> ActorRef {
-    let path = root.with_child("deadLetters");
-    // The handler routes through the shared state, which the executor fills
-    // with the event stream's table once the system is built. The routing
-    // rules name the handle itself as the processing reference, so the
-    // handler rebuilds it from the identifier, the path, and the boundary.
-    // The boundary is held weakly: a strong slot would cycle handle ->
-    // boundary -> handler -> handle, and dropping a system would leak the
-    // boundary, the handler, and the shared routing state with it. The
-    // slot is filled in once, here, so it sits in a `spin::Once` that the
-    // handler reads without a lock, and it holds the path in an `Arc`, so
-    // rebuilding the handle for one message clones no path.
-    type HandleParts = (u64, Arc<ActorPath>, Weak<DeadLettersEndpoint>);
-    let slot: Arc<spin::Once<HandleParts>> = Arc::new(spin::Once::new());
-    let slot_in_handler = slot.clone();
-    let handler = Arc::from(Box::new(move |sender: &ActorRef, message: Message| {
-      if let Some((id, path, endpoint)) = slot_in_handler.get() {
-        if let Some(endpoint) = endpoint.upgrade() {
-          let dead_letters = ActorRef::for_dead_letters(*id, path.clone(), endpoint);
-          shared.route_at_dead_letters(message, sender.clone(), &dead_letters);
-        }
-      }
-    }) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>);
-    let boundary: Arc<dyn executor::ShardBoundary> =
-      Arc::from(Box::new(executor::FunctionBoundary::new(handler)) as Box<dyn executor::ShardBoundary>);
-    let endpoint = Arc::new(DeadLettersEndpoint { boundary, owner });
-    let id = next_actor_id();
-    let path = Arc::new(path);
-    slot.call_once(|| (id, path.clone(), Arc::downgrade(&endpoint)));
-    ActorRef::for_dead_letters(id, path, endpoint)
-  }
-
-  /// Builds the route a refused envelope takes (issue #286): the dead
-  /// letter rules, run on the sender's thread, as Pekko's dead letter
-  /// mailbox sends `DeadLetter(message, sender, receiver)` to `deadLetters`
-  /// from its `enqueue`. The route captures the routing state and the dead
-  /// letters handle once, when the actor is spawned, and a routing passes
-  /// the handle by reference, so routing one envelope clones no handle of
-  /// the executor's and walks no way back.
-  ///
-  /// The route stays open after the system has terminated, as Pekko's dead
-  /// letter mailbox does: a stopped cell keeps it (`AbstractDispatcher.scala:282`)
-  /// and its `enqueue` tells `deadLetters`, which publishes whatever the
-  /// system's state (`Mailboxes.scala:54-55`, `ActorRef.scala:705-714`, #2017).
-  pub(super) fn dead_letter_route(&self) -> Arc<dyn Fn(Envelope) + Send + Sync> {
-    let shared = self.dead_letters_shared.clone();
-    let dead_letters = self.dead_letters.as_ref().clone();
-    Arc::from(Box::new(move |envelope: Envelope| {
-      let (recipient, message, sender) = envelope.into_parts();
-      #[cfg(feature = "test-support")]
-      if message.is::<ActorControl>() {
-        return;
-      }
-      if let Some(recipient) = recipient {
-        shared.route_undeliverable(message, sender, recipient, &dead_letters);
-      }
-    }) as Box<dyn Fn(Envelope) + Send + Sync>)
-  }
-
   /// Routes an envelope that the gate of this terminated system turned away
   /// through the dead letter rules, as a reference of a terminated Pekko
   /// system sends what it is told to dead letters: a selection resolves to
@@ -2351,31 +2172,6 @@ impl SharedTables {
     if let Some(recipient) = recipient {
       self.route_undeliverable(message, sender, recipient);
     }
-  }
-
-  /// Routes `message` to dead letters through the shared rules, with the
-  /// executor's dead letters handle as the destination of the routing.
-  pub(super) fn route_undeliverable(&self, message: Message, sender: ActorRef, recipient: ActorRef) {
-    #[cfg(feature = "test-support")]
-    if message.is::<ActorControl>() {
-      return;
-    }
-    self.dead_letters_shared.route_undeliverable(message, sender, recipient, &self.dead_letters);
-  }
-
-  /// Records the subscription table the dead letter routing rules publish
-  /// to, once the system has built its event stream.
-  pub(crate) fn set_dead_letter_bus(&self, bus: event::EventStreamBusWeak) {
-    self.dead_letters_shared.set_bus(bus);
-  }
-
-  /// Registers a payload type for dead letter suppression.
-  ///
-  /// Mirrors the run-time half of Pekko's `DeadLetterSuppression` marker:
-  /// Rust cannot test trait membership at run time, so the system records
-  /// the type's identity here.
-  pub(crate) fn register_dead_letter_suppression(&self, id: TypeId) {
-    self.dead_letters_shared.register_suppression(id);
   }
 
   /// Returns the event stream of the system, if one is set.
@@ -2455,50 +2251,6 @@ impl SharedTables {
     if self.has_provided_user_guardian() {
       self.point_child(self.user_guardian().key());
     }
-  }
-
-  /// Starts the dead letter listener with `settings` and returns its
-  /// handle.
-  pub(crate) fn start_dead_letter_listener(&self, settings: DeadLetterSettings) -> ActorRef {
-    let shared = self.dead_letters_shared.clone();
-    let dead_letters = self.dead_letters.as_ref().clone();
-    let (clock, _) = self.clock_sample();
-    let (bus, strategy) =
-      self.inner.with(|s| (s.event_stream.as_ref().map(|stream| stream.downgrade()), s.guardian_strategy.clone()));
-    let boundary = self.boundary.clone();
-    let sink = self.event_sink.clone();
-    let props = Props::new(move || DeadLetterListenerActor {
-      listener: DeadLetterListener::new(settings, dead_letters.clone()),
-      shared: shared.clone(),
-      clock: clock.clone(),
-      boundary: boundary.clone(),
-      bus: bus.clone(),
-      sink: sink.clone(),
-    });
-    let path = self.root.with_child("system").with_child("deadLetterListener");
-    let parent = self.system_guardian.clone();
-    self.assert_running();
-    let capacities = (CapacityLimit::Unlimited, CapacityLimit::Unlimited);
-    let place = self.default_place();
-    let (capacities, mailbox) =
-      match self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, place, false) {
-        | Ok(built) => built,
-        | Err(payload) => {
-          if let Some((slot, _, true)) = place {
-            if let Some(pool) = self.manual.pool() {
-              pool.remove(slot);
-            }
-          }
-          execution_host::resume_panic(payload)
-        },
-      };
-    let self_ref =
-      ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&mailbox));
-    let listener =
-      self.install_system_actor(self_ref, mailbox, path, parent, strategy, SpawnOrigin::Inherited, props, capacities);
-    let previous = self.inner.with(|s| s.dead_letter_listener.replace(listener.clone()));
-    drop(previous);
-    listener
   }
 
   pub(crate) fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
@@ -3588,20 +3340,6 @@ impl SharedTables {
     }
   }
 
-  /// Returns the (mailbox, stash) capacities resolved for `owner` when
-  /// it was spawned, both unlimited when no definition applied.
-  /// Publishes a [`DeadLetter`] for `message` on the event stream and
-  /// hands the message to the dead letters handle.
-  fn publish_dead_letter(&self, message: Message, sender: ActorRef, recipient: &ActorRef) {
-    #[cfg(feature = "test-support")]
-    if message.is::<ActorControl>() {
-      return;
-    }
-    let wrapped = DeadLetter::from_message(message, sender.clone(), recipient.clone());
-    let dead_letters = self.dead_letters();
-    dead_letters.send_message(Message::new(wrapped), sender);
-  }
-
   /// Creates a selection for the string `path`, resolving a relative path
   /// from `lookup_root`.
   ///
@@ -3658,7 +3396,7 @@ impl SharedTables {
   /// Returns where a mailbox of the default dispatcher runs: its shared pool
   /// slot, a newly created dedicated pinned slot when the resolved default
   /// dispatcher is `Pinned` (#1566), or `None` when a caller drives it by hand.
-  fn default_place(&self) -> Option<(usize, Throughput, bool)> {
+  pub(super) fn default_place(&self) -> Option<(usize, Throughput, bool)> {
     let (pool_slot, pinned) = self.inner.with(|s| match Self::lookup_dispatcher_in(s, None) {
       | DispatcherLookup::Configured(terminal) => {
         let pool_slot = s.pool_slots.get(terminal).map(|(slot, throughput)| (*slot, *throughput, false));
