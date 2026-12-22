@@ -6,7 +6,7 @@ This page lists the workspace crates, their `no_std` compatibility, and their pr
 
 ## Rustdoc
 
-The [published rustdoc](https://docs.fraktor.io/api/) covers every library crate on `main` and is rebuilt once a day.
+The [published rustdoc](https://docs.fraktor.io/api/) covers the crates listed on this page, except `fraktor-testkit-pbt`. It is built from `main` once a day.
 
 To build it yourself, run this command at the repository root. It includes `spawn_system`, `SpawnedActorSystem`, and `TracingLogger` in `fraktor_actor::adaptor`, both transport bundles in `fraktor_remote`, both bundles in `fraktor_persistence`, and the `client` and `gateway` entry points in `fraktor_edge`.
 

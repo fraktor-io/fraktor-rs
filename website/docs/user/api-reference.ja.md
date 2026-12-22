@@ -6,7 +6,7 @@
 
 ## Rustdoc
 
-`main` の全ライブラリクレートの [rustdoc](https://docs.fraktor.io/api/) を公開しています。1 日に 1 回作り直します。
+このページの一覧にあるクレートのうち、`fraktor-testkit-pbt` を除くすべての [rustdoc](https://docs.fraktor.io/api/) を公開しています。`main` から 1 日に 1 回作り直します。
 
 手元で作る場合は、リポジトリのルートで次のコマンドを実行します。`fraktor_actor::adaptor` の `spawn_system`、`SpawnedActorSystem`、`TracingLogger`、`fraktor_remote` の両方の通信バンドル、`fraktor_persistence` の両方のバンドル、`fraktor_edge` の `client` と `gateway` の入口が API ドキュメントに含まれます。
 
