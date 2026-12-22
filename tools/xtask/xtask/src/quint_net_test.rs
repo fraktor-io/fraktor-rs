@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Unit tests for `xtask quint-net publish` (#1786, #2117).
 
-use std::{collections::BTreeMap, fs, path::PathBuf, time::Duration};
+use std::{
+  collections::BTreeMap,
+  env, fs,
+  path::PathBuf,
+  time::{Duration, Instant},
+};
 
 use super::{
   client::{run_command_with_timeout, NewIssueRequest, QuintNetClient},
@@ -602,9 +607,13 @@ fn formats_english_body_switch_rules_and_paginated_commit_range() {
   assert!(title(&sha, "quint (specs)", Outcome::Timeout).contains("timed out in hourly CI on main"));
 
   let mut client = FakeClient::new(vec![]);
-  client.green_shas = vec!["a".repeat(40), "b".repeat(40)];
+  client.green_shas = vec!["a".repeat(40), "c".repeat(40), "b".repeat(40)];
+  client.compare_statuses.insert(("c".repeat(40), "a".repeat(40)), "diverged".to_string());
   client.compare_statuses.insert(("b".repeat(40), "a".repeat(40)), "ahead".to_string());
   assert_eq!(last_green_sha(&mut client, "o/r", &"a".repeat(40)), Some("b".repeat(40)));
+
+  client.compare_statuses.remove(&("c".repeat(40), "a".repeat(40)));
+  assert_eq!(last_green_sha(&mut client, "o/r", &"a".repeat(40)), None);
 
   let page1: Vec<(String, String)> = (0..100).map(|i| (format!("{i:040x}"), format!("c{i} (#{i})"))).collect();
   let page2: Vec<(String, String)> = (100..130).map(|i| (format!("{i:040x}"), format!("c{i} (#{i})"))).collect();
@@ -623,6 +632,17 @@ fn formats_english_body_switch_rules_and_paginated_commit_range() {
   assert_eq!(commits_between(&mut client, "o/r", &"b".repeat(40), &"a".repeat(40)), None);
 }
 
+#[cfg(unix)]
+fn dilated(base: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|v| v.parse::<f64>().ok())
+    .filter(|v| v.is_finite() && *v > 0.0)
+    .map(|v| v.max(1.0))
+    .unwrap_or(1.0);
+  Duration::try_from_secs_f64(base.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
 #[test]
 fn timed_out_enforces_annotation_timeout_and_subprocess_deadline() {
   let job = cancelled_job("quint (specs)", 9, 1, "2026-12-11T00:00:00Z", "2026-12-11T00:20:15Z");
@@ -633,8 +653,17 @@ fn timed_out_enforces_annotation_timeout_and_subprocess_deadline() {
 
   #[cfg(unix)]
   {
-    let err = run_command_with_timeout("/bin/sleep", &["5"], Some(Duration::from_millis(80))).unwrap_err();
+    let deadline = dilated(Duration::from_millis(80));
+    let max_elapsed = dilated(Duration::from_secs(2));
+    let sleep_secs = dilated(Duration::from_secs(10)).as_secs().max(5).to_string();
+    let started = Instant::now();
+    let err = run_command_with_timeout("/bin/sleep", &[sleep_secs.as_str()], Some(deadline)).unwrap_err();
+    let elapsed = started.elapsed();
     assert!(err.contains("timed out"), "unexpected error: {err}");
+    assert!(
+      elapsed < max_elapsed,
+      "subprocess timeout waited {elapsed:?}, exceeding bound {max_elapsed:?} (deadline {deadline:?})"
+    );
   }
 }
 

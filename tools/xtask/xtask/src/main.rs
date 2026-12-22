@@ -2,7 +2,7 @@
 use std::{
   env,
   ffi::{OsStr, OsString},
-  io::{self, Read},
+  io::{self, Read, Write},
   process::{self, Command, ExitCode},
   str::from_utf8,
 };
@@ -212,7 +212,9 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
 
 fn exit_on_err<E: std::fmt::Display>(result: Result<(), E>) -> Option<()> {
   if let Err(e) = result {
+    drop(io::stdout().flush());
     eprintln!("{e}");
+    drop(io::stderr().flush());
     process::exit(1);
   }
   Some(())

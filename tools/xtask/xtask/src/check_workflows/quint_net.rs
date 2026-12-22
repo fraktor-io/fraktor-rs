@@ -33,6 +33,7 @@ fn publisher_ok(job: &Value, expected_if: &str, expected_env: &Value) -> bool {
     && job["concurrency"] == json!({"group": "quint-net", "queue": "max"})
     && job["permissions"] == json!({"actions": "read", "checks": "read", "contents": "read", "issues": "write"})
     && job["runs-on"] == "ubuntu-latest"
+    && job["timeout-minutes"] == 15
     && job.get("continue-on-error").is_none()
     && has_checkout_and_rust(steps)
     && last_ok
@@ -55,6 +56,7 @@ fn watch_ok(watch: &Value) -> bool {
     && steps.len() == 3
     && has_checkout_and_rust(steps)
     && steps[2]["id"] == "result"
+    && steps[2].get("if").is_none()
     && steps[2]["run"] == QUINT_NET_WATCH_CMD
     && steps[2]["env"] == json!({"GH_TOKEN": "${{ github.token }}", "RUN_URL": "${{ inputs.run_url }}"})
 }

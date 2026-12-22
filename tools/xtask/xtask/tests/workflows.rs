@@ -1637,6 +1637,8 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/quint-net.yml", "quint-net watch", "quint-net identify", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/quint-net.yml", "quint-net publish", "python3 scripts/quint_net_report.py", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/quint-net.yml", "      queue: max\n", "", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "    timeout-minutes: 15\n", "    timeout-minutes: 30\n", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "      - id: result\n", "      - id: result\n        if: false\n", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    needs: dispatch\n", "    needs: decide\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "-p xtask -- heavy-due settle\n", "-p xtask -- heavy-due\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "gh workflow run ci.yml --ref main -f hourly=true", "gh workflow run ci.yml --ref main", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),

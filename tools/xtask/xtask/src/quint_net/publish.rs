@@ -48,6 +48,8 @@ pub(super) fn execute(args: &[String]) -> Result<(), String> {
   let mut client = GhClient;
   let mut sinks = OutputSinks { stdout: &mut stdout, stderr: &mut stderr };
   let complete = publish_with_client(&mut client, &config, &mut sinks)?;
+  drop(sinks.stdout.flush());
+  drop(sinks.stderr.flush());
   if complete {
     Ok(())
   } else {
@@ -151,8 +153,10 @@ pub(super) fn last_green_sha(client: &mut impl QuintNetClient, repo: &str, sha: 
     if green == sha || !seen.insert(green.clone()) {
       continue;
     }
-    if client.compare_status(repo, &green, sha).ok().as_deref() == Some("ahead") {
-      return Some(green);
+    match client.compare_status(repo, &green, sha) {
+      | Ok(status) if status == "ahead" => return Some(green),
+      | Ok(_) => {},
+      | Err(_) => return None,
     }
   }
   None

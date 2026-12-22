@@ -188,3 +188,58 @@ esac
   assert_eq!(missing_root.status.code(), Some(1));
   assert!(String::from_utf8_lossy(&missing_root.stderr).contains("scripts/ci_quint_parts.py"));
 }
+
+#[test]
+fn flushes_stdout_urls_before_exiting_on_partial_failure() {
+  let tmp = tempdir().unwrap();
+  let script = r#"#!/bin/sh
+case "$*" in
+  *"/attempts/1/jobs?per_page=100"*)
+    printf '%s\n' '[{"total_count":2,"jobs":[{"id":41,"name":"quint (fixtures)","conclusion":"failure"},{"id":42,"name":"quint (specs)","conclusion":"failure"}]}]'
+    ;;
+  *"repos/fraktor-io/fraktor-rs/issues?"*)
+    printf '%s\n' '[[]]'
+    ;;
+  *"repos/fraktor-io/fraktor-rs/commits/"*)
+    printf '%s\n' 'feat(quint): partial failure test (#2117)'
+    ;;
+  *"actions/workflows/ci.yml/runs"*)
+    printf '%s\n' '{"workflow_runs":[]}'
+    ;;
+  "issue create "*"quint (fixtures)"*)
+    printf '%s\n' 'https://github.com/fraktor-io/fraktor-rs/issues/1001'
+    ;;
+  "issue create "*"quint (specs)"*)
+    printf 'simulated create failure\n' >&2
+    exit 1
+    ;;
+  *)
+    printf 'unexpected gh call: %s\n' "$*" >&2
+    exit 1
+    ;;
+esac
+"#;
+  install_gh(tmp.path(), script);
+
+  let sha = "b".repeat(40);
+  let root = repo_root();
+  let out = run_publish_cli(
+    tmp.path(),
+    &[
+      ("GITHUB_REPOSITORY", "fraktor-io/fraktor-rs"),
+      ("RUN_ID", "12346"),
+      ("RUN_ATTEMPT", "1"),
+      ("RUN_URL", "https://github.com/fraktor-io/fraktor-rs/actions/runs/12346"),
+      ("HEAD_SHA", &sha),
+    ],
+    &["--root", root.to_str().unwrap()],
+  );
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  assert!(
+    stdout.contains("https://github.com/fraktor-io/fraktor-rs/issues/1001"),
+    "buffered stdout URL was lost on partial failure; stdout:\n{stdout}\nstderr:\n{stderr}"
+  );
+  assert!(stderr.contains("quint-net publish completed with errors"), "stderr:\n{stderr}");
+}
