@@ -16,19 +16,21 @@
 
 //! The guard that keeps the unhandled system messages of a batch on unwind.
 
+use core::mem;
+
 use super::{Mailbox, MailboxCell};
-use crate::kernel::dispatch::mailbox::SystemBatch;
+use crate::kernel::dispatch::mailbox::SystemQueue;
 
 // On unwind, restore the unhandled tail in FIFO order while open.
 // If closed, drop the tail outside the gate.
 pub(super) struct SystemBatchGuard<'a, C: MailboxCell> {
   pub(super) mailbox: &'a Mailbox<C>,
-  pub(super) batch: SystemBatch,
+  pub(super) batch: SystemQueue,
 }
 
 impl<C: MailboxCell> Drop for SystemBatchGuard<'_, C> {
   fn drop(&mut self) {
-    let tail = self.batch.take_tail();
+    let tail = mem::take(&mut self.batch);
     if tail.is_empty() {
       return;
     }
