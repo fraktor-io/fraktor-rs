@@ -20,7 +20,7 @@ on:
   # days. A run that uses the runner host's Layer 1 (#1336) reads only Layer 2,
   # so the Layer 1 and Aeneas release caches stay warm only while runs fall back.
   schedule:
-    - cron: "17 * * * *"
+    - cron: "57 */3 * * *"
 
 permissions:
   contents: read
@@ -47,12 +47,40 @@ jobs:
     # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       base: ${{ steps.filter.outputs.base }}
       should_run: ${{ steps.filter.outputs.should_run }}
       targets: ${{ steps.filter.outputs.targets }}
       run_correspondence: ${{ steps.filter.outputs.run_correspondence }}
+      defer_schedule: ${{ steps.defer.outputs.defer }}
     steps:
+      - name: Defer scheduled run when PR CI is waiting
+        id: defer
+        if: github.event_name == 'schedule'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          queued_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=queued&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml" or .path == ".github/workflows/pr-readiness-tests.yml")] | length' 2>/dev/null || echo 0)
+          queued_mq=$(gh api "repos/$GH_REPO/actions/runs?event=merge_group&status=queued&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml")] | length' 2>/dev/null || echo 0)
+          in_progress_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=in_progress&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
+          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || "${in_progress_pr:-0}" -ge 3 ]]; then
+            reason="Deferring scheduled main Lean Verify run: PR/MQ CI is active or waiting (queued_pr=${queued_pr:-0}, queued_mq=${queued_mq:-0}, in_progress_pr=${in_progress_pr:-0})."
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            echo "defer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "defer=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
@@ -108,7 +136,7 @@ jobs:
           || format('lean-proofs-run-{0}', github.run_id) }}
       queue: max
       cancel-in-progress: false
-    if: needs.changes.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
+    if: needs.changes.outputs.should_run == 'true' && needs.changes.outputs.defer_schedule != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
     # code never runs on self-hosted Spark runners.

@@ -25,6 +25,19 @@ const QUINT_FULL_SPECS_JOB: &str = "Quint Full specs";
 const QUINT_FULL_JOB_PREFIX: &str = "Quint Verify (Full ";
 const CI_DAILY_PLATFORM_JOBS: [&str; 3] =
   ["windows", "id-allocator", "execution-host-link-check (macos-15-intel)"];
+const PR_QUEUED_HEAVY_PATHS: [&str; 4] = [
+  ".github/workflows/main-pr-ci.yml",
+  ".github/workflows/ci.yml",
+  ".github/workflows/lean-verify.yml",
+  ".github/workflows/pr-readiness-tests.yml",
+];
+const MQ_QUEUED_HEAVY_PATHS: [&str; 3] = [
+  ".github/workflows/main-pr-ci.yml",
+  ".github/workflows/ci.yml",
+  ".github/workflows/lean-verify.yml",
+];
+const PR_IN_PROGRESS_CI_PATHS: [&str; 2] = [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml"];
+const PR_IN_PROGRESS_DEFER_THRESHOLD: usize = 3;
 const BOT: &str = "github-actions[bot]";
 const RUNS_PER_PAGE: usize = 100;
 /// GitHub REST API lists at most 1,000 workflow runs (`10` pages of `100`).
@@ -100,6 +113,7 @@ trait HeavyEnv {
   fn runs_page(&mut self, workflow: HourlyWorkflow, page: usize) -> Result<RunsPage, Box<dyn Error>>;
   fn run_jobs(&mut self, run_id: u64) -> Result<Vec<Value>, Box<dyn Error>>;
   fn latest_schedule_id(&mut self, workflow: HourlyWorkflow) -> Result<u64, Box<dyn Error>>;
+  fn pr_ci_busy(&mut self) -> Result<bool, Box<dyn Error>>;
   fn now(&self) -> Result<u64, Box<dyn Error>>;
   fn pause(&mut self, duration: Duration);
 }
@@ -155,6 +169,33 @@ impl HeavyEnv for GitHubEnv {
     let body = self.api_json(&endpoint)?;
     let runs = body["workflow_runs"].as_array().ok_or("missing workflow_runs")?;
     Ok(runs.first().and_then(|run| run["id"].as_u64()).unwrap_or(0))
+  }
+
+  fn pr_ci_busy(&mut self) -> Result<bool, Box<dyn Error>> {
+    let count_matching = |endpoint: &str, paths: &[&str]| -> Result<usize, Box<dyn Error>> {
+      let body = self.api_json(endpoint)?;
+      let runs = body["workflow_runs"].as_array().ok_or("missing workflow_runs")?;
+      Ok(runs.iter().filter(|run| run["path"].as_str().is_some_and(|p| paths.contains(&p))).count())
+    };
+    let queued_pr = count_matching(
+      &format!("repos/{}/actions/runs?event=pull_request&status=queued&per_page={RUNS_PER_PAGE}", self.repo),
+      &PR_QUEUED_HEAVY_PATHS,
+    )?;
+    if queued_pr > 0 {
+      return Ok(true);
+    }
+    let queued_mq = count_matching(
+      &format!("repos/{}/actions/runs?event=merge_group&status=queued&per_page={RUNS_PER_PAGE}", self.repo),
+      &MQ_QUEUED_HEAVY_PATHS,
+    )?;
+    if queued_mq > 0 {
+      return Ok(true);
+    }
+    let in_progress_pr = count_matching(
+      &format!("repos/{}/actions/runs?event=pull_request&status=in_progress&per_page={RUNS_PER_PAGE}", self.repo),
+      &PR_IN_PROGRESS_CI_PATHS,
+    )?;
+    Ok(in_progress_pr >= PR_IN_PROGRESS_DEFER_THRESHOLD)
   }
 
   fn now(&self) -> Result<u64, Box<dyn Error>> {
@@ -377,6 +418,15 @@ fn decide_snapshot(env: &mut impl HeavyEnv, head: &str) -> Result<DecisionSnapsh
   let ci_schedule_id = env.latest_schedule_id(HourlyWorkflow::Ci)?;
   let lean_schedule_id = env.latest_schedule_id(HourlyWorkflow::Lean)?;
   let quint_schedule_id = env.latest_schedule_id(HourlyWorkflow::Quint)?;
+  if env.pr_ci_busy()? {
+    println!("heavy runs for {head}: deferred (PR/MQ CI is active or waiting)");
+    return Ok(DecisionSnapshot {
+      verdicts: HourlyVerdicts { ci: false, lean: false, quint: false },
+      ci_schedule_id,
+      lean_schedule_id,
+      quint_schedule_id,
+    });
+  }
   let now = env.now()?;
   let runs = HourlyRuns {
     ci:    find_last_run(env, HourlyWorkflow::Ci, head, now)?,

@@ -22,6 +22,7 @@ const HEAD: &str = "1111111111111111111111111111111111111111";
 
 struct FakeEnv {
   now:           u64,
+  pr_ci_busy:    bool,
   pages:         HashMap<&'static str, VecDeque<Result<RunsPage, String>>>,
   jobs:          HashMap<u64, Result<Vec<Value>, String>>,
   schedule_ids:  HashMap<&'static str, u64>,
@@ -34,6 +35,7 @@ impl FakeEnv {
   fn new(now: u64) -> Self {
     Self {
       now,
+      pr_ci_busy: false,
       pages: HashMap::new(),
       jobs: HashMap::new(),
       schedule_ids: HashMap::new(),
@@ -86,6 +88,10 @@ impl HeavyEnv for FakeEnv {
 
   fn latest_schedule_id(&mut self, workflow: HourlyWorkflow) -> Result<u64, Box<dyn Error>> {
     Ok(self.schedule_ids.get(workflow.key()).copied().unwrap_or(0))
+  }
+
+  fn pr_ci_busy(&mut self) -> Result<bool, Box<dyn Error>> {
+    Ok(self.pr_ci_busy)
   }
 
   fn now(&self) -> Result<u64, Box<dyn Error>> {
@@ -189,7 +195,7 @@ fn last_run_is_the_newest_hourly_schedule_or_trusted_hourly_dispatch_on_main() {
       "head_sha": HEAD, "run_started_at": "2026-12-18T19:59:00Z"}),
     json!({"id": 2, "head_branch": "topic", "event": "schedule", "status": "completed", "conclusion": "success",
       "head_sha": HEAD, "run_started_at": "2026-12-18T19:58:00Z"}),
-    bot_dispatch(3, "CI hourly 1111", HEAD, "completed", Some("failure"), "2026-12-18T19:00:00Z"),
+    bot_dispatch(3, "CI hourly 1111", HEAD, "completed", Some("failure"), "2026-12-18T17:00:00Z"),
   ];
   env.push_runs(HourlyWorkflow::Ci, runs.clone());
   assert_eq!(
@@ -307,7 +313,7 @@ fn the_next_round_reads_the_run_a_round_dispatched_as_running_and_skips() {
     "0000000000000000000000000000000000000000",
     "completed",
     Some("success"),
-    "2026-12-18T19:00:00Z",
+    "2026-12-18T17:00:00Z",
   )];
   env.push_runs(HourlyWorkflow::Ci, before.clone());
   let seen = find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap();
@@ -424,7 +430,7 @@ fn settle_rejects_empty_attempted_list_and_propagates_listing_errors() {
 #[test]
 fn decide_all_parses_per_workflow_cases() {
   let args =
-    vec!["ci=none:same:0".to_owned(), "lean=running:same:0".to_owned(), "quint=succeeded:changed:55".to_owned()];
+    vec!["ci=none:same:0".to_owned(), "lean=running:same:0".to_owned(), "quint=succeeded:changed:175".to_owned()];
   assert_eq!(decide_all(&args).unwrap(), HourlyVerdicts { ci: true, lean: false, quint: true });
 }
 
@@ -610,4 +616,22 @@ fn dispatch_script_defers_for_non_completed_empty_job_schedules_but_not_complete
     assert!(outputs.is_empty(), "{step_id} mixed runs must defer: {outputs}");
     assert!(!log.contains("workflow run"), "{step_id} mixed runs must not dispatch: {log}");
   }
+}
+
+#[test]
+fn decide_snapshot_defers_all_workflows_when_pr_ci_is_busy() {
+  let now = epoch("2026-12-18T20:00:00Z").unwrap();
+  let mut env = FakeEnv::new(now);
+  env.pr_ci_busy = true;
+  env.set_schedule_id(HourlyWorkflow::Ci, 10);
+  env.set_schedule_id(HourlyWorkflow::Lean, 20);
+  env.set_schedule_id(HourlyWorkflow::Quint, 30);
+  let snapshot = decide_snapshot(&mut env, HEAD).unwrap();
+  assert_eq!(snapshot, DecisionSnapshot {
+    verdicts:          HourlyVerdicts { ci: false, lean: false, quint: false },
+    ci_schedule_id:    10,
+    lean_schedule_id:  20,
+    quint_schedule_id: 30,
+  });
+  assert!(env.queried_pages.is_empty(), "must skip workflow listing when PR CI is busy");
 }

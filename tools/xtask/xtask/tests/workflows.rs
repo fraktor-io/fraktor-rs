@@ -922,7 +922,7 @@ fn workflow_and_local_drift_are_rejected() {
       "on:\n  merge_group:\n    types: [checks_requested]\n  schedule:\n",
       "runner or event contract changed in quint-verify.yml",
     ),
-    (quint, "    - cron: \"23 * * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
+    (quint, "    - cron: \"37 */3 * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
     // The MBT step made optional or skipped on a pull request while the part still reports quint-ran.
     (
       ci,
@@ -1287,9 +1287,11 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != \
+      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
+       needs.schedule-gate.outputs.defer != 'true' && (github.event_name != \
        'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}",
-      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}",
+      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
+       needs.schedule-gate.outputs.defer != 'true' }}",
       "routing=false",
     ),
     (
@@ -1308,7 +1310,7 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/lean-verify.yml",
-      "cron: \"17 * * * *\"",
+      "cron: \"57 */3 * * *\"",
       "cron: \"0 18 * * 0\"",
       "runner or event contract changed in lean-verify.yml",
     ),
@@ -1339,11 +1341,11 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "  schedule:\n    - cron: '17 0-2,4-23 * * *'",
-      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0-2,4-23 * * *'",
+      "  schedule:\n    - cron: '17 0,6,9,12,15,18,21 * * *'",
+      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0,6,9,12,15,18,21 * * *'",
       "ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)",
     ),
-    (ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
+    (ci, "cron: '17 0,6,9,12,15,18,21 * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
     // The hourly run on main takes the self-hosted fraktor-pr pool (#1217): the routing table renders every scheduled
     // leg (#1319).
     (
@@ -1640,7 +1642,7 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/heavy-dispatch.yml", "    branches: [main]\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "      actions: write\n", "      actions: write\n      contents: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    permissions:\n      actions: read\n", "    permissions:\n      actions: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
-    (".github/workflows/heavy-dispatch.yml", "  schedule:\n    - cron: '41 * * * *'\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "  schedule:\n    - cron: '11 */3 * * *'\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    if: ${{ needs.decide.outputs.ci == 'true' || needs.decide.outputs.lean == 'true' || needs.decide.outputs.quint == 'true' }}\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "        if: ${{ !cancelled() && needs.decide.outputs.lean == 'true' }}\n", "        if: ${{ !cancelled() && needs.decide.outputs.ci == 'true' }}\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "        shell: bash\n", "        shell: sh\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
@@ -1651,7 +1653,7 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/lean-verify.yml", "  workflow_dispatch:\n", "", "lean-verify.yml: heavy-dispatch.yml cannot dispatch it without inputs (#1349)"),
     (".github/workflows/main-smoke.yml", "name: Main Smoke\n", "name: Main smoke\n", "main-smoke.yml: heavy-dispatch.yml starts on a workflow named Main Smoke (#1349)"),
     (quint, "        required: false\n        default: \"\"\n", "        required: false\n        default: \"all\"\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
-    (quint, "      || github.event_name == 'workflow_dispatch' && inputs.spec == ''\n", "", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
+    (quint, "      || github.event_name == 'workflow_dispatch' && inputs.spec == '')\n", "      )\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
     (
       quint,
       r#""linux", "fraktor-mq""#,

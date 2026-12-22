@@ -747,7 +747,7 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("paths", on["pull_request"] or {})
         self.assertNotIn("paths-ignore", on["pull_request"] or {})
         self.assertNotIn("push", on)
-        self.assertEqual(on["schedule"], [{"cron": "17 0-2,4-23 * * *"}, {"cron": "17 3 * * *"}])
+        self.assertEqual(on["schedule"], [{"cron": "17 0,6,9,12,15,18,21 * * *"}, {"cron": "17 3 * * *"}])
         self.assertEqual(
             selector["outputs"],
             {

@@ -45,6 +45,7 @@ jobs:
     # group's base and head, as a pull_request does for its change (#576).
     # The check job reads the issues the PR closes (#1557).
     permissions:
+      actions: read
       contents: read
       issues: read
       pull-requests: read

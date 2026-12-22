@@ -107,7 +107,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
       && s["env"]["CHECK_STEPS"] == "${{ toJSON(steps) }}"
       && s["run"] == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tools"
   });
-  job["needs"] == "pr-ci-jobs"
+  job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT_TOOLS
     && job["permissions"] == json!({"contents":"read"})
     && job["timeout-minutes"] == 30

@@ -122,8 +122,8 @@ fn heavy_run_due_truth_table() {
       }
     }
   }
-  assert!(!interval_elapsed(54));
-  assert!(interval_elapsed(55));
+  assert!(!interval_elapsed(174));
+  assert!(interval_elapsed(175));
   assert!(interval_elapsed(u64::MAX));
 }
 

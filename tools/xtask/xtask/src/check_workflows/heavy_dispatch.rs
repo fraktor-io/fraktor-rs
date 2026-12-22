@@ -146,7 +146,7 @@ pub(super) fn check(ci: &Value) -> Check {
   });
   let pinned = doc["on"]
     == json!({"workflow_run":{"workflows":["Main Smoke"],"types":["completed"],"branches":["main"]},
-      "schedule":[{"cron":"41 * * * *"}]})
+      "schedule":[{"cron":"11 */3 * * *"}]})
     && doc["permissions"] == json!({})
     && doc.get("env").is_none()
     && doc.get("defaults").is_none()

@@ -15,8 +15,8 @@ on:
   schedule:
     # Weekly Sunday 03:00 JST (Saturday 18:00 UTC): the Full run.
     - cron: "0 18 * * 6"
-    # Hourly: the 14 PR-budget shards over every spec.
-    - cron: "23 * * * *"
+    # Every 3 hours (staggered): the 14 PR-budget shards over every spec.
+    - cron: "37 */3 * * *"
   workflow_dispatch:
     inputs:
       spec:
@@ -482,17 +482,54 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/quint_time_margin.py
 
+  # Defers scheduled 3-hour Quint Verify runs when PR or merge-group CI is
+  # queued or heavy PR activity is consuming the self-hosted fraktor-pr pool
+  # (#2173). Runs only on the 3-hour schedule on ubuntu-latest.
+  schedule-gate:
+    name: Defer scheduled Quint Verify when PR CI is waiting
+    if: github.event_name == 'schedule' && github.event.schedule == '37 */3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      defer: ${{ steps.defer.outputs.defer }}
+    steps:
+      - name: Defer scheduled run when PR CI is waiting
+        id: defer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          queued_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=queued&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml" or .path == ".github/workflows/pr-readiness-tests.yml")] | length' 2>/dev/null || echo 0)
+          queued_mq=$(gh api "repos/$GH_REPO/actions/runs?event=merge_group&status=queued&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml")] | length' 2>/dev/null || echo 0)
+          in_progress_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=in_progress&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
+          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || "${in_progress_pr:-0}" -ge 3 ]]; then
+            reason="Deferring scheduled main Quint Verify run: PR/MQ CI is active or waiting (queued_pr=${queued_pr:-0}, queued_mq=${queued_mq:-0}, in_progress_pr=${in_progress_pr:-0})."
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            echo "defer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "defer=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Every registered spec in 14 PR-budget shards (max-parallel: 7 to keep peak
-  # self-hosted runner concurrency unchanged): the hourly cron, and a
-  # workflow_dispatch without a spec, which heavy-dispatch.yml starts once an
-  # hour because the cron arrives late and rarely (#1349, #2098). Each spec
-  # stops at its cutoff, 120 seconds or its registered timeout_sec if longer
-  # (#1936).
+  # self-hosted runner concurrency unchanged): the 3-hour cron, and a
+  # workflow_dispatch without a spec, which heavy-dispatch.yml starts every 3
+  # hours because the cron arrives late and rarely (#1349, #2098, #2173). Each
+  # spec stops at its cutoff, 120 seconds or its registered timeout_sec if
+  # longer (#1936).
   quint-verify-hourly:
     name: Quint Verify (hourly ${{ matrix.shard }}/14)
+    needs: schedule-gate
     if: >-
-      github.event_name == 'schedule' && github.event.schedule == '23 * * * *'
-      || github.event_name == 'workflow_dispatch' && inputs.spec == ''
+      !cancelled() && (github.event_name == 'schedule' && github.event.schedule == '37 */3 * * *' && needs.schedule-gate.outputs.defer != 'true'
+      || github.event_name == 'workflow_dispatch' && inputs.spec == '')
     # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
