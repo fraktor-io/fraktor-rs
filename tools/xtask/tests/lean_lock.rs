@@ -7,7 +7,7 @@ use std::{
   ffi::OsStr,
   fs::{self, File},
   io::{BufRead, BufReader, ErrorKind, Read, Write},
-  os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+  os::unix::ffi::OsStrExt,
   path::Path,
   process::{Command, Stdio},
   sync::mpsc,
@@ -19,7 +19,7 @@ use std::{
 mod harness;
 
 use harness::{
-  create_fifo, dilate_with, dilated, hold_flock_exclusive, is_alive_non_zombie, read_pid, real_ps,
+  create_fifo, dilate_with, dilated, hold_flock_exclusive, is_alive_non_zombie, link_stub, read_pid,
   run_output_with_timeout, send_signal, spawn_zombie_in_group, try_flock_exclusive, wait_until, ChildGuard, PgidGuard,
   PidGuard, ScratchLean, TouchOnDrop,
 };
@@ -67,11 +67,9 @@ fn charon_aeneas_and_run_run_directly() {
   let aeneas = h.lean.join(".aeneas");
   fs::create_dir_all(&aeneas).unwrap();
   for name in ["charon", "aeneas"] {
-    let path = aeneas.join(name);
-    fs::write(&path, h.recorder(name)).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    link_stub("record", &aeneas.join(name));
   }
-  h.fake("recorded", &h.recorder("recorded"));
+  h.fake("recorded", "record");
   for args in [&["charon", "version"][..], &["aeneas", "-backend", "lean"][..], &["run", "recorded", "x"][..]] {
     assert_eq!(h.build(args, &[]).status.code(), Some(0));
   }
@@ -82,15 +80,7 @@ fn charon_aeneas_and_run_run_directly() {
 fn a_second_run_waits_for_the_first() {
   let h = ScratchLean::new();
   let release = h.root.join("release");
-  h.fake(
-    "blocking",
-    &format!(
-      "#!/bin/sh\necho \"start $1\" >> \"{}\"\nwhile [ ! -e \"{}\" ]; do sleep 0.05; done\necho \"end $1\" >> \"{}\"\n",
-      h.log.display(),
-      release.display(),
-      h.log.display()
-    ),
-  );
+  h.fake("blocking", "blocking");
   let mut first = h.spawn_build(&["run", "blocking", "1"], &[], Stdio::null());
   let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the first run never started its command", || {
@@ -165,17 +155,7 @@ fn a_cancelled_run_keeps_the_lock_until_its_workers_stop() {
   let started = h.root.join("worker.started");
   let handling = h.root.join("worker.handling");
   let release = h.root.join("worker.release");
-  h.fake(
-    "slow-worker",
-    &format!(
-      "#!/bin/sh\ntrap 'touch \"{}\"; while [ ! -e \"{}\" ]; do sleep 0.05; done; echo stopped >> \"{}\"; exit 0' TERM\n\
-       touch \"{}\"\nwhile :; do sleep 0.1; done\n",
-      handling.display(),
-      release.display(),
-      h.log.display(),
-      started.display()
-    ),
-  );
+  h.fake("slow-worker", "slow-worker");
   let mut run = h.spawn_build(&["run", "sh", "-c", "slow-worker & wait"], &[], Stdio::null());
   let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the worker never started", || started.exists());
@@ -237,21 +217,11 @@ fn an_invalid_grace_period_starts_nothing() {
 #[test]
 fn a_failed_process_listing_keeps_the_lock() {
   let h = ScratchLean::new();
-  h.fake("ps", "#!/bin/sh\nexit 1\n");
+  h.fake("ps", "exit-1");
   let started = h.root.join("worker.started");
   let handling = h.root.join("worker.handling");
   let release = h.root.join("worker.release");
-  h.fake(
-    "slow-worker",
-    &format!(
-      "#!/bin/sh\ntrap 'touch \"{}\"; while [ ! -e \"{}\" ]; do sleep 0.05; done; echo stopped >> \"{}\"; exit 0' TERM\n\
-       touch \"{}\"\nwhile :; do sleep 0.1; done\n",
-      handling.display(),
-      release.display(),
-      h.log.display(),
-      started.display()
-    ),
-  );
+  h.fake("slow-worker", "slow-worker");
   let mut run = h.spawn_build(&["run", "sh", "-c", "slow-worker & wait"], &[], Stdio::null());
   let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the worker never started", || started.exists());
@@ -267,7 +237,7 @@ fn a_failed_process_listing_keeps_the_lock() {
 fn a_group_that_outlives_sigkill_releases_the_lock_with_a_warning() {
   let h = ScratchLean::new();
   let pid_file = h.root.join("leader.pid");
-  h.fake("ps", &format!("#!/bin/sh\necho \"$(cat \"{}\") S\"\n", pid_file.display()));
+  h.fake("ps", "ps-leader");
   let cmd = format!("echo $$ > \"{}\"; while :; do sleep 0.1; done", pid_file.display());
   let mut run = h.spawn_build(&["run", "sh", "-c", &cmd], &[("FRAKTOR_LEAN_CANCEL_SECONDS", "1")], Stdio::piped());
   wait_until(Duration::from_secs(30), "the leader never started", || read_pid(&pid_file).is_some());
@@ -320,7 +290,7 @@ fn non_utf8_arguments_are_preserved_by_lean_lock() {
 #[test]
 fn the_lock_is_released_when_the_holder_fails() {
   let h = ScratchLean::new();
-  h.fake("failing", "#!/bin/sh\nexit 3\n");
+  h.fake("failing", "exit-3");
   assert_eq!(h.build(&["run", "failing"], &[]).status.code(), Some(3));
   let out = h.build(&["lake", "build"], &[]);
   assert_eq!(out.status.code(), Some(0));
@@ -390,9 +360,9 @@ fn a_failed_reconfigure_keeps_reconfiguring() {
   let h = ScratchLean::new();
   let github = [("GITHUB_ACTIONS", "true")];
   fs::write(h.lean.join("targets/TokenBucket.json"), "{}\n").unwrap();
-  h.fake("lake", &format!("{}exit 1\n", h.recorder("lake")));
+  h.fake("lake", "record-and-fail");
   assert_eq!(h.build(&["lake", "build"], &github).status.code(), Some(1));
-  h.fake("lake", &h.recorder("lake"));
+  h.fake("lake", "record");
   h.build(&["lake", "build"], &github);
   h.build(&["lake", "build"], &github);
   assert_eq!(h.calls(), vec!["lake -R env true", "lake -R env true", "lake build", "lake build"]);
@@ -402,7 +372,7 @@ fn a_failed_reconfigure_keeps_reconfiguring() {
 fn the_reconfigure_is_of_tools_lean_whatever_the_command() {
   let h = ScratchLean::new();
   let github = [("GITHUB_ACTIONS", "true")];
-  h.fake("lake", &format!("#!/bin/sh\necho \"lake $* @$(pwd -P)\" >> \"{}\"\n", h.log.display()));
+  h.fake("lake", "record-directory");
   let here = h.lean.canonicalize().unwrap();
   let root_str = h.root.to_str().unwrap();
   let cases: [&[&str]; 4] = [&["--help"], &["build", "--help=true"], &["build", "--dir", root_str], &["--version"]];
@@ -505,25 +475,8 @@ fn cancellation_polling_uses_bounded_exponential_backoff() {
     }
   });
 
-  h.fake(
-    "ps",
-    &format!(
-      "#!/bin/sh\necho tick > \"{}\"\nIFS= read -r _ack < \"{}\"\nexec {} \"$@\"\n",
-      req_fifo_path.display(),
-      ack_fifo_path.display(),
-      real_ps()
-    ),
-  );
-  h.fake(
-    "slow-worker",
-    &format!(
-      "#!/bin/sh\ntrap 'while [ ! -e \"{}\" ]; do sleep 0.05; done; echo stopped >> \"{}\"; exit 0' TERM\n\
-       touch \"{}\"\nwhile :; do sleep 0.1; done\n",
-      release.display(),
-      h.log.display(),
-      started.display()
-    ),
-  );
+  h.fake("ps", "ps-step");
+  h.fake("slow-worker", "slow-worker");
   let mut run = h.spawn_build(&["run", "sh", "-c", "slow-worker & wait"], &[], Stdio::null());
   let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the worker never started", || started.exists());

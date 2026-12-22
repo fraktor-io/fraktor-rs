@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# A ps that always lists the group in $MOCK/leader.pid, for tests/lean_lock.rs (#2337).
+echo "$(cat "$MOCK/leader.pid") S"

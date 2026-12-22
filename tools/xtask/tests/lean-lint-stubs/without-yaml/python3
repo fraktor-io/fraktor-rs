@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in python3 that lacks yaml, for tests/lean_lint.rs (#2337).
+if [ "${1:-}" = "-c" ] && [ "${2:-}" = "import yaml" ]; then
+  echo "ModuleNotFoundError: No module named 'yaml'" >&2
+  exit 1
+fi
+echo "unexpected bare python3 invocation: $*" >&2
+exit 1

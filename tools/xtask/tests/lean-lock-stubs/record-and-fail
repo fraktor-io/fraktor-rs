@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Records each call under the name it is linked as and fails, for tests/lean_lock.rs (#2337).
+echo "${0##*/} $*" >> "$MOCK/calls.log"
+exit 1

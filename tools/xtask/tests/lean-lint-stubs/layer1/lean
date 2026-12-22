@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in lean of the Layer 1 store, for tests/lean_lint.rs (#2337).
+printf 'LEAN_PATH=%s ARGS=%s\n' "$LEAN_PATH" "$*" >> "$MOCK/lean-calls.log"
+case "$*" in
+  *Axioms.lean*)
+    cat "$MOCK/axioms"
+    ;;
+esac
+exit 0

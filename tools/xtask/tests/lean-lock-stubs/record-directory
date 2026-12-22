@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Records each call and its working directory, for tests/lean_lock.rs (#2337).
+echo "${0##*/} $* @$(pwd -P)" >> "$MOCK/calls.log"
