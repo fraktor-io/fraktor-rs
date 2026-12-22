@@ -2,7 +2,8 @@
 //! Every workflow file has one row in the failure report table (#2235).
 //!
 //! The check compares file names. For a workflow whose failures are not reported it also compares the
-//! names of the triggers with the reason in the row. It does not read the conditions of the jobs.
+//! names of the triggers with the reason in the row. A row for a job must name a job of its
+//! workflow. The check does not read the conditions of the jobs.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -77,16 +78,27 @@ fn check_rows(dir: &Path, table: &[ReportRow]) -> Check {
   let mut faults = Vec::new();
   for (workflow, mut jobs) in rows {
     let whole = jobs.remove(&None).unwrap_or(0);
-    let most = jobs.into_values().max().unwrap_or(0);
+    let (job, most) = jobs.into_iter().max_by_key(|(_, count)| *count).unwrap_or((None, 0));
     let fault = match row_fault(files.contains(workflow), whole, most) {
-      | Some(RowFault::NoRow) => "the workflow has no row; add one that says how a failed run is noticed",
-      | Some(RowFault::NoFile) => "a row names this workflow, but the file does not exist; remove the row",
-      | Some(RowFault::Repeated) => "the workflow or one of its jobs has more than one row; keep one",
+      | Some(RowFault::NoRow) => "the workflow has no row; add one that says how a failed run is noticed".into(),
+      | Some(RowFault::NoFile) => "a row names this workflow, but the file does not exist; remove the row".into(),
+      | Some(RowFault::Repeated) => match job {
+        | Some(job) if whole == 1 => format!("the job `{job}` has more than one row; keep one"),
+        | _ => "the workflow has more than one row; keep one".into(),
+      },
       | None => continue,
     };
     faults.push(format!("{workflow}: {fault} ({TABLE}, #2235)"));
   }
   for row in table.iter().filter(|row| files.contains(row.workflow)) {
+    if let Some(job) = row.job {
+      if read(dir, row.workflow)?["jobs"].get(job).is_none() {
+        faults.push(format!(
+          "{}: a row names the job `{job}`, but the workflow has no such job; correct the row ({TABLE}, #2235)",
+          row.workflow
+        ));
+      }
+    }
     if let FailureReport::Not(by) = row.report {
       let fault = unnoticed(dir, row.workflow, by)?;
       faults.extend(fault.map(|fault| format!("{}: {fault} ({TABLE}, #2235)", row.workflow)));

@@ -32,12 +32,15 @@ pub fn row_fault(file_exists: bool, rows: usize, job_rows: usize) -> Option<RowF
 pub enum NoticedBy {
   /// `quint-net.yml` already opens an issue when such a run ends (#2219).
   QuintNet,
-  /// The workflow runs only for a pull request or its merge group. The pull request shows the red
+  /// `CI Success` waits for the workflow, also in a merge group. The pull request shows the red
   /// check, or leaves the merge queue.
+  RequiredCheck,
+  /// The workflow runs only for a pull request, which shows the red check. A merge group does not
+  /// wait for it, so it must not run there.
   PullRequest,
   /// The workflow starts only by hand. GitHub notifies the person who started it.
   Starter,
-  /// The workflow runs for a pull request or by hand, so one of the two above holds.
+  /// The workflow runs for a pull request or by hand, so one of the two reasons above holds.
   PullRequestOrStarter,
 }
 
@@ -48,10 +51,11 @@ impl NoticedBy {
     match self {
       // Quint Net reads the runs of a schedule, of a push, and those that Heavy Dispatch starts.
       | Self::QuintNet => &["pull_request", "push", "schedule", "workflow_call", "workflow_dispatch"],
-      | Self::PullRequest => &["merge_group", "pull_request", "pull_request_review", "pull_request_review_comment"],
+      | Self::RequiredCheck => &["merge_group", "pull_request"],
+      | Self::PullRequest => &["pull_request", "pull_request_review", "pull_request_review_comment"],
       | Self::Starter => &["workflow_dispatch"],
       | Self::PullRequestOrStarter => {
-        &["merge_group", "pull_request", "pull_request_review", "pull_request_review_comment", "workflow_dispatch"]
+        &["pull_request", "pull_request_review", "pull_request_review_comment", "workflow_dispatch"]
       },
     }
   }
@@ -120,7 +124,7 @@ pub const REPORT_ROWS: [ReportRow; 45] = [
   row("lib-release.yml", FailureReport::Each),
   row("line-count.yml", FailureReport::Each),
   row("linux-coverage.yml", FailureReport::Each),
-  row("main-pr-ci.yml", FailureReport::Not(NoticedBy::PullRequest)),
+  row("main-pr-ci.yml", FailureReport::Not(NoticedBy::RequiredCheck)),
   row("main-smoke.yml", FailureReport::Not(NoticedBy::QuintNet)),
   // It runs only for a merge group, which does not wait for it.
   row("merge-group-sweep.yml", FailureReport::Streak),

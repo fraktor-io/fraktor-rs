@@ -17,7 +17,7 @@ fn listed(workflow: &'static str) -> ReportRow {
 fn dir_with(files: &[&str]) -> TempDir {
   let dir = TempDir::new().unwrap();
   for file in files {
-    fs::write(dir.path().join(file), "name: Probe\n").unwrap();
+    fs::write(dir.path().join(file), "name: Probe\njobs: {a: {}, b: {}}\n").unwrap();
   }
   dir
 }
@@ -64,7 +64,7 @@ fn every_fault_is_named_at_once() {
   assert_eq!(faults, [
     "gone.yml: a row names this workflow, but the file does not exist",
     "new.yml: the workflow has no row",
-    "twice.yml: the workflow or one of its jobs has more than one row",
+    "twice.yml: the workflow has more than one row",
   ]);
 }
 
@@ -91,7 +91,14 @@ fn a_row_for_a_job_of_a_missing_workflow_fails_with_its_file_name() {
 fn two_rows_for_the_same_job_fail_with_the_file_name() {
   let dir = dir_with(&["net.yml"]);
   let message = error(dir.path(), &[listed("net.yml"), job("net.yml", "a"), job("net.yml", "b"), job("net.yml", "a")]);
-  assert!(message.starts_with("net.yml: the workflow or one of its jobs has more than one row;"), "{message}");
+  assert!(message.starts_with("net.yml: the job `a` has more than one row;"), "{message}");
+}
+
+#[test]
+fn a_row_for_a_job_that_the_workflow_does_not_have_fails_with_both_names() {
+  let dir = dir_with(&["net.yml"]);
+  let message = error(dir.path(), &[listed("net.yml"), job("net.yml", "a"), job("net.yml", "old")]);
+  assert!(message.starts_with("net.yml: a row names the job `old`, but the workflow has no such job;"), "{message}");
 }
 
 /// The first fault of a workflow named `Probe` with these triggers, whose row gives `by` as reason.
@@ -111,7 +118,10 @@ fn a_new_trigger_asks_for_a_new_decision() {
   for (on, by, fault) in [
     ("workflow_dispatch", NoticedBy::Starter, None),
     ("[workflow_dispatch, schedule]", NoticedBy::Starter, uncovered("Starter", "schedule")),
-    ("{pull_request: {}, merge_group: {}}", NoticedBy::PullRequest, None),
+    ("{pull_request: {}, merge_group: {}}", NoticedBy::RequiredCheck, None),
+    // No pull request shows the failure of a merge group that nothing waits for.
+    ("{pull_request: {}, merge_group: {}}", NoticedBy::PullRequest, uncovered("PullRequest", "merge_group")),
+    ("[pull_request, merge_group]", NoticedBy::PullRequestOrStarter, uncovered("PullRequestOrStarter", "merge_group")),
     ("{pull_request: {}, push: {branches: [main]}}", NoticedBy::PullRequest, uncovered("PullRequest", "push")),
     ("[pull_request, workflow_dispatch]", NoticedBy::PullRequestOrStarter, None),
     ("[pull_request, schedule]", NoticedBy::PullRequestOrStarter, uncovered("PullRequestOrStarter", "schedule")),
