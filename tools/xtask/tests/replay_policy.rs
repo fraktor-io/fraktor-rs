@@ -512,6 +512,89 @@ fn emits_no_warnings_on_clean_repo_without_lock_file() {
 }
 
 #[test]
+fn emits_continuous_warnings_and_gha_annotation_even_when_policy_fails() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "crates/demo/tests/legacy_traces.json", "{\"states\":[]}\n");
+  for (rel, spec, test) in [
+    ("mbt-replays/legacy-a.json", "crates/demo/specs/a.qnt", "replays_a"),
+    ("mbt-replays/legacy-b.json", "crates/demo/specs/b.qnt", "replays_b"),
+  ] {
+    write_file(
+      root,
+      rel,
+      &fixture_entry(spec, test, "crates/demo/tests/legacy_traces.json", "scripts/quint_run_fixtures.py").to_string(),
+    );
+  }
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/legacy-a.json\nmbt-replays/legacy-b.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+
+  // Add a new unapproved fixture registration so the policy check fails.
+  write_file(
+    root,
+    "mbt-replays/brand-new.json",
+    &fixture_entry(
+      "crates/demo/specs/new.qnt",
+      "replays_new",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+
+  let local = run_policy_with_gha(root, &["--base", "main"], false);
+  let local_stdout = String::from_utf8_lossy(&local.stdout);
+  let local_stderr = String::from_utf8_lossy(&local.stderr);
+  assert_eq!(local.status.code(), Some(1), "{local_stderr}");
+  assert!(!local_stdout.lines().any(|l| l == "ok"), "{local_stdout}");
+  assert!(!local_stdout.contains("::warning"), "{local_stdout}");
+  assert!(local_stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/brand-new.json:"), "{local_stderr}");
+  assert!(
+    local_stderr.contains(
+      "warning[legacy-fixture-compat]: mbt-replays/legacy-a.json: frozen legacy mode=\"fixture\" registration \
+       remains; migrate to mode=\"quint-connect\""
+    ),
+    "{local_stderr}"
+  );
+  assert!(
+    local_stderr.contains(
+      "warning[legacy-fixture-compat]: mbt-replays/legacy-b.json: frozen legacy mode=\"fixture\" registration \
+       remains; migrate to mode=\"quint-connect\""
+    ),
+    "{local_stderr}"
+  );
+  assert!(local_stderr.contains("warnings by rule: legacy-fixture-compat=2"), "{local_stderr}");
+  assert!(
+    local_stderr
+      .contains("3 replays, 1 violations, 2 warnings (quint-connect=0, approved-exceptions=0, frozen-legacy-compat=2)"),
+    "{local_stderr}"
+  );
+  assert!(local_stderr.contains("mbt-replay-policy: 1 violation(s)"), "{local_stderr}");
+
+  let gha = run_policy_with_gha(root, &["--base", "main"], true);
+  let gha_stdout = String::from_utf8_lossy(&gha.stdout);
+  let gha_stderr = String::from_utf8_lossy(&gha.stderr);
+  assert_eq!(gha.status.code(), Some(1), "{gha_stderr}");
+  assert!(!gha_stdout.lines().any(|l| l == "ok"), "{gha_stdout}");
+  assert!(
+    gha_stdout.contains(
+      "::warning file=mbt-replays/frozen-fixtures.lock,title=Legacy MBT fixture compat debt::2 legacy \
+       mode=\"fixture\" registration(s) remain frozen in mbt-replays/frozen-fixtures.lock."
+    ),
+    "{gha_stdout}"
+  );
+  assert!(gha_stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/brand-new.json:"), "{gha_stderr}");
+  assert!(gha_stderr.contains("warning[legacy-fixture-compat]: mbt-replays/legacy-a.json:"), "{gha_stderr}");
+  assert!(gha_stderr.contains("warning[legacy-fixture-compat]: mbt-replays/legacy-b.json:"), "{gha_stderr}");
+  assert!(gha_stderr.contains("warnings by rule: legacy-fixture-compat=2"), "{gha_stderr}");
+}
+
+#[test]
 fn real_repository_passes_mbt_replay_policy() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let out = xtask_cli().arg("mbt-replay-policy").arg(&repo).output().unwrap();

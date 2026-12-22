@@ -89,13 +89,13 @@ fn load_lock(root: &Path, violations: &mut Vec<String>) -> (BTreeSet<String>, bo
       | Ok(entries) => (entries, true),
       | Err(mut errs) => {
         violations.append(&mut errs);
-        (BTreeSet::new(), true)
+        (BTreeSet::new(), false)
       },
     },
     | Err(err) if err.kind() == io::ErrorKind::NotFound => (BTreeSet::new(), false),
     | Err(err) => {
       violations.push(format!("[MISSING_LOCK] {LOCK_REL}: freeze lock file is unreadable ({err})"));
-      (BTreeSet::new(), true)
+      (BTreeSet::new(), false)
     },
   }
 }
@@ -171,7 +171,8 @@ fn emit_warnings(
   replays: &BTreeMap<String, ReplayRecord>,
   current_lock: &BTreeSet<String>,
   exceptions: &BTreeMap<String, ExceptionDecl>,
-  has_lock_file: bool,
+  lock_loaded: bool,
+  violation_count: usize,
 ) {
   let total_replays = replays.len();
   let qc = replays.values().filter(|rec| rec.mode == "quint-connect").count();
@@ -188,8 +189,8 @@ fn emit_warnings(
     }
     eprintln!("warnings by rule: legacy-fixture-compat={count}");
     eprintln!(
-      "{total_replays} replays, 0 violations, {count} warnings (quint-connect={qc}, approved-exceptions={exc}, \
-       frozen-legacy-compat={count})"
+      "{total_replays} replays, {violation_count} violations, {count} warnings (quint-connect={qc}, \
+       approved-exceptions={exc}, frozen-legacy-compat={count})"
     );
     if github_actions {
       println!(
@@ -198,15 +199,15 @@ fn emit_warnings(
          deleted."
       );
     }
-  } else if has_lock_file {
+  } else if lock_loaded {
     eprintln!(
       "warning[empty-legacy-compat-lock]: {LOCK_REL}: 0 legacy entries remain; delete this file and retire the legacy \
        freeze mechanism"
     );
     eprintln!("warnings by rule: empty-legacy-compat-lock=1");
     eprintln!(
-      "{total_replays} replays, 0 violations, 1 warnings (quint-connect={qc}, approved-exceptions={exc}, \
-       frozen-legacy-compat=0)"
+      "{total_replays} replays, {violation_count} violations, 1 warnings (quint-connect={qc}, \
+       approved-exceptions={exc}, frozen-legacy-compat=0)"
     );
     if github_actions {
       println!(
@@ -217,8 +218,8 @@ fn emit_warnings(
   } else {
     eprintln!("warnings by rule: none");
     eprintln!(
-      "{total_replays} replays, 0 violations, 0 warnings (quint-connect={qc}, approved-exceptions={exc}, \
-       frozen-legacy-compat=0)"
+      "{total_replays} replays, {violation_count} violations, 0 warnings (quint-connect={qc}, \
+       approved-exceptions={exc}, frozen-legacy-compat=0)"
     );
   }
 }
@@ -238,7 +239,7 @@ pub fn enforce(root: &Path, explicit_base: Option<&str>, no_base: bool) -> Resul
 
   let replays = load_replays(root)?;
   let mut violations = Vec::new();
-  let (current_lock, lock_exists) = load_lock(root, &mut violations);
+  let (current_lock, lock_loaded) = load_lock(root, &mut violations);
   let (exceptions, invalid_paths) = collect_exceptions(root, &replays, &mut violations);
   check_lock_membership(&replays, &current_lock, &exceptions, &invalid_paths, &mut violations);
 
@@ -251,12 +252,12 @@ pub fn enforce(root: &Path, explicit_base: Option<&str>, no_base: bool) -> Resul
     git_diff::check_against_base(root, base_sha, &replays, &current_lock, &mut violations)?;
   }
 
-  if violations.is_empty() {
-    emit_warnings(&replays, &current_lock, &exceptions, lock_exists);
-    return Ok(());
-  }
   for violation in &violations {
     eprintln!("{violation}");
+  }
+  emit_warnings(&replays, &current_lock, &exceptions, lock_loaded, violations.len());
+  if violations.is_empty() {
+    return Ok(());
   }
   Err(format!("mbt-replay-policy: {} violation(s)", violations.len()))
 }

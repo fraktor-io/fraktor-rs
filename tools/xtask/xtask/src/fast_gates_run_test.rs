@@ -437,3 +437,33 @@ fn passing_replay_policy_forwards_stderr_warnings_and_gha_annotations() {
   assert!(!stdout.contains("\nok\n"), "{stdout}");
   assert!(stderr.contains("warning[legacy-fixture-compat]: a.json\n"), "{stderr}");
 }
+
+#[test]
+fn failing_replay_policy_preserves_violations_warnings_and_gha_annotations() {
+  let task = make_task(
+    "mbt",
+    "xtask mbt-replay-policy",
+    vec![
+      "python3".into(),
+      "-c".into(),
+      "import sys; print('::warning file=mbt-replays/frozen-fixtures.lock::debt'); \
+       sys.stderr.write('[UNAPPROVED_FIXTURE] mbt-replays/new.json: forbidden\\n'); \
+       sys.stderr.write('warning[legacy-fixture-compat]: mbt-replays/a.json: frozen\\n'); sys.exit(1)"
+        .into(),
+    ],
+    1,
+    Some("cargo"),
+  );
+  let result = execute_task(&task);
+  assert_eq!(result.returncode, 1, "stderr: {}", result.stderr);
+  let mut out = Vec::new();
+  let mut err = Vec::new();
+  report_result(&result, &mut out, &mut err).unwrap();
+  let stdout = String::from_utf8(out).unwrap();
+  let stderr = String::from_utf8(err).unwrap();
+  assert!(stdout.contains("::warning file=mbt-replays/frozen-fixtures.lock::debt\n"), "{stdout}");
+  assert!(!stderr.contains("::warning"), "{stderr}");
+  assert!(stderr.contains("[FAIL] (mbt) xtask mbt-replay-policy (exit=1,"), "{stderr}");
+  assert!(stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/new.json: forbidden\n"), "{stderr}");
+  assert!(stderr.contains("warning[legacy-fixture-compat]: mbt-replays/a.json: frozen\n"), "{stderr}");
+}
