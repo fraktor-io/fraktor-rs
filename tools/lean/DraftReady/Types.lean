@@ -78,6 +78,41 @@ inductive admission.Verdict where
 | Backpressure : admission.Verdict
 | InvalidCap : admission.Verdict
 
+/-- [draft_ready_domain::review_gate::review_gate_input::ReviewGateInput]
+    Source: 'src/review_gate/review_gate_input.rs', lines 6:0-19:1
+    Visibility: public -/
+structure review_gate.review_gate_input.ReviewGateInput where
+  config_valid : Bool
+  required_reviewers : Std.U32
+  completed_reviewers : Std.U32
+  blocking_reviewers : Std.U32
+  threads_complete : Bool
+  unresolved_threads : Std.U32
+
+/-- [draft_ready_domain::review_gate::review_gate_verdict::ReviewGateVerdict]
+    Source: 'src/review_gate/review_gate_verdict.rs', lines 6:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive review_gate.review_gate_verdict.ReviewGateVerdict where
+| Ready : review_gate.review_gate_verdict.ReviewGateVerdict
+| InvalidConfig : review_gate.review_gate_verdict.ReviewGateVerdict
+| IncompleteThreads : review_gate.review_gate_verdict.ReviewGateVerdict
+| UnresolvedThreads : review_gate.review_gate_verdict.ReviewGateVerdict
+| ReviewerBlocking : review_gate.review_gate_verdict.ReviewGateVerdict
+| WaitingReviewers : review_gate.review_gate_verdict.ReviewGateVerdict
+
+/-- [draft_ready_domain::review_gate::reviewer_check_state::ReviewerCheckState]
+    Source: 'src/review_gate/reviewer_check_state.rs', lines 6:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive review_gate.reviewer_check_state.ReviewerCheckState where
+| Absent : review_gate.reviewer_check_state.ReviewerCheckState
+| Pending : review_gate.reviewer_check_state.ReviewerCheckState
+| Success : review_gate.reviewer_check_state.ReviewerCheckState
+| Neutral : review_gate.reviewer_check_state.ReviewerCheckState
+| Skipped : review_gate.reviewer_check_state.ReviewerCheckState
+| Failed : review_gate.reviewer_check_state.ReviewerCheckState
+
 /-- [draft_ready_domain::skip_policy::ci_success_tag_kind::CiSuccessTagKind]
     Source: 'src/skip_policy/ci_success_tag_kind.rs', lines 5:0-10:1
     Visibility: public -/

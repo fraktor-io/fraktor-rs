@@ -81,3 +81,10 @@ import DraftReady
 #print axioms DraftReady.expanded_ci_tag_rejects_ready
 #print axioms DraftReady.expanded_ci_tag_allows_homogeneous_draft
 #print axioms DraftReady.expanded_ci_tag_rejects_mixed_provenance
+#print axioms DraftReady.reviewer_check_terminal_ok_cases
+#print axioms DraftReady.review_gate_invalid_config_fail_closed
+#print axioms DraftReady.review_gate_incomplete_threads_fail_closed
+#print axioms DraftReady.review_gate_unresolved_threads_blocks
+#print axioms DraftReady.review_gate_blocking_reviewer_blocks
+#print axioms DraftReady.review_gate_waiting_reviewers_blocks
+#print axioms DraftReady.review_gate_allows_promotion_iff
