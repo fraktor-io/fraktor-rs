@@ -14,6 +14,7 @@ mod crate_boundary;
 mod domain_primitives;
 mod envelope;
 mod evidence_audit;
+mod fast_gates_run;
 mod forward_trace;
 mod fsm_timer_scan;
 mod heavy_dispatch;
@@ -250,6 +251,9 @@ fn main() -> ExitCode {
     return lean_lock::execute(&rest);
   }
   let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "fast-gates-run") {
+    return fast_gates_run::execute(&args[1..]);
+  }
   if args.first().is_some_and(|s| s == "lean-lint") {
     return lean_lint::execute_lint(&args[1..]);
   }

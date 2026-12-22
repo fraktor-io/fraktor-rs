@@ -71,7 +71,7 @@ GATE_INPUTS = {
         ".github/crates*.py",
         "tools/xtask/specs/release_path.qnt",
         "scripts/check_fast_gates_test.py",
-        "scripts/run_fast_gates_parallel.py",
+        "tools/xtask/xtask/src/fast_gates_run*",
         "scripts/select_fast_gates*.py",
         "scripts/select_fast_gates_parity_cases.json",
         "scripts/check_pr.sh",
@@ -374,7 +374,6 @@ SLOW_TEST_INPUTS = {
     ),
     "scripts/check_fast_gates_test.py": (
         "scripts/check_fast_gates*",
-        "scripts/run_fast_gates_parallel.py",
         *SELECTOR_MODULES,
         "scripts/local_rust_pause_guard.py",
     ),

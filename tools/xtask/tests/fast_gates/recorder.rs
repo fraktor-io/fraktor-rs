@@ -9,10 +9,17 @@ fn main() {
   if tool == "python3" {
     match args.first().and_then(|p| Path::new(p).file_name()?.to_str()) {
       | Some("select_fast_gates.py") if args.iter().any(|a| a == "--python-tests") => return,
-      | Some("select_fast_gates.py" | "run_fast_gates_parallel.py") => {
+      | Some("select_fast_gates.py") => {
         panic!("{}", Command::new(env::var_os("REAL_PYTHON").unwrap()).args(&args).exec());
       },
       | _ => (),
+    }
+  }
+  if tool == "cargo" {
+    if let Some(pos) = args.iter().position(|arg| arg == "--") {
+      if args.get(pos + 1).map(String::as_str) == Some("fast-gates-run") {
+        panic!("{}", Command::new(env::var_os("REAL_XTASK").unwrap()).args(&args[pos + 1..]).exec());
+      }
     }
   }
   let call = format!("{tool}\t{}", args.join("\t"));

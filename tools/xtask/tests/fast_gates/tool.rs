@@ -55,6 +55,14 @@ fn main() {
       Command::new(env::var_os("TEST_UV").unwrap()).env("PATH", env::var_os("TEST_PATH").unwrap()).args(args).exec()
     );
   }
+  if tool == "cargo" {
+    if let Some(pos) = args.iter().position(|arg| arg == "--") {
+      if args.get(pos + 1).map(String::as_str) == Some("fast-gates-run") {
+        let runner = env::var_os("TEST_FAST_GATES_RUNNER").unwrap();
+        panic!("{}", Command::new(runner).args(&args[pos + 1..]).exec());
+      }
+    }
+  }
   let call = match tool {
     | "bash" => {
       assert_eq!(args, ["tools/pekko-source/prepare_pekko_source.sh"]);
