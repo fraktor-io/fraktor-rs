@@ -382,3 +382,131 @@ fn negative_control_wrong_repo_path_and_ambiguous_temp_basename_fail_closed() {
   assert!(stderr.contains("crates/a/specs/same.qnt"), "{stderr}");
   assert!(stderr.contains("crates/b/specs/same.qnt"), "{stderr}");
 }
+
+#[test]
+fn positive_validation_only_quint_calls_without_out_itf_do_not_poison_shard_evidence() {
+  let repo = tempfile::tempdir().expect("repo dir");
+  let spec_dir = repo.path().join("crates/demo/specs");
+  fs::create_dir_all(&spec_dir).expect("create spec dir");
+  fs::write(spec_dir.join("child_order.qnt"), "module child_order {}\n").expect("write spec");
+  write_registration(
+    repo.path(),
+    "child-order",
+    json!({
+      "spec": "crates/demo/specs/child_order.qnt",
+      "source": "crates/demo/src/child_order_mbt_test.rs",
+      "mode": "quint-connect",
+      "job": "quint",
+      "step": "quint-connect MBT",
+      "package": "demo",
+      "target": "demo",
+      "role": "positive",
+      "test": "child_order_mbt_test::rust_matches_model"
+    }),
+  );
+
+  let itf_path = repo.path().join("child_order.itf.json");
+  let evidence_path = repo.path().join("mbt-trace-evidence.jsonl");
+  let replay_shim = shim_with(&format!("printf '{{\"states\":[{{}},{{}}]}}' > '{}'", itf_path.display()));
+  let replay_out = Command::new(replay_shim.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence_path)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .args(["run", "crates/demo/specs/child_order.qnt", "--out-itf"])
+    .arg(&itf_path)
+    .output()
+    .expect("run replay quint-shim");
+  assert_eq!(replay_out.status.code(), Some(0), "{}", text(&replay_out.stderr));
+
+  // Validation-only quint run/test calls (such as `quint_history` in child_order_mbt_test.rs)
+  // omit --out-itf and must not append a steps: 0 record that poisons the shard.
+  let validation_shim = shim_with("exit 0");
+  for args in [
+    vec![
+      "run",
+      "crates/demo/specs/child_order.qnt",
+      "--main",
+      "child_order",
+      "--invariant=history",
+      "--max-steps=2",
+      "--max-samples=1",
+      "--seed=333",
+      "--verbosity=0",
+    ],
+    vec!["test", "crates/demo/specs/child_order.qnt"],
+  ] {
+    let out = Command::new(validation_shim.path().join("quint"))
+      .current_dir(repo.path())
+      .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence_path)
+      .env("FRAKTOR_REPO_ROOT", repo.path())
+      .args(&args)
+      .output()
+      .expect("run validation-only quint-shim");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+  }
+
+  let lines: Vec<String> =
+    fs::read_to_string(&evidence_path).expect("read evidence").lines().map(str::to_owned).collect();
+  assert_eq!(lines.len(), 1, "validation-only calls must not append records: {lines:?}");
+
+  let verify = run_verifier(&[
+    "--evidence",
+    evidence_path.to_str().expect("utf8"),
+    "--root",
+    repo.path().to_str().expect("utf8"),
+    "--job",
+    "quint",
+  ]);
+  assert_eq!(verify.status.code(), Some(0), "stderr: {}", text(&verify.stderr));
+}
+
+#[test]
+fn negative_control_empty_itf_emitted_with_out_itf_through_quint_shim_is_rejected() {
+  let repo = tempfile::tempdir().expect("repo dir");
+  let spec_dir = repo.path().join("crates/demo/specs");
+  fs::create_dir_all(&spec_dir).expect("create spec dir");
+  fs::write(spec_dir.join("empty.qnt"), "module empty {}\n").expect("write spec");
+  write_registration(
+    repo.path(),
+    "empty",
+    json!({
+      "spec": "crates/demo/specs/empty.qnt",
+      "mode": "quint-connect",
+      "job": "quint",
+      "step": "quint-connect MBT",
+      "package": "demo",
+      "target": "demo",
+      "test": "empty_test"
+    }),
+  );
+
+  let itf_path = repo.path().join("empty.itf.json");
+  let evidence_path = repo.path().join("mbt-trace-evidence.jsonl");
+  let empty_shim = shim_with(&format!("printf '{{\"states\":[]}}' > '{}'", itf_path.display()));
+  let shim_out = Command::new(empty_shim.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence_path)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .args(["run", "crates/demo/specs/empty.qnt", "--out-itf"])
+    .arg(&itf_path)
+    .output()
+    .expect("run empty-itf quint-shim");
+  assert_eq!(shim_out.status.code(), Some(0), "{}", text(&shim_out.stderr));
+
+  let record: serde_json::Value =
+    serde_json::from_str(fs::read_to_string(&evidence_path).expect("read evidence").trim()).expect("parse record");
+  assert_eq!(record["steps"], 0);
+
+  let verify = run_verifier(&[
+    "--evidence",
+    evidence_path.to_str().expect("utf8"),
+    "--root",
+    repo.path().to_str().expect("utf8"),
+    "--job",
+    "quint",
+  ]);
+  assert_ne!(verify.status.code(), Some(0));
+  let stderr = text(&verify.stderr);
+  assert!(stderr.contains("recorded 0 steps"), "{stderr}");
+  assert!(stderr.contains("crates/demo/specs/empty.qnt"), "{stderr}");
+}

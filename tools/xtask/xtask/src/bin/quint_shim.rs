@@ -154,9 +154,10 @@ fn run_as_quint(exe: &Path) -> ! {
   }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 struct TraceInvocation {
   spec:    PathBuf,
-  out_itf: Option<PathBuf>,
+  out_itf: PathBuf,
 }
 
 fn maybe_record_evidence(args: &[OsString]) -> Result<(), String> {
@@ -167,10 +168,7 @@ fn maybe_record_evidence(args: &[OsString]) -> Result<(), String> {
     return Ok(());
   };
   let spec = normalize_spec_path(&invocation.spec);
-  let steps = match invocation.out_itf.as_deref() {
-    | Some(path) => count_itf_steps(path)?,
-    | None => 0,
-  };
+  let steps = count_itf_steps(&invocation.out_itf)?;
   let record = json!({
     "spec": spec,
     "steps": steps,
@@ -203,6 +201,9 @@ fn parse_trace_invocation(args: &[OsString]) -> Result<Option<TraceInvocation>, 
     let text = arg.to_str();
     if text == Some("--out-itf") {
       let value = args.get(idx + 1).ok_or_else(|| "missing value for --out-itf".to_owned())?;
+      if value.is_empty() {
+        return Err("empty value for --out-itf".to_owned());
+      }
       out_itf = Some(PathBuf::from(value));
       idx += 2;
       continue;
@@ -232,6 +233,9 @@ fn parse_trace_invocation(args: &[OsString]) -> Result<Option<TraceInvocation>, 
     }
     idx += 1;
   }
+  let Some(out_itf) = out_itf else {
+    return Ok(None);
+  };
   let spec = qnt_spec.or(first_positional).ok_or_else(|| format!("quint {subcommand} missing spec argument"))?;
   Ok(Some(TraceInvocation { spec, out_itf }))
 }
@@ -515,4 +519,58 @@ fn raise(signal: libc::c_int) -> ! {
     libc::raise(signal);
   }
   process::exit(128 + signal)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn os(args: &[&str]) -> Vec<OsString> {
+    args.iter().map(OsString::from).collect()
+  }
+
+  #[test]
+  fn parse_trace_invocation_skips_validation_only_calls_without_out_itf() {
+    let run_args = os(&[
+      "run",
+      "crates/demo/specs/child_order.qnt",
+      "--main",
+      "child_order",
+      "--invariant=history",
+      "--max-steps=2",
+      "--max-samples=1",
+      "--seed=333",
+      "--verbosity=0",
+    ]);
+    assert_eq!(parse_trace_invocation(&run_args), Ok(None));
+
+    let test_args = os(&["test", "crates/demo/specs/child_order.qnt", "--match", "foo"]);
+    assert_eq!(parse_trace_invocation(&test_args), Ok(None));
+  }
+
+  #[test]
+  fn parse_trace_invocation_requires_out_itf_value_and_spec_when_present() {
+    let split_args = os(&["run", "crates/demo/specs/demo.qnt", "--out-itf", "/tmp/trace.itf.json"]);
+    assert_eq!(
+      parse_trace_invocation(&split_args),
+      Ok(Some(TraceInvocation {
+        spec:    PathBuf::from("crates/demo/specs/demo.qnt"),
+        out_itf: PathBuf::from("/tmp/trace.itf.json"),
+      }))
+    );
+
+    let eq_args = os(&["test", "crates/demo/specs/demo.qnt", "--out-itf=/tmp/run_{seq}.itf.json"]);
+    assert_eq!(
+      parse_trace_invocation(&eq_args),
+      Ok(Some(TraceInvocation {
+        spec:    PathBuf::from("crates/demo/specs/demo.qnt"),
+        out_itf: PathBuf::from("/tmp/run_{seq}.itf.json"),
+      }))
+    );
+
+    assert!(parse_trace_invocation(&os(&["run", "demo.qnt", "--out-itf"])).is_err());
+    assert!(parse_trace_invocation(&os(&["run", "demo.qnt", "--out-itf", ""])).is_err());
+    assert!(parse_trace_invocation(&os(&["run", "demo.qnt", "--out-itf="])).is_err());
+    assert!(parse_trace_invocation(&os(&["run", "--out-itf=/tmp/trace.itf.json"])).is_err());
+  }
 }

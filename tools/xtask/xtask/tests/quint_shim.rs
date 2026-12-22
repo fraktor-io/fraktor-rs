@@ -298,26 +298,74 @@ fn records_runtime_evidence_for_quint_run_with_literal_and_template_itf() {
 }
 
 #[test]
-fn records_zero_steps_when_out_itf_is_omitted_and_fails_closed_on_evidence_errors() {
+fn skips_evidence_for_validation_only_calls_without_out_itf() {
   let repo = tempfile::tempdir().expect("repo dir");
   let spec_file = repo.path().join("demo.qnt");
   fs::write(&spec_file, "module demo {}\n").expect("write spec");
   let evidence = repo.path().join("evidence.jsonl");
   let dir = shim_with(Some("exit 0"));
 
-  let no_itf = Command::new(dir.path().join("quint"))
+  let run_no_itf = Command::new(dir.path().join("quint"))
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
     .env("FRAKTOR_REPO_ROOT", repo.path())
-    .args(["run", "demo.qnt"])
+    .args(["run", "demo.qnt", "--main", "demo", "--invariant=history", "--max-steps=2"])
     .output()
-    .expect("run shim without --out-itf");
-  assert_eq!(no_itf.status.code(), Some(0), "{}", text(&no_itf.stderr));
+    .expect("run validation-only quint run without --out-itf");
+  assert_eq!(run_no_itf.status.code(), Some(0), "{}", text(&run_no_itf.stderr));
+  assert!(!evidence.exists(), "validation-only quint run must not write evidence");
+
+  let test_no_itf = Command::new(dir.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .args(["test", "demo.qnt"])
+    .output()
+    .expect("run validation-only quint test without --out-itf");
+  assert_eq!(test_no_itf.status.code(), Some(0), "{}", text(&test_no_itf.stderr));
+  assert!(!evidence.exists(), "validation-only quint test must not write evidence");
+
+  let existing_line = "{\"spec\":\"demo.qnt\",\"steps\":3,\"exit_code\":0,\"mode\":\"quint-connect\"}\n";
+  fs::write(&evidence, existing_line).expect("seed valid evidence");
+  let second_no_itf = Command::new(dir.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .args(["run", "demo.qnt", "--invariant=history"])
+    .output()
+    .expect("run validation-only quint run alongside existing evidence");
+  assert_eq!(second_no_itf.status.code(), Some(0), "{}", text(&second_no_itf.stderr));
+  assert_eq!(fs::read_to_string(&evidence).expect("read evidence"), existing_line);
+}
+
+#[test]
+fn records_zero_steps_for_empty_out_itf_and_fails_closed_on_evidence_errors() {
+  let repo = tempfile::tempdir().expect("repo dir");
+  let spec_file = repo.path().join("demo.qnt");
+  fs::write(&spec_file, "module demo {}\n").expect("write spec");
+  let empty_itf = repo.path().join("empty.itf.json");
+  let evidence = repo.path().join("evidence.jsonl");
+
+  let empty_script = format!("printf '{{\"states\":[]}}' > '{}'", empty_itf.display());
+  let empty_dir = shim_with(Some(&empty_script));
+  let zero_steps = Command::new(empty_dir.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .args(["run", "demo.qnt", "--out-itf"])
+    .arg(&empty_itf)
+    .output()
+    .expect("run shim with empty --out-itf");
+  assert_eq!(zero_steps.status.code(), Some(0), "{}", text(&zero_steps.stderr));
   let line: serde_json::Value =
     serde_json::from_str(fs::read_to_string(&evidence).expect("read evidence").trim()).expect("parse json");
+  assert_eq!(line["spec"], "demo.qnt");
   assert_eq!(line["steps"], 0);
+  assert_eq!(line["exit_code"], 0);
+  assert_eq!(line["mode"], "quint-connect");
 
-  let missing_itf = Command::new(dir.path().join("quint"))
+  let noop_dir = shim_with(Some("exit 0"));
+  let missing_itf = Command::new(noop_dir.path().join("quint"))
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
     .env("FRAKTOR_REPO_ROOT", repo.path())
@@ -332,11 +380,12 @@ fn records_zero_steps_when_out_itf_is_omitted_and_fails_closed_on_evidence_error
     text(&missing_itf.stderr)
   );
 
-  let bad_evidence = Command::new(dir.path().join("quint"))
+  let bad_evidence = Command::new(empty_dir.path().join("quint"))
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", repo.path().join("no-such-dir/evidence.jsonl"))
     .env("FRAKTOR_REPO_ROOT", repo.path())
-    .args(["run", "demo.qnt"])
+    .args(["run", "demo.qnt", "--out-itf"])
+    .arg(&empty_itf)
     .output()
     .expect("run shim with unwritable evidence path");
   assert_ne!(bad_evidence.status.code(), Some(0));

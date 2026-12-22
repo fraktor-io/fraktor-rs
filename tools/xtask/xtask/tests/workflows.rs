@@ -936,6 +936,52 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+       --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
+       \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"\n",
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+       --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
+       \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\" || true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+       --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
+       \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"\n",
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+       --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
+       \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"; true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- \
+       --install node_modules/.bin\n",
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- \
+       --install node_modules/.bin || true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \
+       \"Typed delivery MBT\" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
+       --ignored\n",
+      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \
+       \"Typed delivery MBT\" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
+       --ignored || true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \
+       \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"\n",
+      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \
+       \"--shard=$QUINT_SHARD/$QUINT_SHARDS\" || true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
       "          FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl\n",
       "",
       QUINT_CADENCE,
