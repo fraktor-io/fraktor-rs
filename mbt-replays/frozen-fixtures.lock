@@ -516,8 +516,6 @@ mbt-replays/quint-fixture-violations.json
 mbt-replays/quint-fixtures-changed-edit.json
 mbt-replays/quint-fixtures-repeated-shard.json
 mbt-replays/quint-fixtures.json
-mbt-replays/quint-pr-specs-negative.json
-mbt-replays/quint-pr-specs.json
 mbt-replays/quint-shards-accepts-any-split.json
 mbt-replays/quint-shards-accepts-unreceived-plan.json
 mbt-replays/quint-shards-balance-k-eff-ignores-workers.json

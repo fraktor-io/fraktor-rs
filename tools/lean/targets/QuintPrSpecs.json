@@ -1,6 +1,7 @@
 {
   "rust_paths": [
     "tools/xtask/quint-pr-specs-domain/src/*",
+    "tools/xtask/src/quint_content.rs",
     "tools/xtask/src/bin/quint-pr-specs.rs",
     "tools/xtask/specs/quint_pr_specs.qnt"
   ],

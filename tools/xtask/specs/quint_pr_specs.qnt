@@ -1,77 +1,214 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// Which specs ci.yml's quint job checks on a pull request (Refs #1352): quint-pr-specs runs
-// scripts/quint-check-specs.sh on the crates/*/specs/*.qnt files the pull request adds or
-// modifies, and runs nothing when it changes none. The hourly run on main checks every spec.
+// Content-aware PR Quint spec selection (Refs #1352, #2228):
+// - Specs whose non-comment content or transitive imports changed, whose registration changed
+//   in anything other than `spec`, that cannot be read or compared, or that are touched while
+//   not covered by `ci.yml`'s typecheck run the full check.
+// - Touched, typecheck-covered specs whose comment-stripped content, transitive imports, and
+//   registration (excluding `spec`) match a same-filename base spec covered by the same check
+//   run `quint typecheck` only.
+// - Untouched unchanged specs, deleted specs, and non-target files run nothing.
 module quint_pr_specs {
-  // One path of `git diff --name-only <base> HEAD`, numbered by `id` within its pull request.
+  // One candidate path between base and head, numbered by `id` within its pull request.
   // place:
-  //   spec    crates/<crate>/specs/<name>.qnt, a file of the glob of scripts/quint-check-specs.sh
+  //   spec    target spec (crate specs/*.qnt in ci.yml; registered spec in quint-verify-pr)
   //   nested  a .qnt in a directory under crates/<crate>/specs
-  //   tools   a .qnt outside crates, such as tools/xtask/specs
-  //   hidden  crates/<crate>/specs/.<name>.qnt, which the glob does not match
-  //   other   a file that is not a .qnt, such as crates/<crate>/specs/<name>.json
-  // present: the file exists at the head; false when the pull request deletes it.
-  type Change = { id: int, place: str, present: bool }
-  // base: git can diff the base against the head. scriptOk: the script exits 0.
-  type Pr = { changes: List[Change], base: bool, scriptOk: bool }
+  //   tools   a .qnt outside crates when running crate-spec mode
+  //   hidden  crates/<crate>/specs/.<name>.qnt
+  //   other   a file that is not a .qnt
+  // present: exists at head (false when deleted).
+  // touched: spec path, own file, transitive import, or registration was touched in the diff.
+  // comparable: all inputs (base tree, head file, transitive imports, lexing, registration) readable.
+  // contentMatchesBase: comment-stripped content + transitive imports match a same-filename base spec
+  //   covered by the same check.
+  // registrationMatchesBase: registration (excluding `spec`) matches that base spec.
+  // typecheckCovered: whether `ci.yml` typechecks this spec when reduced to typecheck-only.
+  type Change = {
+    id: int,
+    place: str,
+    present: bool,
+    touched: bool,
+    comparable: bool,
+    contentMatchesBase: bool,
+    registrationMatchesBase: bool,
+    typecheckCovered: bool,
+  }
+
+  // base: git can diff base against head.
+  // typecheckOk: `quint typecheck` exits 0.
+  // scriptOk: `scripts/quint-check-specs.sh` exits 0.
+  type Pr = {
+    changes: List[Change],
+    base: bool,
+    typecheckOk: bool,
+    scriptOk: bool,
+  }
 
   var index: int
   var lastPr: Pr
-  var lastChecked: Set[int]
-  var lastRan: bool
+  var lastFull: Set[int]
+  var lastTypecheck: Set[int]
+  var lastRanTypecheck: bool
+  var lastRanFull: bool
   var lastExit: int
 
-  pure def checked(c: Change): bool = c.place == "spec" and c.present
+  pure def isFull(c: Change): bool =
+    c.place == "spec" and c.present and (
+      not(c.comparable)
+      or not(c.contentMatchesBase)
+      or not(c.registrationMatchesBase)
+      or (c.touched and not(c.typecheckCovered))
+    )
 
-  pure def selection(pr: Pr): Set[int] =
-    if (pr.base) pr.changes.select(c => checked(c)).foldl(Set(), (s, c) => s.union(Set(c.id))) else Set()
+  pure def isTypecheck(c: Change): bool =
+    c.place == "spec"
+    and c.present
+    and c.comparable
+    and c.contentMatchesBase
+    and c.registrationMatchesBase
+    and c.touched
+    and c.typecheckCovered
+
+  pure def fullSelection(pr: Pr): Set[int] =
+    if (pr.base) pr.changes.select(c => isFull(c)).foldl(Set(), (s, c) => s.union(Set(c.id))) else Set()
+
+  pure def typecheckSelection(pr: Pr): Set[int] =
+    if (pr.base) pr.changes.select(c => isTypecheck(c)).foldl(Set(), (s, c) => s.union(Set(c.id))) else Set()
+
+  pure def mkChange(
+    id: int,
+    place: str,
+    present: bool,
+    touched: bool,
+    comparable: bool,
+    contentMatchesBase: bool,
+    registrationMatchesBase: bool,
+    typecheckCovered: bool
+  ): Change = {
+    id: id,
+    place: place,
+    present: present,
+    touched: touched,
+    comparable: comparable,
+    contentMatchesBase: contentMatchesBase,
+    registrationMatchesBase: registrationMatchesBase,
+    typecheckCovered: typecheckCovered,
+  }
 
   pure val prs: List[Pr] = [
-    { changes: [], base: true, scriptOk: true },
-    { changes: [{ id: 0, place: "other", present: true }], base: true, scriptOk: true },
-    { changes: [{ id: 0, place: "spec", present: true }], base: true, scriptOk: true },
-    { changes: [{ id: 0, place: "spec", present: false }], base: true, scriptOk: true },
-    { changes: [{ id: 0, place: "nested", present: true }], base: true, scriptOk: true },
-    { changes: [{ id: 0, place: "tools", present: true }], base: true, scriptOk: true },
-    { changes: [{ id: 0, place: "hidden", present: true }], base: true, scriptOk: true },
+    // 0: empty diff
+    { changes: [], base: true, typecheckOk: true, scriptOk: true },
+    // 1: non-spec file only
+    { changes: [mkChange(0, "other", true, true, true, false, true, true)], base: true, typecheckOk: true, scriptOk: true },
+    // 2: content-changed spec -> full
+    { changes: [mkChange(0, "spec", true, true, true, false, true, true)], base: true, typecheckOk: true, scriptOk: true },
+    // 3: moved or comment-only crate spec (same content & reg) -> typecheck only
+    { changes: [mkChange(0, "spec", true, true, true, true, true, true)], base: true, typecheckOk: true, scriptOk: true },
+    // 4: registration non-path change (content unchanged) -> full
+    { changes: [mkChange(0, "spec", true, true, true, true, false, true)], base: true, typecheckOk: true, scriptOk: true },
+    // 5: uncomparable (unterminated comment/string or unreadable) -> full
+    { changes: [mkChange(0, "spec", true, true, false, true, true, true)], base: true, typecheckOk: true, scriptOk: true },
+    // 6: untouched unchanged spec -> skip
+    { changes: [mkChange(0, "spec", true, false, true, true, true, true)], base: true, typecheckOk: true, scriptOk: true },
+    // 7: deleted spec -> nothing
+    { changes: [mkChange(0, "spec", false, true, true, false, true, true)], base: true, typecheckOk: true, scriptOk: true },
+    // 8: nested / tools / hidden -> nothing
     {
       changes: [
-        { id: 0, place: "spec", present: true },
-        { id: 1, place: "spec", present: false },
-        { id: 2, place: "tools", present: true },
-        { id: 3, place: "other", present: true },
-        { id: 4, place: "spec", present: true },
+        mkChange(0, "nested", true, true, true, false, true, true),
+        mkChange(1, "tools", true, true, true, false, true, false),
+        mkChange(2, "hidden", true, true, true, false, true, true),
       ],
       base: true,
+      typecheckOk: true,
       scriptOk: true,
     },
-    { changes: [{ id: 0, place: "spec", present: true }], base: true, scriptOk: false },
-    { changes: [{ id: 0, place: "spec", present: true }], base: false, scriptOk: true },
+    // 9: mixed PR (full + typecheck + reg-full + uncomparable-full + skip + deleted + outside)
     {
-      changes: [{ id: 0, place: "other", present: false }, { id: 1, place: "nested", present: false }],
+      changes: [
+        mkChange(0, "spec", true, true, true, false, true, true),
+        mkChange(1, "spec", true, true, true, true, true, true),
+        mkChange(2, "spec", true, true, true, true, false, true),
+        mkChange(3, "spec", true, true, false, true, true, true),
+        mkChange(4, "spec", true, false, true, true, true, true),
+        mkChange(5, "spec", false, true, true, false, true, true),
+        mkChange(6, "other", true, true, true, false, true, true),
+      ],
       base: true,
-      scriptOk: false,
+      typecheckOk: true,
+      scriptOk: true,
+    },
+    // 10: typecheck fails -> exit 1, full script not run
+    {
+      changes: [
+        mkChange(0, "spec", true, true, true, false, true, true),
+        mkChange(1, "spec", true, true, true, true, true, true),
+      ],
+      base: true,
+      typecheckOk: false,
+      scriptOk: true,
+    },
+    // 11: full script fails -> exit 1
+    { changes: [mkChange(0, "spec", true, true, true, false, true, true)], base: true, typecheckOk: true, scriptOk: false },
+    // 12: unreadable base -> exit 1, runs nothing
+    { changes: [mkChange(0, "spec", true, true, true, false, true, true)], base: false, typecheckOk: true, scriptOk: true },
+    // 13: importer whose imported library's content changed -> both full
+    {
+      changes: [
+        mkChange(0, "spec", true, true, true, false, true, true),
+        mkChange(1, "spec", true, true, true, false, true, true),
+      ],
+      base: true,
+      typecheckOk: true,
+      scriptOk: true,
+    },
+    // 14: importer whose imported library only moved (updated import path, same content) -> both typecheck
+    {
+      changes: [
+        mkChange(0, "spec", true, true, true, true, true, true),
+        mkChange(1, "spec", true, true, true, true, true, true),
+      ],
+      base: true,
+      typecheckOk: true,
+      scriptOk: true,
+    },
+    // 15: touched spec not covered by ci.yml typecheck (e.g. registered tools spec) -> full, never typecheck
+    {
+      changes: [mkChange(0, "spec", true, true, true, true, true, false)],
+      base: true,
+      typecheckOk: true,
+      scriptOk: true,
     },
   ]
 
   action init = all {
     index' = 0,
-    lastPr' = { changes: [], base: true, scriptOk: true },
-    lastChecked' = Set(),
-    lastRan' = false,
+    lastPr' = { changes: [], base: true, typecheckOk: true, scriptOk: true },
+    lastFull' = Set(),
+    lastTypecheck' = Set(),
+    lastRanTypecheck' = false,
+    lastRanFull' = false,
     lastExit' = -1,
   }
 
   action apply(pr: Pr): bool = {
-    val chosen = selection(pr)
-    val ran = chosen != Set()
+    val full = fullSelection(pr)
+    val tc = typecheckSelection(pr)
+    val ranTc = tc != Set()
+    val ranFull = full != Set() and (not(ranTc) or pr.typecheckOk)
+    val exitCode =
+      if (not(pr.base)) 1
+      else if (ranTc and not(pr.typecheckOk)) 1
+      else if (ranFull and not(pr.scriptOk)) 1
+      else 0
     all {
       index' = index + 1,
       lastPr' = pr,
-      lastChecked' = chosen,
-      lastRan' = ran,
-      lastExit' = if (not(pr.base)) 1 else if (ran and not(pr.scriptOk)) 1 else 0,
+      lastFull' = full,
+      lastTypecheck' = tc,
+      lastRanTypecheck' = ranTc,
+      lastRanFull' = ranFull,
+      lastExit' = exitCode,
     }
   }
 
@@ -82,36 +219,110 @@ module quint_pr_specs {
 
   action replay = apply(prs[index % prs.length()])
 
-  // Only a spec of the glob that the pull request leaves in place is checked: never a deleted
-  // file, a nested or hidden one, a .qnt outside crates or a file that is not a .qnt.
-  val onlyChangedSpecs = lastChecked.forall(i => lastPr.changes.foldl(false, (found, c) =>
-    found or (c.id == i and c.place == "spec" and c.present)))
-
-  // Every such spec is checked when the change can be read.
-  val everyChangedSpec = lastPr.base implies lastPr.changes.foldl(true, (acc, c) =>
-    acc and (c.place == "spec" and c.present implies lastChecked.contains(c.id)))
-
-  // The script runs exactly when a spec is checked: a pull request that changes none runs nothing.
-  val runsOnlyForSpecs = lastRan iff lastChecked != Set()
-
-  // An unreadable change fails instead of passing as "no spec changed", and the script's failure
-  // fails the step.
-  val failClosed = index > 0 implies and {
-    not(lastPr.base) implies (lastExit == 1 and not(lastRan)),
-    lastExit == 0 iff (lastPr.base and (not(lastRan) or lastPr.scriptOk)),
+  // Only present target specs are ever selected for full check or typecheck.
+  val onlyTargetSpecs = and {
+    lastFull.forall(i => lastPr.changes.foldl(false, (found, c) =>
+      found or (c.id == i and c.place == "spec" and c.present))),
+    lastTypecheck.forall(i => lastPr.changes.foldl(false, (found, c) =>
+      found or (c.id == i and c.place == "spec" and c.present))),
   }
 
-  val safe = onlyChangedSpecs and everyChangedSpec and runsOnlyForSpecs and failClosed
+  // Full and typecheck selections are disjoint.
+  val disjointSelections = lastFull.intersect(lastTypecheck) == Set()
+
+  // Every present spec whose content or transitive imports changed is checked in full
+  // and is never reduced to typecheck.
+  val everyChangedContentOrImportIsFull = lastPr.base implies lastPr.changes.foldl(true, (acc, c) =>
+    acc and (
+      (c.place == "spec" and c.present and not(c.contentMatchesBase))
+        implies (lastFull.contains(c.id) and not(lastTypecheck.contains(c.id)))
+    ))
+
+  // Every present spec whose registration changed in anything other than path is checked in full.
+  val everyChangedRegistrationIsFull = lastPr.base implies lastPr.changes.foldl(true, (acc, c) =>
+    acc and (
+      (c.place == "spec" and c.present and not(c.registrationMatchesBase))
+        implies (lastFull.contains(c.id) and not(lastTypecheck.contains(c.id)))
+    ))
+
+  // Every present spec that cannot be read or compared fails closed to a full check.
+  val everyUncomparableIsFull = lastPr.base implies lastPr.changes.foldl(true, (acc, c) =>
+    acc and (
+      (c.place == "spec" and c.present and not(c.comparable))
+        implies (lastFull.contains(c.id) and not(lastTypecheck.contains(c.id)))
+    ))
+
+  // Every touched present spec not covered by ci.yml's typecheck is checked in full, never reduced.
+  val everyUncoveredTouchedIsFull = lastPr.base implies lastPr.changes.foldl(true, (acc, c) =>
+    acc and (
+      (c.place == "spec" and c.present and c.touched and not(c.typecheckCovered))
+        implies (lastFull.contains(c.id) and not(lastTypecheck.contains(c.id)))
+    ))
+
+  // Every touched, typecheck-covered present spec whose content, imports, and registration match base gets typecheck.
+  val everyUnchangedTouchedIsTypecheck = lastPr.base implies lastPr.changes.foldl(true, (acc, c) =>
+    acc and (
+      (c.place == "spec" and c.present and c.comparable and c.contentMatchesBase and c.registrationMatchesBase and c.touched and c.typecheckCovered)
+        implies (lastTypecheck.contains(c.id) and not(lastFull.contains(c.id)))
+    ))
+
+  // An untouched, comparable, unchanged spec is neither full-checked nor typechecked.
+  val untouchedUnchangedNotSelected = lastPr.changes.foldl(true, (acc, c) =>
+    acc and (
+      (c.place == "spec" and c.present and c.comparable and c.contentMatchesBase and c.registrationMatchesBase and not(c.touched))
+        implies (not(lastFull.contains(c.id)) and not(lastTypecheck.contains(c.id)))
+    ))
+
+  // Execution flags match the selections and stop before full when typecheck fails.
+  val runsMatchSelections = and {
+    lastRanTypecheck iff lastTypecheck != Set(),
+    lastRanFull iff (lastFull != Set() and (not(lastRanTypecheck) or lastPr.typecheckOk)),
+  }
+
+  // Unreadable base, failed typecheck, or failed full script all exit 1.
+  val failClosed = index > 0 implies and {
+    not(lastPr.base) implies (lastExit == 1 and not(lastRanTypecheck) and not(lastRanFull)),
+    lastExit == 0 iff (
+      lastPr.base
+        and (not(lastRanTypecheck) or lastPr.typecheckOk)
+        and (not(lastRanFull) or lastPr.scriptOk)
+    ),
+  }
+
+  val safe = and {
+    onlyTargetSpecs,
+    disjointSelections,
+    everyChangedContentOrImportIsFull,
+    everyChangedRegistrationIsFull,
+    everyUncomparableIsFull,
+    everyUncoveredTouchedIsFull,
+    everyUnchangedTouchedIsTypecheck,
+    untouchedUnchangedNotSelected,
+    runsMatchSelections,
+    failClosed,
+  }
 
   run noSpecRunsNothingTest =
-    init.then(apply(prs[1])).expect(not(lastRan) and lastExit == 0 and lastChecked == Set())
+    init.then(apply(prs[1])).expect(not(lastRanTypecheck) and not(lastRanFull) and lastExit == 0)
 
-  run deletedSpecRunsNothingTest =
-    init.then(apply(prs[3])).expect(not(lastRan) and lastExit == 0)
+  run movedOrCommentOnlyGetsTypecheckOnlyTest =
+    init.then(apply(prs[3])).expect(lastRanTypecheck and not(lastRanFull) and lastTypecheck == Set(0) and lastFull == Set() and lastExit == 0)
 
-  run checksOnlyChangedSpecsTest =
-    init.then(apply(prs[7])).expect(lastRan and lastChecked == Set(0, 4) and lastExit == 0)
+  run regChangeGetsFullTest =
+    init.then(apply(prs[4])).expect(not(lastRanTypecheck) and lastRanFull and lastFull == Set(0) and lastExit == 0)
 
-  run unreadableDiffFailsTest =
-    init.then(apply(prs[9])).expect(not(lastRan) and lastExit == 1)
+  run uncomparableGetsFullTest =
+    init.then(apply(prs[5])).expect(not(lastRanTypecheck) and lastRanFull and lastFull == Set(0) and lastExit == 0)
+
+  run mixedPrSplitsFullAndTypecheckTest =
+    init.then(apply(prs[9])).expect(lastRanTypecheck and lastRanFull and lastFull == Set(0, 2, 3) and lastTypecheck == Set(1) and lastExit == 0)
+
+  run typecheckFailureStopsBeforeFullTest =
+    init.then(apply(prs[10])).expect(lastRanTypecheck and not(lastRanFull) and lastExit == 1)
+
+  run unreadableBaseFailsClosedTest =
+    init.then(apply(prs[12])).expect(not(lastRanTypecheck) and not(lastRanFull) and lastExit == 1)
+
+  run uncoveredTouchedNeverReducedTest =
+    init.then(apply(prs[15])).expect(not(lastRanTypecheck) and lastRanFull and lastFull == Set(0) and lastTypecheck == Set() and lastExit == 0)
 }

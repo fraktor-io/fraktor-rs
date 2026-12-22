@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,13 @@ def _init_repo(repo: Path) -> str:
     _git(repo, "init")
     _git(repo, "config", "user.email", "test@example.com")
     _git(repo, "config", "user.name", "Test")
+    _write(repo, "Cargo.toml", '[workspace]\nmembers = ["crates/demo"]\nresolver = "2"\n')
+    _write(
+        repo,
+        "crates/demo/Cargo.toml",
+        '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n',
+    )
+    _write(repo, "crates/demo/src/lib.rs", "")
     _write(repo, "crates/demo/specs/lib_shared.qnt", "module lib_shared { val x = 1 }\n")
     _write(
         repo,
@@ -241,6 +249,159 @@ class QuintPrChangedTests(unittest.TestCase):
             )
             self.assertEqual(len(s0), 1)
             self.assertEqual(len(s1), 1)
+
+    def test_move_only_and_comment_only_and_reg_path_only_select_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            base = _init_repo(repo)
+            # Move direct.qnt to a new crate path, add a comment, and update only `spec` in registration.
+            (repo / "crates/demo/specs/direct.qnt").unlink()
+            _write(repo, "Cargo.toml", '[workspace]\nmembers = ["crates/demo", "crates/moved"]\nresolver = "2"\n')
+            _write(
+                repo,
+                "crates/moved/Cargo.toml",
+                '[package]\nname = "moved"\nversion = "0.1.0"\nedition = "2021"\n',
+            )
+            _write(repo, "crates/moved/src/lib.rs", "")
+            _write(
+                repo,
+                "crates/moved/specs/direct.qnt",
+                "// moved crate path comment\nmodule direct {\n  var s: int\n  action init = s' = 0\n  action step = s' = s\n}\n",
+            )
+            _write(
+                repo,
+                "quint-verify/direct.json",
+                json.dumps(
+                    {
+                        "spec": "crates/moved/specs/direct.qnt",
+                        "invariants": ["inv"],
+                        "max_steps": 5,
+                        "timeout_sec": 30,
+                        "full_max_steps": 10,
+                        "full_timeout_sec": 120,
+                    }
+                )
+                + "\n",
+            )
+            _commit(repo, "move + comment + reg path only")
+
+            specs = quint_pr_changed.build_pr_manifest(repo, base, cutoff_sec=120)
+            self.assertEqual(specs, [])
+
+    def test_move_with_content_change_selects_moved_spec(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            base = _init_repo(repo)
+            (repo / "crates/demo/specs/direct.qnt").unlink()
+            _write(repo, "Cargo.toml", '[workspace]\nmembers = ["crates/demo", "crates/moved"]\nresolver = "2"\n')
+            _write(
+                repo,
+                "crates/moved/Cargo.toml",
+                '[package]\nname = "moved"\nversion = "0.1.0"\nedition = "2021"\n',
+            )
+            _write(repo, "crates/moved/src/lib.rs", "")
+            _write(
+                repo,
+                "crates/moved/specs/direct.qnt",
+                "module direct {\n  var s: int\n  action init = s' = 42\n  action step = s' = s\n}\n",
+            )
+            _write(
+                repo,
+                "quint-verify/direct.json",
+                json.dumps(
+                    {
+                        "spec": "crates/moved/specs/direct.qnt",
+                        "invariants": ["inv"],
+                        "max_steps": 5,
+                        "timeout_sec": 30,
+                        "full_max_steps": 10,
+                        "full_timeout_sec": 120,
+                    }
+                )
+                + "\n",
+            )
+            _commit(repo, "move + content change")
+
+            specs = quint_pr_changed.build_pr_manifest(repo, base, cutoff_sec=120)
+            self.assertEqual([s["spec"] for s in specs], ["crates/moved/specs/direct.qnt"])
+
+    def test_manifest_mode_shards_preselected_specs_without_reselecting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            selected = Path(tmp) / "selected.json"
+            selected.write_text(
+                json.dumps(
+                    {
+                        "specs": [
+                            {"spec": "crates/a/specs/a.qnt", "max_steps": 5, "timeout_sec": 120},
+                            {"spec": "crates/b/specs/b.qnt", "max_steps": 6, "timeout_sec": 180},
+                        ]
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            shard0 = Path(tmp) / "s0.json"
+            shard1 = Path(tmp) / "s1.json"
+            self.assertEqual(
+                quint_pr_changed.main(
+                    ["--manifest", str(selected), "--shard", "0", "--shards", "2", "--output", str(shard0)]
+                ),
+                0,
+            )
+            self.assertEqual(
+                quint_pr_changed.main(
+                    ["--manifest", str(selected), "--shard", "1", "--shards", "2", "--output", str(shard1)]
+                ),
+                0,
+            )
+            s0 = [e["spec"] for e in json.loads(shard0.read_text(encoding="utf-8"))["specs"]]
+            s1 = [e["spec"] for e in json.loads(shard1.read_text(encoding="utf-8"))["specs"]]
+            self.assertEqual(sorted(s0 + s1), ["crates/a/specs/a.qnt", "crates/b/specs/b.qnt"])
+
+    def test_rust_binary_failure_lets_stderr_through_and_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_repo(repo)
+            proc = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parent / "quint_pr_changed.py"), "--root", str(repo), "--base", "refs/heads/no-such-base"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("quint-pr-specs:", proc.stderr)
+
+    def test_rejects_non_list_full_and_unknown_selected_spec(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            base = _init_repo(repo)
+
+            # 1. `full` is a string instead of a list of strings.
+            stub_str = Path(tmp) / "stub_str.sh"
+            stub_str.write_text('#!/usr/bin/env bash\necho \'{"full":"crates/demo/specs/direct.qnt","typecheck":[]}\'\n', encoding="utf-8")
+            stub_str.chmod(0o755)
+            prev = os.environ.get("FRAKTOR_QUINT_PR_SPECS_BIN")
+            try:
+                os.environ["FRAKTOR_QUINT_PR_SPECS_BIN"] = str(stub_str)
+                with self.assertRaisesRegex(ValueError, "list of strings"):
+                    quint_pr_changed.build_pr_manifest(repo, base)
+
+                # 2. `full` names a path not in loaded registrations.
+                stub_unknown = Path(tmp) / "stub_unknown.sh"
+                stub_unknown.write_text('#!/usr/bin/env bash\necho \'{"full":["crates/demo/specs/ghost.qnt"],"typecheck":[]}\'\n', encoding="utf-8")
+                stub_unknown.chmod(0o755)
+                os.environ["FRAKTOR_QUINT_PR_SPECS_BIN"] = str(stub_unknown)
+                with self.assertRaisesRegex(ValueError, "not in loaded registrations"):
+                    quint_pr_changed.build_pr_manifest(repo, base)
+            finally:
+                if prev is None:
+                    os.environ.pop("FRAKTOR_QUINT_PR_SPECS_BIN", None)
+                else:
+                    os.environ["FRAKTOR_QUINT_PR_SPECS_BIN"] = prev
 
 
 if __name__ == "__main__":
