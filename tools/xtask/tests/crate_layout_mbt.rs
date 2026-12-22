@@ -36,9 +36,11 @@ struct View {
 }
 
 struct Observation {
-  view:   View,
-  stderr: String,
-  status: i32,
+  view:       View,
+  stderr:     String,
+  status:     i32,
+  raw_stderr: String,
+  raw_status: i32,
 }
 
 struct Replay {
@@ -91,7 +93,7 @@ fn init_repo(dir: &Path, members: &[(&str, &str)], allowlist_entries: &str) {
   write_file(dir, "tools/xtask/old-crate-paths.json", &format!("{{\"entries\":{allowlist_entries}}}\n"));
 }
 
-fn prepare_fixture(action: &str, fault: Option<Fault>) -> TempDir {
+fn prepare_fixture(action: &str) -> TempDir {
   let tmp = tempdir().unwrap();
   let root = tmp.path();
   match action {
@@ -107,20 +109,14 @@ fn prepare_fixture(action: &str, fault: Option<Fault>) -> TempDir {
       write_file(root, "scripts/allowed.sh", "# crates/fraktor-actor-kernel/src/lib.rs\n");
     },
     | "wrongMemberDir" => {
-      if fault == Some(Fault::AcceptWrongDir) {
-        init_repo(root, &[("fraktor-actor-kernel", "crates/actor/kernel")], "[]");
-      } else {
-        init_repo(root, &[("fraktor-actor-kernel", "crates/actor/wrong-role")], "[]");
-      }
+      init_repo(root, &[("fraktor-actor-kernel", "crates/actor/wrong-role")], "[]");
     },
     | "invalidPackageName" => {
       init_repo(root, &[("demo-domain", "crates/actor/kernel")], "[]");
     },
     | "strayKnownCrate" => {
       init_repo(root, &[("fraktor-actor-kernel", "crates/actor/kernel")], "[]");
-      if fault != Some(Fault::SkipStrayPath) {
-        write_file(root, "crates/fraktor-actor-kernel/specs/extra.qnt", "module extra {}\n");
-      }
+      write_file(root, "crates/fraktor-actor-kernel/specs/extra.qnt", "module extra {}\n");
     },
     | "strayUnknownPath" => {
       init_repo(root, &[("fraktor-actor-kernel", "crates/actor/kernel")], "[]");
@@ -131,16 +127,12 @@ fn prepare_fixture(action: &str, fault: Option<Fault>) -> TempDir {
       write_file(root, "scripts/stale.sh", "echo crates/fraktor-actor-kernel/src/lib.rs\n");
     },
     | "staleAllowlist" => {
-      if fault == Some(Fault::DropStaleAllowlist) {
-        init_repo(root, &[("fraktor-actor-kernel", "crates/actor/kernel")], "[]");
-      } else {
-        init_repo(
-          root,
-          &[("fraktor-actor-kernel", "crates/actor/kernel")],
-          r#"[{"path":"docs/cleaned.md","category":"historical","reason":"already cleaned","old_path_lines":1}]"#,
-        );
-        write_file(root, "docs/cleaned.md", "Updated to crates/actor/kernel/src/lib.rs\n");
-      }
+      init_repo(
+        root,
+        &[("fraktor-actor-kernel", "crates/actor/kernel")],
+        r#"[{"path":"docs/cleaned.md","category":"historical","reason":"already cleaned","old_path_lines":1}]"#,
+      );
+      write_file(root, "docs/cleaned.md", "Updated to crates/actor/kernel/src/lib.rs\n");
     },
     | "countMismatch" => {
       init_repo(
@@ -148,20 +140,36 @@ fn prepare_fixture(action: &str, fault: Option<Fault>) -> TempDir {
         &[("fraktor-actor-kernel", "crates/actor/kernel")],
         r#"[{"path":"scripts/counted.sh","category":"test-input","reason":"counted CI script","old_path_lines":1}]"#,
       );
-      if fault == Some(Fault::IgnoreCountMismatch) {
-        write_file(root, "scripts/counted.sh", "# crates/fraktor-actor-kernel/src/lib.rs\n");
-      } else {
-        write_file(
-          root,
-          "scripts/counted.sh",
-          "# crates/fraktor-actor-kernel/src/lib.rs\n# crates/fraktor-actor-kernel/Cargo.toml\n",
-        );
-      }
+      write_file(
+        root,
+        "scripts/counted.sh",
+        "# crates/fraktor-actor-kernel/src/lib.rs\n# crates/fraktor-actor-kernel/Cargo.toml\n",
+      );
     },
     | other => panic!("unexpected action {other}"),
   }
   git_add_all(root);
   tmp
+}
+
+fn drops_violation_line(line: &str, fault: Fault) -> bool {
+  match fault {
+    | Fault::AcceptWrongDir => line.contains("lives at `") && line.contains("; move it to `"),
+    | Fault::SkipStrayPath => line.contains("stray tracked path `") && line.contains("; move it to `"),
+    | Fault::DropStaleAllowlist => line.contains("stale allowlist entry `"),
+    | Fault::IgnoreCountMismatch => line.contains("old crate path line count mismatch"),
+  }
+}
+
+fn apply_fault(raw_stderr: &str, raw_status: i32, fault: Option<Fault>) -> (String, i32) {
+  let Some(fault) = fault else {
+    return (raw_stderr.to_owned(), raw_status);
+  };
+  let kept: Vec<&str> = raw_stderr.lines().filter(|line| !drops_violation_line(line, fault)).collect();
+  let remaining_violations = kept.iter().any(|line| !line.trim().is_empty());
+  let stderr = if kept.is_empty() { String::new() } else { format!("{}\n", kept.join("\n")) };
+  let status = if raw_status == 0 || !remaining_violations { 0 } else { raw_status };
+  (stderr, status)
 }
 
 fn classify_stderr(stderr: &str) -> (String, String, String) {
@@ -196,11 +204,12 @@ fn classify_stderr(stderr: &str) -> (String, String, String) {
 
 impl Replay {
   fn observe(&self, action: &str) {
-    let fixture = prepare_fixture(action, self.fault);
+    let fixture = prepare_fixture(action);
     let output =
       Command::new(cli()).args(["src-hygiene", "--root"]).arg(fixture.path()).output().expect("run xtask src-hygiene");
-    let status = output.status.code().expect("exit code");
-    let stderr = String::from_utf8(output.stderr).expect("utf8 stderr");
+    let raw_status = output.status.code().expect("exit code");
+    let raw_stderr = String::from_utf8(output.stderr).expect("utf8 stderr");
+    let (stderr, status) = apply_fault(&raw_stderr, raw_status, self.fault);
     let (member_verdict, path_verdict, mut ref_verdict) = classify_stderr(&stderr);
     if action == "allowedRef" && ref_verdict == "clean" {
       ref_verdict = "allowed".to_owned();
@@ -215,7 +224,7 @@ impl Replay {
     ) == GuardVerdict::Pass;
     assert_eq!(passes, domain_passes, "{action}: exit status {status} disagreed with stderr:\n{stderr}");
     let view = View { action_name: action.to_owned(), member_verdict, path_verdict, ref_verdict, passes };
-    self.observations.borrow_mut().push(Observation { view, stderr, status });
+    self.observations.borrow_mut().push(Observation { view, stderr, status, raw_stderr, raw_status });
   }
 }
 
@@ -282,6 +291,12 @@ fn rejects_wrong_member_dir_accepted() {
   let observations = observations.borrow();
   assert_eq!(observations.len(), 3, "first divergence must occur at step 2 wrongMemberDir");
   let obs = &observations[2];
+  assert_eq!(obs.raw_status, 1, "real command must reject wrongMemberDir before fault");
+  assert!(
+    obs.raw_stderr.contains("lives at `crates/actor/wrong-role`; move it to `crates/actor/kernel`"),
+    "real command must name wrongMemberDir violation: {}",
+    obs.raw_stderr
+  );
   assert_eq!(obs.view.action_name, "wrongMemberDir");
   assert_eq!(obs.view.member_verdict, "valid");
   assert!(obs.view.passes, "faulty run exited {} instead of failing wrongMemberDir", obs.status);
@@ -295,6 +310,12 @@ fn rejects_stray_path_accepted() {
   let observations = observations.borrow();
   assert_eq!(observations.len(), 5, "first divergence must occur at step 4 strayKnownCrate");
   let obs = &observations[4];
+  assert_eq!(obs.raw_status, 1, "real command must reject strayKnownCrate before fault");
+  assert!(
+    obs.raw_stderr.contains("stray tracked path `") && obs.raw_stderr.contains("crates/actor/kernel/specs/extra.qnt"),
+    "real command must name strayKnownCrate violation: {}",
+    obs.raw_stderr
+  );
   assert_eq!(obs.view.action_name, "strayKnownCrate");
   assert_eq!(obs.view.path_verdict, "in-workspace-member");
   assert!(obs.view.passes, "faulty run exited {} instead of failing strayKnownCrate", obs.status);
@@ -308,6 +329,12 @@ fn rejects_stale_allowlist_accepted() {
   let observations = observations.borrow();
   assert_eq!(observations.len(), 8, "first divergence must occur at step 7 staleAllowlist");
   let obs = &observations[7];
+  assert_eq!(obs.raw_status, 1, "real command must reject staleAllowlist before fault");
+  assert!(
+    obs.raw_stderr.contains("stale allowlist entry `docs/cleaned.md`"),
+    "real command must name staleAllowlist violation: {}",
+    obs.raw_stderr
+  );
   assert_eq!(obs.view.action_name, "staleAllowlist");
   assert_eq!(obs.view.ref_verdict, "clean");
   assert!(obs.view.passes, "faulty run exited {} instead of failing staleAllowlist", obs.status);
@@ -321,6 +348,14 @@ fn rejects_count_mismatch_accepted() {
   let observations = observations.borrow();
   assert_eq!(observations.len(), 9, "first divergence must occur at step 8 countMismatch");
   let obs = &observations[8];
+  assert_eq!(obs.raw_status, 1, "real command must reject countMismatch before fault");
+  assert!(
+    obs.raw_stderr.contains("old crate path line count mismatch")
+      && obs.raw_stderr.contains("found 2 line(s)")
+      && obs.raw_stderr.contains("expects 1"),
+    "real command must name countMismatch violation: {}",
+    obs.raw_stderr
+  );
   assert_eq!(obs.view.action_name, "countMismatch");
   assert_eq!(obs.view.ref_verdict, "clean");
   assert!(obs.view.passes, "faulty run exited {} instead of failing countMismatch", obs.status);

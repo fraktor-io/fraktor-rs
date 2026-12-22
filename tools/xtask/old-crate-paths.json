@@ -154,7 +154,7 @@
       "path": "tools/xtask/tests/crate_layout_mbt.rs",
       "category": "test-input",
       "reason": "MBT replay and negative-control fixtures verifying rejection of old crate paths (#2183)",
-      "old_path_lines": 5
+      "old_path_lines": 4
     },
     {
       "path": "tools/xtask/tests/loc_badges.json",
