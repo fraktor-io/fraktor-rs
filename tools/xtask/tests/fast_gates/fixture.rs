@@ -18,7 +18,7 @@ pub const LEDGER_RUST: &str = "public-api ledger license hygiene aislop";
 pub const PUBLIC: &str = "uv run python3 scripts/check_public_hygiene.py";
 pub const PREPARE: &str = "prepare_pekko_source.sh";
 pub const ORIGINS: &str = "uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py";
-pub const HYGIENE: &str = "uv run python3 scripts/check_src_hygiene.py";
+pub const HYGIENE: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene";
 pub fn require_call(log: &str, call: &str) {
   assert!(log.lines().any(|line| line == call), "missing command: {call}\n{log}");
 }

@@ -193,7 +193,8 @@ fi
 
 if selected hygiene; then
   echo "==> [4/5] src hygiene"
-  queue_task "hygiene" "scripts/check_src_hygiene.py" uv run python3 scripts/check_src_hygiene.py
+  queue_task "hygiene" "xtask src-hygiene" \
+    cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene
   queue_task "hygiene" "scripts/check_ignored_tests.py" uv run python3 scripts/check_ignored_tests.py
   queue_task "hygiene" "scripts/check_test_time_factor.py" uv run python3 scripts/check_test_time_factor.py
   queue_task "hygiene" "scripts/check_typed_actor_context_tests.py" uv run python3 scripts/check_typed_actor_context_tests.py

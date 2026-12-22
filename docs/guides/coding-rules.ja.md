@@ -22,13 +22,13 @@ Rust のコードやテストを計画、移植、作成、実装、修正、ま
 ## 境界（Port & Adaptor）
 
 - **crate の構成**（#931、設計は `docs/design/issue-931-crate-split.md`）：`fraktor-actor-port`（`no_std`）、`fraktor-actor-kernel-domain`（`no_std`、依存なし）、`fraktor-actor-kernel`（`no_std`、port と kernel-domain に依存）、`fraktor-actor-adaptor-std` と `fraktor-actor-adaptor-tokio`（どちらも port に依存）、合成の根になるバンドルの `fraktor-actor` で構成する
-- **Port & Adaptor の原則**：kernel は adaptor を知らない（doc のリンクを含めて `crate::adaptor`、`fraktor_actor::adaptor` を名指ししない。`scripts/check_src_hygiene.py`）。adaptor は port だけを知り、kernel を知らず、kernel を駆動しない。実行、待ち、終了の進行、完了と期限の判断は kernel が持ち、待つ手段と実時間の時計だけを port から借りる。入力の adaptor も、入力の port から入る
+- **Port & Adaptor の原則**：kernel は adaptor を知らない（doc のリンクを含めて `crate::adaptor`、`fraktor_actor::adaptor` を名指ししない。`xtask src-hygiene`）。adaptor は port だけを知り、kernel を知らず、kernel を駆動しない。実行、待ち、終了の進行、完了と期限の判断は kernel が持ち、待つ手段と実時間の時計だけを port から借りる。入力の adaptor も、入力の port から入る
 - **`port-adaptor-boundary`**：adaptor（`src/adaptor.rs` と `src/adaptor/**`、adaptor の crate）の公開 struct のフィールドに、kernel の具象 API（名前が `Api` で終わる型）を持たせない。kernel の型を、同名の struct の `inner` フィールドで包むこともしない。kernel 側か port の crate に port（trait）を定義し、adaptor はその trait に依存する（適用範囲は暫定）
 - **`cfg-std-forbid`**：kernel の本体（`src/kernel.rs` と `src/kernel/**` の非テスト）に `#[cfg(feature = "std")]`、`use std::...`、`use alloc::sync::{Arc, Weak}` を書かない。`core` か `alloc` と `crate::kernel::sync::{Arc, Weak}` を使うか、std に依存するコードを adaptor に移す。kernel と port は `no_std` で、`thumbv7em-none-eabihf` で組める状態を保つ。試験は std に依存してよい
 
-## 製品コードの衛生（`scripts/check_src_hygiene.py`）
+## 製品コードの衛生（`xtask src-hygiene`）
 
-- `crates/*/src` の非テストのコードに、`let _ =`、レビューの経過の語句（`re-review`、`design of #`、`item <N>`、`再レビュー`、`項目<N>`）、素の `#[allow(dead_code)]` と `#[allow(unused_imports)]` を書かない。一時的な未使用は `#[expect(..., reason = "...")]` にする。`#[cfg_attr(..., allow(dead_code|unused_imports))]` を増やさない
+- ワークスペースクレートの `src/` の非テストのコードに、`let _ =`、レビューの経過の語句（`re-review`、`design of #`、`item <N>`、`再レビュー`、`項目<N>`）、素の `#[allow(dead_code)]` / `#[allow(unused_imports)]`、`#[cfg_attr(..., allow(dead_code|unused_imports))]` を書かない。一時的な未使用は `#[expect(..., reason = "...")]` にする
 - レビューの経過は、コードのコメントではなく、設計文書か PR に書く
 
 ## 命名と文書

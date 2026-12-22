@@ -235,7 +235,7 @@ fn replay_execution(ignore_failure: bool) -> Result<(), (usize, &'static str, bo
     match scenario {
       | "paused-ci" => assert!(err.contains("停止中"), "{err}"),
       | "parallel-failure" => {
-        assert!(err.contains("[FAIL] (hygiene) scripts/check_src_hygiene.py (exit=7"), "{err}");
+        assert!(err.contains("[FAIL] (hygiene) xtask src-hygiene (exit=7"), "{err}");
         assert!(err.contains("gate-stdout-marker"), "missing child stdout: {err}");
         assert!(err.contains("gate-stderr-marker"), "missing child stderr: {err}");
         for (_, call) in &fixture::GATES[..5] {

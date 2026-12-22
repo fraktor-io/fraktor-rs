@@ -81,7 +81,7 @@ class ExplicitPauseFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("停止中", err)
         self.assertIn(str(pause), err)
-        self.assertIn("uv run python3 scripts/check_src_hygiene.py", err)
+        self.assertIn("uv run --with pyyaml python3 scripts/check_pekko_differences.py", err)
         self.assertIn("rustfmt --check", err)
 
     def test_ci_variables_do_not_bypass_the_pause(self) -> None:
@@ -115,7 +115,7 @@ class ExplicitPauseFileTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("停止の状態を確かめられません", err)
                 self.assertIn(str(pause), err)
-                self.assertIn("scripts/check_src_hygiene.py", err)
+                self.assertIn("scripts/check_pekko_differences.py", err)
 
 
 class DefaultLocationTest(unittest.TestCase):

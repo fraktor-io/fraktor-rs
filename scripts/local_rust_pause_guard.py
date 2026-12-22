@@ -38,7 +38,6 @@ DEFAULT_PATTERN = ".orca/bots/*/state/rust-build-pause.json"
 ALTERNATIVE = """\
 代わりに、cargo を呼ばない個別の検査を流せます。
   uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv
-  uv run python3 scripts/check_src_hygiene.py
   uv run --with pyyaml python3 scripts/check_pekko_differences.py
   uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml
   uv run python3 ledger/tools/pekko_baseline.py check-refs

@@ -44,12 +44,14 @@ mod retry_backoff;
 mod scope_select;
 mod script_tree;
 mod spec_kind;
+mod src_hygiene;
 mod tools_check;
 mod trace_read;
 mod veil;
 mod wasm;
 mod wasm32_check;
 mod workflow_route;
+mod workspace_crates;
 mod xtask_tests;
 use xtask_domain::selection::{select, Change};
 
@@ -281,6 +283,9 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "goal-complete-gate") {
     return goal_complete_gate::execute(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "src-hygiene") {
+    return src_hygiene::execute(&args[1..]);
   }
   if matches!(args.first().map(String::as_str), Some("audit" | "capture" | "verify")) {
     return match evidence_audit::execute(&args) {
