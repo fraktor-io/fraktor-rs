@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Select registered Quint specs affected by a pull request for PR-budget Apalache verification.
 
-Reuses `quint_full_frame.select` so that:
-- specs whose `quint-verify/<stem>.json` registration was added or modified are selected,
-- specs whose `.qnt` file was added or modified are selected, and
-- specs that directly or transitively import/export a modified library `.qnt` file are selected.
+Delegates the content-aware selection decision to `quint-pr-specs --select-registered`
+(powered by `quint_pr_specs_domain::verdict`) so that `ci.yml` and `quint-verify-pr.yml`
+share one Rust decision rule:
+- specs whose non-comment content or transitive imports changed are selected,
+- specs whose `quint-verify/<stem>.json` registration changed in anything other than `spec` are selected,
+- specs that moved or changed only in comments (including matching transitive imports) are skipped here,
+- specs that cannot be read or compared fail closed and are selected.
 
 Each selected entry gets the PR cutoff (`max(timeout_sec, cutoff_sec)`) via
 `mbt_registry.with_cutoff`, matching `quint-verify.yml`'s PR budget. Large
@@ -17,6 +20,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -24,7 +29,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import mbt_registry  # noqa: E402
 import quint_changes  # noqa: E402
-import quint_full_frame  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CUTOFF_SEC = 120
@@ -43,13 +47,49 @@ def resolve_base(root: Path, base: str | None, pull_request_merge: bool) -> str:
     return base
 
 
+def select_registered_specs(root: Path, base: str) -> set[str]:
+    """Ask the Rust `quint-pr-specs` binary which registered specs require a full check."""
+    bin_path = os.environ.get("FRAKTOR_QUINT_PR_SPECS_BIN")
+    if bin_path:
+        cmd = [bin_path, "--root", str(root), "--base", base, "--select-registered"]
+    else:
+        manifest = ROOT / "tools" / "xtask" / "Cargo.toml"
+        cmd = [
+            "cargo",
+            "run",
+            "--quiet",
+            "--locked",
+            "--manifest-path",
+            str(manifest),
+            "--bin",
+            "quint-pr-specs",
+            "--",
+            "--root",
+            str(root),
+            "--base",
+            base,
+            "--select-registered",
+        ]
+    result = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
+    payload = json.loads(result.stdout)
+    if not isinstance(payload, dict):
+        raise ValueError("quint-pr-specs output must be a JSON object")
+    full = payload["full"]
+    if not isinstance(full, list) or not all(isinstance(item, str) for item in full):
+        raise ValueError("quint-pr-specs 'full' field must be a list of strings")
+    return set(full)
+
+
 def build_pr_manifest(root: Path, base: str, cutoff_sec: int = DEFAULT_CUTOFF_SEC) -> list[dict]:
     """Return the PR-budget manifest entries for specs affected between `base` and `HEAD`."""
-    base_specs = mbt_registry.load_quint(mbt_registry.GitTree(root, base))["specs"]
     tree = mbt_registry.WorkTree(root)
     head_specs = mbt_registry.load_quint(tree)["specs"]
-    changed = quint_full_frame.changed_files(root, base)
-    selected = quint_full_frame.select(base_specs, head_specs, changed, tree.read)
+    selected_paths = select_registered_specs(root, base)
+    head_paths = {entry["spec"] for entry in head_specs}
+    unknown = sorted(selected_paths - head_paths)
+    if unknown:
+        raise ValueError(f"quint-pr-specs selected spec(s) not in loaded registrations: {unknown}")
+    selected = [entry for entry in head_specs if entry["spec"] in selected_paths]
     return mbt_registry.with_cutoff(selected, cutoff_sec)
 
 
@@ -93,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="resolve base as HEAD^1 after verifying HEAD^2 exists (fails closed on conflicted checkouts)",
     )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        help="pre-selected manifest JSON produced by the select job (used with --shard/--shards to avoid re-running Rust selection)",
+    )
     parser.add_argument("--cutoff-sec", type=int, default=DEFAULT_CUTOFF_SEC)
     parser.add_argument("--max-shards", type=int, default=DEFAULT_MAX_SHARDS)
     parser.add_argument("--shard", type=int, help="0-based shard index to write to --output")
@@ -104,8 +149,14 @@ def main(argv: list[str] | None = None) -> int:
     if (args.shard is None) != (args.shards is None):
         parser.error("--shard and --shards must be specified together")
 
-    base = resolve_base(args.root, args.base, args.pull_request_merge)
-    specs = build_pr_manifest(args.root, base, args.cutoff_sec)
+    if args.manifest is not None:
+        if args.base or args.pull_request_merge:
+            parser.error("--manifest cannot be combined with --base or --pull-request-merge")
+        specs = json.loads(args.manifest.read_text(encoding="utf-8"))["specs"]
+        base = ""
+    else:
+        base = resolve_base(args.root, args.base, args.pull_request_merge)
+        specs = build_pr_manifest(args.root, base, args.cutoff_sec)
 
     if args.shard is not None:
         shard_specs = mbt_registry.shard_quint_specs(specs, args.shard, args.shards) if specs else []

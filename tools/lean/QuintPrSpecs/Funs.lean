@@ -22,13 +22,29 @@ set_option maxRecDepth 2048
 namespace quint_pr_specs_domain
 
 /-- [quint_pr_specs_domain::verdict]:
-    Source: 'quint-pr-specs-domain/src/lib.rs', lines 29:0-37:1
+    Source: 'quint-pr-specs-domain/src/lib.rs', lines 56:0-70:1
     Visibility: public -/
-def verdict (change : Change) : Result Verdict := do
-  if change.crate_spec
-  then if change.present
-       then ok Verdict.Check
-       else ok Verdict.Deleted
+def verdict (change : SpecChange) : Result Verdict := do
+  if change.target_spec
+  then
+    if change.present
+    then
+      if change.comparable
+      then
+        if change.content_matches_base
+        then
+          if change.registration_matches_base
+          then
+            if change.touched
+            then
+              if change.typecheck_covered
+              then ok Verdict.Typecheck
+              else ok Verdict.Full
+            else ok Verdict.Skip
+          else ok Verdict.Full
+        else ok Verdict.Full
+      else ok Verdict.Full
+    else ok Verdict.Deleted
   else ok Verdict.Outside
 
 end quint_pr_specs_domain

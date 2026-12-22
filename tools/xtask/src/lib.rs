@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Offline observations of the Python workflows for comparison with Quint.
 
+pub mod quint_content;
 #[path = "../xtask/src/workspace_crates.rs"]
 pub mod workspace_crates;
 

@@ -20,20 +20,27 @@ set_option maxRecDepth 2048
 
 namespace quint_pr_specs_domain
 
-/-- [quint_pr_specs_domain::Change]
-    Source: 'quint-pr-specs-domain/src/lib.rs', lines 10:0-16:1
+/-- [quint_pr_specs_domain::SpecChange]
+    Source: 'quint-pr-specs-domain/src/lib.rs', lines 11:0-32:1
     Visibility: public -/
-structure Change where
-  crate_spec : Bool
+structure SpecChange where
+  target_spec : Bool
   present : Bool
+  touched : Bool
+  comparable : Bool
+  content_matches_base : Bool
+  registration_matches_base : Bool
+  typecheck_covered : Bool
 
 /-- [quint_pr_specs_domain::Verdict]
-    Source: 'quint-pr-specs-domain/src/lib.rs', lines 19:0-26:1
+    Source: 'quint-pr-specs-domain/src/lib.rs', lines 36:0-48:1
     Visibility: public -/
 @[discriminant isize]
 inductive Verdict where
-| Check : Verdict
-| Outside : Verdict
+| Full : Verdict
+| Typecheck : Verdict
+| Skip : Verdict
 | Deleted : Verdict
+| Outside : Verdict
 
 end quint_pr_specs_domain
