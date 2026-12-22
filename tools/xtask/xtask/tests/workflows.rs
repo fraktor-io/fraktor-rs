@@ -136,8 +136,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let domain_primitives =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
   let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
-  let public_api =
-    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
+  let public_api = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
   let goal_complete_gate =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
@@ -805,9 +804,8 @@ fn workflow_and_local_drift_are_rejected() {
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
   let syn = "scripts/syn_check.sh";
-  let run_in = |dir: &Path| {
-    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(dir).arg("check-workflows").output().unwrap()
-  };
+  let run_in =
+    |dir: &Path| Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(dir).arg("check-workflows").output().unwrap();
   let baseline = run_in(root.path());
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
   let sonar = ".github/workflows/sonarqube-cloud.yml";
@@ -1637,6 +1635,8 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "true", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "github.triggering_actor == 'github-actions[bot]'", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/quint-net.yml", "quint-net watch", "quint-net identify", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "quint-net publish", "python3 scripts/quint_net_report.py", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "      queue: max\n", "", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    needs: dispatch\n", "    needs: decide\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "-p xtask -- heavy-due settle\n", "-p xtask -- heavy-due\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "gh workflow run ci.yml --ref main -f hourly=true", "gh workflow run ci.yml --ref main", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),

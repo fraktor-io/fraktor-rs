@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+//! English issue, comment, and step-summary formatting for `xtask quint-net publish` (#2117).
+
+use super::{
+  model::{JobResult, Outcome, SummaryEntry, SummaryStatus, SWITCHED_PARTS, SWITCH_FILE},
+  parse::{quint_part, receipt},
+};
+
+pub(super) struct IssueBodyInput<'a> {
+  pub(super) sha: &'a str,
+  pub(super) run_url: &'a str,
+  pub(super) job: &'a JobResult,
+  pub(super) pr: Option<&'a str>,
+  pub(super) switch_line: Option<usize>,
+  pub(super) commits: &'a str,
+}
+
+pub(super) struct CommentInput<'a> {
+  pub(super) sha: &'a str,
+  pub(super) run_id: u64,
+  pub(super) attempt: u32,
+  pub(super) run_url: &'a str,
+  pub(super) job: &'a JobResult,
+  pub(super) switch_line: Option<usize>,
+}
+
+fn short_sha(sha: &str) -> &str {
+  let end = sha.len().min(9);
+  &sha[..end]
+}
+
+pub(super) fn commit_range(last_green: Option<&str>, commits: Option<&[(String, String)]>) -> String {
+  let Some(green) = last_green else {
+    return "Could not read the last green hourly run on main, so the commit range is unknown. Earlier commits before \
+            the failing commit may also be involved."
+      .to_string();
+  };
+  let green_short = short_sha(green);
+  let Some(list) = commits else {
+    return format!(
+      "Last green commit on main: {green_short}. Could not read the commit list since then, so the commit range is \
+       unknown."
+    );
+  };
+  let noun = if list.len() == 1 { "commit" } else { "commits" };
+  let header = format!(
+    "Last green commit on main: {green_short}. {} {noun} from that commit through the failing commit:",
+    list.len()
+  );
+  if list.is_empty() {
+    return header;
+  }
+  let lines: Vec<String> = list.iter().map(|(sha, subject)| format!("- {} {subject}", short_sha(sha))).collect();
+  format!("{header}\n{}", lines.join("\n"))
+}
+
+pub(super) fn title(sha: &str, name: &str, outcome: Outcome) -> String {
+  let verb = match outcome {
+    | Outcome::Failure => "failed",
+    | Outcome::Timeout => "timed out",
+  };
+  format!("ci: {name} {verb} in hourly CI on main ({}, #1786 net)", short_sha(sha))
+}
+
+pub(super) fn job_line(name: &str, outcome: Outcome) -> String {
+  match outcome {
+    | Outcome::Failure => format!("- {name}"),
+    | Outcome::Timeout => format!("- {name} (timed out)"),
+  }
+}
+
+pub(super) fn recovery_steps(line: Option<usize>, outcome: Outcome, name: &str) -> String {
+  if outcome == Outcome::Timeout {
+    return "- Inspect the timed-out job logs and execution limit so the job completes within budget in hourly CI on \
+            main."
+      .to_string();
+  }
+  if !SWITCHED_PARTS.contains(&quint_part(name)) {
+    return [
+      "- Fix the root cause of the failure.",
+      "- If this is an `mbt` failure, investigate why PR `quint (mbt n/3)` did not catch the regression and add a \
+       check that catches it.",
+    ]
+    .join("\n");
+  }
+  let location = match line {
+    | Some(num) => format!("line {num} of `{SWITCH_FILE}`"),
+    | None => format!("the `MERGE_GROUP_SELECTIVE` line in `{SWITCH_FILE}`"),
+  };
+  [
+    format!(
+      "- Stop selective skipping first: open a PR setting {location} to `MERGE_GROUP_SELECTIVE = False`. That single \
+       line makes merge groups run every Quint part again (as before #1786)."
+    ),
+    "- Fix the root cause of the failure.".to_string(),
+    "- Add the missed input path to `SPEC_INPUTS` and add a test in `scripts/workflow_triggers_test.py`, then decide \
+     whether to re-enable selective skipping."
+      .to_string(),
+  ]
+  .join("\n")
+}
+
+pub(super) fn issue_body(input: &IssueBodyInput<'_>) -> String {
+  let origin = match input.pr {
+    | Some(pr) => format!("#{pr}"),
+    | None => "(could not parse PR number from commit subject)".to_string(),
+  };
+  let line = job_line(&input.job.name, input.job.outcome);
+  let acceptance = recovery_steps(input.switch_line, input.job.outcome, &input.job.name);
+  let sha_short = short_sha(input.sha);
+  let receipt_line = receipt(input.run_url, &input.job.name, input.job.outcome);
+  format!(
+    "# Trigger\nA scheduled or dispatched CI run on `main` ({run_url}) failed in the following job. Spec-checking \
+     jobs (`specs`, `fixtures`, and `mutants` in `ci.yml`, plus weekly `Quint Verify (Full)`) do not run on pull \
+     requests and are caught by the `main` safety net (#1786).\n{line}\n\n# Reproduction Steps\n1. Check out commit \
+     {sha}.\n2. Open the failed job in the CI run linked above and run the failing step command.\n\n# Expected \
+     Behavior\nAll Quint jobs pass in CI on `main`.\n\n# Actual Behavior\nThe job listed above failed. The PR for \
+     commit {sha_short} is {origin}. Hourly CI on `main` checks the latest commit at each run \
+     (#1217).\n{commits}\n\n# Impact\nBecause pull requests do not run spec-only checks, this breakage is already on \
+     `main`. Until it is fixed, subsequent PRs can merge without noticing it.\n\n# Acceptance \
+     Criteria\n{acceptance}\n\n# Out of Scope\nNone.\n\n# Verification & Completion Evidence\nThe job listed above \
+     passes in hourly CI on `main`.\n\n# Constraints\nDo not rename required status checks.\n\n{receipt_line}",
+    run_url = input.run_url,
+    sha = input.sha,
+    commits = input.commits,
+  )
+}
+
+pub(super) fn comment_body(input: &CommentInput<'_>) -> String {
+  let line = job_line(&input.job.name, input.job.outcome);
+  let steps = recovery_steps(input.switch_line, input.job.outcome, &input.job.name);
+  let marker = receipt(input.run_url, &input.job.name, input.job.outcome);
+  format!(
+    "The following job failed on commit `{sha}` in [CI run {run_id} attempt {attempt}]({run_url}):\n\n{line}\n\n{steps}\n\n{marker}",
+    sha = input.sha,
+    run_id = input.run_id,
+    attempt = input.attempt,
+    run_url = input.run_url,
+  )
+}
+
+pub(super) fn step_summary(attempt_url: &str, entries: &[SummaryEntry], complete: bool) -> String {
+  if entries.is_empty() && complete {
+    return format!("### Quint Net\n\nNo Quint failure or timeout to report for {attempt_url}.\n");
+  }
+  let mut out = format!("### Quint Net\n\nRun attempt: {attempt_url}\n\n| Part | Outcome | Action |\n|---|---|---|\n");
+  for entry in entries {
+    let action = match &entry.status {
+      | SummaryStatus::Opened(url) => format!("Opened {url}"),
+      | SummaryStatus::Commented(url) => format!("Commented {url}"),
+      | SummaryStatus::AlreadyReported => "Already reported".to_string(),
+      | SummaryStatus::Failed(reason) => format!("Error: {reason}"),
+    };
+    out.push_str(&format!("| `{}` | {} | {} |\n", entry.job.name, entry.job.outcome.as_str(), action));
+  }
+  if !complete {
+    out.push_str("\nSome checks or issue updates failed; see workflow logs.\n");
+  }
+  out
+}
