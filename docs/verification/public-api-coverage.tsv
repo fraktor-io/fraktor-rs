@@ -524,6 +524,8 @@ pub const fn fraktor_edge_domain::sequence::EdgeSequence::successor(self) -> Sel
 pub const fn fraktor_edge_domain::sequence::EdgeSequence::value(self) -> u32	edge-sequence
 pub const fn fraktor_edge_domain::session::EdgeSessionState::deadline_event(self) -> Option<EdgeSessionEvent>	edge-session-domain
 pub const fn fraktor_edge_domain::session::EdgeSessionTransition::next_state(state: EdgeSessionState, event: EdgeSessionEvent) -> Result<EdgeSessionState, EdgeSessionError>	edge-session-domain
+pub const fn fraktor_edge_domain::wire::EdgeFrameLimit::new(max_payload_bytes: u16) -> Self	edge-frame-limit
+pub const fn fraktor_edge_domain::wire::EdgeFrameLimit::progress(self, announced: u16, arrived: usize) -> EdgePayloadProgress	edge-frame-limit
 pub const fn fraktor_edge_kernel::EdgeClientBridge::credits(&self) -> EdgeCreditBudget	edge-client-bridge
 pub const fn fraktor_edge_kernel::EdgeClientBridge::inbound_window(&self) -> EdgeCreditBudget	edge-client-bridge
 pub const fn fraktor_edge_kernel::EdgeClientBridge::new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self	edge-client-bridge
@@ -538,6 +540,8 @@ pub const fn fraktor_edge_kernel::message::EdgeActorId::new(value: u32) -> Self	
 pub const fn fraktor_edge_kernel::message::EdgeActorId::value(self) -> u32	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::new(target: EdgeActorId, payload: Vec<u8>) -> Self	edge-message
 pub const fn fraktor_edge_kernel::message::EdgeMessage::target(&self) -> EdgeActorId	edge-message
+pub const fn fraktor_edge_kernel::wire::EdgeFrameDecoder::new(profile: EdgeProfile) -> Self	edge-frame-decoder
+pub const fn fraktor_edge_kernel::wire::EdgeWireCodec::new(profile: EdgeProfile) -> Self	edge-wire-codec
 pub const fn fraktor_edge_port::frame::EdgeFrame::kind(&self) -> EdgeFrameKind	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::new(seq: u32, kind: EdgeFrameKind, payload: Vec<u8>) -> Self	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::seq(&self) -> u32	edge-port-dto
@@ -1917,6 +1921,7 @@ pub enum fraktor_edge_domain::offline::EdgeOutboundDecision	edge-offline-policy
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionEvent	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionState	edge-session-domain
+pub enum fraktor_edge_domain::wire::EdgePayloadProgress	edge-frame-limit
 pub enum fraktor_edge_kernel::message::EdgeTellOutcome	edge-message
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
@@ -4473,6 +4478,8 @@ pub fn fraktor_edge_kernel::EdgeGatewayProxy::queued_messages(&self) -> usize	ed
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::reject_handshake(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-gateway-proxy
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::tell(&mut self, message: &EdgeMessage, link: &mut dyn EdgeLinkPort) -> Result<EdgeTellOutcome, EdgeLinkError>	edge-gateway-proxy
 pub fn fraktor_edge_kernel::message::EdgeMessage::payload(&self) -> &[u8]	edge-message
+pub fn fraktor_edge_kernel::wire::EdgeFrameDecoder::next_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError>	edge-frame-decoder
+pub fn fraktor_edge_kernel::wire::EdgeFrameDecoder::push(&mut self, bytes: &[u8])	edge-frame-decoder
 pub fn fraktor_edge_port::EdgeClockPort::now_millis(&self) -> u64	edge-port-dto
 pub fn fraktor_edge_port::EdgeCodecPort::decode(&self, bytes: &[u8]) -> Result<EdgeFrame, EdgeLinkError>	edge-port-dto
 pub fn fraktor_edge_port::EdgeCodecPort::encode(&self, frame: &EdgeFrame, out: &mut Vec<u8>) -> Result<(), EdgeLinkError>	edge-port-dto
@@ -7556,6 +7563,9 @@ pub fraktor_edge_domain::session::EdgeSessionState::Connecting	edge-session-doma
 pub fraktor_edge_domain::session::EdgeSessionState::Disconnected	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionState::Handshaking	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionState::Reconnecting	edge-session-domain
+pub fraktor_edge_domain::wire::EdgePayloadProgress::Complete	edge-frame-limit
+pub fraktor_edge_domain::wire::EdgePayloadProgress::Incomplete	edge-frame-limit
+pub fraktor_edge_domain::wire::EdgePayloadProgress::TooLarge	edge-frame-limit
 pub fraktor_edge_kernel::message::EdgeTellOutcome::Dropped	edge-message
 pub fraktor_edge_kernel::message::EdgeTellOutcome::Queued	edge-message
 pub fraktor_edge_kernel::message::EdgeTellOutcome::QueuedAfterEviction(EdgeMessage)	edge-message
@@ -8796,7 +8806,9 @@ pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_edge_domain::offline	edge-offline-policy
 pub mod fraktor_edge_domain::sequence	edge-sequence
 pub mod fraktor_edge_domain::session	edge-session-domain
+pub mod fraktor_edge_domain::wire	namespace
 pub mod fraktor_edge_kernel::message	edge-message
+pub mod fraktor_edge_kernel::wire	namespace
 pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
@@ -9426,10 +9438,13 @@ pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff
 pub struct fraktor_edge_domain::sequence::EdgeInboundSequence	edge-sequence
 pub struct fraktor_edge_domain::sequence::EdgeSequence	edge-sequence
 pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-domain
+pub struct fraktor_edge_domain::wire::EdgeFrameLimit	edge-frame-limit
 pub struct fraktor_edge_kernel::EdgeClientBridge	edge-client-bridge
 pub struct fraktor_edge_kernel::EdgeGatewayProxy	edge-gateway-proxy
 pub struct fraktor_edge_kernel::message::EdgeActorId	edge-message
 pub struct fraktor_edge_kernel::message::EdgeMessage	edge-message
+pub struct fraktor_edge_kernel::wire::EdgeFrameDecoder	edge-frame-decoder
+pub struct fraktor_edge_kernel::wire::EdgeWireCodec	edge-wire-codec
 pub struct fraktor_edge_port::frame::EdgeFrame	edge-port-dto
 pub struct fraktor_persistence::PersistBatchOutcome<M>	persistence-bundle
 pub struct fraktor_persistence::StdPersistenceBundle	persistence-bundle

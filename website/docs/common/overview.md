@@ -93,7 +93,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 |:---|:---|:---|
 | `fraktor-edge-port` | Port traits for the link, codec, clock, and timer, plus wire frame types | `no_std` + `alloc` |
 | `fraktor-edge-domain` | Session, sequence, credit, and offline queue decisions | `no_std` |
-| `fraktor-edge-kernel` | `EdgeClientBridge` and `EdgeGatewayProxy` without I/O | `no_std` + `alloc` |
+| `fraktor-edge-kernel` | `EdgeClientBridge` and `EdgeGatewayProxy` without I/O, plus the byte format of frames | `no_std` + `alloc` |
 | `fraktor-edge` | Bundle that creates the `client` and `gateway` entry points from `EdgeConfig` | `no_std` |
 
 ### Testkits

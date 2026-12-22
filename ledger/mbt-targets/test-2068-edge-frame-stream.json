@@ -1,0 +1,18 @@
+{
+  "issue": 2068,
+  "behavior": "EdgeFrameDecoder splits a stream of bytes, which arrives in pieces of any size, into the frames that the peer sent, and refuses an oversized or unknown frame from its header alone.",
+  "spec": "crates/edge/kernel/specs/edge_frame_stream.qnt",
+  "module": "edge_frame_stream",
+  "run": "oversizedFrameIsRefusedFromItsHeaderTest",
+  "replay": "edge-frame-stream",
+  "evidence": {
+    "operation": "Push the bytes of encoded frames into EdgeFrameDecoder in pieces and call next_frame, through every action of the spec: sendFrame, sendUnknownKind, arrive, and takeNext.",
+    "observation": "The number of frames taken, the sequence number and payload size of the newest one, and the outcome agree with the random walks of the spec, and each of the six spec mutants diverges at takeNext on its named fields.",
+    "pending": {
+      "reach": "The local edge_frame_stream_matches_quint_spec replay asserts that the walks take all four actions. The run of the quint job is pending.",
+      "quint": "Local quint runs report a violation of each of the seven invariants for at least one mutant, and quint verify reports no violation within 6 steps. A CI verification job is pending.",
+      "rust": "The local edge_frame_stream_rejects_each_mutant replay names the action and fields of all six mutants. The run of the quint job is pending.",
+      "before_fix": "The behavior is newly introduced under #2068; there is no prior implementation to run."
+    }
+  }
+}

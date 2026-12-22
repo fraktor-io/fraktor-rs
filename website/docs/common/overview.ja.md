@@ -93,7 +93,7 @@
 |:---|:---|:---|
 | `fraktor-edge-port` | リンク、コーデック、時計、タイマーのポートトレイトと、通信フレームの型 | `no_std` + `alloc` |
 | `fraktor-edge-domain` | セッション、シーケンス、クレジット、オフラインキューの判定ロジック | `no_std` |
-| `fraktor-edge-kernel` | I/O を持たない `EdgeClientBridge` と `EdgeGatewayProxy` | `no_std` + `alloc` |
+| `fraktor-edge-kernel` | I/O を持たない `EdgeClientBridge` と `EdgeGatewayProxy`、フレームのバイト形式 | `no_std` + `alloc` |
 | `fraktor-edge` | `EdgeConfig` から `client` と `gateway` の入口を作るバンドル | `no_std` |
 
 ### テストキット

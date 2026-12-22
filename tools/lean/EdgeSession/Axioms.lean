@@ -27,3 +27,8 @@ import EdgeSession
 #print axioms EdgeSession.Proofs.sequence_newer_is_asymmetric
 #print axioms EdgeSession.Proofs.inbound_sequence_accept_spec
 #print axioms EdgeSession.Proofs.inbound_sequence_rejects_redelivery
+#print axioms EdgeSession.Proofs.frame_limit_new_spec
+#print axioms EdgeSession.Proofs.frame_limit_progress_refines
+#print axioms EdgeSession.Proofs.frame_limit_refuses_iff_oversized
+#print axioms EdgeSession.Proofs.frame_limit_completes_iff_whole
+#print axioms EdgeSession.Proofs.frame_limit_waits_below_limit

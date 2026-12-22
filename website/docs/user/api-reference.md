@@ -98,8 +98,8 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
 | `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`, `EdgeCodecPort`, `EdgeClockPort`, `EdgeTimerPort`, `frame` |
-| `fraktor-edge-domain` | `no_std` | `EdgeProfile`, `EdgeCreditBudget`, `EdgeReconnectBackoff`, `offline`, `sequence`, `session` |
-| `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`, `EdgeGatewayProxy`, `message` |
+| `fraktor-edge-domain` | `no_std` | `EdgeProfile`, `EdgeCreditBudget`, `EdgeReconnectBackoff`, `offline`, `sequence`, `session`, `wire` |
+| `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`, `EdgeGatewayProxy`, `message`, `wire` |
 | `fraktor-edge` | `no_std` | `EdgeConfig` (with the `client` and `gateway` features) |
 
 ### Testkits

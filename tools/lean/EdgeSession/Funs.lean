@@ -514,4 +514,29 @@ def session.edge_session_transition.EdgeSessionTransition.next_state
       ok (core.result.Result.Ok
         session.edge_session_state.EdgeSessionState.Connecting)
 
+/-- [fraktor_edge_domain::wire::edge_frame_limit::{fraktor_edge_domain::wire::edge_frame_limit::EdgeFrameLimit}::new]:
+    Source: 'crates/edge/domain/src/wire/edge_frame_limit.rs', lines 16:2-18:3
+    Visibility: public -/
+def wire.edge_frame_limit.EdgeFrameLimit.new
+  (max_payload_bytes : Std.U16) :
+  Result wire.edge_frame_limit.EdgeFrameLimit
+  := do
+  ok { max_payload_bytes }
+
+/-- [fraktor_edge_domain::wire::edge_frame_limit::{fraktor_edge_domain::wire::edge_frame_limit::EdgeFrameLimit}::progress]:
+    Source: 'crates/edge/domain/src/wire/edge_frame_limit.rs', lines 26:2-34:3
+    Visibility: public -/
+def wire.edge_frame_limit.EdgeFrameLimit.progress
+  (self : wire.edge_frame_limit.EdgeFrameLimit) (announced : Std.U16)
+  (arrived : Std.Usize) :
+  Result wire.edge_payload_progress.EdgePayloadProgress
+  := do
+  if announced > self.max_payload_bytes
+  then ok wire.edge_payload_progress.EdgePayloadProgress.TooLarge
+  else
+    let i ← lift (UScalar.cast .Usize announced)
+    if arrived < i
+    then ok wire.edge_payload_progress.EdgePayloadProgress.Incomplete
+    else ok wire.edge_payload_progress.EdgePayloadProgress.Complete
+
 end fraktor_edge_domain

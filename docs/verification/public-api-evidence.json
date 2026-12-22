@@ -830,6 +830,36 @@
     ],
     "scope": "Credit budgets never exceed their capacity and are spent only when credit is left."
   },
+  "edge-frame-decoder": {
+    "mbt": [
+      "edge-frame-stream"
+    ],
+    "pbt": [
+      "crates/edge/kernel/tests/edge_kernel/edge_wire_codec_test.rs#a_stream_keeps_the_payload_bytes_of_every_frame"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_frame_stream.qnt#invariant"
+    ],
+    "scope": "EdgeFrameDecoder splits a byte stream that arrives in pieces of any size into the frames sent, and keeps refusing a stream after an oversized or unknown frame, replayed with negative controls."
+  },
+  "edge-frame-limit": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#frame_limit_new_spec",
+      "tools/lean/EdgeSession/Proofs.lean#frame_limit_progress_refines",
+      "tools/lean/EdgeSession/Proofs.lean#frame_limit_refuses_iff_oversized",
+      "tools/lean/EdgeSession/Proofs.lean#frame_limit_completes_iff_whole",
+      "tools/lean/EdgeSession/Proofs.lean#frame_limit_waits_below_limit"
+    ],
+    "mbt": [
+      "edge-frame-stream"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_frame_stream.qnt#refusalMatchesFront",
+      "crates/edge/kernel/specs/edge_frame_stream.qnt#waitingBufferBounded",
+      "crates/edge/kernel/specs/edge_frame_stream.qnt#onlyWholeFramesTaken"
+    ],
+    "scope": "Decision to refuse, wait for, or take a frame from its announced and arrived payload bytes."
+  },
   "edge-gateway-proxy": {
     "mbt": [
       "edge-gateway-proxy",
@@ -929,6 +959,15 @@
       "crates/edge/kernel/specs/edge_session.qnt#invariant"
     ],
     "scope": "Session transition table and the meaning of the armed deadline in each state."
+  },
+  "edge-wire-codec": {
+    "pbt": [
+      "crates/edge/kernel/tests/edge_kernel/edge_wire_codec_test.rs#every_kind_has_its_published_bytes",
+      "crates/edge/kernel/tests/edge_kernel/edge_wire_codec_test.rs#every_other_kind_byte_is_malformed",
+      "crates/edge/kernel/tests/edge_kernel/edge_wire_codec_test.rs#encoding_appends_and_refuses_an_oversized_payload_without_writing",
+      "crates/edge/kernel/tests/edge_kernel/edge_wire_codec_test.rs#decoding_needs_the_bytes_of_exactly_one_frame"
+    ],
+    "scope": "EdgeWireCodec writes and reads the published bytes of all seven frame kinds, and refuses every other kind byte, an oversized payload, and missing or extra bytes."
   },
   "embassy-driver": {
     "pbt": [

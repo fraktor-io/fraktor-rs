@@ -9,6 +9,7 @@ open edge_credit_budget edge_reconnect_backoff
 open session.edge_session_state session.edge_session_event session.edge_session_error
 open offline.edge_offline_policy offline.edge_outbound_decision
 open sequence.edge_sequence sequence.edge_inbound_sequence
+open wire.edge_payload_progress
 
 /-- Credit budget invariant: available credits never exceed the configured capacity. -/
 def CreditBudgetInvariant (b : EdgeCreditBudget) : Prop :=
@@ -44,6 +45,12 @@ def queuedAfter (queued : Nat) : EdgeOutboundDecision → Nat
   | .Queue => queued + 1
   | .EvictOldest => queued - 1 + 1
   | _ => queued
+
+/-- Decision table of `takeNext` in `edge_frame_stream.qnt` for the payload of one frame. -/
+def progressSpec (limit announced arrived : Nat) : EdgePayloadProgress :=
+  if limit < announced then .TooLarge
+  else if arrived < announced then .Incomplete
+  else .Complete
 
 /-- Pure transition table mirroring `EdgeSessionTransition::next_state` and `edge_session.qnt`. -/
 def nextStateSpec (state : EdgeSessionState) (event : EdgeSessionEvent) :
