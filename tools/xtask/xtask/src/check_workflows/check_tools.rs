@@ -36,10 +36,28 @@ pub(super) fn check_tools_receipt(data: &Value, expected: Value) -> Check {
     let raw = data["check-tools"]["outputs"]["receipt"].as_str().ok_or("missing tools receipt")?;
     let record: Value = serde_json::from_str(raw)?;
     if record != expected {
-      return Err("incorrect producer or failed tools receipt".into());
+      return Err(receipt_mismatch("tools", &record, &expected).into());
     }
   }
   Ok(())
+}
+
+/// Describes a rejected receipt. A receipt that differs only in its attempt comes from
+/// `gh run rerun --failed`, which keeps the receipts of the jobs that passed.
+pub(super) fn receipt_mismatch(lane: &str, record: &Value, expected: &Value) -> String {
+  let mut message = format!("incorrect producer or failed {lane} receipt");
+  let mut renewed = record.clone();
+  if let Some(attempt) = renewed.get_mut("attempt") {
+    *attempt = expected["attempt"].clone();
+  }
+  if renewed == *expected {
+    message.push_str(&format!(
+      ": it was recorded in attempt {} of this run, not attempt {}; rerun all jobs with `gh run rerun {}`, because \
+       `--failed` does not renew the receipts of the jobs that passed",
+      record["attempt"], expected["attempt"], expected["run"]
+    ));
+  }
+  message
 }
 
 pub(super) fn check_tools_job(job: &Value) -> bool {
@@ -126,3 +144,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     && replays_ok
     && receipt_ok
 }
+
+#[cfg(test)]
+#[path = "check_tools_test.rs"]
+mod tests;

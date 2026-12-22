@@ -374,8 +374,9 @@ fn validate(needs: Option<Value>) -> Check {
     for lane in ["tests", "lints"] {
       let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
       let record: Value = serde_json::from_str(raw)?;
-      if record != lane_record(lane)? {
-        return Err("incorrect producer or failed receipt".into());
+      let expected = lane_record(lane)?;
+      if record != expected {
+        return Err(check_tools::receipt_mismatch(lane, &record, &expected).into());
       }
       let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
       OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
