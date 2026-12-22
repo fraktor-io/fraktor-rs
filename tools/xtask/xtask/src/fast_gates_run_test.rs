@@ -13,7 +13,7 @@ use super::{
   gate_task::{order_lpt, parse_tasks, GateTask},
   run_tasks_stdio_with,
   scheduler::{resolve_jobs, run_tasks_with, DEFAULT_MAX_JOBS},
-  task_result::{execute_task, TaskResult},
+  task_result::{execute_task, report_result, TaskResult},
 };
 
 fn dilated(base: Duration) -> Duration {
@@ -362,4 +362,108 @@ fn empty_manifest_returns_zero_silently() {
   assert_eq!(code, 0);
   assert!(out.is_empty());
   assert!(err.is_empty());
+}
+#[test]
+fn passing_task_forwards_structured_warnings_without_ordinary_chatter() {
+  let tasks = vec![make_task("workflows", "xtask check-workflows", vec!["noop".into()], 1, None)];
+  let mut out = Vec::new();
+  let mut err = Vec::new();
+  let code = run_tasks_with(
+    tasks,
+    1,
+    |task| TaskResult {
+      task:       task.clone(),
+      returncode: 0,
+      stdout:     "ordinary stdout\n::warning title=Workflow Python debt (#2164)::2 Python invocation(s)\n".to_owned(),
+      stderr:     concat!(
+        "ordinary cargo build chatter\n",
+        "warning[workflow-python-debt]: .github/workflows/ci.yml:10: invokes Python (python3 a.py); migrate (#2164)\n",
+        "warnings by rule: workflow-python-debt=1\n",
+        "1 workflow/makefile file(s), 0 violations, 1 workflow-python-debt warning(s)\n",
+      )
+      .to_owned(),
+      elapsed:    0.02,
+    },
+    &mut out,
+    &mut err,
+  )
+  .unwrap();
+
+  assert_eq!(code, 0);
+  let stdout = String::from_utf8(out).unwrap();
+  let stderr = String::from_utf8(err).unwrap();
+  assert!(stdout.contains("::warning title=Workflow Python debt (#2164)::2 Python invocation(s)\n"), "{stdout}");
+  assert!(!stdout.contains("ordinary stdout"), "{stdout}");
+  assert!(stderr.contains("warning[workflow-python-debt]: .github/workflows/ci.yml:10:"), "{stderr}");
+  assert!(stderr.contains("warnings by rule: workflow-python-debt=1\n"), "{stderr}");
+  assert!(
+    stderr.contains("1 workflow/makefile file(s), 0 violations, 1 workflow-python-debt warning(s)\n"),
+    "{stderr}"
+  );
+  assert!(!stderr.contains("ordinary cargo build chatter"), "{stderr}");
+}
+
+#[test]
+fn parse_tasks_assigns_cargo_resource_to_mbt_replay_policy() {
+  let manifest = "mbt\txtask mbt-replay-policy\tcargo\trun\t--locked\t--manifest-path\ttools/xtask/Cargo.toml\t-p\txtask\t--\tmbt-replay-policy\n";
+  let parsed = parse_tasks(manifest).unwrap();
+  assert_eq!(parsed.len(), 1);
+  assert_eq!(parsed[0].resource, Some("cargo"));
+}
+
+#[test]
+fn passing_replay_policy_forwards_stderr_warnings_and_gha_annotations() {
+  let task = make_task(
+    "mbt",
+    "xtask mbt-replay-policy",
+    vec![
+      "python3".into(),
+      "-c".into(),
+      "import sys; print('::warning file=mbt-replays/frozen-fixtures.lock::debt'); print('ok'); \
+       sys.stderr.write('warning[legacy-fixture-compat]: a.json\\n')"
+        .into(),
+    ],
+    1,
+    Some("cargo"),
+  );
+  let result = execute_task(&task);
+  assert_eq!(result.returncode, 0, "stderr: {}", result.stderr);
+  let mut out = Vec::new();
+  let mut err = Vec::new();
+  report_result(&result, &mut out, &mut err).unwrap();
+  let stdout = String::from_utf8(out).unwrap();
+  let stderr = String::from_utf8(err).unwrap();
+  assert!(stdout.contains("::warning file=mbt-replays/frozen-fixtures.lock::debt\n"), "{stdout}");
+  assert!(!stdout.contains("\nok\n"), "{stdout}");
+  assert!(stderr.contains("warning[legacy-fixture-compat]: a.json\n"), "{stderr}");
+}
+
+#[test]
+fn failing_replay_policy_preserves_violations_warnings_and_gha_annotations() {
+  let task = make_task(
+    "mbt",
+    "xtask mbt-replay-policy",
+    vec![
+      "python3".into(),
+      "-c".into(),
+      "import sys; print('::warning file=mbt-replays/frozen-fixtures.lock::debt'); \
+       sys.stderr.write('[UNAPPROVED_FIXTURE] mbt-replays/new.json: forbidden\\n'); \
+       sys.stderr.write('warning[legacy-fixture-compat]: mbt-replays/a.json: frozen\\n'); sys.exit(1)"
+        .into(),
+    ],
+    1,
+    Some("cargo"),
+  );
+  let result = execute_task(&task);
+  assert_eq!(result.returncode, 1, "stderr: {}", result.stderr);
+  let mut out = Vec::new();
+  let mut err = Vec::new();
+  report_result(&result, &mut out, &mut err).unwrap();
+  let stdout = String::from_utf8(out).unwrap();
+  let stderr = String::from_utf8(err).unwrap();
+  assert!(stdout.contains("::warning file=mbt-replays/frozen-fixtures.lock::debt\n"), "{stdout}");
+  assert!(!stderr.contains("::warning"), "{stderr}");
+  assert!(stderr.contains("[FAIL] (mbt) xtask mbt-replay-policy (exit=1,"), "{stderr}");
+  assert!(stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/new.json: forbidden\n"), "{stderr}");
+  assert!(stderr.contains("warning[legacy-fixture-compat]: mbt-replays/a.json: frozen\n"), "{stderr}");
 }

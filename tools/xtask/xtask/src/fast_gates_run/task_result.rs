@@ -8,7 +8,7 @@ use std::{
   time::Instant,
 };
 
-use super::gate_task::GateTask;
+use super::gate_task::{forwards_pass_warnings, GateTask};
 
 /// Outcome of executing one `GateTask`.
 #[derive(Clone, Debug)]
@@ -75,21 +75,73 @@ pub(crate) fn execute_task(task: &GateTask) -> TaskResult {
   }
 }
 
-/// Prints deterministic `[PASS]` / `[FAIL]` status and full captured output on failure.
+fn is_structured_warning_stderr(line: &str) -> bool {
+  line.starts_with("warning[")
+    || line.starts_with("warnings by rule:")
+    || line.contains("workflow-python-debt warning(s)")
+}
+
+fn is_gha_workflow_command(line: &str) -> bool {
+  line.starts_with("::warning") || line.starts_with("::notice") || line.starts_with("::error")
+}
+
+/// Forwards GitHub Actions workflow-command lines to `out` and returns any remaining stdout lines.
+fn forward_gha_commands(stdout: &str, out: &mut dyn Write) -> io::Result<String> {
+  let mut remaining = String::new();
+  let mut wrote = false;
+  for line in stdout.split_inclusive('\n') {
+    if is_gha_workflow_command(line) {
+      write!(out, "{line}")?;
+      if !line.ends_with('\n') {
+        writeln!(out)?;
+      }
+      wrote = true;
+    } else {
+      remaining.push_str(line);
+    }
+  }
+  if wrote {
+    out.flush()?;
+  }
+  Ok(remaining)
+}
+
+/// Prints deterministic `[PASS]` / `[FAIL]` status, continuous warnings, GitHub Actions workflow
+/// commands, and full captured output on failure.
 pub(crate) fn report_result(result: &TaskResult, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<()> {
   if result.returncode == 0 {
     writeln!(out, "[PASS] ({}) {} ({:.2}s)", result.task.gate, result.task.label, result.elapsed)?;
+    drop(forward_gha_commands(&result.stdout, out)?);
     out.flush()?;
+    if forwards_pass_warnings(&result.task.label) {
+      if !result.stderr.is_empty() {
+        write!(err, "{}", result.stderr)?;
+        if !result.stderr.ends_with('\n') {
+          writeln!(err)?;
+        }
+        err.flush()?;
+      }
+    } else {
+      let mut emitted_warning = false;
+      for line in result.stderr.lines().filter(|line| is_structured_warning_stderr(line)) {
+        writeln!(err, "{line}")?;
+        emitted_warning = true;
+      }
+      if emitted_warning {
+        err.flush()?;
+      }
+    }
     return Ok(());
   }
+  let remaining_stdout = forward_gha_commands(&result.stdout, out)?;
   writeln!(
     err,
     "[FAIL] ({}) {} (exit={}, {:.2}s)",
     result.task.gate, result.task.label, result.returncode, result.elapsed
   )?;
-  if !result.stdout.is_empty() {
-    write!(err, "--- stdout: {} ---\n{}", result.task.label, result.stdout)?;
-    if !result.stdout.ends_with('\n') {
+  if !remaining_stdout.is_empty() {
+    write!(err, "--- stdout: {} ---\n{}", result.task.label, remaining_stdout)?;
+    if !remaining_stdout.ends_with('\n') {
       writeln!(err)?;
     }
   }

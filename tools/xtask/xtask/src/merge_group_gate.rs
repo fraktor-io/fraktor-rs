@@ -66,7 +66,7 @@ fn check_wf(root: &Path, name: &str, needles: &[&str]) -> Result<(), String> {
 
 fn audit_workflows(root: &Path) -> Result<(), String> {
   check_wf(root, "ci.yml", &[
-    "if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}",
+    "if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}",
     "if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}",
   ])?;
   check_wf(

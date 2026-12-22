@@ -34,6 +34,15 @@ fn a_new_hold_while_checks_are_paging_invalidates_the_read() {
   changed["nodes"][0]["name"] = json!("merge-hold");
   changed["totalCount"] = json!(1);
   assert!(labels.append(&changed).is_err());
+
+  // Same fail-closed pagination invariant applies to reviewThreads if a thread opens mid-read.
+  let mut threads = Pages::default();
+  threads.append(&empty).unwrap();
+  threads.append(&empty).unwrap();
+  let mut new_thread = page(0, 1, false);
+  new_thread["nodes"][0]["isResolved"] = json!(false);
+  new_thread["totalCount"] = json!(1);
+  assert!(threads.append(&new_thread).is_err());
 }
 
 #[test]
@@ -93,6 +102,7 @@ fn partial_forbidden_is_local_only_for_detail_reads() {
 #[test]
 fn only_known_fields_reach_denial_diagnostics() {
   assert_eq!(super::denied_field(&json!(["node", "statusCheckRollup", "checkSuite", "app", "slug"])), "slug");
+  assert_eq!(super::denied_field(&json!(["node", "reviewThreads"])), "reviewThreads");
   assert_eq!(super::denied_field(&json!(["node", "sensitive detail"])), "unknown field");
 }
 
@@ -157,7 +167,13 @@ fn rest_command_uses_read_token_and_read_query_omits_app_slug() {
 
   assert!(!READ.contains("app{slug}"));
   assert!(READ.contains("workflowRun{event workflow{name}}"));
+  assert!(READ.contains(
+    "reviewThreads(first:100,after:$threads){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}}"
+  ));
   assert!(LIST.contains(r#"mergeQueue(branch:"main"){entries{totalCount}}"#));
+  assert!(LIST.contains("reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}"));
+  assert!(LIST.contains("files(first:100){totalCount nodes{path}}"));
+  assert!(LIST.contains("mergeable"));
 
   let auth = Credentials::new(true, "reader".into(), Some("writer".into()), Some("runner-reader".into())).unwrap();
   let cmd = auth.rest_command(QUEUED_RUNS_ENDPOINT);
@@ -399,4 +415,79 @@ fn pr_runner_pages_filters_fraktor_pr_online_paginates_and_fails_closed() {
     |_| panic!("HTTP 403 must not retry"),
   );
   assert_eq!(denied, Err(Stop("pr-runners", "HTTP 403")));
+}
+
+fn read_node_with_threads(review_threads: Value) -> Value {
+  json!({
+    "node": {
+      "id": "PR_1",
+      "number": 1,
+      "state": "OPEN",
+      "mergeable": "MERGEABLE",
+      "isDraft": false,
+      "isInMergeQueue": false,
+      "baseRefName": "main",
+      "headRefOid": "abc",
+      "headRepository": {"nameWithOwner": "fraktor-io/fraktor-rs"},
+      "timelineItems": {"nodes": []},
+      "reviewThreads": review_threads,
+      "labels": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
+      "commits": {"nodes": [{"commit": {"oid": "abc", "statusCheckRollup": null}}]}
+    }
+  })
+}
+
+#[test]
+fn read_pages_paginates_review_threads_and_fails_closed_on_truncation() {
+  use super::{read_pages, Skip};
+
+  let p1_nodes: Vec<_> = (0..100).map(|i| json!({"id": format!("t{i}"), "isResolved": true})).collect();
+  let p1 = json!({"totalCount": 101, "pageInfo": {"hasNextPage": true, "endCursor": "c1"}, "nodes": p1_nodes});
+  let p2_unresolved = json!({
+    "totalCount": 101,
+    "pageInfo": {"hasNextPage": false, "endCursor": "c2"},
+    "nodes": [{"id": "t100", "isResolved": false}]
+  });
+  let p2_resolved = json!({
+    "totalCount": 101,
+    "pageInfo": {"hasNextPage": false, "endCursor": "c2"},
+    "nodes": [{"id": "t100", "isResolved": true}]
+  });
+
+  // Unresolved thread on page 2 is fetched and preserved in Snapshot.threads.
+  let mut cursors = Vec::new();
+  let snap = read_pages("PR_1", |labels, checks, threads| {
+    assert_eq!(labels, None);
+    assert_eq!(checks, None);
+    cursors.push(threads.map(str::to_owned));
+    match threads {
+      | None => Ok(read_node_with_threads(p1.clone())),
+      | Some("c1") => Ok(read_node_with_threads(p2_unresolved.clone())),
+      | other => panic!("unexpected cursor: {other:?}"),
+    }
+  })
+  .unwrap();
+  assert_eq!(cursors, vec![None, Some("c1".into())]);
+  assert_eq!(snap.threads.len(), 101);
+  assert_eq!(snap.threads["t100"]["isResolved"], false);
+
+  // All threads resolved across 2 pages succeeds with all 101 threads marked resolved.
+  let resolved_snap = read_pages("PR_1", |_, _, threads| match threads {
+    | None => Ok(read_node_with_threads(p1.clone())),
+    | Some("c1") => Ok(read_node_with_threads(p2_resolved.clone())),
+    | other => panic!("unexpected cursor: {other:?}"),
+  })
+  .unwrap();
+  assert_eq!(resolved_snap.threads.len(), 101);
+  assert!(resolved_snap.threads.values().all(|t| t["isResolved"] == true));
+
+  // Missing pageInfo, truncated totalCount without hasNextPage, or missing endCursor fails closed with Skip.
+  for bad in [
+    json!({"totalCount": 101, "nodes": p1_nodes}),
+    json!({"totalCount": 101, "pageInfo": {"hasNextPage": false}, "nodes": p1_nodes}),
+    json!({"totalCount": 101, "pageInfo": {"hasNextPage": true}, "nodes": p1_nodes}),
+  ] {
+    let err = read_pages("PR_1", |_, _, _| Ok(read_node_with_threads(bad.clone())));
+    assert_eq!(err, Err(Skip));
+  }
 }

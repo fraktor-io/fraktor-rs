@@ -40,7 +40,7 @@ fn invalid_json_reports_accurate_line_numbers() {
     ("{", 1),
     (r#"{"a" 1}"#, 1),
     (r#"{"a":01}"#, 1),
-    (r#"{"a":.5}"#, 1),
+    (r#"{"a":1.}"#, 1),
     (r#"{"a":"\x"}"#, 1),
     (r#"{"a":truefoo}"#, 1),
     ("{\n\"a\":1,\n\"b\":\"\\uD800\"\n}", 3),
@@ -512,4 +512,226 @@ fn hocon_deep_path_and_comment_budgets_enforce_limits() {
     Config::parse_str_with_budget(&huge_comment, NestingBudget::new(16, 64, 100)),
     Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
   ));
+}
+
+#[test]
+fn hocon_unquoted_strings_keep_internal_whitespace_and_stop_at_forbidden_or_comment() {
+  let doc = "a = foo bar\nb =   foo   bar   \nc = foo true\nd = footrue\ne = (foo)\nf = /usr/local/bin\ng = foo/bar//trailing comment\nh = foo bar # hash comment\ni = .5\nj = crlf value\r\narr = [foo bar, baz   qux, a/b]\n";
+  let cfg = Config::parse_str(doc).expect("unquoted strings");
+  for (k, exp) in [
+    ("a", "foo bar"),
+    ("b", "foo   bar"),
+    ("c", "foo true"),
+    ("d", "footrue"),
+    ("e", "(foo)"),
+    ("f", "/usr/local/bin"),
+    ("g", "foo/bar"),
+    ("h", "foo bar"),
+    ("i", ".5"),
+    ("j", "crlf value"),
+  ] {
+    assert_eq!(cfg.get_string(k), Ok(exp.to_string()), "key={k}");
+  }
+  assert_eq!(cfg.get_value("arr"), ConfigValue::parse_str(r#"["foo bar", "baz   qux", "a/b"]"#));
+  assert_eq!(Config::parse_str(r#"{"a":.5}"#).expect("dot5").get_string("a"), Ok(".5".into()));
+
+  for (bad, line) in [
+    ("a = foo$bar", 1),
+    ("a = foo bar !bang", 1),
+    ("a = foo bar b = 2", 1),
+    ("a = foo\nb = bar?baz", 2),
+    ("a = foo\\bar", 1),
+  ] {
+    let err = Config::parse_str(bad).unwrap_err();
+    assert!(matches!(&err, ConfigError::Parse { origin, .. } if origin.line() == line), "bad={bad:?} err={err:?}");
+  }
+}
+
+#[test]
+fn hocon_multiline_triple_quoted_strings_and_following_origin_lines() {
+  let doc = concat!(
+    "empty = \"\"\"\"\"\"\n",
+    "simple = \"\"\"hello world\"\"\"\n",
+    "escapes = \"\"\"\\n\\t\\\"\\\\\\u0041\"\"\"\n",
+    "quotes = \"\"\"\"quoted\"\"\"\"\n",
+    "trailing = \"\"\"end\"\"\"\"\"\n",
+    "inner = \"\"\"a\"b\"\"c\"\"\"\n",
+    "special = \"\"\"# not comment // $ { } = : [ ]\"\"\"\n",
+    "multi = \"\"\"line 1\n",
+    "  line 2\n",
+    "line 3\"\"\"\n",
+    "after_multi = 42\n",
+    "next_line =\n",
+    "  \"\"\"a\n",
+    "b\"\"\"\n",
+    "after_next = true\n",
+  );
+  let cfg = Config::parse_str(doc).expect("triple-quoted strings");
+  for (k, exp) in [
+    ("empty", ""),
+    ("simple", "hello world"),
+    ("escapes", r#"\n\t\"\\\u0041"#),
+    ("quotes", "\"quoted\""),
+    ("trailing", "end\"\""),
+    ("inner", "a\"b\"\"c"),
+    ("special", "# not comment // $ { } = : [ ]"),
+    ("multi", "line 1\n  line 2\nline 3"),
+    ("next_line", "a\nb"),
+  ] {
+    assert_eq!(cfg.get_string(k), Ok(exp.to_string()), "key={k}");
+  }
+  assert_eq!(cfg.get_value("multi").expect("multi").origin().line(), 8);
+  assert_eq!(cfg.get_value("after_multi").expect("after_multi").origin().line(), 11);
+  assert_eq!(cfg.get_value("next_line").expect("next_line").origin().line(), 13);
+  assert_eq!(cfg.get_value("after_next").expect("after_next").origin().line(), 15);
+  assert_eq!(cfg.get_int("after_multi"), Ok(42));
+  assert_eq!(cfg.get_bool("after_next"), Ok(true));
+
+  let equiv_json =
+    Config::parse_str(r#"{"a":"","b":"foo","c":"line 1\nline 2","d":"\"bar\"","e":"\\n\\t"}"#).expect("equiv json");
+  let equiv_hocon = Config::parse_str(concat!(
+    "a = \"\"\"\"\"\"\n",
+    "b = \"\"\"foo\"\"\"\n",
+    "c = \"\"\"line 1\nline 2\"\"\"\n",
+    "d = \"\"\"\"bar\"\"\"\"\n",
+    "e = \"\"\"\\n\\t\"\"\"\n",
+  ))
+  .expect("equiv hocon");
+  assert_eq!(equiv_hocon, equiv_json);
+}
+
+#[test]
+fn hocon_automatic_type_conversions_and_boolean_words() {
+  let doc = concat!(
+    "bt = true\nbf = false\n",
+    "uy = yes\nuo = on\nun = no\nuoff = off\n",
+    "qt = \"true\"\nqy = \"yes\"\nqo = \"on\"\nqf = \"false\"\nqn = \"no\"\nqoff = \"off\"\n",
+    "upper_t = TRUE\nupper_y = Yes\nupper_o = ON\nupper_n = NO\npadded = \" true \"\n",
+    "i = 42\nneg = -7\nd = 3.75\nd_int = 42.0\n",
+    "si = \"42\"\nsneg = \"-7\"\nsd = \"3.75\"\nssci = \"1.5e2\"\n",
+    "bad_num = \" 42 \"\nplus_num = \"+42\"\nlead_zero = \"01\"\ndot_str = .5\nword = hello\n",
+    "nil = null\narr = [1, 2]\nobj = { k = v }\n",
+  );
+  let cfg = Config::parse_str(doc).expect("conversions");
+
+  for k in ["bt", "uy", "uo", "qt", "qy", "qo"] {
+    assert_eq!(cfg.get_bool(k), Ok(true), "expected true for {k}");
+  }
+  for k in ["bf", "un", "uoff", "qf", "qn", "qoff"] {
+    assert_eq!(cfg.get_bool(k), Ok(false), "expected false for {k}");
+  }
+  assert!(matches!(cfg.get_value("uy"), Ok(ConfigValue::String(ref s, _)) if s == "yes"));
+  assert!(matches!(cfg.get_value("uoff"), Ok(ConfigValue::String(ref s, _)) if s == "off"));
+  for k in ["upper_t", "upper_y", "upper_o", "upper_n", "padded", "i", "d", "word", "arr", "obj"] {
+    assert!(matches!(cfg.get_bool(k), Err(ConfigError::WrongType { expected: "boolean", .. })), "key={k}");
+  }
+
+  for (k, exp) in
+    [("bt", "true"), ("bf", "false"), ("i", "42"), ("neg", "-7"), ("d", "3.75"), ("d_int", "42.0"), ("uy", "yes")]
+  {
+    assert_eq!(cfg.get_string(k), Ok(exp.to_string()), "get_string({k})");
+  }
+  for (k, exp) in [("si", 42), ("sneg", -7), ("sd", 3), ("ssci", 150), ("d", 3)] {
+    assert_eq!(cfg.get_int(k), Ok(exp), "get_int({k})");
+    assert_eq!(cfg.get_long(k), Ok(i64::from(exp)), "get_long({k})");
+  }
+  assert_eq!(
+    (cfg.get_double("i"), cfg.get_double("si"), cfg.get_double("sd"), cfg.get_double("ssci")),
+    (Ok(42.0), Ok(42.0), Ok(3.75), Ok(150.0))
+  );
+
+  for k in ["bt", "bf", "bad_num", "plus_num", "lead_zero", "dot_str", "word", "arr", "obj"] {
+    assert!(matches!(cfg.get_int(k), Err(ConfigError::WrongType { expected: "number", .. })), "get_int({k})");
+    assert!(matches!(cfg.get_long(k), Err(ConfigError::WrongType { expected: "number", .. })), "get_long({k})");
+    assert!(matches!(cfg.get_double(k), Err(ConfigError::WrongType { expected: "number", .. })), "get_double({k})");
+  }
+  for k in ["arr", "obj"] {
+    assert!(matches!(cfg.get_string(k), Err(ConfigError::WrongType { expected: "string", .. })), "get_string({k})");
+  }
+  assert!(matches!(cfg.get_object("word"), Err(ConfigError::WrongType { expected: "object", .. })));
+  assert!(matches!(cfg.get_object("nil"), Err(ConfigError::Null { .. })));
+  assert!(matches!(cfg.get_object("missing"), Err(ConfigError::Missing { .. })));
+  assert_eq!(
+    cfg.get_object("obj").expect("obj").get("k").and_then(|v| match v {
+      | ConfigValue::String(s, _) => Some(s.as_str()),
+      | _ => None,
+    }),
+    Some("v")
+  );
+}
+
+#[test]
+fn hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls() {
+  assert!(Config::empty().entries().is_empty());
+  let doc = concat!(
+    "a.x = 1\n",
+    "a.y = null\n",
+    "a.empty = {}\n",
+    "\"b.c\".\"has space\" = ok\n",
+    "\"\".leaf = yes\n",
+    "top_null = null\n",
+    "only_nulls = { n = null }\n",
+    "list = [1, 2]\n",
+  );
+  let cfg = Config::parse_str(doc).expect("entries doc");
+  let entries = cfg.entries();
+  let keys: Vec<&str> = entries.iter().map(|(k, _)| k.as_str()).collect();
+  assert_eq!(keys, vec!["\"\".leaf", "a.x", "\"b.c\".\"has space\"", "list"]);
+  for (path, val) in &entries {
+    assert_eq!(cfg.has_path(path), Ok(true), "has_path({path})");
+    assert_eq!(cfg.get_value(path), Ok((*val).clone()), "get_value({path})");
+  }
+  assert!(cfg.get_object("a.empty").expect("empty obj").is_empty());
+  assert!(Config::parse_str("a = {}").expect("only empty object").entries().is_empty());
+}
+
+#[test]
+fn hocon_deep_entries_round_trip_past_path_expr_max_depth() {
+  for (nested_objects, expected) in [(PathExpr::MAX_DEPTH, 1_i32), (127, 2_i32)] {
+    let doc = format!("{}z = {expected}{}", "a {".repeat(nested_objects), "}".repeat(nested_objects));
+    let cfg = Config::parse_str(&doc).expect("deep doc within default nesting budget");
+    let entries = cfg.entries();
+    assert_eq!(entries.len(), 1);
+    let (path, val) = &entries[0];
+    assert_eq!(path.split('.').count(), nested_objects + 1);
+    assert_eq!(cfg.has_path(path), Ok(true));
+    assert_eq!(cfg.get_value(path), Ok((*val).clone()));
+    assert_eq!(cfg.get_int(path), Ok(expected));
+  }
+
+  let over_default = format!("{}z = 3{}", "a {".repeat(128), "}".repeat(128));
+  assert!(matches!(
+    Config::parse_str(&over_default),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "nesting depth limit exceeded"
+  ));
+
+  let origin = Origin::new("deep", 1);
+  let mut cur = ConfigValue::Int(99, origin.clone());
+  for depth in (1..130_usize).rev() {
+    let key = if depth == 129 {
+      "leaf".to_string()
+    } else if depth == 65 {
+      "k.dot".to_string()
+    } else {
+      format!("d{depth}")
+    };
+    cur = ConfigValue::Object(ConfigObject::new(BTreeMap::from([(key, cur)]), origin.clone()));
+  }
+  let root = ConfigObject::new(BTreeMap::from([("d0".to_string(), cur)]), origin);
+  let manual = Config::from_object(root);
+  let entries = manual.entries();
+  assert_eq!(entries.len(), 1);
+  let (deep_path, deep_val) = &entries[0];
+  assert_eq!(manual.has_path(deep_path), Ok(true));
+  assert_eq!(manual.get_value(deep_path), Ok((*deep_val).clone()));
+  assert_eq!(manual.get_int(deep_path), Ok(99));
+  assert!(matches!(
+    manual.get_int(&format!("{deep_path}.extra")),
+    Err(ConfigError::WrongType { ref path, expected: "object", actual: "number" }) if path == deep_path
+  ));
+
+  let bad_trailing = format!("{}.", "a.".repeat(65).trim_end_matches('.'));
+  assert!(matches!(manual.get_value(&bad_trailing), Err(ConfigError::BadPath { .. })));
+  let bad_quote = format!("{}\"unclosed", "a.".repeat(65));
+  assert!(matches!(manual.has_path(&bad_quote), Err(ConfigError::BadPath { .. })));
 }

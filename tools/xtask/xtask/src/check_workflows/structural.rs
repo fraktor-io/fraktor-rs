@@ -320,6 +320,13 @@ fn check_lints_steps(steps: &[Value]) -> bool {
     eprintln!("expected reviewed step: wasm32 compile gate (#1711)");
     return false;
   }
+  let uses_remote_rust_cache = steps
+    .iter()
+    .any(|s| s["uses"].as_str().is_some_and(|u| u.to_ascii_lowercase().starts_with("swatinem/rust-cache@")));
+  if uses_remote_rust_cache {
+    eprintln!("expected check-lints to omit Swatinem/rust-cache (#2175)");
+    return false;
+  }
   if !check_lints_contracts(steps, rust_idx) || !check_lints_parallelism(steps) {
     return false;
   }
@@ -357,7 +364,7 @@ fn check_lints_steps(steps: &[Value]) -> bool {
 
 pub(super) fn check_lints_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
-  job["needs"] == "pr-ci-jobs"
+  job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT
     && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && job["timeout-minutes"] == 54
@@ -414,7 +421,7 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
     (partition_idx, inventory_idx, upload_shard1_idx, upload_shard2_idx),
     (Some(p), Some(i), Some(u1), Some(u2)) if p < i && i < u1 && p < u2
   );
-  job["needs"] == "pr-ci-jobs"
+  job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT
     && job["permissions"] == json!({"contents":"read"})
     && job["continue-on-error"].is_null()

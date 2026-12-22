@@ -8,6 +8,19 @@ pub async fn fraktor_actor_kernel::kernel::pattern::pipe_to_selection<T, E>(futu
 pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E> where F: Future<Output = Result<T, E>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
+pub async fn fraktor_persistence::TokioPersistenceBundle::dispatch_supervised<R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, command: PersistenceCommand) -> Option<TokioTaskReply>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, TokioDriverError>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, TokioDriverError>	persistence-bundle
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive<F: PortFuture>(&self, operation: F) -> Result<F::Output, TokioDriverError>	persistence-adaptor-tokio-driver
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_durable_state_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal_replay<R, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<ReplayResult, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_read_journal<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, ReadJournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedReadJournal) -> RegistryFuture<'a, Result<T, ReadJournalError>>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_snapshot_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, SnapshotError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>	persistence-adaptor-tokio-registry
+pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_with_timeout<F: PortFuture>(&self, operation: F, timeout: Duration) -> Result<F::Output, TokioDriverError>	persistence-adaptor-tokio-driver
+pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_raw(&mut self) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
+pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_reply(&mut self) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
+pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_reply_for(&mut self, session_id: u64, request_id: u64) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
 pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<TokioTcpListener, TokioTransportError>	remote-bundle
 pub async fn fraktor_remote::TokioRemoteBundle::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError>	remote-bundle
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
@@ -479,19 +492,36 @@ pub const fn fraktor_edge::EdgeClientBundle::standard_bridge() -> EdgeClientBrid
 pub const fn fraktor_edge::EdgeGatewayBundle::constrained_proxy() -> EdgeGatewayProxy	edge-session-runtime
 pub const fn fraktor_edge::EdgeGatewayBundle::proxy(profile: EdgeProfile) -> EdgeGatewayProxy	edge-session-runtime
 pub const fn fraktor_edge::EdgeGatewayBundle::standard_proxy() -> EdgeGatewayProxy	edge-session-runtime
-pub const fn fraktor_edge_domain::EdgeCreditBudget::available(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::capacity(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::full(capacity: u16) -> Self	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: u16) -> Self	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::constrained() -> Self	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::initial_credits(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::standard() -> Self	edge-session-domain
+pub const fn fraktor_edge_domain::EdgeCreditBudget::available(&self) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::capacity(&self) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::full(capacity: u16) -> Self	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: u16) -> Self	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::connect_timeout_millis(&self) -> u32	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::constrained() -> Self	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::initial_credits(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_offline_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::reconnect_backoff(&self) -> EdgeReconnectBackoff	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeProfile::standard() -> Self	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::advance(&mut self)	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::delay_millis(&self) -> u32	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::new(min_millis: u32, max_millis: u32) -> Self	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::reset(&mut self)	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide(self, state: EdgeSessionState, credits: EdgeCreditBudget, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::accept(&mut self, candidate: EdgeSequence) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::admits(&self, candidate: EdgeSequence) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::last(&self) -> Option<EdgeSequence>	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::new() -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::is_newer_than(self, other: Self) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::new(value: u32) -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::successor(self) -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::value(self) -> u32	edge-sequence
+pub const fn fraktor_edge_domain::session::EdgeSessionState::deadline_event(self) -> Option<EdgeSessionEvent>	edge-session-domain
 pub const fn fraktor_edge_domain::session::EdgeSessionTransition::next_state(state: EdgeSessionState, event: EdgeSessionEvent) -> Result<EdgeSessionState, EdgeSessionError>	edge-session-domain
 pub const fn fraktor_edge_kernel::EdgeClientBridge::credits(&self) -> EdgeCreditBudget	edge-session-runtime
 pub const fn fraktor_edge_kernel::EdgeClientBridge::new(profile: EdgeProfile) -> Self	edge-session-runtime
@@ -506,6 +536,11 @@ pub const fn fraktor_edge_port::frame::EdgeFrame::new(seq: u32, kind: EdgeFrameK
 pub const fn fraktor_edge_port::frame::EdgeFrame::seq(&self) -> u32	edge-port-dto
 pub const fn fraktor_persistence_adaptor_std::driver::SyncDriver::shutdown_handle(&self) -> &DriverShutdown	persistence-adaptor-std-driver
 pub const fn fraktor_persistence_adaptor_std::driver::SyncDriver::with_timeout(mut self, timeout: Duration) -> Self	persistence-adaptor-std-driver
+pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::shutdown_handle(&self) -> &TokioDriverShutdown	persistence-adaptor-tokio-driver
+pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::timeout(&self) -> Option<Duration>	persistence-adaptor-tokio-driver
+pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::with_timeout(mut self, timeout: Duration) -> Self	persistence-adaptor-tokio-driver
+pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::driver(&self) -> &TokioDriver	persistence-adaptor-tokio-supervisor
+pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::session_id(&self) -> u64	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
@@ -1860,6 +1895,7 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
 pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
 pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
@@ -1869,12 +1905,17 @@ pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
 pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
+pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
+pub enum fraktor_edge_domain::offline::EdgeOutboundDecision	edge-offline-policy
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionEvent	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionState	edge-session-domain
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
 pub enum fraktor_persistence_adaptor_std::driver::DriverError	persistence-adaptor-std-driver
+pub enum fraktor_persistence_adaptor_tokio::driver::TokioDriverError	persistence-adaptor-tokio-driver
+pub enum fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest	persistence-adaptor-tokio-supervisor
+pub enum fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse	persistence-adaptor-tokio-supervisor
 pub enum fraktor_persistence_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
@@ -4316,6 +4357,8 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
+pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::decode(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::decode_code_unit(first: u16, second: Option<u16>) -> Self	config-literal-domain
@@ -4356,6 +4399,7 @@ pub fn fraktor_config_domain::text::SegmentSpan::len(self) -> usize	stored-value
 pub fn fraktor_config_domain::text::SegmentSpan::new(start: usize, end: usize) -> Self	data-value
 pub fn fraktor_config_domain::text::SegmentSpan::start(self) -> usize	stored-value
 pub fn fraktor_config_kernel::Config::empty() -> Self	config-kernel-json
+pub fn fraktor_config_kernel::Config::entries(&self) -> Vec<(String, &ConfigValue)>	config-kernel-json
 pub fn fraktor_config_kernel::Config::from_object(root: ConfigObject) -> Self	data-value
 pub fn fraktor_config_kernel::Config::get_bool(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_config(&self, path: &str) -> Result<Self, ConfigError>	config-kernel-json
@@ -4363,6 +4407,7 @@ pub fn fraktor_config_kernel::Config::get_double(&self, path: &str) -> Result<f6
 pub fn fraktor_config_kernel::Config::get_int(&self, path: &str) -> Result<i32, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_is_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_long(&self, path: &str) -> Result<i64, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_object(&self, path: &str) -> Result<ConfigObject, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_string(&self, path: &str) -> Result<String, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_value(&self, path: &str) -> Result<ConfigValue, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::has_path(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
@@ -4420,6 +4465,19 @@ pub fn fraktor_edge_port::EdgeLinkPort::close(&mut self)	edge-port-dto
 pub fn fraktor_edge_port::EdgeLinkPort::queued_outbound_frames(&self) -> usize	edge-port-dto
 pub fn fraktor_edge_port::EdgeLinkPort::send_frame(&mut self, frame: &EdgeFrame) -> Result<(), EdgeLinkError>	edge-port-dto
 pub fn fraktor_edge_port::frame::EdgeFrame::payload(&self) -> &[u8]	edge-port-dto
+pub fn fraktor_persistence::StdPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::file_plugin_registry(root: impl AsRef<Path>, journal_id: PersistencePluginId, snapshot_id: PersistencePluginId, durable_state_id: PersistencePluginId) -> io::Result<StdPluginRegistry>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, DriverError>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::persistent_actor<M>(config: PersistenceConfig) -> PersistentActor<M>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &mut R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, DriverError>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::sync_driver() -> SyncDriver	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::sync_driver_with_timeout(timeout: Duration) -> SyncDriver	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::persistent_actor<M>(config: PersistenceConfig) -> PersistentActor<M>	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::plugin_registry() -> TokioPluginRegistry	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::task_supervisor<R: PersistencePluginRegistry>(registry: R, driver: TokioDriver) -> TokioTaskSupervisor<R>	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::tokio_driver() -> TokioDriver	persistence-bundle
+pub fn fraktor_persistence::TokioPersistenceBundle::tokio_driver_with_timeout(timeout: Duration) -> TokioDriver	persistence-bundle
 pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::new() -> Self	persistence-adaptor-std-registry
 pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::register_durable_state_store(&mut self, id: PersistencePluginId, store: impl DurableStateStorePort)	persistence-adaptor-std-registry
 pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::register_journal(&mut self, id: PersistencePluginId, journal: impl JournalPort)	persistence-adaptor-std-registry
@@ -4448,6 +4506,28 @@ pub fn fraktor_persistence_adaptor_std::storage::FileJournal::open(root: impl As
 pub fn fraktor_persistence_adaptor_std::storage::FileJournal::root_dir(&self) -> &Path	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::root_dir(&self) -> &Path	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::new() -> Self	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::register_durable_state_store(&mut self, id: PersistencePluginId, store: impl DurableStateStorePort)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::register_journal(&mut self, id: PersistencePluginId, journal: impl JournalPort)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::register_read_journal(&mut self, id: PersistencePluginId, read_journal: impl ReadJournalPort)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::register_snapshot_store(&mut self, id: PersistencePluginId, store: impl SnapshotStorePort)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::set_default_durable_state_store(&mut self, id: PersistencePluginId)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::set_default_journal(&mut self, id: PersistencePluginId)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::set_default_read_journal(&mut self, id: PersistencePluginId)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::set_default_snapshot_store(&mut self, id: PersistencePluginId)	persistence-adaptor-tokio-registry
+pub fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::new() -> Self	persistence-adaptor-tokio-driver
+pub fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::with_shutdown(mut self, shutdown: TokioDriverShutdown) -> Self	persistence-adaptor-tokio-driver
+pub fn fraktor_persistence_adaptor_tokio::driver::TokioDriverShutdown::is_triggered(&self) -> bool	persistence-adaptor-tokio-driver
+pub fn fraktor_persistence_adaptor_tokio::driver::TokioDriverShutdown::new() -> Self	persistence-adaptor-tokio-driver
+pub fn fraktor_persistence_adaptor_tokio::driver::TokioDriverShutdown::trigger(&self)	persistence-adaptor-tokio-driver
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::from_command(command: PersistenceCommand, journal_plugin_id: Option<PersistencePluginId>, snapshot_plugin_id: Option<PersistencePluginId>) -> Option<Self>	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::accept_reply(&mut self, reply: TokioTaskReply) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::cancel(&self, request_id: u64) -> bool	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::in_flight_count(&self) -> usize	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::new(registry: R, driver: TokioDriver) -> Self	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::restart(&mut self) -> u64	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::spawn_request(&mut self, request: TokioPersistenceRequest) -> (u64, u64)	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::spawn_request_with_timeout(&mut self, request: TokioPersistenceRequest, timeout: Duration) -> (u64, u64)	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::adapt_from_journal(&self, event: E, _manifest: &str) -> Vec<E>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::adapt_to_journal(&self, event: E) -> (E, Vec<String>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, _event: &E) -> String	persistence-recovery-and-journal
@@ -7395,6 +7475,9 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
+pub fraktor_config_domain::literal::BoolWord::None	config-literal-domain
+pub fraktor_config_domain::literal::BoolWord::True	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::Decoded { code_point: u32, consumed: usize }	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::Incomplete	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::InvalidHex	config-literal-domain
@@ -7437,6 +7520,13 @@ pub fraktor_config_kernel::value::ConfigValue::List(Vec<ConfigValue>, Origin)	co
 pub fraktor_config_kernel::value::ConfigValue::Null(Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Object(ConfigObject)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::String(String, Origin)	config-kernel-json
+pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropOldest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Backpressure	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::DropNewest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::EvictOldest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Queue	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Send	edge-offline-policy
 pub fraktor_edge_domain::session::EdgeSessionError::InvalidTransition { state: EdgeSessionState, event: EdgeSessionEvent }	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::BackoffElapsed	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::ConnectRequested	edge-session-domain
@@ -7461,8 +7551,39 @@ pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeAck	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeReject	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Ping	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Pong	edge-port-dto
+pub fraktor_persistence::PersistBatchOutcome::commands: Vec<PersistenceCommand>	persistence-bundle
+pub fraktor_persistence::PersistBatchOutcome::outcomes: Vec<PersistenceOutcome<M>>	persistence-bundle
 pub fraktor_persistence_adaptor_std::driver::DriverError::Shutdown	persistence-adaptor-std-driver
 pub fraktor_persistence_adaptor_std::driver::DriverError::TimedOut	persistence-adaptor-std-driver
+pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::Cancelled	persistence-adaptor-tokio-driver
+pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::Panicked	persistence-adaptor-tokio-driver
+pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::Shutdown	persistence-adaptor-tokio-driver
+pub fraktor_persistence_adaptor_tokio::driver::TokioDriverError::TimedOut	persistence-adaptor-tokio-driver
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::DeleteMessagesTo { plugin_id: Option<PersistencePluginId>, persistence_id: String, to_sequence_nr: u64 }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::DeleteObject { plugin_id: Option<PersistencePluginId>, persistence_id: String, expected_revision: Option<u64> }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::DeleteSnapshot { plugin_id: Option<PersistencePluginId>, persistence_id: String, sequence_nr: u64, timestamp_millis: Option<u64> }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::DeleteSnapshots { plugin_id: Option<PersistencePluginId>, persistence_id: String, selection: SnapshotSelection }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::GetObject { plugin_id: Option<PersistencePluginId>, persistence_id: String }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::LoadSnapshot { plugin_id: Option<PersistencePluginId>, persistence_id: String, selection: SnapshotSelection }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::ReadHighestSequenceNr { plugin_id: Option<PersistencePluginId>, persistence_id: String, from_sequence_nr: u64 }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::ReplayMessages { plugin_id: Option<PersistencePluginId>, persistence_id: String, session_id: u64, batch_id: u64, from_sequence_nr: u64, to_sequence_nr: u64, raw_offset: u64, max: u64 }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::SaveSnapshot { plugin_id: Option<PersistencePluginId>, snapshot: SnapshotRecord }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::UpsertObject { plugin_id: Option<PersistencePluginId>, record: DurableStateRecord }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceRequest::WriteMessages { plugin_id: Option<PersistencePluginId>, batches: Vec<JournalWriteBatch> }	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::DeleteMessagesTo(Result<(), JournalError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::DeleteObject(Result<(), DurableStateError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::DeleteSnapshot(Result<(), SnapshotError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::DeleteSnapshots(Result<(), SnapshotError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::GetObject(Result<(Option<DurableStateRecord>, u64), DurableStateError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::LoadSnapshot(Result<Option<SnapshotRecord>, SnapshotError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::ReadHighestSequenceNr(Result<u64, JournalError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::ReplayMessages(ReplayResult)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::SaveSnapshot(Result<(), SnapshotError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::UpsertObject(Result<(), DurableStateError>)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioPersistenceResponse::WriteMessages(WriteResult)	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioTaskReply::outcome: Result<TokioPersistenceResponse, TokioDriverError>	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioTaskReply::request_id: u64	persistence-adaptor-tokio-supervisor
+pub fraktor_persistence_adaptor_tokio::supervisor::TokioTaskReply::session_id: u64	persistence-adaptor-tokio-supervisor
 pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value
 pub fraktor_persistence_domain::PersistenceMode::Ephemeral	data-value
 pub fraktor_persistence_domain::PersistenceMode::Persisted	data-value
@@ -8647,10 +8768,14 @@ pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_kernel::value	namespace
+pub mod fraktor_edge_domain::offline	edge-offline-policy
+pub mod fraktor_edge_domain::sequence	edge-sequence
 pub mod fraktor_edge_domain::session	edge-session-domain
 pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
+pub mod fraktor_persistence_adaptor_tokio::driver	persistence-adaptor-tokio-driver
+pub mod fraktor_persistence_adaptor_tokio::supervisor	persistence-adaptor-tokio-supervisor
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
 pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
@@ -9271,12 +9396,18 @@ pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeClientBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeGatewayBundle	edge-session-runtime
-pub struct fraktor_edge_domain::EdgeCreditBudget	edge-session-domain
-pub struct fraktor_edge_domain::EdgeProfile	edge-session-domain
+pub struct fraktor_edge_domain::EdgeCreditBudget	edge-credit-budget
+pub struct fraktor_edge_domain::EdgeProfile	edge-profile-dto
+pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff
+pub struct fraktor_edge_domain::sequence::EdgeInboundSequence	edge-sequence
+pub struct fraktor_edge_domain::sequence::EdgeSequence	edge-sequence
 pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-domain
 pub struct fraktor_edge_kernel::EdgeClientBridge	edge-session-runtime
 pub struct fraktor_edge_kernel::EdgeGatewayProxy	edge-session-runtime
 pub struct fraktor_edge_port::frame::EdgeFrame	edge-port-dto
+pub struct fraktor_persistence::PersistBatchOutcome<M>	persistence-bundle
+pub struct fraktor_persistence::StdPersistenceBundle	persistence-bundle
+pub struct fraktor_persistence::TokioPersistenceBundle	persistence-bundle
 pub struct fraktor_persistence_adaptor_std::StdPluginRegistry	persistence-adaptor-std-registry
 pub struct fraktor_persistence_adaptor_std::driver::BlockingPortFuture<T>	persistence-adaptor-std-driver
 pub struct fraktor_persistence_adaptor_std::driver::DriverShutdown	persistence-adaptor-std-driver
@@ -9284,6 +9415,11 @@ pub struct fraktor_persistence_adaptor_std::driver::SyncDriver	persistence-adapt
 pub struct fraktor_persistence_adaptor_std::storage::FileDurableStateStore	persistence-adaptor-std-storage
 pub struct fraktor_persistence_adaptor_std::storage::FileJournal	persistence-adaptor-std-storage
 pub struct fraktor_persistence_adaptor_std::storage::LocalSnapshotStore	persistence-adaptor-std-storage
+pub struct fraktor_persistence_adaptor_tokio::TokioPluginRegistry	persistence-adaptor-tokio-registry
+pub struct fraktor_persistence_adaptor_tokio::driver::TokioDriver	persistence-adaptor-tokio-driver
+pub struct fraktor_persistence_adaptor_tokio::driver::TokioDriverShutdown	persistence-adaptor-tokio-driver
+pub struct fraktor_persistence_adaptor_tokio::supervisor::TokioTaskReply	persistence-adaptor-tokio-supervisor
+pub struct fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor<R: PersistencePluginRegistry>	persistence-adaptor-tokio-supervisor
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value

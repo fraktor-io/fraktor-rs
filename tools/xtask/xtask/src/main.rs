@@ -2,7 +2,7 @@
 use std::{
   env,
   ffi::{OsStr, OsString},
-  io::{self, Read},
+  io::{self, Read, Write},
   process::{self, Command, ExitCode},
   str::from_utf8,
 };
@@ -26,6 +26,7 @@ mod ledger_scala_cases;
 mod mbt_fidelity;
 mod mbt_manifest;
 mod mbt_negative;
+mod mbt_replay_policy;
 mod mbt_trace_evidence;
 mod md_links;
 mod merge_group_gate;
@@ -176,10 +177,11 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "mbt-fidelity" => Some(mbt_fidelity::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-manifest" => Some(mbt_manifest::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-negative" => Some(mbt_negative::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "mbt-replay-policy" => Some(exit_on_err(mbt_replay_policy::execute(rest))),
     | "mbt-trace-evidence" => Some(mbt_trace_evidence::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "quint-shards" => Some(quint_shards::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "claude-review" => Some(claude_review::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
-    | "quint-net" => Some(quint_net::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "quint-net" => Some(exit_on_err(quint_net::execute(rest))),
     | "heavy-due" => Some(heavy_dispatch::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "issue-labeler" => Some(exit_on_err(issue_labeler::execute(rest))),
     | "workflow-route" => Some(workflow_route::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
@@ -210,7 +212,9 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
 
 fn exit_on_err<E: std::fmt::Display>(result: Result<(), E>) -> Option<()> {
   if let Err(e) = result {
+    drop(io::stdout().flush());
     eprintln!("{e}");
+    drop(io::stderr().flush());
     process::exit(1);
   }
   Some(())

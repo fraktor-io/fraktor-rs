@@ -16,7 +16,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
+    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
     QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
@@ -38,7 +38,9 @@ mod ci_success;
 mod claude_review;
 mod heavy_dispatch;
 mod parity;
+mod python_debt;
 mod quint_job;
+mod quint_net;
 mod structural;
 mod syn_scan;
 
@@ -200,7 +202,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && structural::merge_group_pipeline_structural(jobs)
         && structural::check_lints_structural(&jobs["check-lints"])
         && check_tools::check_tools_job(&jobs["check-tools"])
-        && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs"])
+        && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs", "schedule-gate"])
         && check["if"] == SELECT
         && check["permissions"] == json!({"contents":"read"})
         && check["continue-on-error"].is_null()
@@ -278,6 +280,18 @@ fn mbt_gate_modes() -> Check {
       .into(),
     );
   }
+  let replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
+  let has_direct = script.lines().map(str::trim).any(|l| l == replay_policy);
+  let has_queued = script
+    .lines()
+    .map(str::trim)
+    .any(|l| l == format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {replay_policy}"#));
+  if !has_direct || !has_queued {
+    return Err(
+      "check_fast_gates.sh must run `xtask mbt-replay-policy` both on empty-gate diffs and in the `mbt` gate (#2158)"
+        .into(),
+    );
+  }
   cargo_make::gate_calls(&script)
 }
 
@@ -307,18 +321,18 @@ fn validate(needs: Option<Value>) -> Check {
   quint_cadence(&ci)?;
   heavy_dispatch::check(&ci)?;
   let mut policy = Policy {
-    layout:          layout(&ci, kind),
-    gate:            structural::gate_structural(&caller),
-    routing:         events("ci.yml", &ci),
-    cache_write:     false,
-    push:            false,
-    main:            false,
-    external:        false,
+    layout: layout(&ci, kind),
+    gate: structural::gate_structural(&caller),
+    routing: events("ci.yml", &ci),
+    cache_write: false,
+    push: false,
+    main: false,
+    external: false,
     revision_length: 0,
-    lower_hex:       false,
-    cancelled:       false,
-    tests:           true,
-    lints:           true,
+    lower_hex: false,
+    cancelled: false,
+    tests: true,
+    lints: true,
   };
   if let Some(data) = &needs {
     let tests = &data["check-tests"]["result"];
@@ -366,6 +380,7 @@ fn validate(needs: Option<Value>) -> Check {
     }
     check_tools::check_tools_receipt(&data, lane_record("tools")?)?;
   }
+  python_debt::report(Path::new("."))?;
   Ok(())
 }
 
@@ -392,8 +407,8 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
     }
     ready_job(name, &doc)?;
     main_push_concurrency(name, &doc)?;
-    if name == "quint-net.yml" && digest(&doc) != QUINT_NET {
-      return Err("quint-net.yml: the dispatch handoff or publication policy changed (#1349)".into());
+    if name == "quint-net.yml" {
+      quint_net::check(&doc)?;
     }
     if name == CARGO_MUTANTS_FILE && digest(&doc) != CARGO_MUTANTS_WORKFLOW {
       return Err(
@@ -524,10 +539,10 @@ fn main_push_concurrency(name: &str, doc: &Value) -> Check {
   let group = words(if block.is_string() { block } else { &block["group"] });
   let cancel = words(&block["cancel-in-progress"]);
   let fault = main_push_fault(&MainPushConcurrency {
-    block:           !block.is_null(),
+    block: !block.is_null(),
     group_names_sha: group.contains("github.sha"),
     cancel_reviewed: MAIN_PUSH_CANCEL.contains(&cancel.as_str()),
-    group_reviewed:  MAIN_PUSH_GROUPS.contains(&(name, group.as_str())),
+    group_reviewed: MAIN_PUSH_GROUPS.contains(&(name, group.as_str())),
   });
   let reason = match fault {
     | None => return Ok(()),

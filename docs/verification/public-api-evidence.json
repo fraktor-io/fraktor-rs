@@ -469,7 +469,8 @@
       "tools/lean/ConfigLiteral/Proofs.lean#escape_decodes_documented",
       "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
       "tools/lean/ConfigLiteral/Proofs.lean#newline_separates_fields",
-      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator"
+      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator",
+      "tools/lean/ConfigLiteral/Proofs.lean#bool_word_documented"
     ],
     "pbt": [
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#valid_json_and_render_round_trip_property",
@@ -479,9 +480,13 @@
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#public_api_empty_has_path_null_and_typed_queries",
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_invalid_conf_and_error_line_numbers",
       "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_utf8_bom_handling_and_public_api_path_helpers",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_unquoted_strings_keep_internal_whitespace_and_stop_at_forbidden_or_comment",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_multiline_triple_quoted_strings_and_following_origin_lines",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_automatic_type_conversions_and_boolean_words",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls",
       "crates/fraktor-config-kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON core parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM), NestingBudget bounds, owned ConfigPath, and typed path reads reusing ConfigPath and ConfigLiteral (#1006, #1007)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath and ConfigLiteral (#1006, #1007, #1008)."
   },
   "config-literal-domain": {
     "lean": [
@@ -496,9 +501,10 @@
       "tools/lean/ConfigLiteral/Proofs.lean#unquoted_never_starts_with_digit_or_minus",
       "tools/lean/ConfigLiteral/Proofs.lean#double_slash_stops_unquoted",
       "tools/lean/ConfigLiteral/Proofs.lean#newline_separates_fields",
-      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator"
+      "tools/lean/ConfigLiteral/Proofs.lean#brace_implies_separator",
+      "tools/lean/ConfigLiteral/Proofs.lean#bool_word_documented"
     ],
-    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, and field/key-value separators (#1005, #1007)."
+    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, and boolean words (#1005, #1007, #1008)."
   },
   "config-path-domain": {
     "lean": [
@@ -775,22 +781,67 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
-  "edge-port-dto": {
-    "exclude": "pure-dto-accessor",
-    "reason": "Pure no_std wire envelope DTOs and sans-IO port trait declarations for fraktor-edge-port."
-  },
-  "edge-session-domain": {
+  "edge-credit-budget": {
     "lean": [
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_new_bounded",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_full_bounded",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_can_send_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded"
+    ],
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#creditsBounded"
+    ],
+    "scope": "Credit budgets never exceed their capacity and are spent only when credit is left."
+  },
+  "edge-offline-policy": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#offline_policy_decide_refines",
+      "tools/lean/EdgeSession/Proofs.lean#decided_queue_stays_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#active_session_never_queues"
+    ],
+    "scope": "Decision to send, refuse, queue, evict, or drop an outbound message, for both overflow policies."
+  },
+  "edge-port-dto": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Pure no_std wire envelope DTOs and sans-IO port trait declarations for fraktor-edge-port."
+  },
+  "edge-profile-dto": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Constant resource limits of EdgeProfile and accessors that return them. The credit budget and backoff created from a profile have their own evidence."
+  },
+  "edge-reconnect-backoff": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#backoff_new_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#backoff_advance_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#backoff_reset_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#profile_backoff_bounded"
+    ],
+    "scope": "The reconnect delay doubles from its minimum, never exceeds its maximum, and returns to the minimum."
+  },
+  "edge-sequence": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#sequence_is_newer_than_spec",
+      "tools/lean/EdgeSession/Proofs.lean#sequence_successor_is_newer",
+      "tools/lean/EdgeSession/Proofs.lean#sequence_newer_is_irreflexive",
+      "tools/lean/EdgeSession/Proofs.lean#sequence_newer_is_asymmetric",
+      "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_accept_spec",
+      "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_rejects_redelivery"
+    ],
+    "scope": "Wrapping order of frame numbers and rejection of duplicate or older frames."
+  },
+  "edge-session-domain": {
+    "lean": [
       "tools/lean/EdgeSession/Proofs.lean#session_transition_refines",
       "tools/lean/EdgeSession/Proofs.lean#session_transition_total",
       "tools/lean/EdgeSession/Proofs.lean#session_all_states_reachable",
-      "tools/lean/EdgeSession/Proofs.lean#session_active_only_from_handshaking"
+      "tools/lean/EdgeSession/Proofs.lean#session_active_only_from_handshaking",
+      "tools/lean/EdgeSession/Proofs.lean#deadline_event_is_permitted",
+      "tools/lean/EdgeSession/Proofs.lean#deadline_event_none_iff_settled"
     ],
     "mbt": [
       "edge-session"
@@ -798,7 +849,7 @@
     "quint": [
       "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
     ],
-    "scope": "Pure no_std edge session transitions, bounded credit accounting, and target resource profiles proved in Lean 4 and replayed in MBT."
+    "scope": "Session transition table and the meaning of the armed deadline in each state."
   },
   "edge-session-runtime": {
     "mbt": [
@@ -1482,6 +1533,44 @@
       "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors"
     ],
     "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, and direct/registry operations."
+  },
+  "persistence-adaptor-tokio-driver": {
+    "mbt": [
+      "persistence-tokio-driver"
+    ],
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_plugins",
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#async_mock_plugins_pass_full_plugin_tck_and_replay_failure_prefix"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
+    ],
+    "scope": "Verify TokioDriver, TokioDriverShutdown, and TokioDriverError via Quint model checking, real-path quint-connect MBT replays, direct GAT future Send awaits, and Plugin TCK runs."
+  },
+  "persistence-adaptor-tokio-registry": {
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_plugins"
+    ],
+    "scope": "Verify TokioPluginRegistry registration, default selection (journal, snapshot, durable-state, read-journal), and TokioDriver registry dispatch helpers."
+  },
+  "persistence-adaptor-tokio-supervisor": {
+    "mbt": [
+      "persistence-tokio-driver"
+    ],
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_replies"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
+    ],
+    "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart tests."
+  },
+  "persistence-bundle": {
+    "pbt": [
+      "crates/fraktor-persistence/tests/persistence_bundle_spec.rs#std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state",
+      "crates/fraktor-persistence/tests/persistence_bundle_spec.rs#tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_end"
+    ],
+    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins."
   },
   "persistence-delivery-window": {
     "lean": [

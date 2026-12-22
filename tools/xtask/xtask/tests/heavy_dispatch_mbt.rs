@@ -112,7 +112,7 @@ fn replay_walk(states: &[Value], mutant: Option<Mutant>) -> Result<(), Divergenc
     let mut minutes = case["minutes"]["#bigint"].as_str().unwrap();
     match mutant {
       | Some(Mutant::FailureAsSuccess) if last == "failed" => last = "succeeded",
-      | Some(Mutant::IntervalIgnored) => minutes = "55",
+      | Some(Mutant::IntervalIgnored) => minutes = "175",
       | _ => (),
     }
     let args = [

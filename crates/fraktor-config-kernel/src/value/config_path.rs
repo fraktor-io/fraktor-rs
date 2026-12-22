@@ -84,18 +84,7 @@ impl ConfigPath {
 
   /// Renders this path into a canonical expression that parses back identically.
   pub fn render(&self) -> String {
-    let mut out = String::new();
-    for (idx, seg) in self.segments.iter().enumerate() {
-      if idx > 0 {
-        out.push('.');
-      }
-      if needs_quotes(seg) {
-        write_json_string(seg, &mut out);
-      } else {
-        out.push_str(seg);
-      }
-    }
-    out
+    render_path_segments(&self.segments)
   }
 
   /// Quotes and escapes `text` as a double-quoted JSON/HOCON string literal.
@@ -123,6 +112,42 @@ fn path_error(text: &str, err: PathError) -> ConfigError {
     | PathError::DepthExceeded => "path depth exceeds maximum",
   };
   bad_path(text, msg)
+}
+
+pub(crate) fn parse_lookup_segments(text: &str) -> Result<Vec<String>, ConfigError> {
+  let bytes = text.as_bytes();
+  if bytes.is_empty() {
+    return Err(path_error(text, PathError::EmptySegment));
+  }
+  let mut segments = Vec::new();
+  let mut pos = 0;
+  loop {
+    let span = PathExpr::next_segment(bytes, pos).map_err(|err| path_error(text, err))?;
+    segments.push(decode_segment(&text[span.start()..span.end()], text)?);
+    let end = span.end();
+    if end >= bytes.len() {
+      return Ok(segments);
+    }
+    pos = end + 1;
+    if pos >= bytes.len() {
+      return Err(path_error(text, PathError::EmptySegment));
+    }
+  }
+}
+
+pub(crate) fn render_path_segments(segments: &[String]) -> String {
+  let mut out = String::new();
+  for (idx, seg) in segments.iter().enumerate() {
+    if idx > 0 {
+      out.push('.');
+    }
+    if needs_quotes(seg) {
+      write_json_string(seg, &mut out);
+    } else {
+      out.push_str(seg);
+    }
+  }
+  out
 }
 
 fn needs_quotes(seg: &str) -> bool {

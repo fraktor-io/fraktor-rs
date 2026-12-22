@@ -31,12 +31,22 @@ inductive admission.backpressure_limit.BackpressureLimit where
 | Invalid : admission.backpressure_limit.BackpressureLimit
 
 /-- [draft_ready_domain::admission::pull_boost_policy::PullBoostPolicy]
-    Source: 'src/admission/pull_boost_policy.rs', lines 4:0-8:1
+    Source: 'src/admission/pull_boost_policy.rs', lines 4:0-9:1
     Visibility: public -/
 structure admission.pull_boost_policy.PullBoostPolicy where
   base_cap : Std.U32
   boost_max_ready : Std.U32
   target_mq_depth : Std.U32
+  hard_max_ready : Std.U32
+
+/-- [draft_ready_domain::admission::ready_slot::ReadySlot]
+    Source: 'src/admission/ready_slot.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.ready_slot.ReadySlot where
+| Exempt : admission.ready_slot.ReadySlot
+| Healthy : admission.ready_slot.ReadySlot
+| Blocked : admission.ready_slot.ReadySlot
 
 /-- [draft_ready_domain::admission::runner_headroom_limit::RunnerHeadroomLimit]
     Source: 'src/admission/runner_headroom_limit.rs', lines 4:0-9:1
@@ -58,7 +68,7 @@ structure admission.resource_state.ResourceState where
   free_pr_runners : Std.U32
 
 /-- [draft_ready_domain::admission::Verdict]
-    Source: 'src/admission.rs', lines 43:0-49:1
+    Source: 'src/admission.rs', lines 67:0-73:1
     Visibility: public -/
 @[discriminant isize]
 inductive admission.Verdict where
@@ -67,6 +77,41 @@ inductive admission.Verdict where
 | AtCapacity : admission.Verdict
 | Backpressure : admission.Verdict
 | InvalidCap : admission.Verdict
+
+/-- [draft_ready_domain::review_gate::review_gate_input::ReviewGateInput]
+    Source: 'src/review_gate/review_gate_input.rs', lines 6:0-19:1
+    Visibility: public -/
+structure review_gate.review_gate_input.ReviewGateInput where
+  config_valid : Bool
+  required_reviewers : Std.U32
+  completed_reviewers : Std.U32
+  blocking_reviewers : Std.U32
+  threads_complete : Bool
+  unresolved_threads : Std.U32
+
+/-- [draft_ready_domain::review_gate::review_gate_verdict::ReviewGateVerdict]
+    Source: 'src/review_gate/review_gate_verdict.rs', lines 6:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive review_gate.review_gate_verdict.ReviewGateVerdict where
+| Ready : review_gate.review_gate_verdict.ReviewGateVerdict
+| InvalidConfig : review_gate.review_gate_verdict.ReviewGateVerdict
+| IncompleteThreads : review_gate.review_gate_verdict.ReviewGateVerdict
+| UnresolvedThreads : review_gate.review_gate_verdict.ReviewGateVerdict
+| ReviewerBlocking : review_gate.review_gate_verdict.ReviewGateVerdict
+| WaitingReviewers : review_gate.review_gate_verdict.ReviewGateVerdict
+
+/-- [draft_ready_domain::review_gate::reviewer_check_state::ReviewerCheckState]
+    Source: 'src/review_gate/reviewer_check_state.rs', lines 6:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive review_gate.reviewer_check_state.ReviewerCheckState where
+| Absent : review_gate.reviewer_check_state.ReviewerCheckState
+| Pending : review_gate.reviewer_check_state.ReviewerCheckState
+| Success : review_gate.reviewer_check_state.ReviewerCheckState
+| Neutral : review_gate.reviewer_check_state.ReviewerCheckState
+| Skipped : review_gate.reviewer_check_state.ReviewerCheckState
+| Failed : review_gate.reviewer_check_state.ReviewerCheckState
 
 /-- [draft_ready_domain::skip_policy::ci_success_tag_kind::CiSuccessTagKind]
     Source: 'src/skip_policy/ci_success_tag_kind.rs', lines 5:0-10:1

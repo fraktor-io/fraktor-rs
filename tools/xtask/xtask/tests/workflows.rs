@@ -135,8 +135,8 @@ fn only_xtask_checkers_run_as_cargo() {
   let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
   let domain_primitives =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
-  let public_api =
-    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
+  let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
+  let public_api = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
   let goal_complete_gate =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
@@ -152,11 +152,13 @@ fn only_xtask_checkers_run_as_cargo() {
     links,
     veil,
     domain_primitives,
+    mbt_replay_policy,
     goal_complete_gate,
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
+    &format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {mbt_replay_policy}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     goal_complete_gate,
@@ -802,9 +804,8 @@ fn workflow_and_local_drift_are_rejected() {
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
   let syn = "scripts/syn_check.sh";
-  let run_in = |dir: &Path| {
-    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(dir).arg("check-workflows").output().unwrap()
-  };
+  let run_in =
+    |dir: &Path| Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(dir).arg("check-workflows").output().unwrap();
   let baseline = run_in(root.path());
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
   let sonar = ".github/workflows/sonarqube-cloud.yml";
@@ -922,7 +923,7 @@ fn workflow_and_local_drift_are_rejected() {
       "on:\n  merge_group:\n    types: [checks_requested]\n  schedule:\n",
       "runner or event contract changed in quint-verify.yml",
     ),
-    (quint, "    - cron: \"23 * * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
+    (quint, "    - cron: \"37 */3 * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
     // The MBT step made optional or skipped on a pull request while the part still reports quint-ran.
     (
       ci,
@@ -1308,7 +1309,7 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/lean-verify.yml",
-      "cron: \"17 * * * *\"",
+      "cron: \"57 */3 * * *\"",
       "cron: \"0 18 * * 0\"",
       "runner or event contract changed in lean-verify.yml",
     ),
@@ -1339,11 +1340,11 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "  schedule:\n    - cron: '17 0-2,4-23 * * *'",
-      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0-2,4-23 * * *'",
+      "  schedule:\n    - cron: '17 0,6,9,12,15,18,21 * * *'",
+      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0,6,9,12,15,18,21 * * *'",
       "ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)",
     ),
-    (ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
+    (ci, "cron: '17 0,6,9,12,15,18,21 * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
     // The hourly run on main takes the self-hosted fraktor-pr pool (#1217): the routing table renders every scheduled
     // leg (#1319).
     (
@@ -1634,13 +1635,17 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "true", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "github.triggering_actor == 'github-actions[bot]'", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/quint-net.yml", "quint-net watch", "quint-net identify", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "quint-net publish", "python3 scripts/quint_net_report.py", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "      queue: max\n", "", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "    timeout-minutes: 15\n", "    timeout-minutes: 30\n", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "      - id: result\n", "      - id: result\n        if: false\n", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    needs: dispatch\n", "    needs: decide\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "-p xtask -- heavy-due settle\n", "-p xtask -- heavy-due\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "gh workflow run ci.yml --ref main -f hourly=true", "gh workflow run ci.yml --ref main", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    branches: [main]\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "      actions: write\n", "      actions: write\n      contents: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    permissions:\n      actions: read\n", "    permissions:\n      actions: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
-    (".github/workflows/heavy-dispatch.yml", "  schedule:\n    - cron: '41 * * * *'\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "  schedule:\n    - cron: '11 */3 * * *'\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    if: ${{ needs.decide.outputs.ci == 'true' || needs.decide.outputs.lean == 'true' || needs.decide.outputs.quint == 'true' }}\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "        if: ${{ !cancelled() && needs.decide.outputs.lean == 'true' }}\n", "        if: ${{ !cancelled() && needs.decide.outputs.ci == 'true' }}\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "        shell: bash\n", "        shell: sh\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
@@ -1651,7 +1656,7 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/lean-verify.yml", "  workflow_dispatch:\n", "", "lean-verify.yml: heavy-dispatch.yml cannot dispatch it without inputs (#1349)"),
     (".github/workflows/main-smoke.yml", "name: Main Smoke\n", "name: Main smoke\n", "main-smoke.yml: heavy-dispatch.yml starts on a workflow named Main Smoke (#1349)"),
     (quint, "        required: false\n        default: \"\"\n", "        required: false\n        default: \"all\"\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
-    (quint, "      || github.event_name == 'workflow_dispatch' && inputs.spec == ''\n", "", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
+    (quint, "      || github.event_name == 'workflow_dispatch' && inputs.spec == '')\n", "      )\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
     (
       quint,
       r#""linux", "fraktor-mq""#,
@@ -1975,6 +1980,35 @@ fn check_lints_rejects_missing_commands_and_attributes() {
 }
 
 #[test]
+fn check_lints_rejects_remote_rust_cache() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let ci_path = root.path().join(".github/workflows/ci.yml");
+  let mut ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(&ci_path).unwrap()).unwrap();
+  let steps = ci["jobs"]["check-lints"]["steps"].as_array_mut().unwrap();
+  steps.insert(
+    3,
+    serde_json::json!({
+      "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0",
+      "with": {
+        "key": "check-lints-${{ runner.arch }}",
+        "save-if": "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}"
+      }
+    }),
+  );
+  fs::write(&ci_path, ci.to_string()).unwrap();
+  let output =
+    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    !output.status.success()
+      && stderr.contains("expected check-lints to omit Swatinem/rust-cache (#2175)")
+      && stderr.contains("layout=false"),
+    "expected check-lints rust-cache rejection, got: {stderr}"
+  );
+}
+
+#[test]
 fn workflow_selection_uses_real_git_and_cli() {
   let root = tempdir().unwrap();
   let output = Command::new("bash")
@@ -2067,5 +2101,46 @@ PY
     "{}{}",
     String::from_utf8_lossy(&output.stdout),
     String::from_utf8_lossy(&output.stderr)
+  );
+}
+
+#[test]
+fn check_workflows_reports_workflow_python_debt_warnings_and_gha_annotation() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let local = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .current_dir(&repo)
+    .arg("check-workflows")
+    .env_remove("GITHUB_ACTIONS")
+    .output()
+    .unwrap();
+  let local_stdout = String::from_utf8_lossy(&local.stdout);
+  let local_stderr = String::from_utf8_lossy(&local.stderr);
+  assert!(local.status.success(), "local check-workflows failed:\n{local_stderr}");
+  assert!(local_stdout.is_empty(), "non-GHA stdout must remain empty:\n{local_stdout}");
+  assert!(
+    local_stderr.contains("warning[workflow-python-debt]: .github/workflows/ci.yml:"),
+    "expected ci.yml python debt warnings on stderr:\n{local_stderr}"
+  );
+  assert!(
+    local_stderr.contains("warnings by rule: workflow-python-debt="),
+    "expected warnings by rule summary on stderr:\n{local_stderr}"
+  );
+  assert!(
+    !local_stderr.contains("warning[workflow-python-debt]: .github/workflows/codeql.yml:"),
+    "codeql.yml globs must not trigger false positives:\n{local_stderr}"
+  );
+
+  let gha = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .current_dir(&repo)
+    .arg("check-workflows")
+    .env("GITHUB_ACTIONS", "true")
+    .output()
+    .unwrap();
+  let gha_stdout = String::from_utf8_lossy(&gha.stdout);
+  let gha_stderr = String::from_utf8_lossy(&gha.stderr);
+  assert!(gha.status.success(), "GHA check-workflows failed:\n{gha_stderr}");
+  assert!(
+    gha_stdout.lines().filter(|line| line.starts_with("::warning title=Workflow Python debt (#2164)::")).count() == 1,
+    "expected exactly one GitHub Actions ::warning summary annotation on stdout:\n{gha_stdout}"
   );
 }

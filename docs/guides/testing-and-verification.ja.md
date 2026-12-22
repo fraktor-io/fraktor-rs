@@ -73,9 +73,12 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
 - **登録は 1 件 1 ファイル**：
   - 新しい登録は `ledger/mbt-targets/<ID>.json`・`mbt-replays/<再生 ID>.json`・`quint-verify/<.qnt 名>.json` に 1 件 1 ファイルで追加する。まとめたファイル（`mbt-targets.json` 等）は廃止済み（#1417）であり追記しない。
   - 出どころ：設計・実装（2026-12-06、#1341・#1417・#1458、`docs/design/issue-1341-registry-split.md`）
-- 仕様ごとに `scripts/quint_fixtures/<name>.py` で `FIXTURE` を定義する。実行スクリプトがモジュール名で自動検出するため、一覧への登録は不要。
-  アクターの既定のパスには `actor_fixture` を使い、別のパスを指定する場合は `Fixture(spec=..., out=..., ...)` を使う。
-  `python3 scripts/quint_run_fixtures.py <name>` でトレースを生成し、同じコマンドに `--check` を付けて照合する。
+- **新規 MBT 再生の `quint-connect` 標準化（#2158）**：
+  - 後方互換シムや無言の既得権凍結（サイレントな grandfathering）は禁止する。既存 fixture の消化中にやむを得ず残す一時的な後方互換・凍結機構（`mbt-replays/frozen-fixtures.lock` など）は、負債が埋没しないよう `tools/syn-check` と同じく毎回の実行で項目ごとの `warning[...]` 診断と GitHub Actions の `::warning::` アノテーションを継続出力し、残件が 0 になった時点で必ず削除する。
+  - `mbt-replays/*.json` に新規追加する MBT 登録は、静的な JSON fixture を事前コミットするのではなく `"mode": "quint-connect"`（試験実行時の仕様駆動 ITF トレース生成・再生）を使う。
+  - 既存の `"mode": "fixture"` 登録は `mbt-replays/frozen-fixtures.lock` に厳密非増加で一時凍結し、変更時移行（migrate-on-touch）を適用する。凍結中の fixture JSON または凍結登録の意味フィールド（`spec`・`test`・`mode`・`fixture`/`fixtures`・`generator`）を変更するときは、`"mode": "quint-connect"` へ移行して `frozen-fixtures.lock` から削除するか、承認済み例外として明示登録する。残件があるあいだ `xtask mbt-replay-policy` は毎回の通過時に凍結行ごとの `warning[legacy-fixture-compat]` と GitHub Actions の `::warning::` を出力し、0 件になった後もファイルが残っていれば削除されるまで `warning[empty-legacy-compat-lock]` を出し続ける。
+  - `frozen-fixtures.lock` 外で許可する例外は `fixture_exception_kind` が `simulation`・`cli-replay`・`negative-control` のいずれかに限られ、空でない 1 行の `fixture_exception_reason`・リポジトリ内に実在する再生成ツール `generator`・[docs/verification/mbt-fixture-exceptions.ja.md](../verification/mbt-fixture-exceptions.ja.md)（および機械照合対象の英語版 `docs/verification/mbt-fixture-exceptions.md`）との 1 対 1 一致を必須とする。毎回の差分で `xtask mbt-replay-policy` が強制する。
+- `scripts/quint_run_fixtures.py` を使う凍結済みまたは承認済み例外の fixture 仕様は、`scripts/quint_fixtures/<name>.py` に仕様ごとに `FIXTURE` を 1 つ定義し（アクターの既定パスは `actor_fixture`、別パスは `Fixture(spec=..., out=..., ...)`）、`python3 scripts/quint_run_fixtures.py <name>`（照合時は `--check`）で再生成する。
 - **変異テスト（`cargo-mutants`）の位置づけ**：
   - `cargo-mutants` と `.qnt` の壊した版・手書きの変異は目的に応じて使い分ける。`cargo-mutants` は重いため必須 CI には入れず、PR では差分のみ、全体は手動または定時で実行する。
   - 出どころ：オーナー（2026-12-05、#1007・#1016）

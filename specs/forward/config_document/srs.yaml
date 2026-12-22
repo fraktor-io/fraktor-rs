@@ -34,10 +34,10 @@ requirements:
     sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfParserTest.scala::duplicateKeyLastWins@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMerged@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursively@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursivelyDeeper@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNullObject@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNumberObject@v1.4.9]
   - id: SRS-CDOC-005
     parent: SRS-CDOC-000
-    title: Unquoted string boundaries and keyword prefixes
-    description: Unquoted strings never start with an ASCII digit, hyphen, keyword prefix (true, false, null), forbidden character, whitespace, or //, and always stop at // or any forbidden or whitespace character while keeping embedded keywords and digits intact.
+    title: Unquoted and multi-line strings
+    description: "Unquoted strings never start with an ASCII digit, hyphen, keyword prefix (true, false, null), forbidden character, whitespace, or //, stop at // or any forbidden character while preserving internal horizontal whitespace, and triple-quoted strings take content literally across lines with extra trailing quotes folded into content and accurate following origin lines."
     status: forward-draft
-    sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#comments@v1.4.9]
+    sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#multi-line-strings@v1.4.9, HOCON.md#comments@v1.4.9, ConfParserTest.scala::valuesAfterMultilineStringHaveCorrectOriginLine@v1.4.9, TokenizerTest.scala::tokenizeTrueAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeFalseAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeNullAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingRoundBrace@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingTrue@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSpaceTrue@v1.4.9, TokenizerTest.scala::tokenizeTrueAndSpaceAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSlash@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsSpaces@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsInternalSpaces@v1.4.9, TokenizerTest.scala::tokenizeMixedUnquotedQuoted@v1.4.9, TokenizerTest.scala::tokenizerReturnsProblemOnInvalidStrings@v1.4.9, TokenizerTest.scala::tokenizerEmptyTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrivialTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNoEscapesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrailingQuotesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNewlineInTripleQuoted@v1.4.9]
   - id: SRS-CDOC-007
     parent: SRS-CDOC-000
     title: Path expressions and segment scanning
@@ -59,9 +59,9 @@ requirements:
   - id: SRS-CDOC-010
     parent: SRS-CDOC-000
     title: Typed scalar getters
-    description: Path queries return typed values with HOCON automatic conversions between strings, numbers, and booleans, and report WrongType for incompatible kinds.
+    description: Path queries return typed values with HOCON automatic conversions between strings, numbers, and booleans (including lowercase true, yes, on, false, no, off words), and report WrongType for incompatible kinds.
     status: forward-draft
-    sources: [HOCON.md#automatic-type-conversions@v1.4.9, PublicApiTest.scala::stringParsing@v1.4.9, ConfigValueTest.scala::roundTripNumbersThroughString@v1.4.9]
+    sources: [HOCON.md#automatic-type-conversions@v1.4.9, PublicApiTest.scala::stringParsing@v1.4.9, ConfigValueTest.scala::roundTripNumbersThroughString@v1.4.9, ConfigValueTest.scala::automaticBooleanConversions@v1.4.9, ConfigTest.scala::test01Conversions@v1.4.9]
   - id: SRS-CDOC-011
     parent: SRS-CDOC-000
     title: Integer ranges
@@ -74,3 +74,9 @@ requirements:
     description: Absent paths yield Missing, explicit null values yield Null on typed getters while remaining readable through get_value and get_is_null, and has_path distinguishes non-null presence from has_path_or_null.
     status: forward-draft
     sources: [ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::hasPathWorks@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]
+  - id: SRS-CDOC-014
+    parent: SRS-CDOC-000
+    title: Sub-configs and entries
+    description: The config returns nested sub-trees as Config or ConfigObject and enumerates non-null leaf path-value pairs in deterministic order with canonical path quoting where needed.
+    status: forward-draft
+    sources: [ConfigTest.scala::test01EntrySet@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9]

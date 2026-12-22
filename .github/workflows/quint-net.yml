@@ -40,11 +40,12 @@ jobs:
       contents: read
       issues: write
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       - name: Open an issue for a failed spec or fixture part
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +53,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: python3 scripts/quint_net_report.py
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net publish
 
   # Preserve the event's own attempt for manual runs and for later reruns.
   report-dispatched:
@@ -67,11 +68,12 @@ jobs:
       contents: read
       issues: write
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       - name: Open an issue for a failed Quint part
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,7 +81,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: python3 scripts/quint_net_report.py
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net publish
 
   # Wait outside the publication queue and without issue permissions. A rerun
   # cannot replace the first attempt that Heavy Dispatch handed to this job.
@@ -121,11 +123,12 @@ jobs:
       contents: read
       issues: write
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       - name: Open an issue for a failed Quint part
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,4 +136,4 @@ jobs:
           RUN_ATTEMPT: '1'
           RUN_URL: ${{ inputs.run_url }}
           HEAD_SHA: ${{ needs.watch.outputs.sha }}
-        run: python3 scripts/quint_net_report.py
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net publish

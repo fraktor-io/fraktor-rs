@@ -353,6 +353,7 @@ class DiffSyncAxiomsAndGateTests(unittest.TestCase):
         self.assertEqual(
             jobs["verify"]["if"],
             "needs.changes.outputs.should_run == 'true'"
+            " && needs.changes.outputs.defer_schedule != 'true'"
             " && !(github.event_name == 'pull_request' && github.event.pull_request.draft)",
         )
         self.assertEqual(jobs["gate"]["needs"], ["changes", "verify"])

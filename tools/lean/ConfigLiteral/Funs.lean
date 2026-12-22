@@ -21,6 +21,109 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::literal::bool_word::{fraktor_config_domain::literal::bool_word::BoolWord}::parse]:
+    Source: 'crates/fraktor-config-domain/src/literal/bool_word.rs', lines 21:2-72:3
+    Visibility: public -/
+def literal.bool_word.BoolWord.parse
+  (input : Slice Std.U8) : Result literal.bool_word.BoolWord := do
+  let len := Slice.len input
+  if len = 2#usize
+  then
+    let b0 ← Slice.index_usize input 0#usize
+    if b0 = 111#u8
+    then
+      let i ← Slice.index_usize input 1#usize
+      if i = 110#u8
+      then ok literal.bool_word.BoolWord.True
+      else ok literal.bool_word.BoolWord.None
+    else
+      if b0 = 110#u8
+      then
+        let i ← Slice.index_usize input 1#usize
+        if i = 111#u8
+        then ok literal.bool_word.BoolWord.False
+        else ok literal.bool_word.BoolWord.None
+      else ok literal.bool_word.BoolWord.None
+  else
+    if len = 3#usize
+    then
+      let b0 ← Slice.index_usize input 0#usize
+      if b0 = 121#u8
+      then
+        let i ← Slice.index_usize input 1#usize
+        if i = 101#u8
+        then
+          let i1 ← Slice.index_usize input 2#usize
+          if i1 = 115#u8
+          then ok literal.bool_word.BoolWord.True
+          else ok literal.bool_word.BoolWord.None
+        else ok literal.bool_word.BoolWord.None
+      else
+        if b0 = 111#u8
+        then
+          let i ← Slice.index_usize input 1#usize
+          if i = 102#u8
+          then
+            let i1 ← Slice.index_usize input 2#usize
+            if i1 = 102#u8
+            then ok literal.bool_word.BoolWord.False
+            else ok literal.bool_word.BoolWord.None
+          else ok literal.bool_word.BoolWord.None
+        else ok literal.bool_word.BoolWord.None
+    else
+      if len = 4#usize
+      then
+        let i ← Slice.index_usize input 0#usize
+        if i = 116#u8
+        then
+          let i1 ← Slice.index_usize input 1#usize
+          if i1 = 114#u8
+          then
+            let i2 ← Slice.index_usize input 2#usize
+            if i2 = 117#u8
+            then
+              let i3 ← Slice.index_usize input 3#usize
+              if i3 = 101#u8
+              then ok literal.bool_word.BoolWord.True
+              else ok literal.bool_word.BoolWord.None
+            else ok literal.bool_word.BoolWord.None
+          else ok literal.bool_word.BoolWord.None
+        else ok literal.bool_word.BoolWord.None
+      else
+        if len = 5#usize
+        then
+          let i ← Slice.index_usize input 0#usize
+          if i = 102#u8
+          then
+            let i1 ← Slice.index_usize input 1#usize
+            if i1 = 97#u8
+            then
+              let i2 ← Slice.index_usize input 2#usize
+              if i2 = 108#u8
+              then
+                let i3 ← Slice.index_usize input 3#usize
+                if i3 = 115#u8
+                then
+                  let i4 ← Slice.index_usize input 4#usize
+                  if i4 = 101#u8
+                  then ok literal.bool_word.BoolWord.False
+                  else ok literal.bool_word.BoolWord.None
+                else ok literal.bool_word.BoolWord.None
+              else ok literal.bool_word.BoolWord.None
+            else ok literal.bool_word.BoolWord.None
+          else ok literal.bool_word.BoolWord.None
+        else ok literal.bool_word.BoolWord.None
+
+/-- [fraktor_config_domain::literal::bool_word::{fraktor_config_domain::literal::bool_word::BoolWord}::as_bool]:
+    Source: 'crates/fraktor-config-domain/src/literal/bool_word.rs', lines 75:2-81:3
+    Visibility: public -/
+def literal.bool_word.BoolWord.as_bool
+  (self : literal.bool_word.BoolWord) : Result (Option Bool) := do
+  match self with
+  | literal.bool_word.BoolWord.True => ok (some true)
+  | literal.bool_word.BoolWord.False => ok (some false)
+  | literal.bool_word.BoolWord.None => ok none
+
 /-- [fraktor_config_domain::literal::escape_decoding::{fraktor_config_domain::literal::escape_decoding::EscapeDecoding}::decode_simple]:
     Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 36:2-48:3
     Visibility: public -/

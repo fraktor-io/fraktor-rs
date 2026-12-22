@@ -26,9 +26,16 @@ const LIST: &str = r#"query($cursor:String){
     mergeQueue(branch:"main"){entries{totalCount}}
     pullRequests(first:100,after:$cursor,states:OPEN,baseRefName:"main"){
       totalCount pageInfo{hasNextPage endCursor} nodes{
-        id number isDraft createdAt isInMergeQueue labels(first:100){totalCount nodes{name}}
+        id number isDraft createdAt isInMergeQueue mergeable
+        labels(first:100){totalCount nodes{name}}
+        reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}
+        files(first:100){totalCount nodes{path}}
         commits(last:1){nodes{commit{statusCheckRollup{
-          contexts(first:100){totalCount nodes{... on CheckRun{name}}}
+          contexts(first:100){totalCount nodes{
+            __typename
+            ... on CheckRun{name conclusion}
+            ... on StatusContext{state}
+          }}
         }}}}
       }
     }
@@ -41,11 +48,13 @@ const MQ_DEPTH: &str = r#"query{
   }
 }"#;
 
-const READ: &str = r#"query($id:ID!, $labels:String, $checks:String){
+const READ: &str = r#"query($id:ID!, $labels:String, $checks:String, $threads:String){
   node(id:$id){... on PullRequest{
     id number state mergeable isDraft isInMergeQueue baseRefName headRefOid headRepository{nameWithOwner}
     timelineItems(first:1,itemTypes:[CONVERT_TO_DRAFT_EVENT]){nodes{__typename}}
+    reviewThreads(first:100,after:$threads){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}}
     labels(first:100,after:$labels){totalCount pageInfo{hasNextPage endCursor} nodes{id name}}
+    reviewThreads(first:100,after:$threads){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}}
     commits(last:1){nodes{commit{oid statusCheckRollup{
       contexts(first:100,after:$checks){totalCount pageInfo{hasNextPage endCursor} nodes{
         __typename
@@ -269,8 +278,11 @@ fn denied_field(path: &Value) -> &'static str {
     "checkSuite",
     "timelineItems",
     "statusCheckRollup",
+    "reviewThreads",
     "headRepository",
     "labels",
+    "reviewThreads",
+    "files",
   ]
   .into_iter()
   .find(|field| fields.iter().any(|part| part == field))
@@ -377,19 +389,21 @@ impl Pages {
   }
 }
 
-fn read(auth: &Credentials, id: &str) -> Result<Snapshot, Failure> {
+fn read_pages<F>(id: &str, mut fetch: F) -> Result<Snapshot, Failure>
+where
+  F: FnMut(Option<&str>, Option<&str>, Option<&str>) -> Result<Value, Failure>,
+{
   let mut labels = Pages::default();
   let mut checks = Pages::default();
+  let mut threads = Pages::default();
   let mut previous = None;
   loop {
-    let mut pr =
-      graphql(auth, READ, &[("id", Some(id)), ("labels", labels.next.as_deref()), ("checks", checks.next.as_deref())])?
-        ["node"]
-        .take();
+    let mut pr = fetch(labels.next.as_deref(), checks.next.as_deref(), threads.next.as_deref())?["node"].take();
     if pr["id"] != id {
       return Err(Skip);
     }
     let names = pr["labels"].take();
+    let review_threads = pr["reviewThreads"].take();
     let rollup = pr.pointer_mut("/commits/nodes/0/commit/statusCheckRollup").ok_or(Skip)?;
     let contexts = if rollup.is_null() {
       serde_json::json!({"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}})
@@ -401,11 +415,18 @@ fn read(auth: &Credentials, id: &str) -> Result<Snapshot, Failure> {
     }
     labels.append(&names)?;
     checks.append(&contexts)?;
-    if labels.next.is_none() && checks.next.is_none() {
-      return Ok(Snapshot { pr, labels: labels.nodes, checks: checks.nodes });
+    threads.append(&review_threads)?;
+    if labels.next.is_none() && checks.next.is_none() && threads.next.is_none() {
+      return Ok(Snapshot { pr, labels: labels.nodes, checks: checks.nodes, threads: threads.nodes });
     }
     previous = Some(pr);
   }
+}
+
+fn read(auth: &Credentials, id: &str) -> Result<Snapshot, Failure> {
+  read_pages(id, |labels, checks, threads| {
+    graphql(auth, READ, &[("id", Some(id)), ("labels", labels), ("checks", checks), ("threads", threads)])
+  })
 }
 
 fn promote(auth: &Credentials, id: &str) -> Result<(), Failure> {
@@ -514,8 +535,10 @@ fn run() -> Result<(), Failure> {
   let raw_cap = read_env("DRAFT_READY_MAX_ACTIVE_READY");
   let raw_boost_max_ready = read_env("DRAFT_READY_BOOST_MAX_READY");
   let raw_target_mq_depth = read_env("DRAFT_READY_TARGET_MQ_DEPTH");
+  let raw_hard_max_ready = read_env("DRAFT_READY_HARD_MAX_READY");
   let raw_max_queued = read_env("DRAFT_READY_MAX_QUEUED_RUNS");
   let raw_min_free_pr_runners = read_env("DRAFT_READY_MIN_FREE_PR_RUNNERS");
+  let raw_required_reviewers = read_env("DRAFT_READY_REQUIRED_REVIEWERS");
   let mut poll_error = None;
   let queued = match parse_backpressure_limit(&raw_max_queued) {
     | BackpressureLimit::Max(_) => match queued_heavy_runs(&auth) {
@@ -544,11 +567,13 @@ fn run() -> Result<(), Failure> {
         raw_cap: &raw_cap,
         raw_boost_max_ready: &raw_boost_max_ready,
         raw_target_mq_depth: &raw_target_mq_depth,
+        raw_hard_max_ready: &raw_hard_max_ready,
         mq_depth,
         raw_max_queued: &raw_max_queued,
         queued_heavy_runs: queued,
         raw_min_free_pr_runners: &raw_min_free_pr_runners,
         pr_runners: runners,
+        raw_required_reviewers: &raw_required_reviewers,
       },
       act: auth.write.is_some(),
     },
