@@ -235,6 +235,10 @@ fn workflow_completions_have_no_recursive_path() {
     let name = doc["name"].as_str().unwrap();
     assert!(graph.insert(name.to_owned(), workflow_run_sources(&doc)).is_none(), "duplicate workflow name {name}");
   }
+  let max_depth = 3;
+  // The initial executions occupy depth zero. Each removal round advances one workflow_run level.
+  let mut depth = 0;
+  let mut over_limit = BTreeMap::new();
   while !graph.is_empty() {
     let roots: BTreeSet<_> =
       graph.iter().filter(|(_, sources)| sources.is_empty()).map(|(name, _)| name.clone()).collect();
@@ -243,7 +247,15 @@ fn workflow_completions_have_no_recursive_path() {
       sources.retain(|source| !roots.contains(source));
       !roots.contains(name)
     });
+    if depth > max_depth {
+      over_limit.insert(depth, roots);
+    }
+    depth += 1;
   }
+  assert!(
+    over_limit.is_empty(),
+    "workflow_run exceeds GitHub's limit of {max_depth} levels after the initial run (depth: workflows): {over_limit:?}"
+  );
 }
 
 #[test]
