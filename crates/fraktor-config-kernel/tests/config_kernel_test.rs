@@ -428,6 +428,51 @@ fn hocon_duplicate_keys_override_and_recursive_object_merging() {
 }
 
 #[test]
+fn hocon_nested_override_barriers_match_dotted_equivalence() {
+  let braced_null = Config::parse_str("a = { b = { x = 1 } }\na = { b = null, b = { y = 2 } }").expect("braced null");
+  let dotted_null = Config::parse_str("a.b.x = 1\na.b = null\na.b.y = 2").expect("dotted null");
+  assert_eq!(braced_null, dotted_null);
+  assert_eq!((braced_null.has_path("a.b.x"), braced_null.get_int("a.b.y")), (Ok(false), Ok(2)));
+
+  let braced_num = Config::parse_str("a = { b = { x = 1 } }\na = { b = 42, b = { y = 2 } }").expect("braced num");
+  let dotted_num = Config::parse_str("a.b.x = 1\na.b = 42\na.b.y = 2").expect("dotted num");
+  assert_eq!(braced_num, dotted_num);
+  assert_eq!((braced_num.has_path("a.b.x"), braced_num.get_int("a.b.y")), (Ok(false), Ok(2)));
+
+  let three_level =
+    Config::parse_str("r = { a = { b = { x = 1 } } }\nr = { a = { b = null, b = { y = 2 } } }").expect("3-level");
+  let three_dotted = Config::parse_str("r.a.b.x = 1\nr.a.b = null\nr.a.b.y = 2").expect("3-level dotted");
+  assert_eq!(three_level, three_dotted);
+  assert_eq!((three_level.has_path("r.a.b.x"), three_level.get_int("r.a.b.y")), (Ok(false), Ok(2)));
+
+  let multi_after =
+    Config::parse_str("a = { b = { x = 1 } }\na = { b = null, b = { y = 2 }, b = { z = 3 } }").expect("multi after");
+  assert_eq!(
+    (multi_after.has_path("a.b.x"), multi_after.get_int("a.b.y"), multi_after.get_int("a.b.z")),
+    (Ok(false), Ok(2), Ok(3))
+  );
+
+  let inner_dotted =
+    Config::parse_str("a = { b = { c = { x = 1 }, w = 9 } }\na = { b.c = null, b.c.y = 2 }").expect("inner dotted");
+  let flat_dotted = Config::parse_str("a.b.c.x = 1\na.b.w = 9\na.b.c = null\na.b.c.y = 2").expect("flat dotted");
+  assert_eq!(inner_dotted, flat_dotted);
+  assert_eq!(
+    (inner_dotted.get_int("a.b.w"), inner_dotted.has_path("a.b.c.x"), inner_dotted.get_int("a.b.c.y")),
+    (Ok(9), Ok(false), Ok(2))
+  );
+
+  let empty_after = Config::parse_str("a = { b = { x = 1 } }\na = { b = null, b = {} }").expect("empty after");
+  assert_eq!(
+    (empty_after.has_path("a.b.x"), empty_after.get_config("a.b").expect("ab").root().is_empty()),
+    (Ok(false), true)
+  );
+
+  let in_list = Config::parse_str("arr = [{ a = { b = { x = 1 } }, a = { b = null, b = { y = 2 } } }]").expect("list");
+  let expected_list = Config::parse_str("arr = [{ a = { b = { y = 2 } } }]").expect("expected list");
+  assert_eq!(in_list, expected_list);
+}
+
+#[test]
 fn hocon_utf8_bom_handling_and_public_api_path_helpers() {
   let bom_braced = Config::parse_str("\u{FEFF}{ a = 1 }").expect("bom braced");
   let bom_unbraced = Config::parse_str("\u{FEFF}a = \"ok\"").expect("bom unbraced");

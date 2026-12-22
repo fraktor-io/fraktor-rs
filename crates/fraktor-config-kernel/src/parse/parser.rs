@@ -3,10 +3,10 @@
 //! Iterative stack-based HOCON core-syntax parser bounded by [`NestingBudget`].
 
 use alloc::{
-  collections::{btree_map::IntoIter, BTreeMap},
+  collections::{btree_map::IntoIter as MapIntoIter, BTreeMap},
   string::{String, ToString},
   vec,
-  vec::Vec,
+  vec::{IntoIter as VecIntoIter, Vec},
 };
 
 use fraktor_config_domain::{literal::FieldSeparator, text::NestingBudget};
@@ -17,9 +17,21 @@ use crate::{
   value::{ConfigObject, ConfigPath, ConfigValue, Origin},
 };
 
+struct ParsedObject {
+  entries: BTreeMap<String, ParsedValue>,
+  origin: Origin,
+  replaced: bool,
+}
+
+enum ParsedValue {
+  Scalar(ConfigValue),
+  List(Vec<ParsedValue>, Origin),
+  Object(ParsedObject),
+}
+
 enum Frame {
-  Object { origin: Origin, entries: BTreeMap<String, ConfigValue>, pending: Option<(ConfigPath, usize)>, braced: bool },
-  Array { origin: Origin, items: Vec<ConfigValue> },
+  Object { origin: Origin, entries: BTreeMap<String, ParsedValue>, pending: Option<(ConfigPath, usize)>, braced: bool },
+  Array { origin: Origin, items: Vec<ParsedValue> },
 }
 
 enum State {
@@ -31,10 +43,25 @@ enum State {
 }
 
 struct MergeFrame {
-  entries: BTreeMap<String, ConfigValue>,
+  entries: BTreeMap<String, ParsedValue>,
   origin: Origin,
-  iter: IntoIter<String, ConfigValue>,
+  replaced: bool,
+  iter: MapIntoIter<String, ParsedValue>,
   pending_key: Option<String>,
+}
+
+enum MaterializeFrame {
+  Object {
+    origin: Origin,
+    out: BTreeMap<String, ConfigValue>,
+    iter: MapIntoIter<String, ParsedValue>,
+    pending_key: Option<String>,
+  },
+  List {
+    origin: Origin,
+    out: Vec<ConfigValue>,
+    iter: VecIntoIter<ParsedValue>,
+  },
 }
 
 pub(crate) fn parse_hocon_object(
@@ -67,7 +94,7 @@ pub(crate) fn parse_hocon_value(
 struct HoconParser<'a> {
   tokenizer: Tokenizer<'a>,
   stack: Vec<Frame>,
-  completed: Option<ConfigValue>,
+  completed: Option<ParsedValue>,
 }
 
 impl HoconParser<'_> {
@@ -100,7 +127,8 @@ impl HoconParser<'_> {
     if !matches!(eof.kind, TokenKind::Eof) {
       return Err(self.err(eof.line, "unexpected trailing tokens after root document"));
     }
-    self.completed.take().ok_or_else(|| self.err(eof.line, "missing root document value"))
+    let root = self.completed.take().ok_or_else(|| self.err(eof.line, "missing root document value"))?;
+    Ok(materialize_value(root))
   }
 
   fn open_object(&mut self, line: usize, braced: bool) -> Result<State, ConfigError> {
@@ -172,11 +200,11 @@ impl HoconParser<'_> {
     let val = match tok.kind {
       | TokenKind::Punct(b'{') => return self.open_object(tok.line, true),
       | TokenKind::Punct(b'[') => return self.open_array(tok.line),
-      | TokenKind::Null => ConfigValue::Null(origin),
-      | TokenKind::Bool(b) => ConfigValue::Bool(b, origin),
-      | TokenKind::Int(n) => ConfigValue::Int(n, origin),
-      | TokenKind::Double(d) => ConfigValue::Double(d, origin),
-      | TokenKind::String(s) => ConfigValue::String(s, origin),
+      | TokenKind::Null => ParsedValue::Scalar(ConfigValue::Null(origin)),
+      | TokenKind::Bool(b) => ParsedValue::Scalar(ConfigValue::Bool(b, origin)),
+      | TokenKind::Int(n) => ParsedValue::Scalar(ConfigValue::Int(n, origin)),
+      | TokenKind::Double(d) => ParsedValue::Scalar(ConfigValue::Double(d, origin)),
+      | TokenKind::String(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
       | _ => return Err(self.err(tok.line, "expected HOCON value")),
     };
     self.attach(val)?;
@@ -221,8 +249,10 @@ impl HoconParser<'_> {
   fn close_top(&mut self, line: usize) -> Result<State, ConfigError> {
     self.tokenizer.step_depth(line, false)?;
     let value = match self.stack.pop() {
-      | Some(Frame::Object { origin, entries, .. }) => ConfigValue::Object(ConfigObject::new(entries, origin)),
-      | Some(Frame::Array { origin, items }) => ConfigValue::List(items, origin),
+      | Some(Frame::Object { origin, entries, .. }) => {
+        ParsedValue::Object(ParsedObject { entries, origin, replaced: false })
+      },
+      | Some(Frame::Array { origin, items }) => ParsedValue::List(items, origin),
       | None => return Err(self.err(line, "mismatched closing delimiter")),
     };
     if self.stack.is_empty() {
@@ -233,7 +263,7 @@ impl HoconParser<'_> {
     Ok(State::AfterValue)
   }
 
-  fn attach(&mut self, value: ConfigValue) -> Result<(), ConfigError> {
+  fn attach(&mut self, value: ParsedValue) -> Result<(), ConfigError> {
     let pending_info = match self.stack.last_mut() {
       | Some(Frame::Object { pending, .. }) => pending.take(),
       | Some(Frame::Array { items, .. }) => {
@@ -272,9 +302,9 @@ impl HoconParser<'_> {
 }
 
 fn insert_path_value(
-  entries: &mut BTreeMap<String, ConfigValue>,
+  entries: &mut BTreeMap<String, ParsedValue>,
   path: &ConfigPath,
-  value: ConfigValue,
+  value: ParsedValue,
   origin: &Origin,
 ) {
   let segs = path.segments();
@@ -282,63 +312,151 @@ fn insert_path_value(
   for seg in segs[1..].iter().rev() {
     let mut map = BTreeMap::new();
     map.insert(seg.clone(), cur);
-    cur = ConfigValue::Object(ConfigObject::new(map, origin.clone()));
+    cur = ParsedValue::Object(ParsedObject { entries: map, origin: origin.clone(), replaced: false });
   }
   merge_entry(entries, segs[0].clone(), cur);
 }
 
-fn merge_entry(entries: &mut BTreeMap<String, ConfigValue>, key: String, incoming: ConfigValue) {
-  let both_objects = matches!((entries.get(&key), &incoming), (Some(ConfigValue::Object(_)), ConfigValue::Object(_)));
-  if !both_objects {
+fn try_merge_pair(
+  entries: &mut BTreeMap<String, ParsedValue>,
+  key: String,
+  incoming: ParsedValue,
+) -> Option<(String, ParsedObject, ParsedObject)> {
+  let ParsedValue::Object(mut inc_obj) = incoming else {
     entries.insert(key, incoming);
-    return;
+    return None;
+  };
+  match entries.remove(&key) {
+    | None => {
+      entries.insert(key, ParsedValue::Object(inc_obj));
+      None
+    },
+    | Some(ParsedValue::Object(ext_obj)) if !inc_obj.replaced => Some((key, ext_obj, inc_obj)),
+    | Some(ParsedValue::Object(_)) => {
+      entries.insert(key, ParsedValue::Object(inc_obj));
+      None
+    },
+    | Some(_) => {
+      inc_obj.replaced = true;
+      entries.insert(key, ParsedValue::Object(inc_obj));
+      None
+    },
   }
-  let Some(ConfigValue::Object(existing)) = entries.remove(&key) else {
-    entries.insert(key, incoming);
-    return;
-  };
-  let ConfigValue::Object(incoming_obj) = incoming else {
-    return;
-  };
-  entries.insert(key, ConfigValue::Object(merge_objects_iter(existing, incoming_obj)));
 }
 
-fn merge_objects_iter(existing: ConfigObject, incoming: ConfigObject) -> ConfigObject {
-  let ((entries, origin), (inc_entries, _)) = (existing.into_parts(), incoming.into_parts());
-  let mut stack = vec![MergeFrame { entries, origin, iter: inc_entries.into_iter(), pending_key: None }];
+fn merge_entry(entries: &mut BTreeMap<String, ParsedValue>, key: String, incoming: ParsedValue) {
+  if let Some((k, existing, incoming_obj)) = try_merge_pair(entries, key, incoming) {
+    entries.insert(k, ParsedValue::Object(merge_objects_iter(existing, incoming_obj)));
+  }
+}
+
+fn merge_objects_iter(existing: ParsedObject, incoming: ParsedObject) -> ParsedObject {
+  let mut stack = vec![MergeFrame {
+    entries: existing.entries,
+    origin: existing.origin,
+    replaced: existing.replaced,
+    iter: incoming.entries.into_iter(),
+    pending_key: None,
+  }];
   loop {
     let Some(frame) = stack.last_mut() else {
-      return ConfigObject::new(BTreeMap::new(), Origin::new("merge", 0));
+      return ParsedObject { entries: BTreeMap::new(), origin: Origin::new("merge", 0), replaced: false };
     };
     let Some((k, incoming_val)) = frame.iter.next() else {
       let Some(done) = stack.pop() else {
         continue;
       };
-      let merged = ConfigObject::new(done.entries, done.origin);
+      let merged = ParsedObject { entries: done.entries, origin: done.origin, replaced: done.replaced };
       let Some(parent) = stack.last_mut() else {
         return merged;
       };
       if let Some(pk) = parent.pending_key.take() {
-        parent.entries.insert(pk, ConfigValue::Object(merged));
+        parent.entries.insert(pk, ParsedValue::Object(merged));
       }
       continue;
     };
-    if let Some(next_frame) = step_merge_field(frame, k, incoming_val) {
-      stack.push(next_frame);
+    if let Some((pk, ext_obj, inc_obj)) = try_merge_pair(&mut frame.entries, k, incoming_val) {
+      frame.pending_key = Some(pk);
+      stack.push(MergeFrame {
+        entries: ext_obj.entries,
+        origin: ext_obj.origin,
+        replaced: ext_obj.replaced,
+        iter: inc_obj.entries.into_iter(),
+        pending_key: None,
+      });
     }
   }
 }
 
-fn step_merge_field(frame: &mut MergeFrame, key: String, incoming: ConfigValue) -> Option<MergeFrame> {
-  if !matches!((frame.entries.get(&key), &incoming), (Some(ConfigValue::Object(_)), ConfigValue::Object(_))) {
-    frame.entries.insert(key, incoming);
-    return None;
-  }
-  let (Some(ConfigValue::Object(ext_obj)), ConfigValue::Object(inc_obj)) = (frame.entries.remove(&key), incoming)
-  else {
-    return None;
+fn materialize_value(root: ParsedValue) -> ConfigValue {
+  let mut stack = Vec::new();
+  let mut current = match push_materialize(&mut stack, root) {
+    | Some(val) => return val,
+    | None => None,
   };
-  frame.pending_key = Some(key);
-  let ((entries, origin), (next_inc, _)) = (ext_obj.into_parts(), inc_obj.into_parts());
-  Some(MergeFrame { entries, origin, iter: next_inc.into_iter(), pending_key: None })
+  while let Some(frame) = stack.last_mut() {
+    if let Some(done_val) = current.take() {
+      attach_materialized(frame, done_val);
+    }
+    if let Some(child) = next_materialize_child(frame) {
+      current = push_materialize(&mut stack, child);
+      continue;
+    }
+    let Some(done) = stack.pop() else {
+      continue;
+    };
+    let finished = finish_materialize_frame(done);
+    if stack.is_empty() {
+      return finished;
+    }
+    current = Some(finished);
+  }
+  ConfigValue::Null(Origin::new("materialize", 0))
+}
+
+fn attach_materialized(frame: &mut MaterializeFrame, value: ConfigValue) {
+  match frame {
+    | MaterializeFrame::Object { out, pending_key, .. } => {
+      if let Some(k) = pending_key.take() {
+        out.insert(k, value);
+      }
+    },
+    | MaterializeFrame::List { out, .. } => out.push(value),
+  }
+}
+
+fn next_materialize_child(frame: &mut MaterializeFrame) -> Option<ParsedValue> {
+  match frame {
+    | MaterializeFrame::Object { iter, pending_key, .. } => iter.next().map(|(k, v)| {
+      *pending_key = Some(k);
+      v
+    }),
+    | MaterializeFrame::List { iter, .. } => iter.next(),
+  }
+}
+
+fn finish_materialize_frame(frame: MaterializeFrame) -> ConfigValue {
+  match frame {
+    | MaterializeFrame::Object { origin, out, .. } => ConfigValue::Object(ConfigObject::new(out, origin)),
+    | MaterializeFrame::List { origin, out, .. } => ConfigValue::List(out, origin),
+  }
+}
+
+fn push_materialize(stack: &mut Vec<MaterializeFrame>, value: ParsedValue) -> Option<ConfigValue> {
+  match value {
+    | ParsedValue::Scalar(v) => Some(v),
+    | ParsedValue::Object(obj) => {
+      stack.push(MaterializeFrame::Object {
+        origin: obj.origin,
+        out: BTreeMap::new(),
+        iter: obj.entries.into_iter(),
+        pending_key: None,
+      });
+      None
+    },
+    | ParsedValue::List(items, origin) => {
+      stack.push(MaterializeFrame::List { origin, out: Vec::with_capacity(items.len()), iter: items.into_iter() });
+      None
+    },
+  }
 }
