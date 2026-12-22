@@ -377,6 +377,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs:43,368` | `PathNode`、`PathCode` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。アクターのパスの検証（`find_invalid_path_element_char_position` など）を持つ中核の VO。判断 B が通れば最優先の候補（定理案：`valid_element_chars_accepted`・`invalid_char_position_is_first`） |
+| `crates/actor/kernel/src/kernel/actor/actor_path/element_name.rs:30` | `ElementName` | VO（判定なし） | kernel 残置 | — | — | — | パスを最後の要素で並べる。子を名前で引く表のキーに使う |
 | `crates/actor/kernel/src/kernel/actor/actor_path/root_actor_path.rs:34` | `RootActorPath` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 
 ### 8.4 `kernel/actor/actor_ref`（8 ファイル）
@@ -737,7 +738,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/executor/function_boundary.rs:33` | `Handler`、`FunctionBoundary` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/gated_executor.rs:78` | `GatedExecutor`、`CallingThreadContextGuard`、`CallingThreadRun`、`CallingThreadWaiter`、`Retake`、`ReuseRecord`、`WaitingPermit`、`WaitingState`、`Waiter`、`Permit`、`HolderRecord` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/executor/internal_task_executor.rs:47` | `ExecuteGuard`、`InternalTaskState`、`InFlightGuard`、`DeferredCompletionGuard`、`InternalTaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/executor/live_actors.rs:46` | `ChildKind`、`TreeChild`、`KindIndex`、`ChildList`、`ActorTreeState`、`ActorTree` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
+| `crates/actor/kernel/src/kernel/executor/live_actors.rs:47` | `ChildKind`、`Registration`、`TreeNode`、`ActorTreeState`、`ActorTree` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/executor/noop_boundary.rs:29` | `NoOpBoundary` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`shard_boundary` |
 | `crates/actor/kernel/src/kernel/executor/timing/receive_timeout.rs:40` | `ReceiveTimeoutIndex`、`ReceiveTimeoutIndexed` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/timing/reply_address.rs:45` | `ScatterGatherTimeout` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |

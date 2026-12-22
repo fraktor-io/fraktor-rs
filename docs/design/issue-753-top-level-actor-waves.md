@@ -69,6 +69,8 @@ Replaced `dying: Vec<ActorRef>` with `BTreeSet<ActorKey>`, matching upstream `to
 
 ### `ActorTree` (`live_actors.rs`)
 
+> [#102](./issue-102-spawn-stop-cost.md#stage-1-one-map-per-parent-in-the-actor-tree) has since replaced `ChildList` and its indexes with one map per parent, by name. A lookup, an insertion and a removal still cost `O(log n)`.
+
 Replaced per-parent `Vec<TreeChild>` with `ChildList`, storing `entries: BTreeMap<u64, TreeChild>` in insertion order plus separate name and handle-key indexes (`KindIndex`) for cells and function refs. Each index stores a set of sequence numbers, so duplicate names or handles still return the first inserted entry.
 
 `children_of` still returns cell children in insertion order. Replaced three emptiness-only checks (`check_guardian_branch_progress` and function-ref cleanup at `:5568` and `:5621`) with `has_cell_children` to avoid cloning.

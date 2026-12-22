@@ -1492,12 +1492,12 @@ impl Executor {
       ids_drawn_ahead: Vec::new(),
     };
     let tree = Arc::new(ActorTree::new(&*locks));
-    tree.insert_guardian(None, None, root_guardian.clone());
+    tree.insert_cell(root_guardian.clone());
     if !user_guardian_provided {
-      tree.insert_guardian(Some(&root), Some(String::from("user")), user_guardian.clone());
+      tree.insert_cell(user_guardian.clone());
     }
-    tree.insert_guardian(Some(&root), Some(String::from("system")), system_guardian.clone());
-    tree.insert_function_ref(&root, String::from("deadLetters"), dead_letters.as_ref().clone());
+    tree.insert_cell(system_guardian.clone());
+    tree.insert_function_ref(dead_letters.as_ref().clone());
     let runner = self_handle.clone();
     manual
       .install_calling_thread(CallingThreadRunner::new(move |run| SharedTables::run_on_calling_thread(&runner, run)));
@@ -4094,7 +4094,7 @@ impl SharedTables {
       let removed = self.inner.with(|s| s.parent_entry_mut(&parent).and_then(|entry| entry.remove_child(child)));
       drop(removed);
     }
-    self.tree.remove_cell(&child.path().parent(), child);
+    self.tree.remove_cell(child);
     child.clear_routed_routees();
     drop(self.notify_function_watchers(child, false, false));
     if let Some(mut cell) = drain.cell.take() {
@@ -4528,7 +4528,7 @@ impl SharedTables {
         }
       },
       | None => {
-        self.tree.remove_cell(&target.path().parent(), &target);
+        self.tree.remove_cell(&target);
         false
       },
     };
@@ -4596,7 +4596,7 @@ impl SharedTables {
       let removed = s.parent_entry_mut(parent).and_then(|entry| entry.remove_child(child));
       (removed, s.waiting_function_refs.contains(parent))
     });
-    self.tree.remove_cell(&parent.path(), child);
+    self.tree.remove_cell(child);
     let ended = removed.and_then(|(_, reason)| reason);
     if matches!(ended, Some(WaitReason::Termination)) {
       if is_waiting_fn {
@@ -4633,7 +4633,7 @@ impl SharedTables {
     else {
       return;
     };
-    self.tree.remove_cell(&self_ref.path(), child);
+    self.tree.remove_cell(child);
     drop(record);
     if let Some((cause_name, cause_type, message, cause_payload)) = self.run_child_terminated_hook(cell, child) {
       // The hook's failure is reported here once, and then fails the
@@ -4881,7 +4881,6 @@ impl SharedTables {
     let stash = cell.take_stash();
     let (overflow, remaining) = Self::split_stash_overflow(cell.capacities(), stash, backlog);
     self.publish_envelopes_to_dead_letters(overflow, &target);
-    self.tree.remove_from_lookup(&target);
     let drain = mailbox.close();
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);

@@ -1,0 +1,174 @@
+# #102: what spawning and stopping one actor costs
+
+English | [日本語](./issue-102-spawn-stop-cost.ja.md)
+
+[Issue #102](https://github.com/fraktor-io/fraktor-rs/issues/102). The counts were taken on the sources of commit `3b3f0b1e9`. Upstream is Apache Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`).
+
+## Conclusion
+
+Starting and stopping an actor is slow because of the fixed work each actor causes. It is not a scan: the work per actor stays nearly the same from 10 to 50,000 siblings.
+
+The three largest costs overlap, because the first one counts by owner and the other two by kind of instruction:
+
+1. **Tables that index each child: 33 % of the samples.** One child is recorded in the actor tree, in the child table of its parent and in the actor table. The tree alone does 26 map operations for one actor.
+2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 141 times from its creation to its end, 16 of them spin locks that the kernel makes itself.
+3. **Allocating and copying memory: 21.7 % of the samples.** One creation allocates 47 times and asks for 7 KB.
+
+The work lands in stages, one pull request each, the largest gain first. Stage 1 keeps a child in one map of the actor tree instead of four maps and two sets.
+
+## How it was counted
+
+The machine was busy with other work, so the analysis uses numbers that the load does not change. A small program outside this repository runs the path of `spawn_lifecycle` in [`benchmarks/actor-compare`](../../benchmarks/actor-compare/README.md) on the classic API with the std host. One parent creates 1,000 children, each child gets one message, and then each child gets a message on which it stops itself. The program uses one worker thread and counts:
+
+- allocations, with a counting global allocator
+- lock takes, with a counting `LockFactory`, which does not see the spin locks that the kernel makes itself
+- tasks handed to the thread pool, with a counting `DispatcherExecutorFactory`
+- instructions and cycles, as the operating system reports them for the process
+- how often each source line runs, with the coverage counters of the compiler
+
+The shares of the time come from 3,212 stack samples of the worker thread. They tell where the time goes. They are not a speed measurement.
+
+## What one actor costs
+
+| Per actor | Creation | One message | Stop |
+|:--|--:|--:|--:|
+| Allocations | 47.4 | 4.2 | 6.2 |
+| Allocated bytes | 6,980 | 370 | 2,154 |
+| Lock takes | 49 | 19 | 57 |
+| Map and set operations | 72 | 4 | 55 |
+| System messages | 2 (`Create`, `Supervise`) | 0 | 2 (`Terminate`, `DeathWatchNotification`) |
+| User messages | 0 | 1 | 1 |
+| Mailbox runs of the actor | 1 | 1 | 1 |
+| Wakeups (tasks handed to the thread pool) | 1 | 1 | 1 |
+| Instructions | 49,300 | 9,000 | 39,400 |
+
+The stop column includes the user message that asks for the stop. The parent handles `Supervise` and `DeathWatchNotification` in batches, so its own runs do not show per actor.
+
+The number of siblings hardly matters:
+
+| Children of the parent | Instructions per creation | Instructions per stop |
+|--:|--:|--:|
+| 10 | 53,900 | 41,900 |
+| 100 | 46,900 | 37,800 |
+| 1,000 | 50,000 | 39,500 |
+| 10,000 | 52,900 | 41,600 |
+| 50,000 | 54,500 | 43,500 |
+
+### Where the time goes
+
+| Part | Share of the samples |
+|:--|--:|
+| Actor tree (`live_actors.rs`) | 16.8 % |
+| Child table of the parent and insertion into the actor table | 6.7 % |
+| Removal from the actor table | 5.0 % |
+| Removal from the child table of the parent | 4.7 % |
+| Short sections on the central executor state | 18.1 % |
+| Mailbox gate and mailbox run | 11.7 % |
+| Run queue and thread pool tasks | 10.6 % |
+| User message frame | 6.9 % |
+| Dispatcher and mailbox configuration lookups | 4.2 % |
+| System message frame | 3.9 % |
+| Building the mailbox | 3.0 % |
+| Everything else | 8.4 % |
+
+### Map and set operations
+
+One actor causes 131 operations on maps and sets. The settings are cheap to look up, because their maps hold a few entries at most. The other tables hold an entry for every actor or every child.
+
+| Table | Creation | One message | Stop |
+|:--|--:|--:|--:|
+| Dispatcher and mailbox settings | 25 | 0 | 0 |
+| Actor table | 21 | 0 | 19 |
+| Actor tree | 12 | 0 | 14 |
+| Receive timeouts | 5 | 0 | 8 |
+| Child table of the parent | 3 | 0 | 7 |
+| Run queue and thread pool | 5 | 4 | 5 |
+| Others | 1 | 0 | 2 |
+| Total | 72 | 4 | 55 |
+
+### Lock takes
+
+The state that all actors of a system share is behind one lock. It is the lock an actor takes most:
+
+| Lock | Creation | Stop |
+|:--|--:|--:|
+| Central state of the executor | 33 | 37 |
+| Gate of a mailbox | 7 | 6 |
+| Message queue of a mailbox (two locks, one inside the other) | 6 | 9 |
+| Run queue | 2 | 3 |
+| Actor tree | 1 | 2 |
+
+The spin locks that the kernel makes itself come on top. They guard the dispatcher pools and the hook that catches a panic. The coverage counters show 6 takes for the creation, 4 for the message and 6 for the stop.
+
+These places take a lock at least three times for one actor:
+
+| Place | Creation | Stop | What it does |
+|:--|--:|--:|:--|
+| `stash_state` | 6 | 5 | Asks whether the actor waits for its children, three times for each system message |
+| `has_messages` and `dequeue` of the message queue | 6 | 4 | Look for the next message of a run |
+| `try_enter` and `leave` | 4 | 4 | Mark the start and the end of a run, each of them twice |
+| `has_entry` | 2 | 3 | Asks whether the actor is still in the actor table |
+| `system_enqueue` | 2 | 2 | Puts a system message into a mailbox |
+| `spawn_child` | 4 | 0 | Checks the parent and the configuration, and draws the name of the child |
+| `release_cell` | 2 | 1 | Puts the actor back into its mailbox after a run |
+| `debug_settings` | 2 | 1 | Asks whether debug events are published |
+
+About 45 more places take a lock once or twice.
+
+## Candidates
+
+The share of a part is the most its removal can gain. "Models" says what the rules for changed state logic require.
+
+| Change | Expected gain | What it touches | Models |
+|:--|:--|:--|:--|
+| **1. One map per parent in the actor tree** | About 10 % (the tree falls from 17 % to 7 % in a prototype) | Name uniqueness, `ActorSelection`, `children()`. The same names, order and time of release | None: only the representation changes. The replays of `child_name_reservation.qnt` and `selection_incarnation.qnt` cover it |
+| **2. One map in the child table, smaller actor table entries** | About 10 % | Supervision and the stop order read the child table. The same children in the same order | None while only the representation changes |
+| **3. Fewer sections on the central state** | Up to 10 %, more with several worker threads, because they wait for the same lock | Suspended system messages, the wait for children, the end of an actor | None where a check only moves before the lock. A flag that moves out of the lock needs a Quint model, a replay with a negative control and, in a domain crate, a Lean proof |
+| 4. Configuration lookups once per recipe | Up to 4 % | Which dispatcher and mailbox an actor gets | None if the settings cannot change after the start, which is still to be shown |
+| Not chosen: start the actor in the run of its parent, without a pool task for `Create` | One wakeup and one mailbox run per creation | The thread that runs `pre_start`, and the order between a parent and its new child. Upstream schedules the mailbox of the child (`dungeon/Dispatch.scala`) | It would change what users can observe |
+
+The first three do not change what a user can observe, so they come first, in the order of their gain. No shortcut around supervision, DeathWatch or the stop order is part of any stage.
+
+Three costs belong to other work and stay out of this issue: the cost of one lock take (`kernel/sync`), the thread pool and its queue ([#118](https://github.com/fraktor-io/fraktor-rs/issues/118)), and the default mailbox queue ([#95](https://github.com/fraktor-io/fraktor-rs/issues/95)).
+
+## Stage 1: one map per parent in the actor tree
+
+### Before
+
+The tree held each actor twice: in a slot for the lookup by exact path at its own node, and in a list at the node of its parent. The list had a map of entries by number, and for each of the two kinds of child a map by name and a map by handle, each to a set of numbers. One actor cost 26 map and set operations, 5 scans of the list of roots and 3 lock takes.
+
+### After
+
+Every handle is registered at the node of its own path, and nowhere else. A node keeps its handles, the oldest first, and one map of the nodes below it by name. This is how the `TreeMap` of a `ChildrenContainer` holds the children (`dungeon/ChildrenContainer.scala:120`).
+
+- The map key is the path of the child, compared by its last element (`ElementName`). No name is copied.
+- The parent and the name of a handle come from its path. The callers no longer pass them, so they cannot disagree with it.
+- The slot for the lookup by exact path is gone. A stopped actor left it when its mailbox closed, but stayed in the list of its parent until the parent handled the end. Every reader looked in both places. `parent_of` alone preferred the slot, for a handle that records no creator. The guardians and dead letters are the only such handles, and the root guardian is the one cell at the path of their parent. So the slot never changed an answer.
+
+### Why nobody can see a difference
+
+| Behavior | Before and after |
+|:--|:--|
+| A name is taken from the creation until the parent has handled the end of the child | A cell at the path refuses a second one. `remove_cell` frees the name at the same places as before |
+| `children()` lists the children by name | The map is ordered by the text of the name. Equal names, which only a creation without a reservation can cause, stay in the order of registration |
+| A function reference does not take a name from an actor | A node keeps the kind of each handle. Only cells count for the reservation, and `child(name)` finds a cell first |
+| A path finds the incarnation it means | A handle is found by its key at its path, so a later actor with the same name is not taken for it |
+| Stop order and DeathWatch | They do not read the tree, except for the question whether a child is left, which the node answers from a count |
+
+The tests for these rules were written first and pass on the old tree and on the new one. The replays of `child_name_reservation.qnt` and `selection_incarnation.qnt` pass unchanged. No Quint model was added, for the reason given in [#753](./issue-753-top-level-actor-waves.md#why-no-quint-spec-was-added): every operation gives the same elements in the same order and removes the same entries.
+
+### Result
+
+The same program ran before and after the change, in five alternating pairs of 30 rounds. These are the medians for 1,000 children:
+
+| Per actor | Before | After | Change |
+|:--|--:|--:|--:|
+| Map and set operations of the tree | 26 | 5 | −81 % |
+| Instructions of one creation | 49,400 | 44,900 | −9 % |
+| Instructions of one stop | 39,500 | 35,000 | −11 % |
+| Instructions of the whole life | 97,900 | 88,900 | −9 % |
+| Allocations of one creation | 47.4 | 43.0 | −9 % |
+| Allocated bytes of one creation | 6,980 | 6,410 | −8 % |
+| Lock takes of the whole life | 125 | 124 | −1 % |
+
+The instructions of one version differ by less than 1 % from run to run. The whole life takes 4 % fewer instructions with 10 children and 10 % fewer with 10,000. This note claims no gain in time, because the machine was busy.
