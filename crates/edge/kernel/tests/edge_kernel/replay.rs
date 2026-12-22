@@ -29,9 +29,8 @@ impl Divergence {
 struct Log {
   actions: BTreeSet<String>,
   current: String,
-  divergence: Option<Divergence>,
-  /// First divergence of each diverging walk, while every walk is replayed.
-  walks: Option<BTreeSet<Divergence>>,
+  /// First divergence of each diverging walk.
+  walks: BTreeSet<Divergence>,
   /// Whether the current walk has diverged, so that the rest of it says nothing more.
   diverged: bool,
 }
@@ -40,22 +39,17 @@ struct Log {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SharedLog(Rc<RefCell<Log>>);
 
-/// Runs `D` and records the actions taken and the first state that differs.
+/// Runs `D` and records the actions taken and the first state that differs in each walk.
 pub(crate) struct LoggedDriver<D> {
   driver: D,
   log: SharedLog,
 }
 
 impl<D> LoggedDriver<D> {
-  pub(crate) fn new(driver: D, log: &SharedLog) -> Self {
-    Self { driver, log: log.clone() }
-  }
-
   /// Replays every walk, even after one has diverged. `quint-connect` reads the walks in the order
   /// of the file system, so the walk that diverges first differs between machines.
   pub(crate) fn over_every_walk(driver: D, log: &SharedLog) -> Self {
-    log.0.borrow_mut().walks = Some(BTreeSet::new());
-    Self::new(driver, log)
+    Self { driver, log: log.clone() }
   }
 }
 
@@ -72,23 +66,18 @@ impl<'de, S: Deserialize<'de>> Deserialize<'de> for LoggedState<S> {
 }
 
 impl<S: PartialEq + Serialize> PartialEq for LoggedState<S> {
+  /// Records a difference and reports agreement, so that the replay reaches every walk.
   fn eq(&self, other: &Self) -> bool {
-    let agrees = self.state == other.state;
-    if let (false, Some(log)) = (agrees, self.log.as_ref().or(other.log.as_ref())) {
-      let mut log = log.0.borrow_mut();
-      if log.diverged {
-        return true;
-      }
+    let Some(log) = self.log.as_ref().or(other.log.as_ref()) else {
+      return self.state == other.state;
+    };
+    let mut log = log.0.borrow_mut();
+    if !log.diverged && self.state != other.state {
       let divergence = Divergence { action: log.current.clone(), fields: differing_fields(&self.state, &other.state) };
-      let Some(walks) = &mut log.walks else {
-        log.divergence = Some(divergence);
-        return false;
-      };
-      walks.insert(divergence);
+      log.walks.insert(divergence);
       log.diverged = true;
-      return true;
     }
-    agrees
+    true
   }
 }
 
@@ -138,20 +127,10 @@ fn differing_fields<S: Serialize>(left: &S, right: &S) -> Vec<String> {
 pub(crate) fn agreed_actions(outcome: Result<()>, log: SharedLog) -> BTreeSet<String> {
   let log = log.0.take();
   if let Err(error) = outcome {
-    panic!("the implementation diverges at {:?}: {error:#}", log.divergence);
+    panic!("the replay stopped at `{}`: {error:#}", log.current);
   }
-  let diverging = log.walks.unwrap_or_default();
-  assert!(diverging.is_empty(), "the implementation diverges at {diverging:?}");
+  assert!(log.walks.is_empty(), "the implementation diverges at {:?}", log.walks);
   log.actions
-}
-
-/// Returns the first divergence of the walks that `outcome` belongs to, which `mutant` has started.
-pub(crate) fn first_divergence(mutant: &str, outcome: Result<()>, log: SharedLog) -> Divergence {
-  match (outcome, log.0.take().divergence) {
-    | (Err(_), Some(divergence)) => divergence,
-    | (Err(error), None) => panic!("`{mutant}` failed without a differing state: {error:#}"),
-    | (Ok(()), _) => panic!("`{mutant}` agrees with the implementation"),
-  }
 }
 
 /// Checks that some walk of `mutant` diverges, and that each one first diverges as `allowed` lists.
@@ -159,7 +138,7 @@ pub(crate) fn assert_every_divergence(mutant: &str, outcome: Result<()>, log: Sh
   if let Err(error) = outcome {
     panic!("`{mutant}` stopped the replay: {error:#}");
   }
-  let found = log.0.take().walks.unwrap_or_default();
+  let found = log.0.take().walks;
   assert!(!found.is_empty(), "`{mutant}` agrees with the implementation");
   let unexpected: Vec<_> = found.iter().filter(|divergence| !allowed.contains(divergence)).collect();
   assert!(unexpected.is_empty(), "`{mutant}` diverges at {unexpected:?}, but only {allowed:?} show its broken rule");
@@ -168,7 +147,7 @@ pub(crate) fn assert_every_divergence(mutant: &str, outcome: Result<()>, log: Sh
 /// Log of two walks that diverge in different ways.
 fn log_of_two_divergences() -> (SharedLog, [Divergence; 2]) {
   let found = || [Divergence::new("take", &["size"]), Divergence::new("take", &["taken"])];
-  let log = Log { walks: Some(found().into()), ..Log::default() };
+  let log = Log { walks: found().into(), ..Log::default() };
   (SharedLog(Rc::new(RefCell::new(log))), found())
 }
 
