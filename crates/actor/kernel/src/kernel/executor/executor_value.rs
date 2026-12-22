@@ -41,7 +41,7 @@ use fraktor_actor_kernel_domain::{
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   sync::LockFactory,
-  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload,
+  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory,
 };
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;
@@ -65,6 +65,7 @@ use super::{
   internal_task_executor::{DeferredCompletionGuard, InternalTaskExecutor},
   routing::DeferredPool,
   settle_attention::SettleAttention,
+  spawn::SpawnOrigin,
   timer_floor::TimerFloor,
   timing::{
     ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
@@ -102,11 +103,8 @@ use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::dispatch_settings::MailboxKind;
-use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
-use crate::kernel::actor::error::InvalidActorNameException;
-use crate::kernel::actor::error::UnsupportedOperationException;
 use crate::kernel::actor::logging::empty_mdc;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::Debug;
@@ -235,11 +233,6 @@ use core::hint;
 use core::mem;
 use core::mem::ManuallyDrop;
 use core::ops::Deref;
-#[cfg(all(feature = "test-support", target_has_atomic = "64"))]
-static NEXT_SPAWN: AtomicU64 = AtomicU64::new(0);
-
-#[cfg(all(feature = "test-support", not(target_has_atomic = "64")))]
-static NEXT_SPAWN: IdAllocator = IdAllocator::new(0);
 
 /// The cause name Pekko reports when `Kill` ends an actor.
 const ACTOR_KILLED_CAUSE: &str = "ActorKilledException";
@@ -271,21 +264,6 @@ const ACTOR_KILLED_MESSAGE: &str = "Kill";
 
 /// The log class the ported tests pass for an event an actor raises.
 pub(crate) const ACTOR_LOG_CLASS: i32 = 3;
-
-/// Returns the next number from the counter that names test actors without a
-/// name, which `TestActorRef` keeps for the whole process
-/// (`TestActorRef.scala:161-165`).
-#[cfg(feature = "test-support")]
-fn next_test_actor_number() -> u64 {
-  #[cfg(target_has_atomic = "64")]
-  {
-    NEXT_SPAWN.fetch_add(1, Ordering::Relaxed)
-  }
-  #[cfg(not(target_has_atomic = "64"))]
-  {
-    NEXT_SPAWN.next()
-  }
-}
 
 /// The cause Pekko throws when a defunct guardian is asked for a child.
 ///
@@ -322,37 +300,19 @@ const SHARED_ARRIVAL_SLICE: Duration = Duration::from_millis(10);
 /// generation of its handle.
 pub(crate) type ActorKey = (u64, u32);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum SpawnOrigin {
-  Explicit,
-  Inherited,
-  External,
-  /// A top-level actor of `ActorSystem::actor_of` (Pekko's `attachChild`):
-  /// the handle returns at once and the user guardian starts the actor in
-  /// its own turn.
-  Attach,
-}
-
-impl SpawnOrigin {
-  /// Returns whether the actor waits for its parent's `Supervise` before it starts.
-  pub(super) fn is_deferred(self) -> bool {
-    matches!(self, Self::External | Self::Attach)
-  }
-}
-
 /// What the shared actor table keeps for one live actor: its handle, mailbox,
 /// supervision record, restart history for a child without a parent record,
 /// and routee configuration for a pool that has yet to start.
 pub(super) struct ActorEntry {
   pub(super) self_ref: ActorRef,
-  mailbox: Arc<Mailbox<ActorCell>>,
-  log_class: ActorLogClass,
-  tags: BTreeSet<String>,
-  supervision: Option<ParentEntry>,
-  function_ref_registration_closed: bool,
-  restart_history: RestartHistory,
+  pub(super) mailbox: Arc<Mailbox<ActorCell>>,
+  pub(super) log_class: ActorLogClass,
+  pub(super) tags: BTreeSet<String>,
+  pub(super) supervision: Option<ParentEntry>,
+  pub(super) function_ref_registration_closed: bool,
+  pub(super) restart_history: RestartHistory,
   pub(super) deferred_pool: Option<DeferredPool>,
-  child_names: ChildNames,
+  pub(super) child_names: ChildNames,
   pub(super) dispatcher_id: Option<String>,
   pub(super) activity: Arc<CellActivity>,
 }
@@ -384,12 +344,12 @@ enum WaitReason {
 /// executor keeps this apart from the parent's cell because the cell is out of
 /// the table while the parent handles a message, yet the parent may still ask
 /// for a child inside that delivery.
-struct ParentEntry {
+pub(super) struct ParentEntry {
   parent: ActorRef,
-  strategy: SupervisorStrategy,
+  pub(super) strategy: SupervisorStrategy,
   /// Every child, named or not, from its creation until the parent has
   /// handled its `ChildTerminated` (Pekko's `ChildrenContainer`).
-  children: ChildTable,
+  pub(super) children: ChildTable,
   /// The children asked to stop that have not ended yet, by the key of
   /// their handle (Pekko's `shallDie`, which adds to the `toDie` set of
   /// `TerminatingChildrenContainer`).
@@ -402,17 +362,17 @@ struct ParentEntry {
 /// What a parent's table keeps of one child (Pekko's `ChildRestartStats`
 /// together with the name and the strategy the child was started under).
 #[derive(Clone)]
-struct ChildRecord {
+pub(super) struct ChildRecord {
   /// The name the child was reserved under.
-  name: String,
+  pub(super) name: String,
   /// The child's handle, with its identifier and generation.
-  child: ActorRef,
+  pub(super) child: ActorRef,
   /// The restarts the child has used, which the parent's decision reads
   /// and a granted restart adds to.
-  history: RestartHistory,
+  pub(super) history: RestartHistory,
   /// The strategy the child was started under, or `None` when it
   /// inherits the parent's.
-  spawn_strategy: Option<SupervisorStrategy>,
+  pub(super) spawn_strategy: Option<SupervisorStrategy>,
 }
 
 /// The children of one parent, by name, found by their handle and by their
@@ -428,7 +388,7 @@ struct ChildRecord {
 /// A handle is in the table at most once: every child is recorded once, at
 /// its creation, under a handle with a new identifier.
 #[derive(Default)]
-struct ChildTable {
+pub(super) struct ChildTable {
   /// The number the next child is recorded under.
   next: u64,
   /// The records, by name and then by the number of their creation.
@@ -442,7 +402,7 @@ struct ChildTable {
 impl ChildTable {
   /// Records `record` under its name, after every child already in the
   /// table that holds the same name.
-  fn push(&mut self, record: ChildRecord) {
+  pub(super) fn push(&mut self, record: ChildRecord) {
     let key = (record.name.clone(), self.next);
     self.next += 1;
     debug_assert!(!self.by_ref.contains_key(&record.child.key()), "a child is recorded once");
@@ -457,7 +417,7 @@ impl ChildTable {
   }
 
   /// Returns whether a child in the table holds `name`.
-  fn has_name(&self, name: &str) -> bool {
+  pub(super) fn has_name(&self, name: &str) -> bool {
     self.names.contains_key(name)
   }
 
@@ -498,7 +458,7 @@ impl ChildTable {
 }
 
 impl ParentEntry {
-  fn new(parent: ActorRef, strategy: SupervisorStrategy) -> Self {
+  pub(super) fn new(parent: ActorRef, strategy: SupervisorStrategy) -> Self {
     Self { parent, strategy, children: ChildTable::default(), dying: BTreeSet::new(), waiting: None }
   }
 
@@ -519,7 +479,7 @@ impl ParentEntry {
   }
 
   /// Returns whether the parent stops (Pekko's `isTerminating`).
-  fn is_terminating(&self) -> bool {
+  pub(super) fn is_terminating(&self) -> bool {
     matches!(self.waiting, Some(WaitReason::Termination))
   }
 
@@ -825,20 +785,6 @@ struct NonCellWatch {
   message: Option<Message>,
 }
 
-/// Validates one actor name the way every creation entry point must.
-///
-/// Mirrors `Children.checkName` together with
-/// `ActorPath.validatePathElement`: the entry point itself refuses
-/// only the empty name (Pekko also refuses null, which a Rust `&str`
-/// cannot hold), and every other refusal is the one message of
-/// `validate_path_element`.
-pub(crate) fn validate_actor_name(name: &str) -> Result<(), InvalidActorNameException> {
-  if name.is_empty() {
-    return Err(InvalidActorNameException::empty_name());
-  }
-  ActorPath::validate_path_element(name).map_err(InvalidActorNameException::invalid_name)
-}
-
 /// Creates actors of one shard, runs their messages, and owns their state.
 ///
 /// Mirrors the role of `org.apache.pekko.actor.ActorCell` together with a
@@ -947,9 +893,9 @@ impl Drop for PublicationGuard {
 
 /// Releases a mailbox's per-actor `CallingThreadDispatcher` lock (`ctdLock`)
 /// when the calling-thread run returns or unwinds (#1224, #2224).
-struct CtdLockGuard<'a> {
-  mailbox: &'a Mailbox<ActorCell>,
-  context: usize,
+pub(super) struct CtdLockGuard<'a> {
+  pub(super) mailbox: &'a Mailbox<ActorCell>,
+  pub(super) context: usize,
 }
 
 impl Drop for CtdLockGuard<'_> {
@@ -1026,7 +972,7 @@ pub(super) struct ExecutorState {
   non_cell_watching: Vec<NonCellWatch>,
   /// The watchers of a watched actor without a cell: its `watched_by` table.
   non_cell_watched_by: Vec<(ActorRef, ActorRef)>,
-  function_refs: Vec<ActorRef>,
+  pub(super) function_refs: Vec<ActorRef>,
   pub(super) event_stream: Option<EventStream>,
   /// The frames of hooks and of the deliveries the executor runs outside a
   /// cell's `receive`; a message a cell receives is counted in its
@@ -1051,7 +997,7 @@ pub(super) struct ExecutorState {
   dead_letter_listener: Option<ActorRef>,
   /// Parents whose `child_terminated` hook attempted to spawn a child while
   /// terminating, keyed per parent actor so concurrent hooks never interfere (C1).
-  hook_child_creation_refused: BTreeSet<ActorKey>,
+  pub(super) hook_child_creation_refused: BTreeSet<ActorKey>,
   /// The generation of [`SharedTables::clock`], advanced with it in the
   /// same section, so a deadline taken under this lock is compared with a
   /// time read from the clock of the same generation.
@@ -1066,8 +1012,8 @@ pub(super) struct ExecutorState {
   function_parents: Vec<(ActorRef, ActorRef)>,
   function_watching: Vec<(ActorRef, ActorRef)>,
   termination_cause: Option<TerminationFailure>,
-  lifecycle: SystemLifecycle,
-  guardian_strategy: SupervisorStrategy,
+  pub(super) lifecycle: SystemLifecycle,
+  pub(super) guardian_strategy: SupervisorStrategy,
   root_guardian_failure_claimed: bool,
   system_guardian_failure_claimed: bool,
   user_guardian_pending_watches: BTreeMap<WatchKey, (u64, Option<Message>)>,
@@ -1135,7 +1081,7 @@ pub(super) struct ExecutorState {
   /// creation on another thread draws its identifier before it reserves
   /// the path (#1952).
   #[cfg(feature = "test-support")]
-  ids_drawn_ahead: Vec<(ActorPath, u64)>,
+  pub(super) ids_drawn_ahead: Vec<(ActorPath, u64)>,
 }
 
 #[derive(Clone, Copy)]
@@ -1237,18 +1183,18 @@ impl ExecutorState {
     self.user_guardian_last_sender.replace(sender.clone())
   }
 
-  fn entry(&self, target: &ActorRef) -> Option<&ActorEntry> {
+  pub(super) fn entry(&self, target: &ActorRef) -> Option<&ActorEntry> {
     self.actors.get(&target.key())
   }
 
-  fn parent_entry(&self, parent: &ActorRef) -> Option<&ParentEntry> {
+  pub(super) fn parent_entry(&self, parent: &ActorRef) -> Option<&ParentEntry> {
     match self.actors.get(&parent.key()) {
       | Some(entry) => entry.supervision.as_ref(),
       | None => self.ref_parents.iter().find(|entry| &entry.parent == parent),
     }
   }
 
-  fn parent_entry_mut(&mut self, parent: &ActorRef) -> Option<&mut ParentEntry> {
+  pub(super) fn parent_entry_mut(&mut self, parent: &ActorRef) -> Option<&mut ParentEntry> {
     match self.actors.get_mut(&parent.key()) {
       | Some(entry) => entry.supervision.as_mut(),
       | None => self.ref_parents.iter_mut().find(|entry| &entry.parent == parent),
@@ -1262,7 +1208,7 @@ impl ExecutorState {
     }
   }
 
-  fn insert_parent_entry(&mut self, record: ParentEntry) {
+  pub(super) fn insert_parent_entry(&mut self, record: ParentEntry) {
     match self.actors.get_mut(&record.parent.key()) {
       | Some(entry) => entry.supervision = Some(record),
       | None => self.ref_parents.push(record),
@@ -1278,7 +1224,7 @@ pub(crate) struct SharedTables {
   system_uid: SystemUid,
   pub(super) boundary: Arc<dyn ShardBoundary>,
   pub(super) manual: Arc<ManualExecutor<ActorCell>>,
-  tree: Arc<ActorTree>,
+  pub(super) tree: Arc<ActorTree>,
   pub(super) arrivals: Option<Arc<ArrivalNotice>>,
   pub(super) root: ActorPath,
   pub(super) event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
@@ -1326,7 +1272,7 @@ pub(crate) struct SharedTables {
   /// The `/user` handle: the built-in guardian's handle, or the cell of a
   /// provided guardian installed while the executor is built.
   user_guardian: ActorRef,
-  system_guardian: ActorRef,
+  pub(super) system_guardian: ActorRef,
   /// The weak handle of the system's executor, wired when the system builds its
   /// `Executor`.
   pub(super) self_handle: Weak<Executor>,
@@ -1696,7 +1642,7 @@ impl SharedTables {
 
   /// Returns the `/user` handle while it is the built-in guardian, whose
   /// behavior the executor itself carries out.
-  fn builtin_user_guardian(&self) -> Option<&ActorRef> {
+  pub(super) fn builtin_user_guardian(&self) -> Option<&ActorRef> {
     (!self.has_provided_user_guardian()).then(|| self.user_guardian())
   }
 
@@ -1722,7 +1668,7 @@ impl SharedTables {
   }
 
   /// Returns the mailbox of `target`, while the actor has not stopped.
-  fn mailbox_of(&self, target: &ActorRef) -> Option<Arc<Mailbox<ActorCell>>> {
+  pub(super) fn mailbox_of(&self, target: &ActorRef) -> Option<Arc<Mailbox<ActorCell>>> {
     self.inner.with(|s| s.actors.get(&target.key()).map(|entry| Arc::clone(&entry.mailbox)))
   }
 
@@ -1747,7 +1693,7 @@ impl SharedTables {
 
   /// Returns whether `parent` is stopping: it has handled its `Terminate`
   /// (Pekko's `isTerminating`). It refuses every new child.
-  fn is_terminating(&self, parent: &ActorRef) -> bool {
+  pub(super) fn is_terminating(&self, parent: &ActorRef) -> bool {
     self.inner.with(|s| s.parent_entry(parent).is_some_and(ParentEntry::is_terminating))
   }
 
@@ -1761,7 +1707,7 @@ impl SharedTables {
   /// [`route_closed_system_message`](Self::route_closed_system_message);
   /// a target without a mailbox has nowhere to route it from and the
   /// message is dropped.
-  fn send_system(&self, target: &ActorRef, message: SystemMessage) {
+  pub(super) fn send_system(&self, target: &ActorRef, message: SystemMessage) {
     self.send_system_message(target, message);
   }
 
@@ -2421,7 +2367,7 @@ impl SharedTables {
 
   /// Routes `message` to dead letters through the shared rules, with the
   /// executor's dead letters handle as the destination of the routing.
-  fn route_undeliverable(&self, message: Message, sender: ActorRef, recipient: ActorRef) {
+  pub(super) fn route_undeliverable(&self, message: Message, sender: ActorRef, recipient: ActorRef) {
     #[cfg(feature = "test-support")]
     if message.is::<ActorControl>() {
       return;
@@ -2523,16 +2469,6 @@ impl SharedTables {
     }
   }
 
-  /// Refuses a top-level actor created from outside a system whose `/user`
-  /// is a guardian it was given, as `ActorSystemImpl.actorOf` does
-  /// (`ActorSystem.scala:944-967`), before the name is checked.
-  pub(crate) fn refuse_outside_top_level(&self, name: Option<&str>) -> Result<(), ActorCreationError> {
-    if self.has_provided_user_guardian() {
-      return Err(UnsupportedOperationException::outside_top_level(name).into());
-    }
-    Ok(())
-  }
-
   /// Starts the dead letter listener with `settings` and returns its
   /// handle.
   pub(crate) fn start_dead_letter_listener(&self, settings: DeadLetterSettings) -> ActorRef {
@@ -2608,23 +2544,6 @@ impl SharedTables {
     self.catcher.with(|catcher| catcher.is_some())
   }
 
-  /// Returns the identifier of an actor about to be created at `path`: the
-  /// one drawn ahead for it, or a fresh one.
-  #[cfg(feature = "test-support")]
-  pub(super) fn spawn_actor_id(inner: &LockCell<ExecutorState>, path: &ActorPath) -> u64 {
-    let drawn = inner.with(|s| {
-      let index = s.ids_drawn_ahead.iter().position(|(at, _)| at == path)?;
-      Some(s.ids_drawn_ahead.remove(index).1)
-    });
-    drawn.unwrap_or_else(next_actor_id)
-  }
-
-  /// Returns the identifier of an actor about to be created at a path.
-  #[cfg(not(feature = "test-support"))]
-  pub(super) fn spawn_actor_id(_inner: &LockCell<ExecutorState>, _path: &ActorPath) -> u64 {
-    next_actor_id()
-  }
-
   /// Removes the failure catcher, so the panics of this system's actors
   /// unwind to the caller instead of reaching a supervisor.
   #[cfg(feature = "test-support")]
@@ -2665,7 +2584,7 @@ impl SharedTables {
     drop(retired);
   }
 
-  fn require_restart_clock(&self, strategy: &SupervisorStrategy) {
+  pub(super) fn require_restart_clock(&self, strategy: &SupervisorStrategy) {
     if let Some((limit, Some(_))) = strategy.restart_permission() {
       if !limit.forbids_restart() {
         assert!(self.now_opt().is_some(), "a finite restart window needs a monotonic clock");
@@ -3232,7 +3151,7 @@ impl SharedTables {
   }
 
   /// Returns whether actor lifecycle debug events are published.
-  fn is_debug_lifecycle(&self) -> bool {
+  pub(super) fn is_debug_lifecycle(&self) -> bool {
     self.debug_settings().lifecycle()
   }
 
@@ -3242,7 +3161,7 @@ impl SharedTables {
     drop(previous);
   }
 
-  fn guardian_is_down(&self, guardian: &ActorRef) -> bool {
+  pub(super) fn guardian_is_down(&self, guardian: &ActorRef) -> bool {
     self.inner.with(|s| {
       if guardian == &self.root_guardian {
         s.lifecycle.is_down(Guardian::Root)
@@ -3717,154 +3636,6 @@ impl SharedTables {
     dead_letters.send_message(Message::new(wrapped), sender);
   }
 
-  /// Starts a top-level actor after both the name checks and the
-  /// configuration checks, as the user guardian's own `context.actorOf`
-  /// does (`async = false`).
-  pub(crate) fn try_spawn_user(&self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError> {
-    self.try_start_user(props, name, SpawnOrigin::Explicit)
-  }
-
-  /// Attaches a top-level actor, as `ActorSystem.actorOf` does through the
-  /// user guardian's `attachChild` (`async = true`,
-  /// `dungeon/Children.scala:63-66`).
-  ///
-  /// The name, state and configuration checks refuse the actor here, as
-  /// `makeChild` and `LocalActorRefProvider.actorOf` throw to the caller. A
-  /// guardian that has begun to stop refuses it under the lock that
-  /// registers it, so every attached actor is either among the actors the
-  /// stopping guardian stops or refused (Pekko's `isTerminating`).
-  /// The handle then returns at once, and the guardian starts the actor
-  /// when it takes the `Supervise` in its turn (`ActorCell.scala:730-733`).
-  /// A mailbox queue that throws fails the actor's initialization there
-  /// instead of refusing it (`RepointableActorRef.scala:112-121`).
-  pub(crate) fn try_attach_user(&self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError> {
-    let child = self.try_start_user(props, name, SpawnOrigin::Attach)?;
-    self.manual.enqueue_user_supervise(ManualTask::UserGuardianSupervise(child.clone()));
-    Ok(child)
-  }
-
-  /// Handles a child's `Supervise` in `guardian`'s turn (Pekko's
-  /// `ActorCell.supervise`): a guardian that is down leaves the child
-  /// unstarted, and any other starts it. A guardian that has not begun to
-  /// stop logs `now supervising` there.
-  fn supervise_attached(&self, guardian: &ActorRef, child: &ActorRef) {
-    if self.is_terminated() || self.guardian_is_down(guardian) {
-      self.abort_unstarted_child(child.key());
-      return;
-    }
-    self.point_child(child.key());
-    // A pool whose routee was refused failed the guardian inside the turn,
-    // as Pekko's `handleSupervise` throws before the log.
-    let stopping = guardian == self.user_guardian() && self.inner.with(|s| s.lifecycle.is_user_guardian_stopping());
-    if !stopping && !self.guardian_is_down(guardian) {
-      self.publish_now_supervising(guardian, child);
-    }
-  }
-
-  fn try_start_user(
-    &self,
-    props: Props,
-    name: Option<&str>,
-    origin: SpawnOrigin,
-  ) -> Result<ActorRef, ActorCreationError> {
-    self.refuse_outside_top_level(name)?;
-    if let Some(name) = name {
-      validate_actor_name(name)?;
-    }
-    if self.is_terminated() {
-      return Err(IllegalStateException::terminating().into());
-    }
-    let (user_guardian_down, guardian_strategy) =
-      self.inner.with(|s| (s.lifecycle.is_down(Guardian::User), s.guardian_strategy.clone()));
-    if user_guardian_down {
-      return Err(IllegalStateException::terminating().into());
-    }
-    self.require_restart_clock(&guardian_strategy);
-    let label = match name {
-      | Some(name) => name.to_string(),
-      | None => self.next_child_name(self.user_guardian()),
-    };
-    let path = self.root.with_child("user").with_child(&label);
-    if name.is_some() && self.tree.has_child_name(&self.user_guardian().path(), &label) {
-      return Err(InvalidActorNameException::name_taken(&label).into());
-    }
-    let props = self.resolve_deployed_props(props, &path, Some(self.user_guardian()));
-    self.verify_configuration(&props, &path)?;
-    self.try_spawn_router(props, path, None, SupervisorStrategy::default_strategy(), origin, name.is_some())
-  }
-
-  /// Starts an anonymous child of `parent` under the parent's strategy.
-  pub(crate) fn spawn_anonymous_child(&self, parent: &ActorRef, props: Props) -> ActorRef {
-    self.assert_can_spawn_under(parent);
-    let strategy = self
-      .inner
-      .with(|s| s.parent_entry(parent).map(|entry| entry.strategy.clone()))
-      .unwrap_or_else(SupervisorStrategy::default_strategy);
-    match self.try_spawn_child_with_origin(parent, props, None, strategy, SpawnOrigin::Inherited) {
-      | Ok(child) => child,
-      | Err(ActorCreationError::Configuration(error)) => panic!("{error}"),
-      | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
-    }
-  }
-
-  /// Starts an actor below `parent`, using `name` when one is given.
-  pub(crate) fn spawn_child(
-    &self,
-    parent: &ActorRef,
-    props: Props,
-    name: Option<&str>,
-    strategy: SupervisorStrategy,
-  ) -> ActorRef {
-    self.assert_can_spawn_under(parent);
-    match self.try_spawn_child_with_origin(parent, props, name, strategy, SpawnOrigin::Explicit) {
-      | Ok(child) => child,
-      | Err(ActorCreationError::Configuration(error)) => panic!("{error}"),
-      | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
-    }
-  }
-
-  pub(super) fn assert_can_spawn_under(&self, parent: &ActorRef) {
-    assert!(!self.is_terminating(parent), "{TERMINATED_MESSAGE}");
-    assert!(
-      !(parent == self.user_guardian() && self.inner.with(|s| s.lifecycle.is_down(Guardian::User))),
-      "{TERMINATED_MESSAGE}"
-    );
-    self.assert_running();
-  }
-
-  /// Creates a child under `parent`, using the start and strategy rules of
-  /// `origin`, after the deployment for its path has overridden `props` and
-  /// the result has been verified.
-  fn try_spawn_child_with_origin(
-    &self,
-    parent: &ActorRef,
-    props: Props,
-    name: Option<&str>,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-  ) -> Result<ActorRef, ActorCreationError> {
-    let path = match name {
-      | Some(name) => parent.path().with_child(name),
-      | None => parent.path().with_child(&self.next_child_name(parent)),
-    };
-    let props = self.resolve_deployed_props(props, &path, Some(parent));
-    self.verify_configuration(&props, &path)?;
-    self.spawn_child_at(parent, props, path, strategy, origin)
-  }
-
-  /// Creates a child at `path` with `props` as given.
-  pub(super) fn spawn_child_at(
-    &self,
-    parent: &ActorRef,
-    props: Props,
-    path: ActorPath,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-  ) -> Result<ActorRef, ActorCreationError> {
-    self.require_restart_clock(&strategy);
-    self.try_spawn_router(props, path, Some(parent.clone()), strategy, origin, false)
-  }
-
   /// Creates a selection for the string `path`, resolving a relative path
   /// from `lookup_root`.
   ///
@@ -3918,97 +3689,6 @@ impl SharedTables {
     )
   }
 
-  #[allow(clippy::too_many_arguments)]
-  pub(super) fn try_spawn_at(
-    &self,
-    props: Props,
-    path: ActorPath,
-    parent: Option<ActorRef>,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    kind: ActorRefKind,
-    require_unique_name: bool,
-  ) -> Result<ActorRef, ActorCreationError> {
-    self.try_spawn_at_reporting(props, path, parent, strategy, origin, kind, require_unique_name, None)
-  }
-
-  /// Starts the actor at `path`, reporting a queue factory that throws with
-  /// `router_problem` when the actor is a router head.
-  #[allow(clippy::too_many_arguments)]
-  pub(super) fn try_spawn_at_reporting(
-    &self,
-    props: Props,
-    path: ActorPath,
-    parent: Option<ActorRef>,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    kind: ActorRefKind,
-    require_unique_name: bool,
-    router_problem: Option<String>,
-  ) -> Result<ActorRef, ActorCreationError> {
-    let built = self.build_spawn_mailbox(props.dispatcher(), props.mailbox(), props.mailbox_requirement(), origin);
-    let (capacities, mailbox) = match built {
-      | Ok(built) => built,
-      | Err(payload) => {
-        let problem = router_problem.unwrap_or_else(|| Self::queue_problem(&path, &props));
-        return Err(Self::refuse_queue(problem, payload).into());
-      },
-    };
-    let props = if kind == ActorRefKind::RouterHead { Self::head_failing_with_queue(props, &mailbox) } else { props };
-    let self_ref =
-      ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&mailbox));
-    let installed = self.install_actor(
-      self_ref,
-      Arc::clone(&mailbox),
-      path,
-      props,
-      parent,
-      strategy,
-      origin,
-      kind,
-      require_unique_name,
-      capacities,
-    )?;
-    Ok(installed)
-  }
-
-  #[cfg(feature = "test-support")]
-  #[allow(clippy::too_many_arguments)]
-  fn try_spawn_test_at(
-    &self,
-    props: Props,
-    path: ActorPath,
-    parent: Option<ActorRef>,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    require_unique_name: bool,
-    handle: ActorHandle,
-  ) -> Result<ActorRef, ActorCreationError> {
-    let built = self.build_spawn_mailbox(props.dispatcher(), props.mailbox(), props.mailbox_requirement(), origin);
-    let (capacities, mailbox) = match built {
-      | Ok(built) => built,
-      | Err(payload) => {
-        let problem = Self::queue_problem(&path, &props);
-        return Err(Self::refuse_queue(problem, payload).into());
-      },
-    };
-    let self_ref =
-      ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&mailbox));
-    self.install_actor_inner(
-      self_ref,
-      mailbox,
-      path,
-      props,
-      parent,
-      strategy,
-      origin,
-      ActorRefKind::TestActor,
-      require_unique_name,
-      capacities,
-      Some(handle),
-    )
-  }
-
   /// Returns where a mailbox of the default dispatcher runs: its shared pool
   /// slot, a newly created dedicated pinned slot when the resolved default
   /// dispatcher is `Pinned` (#1566), or `None` when a caller drives it by hand.
@@ -4050,638 +3730,6 @@ impl SharedTables {
       },
       | ActorExecutorPlacement::Manual => None,
     }
-  }
-
-  /// Makes the recipe of an attached router head fail once its guardian
-  /// found its queue throwing (`Props::failing_router_head_when`).
-  pub(super) fn head_failing_with_queue(props: Props, mailbox: &Mailbox<ActorCell>) -> Props {
-    match mailbox.unstarted_queue() {
-      | Some(queue) => {
-        let queue = Arc::clone(queue);
-        props.failing_router_head_when(move || queue.has_failed())
-      },
-      | None => props,
-    }
-  }
-
-  /// Keeps what the queue of an attached actor threw, for its `Create` to
-  /// raise as the failure of its initialization.
-  fn hold_creation_failure(mailbox: &Mailbox<ActorCell>, creation_failure: Option<PanicPayload>) {
-    if let Some(payload) = creation_failure {
-      let unheld = mailbox.fail_cell_creation(payload);
-      debug_assert!(unheld.is_none(), "an attached actor waits unstarted with its cell in the mailbox");
-      drop(unheld);
-    }
-  }
-
-  #[allow(clippy::too_many_arguments)]
-  fn install_system_actor(
-    &self,
-    self_ref: ActorRef,
-    mailbox: Arc<Mailbox<ActorCell>>,
-    path: ActorPath,
-    parent: ActorRef,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    props: Props,
-    capacities: (CapacityLimit, CapacityLimit),
-  ) -> ActorRef {
-    let self_ref = self_ref.with_kind(ActorRefKind::Child).with_parent(&parent);
-    let label = path.name().to_string();
-    let parent_path = parent.path();
-    let deferred = origin.is_deferred();
-    let log_class = props.actor_log_class();
-    let tags = props.tags().clone();
-    let dispatcher_id = props.dispatcher().map(str::to_string);
-    let activity = Arc::new(CellActivity::new());
-    let cell = ActorCell::pending(self_ref.clone(), Some(parent.clone()), props, capacities, Arc::clone(&activity));
-    #[cfg(feature = "test-support")]
-    let cell = cell.with_strategy(strategy.clone());
-    mailbox.put_back_cell(Box::new(cell));
-    mailbox.attach_observer(&self_ref);
-    let entry = ActorEntry {
-      self_ref: self_ref.clone(),
-      mailbox: Arc::clone(&mailbox),
-      log_class,
-      tags,
-      supervision: None,
-      function_ref_registration_closed: false,
-      restart_history: RestartHistory::new(),
-      deferred_pool: None,
-      child_names: ChildNames::default(),
-      dispatcher_id,
-      activity,
-    };
-    self.tree.insert_cell(&parent_path, label.clone(), self_ref.clone());
-    let parent_mailbox =
-      self.inner.with(|s| Self::commit_actor_entry(s, Some(&parent), &label, &self_ref, &strategy, origin, entry));
-    if !deferred {
-      self.finish_installed_actor(&mailbox, Some(parent), parent_mailbox, &parent_path, &self_ref, None);
-    } else {
-      mailbox.observer.notify_registered();
-    }
-    self_ref
-  }
-
-  fn commit_actor_entry(
-    s: &mut ExecutorState,
-    parent: Option<&ActorRef>,
-    label: &str,
-    self_ref: &ActorRef,
-    strategy: &SupervisorStrategy,
-    origin: SpawnOrigin,
-    mut entry: ActorEntry,
-  ) -> Option<Arc<Mailbox<ActorCell>>> {
-    if let Some(parent_ref) = parent {
-      if s.parent_entry(parent_ref).is_none() {
-        s.insert_parent_entry(ParentEntry::new(parent_ref.clone(), strategy.clone()));
-      }
-      if let Some(parent_entry) = s.parent_entry_mut(parent_ref) {
-        let spawn_strategy = if origin == SpawnOrigin::Inherited { None } else { Some(strategy.clone()) };
-        parent_entry.children.push(ChildRecord {
-          name: label.to_string(),
-          child: self_ref.clone(),
-          history: RestartHistory::new(),
-          spawn_strategy,
-        });
-      }
-    }
-    if let Some(names) = s.entryless_child_names.remove(&self_ref.key()) {
-      entry.child_names = names;
-    }
-    s.actors.insert(self_ref.key(), entry);
-    parent.and_then(|parent_ref| s.entry(parent_ref).map(|entry| Arc::clone(&entry.mailbox)))
-  }
-
-  fn finish_installed_actor(
-    &self,
-    mailbox: &Arc<Mailbox<ActorCell>>,
-    parent: Option<ActorRef>,
-    parent_mailbox: Option<Arc<Mailbox<ActorCell>>>,
-    parent_path: &ActorPath,
-    self_ref: &ActorRef,
-    spawn_ctd_guard: Option<CtdLockGuard<'_>>,
-  ) {
-    // The inherited suspends are queued behind `Create` before the mailbox
-    // is scheduled, as Pekko's `makeChild` suspends the child before
-    // `actor.start()` (`dungeon/Children.scala:339-349`): a calling-thread
-    // child runs on this thread at once, and must not take a message
-    // before it is suspended (#259).
-    mailbox.system_enqueue(SystemMessage::Create).ok();
-    let parent_has_cell = parent_mailbox.is_some();
-    if let Some(parent_mailbox) = parent_mailbox {
-      let inherited = parent_mailbox.suspend_count();
-      for _ in 0..inherited {
-        mailbox.system_enqueue(SystemMessage::Suspend).ok();
-      }
-    }
-    // Release the per-actor spawn ctdLock guard only after `ActorHandle`
-    // attachment and `Create` + inherited `Suspend` enqueues have completed.
-    drop(spawn_ctd_guard);
-    mailbox.observer.notify_registered();
-    Mailbox::schedule(mailbox);
-    // Pekko's `ActorCell.init` sends the parent `Supervise` after `Create`.
-    // The child's mailbox is already pointed, so the parent's turn only logs
-    // it; a guardian has no turn and logs it here.
-    match parent {
-      | Some(parent) if parent_has_cell => {
-        self.send_system(&parent, SystemMessage::Supervise { child: self_ref.clone() });
-      },
-      | _ => {
-        if let Some(guardian) = self.guardian_at(parent_path) {
-          self.publish_now_supervising(&guardian, self_ref);
-        }
-      },
-    }
-  }
-
-  #[allow(clippy::too_many_arguments)]
-  pub(super) fn install_actor(
-    &self,
-    self_ref: ActorRef,
-    mailbox: Arc<Mailbox<ActorCell>>,
-    path: ActorPath,
-    props: Props,
-    parent: Option<ActorRef>,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    kind: ActorRefKind,
-    require_unique_name: bool,
-    capacities: (CapacityLimit, CapacityLimit),
-  ) -> Result<ActorRef, ActorCreationError> {
-    self.install_actor_inner(
-      self_ref,
-      mailbox,
-      path,
-      props,
-      parent,
-      strategy,
-      origin,
-      kind,
-      require_unique_name,
-      capacities,
-      #[cfg(feature = "test-support")]
-      None,
-    )
-  }
-
-  #[allow(clippy::too_many_arguments)]
-  fn install_actor_inner(
-    &self,
-    self_ref: ActorRef,
-    mailbox: Arc<Mailbox<ActorCell>>,
-    path: ActorPath,
-    props: Props,
-    parent: Option<ActorRef>,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    kind: ActorRefKind,
-    require_unique_name: bool,
-    capacities: (CapacityLimit, CapacityLimit),
-    #[cfg(feature = "test-support")] test_handle: Option<ActorHandle>,
-  ) -> Result<ActorRef, ActorCreationError> {
-    // A top-level actor is created without a parent handle; the user
-    // guardian is the parent that creates it.
-    let creator = parent.as_ref().unwrap_or_else(|| self.user_guardian());
-    let self_ref = self_ref.with_kind(kind).with_parent(creator);
-    let label = path.name().to_string();
-    let parent_path = match parent.as_ref() {
-      | Some(parent_ref) => parent_ref.path(),
-      | None => path.parent(),
-    };
-    let deferred = origin.is_deferred();
-    let parent_endpoint = parent.as_ref().and_then(ActorRef::mailbox_endpoint);
-    if deferred {
-      // Queue inherited suspends before a parent can see the child and send Resume.
-      let inherited = parent_endpoint.map_or(0, |mailbox| mailbox.suspend_count());
-      for _ in 0..inherited {
-        mailbox.system_enqueue(SystemMessage::Suspend).ok();
-      }
-    }
-    let log_class = props.actor_log_class();
-    let tags = props.tags().clone();
-    let dispatcher_id = props.dispatcher().map(str::to_string);
-    let activity = Arc::new(CellActivity::new());
-    let cell = ActorCell::pending(self_ref.clone(), parent.clone(), props, capacities, Arc::clone(&activity));
-    #[cfg(feature = "test-support")]
-    let cell = cell.with_strategy(strategy.clone());
-    mailbox.put_back_cell(Box::new(cell));
-    mailbox.attach_observer(&self_ref);
-    let entry = ActorEntry {
-      self_ref: self_ref.clone(),
-      mailbox: Arc::clone(&mailbox),
-      log_class,
-      tags,
-      supervision: None,
-      function_ref_registration_closed: false,
-      restart_history: RestartHistory::new(),
-      deferred_pool: None,
-      child_names: ChildNames::default(),
-      dispatcher_id,
-      activity,
-    };
-    // Hold only THIS new CallingThread test actor's `ctdLock` across name
-    // publication until `ActorHandle` attachment and `Create` enqueue finish,
-    // so concurrent `ActorSelection` sends cannot run the actor before `Create`
-    // while unrelated CallingThread actors stay unblocked (#2224).
-    #[cfg(feature = "test-support")]
-    let spawn_ctd_guard = if test_handle.is_some() && mailbox.runs_on_calling_thread() {
-      let context = self.effective_context_key();
-      mailbox.ctd_lock.try_acquire(context).then_some(CtdLockGuard { mailbox: &mailbox, context })
-    } else {
-      None
-    };
-    #[cfg(not(feature = "test-support"))]
-    let spawn_ctd_guard: Option<CtdLockGuard<'_>> = None;
-    if require_unique_name {
-      if self.tree.try_insert_cell(&parent_path, label.clone(), self_ref.clone()).is_err() {
-        drop(mailbox.close());
-        return Err(InvalidActorNameException::name_taken(&label).into());
-      }
-    } else {
-      self.tree.insert_cell(&parent_path, label.clone(), self_ref.clone());
-    }
-    let commit_result = self.inner.with(|s| {
-      if self.is_terminated() {
-        return Err(IllegalStateException::terminating());
-      }
-      if deferred && parent_endpoint.is_some_and(|mailbox| mailbox.is_closed()) {
-        return Err(IllegalStateException::terminating());
-      }
-      if require_unique_name || deferred {
-        if let Some(parent_ref) = parent.as_ref() {
-          if let Some(parent_entry) = s.parent_entry(parent_ref) {
-            if parent_entry.is_terminating() {
-              s.hook_child_creation_refused.insert(parent_ref.key());
-              return Err(IllegalStateException::terminating());
-            }
-          } else {
-            #[cfg(feature = "test-support")]
-            let allow_live_unregistered_parent = deferred || kind == ActorRefKind::TestActor;
-            #[cfg(not(feature = "test-support"))]
-            let allow_live_unregistered_parent = deferred;
-            if !allow_live_unregistered_parent
-              || (!s.actors.contains_key(&parent_ref.key())
-                && !s.function_refs.contains(parent_ref)
-                && !self.is_guardian(parent_ref))
-            {
-              return Err(IllegalStateException::terminating());
-            }
-          }
-        } else if s.lifecycle.is_down(Guardian::User)
-          || (origin == SpawnOrigin::Attach && s.lifecycle.is_user_guardian_stopping())
-        {
-          return Err(IllegalStateException::terminating());
-        }
-      }
-      Ok(Self::commit_actor_entry(s, parent.as_ref(), &label, &self_ref, &strategy, origin, entry))
-    });
-    let parent_mailbox = match commit_result {
-      | Ok(parent_mailbox) => parent_mailbox,
-      | Err(error) => {
-        self.tree.remove_cell(&parent_path, &self_ref);
-        drop(mailbox.close());
-        return Err(error.into());
-      },
-    };
-    #[cfg(feature = "test-support")]
-    if let Some(handle) = test_handle {
-      drop(mailbox.attach_handle(handle));
-    }
-    if !deferred {
-      self.finish_installed_actor(&mailbox, parent, parent_mailbox, &parent_path, &self_ref, spawn_ctd_guard);
-    } else {
-      drop(spawn_ctd_guard);
-      mailbox.observer.notify_registered();
-    }
-    Ok(self_ref)
-  }
-
-  /// Ensures `parent` has a parent table entry before its constructor runs so
-  /// `ActorContext::actor_of` can create children during construction.
-  pub(crate) fn ensure_parent_entry(&self, parent: ActorRef) {
-    self.inner.with(|s| {
-      if s.parent_entry(&parent).is_none() {
-        s.insert_parent_entry(ParentEntry::new(parent, SupervisorStrategy::default_strategy()));
-      }
-    });
-  }
-
-  /// Records the strategy `parent` applies to the children it starts.
-  pub(crate) fn register_parent_strategy(&self, parent: ActorRef, strategy: SupervisorStrategy) {
-    self.require_restart_clock(&strategy);
-    let previous = self.inner.with(|s| match s.parent_entry_mut(&parent) {
-      | Some(entry) => Some(mem::replace(&mut entry.strategy, strategy)),
-      | None => {
-        s.insert_parent_entry(ParentEntry::new(parent, strategy));
-        None
-      },
-    });
-    drop(previous);
-  }
-
-  /// Starts a named child of `parent` under the parent's strategy.
-  pub(crate) fn spawn_named_child(
-    &self,
-    parent: &ActorRef,
-    props: Props,
-    name: &str,
-  ) -> Result<ActorRef, ActorCreationError> {
-    // The user guardian keeps no table of its own for the actor handle it
-    // is, so a named child it starts is a top-level actor and goes through
-    // the top-level entry point. A guardian that is stopping, or that is
-    // already down, refuses the child as `attachChild` does; the refusal is
-    // recorded so a child-terminated hook that tried it fails the guardian.
-    // A provided guardian is a cell with a table of its own.
-    if self.builtin_user_guardian() == Some(parent) {
-      let user_down = self.inner.with(|s| s.lifecycle.is_down(Guardian::User));
-      if self.is_terminated() || user_down {
-        self.inner.with(|s| {
-          s.hook_child_creation_refused.insert(parent.key());
-        });
-        return Err(IllegalStateException::terminating().into());
-      }
-      let guardian_strategy = self.inner.with(|s| s.guardian_strategy.clone());
-      self.require_restart_clock(&guardian_strategy);
-      return self.try_spawn_user(props, Some(name));
-    }
-    let Some(strategy) = self.inner.with(|s| s.parent_entry(parent).map(|entry| entry.strategy.clone())) else {
-      return Err(IllegalStateException::terminating().into());
-    };
-    self.spawn_named_child_under(parent, props, name, strategy, SpawnOrigin::Inherited)
-  }
-
-  /// Starts a named child once the checks shared by every named entry pass.
-  fn spawn_named_child_under(
-    &self,
-    parent: &ActorRef,
-    props: Props,
-    name: &str,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-  ) -> Result<ActorRef, ActorCreationError> {
-    let (has_entry, parent_terminating, name_taken_in_parent) = self.inner.with(|s| match s.parent_entry(parent) {
-      | Some(entry) => (true, entry.is_terminating(), entry.children.has_name(name)),
-      | None => (false, false, false),
-    });
-    if !has_entry && !origin.is_deferred() {
-      return Err(IllegalStateException::terminating().into());
-    }
-    if self.is_terminated() || parent_terminating {
-      self.inner.with(|s| {
-        s.hook_child_creation_refused.insert(parent.key());
-      });
-      return Err(IllegalStateException::terminating().into());
-    }
-    validate_actor_name(name)?;
-    if name_taken_in_parent || self.tree.has_child_name(&parent.path(), name) {
-      return Err(InvalidActorNameException::name_taken(name).into());
-    }
-    let path = parent.path().with_child(name);
-    let props = self.resolve_deployed_props(props, &path, Some(parent));
-    if !origin.is_deferred() {
-      self.verify_configuration(&props, &path)?;
-    }
-    self.require_restart_clock(&strategy);
-    self.try_spawn_router(props, path, Some(parent.clone()), strategy, origin, true)
-  }
-
-  /// Starts a child for a caller that only holds a non-owning handle and
-  /// wants a refusal as a value.
-  pub(crate) fn try_spawn_child_from_weak(
-    &self,
-    parent: &ActorRef,
-    props: Props,
-    name: Option<&str>,
-    strategy: SupervisorStrategy,
-  ) -> Result<ActorRef, ActorCreationError> {
-    if let Some(name) = name {
-      validate_actor_name(name)?;
-    }
-    if self.is_terminated() {
-      return Err(IllegalStateException::terminating().into());
-    }
-    if self.is_guardian(parent) {
-      if self.guardian_is_down(parent) {
-        return Err(IllegalStateException::terminating().into());
-      }
-      if self.builtin_user_guardian() == Some(parent) {
-        let guardian_strategy = self.inner.with(|s| s.guardian_strategy.clone());
-        self.require_restart_clock(&guardian_strategy);
-      }
-    }
-    let parent_check = self.inner.with(|s| match s.parent_entry(parent) {
-      | Some(entry) => {
-        if entry.is_terminating() {
-          Some(Err(IllegalStateException::terminating().into()))
-        } else if let Some(name) = name {
-          if entry.children.has_name(name) {
-            Some(Err(InvalidActorNameException::name_taken(name).into()))
-          } else {
-            Some(Ok(()))
-          }
-        } else {
-          Some(Ok(()))
-        }
-      },
-      | None => None,
-    });
-    match parent_check {
-      | Some(Err(error)) => return Err(error),
-      | Some(Ok(())) => {},
-      | None => {
-        if !self.is_live(parent) && !self.is_guardian(parent) {
-          return Err(IllegalStateException::terminating().into());
-        }
-      },
-    }
-    if parent == self.user_guardian() || parent == &self.system_guardian {
-      if let Some(name) = name {
-        if self.tree.has_child_name(&parent.path(), name) {
-          return Err(InvalidActorNameException::name_taken(name).into());
-        }
-      }
-    }
-    // A guardian without a cell attaches the child as `attachChild` does
-    // (`async = true`, `dungeon/Children.scala:63-66`): the handle returns at
-    // once and the guardian starts the child in its own turn.
-    let attached_to = if self.builtin_user_guardian() == Some(parent) || parent == &self.system_guardian {
-      Some(parent.clone())
-    } else {
-      None
-    };
-    let origin = if attached_to.is_some() { SpawnOrigin::Attach } else { SpawnOrigin::External };
-    let child = match name {
-      | Some(name) => {
-        let path = parent.path().with_child(name);
-        let props = self.resolve_deployed_props(props, &path, Some(parent));
-        self.verify_configuration(&props, &path)?;
-        self.spawn_named_child_under(parent, props, name, strategy, origin)?
-      },
-      | None => self.try_spawn_child_with_origin(parent, props, None, strategy, origin)?,
-    };
-    if let Some(guardian) = attached_to {
-      if guardian == self.system_guardian {
-        self.manual.enqueue_system_supervise(ManualTask::SystemGuardianSupervise(child.clone()), guardian.key());
-      } else {
-        self.manual.enqueue_user_supervise(ManualTask::UserGuardianSupervise(child.clone()));
-      }
-    } else if parent.mailbox_endpoint().is_some() {
-      self.send_system(parent, SystemMessage::Supervise { child: child.clone() });
-    } else {
-      self.point_child(child.key());
-      if self.is_guardian(parent) {
-        self.publish_now_supervising(parent, &child);
-      }
-    }
-    Ok(child)
-  }
-
-  /// Starts a named actor below `/system`, as `systemActorOf` attaches a
-  /// child to the system guardian (`ActorSystem.scala:941-942`). The system
-  /// guardian supervises it with the default strategy, as Pekko's
-  /// `systemGuardianStrategy` does (`ActorRefProvider.scala:539`).
-  pub(crate) fn try_spawn_system_actor(&self, props: Props, name: &str) -> Result<ActorRef, ActorCreationError> {
-    let system_guardian = self.system_guardian.clone();
-    self.try_spawn_child_from_weak(&system_guardian, props, Some(name), SupervisorStrategy::default_strategy())
-  }
-
-  /// Starts an actor a test wraps, attaching `handle` to its cell.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn try_spawn_test_actor(
-    &self,
-    supervisor: Option<&ActorRef>,
-    props: Props,
-    name: Option<&str>,
-    handle: ActorHandle,
-  ) -> Result<ActorRef, ActorCreationError> {
-    // A calling-thread test actor attaches its `ActorHandle` to its own
-    // mailbox right before `finish_installed_actor` schedules `Create`, so it
-    // starts with its handle attached without holding back unrelated
-    // calling-thread actors (`CallingThreadDispatcher.scala:183-191`, `:232-246`,
-    // #1224, #1831, #2224).
-    self.try_spawn_registered_test_actor(supervisor, props, name, handle)
-  }
-
-  /// Spawns the test actor of [`try_spawn_test_actor`](Self::try_spawn_test_actor)
-  /// and attaches its handle.
-  #[cfg(feature = "test-support")]
-  fn try_spawn_registered_test_actor(
-    &self,
-    supervisor: Option<&ActorRef>,
-    props: Props,
-    name: Option<&str>,
-    handle: ActorHandle,
-  ) -> Result<ActorRef, ActorCreationError> {
-    if let Some(name) = name {
-      validate_actor_name(name)?;
-    }
-    if self.is_terminated() {
-      return Err(IllegalStateException::terminating().into());
-    }
-    let parent = supervisor.cloned().unwrap_or_else(|| self.user_guardian().clone());
-    // A provided guardian is a cell, so a test actor below it is an
-    // ordinary child, as `TestActorRef` takes `system.guardian` as its
-    // supervisor (`TestActorRef.scala:176`).
-    let builtin_parent = self.builtin_user_guardian() == Some(&parent);
-    if builtin_parent {
-      let (down, guardian_strategy) =
-        self.inner.with(|s| (s.lifecycle.is_down(Guardian::User), s.guardian_strategy.clone()));
-      if down {
-        return Err(IllegalStateException::terminating().into());
-      }
-      self.require_restart_clock(&guardian_strategy);
-    }
-    let props = self.resolve_inherited_props(props, Some(&parent));
-    let dispatcher_kind = self.inner.with(|s| Self::dispatcher_kind_in(s, props.dispatcher()));
-    if builtin_parent {
-      let label = match name {
-        | Some(name) => name.to_string(),
-        | None => ChildNames::test_actor_name(next_test_actor_number()),
-      };
-      let path = self.root.with_child("user").with_child(&label);
-      if name.is_some() && self.tree.has_child_name(&self.user_guardian().path(), &label) {
-        return Err(InvalidActorNameException::name_taken(&label).into());
-      }
-      self.verify_configuration(&props, &path)?;
-      handle.set_dispatcher_kind(dispatcher_kind);
-      handle.set_dead_letters(self.dead_letters());
-      return self.try_spawn_test_at(
-        props,
-        path,
-        None,
-        SupervisorStrategy::default_strategy(),
-        SpawnOrigin::Explicit,
-        name.is_some(),
-        handle,
-      );
-    }
-    let parent_check = self.inner.with(|s| match s.parent_entry(&parent) {
-      | Some(entry) => {
-        if entry.is_terminating() {
-          Some(Err(IllegalStateException::terminating().into()))
-        } else if let Some(name) = name {
-          if entry.children.has_name(name) {
-            Some(Err(InvalidActorNameException::name_taken(name).into()))
-          } else {
-            Some(Ok(()))
-          }
-        } else {
-          Some(Ok(()))
-        }
-      },
-      | None => None,
-    });
-    match parent_check {
-      | Some(Err(error)) => return Err(error),
-      | Some(Ok(())) => {},
-      | None => {
-        if !self.is_live(&parent) && !self.is_guardian(&parent) {
-          return Err(IllegalStateException::terminating().into());
-        }
-      },
-    }
-    if self.is_terminating(&parent) {
-      return Err(IllegalStateException::terminating().into());
-    }
-    let (is_function_ref, existing_strategy) = self
-      .inner
-      .with(|s| (s.function_refs.contains(&parent), s.parent_entry(&parent).map(|entry| entry.strategy.clone())));
-    let (strategy, origin) = if is_function_ref {
-      match existing_strategy {
-        | Some(strategy) => (strategy, SpawnOrigin::Inherited),
-        | None => (SupervisorStrategy::default_strategy(), SpawnOrigin::Explicit),
-      }
-    } else {
-      // A provided guardian is started with the system, as Pekko's
-      // `LocalActorRef` is, so only an unstarted top-level actor is refused
-      // (`TestActorRef.scala:37-41` refuses only a `RepointableActorRef`).
-      let provided_guardian = self.has_provided_user_guardian() && &parent == self.user_guardian();
-      if let Some(created) = self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_is_created()) {
-        assert!(created || self.is_running(&parent) || provided_guardian, "cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply");
-      }
-      let strategy = match existing_strategy {
-        | Some(strategy) => strategy,
-        | None => self
-          .mailbox_of(&parent)
-          .and_then(|mailbox| mailbox.cell_strategy())
-          .unwrap_or_else(SupervisorStrategy::default_strategy),
-      };
-      (strategy, SpawnOrigin::Inherited)
-    };
-    let path = match name {
-      | Some(name) => parent.path().with_child(name),
-      | None => parent.path().with_child("$generated"),
-    };
-    self.verify_configuration(&props, &path)?;
-    handle.set_dispatcher_kind(dispatcher_kind);
-    handle.set_dead_letters(self.dead_letters());
-    let label = match name {
-      | Some(name) => name.to_string(),
-      | None => ChildNames::test_actor_name(next_test_actor_number()),
-    };
-    let path = parent.path().with_child(&label);
-    self.try_spawn_test_at(props, path, Some(parent), strategy, origin, name.is_some(), handle)
   }
 
   /// Runs `target`'s behaviour once with `message`, outside its mailbox.
@@ -4961,7 +4009,7 @@ impl SharedTables {
   /// Returns whether `target` runs a frame: its cell is out of its mailbox
   /// while it handles a message or runs a hook.
   #[cfg(feature = "test-support")]
-  fn is_running(&self, target: &ActorRef) -> bool {
+  pub(super) fn is_running(&self, target: &ActorRef) -> bool {
     let key = target.key();
     self.inner.with(|s| s.runs_frame(key))
   }
@@ -5056,84 +4104,6 @@ impl SharedTables {
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
         self.watched_actor_terminated(cell, mailbox, actor, existence_confirmed, address_terminated);
       },
-    }
-  }
-
-  fn handle_supervise(&self, parent: &ActorRef, child: &ActorRef) {
-    if self.is_terminating(parent) {
-      self.abort_unstarted_child(child.key());
-    } else {
-      self.point_child(child.key());
-      self.publish_now_supervising(parent, child);
-    }
-  }
-
-  /// Publishes `now supervising` for `parent` when lifecycle debugging is on
-  /// (`ActorCell.supervise`).
-  fn publish_now_supervising(&self, parent: &ActorRef, child: &ActorRef) {
-    if self.is_debug_lifecycle() {
-      self.publish_debug(parent, &format!("now supervising {child}"));
-    }
-  }
-
-  fn point_child(&self, child: ActorKey) {
-    let pending = self.inner.with(|s| {
-      let entry = s.actors.get_mut(&child)?;
-      Some((entry.self_ref.clone(), Arc::clone(&entry.mailbox), entry.deferred_pool.take()))
-    });
-    if let Some((child, mailbox, pool)) = pending {
-      // The guardian builds the queue before it starts the head's routees,
-      // as `newCell` runs before `cell.start()` (`RepointableActorRef.scala:112-131`).
-      // A queue that throws leaves the actor a plain cell whose `Create`
-      // fails (`initWithFailure`): a router head gets no routees and routes
-      // nothing, so what is sent to it dies with it.
-      let refused = |envelope: Envelope| {
-        let (_, message, sender) = envelope.into_parts();
-        self.route_undeliverable(message, sender, child.clone());
-      };
-      if let Some(failure) = mailbox.build_unstarted_queue(refused) {
-        Self::hold_creation_failure(&mailbox, Some(failure));
-        drop(pool);
-        child.clear_routed_routees();
-        Mailbox::point_and_enqueue_create(&mailbox);
-        return;
-      }
-      match pool {
-        | Some(DeferredPool::Prepared(pool, retry)) => {
-          // A routee that the initial resize cannot create fails the head's
-          // creation, as a queue that throws does. Keep the plan so a parent's
-          // `Restart` retries pool initialization once the failed attempt's
-          // children have stopped.
-          if let Err(error) = self.start_pool_routees(&child, pool) {
-            Self::hold_creation_failure(&mailbox, Some(Box::new(error)));
-            child.clear_routed_routees();
-            let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
-              | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(retry)),
-              | None => Some(DeferredPool::Retry(retry)),
-            });
-            drop(displaced);
-            Mailbox::point_and_enqueue_create(&mailbox);
-            return;
-          }
-        },
-        | Some(DeferredPool::OnSupervise(plan)) => {
-          let guardian = plan.guardian.clone();
-          if let Err(error) = self.start_planned_pool(&child, *plan) {
-            self.fail_guardian_for_routees(&guardian, &child, error);
-            return;
-          }
-        },
-        | Some(DeferredPool::Retry(plan)) => {
-          let displaced = self.inner.with(|s| match s.actors.get_mut(&child.key()) {
-            | Some(entry) => entry.deferred_pool.replace(DeferredPool::Retry(plan)),
-            | None => Some(DeferredPool::Retry(plan)),
-          });
-          drop(displaced);
-        },
-        | None => {},
-      }
-      child.open_routing_if_empty();
-      Mailbox::point_and_enqueue_create(&mailbox);
     }
   }
 
@@ -6329,7 +5299,7 @@ impl SharedTables {
   }
 
   /// Returns the map key for per-context state in [`ExecutorState`].
-  fn effective_context_key(&self) -> usize {
+  pub(super) fn effective_context_key(&self) -> usize {
     self.effective_context_id().unwrap_or(0)
   }
 
@@ -8420,7 +7390,7 @@ impl SharedTables {
   }
 
   /// Refuses to start an actor once the system has been terminated.
-  fn assert_running(&self) {
+  pub(super) fn assert_running(&self) {
     assert!(!self.is_terminated(), "{TERMINATED_MESSAGE}");
   }
 
@@ -8439,7 +7409,7 @@ impl SharedTables {
   }
 
   /// Returns whether `target` can still be watched for its end.
-  fn is_live(&self, target: &ActorRef) -> bool {
+  pub(super) fn is_live(&self, target: &ActorRef) -> bool {
     if self.has_cell(target) {
       return true;
     }
@@ -8465,34 +7435,13 @@ impl SharedTables {
     candidates.into_iter().find(|(_, mailbox, running)| *running || mailbox.has_cell()).map(|(self_ref, _, _)| self_ref)
   }
 
-  /// Returns the name for the next unnamed child of `parent` (Pekko's
-  /// `randomName`).
-  pub(super) fn next_child_name(&self, parent: &ActorRef) -> String {
-    self.draw_child_name(parent, ChildNames::next_child)
-  }
-
-  /// Returns the name for the next function reference of `parent`, drawn
-  /// from the numbers of its children.
-  fn next_function_ref_name(&self, parent: &ActorRef) -> String {
-    self.draw_child_name(parent, ChildNames::next_function_ref)
-  }
-
-  /// Draws a name from the numbers of `parent`, which its entry keeps, or
-  /// the table of parents without one.
-  fn draw_child_name(&self, parent: &ActorRef, draw: fn(&mut ChildNames) -> String) -> String {
-    self.inner.with(|s| match s.actors.get_mut(&parent.key()) {
-      | Some(entry) => draw(&mut entry.child_names),
-      | None => draw(s.entryless_child_names.entry(parent.key()).or_default()),
-    })
-  }
-
   /// Returns whether `target` is one of the system's guardians.
-  fn is_guardian(&self, target: &ActorRef) -> bool {
+  pub(super) fn is_guardian(&self, target: &ActorRef) -> bool {
     target == &self.root_guardian || self.builtin_user_guardian() == Some(target) || target == &self.system_guardian
   }
 
   /// Returns the guardian without a cell whose path is `path`, if any.
-  fn guardian_at(&self, path: &ActorPath) -> Option<ActorRef> {
+  pub(super) fn guardian_at(&self, path: &ActorPath) -> Option<ActorRef> {
     [Some(&self.root_guardian), self.builtin_user_guardian(), Some(&self.system_guardian)]
       .into_iter()
       .flatten()
