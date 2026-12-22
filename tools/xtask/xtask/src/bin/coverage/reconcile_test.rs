@@ -537,9 +537,8 @@ fn nested_instances_reconcile_across_line_10000() {
   let mut functions = String::new();
   for ty in ["u8", "u16"] {
     let outer = if ty == "u8" { body.to_owned() } else { body.replace("      1|", "      0|") };
-    functions.push_str(&format!(
-      "lend::<{ty}>:\n{outer}lend::<{ty}>::{{closure#0}}:\n10003|      1|  let work = |v: R| v;\n"
-    ));
+    functions
+      .push_str(&format!("lend::<{ty}>:\n{outer}lend::<{ty}>::{{closure#0}}:\n10003|      1|  let work = |v: R| v;\n"));
   }
   let mut raw = String::from("SF:a.rs\nFN:9998,a\nFN:9998,b\nFN:10003,c\nFN:10003,d\nFNF:2\n");
   for number in [9998, 9999, 10000, 10003, 10004, 10005] {
@@ -551,7 +550,8 @@ fn nested_instances_reconcile_across_line_10000() {
 
 #[test]
 fn deeper_nested_rows_are_skipped_at_every_width() {
-  let view = "10003|      1|m!()\n  |  | 9999|      1|a\n  |  |10000|      1|b\n  |  |10003|      1|c\n10004|      0|}\n";
+  let view =
+    "10003|      1|m!()\n  |  | 9999|      1|a\n  |  |10000|      1|b\n  |  |10003|      1|c\n10004|      0|}\n";
   assert_eq!(physical_lines("a.rs", view), Lines::from([(10003, true), (10004, false)]));
 }
 
