@@ -8,7 +8,7 @@ This runner splits the kernel MBT suite across SHARDS jobs via deterministic
 round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
 unsharded suites to specific shards:
   - Shard 1: kernel-source-tests 1/3 + fraktor-testkit
-  - Shard 2: kernel-source-tests 2/3 + fraktor-actor-adaptor-embassy + fraktor-persistence-adaptor-tokio
+  - Shard 2: kernel-source-tests 2/3 + fraktor-actor-adaptor-embassy + fraktor-persistence-adaptor-tokio + fraktor-persistence
   - Shard 3: kernel-source-tests 3/3 + fraktor-actor (actor_selection_ask_mbt)
 
 QUINT_SHARD and QUINT_SHARDS select the shard (matching scripts/ci_quint_parts.py).
@@ -32,6 +32,7 @@ UNIT_OWNERS: dict[str, int] = {
     "fraktor-testkit": 1,
     "fraktor-actor-adaptor-embassy": 2,
     "fraktor-persistence-adaptor-tokio": 2,
+    "fraktor-persistence": 2,
     "fraktor-actor": 3,
 }
 
@@ -77,6 +78,22 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "fraktor-persistence-adaptor-tokio",
             "--test",
             "persistence_tokio_driver_mbt_test",
+            "--",
+            "--ignored",
+        ),
+    ),
+    (
+        2,
+        "Persistence Tokio bundle cancel MBT",
+        (
+            "cargo",
+            "test",
+            "-p",
+            "fraktor-persistence",
+            "--features",
+            "tokio",
+            "--test",
+            "tokio_persistence_bundle_cancel_mbt_test",
             "--",
             "--ignored",
         ),

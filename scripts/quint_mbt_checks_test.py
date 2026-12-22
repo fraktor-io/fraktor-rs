@@ -23,6 +23,7 @@ def suite_coverage(shards: int, unsharded_suites) -> tuple[list[str], list[str]]
         "fraktor-testkit",
         "fraktor-actor-adaptor-embassy",
         "fraktor-persistence-adaptor-tokio",
+        "fraktor-persistence",
         "fraktor-actor",
         *(f"kernel:{k}/{shards}" for k in range(1, shards + 1)),
     }

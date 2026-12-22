@@ -471,6 +471,8 @@ dependencies = [
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
+ "quint-connect",
+ "serde",
  "tokio",
 ]
 

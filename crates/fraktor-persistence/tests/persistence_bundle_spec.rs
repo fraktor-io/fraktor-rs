@@ -59,7 +59,10 @@ use fraktor_persistence_testkit::{
   memory::{InMemoryJournal, InMemorySnapshotStore},
 };
 #[cfg(feature = "tokio")]
-use tokio::time::sleep;
+use tokio::{
+  task::yield_now,
+  time::{sleep, timeout},
+};
 
 static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -302,13 +305,32 @@ impl<T> Future for ToggleFuture<T> {
 struct FaultyJournal {
   inner: InMemoryJournal,
   stall_writes: Arc<AtomicBool>,
+  commit_then_stall_writes: Arc<AtomicBool>,
   fail_next_write: Arc<AtomicBool>,
   stall_highest: Arc<AtomicBool>,
+  stall_replay: Arc<AtomicBool>,
 }
 
 impl FaultyJournal {
   fn new(stall_writes: Arc<AtomicBool>, fail_next_write: Arc<AtomicBool>, stall_highest: Arc<AtomicBool>) -> Self {
-    Self { inner: InMemoryJournal::new(), stall_writes, fail_next_write, stall_highest }
+    Self {
+      inner: InMemoryJournal::new(),
+      stall_writes,
+      commit_then_stall_writes: Arc::new(AtomicBool::new(false)),
+      fail_next_write,
+      stall_highest,
+      stall_replay: Arc::new(AtomicBool::new(false)),
+    }
+  }
+
+  fn with_commit_then_stall(mut self, flag: Arc<AtomicBool>) -> Self {
+    self.commit_then_stall_writes = flag;
+    self
+  }
+
+  fn with_stall_replay(mut self, flag: Arc<AtomicBool>) -> Self {
+    self.stall_replay = flag;
+    self
   }
 }
 
@@ -326,10 +348,16 @@ impl JournalPort for FaultyJournal {
       return ToggleFuture::Ready(Some(Err(JournalError::IoFailure("transient write error".into()))));
     }
     let out = StdPersistenceBundle::sync_driver().drive(self.inner.write_messages(batches)).expect("in-memory write");
+    if self.commit_then_stall_writes.load(Ordering::SeqCst) {
+      return ToggleFuture::Pending;
+    }
     ToggleFuture::Ready(Some(out))
   }
 
   fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+    if self.stall_replay.load(Ordering::SeqCst) {
+      return ToggleFuture::Pending;
+    }
     let out = StdPersistenceBundle::sync_driver().drive(self.inner.replay_messages(read)).expect("in-memory replay");
     ToggleFuture::Ready(Some(out))
   }
@@ -675,4 +703,187 @@ async fn tokio_bundle_dispatch_supervised_correlates_spawned_request_over_queued
   assert_eq!((early_reply.session_id, early_reply.request_id), (early_session, early_req));
   assert_eq!(early_reply.outcome, Ok(TokioPersistenceResponse::ReadHighestSequenceNr(Ok(0))));
   assert_eq!(sup.in_flight_count(), 0);
+}
+
+#[cfg(feature = "tokio")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tokio_bundle_persist_events_drop_cancellation_preserves_uncertain_commit_and_recovers() {
+  let (j_id, s_id) = (plugin_id("tokio.cancel.journal"), plugin_id("tokio.cancel.snapshot"));
+  let stall_writes = Arc::new(AtomicBool::new(false));
+  let commit_then_stall = Arc::new(AtomicBool::new(false));
+  let mut reg = TokioPersistenceBundle::plugin_registry();
+  reg.register_journal(
+    j_id.clone(),
+    FaultyJournal::new(Arc::clone(&stall_writes), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)))
+      .with_commit_then_stall(Arc::clone(&commit_then_stall)),
+  );
+  reg.set_default_journal(j_id);
+  reg.register_snapshot_store(s_id.clone(), InMemorySnapshotStore::new());
+  reg.set_default_snapshot_store(s_id);
+
+  let ok_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
+  let cfg = PersistenceConfig::new("tokio-cancel-write".into(), "w-cancel".into());
+  let mut actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &cfg, &mut actor).await.expect("initial recover");
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+
+  // 1. Drop persist_events via tokio::select! before commit.
+  let session_before = actor.session_id();
+  stall_writes.store(true, Ordering::SeqCst);
+  tokio::select! {
+    biased;
+    res = TokioPersistenceBundle::persist_events(
+      &ok_driver,
+      &mut reg,
+      &cfg,
+      &mut actor,
+      vec![event_rec("tokio-cancel-write", b"uncommitted")],
+    ) => panic!("stalled persist_events should not complete: {res:?}"),
+    () = yield_now() => {}
+  }
+  stall_writes.store(false, Ordering::SeqCst);
+  assert_eq!(actor.phase(), EffectorPhase::Stopping);
+  assert_eq!(actor.session_id(), session_before + 1);
+  assert_eq!(actor.last_sequence_nr(), 0);
+  let rejected = TokioPersistenceBundle::persist_events(
+    &ok_driver,
+    &mut reg,
+    &cfg,
+    &mut actor,
+    vec![event_rec("tokio-cancel-write", b"blocked-while-stopping")],
+  )
+  .await
+  .expect("driver");
+  assert!(matches!(rejected, Err(JournalError::Unavailable(_))));
+
+  TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &cfg, &mut actor).await.expect("resume after cancel");
+  assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, 0));
+
+  // 2. Drop persist_events via outer tokio::time::timeout after storage committed (uncertain commit).
+  let session_before_commit = actor.session_id();
+  commit_then_stall.store(true, Ordering::SeqCst);
+  let elapsed = timeout(
+    dilated(Duration::from_millis(15)),
+    TokioPersistenceBundle::persist_events(
+      &ok_driver,
+      &mut reg,
+      &cfg,
+      &mut actor,
+      vec![event_rec("tokio-cancel-write", b"committed-before-drop")],
+    ),
+  )
+  .await;
+  commit_then_stall.store(false, Ordering::SeqCst);
+  assert!(elapsed.is_err());
+  assert_eq!(actor.phase(), EffectorPhase::Stopping);
+  assert_eq!(actor.session_id(), session_before_commit + 1);
+  assert_eq!(actor.last_sequence_nr(), 0, "cancelled write must retain uncertain-commit semantics until recovery");
+  let (late_out, late_cmds) = actor.on_write_result(session_before_commit, 1, Ok(vec![Ok(())]));
+  assert!(late_out.is_empty() && late_cmds.is_empty());
+
+  let replayed =
+    TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &cfg, &mut actor).await.expect("reconcile commit");
+  assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, 1));
+  assert!(replayed.iter().any(|o| matches!(o, PersistenceOutcome::RecoveredEvent(e) if e.sequence_nr == 1)));
+
+  // 3. When retries are disabled, dropping persist_events transitions directly to Stopped.
+  let mut no_retry_cfg = PersistenceConfig::new("tokio-cancel-stop".into(), "w-cancel".into());
+  no_retry_cfg.max_write_retries = 0;
+  let mut stop_actor = TokioPersistenceBundle::persistent_actor::<String>(no_retry_cfg.clone());
+  TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &no_retry_cfg, &mut stop_actor)
+    .await
+    .expect("recover no-retry");
+  stall_writes.store(true, Ordering::SeqCst);
+  tokio::select! {
+    biased;
+    res = TokioPersistenceBundle::persist_events(
+      &ok_driver,
+      &mut reg,
+      &no_retry_cfg,
+      &mut stop_actor,
+      vec![event_rec("tokio-cancel-stop", b"drop-stop")],
+    ) => panic!("stalled persist_events should not complete: {res:?}"),
+    () = yield_now() => {}
+  }
+  assert_eq!(stop_actor.phase(), EffectorPhase::Stopped);
+  assert_eq!(stop_actor.session_id(), 2);
+}
+
+#[cfg(feature = "tokio")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tokio_bundle_recover_actor_drop_cancellation_cleans_up_every_stage() {
+  let (j_id, s_id) = (plugin_id("tokio.rec.cancel.journal"), plugin_id("tokio.rec.cancel.snapshot"));
+  let stall_snap = Arc::new(AtomicBool::new(false));
+  let stall_highest = Arc::new(AtomicBool::new(false));
+  let stall_replay = Arc::new(AtomicBool::new(false));
+  let mut reg = TokioPersistenceBundle::plugin_registry();
+  reg.register_journal(
+    j_id.clone(),
+    FaultyJournal::new(Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::clone(&stall_highest))
+      .with_stall_replay(Arc::clone(&stall_replay)),
+  );
+  reg.set_default_journal(j_id);
+  reg.register_snapshot_store(
+    s_id.clone(),
+    StallSnapshotStore { stall_load: Arc::clone(&stall_snap), inner: InMemorySnapshotStore::new() },
+  );
+  reg.set_default_snapshot_store(s_id);
+
+  let ok_driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
+  let cfg = PersistenceConfig::new("tokio-rec-cancel".into(), "w-rec-cancel".into());
+
+  // Seed one journal event so replay_messages is reached in stage 3.
+  let mut seed_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &cfg, &mut seed_actor).await.expect("seed recover");
+  TokioPersistenceBundle::persist_events(
+    &ok_driver,
+    &mut reg,
+    &cfg,
+    &mut seed_actor,
+    vec![event_rec("tokio-rec-cancel", b"seed")],
+  )
+  .await
+  .expect("driver")
+  .expect("seed write");
+
+  // Stage 1: drop during load_snapshot.
+  stall_snap.store(true, Ordering::SeqCst);
+  let mut snap_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  tokio::select! {
+    biased;
+    res = TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &cfg, &mut snap_actor) => {
+      panic!("stalled snapshot load should not complete: {res:?}");
+    }
+    () = yield_now() => {}
+  }
+  stall_snap.store(false, Ordering::SeqCst);
+  assert_eq!((snap_actor.phase(), snap_actor.session_id()), (EffectorPhase::Stopped, 2));
+  assert!(snap_actor.on_snapshot_loaded(1, Ok(None)).0.is_empty());
+
+  // Stage 2: drop during read_highest_sequence_nr via outer timeout.
+  stall_highest.store(true, Ordering::SeqCst);
+  let mut high_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  let elapsed = timeout(
+    dilated(Duration::from_millis(15)),
+    TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &cfg, &mut high_actor),
+  )
+  .await;
+  stall_highest.store(false, Ordering::SeqCst);
+  assert!(elapsed.is_err());
+  assert_eq!((high_actor.phase(), high_actor.session_id()), (EffectorPhase::Stopped, 2));
+  assert!(high_actor.on_highest_sequence_nr(1, Ok(1)).0.is_empty());
+
+  // Stage 3: drop during replay_messages.
+  stall_replay.store(true, Ordering::SeqCst);
+  let mut replay_actor = TokioPersistenceBundle::persistent_actor::<String>(cfg.clone());
+  tokio::select! {
+    biased;
+    res = TokioPersistenceBundle::recover_actor(&ok_driver, &mut reg, &cfg, &mut replay_actor) => {
+      panic!("stalled replay should not complete: {res:?}");
+    }
+    () = yield_now() => {}
+  }
+  stall_replay.store(false, Ordering::SeqCst);
+  assert_eq!((replay_actor.phase(), replay_actor.session_id()), (EffectorPhase::Stopped, 2));
+  assert!(replay_actor.on_replay_page(1, 3, Ok(Vec::new())).0.is_empty());
 }
