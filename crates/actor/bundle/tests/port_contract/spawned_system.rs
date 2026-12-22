@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use fraktor_actor::adaptor::{spawn_system, std_dispatcher_prerequisites};
+use fraktor_actor::adaptor::{spawn_system, std_dispatcher_prerequisites, std_threaded_setup};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
@@ -36,12 +36,12 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::dispatch::{
   message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
-  Dispatchers, DEFAULT_BLOCKING_IO_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+  Dispatchers, DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::pattern::calculate_delay;
 use fraktor_actor_port::sync::LockFactory;
-use tokio::runtime::Builder;
+use tokio::runtime::{Builder, Handle};
 use tokio::sync::{mpsc, oneshot};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -488,4 +488,35 @@ fn fatal_exit_is_reported_by_an_isolated_child_process() {
     stderr.contains("fraktor: exiting the process after a fatal actor system failure"),
     "fatal exit diagnostic missing from child stderr:\n{stderr}"
   );
+}
+
+struct ThreadReporter(mpsc::UnboundedSender<String>);
+
+impl Actor for ThreadReporter {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    assert!(Handle::try_current().is_err(), "the thread is not one of the runtime");
+    self.0.send(thread::current().name().unwrap_or_default().to_owned()).expect("the receiver is listening");
+    Ok(())
+  }
+}
+
+#[test]
+fn the_threaded_setup_runs_default_actors_on_its_own_threads_and_shuts_down() {
+  let runtime = Builder::new_current_thread().enable_time().build().expect("build Tokio runtime");
+  let (output, mut reported) = mpsc::unbounded_channel();
+  let (running, (actor, sender)) = spawn_system(runtime.handle(), "TokioThreaded", std_threaded_setup(), |system| {
+    (system.actor_of(Props::new(move || ThreadReporter(output.clone()))), system.dead_letters())
+  });
+
+  runtime.block_on(async {
+    actor.tell("run", sender);
+    let name = timeout(upper_bound(RECEIVE_LIMIT), reported.recv()).await.expect("the actor runs in time");
+    let name = name.expect("the actor reports its thread");
+    assert!(name.starts_with(&format!("TokioThreaded-{DEFAULT_DISPATCHER_ID}-")), "ran on {name}");
+    timeout(upper_bound(SHUTDOWN_LIMIT), running.shutdown())
+      .await
+      .expect("shutdown completes")
+      .expect("the driver joins")
+      .expect("the system terminates");
+  });
 }

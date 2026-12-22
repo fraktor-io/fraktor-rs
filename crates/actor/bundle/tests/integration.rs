@@ -299,6 +299,7 @@ mod status_reply_spec;
 mod status_reply_test;
 mod std_out_logger_property_test;
 mod std_shutdown_hooks_test;
+mod std_threaded_setup_test;
 mod supervision_all_for_one_regression;
 mod supervision_error_cause_spec;
 mod supervision_resume_spec;

@@ -134,6 +134,34 @@ fn main() {
 
 `ActorSystem::new` starts the system with the guardian behavior on `ChannelBoundary`. `system.tell` sends a message to the guardian, `system.run_until_idle` drives pending deliveries on the calling thread, and `system.terminate` shuts the system down.
 
+### Running actors on several threads
+
+By default the thread that calls `run_until_idle` runs every actor in turn. Pass `std_threaded_setup()` to run the actors of the default dispatcher on a pool of threads, sized as in Pekko v2.0.0:
+
+```rust
+use std::{sync::Arc, time::Duration};
+
+use fraktor_actor::adaptor::{std_threaded_setup, ChannelBoundary};
+use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+
+fn main() {
+  let guardian = Behaviors::receive_message(|name: String| {
+    println!("Hello, {name}!");
+    Behaviors::stopped()
+  });
+
+  let system = ActorSystem::with_setup(guardian, "hello", Arc::new(ChannelBoundary::new()), std_threaded_setup());
+  system.tell(String::from("fraktor"));
+  system.when_terminated().await_result(Duration::from_secs(10)).expect("the system ends normally");
+}
+```
+
+- **When to use it:** many actors have work at the same time. Stay with the calling thread for tests that need one fixed order, and for programs whose actors only take turns.
+- **Waiting for the end:** nothing has to drive the system, and `run_until_idle` does not wait for these actors. Wait on `when_terminated()`. Here the system ends because its guardian stops; otherwise call `terminate()` once the work is done. Dropping the system also starts its end.
+- **Order:** one actor still handles one message at a time, and messages from one sender to one receiver stay in order. The order between different actors is not fixed.
+- **More dispatchers:** a setup holds one `Dispatchers`, so adding another with `with_setup` replaces the registration and the actors go back to the calling thread. Extend the one the setup holds, as the documentation of `std_threaded_setup` shows.
+- **Tokio:** `spawn_system` takes the same setup. The actors then run on this pool, not on the Tokio workers.
+
 ## Crate layout
 
 The workspace contains 26 library crates under `crates/` (plus the runnable `examples` member).

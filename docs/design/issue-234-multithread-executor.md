@@ -407,6 +407,10 @@ being scheduled again (violating I2 and I3; §4.1 I15).
 
 - The default dispatcher for `ActorSystem::new(name, boundary)` is Manual. As today, the test thread drives it; the names and
   semantics of `run_one`, `run_until_idle`, and `await_envelope` stay unchanged
+- A user of the standard library asks for a multi-threaded default dispatcher with one call, `std_threaded_setup()`
+  (decided in [#2321](https://github.com/fraktor-io/fraktor-rs/issues/2321)). It registers
+  `ForkJoinExecutorFactory::default_dispatcher()` with throughput 5. The default of `ActorSystem::new` stays Manual, because
+  callers wait with `run_until_idle` and tests rely on its fixed order. Whether that default should change is still open there
 - Unregistered dispatcher ids: currently `Props::with_dispatcher` only records the name without using it
   (`counting_worker_props` in `tests/supervisor_misc_spec.rs` uses unregistered names such as `pinned-dispatcher`). In systems
   created via `ActorSystem::new`, unregistered ids route to the default dispatcher (preserving current behavior). In systems

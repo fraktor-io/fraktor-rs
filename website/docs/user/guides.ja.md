@@ -29,6 +29,10 @@ system.attach_wait_driver();
 
 完全なサンプルは `cargo run -p fraktor-examples --example adaptor_std_hello` で実行できます。
 
+### アクターを複数のスレッドで動かす
+
+上のシステムは、駆動するスレッドでアクターを動かします。既定のディスパッチャのアクターをスレッドプールで動かすには、`ActorSystemSetup::empty()` の代わりに `fraktor_actor::adaptor::std_threaded_setup()` から始めます。多くのアクターに同時に仕事があるプログラムに向いています。このシステムは駆動する必要がありません。終わりは `run_until_idle` ではなく `when_terminated()` で待ちます。別々のアクターの間の順番は決まりません。
+
 ### `fraktor-actor-adaptor-tokio` で Tokio 上で動かす
 
 `fraktor-actor` の `tokio` フィーチャを有効にし、`fraktor_actor::adaptor::spawn_system` で起動します。

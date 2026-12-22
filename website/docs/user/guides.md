@@ -29,6 +29,10 @@ system.attach_wait_driver();
 
 Run the complete example with `cargo run -p fraktor-examples --example adaptor_std_hello`.
 
+### Run actors on several threads
+
+The system above runs its actors on the thread that drives it. To run the actors of the default dispatcher on a pool of threads, start from `fraktor_actor::adaptor::std_threaded_setup()` instead of `ActorSystemSetup::empty()`. The pool suits programs where many actors have work at the same time. Nothing has to drive such a system: wait for its end on `when_terminated()`, not with `run_until_idle`. The order between different actors is not fixed.
+
 ### Run on Tokio with `fraktor-actor-adaptor-tokio`
 
 Enable the `tokio` feature on `fraktor-actor` and launch the system with `fraktor_actor::adaptor::spawn_system`:

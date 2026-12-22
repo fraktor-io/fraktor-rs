@@ -134,6 +134,34 @@ fn main() {
 
 `ActorSystem::new` は `ChannelBoundary` 上で guardian の振る舞いを持つアクターシステムを起動します。`system.tell` で guardian にメッセージを送り、`system.run_until_idle` で呼び出しスレッド上の未処理メッセージを処理しきってから、`system.terminate` で終了します。
 
+### アクターを複数のスレッドで動かす
+
+既定では、`run_until_idle` を呼んだスレッドがすべてのアクターを順に動かします。`std_threaded_setup()` を渡すと、既定のディスパッチャのアクターはスレッドプールで動きます。スレッドの数は Pekko v2.0.0 と同じ決め方です。
+
+```rust
+use std::{sync::Arc, time::Duration};
+
+use fraktor_actor::adaptor::{std_threaded_setup, ChannelBoundary};
+use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+
+fn main() {
+  let guardian = Behaviors::receive_message(|name: String| {
+    println!("Hello, {name}!");
+    Behaviors::stopped()
+  });
+
+  let system = ActorSystem::with_setup(guardian, "hello", Arc::new(ChannelBoundary::new()), std_threaded_setup());
+  system.tell(String::from("fraktor"));
+  system.when_terminated().await_result(Duration::from_secs(10)).expect("the system ends normally");
+}
+```
+
+- **向いている使い方**：多くのアクターに同時に仕事がある場合です。決まった順番が要る試験や、アクターが交代で動くだけのプログラムでは、呼び出しスレッドのままにします。
+- **終わりの待ち方**：システムを動かす呼び出しは要りません。`run_until_idle` はこれらのアクターを待たないので、`when_terminated()` で待ちます。この例では guardian が止まるとシステムも終わります。そうでない場合は、仕事が済んだところで `terminate()` を呼びます。システムを drop しても終了が始まります。
+- **順番**：1 つのアクターが処理するメッセージは、これまでどおり一度に 1 件です。同じ送り手から同じ宛先へのメッセージの順番も変わりません。別々のアクターの間の順番は決まりません。
+- **ディスパッチャの追加**：セットアップが持つ `Dispatchers` は 1 つです。`with_setup` で別の `Dispatchers` を足すと登録が置き換わり、アクターは呼び出しスレッドに戻ります。`std_threaded_setup` の API 文書にあるとおり、セットアップが持つものを取り出して広げてください。
+- **Tokio**：`spawn_system` にも同じセットアップを渡せます。アクターは Tokio のワーカーではなく、このプールで動きます。
+
 ## crate の構成
 
 ワークスペースには `crates/` 配下の 26 個のライブラリ crate（および実行可能な `examples` メンバー）が含まれます。

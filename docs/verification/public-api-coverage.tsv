@@ -2146,6 +2146,7 @@ pub fn fraktor_actor::adaptor::TracingLogger::new() -> Self	gap-host-sync
 pub fn fraktor_actor::adaptor::attach_wait_driver(system: &ActorSystem)	gap-host-sync
 pub fn fraktor_actor::adaptor::spawn_system<T>(handle: &Handle, name: &str, setup: ActorSystemSetup, initialize: impl FnOnce(&mut ActorSystem) -> T) -> (SpawnedActorSystem, T)	gap-host-sync
 pub fn fraktor_actor::adaptor::std_dispatcher_prerequisites() -> DispatcherPrerequisites	data-value
+pub fn fraktor_actor::adaptor::std_threaded_setup() -> ActorSystemSetup	data-value
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::capacity(&self) -> usize	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::dropped_envelopes(&self) -> u64	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::from_profile(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, profile: EmbassyProfile) -> Self	embassy-profile

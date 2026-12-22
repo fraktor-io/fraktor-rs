@@ -47,6 +47,7 @@ it:
 | Neither prerequisites nor executors | The thread that drives the system | The thread that drives the system | `ForkJoinExecutor` |
 | `std_dispatcher_prerequisites()` | The thread that drives the system | `ForkJoinExecutor` | `ForkJoinExecutor` |
 | The same, and `Dispatchers::with_executor` for the default dispatcher | The registered executor | `ForkJoinExecutor` | The registered executor |
+| `std_threaded_setup()` | `ForkJoinExecutor` | `ForkJoinExecutor` | `ForkJoinExecutor`, the one of the mailboxes |
 
 So the change of the default does not move the mailboxes of the default
 dispatcher in a system that registers no executor. Such a system gets the new

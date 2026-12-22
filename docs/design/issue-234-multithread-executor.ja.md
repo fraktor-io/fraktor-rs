@@ -404,6 +404,10 @@ event stream に `Error` を出して、呼び出し元にエラーを返す。b
 
 - `ActorSystem::new(name, boundary)` の既定の dispatcher は Manual にする。今と同じく、テストのスレッドが回す。
   `run_one`、`run_until_idle`、`await_envelope` の名前と意味は変えない
+- 標準ライブラリの利用者は、`std_threaded_setup()` を 1 回呼ぶだけで、既定の dispatcher を複数スレッドにできる
+  （[#2321](https://github.com/fraktor-io/fraktor-rs/issues/2321) で決定）。`ForkJoinExecutorFactory::default_dispatcher()` を
+  throughput 5 で登録する。`ActorSystem::new` の既定は Manual のままにする。呼び出し側が `run_until_idle` で待ち、
+  テストがその決まった順番に頼っているためである。この既定を変えるかどうかは、同じ Issue でまだ決まっていない
 - 未登録の dispatcher の id：今は `Props::with_dispatcher` の名前を記録するだけで、使わない
   （`tests/supervisor_misc_spec.rs` の `counting_worker_props` が `pinned-dispatcher` などを未登録のまま使う）。`ActorSystem::new` で
   作ったシステムでは、未登録の id は既定の dispatcher に回す（今の振る舞いを保つ）。dispatcher を登録して作った
