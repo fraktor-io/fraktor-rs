@@ -1852,8 +1852,20 @@ fn workflow_and_local_drift_are_rejected() {
     (script, "scripts/condition_one_coverage.py", "scripts/other.py", "missing local script"),
     (
       ci,
-      "          targets: thumbv7em-none-eabihf wasm32-unknown-unknown\n",
-      "          targets: thumbv7em-none-eabihf\n",
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "          targets: thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf wasm32-unknown-unknown\n",
       "layout=false",
     ),
     (
