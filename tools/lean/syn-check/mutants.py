@@ -16,6 +16,11 @@ import tempfile
 
 LEAN = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(LEAN)
+while not os.path.isfile(os.path.join(ROOT, "lakefile.lean")):
+    assert ROOT != os.path.dirname(ROOT), "no lakefile.lean above this script"
+    ROOT = os.path.dirname(ROOT)
+# `src_dir` of the target, below tools/lean.
+SRC_DIR = os.path.relpath(LEAN, ROOT)
 SYN_CHECK = os.path.join(os.path.dirname(ROOT), "syn-check")
 SRC = "judge/src/replaced_drop.rs"
 
@@ -65,7 +70,7 @@ def run(name, old, new):
     for name_ in ("lakefile.lean", "lean-toolchain", "lake-manifest.json"):
         shutil.copy(os.path.join(ROOT, name_), root)
     shutil.copytree(os.path.join(ROOT, "targets"), os.path.join(root, "targets"))
-    shutil.copytree(LEAN, os.path.join(root, "syn-check"), ignore=shutil.ignore_patterns(".extract"))
+    shutil.copytree(LEAN, os.path.join(root, SRC_DIR), ignore=shutil.ignore_patterns(".extract"))
     # extract.sh takes the Lean lock through scripts/build.sh beside it (#1697).
     os.makedirs(os.path.join(root, "scripts"))
     shutil.copy(os.path.join(ROOT, "scripts", "build.sh"), os.path.join(root, "scripts"))
@@ -81,7 +86,7 @@ def run(name, old, new):
     text = open(path).read()
     assert text.count(old) == 1, f"{name}: pattern not found once"
     open(path, "w").write(text.replace(old, new))
-    lean = os.path.join(root, "syn-check")
+    lean = os.path.join(root, SRC_DIR)
     judge = os.path.join(work, "syn-check", "judge")
     shutil.rmtree(os.path.join(judge, "target"), ignore_errors=True)
     # The copied judge has no workspace above it.
@@ -94,7 +99,7 @@ def run(name, old, new):
     env = dict(os.environ, LEAN_NUM_THREADS=os.environ.get("LEAN_NUM_THREADS", "4"))
     b = subprocess.run(["lake", "build", "SynCheck"], cwd=root, env=env, capture_output=True, text=True)
     out = b.stdout + b.stderr
-    errors = [l for l in out.splitlines() if l.startswith("error: syn-check/SynCheck/")]
+    errors = [l for l in out.splitlines() if l.startswith(f"error: {SRC_DIR}/SynCheck/")]
     shutil.rmtree(work, ignore_errors=True)
     if b.returncode == 0:
         return "SURVIVED"

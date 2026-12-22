@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/check-domain/src/lean_layout.rs",
+    "tools/xtask/xtask/src/lean_layout.rs",
+    "tools/xtask/specs/lean_layout.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/LeanLayout.lean",
+    "tools/lean/LeanLayout/*"
+  ],
+  "axioms_file": "LeanLayout/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/check-domain",
+    "start_from": "crate::lean_layout::target_verdict,crate::lean_layout::file_verdict,crate::lean_layout::passes",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "LeanLayout.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/LeanLayout/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/LeanLayout/Funs.lean"}
+    ]
+  }
+}

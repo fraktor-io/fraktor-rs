@@ -77,6 +77,11 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask domain-primitives check`: `git ls-files --cached --others --exclude-standard` で `ledger/domain-primitives/` 直下の `.json` を読み込み、台帳が空でないこと、プリミティブ名に重複がないこと、メタデータが妥当であること、各エントリが指す Rust 型（`rust.file`・`rust.type`）・非 `private` の Lean 述語（`lean_predicate.file`・`lean_predicate.symbol`）・非 `private` の Lean 対応定理（`correspondence_theorem.file`・`correspondence_theorem.symbol`）が追跡中のファイルに実在すること、さらに対応定理が `tools/lean/targets/*.json` の `Lean Verify` ビルド対象ターゲットに属し追跡中の `axioms_file` で `#print axioms` 監査されていることを検査します（#1375, #1379）。正常なエントリは標準出力に `<file>: valid` を出し、不正なエントリは標準エラーに `<file>: <invalid-metadata|missing-rust-file|missing-rust-type|missing-predicate-file|missing-predicate|missing-theorem-file|missing-theorem|missing-theorem-target|missing-theorem-axiom-audit>`（または `duplicate-name`・`empty-catalogue`）を出して終了コード 1 で終わります。`scripts/check_fast_gates.sh` が毎回の差分で実行します。
 - `domain-primitives-domain`: 判定（`verdict`・`catalogue_verdict`）と識別子ヘルパーを持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/DomainPrimitives.lean` で証明し、`tests/domain_primitives_domain.rs` で網羅試験を行い、`xtask/tests/domain_primitives_mbt.rs` が `specs/domain_primitives.qnt` を CLI 経由で再生します。
 
+## Lean の証明の置き場所
+
+- `xtask lean-layout`: `tools/lean/targets/*.json`、`tools/lean/lakefile.lean`、`git ls-files --cached --others --exclude-standard` が返すファイル名を読みます。区分のディレクトリの外にある対象、区分が無い・未知・混在・二重宣言の対象、どの対象にも属さない `.lean` ファイル、複数の対象に属する `.lean` ファイルを 1 行ずつ出力し、終了コード 1 で終わります。対象のファイルが 1 つも無い場合も失敗します（#2224）。`scripts/check_fast_gates.sh` が毎回の差分で実行します。
+- 判定は `check-domain::lean_layout` が持ちます。`tools/lean/LeanLayout.lean` が証明し、`tests/lean_layout_mbt.rs` が `specs/lean_layout.qnt` のすべての場合を再生します。
+
 ## リトライ・バックオフ
 
 - `xtask retry-backoff plan --initial-ms N --max-ms N --multiplier N --max-attempts N --attempt N [--max-total-ms N] [--waited-ms N] [--remaining-ms N]`: 共通の有界指数バックオフスケジュールを 1 ステップ評価し、`wait=<ms>` または `stop` を出力します（#2090）。

@@ -4,8 +4,8 @@
 
 Each implementation file under `crates/*-domain/src` must be listed by its exact path in
 `rust_paths` of a target file `tools/lean/targets/<Name>.json`. Globs there select Lean CI runs
-but do not count as registration here. The target's `tools/lean/<Name>/Proofs.lean` (or split
-proof modules under `tools/lean/<Name>/`) must exist, state at least one theorem, and contain
+but do not count as registration here. `<Name>/Proofs.lean` (or split proof modules under
+`<Name>/`) in the target's `src_dir` under `tools/lean` must exist, state at least one theorem, and contain
 no `sorry`, `sorryAx`, `admit` or `axiom`. Pre-existing uncovered domain files are capped in
 `scripts/domain-lean-coverage-baseline.json` (strictly non-increasing; a pure `git mv` of a
 listed file may rename its entry, see `scripts/baseline_renames.py`, #1077). A file whose only items
@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import lean_axioms_parse  # noqa: E402
 import lean_verify_ci  # noqa: E402
 from baseline_renames import pure_renames  # noqa: E402
 from check_direct_spin_mutex import detect_base_ref  # noqa: E402
@@ -62,10 +63,11 @@ class Target:
     name: str
     rust_paths: frozenset[str]
     excluded_lean_files: frozenset[str] = frozenset()
+    source_dir: Path = lean_verify_ci.LEAN_DIR
 
     @property
     def proofs_path(self) -> Path:
-        return lean_verify_ci.LEAN_DIR / self.name / "Proofs.lean"
+        return self.source_dir / self.name / "Proofs.lean"
 
 
 def strip_rust_attributes(text: str) -> str:
@@ -145,7 +147,7 @@ def _excluded_lean_files(raw: dict[str, object]) -> frozenset[str]:
 
 def load_targets(root: Path) -> list[Target]:
     return [
-        Target(t["name"], frozenset(t["rust_paths"]), _excluded_lean_files(t))
+        Target(t["name"], frozenset(t["rust_paths"]), _excluded_lean_files(t), Path(lean_axioms_parse.source_dir(t)))
         for t in lean_verify_ci.load_targets(root)
     ]
 
@@ -160,7 +162,7 @@ def _is_proof_lean_file(path: Path, root: Path, target_dir_resolved: Path, targe
 
 
 def proof_files_for_target(root: Path, target: Target) -> list[Path]:
-    lean_dir = root / lean_verify_ci.LEAN_DIR
+    lean_dir = root / target.source_dir
     target_dir = lean_dir / target.name
     if not target_dir.is_dir():
         return []
@@ -197,7 +199,7 @@ def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
         return [
             f"{where} has no Lean proof file {proofs}\n"
             f"  fix: write {proofs} with theorems about {rust_path} and import it from "
-            f"tools/lean/{target.name}.lean"
+            f"{target.source_dir}/{target.name}.lean"
         ]
     errors: list[str] = []
     has_theorem = False
@@ -215,9 +217,7 @@ def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
             errors.append(f"{where}: {rel_proof} contains `{word}`\n  fix: {fix}")
     if not has_theorem:
         display = (
-            files[0].relative_to(root).as_posix()
-            if len(files) == 1
-            else f"{lean_verify_ci.LEAN_DIR}/{target.name}/*.lean"
+            files[0].relative_to(root).as_posix() if len(files) == 1 else f"{target.source_dir}/{target.name}/*.lean"
         )
         errors.append(f"{where}: {display} states no theorem\n  fix: prove at least one theorem about {rust_path}")
     return errors
@@ -330,7 +330,7 @@ def check_all(root: Path, baseline_path: Path | None = None, base_ref: str | Non
             errors.append(
                 f"{rust_path}: no target in {lean_verify_ci.TARGETS_DIR} lists this domain file in rust_paths\n"
                 f'  expected: "{rust_path}" in rust_paths of {lean_verify_ci.target_file("<Name>")}, '
-                f"with proofs in tools/lean/<Name>/Proofs.lean\n"
+                f"with proofs in <Name>/Proofs.lean under its src_dir\n"
                 f"  fix: add the exact path (globs do not count) to the target file that proves it, "
                 f"or add a new target file {lean_verify_ci.target_file('<Name>')}"
             )

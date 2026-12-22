@@ -2,11 +2,13 @@
 # Translate the whole crate fraktor-actor-kernel-domain (--lib) to $OUT/{Types,Funs,...}.lean with
 # Charon and Aeneas, as lean-verify.yml does. The tools come from tools/lean/.aeneas, or from AENEAS_DIR.
 set -eu
-LEAN=$(cd "$(dirname "$0")/.." && pwd)
+HERE=$(cd "$(dirname "$0")" && pwd)
+LEAN=$HERE
+until [ -f "$LEAN/lakefile.lean" ] || [ "$LEAN" = / ]; do LEAN=$(dirname "$LEAN"); done
 # This script runs under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
-"$LEAN/scripts/build.sh" holds-lock || exec "$LEAN/scripts/build.sh" run bash "$LEAN/RestartHistory/extract.sh" "$@"
+"$LEAN/scripts/build.sh" holds-lock || exec "$LEAN/scripts/build.sh" run bash "$HERE/extract.sh" "$@"
 AENEAS_DIR=$(cd "${AENEAS_DIR:-$LEAN/.aeneas}" && pwd)
-OUT=${OUT:-$LEAN/RestartHistory/.extract}
+OUT=${OUT:-$HERE/.extract}
 rm -rf "$OUT" && mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 unset CARGO_TARGET_DIR

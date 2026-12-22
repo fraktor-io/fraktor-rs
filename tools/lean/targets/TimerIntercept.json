@@ -1,4 +1,5 @@
 {
+  "group": "product",
   "rust_paths": [],
   "lean_paths": [
     "tools/lean/TimerIntercept.lean",

@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/lean_layout.qnt",
+  "source": "tools/xtask/tests/lean_layout_mbt.rs",
+  "layer": "domain",
+  "target_crate": "check-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "lean_layout_mbt",
+  "test": "replays_every_lean_layout_case",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "positive",
+  "target_files": [
+    "tools/xtask/check-domain/src/lean_layout.rs",
+    "tools/xtask/xtask/src/lean_layout.rs"
+  ],
+  "negative_controls": [
+    "lean-layout-blank-directories",
+    "lean-layout-second-owner-ignored",
+    "lean-layout-empty-run-accepted"
+  ]
+}

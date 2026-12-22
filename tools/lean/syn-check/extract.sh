@@ -3,11 +3,13 @@
 # The tools come from tools/lean/.aeneas (the Aeneas release, as in lean-verify.yml), or from AENEAS_DIR.
 set -eu
 LEAN=$(cd "$(dirname "$0")" && pwd)
+ROOT=$LEAN
+until [ -f "$ROOT/lakefile.lean" ] || [ "$ROOT" = / ]; do ROOT=$(dirname "$ROOT"); done
 # Charon and Aeneas run under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
-"$LEAN/../scripts/build.sh" holds-lock || exec "$LEAN/../scripts/build.sh" run bash "$LEAN/extract.sh" "$@"
-JUDGE=$LEAN/../../syn-check/judge
+"$ROOT/scripts/build.sh" holds-lock || exec "$ROOT/scripts/build.sh" run bash "$LEAN/extract.sh" "$@"
+JUDGE=$ROOT/../syn-check/judge
 # Both paths are made absolute here, before the cd below.
-AENEAS_DIR=$(cd "${AENEAS_DIR:-$LEAN/../.aeneas}" && pwd)
+AENEAS_DIR=$(cd "${AENEAS_DIR:-$ROOT/.aeneas}" && pwd)
 export PATH=$AENEAS_DIR:$PATH
 unset CARGO_TARGET_DIR
 OUT=${OUT:-$LEAN/.extract}

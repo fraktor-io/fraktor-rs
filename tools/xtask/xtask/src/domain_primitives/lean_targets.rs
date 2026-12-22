@@ -12,15 +12,16 @@ use super::{close_lean_scope, extract_lean_name, mask_lean_source, safe_rel_path
 
 const LEAN_TARGETS_DIR: &str = "tools/lean/targets/";
 
-pub(super) struct LeanTarget {
+pub(crate) struct LeanTarget {
   name: String,
-  src_dir: String,
+  pub(crate) src_dir: String,
   roots: Vec<String>,
   default_target: bool,
-  rust_paths: Vec<String>,
+  pub(crate) rust_paths: Vec<String>,
   lean_paths: Vec<String>,
   depends_on: Vec<String>,
   axioms_file: Option<String>,
+  pub(crate) group: Option<String>,
 }
 
 fn string_list(map: &Map<String, Value>, key: &str) -> Vec<String> {
@@ -31,7 +32,24 @@ fn string_list(map: &Map<String, Value>, key: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
-pub(super) fn load_lean_targets(files: &BTreeSet<String>) -> Result<BTreeMap<String, LeanTarget>, String> {
+pub(crate) fn parse_lean_target(file: &str, name: &str, text: &str) -> Result<LeanTarget, String> {
+  let doc: Value = serde_json::from_str(text).map_err(|e| format!("{file}: {e}"))?;
+  let map = doc.as_object().ok_or_else(|| format!("{file}: target must be a JSON object"))?;
+  let roots = string_list(map, "roots");
+  Ok(LeanTarget {
+    name: name.to_string(),
+    src_dir: map.get("src_dir").and_then(Value::as_str).unwrap_or("").to_string(),
+    roots: if roots.is_empty() { vec![name.to_string()] } else { roots },
+    default_target: map.get("default_target").and_then(Value::as_bool).unwrap_or(true),
+    rust_paths: string_list(map, "rust_paths"),
+    lean_paths: string_list(map, "lean_paths"),
+    depends_on: string_list(map, "depends_on"),
+    axioms_file: map.get("axioms_file").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
+    group: map.get("group").map(|value| value.as_str().unwrap_or_default().to_string()),
+  })
+}
+
+pub(crate) fn load_lean_targets(files: &BTreeSet<String>) -> Result<BTreeMap<String, LeanTarget>, String> {
   let mut targets = BTreeMap::new();
   for file in files {
     let Some(filename) = file.strip_prefix(LEAN_TARGETS_DIR) else {
@@ -44,20 +62,7 @@ pub(super) fn load_lean_targets(files: &BTreeSet<String>) -> Result<BTreeMap<Str
       continue;
     }
     let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let doc: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
-    let map = doc.as_object().ok_or_else(|| format!("{file}: target must be a JSON object"))?;
-    let src_dir = map.get("src_dir").and_then(Value::as_str).unwrap_or("").to_string();
-    let parsed_roots = string_list(map, "roots");
-    let roots = if parsed_roots.is_empty() { vec![name.to_string()] } else { parsed_roots };
-    let default_target = map.get("default_target").and_then(Value::as_bool).unwrap_or(true);
-    let rust_paths = string_list(map, "rust_paths");
-    let lean_paths = string_list(map, "lean_paths");
-    let depends_on = string_list(map, "depends_on");
-    let axioms_file = map.get("axioms_file").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-    targets.insert(
-      name.to_string(),
-      LeanTarget { name: name.to_string(), src_dir, roots, default_target, rust_paths, lean_paths, depends_on, axioms_file },
-    );
+    targets.insert(name.to_string(), parse_lean_target(file, name, &text)?);
   }
   Ok(targets)
 }
@@ -107,21 +112,24 @@ fn target_roots_tracked(target: &LeanTarget, files: &BTreeSet<String>) -> bool {
     })
 }
 
-fn target_owns_lean_file(target: &LeanTarget, rel_path: &str) -> bool {
-  let mut own_prefixes = Vec::with_capacity(1 + target.roots.len());
-  let trimmed = target.src_dir.trim_matches('/');
-  if trimmed.is_empty() || trimmed == "." {
-    own_prefixes.push(format!("{LEAN_DIR}{}", target.name));
-  } else {
-    own_prefixes.push(format!("{LEAN_DIR}{trimmed}"));
-  }
-  for module in &target.roots {
-    own_prefixes.push(lean_rel_path(&target.src_dir, &module.replace('.', "/")));
-  }
+/// Whether some target lists the file in `lean_paths`, as its own or as a shared one.
+pub(crate) fn target_lists_lean_file(target: &LeanTarget, rel_path: &str) -> bool {
+  target.lean_paths.iter().any(|pattern| glob_matches(pattern, rel_path))
+}
+
+/// Several targets can share one `src_dir`, so a target owns its whole `src_dir` only when it
+/// lists it as `<src_dir>/*`. The shared files its `lean_paths` also list are not its own.
+pub(crate) fn target_owns_lean_file(target: &LeanTarget, rel_path: &str) -> bool {
+  let whole_dir = lean_rel_path(&target.src_dir, "*");
+  let modules: Vec<String> = [&target.name]
+    .into_iter()
+    .chain(&target.roots)
+    .map(|module| lean_rel_path(&target.src_dir, &module.replace('.', "/")))
+    .collect();
   target
     .lean_paths
     .iter()
-    .filter(|pattern| own_prefixes.iter().any(|prefix| pattern.starts_with(prefix.as_str())))
+    .filter(|pattern| **pattern == whole_dir || modules.iter().any(|module| pattern.starts_with(module.as_str())))
     .any(|pattern| glob_matches(pattern, rel_path))
 }
 

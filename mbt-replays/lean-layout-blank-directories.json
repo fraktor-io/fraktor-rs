@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/lean_layout.qnt",
+  "source": "tools/xtask/tests/lean_layout_mbt.rs",
+  "layer": "domain",
+  "target_crate": "check-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "lean_layout_mbt",
+  "test": "rejects_a_blank_directory_table",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "negative"
+}

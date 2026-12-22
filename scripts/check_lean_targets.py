@@ -5,15 +5,14 @@
 from __future__ import annotations
 
 import argparse
-import posixpath
 import re
 import sys
-from fnmatch import fnmatchcase
 from pathlib import Path
 
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lean_axioms_parse  # noqa: E402
 import lean_verify_ci  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,7 +46,7 @@ def check_target_paths(root: Path, targets: list[dict]) -> list[str]:
     for target in targets:
         name = target["name"]
         for module in target.get("roots", [name]):
-            root_module = root / "tools/lean" / target.get("src_dir", ".") / f"{module.replace('.', '/')}.lean"
+            root_module = root / lean_axioms_parse.source_dir(target) / f"{module.replace('.', '/')}.lean"
             if not root_module.is_file():
                 errors.append(
                     f"{lean_verify_ci.target_file(name)}: missing root module {root_module.relative_to(root).as_posix()!r}"
@@ -176,19 +175,8 @@ def check_lean_import_dependencies(root: Path, targets: list[dict]) -> list[str]
     for target in targets:
         name = target["name"]
         declared = set(target.get("depends_on", []))
-        src_dir = posixpath.normpath(target.get("src_dir", "."))
-        own_prefixes = (
-            f"tools/lean/{name}" if src_dir == "." else f"tools/lean/{src_dir}",
-            *(
-                posixpath.normpath(f"tools/lean/{src_dir}/{module.replace('.', '/')}")
-                for module in target.get("roots", [name])
-            ),
-        )
-        own_patterns = [pattern for pattern in target["lean_paths"] if pattern.startswith(own_prefixes)]
         imported_targets: set[str] = set()
-        for rel, path in all_lean_files:
-            if not any(fnmatchcase(rel, pattern) for pattern in own_patterns):
-                continue
+        for _, path in lean_axioms_parse.target_own_files(target, all_lean_files):
             for match in LEAN_IMPORT_RE.finditer(path.read_text(encoding="utf-8")):
                 dep_name = import_owner(match.group(1), root_owners)
                 if dep_name is not None and dep_name != name:

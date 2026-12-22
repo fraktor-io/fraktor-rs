@@ -3,7 +3,7 @@
 //! against tracked Rust types, Lean predicates/theorems, Lean Verify target registration,
 //! and `Axioms.lean` coverage (#1375, #1379).
 //! The pure decisions live in `domain_primitives_domain`.
-mod lean_targets;
+pub(super) mod lean_targets;
 
 #[cfg(test)]
 #[path = "domain_primitives_test.rs"]
@@ -67,7 +67,7 @@ struct LeanDecls {
   theorems: BTreeSet<String>,
 }
 
-fn tree() -> Result<BTreeSet<String>, String> {
+pub(super) fn tree() -> Result<BTreeSet<String>, String> {
   let output = Command::new("git")
     .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .output()
