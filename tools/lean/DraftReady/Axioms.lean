@@ -5,6 +5,10 @@ import DraftReady.QueuedRuns
 #print axioms DraftReady.inconsistent_queued_page_never_counts
 #print axioms DraftReady.inconsistent_queued_page_without_wait_stops
 #print axioms DraftReady.inconsistent_queued_page_at_attempt_cap_stops
+#print axioms DraftReady.merge_group_never_waits_for_pr_runners
+#print axioms DraftReady.other_event_waits_iff_heavy
+#print axioms DraftReady.few_free_runners_congest_without_queued_runs
+#print axioms DraftReady.unreadable_runners_congest_without_queued_runs
 #print axioms DraftReady.rerun
 #print axioms DraftReady.tie
 #print axioms DraftReady.optional_cases

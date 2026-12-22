@@ -6,6 +6,10 @@ case "$4" in
     read -r n < reads
     printf '%s\n' "$((n+1))" > reads
     exec /bin/cat "page-$n" ;;
+  '/repos/fraktor-io/fraktor-rs/actions/runners?per_page=100&page=1')
+    [ -f runners ] && exec /bin/cat runners
+    printf '%s\n' 'gh: Resource not accessible by integration (HTTP 403)' >&2
+    exit 1 ;;
 esac
 case "$6" in
   *pullRequests*) exec /bin/cat list ;;

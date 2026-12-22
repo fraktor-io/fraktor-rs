@@ -356,6 +356,18 @@ def queued_page.decide_queued_page
             delay_ms)
       else ok queued_page.queued_page_decision.QueuedPageDecision.Count
 
+/-- [draft_ready_domain::queued_run::waits_for_pr_runners]:
+    Source: 'src/queued_run.rs', lines 12:0-17:1
+    Visibility: public -/
+def queued_run.waits_for_pr_runners
+  (heavy_workflow : Bool) (event : queued_run.queued_run_event.QueuedRunEvent)
+  :
+  Result Bool
+  := do
+  match event with
+  | queued_run.queued_run_event.QueuedRunEvent.MergeGroup => ok false
+  | queued_run.queued_run_event.QueuedRunEvent.Other => ok heavy_workflow
+
 /-- [draft_ready_domain::review_gate::reviewer_check_is_terminal_ok]:
     Source: 'src/review_gate.rs', lines 14:0-16:1
     Visibility: public -/
