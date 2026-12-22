@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "devDependencies": {
     "sharp": "file:no-sharp",
-    "wrangler": "4.176.2"
+    "wrangler": "4.173.1"
   },
   "overrides": {
     "sharp": "$sharp"
