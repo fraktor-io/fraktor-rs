@@ -1,0 +1,13 @@
+{
+  "name": "fraktor-docs-deploy",
+  "private": true,
+  "description": "Pinned Wrangler for .github/workflows/docs-deploy.yml.",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "sharp": "file:no-sharp",
+    "wrangler": "4.176.2"
+  },
+  "overrides": {
+    "sharp": "$sharp"
+  }
+}

@@ -92,3 +92,8 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 ## 製品コードの衛生
 
 - `xtask src-hygiene [--root DIR]`: `cargo metadata --no-deps --offline` から `crates/` 配下の全ワークスペース製品クレートを解決し、`crates/` 配下に未登録の `Cargo.toml` がある場合や検査対象ファイルが 0 件のクレートがある場合はフェイルクローズで終了します。非テスト `src/` に対する `review-comment`・`let-underscore`・`allow-dead-or-unused`・`cfg-attr-allow-dead-or-unused` と、kernel テストを含む kernel ファイルに対する `kernel-names-adaptor` を検査します（#279, #931, #2184）。`scripts/check_fast_gates.sh` の `hygiene` ゲートで実行されます。
+
+## ドキュメントサイトの配信
+
+- `xtask docs-deploy api-index <rustdoc dir>`: 文書化した全クレートを並べた `index.html` を書き、Cargo の `.lock` を消します。`cargo doc` はワークスペース全体の `index.html` を作らないためです（#2229）。
+- `xtask docs-deploy publish <site dir> <wrangler> <commit sha>`: 組み立て済みのサイトを Cloudflare Pages のプロジェクト `fraktor-docs` へ本番として配信します。`CLOUDFLARE_API_TOKEN` か `CLOUDFLARE_ACCOUNT_ID` が無ければ失敗します。プロジェクトは、読み取れた一覧に無いときだけ作ります。Cloudflare が返す環境が production でなければ失敗します。呼び出し元は `.github/workflows/docs-deploy.yml` だけです。

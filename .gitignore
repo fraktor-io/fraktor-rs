@@ -9,3 +9,4 @@ _apalache-out/
 /website/.build/
 /website/site/
 /website/.venv/
+/website/deploy/node_modules/

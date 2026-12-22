@@ -286,6 +286,11 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
      github.run_id, github.run_attempt) }}",
   ),
   (
+    "docs-deploy.yml",
+    "${{ github.event_name == 'push' && format('docs-deploy-push-{0}', github.sha) || \
+     format('docs-deploy-run-{0}', github.run_id) }}",
+  ),
+  (
     "lib-bump-version.yml",
     "${{ github.event_name == 'push' && format('lib-bump-version-push-{0}', github.sha) || \
      format('lib-bump-version-dispatch-{0}', github.run_id) }}",

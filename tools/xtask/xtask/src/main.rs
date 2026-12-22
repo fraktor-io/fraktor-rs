@@ -12,6 +12,7 @@ mod check_workflows;
 mod claude_review;
 mod crate_boundary;
 mod crate_moves;
+mod docs_deploy;
 mod domain_primitives;
 mod envelope;
 mod evidence_audit;
@@ -155,6 +156,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "per-crate-check" => Some(exit_on_err(per_crate_check::execute(rest))),
     | "protection-pin" => Some(exit_on_err(protection_pin::execute(rest))),
     | "public-api-coverage" => Some(exit_on_err(public_api_coverage::execute(rest))),
+    | "docs-deploy" => Some(exit_on_err(docs_deploy::execute(rest))),
     | "md-links" if rest.is_empty() => Some(exit_on_err(md_links::run())),
     | "ledger-scala-cases" => Some(ledger_scala_cases::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "veil" => {
