@@ -75,11 +75,33 @@ pub(crate) fn execute_task(task: &GateTask) -> TaskResult {
   }
 }
 
-/// Prints deterministic `[PASS]` / `[FAIL]` status and full captured output on failure.
+fn is_structured_warning_stderr(line: &str) -> bool {
+  line.starts_with("warning[")
+    || line.starts_with("warnings by rule:")
+    || line.contains("workflow-python-debt warning(s)")
+}
+
+fn is_github_warning_stdout(line: &str) -> bool {
+  line.starts_with("::warning")
+}
+
+/// Prints deterministic `[PASS]` / `[FAIL]` status, forwards structured warnings on pass, and
+/// emits full captured output on failure.
 pub(crate) fn report_result(result: &TaskResult, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<()> {
   if result.returncode == 0 {
     writeln!(out, "[PASS] ({}) {} ({:.2}s)", result.task.gate, result.task.label, result.elapsed)?;
+    for line in result.stdout.lines().filter(|line| is_github_warning_stdout(line)) {
+      writeln!(out, "{line}")?;
+    }
     out.flush()?;
+    let mut emitted_warning = false;
+    for line in result.stderr.lines().filter(|line| is_structured_warning_stderr(line)) {
+      writeln!(err, "{line}")?;
+      emitted_warning = true;
+    }
+    if emitted_warning {
+      err.flush()?;
+    }
     return Ok(());
   }
   writeln!(
