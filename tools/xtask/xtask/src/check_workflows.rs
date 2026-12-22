@@ -201,7 +201,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && structural::merge_group_pipeline_structural(jobs)
         && structural::check_lints_structural(&jobs["check-lints"])
         && check_tools::check_tools_job(&jobs["check-tools"])
-        && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs"])
+        && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs", "schedule-gate"])
         && check["if"] == SELECT
         && check["permissions"] == json!({"contents":"read"})
         && check["continue-on-error"].is_null()

@@ -270,8 +270,12 @@ fn replay(root: &Path, case: &str) -> bool {
     | "fork" => mutate(&mut ci, "head.repo.full_name == github.repository", "head.repo.full_name != github.repository"),
     | "gate" => mutate(&mut caller, "needs.ci.outputs.full-check", "needs.ci.outputs.quint-ran"),
     | "outputs" => mutate(&mut ci, "jobs.check.outputs.last-step-result", "jobs.check.result"),
-    | "needs" => mutate(&mut ci, "    needs: pr-ci-jobs", "    needs: []"),
-    | "guard" => mutate(&mut ci, "pr-ci-jobs\n    if: ${{ !cancelled()", "pr-ci-jobs\n    if: ${{ always()"),
+    | "needs" => mutate(&mut ci, "    needs: [pr-ci-jobs, schedule-gate]", "    needs: []"),
+    | "guard" => mutate(
+      &mut ci,
+      "[pr-ci-jobs, schedule-gate]\n    if: ${{ !cancelled()",
+      "[pr-ci-jobs, schedule-gate]\n    if: ${{ always()",
+    ),
     | "duplicate" => mutate(
       &mut ci,
       "      - name: cargo fmt",
@@ -292,10 +296,10 @@ fn replay(root: &Path, case: &str) -> bool {
     ),
     | "heavy-push" => mutate(
       &mut ci,
-      "  schedule:\n    - cron: '17 0-2,4-23 * * *'",
-      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0-2,4-23 * * *'",
+      "  schedule:\n    - cron: '17 0,6,9,12,15,18,21 * * *'",
+      "  push:\n    branches: [main]\n  schedule:\n    - cron: '17 0,6,9,12,15,18,21 * * *'",
     ),
-    | "unscheduled" => mutate(&mut ci, "cron: '17 0-2,4-23 * * *'", "cron: '17 */6 * * *'"),
+    | "unscheduled" => mutate(&mut ci, "cron: '17 0,6,9,12,15,18,21 * * *'", "cron: '17 */6 * * *'"),
     | "bloated" => mutate(
       &mut smoke,
       "        run: cargo test --locked --workspace --no-run\n",

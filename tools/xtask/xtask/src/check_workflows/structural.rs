@@ -357,7 +357,7 @@ fn check_lints_steps(steps: &[Value]) -> bool {
 
 pub(super) fn check_lints_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
-  job["needs"] == "pr-ci-jobs"
+  job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT
     && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && job["timeout-minutes"] == 54
@@ -414,7 +414,7 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
     (partition_idx, inventory_idx, upload_shard1_idx, upload_shard2_idx),
     (Some(p), Some(i), Some(u1), Some(u2)) if p < i && i < u1 && p < u2
   );
-  job["needs"] == "pr-ci-jobs"
+  job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT
     && job["permissions"] == json!({"contents":"read"})
     && job["continue-on-error"].is_null()

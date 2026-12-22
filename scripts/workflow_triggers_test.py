@@ -1531,13 +1531,99 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "fast-gates": {**jobs["fast-gates"], "if": jobs["fast-gates"]["if"].replace("!cancelled() && ", "")},
         }
         self.assertNotEqual(stripped["fast-gates"]["if"], jobs["fast-gates"]["if"])
-        for event_name in ("workflow_dispatch", "push"):
+        for event_name, base_ref in (
+            ("workflow_dispatch", ""),
+            ("push", ""),
+            ("pull_request", "main"),
+            ("merge_group", ""),
+        ):
             with self.subTest(event=event_name):
-                self.assertTrue(ci_job_runs(jobs, "fast-gates", event_name))
-                self.assertFalse(ci_job_runs(stripped, "fast-gates", event_name))
-        for event_name, base_ref in (("pull_request", "main"), ("merge_group", "")):
-            with self.subTest(event=event_name):
-                self.assertTrue(ci_job_runs(stripped, "fast-gates", event_name, base_ref))
+                self.assertTrue(ci_job_runs(jobs, "fast-gates", event_name, base_ref))
+                self.assertFalse(ci_job_runs(stripped, "fast-gates", event_name, base_ref))
+
+    def test_schedule_gate_runs_only_on_schedule_and_on_ubuntu_latest(self):
+        for wf_name, job_id in (("ci.yml", "schedule-gate"), ("quint-verify.yml", "schedule-gate")):
+            job = load(wf_name)["jobs"][job_id]
+            self.assertEqual(job["runs-on"], "ubuntu-latest", wf_name)
+            self.assertEqual(job["permissions"], {"actions": "read"}, wf_name)
+            for event_name in ("pull_request", "merge_group", "workflow_dispatch"):
+                ctx = {"github": {"event_name": event_name, "event": {}}, "inputs": {}}
+                self.assertFalse(evaluate(job["if"], ctx), (wf_name, event_name))
+        # Daily platform schedule (17 3 * * *) must never be deferred by ci.yml schedule-gate.
+        ci_gate = self.ci["jobs"]["schedule-gate"]
+        self.assertFalse(
+            evaluate(ci_gate["if"], {"github": {"event_name": "schedule", "event": {"schedule": "17 3 * * *"}}})
+        )
+        self.assertTrue(
+            evaluate(
+                ci_gate["if"],
+                {"github": {"event_name": "schedule", "event": {"schedule": "17 0,6,9,12,15,18,21 * * *"}}},
+            )
+        )
+        def eval_if(expr: str, ctx: dict) -> bool:
+            cond = str(expr)
+            for call, value in STATUS_FUNCTIONS:
+                cond = cond.replace(call, value)
+            return bool(evaluate(cond, ctx))
+
+        # Daily platform jobs run on 17 3 * * * even when schedule-gate is skipped.
+        daily_ctx = {
+            "github": {"event_name": "schedule", "event": {"schedule": "17 3 * * *"}},
+            "inputs": {"jobs": "all", "hourly": False},
+            "needs": {
+                "pr-ci-jobs": {"outputs": {"docs-only": "", "execution-host-link-check": ""}},
+                "schedule-gate": {"result": "skipped", "outputs": {"defer": ""}},
+            },
+        }
+        for job_id in ("windows", "id-allocator", "execution-host-link-check", "check-tests-workspace"):
+            self.assertTrue(eval_if(self.ci["jobs"][job_id]["if"], daily_ctx), job_id)
+        # 3-hour scheduled runs fail closed when schedule-gate fails (result == 'failure', defer == '').
+        failed_ci_ctx = {
+            "github": {"event_name": "schedule", "event": {"schedule": "17 0,6,9,12,15,18,21 * * *"}},
+            "inputs": {"jobs": "all", "hourly": False},
+            "needs": {
+                "pr-ci-jobs": {"outputs": {"docs-only": "", "run-check-tools": "", "execution-host-link-check": ""}},
+                "schedule-gate": {"result": "failure", "outputs": {"defer": ""}},
+            },
+        }
+        for job_id in ("check-tests-workspace", "check-lints", "check-tools", "fast-gates", "quint-parts"):
+            self.assertFalse(eval_if(self.ci["jobs"][job_id]["if"], failed_ci_ctx), job_id)
+        quint_hourly_if = load("quint-verify.yml")["jobs"]["quint-verify-hourly"]["if"]
+        self.assertFalse(
+            eval_if(
+                quint_hourly_if,
+                {
+                    "github": {"event_name": "schedule", "event": {"schedule": "37 */3 * * *"}},
+                    "inputs": {"spec": ""},
+                    "needs": {"schedule-gate": {"result": "failure", "outputs": {"defer": ""}}},
+                },
+            )
+        )
+        self.assertTrue(
+            eval_if(
+                quint_hourly_if,
+                {
+                    "github": {"event_name": "schedule", "event": {"schedule": "37 */3 * * *"}},
+                    "inputs": {"spec": ""},
+                    "needs": {"schedule-gate": {"result": "success", "outputs": {"defer": "false"}}},
+                },
+            )
+        )
+        self.assertTrue(
+            eval_if(
+                quint_hourly_if,
+                {
+                    "github": {"event_name": "workflow_dispatch", "event": {}},
+                    "inputs": {"spec": ""},
+                    "needs": {"schedule-gate": {"result": "skipped", "outputs": {"defer": ""}}},
+                },
+            )
+        )
+        lean_changes = load("lean-verify.yml")["jobs"]["changes"]
+        self.assertEqual(lean_changes["runs-on"], "ubuntu-latest")
+        self.assertEqual(lean_changes["permissions"], {"actions": "read", "contents": "read"})
+        defer_step = next(s for s in lean_changes["steps"] if s.get("id") == "defer")
+        self.assertEqual(defer_step["if"], "github.event_name == 'schedule'")
 
     def test_the_fast_gates_result_is_the_last_step_wired_to_the_gate(self):
         job = self.ci["jobs"]["fast-gates"]
@@ -2301,7 +2387,7 @@ class MainRunsAreNeverReplaced(unittest.TestCase):
     def test_lean_verify_proves_main_hourly_and_never_on_a_push(self):
         on = load("lean-verify.yml")["on"]
         self.assertNotIn("push", on)
-        self.assertEqual(on["schedule"], [{"cron": "17 * * * *"}])
+        self.assertEqual(on["schedule"], [{"cron": "57 */3 * * *"}])
 
     def test_each_push_smoke_job_runs_on_the_fraktor_pr_pool(self):
         for name, job in self.smoke["jobs"].items():
@@ -2331,7 +2417,9 @@ class WorkflowTokenPermissions(unittest.TestCase):
         workflow = load("main-pr-ci.yml")
         self.assertEqual(workflow["permissions"], {})
         jobs = workflow["jobs"]
-        self.assertEqual(jobs["ci"]["permissions"], {"contents": "read", "issues": "read", "pull-requests": "read"})
+        self.assertEqual(
+            jobs["ci"]["permissions"], {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"}
+        )
         self.assertEqual(jobs["gate"]["permissions"], {"pull-requests": "read"})
 
     def test_only_spec_port_gaps_publish_can_write_the_refresh_branch(self):
@@ -2870,7 +2958,7 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         self.assertNotIn("paths", on["pull_request"] or {})
         self.assertNotIn("paths-ignore", on["pull_request"] or {})
         self.assertNotIn("push", on)
-        self.assertEqual(on["schedule"], [{"cron": "17 0-2,4-23 * * *"}, {"cron": "17 3 * * *"}])
+        self.assertEqual(on["schedule"], [{"cron": "17 0,6,9,12,15,18,21 * * *"}, {"cron": "17 3 * * *"}])
 
     def test_platform_jobs_run_only_in_the_daily_run_on_main(self):
         # No self-hosted Windows or macOS runner exists, so the jobs on GitHub's runners and the armv5te test run
@@ -2881,7 +2969,7 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         for name in ("windows", "id-allocator"):
             self.assertTrue(jobs[name]["if"].endswith(gate), name)
         exclude = jobs["execution-host-link-check"]["strategy"]["matrix"]["exclude"][0]["os"]
-        for cron, expected in (("17 0-2,4-23 * * *", "macos-15-intel"), ("17 3 * * *", "")):
+        for cron, expected in (("17 0,6,9,12,15,18,21 * * *", "macos-15-intel"), ("17 3 * * *", "")):
             context = {"github": {"event_name": "schedule", "event": {"schedule": cron}}, "inputs": {}}
             self.assertEqual(evaluate(exclude, context), expected, cron)
         for event in ("pull_request", "merge_group", "workflow_dispatch"):

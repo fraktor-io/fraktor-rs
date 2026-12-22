@@ -8,22 +8,22 @@ module heavy_dispatch {
   type Counts = { ci: int, lean: int, quint: int }
   type Flags = { ci: bool, lean: bool, quint: bool }
 
-  pure val interval = 55
+  pure val interval = 175
   // The first run, then every last outcome and head at one minute before and at the interval.
   pure def caseAt(i: int): Case =
     if (i == 0) { last: "none", head: "same", minutes: 0 }
-    else if (i == 1) { last: "running", head: "same", minutes: 54 }
-    else if (i == 2) { last: "running", head: "same", minutes: 55 }
-    else if (i == 3) { last: "running", head: "changed", minutes: 54 }
-    else if (i == 4) { last: "running", head: "changed", minutes: 55 }
-    else if (i == 5) { last: "succeeded", head: "same", minutes: 54 }
-    else if (i == 6) { last: "succeeded", head: "same", minutes: 55 }
-    else if (i == 7) { last: "succeeded", head: "changed", minutes: 54 }
-    else if (i == 8) { last: "succeeded", head: "changed", minutes: 55 }
-    else if (i == 9) { last: "failed", head: "same", minutes: 54 }
-    else if (i == 10) { last: "failed", head: "same", minutes: 55 }
-    else if (i == 11) { last: "failed", head: "changed", minutes: 54 }
-    else { last: "failed", head: "changed", minutes: 55 }
+    else if (i == 1) { last: "running", head: "same", minutes: 174 }
+    else if (i == 2) { last: "running", head: "same", minutes: 175 }
+    else if (i == 3) { last: "running", head: "changed", minutes: 174 }
+    else if (i == 4) { last: "running", head: "changed", minutes: 175 }
+    else if (i == 5) { last: "succeeded", head: "same", minutes: 174 }
+    else if (i == 6) { last: "succeeded", head: "same", minutes: 175 }
+    else if (i == 7) { last: "succeeded", head: "changed", minutes: 174 }
+    else if (i == 8) { last: "succeeded", head: "changed", minutes: 175 }
+    else if (i == 9) { last: "failed", head: "same", minutes: 174 }
+    else if (i == 10) { last: "failed", head: "same", minutes: 175 }
+    else if (i == 11) { last: "failed", head: "changed", minutes: 174 }
+    else { last: "failed", head: "changed", minutes: 175 }
   pure val caseCount = 13
   pure val zeroCounts: Counts = { ci: 0, lean: 0, quint: 0 }
   pure val noFlags: Flags = { ci: false, lean: false, quint: false }

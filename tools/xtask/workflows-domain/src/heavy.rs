@@ -13,8 +13,8 @@ pub use hourly_verdicts::HourlyVerdicts;
 pub use last_heavy_run::LastHeavyRun;
 pub use last_outcome::LastOutcome;
 
-/// Minutes that must pass after the last hourly heavy run started before the next one.
-pub const HEAVY_INTERVAL_MINUTES: u64 = 55;
+/// Minutes that must pass after the last scheduled heavy run started before the next one (3h - 5m, #2173).
+pub const HEAVY_INTERVAL_MINUTES: u64 = 175;
 
 /// Whether `minutes` since the last run started reach `HEAVY_INTERVAL_MINUTES`.
 pub fn interval_elapsed(minutes: u64) -> bool {

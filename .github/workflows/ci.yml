@@ -21,7 +21,7 @@ on:
   # qemu-user); the other hourly runs skip them. The two crons never fire
   # in the same hour, so each hour starts one run.
   schedule:
-    - cron: '17 0-2,4-23 * * *'
+    - cron: '17 0,6,9,12,15,18,21 * * *'
     - cron: '17 3 * * *'
   workflow_call:
     outputs:
@@ -295,8 +295,8 @@ jobs:
   # contributors see all failures in one run while cutting wall-clock latency roughly in half.
   # check-tests merges both shard receipts and verifies full workspace test completeness.
   check-tests-workspace:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     strategy:
       fail-fast: false
       matrix:
@@ -364,8 +364,8 @@ jobs:
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
     # merge_group runs the two-stage fail-fast pipeline instead (#2070).
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
     # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
@@ -606,8 +606,8 @@ jobs:
   # Hourly `main` runs (`schedule`), `workflow_dispatch`, and any non-product/unknown/unavailable
   # diff fail closed and run this job in full.
   check-tools:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -719,8 +719,8 @@ jobs:
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tools
 
   check:
-    needs: [check-tests, check-lints, check-tools, pr-ci-jobs]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [check-tests, check-lints, check-tools, pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -906,8 +906,8 @@ jobs:
   # A Draft PR, which skips check, still runs this job, on GitHub's runner as
   # a fork PR does (#640).
   fast-gates:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
     # Rendered by `xtask workflow-route render fast-gates` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1061,8 +1061,8 @@ jobs:
   # pull_request.
   # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
   quint-parts:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # It runs only git and python3 for a few seconds, so it stays off the
     # self-hosted pool, where it waited a median 9.2 minutes for a runner (#1066).
     runs-on: ubuntu-latest
@@ -1241,6 +1241,43 @@ jobs:
   # Any unsupported event, non-main target, missing/zero base SHA, failed
   # fetch/diff, or unknown path fails closed (docs-only=false and all heavy jobs
   # true). Rules: docs/design/ci-pr-path-skip-design.md.
+  # Defers scheduled 3-hour main runs when PR or merge-group CI is queued or
+  # heavy PR activity is consuming the self-hosted fraktor-pr pool (#2173).
+  # Runs only on non-daily `schedule` events on ubuntu-latest so pull_request,
+  # merge_group, workflow_dispatch, and the daily `17 3 * * *` platform
+  # schedule are unaffected and no self-hosted runner is consumed.
+  schedule-gate:
+    if: ${{ github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      defer: ${{ steps.defer.outputs.defer }}
+    steps:
+      - name: Defer scheduled run when PR CI is waiting
+        id: defer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          queued_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=queued&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml" or .path == ".github/workflows/pr-readiness-tests.yml")] | length' 2>/dev/null || echo 0)
+          queued_mq=$(gh api "repos/$GH_REPO/actions/runs?event=merge_group&status=queued&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml")] | length' 2>/dev/null || echo 0)
+          in_progress_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=in_progress&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
+          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || "${in_progress_pr:-0}" -ge 3 ]]; then
+            reason="Deferring scheduled main CI run: PR/MQ CI is active or waiting (queued_pr=${queued_pr:-0}, queued_mq=${queued_mq:-0}, in_progress_pr=${in_progress_pr:-0})."
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            echo "defer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "defer=false" >> "$GITHUB_OUTPUT"
+          fi
+
   pr-ci-jobs:
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
@@ -1390,8 +1427,8 @@ jobs:
   # before `reentry_context_id` and the Cortex-M example for a board.
   # A separate job keeps the check job within its time limit.
   no-std-reentry:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1533,8 +1570,8 @@ jobs:
   # own, whose unit tests link the test host of tools/kernel-test-host; the
   # product defines no test-only host (#1021, #931 S10).
   kernel-no-std:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1633,8 +1670,8 @@ jobs:
   # controls of the deadline timer symbol (#931 S10, A2), and real-kernel/
   # the control of the real kernel crate with blocking-api (#950).
   execution-host-link-check:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     strategy:
       fail-fast: false
       matrix:
@@ -1708,8 +1745,8 @@ jobs:
   # registrations in flash. The link uses rust-lld on every host, so one
   # system runs it.
   embedded-link-check:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1744,8 +1781,8 @@ jobs:
           python3 tools/embedded-link-check/check.py
 
   fsm-timer-scan-coverage:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1787,8 +1824,8 @@ jobs:
   # of the clone sites. Each test runs with 1,000 and 2,000 messages, so the
   # setup and the teardown cancel out of the difference.
   condition-one-coverage:
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
