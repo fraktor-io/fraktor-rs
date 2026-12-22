@@ -17,7 +17,7 @@ Responsibilities for formal verification and MBT are separated by architectural 
 | `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | Required after extracting pure decision logic | **Required** | Primary scope for runtime behavior, concurrency, reentrancy, and lifecycles |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | Pure calculations only | **Required** (all files with state or concurrency primitives) | Determined mechanically from source structure with no free-form exclusion list (Section 4) |
 
-Backward-compatibility shims, permanent exclusion lists, `docs/migration.md`, and `syn-check: allow` are all forbidden.
+Backward-compatibility shims, silent grandfathering layers, permanent exclusion lists, `docs/migration.md`, and `syn-check: allow` are all forbidden. Any unavoidable temporary freeze mechanism while burning down legacy debt must emit continuous per-item `warning[...]` diagnostics and GitHub Actions `::warning::` annotations on every run, and must be deleted once it reaches 0.
 
 ## 2. Five principles for real MBT
 
@@ -66,7 +66,9 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 | `layer` | `string` | Required | Only `"runtime"`, `"io-adaptor"`, or `"domain"` allowed (violation: `INVALID_LAYER`) |
 | `target_crate` | `string` | Required | Matches a workspace crate name or `tools/*` package name and aligns with `layer` (violation: `LAYER_CRATE_MISMATCH`) |
 | `role` | `string` | Required | `"positive"` or `"negative"` |
-| `mode` | `string` | Required | `"fixture"` or `"quint-connect"` |
+| `mode` | `string` | Required | `"quint-connect"` (standard for all new registrations, #2158) or `"fixture"` (frozen legacy entries in `mbt-replays/frozen-fixtures.lock`, or approved exceptions only) |
+| `fixture_exception_kind` | `string` | Required for non-frozen `mode == "fixture"` | One of `"simulation"`, `"cli-replay"`, or `"negative-control"`; forbidden on `mode == "quint-connect"` (#2158) |
+| `fixture_exception_reason` | `string` | Required with `fixture_exception_kind` | Non-empty single-line reason why `quint-connect` cannot represent the replay; must match `docs/verification/mbt-fixture-exceptions.md` 1:1 (#2158) |
 | `negative_controls` | `string[]` | Required (non-empty) when `role == "positive"` | Each ID exists under `mbt-replays/<id>.json`, has `role == "negative"`, and shares the same `spec` (violations: `MISSING_NEGATIVE_CONTROL`, `INVALID_NEGATIVE_CONTROL_REF`) |
 | `package` / `manifest` | `string` | Exactly one required | Matches existing `scripts/mbt_test_selection.py` |
 | `target`, `test`, `job`, `step` | `string` | Required | `(package\|manifest, target, test)` is unique across all `mbt-replays/*.json` (violation: `DUPLICATE_REPLAY_TEST`). Function `test` exists in `source` (violation: `DEAD_REGISTRATION`) |
@@ -173,3 +175,13 @@ A negative control reading the same fixture as a positive replay is valid. Repla
 `scripts/check_mbt_gate_traces_test.py` verifies fail-first behavior on synthetic repositories (adding a trace-less MBT, removing fixture loads, comment-only mentions, removing or flipping negative controls, and a reintroduced baseline file that must not excuse a violation) and confirms zero violations on the real repository. The latter runs in every fast-gates Python check.
 
 `--io-adaptor` scopes Section 7 diagnostics to the targeted replays, specs, and adaptor files. Full-layer trace checks are handled by `scripts/check_mbt_gate_traces_test.py` and `--trace-rules`.
+
+## 8. `quint-connect` standardization, frozen fixtures, and exception policy (#2158)
+
+New MBT registrations must use `"mode": "quint-connect"` so traces are generated from the Quint specification and replayed at test time instead of pre-committing static JSON fixtures.
+
+Enforced mechanically on every diff by `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy` (wired into `scripts/check_fast_gates.sh` and checked by `xtask check-workflows`; negative controls in `tools/xtask/tests/replay_policy.rs`):
+
+- **Strictly non-increasing freeze lock (`mbt-replays/frozen-fixtures.lock`) with continuous warnings**: Backward-compatibility shims and silent grandfathering layers are forbidden. While legacy `"mode": "fixture"` registrations on `main` are being burned down, `mbt-replays/frozen-fixtures.lock` is strictly non-increasing: no row may be added relative to the base commit, and rows must be removed whenever a registration is deleted, migrated to `"mode": "quint-connect"`, or converted to an approved exception (`LOCK_GREW`, `STALE_LOCK_ENTRY`, `UNAPPROVED_FIXTURE`). On every passing run while legacy debt remains, `xtask mbt-replay-policy` emits one `warning[legacy-fixture-compat]` line per frozen entry plus a `tools/syn-check`-style summary to stderr, and emits a GitHub Actions `::warning::` annotation when `GITHUB_ACTIONS=true` so the debt can never be buried. Once the lock reaches 0 entries, it emits `warning[empty-legacy-compat-lock]` (and a GitHub Actions `::warning::`) until `mbt-replays/frozen-fixtures.lock` is deleted and the freeze mechanism is retired.
+- **Migrate-on-touch**: Modifying any `fixture` / `fixtures` JSON file referenced by a frozen registration, or modifying a frozen registration's semantic fields (`spec`, `test`, `mode`, `fixture`/`fixtures`, `generator`), fails closed (`FROZEN_FIXTURE_TOUCHED`, `FROZEN_REGISTRATION_TOUCHED`) until the registration is migrated to `"mode": "quint-connect"` (and removed from `frozen-fixtures.lock`) or declared as an approved exception.
+- **Approved exception categories only**: A `"mode": "fixture"` registration outside `frozen-fixtures.lock` must declare `"fixture_exception_kind"` (`"simulation"`, `"cli-replay"`, or `"negative-control"`), a non-empty single-line `"fixture_exception_reason"`, an existing `"generator"` script/tool path in the repository, and a matching 1:1 row in [MBT Fixture Exceptions](../verification/mbt-fixture-exceptions.md) (`INVALID_EXCEPTION`, `EXCEPTION_INVENTORY_DRIFT`).

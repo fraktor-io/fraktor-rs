@@ -2,7 +2,7 @@
 //! End-to-end CLI tests and negative controls for `xtask fast-gates-run` (#2155).
 
 use std::{
-  io::Write,
+  io::{ErrorKind, Write},
   process::{Output, Stdio},
 };
 
@@ -21,7 +21,13 @@ fn run_cli(manifest: &str, jobs: Option<&str>, extra_args: &[&str]) -> Output {
     },
   }
   let mut child = cmd.spawn().expect("spawn xtask fast-gates-run");
-  child.stdin.take().unwrap().write_all(manifest.as_bytes()).expect("write manifest to stdin");
+  // Invalid args or FAST_GATES_JOBS exit before reading stdin, so the child may close the pipe
+  // first.
+  match child.stdin.take().unwrap().write_all(manifest.as_bytes()) {
+    | Ok(()) => {},
+    | Err(error) if error.kind() == ErrorKind::BrokenPipe => {},
+    | Err(error) => panic!("write manifest to stdin: {error}"),
+  }
   child.wait_with_output().expect("wait for xtask fast-gates-run")
 }
 
@@ -107,4 +113,21 @@ fn negative_control_propagates_nonzero_exit_and_captured_output() {
   assert!(stderr.contains("--- stdout: fail-task ---\nout-marker\n"), "{stderr}");
   assert!(stderr.contains("--- stderr: fail-task ---\nerr-marker\n"), "{stderr}");
   assert!(stderr.contains("error: fast gates failed (1): fail-task\n"), "{stderr}");
+}
+
+#[test]
+fn forwards_replay_policy_warnings_and_gha_annotations_on_pass() {
+  let manifest = concat!(
+    "mbt\txtask mbt-replay-policy\tpython3\t-c\t",
+    "import sys; print('::warning file=mbt-replays/frozen-fixtures.lock::debt'); print('ok'); ",
+    "sys.stderr.write('warning[legacy-fixture-compat]: a.json\\n')\n"
+  );
+  let out = run_cli(manifest, Some("2"), &[]);
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  assert!(stdout.contains("[PASS] (mbt) xtask mbt-replay-policy ("), "{stdout}");
+  assert!(stdout.contains("::warning file=mbt-replays/frozen-fixtures.lock::debt\n"), "{stdout}");
+  assert!(!stdout.contains("\nok\n"), "{stdout}");
+  assert!(stderr.contains("warning[legacy-fixture-compat]: a.json\n"), "{stderr}");
 }

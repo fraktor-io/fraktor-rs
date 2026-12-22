@@ -38,6 +38,7 @@ if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -143,6 +144,8 @@ queue_task "md-links" "xtask md-links" cargo run --locked --manifest-path tools/
 queue_task "veil" "xtask veil check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
 # A renamed or deleted Rust type or Lean declaration can break a catalogue entry in any diff (#1375).
 queue_task "domain-primitives" "xtask domain-primitives check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
+# Enforce quint-connect standardization, non-increasing frozen fixtures, migrate-on-touch, and exception inventory (#2158).
+queue_task "mbt" "xtask mbt-replay-policy" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
 queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then

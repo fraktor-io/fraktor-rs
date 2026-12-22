@@ -1,0 +1,602 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Integration tests and negative controls for `xtask mbt-replay-policy` (#2158).
+use std::{
+  fs,
+  path::Path,
+  process::{Command, Output},
+};
+
+use serde_json::{json, Value};
+use tempfile::{tempdir, TempDir};
+use workflow_verify::xtask_cli;
+
+const EMPTY_INVENTORY: &str = "\
+# MBT Fixture Exceptions Inventory
+
+<!-- mbt-fixture-exceptions:start -->
+| Registration | Kind | Generator | Reason |
+|---|---|---|---|
+<!-- mbt-fixture-exceptions:end -->
+";
+
+fn write_file(root: &Path, rel: &str, content: &str) {
+  let path = root.join(rel);
+  if let Some(parent) = path.parent() {
+    fs::create_dir_all(parent).unwrap();
+  }
+  fs::write(path, content).unwrap();
+}
+
+fn git(root: &Path, args: &[&str]) {
+  let output = Command::new("git")
+    .arg("-C")
+    .arg(root)
+    .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
+    .args(args)
+    .env_remove("GIT_DIR")
+    .env_remove("GIT_WORK_TREE")
+    .env_remove("GIT_INDEX_FILE")
+    .output()
+    .unwrap();
+  assert!(output.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&output.stderr));
+}
+
+fn run_policy(root: &Path, extra_args: &[&str]) -> Output {
+  run_policy_with_gha(root, extra_args, false)
+}
+
+fn run_policy_with_gha(root: &Path, extra_args: &[&str], github_actions: bool) -> Output {
+  let mut cmd = xtask_cli();
+  cmd.arg("mbt-replay-policy").arg("--root").arg(root).args(extra_args);
+  if github_actions {
+    cmd.env("GITHUB_ACTIONS", "true");
+  } else {
+    cmd.env_remove("GITHUB_ACTIONS");
+  }
+  cmd.output().unwrap()
+}
+
+fn fixture_entry(spec: &str, test: &str, fixture: &str, generator: &str) -> Value {
+  json!({
+    "spec": spec,
+    "source": "crates/demo/tests/demo_mbt_test.rs",
+    "layer": "runtime",
+    "target_crate": "demo",
+    "role": "positive",
+    "mode": "fixture",
+    "package": "demo",
+    "target": "demo_mbt_test",
+    "test": test,
+    "job": "check",
+    "step": "cargo test",
+    "fixture": fixture,
+    "generator": generator,
+  })
+}
+
+fn quint_connect_entry(spec: &str, test: &str) -> Value {
+  json!({
+    "spec": spec,
+    "source": "crates/demo/tests/demo_qc_mbt_test.rs",
+    "layer": "runtime",
+    "target_crate": "demo",
+    "role": "positive",
+    "mode": "quint-connect",
+    "package": "demo",
+    "target": "demo_qc_mbt_test",
+    "test": test,
+    "job": "check",
+    "step": "cargo test",
+  })
+}
+
+fn init_base_repo() -> TempDir {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "crates/demo/tests/legacy_traces.json", "{\"states\":[]}\n");
+  write_file(
+    root,
+    "mbt-replays/legacy.json",
+    &fixture_entry(
+      "crates/demo/specs/legacy.qnt",
+      "replays_legacy",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/legacy.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+  dir
+}
+
+#[test]
+fn passes_when_adding_new_quint_connect_and_leaving_frozen_fixture_untouched() {
+  let repo = init_base_repo();
+  write_file(
+    repo.path(),
+    "mbt-replays/new-qc.json",
+    &quint_connect_entry("crates/demo/specs/new_qc.qnt", "runs_qc").to_string(),
+  );
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn passes_when_migrating_frozen_fixture_to_quint_connect_and_shrinking_lock() {
+  let repo = init_base_repo();
+  write_file(
+    repo.path(),
+    "mbt-replays/legacy.json",
+    &quint_connect_entry("crates/demo/specs/legacy.qnt", "replays_legacy").to_string(),
+  );
+  fs::remove_file(repo.path().join("crates/demo/tests/legacy_traces.json")).unwrap();
+  write_file(repo.path(), "mbt-replays/frozen-fixtures.lock", "");
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn passes_for_all_three_approved_exception_categories_in_sync_with_inventory() {
+  let repo = init_base_repo();
+  let cases = [
+    ("mbt-replays/ex-cli.json", "cli-replay", "End-to-end CLI process replay cannot run in-process"),
+    ("mbt-replays/ex-neg.json", "negative-control", "Mutant counterexample cannot be represented in quint-connect"),
+    ("mbt-replays/ex-sim.json", "simulation", "Multi-seed quint run simulation not expressible in quint-connect"),
+  ];
+  let mut table = String::from(
+    "# MBT Fixture Exceptions Inventory\n\n<!-- mbt-fixture-exceptions:start -->\n| Registration | Kind | Generator | \
+     Reason |\n|---|---|---|---|\n",
+  );
+  for (path, kind, reason) in cases {
+    let mut entry = fixture_entry(
+      "crates/demo/specs/ex.qnt",
+      "replays_exception",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    );
+    entry["fixture_exception_kind"] = json!(kind);
+    entry["fixture_exception_reason"] = json!(reason);
+    write_file(repo.path(), path, &entry.to_string());
+    table.push_str(&format!("| `{path}` | `{kind}` | `scripts/quint_run_fixtures.py` | {reason} |\n"));
+  }
+  table.push_str("<!-- mbt-fixture-exceptions:end -->\n");
+  write_file(repo.path(), "docs/verification/mbt-fixture-exceptions.md", &table);
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn passes_for_pure_wiring_update_on_frozen_registration_without_touching_fixture() {
+  let repo = init_base_repo();
+  let mut entry = fixture_entry(
+    "crates/demo/specs/legacy.qnt",
+    "replays_legacy",
+    "crates/demo/tests/legacy_traces.json",
+    "scripts/quint_run_fixtures.py",
+  );
+  entry["source"] = json!("crates/demo/tests/renamed_demo_mbt_test.rs");
+  entry["step"] = json!("cargo nextest run");
+  write_file(repo.path(), "mbt-replays/legacy.json", &entry.to_string());
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn passes_on_minimal_stub_repo_without_mbt_replays_directory() {
+  let dir = tempdir().unwrap();
+  let out = run_policy(dir.path(), &[]);
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn negative_control_rejects_new_unapproved_fixture_registration() {
+  let repo = init_base_repo();
+  write_file(
+    repo.path(),
+    "mbt-replays/brand-new.json",
+    &fixture_entry(
+      "crates/demo/specs/new.qnt",
+      "replays_new",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/brand-new.json:"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_invalid_exception_kind_empty_reason_and_missing_generator() {
+  let repo = init_base_repo();
+  let mut bad = fixture_entry(
+    "crates/demo/specs/bad.qnt",
+    "replays_bad",
+    "crates/demo/tests/legacy_traces.json",
+    "scripts/nonexistent_generator.py",
+  );
+  bad["fixture_exception_kind"] = json!("convenience");
+  bad["fixture_exception_reason"] = json!("   ");
+  write_file(repo.path(), "mbt-replays/bad-exception.json", &bad.to_string());
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[INVALID_EXCEPTION] mbt-replays/bad-exception.json: `fixture_exception_kind`"), "{stderr}");
+  assert!(
+    stderr.contains("[INVALID_EXCEPTION] mbt-replays/bad-exception.json: `fixture_exception_reason`"),
+    "{stderr}"
+  );
+  assert!(stderr.contains("[INVALID_EXCEPTION] mbt-replays/bad-exception.json: `generator`"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_growing_frozen_fixtures_lock_relative_to_base() {
+  let repo = init_base_repo();
+  write_file(
+    repo.path(),
+    "mbt-replays/sneaky.json",
+    &fixture_entry(
+      "crates/demo/specs/sneaky.qnt",
+      "replays_sneaky",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(repo.path(), "mbt-replays/frozen-fixtures.lock", "mbt-replays/legacy.json\nmbt-replays/sneaky.json\n");
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[LOCK_GREW] mbt-replays/frozen-fixtures.lock: added `mbt-replays/sneaky.json`"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_touching_frozen_fixture_json_without_migration() {
+  let repo = init_base_repo();
+  write_file(repo.path(), "crates/demo/tests/legacy_traces.json", "{\"states\":[{\"step\":1}]}\n");
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains(
+      "[FROZEN_FIXTURE_TOUCHED] mbt-replays/legacy.json: frozen fixture `crates/demo/tests/legacy_traces.json`"
+    ),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn negative_control_rejects_touching_frozen_registration_semantic_fields() {
+  let repo = init_base_repo();
+  let updated = fixture_entry(
+    "crates/demo/specs/legacy_v2.qnt",
+    "replays_legacy_v2",
+    "crates/demo/tests/legacy_traces.json",
+    "scripts/quint_run_fixtures.py",
+  );
+  write_file(repo.path(), "mbt-replays/legacy.json", &updated.to_string());
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/legacy.json: modified spec, test"), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_exception_inventory_drift_both_directions() {
+  let repo = init_base_repo();
+  // Direction 1: exception declared in mbt-replays/ but missing from docs/verification/mbt-fixture-exceptions.md.
+  let mut entry = fixture_entry(
+    "crates/demo/specs/sim.qnt",
+    "replays_sim",
+    "crates/demo/tests/legacy_traces.json",
+    "scripts/quint_run_fixtures.py",
+  );
+  entry["fixture_exception_kind"] = json!("simulation");
+  entry["fixture_exception_reason"] = json!("Long-horizon quint run simulation");
+  write_file(repo.path(), "mbt-replays/sim.json", &entry.to_string());
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains("[EXCEPTION_INVENTORY_DRIFT] mbt-replays/sim.json: approved exception is missing from"),
+    "{stderr}"
+  );
+
+  // Direction 2: extra row in docs/verification/mbt-fixture-exceptions.md with no registration.
+  fs::remove_file(repo.path().join("mbt-replays/sim.json")).unwrap();
+  let extra_doc = "\
+# MBT Fixture Exceptions Inventory
+
+<!-- mbt-fixture-exceptions:start -->
+| Registration | Kind | Generator | Reason |
+|---|---|---|---|
+| `mbt-replays/ghost.json` | `cli-replay` | `scripts/quint_run_fixtures.py` | Stale row |
+<!-- mbt-fixture-exceptions:end -->
+";
+  write_file(repo.path(), "docs/verification/mbt-fixture-exceptions.md", extra_doc);
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains(
+      "[EXCEPTION_INVENTORY_DRIFT] mbt-replays/ghost.json: listed in docs/verification/mbt-fixture-exceptions.md"
+    ),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn negative_control_rejects_stale_lock_entry_after_migration_to_quint_connect() {
+  let repo = init_base_repo();
+  write_file(
+    repo.path(),
+    "mbt-replays/legacy.json",
+    &quint_connect_entry("crates/demo/specs/legacy.qnt", "replays_legacy").to_string(),
+  );
+  // Deliberately forget to remove mbt-replays/legacy.json from frozen-fixtures.lock.
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains(
+      "[STALE_LOCK_ENTRY] mbt-replays/frozen-fixtures.lock: `mbt-replays/legacy.json` is now `mode: \"quint-connect\"`"
+    ),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn emits_continuous_warnings_for_frozen_legacy_fixtures_and_github_annotation() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "crates/demo/tests/legacy_traces.json", "{\"states\":[]}\n");
+  for (rel, spec, test) in [
+    ("mbt-replays/legacy-a.json", "crates/demo/specs/a.qnt", "replays_a"),
+    ("mbt-replays/legacy-b.json", "crates/demo/specs/b.qnt", "replays_b"),
+  ] {
+    write_file(
+      root,
+      rel,
+      &fixture_entry(spec, test, "crates/demo/tests/legacy_traces.json", "scripts/quint_run_fixtures.py").to_string(),
+    );
+  }
+  write_file(root, "mbt-replays/qc.json", &quint_connect_entry("crates/demo/specs/qc.qnt", "runs_qc").to_string());
+  let mut exc = fixture_entry(
+    "crates/demo/specs/sim.qnt",
+    "replays_sim",
+    "crates/demo/tests/legacy_traces.json",
+    "scripts/quint_run_fixtures.py",
+  );
+  exc["fixture_exception_kind"] = json!("simulation");
+  exc["fixture_exception_reason"] = json!("Multi-seed quint run simulation");
+  write_file(root, "mbt-replays/sim.json", &exc.to_string());
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/legacy-a.json\nmbt-replays/legacy-b.json\n");
+  write_file(
+    root,
+    "docs/verification/mbt-fixture-exceptions.md",
+    "# MBT Fixture Exceptions Inventory\n\n<!-- mbt-fixture-exceptions:start -->\n| Registration | Kind | Generator | \
+     Reason |\n|---|---|---|---|\n| `mbt-replays/sim.json` | `simulation` | `scripts/quint_run_fixtures.py` | \
+     Multi-seed quint run simulation |\n<!-- mbt-fixture-exceptions:end -->\n",
+  );
+
+  let local = run_policy_with_gha(root, &["--no-base"], false);
+  let local_stdout = String::from_utf8_lossy(&local.stdout);
+  let local_stderr = String::from_utf8_lossy(&local.stderr);
+  assert!(local.status.success(), "{local_stderr}");
+  assert!(local_stdout.lines().any(|l| l == "ok"), "{local_stdout}");
+  assert!(!local_stdout.contains("::warning"), "{local_stdout}");
+  assert!(
+    local_stderr.contains(
+      "warning[legacy-fixture-compat]: mbt-replays/legacy-a.json: frozen legacy mode=\"fixture\" registration \
+       remains; migrate to mode=\"quint-connect\""
+    ),
+    "{local_stderr}"
+  );
+  assert!(
+    local_stderr.contains(
+      "warning[legacy-fixture-compat]: mbt-replays/legacy-b.json: frozen legacy mode=\"fixture\" registration \
+       remains; migrate to mode=\"quint-connect\""
+    ),
+    "{local_stderr}"
+  );
+  assert!(local_stderr.contains("warnings by rule: legacy-fixture-compat=2"), "{local_stderr}");
+  assert!(
+    local_stderr
+      .contains("4 replays, 0 violations, 2 warnings (quint-connect=1, approved-exceptions=1, frozen-legacy-compat=2)"),
+    "{local_stderr}"
+  );
+
+  let gha = run_policy_with_gha(root, &["--no-base"], true);
+  let gha_stdout = String::from_utf8_lossy(&gha.stdout);
+  let gha_stderr = String::from_utf8_lossy(&gha.stderr);
+  assert!(gha.status.success(), "{gha_stderr}");
+  assert!(
+    gha_stdout.contains(
+      "::warning file=mbt-replays/frozen-fixtures.lock,title=Legacy MBT fixture compat debt::2 legacy \
+       mode=\"fixture\" registration(s) remain frozen in mbt-replays/frozen-fixtures.lock."
+    ),
+    "{gha_stdout}"
+  );
+  assert!(gha_stderr.contains("warnings by rule: legacy-fixture-compat=2"), "{gha_stderr}");
+}
+
+#[test]
+fn emits_warning_when_empty_legacy_lock_file_still_exists() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "mbt-replays/qc.json", &quint_connect_entry("crates/demo/specs/qc.qnt", "runs_qc").to_string());
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+
+  let local = run_policy_with_gha(root, &["--no-base"], false);
+  let local_stdout = String::from_utf8_lossy(&local.stdout);
+  let local_stderr = String::from_utf8_lossy(&local.stderr);
+  assert!(local.status.success(), "{local_stderr}");
+  assert!(!local_stdout.contains("::warning"), "{local_stdout}");
+  assert!(
+    local_stderr.contains(
+      "warning[empty-legacy-compat-lock]: mbt-replays/frozen-fixtures.lock: 0 legacy entries remain; delete this file \
+       and retire the legacy freeze mechanism"
+    ),
+    "{local_stderr}"
+  );
+  assert!(local_stderr.contains("warnings by rule: empty-legacy-compat-lock=1"), "{local_stderr}");
+
+  let gha = run_policy_with_gha(root, &["--no-base"], true);
+  let gha_stdout = String::from_utf8_lossy(&gha.stdout);
+  assert!(gha.status.success(), "{}", String::from_utf8_lossy(&gha.stderr));
+  assert!(
+    gha_stdout.contains(
+      "::warning file=mbt-replays/frozen-fixtures.lock,title=Empty legacy compat \
+       lock::mbt-replays/frozen-fixtures.lock has 0 entries; delete it and retire the freeze mechanism."
+    ),
+    "{gha_stdout}"
+  );
+}
+
+#[test]
+fn emits_no_warnings_on_clean_repo_without_lock_file() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "crates/demo/tests/cli_traces.json", "{\"states\":[]}\n");
+  write_file(root, "mbt-replays/qc.json", &quint_connect_entry("crates/demo/specs/qc.qnt", "runs_qc").to_string());
+  let mut exc = fixture_entry(
+    "crates/demo/specs/cli.qnt",
+    "replays_cli",
+    "crates/demo/tests/cli_traces.json",
+    "scripts/quint_run_fixtures.py",
+  );
+  exc["fixture_exception_kind"] = json!("cli-replay");
+  exc["fixture_exception_reason"] = json!("End-to-end CLI process replay");
+  write_file(root, "mbt-replays/cli.json", &exc.to_string());
+  write_file(
+    root,
+    "docs/verification/mbt-fixture-exceptions.md",
+    "# MBT Fixture Exceptions Inventory\n\n<!-- mbt-fixture-exceptions:start -->\n| Registration | Kind | Generator | \
+     Reason |\n|---|---|---|---|\n| `mbt-replays/cli.json` | `cli-replay` | `scripts/quint_run_fixtures.py` | \
+     End-to-end CLI process replay |\n<!-- mbt-fixture-exceptions:end -->\n",
+  );
+
+  let gha = run_policy_with_gha(root, &["--no-base"], true);
+  let stdout = String::from_utf8_lossy(&gha.stdout);
+  let stderr = String::from_utf8_lossy(&gha.stderr);
+  assert!(gha.status.success(), "{stderr}");
+  assert!(stdout.lines().any(|l| l == "ok"), "{stdout}");
+  assert!(!stdout.contains("::warning"), "{stdout}");
+  assert!(!stderr.contains("warning[legacy-fixture-compat]"), "{stderr}");
+  assert!(!stderr.contains("warning[empty-legacy-compat-lock]"), "{stderr}");
+  assert!(stderr.contains("warnings by rule: none"), "{stderr}");
+  assert!(
+    stderr
+      .contains("2 replays, 0 violations, 0 warnings (quint-connect=1, approved-exceptions=1, frozen-legacy-compat=0)"),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn emits_continuous_warnings_and_gha_annotation_even_when_policy_fails() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "crates/demo/tests/legacy_traces.json", "{\"states\":[]}\n");
+  for (rel, spec, test) in [
+    ("mbt-replays/legacy-a.json", "crates/demo/specs/a.qnt", "replays_a"),
+    ("mbt-replays/legacy-b.json", "crates/demo/specs/b.qnt", "replays_b"),
+  ] {
+    write_file(
+      root,
+      rel,
+      &fixture_entry(spec, test, "crates/demo/tests/legacy_traces.json", "scripts/quint_run_fixtures.py").to_string(),
+    );
+  }
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/legacy-a.json\nmbt-replays/legacy-b.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+
+  // Add a new unapproved fixture registration so the policy check fails.
+  write_file(
+    root,
+    "mbt-replays/brand-new.json",
+    &fixture_entry(
+      "crates/demo/specs/new.qnt",
+      "replays_new",
+      "crates/demo/tests/legacy_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+
+  let local = run_policy_with_gha(root, &["--base", "main"], false);
+  let local_stdout = String::from_utf8_lossy(&local.stdout);
+  let local_stderr = String::from_utf8_lossy(&local.stderr);
+  assert_eq!(local.status.code(), Some(1), "{local_stderr}");
+  assert!(!local_stdout.lines().any(|l| l == "ok"), "{local_stdout}");
+  assert!(!local_stdout.contains("::warning"), "{local_stdout}");
+  assert!(local_stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/brand-new.json:"), "{local_stderr}");
+  assert!(
+    local_stderr.contains(
+      "warning[legacy-fixture-compat]: mbt-replays/legacy-a.json: frozen legacy mode=\"fixture\" registration \
+       remains; migrate to mode=\"quint-connect\""
+    ),
+    "{local_stderr}"
+  );
+  assert!(
+    local_stderr.contains(
+      "warning[legacy-fixture-compat]: mbt-replays/legacy-b.json: frozen legacy mode=\"fixture\" registration \
+       remains; migrate to mode=\"quint-connect\""
+    ),
+    "{local_stderr}"
+  );
+  assert!(local_stderr.contains("warnings by rule: legacy-fixture-compat=2"), "{local_stderr}");
+  assert!(
+    local_stderr
+      .contains("3 replays, 1 violations, 2 warnings (quint-connect=0, approved-exceptions=0, frozen-legacy-compat=2)"),
+    "{local_stderr}"
+  );
+  assert!(local_stderr.contains("mbt-replay-policy: 1 violation(s)"), "{local_stderr}");
+
+  let gha = run_policy_with_gha(root, &["--base", "main"], true);
+  let gha_stdout = String::from_utf8_lossy(&gha.stdout);
+  let gha_stderr = String::from_utf8_lossy(&gha.stderr);
+  assert_eq!(gha.status.code(), Some(1), "{gha_stderr}");
+  assert!(!gha_stdout.lines().any(|l| l == "ok"), "{gha_stdout}");
+  assert!(
+    gha_stdout.contains(
+      "::warning file=mbt-replays/frozen-fixtures.lock,title=Legacy MBT fixture compat debt::2 legacy \
+       mode=\"fixture\" registration(s) remain frozen in mbt-replays/frozen-fixtures.lock."
+    ),
+    "{gha_stdout}"
+  );
+  assert!(gha_stderr.contains("[UNAPPROVED_FIXTURE] mbt-replays/brand-new.json:"), "{gha_stderr}");
+  assert!(gha_stderr.contains("warning[legacy-fixture-compat]: mbt-replays/legacy-a.json:"), "{gha_stderr}");
+  assert!(gha_stderr.contains("warning[legacy-fixture-compat]: mbt-replays/legacy-b.json:"), "{gha_stderr}");
+  assert!(gha_stderr.contains("warnings by rule: legacy-fixture-compat=2"), "{gha_stderr}");
+}
+
+#[test]
+fn real_repository_passes_mbt_replay_policy() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let out = xtask_cli().arg("mbt-replay-policy").arg(&repo).output().unwrap();
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}

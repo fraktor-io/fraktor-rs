@@ -279,6 +279,18 @@ fn mbt_gate_modes() -> Check {
       .into(),
     );
   }
+  let replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
+  let has_direct = script.lines().map(str::trim).any(|l| l == replay_policy);
+  let has_queued = script
+    .lines()
+    .map(str::trim)
+    .any(|l| l == format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {replay_policy}"#));
+  if !has_direct || !has_queued {
+    return Err(
+      "check_fast_gates.sh must run `xtask mbt-replay-policy` both on empty-gate diffs and in the `mbt` gate (#2158)"
+        .into(),
+    );
+  }
   cargo_make::gate_calls(&script)
 }
 
