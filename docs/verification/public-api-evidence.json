@@ -468,6 +468,16 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "config-concat-domain": {
+    "lean": [
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_strings_is_string",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_lists_is_list",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_objects_merges",
+      "tools/lean/product/ConfigConcat/Proofs.lean#concat_mixed_rejected",
+      "tools/lean/product/ConfigConcat/Proofs.lean#whitespace_kept_between_strings_only"
+    ],
+    "scope": "HOCON 1.0 value concatenation kinds and decisions (#1009)."
+  },
   "config-kernel-json": {
     "lean": [
       "tools/lean/product/ConfigPath/Proofs.lean#char_class_total",
@@ -493,9 +503,13 @@
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_multiline_triple_quoted_strings_and_following_origin_lines",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_automatic_type_conversions_and_boolean_words",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls",
+      "crates/config/kernel/tests/config_concat_test.rs#simple_values_join_with_the_whitespace_between_them",
+      "crates/config/kernel/tests/config_concat_test.rs#lists_append_on_one_line",
+      "crates/config/kernel/tests/config_concat_test.rs#objects_merge_on_one_line_with_the_right_side_winning",
+      "crates/config/kernel/tests/config_concat_test.rs#mixed_kinds_are_rejected_with_the_path_of_the_value",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath and ConfigLiteral (#1006, #1007, #1008)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
   },
   "config-literal-domain": {
     "lean": [

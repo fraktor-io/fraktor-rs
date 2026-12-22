@@ -4,7 +4,7 @@
 //! `ConfigValue::parse_str_with_budget`, #1007).
 //!
 //! Feeds arbitrary bytes as both raw UTF-8 (when valid) and lossy UTF-8, asserting that every
-//! parse ends cleanly in `Ok` or `ConfigError::Parse` without panicking under bounded nesting,
+//! parse ends cleanly in `Ok`, `ConfigError::Parse`, or `ConfigError::WrongType` without panicking under bounded nesting,
 //! byte, and token budgets.
 
 #![no_main]
@@ -21,16 +21,16 @@ fn check_parse_oracle(text: &str, budget: NestingBudget) {
       let rendered = cfg.to_string();
       assert!(rendered.starts_with('{') && rendered.ends_with('}'));
     },
-    | Err(ConfigError::Parse { .. }) => {},
-    | Err(other) => panic!("unexpected non-Parse error from Config::parse_str_with_budget: {other:?}"),
+    | Err(ConfigError::Parse { .. } | ConfigError::WrongType { .. }) => {},
+    | Err(other) => panic!("unexpected error kind from Config::parse_str_with_budget: {other:?}"),
   }
   match ConfigValue::parse_str_with_budget(text, budget) {
     | Ok(val) => {
       let rendered = val.render_json();
       assert!(!rendered.is_empty());
     },
-    | Err(ConfigError::Parse { .. }) => {},
-    | Err(other) => panic!("unexpected non-Parse error from ConfigValue::parse_str_with_budget: {other:?}"),
+    | Err(ConfigError::Parse { .. } | ConfigError::WrongType { .. }) => {},
+    | Err(other) => panic!("unexpected error kind from ConfigValue::parse_str_with_budget: {other:?}"),
   }
 }
 

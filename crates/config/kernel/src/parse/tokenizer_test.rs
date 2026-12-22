@@ -47,9 +47,12 @@ fn tokenize_empty_newlines_strings_and_numbers() {
   );
   assert!(matches!(n[13].kind, TokenKind::Double(v) if (v.get() - 0.5).abs() < f64::EPSILON));
   assert!(matches!(n[17].kind, TokenKind::Double(v) if (v.get() - 100_000.0).abs() < f64::EPSILON));
-  for bad in ["01", "-01", "1.", "1e", "1e+", "123abc"] {
-    assert!(matches!(tokenize_all(bad), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
+  assert!(matches!(tokenize_all("1e+"), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
+  for malformed in ["01", "-01", "1.", "1e", "-"] {
+    assert_eq!(tokenize_all(malformed).expect(malformed)[0].kind, TokenKind::Unquoted(malformed.to_string()));
   }
+  let split = tokenize_all("123abc").expect("number then text");
+  assert_eq!((&split[0].kind, &split[1].kind), (&TokenKind::Int(123), &TokenKind::Unquoted("abc".to_string())));
   assert_eq!(tokenize_all(".5").expect("unquoted dot5")[0].kind, TokenKind::Unquoted(".5".to_string()));
 }
 
