@@ -245,6 +245,35 @@ fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() 
 }
 
 #[test]
+fn queued_runs_stop_after_five_inconsistent_responses_with_full_delays() {
+  use super::{rest_with_retry, Stop};
+  use draft_ready::count_queued_heavy_runs;
+  use std::time::Duration;
+
+  let mut reads = 0;
+  let mut waits = Vec::new();
+  let result = rest_with_retry(
+    "queued-runs",
+    || {
+      reads += 1;
+      assert!(reads <= 5, "inconsistent queued-runs responses must stop after five reads");
+      Ok((true, Some(0), br#"{"total_count":2,"workflow_runs":[]}"#.to_vec(), Vec::new()))
+    },
+    |delay| waits.push(delay),
+  );
+  assert_eq!(reads, 5);
+  assert_eq!(
+    waits,
+    [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8)],
+    "sleep_fn must receive the full queued-runs backoff"
+  );
+  assert_eq!(
+    result.and_then(|body| count_queued_heavy_runs(&body)),
+    Err(Stop("queued-runs", "incomplete queued runs"))
+  );
+}
+
+#[test]
 fn queued_page_and_transport_retries_use_one_budget() {
   use std::time::Duration;
 
