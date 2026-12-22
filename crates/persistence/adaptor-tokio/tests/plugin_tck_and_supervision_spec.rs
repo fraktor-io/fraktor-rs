@@ -59,7 +59,7 @@ enum AsyncMockFuture<T: Send + 'static> {
   Lazy {
     handle: Handle,
     gate: Option<Arc<Notify>>,
-    panic_flag: Option<Arc<AtomicBool>>,
+    panics: bool,
     work: Option<Box<dyn FnOnce() -> T + Send + 'static>>,
   },
   Running(oneshot::Receiver<T>),
@@ -67,13 +67,8 @@ enum AsyncMockFuture<T: Send + 'static> {
 }
 
 impl<T: Send + 'static> AsyncMockFuture<T> {
-  fn new(
-    handle: Handle,
-    gate: Option<Arc<Notify>>,
-    panic_flag: Option<Arc<AtomicBool>>,
-    work: impl FnOnce() -> T + Send + 'static,
-  ) -> Self {
-    Self::Lazy { handle, gate, panic_flag, work: Some(Box::new(work)) }
+  fn new(handle: Handle, gate: Option<Arc<Notify>>, panics: bool, work: impl FnOnce() -> T + Send + 'static) -> Self {
+    Self::Lazy { handle, gate, panics, work: Some(Box::new(work)) }
   }
 }
 
@@ -84,20 +79,17 @@ impl<T: Send + 'static> Future for AsyncMockFuture<T> {
 
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
     let this = self.get_mut();
-    if let Self::Lazy { handle, gate, panic_flag, work } = this {
+    if let Self::Lazy { handle, gate, panics, work } = this {
       let job = work.take().expect("lazy work exists once");
       let gate_opt = gate.take();
-      let panic_opt = panic_flag.take();
+      let panics = *panics;
       let (tx, rx) = oneshot::channel();
       drop(handle.spawn(async move {
         yield_now().await;
         if let Some(notify) = gate_opt {
           notify.notified().await;
         }
-        assert!(
-          !panic_opt.as_ref().is_some_and(|flag| flag.swap(false, Ordering::SeqCst)),
-          "injected async mock plugin panic"
-        );
+        assert!(!panics, "injected async mock plugin panic");
         drop(tx.send(job()));
       }));
       *this = Self::Running(rx);
@@ -127,6 +119,7 @@ struct AsyncMockJournal {
   highest: Arc<Mutex<BTreeMap<String, u64>>>,
   fail_replay_after: Arc<Mutex<Option<usize>>>,
   gate: Arc<Mutex<Option<Arc<Notify>>>>,
+  gate_taken: Arc<Notify>,
   panic_next: Arc<AtomicBool>,
 }
 
@@ -138,6 +131,7 @@ impl AsyncMockJournal {
       highest: Arc::new(Mutex::new(BTreeMap::new())),
       fail_replay_after: Arc::new(Mutex::new(None)),
       gate: Arc::new(Mutex::new(None)),
+      gate_taken: Arc::new(Notify::new()),
       panic_next: Arc::new(AtomicBool::new(false)),
     }
   }
@@ -161,8 +155,15 @@ impl AsyncMockJournal {
     }
   }
 
-  fn take_gate(&self) -> Option<Arc<Notify>> {
-    self.gate.lock().expect("lock").take()
+  /// Binds the armed panic and gate to the request being created, so a detached job of an
+  /// earlier request cannot consume a fault armed for a later one.
+  fn take_faults(&self) -> (Option<Arc<Notify>>, bool) {
+    let panics = self.panic_next.swap(false, Ordering::SeqCst);
+    let gate = self.gate.lock().expect("lock").take();
+    if gate.is_some() {
+      self.gate_taken.notify_one();
+    }
+    (gate, panics)
   }
 }
 
@@ -174,9 +175,8 @@ impl JournalPort for AsyncMockJournal {
 
   fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let (rows, highest) = (Arc::clone(&self.rows), Arc::clone(&self.highest));
-    let gate = self.take_gate();
-    let panic_flag = Arc::clone(&self.panic_next);
-    AsyncMockFuture::new(self.handle.clone(), gate, Some(panic_flag), move || {
+    let (gate, panics) = self.take_faults();
+    AsyncMockFuture::new(self.handle.clone(), gate, panics, move || {
       let mut all = rows.lock().expect("rows");
       let mut high = highest.lock().expect("high");
       let mut decisions = Vec::with_capacity(batches.len());
@@ -198,9 +198,8 @@ impl JournalPort for AsyncMockJournal {
     let pid = read.persistence_id.to_owned();
     let (from, to, offset, max) = (read.from_sequence_nr, read.to_sequence_nr, read.raw_offset, read.max);
     let (rows, fail_after) = (Arc::clone(&self.rows), Arc::clone(&self.fail_replay_after));
-    let gate = self.take_gate();
-    let panic_flag = Arc::clone(&self.panic_next);
-    AsyncMockFuture::new(self.handle.clone(), gate, Some(panic_flag), move || {
+    let (gate, panics) = self.take_faults();
+    AsyncMockFuture::new(self.handle.clone(), gate, panics, move || {
       if max == 0 || from > to {
         return Ok(Vec::new());
       }
@@ -228,8 +227,8 @@ impl JournalPort for AsyncMockJournal {
   fn delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
     let pid = persistence_id.to_owned();
     let rows = Arc::clone(&self.rows);
-    let gate = self.take_gate();
-    AsyncMockFuture::new(self.handle.clone(), gate, Some(Arc::clone(&self.panic_next)), move || {
+    let (gate, panics) = self.take_faults();
+    AsyncMockFuture::new(self.handle.clone(), gate, panics, move || {
       if let Some(entries) = rows.lock().expect("rows").get_mut(&pid) {
         for rec in entries {
           if rec.sequence_nr <= to_sequence_nr {
@@ -248,8 +247,8 @@ impl JournalPort for AsyncMockJournal {
   ) -> Self::HighestSeqNrFuture<'a> {
     let pid = persistence_id.to_owned();
     let highest = Arc::clone(&self.highest);
-    let gate = self.take_gate();
-    AsyncMockFuture::new(self.handle.clone(), gate, Some(Arc::clone(&self.panic_next)), move || {
+    let (gate, panics) = self.take_faults();
+    AsyncMockFuture::new(self.handle.clone(), gate, panics, move || {
       Ok(highest.lock().expect("high").get(&pid).copied().unwrap_or(0))
     })
   }
@@ -276,7 +275,7 @@ impl SnapshotStorePort for AsyncMockSnapshotStore {
   fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
     let pid = persistence_id.to_owned();
     let snaps = Arc::clone(&self.snaps);
-    AsyncMockFuture::new(self.handle.clone(), None, None, move || {
+    AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       let best = snaps
         .lock()
         .expect("snaps")
@@ -292,7 +291,7 @@ impl SnapshotStorePort for AsyncMockSnapshotStore {
 
   fn save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let snaps = Arc::clone(&self.snaps);
-    AsyncMockFuture::new(self.handle.clone(), None, None, move || {
+    AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       let mut map = snaps.lock().expect("snaps");
       let list = map.entry(snapshot.persistence_id.clone()).or_default();
       list.retain(|s| !(s.sequence_nr == snapshot.sequence_nr && s.timestamp_millis == snapshot.timestamp_millis));
@@ -309,7 +308,7 @@ impl SnapshotStorePort for AsyncMockSnapshotStore {
   ) -> Self::DeleteFuture<'a> {
     let pid = persistence_id.to_owned();
     let snaps = Arc::clone(&self.snaps);
-    AsyncMockFuture::new(self.handle.clone(), None, None, move || {
+    AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       if let Some(list) = snaps.lock().expect("snaps").get_mut(&pid) {
         list.retain(|s| !(s.sequence_nr == sequence_nr && timestamp_millis.is_none_or(|ts| s.timestamp_millis == ts)));
       }
@@ -324,7 +323,7 @@ impl SnapshotStorePort for AsyncMockSnapshotStore {
   ) -> Self::DeleteManyFuture<'a> {
     let pid = persistence_id.to_owned();
     let snaps = Arc::clone(&self.snaps);
-    AsyncMockFuture::new(self.handle.clone(), None, None, move || {
+    AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       if let Some(list) = snaps.lock().expect("snaps").get_mut(&pid) {
         list.retain(|s| !criteria.matches(s.sequence_nr, s.timestamp_millis));
       }
@@ -355,14 +354,14 @@ impl DurableStateStorePort for AsyncMockDurableStateStore {
   fn get_object<'a>(&'a self, persistence_id: &'a str) -> Self::GetFuture<'a> {
     let pid = persistence_id.to_owned();
     let states = Arc::clone(&self.states);
-    AsyncMockFuture::new(self.handle.clone(), None, None, move || {
+    AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       Ok(states.lock().expect("states").get(&pid).cloned().unwrap_or((None, 0)))
     })
   }
 
   fn upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
     let states = Arc::clone(&self.states);
-    AsyncMockFuture::new(self.handle.clone(), None, None, move || {
+    AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       let mut map = states.lock().expect("states");
       let current = map.get(&record.persistence_id).map_or(0, |(_, rev)| *rev);
       let expected = current.saturating_add(1);
@@ -381,7 +380,7 @@ impl DurableStateStorePort for AsyncMockDurableStateStore {
   ) -> Self::DeleteFuture<'a> {
     let pid = persistence_id.to_owned();
     let states = Arc::clone(&self.states);
-    AsyncMockFuture::new(self.handle.clone(), None, None, move || {
+    AsyncMockFuture::new(self.handle.clone(), None, false, move || {
       let mut map = states.lock().expect("states");
       let current = map.get(&pid).map_or(0, |(_, rev)| *rev);
       let expected = current.saturating_add(1);
@@ -646,6 +645,24 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn armed_panic_hits_the_next_request_and_not_a_detached_job_released_later() {
+  let limit = dilated(Duration::from_secs(5));
+  let journal = AsyncMockJournal::new(Handle::current());
+  let gate = Arc::new(Notify::new());
+  journal.arm_gate(Arc::clone(&gate));
+  let earlier = tokio::spawn(journal.read_highest_sequence_nr("orders", 0));
+
+  journal.arm_panic();
+  gate.notify_one();
+  let outcome = timeout(limit, earlier).await.expect("wait");
+  assert_eq!(outcome.expect("the earlier request must not consume the panic"), Ok(0));
+
+  let next = tokio::spawn(journal.read_highest_sequence_nr("orders", 0));
+  let outcome = timeout(limit, next).await.expect("wait");
+  assert!(outcome.expect_err("the next request must panic").is_panic());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_replies() {
   let handle = Handle::current();
   let limit = dilated(Duration::from_secs(5));
@@ -695,6 +712,9 @@ async fn tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_re
       persistence_id: pid.clone(),
       from_sequence_nr: 0,
     });
+    // Cancelling does not wait for the worker, so a worker still creating its future could take
+    // the panic armed below.
+    timeout(limit, journal.gate_taken.notified()).await.expect("the request took its gate");
     assert!(sup.cancel(cancel_id));
     let cancelled = timeout(limit, sup.recv_reply()).await.expect("wait").expect("cancelled");
     assert_eq!(cancelled.outcome, Err(TokioDriverError::Cancelled));
