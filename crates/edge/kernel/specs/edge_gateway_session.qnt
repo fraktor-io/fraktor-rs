@@ -19,10 +19,10 @@
 // - `dropped`      -> `EdgeTellOutcome::{QueuedAfterEviction, Dropped}` results of `tell`
 // - `deadLettered` -> messages returned by `EdgeGatewaySession::stop`
 // - `link`, `gateway`, `told`, `unread`, `mutant` are bookkeeping of the model.
-//   `gateway.sending` is the send queue: a positive entry is a message, `PONG` a `Pong` frame, and
-//   `CONTROL` any other control frame. It holds `messages`, `pongs`, and `others` of them.
-//   `gateway.queue` holds the `held` messages that wait. Both start at slot 1 with the oldest entry.
-//   `lastSent` is the last message that joined the send queue.
+//   `gateway.line` holds the numbers of the messages that are not yet written, oldest first: the
+//   `sending` ones in the send queue, then the `held` ones that wait. The send queue also holds
+//   `controls` control frames. `ahead` counts the messages before each of them, and `isPong` tells
+//   the `Pong` frames from the others.
 //
 // Action-to-production mapping:
 // - `connect`              -> `open` with a link whose first frame is a `Handshake`, then `exchange`
@@ -47,26 +47,24 @@ module edge_gateway_session {
   pure val OFFLINE_CAPACITY = 8
   pure val MESSAGE_SLOTS = 8
   pure val CONTROL_SLOTS = 8
-  pure val CONTROL = 0
-  pure val PONG = -1
-  // Enough for both kinds of slots, and for the mutants that take more.
-  pure val SLOTS = 1.to(24)
-  pure val EMPTY = SLOTS.mapBy(_ => CONTROL)
+  // Enough for a full send queue and a full waiting queue.
+  pure val SLOTS = 1.to(16)
+  pure val EMPTY = SLOTS.mapBy(_ => 0)
+  pure val NO_PONG = SLOTS.mapBy(_ => false)
 
   // Fixed slots, because a list makes the symbolic check several times slower.
-  type Frames = int -> int
+  type Slots = int -> int
 
   type Gateway = {
     active: bool,
     credits: int,
     window: int,
-    queue: Frames,
+    line: Slots,
+    sending: int,
     held: int,
-    sending: Frames,
-    messages: int,
-    pongs: int,
-    others: int,
-    lastSent: int,
+    controls: int,
+    ahead: Slots,
+    isPong: int -> bool,
     dropped: int,
     lost: int,
   }
@@ -91,48 +89,36 @@ module edge_gateway_session {
 
   pure def min(a: int, b: int): int = if (a < b) a else b
   pure def max(a: int, b: int): int = if (a > b) a else b
-  pure def at(frames: Frames, slot: int): int = if (SLOTS.contains(slot)) frames.get(slot) else CONTROL
-  pure def controlsIn(g: Gateway): int = g.pongs + g.others
-  pure def framesIn(g: Gateway): int = g.messages + controlsIn(g)
-  pure def withoutOldest(frames: Frames, gone: int): Frames = SLOTS.mapBy(slot => at(frames, slot + gone))
+  pure def at(slots: Slots, slot: int): int = if (SLOTS.contains(slot)) slots.get(slot) else 0
+  pure def framesIn(g: Gateway): int = g.sending + g.controls
 
   pure def freeForMessages(g: Gateway, rule: str): int =
     if (rule == "sharesSlots") max(0, MESSAGE_SLOTS - framesIn(g))
     else if (rule == "sendsWithoutSlot") CAPACITY
-    else MESSAGE_SLOTS - g.messages
+    else MESSAGE_SLOTS - g.sending
 
   // Waiting messages take credit and slots, oldest first.
   pure def flush(g: Gateway, open: bool, rule: str): Gateway = {
     val count = if (open) min(g.held, min(g.credits, freeForMessages(g, rule))) else 0
-    val used = framesIn(g)
-    {
-      ...g,
-      credits: g.credits - count,
-      queue: withoutOldest(g.queue, count),
-      held: g.held - count,
-      sending: SLOTS.mapBy(slot =>
-        if (slot > used and slot <= used + count) at(g.queue, slot - used) else g.sending.get(slot)
-      ),
-      messages: g.messages + count,
-      lastSent: if (count > 0) at(g.queue, count) else g.lastSent,
-    }
+    { ...g, credits: g.credits - count, sending: g.sending + count, held: g.held - count }
   }
 
-  // Pongs beyond the free slots are lost.
-  pure def sendPongs(g: Gateway, n: int): Gateway = {
-    val count = min(n, CONTROL_SLOTS - controlsIn(g))
-    val used = framesIn(g)
+  // Control frames beyond the free slots are lost.
+  pure def sendControls(g: Gateway, n: int, pong: bool): Gateway = {
+    val count = min(n, CONTROL_SLOTS - g.controls)
+    pure def isNew(slot: int): bool = slot > g.controls and slot <= g.controls + count
     {
       ...g,
-      sending: SLOTS.mapBy(slot => if (slot > used and slot <= used + count) PONG else g.sending.get(slot)),
-      pongs: g.pongs + count,
+      controls: g.controls + count,
+      ahead: SLOTS.mapBy(slot => if (isNew(slot)) g.sending else g.ahead.get(slot)),
+      isPong: SLOTS.mapBy(slot => if (isNew(slot)) pong else g.isPong.get(slot)),
     }
   }
 
   // The device gets its receive window back when a control frame fits.
   pure def restoreWindow(g: Gateway): Gateway =
-    if (g.active and g.window < CAPACITY and controlsIn(g) < CONTROL_SLOTS)
-      { ...g, sending: g.sending.set(framesIn(g) + 1, CONTROL), others: g.others + 1, window: CAPACITY }
+    if (g.active and g.window < CAPACITY and g.controls < CONTROL_SLOTS)
+      { ...sendControls(g, 1, false), window: CAPACITY }
     else g
 
   // End of each `exchange`.
@@ -141,39 +127,32 @@ module edge_gateway_session {
   // The messages after `told` take credit and slots, if no older one waits. The queue keeps the
   // rest, or drops what it has no room for.
   pure def tellAll(g: Gateway, told: int, n: int, open: bool, oldestGoes: bool, rule: str): Gateway = {
-    val count = if (open and g.held == 0) min(n, min(g.credits, freeForMessages(g, rule))) else 0
-    val used = framesIn(g)
-    val sent = {
-      ...g,
-      credits: g.credits - count,
-      sending: SLOTS.mapBy(slot =>
-        if (slot > used and slot <= used + count) told + slot - used else g.sending.get(slot)
-      ),
-      messages: g.messages + count,
-      lastSent: if (count > 0) told + count else g.lastSent,
-    }
-    val left = n - count
+    val sent = if (open and g.held == 0) min(n, min(g.credits, freeForMessages(g, rule))) else 0
     val capacity = if (rule == "queuesPastCapacity") 2 * OFFLINE_CAPACITY else OFFLINE_CAPACITY
-    val excess = max(0, g.held + left - capacity)
-    if (g.active and rule == (if (sent.credits > 0) "dropsWithoutSlot" else "dropsWithoutCredit"))
-      { ...sent, dropped: g.dropped + left }
-    else {
-      ...sent,
-      queue: enqueued(g, told + count, if (oldestGoes) left else left - excess, if (oldestGoes) excess else 0, rule),
-      held: g.held + left - excess,
+    val refuses = g.active and rule == (if (g.credits > sent) "dropsWithoutSlot" else "dropsWithoutCredit")
+    val excess = if (refuses) n - sent else max(0, g.held + n - sent - capacity)
+    val gone = if (oldestGoes and not(refuses)) excess else 0
+    {
+      ...g,
+      credits: g.credits - sent,
+      line: withMessages(g, told, n - excess + gone, gone, sent, rule),
+      sending: g.sending + sent,
+      held: g.held + n - sent - excess,
       dropped: g.dropped + excess,
     }
   }
 
-  // The queue without its `gone` oldest messages, and with the `count` messages after `last`.
-  pure def enqueued(g: Gateway, last: int, count: int, gone: int, rule: str): Frames = {
-    val kept = g.held - gone
+  // The line without the `gone` oldest messages that wait, and with the `count` messages after
+  // `told`, of which `sent` are sent at once.
+  pure def withMessages(g: Gateway, told: int, count: int, gone: int, sent: int, rule: str): Slots = {
+    val kept = g.sending + g.held - gone
+    val first = g.sending + sent
     SLOTS.mapBy(slot =>
-      if (slot > kept + count) CONTROL
-      else if (rule == "putsTheNewestFirst") {
-        if (slot <= count) last + count + 1 - slot else at(g.queue, slot - count)
-      } else if (slot <= kept) at(g.queue, slot + gone)
-      else last + slot - kept
+      if (rule == "putsTheNewestFirst" and slot > first) {
+        if (slot <= g.sending + count) told + count + first + 1 - slot else at(g.line, slot - count)
+      } else if (slot <= kept) at(g.line, if (slot <= g.sending) slot else slot + gone)
+      else if (slot <= kept + count) told + slot - kept
+      else 0
     )
   }
 
@@ -183,12 +162,22 @@ module edge_gateway_session {
     active: false,
     credits: if (rule == "keepsCreditsOnClose") g.credits else 0,
     window: 0,
-    queue: if (rule == "forgetsTheQueue") EMPTY else g.queue,
     held: if (rule == "forgetsTheQueue") 0 else g.held,
   }
 
-  pure def loseFrames(g: Gateway): Gateway =
-    { ...g, sending: EMPTY, messages: 0, pongs: 0, others: 0, lost: g.lost + g.messages }
+  pure def loseFrames(g: Gateway): Gateway = {
+    ...g,
+    line: SLOTS.mapBy(slot => at(g.line, slot + g.sending)),
+    sending: 0,
+    controls: 0,
+    lost: g.lost + g.sending,
+  }
+
+  // The transport wakes the host once the send queue is empty.
+  def afterWrite(rest: Gateway): Gateway =
+    if (framesIn(rest) > 0) rest
+    else if (mutant == "forgetsToWakeUp") restoreWindow(rest)
+    else settle(rest, mutant)
 
   action become(after: Gateway, nextLink: str): bool = all {
     gateway' = after,
@@ -223,13 +212,12 @@ module edge_gateway_session {
       active: false,
       credits: 0,
       window: 0,
-      queue: EMPTY,
+      line: EMPTY,
+      sending: 0,
       held: 0,
-      sending: EMPTY,
-      messages: 0,
-      pongs: 0,
-      others: 0,
-      lastSent: 0,
+      controls: 0,
+      ahead: EMPTY,
+      isPong: NO_PONG,
       dropped: 0,
       lost: 0,
     },
@@ -273,7 +261,10 @@ module edge_gateway_session {
   action connectWith(credit: int): bool = all {
     link == "none",
     become(
-      settle({ ...gateway, active: true, credits: credit, window: CAPACITY, others: 1 }, mutant),
+      settle(
+        sendControls({ ...gateway, active: true, credits: credit, window: CAPACITY }, 1, false),
+        mutant
+      ),
       "open"
     ),
     keepDevice,
@@ -311,12 +302,12 @@ module edge_gateway_session {
 
   // A pong without a slot is lost, and the connection goes on.
   action ping(n: int): bool = {
-    val overflows = controlsIn(gateway) + n > CONTROL_SLOTS
+    val overflows = gateway.controls + n > CONTROL_SLOTS
     all {
       link == "open",
       gateway.active,
       if (overflows and mutant == "endsOnAFullQueue") become(end(flush(gateway, true, mutant), mutant), "none")
-      else become(settle(sendPongs(gateway, n), mutant), "open"),
+      else become(settle(sendControls(gateway, n, true), mutant), "open"),
       keepDevice,
       keepRest,
     }
@@ -381,37 +372,46 @@ module edge_gateway_session {
   // The device sends a frame above the size limit.
   action breakOversized = breakProtocol
 
-  // The transport takes the oldest frame, or all of them.
-  action write(whole: bool): bool = {
-    val first = gateway.sending.get(1)
-    val takesAll = whole or framesIn(gateway) == 1
-    val messages = if (takesAll) gateway.messages else if (first > 0) 1 else 0
-    val answers = if (takesAll) gateway.pongs else if (first == PONG) 1 else 0
-    val rest = {
-      ...gateway,
-      sending: if (takesAll) EMPTY else withoutOldest(gateway.sending, 1),
-      messages: gateway.messages - messages,
-      pongs: gateway.pongs - answers,
-      others: if (takesAll) 0 else if (first == CONTROL) gateway.others - 1 else gateway.others,
-    }
+  // The transport takes the oldest frame.
+  action writeOne = {
+    val control = gateway.controls > 0 and gateway.ahead.get(1) == 0
     all {
       link == "open",
       framesIn(gateway) > 0,
-      become(
-        if (not(takesAll)) rest
-        else if (mutant == "forgetsToWakeUp") restoreWindow(rest)
-        else settle(rest, mutant),
+      if (control) become(
+        afterWrite({
+          ...gateway,
+          controls: gateway.controls - 1,
+          ahead: SLOTS.mapBy(slot => at(gateway.ahead, slot + 1)),
+          isPong: SLOTS.mapBy(slot => slot < 16 and gateway.isPong.get(min(slot + 1, 16))),
+        }),
+        "open"
+      ) else become(
+        afterWrite({
+          ...gateway,
+          sending: gateway.sending - 1,
+          line: SLOTS.mapBy(slot => at(gateway.line, slot + 1)),
+          ahead: SLOTS.mapBy(slot => gateway.ahead.get(slot) - 1),
+        }),
         "open"
       ),
-      received' = received + messages,
-      lastReceived' = if (messages == 0) lastReceived else if (takesAll) gateway.lastSent else first,
-      pongs' = pongs + answers,
+      received' = if (control) received else received + 1,
+      lastReceived' = if (control) lastReceived else gateway.line.get(1),
+      pongs' = if (control and gateway.isPong.get(1)) pongs + 1 else pongs,
       keepRest,
     }
   }
 
-  action writeOne = write(false)
-  action writeAll = write(true)
+  // The transport takes all frames.
+  action writeAll = all {
+    link == "open",
+    framesIn(gateway) > 0,
+    become(afterWrite({ ...loseFrames(gateway), lost: gateway.lost }), "open"),
+    received' = received + gateway.sending,
+    lastReceived' = if (gateway.sending > 0) at(gateway.line, gateway.sending) else lastReceived,
+    pongs' = pongs + SLOTS.filter(slot => slot <= gateway.controls and gateway.isPong.get(slot)).size(),
+    keepRest,
+  }
 
   // The frames still to be sent are lost at once. A message from the device may still be unread.
   action linkDies = {
@@ -439,7 +439,7 @@ module edge_gateway_session {
   }
 
   action stop = all {
-    become({ ...end(gateway, mutant), queue: EMPTY, held: 0 }, "none"),
+    become({ ...end(gateway, mutant), held: 0 }, "none"),
     deadLettered' = deadLettered + end(gateway, mutant).held,
     unread' = 0,
     told' = told,
@@ -465,32 +465,19 @@ module edge_gateway_session {
   }
 
   val everyMessageAccountedOnce =
-    told == received + gateway.messages + queued + dropped + gateway.lost + deadLettered
+    told == received + gateway.sending + queued + dropped + gateway.lost + deadLettered
   val queueBounded = queued <= OFFLINE_CAPACITY
   val sendQueueBounded =
-    gateway.messages <= MESSAGE_SLOTS and controlsIn(gateway) <= CONTROL_SLOTS
+    gateway.sending <= MESSAGE_SLOTS and gateway.controls <= CONTROL_SLOTS
   val creditOnlyWhileActive = (state != "active") implies (credits == 0)
   // A message that waits although it has credit is sent at the next wake-up, which follows the last
   // frame of the send queue.
   val waitingMessageIsWokenUp =
     (link == "open" and queued > 0 and credits > 0) implies framesIn(gateway) > 0
-  // The newest number that is no longer in the send queue comes before all that are.
-  val messagesStayInOrder = and {
-    SLOTS.forall(older =>
-      gateway.sending.get(older) > 0 implies and {
-        gateway.sending.get(older) > lastReceived,
-        gateway.sending.get(older) <= gateway.lastSent,
-        SLOTS.forall(newer =>
-          (newer > older and gateway.sending.get(newer) > 0)
-            implies gateway.sending.get(newer) > gateway.sending.get(older)
-        ),
-      }
-    ),
-    SLOTS.forall(slot =>
-      (slot <= gateway.held) implies
-        gateway.queue.get(slot) > (if (slot > 1) gateway.queue.get(slot - 1) else gateway.lastSent)
-    ),
-  }
+  val messagesStayInOrder = SLOTS.forall(slot =>
+    (slot <= gateway.sending + gateway.held) implies
+      gateway.line.get(slot) > (if (slot > 1) gateway.line.get(slot - 1) else lastReceived)
+  )
   val invariant = all {
     everyMessageAccountedOnce,
     queueBounded,
