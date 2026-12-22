@@ -8,8 +8,8 @@ This runner splits the kernel MBT suite across SHARDS jobs via deterministic
 round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
 unsharded suites to specific shards:
   - Shard 1: kernel-source-tests 1/3 + fraktor-testkit
-  - Shard 2: kernel-source-tests 2/3 + fraktor-actor-adaptor-embassy + fraktor-actor-adaptor-std + fraktor-persistence-adaptor-tokio + fraktor-persistence + fraktor-persistence-kernel
-  - Shard 3: kernel-source-tests 3/3 + fraktor-actor (actor_selection_ask_mbt)
+  - Shard 2: kernel-source-tests 2/3 + fraktor-edge-kernel + fraktor-actor-adaptor-std
+  - Shard 3: kernel-source-tests 3/3 + fraktor-actor-adaptor-embassy + fraktor-persistence-adaptor-tokio + fraktor-persistence + fraktor-persistence-kernel + fraktor-actor (actor_selection_ask_mbt)
 
 QUINT_SHARD and QUINT_SHARDS select the shard (matching scripts/ci_quint_parts.py).
 With --check-selection, the script runs scripts/mbt_test_selection.py check for
@@ -30,12 +30,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SHARDS = 3
 UNIT_OWNERS: dict[str, int] = {
     "fraktor-testkit": 1,
-    "fraktor-actor-adaptor-embassy": 2,
+    "fraktor-actor-adaptor-embassy": 3,
     "fraktor-actor-adaptor-std": 2,
     "fraktor-edge-kernel": 2,
-    "fraktor-persistence-adaptor-tokio": 2,
-    "fraktor-persistence": 2,
-    "fraktor-persistence-kernel": 2,
+    "fraktor-persistence-adaptor-tokio": 3,
+    "fraktor-persistence": 3,
+    "fraktor-persistence-kernel": 3,
     "fraktor-actor": 3,
 }
 
@@ -63,7 +63,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ("cargo", "test", "-p", "fraktor-edge-kernel", "--test", "edge_kernel", "_mbt_test::", "--", "--ignored"),
     ),
     (
-        2,
+        3,
         "Embassy host signal MBT",
         (
             "cargo",
@@ -91,7 +91,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        2,
+        3,
         "Persistence Tokio driver MBT",
         (
             "cargo",
@@ -105,7 +105,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        2,
+        3,
         "Persistence Tokio bundle cancel MBT",
         (
             "cargo",
@@ -121,7 +121,7 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        2,
+        3,
         "Persistence kernel MBT",
         ("cargo", "test", "-p", "fraktor-persistence-kernel", "--test", "quint_replays", "--", "--ignored"),
     ),
