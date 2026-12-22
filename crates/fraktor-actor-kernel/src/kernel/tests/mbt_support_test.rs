@@ -177,9 +177,11 @@ impl ModelEntry {
       | None => source,
     };
     let dir = TempDir::new(&format!("fraktor-actor-mbt-{model}"));
-    fs::write(dir.path().join(format!("{model}.qnt")), text).expect("copy the model");
-    let entry = dir.path().join("entry.qnt");
-    fs::write(&entry, format!("module {main} {{\n  import {model}_model({params}).* from \"./{model}\"\n}}\n"))
+    let model_dir = dir.path().join("model");
+    fs::create_dir(&model_dir).expect("create the model directory");
+    fs::write(model_dir.join(format!("{model}.qnt")), text).expect("copy the model");
+    let entry = dir.path().join(format!("{model}.qnt"));
+    fs::write(&entry, format!("module {main} {{\n  import {model}_model({params}).* from \"./model/{model}\"\n}}\n"))
       .expect("write the entry module");
     let spec = entry.to_str().expect("a UTF-8 temporary path").to_string();
     Self { _dir: dir, spec }

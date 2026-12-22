@@ -1058,20 +1058,41 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         )
         for name in (
             "quint typecheck, test, and a short run",
-            "quint-connect MBT",
             "MBT replays are selected",
+            "Verify MBT trace evidence (#1982)",
             "quint run fixtures match the specs",
         ):
             step = next(step for step in job["steps"] if step.get("name") == name)
             self.assertEqual(
                 step["env"], {"QUINT_SHARD": "${{ matrix.shard }}", "QUINT_SHARDS": "${{ matrix.shards }}"}, name
             )
+        delivery = next(step for step in job["steps"] if step.get("name") == "Typed delivery MBT")
+        self.assertEqual(
+            delivery["env"],
+            {
+                "FRAKTOR_MBT_TRACE_EVIDENCE": "${{ runner.temp }}/mbt-trace-evidence.jsonl",
+                "FRAKTOR_REPO_ROOT": "${{ github.workspace }}",
+            },
+        )
+        mbt = next(step for step in job["steps"] if step.get("name") == "quint-connect MBT")
+        self.assertEqual(
+            mbt["env"],
+            {
+                "QUINT_SHARD": "${{ matrix.shard }}",
+                "QUINT_SHARDS": "${{ matrix.shards }}",
+                "FRAKTOR_MBT_TRACE_EVIDENCE": "${{ runner.temp }}/mbt-trace-evidence.jsonl",
+                "FRAKTOR_REPO_ROOT": "${{ github.workspace }}",
+            },
+        )
         fixtures = next(step for step in job["steps"] if step.get("name") == "quint run fixtures match the specs")
         self.assertEqual(fixtures["run"].strip(), "python3 scripts/quint_fixture_checks.py")
-        mbt = next(step for step in job["steps"] if step.get("name") == "quint-connect MBT")
         self.assertEqual(mbt["run"].strip(), 'PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/quint_mbt_checks.py')
         mbt_check = next(step for step in job["steps"] if step.get("name") == "MBT replays are selected")
         self.assertEqual(mbt_check["run"].strip(), "python3 scripts/quint_mbt_checks.py --check-selection")
+        evidence_check = next(
+            step for step in job["steps"] if step.get("name") == "Verify MBT trace evidence (#1982)"
+        )
+        self.assertIn("mbt-trace-evidence", evidence_check["run"])
         rust_caches = [
             step for step in job["steps"] if str(step.get("uses", "")).lower().startswith("swatinem/rust-cache@")
         ]

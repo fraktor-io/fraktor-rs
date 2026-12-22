@@ -778,7 +778,7 @@ fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_st
 }
 
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
-                             on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
+                             on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, quint_job_structural)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 const CI_SUCCESS_CONTRACT: &str =
   "ci-success.yml: the reviewed CI Success trigger, trusted-build, App token or publish contract changed (#1269)";
@@ -926,6 +926,18 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' }}\n",
       "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' && github.event_name != 'pull_request' }}\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "      - name: Verify MBT trace evidence (#1982)\n",
+      "      - name: Verify MBT trace evidence (#1982)\n        continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "          FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl\n",
+      "",
       QUINT_CADENCE,
     ),
     // The changed specs of a pull request (Refs #1352) left unchecked, made optional, or checked off

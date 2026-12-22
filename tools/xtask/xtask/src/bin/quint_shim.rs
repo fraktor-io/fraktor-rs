@@ -12,16 +12,40 @@
 //! `<dir>/quint`. It refuses to run twice.
 use std::{
   env,
-  ffi::OsStr,
-  fs,
+  ffi::{OsStr, OsString},
+  fs::{self, OpenOptions},
   io::{self, ErrorKind, Read, Write},
-  path::{Path, PathBuf},
+  path::{Component, Path, PathBuf},
   process::{self, ChildStdout, Command, ExitStatus, Stdio},
 };
+
+use serde_json::{json, Value};
 
 const SHIM_NAME: &str = "quint";
 const REAL_QUINT: &str = "quint-real";
 const STDOUT_TAIL_BYTES: usize = 4096;
+const EVIDENCE_ENV: &str = "FRAKTOR_MBT_TRACE_EVIDENCE";
+const REPO_ROOT_ENV: &str = "FRAKTOR_REPO_ROOT";
+const VALUE_FLAGS: &[&str] = &[
+  "--seed",
+  "--max-samples",
+  "--n-traces",
+  "--max-steps",
+  "--verbosity",
+  "--main",
+  "--init",
+  "--step",
+  "--match",
+  "--invariant",
+  "--backend",
+  "--out",
+  "--compile-cache",
+  "--apalache-config",
+  "--witnesses",
+  "--n-threads",
+  "-o",
+  "-m",
+];
 
 fn main() {
   let exe = env::current_exe().unwrap_or_else(|error| fail(&format!("cannot locate the shim: {error}")));
@@ -101,8 +125,9 @@ fn run_as_quint(exe: &Path) -> ! {
   let capture = stdout_is_pipe();
   #[cfg(unix)]
   relay_signals();
+  let raw_args: Vec<OsString> = env::args_os().skip(1).collect();
   let mut command = Command::new(&real);
-  command.args(env::args_os().skip(1));
+  command.args(&raw_args);
   if capture {
     command.stdout(Stdio::piped());
   }
@@ -117,10 +142,191 @@ fn run_as_quint(exe: &Path) -> ! {
   if !status.success() || stdout_failed {
     eprintln!("quint-shim: quint {}; {}", describe(status), describe_stdout(captured.as_ref()));
   }
+  if status.success() && !stdout_failed {
+    if let Err(error) = maybe_record_evidence(&raw_args) {
+      eprintln!("quint-shim: cannot record trace evidence: {error}");
+      process::exit(1);
+    }
+  }
   match captured {
     | Some(captured) if status.success() && stdout_failed => exit_after_stdout_failure(&captured),
     | _ => exit_like(status),
   }
+}
+
+struct TraceInvocation {
+  spec:    PathBuf,
+  out_itf: Option<PathBuf>,
+}
+
+fn maybe_record_evidence(args: &[OsString]) -> Result<(), String> {
+  let Some(evidence_path) = env::var_os(EVIDENCE_ENV).filter(|v| !v.is_empty()) else {
+    return Ok(());
+  };
+  let Some(invocation) = parse_trace_invocation(args)? else {
+    return Ok(());
+  };
+  let spec = normalize_spec_path(&invocation.spec);
+  let steps = match invocation.out_itf.as_deref() {
+    | Some(path) => count_itf_steps(path)?,
+    | None => 0,
+  };
+  let record = json!({
+    "spec": spec,
+    "steps": steps,
+    "exit_code": 0,
+    "mode": "quint-connect",
+  });
+  let mut line = serde_json::to_string(&record).map_err(|err| format!("serialize evidence record: {err}"))?;
+  line.push('\n');
+  let mut file = OpenOptions::new()
+    .create(true)
+    .append(true)
+    .open(&evidence_path)
+    .map_err(|err| format!("open {}: {err}", Path::new(&evidence_path).display()))?;
+  file.write_all(line.as_bytes()).map_err(|err| format!("write {}: {err}", Path::new(&evidence_path).display()))
+}
+
+fn parse_trace_invocation(args: &[OsString]) -> Result<Option<TraceInvocation>, String> {
+  let Some(subcommand) = args.first().and_then(|s| s.to_str()) else {
+    return Ok(None);
+  };
+  if !matches!(subcommand, "run" | "test") {
+    return Ok(None);
+  }
+  let mut out_itf: Option<PathBuf> = None;
+  let mut qnt_spec: Option<PathBuf> = None;
+  let mut first_positional: Option<PathBuf> = None;
+  let mut idx = 1;
+  while idx < args.len() {
+    let arg = &args[idx];
+    let text = arg.to_str();
+    if text == Some("--out-itf") {
+      let value = args.get(idx + 1).ok_or_else(|| "missing value for --out-itf".to_owned())?;
+      out_itf = Some(PathBuf::from(value));
+      idx += 2;
+      continue;
+    }
+    if let Some(value) = text.and_then(|s| s.strip_prefix("--out-itf=")) {
+      if value.is_empty() {
+        return Err("empty value for --out-itf=".to_owned());
+      }
+      out_itf = Some(PathBuf::from(value));
+      idx += 1;
+      continue;
+    }
+    if text.is_some_and(|s| VALUE_FLAGS.contains(&s)) {
+      idx += 2;
+      continue;
+    }
+    if text.is_some_and(|s| s.starts_with('-')) {
+      idx += 1;
+      continue;
+    }
+    let path = PathBuf::from(arg);
+    if path.extension().is_some_and(|ext| ext == "qnt") && qnt_spec.is_none() {
+      qnt_spec = Some(path.clone());
+    }
+    if first_positional.is_none() {
+      first_positional = Some(path);
+    }
+    idx += 1;
+  }
+  let spec = qnt_spec.or(first_positional).ok_or_else(|| format!("quint {subcommand} missing spec argument"))?;
+  Ok(Some(TraceInvocation { spec, out_itf }))
+}
+
+fn normalize_spec_path(raw: &Path) -> String {
+  let cwd = env::current_dir().ok();
+  let absolute = if raw.is_absolute() {
+    raw.to_path_buf()
+  } else if let Some(dir) = &cwd {
+    dir.join(raw)
+  } else {
+    raw.to_path_buf()
+  };
+  let canonical_spec = fs::canonicalize(&absolute).unwrap_or_else(|_| lexical_normalize(&absolute));
+  let base = env::var_os(REPO_ROOT_ENV)
+    .filter(|v| !v.is_empty())
+    .map(PathBuf::from)
+    .or(cwd)
+    .map(|dir| fs::canonicalize(&dir).unwrap_or_else(|_| lexical_normalize(&dir)));
+  let normalized = match base {
+    | Some(root) => canonical_spec.strip_prefix(&root).unwrap_or(&canonical_spec).to_path_buf(),
+    | None => canonical_spec,
+  };
+  normalized.to_string_lossy().replace('\\', "/")
+}
+
+fn lexical_normalize(path: &Path) -> PathBuf {
+  let mut out = PathBuf::new();
+  for component in path.components() {
+    match component {
+      | Component::CurDir => (),
+      | Component::ParentDir => {
+        out.pop();
+      },
+      | other => out.push(other.as_os_str()),
+    }
+  }
+  out
+}
+
+fn count_itf_steps(out_itf: &Path) -> Result<usize, String> {
+  let files = resolve_itf_files(out_itf)?;
+  let mut total_steps = 0_usize;
+  for file in files {
+    let bytes = fs::read(&file).map_err(|err| format!("read ITF file {}: {err}", file.display()))?;
+    let parsed: Value = serde_json::from_slice(&bytes).map_err(|err| format!("parse ITF {}: {err}", file.display()))?;
+    let states = parsed
+      .get("states")
+      .and_then(Value::as_array)
+      .ok_or_else(|| format!("ITF file {} missing states array", file.display()))?;
+    total_steps += states.len();
+  }
+  Ok(total_steps)
+}
+
+fn resolve_itf_files(out_itf: &Path) -> Result<Vec<PathBuf>, String> {
+  let name = out_itf.file_name().and_then(OsStr::to_str).unwrap_or("");
+  let (Some(open), Some(close)) = (name.find('{'), name.rfind('}')) else {
+    if !out_itf.is_file() {
+      return Err(format!("expected ITF output file does not exist: {}", out_itf.display()));
+    }
+    return Ok(vec![out_itf.to_path_buf()]);
+  };
+  if open >= close {
+    if !out_itf.is_file() {
+      return Err(format!("expected ITF output file does not exist: {}", out_itf.display()));
+    }
+    return Ok(vec![out_itf.to_path_buf()]);
+  }
+  let prefix = &name[..open];
+  let suffix = &name[close + 1..];
+  let parent = match out_itf.parent() {
+    | Some(dir) if !dir.as_os_str().is_empty() => dir,
+    | _ => Path::new("."),
+  };
+  let mut matched = Vec::new();
+  let entries = fs::read_dir(parent).map_err(|err| format!("read ITF directory {}: {err}", parent.display()))?;
+  for entry in entries {
+    let entry = entry.map_err(|err| format!("read ITF directory entry in {}: {err}", parent.display()))?;
+    let path = entry.path();
+    let candidate = entry.file_name();
+    let Some(candidate) = candidate.to_str() else { continue };
+    if path.is_file()
+      && candidate.len() >= prefix.len() + suffix.len()
+      && candidate.starts_with(prefix)
+      && candidate.ends_with(suffix)
+    {
+      matched.push(path);
+    }
+  }
+  matched.sort();
+  if matched.is_empty() {
+    return Err(format!("no ITF trace files matched template {}", out_itf.display()));
+  }
+  Ok(matched)
 }
 
 /// Ends a shim whose quint succeeded but whose stdout was cut, so that a cut stdout never reads as
