@@ -181,7 +181,7 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   quint : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 31:0-44:1
+    Source: 'workflows-domain/src/lib.rs', lines 32:0-45:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -198,7 +198,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 97:0-102:1
+    Source: 'workflows-domain/src/lib.rs', lines 98:0-103:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -207,7 +207,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 106:0-116:1
+    Source: 'workflows-domain/src/lib.rs', lines 107:0-117:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -217,7 +217,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 135:0-139:1
+    Source: 'workflows-domain/src/lib.rs', lines 136:0-140:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -225,7 +225,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-151:1
+    Source: 'workflows-domain/src/lib.rs', lines 144:0-152:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -234,7 +234,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 168:0-175:1
+    Source: 'workflows-domain/src/lib.rs', lines 169:0-176:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -243,7 +243,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 191:0-197:1
+    Source: 'workflows-domain/src/lib.rs', lines 192:0-198:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where
@@ -421,6 +421,72 @@ inductive short_checks.ShortChecksVerdict where
 | FsmTimerScanIncomplete : short_checks.ShortChecksVerdict
 | ConditionOneIncomplete : short_checks.ShortChecksVerdict
 | UnexpectedStepFailure : short_checks.ShortChecksVerdict
+
+/-- [workflows_domain::start_policy::QueueRead]
+    Source: 'workflows-domain/src/start_policy.rs', lines 15:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive start_policy.QueueRead where
+| Ok : Std.U32 → Std.U32 → Std.U32 → start_policy.QueueRead
+| Unreadable : start_policy.QueueRead
+
+/-- [workflows_domain::start_policy::LastStart]
+    Source: 'workflows-domain/src/start_policy.rs', lines 25:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive start_policy.LastStart where
+| Never : start_policy.LastStart
+| Minutes : Std.U64 → start_policy.LastStart
+| Running : start_policy.LastStart
+| Unreadable : start_policy.LastStart
+
+/-- [workflows_domain::start_policy::NextException]
+    Source: 'workflows-domain/src/start_policy.rs', lines 38:0-43:1
+    Visibility: public -/
+@[discriminant isize]
+inductive start_policy.NextException where
+| None : start_policy.NextException
+| Minutes : Std.U64 → start_policy.NextException
+
+/-- [workflows_domain::start_policy::DeferException]
+    Source: 'workflows-domain/src/start_policy.rs', lines 48:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive start_policy.DeferException where
+| None : start_policy.DeferException
+| CiDailyPlatform : start_policy.DeferException
+| QuintWeeklyFull : start_policy.DeferException
+
+/-- [workflows_domain::start_policy::GateStatus]
+    Source: 'workflows-domain/src/start_policy.rs', lines 59:0-64:1
+    Visibility: public -/
+@[discriminant isize]
+inductive start_policy.GateStatus where
+| Succeeded : start_policy.GateStatus
+| FailedOrMissing : start_policy.GateStatus
+
+/-- [workflows_domain::start_policy::DeferReason]
+    Source: 'workflows-domain/src/start_policy.rs', lines 68:0-87:1
+    Visibility: public -/
+@[discriminant isize]
+inductive start_policy.DeferReason where
+| GateFailed : start_policy.DeferReason
+| QueueUnreadable : start_policy.DeferReason
+| PrQueued : start_policy.DeferReason
+| MqQueued : start_policy.DeferReason
+| PrInProgressBusy : start_policy.DeferReason
+| LastStartRunning : start_policy.DeferReason
+| LastStartUnreadable : start_policy.DeferReason
+| TooSoonSinceLastStart : start_policy.DeferReason
+| TooCloseToNextException : start_policy.DeferReason
+
+/-- [workflows_domain::start_policy::StartDecision]
+    Source: 'workflows-domain/src/start_policy.rs', lines 91:0-96:1
+    Visibility: public -/
+@[discriminant isize]
+inductive start_policy.StartDecision where
+| Start : start_policy.StartDecision
+| Defer : start_policy.DeferReason → start_policy.StartDecision
 
 /-- [workflows_domain::syn_scan::SynScanFault]
     Source: 'workflows-domain/src/syn_scan.rs', lines 5:0-18:1

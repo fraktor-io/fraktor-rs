@@ -780,7 +780,7 @@ def heavy.interval_elapsed (minutes : Std.U64) : Result Bool := do
   ok (minutes >= i)
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 47:0-56:1
+    Source: 'workflows-domain/src/lib.rs', lines 48:0-57:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -841,7 +841,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 84:0-89:1
+    Source: 'workflows-domain/src/lib.rs', lines 85:0-90:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -853,7 +853,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 92:0-94:1
+    Source: 'workflows-domain/src/lib.rs', lines 93:0-95:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -870,7 +870,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 120:0-132:1
+    Source: 'workflows-domain/src/lib.rs', lines 121:0-133:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -888,7 +888,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 155:0-165:1
+    Source: 'workflows-domain/src/lib.rs', lines 156:0-166:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -903,7 +903,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 178:0-188:1
+    Source: 'workflows-domain/src/lib.rs', lines 179:0-189:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -919,7 +919,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 201:0-209:1
+    Source: 'workflows-domain/src/lib.rs', lines 202:0-210:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -933,7 +933,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 214:2-222:1
+    Source: 'workflows-domain/src/lib.rs', lines 215:2-223:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -953,7 +953,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 212:0-222:1
+    Source: 'workflows-domain/src/lib.rs', lines 213:0-223:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error
@@ -1253,6 +1253,87 @@ def short_checks.short_checks_complete
       | some v => ok v
     | some v => ok v
   | some v => ok v
+
+/-- [workflows_domain::start_policy::PR_IN_PROGRESS_DEFER_THRESHOLD]
+    Source: 'workflows-domain/src/start_policy.rs', lines 11:0-11:50
+    Visibility: public -/
+@[global_simps, irreducible]
+def start_policy.PR_IN_PROGRESS_DEFER_THRESHOLD : Std.U32 := 3#u32
+
+/-- [workflows_domain::start_policy::heavy_start_decision]:
+    Source: 'workflows-domain/src/start_policy.rs', lines 107:0-155:1
+    Visibility: public -/
+def start_policy.heavy_start_decision
+  (ex : start_policy.DeferException) (gate : start_policy.GateStatus)
+  (queue : start_policy.QueueRead) (last : start_policy.LastStart)
+  (next_ex : start_policy.NextException) :
+  Result start_policy.StartDecision
+  := do
+  match ex with
+  | start_policy.DeferException.None =>
+    match gate with
+    | start_policy.GateStatus.Succeeded =>
+      match queue with
+      | start_policy.QueueRead.Ok queued_pr queued_mq in_progress_pr =>
+        if queued_pr > 0#u32
+        then
+          ok (start_policy.StartDecision.Defer
+            start_policy.DeferReason.PrQueued)
+        else
+          if queued_mq > 0#u32
+          then
+            ok (start_policy.StartDecision.Defer
+              start_policy.DeferReason.MqQueued)
+          else
+            if in_progress_pr >= start_policy.PR_IN_PROGRESS_DEFER_THRESHOLD
+            then
+              ok (start_policy.StartDecision.Defer
+                start_policy.DeferReason.PrInProgressBusy)
+            else
+              match last with
+              | start_policy.LastStart.Never =>
+                match next_ex with
+                | start_policy.NextException.None =>
+                  ok start_policy.StartDecision.Start
+                | start_policy.NextException.Minutes remaining =>
+                  let b ← heavy.interval_elapsed remaining
+                  if b
+                  then ok start_policy.StartDecision.Start
+                  else
+                    ok (start_policy.StartDecision.Defer
+                      start_policy.DeferReason.TooCloseToNextException)
+              | start_policy.LastStart.Minutes elapsed =>
+                let b ← heavy.interval_elapsed elapsed
+                if b
+                then
+                  match next_ex with
+                  | start_policy.NextException.None =>
+                    ok start_policy.StartDecision.Start
+                  | start_policy.NextException.Minutes remaining =>
+                    let b1 ← heavy.interval_elapsed remaining
+                    if b1
+                    then ok start_policy.StartDecision.Start
+                    else
+                      ok (start_policy.StartDecision.Defer
+                        start_policy.DeferReason.TooCloseToNextException)
+                else
+                  ok (start_policy.StartDecision.Defer
+                    start_policy.DeferReason.TooSoonSinceLastStart)
+              | start_policy.LastStart.Running =>
+                ok (start_policy.StartDecision.Defer
+                  start_policy.DeferReason.LastStartRunning)
+              | start_policy.LastStart.Unreadable =>
+                ok (start_policy.StartDecision.Defer
+                  start_policy.DeferReason.LastStartUnreadable)
+      | start_policy.QueueRead.Unreadable =>
+        ok (start_policy.StartDecision.Defer
+          start_policy.DeferReason.QueueUnreadable)
+    | start_policy.GateStatus.FailedOrMissing =>
+      ok (start_policy.StartDecision.Defer start_policy.DeferReason.GateFailed)
+  | start_policy.DeferException.CiDailyPlatform =>
+    ok start_policy.StartDecision.Start
+  | start_policy.DeferException.QuintWeeklyFull =>
+    ok start_policy.StartDecision.Start
 
 /-- [workflows_domain::syn_scan::syn_scan_fault]:
     Source: 'workflows-domain/src/syn_scan.rs', lines 22:0-39:1

@@ -192,6 +192,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "claude-review" => Some(claude_review::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "quint-net" => Some(exit_on_err(quint_net::execute(rest))),
     | "heavy-due" => Some(heavy_dispatch::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "schedule-gate" => Some(heavy_dispatch::execute_schedule_gate(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "issue-labeler" => Some(exit_on_err(issue_labeler::execute(rest))),
     | "workflow-route" => Some(workflow_route::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-gate" => Some(merge_group_gate::execute(args).map_err(|e| eprintln!("{e}")).ok()),

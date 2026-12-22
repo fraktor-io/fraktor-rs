@@ -8,6 +8,7 @@ pub mod heavy;
 mod mbt_gate;
 mod routing;
 pub mod short_checks;
+pub mod start_policy;
 pub mod syn_scan;
 mod xtask_tests;
 pub use contract::{

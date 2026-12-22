@@ -1623,4 +1623,320 @@ theorem short_checks_complete_pass_iff
       ⟨fun h => (a h).2.2.1, fun h => (b h).2.2.1⟩, ⟨fun h => (a h).2.2.2, fun h => (b h).2.2.2⟩,
       ⟨a4, b4⟩, ⟨a5, b5⟩, ⟨a6, b6⟩, ⟨a7, b7⟩, a8, b8⟩
 
+-- =============================================================================
+-- Invariant 2: Unified Heavy Start Decision (PR Priority + Before/After 175m)
+-- =============================================================================
+
+private def startDecisionSpec (ex : start_policy.DeferException) (gate : start_policy.GateStatus)
+    (queue : start_policy.QueueRead) (last : start_policy.LastStart)
+    (nextEx : start_policy.NextException) : start_policy.StartDecision :=
+  match ex with
+  | .CiDailyPlatform | .QuintWeeklyFull => .Start
+  | .None =>
+    match gate with
+    | .FailedOrMissing => .Defer .GateFailed
+    | .Succeeded =>
+      match queue with
+      | .Unreadable => .Defer .QueueUnreadable
+      | .Ok qpr qmq ip =>
+        if qpr.val > 0 then .Defer .PrQueued
+        else if qmq.val > 0 then .Defer .MqQueued
+        else if ip.val ≥ 3 then .Defer .PrInProgressBusy
+        else
+          match last with
+          | .Running => .Defer .LastStartRunning
+          | .Unreadable => .Defer .LastStartUnreadable
+          | .Minutes m =>
+            if m.val < 180 - 5 then .Defer .TooSoonSinceLastStart
+            else
+              match nextEx with
+              | .None => .Start
+              | .Minutes rem =>
+                if rem.val < 180 - 5 then .Defer .TooCloseToNextException else .Start
+          | .Never =>
+            match nextEx with
+            | .None => .Start
+            | .Minutes rem =>
+              if rem.val < 180 - 5 then .Defer .TooCloseToNextException else .Start
+
+private theorem heavy_start_decision_eq_spec (ex : start_policy.DeferException)
+    (gate : start_policy.GateStatus) (queue : start_policy.QueueRead)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision ex gate queue last nextEx ⦃ r =>
+      r = startDecisionSpec ex gate queue last nextEx ⦄ := by
+  have hthr : start_policy.PR_IN_PROGRESS_DEFER_THRESHOLD.val = 3 := by
+    unfold start_policy.PR_IN_PROGRESS_DEFER_THRESHOLD; rfl
+  unfold start_policy.heavy_start_decision startDecisionSpec
+  cases ex with
+  | CiDailyPlatform => dsimp only; rw [WP.spec_ok]
+  | QuintWeeklyFull => dsimp only; rw [WP.spec_ok]
+  | None =>
+    dsimp only
+    cases gate with
+    | FailedOrMissing => dsimp only; rw [WP.spec_ok]
+    | Succeeded =>
+      dsimp only
+      cases queue with
+      | Unreadable => dsimp only; rw [WP.spec_ok]
+      | Ok qpr qmq ip =>
+        dsimp only
+        split
+        · rw [WP.spec_ok]
+          have h1 : qpr.val > 0 := by scalar_tac
+          simp only [h1, ↓reduceIte]
+        · have h1 : ¬ (qpr.val > 0) := by scalar_tac
+          split
+          · rw [WP.spec_ok]
+            have h2 : qmq.val > 0 := by scalar_tac
+            simp only [h2, ↓reduceIte]
+          · have h2 : ¬ (qmq.val > 0) := by scalar_tac
+            split
+            · rw [WP.spec_ok]
+              have h3 : ip.val ≥ 3 := by scalar_tac
+              simp only [h3, ↓reduceIte]
+            · have h3 : ¬ (ip.val ≥ 3) := by scalar_tac
+              simp only [h3, ↓reduceIte]
+              cases last with
+              | Running => dsimp only; rw [WP.spec_ok]
+              | Unreadable => dsimp only; rw [WP.spec_ok]
+              | Never =>
+                dsimp only
+                cases nextEx with
+                | None => dsimp only; rw [WP.spec_ok]
+                | Minutes rem =>
+                  dsimp only
+                  step with heavy_interval_elapsed_spec as ⟨b, hb⟩
+                  split
+                  · rename_i hbt
+                    rw [WP.spec_ok]
+                    have hr : ¬ (rem.val < 180 - 5) := by
+                      have : rem.val ≥ 180 - 5 := of_decide_eq_true (hb.symm.trans hbt)
+                      scalar_tac
+                    simp only [hr, ↓reduceIte]
+                  · rename_i hbf
+                    rw [WP.spec_ok]
+                    have hr : rem.val < 180 - 5 := by
+                      have : ¬ (rem.val ≥ 180 - 5) := of_decide_eq_false (by
+                        cases hbc : b
+                        · exact hb.symm.trans hbc
+                        · exact absurd hbc hbf)
+                      scalar_tac
+                    simp only [hr, ↓reduceIte]
+              | Minutes elapsed =>
+                dsimp only
+                step with heavy_interval_elapsed_spec as ⟨b, hb⟩
+                split
+                · rename_i hbt
+                  have he : ¬ (elapsed.val < 180 - 5) := by
+                    have : elapsed.val ≥ 180 - 5 := of_decide_eq_true (hb.symm.trans hbt)
+                    scalar_tac
+                  simp only [he, ↓reduceIte]
+                  cases nextEx with
+                  | None => dsimp only; rw [WP.spec_ok]
+                  | Minutes rem =>
+                    dsimp only
+                    step with heavy_interval_elapsed_spec as ⟨b1, hb1⟩
+                    split
+                    · rename_i hbt1
+                      rw [WP.spec_ok]
+                      have hr : ¬ (rem.val < 180 - 5) := by
+                        have : rem.val ≥ 180 - 5 := of_decide_eq_true (hb1.symm.trans hbt1)
+                        scalar_tac
+                      simp only [hr, ↓reduceIte]
+                    · rename_i hbf1
+                      rw [WP.spec_ok]
+                      have hr : rem.val < 180 - 5 := by
+                        have : ¬ (rem.val ≥ 180 - 5) := of_decide_eq_false (by
+                          cases hbc1 : b1
+                          · exact hb1.symm.trans hbc1
+                          · exact absurd hbc1 hbf1)
+                        scalar_tac
+                      simp only [hr, ↓reduceIte]
+                · rename_i hbf
+                  rw [WP.spec_ok]
+                  have he : elapsed.val < 180 - 5 := by
+                    have : ¬ (elapsed.val ≥ 180 - 5) := of_decide_eq_false (by
+                      cases hbc : b
+                      · exact hb.symm.trans hbc
+                      · exact absurd hbc hbf)
+                    scalar_tac
+                  simp only [he, ↓reduceIte]
+
+private theorem heavy_start_decision_eq (ex : start_policy.DeferException)
+    (gate : start_policy.GateStatus) (queue : start_policy.QueueRead)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision ex gate queue last nextEx =
+      ok (startDecisionSpec ex gate queue last nextEx) :=
+  spec_const_eq_ok (heavy_start_decision_eq_spec ex gate queue last nextEx)
+
+/-- Invariant 2 (totality): `heavy_start_decision` always terminates with `ok` (#2189). -/
+theorem heavy_start_decision_total (ex : start_policy.DeferException)
+    (gate : start_policy.GateStatus) (queue : start_policy.QueueRead)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    ∃ r, start_policy.heavy_start_decision ex gate queue last nextEx = ok r :=
+  ⟨startDecisionSpec ex gate queue last nextEx, heavy_start_decision_eq ex gate queue last nextEx⟩
+
+/-- Invariant 2 (exceptions): named exceptions (`CiDailyPlatform`, `QuintWeeklyFull`) always start (#2189). -/
+theorem heavy_start_exception_always_starts (ex : start_policy.DeferException)
+    (hex : ex ≠ .None) (gate : start_policy.GateStatus) (queue : start_policy.QueueRead)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision ex gate queue last nextEx = ok .Start := by
+  rw [heavy_start_decision_eq]
+  cases ex with
+  | None => exact absurd rfl hex
+  | CiDailyPlatform => rfl
+  | QuintWeeklyFull => rfl
+
+/-- Invariant 2 (bidirectional non-exception acceptance): a non-exception run starts iff the gate
+succeeded, the queue is readable and idle (`queued_pr = 0`, `queued_mq = 0`, `in_progress_pr < 3`),
+the last start is `Never` or `≥ 180 - 5` minutes ago, and the next exception is `None` or
+`≥ 180 - 5` minutes away (#2189). -/
+theorem heavy_start_non_exception_iff (gate : start_policy.GateStatus)
+    (queue : start_policy.QueueRead) (last : start_policy.LastStart)
+    (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None gate queue last nextEx = ok .Start ↔
+      gate = .Succeeded ∧
+      (∃ ip : Std.U32, queue = .Ok 0#u32 0#u32 ip ∧ ip.val < 3) ∧
+      (last = .Never ∨ ∃ m : Std.U64, last = .Minutes m ∧ m.val ≥ 180 - 5) ∧
+      (nextEx = .None ∨ ∃ rem : Std.U64, nextEx = .Minutes rem ∧ rem.val ≥ 180 - 5) := by
+  constructor
+  · intro h
+    have hspec : startDecisionSpec .None gate queue last nextEx = .Start :=
+      (spec_at_ok (heavy_start_decision_eq_spec .None gate queue last nextEx) h).symm
+    cases gate with
+    | FailedOrMissing => simp [startDecisionSpec] at hspec
+    | Succeeded =>
+      cases queue with
+      | Unreadable => simp [startDecisionSpec] at hspec
+      | Ok qpr qmq ip =>
+        by_cases h1 : qpr.val > 0
+        · simp [startDecisionSpec, h1] at hspec
+        · by_cases h2 : qmq.val > 0
+          · simp [startDecisionSpec, h1, h2] at hspec
+          · by_cases h3 : ip.val ≥ 3
+            · simp [startDecisionSpec, h1, h2, h3] at hspec
+            · have hqpr : qpr = 0#u32 := by scalar_tac
+              have hqmq : qmq = 0#u32 := by scalar_tac
+              have hip : ip.val < 3 := by scalar_tac
+              refine ⟨rfl, ⟨ip, by rw [hqpr, hqmq], hip⟩, ?_, ?_⟩
+              · cases last with
+                | Running => simp [startDecisionSpec, h1, h2, h3] at hspec
+                | Unreadable => simp [startDecisionSpec, h1, h2, h3] at hspec
+                | Never => exact Or.inl rfl
+                | Minutes m =>
+                  by_cases hm : m.val < 180 - 5
+                  · simp [startDecisionSpec, h1, h2, h3, hm] at hspec
+                  · exact Or.inr ⟨m, rfl, by scalar_tac⟩
+              · cases last with
+                | Running => simp [startDecisionSpec, h1, h2, h3] at hspec
+                | Unreadable => simp [startDecisionSpec, h1, h2, h3] at hspec
+                | Never =>
+                  cases nextEx with
+                  | None => exact Or.inl rfl
+                  | Minutes rem =>
+                    by_cases hr : rem.val < 180 - 5
+                    · simp [startDecisionSpec, h1, h2, h3, hr] at hspec
+                    · exact Or.inr ⟨rem, rfl, by scalar_tac⟩
+                | Minutes m =>
+                  by_cases hm : m.val < 180 - 5
+                  · simp [startDecisionSpec, h1, h2, h3, hm] at hspec
+                  · cases nextEx with
+                    | None => exact Or.inl rfl
+                    | Minutes rem =>
+                      by_cases hr : rem.val < 180 - 5
+                      · simp [startDecisionSpec, h1, h2, h3, hm, hr] at hspec
+                      · exact Or.inr ⟨rem, rfl, by scalar_tac⟩
+  · rintro ⟨rfl, ⟨ip, rfl, hip⟩, hlast, hnext⟩
+    rw [heavy_start_decision_eq]
+    have h3 : ¬ (ip.val ≥ 3) := by scalar_tac
+    rcases hlast with rfl | ⟨m, rfl, hm⟩
+    · rcases hnext with rfl | ⟨rem, rfl, hrem⟩
+      · simp [startDecisionSpec, h3]
+      · have hr : ¬ (rem.val < 180 - 5) := by scalar_tac
+        simp [startDecisionSpec, h3, hr]
+    · have hmlt : ¬ (m.val < 180 - 5) := by scalar_tac
+      rcases hnext with rfl | ⟨rem, rfl, hrem⟩
+      · simp [startDecisionSpec, h3, hmlt]
+      · have hr : ¬ (rem.val < 180 - 5) := by scalar_tac
+        simp [startDecisionSpec, h3, hmlt, hr]
+
+/-- Invariant 2 (GateFailed): a failed or missing gate defers non-exception runs (#2189). -/
+theorem heavy_start_gate_failed_rejected (queue : start_policy.QueueRead)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .FailedOrMissing queue last nextEx =
+      ok (.Defer .GateFailed) := by
+  rw [heavy_start_decision_eq]; rfl
+
+/-- Invariant 2 (QueueUnreadable): unreadable PR/MQ queue state fails closed to defer (#2189). -/
+theorem heavy_start_queue_unreadable_rejected (last : start_policy.LastStart)
+    (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .Succeeded .Unreadable last nextEx =
+      ok (.Defer .QueueUnreadable) := by
+  rw [heavy_start_decision_eq]; rfl
+
+/-- Invariant 2 (PrQueued): any queued PR run defers non-exception runs (#2189). -/
+theorem heavy_start_pr_queued_rejected (qpr qmq ip : Std.U32) (hqpr : qpr.val > 0)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .Succeeded (.Ok qpr qmq ip) last nextEx =
+      ok (.Defer .PrQueued) := by
+  rw [heavy_start_decision_eq]
+  simp [startDecisionSpec, hqpr]
+
+/-- Invariant 2 (MqQueued): any queued merge-group run defers when no PR run is queued (#2189). -/
+theorem heavy_start_mq_queued_rejected (qmq ip : Std.U32) (hqmq : qmq.val > 0)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .Succeeded (.Ok 0#u32 qmq ip) last nextEx =
+      ok (.Defer .MqQueued) := by
+  rw [heavy_start_decision_eq]
+  simp [startDecisionSpec, hqmq]
+
+/-- Invariant 2 (PrInProgressBusy): `≥ 3` in-progress PR CI runs defer when queues are empty (#2189). -/
+theorem heavy_start_pr_in_progress_busy_rejected (ip : Std.U32) (hip : ip.val ≥ 3)
+    (last : start_policy.LastStart) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .Succeeded (.Ok 0#u32 0#u32 ip) last nextEx =
+      ok (.Defer .PrInProgressBusy) := by
+  rw [heavy_start_decision_eq]
+  simp [startDecisionSpec, hip]
+
+/-- Invariant 2 (LastStartRunning): an active heavy run defers when gate and queues are clear (#2189). -/
+theorem heavy_start_last_running_rejected (ip : Std.U32) (hip : ip.val < 3)
+    (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .Succeeded (.Ok 0#u32 0#u32 ip) .Running nextEx =
+      ok (.Defer .LastStartRunning) := by
+  rw [heavy_start_decision_eq]
+  have h3 : ¬ (ip.val ≥ 3) := by scalar_tac
+  simp [startDecisionSpec, h3]
+
+/-- Invariant 2 (LastStartUnreadable): unreadable history fails closed when gate and queues are clear (#2189). -/
+theorem heavy_start_last_unreadable_rejected (ip : Std.U32) (hip : ip.val < 3)
+    (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .Succeeded (.Ok 0#u32 0#u32 ip) .Unreadable nextEx =
+      ok (.Defer .LastStartUnreadable) := by
+  rw [heavy_start_decision_eq]
+  have h3 : ¬ (ip.val ≥ 3) := by scalar_tac
+  simp [startDecisionSpec, h3]
+
+/-- Invariant 2 (TooSoonSinceLastStart): `< 180 - 5` minutes since last heavy start defers (#2189). -/
+theorem heavy_start_too_soon_rejected (ip : Std.U32) (hip : ip.val < 3)
+    (elapsed : Std.U64) (he : elapsed.val < 180 - 5) (nextEx : start_policy.NextException) :
+    start_policy.heavy_start_decision .None .Succeeded (.Ok 0#u32 0#u32 ip) (.Minutes elapsed) nextEx =
+      ok (.Defer .TooSoonSinceLastStart) := by
+  rw [heavy_start_decision_eq]
+  have h3 : ¬ (ip.val ≥ 3) := by scalar_tac
+  simp [startDecisionSpec, h3, he]
+
+/-- Invariant 2 (TooCloseToNextException): `< 180 - 5` minutes before next exception run defers (#2189). -/
+theorem heavy_start_too_close_to_next_exception_rejected (ip : Std.U32) (hip : ip.val < 3)
+    (last : start_policy.LastStart)
+    (hlast : last = .Never ∨ ∃ m : Std.U64, last = .Minutes m ∧ m.val ≥ 180 - 5)
+    (rem : Std.U64) (hr : rem.val < 180 - 5) :
+    start_policy.heavy_start_decision .None .Succeeded (.Ok 0#u32 0#u32 ip) last (.Minutes rem) =
+      ok (.Defer .TooCloseToNextException) := by
+  rw [heavy_start_decision_eq]
+  have h3 : ¬ (ip.val ≥ 3) := by scalar_tac
+  rcases hlast with rfl | ⟨m, rfl, hm⟩
+  · simp [startDecisionSpec, h3, hr]
+  · have hmlt : ¬ (m.val < 180 - 5) := by scalar_tac
+    simp [startDecisionSpec, h3, hmlt, hr]
+
 end workflows_domain
