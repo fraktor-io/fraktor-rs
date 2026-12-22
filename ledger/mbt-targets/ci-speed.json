@@ -1,0 +1,17 @@
+{
+  "issue": 2269,
+  "behavior": "CI speed is judged against a fixed baseline of 30 runs, two slower verdicts at least 12 runs apart open the only notice, and only a person closes it or replaces the baseline.",
+  "spec": "tools/xtask/specs/ci_speed.qnt",
+  "module": "ci_speed",
+  "run": "lifecycleTest",
+  "replay": "ci-speed",
+  "evidence": {
+    "operation": "Replay the five named runs and 100 random traces through ci_speed_domain::comparison::judge and ci_speed_domain::watch::step, comparing both tracks, the notice, the baseline, the verdict and the effect after every event.",
+    "observation": "Every positive replay matches. Each of the nine negative controls stops at its named step, event and fields.",
+    "pending": {
+      "reach": "The CI job for lifecycleTest has not run on the PR yet.",
+      "quint": "The CI job that verifies ci_speed.qnt has not run on the PR yet.",
+      "rust": "The CI job for ci_speed_mbt has not run on the PR yet."
+    }
+  }
+}

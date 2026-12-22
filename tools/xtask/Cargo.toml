@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "issue-labeler-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "merge-line-domain", "mq-concurrency-domain", "public-api-coverage-domain", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "wasm-report-domain", "spec-kind-domain", "wasm32-check-domain"]
+members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "issue-labeler-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "merge-line-domain", "mq-concurrency-domain", "public-api-coverage-domain", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "wasm-report-domain", "spec-kind-domain", "wasm32-check-domain", "ci-speed-domain"]
 exclude = ["draft-ready", "draft-ready-domain"]
 resolver = "2"
 
@@ -129,6 +129,12 @@ path = "xtask/tests/selection_mbt.rs"
 name = "short_checks_mbt"
 path = "xtask/tests/short_checks_mbt.rs"
 
+# `ci-speed-domain` keeps its unit tests in the library. This target runs them in every test run of
+# the root package.
+[[test]]
+name = "ci_speed_domain_unit"
+path = "ci-speed-domain/src/lib.rs"
+
 [[bin]]
 name = "loc-badges"
 path = "src/bin/loc_badges.rs"
@@ -149,6 +155,7 @@ quint-fixtures-domain = { path = "quint-fixtures-domain" }
 retry-backoff-domain = { path = "retry-backoff-domain" }
 trace-read-domain = { path = "trace-read-domain" }
 check-domain = { path = "check-domain" }
+ci-speed-domain = { path = "ci-speed-domain" }
 claude-review-domain = { path = "claude-review-domain" }
 crate-boundary-domain = { path = "crate-boundary-domain" }
 domain-primitives-domain = { path = "domain-primitives-domain" }

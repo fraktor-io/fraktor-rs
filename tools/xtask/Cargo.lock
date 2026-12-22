@@ -115,6 +115,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ci-speed-domain"
+version = "0.0.0"
+
+[[package]]
 name = "claude-review-domain"
 version = "0.1.0"
 
@@ -1488,6 +1492,7 @@ name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
  "check-domain",
+ "ci-speed-domain",
  "claude-review-domain",
  "coverage-badge-domain",
  "crate-boundary-domain",
