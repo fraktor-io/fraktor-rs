@@ -108,7 +108,7 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
   write_shim(
     &bin,
     "rustup",
-    "#!/bin/sh\ntrap '' PIPE\nprintf 'thumbv7em-none-eabihf\\nwasm32-unknown-unknown\\n' 2>/dev/null || true\n",
+    "#!/bin/sh\ntrap '' PIPE\nprintf 'thumbv6m-none-eabi\\nthumbv7em-none-eabihf\\nthumbv8m.main-none-eabihf\\nwasm32-unknown-unknown\\n' 2>/dev/null || true\n",
   )?;
   write_shim(&bin, "jq", "#!/bin/sh\ntrap '' PIPE\nprintf '/bin/sh\\n' 2>/dev/null || true\n")?;
   for noop in ["rustc", "arm-linux-gnueabi-gcc", "qemu-arm"] {

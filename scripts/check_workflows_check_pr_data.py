@@ -54,6 +54,10 @@ RECORD = (
 RECORD_SHELL = '#!/bin/sh\necho "${0#./} $*" >> "$CHECK_PR_SCRIPT_LOG"\n'
 NOT_LISTED = "#!/usr/bin/env python3\nimport sys\nsys.exit(1)\n"
 TOOLS = ("qemu-arm", "arm-linux-gnueabi-gcc", "rustc")
-RUSTUP = "#!/bin/sh\nprintf 'thumbv7em-none-eabihf\\nwasm32-unknown-unknown\\n'\n"
+RUSTUP = (
+    "#!/bin/sh\n"
+    "printf 'thumbv6m-none-eabi\\nthumbv7em-none-eabihf\\n"
+    "thumbv8m.main-none-eabihf\\nwasm32-unknown-unknown\\n'\n"
+)
 NO_FORMAL_TARGETS = "#!/usr/bin/env python3\nprint('{\"targets\": []}')\n"
 JQ = "#!/bin/sh\ncat > /dev/null\necho /bin/sh\n"

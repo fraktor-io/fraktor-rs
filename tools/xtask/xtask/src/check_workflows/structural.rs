@@ -309,10 +309,13 @@ fn check_lints_steps(steps: &[Value]) -> bool {
   let rust_idx = steps.iter().position(|s| {
     s["uses"] == "./.github/actions/workspace-rust"
       && s["with"]["targets"].as_str().is_some_and(|t| {
-        let mut triples = t.split_whitespace();
-        let has_thumb = triples.clone().any(|triple| triple == "thumbv7em-none-eabihf");
-        let has_wasm = triples.any(|triple| triple == "wasm32-unknown-unknown");
-        has_thumb && has_wasm
+        const REQUIRED: &[&str] = &[
+          "thumbv6m-none-eabi",
+          "thumbv7em-none-eabihf",
+          "thumbv8m.main-none-eabihf",
+          "wasm32-unknown-unknown",
+        ];
+        REQUIRED.iter().all(|req| t.split_whitespace().any(|triple| triple == *req))
       })
   });
   let wasm32_cmd = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check";
