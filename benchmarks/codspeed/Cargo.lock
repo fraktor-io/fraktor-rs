@@ -292,6 +292,7 @@ dependencies = [
  "codspeed-criterion-compat",
  "fraktor-actor",
  "fraktor-actor-kernel",
+ "fraktor-actor-port",
  "fraktor-actor-typed",
  "fraktor-remote-kernel",
  "fraktor-remote-kernel-domain",

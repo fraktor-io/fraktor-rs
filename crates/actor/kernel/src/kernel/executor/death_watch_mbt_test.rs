@@ -40,7 +40,7 @@ use std::{format, sync::Mutex};
 
 use serde::Deserialize;
 
-use super::death_watch_executor;
+use super::{catching_executor, death_watch_executor};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -57,7 +57,7 @@ use crate::kernel::{
   executor::{actor_cell::WatchKey, ActorCell, Executor},
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, UnwindCatcher},
+  tests::assert_all_rejected,
 };
 
 // Only the parent can observe whether the terminated child incarnation has been removed.
@@ -309,8 +309,7 @@ struct World {
 
 impl World {
   fn new() -> Self {
-    let executor = death_watch_executor();
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = catching_executor("DeathWatch");
     let other = death_watch_executor();
     let bus = EventStreamBus::new();
     executor.set_dead_letter_bus(bus.downgrade());

@@ -63,9 +63,8 @@ impl ReplySink for TailChoppingSink {
   }
 
   fn guard(&self, notice: &mut dyn FnMut()) {
-    let catcher =
-      self.dead_letters.dead_letters_owner().and_then(Weak::upgrade).and_then(|system| system.failure_catcher());
-    match catcher {
+    let system = self.dead_letters.dead_letters_owner().and_then(Weak::upgrade);
+    match system.as_ref().and_then(|system| system.failure_catcher()) {
       | Some(catcher) => drop(catcher.run(notice)),
       | None => notice(),
     }

@@ -39,6 +39,7 @@ Multithreaded cross-runtime wall-clock comparisons live separately in [`benchmar
 | `classic_actor/ask_round_trip` | One classic `ask` to an echo actor, driven until idle; checks the reply. |
 | `classic_actor/spawn_stop` | Spawns and stops 32 classic actors in one batch, driven until idle; checks both `pre_start` and `post_stop` counts. |
 | `classic_actor/ping_pong` | Runs 50 ping-pong round trips between two classic actors, driven until idle; checks completion of all rounds. |
+| `classic_actor/ping_pong_on_executor` | Runs the same 50 round trips between two actors whose dispatcher has an executor. The calling thread runs the executor's tasks; checks completion of all rounds. |
 | `classic_actor/router_round_robin_100` | Routes 100 messages across 4 routees with `Router` and `RoundRobinRoutingLogic`, driven until idle; checks per-routee delivery and total sum. |
 | `typed_actor/tell_100` | 100 `tell`s to a typed guardian, driven until idle; checks the sum the guardian received. |
 | `typed_actor/ask_10` | 10 sequential `ActorContext::ask` round trips between two typed actors, driven until idle; checks that all 10 answers arrived. |
@@ -54,7 +55,7 @@ Multithreaded cross-runtime wall-clock comparisons live separately in [`benchmar
 | `remote_codec/tcp_framing_decode_32` | Cuts 32 frames of 64 bytes from one connection's bytes with `TcpFramingDecoder`; checks the frame count and payload size. |
 | `remote_codec/envelope_encode_decode` | Encodes an `EnvelopeHeader` and a 64-byte payload into a reused buffer and decodes it with `EnvelopeDecoder`; checks the header and payload. |
 
-The actor benchmarks use the default actor system, which delivers messages only when the calling thread drives it with `run_until_idle`. Every case therefore runs on one thread with no thread pool in the measured path, which keeps the results repeatable. One case is an exception. Each `typed_actor/ask_10` round trip schedules an ask timeout on the system scheduler and cancels it when the answer arrives, and the scheduler wheel advances by the wall clock, so that case can do slightly more work on a slower run. System startup and graph construction sit outside the timed region. Graph materialization is inside it.
+The actor benchmarks use the default actor system, which delivers messages only when the calling thread drives it with `run_until_idle`. Every case therefore runs on one thread with no thread pool in the measured path, which keeps the results repeatable. `classic_actor/ping_pong_on_executor` puts its two actors on a dispatcher with an executor and runs the executor's tasks on the calling thread too, so its messages take the path they take on a thread pool, without a second thread. One case is an exception. Each `typed_actor/ask_10` round trip schedules an ask timeout on the system scheduler and cancels it when the answer arrives, and the scheduler wheel advances by the wall clock, so that case can do slightly more work on a slower run. System startup and graph construction sit outside the timed region. Graph materialization is inside it.
 
 Every case asserts its result inside the timed loop, so a broken delivery path fails the run instead of reporting a faster time.
 
