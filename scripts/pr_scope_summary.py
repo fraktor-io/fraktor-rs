@@ -20,6 +20,10 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from workspace_crates import WorkspaceCrate, WorkspaceCratesError, find_crate_for_path, load_workspace_crates  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 
 TRIGGER_FILES = 30
@@ -78,9 +82,11 @@ def detect_base_ref(root: Path, explicit_base: str | None = None) -> str | None:
     return None
 
 
-def classify_layer(rel_path: str) -> str | None:
+def classify_layer(rel_path: str, crate: WorkspaceCrate | None = None) -> str | None:
     path = rel_path.replace("\\", "/")
-    if path.startswith("tools/lean/") or (path.startswith("crates/") and "-domain/" in path):
+    if path.startswith("tools/lean/") or (
+        crate.is_domain if crate is not None else (path.startswith("crates/") and "-domain/" in path)
+    ):
         return "domain-lean"
     if path.endswith(".qnt") or path.startswith(("mbt-replays/", "quint-verify/")) or "_mbt_test.rs" in path:
         return "quint-mbt"
@@ -88,13 +94,6 @@ def classify_layer(rel_path: str) -> str | None:
         return "ci-workflow"
     if path.startswith("crates/") and "/src/" in path:
         return "runtime"
-    return None
-
-
-def _crate_name(rel_path: str) -> str | None:
-    parts = rel_path.replace("\\", "/").split("/")
-    if len(parts) >= 2 and parts[0] == "crates" and parts[1]:
-        return parts[1]
     return None
 
 
@@ -141,9 +140,20 @@ def collect_scope(root: Path, base: str, include_working_tree: bool = True) -> S
                     except (OSError, UnicodeDecodeError):
                         pass
 
-    crates = tuple(sorted({c for path in files if (c := _crate_name(path)) is not None}))
+    product_crates = load_workspace_crates(root)
+    crate_matches = {path: find_crate_for_path(product_crates, path) for path in files}
+    crates = tuple(sorted({match[0].name for match in crate_matches.values() if match is not None}))
     hot = tuple(sorted(path for path in files if _is_hot_file(path)))
-    layers = tuple(sorted({layer for path in files if (layer := classify_layer(path)) is not None}))
+    layers = tuple(
+        sorted(
+            {
+                layer
+                for path in files
+                if (layer := classify_layer(path, crate_matches[path][0] if crate_matches[path] is not None else None))
+                is not None
+            }
+        )
+    )
     return ScopeReport(len(files), added, deleted, crates, hot, layers)
 
 
@@ -195,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         report = collect_scope(root, base, include_working_tree=not args.committed_only)
-    except ValueError as exc:
+    except (ValueError, WorkspaceCratesError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 

@@ -223,19 +223,35 @@ def _is_production(path: Path) -> bool:
 
 
 def index_implementation(crates: Path, pekko: Path) -> Implementation:
+    scripts_dir = Path(__file__).resolve().parents[2] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from workspace_crates import load_workspace_crates, missing_crates
+
+    ws_root = crates.parent.resolve()
+    product_crates = load_workspace_crates(ws_root)
+    visited: set[str] = set()
     entries: set[tuple[int, str, str, str]] = set()
-    for path in sorted(crates.glob("*/src/**/*.rs")):
-        if not _is_production(path.relative_to(crates)):
+    for wc in product_crates:
+        crate_dir = ws_root / wc.rel_dir
+        src_dir = crate_dir / "src"
+        visited.add(wc.name)
+        if not src_dir.is_dir():
             continue
-        rel = path.relative_to(crates.parent).as_posix()
-        crate = path.relative_to(crates).parts[0]
-        text = production_text(path.read_text(encoding="utf-8", errors="replace"))
-        if text is None:
-            continue
-        # 引用はコメントからだけ、型の宣言はコメントと文字列を除いたコードからだけ読む。
-        entries.update((0, name, crate, rel) for c in comments(text) for name in _SCALA_CITE.findall(c))
-        entries.update((1, name, crate, rel) for name in _TYPE_DEF.findall(mask(text)))
-        entries.add((2, path.stem, crate, rel))
+        for path in sorted(src_dir.rglob("*.rs")):
+            if not _is_production(path.relative_to(crate_dir)):
+                continue
+            rel = path.relative_to(ws_root).as_posix()
+            text = production_text(path.read_text(encoding="utf-8", errors="replace"))
+            if text is None:
+                continue
+            # 引用はコメントからだけ、型の宣言はコメントと文字列を除いたコードからだけ読む。
+            entries.update((0, name, wc.name, rel) for c in comments(text) for name in _SCALA_CITE.findall(c))
+            entries.update((1, name, wc.name, rel) for name in _TYPE_DEF.findall(mask(text)))
+            entries.add((2, path.stem, wc.name, rel))
+    missed = missing_crates(product_crates, visited)
+    if missed:
+        raise RuntimeError(f"missed workspace crate(s): {', '.join(missed)}")
     return Implementation(tuple(sorted(entries)), index_pekko_definitions(pekko))
 
 
@@ -371,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     pekko = args.pekko or pekko_baseline.source_root()
     try:
         text, errors = generate(args.ledger, args.crates, pekko)
-    except pekko_baseline.BaselineError as error:
+    except (pekko_baseline.BaselineError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 2
     for error in errors:

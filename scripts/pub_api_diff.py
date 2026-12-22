@@ -23,12 +23,14 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from local_rust_pause_guard import pause_reason  # noqa: E402
+from workspace_crates import WorkspaceCrate, load_workspace_crates  # noqa: E402
 
 WORKTREE_SENTINEL = "WORKTREE"
 MAX_ITEMS_PER_CRATE = 200
@@ -76,8 +78,31 @@ def short_ref_label(root: Path, ref: str) -> str:
     return ref
 
 
+def _archive_paths_for_commit(root: Path, commit: str) -> list[str]:
+    """Return paths to archive at `commit` so `cargo metadata --no-deps` can read `crates/`."""
+    paths = ["crates"]
+    manifest_res = run_git(root, ["show", f"{commit}:Cargo.toml"])
+    if manifest_res.returncode != 0:
+        return paths
+    paths.append("Cargo.toml")
+    try:
+        parsed = tomllib.loads(manifest_res.stdout.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return paths
+    workspace = parsed.get("workspace")
+    members = workspace.get("members", ()) if isinstance(workspace, dict) else ()
+    for member in members:
+        if not isinstance(member, str) or not member or member == "crates" or member.startswith("crates/"):
+            continue
+        if any(ch in member for ch in "*?["):
+            continue
+        if run_git(root, ["rev-parse", "--verify", "--quiet", f"{commit}:{member}"]).returncode == 0:
+            paths.append(member)
+    return paths
+
+
 def export_crates_at_ref(root: Path, ref: str, dest: Path) -> Path:
-    """Exports `crates/` at `ref` into `dest` using `git archive`, returning `dest/crates`."""
+    """Exports `Cargo.toml`, `crates/`, and workspace member manifests at `ref` into `dest`, returning `dest/crates`."""
     dest.mkdir(parents=True, exist_ok=True)
     crates_dest = dest / "crates"
     # A ref that names no commit is an error: read as an empty tree, it would
@@ -91,7 +116,8 @@ def export_crates_at_ref(root: Path, ref: str, dest: Path) -> Path:
         crates_dest.mkdir(parents=True, exist_ok=True)
         return crates_dest
 
-    archive = run_git(root, ["archive", "--format=tar", commit, "crates"])
+    archive_paths = _archive_paths_for_commit(root, commit)
+    archive = run_git(root, ["archive", "--format=tar", commit, *archive_paths])
     if archive.returncode != 0:
         stderr = archive.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"git archive failed for {ref}: {stderr}")
@@ -108,16 +134,25 @@ def export_crates_at_ref(root: Path, ref: str, dest: Path) -> Path:
     return crates_dest
 
 
+def list_lib_crates(crates_root: Path) -> list[WorkspaceCrate]:
+    """Return library crates under `crates/` from `cargo metadata`, failing if zero exist."""
+    workspace_root = crates_root.parent
+    crates = load_workspace_crates(workspace_root)
+    lib_crates = [c for c in crates if c.has_lib or (workspace_root / c.rel_dir / "src" / "lib.rs").is_file()]
+    if not lib_crates:
+        raise RuntimeError(f"no library crates found under {crates_root}")
+    return lib_crates
+
+
 def list_crate_dirs(crates_root: Path) -> list[Path]:
-    if not crates_root.is_dir():
-        return []
-    return sorted(p for p in crates_root.iterdir() if p.is_dir() and (p / "src" / "lib.rs").is_file())
+    workspace_root = crates_root.parent
+    return [workspace_root / c.rel_dir for c in list_lib_crates(crates_root)]
 
 
 def collect_pub_api(repo_root: Path, crates_root: Path) -> dict[str, list[str]]:
-    crate_dirs = list_crate_dirs(crates_root)
-    if not crate_dirs:
-        return {}
+    lib_crates = list_lib_crates(crates_root)
+    workspace_root = crates_root.parent
+    crate_dirs = [workspace_root / c.rel_dir for c in lib_crates]
     manifest = repo_root / "tools" / "syn-check" / "Cargo.toml"
     cmd = [
         "cargo",
@@ -135,7 +170,11 @@ def collect_pub_api(repo_root: Path, crates_root: Path) -> dict[str, list[str]]:
     res = subprocess.run(cmd, check=False, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"pub_api_list failed:\n{res.stderr.strip()}")
-    return json.loads(res.stdout)
+    parsed = json.loads(res.stdout)
+    missing = sorted(c.name for c in lib_crates if c.name not in parsed)
+    if missing:
+        raise RuntimeError(f"pub_api_list output missing workspace crate(s): {', '.join(missing)}")
+    return parsed
 
 
 def compute_diffs(base_api: dict[str, list[str]], head_api: dict[str, list[str]]) -> list[CrateDiff]:

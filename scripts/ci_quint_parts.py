@@ -41,8 +41,8 @@ PARTS = (("specs", 35, 2), ("mbt", 30, 3), ("fixtures", 40, 3), ("mutants", 20, 
 SPEC_PARTS = {"specs", "fixtures", "mutants"}
 SPEC_INPUTS = re.compile(
     r"\.qnt$"
-    r"|^crates/[^/]+/specs/"
-    r"|^crates/[^/]+/tests/.*\.json$"
+    r"|^crates/.+/specs/"
+    r"|^crates/.+/tests/.*\.json$"
     r"|^crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756\.txt$"
     r"|^tools/xtask/(generate\.py|tests/workflows\.json)$"
     r"|^tools/no-std-reentry-verify/tests/.*\.json$"

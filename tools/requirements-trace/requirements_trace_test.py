@@ -160,6 +160,9 @@ class Fixture:
         self.srs, self.ears = copy.deepcopy(SRS), copy.deepcopy(EARS)
         self.write("specs/requirements/ears-patterns.yaml", PATTERNS.read_text(encoding="utf-8"))
         self.ledger = copy.deepcopy(LEDGER)
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/x"]\nresolver = "2"\n')
+        self.write("crates/x/Cargo.toml", '[package]\nname = "x"\nversion = "0.1.0"\nedition = "2021"\n')
+        self.write("crates/x/src/lib.rs", "")
         self.write("crates/x/specs/mini.qnt", QNT)
         self.write("crates/x/tests/mini_test.rs", "#[test]\nfn bumps() {}\n")
         self.write("mbt-replays/mini.json", '{"spec": "crates/x/specs/mini.qnt", "excluded_runs": ["brokenTest"]}')
@@ -201,6 +204,27 @@ class FindingsTests(unittest.TestCase):
 
     def test_the_intact_domain_has_no_findings(self):
         self.assertEqual([f.render() for f in rt.findings(Tree(self.fx.root))], [])
+
+    def test_two_level_crate_spec_passes_and_hidden_crate_fails(self):
+        self.fx.write("Cargo.toml", '[workspace]\nmembers = ["crates/x", "crates/actor/bundle"]\nresolver = "2"\n')
+        self.fx.write(
+            "crates/actor/bundle/Cargo.toml",
+            '[package]\nname = "fraktor-actor"\nversion = "0.1.0"\nedition = "2021"\n',
+        )
+        self.fx.write("crates/actor/bundle/src/lib.rs", "")
+        self.fx.write("crates/actor/bundle/specs/mini.qnt", QNT)
+        self.fx.links["quint"]["spec"] = "crates/actor/bundle/specs/mini.qnt"
+        self.fx.write(
+            "mbt-replays/mini.json",
+            '{"spec": "crates/actor/bundle/specs/mini.qnt", "excluded_runs": ["brokenTest"]}',
+        )
+        self.fx.save()
+        self.assertEqual([f.render() for f in rt.findings(Tree(self.fx.root))], [])
+
+        # Hiding crates/actor/bundle from workspace members fails and names it.
+        self.fx.write("Cargo.toml", '[workspace]\nmembers = ["crates/x"]\nresolver = "2"\n')
+        found = [f.render() for f in rt.findings(Tree(self.fx.root))]
+        self.assertTrue(any("crates/actor/bundle/Cargo.toml" in item for item in found), found)
 
     def test_contract_references_identify_the_affected_property(self):
         contract = {"pekko_sources": [f"{SPEC_PATH}:3-5"]}

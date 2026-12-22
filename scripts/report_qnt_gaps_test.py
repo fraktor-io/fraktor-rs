@@ -100,8 +100,20 @@ def commit_all(root, message):
     return git(root, "rev-parse", "HEAD").strip()
 
 
+def write_minimal_workspace(root, members=(("fraktor-actor", "crates/fraktor-actor"),)):
+    write_text(
+        root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\n" + "".join(f'  "{rel}",\n' for _, rel in members) + ']\nresolver = "2"\n',
+    )
+    for name, rel in members:
+        write_text(root, f"{rel}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
+        write_text(root, f"{rel}/src/lib.rs", "")
+
+
 def build_history_fixture(root):
     git(root, "init", "-q", "-b", "main")
+    write_minimal_workspace(root)
     sys_row = SYNTHETIC_REPLAYS[SYSTEM_SPEC]["system-termination"]
     write_text(root, SYSTEM_SPEC, "module system_termination {\n  run otherTest = true\n}\n")
     write_text(root, sys_row["source"], "#[test]\nfn system_termination_runs_replay_on_the_system() {}\n")
@@ -132,6 +144,7 @@ class ReportTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        write_minimal_workspace(self.root)
         (self.root / "ledger").mkdir()
         for path in (REPLAYS, TARGETS):
             self.copy_input(path, self.report_intro)
@@ -198,6 +211,51 @@ class ReportTests(unittest.TestCase):
         report = self.report()
         self.assertIn("## 未登録の .qnt (0)", report)
         self.assertIn("## 期待する .qnt の欠落 (2)\n\n- `bug-634` (#634)", report)
+
+    def test_two_level_layout_discovers_specs_and_fails_on_zero_or_hidden_crate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            two = Path(tmp)
+            write_minimal_workspace(two, (("fraktor-actor", "crates/actor/bundle"),))
+            spec_rel = "crates/actor/bundle/specs/sample.qnt"
+            write_text(two, spec_rel, "module sample {\n  run okTest = true\n}\n")
+            write_registry(two, REPLAYS, {})
+            write_registry(two, TARGETS, {"targets": {}, "retired": {}})
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/report_qnt_gaps.py"), "--root", str(two)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn(f"## 未登録の .qnt (1)\n\n- `{spec_rel}`", proc.stdout)
+
+            # Hidden crate fails and names the unregistered manifest.
+            write_text(
+                two,
+                "crates/stream/kernel/Cargo.toml",
+                '[package]\nname = "fraktor-stream-kernel"\nversion = "0.1.0"\nedition = "2021"\n',
+            )
+            write_text(two, "crates/stream/kernel/src/lib.rs", "")
+            proc_hidden = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/report_qnt_gaps.py"), "--root", str(two)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc_hidden.returncode, 0)
+            self.assertIn("crates/stream/kernel/Cargo.toml", proc_hidden.stderr)
+
+            # Zero crates fails instead of returning an empty report.
+            shutil.rmtree(two / "crates")
+            write_text(two, "Cargo.toml", '[workspace]\nmembers = []\nresolver = "2"\n')
+            proc_zero = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/report_qnt_gaps.py"), "--root", str(two)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc_zero.returncode, 0)
+            self.assertIn("no workspace crates found", proc_zero.stderr)
 
     def test_removing_target_shows_previous_row_and_reason(self):
         git(self.root, "init", "-q")
@@ -271,6 +329,7 @@ class EvidencePolicyTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        write_minimal_workspace(self.root)
         target = read_registry(ROOT, TARGETS)["targets"]["bug-983"]
         entries = read_registry(ROOT, REPLAYS)[FATAL_SPEC]
         replay_ids = (target["replay"], target["evidence"]["rust"]["replay"])

@@ -161,7 +161,19 @@ def baseline_checks(root, commit):
     with tempfile.TemporaryDirectory() as directory:
         dest = Path(directory)
         replays, targets = copy_snapshot_inputs(root, commit, dest)
-        return check_targets(dest, replays, targets)
+        candidate_specs = {
+            row["spec"]
+            for row in targets.values()
+            if re.fullmatch(r"crates/(?:[^/]+/)*specs/[^/]+\.qnt", row["spec"]) and (dest / row["spec"]).is_file()
+        }
+        manifest_candidates = {f"{spec.rsplit('/specs/', 1)[0]}/Cargo.toml" for spec in candidate_specs}
+        existing_manifests = set(snapshot_paths(root, commit, manifest_candidates)) if manifest_candidates else set()
+        specs = {
+            spec: dest / spec
+            for spec in candidate_specs
+            if f"{spec.rsplit('/specs/', 1)[0]}/Cargo.toml" in existing_manifests
+        }
+        return check_targets(dest, replays, targets, specs=specs)
 
 
 def replay_gap(root, replays, spec, replay_id, fixture_key):
@@ -265,8 +277,24 @@ def target_gap(root, specs, replays, target):
     return "再生の欠け", gap, runs
 
 
-def check_targets(root, replays, targets):
-    specs = {path.relative_to(root).as_posix(): path for path in root.glob("crates/*/specs/*.qnt") if path.is_file()}
+def discover_crate_specs(root: Path) -> dict[str, Path]:
+    """Collect `specs/*.qnt` across all workspace crates under `crates/`, failing on 0 or unregistered crates."""
+    from workspace_crates import load_workspace_crates
+
+    resolved_root = root.resolve()
+    specs: dict[str, Path] = {}
+    for crate in load_workspace_crates(resolved_root):
+        specs_dir = resolved_root / crate.rel_dir / "specs"
+        if not specs_dir.is_dir():
+            continue
+        for path in sorted(specs_dir.glob("*.qnt")):
+            if path.is_file():
+                specs[path.relative_to(resolved_root).as_posix()] = path
+    return specs
+
+
+def check_targets(root, replays, targets, *, specs=None):
+    specs = discover_crate_specs(root) if specs is None else specs
     checks = {}
     for name, value in sorted(targets.items()):
         target = Target(**value)
@@ -324,7 +352,7 @@ def collect_sections(root, base, selection_job, directory):
         if missing:
             sections["入力ファイルの欠落"] = missing
         return sections
-    specs = {path.relative_to(root).as_posix(): path for path in root.glob("crates/*/specs/*.qnt") if path.is_file()}
+    specs = discover_crate_specs(root)
     sections = {
         "入力ファイルの欠落": [f"`{path}`" for path in missing],
         "未登録の .qnt": [f"`{path}`" for path in sorted(specs.keys() - replays.keys())],
@@ -379,7 +407,7 @@ def main():
     try:
         base = resolve_base(args.root, ref, args.fetch_base) if ref else None
         sections = collect_sections(args.root, base, args.selection_job, args.lists)
-    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.stderr.write(f"Quint MBT report: {error}\n")
         return 2
     sys.stdout.write(render_report(sections, base))

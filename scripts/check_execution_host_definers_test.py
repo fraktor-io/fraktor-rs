@@ -28,9 +28,9 @@ def definitions(source: str, test: bool = False) -> list[tuple[int, bool]]:
 
 
 COPIED_PACKAGES = (
-    "crates/fraktor-actor",
-    "crates/fraktor-actor-port",
-    "crates/fraktor-testkit",
+    "crates",
+    "examples",
+    "tools/fraktor-testkit-pbt",
     "tools/kernel-test-host",
     "tools/kernel-source-tests",
 )
@@ -95,6 +95,12 @@ class CopiedRepository(unittest.TestCase):
         self._record_and_prepare(path)
         path.write_text(text, encoding="utf-8")
 
+    def add_workspace_member(self, member: str) -> None:
+        manifest = self.root / "Cargo.toml"
+        text = manifest.read_text(encoding="utf-8")
+        self.assertIn("members = [", text)
+        self.rewrite_raw("Cargo.toml", text.replace("members = [\n", f'members = [\n  "{member}",\n', 1))
+
     def test_the_repository_as_it_is_passes(self):
         checked, found = check.violations(check.ROOT)
         self.assertEqual(found, [])
@@ -123,6 +129,7 @@ class CopiedRepository(unittest.TestCase):
         self.assertIn("tools/kernel-test-host (kernel-test-host)", found[0])
 
     def test_a_new_crate_that_defines_the_host_without_links_fails(self):
+        self.add_workspace_member("crates/fraktor-actor-adaptor-extra")
         self.write(
             "crates/fraktor-actor-adaptor-extra/Cargo.toml",
             """\
@@ -158,6 +165,7 @@ class CopiedRepository(unittest.TestCase):
         )
 
     def test_a_new_crate_that_exports_the_symbol_by_hand_fails(self):
+        self.add_workspace_member("crates/fraktor-actor-hand")
         self.write(
             "crates/fraktor-actor-hand/Cargo.toml",
             '[package]\nname = "fraktor-actor-hand"\nversion = "0.0.0"\nedition = "2021"\n',
@@ -200,6 +208,7 @@ class CopiedRepository(unittest.TestCase):
                     1,
                 ),
             )
+        self.add_workspace_member("crates/fraktor-actor-inherits")
         self.write(
             "crates/fraktor-actor-inherits/Cargo.toml",
             """\
@@ -220,6 +229,47 @@ class CopiedRepository(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("fraktor-actor-inherits", found[0])
         self.assertIn("next to fraktor-actor ", found[0])
+
+    def test_two_level_layout_detects_missing_links_and_hidden_crate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            two = Path(tmp)
+            bundle = two / "crates/actor/bundle"
+            (bundle / "src").mkdir(parents=True)
+            (two / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/actor/bundle"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            (bundle / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-actor"\nversion = "0.1.0"\nedition = "2021"\n'
+                'links = "fraktor_actor_execution_host"\n',
+                encoding="utf-8",
+            )
+            (bundle / "src/lib.rs").write_text("define_execution_host!(Host);\n", encoding="utf-8")
+            (bundle / "build.rs").write_text("fn main() {}\n", encoding="utf-8")
+            self.assertEqual(check.violations(two), (1, []))
+
+            # Removing `links` fails with the same violation shape in 2-level layout.
+            (bundle / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-actor"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            checked, found = check.violations(two)
+            self.assertEqual(checked, 1)
+            self.assertEqual(len(found), 1)
+            self.assertIn("crates/actor/bundle (fraktor-actor) defines the execution host", found[0])
+
+            # Restoring `links` and adding an unregistered (hidden) crate under crates/ fails and names it.
+            (bundle / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-actor"\nversion = "0.1.0"\nedition = "2021"\n'
+                'links = "fraktor_actor_execution_host"\n',
+                encoding="utf-8",
+            )
+            hidden = two / "crates/stream/kernel"
+            (hidden / "src").mkdir(parents=True)
+            (hidden / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-stream-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            (hidden / "src/lib.rs").write_text("", encoding="utf-8")
+            with self.assertRaisesRegex(check.WorkspaceCratesError, "crates/stream/kernel/Cargo.toml"):
+                check.violations(two)
 
 
 class Sources(unittest.TestCase):

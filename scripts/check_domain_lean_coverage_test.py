@@ -41,6 +41,23 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.addCleanup(base_env.stop)
         for name in ("GITHUB_EVENT_NAME", "MBT_BASE_SHA"):
             os.environ.pop(name, None)
+        self.write(
+            "Cargo.toml",
+            '[workspace]\nmembers = [\n'
+            '  "crates/fraktor-actor-kernel-domain",\n'
+            '  "crates/fraktor-stream-kernel-domain",\n'
+            '  "crates/fraktor-actor-typed-domain",\n'
+            '  "crates/fraktor-remote-kernel-domain",\n'
+            ']\nresolver = "2"\n',
+        )
+        for name in (
+            "fraktor-actor-kernel-domain",
+            "fraktor-stream-kernel-domain",
+            "fraktor-actor-typed-domain",
+            "fraktor-remote-kernel-domain",
+        ):
+            self.write(f"crates/{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
+            self.write(f"crates/{name}/src/lib.rs", "#![no_std]\n")
         self.write(f"{SRC}/lib.rs", "#![no_std]\n//! Domain.\npub mod executor;\n")
         self.write(
             f"{SRC}/executor.rs",
@@ -77,7 +94,19 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertEqual(self.run_main(self.root), (0, ""))
 
     def test_missing_domain_source_directory_fails(self) -> None:
-        shutil.rmtree(self.root / SRC)
+        for name in (
+            "fraktor-actor-kernel-domain",
+            "fraktor-stream-kernel-domain",
+            "fraktor-actor-typed-domain",
+            "fraktor-remote-kernel-domain",
+        ):
+            shutil.rmtree(self.root / "crates" / name)
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/fraktor-actor-kernel"]\nresolver = "2"\n')
+        self.write(
+            "crates/fraktor-actor-kernel/Cargo.toml",
+            '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n',
+        )
+        self.write("crates/fraktor-actor-kernel/src/lib.rs", "")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn("crates/*-domain/src: no domain source directories found", err)
@@ -658,8 +687,19 @@ class DomainLeanCoverageTest(unittest.TestCase):
 
     def test_new_file_in_real_tree_without_registration_fails(self) -> None:
         tree = self.root / "real"
+        domain_members = []
         for crate_src in sorted((ROOT / "crates").glob("*-domain/src")):
+            crate_dir = crate_src.parent
+            domain_members.append(crate_dir.relative_to(ROOT).as_posix())
             shutil.copytree(crate_src, tree / crate_src.relative_to(ROOT))
+            manifest = tree / crate_dir.relative_to(ROOT) / "Cargo.toml"
+            manifest.write_text(
+                f'[package]\nname = "{crate_dir.name}"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+        (tree / "Cargo.toml").write_text(
+            '[workspace]\nmembers = [\n' + "".join(f'  "{m}",\n' for m in domain_members) + ']\nresolver = "2"\n',
+            encoding="utf-8",
+        )
         for source in (*(ROOT / TARGETS_DIR).glob("*.json"), *(ROOT / "tools/lean").glob("*/*.lean")):
             dest = tree / source.relative_to(ROOT)
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -680,6 +720,49 @@ class DomainLeanCoverageTest(unittest.TestCase):
                     self.assertIn(f"{new_rel}: no target", err)
                 finally:
                     target_file.unlink()
+
+    def test_two_level_layout_checks_domain_files_and_detects_hidden_crate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            two = Path(tmp)
+            crate_dir = two / "crates/actor/kernel-domain"
+            (crate_dir / "src/executor").mkdir(parents=True)
+            (two / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/actor/kernel-domain"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            (crate_dir / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-actor-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n',
+                encoding="utf-8",
+            )
+            (crate_dir / "src/lib.rs").write_text("#![no_std]\npub mod executor;\n", encoding="utf-8")
+            decision = "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
+            (two / decision).write_text("pub enum PoolDrainDecision { Drain }\n", encoding="utf-8")
+            (two / PROOFS).parent.mkdir(parents=True)
+            (two / PROOFS).write_text(GOOD_PROOFS, encoding="utf-8")
+            (two / TARGETS_DIR).mkdir(parents=True)
+            (two / f"{TARGETS_DIR}/PoolDrain.json").write_text(
+                json.dumps({"rust_paths": [decision], "lean_paths": ["tools/lean/PoolDrain/*"]}), encoding="utf-8"
+            )
+            self.assertEqual(self.run_main(two), (0, ""))
+
+            # Unregistered domain file in 2-level layout fails.
+            unregistered = "crates/actor/kernel-domain/src/executor/extra.rs"
+            (two / unregistered).write_text("pub struct Extra;\n", encoding="utf-8")
+            code, err = self.run_main(two)
+            self.assertEqual(code, 1)
+            self.assertIn(f"{unregistered}: no target", err)
+            (two / unregistered).unlink()
+
+            # Hiding a crate from workspace members fails and names it.
+            hidden = two / "crates/stream/kernel-domain"
+            (hidden / "src").mkdir(parents=True)
+            (hidden / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-stream-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n',
+                encoding="utf-8",
+            )
+            (hidden / "src/lib.rs").write_text("pub struct Hidden;\n", encoding="utf-8")
+            code, err = self.run_main(two)
+            self.assertEqual(code, 1)
+            self.assertIn("crates/stream/kernel-domain/Cargo.toml", err)
 
 
 if __name__ == "__main__":

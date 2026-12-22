@@ -44,21 +44,40 @@ from __future__ import annotations
 import argparse
 import sys
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 
 from execution_host_source import definitions_in_package
+from workspace_crates import WorkspaceCrate, WorkspaceCratesError, load_workspace_crates, missing_crates
 
 LINKS = "fraktor_actor_execution_host"
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def manifests(root: Path) -> list[Path]:
+def manifests(root: Path, product_crates: Sequence[WorkspaceCrate] | None = None) -> list[Path]:
     """The package manifests the check covers."""
-    listed = [root / "Cargo.toml"]
-    for parent in ("crates", "tools"):
-        listed += sorted((root / parent).glob("*/Cargo.toml"))
-    return [path for path in listed if "package" in tomllib.loads(path.read_text(encoding="utf-8"))]
+    resolved_root = root.resolve()
+    crates = load_workspace_crates(resolved_root) if product_crates is None else product_crates
+    listed: list[Path] = []
+    seen: set[Path] = set()
+
+    def add(path: Path) -> None:
+        resolved = path.resolve()
+        if resolved in seen or not resolved.is_file():
+            return
+        if "package" in tomllib.loads(resolved.read_text(encoding="utf-8")):
+            seen.add(resolved)
+            listed.append(resolved)
+
+    add(resolved_root / "Cargo.toml")
+    for crate in crates:
+        add(crate.manifest_path)
+    tools_dir = resolved_root / "tools"
+    if tools_dir.is_dir():
+        for path in sorted(tools_dir.glob("*/Cargo.toml")):
+            add(path)
+    return listed
 
 
 def workspace_root(manifest: Path, data: dict) -> tuple[Path, dict] | None:
@@ -103,7 +122,7 @@ class Package:
         self.data = tomllib.loads(manifest.read_text(encoding="utf-8"))
         self.name = self.data["package"]["name"]
         self.links = self.data["package"].get("links")
-        self.where = manifest.parent.relative_to(root).as_posix() or "."
+        self.where = self.manifest.parent.relative_to(root.resolve()).as_posix() or "."
         self.product, self.test = definitions_in_package(manifest.parent)
 
 
@@ -124,7 +143,11 @@ def closure(start: list[Path]) -> list[Path]:
 def violations(root: Path) -> tuple[int, list[str]]:
     """The number of packages checked, and one line for each violation."""
     found = []
-    packages = [Package(manifest, root) for manifest in manifests(root)]
+    product_crates = load_workspace_crates(root)
+    packages = [Package(manifest, root) for manifest in manifests(root, product_crates)]
+    missed = missing_crates(product_crates, {package.name for package in packages})
+    if missed:
+        found.append(f"missed workspace crate(s) under crates/: {', '.join(missed)}")
     for package in packages:
         if package.product and package.links != LINKS:
             found.append(
@@ -153,7 +176,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT, help="the repository root")
     arguments = parser.parse_args(argv)
-    checked, found = violations(arguments.root.resolve())
+    try:
+        checked, found = violations(arguments.root.resolve())
+    except WorkspaceCratesError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
     for line in found:
         print(f"ERROR {line}", file=sys.stderr)
     print(f"execution host definers: {checked} package(s) checked, {len(found)} violation(s)")
