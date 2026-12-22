@@ -93,7 +93,7 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
-    - crates/persistence/kernel/tests/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
+    - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala:50-63
   SCN-PDM-006:
@@ -121,7 +121,7 @@ scenarios:
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
-    - crates/persistence/kernel/tests/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
+    - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-319
   SCN-PDM-009:
@@ -132,7 +132,7 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
-    - crates/persistence/kernel/tests/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
+    - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
   SCN-PDM-010:

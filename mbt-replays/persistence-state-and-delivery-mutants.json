@@ -1,26 +1,13 @@
 {
   "spec": "crates/persistence/kernel/specs/persistence_state_and_delivery.qnt",
-  "source": "crates/persistence/kernel/tests/persistence_state_and_delivery_mbt_test.rs",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-kernel",
   "role": "negative",
-  "mode": "fixture",
-  "fixtures": [
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugLateResultApplied_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugStaleGetBypassesFencing_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugUncheckedDeleteUsesStaleRev_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugUncheckedDeleteUsesStaleTag_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugReadClearsTimeoutFence_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugLateWriteCallbackRegressesState_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugWakeAsSuccess_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugTimeoutAllowsRetry_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json",
-    "crates/persistence/kernel/tests/persistence_state_and_delivery_BugLowerIdStarvesOverdue_traces.json"
-  ],
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "mode": "quint-connect",
   "package": "fraktor-persistence-kernel",
-  "target": "persistence_state_and_delivery_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "test": "state_and_delivery_rejects_broken_traces"
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "persistence_state_and_delivery_mbt_test::state_and_delivery_rejects_broken_traces"
 }

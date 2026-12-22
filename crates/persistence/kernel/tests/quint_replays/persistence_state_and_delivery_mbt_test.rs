@@ -18,7 +18,6 @@
 //! `DurableStateCoordinator` and `AtLeastOnceDelivery` (#943).
 
 use std::{
-  collections::BTreeMap,
   future::Future,
   pin::{pin, Pin},
   sync::{
@@ -40,7 +39,12 @@ use fraktor_persistence_port::{
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry,
 };
+use quint_connect::{Config, Driver as QuintDriver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
+
+use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
+
+const SPEC: &str = "specs/persistence_state_and_delivery.qnt";
 
 const PID: &str = "entity-1";
 const PLUGIN_NAME: &str = "durable-state-mem";
@@ -187,10 +191,9 @@ impl PersistencePluginRegistry for TestDurableStateStore {
   }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Frame {
-  action: String,
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Observation {
   via_registry: bool,
   incarnation: u64,
   store_present: bool,
@@ -294,10 +297,9 @@ fn plugin_id() -> PersistencePluginId {
   PersistencePluginId::new(PLUGIN_NAME).unwrap()
 }
 
-fn snapshot_frame(driver: &Driver, action: &str) -> Frame {
+fn observe(driver: &Driver) -> Observation {
   let (coord_rec, coord_rev) = driver.coordinator.current_state();
-  Frame {
-    action: action.into(),
+  Observation {
     via_registry: driver.via_registry,
     incarnation: driver.coordinator.incarnation(),
     store_present: driver.store.stored.is_some(),
@@ -629,34 +631,32 @@ fn step_settle_timed_out(driver: &mut Driver, commit: bool) {
   driver.last_state_outcome = "writeSettled".into();
 }
 
-fn step_delivery_action(driver: &mut Driver, name: &str, arg: &str) {
+fn step_delivery_action(driver: &mut Driver, step: &Step) {
   driver.del_redelivered_ids.clear();
   driver.del_warned_ids.clear();
-  match name {
-    | "deliverMsg" => match driver.delivery.deliver("dest-a".into(), |id| format!("m-{id}"), driver.del_now) {
+  match step.action_taken.as_str() {
+    | "DeliverMsg" => match driver.delivery.deliver("dest-a".into(), |id| format!("m-{id}"), driver.del_now) {
       | Ok(_) => driver.del_last_outcome = "delivered".into(),
       | Err(DeliveryError::MaxUnconfirmedExceeded { .. }) => driver.del_last_outcome = "capExceeded".into(),
       | Err(other) => panic!("unexpected deliver error: {other:?}"),
     },
-    | "confirmMsg" => {
-      let id: u64 = arg.trim().parse().unwrap();
+    | "ConfirmMsg" => {
       driver.del_last_outcome =
-        if driver.delivery.confirm_delivery(id) { "confirmed".into() } else { "confirmIgnored".into() };
+        if driver.delivery.confirm_delivery(pick(step, "id")) { "confirmed".into() } else { "confirmIgnored".into() };
     },
-    | "redeliverTick" => {
-      let delta: u64 = arg.trim().parse().unwrap();
-      driver.del_now += delta;
+    | "RedeliverTick" => {
+      driver.del_now += pick::<u64>(step, "delta");
       let tick = driver.delivery.on_redeliver_tick(driver.del_now);
       driver.del_redelivered_ids = tick.redeliveries.iter().map(|d| d.delivery_id).collect();
       driver.del_warned_ids = tick.warnings.iter().map(|d| d.delivery_id).collect();
       driver.del_last_outcome =
         if driver.del_redelivered_ids.is_empty() { "tickIdle".into() } else { "redelivered".into() };
     },
-    | "saveDeliverySnapshot" => {
+    | "SaveDeliverySnapshot" => {
       driver.del_snap = Some(driver.delivery.get_delivery_snapshot());
       driver.del_last_outcome = "snapshotSaved".into();
     },
-    | "restoreDeliverySnapshot" => {
+    | "RestoreDeliverySnapshot" => {
       let snap = driver.del_snap.clone().expect("snapshot must be saved before restore");
       let mut restarted = AtLeastOnceDelivery::new(driver.delivery.max_unconfirmed(), driver.delivery.policy());
       restarted.set_delivery_snapshot(snap, driver.del_now).unwrap();
@@ -667,37 +667,24 @@ fn step_delivery_action(driver: &mut Driver, name: &str, arg: &str) {
   }
 }
 
-fn apply_action(driver: &mut Driver, action: &str) -> Frame {
-  let (name, arg) = match action.split_once('(') {
-    | Some((n, rest)) => (n, rest.trim_end_matches(')')),
-    | None => (action, ""),
-  };
-  match name {
-    | "init" => {},
-    | "getState" => step_get(driver, arg.trim().parse().unwrap()),
-    | "startGet" => step_start_get(driver),
-    | "finishGet" => step_finish_get(driver),
-    | "startUpsert" => {
-      let parts: Vec<&str> = arg.split(',').map(str::trim).collect();
-      let via_registry: bool = parts[0].parse().unwrap();
-      let rev: u64 = parts[1].parse().unwrap();
-      let tag = parts[2].trim_matches('"');
-      step_start_upsert(driver, via_registry, rev, tag);
+fn apply_action(driver: &mut Driver, step: &Step) {
+  match step.action_taken.as_str() {
+    | "Init" => {},
+    | "GetState" => step_get(driver, pick(step, "registry")),
+    | "StartGet" => step_start_get(driver),
+    | "FinishGet" => step_finish_get(driver),
+    | "StartUpsert" => {
+      step_start_upsert(driver, pick(step, "registry"), pick(step, "rev"), &pick::<String>(step, "tag"));
     },
-    | "startDelete" => {
-      let parts: Vec<&str> = arg.split(',').map(str::trim).collect();
-      let via_registry: bool = parts[0].parse().unwrap();
-      let rev: i64 = parts[1].parse().unwrap();
-      step_start_delete(driver, via_registry, rev);
-    },
-    | "executeUncheckedDelete" => step_execute_unchecked_delete(driver, arg.trim().parse().unwrap()),
-    | "wakePendingWrite" => step_wake_pending(driver),
-    | "externalUpsert" => step_external_upsert(driver, arg.trim().trim_matches('"')),
-    | "commitPendingWrite" => step_commit_pending(driver),
-    | "finishPendingWrite" => step_finish_pending(driver),
-    | "timeoutPendingWrite" => step_timeout_pending(driver),
-    | "settleTimedOutWrite" => step_settle_timed_out(driver, arg.trim().parse().unwrap()),
-    | "restartIncarnation" => {
+    | "StartDelete" => step_start_delete(driver, pick(step, "registry"), pick(step, "rev")),
+    | "ExecuteUncheckedDelete" => step_execute_unchecked_delete(driver, pick(step, "registry")),
+    | "WakePendingWrite" => step_wake_pending(driver),
+    | "ExternalUpsert" => step_external_upsert(driver, &pick::<String>(step, "tag")),
+    | "CommitPendingWrite" => step_commit_pending(driver),
+    | "FinishPendingWrite" => step_finish_pending(driver),
+    | "TimeoutPendingWrite" => step_timeout_pending(driver),
+    | "SettleTimedOutWrite" => step_settle_timed_out(driver, pick(step, "commit")),
+    | "RestartIncarnation" => {
       if let Some(active) = driver.pending.take() {
         if active.committed_result.is_none() {
           driver.timed_out = Some(active);
@@ -707,111 +694,167 @@ fn apply_action(driver: &mut Driver, action: &str) -> Frame {
       let _ = driver.coordinator.begin_new_incarnation();
       driver.last_state_outcome = "restarted".into();
     },
-    | "lateReplyOldIncarnation" => {
+    | "LateReplyOldIncarnation" => {
       let stale_inc = driver.coordinator.incarnation().saturating_sub(1);
       let outcome = driver.coordinator.on_write_result(stale_inc, 999, Ok(()));
       driver.stale_accepted = !matches!(outcome, DurableStateOutcome::StaleResultIgnored { .. });
       driver.last_state_outcome = "staleIgnored".into();
     },
-    | "deliverMsg" | "confirmMsg" | "redeliverTick" | "saveDeliverySnapshot" | "restoreDeliverySnapshot" => {
-      step_delivery_action(driver, name, arg);
+    | "DeliverMsg" | "ConfirmMsg" | "RedeliverTick" | "SaveDeliverySnapshot" | "RestoreDeliverySnapshot" => {
+      step_delivery_action(driver, step);
     },
     | other => panic!("unexpected action {other}"),
   }
-  snapshot_frame(driver, action)
 }
 
-fn observe(steps: &[Frame]) -> Vec<Frame> {
-  let mut driver = new_driver();
-  let mut out = Vec::with_capacity(steps.len());
-  for step in steps {
-    out.push(apply_action(&mut driver, &step.action));
+impl QuintDriver for Driver {
+  type State = Observation;
+
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
   }
-  out
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    apply_action(self, step);
+    Ok(())
+  }
 }
 
-fn replay(json: &str) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).unwrap();
-  if runs.is_empty() {
-    return Err("empty trace set".into());
+impl State<Driver> for Observation {
+  fn from_driver(driver: &Driver) -> QuintResult<Self> {
+    Ok(observe(driver))
   }
-  for (name, steps) in runs {
-    let actual = observe(&steps);
-    if steps.len() != actual.len() {
-      return Err(format!("{name}: expected {} frames, got {}", steps.len(), actual.len()));
-    }
-    for (index, (expected, observed)) in steps.iter().zip(actual).enumerate() {
-      let want_obj = serde_json::to_value(expected).unwrap();
-      let got_obj = serde_json::to_value(observed).unwrap();
-      for (field, want) in want_obj.as_object().unwrap() {
-        let got = &got_obj[field];
-        if want != got {
-          return Err(format!("{name} step {index} {}.{field}: expected {want}, got {got}", expected.action));
-        }
-      }
-    }
-  }
-  Ok(())
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_replays_all_runs() {
-  let traces = include_str!("persistence_state_and_delivery_traces.json");
-  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 10);
-  assert_eq!(replay(traces), Ok(()));
+  let runs: [(&str, usize); 10] = [
+    ("directLifecycleAndDeleteTest", 9),
+    ("registryConflictAndTombstoneTest", 8),
+    ("staleUncheckedDeleteReconcilesTest", 7),
+    ("timeoutSettlementAndLateReplyTest", 11),
+    ("timeoutDeleteOutlivesReadTest", 12),
+    ("lateWriteCallbackPreservesNewerStateTest", 9),
+    ("staleGetFencingTest", 17),
+    ("deliveryCapConfirmRedeliverTest", 10),
+    ("deliveryFairRedeliveryNoStarvationTest", 7),
+    ("deliverySnapshotRestoreTest", 9),
+  ];
+  replay_mbt(SPEC, &runs, new_driver);
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_and_delivery_rejects_broken_traces() {
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugLateResultApplied_traces.json")),
-    Err(
-      "timeoutSettlementAndLateReplyTest step 5 lateReplyOldIncarnation.staleAccepted: expected true, got false".into()
-    )
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugStaleGetBypassesFencing_traces.json")),
-    Err("staleGetAfterWriteTest step 4 finishGet.coordPresent: expected false, got true".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugUncheckedDeleteUsesStaleRev_traces.json")),
-    Err("staleUncheckedDeleteStepTest step 2 executeUncheckedDelete(false).coordRev: expected 1, got 2".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugUncheckedDeleteUsesStaleTag_traces.json")),
-    Err(
-      "staleUncheckedDeleteStepTest step 2 executeUncheckedDelete(false).deleteMetadataInvalid: expected true, got false"
-        .into()
-    )
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugReadClearsTimeoutFence_traces.json")),
-    Err("timeoutReadClearsFenceStepTest step 5 getState(false).awaitingCompletion: expected false, got true".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugLateWriteCallbackRegressesState_traces.json")),
-    Err("lateWriteCallbackStepTest step 6 finishPendingWrite.coordRegressed: expected true, got false".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugWakeAsSuccess_traces.json")),
-    Err("wakeBeforeFinishTest step 2 wakePendingWrite.emittedChanges: expected 1, got 0".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugTimeoutAllowsRetry_traces.json")),
-    Err(
-      "timeoutSettlementAndLateReplyTest step 3 startUpsert(false, 1, \"retry\").lastStateOutcome: expected \"writePending\", got \"retryBlocked\""
-        .into()
-    )
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json")),
-    Err("deliveryCapConfirmRedeliverTest step 3 deliverMsg.delLastId: expected 3, got 2".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_and_delivery_BugLowerIdStarvesOverdue_traces.json")),
-    Err("deliveryFairRedeliveryStepTest step 4 redeliverTick(5).delRedeliveredIds: expected [1], got [2]".into())
-  );
+  let mutants: [Mutant<'_>; 10] = [
+    Mutant {
+      name: "BugLateResultApplied",
+      run: "timeoutSettlementAndLateReplyTest",
+      edits: &[(
+        "staleAccepted' = false,
+    staleGetAccepted' = staleGetAccepted,",
+        "staleAccepted' = true,
+    staleGetAccepted' = staleGetAccepted,",
+      )],
+      violates: ("lateResultNeverMutates", "lateReplyOldIncarnation"),
+      diverges:
+        "timeoutSettlementAndLateReplyTest step 5 LateReplyOldIncarnation.staleAccepted: expected true, got false",
+    },
+    Mutant {
+      name: "BugStaleGetBypassesFencing",
+      run: "staleGetAfterWriteTest",
+      edits: &[("val acceptGet = genuinelyFresh", "val acceptGet = (inFlightGetInc == incarnation)")],
+      violates: ("staleGetNeverAccepted", "finishGet"),
+      diverges: "staleGetAfterWriteTest step 4 FinishGet.coordPresent: expected false, got true",
+    },
+    Mutant {
+      name: "BugUncheckedDeleteUsesStaleRev",
+      run: "staleUncheckedDeleteStepTest",
+      edits: &[("val useStaleRev = false", "val useStaleRev = true")],
+      violates: ("deleteEmitsActualMetadata", "executeUncheckedDelete"),
+      diverges: "staleUncheckedDeleteStepTest step 2 ExecuteUncheckedDelete.coordRev: expected 1, got 2",
+    },
+    Mutant {
+      name: "BugUncheckedDeleteUsesStaleTag",
+      run: "staleUncheckedDeleteStepTest",
+      edits: &[("val useStaleTag = false", "val useStaleTag = true")],
+      violates: ("deleteEmitsActualMetadata", "executeUncheckedDelete"),
+      diverges:
+        "staleUncheckedDeleteStepTest step 2 ExecuteUncheckedDelete.deleteMetadataInvalid: expected true, got false",
+    },
+    Mutant {
+      name: "BugReadClearsTimeoutFence",
+      run: "timeoutReadClearsFenceStepTest",
+      edits: &[("val getClearsBeforeCompletion = false", "val getClearsBeforeCompletion = true")],
+      violates: ("noPostTimeoutCorruption", "settleTimedOutWrite"),
+      diverges: "timeoutReadClearsFenceStepTest step 5 GetState.awaitingCompletion: expected false, got true",
+    },
+    Mutant {
+      name: "BugLateWriteCallbackRegressesState",
+      run: "lateWriteCallbackStepTest",
+      edits: &[("val allowRegression = false", "val allowRegression = true")],
+      violates: ("coordNeverRegresses", "finishPendingWrite"),
+      diverges: "lateWriteCallbackStepTest step 6 FinishPendingWrite.coordRegressed: expected true, got false",
+    },
+    Mutant {
+      name: "BugWakeAsSuccess",
+      run: "wakeBeforeFinishTest",
+      edits: &[(
+        r#"pendingWrite' = true,
+    pendingCommitted' = pendingCommitted,
+    keepPendingRequest,
+    pendingWoken' = true,
+    keepTimedOut,
+    settlementRequired' = settlementRequired,
+    staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
+    unsafeRetryAccepted' = unsafeRetryAccepted,
+    emittedChanges' = emittedChanges,
+    lastChangeTag' = lastChangeTag,
+    lastStateOutcome' = "wokenStillPending","#,
+        r#"pendingWrite' = false,
+    pendingCommitted' = false,
+    pendingKind' = "",
+    pendingRev' = 0,
+    pendingTag' = "",
+    pendingChecked' = true,
+    pendingWoken' = true,
+    keepTimedOut,
+    settlementRequired' = settlementRequired,
+    staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
+    unsafeRetryAccepted' = unsafeRetryAccepted,
+    emittedChanges' = emittedChanges + 1,
+    lastChangeTag' = pendingTag,
+    lastStateOutcome' = "upserted","#,
+      )],
+      violates: ("wakeIsNotSuccess", "wakePendingWrite"),
+      diverges: "wakeBeforeFinishTest step 2 WakePendingWrite.emittedChanges: expected 1, got 0",
+    },
+    Mutant {
+      name: "BugTimeoutAllowsRetry",
+      run: "timeoutSettlementAndLateReplyTest",
+      edits: &[("val allowUnsafeRetry = false", "val allowUnsafeRetry = true")],
+      violates: ("noUnsafeRetryBeforeSettlement", "startUpsert"),
+      diverges: r#"timeoutSettlementAndLateReplyTest step 3 StartUpsert.lastStateOutcome: expected "writePending", got "retryBlocked""#,
+    },
+    Mutant {
+      name: "BugDeliveryExceedsCap",
+      run: "deliveryCapConfirmRedeliverTest",
+      edits: &[("val atCap = delUnconfirmedCount >= DEL_MAX_UNCONFIRMED", "val atCap = false")],
+      violates: ("deliveryWindowInvariant", "deliverMsg"),
+      diverges: "deliveryCapConfirmRedeliverTest step 3 DeliverMsg.delLastId: expected 3, got 2",
+    },
+    Mutant {
+      name: "BugLowerIdStarvesOverdue",
+      run: "deliveryFairRedeliveryStepTest",
+      edits: &[("if (s1 < s0) 1 else 0", "0")],
+      violates: ("noOverdueStarvation", "redeliverTick"),
+      diverges: "deliveryFairRedeliveryStepTest step 4 RedeliverTick.delRedeliveredIds: expected [1], got [2]",
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, new_driver);
 }
 
 #[test]
@@ -1422,4 +1465,10 @@ fn at_least_once_delivery_redelivers_oldest_overdue_without_starvation() {
   let empty_tick = zero_burst.on_redeliver_tick(10);
   assert!(empty_tick.redeliveries.is_empty());
   assert!(empty_tick.warnings.is_empty());
+}
+
+#[test]
+fn every_observed_field_is_compared() {
+  let observed = serde_json::to_value(observe(&new_driver())).expect("a state");
+  assert_eq!(observed.as_object().expect("named fields").len(), 26);
 }
