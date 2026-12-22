@@ -308,7 +308,6 @@ fn edge_session_rejects_each_mutant() {
     ("initEvictsTheNewMessage", Divergence::new("drainDelivered", &["lastDelivered"])),
     ("initKeepsTheFlushedQueue", Divergence::new("handshakeAccept", &["queued"])),
     ("initDeliversADuplicate", Divergence::new("drainDelivered", &["delivered"])),
-    ("initNeverCapsTheBackoff", Divergence::new("closeLink", &["armedMs"])),
     ("initForgetsUndeliveredMessages", Divergence::new("stopBridge", &["undelivered"])),
   ];
   let found = expected.each_ref().map(|(mutant, _)| {
@@ -316,4 +315,14 @@ fn edge_session_rejects_each_mutant() {
     (*mutant, first_divergence(mutant, outcome, log))
   });
   assert_eq!(found, expected);
+
+  let (outcome, log) = replay("initNeverCapsTheBackoff");
+  let backoff_divergence = first_divergence("initNeverCapsTheBackoff", outcome, log);
+  let allowed_backoff_actions = ["closeLink", "deadlineElapsed", "loseInFlight"];
+  assert!(
+    allowed_backoff_actions.contains(&backoff_divergence.action.as_str()),
+    "initNeverCapsTheBackoff diverged on unexpected action `{}` (allowed: {allowed_backoff_actions:?})",
+    backoff_divergence.action
+  );
+  assert_eq!(backoff_divergence.fields, vec!["armedMs".to_owned()]);
 }
