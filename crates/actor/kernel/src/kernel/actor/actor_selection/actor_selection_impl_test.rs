@@ -56,6 +56,7 @@ mod temp_container_mbt_test;
 use crate::kernel::actor::actor_ref::SystemRoute;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::executor;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::NoOpBoundary;
@@ -896,6 +897,48 @@ fn a_selection_from_a_stopped_child_does_not_reach_a_later_parent_that_drew_its_
   assert_eq!(generations.dead.lock().len(), 3);
 }
 
+/// Records the parent it has at each message.
+struct ParentRecorder {
+  seen: Arc<spin::Mutex<Vec<ActorRef>>>,
+}
+
+impl Actor for ParentRecorder {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.seen.lock().push(context.parent());
+    Ok(())
+  }
+}
+
+#[test]
+fn a_child_finds_the_parent_that_created_it_among_parents_that_share_a_path() {
+  let mut generations = Generations::new();
+  let seen = Arc::new(spin::Mutex::new(Vec::new()));
+  let above = generations.system.actor_of_named(Props::new(|| NoOp), "above").expect("the actor above starts");
+  generations.system.run_until_idle();
+  let families = [(); 3].map(|()| {
+    Executor::lend(generations.system.executor_for_test(), |executor| {
+      let strategy = SupervisorStrategy::default_strategy;
+      let parent_seen = Arc::clone(&seen);
+      let parent = Props::new(move || SelfRecorder { seen: Arc::clone(&parent_seen), child: None });
+      let parent = executor.spawn_child(&above, parent, Some("p"), strategy());
+      let child_seen = Arc::clone(&seen);
+      let child = Props::new(move || ParentRecorder { seen: Arc::clone(&child_seen) });
+      let child = executor.spawn_child(&parent, child, Some("c"), strategy());
+      (parent, child)
+    })
+  });
+  generations.system.run_until_idle();
+
+  for (parent, child) in &families {
+    assert_eq!(parent.path(), families[0].0.path());
+    generations.send(&ActorSelection::from_path(child.clone(), ".."), child);
+    child.tell("parent", child.no_sender());
+    generations.system.run_until_idle();
+    assert_eq!(core::mem::take(&mut *seen.lock()), [parent.clone(), parent.clone()]);
+  }
+  assert!(generations.dead.lock().is_empty());
+}
+
 #[test]
 fn every_kind_of_created_actor_records_the_actor_that_created_it() {
   let mut generations = Generations::new();
@@ -925,4 +968,8 @@ fn every_kind_of_created_actor_records_the_actor_that_created_it() {
   }
   assert_eq!(function.parent_key(), Some(parent.key()), "a function reference");
   assert_eq!(system_function.parent_key(), Some(system_guardian.key()), "a system function reference");
+  for guardian in [&user, &system_guardian] {
+    assert_eq!(guardian.parent_key(), None, "a guardian is made with the system and records none");
+    assert_eq!(guardian.path().parent(), root, "a guardian stands below the root, where one cell is");
+  }
 }

@@ -353,9 +353,9 @@ impl ActorTree {
   /// answers with the parent that created it (`ActorRef.scala:387`): the
   /// handle found at the parent's path is the parent only when it is the
   /// one `actor` records as its creator, so a stopped `actor` whose parent
-  /// was replaced has none here. A handle that records no creator, as the
-  /// guardians and dead letters, has the one at the parent's path while it
-  /// is the incarnation the tree records.
+  /// was replaced has none here. Only the guardians and dead letters record
+  /// no creator. The path of their parent is the root, where the root guardian
+  /// is the one cell, so it is their parent while the tree records them.
   pub(crate) fn parent_of(&self, actor: &ActorRef) -> Option<ActorRef> {
     let parent_path = actor.path().parent();
     self.state.with(|state| {
