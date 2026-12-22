@@ -75,6 +75,8 @@ enum Mutant {
   LateDraftTagged,
   /// A finished tag job is mistaken for a finished suite.
   SuiteDone,
+  /// The rule before #1864: a run whose tag job did not succeed is ignored like a Draft-time run.
+  TagIgnored,
   /// A non-passing core job shape is reported as passed or docs-only.
   ShapeReportedPassed,
 }
@@ -120,7 +122,7 @@ impl Kind {
 struct Suite {
   wf:    &'static str,
   fresh: bool,
-  /// mine, draft (skipped), failed, other (another PR's number) or none (not finished yet).
+  /// mine, draft (skipped), failed, cancelled, other (another PR's number) or none (not finished yet).
   tag:   &'static str,
   file:  bool,
   pr:    bool,
@@ -198,6 +200,11 @@ fn update_all(k: Kind, suites: Vec<Suite>, state: &'static str, jobs: &'static s
   k.workflows().iter().fold(suites, |s, wf| update(s, wf, state, jobs))
 }
 
+/// A second Lean Verify run of this PR next to green runs on the same head.
+fn beside_green(k: Kind, tag: &'static str, state: &'static str) -> Vec<Suite> {
+  [created(k, "success", "none"), vec![tagged("Lean Verify", tag, true, true, false, state)]].concat()
+}
+
 fn path(wf: &str) -> &'static str {
   match wf {
     | "Main PR CI" => ".github/workflows/main-pr-ci.yml",
@@ -257,6 +264,7 @@ fn check_runs(s: &Suite, kind: &str) -> Value {
       | "mine" => run("CI Success tag #1".into(), "SUCCESS"),
       | "draft" => run("CI Success tag #1".into(), "SKIPPED"),
       | "failed" => run("CI Success tag #1".into(), "FAILURE"),
+      | "cancelled" => run("CI Success tag #1".into(), "CANCELLED"),
       | "none" => run("CI Success tag #1".into(), "IN_PROGRESS"),
       | _ => run("CI Success tag #2".into(), "SUCCESS"),
     });
@@ -446,6 +454,7 @@ impl Cli {
         world = world.into_iter().map(|s| if s.late { Suite { tag: "mine", ..s } } else { s }).collect()
       },
       | Some(Mutant::SuiteDone) => finish_suite(world.last_mut().unwrap()),
+      | Some(Mutant::TagIgnored) => world.last_mut().unwrap().tag = "draft",
       | Some(Mutant::ShapeReportedPassed) => {
         let replacement = if action == "docsWithFast" { "docs" } else { "passed" };
         world = update(world, "Main PR CI", "success", replacement);
@@ -602,6 +611,11 @@ impl Driver for Cli {
       self.advance("leanTagFailed", next)
     },
     leanSuiteFinished=>self.advance("leanSuiteFinished", update(s, "Lean Verify", "failure", "none")),
+    leanTagRerun=>self.advance("leanTagRerun", beside_green(k, "none", "running")),
+    leanTagRerunPasses=>self.advance("leanTagRerunPasses", beside_green(k, "mine", "success")),
+    leanCancelledBeforeTag=>self.advance("leanCancelledBeforeTag", beside_green(k, "none", "cancelled")),
+    leanTagCancelled=>self.advance("leanTagCancelled", beside_green(k, "cancelled", "cancelled")),
+    leanSupersededRerunPasses=>self.advance("leanSupersededRerunPasses", beside_green(k, "mine", "success")),
     testsTagSkipped=>self.advance("testsTagSkipped", [s, vec![suite("PR readiness tests", true, "running", "none")]].concat()),
     testsSuiteFinished=>{
       let mut next = s;
@@ -617,7 +631,7 @@ fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
   Cli::default()
 }
 
-#[quint_run(spec = "../specs/ci_success_tag.qnt", max_samples = 1, max_steps = 37)]
+#[quint_run(spec = "../specs/ci_success_tag.qnt", max_samples = 1, max_steps = 42)]
 fn lean_verify_and_readiness_tests_counted_by_their_tag() -> impl Driver {
   Cli { kind: Kind::Tag, ..Cli::default() }
 }
@@ -654,12 +668,37 @@ fn completed_tags_on_running_suites() {
   let failed = observe(&world);
   world.last_mut().unwrap().state = "failure";
   let lean_done = observe(&world);
+  world.pop();
+  world.push(suite("Lean Verify", false, "success", "none"));
   world.push(suite("PR readiness tests", true, "running", "none"));
   let skipped = observe(&world);
   world.last_mut().unwrap().state = "success";
   let tests_done = observe(&world);
-  assert_eq!([failed, skipped], ["pending", "pending"], "34 leanTagFailed, 36 testsTagSkipped");
-  assert_eq!([lean_done, tests_done], ["success", "success"], "35 leanSuiteFinished, 37 testsSuiteFinished");
+  assert_eq!([failed, skipped], ["pending", "pending"], "34 leanTagFailed, 41 testsTagSkipped");
+  assert_eq!([lean_done, tests_done], ["failure", "success"], "35 leanSuiteFinished, 42 testsSuiteFinished");
+}
+
+#[test]
+fn a_finished_run_without_its_own_passed_tag_never_passes() {
+  let cli = Cli { kind: Kind::Tag, promoted: true, ..Cli::default() };
+  let mut observed = Vec::new();
+  for &wf in Kind::Tag.workflows() {
+    for tag in ["failed", "cancelled", "none", "draft", "other"] {
+      for state in ["failure", "cancelled", "success"] {
+        let mut world = created(Kind::Tag, "success", "none");
+        world.push(tagged(wf, tag, true, true, false, state));
+        observed.push((wf, tag, state, publish(&cli, &world, false, false).0));
+      }
+    }
+  }
+  for (wf, tag, state, status) in observed {
+    let expected = match (tag, state) {
+      | ("draft" | "other", _) => "success",
+      | ("none", "success") => "pending",
+      | _ => "failure",
+    };
+    assert_eq!(status, expected, "{wf} tag={tag} state={state}");
+  }
 }
 
 #[test]
@@ -678,7 +717,8 @@ fn unfinished_suites_hold_prior_successes() {
       world.push(extra);
       assert_eq!(publish(&cli, &world, false, false).0, "pending", "{wf} {} {}", extra.state, extra.tag);
       finish_suite(world.last_mut().unwrap());
-      assert_eq!(publish(&cli, &world, false, false).0, "success", "{wf} completed {}", extra.tag);
+      let expected = if extra.tag == "failed" { "failure" } else { "success" };
+      assert_eq!(publish(&cli, &world, false, false).0, expected, "{wf} completed {}", extra.tag);
     }
   }
 }
@@ -775,10 +815,20 @@ fn rejects_lean_verify_or_readiness_test_runs_reported_as_they_are_not() {
     (8, "readyLeanFails", Mutant::HideReadyTimeLean, "pending"),
     (10, "testsFail", Mutant::TestsGreen, "success"),
     (33, "leanSecondRun", Mutant::SuiteDone, "success"),
-    (34, "leanTagFailed", Mutant::SuiteDone, "success"),
+    (34, "leanTagFailed", Mutant::SuiteDone, "failure"),
     (35, "leanSuiteFinished", Mutant::PreviousHead, "pending"),
-    (36, "testsTagSkipped", Mutant::SuiteDone, "success"),
-    (37, "testsSuiteFinished", Mutant::PreviousHead, "pending"),
+    (41, "testsTagSkipped", Mutant::SuiteDone, "success"),
+    (42, "testsSuiteFinished", Mutant::PreviousHead, "pending"),
+  ];
+  run_parallel(&cases, |&(phase, action, mutant, expected)| diverges_in(Kind::Tag, phase, action, mutant, expected));
+}
+
+#[test]
+fn rejects_a_failed_or_cancelled_tag_ignored_beside_a_green_run() {
+  let cases = [
+    (35, "leanSuiteFinished", Mutant::TagIgnored, "success"),
+    (38, "leanCancelledBeforeTag", Mutant::TagIgnored, "success"),
+    (39, "leanTagCancelled", Mutant::TagIgnored, "success"),
   ];
   run_parallel(&cases, |&(phase, action, mutant, expected)| diverges_in(Kind::Tag, phase, action, mutant, expected));
 }

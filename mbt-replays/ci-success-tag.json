@@ -13,6 +13,7 @@
   "test": "ci_success::lean_verify_and_readiness_tests_counted_by_their_tag",
   "negative_controls": [
     "ci-success-tag-state-negative",
+    "ci-success-tag-ignored-negative",
     "ci-success-other-pr-negative",
     "ci-success-draft-stand-in-negative",
     "ci-success-other-stand-in-negative",
