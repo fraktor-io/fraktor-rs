@@ -9,7 +9,7 @@ theorem accepted (p : Policy) (h : accepts_workflow p = ok true) :
     (p.external = true → p.revision_length = 40#usize ∧ p.lower_hex = true) ∧
     (p.cancelled = false ∧ p.tests = true ∧ p.lints = true) := by
   unfold accepts_workflow at h
-  repeat' first | contradiction | split at h
+  repeat' split at h
   all_goals simp_all
 
 theorem cache_main_push (p : Policy) (h : accepts_workflow p = ok true)
@@ -75,7 +75,7 @@ theorem main_push_fault_order (c : MainPushConcurrency) :
 theorem main_push_accepted (c : MainPushConcurrency) (h : main_push_fault c = ok none) :
     c.block = true ∧ c.group_names_sha = true ∧ c.cancel_reviewed = true ∧ c.group_reviewed = true := by
   unfold main_push_fault at h
-  repeat' first | contradiction | split at h
+  repeat' split at h
   all_goals simp_all
 
 /-- `main_cadence_fault` names the first broken part of the split between the hourly heavy checks and the push
@@ -93,7 +93,7 @@ theorem main_cadence_fault_order (c : MainCadence) :
 theorem main_cadence_accepted (c : MainCadence) (h : main_cadence_fault c = ok none) :
     c.heavy_on_push = false ∧ c.heavy_hourly = true ∧ c.smoke_shape = true := by
   unfold main_cadence_fault at h
-  repeat' first | contradiction | split at h
+  repeat' split at h
   all_goals simp_all
 
 /-- Full runs reach a single proof queue that keeps pending jobs (#1558). -/
@@ -297,8 +297,7 @@ theorem runs_both_modes_four (s : Slice mbt_gate.GateCall) (a b c d : mbt_gate.G
   have i2 : Slice.index_usize s 2#usize = ok c := by simp [Slice.index_usize, h]
   have i3 : Slice.index_usize s 3#usize = ok d := by simp [Slice.index_usize, h]
   unfold mbt_gate.runs_both_modes
-  simp only [len, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, i0, i1, i2, i3, is_call_spec,
-    bind_tc_ok, bind_ok]
+  simp only [len, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, i0, i1, i2, i3, is_call_spec, bind_ok]
   cases isCall a .Uv .Every <;> cases isCall b .Uv .IoAdaptor <;> cases isCall c .Python3 .Every <;>
     cases isCall d .Python3 .IoAdaptor <;> simp
 
@@ -360,7 +359,7 @@ theorem cargo_mutants_accepted (f : cargo_mutants.Findings) (h : cargo_mutants.f
       f.shard_unexpected = false ∧ f.unaccounted = false ∧ f.exit_mismatch = false ∧
       f.no_mutants = false ∧ f.timeout = false ∧ f.missed = false := by
   unfold cargo_mutants.fault at h
-  repeat' first | contradiction | split at h
+  repeat' split at h
   all_goals simp_all
 
 /-- A failed baseline is named first. -/
@@ -419,7 +418,7 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
       ok (decide (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val)) := by
   have s1 := U64.checked_add_bv_spec t.caught t.missed
   unfold cargo_mutants.adds_up
-  simp only [lift, bind_tc_ok]
+  simp only [lift]
   cases h1 : U64.checked_add t.caught t.missed with
   | none =>
     rw [h1] at s1
@@ -477,14 +476,13 @@ theorem cargo_mutants_tested_shard (r : cargo_mutants.ShardRecord) (tmo mi : Boo
   cases ht : r.tally with
   | none =>
     simp only [ht] at h
-    repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
+    repeat' split at h
     all_goals simp_all
-    all_goals (split_ifs at h <;> simp_all)
+    split_ifs at h <;> simp_all
   | some t =>
     refine ⟨t, rfl, ?_⟩
-    simp only [ht, cargo_mutants.tally_verdict, cargo_mutants_adds_up_spec, cargo_mutants_expected_exit,
-      bind_tc_ok] at h
-    repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
+    simp only [ht, cargo_mutants.tally_verdict, cargo_mutants_adds_up_spec, cargo_mutants_expected_exit] at h
+    repeat' split at h
     all_goals simp_all
     all_goals (split_ifs at h <;> simp_all)
 
@@ -502,15 +500,14 @@ theorem cargo_mutants_empty_shard (r : cargo_mutants.ShardRecord)
   | none =>
     left
     simp only [ht] at h
-    repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
+    repeat' split at h
     all_goals simp_all
-    all_goals (split_ifs at h <;> simp_all)
+    split_ifs at h <;> simp_all
   | some t =>
     right
     refine ⟨t, rfl, ?_⟩
-    simp only [ht, cargo_mutants.tally_verdict, cargo_mutants_adds_up_spec, cargo_mutants_expected_exit,
-      bind_tc_ok] at h
-    repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
+    simp only [ht, cargo_mutants.tally_verdict, cargo_mutants_adds_up_spec, cargo_mutants_expected_exit] at h
+    repeat' split at h
     all_goals simp_all
     all_goals (split_ifs at h <;> simp_all)
 
@@ -533,12 +530,12 @@ theorem cargo_mutants_capped_secs (e : Std.U64) :
 /-- `largest_shard` always returns a value. -/
 theorem cargo_mutants_largest_shard_total (m s : Std.U64) : ∃ l, cargo_mutants.largest_shard m s = ok l := by
   unfold cargo_mutants.largest_shard
-  cases hd : U64.checked_div m s with
-  | none => simp [lift, hd]
+  cases U64.checked_div m s with
+  | none => simp [lift]
   | some w =>
     cases hm : U64.checked_mul w s with
-    | none => simp [lift, hd, hm]
-    | some c => by_cases hlt : c.val < m.val <;> simp [lift, hd, hm, hlt]
+    | none => simp [lift, hm]
+    | some c => by_cases hlt : c.val < m.val <;> simp [lift, hm, hlt]
 
 /-- A run that selects no mutant never starts the shards. -/
 theorem cargo_mutants_budget_no_mutants (e s : Std.U64) :
@@ -564,7 +561,7 @@ theorem cargo_mutants_budget_accepted (e m s c l : Std.U64)
       rw [hmul] at spec
       obtain ⟨_, hv, _⟩ := spec
       rw [← hv]
-      first | exact h | scalar_tac | simp_all
+      exact h
 
 /-- `at_least` is the larger of a value and its floor. -/
 theorem cargo_mutants_at_least_spec (v fl : Std.U64) :
@@ -752,16 +749,16 @@ private theorem check_pair_eq_spec (prev curr : Std.U16) :
     split
     · rw [WP.spec_ok]
       have h2 : curr.val ≤ prev.val := by scalar_tac
-      simp only [h1, h2, ↓reduceIte]
+      simp only [h2, ↓reduceIte]
     · have h2 : ¬ (curr.val ≤ prev.val) := by scalar_tac
       step as ⟨d, hd⟩
       split
       · rw [WP.spec_ok]
         have h3 : curr.val - prev.val < 180 := by scalar_tac
-        simp only [h1, h2, h3, ↓reduceIte]
+        simp only [h3, ↓reduceIte]
       · rw [WP.spec_ok]
         have h3 : ¬ (curr.val - prev.val < 180) := by scalar_tac
-        simp only [h1, h2, h3, ↓reduceIte]
+        simp only [h3, ↓reduceIte]
 
 private theorem dayPairsSpec_eq (d : cadence.DaySchedule) (n : Nat)
     (h : d.count.val = n) (hov : d.overflow = false) (hle : n ≤ 8) :
@@ -904,12 +901,12 @@ private theorem check_adjacent_day_gap_eq_spec (today tomorrow : cadence.DaySche
     split
     · rw [WP.spec_ok]
       have : tomorrow.count.val = 0 := by scalar_tac
-      simp only [ht0, this, ↓reduceIte]
+      simp only [this, ↓reduceIte]
     · have hn0 : tomorrow.count.val ≠ 0 := by scalar_tac
       split
       · rw [WP.spec_ok]
         have : today.count.val > 8 := by scalar_tac
-        simp only [ht0, hn0, this, ↓reduceIte]
+        simp only [this, ↓reduceIte]
       · have hle8 : ¬ (today.count.val > 8) := by scalar_tac
         step as ⟨idx, hidx⟩
         step as ⟨lt, hlt⟩
@@ -923,12 +920,12 @@ private theorem check_adjacent_day_gap_eq_spec (today tomorrow : cadence.DaySche
         split
         · rw [WP.spec_ok]
           have : slotVal today (today.count.val - 1) ≥ 1440 := by rw [hslt]; scalar_tac
-          simp only [ht0, hn0, hle8, this, ↓reduceIte]
+          simp only [this, ↓reduceIte]
         · have hltb : ¬ (slotVal today (today.count.val - 1) ≥ 1440) := by rw [hslt]; scalar_tac
           split
           · rw [WP.spec_ok]
             have : slotVal tomorrow 0 ≥ 1440 := by rw [hsft]; scalar_tac
-            simp only [ht0, hn0, hle8, hltb, this, ↓reduceIte]
+            simp only [this, ↓reduceIte]
           · have hftb : ¬ (slotVal tomorrow 0 ≥ 1440) := by rw [hsft]; scalar_tac
             step as ⟨rem, hrem⟩
             step as ⟨gap, hgap⟩
@@ -936,11 +933,11 @@ private theorem check_adjacent_day_gap_eq_spec (today tomorrow : cadence.DaySche
             · rw [WP.spec_ok]
               have : (1440 - slotVal today (today.count.val - 1)) + slotVal tomorrow 0 < 180 := by
                 rw [hslt, hsft]; scalar_tac
-              simp only [ht0, hn0, hle8, hltb, hftb, this, ↓reduceIte]
+              simp only [this, ↓reduceIte]
             · rw [WP.spec_ok]
               have : ¬ ((1440 - slotVal today (today.count.val - 1)) + slotVal tomorrow 0 < 180) := by
                 rw [hslt, hsft]; scalar_tac
-              simp only [ht0, hn0, hle8, hltb, hftb, this, ↓reduceIte]
+              simp only [this, ↓reduceIte]
 
 private theorem has_any_firing_eq_spec (w : cadence.WeekSchedule) :
     cadence.has_any_firing w ⦃ b => b = hasAnySpec w ⦄ := by
