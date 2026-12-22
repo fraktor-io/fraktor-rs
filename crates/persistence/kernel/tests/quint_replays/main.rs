@@ -16,7 +16,5 @@
 
 //! Replays of the persistence specs through `quint-connect`.
 
-#[path = "quint_replays/mbt_support_test.rs"]
 mod mbt_support_test;
-#[path = "quint_replays/persistence_state_error_mbt_test.rs"]
 mod persistence_state_error_mbt_test;
