@@ -75,7 +75,6 @@ use super::{
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::next_actor_id;
 use crate::kernel::actor::actor_ref::next_actor_ref;
-use crate::kernel::actor::actor_ref::next_actor_uid;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::ActorRefKind;
 use crate::kernel::actor::actor_ref::DeadLettersEndpoint;
@@ -145,7 +144,6 @@ use crate::kernel::actor::timer::TimerSchedulerImpl;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::ActorIdentity;
 use crate::kernel::actor::BehaviorStack;
-use crate::kernel::actor::FunctionRef;
 use crate::kernel::actor::Identify;
 use crate::kernel::actor::Kill;
 use crate::kernel::actor::PoisonPill;
@@ -191,7 +189,6 @@ use crate::kernel::executor::ArrivalNotice;
 use crate::kernel::executor::DeathWatch;
 use crate::kernel::executor::DeferredReply;
 use crate::kernel::executor::FailedMessage;
-use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::executor::TerminatedNotice;
@@ -321,7 +318,7 @@ pub(super) struct ActorEntry {
 /// `ChildrenContainer.SuspendReason` without `UserRequest`: a child that a
 /// user stops leaves nothing to go on with once it has gone).
 #[derive(Clone)]
-enum WaitReason {
+pub(super) enum WaitReason {
   /// A start that failed is tried again once the children of the failed
   /// attempt have gone (Pekko's `faultCreate`).
   Creation,
@@ -345,7 +342,7 @@ enum WaitReason {
 /// the table while the parent handles a message, yet the parent may still ask
 /// for a child inside that delivery.
 pub(super) struct ParentEntry {
-  parent: ActorRef,
+  pub(super) parent: ActorRef,
   pub(super) strategy: SupervisorStrategy,
   /// Every child, named or not, from its creation until the parent has
   /// handled its `ChildTerminated` (Pekko's `ChildrenContainer`).
@@ -777,9 +774,9 @@ impl Actor for DeadLetterListenerActor {
 
 /// A DeathWatch registration of a watcher without a cell (a function
 /// reference, a test actor, or a guardian's unsubscriber).
-struct NonCellWatch {
-  watcher: ActorRef,
-  watchee: ActorRef,
+pub(super) struct NonCellWatch {
+  pub(super) watcher: ActorRef,
+  pub(super) watchee: ActorRef,
   /// The notice the user guardian asked for with `watch_with`; every
   /// other watcher without a cell receives the plain `Terminated`.
   message: Option<Message>,
@@ -959,7 +956,7 @@ struct SyncFrameEntry {
 
 pub(super) struct ExecutorState {
   pub(super) actors: BTreeMap<ActorKey, ActorEntry>,
-  ref_parents: Vec<ParentEntry>,
+  pub(super) ref_parents: Vec<ParentEntry>,
   active_runs: usize,
   /// The frames of the active [`InRunGuard`]s in the order they entered,
   /// each with its execution context ID and the `UserGuardianFailure`
@@ -969,7 +966,7 @@ pub(super) struct ExecutorState {
   /// nothing in it.
   run_frames: Vec<(usize, Option<Arc<AtomicBool>>)>,
   /// The registrations of watchers without a cell: their `watching` table.
-  non_cell_watching: Vec<NonCellWatch>,
+  pub(super) non_cell_watching: Vec<NonCellWatch>,
   /// The watchers of a watched actor without a cell: its `watched_by` table.
   non_cell_watched_by: Vec<(ActorRef, ActorRef)>,
   pub(super) function_refs: Vec<ActorRef>,
@@ -1009,8 +1006,8 @@ pub(super) struct ExecutorState {
   /// the event stream is installed.
   tick_duration_warning: Option<String>,
   debug: DebugSettings,
-  function_parents: Vec<(ActorRef, ActorRef)>,
-  function_watching: Vec<(ActorRef, ActorRef)>,
+  pub(super) function_parents: Vec<(ActorRef, ActorRef)>,
+  pub(super) function_watching: Vec<(ActorRef, ActorRef)>,
   termination_cause: Option<TerminationFailure>,
   pub(super) lifecycle: SystemLifecycle,
   pub(super) guardian_strategy: SupervisorStrategy,
@@ -1028,7 +1025,7 @@ pub(super) struct ExecutorState {
   debug_lanes: Vec<DebugLane>,
   unsubscriber_deaths: Vec<UnsubscriberDeaths>,
   termination_hooks: Vec<ActorRef>,
-  waiting_function_refs: Vec<ActorRef>,
+  pub(super) waiting_function_refs: Vec<ActorRef>,
   /// The numbers of the parents without an entry of their own: the built-in
   /// guardians, the function references, and a pool head until it is
   /// registered.
@@ -1219,7 +1216,7 @@ impl ExecutorState {
 /// Thread-safe shared tables of one actor system, lent by shared reference to
 /// [`ActorContext`] and [`MailboxCell`] so an actor run does not hold `&mut Executor`.
 pub(crate) struct SharedTables {
-  id: ExecutorId,
+  pub(super) id: ExecutorId,
   /// The system's uid, drawn at startup (Pekko's `provider.systemUid`).
   system_uid: SystemUid,
   pub(super) boundary: Arc<dyn ShardBoundary>,
@@ -1731,7 +1728,7 @@ impl SharedTables {
   }
 
   /// Returns a system-message route targeting this executor's non-cell table.
-  fn non_cell_system_route(&self) -> SystemRoute {
+  pub(super) fn non_cell_system_route(&self) -> SystemRoute {
     let weak_shared = self.self_shared();
     Arc::from(Box::new(move |message, recipient| {
       if let Some(shared) = weak_shared.upgrade() {
@@ -2138,15 +2135,6 @@ impl SharedTables {
     self.inner.with(|s| s.dead_letter_listener.take())
   }
 
-  /// Creates the boundary of a function reference, which tells a waiting
-  /// caller when its handler has run.
-  fn function_boundary(&self, boundary: FunctionBoundary) -> Arc<dyn ShardBoundary> {
-    match &self.arrivals {
-      | Some(arrivals) => Arc::from(Box::new(boundary.with_arrivals(Arc::clone(arrivals))) as Box<dyn ShardBoundary>),
-      | None => Arc::from(Box::new(boundary) as Box<dyn ShardBoundary>),
-    }
-  }
-
   /// Registers `callback` to run with the handle of every actor that stops.
   pub(crate) fn on_termination<F>(&self, callback: F)
   where
@@ -2511,28 +2499,6 @@ impl SharedTables {
     let previous = self.inner.with(|s| s.dead_letter_listener.replace(listener.clone()));
     drop(previous);
     listener
-  }
-
-  pub(crate) fn function_ref<H>(&self, name: &str, handler: H) -> ActorRef
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    self.assert_running();
-    let path = self.root.with_child("system").with_child(name);
-    let dead_letters = self.dead_letters();
-    let boundary = self.function_boundary(FunctionBoundary::new_naming_recipient(
-      FunctionBoundary::function_handler(handler),
-      dead_letters,
-    ));
-    let reference = next_actor_ref(path, boundary)
-      .with_uid(next_actor_uid())
-      .with_owner_executor(self.id)
-      .with_system_route(self.non_cell_system_route())
-      .with_owner_tables(self.self_shared())
-      .with_parent(&self.system_guardian);
-    self.inner.with(|s| s.function_refs.push(reference.clone()));
-    self.tree.insert_function_ref(&self.system_guardian.path(), name.to_string(), reference.clone());
-    reference
   }
 
   pub(crate) fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
@@ -3202,7 +3168,7 @@ impl SharedTables {
   /// complete, and the end of the system is reserved once the user branch
   /// is empty. Nothing is decided while the ordinary termination already
   /// drives the branches itself.
-  fn check_guardian_branch_progress(&self) {
+  pub(super) fn check_guardian_branch_progress(&self) {
     let (ending, system_ready, user_stopping) = self.inner.with(|s| {
       (
         s.lifecycle.end().is_some(),
@@ -4329,7 +4295,7 @@ impl SharedTables {
   }
 
   /// Asks every child of `parent` to stop and records the wait for started children.
-  fn stop_children_and_wait(&self, parent: &ActorRef, reason: WaitReason) -> bool {
+  pub(super) fn stop_children_and_wait(&self, parent: &ActorRef, reason: WaitReason) -> bool {
     let (children, waits, displaced) = self.inner.with(|s| {
       let Some(entry) = s.parent_entry(parent) else {
         return (Vec::new(), false, None);
@@ -5008,139 +4974,6 @@ impl SharedTables {
     }
   }
 
-  /// Registers a function reference below `parent`, running `handler`
-  /// for each message it receives.
-  pub(crate) fn add_function_ref<H>(&self, parent: &ActorRef, handler: H) -> FunctionRef
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    self.add_function_ref_with_name(parent, "", handler)
-  }
-
-  /// Registers a function reference below `parent` with an optional name
-  /// suffix, running `handler` for each message it receives.
-  pub(crate) fn add_function_ref_with_name<H>(&self, parent: &ActorRef, name_suffix: &str, handler: H) -> FunctionRef
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    self.assert_running();
-    let base = self.next_function_ref_name(parent);
-    let (reference, name) = self.prepare_function_ref(parent, base, name_suffix, handler);
-    self.inner.with(|s| {
-      s.function_refs.push(reference.clone());
-      s.function_parents.push((reference.clone(), parent.clone()));
-    });
-    self.tree.insert_function_ref(&parent.path(), name, reference.clone());
-    FunctionRef::new(reference)
-  }
-
-  /// Publishes a function reference if its owning cell still accepts registrations.
-  ///
-  /// A cell accepts them until its `finishTerminate` closes the table after
-  /// `postStop`, which includes the wait for its children to stop. Refusing
-  /// a registration after that point is this port's contract: Pekko's
-  /// `addFunctionRef` adds to a cell that has already stopped its function
-  /// references, and that reference is never stopped.
-  pub(crate) fn try_add_function_ref<H>(&self, parent: &ActorRef, name_suffix: &str, handler: H) -> Option<FunctionRef>
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    if !self.owns(parent) || self.is_terminated() {
-      return None;
-    }
-    let base = self.inner.with(|state| {
-      let entry = state.actors.get_mut(&parent.key())?;
-      (!entry.function_ref_registration_closed).then(|| entry.child_names.next_function_ref())
-    })?;
-    let (reference, name) = self.prepare_function_ref(parent, base, name_suffix, handler);
-    let parent_path = parent.path();
-    self
-      .inner
-      .with(|state| {
-        let parent_accepts = state.entry(parent).is_some_and(|entry| !entry.function_ref_registration_closed);
-        if !parent_accepts {
-          return false;
-        }
-        state.function_refs.push(reference.clone());
-        state.function_parents.push((reference.clone(), parent.clone()));
-        self.tree.insert_function_ref(&parent_path, name, reference.clone());
-        true
-      })
-      .then(|| FunctionRef::new(reference))
-  }
-
-  fn prepare_function_ref<H>(
-    &self,
-    parent: &ActorRef,
-    base: String,
-    name_suffix: &str,
-    handler: H,
-  ) -> (ActorRef, String)
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    let name = if name_suffix.is_empty() { base } else { format!("{base}-{name_suffix}") };
-    let path = parent.path().with_child(&name);
-    let dead_letters = self.dead_letters();
-    let boundary = self.function_boundary(FunctionBoundary::new_with_dead_letters(
-      FunctionBoundary::function_handler(handler),
-      dead_letters,
-    ));
-    let reference = next_actor_ref(path, boundary)
-      .with_uid(next_actor_uid())
-      .with_owner_executor(self.id)
-      .with_system_route(self.non_cell_system_route())
-      .with_owner_tables(self.self_shared())
-      .with_parent(parent);
-    (reference, name)
-  }
-
-  /// Removes the function reference `target` that `parent` created.
-  pub(crate) fn remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef) {
-    let target = target.as_actor_ref();
-    assert!(
-      target.parent_key() == Some(parent.key()),
-      "removeFunctionRef: {} is not a function ref of {}",
-      target.path(),
-      parent.path()
-    );
-    let present = self.inner.with(|s| s.function_refs.contains(&target));
-    if present {
-      self.stop_function_ref(&target);
-    }
-  }
-
-  /// Removes `target` if it is a live function reference registered under
-  /// `parent`, returning `true` when it was removed.
-  pub(crate) fn try_remove_function_ref(&self, parent: &ActorRef, target: &ActorRef) -> bool {
-    if target.parent_key() != Some(parent.key()) {
-      return false;
-    }
-    let present = self.inner.with(|s| s.function_refs.contains(target));
-    if present {
-      self.stop_function_ref(target);
-      return true;
-    }
-    false
-  }
-
-  /// Removes `target` from the live function reference table and closes
-  /// its boundary. Returns `false` when another stop took it first.
-  fn close_function_ref(&self, target: &ActorRef) -> bool {
-    let reference = self.inner.with(|s| {
-      s.entryless_child_names.remove(&target.key());
-      s.function_refs.iter().position(|reference| reference == target).map(|index| s.function_refs.remove(index))
-    });
-    let Some(reference) = reference else {
-      return false;
-    };
-    self.tree.remove_function_ref(&target.path().parent(), target);
-    if let Some(boundary) = reference.boundary() {
-      boundary.close();
-    }
-    true
-  }
-
   /// Clears every watch the cell `cell` holds as a watcher.
   fn unwatch_watched_actors(&self, cell: &mut ActorCell) {
     let watcher = cell.self_ref();
@@ -5173,7 +5006,7 @@ impl SharedTables {
   }
 
   /// Clears every watch a watcher without a cell holds, sending `Unwatch` for each.
-  fn unwatch_non_cell(&self, watcher: &ActorRef) {
+  pub(super) fn unwatch_non_cell(&self, watcher: &ActorRef) {
     let (ordinary, functions) = self.inner.with(|s| {
       let ordinary = s.non_cell_watching.extract_if(.., |entry| &entry.watcher == watcher).collect();
       let functions = s.function_watching.extract_if(.., |(held, _)| held == watcher).collect();
@@ -5214,7 +5047,7 @@ impl SharedTables {
   /// with its parent and each notice is told once. What a callback raised
   /// never reaches the caller: it is reported as an `Error` on the event
   /// stream, as Pekko's dispatcher reports a callback that throws (#578).
-  fn run_termination_callbacks(&self, target: &ActorRef) {
+  pub(super) fn run_termination_callbacks(&self, target: &ActorRef) {
     self.inner.with(|s| {
       if !s.termination_callbacks.is_empty() {
         let callbacks = s.termination_callbacks.clone();
@@ -5336,238 +5169,6 @@ impl SharedTables {
     let _leaked = ManuallyDrop::new(later);
   }
 
-  /// Ends one live function reference.
-  ///
-  /// Only the stop that takes `target` out of the live table goes on, as
-  /// Pekko's `sendTerminated` empties `_watchedBy` once
-  /// (`ActorRef.scala:899-927`): a parent's stop that reaches a reference a
-  /// termination callback already stopped tells nobody again.
-  fn stop_function_ref(&self, target: &ActorRef) {
-    if !self.close_function_ref(target) {
-      return;
-    }
-    self.stop_function_refs_of(target);
-    self.unwatch_non_cell(target);
-    if self.stop_children_and_wait(target, WaitReason::Termination) || self.owned_refs_pending(target) {
-      self.inner.with(|s| {
-        if !s.waiting_function_refs.contains(target) {
-          s.waiting_function_refs.push(target.clone());
-        }
-      });
-      return;
-    }
-    self.finish_function_ref(target);
-  }
-
-  /// Returns whether a function reference owned by `target` is still unfinished.
-  fn owned_refs_pending(&self, target: &ActorRef) -> bool {
-    let owned: Vec<ActorRef> = self.inner.with(|s| {
-      s.function_parents
-        .iter()
-        .filter(|(held, owner)| owner == target && held != target)
-        .map(|(held, _)| held.clone())
-        .collect()
-    });
-    for held in owned {
-      let active = self.inner.with(|s| s.function_refs.contains(&held) || s.waiting_function_refs.contains(&held));
-      if active || self.tree.has_cell_children(&held.path()) {
-        return true;
-      }
-    }
-    false
-  }
-
-  /// Finishes a function reference whose children and owned references have all ended.
-  fn finish_function_ref(&self, target: &ActorRef) {
-    let (owner, dropped_waiting, dropped_parents) = self.inner.with(|s| {
-      let mut kept_w = Vec::with_capacity(s.waiting_function_refs.len());
-      let mut dropped_w = Vec::new();
-      for held in mem::take(&mut s.waiting_function_refs) {
-        if &held == target {
-          dropped_w.push(held);
-        } else {
-          kept_w.push(held);
-        }
-      }
-      s.waiting_function_refs = kept_w;
-      let owner = s.function_parents.iter().find(|(held, _)| held == target).map(|(_, owner)| owner.clone());
-      let mut kept_p = Vec::with_capacity(s.function_parents.len());
-      let mut dropped_p = Vec::new();
-      for pair in mem::take(&mut s.function_parents) {
-        if &pair.0 == target {
-          dropped_p.push(pair);
-        } else {
-          kept_p.push(pair);
-        }
-      }
-      s.function_parents = kept_p;
-      (owner, dropped_w, dropped_p)
-    });
-    drop(dropped_waiting);
-    drop(dropped_parents);
-    self.notify_non_cell_watchers(target, true, false);
-    self.run_termination_callbacks(target);
-    let dropped_ref_parents: Vec<ParentEntry> = self.inner.with(|s| {
-      s.hook_child_creation_refused.remove(&target.key());
-      let mut kept = Vec::with_capacity(s.ref_parents.len());
-      let mut dropped = Vec::new();
-      for entry in mem::take(&mut s.ref_parents) {
-        if &entry.parent == target {
-          dropped.push(entry);
-        } else {
-          kept.push(entry);
-        }
-      }
-      s.ref_parents = kept;
-      dropped
-    });
-    drop(dropped_ref_parents);
-    if let Some(owner) = owner {
-      let owner_waiting = self.inner.with(|s| s.waiting_function_refs.contains(&owner));
-      if owner_waiting && !self.tree.has_cell_children(&owner.path()) && !self.owned_refs_pending(&owner) {
-        self.finish_function_ref(&owner);
-      }
-    }
-    self.check_guardian_branch_progress();
-  }
-
-  /// Closes the registration table of `parent` and ends every function
-  /// reference it holds, as Pekko's `finishTerminate` runs `stopFunctionRefs`
-  /// after `postStop` (`FaultHandling.scala:247-260`, `Children.scala:115-120`).
-  /// The table is closed and emptied under one lock, so a registration lands
-  /// either before it, and ends here, or after it, and is refused.
-  fn close_and_stop_function_refs_of(&self, parent: &ActorRef) {
-    self.end_function_refs_of(parent, true);
-  }
-
-  /// Ends every function reference `parent` created.
-  fn stop_function_refs_of(&self, parent: &ActorRef) {
-    self.end_function_refs_of(parent, false);
-  }
-
-  fn end_function_refs_of(&self, parent: &ActorRef, close: bool) {
-    let owned: Vec<ActorRef> = self.inner.with(|s| {
-      if close {
-        if let Some(entry) = s.actors.get_mut(&parent.key()) {
-          entry.function_ref_registration_closed = true;
-        }
-      }
-      s.function_parents
-        .iter()
-        .filter(|(_, owner)| owner == parent)
-        .map(|(reference, _)| reference.clone())
-        .filter(|reference| s.function_refs.contains(reference))
-        .collect()
-    });
-    for reference in owned {
-      self.stop_function_ref(&reference);
-    }
-  }
-
-  /// Returns whether this executor created the function reference `watcher`
-  /// and has since stopped it. A function reference from another executor is
-  /// never judged stopped here, since only its owner knows.
-  fn is_stopped_own_function(&self, s: &ExecutorState, watcher: &ActorRef) -> bool {
-    watcher.owner_executor() == Some(self.id) && !s.function_refs.contains(watcher)
-  }
-
-  /// Runs `work` on the tables of the system that owns `watcher`, where its
-  /// function-ref watch table lives (`FunctionRef.watch` keeps it in the ref
-  /// itself), so the strong, weak and context handles of every system share
-  /// one registration. A call on the owner's own run stays on it; another
-  /// system's handle lends the owner. A watcher whose system is gone keeps
-  /// no table, and `gone` answers.
-  fn on_watcher_owner<R>(&self, watcher: &FunctionRef, gone: R, work: impl FnOnce(&SharedTables) -> R) -> R {
-    let Some(tables) = watcher.as_actor_ref().system_tables() else { return gone };
-    if tables.id == self.id {
-      return work(self);
-    }
-    match tables.self_handle.upgrade() {
-      | Some(owner) => Executor::lend(&owner, |executor| work(executor)),
-      | None => work(&tables),
-    }
-  }
-
-  /// Registers the function reference `watcher` to receive the
-  /// `Terminated` of `target` as a message.
-  pub(crate) fn function_ref_watch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    self.on_watcher_owner(watcher, target.clone(), |owner| owner.function_ref_watch_here(watcher, target))
-  }
-
-  fn function_ref_watch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    let watcher = watcher.as_actor_ref();
-    let await_termination = target.is_detached() || self.is_live(target) || self.is_untold_guardian(target);
-    let watching = self.inner.with(|s| {
-      if self.is_stopped_own_function(s, &watcher) {
-        return false;
-      }
-      if !s.function_watching.iter().any(|(held, watched)| held == &watcher && Self::same_watch_target(watched, target))
-      {
-        s.function_watching.push((watcher.clone(), target.clone()));
-      }
-      true
-    });
-    // A watch of an ended target gets its own notice even if the pair is already registered.
-    if watching && !await_termination {
-      if self.owns(target) {
-        let notice = Terminated::new(target.clone(), false, false);
-        watcher.send_message(Message::new(notice), target.clone());
-      } else {
-        self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
-      }
-    }
-    target.clone()
-  }
-
-  /// Stops the function reference `watcher` from watching `target`.
-  pub(crate) fn function_ref_unwatch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    self.on_watcher_owner(watcher, target.clone(), |owner| owner.remove_function_watch(watcher, target, false))
-  }
-
-  /// Resends an explicit function-ref unwatch to a foreign target.
-  pub(crate) fn repeatable_function_ref_unwatch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    self.on_watcher_owner(watcher, target.clone(), |owner| owner.remove_function_watch(watcher, target, true))
-  }
-
-  fn remove_function_watch(&self, watcher: &FunctionRef, target: &ActorRef, resend: bool) -> ActorRef {
-    let watcher = watcher.as_actor_ref();
-    let (dropped, still_watched) = self.inner.with(|s| {
-      let mut kept = Vec::with_capacity(s.function_watching.len());
-      let mut dropped = Vec::new();
-      for pair in mem::take(&mut s.function_watching) {
-        if pair.0 == watcher && Self::same_watch_target(&pair.1, target) {
-          dropped.push(pair);
-        } else {
-          kept.push(pair);
-        }
-      }
-      s.function_watching = kept;
-      let still_watched = s
-        .non_cell_watching
-        .iter()
-        .any(|entry| entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target));
-      (dropped, still_watched)
-    });
-    let removed = !dropped.is_empty();
-    drop(dropped);
-    if (removed || resend) && !still_watched && !self.owns(target) && !target.is_detached() {
-      self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher });
-    }
-    target.clone()
-  }
-
-  /// Returns whether the function reference `watcher` watches `target`.
-  pub(crate) fn function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
-    self.on_watcher_owner(watcher, false, |owner| owner.function_ref_is_watching_here(watcher, target))
-  }
-
-  fn function_ref_is_watching_here(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
-    let watcher = watcher.as_actor_ref();
-    self.inner.with(|s| {
-      s.function_watching.iter().any(|(held, watched)| held == &watcher && Self::same_watch_target(watched, target))
-    })
-  }
-
   /// Registers `watcher` to receive the `Terminated` notice of `target`.
   pub(crate) fn watch(&self, watcher: &ActorRef, target: &ActorRef) {
     if watcher != target && !self.owns(watcher) {
@@ -5673,7 +5274,7 @@ impl SharedTables {
 
   /// Returns whether `target` is one of this executor's three guardians and
   /// its watchers have not been told yet.
-  fn is_untold_guardian(&self, target: &ActorRef) -> bool {
+  pub(super) fn is_untold_guardian(&self, target: &ActorRef) -> bool {
     self.inner.with(|s| {
       [
         (self.user_guardian(), s.lifecycle.is_told(Guardian::User) || self.has_provided_user_guardian()),
@@ -5988,7 +5589,7 @@ impl SharedTables {
   /// an unsubscriber still busy with notices sent before the death: then the
   /// notice waits until they are handled. A second death of the same target
   /// held behind the first is dropped, as an actor is told of a death once.
-  fn send_terminated_to_non_cell(&self, watcher: &ActorRef, message: Message, sender: ActorRef) {
+  pub(super) fn send_terminated_to_non_cell(&self, watcher: &ActorRef, message: Message, sender: ActorRef) {
     let death = (message, sender);
     // The death that is not kept and the table are returned and dropped
     // after the lock is released.
@@ -8797,30 +8398,13 @@ impl SharedTables {
     }
   }
 
-  /// Tells the function references registered through the dedicated table
-  /// that `target` has ended.
-  fn notify_function_watchers(
+  /// Tells the watchers of a target without a cell.
+  pub(super) fn notify_non_cell_watchers(
     &self,
     target: &ActorRef,
     existence_confirmed: bool,
     address_terminated: bool,
-  ) -> Vec<ActorRef> {
-    let watchers: Vec<ActorRef> = self.inner.with(|s| {
-      s.function_watching
-        .iter()
-        .filter(|(_, watched)| Self::same_watch_target(watched, target))
-        .map(|(watcher, _)| watcher.clone())
-        .collect()
-    });
-    for watcher in &watchers {
-      let notice = Terminated::new(target.clone(), existence_confirmed, address_terminated);
-      self.send_terminated_to_non_cell(watcher, Message::new(notice), target.clone());
-    }
-    watchers
-  }
-
-  /// Tells the watchers of a target without a cell.
-  fn notify_non_cell_watchers(&self, target: &ActorRef, existence_confirmed: bool, address_terminated: bool) {
+  ) {
     let told = self.notify_function_watchers(target, existence_confirmed, address_terminated);
     let (watchers, dropped) = self.inner.with(|s| {
       let mut kept = Vec::with_capacity(s.non_cell_watched_by.len());
@@ -8912,7 +8496,7 @@ impl SharedTables {
 
   /// The original and a detached reference can compare equal while addressing
   /// different delivery boundaries.
-  fn same_watch_target(watched: &ActorRef, target: &ActorRef) -> bool {
+  pub(super) fn same_watch_target(watched: &ActorRef, target: &ActorRef) -> bool {
     watched == target && watched.shares_endpoint_with(target)
   }
 }

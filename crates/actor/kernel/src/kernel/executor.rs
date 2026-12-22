@@ -29,6 +29,7 @@ mod executor_id;
 mod executor_value;
 mod failed_message;
 mod function_boundary;
+mod function_ref;
 pub(crate) mod guardian;
 mod internal_task_executor;
 mod live_actors;
