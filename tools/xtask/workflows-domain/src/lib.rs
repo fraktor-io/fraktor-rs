@@ -208,6 +208,19 @@ pub fn base_syn_fault(schedule_pinned: bool, other_events_preserved: bool) -> Op
   }
 }
 
+/// The first job whose own mapping contains `continue-on-error`. The flag records key presence.
+pub fn job_with_continue_on_error<JobId>(jobs: &[(JobId, bool)]) -> Option<&JobId> {
+  let mut index = 0;
+  while index < jobs.len() {
+    let (name, has_key) = &jobs[index];
+    if *has_key {
+      return Some(name);
+    }
+    index += 1;
+  }
+  None
+}
+
 mod clippy_docs;
 pub use clippy_docs::{doc_advisory, DocAdvisory};
 

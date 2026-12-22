@@ -1146,7 +1146,7 @@ fn workflow_and_local_drift_are_rejected() {
       "          base-ref: ''\n          working-directory: .\n        continue-on-error: true\n",
       QUINT_HOURLY,
     ),
-    // The mbt part off a pull_request, the spec parts accepted on one again, or quint made optional.
+    // The mbt part off a pull_request or the spec parts accepted on one again.
     (
       ci,
       "inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only",
@@ -1158,7 +1158,13 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "    name: quint (${{ matrix.label }})\n",
       "    name: quint (${{ matrix.label }})\n    continue-on-error: true\n",
-      QUINT_CADENCE,
+      "ci.yml: job quint must not set continue-on-error",
+    ),
+    (
+      ci,
+      "\njobs:\n",
+      "\njobs:\n  future-job:\n    runs-on: ubuntu-latest\n    continue-on-error: false\n",
+      "ci.yml: job future-job must not set continue-on-error",
     ),
     (
       ".github/workflows/main-pr-ci.yml",

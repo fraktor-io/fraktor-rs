@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/workflows_policy.qnt",
+  "source": "tools/xtask/tests/workflows_policy_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/lib.rs",
+    "tools/xtask/xtask/src/check_workflows.rs",
+    "tools/xtask/xtask/src/check_workflows/structural.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflows_policy_mbt",
+  "test": "job_continue_on_error::rejects_ignored_job_key",
+  "job": "check",
+  "step": "Workflow replays"
+}

@@ -689,6 +689,133 @@ fn workflow_policy() {
   declared_fixture_routes();
 }
 
+mod job_continue_on_error {
+  use std::{cell::RefCell, fs, io, rc::Rc};
+
+  use quint_connect::{
+    runner::{run_test, Config, RunConfig},
+    Driver, Result, State, Step,
+  };
+  use serde::Deserialize;
+
+  use super::{cli, mutate, replay, CI};
+
+  #[derive(Deserialize)]
+  #[serde(rename_all = "camelCase")]
+  struct Edit {
+    name:       String,
+    yaml_value: String,
+    at_job:     bool,
+  }
+
+  #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+  struct Observation {
+    visited: usize,
+    status:  i32,
+    job:     String,
+  }
+
+  struct Replay {
+    root:           tempfile::TempDir,
+    observed:       Rc<RefCell<Observation>>,
+    ignore_job_key: bool,
+  }
+
+  impl State<Replay> for Observation {
+    fn from_driver(driver: &Replay) -> Result<Self> {
+      Ok(driver.observed.borrow().clone())
+    }
+  }
+
+  impl Driver for Replay {
+    type State = Observation;
+
+    fn step(&mut self, step: &Step) -> Result {
+      let picked = step.nondet_picks.get("edits").ok_or_else(|| io::Error::other("trace step did not pick edits"))?;
+      let edits = Vec::<Edit>::deserialize(picked.clone())?;
+      let mut ci = CI.to_owned();
+      for Edit { name, yaml_value, at_job } in edits {
+        if at_job {
+          if !self.ignore_job_key {
+            let header = format!("\n  {name}:\n");
+            mutate(&mut ci, &header, &format!("{header}    continue-on-error: {yaml_value}\n"));
+          }
+        } else {
+          let header = format!("      - name: {name}\n");
+          let (_, after_header) =
+            ci.split_once(&header).ok_or_else(|| io::Error::other(format!("missing step {name}")))?;
+          let (fields, _) = after_header.split_once("\n      - ").unwrap_or((after_header, ""));
+          let original = format!("{header}{fields}");
+          let changed = original.replacen(
+            "        continue-on-error: true",
+            &format!("        continue-on-error: {yaml_value}"),
+            1,
+          );
+          assert_ne!(changed, original, "step {name} must contain the exercised key");
+          mutate(&mut ci, &original, &changed);
+        }
+      }
+      let root = self.root.path();
+      fs::write(root.join(".github/workflows/ci.yml"), ci)?;
+      let output = cli(root).output()?;
+      let stderr = String::from_utf8_lossy(&output.stderr);
+      let job = stderr
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("ci.yml: job "))
+        .and_then(|line| line.strip_suffix(" must not set continue-on-error"))
+        .unwrap_or_default();
+      let status =
+        output.status.code().ok_or_else(|| io::Error::other("check-workflows terminated without a status"))?;
+      let mut observed = self.observed.borrow_mut();
+      *observed = Observation { visited: observed.visited + 1, status, job: job.to_owned() };
+      Ok(())
+    }
+  }
+
+  fn run(ignore_job_key: bool) -> (Result<()>, Observation) {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+    assert!(replay(root.path(), "valid"), "prepare a passing ci.yml for the continue-on-error replay");
+    let observed = Rc::new(RefCell::new(Observation::default()));
+    let result = run_test(Replay { root, observed: Rc::clone(&observed), ignore_job_key }, Config {
+      test_name:  "ci.yml job continue-on-error".into(),
+      gen_config: RunConfig {
+        spec:        "specs/workflows_policy.qnt".into(),
+        main:        Some("workflows_policy_continue_on_error".into()),
+        init:        None,
+        step:        None,
+        max_samples: Some(1),
+        max_steps:   Some(6),
+        seed:        "0x2220".into(),
+      },
+    });
+    (result, Rc::try_unwrap(observed).unwrap().into_inner())
+  }
+
+  #[test]
+  fn replays_job_key_policy() {
+    let (result, last) = run(false);
+    result.unwrap_or_else(|error| panic!("last continue-on-error observation {last:?}: {error:#}"));
+    assert_eq!(last.visited, 7, "all seven continue-on-error cases must run");
+  }
+
+  #[test]
+  fn rejects_ignored_job_key() {
+    let (result, last) = run(true);
+    let error = result.expect_err("the schedule-gate job's continue-on-error must change the verdict");
+    assert!(
+      error.to_string().contains("State invariant failed"),
+      "step 1 schedule-gate must diverge in status and job name: {error:#}",
+    );
+    assert_eq!(
+      (last.visited, last.status, last.job.as_str()),
+      (2, 0, ""),
+      "step 1 is the first divergence: schedule-gate was accepted without a diagnostic",
+    );
+  }
+}
+
 #[test]
 fn rejects_declared_fixture_workflow_drift() {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
@@ -1041,7 +1168,11 @@ fn rejects_draft_routing_drift() {
     mutate(&mut changed, from, to);
     fs::write(&path, changed).unwrap();
     let output = cli(root.path()).output().unwrap();
-    let reason = format!("Draft routing changed in {file}");
+    let reason = if from == "  pr-ci-jobs:\n" {
+      "ci.yml: job pr-ci-jobs must not set continue-on-error".to_owned()
+    } else {
+      format!("Draft routing changed in {file}")
+    };
     assert_eq!(
       (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
       (Some(1), Some(reason.as_str())),

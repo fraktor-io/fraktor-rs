@@ -932,6 +932,34 @@ def base_syn_fault
     else ok (some BaseSynFault.OtherEventsChanged)
   else ok (some BaseSynFault.ScheduleUnpinned)
 
+/-- [workflows_domain::job_with_continue_on_error]: loop 0:
+    Source: 'workflows-domain/src/lib.rs', lines 214:2-222:1
+    Visibility: public -/
+@[rust_loop]
+def job_with_continue_on_error_loop
+  {JobId : Type _} (jobs : Slice (JobId × Bool)) (index : Std.Usize) :
+  Result (Option JobId)
+  := do
+  let i := Slice.len jobs
+  if index < i
+  then
+    let («name», has_key) ← Slice.index_usize jobs index
+    if has_key
+    then ok (some «name»)
+    else
+      let index1 ← index + 1#usize
+      job_with_continue_on_error_loop jobs index1
+  else ok none
+partial_fixpoint
+
+/-- [workflows_domain::job_with_continue_on_error]:
+    Source: 'workflows-domain/src/lib.rs', lines 212:0-222:1
+    Visibility: public -/
+@[reducible]
+def job_with_continue_on_error
+  {JobId : Type _} (jobs : Slice (JobId × Bool)) : Result (Option JobId) := do
+  job_with_continue_on_error_loop jobs 0#usize
+
 /-- [workflows_domain::mbt_gate::is_call]:
     Source: 'workflows-domain/src/mbt_gate.rs', lines 34:0-41:1 -/
 def mbt_gate.is_call
