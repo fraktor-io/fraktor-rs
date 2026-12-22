@@ -753,9 +753,14 @@ fn reports_a_failed_run_without_a_failed_job() {
 
 const BUILD_CAUSE: &str = "The cause is in the repository, such as a rustdoc warning or a broken page or link,";
 const OWNER_CAUSE: &str = "The cause can need the repository owner: an expired token,";
+const BUILD_IMPACT: &str = "This run published nothing, so `docs.fraktor.io` did not change.";
+/// Wrangler can fail after the upload, so the issue must not say which version is online.
+const OPEN_IMPACT: &str = "If the failure came after the upload, the new version can already be online. \
+                           https://docs.fraktor.io/deployed-commit.txt shows the commit that is online.";
 const DEPLOY_ADVICE: [&str; 2] = [
   "Do not rerun the failed run. A rerun publishes the old commit of that run.",
-  "Start a new `Docs deploy` run on `main`, and check that it succeeds.",
+  "Start a new `Docs deploy` run on `main`. Check that it succeeds and that https://docs.fraktor.io/deployed-commit.txt \
+   shows its commit.",
 ];
 
 /// The daily run fails for the same reason every day, for example with an expired token (#2241).
@@ -773,6 +778,10 @@ fn a_failed_deployment_asks_for_a_new_run_and_names_no_pull_request() {
     for text in [&issue.body, &issue.comments[0]] {
       assert!(text.contains(cause) && !text.contains(other_cause), "{name}: wrong cause:\n{text}");
     }
+    let (impact, other_impact) =
+      if name == DEPLOY_BUILD_JOB { (BUILD_IMPACT, OPEN_IMPACT) } else { (OPEN_IMPACT, BUILD_IMPACT) };
+    assert!(issue.body.contains(impact) && !issue.body.contains(other_impact), "{name}: wrong impact:\n{}", issue.body);
+    assert!(!issue.body.contains("did not publish"), "{name}: the result is unknown:\n{}", issue.body);
     assert!(issue.comments[0].contains("in [`Docs deploy` run 2 attempt 1]("), "{}", issue.comments[0]);
     for advice in DEPLOY_ADVICE {
       assert!(issue.body.contains(advice), "{name}: the issue lacks {advice:?}:\n{}", issue.body);

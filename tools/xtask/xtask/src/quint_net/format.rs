@@ -22,6 +22,9 @@ const MAIN_TEXT: (&str, &str) = (
    pass on the next push although the violation is still there.",
 );
 
+/// The commit that is online. The result of a run does not tell it: Wrangler can fail after the
+/// upload, and a success does not check the custom domain (#2241).
+const DEPLOYED_COMMIT: &str = "https://docs.fraktor.io/deployed-commit.txt";
 /// Why the build of the documentation site can fail (#2241).
 const DEPLOY_BUILD_CAUSE: &str = "\
 - This job uses no credentials and does not contact Cloudflare. The cause is in the repository, such as a rustdoc \
@@ -37,7 +40,8 @@ fn deploy_recovery(name: &str) -> String {
   let cause = if name == DEPLOY_BUILD_JOB { DEPLOY_BUILD_CAUSE } else { DEPLOY_OWNER_CAUSE };
   format!(
     "- Fix the cause that the job log shows.\n{cause}\n- Do not rerun the failed run. A rerun publishes the old commit \
-     of that run.\n- Start a new `Docs deploy` run on `main`, and check that it succeeds."
+     of that run.\n- Start a new `Docs deploy` run on `main`. Check that it succeeds and that \
+     {DEPLOYED_COMMIT} shows its commit."
   )
 }
 
@@ -146,14 +150,22 @@ pub(super) fn recovery_steps(line: Option<usize>, outcome: Outcome, name: &str) 
 /// A failed deployment names no origin pull request and no commit range: the latest commit of a
 /// daily run is often not the cause, and the range is computed from the runs of `ci.yml`.
 fn deploy_issue_body(input: &IssueBodyInput<'_>) -> String {
+  let impact = if input.job.name == DEPLOY_BUILD_JOB {
+    "This run published nothing, so `docs.fraktor.io` did not change.".to_string()
+  } else {
+    format!(
+      "`docs.fraktor.io` can still show an older version. If the failure came after the upload, the new version can \
+       already be online. {DEPLOYED_COMMIT} shows the commit that is online."
+    )
+  };
   format!(
-    "# Trigger\nA `Docs deploy` run on `main` ({run_url}) did not publish the documentation site. The following job \
-     failed.\n{line}\n\n# Reproduction Steps\n1. Check out commit {sha}.\n2. Open the job in the run linked above and \
-     read its log. Do not run the deployment by hand.\n\n# Expected Behavior\nEvery `Docs deploy` run on `main` \
-     publishes the site.\n\n# Actual Behavior\nThe job listed above failed for commit {sha_short}.\n\n# \
-     Impact\n`docs.fraktor.io` stays at the last published version until a deployment succeeds.\n\n# Acceptance \
-     Criteria\n{recovery}\n\n# Out of Scope\nNone.\n\n# Verification & Completion Evidence\nA new `Docs \
-     deploy` run on `main` succeeds.\n\n# Constraints\nDo not rename required status checks.\n\n{receipt_line}",
+    "# Trigger\nA `Docs deploy` run on `main` ({run_url}) failed in the following job.\n{line}\n\n# Reproduction \
+     Steps\n1. Check out commit {sha}.\n2. Open the job in the run linked above and read its log. Do not run the \
+     deployment by hand.\n\n# Expected Behavior\nEvery `Docs deploy` run on `main` publishes the site.\n\n# Actual \
+     Behavior\nThe job listed above failed for commit {sha_short}.\n\n# Impact\n{impact}\n\n# Acceptance \
+     Criteria\n{recovery}\n\n# Out of Scope\nNone.\n\n# Verification & Completion Evidence\nA new `Docs deploy` run \
+     on `main` succeeds, and {DEPLOYED_COMMIT} shows the commit of that run.\n\n# Constraints\nDo not rename required \
+     status checks.\n\n{receipt_line}",
     run_url = input.run_url,
     line = job_line(&input.job.name, input.job.outcome),
     sha = input.sha,

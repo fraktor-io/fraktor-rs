@@ -204,6 +204,19 @@ Draft では `pr-ci-jobs` が検査を選び、同じジョブ内で `pr-readine
 
 マージラインは、PR を最後に Ready にした後に始まった必須チェックだけを数えます（#646）。Draft 時の実行をやり直すと、元のイベントの `draft: true` が引き継がれます（#648）。Main PR CI、Lean Verify、Quint Verify は、再実行を成功と判定する前に、PR が現在も Draft かどうかを確認します。
 
+### 7. ドキュメントの配信
+
+`docs-deploy.yml` は、既存の Cloudflare Pages のプロジェクトにだけ配信します。プロジェクトは作りません。新しく作ると独自ドメインがないまま、実行は成功と表示されるためです（#2241）。
+
+- **いま出ている commit を知りたいとき:** <https://docs.fraktor.io/deployed-commit.txt> を開きます。配信の直後は、キャッシュされた古い内容が返ることがあります。
+- **古い実行をやり直したいとき:** やり直すと古い commit を配信することがあるので、代わりに `main` で新しく実行します。組み立て済みのサイトは 1 日だけ残ります。その間は、`Deploy to Cloudflare Pages` だけをやり直しても、新しいサイトを古いサイトで上書きします。1 日を過ぎると、「Rerun failed jobs」がダウンロードで失敗するのは、落ちたジョブが `Deploy to Cloudflare Pages` のときだけです。`Build and verify the site` が落ちた実行では、「Rerun all jobs」と同じように、古い commit を組み立て直して配信します。
+- **プロジェクトが消えた、名前が変わった、別のアカウントに移ったとき:** 配信は失敗し、Quint Net が Issue で知らせます。リポジトリのオーナーが、次の手順でプロジェクトを作り直します。**この手順はまだ試していません。**
+  1. Cloudflare Pages のプロジェクト `fraktor-docs` を直接アップロード用に作り、本番ブランチを `main` にします。Worker ではなく Pages のプロジェクトにします。コマンドは `wrangler pages project create fraktor-docs --production-branch=main` です。
+  2. リポジトリ変数 `CLOUDFLARE_ACCOUNT_ID` と、Environment `docs-production` の Secret `CLOUDFLARE_API_TOKEN` を確かめます。どちらもプロジェクトのあるアカウントのものにします。
+  3. `main` で `Docs deploy` を新しく実行し、成功することを確かめます。本番ブランチを間違えると、`went to preview, not production` という文で失敗します。
+  4. 独自ドメイン `docs.fraktor.io` をプロジェクトにつなぎます。
+  5. <https://docs.fraktor.io/deployed-commit.txt> に、その実行の commit が出ることを確かめます。
+
 ## 関連ドキュメント
 
 - [`.github/` ディレクトリ構成](../index.ja.md)

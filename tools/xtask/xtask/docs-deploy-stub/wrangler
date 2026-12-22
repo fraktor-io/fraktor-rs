@@ -3,15 +3,12 @@
 # Stand-in Wrangler for tools/xtask/xtask/tests/workflows/docs_deploy.rs (#2229). It never opens a connection.
 # Kept as a static committed executable, so no test executes a file it has just written (ETXTBSY).
 echo "$*" >> "$FAKE_CALLS"
-case "$1 $2 $3" in
-  "pages project list")
-    printf '%s' "$FAKE_LIST"
-    exit "${FAKE_LIST_STATUS:-0}"
-    ;;
-  "pages project create") exit "${FAKE_CREATE_STATUS:-0}" ;;
-  "pages deploy "*)
-    printf '%s\n' "$FAKE_DEPLOYMENT" >> "$WRANGLER_OUTPUT_FILE_PATH"
-    exit "${FAKE_DEPLOY_STATUS:-0}"
-    ;;
-esac
-exit 64
+{
+  pwd -P
+  ls -A
+  echo "program=$0 metrics=$WRANGLER_SEND_METRICS"
+  echo "commit=$(cat "$3/deployed-commit.txt")"
+} > "$FAKE_CALLS.context"
+[ "$1 $2" = "pages deploy" ] || exit 64
+[ -n "$FAKE_NO_RESULT" ] || printf '%s\n' "$FAKE_DEPLOYMENT" >> "$WRANGLER_OUTPUT_FILE_PATH"
+exit "${FAKE_DEPLOY_STATUS:-0}"
