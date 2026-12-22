@@ -148,7 +148,7 @@ impl DeliveryToken {
 pub trait Actor: Send {
   /// Declares which queue capability this actor type needs.
   ///
-  /// The system reads the declaration from the [`Props`](crate::kernel::actor::Props)
+  /// The system reads the declaration from the [`Props`]
   /// recipe before creating an actor instance. Actors that require deque
   /// semantics for stashing can return [`MailboxRequirement::Deque`].
   fn mailbox_requirement() -> Option<MailboxRequirement>
@@ -257,7 +257,7 @@ pub trait Actor: Send {
   /// `post_restart` runs on it.
   ///
   /// The hook is an internal entry of the kernel, not a lifecycle hook
-  /// actors override: its last parameter is a [`BeforeInstallToken`],
+  /// actors override: its last parameter is a `BeforeInstallToken`,
   /// a type private to the crate, so outside code can neither call
   /// the hook nor override it.
   #[allow(private_interfaces)]
@@ -277,7 +277,7 @@ pub trait Actor: Send {
   /// `super.aroundReceive(receive, msg)`. The default does nothing.
   /// `DiagnosticActorLogging` uses it to install `mdc(msg)` on the actor's
   /// log. The hook is an internal entry of the kernel: its last parameter is
-  /// a [`DeliveryToken`], a type private to the crate.
+  /// a `DeliveryToken`, a type private to the crate.
   #[allow(private_interfaces)]
   fn enter_delivery(
     &mut self,

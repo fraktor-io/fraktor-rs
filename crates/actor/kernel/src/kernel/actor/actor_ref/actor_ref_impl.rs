@@ -125,7 +125,7 @@ impl ActorRef {
   /// system messages.
   ///
   /// Mirrors Pekko's `IgnoreActorRef` (`ActorRef.scala:501-526`): its path is
-  /// `fraktor://local/ignore`, its `uid` is [`UNDEFINED_UID`], `is_terminated()`
+  /// `fraktor://local/ignore`, its `uid` is `UNDEFINED_UID`, `is_terminated()`
   /// is `false`, `tell` silently discards messages without forwarding to dead
   /// letters, and `send_system_message` (including `Watch` and `Unwatch`) is a
   /// no-op.
@@ -954,7 +954,7 @@ impl fmt::Debug for ActorRef {
 
 /// Mirrors `org.apache.pekko.actor.ActorRef.toString`, which writes the path
 /// and adds `#<uid>` only when the reference names an incarnation. A `uid`
-/// of [`UNDEFINED_UID`] names none, so guardians, dead letters, temporary
+/// of `UNDEFINED_UID` names none, so guardians, dead letters, temporary
 /// repliers and unresolved references render as `Actor[<path>]`. A handle
 /// of a test actor renders as `TestActor[<path>]`, as
 /// `org.apache.pekko.testkit.TestActorRef.toString` overrides it.

@@ -31,7 +31,7 @@ pub trait TypedActorRefOps {
   /// Mirrors `TypedActorRefOps.toClassic`, which throws
   /// `UnsupportedOperationException` where this answers `None`. A classic
   /// actor sends through it a message the typed actor reads when the adapter
-  /// started the typed actor (see [`ClassicActorRefOps::to_typed`](super::ClassicActorRefOps::to_typed)).
+  /// started the typed actor (see [`ClassicActorRefOps::to_typed`](crate::adapter::classic::ClassicActorRefOps::to_typed)).
   fn to_classic(&self) -> Option<ClassicActorRef>;
 }
 

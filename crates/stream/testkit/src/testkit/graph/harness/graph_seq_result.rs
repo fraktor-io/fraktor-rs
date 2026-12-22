@@ -14,11 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Per-materialization result handle materialized by [`GraphSeqSink`](super::GraphSeqSink).
+//! Per-materialization result handle materialized by [`GraphSeqSink`](crate::testkit::graph::GraphSeqSink).
 
 use std::sync::{Arc, Mutex};
 
-/// Elements and terminal signal collected by one materialization of [`GraphSeqSink`](super::GraphSeqSink).
+/// Elements and terminal signal collected by one materialization of [`GraphSeqSink`](crate::testkit::graph::GraphSeqSink).
 pub struct GraphSeqResult<T> {
   elements: Arc<Mutex<Vec<T>>>,
   terminal: Arc<Mutex<Option<Result<(), String>>>>,
