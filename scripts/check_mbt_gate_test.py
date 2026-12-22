@@ -90,22 +90,21 @@ fn channel_rejects_mutant() {
 
 def build_valid_repo(root: Path) -> None:
     """Create a minimal synthetic repository that passes the MBT gate."""
-    members = [
-        "crates/fraktor-actor",
-        "crates/fraktor-actor-kernel",
-        "crates/fraktor-actor-kernel-domain",
-        "crates/fraktor-actor-adaptor-std",
-        "crates/fraktor-actor-adaptor-tokio",
-    ]
+    members = (
+        ("fraktor-actor", "crates/fraktor-actor"),
+        ("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),
+        ("fraktor-actor-kernel-domain", "crates/fraktor-actor-kernel-domain"),
+        ("fraktor-actor-adaptor-std", "crates/fraktor-actor-adaptor-std"),
+        ("fraktor-actor-adaptor-tokio", "crates/fraktor-actor-adaptor-tokio"),
+    )
     write_text(
         root,
         "Cargo.toml",
-        "[workspace]\nmembers = [\n" + "".join(f'  "{m}",\n' for m in members) + ']\nresolver = "2"\n',
+        "[workspace]\nmembers = [\n" + "".join(f'  "{rel}",\n' for _, rel in members) + ']\nresolver = "2"\n',
     )
-    for member in members:
-        name = Path(member).name
-        write_text(root, f"{member}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
-        write_text(root, f"{member}/src/lib.rs", "")
+    for name, rel in members:
+        write_text(root, f"{rel}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
+        write_text(root, f"{rel}/src/lib.rs", "")
 
     # Library .qnt (imported by sample.qnt, defines no action/run)
     write_text(root, "crates/fraktor-actor/specs/sample_lib.qnt", "module sample_lib {\n  pure val zero = 0\n}\n")

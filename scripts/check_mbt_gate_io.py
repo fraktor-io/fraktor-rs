@@ -37,7 +37,7 @@ PUB_TYPE_RE = re.compile(r"\bpub(?:\([^)]*\))?\s+(?:struct|enum|trait)\s+([A-Za-
 PUB_FN_LINE_RE = re.compile(r"^\s*pub(?:\([^)]*\))?\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)")
 
 
-def is_io_adaptor_replay(entry: ReplayEntry, io_prefixes: tuple[str, ...] = ()) -> bool:
+def is_io_adaptor_replay(entry: ReplayEntry, io_prefixes: tuple[str, ...]) -> bool:
     """Return True if a replay entry belongs to or references the `io-adaptor` layer."""
     data = entry.data
     if data.get("layer") == "io-adaptor":
@@ -52,9 +52,7 @@ def is_io_adaptor_replay(entry: ReplayEntry, io_prefixes: tuple[str, ...] = ()) 
     )
 
 
-def select_io_adaptor_replays(
-    replays: dict[str, ReplayEntry], io_prefixes: tuple[str, ...] = ()
-) -> dict[str, ReplayEntry]:
+def select_io_adaptor_replays(replays: dict[str, ReplayEntry], io_prefixes: tuple[str, ...]) -> dict[str, ReplayEntry]:
     """Return all `io-adaptor` replays plus any existing `negative_controls` entries they reference."""
     selected = {rid: entry for rid, entry in replays.items() if is_io_adaptor_replay(entry, io_prefixes)}
     for entry in list(selected.values()):

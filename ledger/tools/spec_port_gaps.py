@@ -235,9 +235,9 @@ def index_implementation(crates: Path, pekko: Path) -> Implementation:
     for wc in product_crates:
         crate_dir = ws_root / wc.rel_dir
         src_dir = crate_dir / "src"
-        visited.add(wc.name)
         if not src_dir.is_dir():
             continue
+        visited.add(wc.name)
         for path in sorted(src_dir.rglob("*.rs")):
             if not _is_production(path.relative_to(crate_dir)):
                 continue

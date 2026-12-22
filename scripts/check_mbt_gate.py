@@ -290,7 +290,7 @@ def check_quint_and_targets(
     replays: dict[str, ReplayEntry],
     violations: list[Violation],
     scope: set[str] | None,
-    io_prefixes: tuple[str, ...] = (),
+    io_prefixes: tuple[str, ...],
 ) -> set[str]:
     """Validate `quint-verify/*.json` and `ledger/mbt-targets/*.json`, returning registered quint-verify specs."""
     io_specs = replay_paths(replays[rid] for rid in scope) if scope is not None else set()

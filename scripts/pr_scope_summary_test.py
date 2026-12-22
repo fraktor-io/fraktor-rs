@@ -111,15 +111,13 @@ class PrScopeSummaryTest(unittest.TestCase):
     def test_scope_creep_backstop_fails_without_ack_and_passes_with_ack(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            _init_repo(
-                repo,
-                (
-                    ("fraktor-stream-kernel", "crates/fraktor-stream-kernel"),
-                    ("fraktor-stream-port", "crates/fraktor-stream-port"),
-                ),
+            crates = (
+                ("fraktor-stream-kernel", "crates/fraktor-stream-kernel"),
+                ("fraktor-stream-port", "crates/fraktor-stream-port"),
             )
-            for crate in ("fraktor-stream-kernel", "fraktor-stream-port"):
-                p = repo / f"crates/{crate}/src/lib.rs"
+            _init_repo(repo, crates)
+            for _, rel_dir in crates:
+                p = repo / rel_dir / "src/lib.rs"
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("pub fn ok() {}\n", encoding="utf-8")
             _commit(repo, "cross-crate expansion")
@@ -252,16 +250,16 @@ class PrScopeSummaryTest(unittest.TestCase):
         # 2. Moving a crate from flat to 2-level counts old and new paths as one crate.
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            _init_repo(repo, (("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),))
-            shutil.move(str(repo / "crates/fraktor-actor-kernel"), str(repo / "crates/actor/kernel"))
+            _init_repo(repo, (("demo-kernel", "crates/demo-flat-kernel"),))
+            shutil.move(str(repo / "crates/demo-flat-kernel"), str(repo / "crates/demo/kernel"))
             (repo / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["crates/actor/kernel"]\nresolver = "2"\n', encoding="utf-8"
+                '[workspace]\nmembers = ["crates/demo/kernel"]\nresolver = "2"\n', encoding="utf-8"
             )
-            _commit(repo, "move actor kernel to 2-level")
+            _commit(repo, "move demo kernel to 2-level")
             base = pr_scope_summary.detect_base_ref(repo, "origin/main")
             assert base is not None
             report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
-            self.assertEqual(report.touched_crates, ("fraktor-actor-kernel",))
+            self.assertEqual(report.touched_crates, ("demo-kernel",))
 
         # 3. A changed path under crates/ with no crate in head or base fails with an error.
         with tempfile.TemporaryDirectory() as tmp:

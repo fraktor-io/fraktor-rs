@@ -182,49 +182,51 @@ class LayoutDiscoveryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
             git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-            (repo / "crates/fraktor-actor-kernel/src").mkdir(parents=True)
+            flat_dir = "crates/demo-flat-kernel"
+            two_dir = "crates/demo/kernel"
+            (repo / flat_dir / "src").mkdir(parents=True)
             (repo / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["crates/fraktor-actor-kernel"]\nresolver = "2"\n', encoding="utf-8"
+                f'[workspace]\nmembers = ["{flat_dir}"]\nresolver = "2"\n', encoding="utf-8"
             )
-            (repo / "crates/fraktor-actor-kernel/Cargo.toml").write_text(
-                '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            (repo / flat_dir / "Cargo.toml").write_text(
+                '[package]\nname = "demo-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
-            (repo / "crates/fraktor-actor-kernel/src/lib.rs").write_text("pub struct K;\n", encoding="utf-8")
+            (repo / flat_dir / "src/lib.rs").write_text("pub struct K;\n", encoding="utf-8")
             for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "flat"]):
                 subprocess.run([*git, *args], check=True, capture_output=True)
             base_ref = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
 
             # Move to 2-level layout in head.
-            shutil.rmtree(repo / "crates/fraktor-actor-kernel")
-            (repo / "crates/actor/kernel/src").mkdir(parents=True)
+            shutil.rmtree(repo / flat_dir)
+            (repo / two_dir / "src").mkdir(parents=True)
             (repo / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["crates/actor/kernel"]\nresolver = "2"\n', encoding="utf-8"
+                f'[workspace]\nmembers = ["{two_dir}"]\nresolver = "2"\n', encoding="utf-8"
             )
-            (repo / "crates/actor/kernel/Cargo.toml").write_text(
-                '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            (repo / two_dir / "Cargo.toml").write_text(
+                '[package]\nname = "demo-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
-            (repo / "crates/actor/kernel/src/lib.rs").write_text("pub struct K;\n", encoding="utf-8")
+            (repo / two_dir / "src/lib.rs").write_text("pub struct K;\n", encoding="utf-8")
             for args in (["add", "-A"], ["commit", "-q", "-m", "two-level"]):
                 subprocess.run([*git, *args], check=True, capture_output=True)
 
             exported_base = export_crates_at_ref(repo, base_ref, Path(tmp) / "base")
-            self.assertEqual([p.name for p in list_crate_dirs(exported_base)], ["fraktor-actor-kernel"])
-            self.assertEqual([p.relative_to(repo).as_posix() for p in list_crate_dirs(repo / "crates")], ["crates/actor/kernel"])
+            self.assertEqual([p.name for p in list_crate_dirs(exported_base)], ["demo-flat-kernel"])
+            self.assertEqual([p.relative_to(repo).as_posix() for p in list_crate_dirs(repo / "crates")], [two_dir])
 
             # Hidden crate fails and names the manifest.
-            hidden = repo / "crates/stream/kernel"
+            hidden = repo / "crates/other/kernel"
             (hidden / "src").mkdir(parents=True)
             (hidden / "Cargo.toml").write_text(
-                '[package]\nname = "fraktor-stream-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+                '[package]\nname = "other-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
             (hidden / "src/lib.rs").write_text("pub struct S;\n", encoding="utf-8")
-            with self.assertRaisesRegex(RuntimeError, "crates/stream/kernel/Cargo.toml"):
+            with self.assertRaisesRegex(RuntimeError, "crates/other/kernel/Cargo.toml"):
                 list_crate_dirs(repo / "crates")
             shutil.rmtree(hidden)
 
             # Zero crates fails instead of returning {}.
             (repo / "Cargo.toml").write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding="utf-8")
-            shutil.rmtree(repo / "crates/actor")
+            shutil.rmtree(repo / "crates/demo")
             with self.assertRaisesRegex(RuntimeError, "no workspace crates found"):
                 collect_pub_api(repo, repo / "crates")
 

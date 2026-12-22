@@ -9,8 +9,6 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from workspace_crates import load_workspace_crates
-
 EXCLUDED_DIRS = frozenset({".git", "node_modules", "target", "pekko", ".aeneas"})
 
 TOOLS_SPEC_LOCATION_RE = re.compile(r"^tools/[^/]+/specs/.+\.qnt$")
@@ -223,13 +221,12 @@ def check_qnt_files(
     replay_specs: set[str],
     quint_specs: set[str],
     violations: list[Violation],
+    *,
+    crate_dirs: Collection[str],
     scope: tuple[set[str], tuple[str, ...]] | None = None,
-    crate_dirs: Collection[str] | None = None,
 ) -> None:
     """Check `.qnt` locations, mechanical library detection, and 1:1 registry registration."""
-    resolved_crate_dirs = (
-        tuple(c.rel_dir for c in load_workspace_crates(root)) if crate_dirs is None else tuple(crate_dirs)
-    )
+    resolved_crate_dirs = tuple(crate_dirs)
     qnt_files = iter_repo_files(root, ".qnt")
     resolved_root = root.resolve()
     imported: set[str] = set()
@@ -307,7 +304,7 @@ def has_verified_step_loop(clean_source: str) -> bool:
 
 
 def imports_target_crate(
-    rel_source: str, target_crate: str | None, clean_source: str, crate_dirs: Mapping[str, str] | None = None
+    rel_source: str, target_crate: str | None, clean_source: str, crate_dirs: Mapping[str, str]
 ) -> bool:
     """Verify `clean_source` imports `target_crate` (or `crate::` when inside `target_crate`)."""
     if not target_crate:
@@ -315,7 +312,7 @@ def imports_target_crate(
     crate_ident = target_crate.replace("-", "_")
     if re.search(rf"\b{re.escape(crate_ident)}::", clean_source):
         return True
-    target_dir = crate_dirs.get(target_crate) if crate_dirs is not None else None
+    target_dir = crate_dirs.get(target_crate)
     in_same_crate = (target_dir is not None and rel_source.startswith(f"{target_dir}/")) or rel_source.startswith(
         f"tools/{target_crate}/"
     )
@@ -323,15 +320,10 @@ def imports_target_crate(
 
 
 def check_mbt_source_quality(
-    root: Path,
-    replays: dict[str, ReplayEntry],
-    violations: list[Violation],
-    crate_dirs: Mapping[str, str] | None = None,
+    root: Path, replays: dict[str, ReplayEntry], violations: list[Violation], *, crate_dirs: Mapping[str, str]
 ) -> None:
     """Verify target-crate import, no swallowed action wildcards, and per-step verification."""
-    resolved_crate_dirs = (
-        {c.name: c.rel_dir for c in load_workspace_crates(root)} if crate_dirs is None else dict(crate_dirs)
-    )
+    resolved_crate_dirs = dict(crate_dirs)
     checked_quality: set[str] = set()
     checked_pairs: set[tuple[str, str]] = set()
     for entry in replays.values():

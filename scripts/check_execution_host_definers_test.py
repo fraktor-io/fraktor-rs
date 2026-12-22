@@ -8,6 +8,7 @@ without it. The repository as it is passes."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -101,6 +102,12 @@ class CopiedRepository(unittest.TestCase):
         self.assertIn("members = [", text)
         self.rewrite_raw("Cargo.toml", text.replace("members = [\n", f'members = [\n  "{member}",\n', 1))
 
+    def crate_dir(self, package_name: str) -> str:
+        for crate in check.load_workspace_crates(self.root):
+            if crate.name == package_name:
+                return crate.rel_dir
+        self.fail(f"workspace crate `{package_name}` not found in {self.root}")
+
     def test_the_repository_as_it_is_passes(self):
         checked, found = check.violations(check.ROOT)
         self.assertEqual(found, [])
@@ -110,13 +117,14 @@ class CopiedRepository(unittest.TestCase):
         self.assertEqual(check.violations(self.root)[1], [])
 
     def test_the_bundle_without_links_fails(self):
-        manifest = self.root / "crates/fraktor-actor/Cargo.toml"
+        bundle_dir = self.crate_dir("fraktor-actor")
+        manifest = self.root / f"{bundle_dir}/Cargo.toml"
         text = manifest.read_text(encoding="utf-8")
         self.assertIn(LINKS_LINE, text)
-        self.rewrite_raw("crates/fraktor-actor/Cargo.toml", text.replace(LINKS_LINE, ""))
+        self.rewrite_raw(f"{bundle_dir}/Cargo.toml", text.replace(LINKS_LINE, ""))
         found = check.violations(self.root)[1]
         self.assertEqual(len(found), 1)
-        self.assertIn("crates/fraktor-actor (fraktor-actor) defines the execution host at src/lib.rs:", found[0])
+        self.assertIn(f"{bundle_dir} (fraktor-actor) defines the execution host at src/lib.rs:", found[0])
         self.assertIn("without links", found[0])
 
     def test_the_test_host_without_links_fails(self):
@@ -129,17 +137,20 @@ class CopiedRepository(unittest.TestCase):
         self.assertIn("tools/kernel-test-host (kernel-test-host)", found[0])
 
     def test_a_new_crate_that_defines_the_host_without_links_fails(self):
-        self.add_workspace_member("crates/fraktor-actor-adaptor-extra")
+        port_dir = self.crate_dir("fraktor-actor-port")
+        extra_dir = "crates/fraktor-actor-adaptor-extra"
+        rel_port = Path(os.path.relpath(self.root / port_dir, self.root / extra_dir)).as_posix()
+        self.add_workspace_member(extra_dir)
         self.write(
-            "crates/fraktor-actor-adaptor-extra/Cargo.toml",
-            """\
+            f"{extra_dir}/Cargo.toml",
+            f"""\
             [package]
             name = "fraktor-actor-adaptor-extra"
             version = "0.0.0"
             edition = "2021"
 
             [dependencies]
-            fraktor-actor-port = { path = "../fraktor-actor-port" }
+            fraktor-actor-port = {{ path = "{rel_port}" }}
             """,
         )
         self.write(
@@ -182,9 +193,10 @@ class CopiedRepository(unittest.TestCase):
         self.assertIn("src/lib.rs:1", found[0])
 
     def test_a_test_host_next_to_the_bundle_fails(self):
-        manifest = self.root / "crates/fraktor-testkit/Cargo.toml"
+        testkit_dir = self.crate_dir("fraktor-testkit")
+        manifest = self.root / f"{testkit_dir}/Cargo.toml"
         self.write(
-            "crates/fraktor-testkit/tests/own_host.rs",
+            f"{testkit_dir}/tests/own_host.rs",
             """\
             struct OwnHost;
             fraktor_actor_port::define_execution_host!(OwnHost);
@@ -197,6 +209,7 @@ class CopiedRepository(unittest.TestCase):
         self.assertIn("fraktor-actor", found[0])
 
     def test_a_test_host_next_to_a_bundle_inherited_from_the_workspace_fails(self):
+        bundle_dir = self.crate_dir("fraktor-actor")
         root = self.root / "Cargo.toml"
         text = root.read_text(encoding="utf-8")
         if "[workspace.dependencies]\n" not in text:
@@ -204,7 +217,7 @@ class CopiedRepository(unittest.TestCase):
                 "Cargo.toml",
                 text.replace(
                     "[workspace]\n",
-                    '[workspace.dependencies]\nfraktor-actor = { path = "crates/fraktor-actor" }\n\n[workspace]\n',
+                    f'[workspace.dependencies]\nfraktor-actor = {{ path = "{bundle_dir}" }}\n\n[workspace]\n',
                     1,
                 ),
             )

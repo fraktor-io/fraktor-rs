@@ -24,6 +24,12 @@ SRC = "crates/fraktor-actor-kernel-domain/src"
 STREAM_SRC = "crates/fraktor-stream-kernel-domain/src"
 TYPED_SRC = "crates/fraktor-actor-typed-domain/src"
 REMOTE_SRC = "crates/fraktor-remote-kernel-domain/src"
+DOMAIN_CRATES = (
+    ("fraktor-actor-kernel-domain", "crates/fraktor-actor-kernel-domain"),
+    ("fraktor-stream-kernel-domain", "crates/fraktor-stream-kernel-domain"),
+    ("fraktor-actor-typed-domain", "crates/fraktor-actor-typed-domain"),
+    ("fraktor-remote-kernel-domain", "crates/fraktor-remote-kernel-domain"),
+)
 BASELINE = "scripts/domain-lean-coverage-baseline.json"
 DECISION = f"{SRC}/executor/pool_drain_decision.rs"
 PROOFS = "tools/lean/PoolDrain/Proofs.lean"
@@ -43,21 +49,13 @@ class DomainLeanCoverageTest(unittest.TestCase):
             os.environ.pop(name, None)
         self.write(
             "Cargo.toml",
-            '[workspace]\nmembers = [\n'
-            '  "crates/fraktor-actor-kernel-domain",\n'
-            '  "crates/fraktor-stream-kernel-domain",\n'
-            '  "crates/fraktor-actor-typed-domain",\n'
-            '  "crates/fraktor-remote-kernel-domain",\n'
-            ']\nresolver = "2"\n',
+            "[workspace]\nmembers = [\n"
+            + "".join(f'  "{rel}",\n' for _, rel in DOMAIN_CRATES)
+            + ']\nresolver = "2"\n',
         )
-        for name in (
-            "fraktor-actor-kernel-domain",
-            "fraktor-stream-kernel-domain",
-            "fraktor-actor-typed-domain",
-            "fraktor-remote-kernel-domain",
-        ):
-            self.write(f"crates/{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
-            self.write(f"crates/{name}/src/lib.rs", "#![no_std]\n")
+        for name, rel in DOMAIN_CRATES:
+            self.write(f"{rel}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
+            self.write(f"{rel}/src/lib.rs", "#![no_std]\n")
         self.write(f"{SRC}/lib.rs", "#![no_std]\n//! Domain.\npub mod executor;\n")
         self.write(
             f"{SRC}/executor.rs",
@@ -94,13 +92,8 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertEqual(self.run_main(self.root), (0, ""))
 
     def test_missing_domain_source_directory_fails(self) -> None:
-        for name in (
-            "fraktor-actor-kernel-domain",
-            "fraktor-stream-kernel-domain",
-            "fraktor-actor-typed-domain",
-            "fraktor-remote-kernel-domain",
-        ):
-            shutil.rmtree(self.root / "crates" / name)
+        for _, rel in DOMAIN_CRATES:
+            shutil.rmtree(self.root / rel)
         self.write("Cargo.toml", '[workspace]\nmembers = ["crates/fraktor-actor-kernel"]\nresolver = "2"\n')
         self.write(
             "crates/fraktor-actor-kernel/Cargo.toml",
@@ -687,17 +680,18 @@ class DomainLeanCoverageTest(unittest.TestCase):
 
     def test_new_file_in_real_tree_without_registration_fails(self) -> None:
         tree = self.root / "real"
-        domain_members = []
-        for crate_src in sorted((ROOT / "crates").glob("*-domain/src")):
-            crate_dir = crate_src.parent
-            domain_members.append(crate_dir.relative_to(ROOT).as_posix())
-            shutil.copytree(crate_src, tree / crate_src.relative_to(ROOT))
-            manifest = tree / crate_dir.relative_to(ROOT) / "Cargo.toml"
+        real_domain_crates = check_domain_lean_coverage.discover_domain_crates(ROOT)
+        for crate in real_domain_crates:
+            crate_src = ROOT / crate.rel_dir / "src"
+            shutil.copytree(crate_src, tree / crate.rel_dir / "src")
+            manifest = tree / crate.rel_dir / "Cargo.toml"
             manifest.write_text(
-                f'[package]\nname = "{crate_dir.name}"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+                f'[package]\nname = "{crate.name}"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
         (tree / "Cargo.toml").write_text(
-            '[workspace]\nmembers = [\n' + "".join(f'  "{m}",\n' for m in domain_members) + ']\nresolver = "2"\n',
+            "[workspace]\nmembers = [\n"
+            + "".join(f'  "{crate.rel_dir}",\n' for crate in real_domain_crates)
+            + ']\nresolver = "2"\n',
             encoding="utf-8",
         )
         for source in (*(ROOT / TARGETS_DIR).glob("*.json"), *(ROOT / "tools/lean").glob("*/*.lean")):

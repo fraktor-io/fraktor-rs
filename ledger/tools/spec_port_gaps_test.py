@@ -338,6 +338,24 @@ class SpecPortGapsTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "crates/stream/kernel/Cargo.toml"):
             gaps.index_implementation(two.crates, two.pekko)
 
+    def test_crate_without_src_directory_fails_and_names_the_crate(self):
+        fixture = Fixture(two_level=True)
+        self.addCleanup(fixture.close)
+        write(
+            fixture.root,
+            "Cargo.toml",
+            '[workspace]\nmembers = ["crates/actor/kernel", "crates/actor/testkit", "crates/actor/no-src"]\nresolver = "2"\n',
+        )
+        write(
+            fixture.root,
+            "crates/actor/no-src/Cargo.toml",
+            '[package]\nname = "fraktor-actor-no-src"\nversion = "0.1.0"\nedition = "2021"\n\n'
+            '[[bin]]\nname = "no_src"\npath = "main.rs"\n',
+        )
+        write(fixture.root, "crates/actor/no-src/main.rs", "fn main() {}\n")
+        with self.assertRaisesRegex(RuntimeError, "fraktor-actor-no-src"):
+            gaps.index_implementation(fixture.crates, fixture.pekko)
+
 
 if __name__ == "__main__":
     unittest.main()
