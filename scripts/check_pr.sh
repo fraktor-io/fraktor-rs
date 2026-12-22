@@ -635,6 +635,9 @@ if in_scope fraktor-actor; then
   mbt_run check "cargo test (port contracts with tokio)" cargo test -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract
   mbt_run check "cargo test (tracing logger)" cargo test -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
 fi
+if in_scope fraktor-edge; then
+  cargo test -j "$jobs" --locked -p fraktor-edge --features client,gateway
+fi
 cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
 cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
@@ -710,6 +713,12 @@ fi
 # The examples' library without std is no_std_minimal alone (#2494).
 if in_scope fraktor-examples; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
+fi
+if in_scope fraktor-edge; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target thumbv6m-none-eabi
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target thumbv7em-none-eabihf
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target thumbv8m.main-none-eabihf
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target wasm32-unknown-unknown
 fi
 # Every eligible workspace crate in scope builds for wasm32-unknown-unknown (#1711).
 if [ "$scope" = all ]; then

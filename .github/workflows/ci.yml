@@ -252,6 +252,10 @@ jobs:
       - name: cargo test (tracing logger)
         id: Tracing
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+      # The bundle's entry points are built only with its `client` and `gateway` features (#2065).
+      - name: cargo test (edge client and gateway)
+        id: Edge
+        run: cargo test --locked -p fraktor-edge --features client,gateway
       # Loom concurrency tests for bounded mailbox wait and shutdown wake (#1264, #1915).
       - name: kernel loom tests (#1915)
         run: RUSTFLAGS="--cfg loom" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
@@ -402,7 +406,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
         with:
-          targets: thumbv7em-none-eabihf wasm32-unknown-unknown
+          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown
       - uses: ./.github/actions/cargo-build-jobs
       - *verify_pr
       - *verify_group
@@ -490,6 +494,16 @@ jobs:
       - name: cargo check (no_std, thumbv7em, blocking waits)
         id: Blocking
         run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
+      # The edge client runs on RP2040 (thumbv6m, no CAS), Cortex-M4F, RP2350 (thumbv8m), and Wasm (#2065).
+      - name: cargo check (no_std, edge client)
+        id: Edge
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          cargo check -p fraktor-edge --no-default-features --features client --target thumbv6m-none-eabi
+          cargo check -p fraktor-edge --no-default-features --features client --target thumbv7em-none-eabihf
+          cargo check -p fraktor-edge --no-default-features --features client --target thumbv8m.main-none-eabihf
+          cargo check -p fraktor-edge --no-default-features --features client --target wasm32-unknown-unknown
       # Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
       - name: wasm32 compile gate (#1711)
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
