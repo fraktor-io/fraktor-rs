@@ -406,16 +406,15 @@ fn main_run(state: Run, named: &BTreeMap<String, Job>) -> (Run, Core) {
   (gate_job(state, read("Fraktor CI Gate")), jobs)
 }
 
-/// Resolves the sharded `merge-group-tests` job check runs on a `merge_group` Main PR CI suite.
+/// Resolves the `merge-group-tests` job status from a `merge_group` Main PR CI check-run map.
+///
+/// When no sharded `"Run CI / merge-group-tests ("` check runs are present, returns the status of
+/// `"Run CI / merge-group-tests"` (or `Job::Missing`). Otherwise folds required shards `(1)` and
+/// `(2)` together with any additional sharded runs via `merge_job`.
 fn merge_group_tests_job(named: &BTreeMap<String, Job>) -> Job {
   let shards = named.iter().filter(|(name, _)| name.starts_with("Run CI / merge-group-tests (")).collect::<Vec<_>>();
   if shards.is_empty() {
-    match named.get("Run CI / merge-group-tests").copied() {
-      // Unexpanded `merge-group-tests` only occurs when skipped (docs-only / Stage 1 failure)
-      // or cancelled before matrix expansion; it cannot legitimately succeed without its shards.
-      | Some(Job::Succeeded) | None => Job::Missing,
-      | Some(other) => other,
-    }
+    named.get("Run CI / merge-group-tests").copied().unwrap_or(Job::Missing)
   } else {
     let s1 = named.get("Run CI / merge-group-tests (1)").copied().unwrap_or(Job::Missing);
     let s2 = named.get("Run CI / merge-group-tests (2)").copied().unwrap_or(Job::Missing);

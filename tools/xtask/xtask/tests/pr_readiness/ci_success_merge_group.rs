@@ -30,6 +30,8 @@ const GROUP_SHA_ID: usize = 777;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mutant {
   AllPassed,
+  SingleJobMissing,
+  SingleJobRunning,
   AcceptPullRequestEvent,
   AcceptForeignFile,
   IgnorePrBlocker,
@@ -130,10 +132,21 @@ fn main_group_check_runs(jobs: &str, gate: &str) -> Vec<Value> {
       runs.push(check_run("Run CI / merge-group-tests (1)", "SUCCESS"));
       runs.push(check_run("Run CI / docs-check", "SKIPPED"));
     },
-    | "unexpanded" => {
+    | "singlepassed" => {
       runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
       runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
       runs.push(check_run("Run CI / merge-group-tests", "SUCCESS"));
+      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
+    },
+    | "singlemissing" => {
+      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
+      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
+      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
+    },
+    | "singlerunning" => {
+      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
+      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
+      runs.push(check_run("Run CI / merge-group-tests", "IN_PROGRESS"));
       runs.push(check_run("Run CI / docs-check", "SKIPPED"));
     },
     | "passed" => {
@@ -340,6 +353,7 @@ impl Replay {
     if matches!(
       action,
       "enterQueue"
+        | "mainPassedLeanWaiting"
         | "docsOnlyPasses"
         | "preflightFails"
         | "testsSkippedOutsideDocs"
@@ -369,6 +383,8 @@ impl Replay {
     let mut poison_pr = false;
     match mutant {
       | Some(Mutant::AllPassed) => world = all_passed("passed"),
+      | Some(Mutant::SingleJobMissing) => world = all_passed("singlemissing"),
+      | Some(Mutant::SingleJobRunning) => world = all_passed("singlerunning"),
       | Some(Mutant::AcceptPullRequestEvent) => {
         for s in &mut world {
           s.ev = true;
@@ -451,7 +467,7 @@ impl Driver for Replay {
         suite("PR readiness tests", "running", "running", "none"),
       ]),
       shard1DoneShard2Running => self.advance("shard1DoneShard2Running", vec![
-        suite("Main PR CI", "running", "missing", "shard2running"),
+        suite("Main PR CI", "success", "success", "shard2running"),
         suite("Lean Verify", "success", "success", "none"),
         suite("PR readiness tests", "success", "success", "none"),
       ]),
@@ -460,8 +476,8 @@ impl Driver for Replay {
         suite("Lean Verify", "success", "success", "none"),
         suite("PR readiness tests", "success", "success", "none"),
       ]),
-      unexpandedTestsSucceeded => self.advance("unexpandedTestsSucceeded", vec![
-        suite("Main PR CI", "success", "success", "unexpanded"),
+      singleJobTestsSucceeded => self.advance("singleJobTestsSucceeded", vec![
+        suite("Main PR CI", "success", "success", "singlepassed"),
         suite("Lean Verify", "success", "success", "none"),
         suite("PR readiness tests", "success", "success", "none"),
       ]),
@@ -595,11 +611,13 @@ fn replays_ci_success_on_merge_group_commits() {
 }
 
 #[test]
-fn rejects_merge_group_success_while_required_checks_wait_or_unexpanded() {
+fn rejects_merge_group_success_while_required_checks_wait_or_missing() {
   let cases = [
     (1, "enterQueue", Mutant::AllPassed, "success", "success"),
+    (3, "shard1DoneShard2Running", Mutant::AllPassed, "success", "success"),
     (4, "shard2Missing", Mutant::AllPassed, "success", "success"),
-    (5, "unexpandedTestsSucceeded", Mutant::AllPassed, "success", "success"),
+    (5, "singleJobTestsSucceeded", Mutant::SingleJobMissing, "success", "pending"),
+    (5, "singleJobTestsSucceeded", Mutant::SingleJobRunning, "success", "pending"),
     (7, "leanGateMissing", Mutant::AllPassed, "success", "success"),
   ];
   run_parallel(&cases, |&(phase, action, mutant, pr_st, group_st)| diverges(phase, action, mutant, pr_st, group_st));
