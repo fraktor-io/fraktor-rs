@@ -65,4 +65,17 @@ impl SchedulerClock {
       remaining = remaining.saturating_sub(SCHEDULER_TICK);
     }
   }
+
+  /// Moves the clock as [`Self::elapse`] does, and then runs the actors until
+  /// they are idle, so that a probe already holds everything they sent it.
+  pub(crate) fn elapse_and_run(&self, kit: &ActorTestKit, amount: Duration) {
+    self.elapse(kit, amount);
+    Self::run_until_idle(kit);
+  }
+
+  /// Runs the actors of `kit` until they are idle, with the clock standing
+  /// still.
+  pub(crate) fn run_until_idle(kit: &ActorTestKit) {
+    kit.system().classic().downgrade().run_until_idle();
+  }
 }
