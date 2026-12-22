@@ -274,8 +274,8 @@ module std_fork_join_executor {
 
   // ---- Runs
 
-  // A callback submits its successor and returns, as an actor that tells itself.
-  run repeat(w: int): bool = fork(w).then(finish(w))
+  // `fork(w)` then `finish(w)`: a callback submits its successor and returns, as
+  // an actor that tells itself does.
 
   // The callback of task 1 blocks on its child, which the sleeping peer runs.
   run blockedCallbackChildRunsTest =
@@ -298,12 +298,16 @@ module std_fork_join_executor {
       .then(submit).expect(count(s, Signalled) == 1 and invariant)
 
   run busyWorkersYieldToExternalTest =
-    initHolding(Fixed, 2).then(submit).then(repeat(1)).then(repeat(1)).then(repeat(1))
+    initHolding(Fixed, 2).then(submit)
+      .then(fork(1)).then(finish(1)).then(fork(1)).then(finish(1))
+      .then(fork(1)).then(finish(1))
       .expect(s.workers.get(1).bypassed == 3 and s.outside.length() == 1 and invariant)
-      .then(repeat(1)).expect(runs(1, 3) and s.workers.get(1).bypassed == 0 and invariant)
+      .then(fork(1)).then(finish(1)).expect(runs(1, 3) and s.workers.get(1).bypassed == 0 and invariant)
 
   run busyWorkerServesBlockedPeerQueueTest =
-    initHolding(Fixed, 2).then(fork(2)).then(repeat(1)).then(repeat(1)).then(repeat(1)).then(repeat(1))
+    initHolding(Fixed, 2).then(fork(2))
+      .then(fork(1)).then(finish(1)).then(fork(1)).then(finish(1))
+      .then(fork(1)).then(finish(1)).then(fork(1)).then(finish(1))
       .expect(runs(1, 3) and runs(2, 2) and s.workers.get(2).local.length() == 0 and invariant)
 
   run oldestForeignTaskFirstTest =
@@ -344,11 +348,15 @@ module std_fork_join_executor {
       .expect(count(s, Signalled) == 2 and not(coalesced) and not(invariant))
 
   run ignoreCapViolatesTest =
-    initHolding(IgnoreCap, 2).then(submit).then(repeat(1)).then(repeat(1)).then(repeat(1)).then(repeat(1))
+    initHolding(IgnoreCap, 2).then(submit)
+      .then(fork(1)).then(finish(1)).then(fork(1)).then(finish(1))
+      .then(fork(1)).then(finish(1)).then(fork(1)).then(finish(1))
       .expect(s.workers.get(1).bypassed == 4 and not(boundedWait) and not(invariant))
 
   run ignorePeersViolatesTest =
-    initHolding(IgnorePeers, 2).then(fork(2)).then(repeat(1)).then(repeat(1)).then(repeat(1)).then(repeat(1))
+    initHolding(IgnorePeers, 2).then(fork(2))
+      .then(fork(1)).then(finish(1)).then(fork(1)).then(finish(1))
+      .then(fork(1)).then(finish(1)).then(fork(1)).then(finish(1))
       .expect(s.workers.get(1).bypassed == 4 and not(boundedWait) and not(invariant))
 
   run discardViolatesTest =
