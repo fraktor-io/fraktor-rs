@@ -18,9 +18,11 @@
 
 mod all_routes;
 mod all_routes_test;
+mod compare_test;
 mod mbt_support_test;
 mod persistence_journal_port_mbt_test;
 mod persistence_read_journal_port_mbt_test;
+mod persistence_recovery_and_journal_mbt_test;
 mod persistence_snapshot_port_mbt_test;
 mod persistence_state_error_mbt_test;
 mod persistence_state_port_mbt_test;

@@ -21,6 +21,30 @@
 // replies, timeouts, pending stop deferral, and write rejection vs uncertain
 // storage failure (#942).
 module persistence_recovery_and_journal {
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action =
+    | Init
+    | Start({ noneMode: bool })
+    | AcceptSnapshot({ seq: int })
+    | IgnoreSnapshot
+    | ReceiveHighest({ h: int })
+    | ReceiveReplayPage({ page: int })
+    | AckReplayBatch
+    | FinishReplayPage
+    | SamePageFailure({ prefixSeq: int })
+    | StashCommand({ cmd: str })
+    | PopStashed
+    | RequestStop
+    | StartPersist
+    | CommitWrite
+    | RejectWrite
+    | TimeoutWrite
+    | BackoffElapsed
+    | SnapshotSavedOk({ seq: int })
+    | SnapshotSavedFailed({ seq: int })
+    | StaleOrLateReply
+
+  var lastAction: Action
   var phase: str
   var recoveryNone: bool
   var awaitingSnapshot: bool
@@ -49,6 +73,7 @@ module persistence_recovery_and_journal {
   var lastOutcome: str
 
   action init = all {
+    lastAction' = Init,
     phase' = "idle",
     recoveryNone' = false,
     awaitingSnapshot' = false,
@@ -80,6 +105,7 @@ module persistence_recovery_and_journal {
   // Start recovery: Recovery::Default loads snapshot; Recovery::None skips snapshot
   // and event replay but still queries the journal high-water mark before Ready.
   action start(noneMode: bool): bool = all {
+    lastAction' = Start({ noneMode: noneMode }),
     phase == "idle",
     phase' = "recovering",
     recoveryNone' = noneMode,
@@ -111,6 +137,7 @@ module persistence_recovery_and_journal {
 
   // Handled snapshot at seq 4 starts replay at 5; at 4711 with empty journal reads no page.
   action acceptSnapshot(seq: int): bool = all {
+    lastAction' = AcceptSnapshot({ seq: seq }),
     phase == "recovering",
     awaitingSnapshot,
     phase' = phase,
@@ -143,6 +170,7 @@ module persistence_recovery_and_journal {
 
   // Ignored snapshot offer leaves a fresh actor starting replay at 1.
   action ignoreSnapshot = all {
+    lastAction' = IgnoreSnapshot,
     phase == "recovering",
     awaitingSnapshot,
     phase' = phase,
@@ -175,6 +203,7 @@ module persistence_recovery_and_journal {
 
   // Journal reports high-water mark H; skip replay for Recovery::None or when replayFrom > H.
   action receiveHighest(h: int): bool = all {
+    lastAction' = ReceiveHighest({ h: h }),
     phase == "recovering",
     not(awaitingSnapshot),
     not(highestRead),
@@ -216,6 +245,7 @@ module persistence_recovery_and_journal {
   // Page 1 carries [13/writer-a, 14/writer-a]; page 2 carries [15/writer-a, 15/writer-b]
   // where RepairByDiscardOld discards 15/writer-a and keeps 15/writer-b.
   action receiveReplayPage(page: int): bool = all {
+    lastAction' = ReceiveReplayPage({ page: page }),
     phase == "recovering",
     highestRead,
     not(awaitingAck),
@@ -254,6 +284,7 @@ module persistence_recovery_and_journal {
   }
 
   action ackReplayBatch = all {
+    lastAction' = AckReplayBatch,
     phase == "recovering",
     awaitingAck,
     phase' = phase,
@@ -286,6 +317,7 @@ module persistence_recovery_and_journal {
 
   // Final empty page closes the pager, flushes surviving filter entries, and finishes recovery.
   action finishReplayPage = all {
+    lastAction' = FinishReplayPage,
     phase == "recovering",
     highestRead,
     not(awaitingAck),
@@ -324,6 +356,7 @@ module persistence_recovery_and_journal {
 
   // Same-page failure flushes surviving prefix (advancing lastSeq) then stops.
   action samePageFailure(prefixSeq: int): bool = all {
+    lastAction' = SamePageFailure({ prefixSeq: prefixSeq }),
     phase == "recovering",
     highestRead,
     not(awaitingAck),
@@ -364,6 +397,7 @@ module persistence_recovery_and_journal {
 
   // Stash an incoming command while recovering or persisting (within capacity 2).
   action stashCommand(cmd: str): bool = all {
+    lastAction' = StashCommand({ cmd: cmd }),
     (phase == "recovering" or phase == "persisting"),
     not(stopPending),
     stashedCount < 2,
@@ -397,6 +431,7 @@ module persistence_recovery_and_journal {
 
   // Deliver the oldest stashed command in FIFO order once Ready.
   action popStashed = all {
+    lastAction' = PopStashed,
     phase == "ready",
     stashedCount > 0,
     phase' = phase,
@@ -429,6 +464,7 @@ module persistence_recovery_and_journal {
 
   // Request stop: deferred while recovering or persisting; immediate when ready.
   action requestStop = all {
+    lastAction' = RequestStop,
     phase == "recovering" or phase == "ready" or phase == "persisting",
     phase' = if (phase == "ready") "stopping" else phase,
     recoveryNone' = recoveryNone,
@@ -459,6 +495,7 @@ module persistence_recovery_and_journal {
   }
 
   action startPersist = all {
+    lastAction' = StartPersist,
     phase == "ready",
     not(stopPending),
     phase' = "persisting",
@@ -490,6 +527,7 @@ module persistence_recovery_and_journal {
   }
 
   action commitWrite = all {
+    lastAction' = CommitWrite,
     phase == "persisting",
     val nextSeq = lastSeq + 1
     val recommends = nextSeq % 2 == 0
@@ -525,6 +563,7 @@ module persistence_recovery_and_journal {
 
   // Per-batch rejection keeps the actor alive (ready or stopping) without advancing lastSeq.
   action rejectWrite = all {
+    lastAction' = RejectWrite,
     phase == "persisting",
     phase' = if (stopPending) "stopping" else "ready",
     recoveryNone' = recoveryNone,
@@ -556,6 +595,7 @@ module persistence_recovery_and_journal {
 
   // Uncertain storage failure or timeout invalidates sessionId and enters backoff/stopping.
   action timeoutWrite = all {
+    lastAction' = TimeoutWrite,
     phase == "persisting",
     phase' = "backoff",
     recoveryNone' = recoveryNone,
@@ -587,6 +627,7 @@ module persistence_recovery_and_journal {
 
   // Backoff timer fires: restart recovery preserving sessionId monotonicity and stashed commands.
   action backoffElapsed = all {
+    lastAction' = BackoffElapsed,
     phase == "backoff",
     phase' = "recovering",
     recoveryNone' = recoveryNone,
@@ -618,6 +659,7 @@ module persistence_recovery_and_journal {
 
   // Successful snapshot save clears snapshotRecommended only when seq covers lastRecommendedSeq.
   action snapshotSavedOk(seq: int): bool = all {
+    lastAction' = SnapshotSavedOk({ seq: seq }),
     phase != "idle",
     seq > 0,
     seq <= lastSeq,
@@ -655,6 +697,7 @@ module persistence_recovery_and_journal {
 
   // Failed snapshot save preserves any outstanding snapshot recommendation.
   action snapshotSavedFailed(seq: int): bool = all {
+    lastAction' = SnapshotSavedFailed({ seq: seq }),
     phase != "idle",
     seq > 0,
     seq <= lastSeq,
@@ -688,6 +731,7 @@ module persistence_recovery_and_journal {
 
   // Stale reply or late commit from an older sessionId is rejected without changing actor state.
   action staleOrLateReply = all {
+    lastAction' = StaleOrLateReply,
     phase != "idle",
     sessionId > 1 or phase != "recovering",
     phase' = phase,

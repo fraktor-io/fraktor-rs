@@ -302,3 +302,129 @@ fn rejects_t07_negative_control_without_the_mutant_comparison() {
     "{stderr}"
   );
 }
+
+const LIFECYCLE_SOURCE: &str =
+  include_str!("../../../crates/persistence/kernel/tests/quint_replays/persistence_recovery_and_journal_mbt_test.rs");
+const HELPER_SOURCE: &str = include_str!("../../../crates/persistence/kernel/tests/quint_replays/mbt_support_test.rs");
+const LIFECYCLE: &str = "mbt-replays/persistence-recovery-and-journal";
+
+/// Checks the `quint-connect` registrations over `source` and the replay `helper` beside it.
+fn run_quint_connect(source: &str, helper: &str) -> (bool, String) {
+  run_lifecycle("quint-connect", source, helper)
+}
+
+/// Checks the same registrations as if they were of `mode`.
+fn run_lifecycle(mode: &str, source: &str, helper: &str) -> (bool, String) {
+  let registered = |text: &str| mutated(text, r#""mode": "quint-connect""#, &format!(r#""mode": "{mode}""#));
+  let root =
+    env::temp_dir().join(format!("mbt-fidelity-connect-{}-{}", id(), CONNECT_RUNS.fetch_add(1, Ordering::SeqCst)));
+  let directory = "crates/persistence/kernel/tests/quint_replays";
+  write(
+    &root,
+    &format!("{LIFECYCLE}.json"),
+    &registered(include_str!("../../../mbt-replays/persistence-recovery-and-journal.json")),
+  );
+  write(
+    &root,
+    &format!("{LIFECYCLE}-mutants.json"),
+    &registered(include_str!("../../../mbt-replays/persistence-recovery-and-journal-mutants.json")),
+  );
+  write(&root, &format!("{directory}/persistence_recovery_and_journal_mbt_test.rs"), source);
+  write(&root, &format!("{directory}/mbt_support_test.rs"), helper);
+  let output = xtask_cli().args(["mbt-fidelity"]).arg(&root).output().unwrap();
+  fs::remove_dir_all(&root).unwrap();
+  (output.status.success(), String::from_utf8(output.stderr).unwrap())
+}
+
+static CONNECT_RUNS: AtomicUsize = AtomicUsize::new(0);
+
+#[test]
+fn accepts_a_quint_connect_replay() {
+  let (ok, stderr) = run_quint_connect(LIFECYCLE_SOURCE, HELPER_SOURCE);
+  assert!(ok, "{stderr}");
+}
+
+#[test]
+fn rejects_a_quint_connect_driver_that_leaves_out_the_production_calls() {
+  let source = mutated(LIFECYCLE_SOURCE, "    apply_action(self, step);\n", "");
+  let (ok, stderr) = run_quint_connect(&source, HELPER_SOURCE);
+  assert!(!ok);
+  assert!(stderr.contains(&format!("[REPLAY_OPERATION_NOT_REACHED] {LIFECYCLE}.json")), "{stderr}");
+  assert!(stderr.contains(&format!("[REPLAY_OPERATION_NOT_REACHED] {LIFECYCLE}-mutants.json")), "{stderr}");
+  assert!(stderr.contains("does not invoke operation `on_replay_page`"), "{stderr}");
+}
+
+#[test]
+fn rejects_a_quint_connect_test_that_does_not_run_the_replay() {
+  let source = mutated(LIFECYCLE_SOURCE, "  replay_mbt(SPEC, &runs, new_driver);\n", "");
+  let (ok, stderr) = run_quint_connect(&source, HELPER_SOURCE);
+  assert!(!ok);
+  assert!(stderr.contains(&format!("[REPLAY_OPERATION_NOT_REACHED] {LIFECYCLE}.json")), "{stderr}");
+  assert!(stderr.contains(&format!("[REPLAY_COMPARATOR_NOT_REACHED] {LIFECYCLE}.json")), "{stderr}");
+}
+
+#[test]
+fn rejects_a_quint_connect_helper_that_does_not_compare() {
+  let helper = mutated(HELPER_SOURCE, "    if got != Some(want) {", "    if false {");
+  let (ok, stderr) = run_quint_connect(LIFECYCLE_SOURCE, &helper);
+  assert!(!ok);
+  assert!(stderr.contains(&format!("[REPLAY_COMPARISON_MISSING] {LIFECYCLE}.json: comparator `compare`")), "{stderr}");
+}
+
+#[test]
+fn rejects_quint_connect_mutants_without_a_named_divergence() {
+  let source = LIFECYCLE_SOURCE.lines().filter(|line| !line.trim_start().starts_with("diverges:"));
+  let source: Vec<&str> = source.collect();
+  assert!(source.len() < LIFECYCLE_SOURCE.lines().count(), "mutation anchor missing");
+  let (ok, stderr) = run_quint_connect(&source.join("\n"), HELPER_SOURCE);
+  assert!(!ok);
+  assert!(stderr.contains(&format!("[NEGATIVE_CONTROL_MISSING_DIVERGENCE] {LIFECYCLE}-mutants.json")), "{stderr}");
+}
+
+#[test]
+fn rejects_a_quint_connect_helper_whose_states_are_always_equal() {
+  let helper = mutated(HELPER_SOURCE, "compare(&model, &actual)", "Ok::<(), String>(())");
+  let (ok, stderr) = run_quint_connect(LIFECYCLE_SOURCE, &helper);
+  assert!(!ok);
+  assert!(stderr.contains(&format!("[REPLAY_COMPARATOR_NOT_REACHED] {LIFECYCLE}.json")), "{stderr}");
+  assert!(stderr.contains(&format!("[REPLAY_COMPARATOR_NOT_REACHED] {LIFECYCLE}-mutants.json")), "{stderr}");
+}
+
+#[test]
+fn rejects_a_quint_connect_helper_that_does_not_check_the_divergence_of_a_mutant() {
+  const CHECK: &str = "assert_eq!(replay(replayed.path(), run, driver()), Err((*diverges).into()), \"{name}\");";
+  let weakened = [
+    "drop((replay(replayed.path(), run, driver()), diverges));",
+    "assert!(replay(replayed.path(), run, driver()).is_err(), \"{name}: {diverges}\");",
+    "assert_eq!(replay(replayed.path(), run, driver()).is_err(), !diverges.is_empty(), \"{name}\");",
+    "assert_eq!(without_expects(diverges), *diverges, \"{name}\");",
+    "assert_eq!(Err::<usize, _>(without_expects(diverges)), Err((*diverges).into()), \"{name}\");",
+  ];
+  let accepted = weakened.into_iter().filter(|check| {
+    let (ok, stderr) = run_quint_connect(LIFECYCLE_SOURCE, &mutated(HELPER_SOURCE, CHECK, check));
+    assert_eq!(ok, !stderr.contains(&format!("[NEGATIVE_CONTROL_MISSING_DIVERGENCE] {LIFECYCLE}-mutants.json")));
+    ok
+  });
+  assert_eq!(accepted.collect::<Vec<_>>(), Vec::<&str>::new());
+}
+
+#[test]
+fn rejects_a_quint_connect_source_with_its_own_rejection_helper() {
+  let source = format!("{LIFECYCLE_SOURCE}\nfn assert_rejects_mutants() {{}}\n");
+  let (ok, stderr) = run_quint_connect(&source, HELPER_SOURCE);
+  assert!(!ok);
+  assert!(stderr.contains(&format!("[NEGATIVE_CONTROL_MISSING_DIVERGENCE] {LIFECYCLE}-mutants.json")), "{stderr}");
+}
+
+#[test]
+fn reads_the_quint_connect_callbacks_only_for_a_quint_connect_registration() {
+  let helper: Vec<&str> = HELPER_SOURCE.lines().filter(|line| !line.starts_with("//!")).collect();
+  let source = format!("{LIFECYCLE_SOURCE}\n{}\n", helper.join("\n"));
+  let (ok, stderr) = run_lifecycle("quint-connect", &source, "");
+  assert!(ok, "{stderr}");
+  let (ok, stderr) = run_lifecycle("fixture", &source, "");
+  assert!(!ok);
+  assert!(stderr.contains(&format!("[REPLAY_OPERATION_NOT_REACHED] {LIFECYCLE}.json")), "{stderr}");
+  assert!(stderr.contains(&format!("[REPLAY_COMPARATOR_NOT_REACHED] {LIFECYCLE}.json")), "{stderr}");
+  assert!(stderr.contains(&format!("[NEGATIVE_CONTROL_MISSING_DIVERGENCE] {LIFECYCLE}-mutants.json")), "{stderr}");
+}
