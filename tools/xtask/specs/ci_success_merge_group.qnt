@@ -5,8 +5,7 @@
 // Only `merge_group`-event runs from the canonical workflow files (Main PR CI, Lean Verify,
 // PR readiness tests) count. Main PR CI requires its terminal Fraktor CI Gate and either the
 // two-stage pipeline (`fast-gates`, `merge-group-preflight`, and `merge-group-tests` — either the
-// single-job target shape for #2177 or the temporary 1-step rollout bridge's `(1)`/`(2)` shards —
-// succeeded with `docs-check` skipped) or docs-only (`docs-check` succeeded with all three
+// single-job shape or `(1)`/`(2)` shards — succeeded with `docs-check` skipped) or docs-only (`docs-check` succeeded with all three
 // pipeline jobs skipped); unlike `pull_request`, there is no Draft shape on `merge_group`, so
 // skipping all jobs fails. Lean Verify requires `Lean Verify Gate` succeeded, and PR readiness
 // tests requires `readiness-tests` succeeded. Review threads, merge conflicts, or Draft state on
@@ -84,12 +83,12 @@ module ci_success_merge_group {
   pure def mainFileAt(at: int): bool = at != 25
   pure def mainStateAt(at: int): str =
     if (at == 0) "queued"
-    else if (at == 1 or at == 2 or at == 17) "running"
+    else if (at == 1 or at == 17) "running"
     else if (at == 16) "cancelled"
     else if (at == 31) "failure"
     else "success"
   pure def mainGateAt(at: int): str =
-    if (at == 0 or at == 1 or at == 2 or at == 17) "missing"
+    if (at == 0 or at == 1 or at == 17) "missing"
     else if (at == 16 or at == 31) "failure"
     else "success"
   pure def mainJobsAt(at: int): str =

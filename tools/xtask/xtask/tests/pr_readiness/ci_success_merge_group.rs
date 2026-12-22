@@ -31,6 +31,7 @@ const GROUP_SHA_ID: usize = 777;
 enum Mutant {
   AllPassed,
   SingleJobMissing,
+  SingleJobRunning,
   AcceptPullRequestEvent,
   AcceptForeignFile,
   IgnorePrBlocker,
@@ -140,6 +141,12 @@ fn main_group_check_runs(jobs: &str, gate: &str) -> Vec<Value> {
     | "singlemissing" => {
       runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
       runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
+      runs.push(check_run("Run CI / docs-check", "SKIPPED"));
+    },
+    | "singlerunning" => {
+      runs.push(check_run("Run CI / fast-gates", "SUCCESS"));
+      runs.push(check_run("Run CI / merge-group-preflight", "SUCCESS"));
+      runs.push(check_run("Run CI / merge-group-tests", "IN_PROGRESS"));
       runs.push(check_run("Run CI / docs-check", "SKIPPED"));
     },
     | "passed" => {
@@ -377,6 +384,7 @@ impl Replay {
     match mutant {
       | Some(Mutant::AllPassed) => world = all_passed("passed"),
       | Some(Mutant::SingleJobMissing) => world = all_passed("singlemissing"),
+      | Some(Mutant::SingleJobRunning) => world = all_passed("singlerunning"),
       | Some(Mutant::AcceptPullRequestEvent) => {
         for s in &mut world {
           s.ev = true;
@@ -459,7 +467,7 @@ impl Driver for Replay {
         suite("PR readiness tests", "running", "running", "none"),
       ]),
       shard1DoneShard2Running => self.advance("shard1DoneShard2Running", vec![
-        suite("Main PR CI", "running", "missing", "shard2running"),
+        suite("Main PR CI", "success", "success", "shard2running"),
         suite("Lean Verify", "success", "success", "none"),
         suite("PR readiness tests", "success", "success", "none"),
       ]),
@@ -609,6 +617,7 @@ fn rejects_merge_group_success_while_required_checks_wait_or_missing() {
     (3, "shard1DoneShard2Running", Mutant::AllPassed, "success", "success"),
     (4, "shard2Missing", Mutant::AllPassed, "success", "success"),
     (5, "singleJobTestsSucceeded", Mutant::SingleJobMissing, "success", "pending"),
+    (5, "singleJobTestsSucceeded", Mutant::SingleJobRunning, "success", "pending"),
     (7, "leanGateMissing", Mutant::AllPassed, "success", "success"),
   ];
   run_parallel(&cases, |&(phase, action, mutant, pr_st, group_st)| diverges(phase, action, mutant, pr_st, group_st));
