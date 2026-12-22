@@ -6,18 +6,19 @@
   "target_files": [
     "tools/xtask/check-domain/src/merge_group_gate.rs",
     "tools/xtask/xtask/src/merge_group_gate.rs",
-    "tools/xtask/xtask/src/quint_net.rs"
+    "tools/xtask/xtask/src/quint_net.rs",
+    "tools/xtask/xtask/src/quint_net/parse.rs",
+    "tools/xtask/xtask/src/quint_net/publish.rs"
   ],
   "role": "positive",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [
-    "workflow-merge-group-gate-negative"
+    "workflow-merge-group-gate-negative",
+    "workflow-main-failure-report-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "merge_group_gate_mbt",
   "test": "merge_group_gate_replays",
   "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/tests/merge_group_gate.json",
-  "generator": "tools/xtask/examples/merge_group_gate_trace.rs"
+  "step": "Workflow replays"
 }

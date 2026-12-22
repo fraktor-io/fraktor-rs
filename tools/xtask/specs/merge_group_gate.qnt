@@ -92,8 +92,27 @@ module merge_group_gate {
 
   pure def downstreamTriggered(workflow: str, upstreamEvent: str): bool =
     if (workflow == "quint_result_record") upstreamEvent == "pull_request"
-    else if (workflow == "quint_net") (upstreamEvent == "schedule" or upstreamEvent == "workflow_dispatch")
+    else if (workflow == "quint_net") Set("push_main", "schedule", "workflow_dispatch").contains(upstreamEvent)
     else false
+
+  // Quint Net's open issues of each cause, and the causes the last run reported (#2219). "run" is a
+  // failed run whose failure no job explains.
+  var net: { issues: str -> int, last: Set[str] }
+
+  pure val failedSets = Set(Set(), Set("quint (specs)"), Set("check-tests", "check"), Set("check"))
+
+  // ci.yml's check fails whenever check-tests does, so then it is no cause of its own.
+  pure def causes(result: str, failed: Set[str]): Set[str] =
+    if (failed == Set()) (if (result == "failure") Set("run") else Set())
+    else if (failed.contains("check-tests")) failed.exclude(Set("check"))
+    else failed
+
+  pure val causeSet = Set("quint (specs)", "check-tests", "check", "run")
+
+  pure def publish(n, reported) = {
+    issues: causeSet.mapBy(c => if (reported.contains(c) and n.issues.get(c) == 0) 1 else n.issues.get(c)),
+    last: reported
+  }
 
   pure def mergeGroupStage2Runs(event: str, docsOnly: bool, preflight: str): bool =
     event == "merge_group" and not(docsOnly) and preflight == "success"
@@ -186,7 +205,7 @@ module merge_group_gate {
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
-  // 7: push_main starts no CI Quint and no downstream; only main-smoke.yml runs (#1217)
+  // 7: push_main starts no CI Quint, only main-smoke.yml (#1217), then Quint Net (#2219)
   pure val scenario7: Scenario =
     { event: "push_main", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
@@ -247,27 +266,7 @@ module merge_group_gate {
     lastConclusion' = "success",
     lastReport' = false,
     lastDownstreamReadiness' = false,
-  }
-
-  action apply(s: Scenario, main: bool, source: str, result: str): bool = all {
-    index' = index + 1,
-    lastEvent' = s.event,
-    lastMain' = main,
-    lastSource' = source,
-    delivery' = advance(delivery),
-    lastConclusion' = result,
-    lastReport' = report(s.event, main, eligible(source), result),
-    lastCiQuintRuns' = ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
-    lastQvRuns' = qvPrRuns(s.event, s.due, s.draft),
-    lastScheduleFull' = qvScheduleFullRuns(s.event),
-    lastStage2Runs' = mergeGroupStage2Runs(s.event, s.docsOnly, s.mgPreflight),
-    lastShardsComplete' = nextestShardsComplete(s.shard1, s.shard2, s.allAccounted),
-    lastFraktorGate' = fraktorCiGate(s),
-    lastQuintGate' = quintVerifyGate(s),
-    lastLeanGate' = leanVerifyGate(s),
-    lastDownstreamRecord' = downstreamTriggered("quint_result_record", s.event),
-    lastDownstreamNet' = downstreamTriggered("quint_net", s.event),
-    lastDownstreamReadiness' = downstreamTriggered("pr_readiness", s.event),
+    net' = { issues: causeSet.mapBy(c => 0), last: Set() },
   }
 
   type Eval = {
@@ -323,36 +322,61 @@ module merge_group_gate {
     else if (idx == 8) eval8
     else eval9
 
+  action fire(ev: Eval, main: bool, source: str, result: str, failed: Set[str]): bool = all {
+    index' = index + 1,
+    lastEvent' = ev.event,
+    lastMain' = main,
+    lastSource' = source,
+    delivery' = advance(delivery),
+    lastConclusion' = result,
+    lastReport' = report(ev.event, main, eligible(source), result),
+    lastCiQuintRuns' = ev.ciQuintRuns,
+    lastQvRuns' = ev.qvRuns,
+    lastScheduleFull' = ev.scheduleFull,
+    lastStage2Runs' = ev.stage2Runs,
+    lastShardsComplete' = ev.shardsComplete,
+    lastFraktorGate' = ev.fraktorGate,
+    lastQuintGate' = ev.quintGate,
+    lastLeanGate' = ev.leanGate,
+    lastDownstreamRecord' = ev.downstreamRecord,
+    lastDownstreamNet' = ev.downstreamNet,
+    lastDownstreamReadiness' = ev.downstreamReadiness,
+    net' = publish(net, if (ev.downstreamNet and main and Set("failure", "cancelled").contains(result)) causes(result, failed)
+      else Set()),
+  }
+
+  action apply(s: Scenario, main: bool, source: str, result: str): bool = fire(evalScenario(s), main, source, result, Set())
+
   action step = {
     nondet idx = 0.to(9).oneOf()
     nondet main = Bool.oneOf()
     nondet source = sourceSet.oneOf()
     nondet result = outcomeSet.oneOf()
-    val ev = evalAt(idx)
-    all {
-      index' = index + 1,
-      lastEvent' = ev.event,
-      lastMain' = main,
-      lastSource' = source,
-      delivery' = advance(delivery),
-      lastConclusion' = result,
-      lastReport' = report(ev.event, main, eligible(source), result),
-      lastCiQuintRuns' = ev.ciQuintRuns,
-      lastQvRuns' = ev.qvRuns,
-      lastScheduleFull' = ev.scheduleFull,
-      lastStage2Runs' = ev.stage2Runs,
-      lastShardsComplete' = ev.shardsComplete,
-      lastFraktorGate' = ev.fraktorGate,
-      lastQuintGate' = ev.quintGate,
-      lastLeanGate' = ev.leanGate,
-      lastDownstreamRecord' = ev.downstreamRecord,
-      lastDownstreamNet' = ev.downstreamNet,
-      lastDownstreamReadiness' = ev.downstreamReadiness,
-    }
+    nondet failed = failedSets.oneOf()
+    fire(evalAt(idx), main, source, result, failed)
   }
 
-  action replay = apply(scenarios[if (index < 10) index else 9], index != 13, if (index < 14) "quint" else sources[(index - 13) % 7],
-    if (index < 14) outcomes[(index + 3) % 4] else "failure")
+  // After the 20 deliveries: Main Smoke fails, the hourly CI fails for the same cause, a run fails
+  // with no failed job, a push run is superseded, and check fails alone (#2219).
+  pure val mainRuns = [
+    { idx: 7, result: "failure", failed: Set("check-tests", "check") },
+    { idx: 8, result: "failure", failed: Set("check-tests", "check") },
+    { idx: 8, result: "failure", failed: Set() },
+    { idx: 7, result: "cancelled", failed: Set() },
+    { idx: 7, result: "failure", failed: Set("check") },
+  ]
+
+  // One choice each: the replay reads its inputs from the choices in the trace.
+  action replay = {
+    val late = index >= 20
+    val delivered = mainRuns[if (late) (index - 20) % 5 else 0]
+    nondet idx = Set(if (late) delivered.idx else if (index < 10) index else 9).oneOf()
+    nondet main = Set(index != 13).oneOf()
+    nondet source = Set(if (late or index < 14) "quint" else sources[(index - 13) % 7]).oneOf()
+    nondet result = Set(if (late) delivered.result else if (index < 14) outcomes[(index + 3) % 4] else "failure").oneOf()
+    nondet failed = Set(if (late) delivered.failed else if (index == 10) Set() else Set("quint (specs)")).oneOf()
+    fire(evalAt(idx), main, source, result, failed)
+  }
 
   run reportsDispatchTest = init.then(apply(scenarios[9], true, "quint", "failure")).expect(lastDownstreamNet and lastReport)
   run isolatesPrTest = init.then(apply(scenarios[4], true, "quint", "failure")).expect(not(lastDownstreamNet) and not(lastReport))
@@ -400,13 +424,23 @@ module merge_group_gate {
     index >= 5 implies (delivery.actor == "bot" and delivery.trigger == "human"),
     index >= 6 implies (delivery.first == "failure" and delivery.latest == "queued" and not(delivery.callback)),
     delivery.receipts == (if (index >= 7) 1 else 0),
-    lastDownstreamNet == (lastEvent == "schedule" or lastEvent == "workflow_dispatch"),
-    lastReport == (lastDownstreamNet and lastEvent != "schedule" and lastMain
+    lastDownstreamNet == Set("push_main", "schedule", "workflow_dispatch").contains(lastEvent),
+    lastReport == (lastEvent == "workflow_dispatch" and lastMain
       and (lastSource == "quint" or lastSource == "ci")
       and (lastConclusion == "failure" or lastConclusion == "cancelled")),
     lastEvent == "merge_group" implies (not(lastCiQuintRuns) and not(lastQvRuns) and not(lastScheduleFull)),
     lastEvent == "merge_group" implies (not(lastDownstreamRecord) and not(lastDownstreamNet) and not(lastDownstreamReadiness)),
-    lastEvent == "push_main" implies (not(lastCiQuintRuns) and not(lastDownstreamNet) and not(lastDownstreamRecord)),
+    lastEvent == "push_main" implies (not(lastCiQuintRuns) and not(lastDownstreamRecord)),
     lastEvent == "schedule" implies (lastScheduleFull and lastCiQuintRuns and lastDownstreamNet),
+    // A failed run of main ends without a report.
+    (lastDownstreamNet and lastMain and lastConclusion == "failure") implies net.last != Set(),
+    // A run that is no failed run of main is reported.
+    not(lastDownstreamNet and lastMain and Set("failure", "cancelled").contains(lastConclusion)) implies net.last == Set(),
+    // A superseded run is reported as a failure.
+    lastConclusion != "failure" implies not(net.last.contains("run")),
+    // A second issue is opened for a cause whose issue is open.
+    causeSet.forall(c => net.issues.get(c) <= 1),
+    // One failure is reported as two causes.
+    not(Set("check", "check-tests").subseteq(net.last)),
   }
 }

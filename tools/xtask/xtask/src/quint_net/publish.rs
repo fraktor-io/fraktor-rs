@@ -10,17 +10,18 @@ use std::{
   time::Duration,
 };
 
+use check_domain::merge_group_gate::{issue_action, reports_run, IssueAction};
+
 use super::{
   client::{GhClient, NewIssueRequest, QuintNetClient},
   format::{comment_body, commit_range, issue_body, step_summary, title, CommentInput, IssueBodyInput},
   model::{
     JobResult, Outcome, PublishConfig, SummaryEntry, SummaryStatus, TrackedIssue, WorkflowJob,
-    ANNOTATION_TIMEOUT_SECONDS, LABELS, MILESTONE, SWITCH_FILE,
+    ANNOTATION_TIMEOUT_SECONDS, LABELS, MILESTONE, RUN_CAUSE_SUFFIX, SWITCH_FILE,
   },
   parse::{
-    failed_parts, has_commit_line, is_net_part, legacy_results, normalize_attempt_url, parse_iso8601_nanos,
-    parse_timeout_annotation, pr_number, quint_part, reported_attempts, reported_in_body, switch_line, validate_repo,
-    validate_sha,
+    causes, has_commit_line, legacy_results, normalize_attempt_url, parse_iso8601_nanos, parse_timeout_annotation,
+    pr_number, reported_attempts, reported_in_body, switch_line, validate_repo, validate_sha,
   },
 };
 
@@ -129,7 +130,7 @@ pub(super) fn timeout_results<WErr: Write>(
   let mut results = BTreeSet::new();
   let mut complete = true;
   for job in jobs {
-    if job.conclusion.as_deref() != Some("cancelled") || !is_net_part(&job.name) {
+    if job.conclusion.as_deref() != Some("cancelled") {
       continue;
     }
     match timed_out(client, repo, job) {
@@ -254,17 +255,14 @@ fn handle_single_job<WOut: Write, WErr: Write>(
     }
   }
   let target = matching.iter().copied().find(|issue| issue.state == "open");
-  match already_reported(client, &ctx.config.repo, &candidates, ctx.attempt_url, &job) {
-    | Ok(true) => {
+  let reported = already_reported(client, &ctx.config.repo, &candidates, ctx.attempt_url, &job);
+  match reported.map(|found| (issue_action(found, target.is_some()), target)) {
+    | Ok((IssueAction::Skip, _)) => {
       drop(writeln!(sinks.stdout, "Already reported {} ({}) for {}.", job.name, job.outcome.as_str(), ctx.attempt_url));
       JobAction::Handled(SummaryEntry { job, status: SummaryStatus::AlreadyReported }, true)
     },
-    | Ok(false) => {
-      let Some(issue) = target else {
-        return JobAction::NeedsIssue(job);
-      };
-      post_comment(client, ctx, issue.number, job, sinks)
-    },
+    | Ok((IssueAction::Comment, Some(issue))) => post_comment(client, ctx, issue.number, job, sinks),
+    | Ok(_) => JobAction::NeedsIssue(job),
     | Err(_) => {
       drop(writeln!(
         sinks.stderr,
@@ -384,12 +382,10 @@ fn publish_results<WOut: Write, WErr: Write>(
   let ctx = PublishContext { config, attempt_url, switch_line: switch_line(&switch_text) };
   let commit_reports: Vec<&TrackedIssue> =
     tracked.iter().filter(|(issue, _)| has_commit_line(&issue.body, &config.head_sha)).map(|(i, _)| i).collect();
-  let canonical_jobs: BTreeSet<JobResult> =
-    results.iter().map(|job| JobResult::new(quint_part(&job.name), job.outcome)).collect();
   let mut complete = true;
   let mut new_jobs = Vec::new();
   let mut summary_entries = Vec::new();
-  for job in canonical_jobs {
+  for job in results.iter().cloned() {
     match handle_single_job(client, &ctx, &tracked, &commit_reports, job, sinks) {
       | JobAction::Handled(entry, ok) => {
         summary_entries.push(entry);
@@ -412,8 +408,15 @@ pub(super) fn publish_with_client<WOut: Write, WErr: Write>(
 ) -> Result<bool, String> {
   let jobs = client.run_attempt_jobs(&config.repo, config.run_id, config.attempt)?;
   let (mut results, mut complete) = timeout_results(client, &config.repo, &jobs, sinks.stderr);
-  for name in failed_parts(&jobs) {
-    results.insert(JobResult::new(name, Outcome::Failure));
+  let failed = jobs.iter().filter(|job| job.conclusion.as_deref() == Some("failure"));
+  results.extend(failed.map(|job| JobResult::new(job.name.clone(), Outcome::Failure)));
+  let mut results = causes(&results);
+  let job_reported = !results.is_empty();
+  if !job_reported {
+    let run = client.run_attempt(&config.repo, config.run_id, config.attempt)?;
+    if reports_run(run.conclusion == "failure", job_reported) {
+      results.insert(JobResult::new(format!("{}{RUN_CAUSE_SUFFIX}", run.name), Outcome::Failure));
+    }
   }
   let attempt_url = normalize_attempt_url(&config.run_url, config.attempt);
   let mut summary_entries = Vec::new();
@@ -422,7 +425,7 @@ pub(super) fn publish_with_client<WOut: Write, WErr: Write>(
     complete = pub_ok && complete;
     summary_entries = entries;
   } else if complete {
-    drop(writeln!(sinks.stdout, "No Quint failure or timeout to report."));
+    drop(writeln!(sinks.stdout, "No failure or timeout to report."));
   }
   if let Some(path) = &config.step_summary_path {
     let content = step_summary(&attempt_url, &summary_entries, complete);

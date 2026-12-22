@@ -97,4 +97,13 @@ structure merge_group_gate.LeanVerifyGateInput where
   should_run : Bool
   verify_result : merge_group_gate.JobOutcome
 
+/-- [check_domain::merge_group_gate::IssueAction]
+    Source: 'check-domain/src/merge_group_gate.rs', lines 252:0-256:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge_group_gate.IssueAction where
+| Skip : merge_group_gate.IssueAction
+| Comment : merge_group_gate.IssueAction
+| Open : merge_group_gate.IssueAction
+
 end check_domain

@@ -123,11 +123,41 @@ theorem merge_group_triggers_no_downstream (w : DownstreamWorkflow) :
 
 theorem downstream_event_isolation (w : DownstreamWorkflow) (e : TriggerEvent)
     (h : downstream_workflow_run_triggered w e = ok true) :
-    (w = .QuintResultRecord ∧ e = .PullRequest) ∨ (w = .QuintNet ∧ (e = .Schedule ∨ e = .WorkflowDispatch)) := by
+    (w = .QuintResultRecord ∧ e = .PullRequest) ∨ (w = .QuintNet ∧ (e = .PushMain ∨ e = .Schedule ∨ e = .WorkflowDispatch)) := by
   cases w <;> cases e <;> simp [downstream_workflow_run_triggered] at h ⊢
 
 theorem dispatch_reaches_net :
     downstream_workflow_run_triggered .QuintNet .WorkflowDispatch = ok true := by rfl
+
+theorem push_main_reaches_net :
+    downstream_workflow_run_triggered .QuintNet .PushMain = ok true := by rfl
+
+/-- A failed job goes unreported only when it repeats the failure of a lane that is reported. -/
+theorem failed_job_reported_or_repeats_lane (repeats laneFailed : Bool) :
+    reports_job true repeats laneFailed = ok false ↔ repeats = true ∧ laneFailed = true := by
+  cases repeats <;> cases laneFailed <;> simp [reports_job]
+
+theorem passed_job_not_reported (repeats laneFailed : Bool) :
+    reports_job false repeats laneFailed = ok false := by
+  simp [reports_job]
+
+/-- A failed run is reported through a job or, when no job is, as the run itself. -/
+theorem failed_run_never_unreported (jobReported : Bool) :
+    ∃ r, reports_run true jobReported = ok r ∧ (r || jobReported) = true := by
+  cases jobReported <;> simp [reports_run]
+
+theorem only_failed_run_reported (jobReported : Bool) :
+    reports_run false jobReported = ok false := by
+  simp [reports_run]
+
+/-- An issue is opened only for an attempt not reported yet and a cause without an open issue. -/
+theorem issue_opened_iff (attemptReported issueOpen : Bool) :
+    issue_action attemptReported issueOpen = ok .Open ↔ attemptReported = false ∧ issueOpen = false := by
+  cases attemptReported <;> cases issueOpen <;> simp [issue_action]
+
+theorem attempt_reported_once (issueOpen : Bool) :
+    issue_action true issueOpen = ok .Skip := by
+  simp [issue_action]
 
 theorem hourly_report_exact (e : TriggerEvent) (main trusted : Bool) (result : JobOutcome) :
     report_hourly_quint e main trusted result = ok true ↔

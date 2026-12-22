@@ -14,6 +14,10 @@ pub(super) const NET_PARTS: [&str; 8] = [
   "Quint Full specs",
   "quint-parts",
 ];
+/// `check` in `ci.yml` fails whenever one of its `check-*` lanes does.
+pub(super) const LANE_SUMMARY_JOB: &str = "check";
+pub(super) const LANE_PREFIX: &str = "check-";
+pub(super) const RUN_CAUSE_SUFFIX: &str = " workflow run";
 pub(super) const SWITCHED_PARTS: [&str; 3] = ["quint (specs)", "quint (fixtures)", "quint (mutants)"];
 pub(super) const LABELS: [&str; 3] = ["bug", "severity:major", "ci"];
 pub(super) const MILESTONE: &str = "Foundation: Crate Architecture, CI, Verification & Docs";
@@ -63,6 +67,12 @@ pub(super) struct WorkflowJob {
   pub(super) runner_id: Option<u64>,
   pub(super) started_at: Option<String>,
   pub(super) completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RunAttempt {
+  pub(super) name: String,
+  pub(super) conclusion: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

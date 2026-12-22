@@ -73,7 +73,7 @@ pub(super) fn check(doc: &Value) -> Result<(), String> {
       }
     },
     "workflow_run": {
-      "workflows": ["CI", "Quint Verify"],
+      "workflows": ["CI", "Main Smoke", "Quint Verify"],
       "types": ["completed"],
       "branches": ["main"]
     }
@@ -100,7 +100,7 @@ pub(super) fn check(doc: &Value) -> Result<(), String> {
   });
   let report_ok = publisher_ok(
     &jobs["report"],
-    "${{ github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}",
+    "${{ (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}",
     &wf_run_env,
   );
   let dispatched_ok = publisher_ok(

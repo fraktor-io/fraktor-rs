@@ -11,7 +11,7 @@ use std::{
 use serde_json::Value;
 
 use super::{
-  model::{CheckAnnotation, IssueComment, TrackedIssue, WorkflowJob},
+  model::{CheckAnnotation, IssueComment, RunAttempt, TrackedIssue, WorkflowJob},
   parse::percent_encode,
 };
 
@@ -25,6 +25,7 @@ pub(super) struct NewIssueRequest<'a> {
 
 pub(super) trait QuintNetClient {
   fn run_attempt_jobs(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<Vec<WorkflowJob>, String>;
+  fn run_attempt(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<RunAttempt, String>;
   fn check_run_annotations(
     &mut self,
     repo: &str,
@@ -171,6 +172,14 @@ impl QuintNetClient for GhClient {
       }
     }
     Ok(jobs)
+  }
+
+  fn run_attempt(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<RunAttempt, String> {
+    let value = self.api_json(&["api", &format!("repos/{repo}/actions/runs/{run_id}/attempts/{attempt}")], None)?;
+    let field = |name: &str| {
+      value.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("run JSON missing `{name}`"))
+    };
+    Ok(RunAttempt { name: field("name")?, conclusion: field("conclusion")? })
   }
 
   fn check_run_annotations(

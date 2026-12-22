@@ -93,7 +93,9 @@ pub fn quint_verify_full_schedule_runs(event: TriggerEvent) -> bool {
 pub fn downstream_workflow_run_triggered(workflow: DownstreamWorkflow, upstream_event: TriggerEvent) -> bool {
   match workflow {
     | DownstreamWorkflow::QuintResultRecord => matches!(upstream_event, TriggerEvent::PullRequest),
-    | DownstreamWorkflow::QuintNet => matches!(upstream_event, TriggerEvent::Schedule | TriggerEvent::WorkflowDispatch),
+    | DownstreamWorkflow::QuintNet => {
+      matches!(upstream_event, TriggerEvent::PushMain | TriggerEvent::Schedule | TriggerEvent::WorkflowDispatch)
+    },
     | DownstreamWorkflow::PrReadiness => false,
   }
 }
@@ -244,4 +246,32 @@ pub fn hourly_source(
   trigger: bool,
 ) -> bool {
   actor && trigger && ((ci && ci_title) || (quint && quint_title && shard))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IssueAction {
+  Skip,
+  Comment,
+  Open,
+}
+
+/// A job that only repeats the result of its lanes is not a second cause (#2219).
+pub fn reports_job(failed: bool, repeats_lanes: bool, lane_failed: bool) -> bool {
+  failed && !(repeats_lanes && lane_failed)
+}
+
+/// A failed run without a job to blame is reported itself, so it never ends in silence (#2219).
+pub fn reports_run(run_failed: bool, job_reported: bool) -> bool {
+  run_failed && !job_reported
+}
+
+/// One attempt posts a cause once, and an open issue of that cause collects later attempts.
+pub fn issue_action(attempt_reported: bool, issue_open: bool) -> IssueAction {
+  if attempt_reported {
+    IssueAction::Skip
+  } else if issue_open {
+    IssueAction::Comment
+  } else {
+    IssueAction::Open
+  }
 }
