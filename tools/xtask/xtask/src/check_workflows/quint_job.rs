@@ -10,24 +10,41 @@ const MUTANTS_TERM_CMD: &str = "python3 scripts/quint_actor_termination_mutants.
 const PR_SPECS_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1";
 const RUN_FIXTURES_CMD: &str = "python3 scripts/quint_fixture_checks.py";
-const DECLARED_FIXTURES_CMD: &str = "cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"";
-const INSTALL_SHIM_CMD: &str = "cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin";
-const TYPED_DELIVERY_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \"Typed delivery MBT\" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored";
+const DECLARED_FIXTURES_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"";
+const INSTALL_SHIM_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin";
+const TYPED_DELIVERY_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \"Typed delivery MBT\" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored";
 const QUINT_MBT_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/quint_mbt_checks.py";
 const SELECTION_CHECK_CMD: &str = "python3 scripts/quint_mbt_checks.py --check-selection";
-const VERIFY_EVIDENCE_CMD: &str = "cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
+const VERIFY_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
 const RAN_OUTPUT_CMD: &str = "echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"";
 
 /// Enforces the `quint` job's reviewed steps, ordering, env bindings, and fail-closed
 /// invariants without whole-step YAML SHA-256 digests (#1983).
 pub(super) fn quint_job_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
+  if !super::cargo_jobs::job_uses_cargo_build_jobs(
+    "quint",
+    job,
+    None,
+    Some("matrix.part == 'mbt' || matrix.part == 'fixtures'"),
+  ) {
+    return false;
+  }
   let no_hidden_continue = steps.iter().all(|step| {
     step.get("continue-on-error").is_none() || step["name"].as_str() == Some("Report candidate MBT replay selection")
   });
-  let checkout_ok = steps
+  let checkout_idx = steps
     .iter()
-    .any(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")) && s["with"]["fetch-depth"] == 2);
+    .position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")) && s["with"]["fetch-depth"] == 2);
+  let rust_idx = steps.iter().position(|s| {
+    s["uses"] == "./.github/actions/workspace-rust" && s["if"] == "matrix.part == 'mbt' || matrix.part == 'fixtures'"
+  });
+  let node_idx = steps.iter().position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/setup-node@")));
+  let npm_idx = steps.iter().position(|s| s["name"] == "npm ci" && s["run"] == "npm ci");
+  let evaluator_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/quint-evaluator");
+  let setup_ok =
+    matches!((checkout_idx, rust_idx, node_idx, npm_idx, evaluator_idx), (Some(c), Some(r), Some(n), Some(i), Some(e)) if c < r && n < i && i < e);
   let specs_ok = steps.iter().any(|s| {
     s["name"] == "quint typecheck, test, and a short run"
       && s["if"] == "${{ matrix.part == 'specs' }}"
@@ -65,7 +82,7 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
       && exact_single_command(s, RAN_OUTPUT_CMD)
   });
   no_hidden_continue
-    && checkout_ok
+    && setup_ok
     && specs_ok
     && mutants_ok
     && mbt_steps_ok(steps)

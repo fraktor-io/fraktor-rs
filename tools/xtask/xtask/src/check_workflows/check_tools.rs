@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use tools_check_domain::{check_gate_verdict, GateVerdict, JobOutcome};
 use workflows_domain::{SELECT_TOOLS, TOOLS};
 
-use super::Check;
+use super::{cargo_jobs::job_uses_cargo_build_jobs, Check};
 
 pub(super) fn check_tools_needs(data: &Value) -> Check {
   let parse_outcome = |v: &Value| match v.as_str() {
@@ -117,6 +117,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     && job["strategy"].is_null()
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && prereqs_before_workflow
+    && job_uses_cargo_build_jobs("check-tools", job, None, None)
     && draft_ok
     && workflow_ok
     && shards_ok

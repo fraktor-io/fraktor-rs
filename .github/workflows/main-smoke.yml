@@ -48,6 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
       # The gates that compare with a base (check_direct_spin_mutex.py,
       # check_changed_origins.py, spec_port_gaps_guard.py) read the test
       # merge's first parent on a pull_request and MBT_BASE_SHA otherwise.

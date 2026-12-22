@@ -172,7 +172,7 @@ const SYN_SCAN: &str = "exec cargo run -j \"${CARGO_BUILD_JOBS:-2}\" --quiet --r
                         tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
-                               cargo test -j4 --locked --manifest-path tools/syn-check/Cargo.toml\n";
+                               cargo test --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
 /// Shared steps have the same digest after removing the split job's `id`.
 #[test]
@@ -194,6 +194,9 @@ fn single_layout_digests_match_the_split_steps() {
   let distinct = [
     "Swatinem/rust-cache",
     "cargo test",
+    "no-test-support verify (#440)",
+    "lock discipline trial (#1286,",
+    "kernel loom tests (#1915)",
     "Replay draft decisions",
     "Workflow replays",
     "tool domain and correspondence tests (#1920)",
@@ -322,7 +325,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   let members_line = "-p check-domain -p claude-review-domain";
   let xtask_line = "-p xtask --test workflows --test cargo_mutants";
   let domain = "tools/xtask/draft-ready-domain/Cargo.toml";
-  let domain_line = format!("          cargo test -j4 --locked --manifest-path {domain}\n");
+  let domain_line = format!("          cargo test --locked --manifest-path {domain}\n");
   let domain_targets = || {
     vec![
       unrun_in(domain, "draft-ready-domain", "lib", "draft_ready_domain"),
@@ -338,8 +341,8 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
     ]
     .concat()
   };
-  let clippy = "          cargo clippy -j4 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
-  let check = "          cargo run -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
+  let clippy = "          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
+  let check = "          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
   for (file, from, to, expected) in [
     (ci, domain_line.as_str(), "", domain_targets()),
@@ -941,47 +944,47 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
        --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
        \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"\n",
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
        --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
        \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\" || true\n",
       QUINT_CADENCE,
     ),
     (
       ci,
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
        --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
        \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"\n",
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence \
        --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \
        \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"; true\n",
       QUINT_CADENCE,
     ),
     (
       ci,
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- \
        --install node_modules/.bin\n",
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- \
        --install node_modules/.bin || true\n",
       QUINT_CADENCE,
     ),
     (
       ci,
       "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \
-       \"Typed delivery MBT\" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
+       \"Typed delivery MBT\" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
        --ignored\n",
       "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" python3 scripts/mbt_test_selection.py --job quint run --step \
-       \"Typed delivery MBT\" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
+       \"Typed delivery MBT\" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- \
        --ignored || true\n",
       QUINT_CADENCE,
     ),
     (
       ci,
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \
        \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"\n",
-      "        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \
        \"--shard=$QUINT_SHARD/$QUINT_SHARDS\" || true\n",
       QUINT_CADENCE,
     ),
@@ -1687,9 +1690,21 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "        run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check\n",
       "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check\n",
+      "        run: cargo run -j16 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check\n",
       "expected reviewed step: wasm32 compile gate (#1711)",
+    ),
+    (
+      ci,
+      "        run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host\n",
+      "        run: cargo test --jobs=16 --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host\n",
+      "job kernel-no-std must inherit CARGO_BUILD_JOBS without inline -j/--jobs overrides",
+    ),
+    (
+      ci,
+      "          cargo check --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf\n",
+      "          CARGO_BUILD_JOBS=32 cargo check --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf\n",
+      "job no-std-reentry must inherit CARGO_BUILD_JOBS without inline -j/--jobs overrides",
     ),
     (
       ci,

@@ -151,6 +151,7 @@ jobs:
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
       - &verify_pr
         name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
@@ -253,7 +254,7 @@ jobs:
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
       # Loom concurrency tests for bounded mailbox wait and shutdown wake (#1264, #1915).
       - name: kernel loom tests (#1915)
-        run: RUSTFLAGS="--cfg loom" cargo test -j2 --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
+        run: RUSTFLAGS="--cfg loom" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
       # Keep the registry's logical job "check" for workspace.json and the product feature
       # selections; tool replays are verified in check-tools (#922, #2075).
       - name: MBT replays are selected
@@ -320,6 +321,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: check-tests-${{ runner.arch }}
@@ -401,6 +403,7 @@ jobs:
       - uses: ./.github/actions/workspace-rust
         with:
           targets: thumbv7em-none-eabihf wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-build-jobs
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
@@ -489,7 +492,7 @@ jobs:
         run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
       # Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
       - name: wasm32 compile gate (#1711)
-        run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
       # The actor-core API must not depend on test-support (#440). The verify
       # crate sits outside the workspace so fraktor-testkit's dev-dependency
       # does not unify the feature; it checks the public system API under
@@ -515,18 +518,18 @@ jobs:
       - name: no-test-support verify (#440)
         id: Support
         run: |
-          cargo check -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
-          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
-          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
-          cargo check -j2 -p fraktor-actor --no-default-features --features test-support
+          cargo check --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml
+          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
+          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo check -p fraktor-actor --no-default-features --features test-support
       # The prototypes of the lock re-entry design: the detector's tests, the
       # compile_fail doc tests of the keys, and their build without std.
       - name: lock discipline trial (#1286, #1293, #1294)
         id: Lock
         run: |
-          cargo test -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
-          cargo check -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
+          cargo test --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
+          cargo check --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
       - name: Workspace doctests
         id: Docs
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests
@@ -630,6 +633,7 @@ jobs:
       - uses: ./.github/actions/workspace-rust
         with:
           targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-build-jobs
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
@@ -650,8 +654,8 @@ jobs:
         id: Draft
         run: |
           cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
-          cargo clippy -j4 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j4 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
+          cargo clippy --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -670,27 +674,27 @@ jobs:
       - name: Workflow replays
         id: Workflow
         run: |
-          cargo clippy -j4 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
-          cargo run -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
-          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml
-          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test issue_labeler --test md_links --test release --test routes --test scope_select_parity --test trees
-          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
-          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
-          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
-          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim --test trace_evidence
-          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
-          cargo test -j4 --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
+          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
+          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test --locked --manifest-path tools/xtask/Cargo.toml
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test issue_labeler --test md_links --test release --test routes --test scope_select_parity --test trees
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
+          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
+          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
+          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim --test trace_evidence
+          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+          cargo test --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
       - name: tool domain and correspondence tests (#1920)
         run: |
-          cargo test -j4 --locked --manifest-path tools/lean/correspondence/Cargo.toml
-          cargo test -j4 --locked --manifest-path tools/ledger-domain/Cargo.toml
-          cargo test -j4 --locked --manifest-path tools/module-file-domain/Cargo.toml
+          cargo test --locked --manifest-path tools/lean/correspondence/Cargo.toml
+          cargo test --locked --manifest-path tools/ledger-domain/Cargo.toml
+          cargo test --locked --manifest-path tools/module-file-domain/Cargo.toml
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)
         id: Shards
-        run: python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j4 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+        run: python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test --locked --manifest-path tools/quint-shards-domain/Cargo.toml
       - name: quint shards differential (#2620)
         run: |
           for seed in 1 2 3; do
@@ -702,7 +706,7 @@ jobs:
       # replays run (#1171).
       - name: syn-check tests
         id: SynTests
-        run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j4 --locked --manifest-path tools/syn-check/Cargo.toml
+        run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test --locked --manifest-path tools/syn-check/Cargo.toml
       - name: MBT replays are selected
         id: Replays
         if: ${{ !cancelled() }}
@@ -778,6 +782,9 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
+        with:
+          divisor: '3'
       - *verify_group
       - name: Ignored tests name no issue this PR closes (#1557)
         shell: bash
@@ -828,9 +835,9 @@ jobs:
       - name: Workflow replays
         id: workflow_replays
         run: |
-          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows
-          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
-          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml --test workflows_policy_mbt --test merge_group_gate_mbt
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml --test workflows_policy_mbt --test merge_group_gate_mbt
 
   # Stage 2 of the two-stage fail-fast merge_group pipeline (#2070, #2151).
   # Starts as soon as merge-group-preflight succeeds (running in parallel with fast-gates,
@@ -867,6 +874,9 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
+        with:
+          divisor: '3'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: check-tests-${{ runner.arch }}
@@ -923,6 +933,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
       # The gates that compare with a base (check_direct_spin_mutex.py,
       # check_changed_origins.py, spec_port_gaps_guard.py) read the test
       # merge's first parent on a pull_request and MBT_BASE_SHA otherwise.
@@ -1114,6 +1125,8 @@ jobs:
           fetch-depth: 2
       - uses: ./.github/actions/workspace-rust
         if: matrix.part == 'mbt' || matrix.part == 'fixtures'
+      - uses: ./.github/actions/cargo-build-jobs
+        if: matrix.part == 'mbt' || matrix.part == 'fixtures'
       # Cache the MBT builds per shard so they never contend. Shard 2 caches
       # only tools/kernel-source-tests (#127, #168).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -1160,13 +1173,13 @@ jobs:
       # keeps quint's behaviour and names how a failed quint ended (#1747).
       - name: Install the quint shim for the MBT part
         if: ${{ matrix.part == 'mbt' }}
-        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin
       - name: Typed delivery MBT
         if: ${{ matrix.part == 'mbt' && matrix.shard == 1 }}
         env:
           FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl
           FRAKTOR_REPO_ROOT: ${{ github.workspace }}
-        run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "Typed delivery MBT" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored
+        run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "Typed delivery MBT" -- cargo test --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored
       - name: quint-connect MBT
         if: ${{ matrix.part == 'mbt' }}
         env:
@@ -1186,7 +1199,7 @@ jobs:
         env:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
-        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence "$RUNNER_TEMP/mbt-trace-evidence.jsonl" --root . --job quint --shard "$QUINT_SHARD/$QUINT_SHARDS" --lists "$RUNNER_TEMP/mbt-test-lists"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence "$RUNNER_TEMP/mbt-trace-evidence.jsonl" --root . --job quint --shard "$QUINT_SHARD/$QUINT_SHARDS" --lists "$RUNNER_TEMP/mbt-test-lists"
       - name: Report candidate MBT replay selection
         if: ${{ !cancelled() && matrix.part == 'mbt' && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
         continue-on-error: true
@@ -1215,7 +1228,7 @@ jobs:
         env:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
-        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS"
       # Keep this step last and without an `if`: it runs only when every
       # step before it passed, and Fraktor CI Gate fails a run without it.
       - name: Report that the part ran
@@ -1400,6 +1413,7 @@ jobs:
       - uses: ./.github/actions/workspace-rust
         with:
           targets: thumbv7em-none-eabihf wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-build-jobs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1409,17 +1423,17 @@ jobs:
             tools/xtask
       - name: no-std reentry verify (#689)
         run: |
-          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "no-std reentry verify (#689)" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
-          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "no-std reentry verify (#689)" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
-          cargo check -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "no-std reentry verify (#689)" -- cargo test --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "no-std reentry verify (#689)" -- cargo test --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
+          cargo check --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
       # The single-thread gate check builds with +atomics, which only the
       # nightly of fuzz.yml turns into a cfg.
       - name: Install nightly wasm toolchain (#765)
         run: rustup toolchain install nightly-2026-11-25 --profile minimal --target wasm32-unknown-unknown
       - name: wasm browser host verify (#765)
         run: |
-          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "wasm browser host verify (#765)" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
-          cargo build -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "wasm browser host verify (#765)" -- cargo test --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
+          cargo build --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
       - name: Stage browser Wasm artifact (#1718)
         run: |
           mkdir -p "$RUNNER_TEMP/wasm-browser-prototype"
@@ -1539,20 +1553,21 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-build-jobs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
       - name: kernel unit tests without std (#964)
-        run: cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
+        run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
       - name: kernel test host (#1920)
-        run: cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host
+        run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host
       # The tests the bundle's own unit tests ran before the split (#950): with
       # the blocking waits, which the bundle's std turns on.
       # The wrapper lists the tests the command selects before it runs it, for
       # the check of the replays at the end of the job (#922).
       - name: kernel unit tests with the blocking waits (#950)
-        run: python3 scripts/mbt_test_selection.py --job kernel-no-std run --step "kernel unit tests with the blocking waits (#950)" -- cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api
+        run: python3 scripts/mbt_test_selection.py --job kernel-no-std run --step "kernel unit tests with the blocking waits (#950)" -- cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api
       # Every replay of mbt-replays/ that names this job must be selected
       # by its step, from the lists the wrapped cargo test commands left (#922).
       - name: MBT replays are selected

@@ -166,7 +166,7 @@ fn oversized_python(before: bool) {
   let (out, log) = db.run_script("scripts/check_pr.sh", &[], 60.0);
   let output = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
   let gates = if before { "ledger" } else { r#""ledger aislop""# };
-  let call = format!("cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates {gates}");
+  let call = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates {gates}");
   eprintln!("pre-1847={before} status={}\n{log}\n{output}", out.status);
   assert_eq!(log.lines().filter(|line| *line == call).count(), 1, "{log}\n{output}");
   assert_eq!(log.lines().filter(|line| *line == "scan-aislop").count(), usize::from(!before), "{log}\n{output}");
@@ -250,7 +250,7 @@ fn replay_execution(ignore_failure: bool) -> Result<(), (usize, &'static str, bo
       | _ => (),
     }
     if scenario.starts_with("docs") {
-      let docs = "cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates docs";
+      let docs = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates docs";
       assert_eq!(log.lines().filter(|line| *line == docs).count(), 1);
     }
   }

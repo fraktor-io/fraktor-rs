@@ -224,9 +224,14 @@ pub(super) fn parity(ci: &Value) -> Check {
     for step in job["steps"].as_array().into_iter().flatten() {
       let Some(run) = step["run"].as_str() else { continue };
       // Only the exact B2 steps already matched against the reviewed contract are CI-only.
+      const CI_ONLY_XTASK_SUBCOMMANDS: &[&str] =
+        &["install-nextest", "check-inventory", "check-run", "check-workflows", "check-verify"];
       if matches!(*name, "check-tests" | "check-lints" | "check-tools" | "check")
         && ci["jobs"].get("check-tests").is_some()
-        && run.starts_with("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- ")
+        && run
+          .strip_prefix("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- ")
+          .and_then(|rest| rest.split_whitespace().next())
+          .is_some_and(|sub| CI_ONLY_XTASK_SUBCOMMANDS.contains(&sub))
       {
         continue;
       }

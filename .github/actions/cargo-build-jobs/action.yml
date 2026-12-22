@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Adaptive Cargo build jobs
+description: Compute bounded CARGO_BUILD_JOBS from CPU cores and available memory with FRAKTOR_CARGO_JOBS override.
+inputs:
+  divisor:
+    description: Positive integer divisor applied to detected CPU core count
+    default: '4'
+  min_jobs:
+    description: Lower bound for auto-detected CARGO_BUILD_JOBS
+    default: '2'
+  max_jobs:
+    description: Upper bound for CARGO_BUILD_JOBS (including FRAKTOR_CARGO_JOBS override)
+    default: '8'
+outputs:
+  jobs:
+    description: Computed CARGO_BUILD_JOBS value
+    value: ${{ steps.compute.outputs.jobs }}
+runs:
+  using: composite
+  steps:
+    - name: Compute bounded CARGO_BUILD_JOBS
+      id: compute
+      shell: bash
+      env:
+        DIVISOR: ${{ inputs.divisor }}
+        MIN_JOBS: ${{ inputs.min_jobs }}
+        MAX_JOBS: ${{ inputs.max_jobs }}
+      run: |
+        set -euo pipefail
+
+        require_pos_int() {
+          local name="$1" val="$2"
+          if [[ ! "$val" =~ ^[1-9][0-9]*$ ]] || (( ${#val} > 6 )); then
+            echo "::error::cargo-build-jobs: invalid ${name}='${val}' (expected positive integer)" >&2
+            exit 1
+          fi
+        }
+
+        require_pos_int "divisor" "$DIVISOR"
+        require_pos_int "min_jobs" "$MIN_JOBS"
+        require_pos_int "max_jobs" "$MAX_JOBS"
+        if (( MIN_JOBS > MAX_JOBS )); then
+          echo "::error::cargo-build-jobs: min_jobs (${MIN_JOBS}) exceeds max_jobs (${MAX_JOBS})" >&2
+          exit 1
+        fi
+
+        override="${FRAKTOR_CARGO_JOBS:-}"
+        source="auto"
+        cores="n/a"
+        avail_gib="n/a"
+
+        if [[ -n "$override" ]]; then
+          if [[ ! "$override" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::cargo-build-jobs: invalid FRAKTOR_CARGO_JOBS='${override}' (expected positive integer)" >&2
+            exit 1
+          fi
+          source="override"
+          if (( ${#override} > 6 )); then
+            jobs="$MAX_JOBS"
+          else
+            jobs="$override"
+            if (( jobs < 1 )); then
+              jobs=1
+            elif (( jobs > MAX_JOBS )); then
+              jobs="$MAX_JOBS"
+            fi
+          fi
+        else
+          cores=""
+          if command -v nproc >/dev/null 2>&1; then
+            cores="$(nproc 2>/dev/null || true)"
+          fi
+          if [[ -z "$cores" ]] && command -v sysctl >/dev/null 2>&1; then
+            cores="$(sysctl -n hw.ncpu 2>/dev/null || true)"
+          fi
+          if [[ -z "$cores" && -n "${NUMBER_OF_PROCESSORS:-}" ]]; then
+            cores="$NUMBER_OF_PROCESSORS"
+          fi
+          if [[ ! "$cores" =~ ^[1-9][0-9]*$ ]] || (( ${#cores} > 6 )); then
+            cores=2
+          fi
+
+          cpu_jobs=$(( cores / DIVISOR ))
+          raw="$cpu_jobs"
+
+          meminfo_path="${CARGO_BUILD_JOBS_MEMINFO:-/proc/meminfo}"
+          if [[ -r "$meminfo_path" ]]; then
+            mem_kib="$(awk '/^MemAvailable:[[:space:]]*[0-9]+/ { print $2; exit }' "$meminfo_path" 2>/dev/null || true)"
+            if [[ "$mem_kib" =~ ^[0-9]+$ ]]; then
+              avail_gib=$(( 10#$mem_kib / (1024 * 1024) ))
+              mem_jobs=$(( 10#$mem_kib / (2 * 1024 * 1024) ))
+              if (( mem_jobs < raw )); then
+                raw="$mem_jobs"
+              fi
+            fi
+          fi
+
+          jobs="$raw"
+          if (( jobs < MIN_JOBS )); then
+            jobs="$MIN_JOBS"
+          elif (( jobs > MAX_JOBS )); then
+            jobs="$MAX_JOBS"
+          fi
+        fi
+
+        echo "CARGO_BUILD_JOBS=${jobs}" >> "$GITHUB_ENV"
+        echo "jobs=${jobs}" >> "$GITHUB_OUTPUT"
+        echo "cargo-build-jobs: source=${source} cores=${cores} avail_gib=${avail_gib} divisor=${DIVISOR} -> CARGO_BUILD_JOBS=${jobs}"

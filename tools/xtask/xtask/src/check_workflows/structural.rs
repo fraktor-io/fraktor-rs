@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 use workflows_domain::{LINTS, SELECT, TESTS};
 
+use super::cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs};
+
 fn has_step_run(job: &Value, needle: &str) -> bool {
   job["steps"]
     .as_array()
@@ -51,12 +53,16 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
   });
   let loom_ok = steps.iter().any(|step| {
     step["name"].as_str() == Some("kernel loom tests (#1915)")
-      && step["run"]
-        .as_str()
-        .is_some_and(|run| run.lines().filter(|l| l.contains("cargo test")).all(|l| l.contains("-j2")))
+      && step["run"].as_str().is_some_and(|run| {
+        run == "RUSTFLAGS=\"--cfg loom\" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1"
+          && !has_inline_cargo_jobs_override(run)
+      })
   });
   if !loom_ok {
     eprintln!("expected reviewed step: kernel loom tests (#1915)");
+    return false;
+  }
+  if !job_uses_cargo_build_jobs("check-tests", job, None, None) {
     return false;
   }
   let replays_ok = steps.iter().any(|step| {
@@ -97,22 +103,19 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     })
 }
 
-fn cargo_lines_use_j2(run: &str) -> bool {
+fn cargo_lines_inherit_build_jobs(run: &str) -> bool {
   let mut saw_cargo = false;
   for line in run.lines().map(str::trim) {
     if line.starts_with("cargo test ") || line.starts_with("cargo check ") {
       saw_cargo = true;
-      if !line.split_whitespace().any(|tok| tok == "-j2") {
-        return false;
-      }
     }
   }
-  saw_cargo
+  saw_cargo && !has_inline_cargo_jobs_override(run)
 }
 
 fn check_lints_parallelism(steps: &[Value]) -> bool {
   for (id, label) in [("Lock", "lock discipline trial (#1286,"), ("Support", "no-test-support verify (#440)")] {
-    let ok = steps.iter().any(|s| s["id"] == id && s["run"].as_str().is_some_and(cargo_lines_use_j2));
+    let ok = steps.iter().any(|s| s["id"] == id && s["run"].as_str().is_some_and(cargo_lines_inherit_build_jobs));
     if !ok {
       eprintln!("expected reviewed step: {label}");
       return false;
@@ -309,7 +312,7 @@ fn check_lints_steps(steps: &[Value]) -> bool {
         has_thumb && has_wasm
       })
   });
-  let wasm32_cmd = "cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check";
+  let wasm32_cmd = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check";
   let wasm32_idx = steps
     .iter()
     .position(|s| s["name"] == "wasm32 compile gate (#1711)" && s["run"] == wasm32_cmd && s.get("if").is_none());
@@ -364,6 +367,7 @@ pub(super) fn check_lints_structural(job: &Value) -> bool {
     && job["strategy"].is_null()
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && check_lints_steps(steps)
+    && job_uses_cargo_build_jobs("check-lints", job, None, None)
     && has_step_run(job, "elapsed * 2 > limit")
     && has_step_run(job, "git rev-list --first-parent")
 }
@@ -418,6 +422,7 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
     && job["strategy"]["matrix"]["shard"] == json!([1, 2])
     && no_continue
     && steps_ordered
+    && job_uses_cargo_build_jobs("check-tests-workspace", job, None, None)
 }
 
 pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
@@ -439,7 +444,8 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
     && !has_step_run(pre, "cargo test --locked --workspace --no-run")
     && has_step_run(pre, "scripts/syn_check.sh")
     && has_step_run(pre, "check-workflows")
-    && has_step_run(pre, "xtask-tests");
+    && has_step_run(pre, "xtask-tests")
+    && job_uses_cargo_build_jobs("merge-group-preflight", pre, Some("3"), None);
   let tests_ok = tests["needs"] == json!(["pr-ci-jobs", "merge-group-preflight"])
     && tests["if"].as_str().is_some_and(|cond| {
       cond.contains("!cancelled()")
@@ -453,7 +459,8 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
     && tests["strategy"]["fail-fast"] == true
     && tests["strategy"]["matrix"]["shard"] == json!([1, 2])
     && tests["outputs"]["last-step-result"] == "${{ steps.run.outcome }}"
-    && has_step_run(tests, "check-run --merge-group-shard");
+    && has_step_run(tests, "check-run --merge-group-shard")
+    && job_uses_cargo_build_jobs("merge-group-tests", tests, Some("3"), None);
   pre_ok && tests_ok
 }
 

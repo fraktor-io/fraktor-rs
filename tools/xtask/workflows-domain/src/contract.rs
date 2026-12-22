@@ -192,23 +192,6 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
 ];
-pub const FAST_GATES: &[(&str, &str)] = &[
-  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
-  ("Fetch the commits the gates compare with", "d57bfaca9928617c901b7807cee5a2cac7b3ad099eff47b144256d1c9cc74e35"),
-  ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "b8ed98f067d8ff6b70b4e48d120ff3ac094a05ee744c30119e9730ec3373a75c"),
-  ("cargo fmt", "f76e3d7f0ee9b30d1610b76ac4bed2939f38b8a1418e4d04433c790589b0ca79"),
-  ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
-  ("j5ik2o/ci/actions/aislop-bootstrap-verify", "d229917c58c700b4d67bbe88c751eb0e7a4b2b518d1c2b75f361fdf2d7d023dd"),
-  ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
-  ("Pekko source", "e9216b8db9416fe14b37ea6d86c8f7821da73ece060b47c82dcd26d6b0d76a83"),
-  ("./.github/actions/cargo-make", "4103de1d2e29199ee298beada4c42174786d66e16faa4c3e23cddce4b717edd9"),
-  ("Fast gates (python, ledger, license, hygiene)", "8ed4165f68a14f5bcf8994965e264671cd86d1f427751f42f7f4cfe79e7f14c3"),
-  ("Install pinned cargo-deny (#2675)", "a5d365e290c0563106d2a1f554cd0eb6194e38c8eabe0abd8259c10a99612f81"),
-  ("Dependency licenses (#2675)", "d82172236027a7c046ddb3a8d81d64fd900111574b7a83ce2d27460c6b2163ed"),
-  ("check:aislop", "a21114c678ebfec350b09f3e2aa6c708ee982e7b070b3074f0279a76b44c763b"),
-];
 pub const DOCS_CHECK: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),

@@ -601,6 +601,11 @@ fn declared_fixture_routes() {
   };
   let setup = steps[..*index].iter().find(|step| step["uses"] == "./.github/actions/workspace-rust").unwrap();
   assert_eq!(setup["if"], "matrix.part == 'mbt' || matrix.part == 'fixtures'", "Rust setup for the fixture shards");
+  let build_jobs = steps[..*index].iter().find(|step| step["uses"] == "./.github/actions/cargo-build-jobs").unwrap();
+  assert_eq!(
+    build_jobs["if"], "matrix.part == 'mbt' || matrix.part == 'fixtures'",
+    "adaptive CARGO_BUILD_JOBS setup for the fixture shards"
+  );
   assert_eq!(check["if"], DECLARED_FIXTURES_IF, "declared fixture event routing");
   assert_eq!(
     check["env"],
@@ -609,7 +614,7 @@ fn declared_fixture_routes() {
   );
   assert_eq!(
     check["run"],
-    r#"cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS""#,
+    r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS""#,
     "required freshness command",
   );
 
@@ -971,8 +976,8 @@ fn rejects_draft_routing_drift() {
     ("ci.yml", "-p pr-readiness-domain -p xtask-domain", "-p xtask-domain"),
     (
       "ci.yml",
-      "test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
-      "test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows",
+      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
+      "        run: PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows",
     ),
     ("pr-readiness-tests.yml", "  push:\n    branches: [main]", "  push:"),
     ("requirements-trace.yml", "on:\n  pull_request:", "on:\n  push:\n  pull_request:"),
@@ -1014,15 +1019,25 @@ fn rejects_increased_cargo_parallelism() {
   let root = tempfile::tempdir().unwrap();
   fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
   assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
-  for (command, step) in [
+  for (command, injected, step) in [
     (
-      "cargo test -j2 --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml",
+      "cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml",
+      "cargo test -j3 --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml",
       "kernel loom tests (#1915)",
     ),
-    ("cargo test -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml", "lock discipline trial (#1286,"),
-    ("cargo check -j2 -p fraktor-actor", "no-test-support verify (#440)"),
+    (
+      "cargo test --locked --manifest-path tools/lock-discipline-trial/Cargo.toml",
+      "cargo test -j3 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml",
+      "lock discipline trial (#1286,",
+    ),
+    (
+      "cargo check -p fraktor-actor --no-default-features --features test-support",
+      "cargo check -j3 -p fraktor-actor --no-default-features --features test-support",
+      "no-test-support verify (#440)",
+    ),
   ] {
-    let changed = CI.replacen(command, &command.replace("-j2", "-j3"), 1);
+    let changed = CI.replacen(command, injected, 1);
+    assert_ne!(changed, CI, "{command}");
     fs::write(root.path().join(".github/workflows/ci.yml"), changed).unwrap();
     let output = cli(root.path()).output().unwrap();
     let reason = format!("expected reviewed step: {step}");
@@ -1030,5 +1045,173 @@ fn rejects_increased_cargo_parallelism() {
       (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
       (Some(1), Some(reason.as_str())),
     );
+  }
+  // Removing ./.github/actions/cargo-build-jobs from any guarded job must also be rejected.
+  let mut ci_doc: Value = pr_signal_yaml::parse(CI.as_bytes()).unwrap();
+  for job_name in [
+    "check-tests",
+    "check-tests-workspace",
+    "check-lints",
+    "check-tools",
+    "merge-group-preflight",
+    "merge-group-tests",
+    "fast-gates",
+    "quint",
+    "no-std-reentry",
+    "kernel-no-std",
+  ] {
+    let mut mutated = ci_doc.clone();
+    let steps = mutated["jobs"][job_name]["steps"].as_array_mut().unwrap();
+    let before_len = steps.len();
+    steps.retain(|s| s["uses"] != "./.github/actions/cargo-build-jobs");
+    assert_eq!(steps.len() + 1, before_len, "{job_name} must wire ./.github/actions/cargo-build-jobs");
+    fs::write(root.path().join(".github/workflows/ci.yml"), mutated.to_string()).unwrap();
+    if job_name == "fast-gates" {
+      let mut smoke_doc: Value = pr_signal_yaml::parse(SMOKE.as_bytes()).unwrap();
+      smoke_doc["jobs"]["fast-gates"]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s["uses"] != "./.github/actions/cargo-build-jobs");
+      fs::write(root.path().join(".github/workflows/main-smoke.yml"), smoke_doc.to_string()).unwrap();
+    }
+    let output = cli(root.path()).output().unwrap();
+    if job_name == "fast-gates" {
+      fs::write(root.path().join(".github/workflows/main-smoke.yml"), SMOKE).unwrap();
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let expected = format!("expected ./.github/actions/cargo-build-jobs before Cargo steps in job {job_name}");
+    assert_eq!(output.status.code(), Some(1), "{job_name} accepted missing cargo-build-jobs: {stderr}");
+    assert!(stderr.lines().any(|line| line == expected), "{job_name}: expected {expected:?}, got {stderr}");
+  }
+  // Weakening divisor on merge-group-preflight (e.g., divisor: '1') must be rejected.
+  let pre_steps = ci_doc["jobs"]["merge-group-preflight"]["steps"].as_array_mut().unwrap();
+  let step = pre_steps.iter_mut().find(|s| s["uses"] == "./.github/actions/cargo-build-jobs").unwrap();
+  step["with"]["divisor"] = json!("1");
+  fs::write(root.path().join(".github/workflows/ci.yml"), ci_doc.to_string()).unwrap();
+  let output = cli(root.path()).output().unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "merge-group-preflight accepted divisor=1: {stderr}");
+  assert!(
+    stderr.lines().any(|line| line == "expected ./.github/actions/cargo-build-jobs before Cargo steps in job merge-group-preflight"),
+    "{stderr}"
+  );
+}
+
+#[cfg(unix)]
+fn write_exec_stub(path: &Path, body: &str) {
+  use std::os::unix::fs::PermissionsExt;
+  fs::write(path, body).unwrap();
+  fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+fn run_cargo_build_jobs_action(
+  script: &str,
+  tool: Option<(&str, &str)>,
+  mem_gib: Option<u64>,
+  divisor: &str,
+  min_jobs: &str,
+  max_jobs: &str,
+  extra_env: &[(&str, &str)],
+) -> (Option<i32>, String, String, String, String) {
+  let dir = tempfile::tempdir().unwrap();
+  let bin = dir.path().join("bin");
+  fs::create_dir(&bin).unwrap();
+  let awk = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+    .map(|d| d.join("awk"))
+    .find(|p| p.is_file())
+    .expect("awk on PATH");
+  symlink(awk, bin.join("awk")).unwrap();
+  if let Some((name, output)) = tool {
+    write_exec_stub(&bin.join(name), &format!("#!/bin/sh\nprintf '%s\\n' '{output}'\n"));
+  }
+  let meminfo = dir.path().join("meminfo");
+  let meminfo_arg = if let Some(gib) = mem_gib {
+    let kib = gib * 1024 * 1024;
+    fs::write(&meminfo, format!("MemTotal:       {kib} kB\nMemAvailable:   {kib} kB\n")).unwrap();
+    meminfo.to_string_lossy().into_owned()
+  } else {
+    dir.path().join("missing-meminfo").to_string_lossy().into_owned()
+  };
+  let gh_env = dir.path().join("github_env");
+  let gh_out = dir.path().join("github_output");
+  fs::write(&gh_env, "").unwrap();
+  fs::write(&gh_out, "").unwrap();
+  let mut cmd = Command::new("/bin/bash");
+  cmd
+    .args(["-c", script])
+    .env_clear()
+    .env("PATH", &bin)
+    .env("DIVISOR", divisor)
+    .env("MIN_JOBS", min_jobs)
+    .env("MAX_JOBS", max_jobs)
+    .env("CARGO_BUILD_JOBS_MEMINFO", &meminfo_arg)
+    .env("GITHUB_ENV", &gh_env)
+    .env("GITHUB_OUTPUT", &gh_out);
+  for (k, v) in extra_env {
+    cmd.env(k, v);
+  }
+  let out = cmd.output().unwrap();
+  (
+    out.status.code(),
+    String::from_utf8_lossy(&out.stdout).into_owned(),
+    String::from_utf8_lossy(&out.stderr).into_owned(),
+    fs::read_to_string(&gh_env).unwrap(),
+    fs::read_to_string(&gh_out).unwrap(),
+  )
+}
+
+#[cfg(unix)]
+#[test]
+fn cargo_build_jobs_action_computes_bounded_parallelism() {
+  let action_yaml = include_str!("../../../.github/actions/cargo-build-jobs/action.yml");
+  let action: Value = pr_signal_yaml::parse(action_yaml.as_bytes()).unwrap();
+  let script = action["runs"]["steps"][0]["run"].as_str().expect("composite run script");
+
+  for (label, tool, mem_gib, divisor, extra, expected) in [
+    ("4c/16G default", Some(("nproc", "4")), Some(16), "4", &[][..], "2"),
+    ("24c/60G default", Some(("nproc", "24")), Some(60), "4", &[][..], "6"),
+    ("32c/61G default", Some(("nproc", "32")), Some(61), "4", &[][..], "8"),
+    ("32c/4G low-mem auto-brake", Some(("nproc", "32")), Some(4), "4", &[][..], "2"),
+    ("32c/1G extreme low-mem", Some(("nproc", "32")), Some(1), "4", &[][..], "2"),
+    ("24c/60G fraktor-mq divisor=3", Some(("nproc", "24")), Some(60), "3", &[][..], "8"),
+    ("macos sysctl 12c no meminfo", Some(("sysctl", "12")), None, "4", &[][..], "3"),
+    ("windows NUMBER_OF_PROCESSORS=20", None, None, "4", &[("NUMBER_OF_PROCESSORS", "20")][..], "5"),
+    ("no core tool fallback", None, None, "4", &[][..], "2"),
+    ("override valid=5", Some(("nproc", "32")), Some(61), "4", &[("FRAKTOR_CARGO_JOBS", "5")][..], "5"),
+    ("override throttle=1", Some(("nproc", "32")), Some(61), "4", &[("FRAKTOR_CARGO_JOBS", "1")][..], "1"),
+    ("override clamped to max=8", Some(("nproc", "32")), Some(61), "4", &[("FRAKTOR_CARGO_JOBS", "99")][..], "8"),
+    (
+      "override huge integer clamped",
+      Some(("nproc", "32")),
+      Some(61),
+      "4",
+      &[("FRAKTOR_CARGO_JOBS", "999999999999999999999")][..],
+      "8",
+    ),
+    ("empty override uses auto", Some(("nproc", "24")), Some(60), "4", &[("FRAKTOR_CARGO_JOBS", "")][..], "6"),
+  ] {
+    let (code, stdout, stderr, env_file, out_file) =
+      run_cargo_build_jobs_action(script, tool, mem_gib, divisor, "2", "8", extra);
+    assert_eq!(code, Some(0), "{label}: stderr={stderr}");
+    assert_eq!(env_file.trim(), format!("CARGO_BUILD_JOBS={expected}"), "{label}");
+    assert_eq!(out_file.trim(), format!("jobs={expected}"), "{label}");
+    assert!(stdout.contains(&format!("-> CARGO_BUILD_JOBS={expected}")), "{label}: stdout={stdout}");
+  }
+
+  for bad_override in ["0", "-2", "abc", "08", "4; echo bad"] {
+    let (code, _, stderr, env_file, out_file) =
+      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), "4", "2", "8", &[("FRAKTOR_CARGO_JOBS", bad_override)]);
+    assert_eq!(code, Some(1), "invalid override {bad_override:?} must fail closed");
+    assert!(stderr.contains("invalid FRAKTOR_CARGO_JOBS"), "{bad_override:?}: {stderr}");
+    assert!(env_file.is_empty() && out_file.is_empty(), "{bad_override:?} must not write env/output");
+  }
+
+  for (divisor, min_jobs, max_jobs) in [("0", "2", "8"), ("4", "9", "8"), ("4", "2", "abc")] {
+    let (code, _, stderr, env_file, out_file) =
+      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), divisor, min_jobs, max_jobs, &[]);
+    assert_eq!(code, Some(1), "invalid inputs ({divisor}, {min_jobs}, {max_jobs}) must fail closed");
+    assert!(stderr.contains("cargo-build-jobs:"), "{stderr}");
+    assert!(env_file.is_empty() && out_file.is_empty(), "invalid inputs must not write env/output");
   }
 }
