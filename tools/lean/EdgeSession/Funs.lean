@@ -234,7 +234,8 @@ def edge_reconnect_backoff.EdgeReconnectBackoff.reset
   ok { self with delay_millis := self.min_millis }
 
 /-- [fraktor_edge_domain::offline::edge_offline_policy::{fraktor_edge_domain::offline::edge_offline_policy::EdgeOfflinePolicy}::decide_offline]:
-    Source: 'crates/edge/domain/src/offline/edge_offline_policy.rs', lines 46:2-57:3 -/
+    Source: 'crates/edge/domain/src/offline/edge_offline_policy.rs', lines 49:2-60:3
+    Visibility: public -/
 def offline.edge_offline_policy.EdgeOfflinePolicy.decide_offline
   (self : offline.edge_offline_policy.EdgeOfflinePolicy) (queued : Std.U16)
   (capacity : Std.U16) :

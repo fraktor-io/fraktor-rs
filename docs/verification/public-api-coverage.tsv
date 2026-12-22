@@ -522,6 +522,7 @@ pub const fn fraktor_edge_domain::EdgeReconnectBackoff::delay_millis(&self) -> u
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::new(min_millis: u32, max_millis: u32) -> Self	edge-reconnect-backoff
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::reset(&mut self)	edge-reconnect-backoff
 pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide(self, state: EdgeSessionState, credits: EdgeCreditBudget, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
+pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide_offline(self, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
 pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::accept(&mut self, candidate: EdgeSequence) -> bool	edge-sequence
 pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::admits(&self, candidate: EdgeSequence) -> bool	edge-sequence
 pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::last(&self) -> Option<EdgeSequence>	edge-sequence

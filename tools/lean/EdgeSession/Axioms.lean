@@ -32,3 +32,4 @@ import EdgeSession
 #print axioms EdgeSession.Proofs.frame_limit_refuses_iff_oversized
 #print axioms EdgeSession.Proofs.frame_limit_completes_iff_whole
 #print axioms EdgeSession.Proofs.frame_limit_waits_below_limit
+#print axioms EdgeSession.Proofs.waiting_message_is_queued_or_one_is_lost

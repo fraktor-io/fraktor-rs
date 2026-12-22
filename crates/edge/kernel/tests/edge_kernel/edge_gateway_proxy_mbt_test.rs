@@ -34,7 +34,6 @@ struct Observed {
   last_received: i64,
   last_target: i64,
   dropped: i64,
-  refused: i64,
   dead_lettered: i64,
   last_outcome: String,
 }
@@ -52,7 +51,6 @@ struct ProxyDriver {
   last_received: u32,
   last_target: u32,
   dropped: u64,
-  refused: u64,
   dead_lettered: u64,
   last_outcome: &'static str,
 }
@@ -73,7 +71,6 @@ impl ProxyDriver {
       last_received: 0,
       last_target: 0,
       dropped: 0,
-      refused: 0,
       dead_lettered: 0,
       last_outcome: "ok",
     }
@@ -114,10 +111,6 @@ impl ProxyDriver {
       | Ok(EdgeTellOutcome::QueuedAfterEviction(_) | EdgeTellOutcome::Dropped) => {
         self.dropped += 1;
         "dropped"
-      },
-      | Err(EdgeLinkError::Backpressure) => {
-        self.refused += 1;
-        "backpressure"
       },
       | Err(error) => return Err(error.into()),
     };
@@ -208,7 +201,6 @@ impl State<ProxyDriver> for Observed {
       last_received: i64::from(driver.last_received),
       last_target: i64::from(driver.last_target),
       dropped: i64::try_from(driver.dropped)?,
-      refused: i64::try_from(driver.refused)?,
       dead_lettered: i64::try_from(driver.dead_lettered)?,
       last_outcome: driver.last_outcome.to_owned(),
     })
@@ -303,8 +295,8 @@ fn edge_gateway_proxy_rejects_each_mutant() {
       "initSendsWithoutCredit",
       ExpectedDivergence {
         actions: &["tellSome"],
-        required_fields: &["credits", "lastOutcome", "lastReceived", "received", "refused"],
-        optional_fields: &["lastTarget"],
+        required_fields: &["credits", "lastReceived", "received"],
+        optional_fields: &["dropped", "lastOutcome", "lastTarget", "queued"],
       },
     ),
     ("initForgetsItsQueueOnReject", ExpectedDivergence::exact(&["rejectEdge"], &["queued"])),
@@ -314,6 +306,15 @@ fn edge_gateway_proxy_rejects_each_mutant() {
     ("initKeepsCreditsOnDetach", ExpectedDivergence::exact(&["detach"], &["credits"])),
     ("initReportsALostMessageAsDropped", ExpectedDivergence::exact(&["loseInFlight"], &["dropped"])),
     ("initQueuesPastCapacity", ExpectedDivergence::exact(&["tellSome"], &["dropped", "lastOutcome", "queued"])),
+    ("initDropsWithoutCredit", ExpectedDivergence::exact(&["tellSome"], &["dropped", "lastOutcome", "queued"])),
+    (
+      "initLeavesTheQueueOnGrant",
+      ExpectedDivergence {
+        actions: &["grantSome"],
+        required_fields: &["credits", "lastReceived", "queued", "received"],
+        optional_fields: &["lastTarget"],
+      },
+    ),
     ("initKeepsTheFlushedQueue", ExpectedDivergence::exact(&["attach", "attachRebooted"], &["queued"])),
   ];
   for (mutant, rule) in expected {
