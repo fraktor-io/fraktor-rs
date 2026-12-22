@@ -11,6 +11,7 @@ use std::{
   fs::{self, File},
   io::Read,
   path::{Component, Path, PathBuf},
+  process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Mutex,
@@ -116,6 +117,38 @@ pub fn symlink_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
 #[cfg(not(any(unix, windows)))]
 pub fn symlink_dir(_src: &Path, _dst: &Path) -> std::io::Result<()> {
   Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "directory symlinks are not supported on this platform"))
+}
+
+/// Gives the owner write permission on every file and directory under `dir`, or takes write
+/// permission from everyone. Symlinks are not followed. The digest does not cover these bits.
+/// `dir` itself loses write permission last, so a read-only `dir` means that the whole tree is
+/// done.
+#[cfg(unix)]
+pub fn set_tree_writable(dir: &Path, writable: bool) -> std::io::Result<()> {
+  use std::os::unix::fs::PermissionsExt;
+  let meta = fs::symlink_metadata(dir)?;
+  if meta.file_type().is_symlink() {
+    return Ok(());
+  }
+  let mode = meta.permissions().mode();
+  if writable && mode & 0o200 == 0 {
+    fs::set_permissions(dir, fs::Permissions::from_mode(mode | 0o200))?;
+  }
+  if meta.is_dir() {
+    for entry in fs::read_dir(dir)? {
+      set_tree_writable(&entry?.path(), writable)?;
+    }
+  }
+  if !writable && mode & 0o222 != 0 {
+    fs::set_permissions(dir, fs::Permissions::from_mode(mode & !0o222))?;
+  }
+  Ok(())
+}
+
+/// Seeding and sealing run on Unix hosts only.
+#[cfg(not(unix))]
+pub fn set_tree_writable(_dir: &Path, _writable: bool) -> std::io::Result<()> {
+  Ok(())
 }
 
 fn normalize_lexical(path: &Path) -> PathBuf {
@@ -333,12 +366,31 @@ pub fn observe(dir: &Path, key: &str) -> Probe {
   Probe { present, key_matches, digest_matches }
 }
 
-/// Probes `<store>/<key>` for `root` without mutating either the checkout or the store.
+/// Takes write permission from a verified tree that still has it: a seal stopped between its last
+/// two steps, or an older version made it. A read-only mount already protects the tree.
+fn protect_verified(dir: &Path) {
+  let writable = fs::symlink_metadata(dir).is_ok_and(|meta| !meta.permissions().readonly());
+  if !writable {
+    return;
+  }
+  match set_tree_writable(dir, false) {
+    | Err(error) if error.kind() != std::io::ErrorKind::ReadOnlyFilesystem => {
+      eprintln!("lean-layer1: {} stays writable: {error}", dir.display());
+    },
+    | _ => {},
+  }
+}
+
+/// Probes `<store>/<key>` for `root`. The contents of the checkout and the store never change; a
+/// verified tree that is still writable becomes read-only.
 pub fn probe_store(root: &Path, store: &Path) -> StoreProbe {
   match key(root) {
     | Ok(computed_key) => {
       let dir = store.join(&computed_key);
       let decision = decide(observe(&dir, &computed_key));
+      if decision == Decision::Use {
+        protect_verified(&dir);
+      }
       StoreProbe { key: Some(computed_key), dir, decision, key_error: None }
     },
     | Err(error) => StoreProbe {
@@ -350,7 +402,34 @@ pub fn probe_store(root: &Path, store: &Path) -> StoreProbe {
   }
 }
 
-/// Seals `staging` into `<store>/<key>` with `DIGEST` and `KEY`, then atomically renames it.
+/// Brings the git index of every package up to date. Lake runs this same `git diff` when it loads a
+/// workspace, and git writes the index back when the file times in it are old, as they are after a
+/// copy. Without this step the first Lake run on a sealed tree would change it (#2295).
+fn refresh_package_indexes(packages: &Path) -> Res<()> {
+  for entry in fs::read_dir(packages)? {
+    let package = entry?.path();
+    if !package.join(".git").exists() {
+      continue;
+    }
+    let output = Command::new("git")
+      .args(["diff", "--exit-code", "--name-only", "HEAD"])
+      .current_dir(&package)
+      .env_remove("GIT_DIR")
+      .env_remove("GIT_WORK_TREE")
+      .env_remove("GIT_INDEX_FILE")
+      .output()
+      .map_err(|e| format!("git diff in {}: {e}", package.display()))?;
+    if !output.status.success() {
+      let (changes, error) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+      return Err(format!("{} differs from its commit: {}{}", package.display(), changes.trim(), error.trim()).into());
+    }
+  }
+  Ok(())
+}
+
+/// Seals `staging` into `<store>/<key>` with `DIGEST` and `KEY`, atomically renames it, and only
+/// then takes write permission from the whole tree. A seal that fails before the rename leaves a
+/// staging tree that its owner can delete; `probe_store` finishes one that stops after it.
 pub fn seal(root: &Path, store: &Path, staging: &Path) -> Res<(String, String)> {
   let computed_key = key(root)?;
   let target = store.join(&computed_key);
@@ -362,10 +441,12 @@ pub fn seal(root: &Path, store: &Path, staging: &Path) -> Res<(String, String)> 
       return Err(format!("{} lacks {tree}", staging.display()).into());
     }
   }
+  refresh_package_indexes(&staging.join("packages"))?;
   let digest = tree_digest(staging, &computed_key)?;
   fs::write(staging.join("DIGEST"), format!("{digest}\n"))?;
   fs::write(staging.join("KEY"), format!("{computed_key}\n"))?;
   fs::rename(staging, &target)?;
+  set_tree_writable(&target, false).map_err(|e| format!("{}: {e}", target.display()))?;
   Ok((computed_key, digest))
 }
 

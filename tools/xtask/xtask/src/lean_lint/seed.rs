@@ -11,7 +11,7 @@ use std::{
   process::{self, Command},
 };
 
-use lean_layer1::{absolutize_path, probe_store, seal, symlink_dir, Decision};
+use lean_layer1::{absolutize_path, probe_store, seal, set_tree_writable, symlink_dir, Decision};
 
 use super::targets::Res;
 
@@ -61,6 +61,8 @@ fn copy_tree(src: &Path, dst: &Path) -> Res<()> {
   if !status.success() {
     return Err(format!("failed to copy {} -> {}", src.display(), dst.display()).into());
   }
+  // The source can be a sealed store, which is read-only.
+  set_tree_writable(dst, true)?;
   Ok(())
 }
 
@@ -120,7 +122,7 @@ pub(crate) fn run_seed(args: &SeedArgs) -> Res<()> {
   if target_dir.exists() {
     return Err(
       format!(
-        "{} already exists with status `{}`; remove it manually before reseeding",
+        "{} already exists with status `{}`; remove it manually before reseeding (`chmod -R u+w` first, a sealed store is read-only)",
         target_dir.display(),
         probe.decision.code()
       )
