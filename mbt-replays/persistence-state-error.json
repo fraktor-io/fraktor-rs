@@ -1,18 +1,16 @@
 {
   "spec": "crates/persistence/port/specs/persistence_state_error.qnt",
-  "source": "crates/persistence/kernel/tests/persistence_state_error_mbt_test.rs",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_state_error_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-port",
   "role": "positive",
-  "mode": "fixture",
-  "fixture": "crates/persistence/kernel/tests/persistence_state_error_traces.json",
+  "mode": "quint-connect",
   "negative_controls": [
     "persistence-state-error-mutants"
   ],
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-persistence-kernel",
-  "target": "persistence_state_error_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "test": "state_error_replays_all_runs"
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "persistence_state_error_mbt_test::state_error_replays_all_runs"
 }

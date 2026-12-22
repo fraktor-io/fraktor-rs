@@ -17,20 +17,15 @@
 //! Replay `DurableStateError::is_revision_conflict` classification across equal/unequal revisions
 //! and all non-conflict error variants.
 
-use std::collections::BTreeMap;
-
 use fraktor_persistence_port::durable_state::DurableStateError;
+use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Step {
-  action: String,
-  #[serde(flatten)]
-  output: Output,
-}
+use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
-#[derive(Deserialize, Serialize)]
+const SPEC: &str = "../port/specs/persistence_state_error.qnt";
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Output {
   error_kind: String,
@@ -65,55 +60,63 @@ fn build_other_variant(kind: &str) -> DurableStateError {
   }
 }
 
-fn eval_step(step: &Step) -> Output {
-  match step.action.as_str() {
-    | "init" => observe(None),
-    | name if name == format!("classifyConflict({}, {})", step.output.expected, step.output.actual) => {
-      let error = DurableStateError::RevisionConflict { expected: step.output.expected, actual: step.output.actual };
-      observe(Some(&error))
-    },
-    | name if name == format!("classifyOther({:?})", step.output.error_kind) => {
-      let error = build_other_variant(&step.output.error_kind);
-      observe(Some(&error))
-    },
-    | other => panic!("unknown stimulus {other}"),
+#[derive(Default)]
+struct StateError(Option<DurableStateError>);
+
+impl Driver for StateError {
+  type State = Output;
+
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    self.0 = match step.action_taken.as_str() {
+      | "Init" => None,
+      | "ClassifyConflict" => {
+        Some(DurableStateError::RevisionConflict { expected: pick(step, "exp"), actual: pick(step, "act") })
+      },
+      | "ClassifyOther" => Some(build_other_variant(&pick::<String>(step, "kind"))),
+      | other => panic!("unknown stimulus {other}"),
+    };
+    Ok(())
   }
 }
 
-fn replay(json: &str) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(json).unwrap();
-  for (name, steps) in runs {
-    for (index, step) in steps.iter().enumerate() {
-      let actual = serde_json::to_value(eval_step(step)).unwrap();
-      let expected = serde_json::to_value(&step.output).unwrap();
-      for (field, want) in expected.as_object().unwrap() {
-        let got = &actual[field];
-        if want != got {
-          let action = step.action.split('(').next().unwrap();
-          return Err(format!("{name} step {index} {action}.{field}: expected {want}, got {got}"));
-        }
-      }
-    }
+impl State<StateError> for Output {
+  fn from_driver(driver: &StateError) -> Result<Self> {
+    Ok(observe(driver.0.as_ref()))
   }
-  Ok(())
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_error_replays_all_runs() {
-  let traces = include_str!("persistence_state_error_traces.json");
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 3);
-  assert_eq!(replay(traces), Ok(()));
+  let runs = [("conflictRevisionsTest", 5), ("otherVariantsTest", 5), ("mixedClassificationTest", 7)];
+  replay_mbt(SPEC, &runs, StateError::default);
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_error_rejects_broken_traces() {
-  assert_eq!(
-    replay(include_str!("persistence_state_error_BugRequireUnequalRevisions_traces.json")),
-    Err("conflictRevisionsTest step 1 classifyConflict.conflict: expected false, got true".into())
-  );
-  assert_eq!(
-    replay(include_str!("persistence_state_error_BugClassifyOtherAsConflict_traces.json")),
-    Err("otherVariantsTest step 1 classifyOther.conflict: expected true, got false".into())
-  );
+  let mutants = [
+    Mutant {
+      name: "BugRequireUnequalRevisions",
+      run: "conflictRevisionsTest",
+      edits: &[("conflict' = true", "conflict' = (exp != act)")],
+      violates: ("conflictMatchesKind", "classifyConflict"),
+      diverges: "conflictRevisionsTest step 1 ClassifyConflict.conflict: expected false, got true",
+    },
+    Mutant {
+      name: "BugClassifyOtherAsConflict",
+      run: "otherVariantsTest",
+      edits: &[(
+        "errorKind' = kind, expected' = 0, actual' = 0, conflict' = false",
+        "errorKind' = kind, expected' = 0, actual' = 0, conflict' = (kind == \"rejected\")",
+      )],
+      violates: ("conflictMatchesKind", "classifyOther"),
+      diverges: "otherVariantsTest step 1 ClassifyOther.conflict: expected true, got false",
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, StateError::default);
 }
