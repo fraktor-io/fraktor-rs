@@ -18,7 +18,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// What one actor's cell and its executor entry share without the executor's
 /// lock: whether the actor ever set a receive timeout, and how many frames of
-/// a message delivery it runs.
+/// a message delivery or a lifecycle hook it runs.
 ///
 /// Pekko keeps `receiveTimeoutData` in the `ActorCell` itself, so
 /// `ActorCell.invoke` reaches no shared table for an actor that never set a
@@ -53,7 +53,8 @@ impl CellActivity {
     self.frames.fetch_sub(1, Ordering::AcqRel);
   }
 
-  /// Returns whether a message delivery of the actor is running.
+  /// Returns whether a message delivery or a lifecycle hook of the actor is
+  /// running.
   pub(in super::super) fn runs_frame(&self) -> bool {
     self.frames.load(Ordering::Acquire) > 0
   }

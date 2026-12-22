@@ -14,7 +14,7 @@ The three largest costs overlap, because the first one counts by owner and the o
 2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 141 times from its creation to its end, 16 of them spin locks that the kernel makes itself.
 3. **Allocating and copying memory: 21.7 % of the samples.** One creation allocates 47 times and asks for 7 KB.
 
-The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. Together they take 18 % of the instructions away.
+The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. [Stage 3](#stage-3-fewer-sections-on-the-central-state) stops asking the shared state for what the actor already knows. Together they take 29 % of the instructions and 44 % of the allocated bytes away.
 
 ## How it was counted
 
@@ -213,3 +213,54 @@ Measured like stage 1, with stage 1 as the version before. These are the medians
 | Allocated bytes of the whole life | 8,950 | 7,370 | −18 % |
 
 The whole life takes 6 % fewer instructions with 10 children and 10 % fewer with 10,000. The number of lock takes stays the same. This note claims no gain in time here either.
+
+## Stage 3: fewer sections on the central state
+
+### Before
+
+The central state was behind its lock 33 times for one creation, 6 times for one message and 37 times for one stop. One take of the lock costs about 100 instructions while no other thread wants it. With several worker threads each take also waits for the others. Of the 70 sections for a creation and a stop, 32 told the runtime nothing new. The cell of the actor already knew the answer, the same run had asked a moment before, or the answer never changes.
+
+### After
+
+| Question | Before | After |
+|:--|:--|:--|
+| Does the actor wait for its children? | Three times for each system message | To set a message aside, only for the kinds this can happen to: `Suspend`, `Resume`, `Recreate` and `Failed`. To replay what was set aside, only while the cell keeps something |
+| Is the actor still in the actor table? | After each system message | Only when another system message is left |
+| Does a hook of the actor run? | Counted in the central state | Counted in the record that the cell shares with its entry, as a message already was |
+| Which receive timeout did the actor set? | Looked up once at the start and twice at the end | Looked up only when the same record says that the actor set one |
+| Are debug events published? | Read from the central state | A field that is set when the system is built and never changes |
+| Which callbacks wait for the end of the actor? | One section to queue them, one to drive the queue | The queue is driven only when something waits |
+| What did the parent keep of a child that ended? | Three sections: whether it is a child, its record, the strategy for the hook | One section |
+
+The end of an actor no longer searches the watches of the function references. Only a function reference is a watcher there, and it clears its own watches when it ends.
+
+The six sections of each thread pool task are not part of this stage. They are the subject of [#94](https://github.com/fraktor-io/fraktor-rs/issues/94), because every message pays for them.
+
+### Why nobody can see a difference
+
+| Behavior | Before and after |
+|:--|:--|
+| A parent that waits for its children handles the messages it set aside later, in the order of their arrival | Only the run of a cell sets messages of that cell aside. The same four kinds are set aside in the same states |
+| What was set aside ends with the actor, and the rest of the batch goes to dead letters | The question for the entry stays wherever a message is left |
+| A subscriber that resolves the path of an actor finds it alive while a hook of the actor runs | The answer comes from both counts, as before |
+| The hook for a terminated child runs with the strategy of the parent, and not for a parent that never started | The strategy leaves the lock in the section that removes the child. Only the run of the parent can replace it |
+| Debug events follow `pekko.actor.debug` | The value comes from the setup of the system, as before. Nothing is published before the event stream is installed |
+
+No Quint model changes. The stage changes where the runtime reads these answers. It adds no state and no step that another thread could see in between. The replays of the models for supervision, DeathWatch, receive timeouts, messages set aside and the end of a system run against the changed code.
+
+### Result
+
+Measured like stage 2, with stage 2 as the version before. These are the medians for 1,000 children:
+
+| Per actor | Before | After | Change |
+|:--|--:|--:|--:|
+| Lock takes of the central state, whole life | 76 | 44 | −42 % |
+| All lock takes of the whole life | 124 | 92 | −26 % |
+| Instructions of one creation | 41,300 | 36,200 | −12 % |
+| Instructions of one message | 8,970 | 9,000 | 0 % |
+| Instructions of one stop | 30,300 | 25,000 | −18 % |
+| Instructions of the whole life | 80,600 | 70,200 | −13 % |
+| Allocations of the whole life | 49.0 | 45.0 | −8 % |
+| Allocated bytes of the whole life | 7,340 | 5,290 | −28 % |
+
+A creation now takes the central lock 19 times and a stop 19 times. A message still takes it 6 times, all of them in the thread pool task. The bytes fall because a system message that comes alone no longer goes through a queue of its own. The whole life takes 11 % fewer instructions with 10 children and 14 % fewer with 10,000. This note claims no gain in time, because the machine was busy.

@@ -328,6 +328,11 @@ impl ActorCell {
     &self.activity
   }
 
+  /// Enters a frame of a lifecycle hook of this cell's actor.
+  pub(super) fn enter_hook_frame(&self) -> CellFrame<Arc<CellActivity>> {
+    CellFrame::enter(Arc::clone(&self.activity))
+  }
+
   /// Returns this cell's copy of the `NotInfluenceReceiveTimeout` types.
   pub(super) fn not_influence_snapshot(&mut self) -> &mut NotInfluenceSnapshot {
     &mut self.not_influence
@@ -428,6 +433,11 @@ impl ActorCell {
     self.system_stash.push_back(message);
   }
 
+  /// Returns whether this cell has set a system message aside.
+  pub(crate) fn has_system_stash(&self) -> bool {
+    !self.system_stash.is_empty()
+  }
+
   /// Drains every stashed system message in FIFO order.
   pub(crate) fn drain_system_stash(&mut self) -> Vec<SystemMessage> {
     self.system_stash.drain(..).collect()
@@ -492,7 +502,7 @@ impl ActorCell {
     catcher: Option<&dyn FailureCatcher>,
   ) -> (HookOutcome, ActorRef, Option<DeathPactException>, Option<Message>) {
     let Self { behavior, stack, self_ref, local, activity, .. } = self;
-    let _frame = CellFrame::enter(activity);
+    let _frame = CellFrame::enter(&**activity);
     let retained = Self::retains_message(behavior.as_deref()).then(|| message.clone());
     let mut context = ActorContext::new(self_ref, sender, shared, stack, local);
     let outcome = match behavior.as_mut() {

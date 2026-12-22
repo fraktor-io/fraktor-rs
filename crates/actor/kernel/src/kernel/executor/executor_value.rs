@@ -781,9 +781,9 @@ pub(super) struct ExecutorState {
   non_cell_watched_by: Vec<(ActorRef, ActorRef)>,
   pub(super) function_refs: Vec<ActorRef>,
   pub(super) event_stream: Option<EventStream>,
-  /// The frames of hooks and of the deliveries the executor runs outside a
-  /// cell's `receive`; a message a cell receives is counted in its
-  /// `CellActivity` instead.
+  /// The frames of the user guardian's hook and of the deliveries the
+  /// executor runs outside a cell's `receive`; a message a cell receives and
+  /// a hook of a cell are counted in its `CellActivity` instead.
   running: Vec<ActorKey>,
   termination_callbacks: Vec<TerminationCallback>,
   termination_callback_queue: VecDeque<(ActorRef, Vec<TerminationCallback>)>,
@@ -815,7 +815,6 @@ pub(super) struct ExecutorState {
   /// The warning Pekko's scheduler logs when it raised the tick, held until
   /// the event stream is installed.
   tick_duration_warning: Option<String>,
-  debug: DebugSettings,
   pub(super) function_parents: Vec<(ActorRef, ActorRef)>,
   pub(super) function_watching: Vec<(ActorRef, ActorRef)>,
   termination_cause: Option<TerminationFailure>,
@@ -978,6 +977,11 @@ impl ExecutorState {
     .map(|((deadline, _), timer)| (deadline, timer))
   }
 
+  /// Returns the mailbox of `target` while the actor table holds it.
+  fn mailbox_of(&self, target: &ActorRef) -> Option<Arc<Mailbox<ActorCell>>> {
+    self.actors.get(&target.key()).map(|entry| Arc::clone(&entry.mailbox))
+  }
+
   /// Returns whether the actor of `key` runs a frame: a hook or a message
   /// delivery has its cell out of the mailbox.
   fn runs_frame(&self, key: ActorKey) -> bool {
@@ -1080,6 +1084,8 @@ pub(crate) struct SharedTables {
   platform: SystemPlatform,
   coordinated_shutdown_settings: Option<CoordinatedShutdownSettings>,
   jvm_shutdown_hooks: bool,
+  /// The `pekko.actor.debug` settings.
+  debug: DebugSettings,
   failure_descriptions: FailureDescriptions,
   #[cfg(target_has_atomic = "64")]
   next_delivery: AtomicU64,
@@ -1262,7 +1268,6 @@ impl Executor {
       deployer: Deployer::default(),
       scheduler_tick_duration: scheduler.tick_duration(),
       tick_duration_warning,
-      debug: DebugSettings::defaults(),
       function_parents: Vec::new(),
       function_watching: Vec::new(),
       termination_cause: None,
@@ -1382,6 +1387,7 @@ impl Executor {
         platform,
         coordinated_shutdown_settings,
         jvm_shutdown_hooks,
+        debug: setup.get::<DebugSettings>().copied().unwrap_or_else(DebugSettings::defaults),
         failure_descriptions: setup.get::<FailureDescriptions>().cloned().unwrap_or_default(),
         #[cfg(target_has_atomic = "64")]
         next_delivery: AtomicU64::new(0),
@@ -1489,7 +1495,7 @@ impl SharedTables {
 
   /// Returns the mailbox of `target`, while the actor has not stopped.
   pub(super) fn mailbox_of(&self, target: &ActorRef) -> Option<Arc<Mailbox<ActorCell>>> {
-    self.inner.with(|s| s.actors.get(&target.key()).map(|entry| Arc::clone(&entry.mailbox)))
+    self.inner.with(|s| s.mailbox_of(target))
   }
 
   /// Returns whether the cell of `target` is in its mailbox: the actor has
@@ -2772,14 +2778,9 @@ impl SharedTables {
     self.inner.with(|s| s.deferred_completion_contexts.get(&context).copied().unwrap_or(0) > 0)
   }
 
-  /// Installs the `pekko.actor.debug` settings of the system.
-  pub(crate) fn set_debug_settings(&self, debug: DebugSettings) {
-    self.inner.with(|s| s.debug = debug);
-  }
-
   /// Returns the `pekko.actor.debug` settings of the system.
   pub(crate) fn debug_settings(&self) -> DebugSettings {
-    self.inner.with(|s| s.debug)
+    self.debug
   }
 
   /// Returns whether actor lifecycle debug events are published.
@@ -3635,17 +3636,21 @@ impl SharedTables {
   /// Handles a system message in the run of `cell` (Pekko's
   /// `ActorCell.systemInvoke`).
   fn system_invoke(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, message: SystemMessage) {
-    let self_ref = cell.self_ref();
+    let mut next = Some(message);
     let mut queue: VecDeque<SystemMessage> = VecDeque::new();
-    queue.push_back(message);
-    while let Some(message) = queue.pop_front() {
+    while let Some(message) = next.take().or_else(|| queue.pop_front()) {
       if self.should_stash(cell, mailbox, &message) {
         cell.push_system_stash(message);
         continue;
       }
-      let before = self.stash_state(cell, mailbox);
+      // Only this loop sets messages aside for `cell`, so a cell that has
+      // none before a message has none after it.
+      let before = cell.has_system_stash().then(|| self.stash_state(cell, mailbox));
       self.handle_system(cell, mailbox, message);
-      if !self.has_entry(&self_ref) {
+      if queue.is_empty() && before.is_none() {
+        return;
+      }
+      if !self.has_entry(&cell.self_ref()) {
         // The actor has finished: what it had set aside dies with its
         // cell (Pekko's `clearFieldsForTermination` calls `unstashAll()`
         // and discards the result at `ActorCell.scala:742`). The rest of
@@ -3655,7 +3660,7 @@ impl SharedTables {
         self.send_all_system_to_dead_letters(queue);
         return;
       }
-      if self.stash_state(cell, mailbox) < before {
+      if before.is_some_and(|before| self.stash_state(cell, mailbox) < before) {
         let stashed = cell.drain_system_stash();
         for message in stashed.into_iter().rev() {
           queue.push_front(message);
@@ -3694,17 +3699,12 @@ impl SharedTables {
   /// Pekko's versions implement neither `StashWhenFailed` nor
   /// `StashWhenWaitingForChildren`, so a suspended actor still takes them.
   fn should_stash(&self, cell: &ActorCell, mailbox: &Mailbox<ActorCell>, message: &SystemMessage) -> bool {
-    match self.stash_state(cell, mailbox) {
-      | 0 => false,
-      | 1 => matches!(message, SystemMessage::Failed(_)),
-      | _ => matches!(
-        message,
-        SystemMessage::Suspend
-          | SystemMessage::Resume { .. }
-          | SystemMessage::Recreate { .. }
-          | SystemMessage::Failed(_)
-      ),
-    }
+    let set_aside_from = match message {
+      | SystemMessage::Failed(_) => 1,
+      | SystemMessage::Suspend | SystemMessage::Resume { .. } | SystemMessage::Recreate { .. } => 2,
+      | _ => return false,
+    };
+    self.stash_state(cell, mailbox) >= set_aside_from
   }
 
   /// Handles one system message that the run of `cell` takes.
@@ -3851,14 +3851,12 @@ impl SharedTables {
             if !mailbox.is_closed() {
               cell.death_watch_mut().retain_rejected(key, &mut custom);
             }
-            mailbox.route_refused(refused.with_recipient(self_ref.clone()));
+            mailbox.route_refused(refused.with_recipient(self_ref));
           },
         }
       }
     }
-    if self.is_child_in_table(&self_ref, &actor) {
-      self.handle_child_terminated(cell, mailbox, &actor);
-    }
+    self.handle_child_terminated(cell, mailbox, &actor);
   }
 
   /// Handles `Create` (Pekko's `ActorCell.create`).
@@ -3877,7 +3875,7 @@ impl SharedTables {
     let mut stack = cell.take_stack();
     let mut local = cell.take_local_state();
     local.reset_incarnation();
-    let frame = self.enter_frame(&self_ref);
+    let frame = cell.enter_hook_frame();
     let dead_letters = self.dead_letters();
     let mut creation_failure = cell.take_creation_failure();
     let wrapper =
@@ -3892,7 +3890,7 @@ impl SharedTables {
     cell.restore_local_state(local);
     drop(frame);
     match outcome {
-      | HookOutcome::Completed => match self.check_receive_timeout(self_ref.key(), true) {
+      | HookOutcome::Completed => match self.start_receive_timeout(cell) {
         | Ok(()) => {
           cell.restore_stack(stack);
           if self.is_debug_lifecycle() {
@@ -3904,7 +3902,7 @@ impl SharedTables {
           let has_catcher = self.has_failure_catcher();
           if has_catcher {
             cell.local.reset_incarnation();
-            self.clear_receive_timeout(self_ref.key());
+            self.clear_receive_timeout(cell);
             cell.record_start_failure();
             let failure = Failure {
               child: self_ref.clone(),
@@ -3927,7 +3925,7 @@ impl SharedTables {
       },
       | HookOutcome::Failed { message, cause, .. } => {
         cell.local.reset_incarnation();
-        self.clear_receive_timeout(self_ref.key());
+        self.clear_receive_timeout(cell);
         cell.record_start_failure();
         let failure = Failure {
           child: self_ref.clone(),
@@ -4029,7 +4027,7 @@ impl SharedTables {
       self.send_system_message(target, SystemMessage::Terminate);
       return;
     }
-    let is_function_ref = self.inner.with(|s| s.function_refs.contains(target));
+    let (is_function_ref, mailbox) = self.inner.with(|s| (s.function_refs.contains(target), s.mailbox_of(target)));
     if is_function_ref {
       self.stop_function_ref(target);
       return;
@@ -4040,7 +4038,7 @@ impl SharedTables {
       }
       return;
     }
-    let Some(mailbox) = self.mailbox_of(target) else {
+    let Some(mailbox) = mailbox else {
       if self.is_local(target) && target.mailbox_is_closed() {
         self.route_closed_system_message(SystemMessage::Terminate, target.clone());
       }
@@ -4129,7 +4127,7 @@ impl SharedTables {
   fn handle_terminate(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
     let self_ref = cell.self_ref();
     let was_terminating = self.is_terminating(&self_ref);
-    self.clear_receive_timeout(self_ref.key());
+    self.clear_receive_timeout(cell);
     self.unwatch_watched_actors(cell);
     if self.stop_children_and_wait(&self_ref, WaitReason::Termination) {
       if !was_terminating {
@@ -4215,7 +4213,7 @@ impl SharedTables {
     }
     self.run_termination_callbacks(&target);
     Self::flush_deferred_replies(cell);
-    self.clear_receive_timeout(target.key());
+    self.clear_receive_timeout(cell);
     let (removed_entry, removed_parents) = self.inner.with(|s| {
       s.hook_child_creation_refused.remove(&target.key());
       (s.actors.remove(&target.key()), s.take_ref_parents(&target))
@@ -4256,17 +4254,25 @@ impl SharedTables {
     }
   }
 
-  /// Handles the `DeathWatchNotification` of a child.
+  /// Handles the `DeathWatchNotification` of `child` when the table of the
+  /// parent `cell` holds it.
   fn handle_child_terminated(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, child: &ActorRef) {
     let self_ref = cell.self_ref();
-    let Some((record, next)) =
-      self.inner.with(|s| s.parent_entry_mut(&self_ref).and_then(|entry| entry.remove_child(child)))
-    else {
+    // The hook does not run for a parent that never finished starting, as
+    // Pekko's `if (actor != null)` guard decides.
+    let is_created = cell.is_created();
+    let Some((record, next, hook)) = self.inner.with(|s| {
+      let entry = s.parent_entry_mut(&self_ref)?;
+      let (record, next) = entry.remove_child(child)?;
+      let has_hook = is_created && entry.strategy.has_child_terminated();
+      Some((record, next, has_hook.then(|| entry.strategy.clone())))
+    }) else {
       return;
     };
     self.tree.remove_cell(child);
     drop(record);
-    if let Some((cause_name, cause_type, message, cause_payload)) = self.run_child_terminated_hook(cell, child) {
+    let failed = hook.and_then(|strategy| self.run_child_terminated_hook(cell, child, &strategy));
+    if let Some((cause_name, cause_type, message, cause_payload)) = failed {
       // The hook's failure is reported here once, and then fails the
       // parent in this run with the failure the hook itself raised, so
       // the decision above the parent reports that failure, and not
@@ -4315,20 +4321,14 @@ impl SharedTables {
   ///
   /// A hook that throws fails with the panic it raised; a hook that tries to
   /// create a child while the parent is terminating fails with the refusal
-  /// Pekko's `attachChild` throws. The hook does not run for a parent that
-  /// never finished starting, matching Pekko's `if (actor != null)` guard.
-  fn run_child_terminated_hook(&self, cell: &mut ActorCell, child: &ActorRef) -> Option<HookFailure> {
+  /// Pekko's `attachChild` throws.
+  fn run_child_terminated_hook(
+    &self,
+    cell: &mut ActorCell,
+    child: &ActorRef,
+    strategy: &SupervisorStrategy,
+  ) -> Option<HookFailure> {
     let parent = cell.self_ref();
-    if !cell.is_created() {
-      return None;
-    }
-    let strategy = self.inner.with(|s| {
-      let entry = s.parent_entry(&parent)?;
-      if !entry.strategy.has_child_terminated() {
-        return None;
-      }
-      Some(entry.strategy.clone())
-    })?;
     let siblings = self.children_of(&parent);
     let mut stack = cell.take_stack();
     let mut local = cell.take_local_state();
@@ -4337,7 +4337,7 @@ impl SharedTables {
     // hook ends here, #259) keeps what it recorded: its record is put back.
     let outer_refused = self.inner.with(|s| s.hook_child_creation_refused.remove(&parent_key));
     let catcher = self.failure_catcher();
-    let frame = self.enter_frame(&parent);
+    let frame = cell.enter_hook_frame();
     let hook_sender = cell.failed_sender().unwrap_or_else(|| self.dead_letters());
     let outcome = {
       let mut context = ActorContext::new(&parent, hook_sender, self, &mut stack, &mut local);
@@ -4448,7 +4448,7 @@ impl SharedTables {
     let mut stack = BehaviorStack::new();
     let mut local = cell.take_local_state();
     local.cancel_all_timers();
-    let frame = self.enter_frame(&self_ref);
+    let frame = cell.enter_hook_frame();
     let catcher = self.failure_catcher();
     let ran = {
       let mut context = ActorContext::new(&self_ref, hook_sender, self, &mut stack, &mut local);
@@ -4614,25 +4614,6 @@ impl SharedTables {
       self.send_system_message(&target_ref, SystemMessage::Unwatch { watchee, watcher: watcher.clone() });
     }
     drop(notices);
-    let dropped: Vec<(ActorRef, ActorRef)> = self.inner.with(|s| {
-      let mut kept = Vec::with_capacity(s.function_watching.len());
-      let mut dropped = Vec::new();
-      for pair in mem::take(&mut s.function_watching) {
-        if pair.0 == watcher {
-          dropped.push(pair);
-        } else {
-          kept.push(pair);
-        }
-      }
-      s.function_watching = kept;
-      dropped
-    });
-    for (held_watcher, watchee) in dropped {
-      if !self.owns(&watchee) && !watchee.is_detached() {
-        let target_ref = watchee.clone();
-        self.send_system_message(&target_ref, SystemMessage::Unwatch { watchee, watcher: held_watcher });
-      }
-    }
   }
 
   /// Clears every watch a watcher without a cell holds, sending `Unwatch` for each.
@@ -4678,13 +4659,16 @@ impl SharedTables {
   /// never reaches the caller: it is reported as an `Error` on the event
   /// stream, as Pekko's dispatcher reports a callback that throws (#578).
   pub(super) fn run_termination_callbacks(&self, target: &ActorRef) {
-    self.inner.with(|s| {
+    let waits = self.inner.with(|s| {
       if !s.termination_callbacks.is_empty() {
         let callbacks = s.termination_callbacks.clone();
         s.termination_callback_queue.push_back((target.clone(), callbacks));
       }
+      !s.termination_callback_queue.is_empty()
     });
-    self.drive_termination_callbacks();
+    if waits {
+      self.drive_termination_callbacks();
+    }
   }
 
   fn drive_termination_callbacks(&self) {
@@ -5705,14 +5689,7 @@ impl SharedTables {
   /// frame of the actor: a subscriber that resolves the actor's path while the
   /// event is delivered finds it alive, as Pekko's cell is while it logs.
   fn publish_auto_receive(&self, cell: &ActorCell, message: &Message, sender: &ActorRef) {
-    self.publish_auto_receive_from(
-      || {
-        let self_ref = cell.self_ref();
-        (self.enter_frame(&self_ref), self_ref)
-      },
-      message,
-      sender,
-    );
+    self.publish_auto_receive_from(|| (cell.enter_hook_frame(), cell.self_ref()), message, sender);
   }
 
   /// Publishes the auto-received message's Debug from the actor `recipient`
@@ -7544,7 +7521,7 @@ impl SharedTables {
     let mut old_stack = cell.take_stack();
     let mut local = cell.take_local_state();
     local.cancel_all_timers();
-    let frame = self.enter_frame(&target);
+    let frame = cell.enter_hook_frame();
     let hook_sender = cell.failed_sender().unwrap_or_else(|| self.dead_letters());
     let failed_message = cell.failed_message();
     let pre_restart_failed = if cell.is_failed_fatally() {
@@ -7643,7 +7620,7 @@ impl SharedTables {
     local.reset_incarnation();
     let catcher = self.failure_catcher();
     let mut stack = BehaviorStack::new();
-    let frame = self.enter_frame(&target);
+    let frame = cell.enter_hook_frame();
     let dead_letters = self.dead_letters();
     let reason = Self::restart_reason(&target, &cause);
     let restarted = {
@@ -7654,7 +7631,7 @@ impl SharedTables {
     drop(frame);
     cell.restore_stack(stack);
     match restarted {
-      | HookOutcome::Completed => match self.check_receive_timeout(target.key(), true) {
+      | HookOutcome::Completed => match self.start_receive_timeout(cell) {
         | Ok(()) => {
           if self.is_debug_lifecycle() {
             self.publish_debug(&target, "restarted");

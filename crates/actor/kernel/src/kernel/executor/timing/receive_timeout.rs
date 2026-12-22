@@ -237,8 +237,19 @@ impl SharedTables {
     }
   }
 
+  /// Runs `checkReceiveTimeout` once `cell`'s actor has started or
+  /// restarted. An actor that never set a receive timeout has nothing to
+  /// schedule, so no table is read for it.
+  pub(in super::super) fn start_receive_timeout(&self, cell: &ActorCell) -> Result<(), String> {
+    if cell.activity().receive_timeout_set() {
+      self.check_receive_timeout(cell.key(), true)
+    } else {
+      Ok(())
+    }
+  }
+
   /// Runs `checkReceiveTimeout` for `key`'s actor.
-  pub(in super::super) fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), String> {
+  fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), String> {
     if let Some(scheduler) = &self.custom_scheduler {
       return self.check_receive_timeout_with_custom_scheduler(key, reschedule, scheduler);
     }
@@ -320,8 +331,13 @@ impl SharedTables {
     }
   }
 
-  /// Drops the receive timeout state of `key`'s actor.
-  pub(in super::super) fn clear_receive_timeout(&self, key: ActorKey) {
+  /// Drops the receive timeout state of `cell`'s actor, which has none when it
+  /// never set a receive timeout.
+  pub(in super::super) fn clear_receive_timeout(&self, cell: &ActorCell) {
+    if !cell.activity().receive_timeout_set() {
+      return;
+    }
+    let key = cell.key();
     let cancelled = self.inner.with(|s| {
       s.receive_timeouts.remove(&key);
       if self.custom_scheduler.is_none() {
