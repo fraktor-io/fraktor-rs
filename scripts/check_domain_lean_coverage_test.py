@@ -43,7 +43,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
             os.environ.pop(name, None)
         self.write(
             "Cargo.toml",
-            "[workspace]\nmembers = [\n"
+            '[workspace]\nmembers = [\n'
             '  "crates/fraktor-actor-kernel-domain",\n'
             '  "crates/fraktor-stream-kernel-domain",\n'
             '  "crates/fraktor-actor-typed-domain",\n'
@@ -56,9 +56,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
             "fraktor-actor-typed-domain",
             "fraktor-remote-kernel-domain",
         ):
-            self.write(
-                f"crates/{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n'
-            )
+            self.write(f"crates/{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
             self.write(f"crates/{name}/src/lib.rs", "#![no_std]\n")
         self.write(f"{SRC}/lib.rs", "#![no_std]\n//! Domain.\npub mod executor;\n")
         self.write(
@@ -514,7 +512,10 @@ class DomainLeanCoverageTest(unittest.TestCase):
 
     def test_import_clauses_sharing_a_line_are_all_followed(self) -> None:
         self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
-        for header in ("import CoreTime import PoolDrain.Sub.Extra", "import CoreTime\nimport PoolDrain.Sub.Extra"):
+        for header in (
+            "import CoreTime import PoolDrain.Sub.Extra",
+            "import CoreTime\nimport PoolDrain.Sub.Extra",
+        ):
             self.write(PROOFS, f"{header}\n{GOOD_PROOFS}")
             code, err = self.run_main(self.root)
             self.assertEqual(code, 1, header)
@@ -696,7 +697,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
                 f'[package]\nname = "{crate_dir.name}"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
         (tree / "Cargo.toml").write_text(
-            "[workspace]\nmembers = [\n" + "".join(f'  "{m}",\n' for m in domain_members) + ']\nresolver = "2"\n',
+            '[workspace]\nmembers = [\n' + "".join(f'  "{m}",\n' for m in domain_members) + ']\nresolver = "2"\n',
             encoding="utf-8",
         )
         for source in (*(ROOT / TARGETS_DIR).glob("*.json"), *(ROOT / "tools/lean").glob("*/*.lean")):

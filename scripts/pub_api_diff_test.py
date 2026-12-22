@@ -209,9 +209,7 @@ class LayoutDiscoveryTest(unittest.TestCase):
 
             exported_base = export_crates_at_ref(repo, base_ref, Path(tmp) / "base")
             self.assertEqual([p.name for p in list_crate_dirs(exported_base)], ["fraktor-actor-kernel"])
-            self.assertEqual(
-                [p.relative_to(repo).as_posix() for p in list_crate_dirs(repo / "crates")], ["crates/actor/kernel"]
-            )
+            self.assertEqual([p.relative_to(repo).as_posix() for p in list_crate_dirs(repo / "crates")], ["crates/actor/kernel"])
 
             # Hidden crate fails and names the manifest.
             hidden = repo / "crates/stream/kernel"

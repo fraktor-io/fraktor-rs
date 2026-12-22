@@ -1549,9 +1549,7 @@ class TestTwoLevelAndHiddenCrates(unittest.TestCase):
             "mbt-replays/sample.json",
             {**base, "role": "positive", "negative_controls": ["sample-mutants"], "test": "sample_replays_positive"},
         )
-        write_json(
-            root, "mbt-replays/sample-mutants.json", {**base, "role": "negative", "test": "sample_rejects_mutant"}
-        )
+        write_json(root, "mbt-replays/sample-mutants.json", {**base, "role": "negative", "test": "sample_rejects_mutant"})
         io_base = {
             "spec": "crates/actor/adaptor-tokio/specs/tokio_channel.qnt",
             "source": "crates/actor/adaptor-tokio/tests/channel_mbt_test.rs",
@@ -1568,12 +1566,7 @@ class TestTwoLevelAndHiddenCrates(unittest.TestCase):
         write_json(
             root,
             "mbt-replays/io-channel.json",
-            {
-                **io_base,
-                "role": "positive",
-                "negative_controls": ["io-channel-mut"],
-                "test": "channel_replays_positive",
-            },
+            {**io_base, "role": "positive", "negative_controls": ["io-channel-mut"], "test": "channel_replays_positive"},
         )
         write_json(
             root, "mbt-replays/io-channel-mut.json", {**io_base, "role": "negative", "test": "channel_rejects_mutant"}
@@ -1604,10 +1597,7 @@ class TestTwoLevelAndHiddenCrates(unittest.TestCase):
             write_text(root, "crates/stream/kernel/src/lib.rs", "")
             violations = gate.check_repository(root)
             self.assertTrue(
-                any(
-                    v.code == "WORKSPACE_CRATES_ERROR" and "crates/stream/kernel/Cargo.toml" in v.detail
-                    for v in violations
-                ),
+                any(v.code == "WORKSPACE_CRATES_ERROR" and "crates/stream/kernel/Cargo.toml" in v.detail for v in violations),
                 violations,
             )
 
