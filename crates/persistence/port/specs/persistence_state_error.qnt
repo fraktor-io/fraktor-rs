@@ -6,12 +6,20 @@
 // of whether its diagnostic `expected` and `actual` revisions are equal or unequal;
 // all four other variants are never classified as revision conflicts.
 module persistence_state_error {
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action =
+    | Init
+    | ClassifyConflict({ exp: int, act: int })
+    | ClassifyOther({ kind: str })
+
+  var lastAction: Action
   var errorKind: str
   var expected: int
   var actual: int
   var conflict: bool
 
   action init = all {
+    lastAction' = Init,
     errorKind' = "none",
     expected' = 0,
     actual' = 0,
@@ -19,6 +27,7 @@ module persistence_state_error {
   }
 
   action classifyConflict(exp: int, act: int): bool = all {
+    lastAction' = ClassifyConflict({ exp: exp, act: act }),
     errorKind' = "revision_conflict",
     expected' = exp,
     actual' = act,
@@ -26,6 +35,7 @@ module persistence_state_error {
   }
 
   action classifyOther(kind: str): bool = all {
+    lastAction' = ClassifyOther({ kind: kind }),
     errorKind' = kind, expected' = 0, actual' = 0, conflict' = false,
   }
 

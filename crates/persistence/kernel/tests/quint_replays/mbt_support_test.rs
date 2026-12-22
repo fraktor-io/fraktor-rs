@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays named Quint runs and their mutants through `quint-connect`, naming the first divergence.
+
+use std::{
+  cell::{Cell, RefCell},
+  env, fmt, fs,
+  path::{Path, PathBuf},
+  process::{self, Command},
+  rc::Rc,
+};
+
+use quint_connect::{
+  runner::{run_test, Config as Replay, TestConfig},
+  Config, Driver, Result as QuintResult, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+const SEED: &str = "0x739";
+
+/// A spec with `edits` applied, whose `run` the production code must leave as `diverges` says.
+pub(crate) struct Mutant<'a> {
+  pub(crate) name: &'a str,
+  pub(crate) run: &'a str,
+  pub(crate) edits: &'a [(&'a str, &'a str)],
+  /// The invariant term that the mutated spec breaks, and the action that breaks it.
+  pub(crate) violates: (&'a str, &'a str),
+  pub(crate) diverges: &'a str,
+}
+
+#[derive(Default)]
+struct Progress {
+  steps: Cell<usize>,
+  action: RefCell<String>,
+  divergence: RefCell<Option<String>>,
+}
+
+struct Observed<D> {
+  driver: D,
+  progress: Rc<Progress>,
+}
+
+#[derive(Debug)]
+struct ObservedState<S> {
+  state: S,
+  progress: Option<Rc<Progress>>,
+}
+
+impl<'de, S: Deserialize<'de>> Deserialize<'de> for ObservedState<S> {
+  fn deserialize<De: Deserializer<'de>>(deserializer: De) -> Result<Self, De::Error> {
+    S::deserialize(deserializer).map(|state| Self { state, progress: None })
+  }
+}
+
+impl fmt::Debug for Progress {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "step {} {}", self.steps.get(), self.action.borrow())
+  }
+}
+
+impl<S: Serialize> PartialEq for ObservedState<S> {
+  /// `quint-connect` compares the model's state, on the left, with the implementation's.
+  fn eq(&self, implementation: &Self) -> bool {
+    let progress = implementation.progress.as_ref().expect("the implementation's state is on the right");
+    let model = serde_json::to_value(&self.state).expect("model state");
+    let actual = serde_json::to_value(&implementation.state).expect("implementation state");
+    let model = model.as_object().expect("a state with named fields");
+    let Some((field, want)) = model.iter().find(|(field, want)| actual.get(field.as_str()) != Some(*want)) else {
+      return true;
+    };
+    let got = actual.get(field).unwrap_or(&Value::Null);
+    let step = progress.steps.get() - 1;
+    let action = progress.action.borrow();
+    *progress.divergence.borrow_mut() = Some(format!("step {step} {action}.{field}: expected {want}, got {got}"));
+    false
+  }
+}
+
+impl<D> State<Observed<D>> for ObservedState<D::State>
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  fn from_driver(observed: &Observed<D>) -> QuintResult<Self> {
+    Ok(Self { state: D::State::from_driver(&observed.driver)?, progress: Some(Rc::clone(&observed.progress)) })
+  }
+}
+
+impl<D> Driver for Observed<D>
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  type State = ObservedState<D::State>;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    self.progress.steps.set(self.progress.steps.get() + 1);
+    self.progress.action.replace(step.action_taken.clone());
+    self.driver.step(step)
+  }
+
+  fn config() -> Config {
+    D::config()
+  }
+}
+
+/// The argument `name` that the spec recorded for the action of `step`.
+pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
+  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} records {name}", step.action_taken));
+  T::deserialize(value.clone()).unwrap_or_else(|error| panic!("{}.{name}: {error}", step.action_taken))
+}
+
+/// Replays `run` of `spec` over `driver`; a rejection names the step, action, field and values.
+fn replay<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  let progress = Rc::new(Progress::default());
+  let config = Replay {
+    test_name: run.into(),
+    gen_config: TestConfig { spec: spec.into(), main: None, test: run.into(), max_samples: Some(1), seed: SEED.into() },
+  };
+  let result = run_test(Observed { driver, progress: Rc::clone(&progress) }, config);
+  let divergence = progress.divergence.take();
+  match (result, divergence) {
+    | (Ok(()), None) => Ok(progress.steps.get()),
+    | (Err(_), Some(divergence)) => Err(format!("{run} {divergence}")),
+    | (result, _) => panic!("{run}: the replay stopped without a divergence: {result:?}"),
+  }
+}
+
+/// Asserts that the production code follows each run, given with its number of states.
+pub(crate) fn replay_mbt<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  for (run, states) in runs {
+    assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
+  }
+}
+
+/// Asserts that each mutant breaks its invariant term and that the production code rejects its run.
+pub(crate) fn assert_rejects_mutants<D>(spec: &str, mutants: &[Mutant<'_>], driver: impl Fn() -> D)
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  let source = fs::read_to_string(spec).expect("read the spec");
+  let fixed = SpecCopy::new(spec, "fixed", &source);
+  assert_eq!(fixed.violation("invariant"), None, "the invariant holds without a mutation");
+  for Mutant { name, run, edits, violates: (term, action), diverges } in mutants {
+    let mut edited = source.clone();
+    for (before, after) in *edits {
+      assert_eq!(edited.matches(before).count(), 1, "{name}: `{before}` names one place in {spec}");
+      edited = edited.replacen(before, after, 1);
+    }
+    let broken = SpecCopy::new(spec, name, &edited);
+    let by_invariant = broken.violation("invariant").unwrap_or_else(|| panic!("{name}: the invariant holds"));
+    let by_term = broken.violation(term).unwrap_or_else(|| panic!("{name}: {term} holds"));
+    assert_eq!(by_term.last().expect("a state")["mbt::actionTaken"], **action, "{name}: {term}");
+    assert_eq!(by_term, by_invariant, "{name}: {term} and the invariant fail on the same trace");
+    assert_eq!(replay(broken.path(), run, driver()), Err((*diverges).into()), "{name}");
+  }
+}
+
+/// A copy of a spec in a temporary directory of its own.
+struct SpecCopy {
+  dir: PathBuf,
+  spec: PathBuf,
+}
+
+impl SpecCopy {
+  fn new(spec: &str, name: &str, source: &str) -> Self {
+    let file = Path::new(spec).file_name().expect("a spec file");
+    let stem = Path::new(file).file_stem().expect("a spec name").to_string_lossy();
+    let dir = env::temp_dir().join(format!("fraktor-mbt-{}-{stem}-{name}", process::id()));
+    fs::create_dir(&dir).expect("create the spec directory");
+    let copy = Self { spec: dir.join(file), dir };
+    fs::write(&copy.spec, source).expect("write the spec");
+    copy
+  }
+
+  fn path(&self) -> &str {
+    self.spec.to_str().expect("a UTF-8 temporary path")
+  }
+
+  /// The states of a trace that breaks `invariant`, or `None` when no sample breaks it.
+  fn violation(&self, invariant: &str) -> Option<Vec<Value>> {
+    let itf = self.dir.join(format!("{invariant}.itf.json"));
+    let output = Command::new(if cfg!(windows) { "quint.cmd" } else { "quint" })
+      .args(["run", "--mbt", "--max-steps=20", "--max-samples=10000"])
+      .arg(format!("--seed={SEED}"))
+      .arg(format!("--invariant={invariant}"))
+      .arg(format!("--out-itf={}", itf.display()))
+      .arg(&self.spec)
+      .env_remove("FORCE_COLOR")
+      .env("NO_COLOR", "1")
+      .output()
+      .expect("run quint");
+    let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    if output.status.success() && text.contains("[ok]") {
+      return None;
+    }
+    assert!(text.contains("[violation]"), "quint run --invariant={invariant} gave no result:\n{text}");
+    let trace: Value = serde_json::from_slice(&fs::read(&itf).expect("read the trace")).expect("an ITF trace");
+    Some(trace["states"].as_array().expect("states").clone())
+  }
+}
+
+impl Drop for SpecCopy {
+  fn drop(&mut self) {
+    drop(fs::remove_dir_all(&self.dir));
+  }
+}

@@ -513,6 +513,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-port",
+ "quint-connect",
  "serde",
  "serde_json",
 ]

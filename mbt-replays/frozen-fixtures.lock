@@ -467,8 +467,6 @@ mbt-replays/persistence-snapshot-port-mutants.json
 mbt-replays/persistence-snapshot-port.json
 mbt-replays/persistence-state-and-delivery-mutants.json
 mbt-replays/persistence-state-and-delivery.json
-mbt-replays/persistence-state-error-mutants.json
-mbt-replays/persistence-state-error.json
 mbt-replays/persistence-state-port-mutants.json
 mbt-replays/persistence-state-port.json
 mbt-replays/persistence-std-driver-mutants.json
