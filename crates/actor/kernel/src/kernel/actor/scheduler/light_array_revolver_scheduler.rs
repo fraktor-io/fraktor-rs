@@ -194,6 +194,9 @@ struct SchedulerInner {
   shutdown_timeout: Duration,
   stopped: AtomicBool,
   queue: LockCell<ScheduledTasks>,
+  /// [`ScheduledTasks::count`], stored under the queue's lock and read
+  /// without it on every step.
+  scheduled_count: AtomicU64,
   wheel: LockCell<WheelState>,
   clock_generation: AtomicU64,
   catch_up_tick_budget: Option<CatchUpTickBudget>,
@@ -221,6 +224,7 @@ impl SchedulerInner {
       shutdown_timeout: settings.shutdown_timeout(),
       stopped: AtomicBool::new(false),
       queue: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::queue", ScheduledTasks::new()),
+      scheduled_count: AtomicU64::new(0),
       clock_generation: AtomicU64::new(0),
       catch_up_tick_budget: settings.catch_up_tick_budget(),
       wheel: LockCell::new(
@@ -302,7 +306,10 @@ impl SchedulerInner {
     let ticks = (delay.as_nanos() / self.tick_duration.as_nanos()) as i32;
     let holder = Arc::new(TaskHolder::new(task, ticks, executor));
     let queued = Arc::clone(&holder);
-    self.queue.with(|queue| queue.push(queued));
+    self.queue.with(|queue| {
+      queue.push(queued);
+      self.scheduled_count.store(queue.count(), Ordering::Release);
+    });
 
     if self.is_closed() && holder.cancel() {
       return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
@@ -320,7 +327,7 @@ impl SchedulerInner {
   /// reads the clock and files only the tasks counted: the delay of a later
   /// task would start in the past (#2276).
   fn scheduled_count(&self) -> u64 {
-    self.queue.with(|queue| queue.count())
+    self.scheduled_count.load(Ordering::Acquire)
   }
 
   /// Limits `sleep` to one tick. The wheel is at most one tick ahead of the
