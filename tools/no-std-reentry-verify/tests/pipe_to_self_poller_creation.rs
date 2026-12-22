@@ -102,20 +102,18 @@ impl WakeSignalFactory for CondvarSignalFactory {
 
 type PoolTask = Box<dyn FnOnce() + Send>;
 type GatePair = (mpsc::Sender<()>, mpsc::Receiver<()>);
-/// The thread that armed the gate: only its own dispatch is held there.
-type GateOwner = Arc<Mutex<Option<ThreadId>>>;
-
 /// A pool that runs every task it accepts: a task handed to it after it
 /// shut down fails the test instead of being dropped.
 struct GatedPoolExecutor {
   tx: Mutex<Option<mpsc::Sender<PoolTask>>>,
   async_mode: AtomicBool,
-  gate_armed: GateOwner,
+  /// The thread that armed the gate: only its own dispatch is held there.
+  gate_armed: Mutex<Option<ThreadId>>,
   gate: Mutex<Option<GatePair>>,
 }
 
 impl GatedPoolExecutor {
-  fn new(workers: usize, gate_armed: GateOwner, gate: GatePair) -> Arc<Self> {
+  fn new(workers: usize, gate: GatePair) -> Arc<Self> {
     let (tx, rx) = mpsc::channel::<PoolTask>();
     let rx = Arc::new(Mutex::new(rx));
     for _ in 0..workers {
@@ -128,9 +126,23 @@ impl GatedPoolExecutor {
     Arc::new(Self {
       tx: Mutex::new(Some(tx)),
       async_mode: AtomicBool::new(false),
-      gate_armed,
+      gate_armed: Mutex::new(None),
       gate: Mutex::new(Some(gate)),
     })
+  }
+
+  fn arm_gate(&self, owner: ThreadId) {
+    *self.gate_armed.lock().unwrap() = Some(owner);
+  }
+
+  /// Drops an unentered gate so the waiting test thread fails fast with
+  /// `Disconnected` instead of waiting for `LIMIT`.
+  fn disarm_gate(&self) -> bool {
+    let missed = self.gate_armed.lock().unwrap().take().is_some();
+    if missed {
+      drop(self.gate.lock().unwrap().take());
+    }
+    missed
   }
 
   fn shutdown(&self) {
@@ -250,17 +262,23 @@ impl Actor for DeadLetterCounter {
 }
 
 /// Actor A arms the gate and creates the poller only once the test thread
-/// signals it, after its `tell` has returned: a dispatcher's executor hands
-/// a queued task over on whichever thread is already handing tasks over, so
-/// A's own dispatch of the poller actor reaches the gate on A's thread only
-/// while no other thread is inside the dispatcher.
-fn creator_behavior(gate_armed: GateOwner, go_rx: mpsc::Receiver<()>, done_tx: mpsc::Sender<()>) -> Behavior<bool> {
+/// signals it, after its `tell` has returned and after both actors finished
+/// starting synchronously before `async_mode` was enabled: a dispatcher's
+/// executor hands a queued task over on whichever thread is already handing
+/// tasks over, so A's own dispatch of the poller actor reaches the gate on
+/// A's thread only while no other thread is inside the dispatcher.
+fn creator_behavior(
+  pool: Arc<GatedPoolExecutor>,
+  go_rx: mpsc::Receiver<()>,
+  done_tx: mpsc::Sender<()>,
+) -> Behavior<bool> {
   let go_rx = Mutex::new(go_rx);
   Behaviors::receive(move |ctx, create| {
     if create {
       go_rx.lock().unwrap().recv_timeout(dilated(LIMIT)).expect("actor A was not signalled to create");
-      *gate_armed.lock().unwrap() = Some(thread::current().id());
+      pool.arm_gate(thread::current().id());
       ctx.pipe_to_self(async { Ok::<(), ()>(()) }, |_| false);
+      assert!(!pool.disarm_gate(), "actor A completed pipe_to_self without entering the poller-creation gate");
       let _sent = done_tx.send(());
     }
     Behaviors::same()
@@ -341,9 +359,8 @@ struct DeferredHarness {
 
 impl DeferredHarness {
   fn new(ready_poll_delay: Duration) -> Self {
-    let gate_armed = GateOwner::default();
     let ((entered_tx, entered_rx), (release_tx, release_rx)) = (mpsc::channel(), mpsc::channel());
-    let pool = GatedPoolExecutor::new(3, Arc::clone(&gate_armed), (entered_tx, release_rx));
+    let pool = GatedPoolExecutor::new(3, (entered_tx, release_rx));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::clone(&pool) as Arc<dyn TaskExecutor>));
@@ -352,17 +369,20 @@ impl DeferredHarness {
     let counted = Arc::clone(&shared);
     let counter = system.actor_of(ClassicProps::new(move || DeadLetterCounter(Arc::clone(&counted))));
     system.event_stream().subscribe(Some(counter), EventClass::of::<DeadLetter>());
-    pool.async_mode.store(true, Ordering::SeqCst);
 
     let ((a_done_tx, a_done_rx), (b_go_tx, b_go_rx)) = (mpsc::channel(), mpsc::channel());
     let (a_go_tx, a_go_rx) = mpsc::channel();
     let ((b_after_pipe_tx, b_after_pipe_rx), (b_piped_tx, b_piped_rx)) = (mpsc::channel(), mpsc::channel());
     let actor_a =
-      system.spawn(creator_behavior(gate_armed, a_go_rx, a_done_tx), "actor-a", &TypedProps::empty()).unwrap();
+      system.spawn(creator_behavior(Arc::clone(&pool), a_go_rx, a_done_tx), "actor-a", &TypedProps::empty()).unwrap();
     let behavior_b = actor_b_behavior(Arc::clone(&shared), b_go_rx, b_after_pipe_rx, b_piped_tx);
     let actor_b = system.spawn(behavior_b, "actor-b", &TypedProps::empty()).unwrap();
     *shared.actor_b_path.lock().unwrap() = Some(actor_b.path().clone());
     Self::wait_until(Some(&mut system), || shared.starts.load(Ordering::SeqCst) == 1, "actor B did not start");
+    // Enable async pool execution only after actor A and actor B have finished
+    // starting synchronously, so no pool worker can still be inside
+    // `ExecutionContextExecutor::execute` when actor A dispatches the poller.
+    pool.async_mode.store(true, Ordering::SeqCst);
 
     Self {
       system: Some(system),
