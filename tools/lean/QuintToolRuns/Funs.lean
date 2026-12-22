@@ -22,15 +22,20 @@ set_option maxRecDepth 2048
 namespace quint_tool_runs_domain
 
 /-- [quint_tool_runs_domain::is_checked]:
-    Source: 'quint-tool-runs-domain/src/lib.rs', lines 32:0-34:1
+    Source: 'quint-tool-runs-domain/src/lib.rs', lines 33:0-35:1
     Visibility: public -/
-def is_checked (pull_request : Bool) (selected : Bool) : Result Bool := do
+def is_checked
+  (pull_request : Bool) (runner_changed : Bool) (selected : Bool) :
+  Result Bool
+  := do
   if pull_request
-  then ok selected
+  then if runner_changed
+       then ok true
+       else ok selected
   else ok true
 
 /-- [quint_tool_runs_domain::verdict]:
-    Source: 'quint-tool-runs-domain/src/lib.rs', lines 37:0-49:1
+    Source: 'quint-tool-runs-domain/src/lib.rs', lines 38:0-50:1
     Visibility: public -/
 def verdict (runs : SpecRuns) : Result Verdict := do
   if runs.readable

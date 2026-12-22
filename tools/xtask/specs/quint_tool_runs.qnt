@@ -2,6 +2,7 @@
 // spec-kind: boundary
 // Execution of the named runs of the specs under tools/ (Refs #2279):
 // - A pull request checks the specs whose content, imports or registration changed.
+//   When it changes quint or the program that runs it, it checks every spec.
 //   Every other event checks every spec.
 // - A checked spec passes only when quint read it, it defines a run, and every run of every
 //   module of the file was executed and passed.
@@ -24,15 +25,16 @@ module quint_tool_runs {
     failingRuns: int,
   }
 
-  type Case = { pullRequest: bool, specs: List[Spec] }
+  // runnerChanged: the change touches the pinned quint, its evaluator or quint-tool-runs.
+  type Case = { pullRequest: bool, runnerChanged: bool, specs: List[Spec] }
 
   var index: int
   var lastCase: Case
   var lastVerdicts: int -> str
   var lastExit: int
 
-  pure def isChecked(pullRequest: bool, selected: bool): bool =
-    not(pullRequest) or selected
+  pure def isChecked(pullRequest: bool, runnerChanged: bool, selected: bool): bool =
+    not(pullRequest) or runnerChanged or selected
 
   pure def verdictOf(s: Spec): str =
     if (not(s.readable)) "unreadable"
@@ -44,7 +46,7 @@ module quint_tool_runs {
   pure def specsOf(c: Case): Set[Spec] = c.specs.foldl(Set(), (acc, s) => acc.union(Set(s)))
 
   pure def verdictsOf(c: Case): int -> str = {
-    val checked = specsOf(c).filter(s => isChecked(c.pullRequest, s.selected))
+    val checked = specsOf(c).filter(s => isChecked(c.pullRequest, c.runnerChanged, s.selected))
     checked.map(s => (s.id, verdictOf(s))).setToMap()
   }
 
@@ -60,28 +62,30 @@ module quint_tool_runs {
 
   pure val cases: List[Case] = [
     // 0: a pull request that changes no spec executes nothing
-    { pullRequest: true, specs: [spec(0, false, 0, 0, 0, 1)] },
+    { pullRequest: true, runnerChanged: false, specs: [spec(0, false, 0, 0, 0, 1)] },
     // 1: a pull request executes only the changed spec
-    { pullRequest: true, specs: [spec(0, true, 2, 0, 0, 0), spec(1, false, 0, 0, 0, 1)] },
+    { pullRequest: true, runnerChanged: false, specs: [spec(0, true, 2, 0, 0, 0), spec(1, false, 0, 0, 0, 1)] },
     // 2: every other event executes every spec
-    { pullRequest: false, specs: [spec(0, true, 1, 0, 0, 0), spec(1, false, 2, 0, 0, 0)] },
+    { pullRequest: false, runnerChanged: false, specs: [spec(0, true, 1, 0, 0, 0), spec(1, false, 2, 0, 0, 0)] },
     // 3: a failing run fails the check, and the other spec is still reported
-    { pullRequest: false, specs: [spec(0, false, 1, 0, 0, 0), spec(1, false, 1, 0, 0, 1)] },
+    { pullRequest: false, runnerChanged: false, specs: [spec(0, false, 1, 0, 0, 0), spec(1, false, 1, 0, 0, 1)] },
     // 4: the runs are in a module other than the main one
-    { pullRequest: true, specs: [spec(0, true, 0, 2, 0, 0)] },
+    { pullRequest: true, runnerChanged: false, specs: [spec(0, true, 0, 2, 0, 0)] },
     // 5: a run whose name quint does not select, beside one that passes
-    { pullRequest: true, specs: [spec(0, true, 1, 0, 1, 0)] },
+    { pullRequest: true, runnerChanged: false, specs: [spec(0, true, 1, 0, 1, 0)] },
     // 6: a spec without a run
-    { pullRequest: true, specs: [spec(0, true, 0, 0, 0, 0)] },
+    { pullRequest: true, runnerChanged: false, specs: [spec(0, true, 0, 0, 0, 0)] },
     // 7: a spec quint cannot read
-    { pullRequest: false, specs: [{ ...spec(0, true, 1, 0, 0, 0), readable: false }] },
+    { pullRequest: false, runnerChanged: false, specs: [{ ...spec(0, true, 1, 0, 0, 0), readable: false }] },
     // 8: an unexecuted run is reported before a failing one
-    { pullRequest: false, specs: [spec(0, true, 0, 1, 1, 1)] },
+    { pullRequest: false, runnerChanged: false, specs: [spec(0, true, 0, 1, 1, 1)] },
+    // 9: a pull request that changes the runner executes every spec
+    { pullRequest: true, runnerChanged: true, specs: [spec(0, false, 1, 0, 0, 0), spec(1, false, 1, 0, 0, 1)] },
   ]
 
   action init = all {
     index' = 0,
-    lastCase' = { pullRequest: true, specs: [] },
+    lastCase' = { pullRequest: true, runnerChanged: false, specs: [] },
     lastVerdicts' = Map(),
     lastExit' = -1,
   }
@@ -98,6 +102,7 @@ module quint_tool_runs {
 
   action step = {
     nondet pullRequest = Set(true, false).oneOf()
+    nondet runnerChanged = Set(true, false).oneOf()
     nondet selected = Set(true, false).oneOf()
     nondet readable = Set(true, false).oneOf()
     nondet mainRuns = 0.to(2).oneOf()
@@ -107,6 +112,7 @@ module quint_tool_runs {
     nondet otherSelected = Set(true, false).oneOf()
     apply({
       pullRequest: pullRequest,
+      runnerChanged: runnerChanged,
       specs: [
         { ...spec(0, selected, mainRuns, otherRuns, unnamedRuns, failingRuns), readable: readable },
         spec(1, otherSelected, 1, 0, 0, 0),
@@ -116,13 +122,13 @@ module quint_tool_runs {
 
   action replay = apply(cases[index % cases.length()])
 
-  // Off a pull request every spec is checked, and a changed spec always is.
+  // Every spec is checked off a pull request and after a runner change, and a changed spec always is.
   val nothingIsLeftOut = specsOf(lastCase).forall(s =>
-    (not(lastCase.pullRequest) or s.selected) implies lastVerdicts.keys().contains(s.id))
+    (not(lastCase.pullRequest) or lastCase.runnerChanged or s.selected) implies lastVerdicts.keys().contains(s.id))
 
-  // A pull request executes no unchanged spec.
+  // A pull request that leaves the runner alone executes no unchanged spec.
   val onlySelectedOnPullRequest = specsOf(lastCase).forall(s =>
-    lastVerdicts.keys().contains(s.id) implies (not(lastCase.pullRequest) or s.selected))
+    lastVerdicts.keys().contains(s.id) implies (not(lastCase.pullRequest) or lastCase.runnerChanged or s.selected))
 
   // A passed spec has a run, and quint executed all of them without a failure.
   val passedMeansAllRan = specsOf(lastCase).forall(s =>
@@ -150,6 +156,9 @@ module quint_tool_runs {
 
   run otherEventsRunEverySpecTest =
     init.then(apply(cases[2])).expect(lastVerdicts == Map(0 -> "passed", 1 -> "passed") and lastExit == 0)
+
+  run changedRunnerRunsEverySpecTest =
+    init.then(apply(cases[9])).expect(lastVerdicts == Map(0 -> "passed", 1 -> "failed") and lastExit == 1)
 
   run failingRunFailsTest =
     init.then(apply(cases[3])).expect(lastVerdicts == Map(0 -> "passed", 1 -> "failed") and lastExit == 1)

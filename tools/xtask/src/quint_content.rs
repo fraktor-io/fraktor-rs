@@ -39,6 +39,8 @@ pub struct Selection {
   pub full:      Vec<String>,
   pub typecheck: Vec<String>,
   pub deleted:   Vec<String>,
+  /// Why a spec could not be compared with the base, one line per spec. The caller prints them.
+  pub notes:     Vec<String>,
 }
 
 /// Read-only view of a repository tree (either working tree or a git commit).
@@ -483,7 +485,7 @@ pub fn select_specs(
   for spec_path in target_specs {
     let tc_covered = typecheck_covered.contains(spec_path);
     if let Some(ref reason) = regs_err {
-      eprintln!("quint-pr-specs: {spec_path} cannot be compared (full check): {reason}");
+      selection.notes.push(format!("{spec_path} cannot be compared (full check): {reason}"));
       if verdict(SpecChange {
         target_spec:               true,
         present:                   true,
@@ -517,7 +519,7 @@ pub fn select_specs(
     let head_canonical = head_cache.canonicalize(head_tree, spec_path);
     let (comparable, touched, content_matches_base, registration_matches_base) = match head_canonical {
       | Err(reason) => {
-        eprintln!("quint-pr-specs: {spec_path} cannot be compared (full check): {reason}");
+        selection.notes.push(format!("{spec_path} cannot be compared (full check): {reason}"));
         (false, true, false, false)
       },
       | Ok((head_sig, transitive_imports)) => {

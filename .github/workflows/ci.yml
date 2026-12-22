@@ -1065,8 +1065,9 @@ jobs:
   # quint-pr-specs in tools/xtask picks them (quint_pr_specs.qnt) and passes
   # them to scripts/quint-check-specs.sh.
   # The same shard executes the named runs of the specs under tools/ with
-  # quint-tool-runs (#2279): on a pull request those of the changed specs, and
-  # in the scheduled run on main those of every spec.
+  # quint-tool-runs (#2279): on a pull request those of the changed specs, or
+  # of every spec when quint or the program changes, and in the scheduled run
+  # on main those of every spec.
   # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
   # quint are skipped (#959) because PRs pass the MBT part before enqueueing and
   # the hourly run on main runs every part.

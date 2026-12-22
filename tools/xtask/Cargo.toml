@@ -149,6 +149,7 @@ loc-badges-domain = { path = "loc-badges-domain" }
 quint-pr-specs-domain = { path = "quint-pr-specs-domain" }
 quint-tool-runs-domain = { path = "quint-tool-runs-domain" }
 serde_json = "1"
+tempfile = "3"
 
 [dev-dependencies]
 draft-ready = { path = "draft-ready" }
@@ -174,7 +175,6 @@ quint-connect = "=0.1.2"
 spec-kind-domain = { path = "spec-kind-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 serde = { version = "1", features = ["derive"] }
-tempfile = "3"
 veil-domain = { path = "veil-domain" }
 wasm-deps-domain = { path = "wasm-deps-domain" }
 wasm-report-domain = { path = "wasm-report-domain" }

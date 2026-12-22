@@ -6,10 +6,11 @@ open Aeneas Aeneas.Std Result
 namespace quint_tool_runs_domain
 
 /-- `nothingIsLeftOut` and `onlySelectedOnPullRequest`: a spec is left out exactly when a pull
-    request does not change it. -/
-theorem left_out_iff (pull_request selected : Bool) :
-    is_checked pull_request selected = ok false ↔ pull_request = true ∧ selected = false := by
-  cases pull_request <;> cases selected <;> simp [is_checked]
+    request changes neither it nor the runner. -/
+theorem left_out_iff (pull_request runner_changed selected : Bool) :
+    is_checked pull_request runner_changed selected = ok false ↔
+      pull_request = true ∧ runner_changed = false ∧ selected = false := by
+  cases pull_request <;> cases runner_changed <;> cases selected <;> simp [is_checked]
 
 /-- `passedMeansAllRan`: a spec passes exactly when quint read it, it defines a run, and quint
     executed every run without a failure. -/

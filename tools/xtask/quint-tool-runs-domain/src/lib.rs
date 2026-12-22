@@ -28,9 +28,10 @@ pub enum Verdict {
 }
 
 /// Whether the runs of a spec are executed. A pull request executes those of the specs
-/// `select_specs` chose; every other event executes those of every spec.
-pub fn is_checked(pull_request: bool, selected: bool) -> bool {
-  !pull_request || selected
+/// `select_specs` chose, and those of every spec when it changes quint or the program that runs it
+/// (`runner_changed`). Every other event executes those of every spec.
+pub fn is_checked(pull_request: bool, runner_changed: bool, selected: bool) -> bool {
+  !pull_request || runner_changed || selected
 }
 
 /// Judges one spec. A run that quint left out is reported before a run that failed.

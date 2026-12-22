@@ -125,8 +125,14 @@ fn main() -> ExitCode {
   }
 }
 
+/// Prints why specs could not be compared, then passes the selection on.
+fn noted(selection: Selection) -> Selection {
+  selection.notes.iter().for_each(|note| eprintln!("quint-pr-specs: {note}"));
+  selection
+}
+
 fn run_ci(root: &Path, base: &str) -> ExitCode {
-  let selection = match compute_crate_selection(root, base, None) {
+  let selection = match compute_crate_selection(root, base, None).map(noted) {
     | Ok(selection) => selection,
     | Err(reason) => {
       eprintln!("quint-pr-specs: {reason}");
@@ -170,7 +176,7 @@ fn run_ci(root: &Path, base: &str) -> ExitCode {
 }
 
 fn run_select_crate_specs(root: &Path, base: &str, head: Option<&str>) -> ExitCode {
-  match compute_crate_selection(root, base, head) {
+  match compute_crate_selection(root, base, head).map(noted) {
     | Ok(selection) => {
       let out = json!({
         "full": selection.full,
@@ -188,7 +194,7 @@ fn run_select_crate_specs(root: &Path, base: &str, head: Option<&str>) -> ExitCo
 }
 
 fn run_select_registered(root: &Path, base: &str, head: Option<&str>) -> ExitCode {
-  match compute_registered_selection(root, base, head) {
+  match compute_registered_selection(root, base, head).map(noted) {
     | Ok(selection) => {
       let out = json!({
         "full": selection.full,

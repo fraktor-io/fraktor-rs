@@ -2,7 +2,8 @@
 //! Executes every named run of the specs under `tools/` (Refs #2279).
 //!
 //! `quint-tool-runs --event <event>`, used by the `quint` job of `ci.yml`:
-//! - `pull_request`: the specs whose content, imports or registration changed since `HEAD^1`.
+//! - `pull_request`: the specs whose content, imports or registration changed since `HEAD^1`, or
+//!   every spec when quint or this program changed.
 //! - any other event: every spec.
 //!
 //! Exits 1 when a run was not executed or failed, or when a spec defines no run. `--list` prints
@@ -12,7 +13,7 @@ use std::{
   collections::BTreeSet,
   env, fs,
   path::{Path, PathBuf},
-  process::{self, ExitCode},
+  process::ExitCode,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Mutex,
@@ -21,7 +22,7 @@ use std::{
 };
 
 use quint_tool_runs_domain::{is_checked, verdict, Verdict};
-use workflow_verify::quint_tool_runs::{list_tool_specs, observe_spec, select_tool_specs, Observed, RunName};
+use workflow_verify::quint_tool_runs::{list_tool_specs, observe_spec, tool_change, Observed, RunName, ToolChange};
 
 const USAGE: &str = "usage: quint-tool-runs [--root <dir>] (--event <event> | --list)";
 
@@ -67,21 +68,21 @@ fn main() -> ExitCode {
 
 fn check(root: &Path, event: &str) -> Result<bool, String> {
   let pull_request = event == "pull_request";
-  let selected = if pull_request { select_tool_specs(root, "HEAD^1")? } else { BTreeSet::new() };
+  let change = if pull_request { tool_change(root, "HEAD^1")? } else { ToolChange::default() };
+  change.notes.iter().for_each(|note| eprintln!("quint-tool-runs: {note}"));
   let all = list_tool_specs(root)?;
   if all.is_empty() {
     return Err("no .qnt file under tools/".to_string());
   }
-  let specs: Vec<String> = all.into_iter().filter(|spec| is_checked(pull_request, selected.contains(spec))).collect();
+  let specs: Vec<String> =
+    all.into_iter().filter(|spec| is_checked(pull_request, change.runner, change.specs.contains(spec))).collect();
 
-  let scratch = env::temp_dir().join(format!("quint-tool-runs-{}", process::id()));
-  fs::create_dir(&scratch).map_err(|err| format!("cannot create {}: {err}", scratch.display()))?;
-  let results = observe_all(root, &specs, &scratch);
-  fs::remove_dir_all(&scratch).map_err(|err| format!("cannot remove {}: {err}", scratch.display()))?;
+  let scratch = tempfile::tempdir().map_err(|err| format!("cannot create a temporary directory: {err}"))?;
+  let results = observe_all(root, &specs, scratch.path())?;
 
   let mut executed = 0;
   let mut green = true;
-  for (spec, observed) in specs.iter().zip(results?) {
+  for (spec, observed) in specs.iter().zip(results) {
     executed += observed.passed.len() + observed.failed.len();
     green &= report(spec, &observed);
   }
@@ -135,6 +136,7 @@ fn report(spec: &str, observed: &Observed) -> bool {
     | Verdict::NotExecuted => {
       format!("not-executed: {} (quint test executes only runs whose names end in Test)", names(&observed.unexecuted()))
     },
+    | Verdict::Failed if observed.failed.is_empty() => "failed: quint test did not exit 0".to_string(),
     | Verdict::Failed => format!("failed: {}", names(&observed.failed)),
   };
   eprintln!("quint-tool-runs: {spec}: {reason}");

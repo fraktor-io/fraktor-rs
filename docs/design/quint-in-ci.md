@@ -91,6 +91,7 @@ legacy-213 で扱う。
 `tools/xtask/src/bin/quint-tool-runs.rs` がこれを実行する。
 
 - `tools/` の `*.qnt` をすべて見つける。PR では、中身・import・登録が変わった仕様だけを `select_specs`（#2228）で選ぶ。
+  quint の版・パッチ・評価器か、この道具自身が変わった PR では全仕様を見る。
   ほかに型を検査する段が無いので、移動やコメントだけの変更でも選ぶ。それ以外のイベントでは全仕様を見る
 - `quint parse` の IR から、ファイルのどのモジュールの `run` も名前で集める。`quint test --main=<モジュール>` の JSON の
   `passed`・`failed` と名前で突き合わせ、実行されなかった `run`（名前が `Test` で終わらないものを含む）があれば落とす

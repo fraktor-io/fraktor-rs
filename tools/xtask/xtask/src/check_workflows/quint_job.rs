@@ -70,6 +70,7 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
   let tool_runs_ok = steps.iter().any(|s| {
     s["name"] == "quint runs of the tools specs"
       && s["if"] == "${{ matrix.part == 'mbt' && matrix.shard == 2 }}"
+      && s.get("env").is_none()
       && exact_single_command(s, TOOL_RUNS_CMD)
   });
   let fixtures_ok = steps.iter().any(|s| {

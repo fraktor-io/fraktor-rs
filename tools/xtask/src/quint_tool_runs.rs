@@ -54,16 +54,50 @@ pub fn list_tool_specs(root: &Path) -> Result<Vec<String>, String> {
   tool_specs(&mut WorkTree::new(root.to_path_buf()))
 }
 
-/// The specs under `tools/` whose content, imports or registration differ from `base`. No other
-/// step typechecks these specs, so a moved or comment-only spec is selected too.
-pub fn select_tool_specs(root: &Path, base: &str) -> Result<BTreeSet<String>, String> {
+/// The files and directories (`/` at the end) that decide how a run is executed or which spec is
+/// chosen: the pinned quint with its patch, its evaluator, and this program.
+pub const RUNNER_INPUTS: &[&str] = &[
+  "package.json",
+  "package-lock.json",
+  "patches/",
+  ".github/actions/quint-evaluator/",
+  "tools/xtask/quint-pr-specs-domain/",
+  "tools/xtask/quint-tool-runs-domain/",
+  "tools/xtask/src/bin/quint-tool-runs.rs",
+  "tools/xtask/src/quint_content.rs",
+  "tools/xtask/src/quint_tool_runs.rs",
+  "tools/xtask/xtask/src/bin/quint_shim.rs",
+];
+
+/// Whether `path` is one of `RUNNER_INPUTS` or below one of its directories.
+pub fn is_runner_input(path: &str) -> bool {
+  RUNNER_INPUTS.iter().any(|input| path == *input || (input.ends_with('/') && path.starts_with(input)))
+}
+
+/// What a pull request changes under `tools/`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolChange {
+  pub runner: bool,
+  /// The specs whose content, imports or registration changed.
+  pub specs:  BTreeSet<String>,
+  /// Why a spec could not be compared with the base.
+  pub notes:  Vec<String>,
+}
+
+/// Compares the working tree with `base`. No other step typechecks the specs under `tools/`, so a
+/// moved or comment-only spec counts as changed.
+pub fn tool_change(root: &Path, base: &str) -> Result<ToolChange, String> {
   let changed = changed_paths(root, base, "HEAD")?;
   let mut base_tree = GitTree::new(root.to_path_buf(), base)?;
   let mut head_tree = WorkTree::new(root.to_path_buf());
   let targets = tool_specs(&mut head_tree)?;
   let candidates = tool_specs(&mut base_tree)?;
   let selection = select_specs(&mut base_tree, &mut head_tree, &changed, &targets, &candidates, &BTreeSet::new())?;
-  Ok(selection.full.into_iter().chain(selection.typecheck).collect())
+  Ok(ToolChange {
+    runner: changed.iter().any(|path| is_runner_input(path)),
+    specs:  selection.full.into_iter().chain(selection.typecheck).collect(),
+    notes:  selection.notes,
+  })
 }
 
 /// Runs `quint <args> --out=<out> <spec>` and reads the JSON it wrote.

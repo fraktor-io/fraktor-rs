@@ -1130,6 +1130,18 @@ fn workflow_and_local_drift_are_rejected() {
       QUINT_CADENCE,
     ),
     (ci, "--event \"$GITHUB_EVENT_NAME\"\n", "--event pull_request\n", QUINT_CADENCE),
+    (
+      ci,
+      "      - name: quint runs of the tools specs\n",
+      "      - name: quint runs of the tools specs\n        continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "      - name: quint runs of the tools specs\n",
+      "      - name: quint runs of the tools specs\n        env:\n          GITHUB_EVENT_NAME: pull_request\n",
+      QUINT_CADENCE,
+    ),
     (ci, "--event \"$GITHUB_EVENT_NAME\"\n", "--event \"$GITHUB_EVENT_NAME\" || true\n", QUINT_CADENCE),
     // The hourly specs part given a spec list instead of checking every spec with no argument.
     (

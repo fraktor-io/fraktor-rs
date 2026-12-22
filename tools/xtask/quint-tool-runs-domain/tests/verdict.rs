@@ -5,10 +5,14 @@ const PASSED: SpecRuns = SpecRuns { readable: true, defines_run: true, all_ran: 
 
 #[test]
 fn only_a_pull_request_leaves_an_unselected_spec_out() {
-  assert!(!is_checked(true, false));
-  assert!(is_checked(true, true));
-  assert!(is_checked(false, false));
-  assert!(is_checked(false, true));
+  for pull_request in [false, true] {
+    for runner_changed in [false, true] {
+      for selected in [false, true] {
+        let left_out = pull_request && !runner_changed && !selected;
+        assert_eq!(is_checked(pull_request, runner_changed, selected), !left_out);
+      }
+    }
+  }
 }
 
 #[test]
