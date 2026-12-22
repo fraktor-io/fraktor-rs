@@ -15,14 +15,17 @@ This repository separates benchmarks into two tiers.
 - Per-PR deterministic single-threaded regression tracking lives in [`benchmarks/codspeed`](../codspeed/README.md), where [`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) runs `fraktor-rs` hot paths in CodSpeed `simulation` mode.
 - Multithreaded cross-runtime wall-clock comparisons live in `benchmarks/actor-compare`.
 
-[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) guards `benchmarks/actor-compare` against compile and runtime bit-rot on a daily UTC schedule and on `workflow_dispatch`. The workflow runs only on GitHub-hosted `ubuntu-latest` runners, does not block pull requests or merge queues, and runs two checks:
+[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) guards `benchmarks/actor-compare` against compile and runtime bit-rot and measures it, on a daily UTC schedule and on `workflow_dispatch`. The workflow runs only on GitHub-hosted `ubuntu-latest` runners and does not block pull requests or merge queues. It runs two checks and then the full suite:
 
 ```sh
 cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked -- --test
 cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/actor-compare/Cargo.toml check licenses bans sources
+cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked
 ```
 
-Wall-clock comparison numbers are measured periodically on dedicated hardware rather than on shared CI runners.
+Each run shows its results as a table on the run page and uploads them as the `actor-compare-results` artifact, kept for 90 days: the table (`summary.md`), the figures (`results.json`) and Criterion's JSON files (`criterion/`). Criterion's HTML report is not produced, because this crate builds Criterion without `html_reports`. If the benchmark fails or a case is missing, malformed or unknown, the run fails and shows no table. [`xtask bench-report`](../../tools/xtask/README.md#benchmark-results) builds the table and holds its list of implementations and scenarios, so a change to the suite needs the same change there.
+
+Figures from these shared runners are for reference. Their hardware and load change from run to run, so do not compare them with the [table below](#initial-baseline-medians-and-ranges), which was measured by hand on an Apple M4 Pro.
 
 ## Running
 

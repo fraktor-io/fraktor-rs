@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/bench_report.qnt",
+  "main": "bench_report",
+  "invariant": "safe",
+  "max_steps": 11,
+  "timeout_sec": 30,
+  "full_max_steps": 12,
+  "full_timeout_sec": 60
+}

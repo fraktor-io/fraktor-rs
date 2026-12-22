@@ -6,6 +6,7 @@ use std::{
   process::{self, Command, ExitCode},
   str::from_utf8,
 };
+mod bench_report;
 mod cargo_mutants;
 mod check;
 mod check_workflows;
@@ -150,6 +151,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
   let cmd = args.first().map(String::as_str)?;
   let rest = &args[1..];
   match cmd {
+    | "bench-report" => Some(exit_on_err(bench_report::execute(rest))),
     | "check-workflows" => Some(check_workflows::run(args).map_err(|e| eprintln!("{e}")).ok()),
     // One error line on failure, without the generic message below (#1269).
     | "cargo-mutants" => Some(exit_on_err(cargo_mutants::execute(rest))),

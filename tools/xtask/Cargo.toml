@@ -148,6 +148,7 @@ draft-ready = { path = "draft-ready" }
 quint-fixtures-domain = { path = "quint-fixtures-domain" }
 retry-backoff-domain = { path = "retry-backoff-domain" }
 trace-read-domain = { path = "trace-read-domain" }
+check-domain = { path = "check-domain" }
 claude-review-domain = { path = "claude-review-domain" }
 crate-boundary-domain = { path = "crate-boundary-domain" }
 domain-primitives-domain = { path = "domain-primitives-domain" }
