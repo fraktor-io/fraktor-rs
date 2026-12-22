@@ -37,9 +37,7 @@ def _normalize_member_dir(ws_root: Path, manifest: Path) -> str:
     try:
         rel = manifest_dir.resolve().relative_to(ws_root.resolve())
     except ValueError as exc:
-        raise WorkspaceCratesError(
-            f"workspace member manifest {manifest} is outside workspace root {ws_root}"
-        ) from exc
+        raise WorkspaceCratesError(f"workspace member manifest {manifest} is outside workspace root {ws_root}") from exc
     if ".." in rel.parts:
         raise WorkspaceCratesError(f"workspace member path escapes workspace root: {rel.as_posix()}")
     return "." if not rel.parts else rel.as_posix()
@@ -89,9 +87,7 @@ def parse_workspace_crates(meta: dict, *, under_crates: bool = True) -> list[Wor
             continue
         targets = pkg.get("targets") if isinstance(pkg.get("targets"), list) else ()
         has_lib = any(
-            isinstance(t, dict)
-            and isinstance(t.get("kind"), list)
-            and any(k in ("lib", "rlib") for k in t["kind"])
+            isinstance(t, dict) and isinstance(t.get("kind"), list) and any(k in ("lib", "rlib") for k in t["kind"])
             for t in targets
         )
         crates.append(WorkspaceCrate(name=name, rel_dir=rel_dir, manifest_path=manifest_path, has_lib=has_lib))
@@ -106,15 +102,18 @@ def _verify_no_unregistered_manifests(root: Path, crates: Sequence[WorkspaceCrat
         return
     known_dirs = {c.rel_dir for c in crates}
     unregistered: list[str] = []
+    visited_dirs: set[Path] = {crates_dir.resolve()}
     stack = [crates_dir]
     while stack:
         current = stack.pop()
         for child in sorted(current.iterdir()):
-            if child.is_symlink():
-                continue
             if child.is_dir():
-                if child.name in EXCLUDED_SCAN_DIRS or child.name.startswith("."):
+                if child.name in EXCLUDED_SCAN_DIRS:
                     continue
+                resolved = child.resolve()
+                if resolved in visited_dirs:
+                    continue
+                visited_dirs.add(resolved)
                 stack.append(child)
             elif child.is_file() and child.name == "Cargo.toml":
                 rel_dir = current.relative_to(root).as_posix()

@@ -307,10 +307,7 @@ def has_verified_step_loop(clean_source: str) -> bool:
 
 
 def imports_target_crate(
-    rel_source: str,
-    target_crate: str | None,
-    clean_source: str,
-    crate_dirs: Mapping[str, str] | None = None,
+    rel_source: str, target_crate: str | None, clean_source: str, crate_dirs: Mapping[str, str] | None = None
 ) -> bool:
     """Verify `clean_source` imports `target_crate` (or `crate::` when inside `target_crate`)."""
     if not target_crate:

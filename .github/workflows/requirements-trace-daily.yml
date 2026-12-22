@@ -35,6 +35,7 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: ./.github/actions/workspace-rust
       # prepare_pekko_source.sh は npm ci も流すので使わない。原典だけを基準のタグで取り、commit を確かめる。
       - name: Pekko source
         shell: bash

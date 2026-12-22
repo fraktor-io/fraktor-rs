@@ -27,6 +27,7 @@ def io_adaptor_prefixes(crates: Sequence[WorkspaceCrate]) -> tuple[str, ...]:
     dirs = resolve_io_adaptor_crates(crates)
     return tuple(f"{dirs[name]}/" for name in IO_ADAPTOR_CRATE_ORDER if name in dirs)
 
+
 STATEFUL_PRIMITIVE_RE = re.compile(
     r"\b(?:Mutex|Condvar|Notify|Waker|Atomic[A-Za-z0-9_]*|spawn_blocking|BinaryHeap|VecDeque|mpsc)\b"
     r"|thread::(?:spawn|park|park_timeout)\b"

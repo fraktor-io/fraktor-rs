@@ -484,10 +484,7 @@ jobs:
 # Required checks of main (branch protection) and where each is produced. Quint
 # Verify runs hourly on main, not on a pull request or merge group, so its gate
 # is not one of them.
-REQUIRED_CHECKS = {
-    "Fraktor CI Gate": ("main-pr-ci.yml", "gate"),
-    "Lean Verify Gate": ("lean-verify.yml", "gate"),
-}
+REQUIRED_CHECKS = {"Fraktor CI Gate": ("main-pr-ci.yml", "gate"), "Lean Verify Gate": ("lean-verify.yml", "gate")}
 MERGE_GROUP = {"github": {"event_name": "merge_group", "event": {"merge_group": {"head_sha": "abc"}}}, "inputs": {}}
 STATUS_FUNCTIONS = (("cancelled()", "false"), ("always()", "true"), ("success()", "true"))
 
@@ -537,10 +534,7 @@ def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
 
 # The job of each required workflow that checks the merge group's checkout and
 # base before its checks run on the group's tree (#576).
-PARENTS_CHECKED_JOBS = (
-    ("lean-verify.yml", "changes"),
-    ("docs-ci.yml", "detect-doc-changes"),
-)
+PARENTS_CHECKED_JOBS = (("lean-verify.yml", "changes"), ("docs-ci.yml", "detect-doc-changes"))
 
 
 def parents_step_script(workflow: str, job_id: str) -> str:
@@ -1093,9 +1087,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(mbt["run"].strip(), 'PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/quint_mbt_checks.py')
         mbt_check = next(step for step in job["steps"] if step.get("name") == "MBT replays are selected")
         self.assertEqual(mbt_check["run"].strip(), "python3 scripts/quint_mbt_checks.py --check-selection")
-        evidence_check = next(
-            step for step in job["steps"] if step.get("name") == "Verify MBT trace evidence (#1982)"
-        )
+        evidence_check = next(step for step in job["steps"] if step.get("name") == "Verify MBT trace evidence (#1982)")
         self.assertIn("mbt-trace-evidence", evidence_check["run"])
         rust_caches = [
             step for step in job["steps"] if str(step.get("uses", "")).lower().startswith("swatinem/rust-cache@")
@@ -1408,12 +1400,7 @@ class FraktorCiGateRequiresTheFastGatesJob(unittest.TestCase):
             with self.subTest(event="merge_group", ci=ci, pre=pre, tests=tests):
                 self.assertFalse(
                     gate_passes(
-                        self.script,
-                        "merge_group",
-                        "skipped",
-                        ci=ci,
-                        merge_group_preflight=pre,
-                        merge_group_tests=tests,
+                        self.script, "merge_group", "skipped", ci=ci, merge_group_preflight=pre, merge_group_tests=tests
                     )
                 )
 
@@ -1564,6 +1551,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 {"github": {"event_name": "schedule", "event": {"schedule": "17 0,6,9,12,15,18,21 * * *"}}},
             )
         )
+
         def eval_if(expr: str, ctx: dict) -> bool:
             cond = str(expr)
             for call, value in STATUS_FUNCTIONS:
@@ -1692,8 +1680,12 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         browser = jobs["wasm-browser-runtime"]
         self.assertEqual(browser["runs-on"], "ubuntu-latest")
         self.assertEqual(browser["needs"], "no-std-reentry")
-        self.assertTrue(any(step.get("uses", "").startswith("browser-actions/setup-chrome@") for step in browser["steps"]))
-        self.assertTrue(any("tools/wasm-browser-prototype/verify.sh" in step.get("run", "") for step in browser["steps"]))
+        self.assertTrue(
+            any(step.get("uses", "").startswith("browser-actions/setup-chrome@") for step in browser["steps"])
+        )
+        self.assertTrue(
+            any("tools/wasm-browser-prototype/verify.sh" in step.get("run", "") for step in browser["steps"])
+        )
 
         for event_name, base_ref, jobs_input in (
             ("pull_request", "main", "all"),
@@ -1709,7 +1701,9 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 self.assertFalse(ci_job_runs(jobs, "wasm-browser-runtime", event_name, "main", jobs_input))
 
         self.assertNotIn("wasm-browser-runtime", started_jobs(self.ci, run_context("pull_request", draft=True)))
-        self.assertEqual(started_jobs(self.ci, run_context("pull_request", draft=False))["wasm-browser-runtime"], ["ubuntu-latest"])
+        self.assertEqual(
+            started_jobs(self.ci, run_context("pull_request", draft=False))["wasm-browser-runtime"], ["ubuntu-latest"]
+        )
         cond = browser["if"].replace("!cancelled()", "true")
         for upstream_result in ("skipped", "failure"):
             with self.subTest(upstream_result=upstream_result):
@@ -1752,14 +1746,10 @@ class QuintNetReport(unittest.TestCase):
         # Replays use the event's attempt and all reports take turns, including different commits.
         self.assertEqual(job["steps"][-1]["env"]["RUN_ATTEMPT"], "${{ github.event.workflow_run.run_attempt }}")
         self.assertEqual(job["concurrency"], {"group": "quint-net", "queue": "max"})
-        self.assertIn(
-            "xtask -- quint-net publish",
-            job["steps"][-1]["run"],
-        )
+        self.assertIn("xtask -- quint-net publish", job["steps"][-1]["run"])
         self.assertNotIn("python3", (WORKFLOWS / "quint-net.yml").read_text(encoding="utf-8"))
         self.assertIn(
-            "/attempts/{attempt}/jobs",
-            (ROOT / "tools/xtask/xtask/src/quint_net/client.rs").read_text(encoding="utf-8"),
+            "/attempts/{attempt}/jobs", (ROOT / "tools/xtask/xtask/src/quint_net/client.rs").read_text(encoding="utf-8")
         )
         self.assertNotIn(
             "issues", {k for k, v in load("ci.yml")["jobs"].get("quint", {}).get("permissions", {}).items()}
@@ -1875,7 +1865,8 @@ class WorkflowTokenPermissions(unittest.TestCase):
         self.assertEqual(workflow["permissions"], {})
         jobs = workflow["jobs"]
         self.assertEqual(
-            jobs["ci"]["permissions"], {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"}
+            jobs["ci"]["permissions"],
+            {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"},
         )
         self.assertEqual(jobs["gate"]["permissions"], {"pull-requests": "read"})
 
@@ -1963,8 +1954,14 @@ SELF_HOSTED_RUNNERS = {
     ("quint-verify.yml", "quint-verify-pr", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
-    ("main-smoke.yml", "build", ""): (INDEPENDENT, "the workspace test build runs on ARM64 and X64 (#845, #1217, #1344)"),
-    ("main-smoke.yml", "fast-gates", ""): (INDEPENDENT, "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)"),
+    ("main-smoke.yml", "build", ""): (
+        INDEPENDENT,
+        "the workspace test build runs on ARM64 and X64 (#845, #1217, #1344)",
+    ),
+    ("main-smoke.yml", "fast-gates", ""): (
+        INDEPENDENT,
+        "the fast-gates steps of ci.yml, which run on both pools (#845, #1217)",
+    ),
     ("lean-verify.yml", "verify", ""): (
         INDEPENDENT,
         "fraktor-lean pool supports ARM64 and X64 with runner.arch-keyed caches (#845)",
@@ -2380,9 +2377,7 @@ class MergeGroupSweep(unittest.TestCase):
         self.assertEqual(merge_line_checkout["with"]["ref"], "refs/heads/main")
         self.assertFalse(merge_line_checkout["with"]["persist-credentials"])
         merge_line_sparse = {
-            line.strip()
-            for line in merge_line_checkout["with"]["sparse-checkout"].splitlines()
-            if line.strip()
+            line.strip() for line in merge_line_checkout["with"]["sparse-checkout"].splitlines() if line.strip()
         }
         self.assertEqual(merge_line_sparse, {"tools/xtask", "tools/quint-shards-domain"})
         self.assertIn(
@@ -2823,7 +2818,7 @@ def _run_publish(
         + (
             # The step's env has no git identity, and Linux runners cannot guess one (#1217).
             f'    newer=$("{real_git}" -C "{bare}" -c user.name=Racer -c user.email=racer@example.invalid'
-            f' commit-tree -p refs/heads/main -m newer'
+            f" commit-tree -p refs/heads/main -m newer"
             f' "$("{real_git}" -C "{bare}" rev-parse refs/heads/main^{{tree}})")\n'
             f'    "{real_git}" -C "{bare}" update-ref refs/heads/main "$newer"\n'
             if newer_main
@@ -2872,7 +2867,12 @@ def _run_publish(
     log = root / "git-argv.log"
     if not log.exists():
         found = subprocess.run(
-            ["bash", "-c", "type -a git"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
+            ["bash", "-c", "type -a git"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         raise AssertionError(f"git shim never ran:\n{found.stdout}{found.stderr}\n{res.stdout}{res.stderr}")
     assert TOKEN not in log.read_text(encoding="utf-8") + res.stdout + res.stderr
@@ -2952,7 +2952,9 @@ class LinuxCoverageWorkflowTests(unittest.TestCase):
             with self.subTest(ref=ref, event=event):
                 self.assertIs(bool(evaluate(guard, {"github": {"ref": ref, "event_name": event}})), allowed)
 
-    def run_publish(self, files: dict[str, str] | None, racers: list[dict[str, str]]) -> tuple[subprocess.CompletedProcess, Path]:
+    def run_publish(
+        self, files: dict[str, str] | None, racers: list[dict[str, str]]
+    ) -> tuple[subprocess.CompletedProcess, Path]:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -3196,8 +3198,7 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertEqual(merge_line["permissions"], {})
         job = merge_line["jobs"]["line"]
         self.assertEqual(
-            job["permissions"],
-            {"contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read"},
+            job["permissions"], {"contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read"}
         )
         run_step = job["steps"][-1]
         self.assertEqual(
@@ -3543,7 +3544,9 @@ class CodspeedWorkflowTests(unittest.TestCase):
         self.assertNotIn("push", on)
         self.assertEqual(on["schedule"], [{"cron": "43 4 * * *"}])
         cache = next(step for step in self.job["steps"] if step.get("uses", "").startswith("Swatinem/rust-cache@"))
-        self.assertEqual(cache["with"]["save-if"], "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}")
+        self.assertEqual(
+            cache["with"]["save-if"], "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}"
+        )
         pr = on["pull_request"]
         self.assertEqual(pr["branches"], ["main"])
         self.assertEqual(pr["types"], ["opened", "synchronize", "reopened", "ready_for_review"])
@@ -4180,10 +4183,7 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertIs(workflow["concurrency"]["cancel-in-progress"], False)
 
         group = workflow["concurrency"]["group"]
-        push_ctx = {
-            "github": {"event_name": "push", "sha": PR_HEAD, "run_id": "100"},
-            "inputs": {},
-        }
+        push_ctx = {"github": {"event_name": "push", "sha": PR_HEAD, "run_id": "100"}, "inputs": {}}
         dispatch_ctx = {
             "github": {"event_name": "workflow_dispatch", "sha": PR_HEAD, "run_id": "200"},
             "inputs": {"version": "0.1.0", "draft": True},
@@ -4201,10 +4201,7 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertIs(workflow["concurrency"]["cancel-in-progress"], False)
 
         group = workflow["concurrency"]["group"]
-        tag_ctx = {
-            "github": {"event_name": "push", "ref_name": "v0.1.0", "run_id": "300"},
-            "inputs": {"tag": ""},
-        }
+        tag_ctx = {"github": {"event_name": "push", "ref_name": "v0.1.0", "run_id": "300"}, "inputs": {"tag": ""}}
         resume_ctx = {
             "github": {"event_name": "workflow_dispatch", "ref_name": "main", "run_id": "301"},
             "inputs": {"tag": "v0.1.0"},
@@ -4249,9 +4246,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(workflow["permissions"], {})
 
         job = workflow["jobs"]["tune"]
-        self.assertEqual(
-            job["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False}
-        )
+        self.assertEqual(job["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False})
         self.assertEqual(job["runs-on"], "ubuntu-latest")
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
@@ -4271,12 +4266,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
                     "event_name": event_name,
                     "ref": ref,
                     "repository": repo,
-                    "event": {
-                        "workflow_run": {
-                            "head_repository": {"full_name": head_repo},
-                            "conclusion": conclusion,
-                        }
-                    },
+                    "event": {"workflow_run": {"head_repository": {"full_name": head_repo}, "conclusion": conclusion}},
                 }
             }
             return bool(evaluate(job["if"], ctx))
@@ -4327,7 +4317,9 @@ class MqConcurrencyTriggers(unittest.TestCase):
 
         scan_manifest(ROOT / "tools/xtask/Cargo.toml")
         for dep in sorted(external_deps):
-            self.assertIn(dep, sparse, f"external path dependency {dep} missing from mq-concurrency.yml sparse-checkout")
+            self.assertIn(
+                dep, sparse, f"external path dependency {dep} missing from mq-concurrency.yml sparse-checkout"
+            )
 
         mode_step = next(step for step in job["steps"] if step.get("id") == "mode")
         self.assertEqual(mode_step["env"]["RAW_MODE"], "${{ vars.MQ_CONCURRENCY_MODE }}")
@@ -4366,7 +4358,9 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(shadow_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
         shadow_perms = {k: v for k, v in shadow_token["with"].items() if k.startswith("permission-")}
         self.assertEqual(shadow_perms, {"permission-administration": "read", "permission-actions": "read"})
-        shadow_env_perms = {k: v for k, v in (shadow_token.get("env") or {}).items() if k.startswith("INPUT_PERMISSION-")}
+        shadow_env_perms = {
+            k: v for k, v in (shadow_token.get("env") or {}).items() if k.startswith("INPUT_PERMISSION-")
+        }
         self.assertEqual(shadow_env_perms, {})
 
         self.assertEqual(act_token["if"], "${{ steps.mode.outputs.value == 'act' }}")
@@ -4379,7 +4373,9 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(act_env_perms, {"INPUT_PERMISSION-ACTIONS-VARIABLES": "write"})
 
         run_step = job["steps"][-1]
-        self.assertEqual(run_step["run"], "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mq-concurrency")
+        self.assertEqual(
+            run_step["run"], "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mq-concurrency"
+        )
         self.assertEqual(
             run_step["env"]["GH_TOKEN"],
             "${{ steps.mode.outputs.value == 'act' && steps.app_act.outputs.token || steps.app_shadow.outputs.token }}",
@@ -4417,11 +4413,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
     def test_mq_concurrency_requests_actions_read_only(self):
         workflow = load("mq-concurrency.yml")
         steps = workflow["jobs"]["tune"]["steps"]
-        token_steps = {
-            step["id"]: step
-            for step in steps
-            if step.get("id") in {"app_shadow", "app_act"}
-        }
+        token_steps = {step["id"]: step for step in steps if step.get("id") in {"app_shadow", "app_act"}}
         self.assertEqual(set(token_steps), {"app_shadow", "app_act"})
         for step_id, step in token_steps.items():
             with_map = step.get("with") or {}
@@ -4459,10 +4451,7 @@ def issue_labeler_workflow_errors(workflow: dict) -> list[str]:
     """issue-labeler.yml uses minimal issue permissions, builds from main, and never interpolates issue text (#748)."""
     errors = []
     on = workflow["on"] or {}
-    if on != {
-        "issues": {"types": ["opened", "edited", "reopened"]},
-        "schedule": [{"cron": "53 * * * *"}],
-    }:
+    if on != {"issues": {"types": ["opened", "edited", "reopened"]}, "schedule": [{"cron": "53 * * * *"}]}:
         errors.append(f"unexpected triggers {on}")
     if workflow.get("permissions") != {}:
         errors.append("workflow permissions are not empty")
@@ -4530,9 +4519,7 @@ class IssueLabelerWorkflowSafety(unittest.TestCase):
         )
 
     def test_issue_text_interpolation_does_not_pass(self):
-        errors = self.mutated(
-            lambda _, job: job["steps"][-1].update({"run": "echo ${{ github.event.issue.title }}"})
-        )
+        errors = self.mutated(lambda _, job: job["steps"][-1].update({"run": "echo ${{ github.event.issue.title }}"}))
         self.assertIn("label: interpolates expressions into shell step", errors)
 
     def test_non_main_checkout_does_not_pass(self):

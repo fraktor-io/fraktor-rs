@@ -108,9 +108,7 @@ def discover_domain_crates(root: Path) -> list[WorkspaceCrate]:
 
 
 def discover_domain_src_dirs(root: Path) -> list[Path]:
-    return sorted(
-        src for crate in discover_domain_crates(root) if (src := root / crate.rel_dir / "src").is_dir()
-    )
+    return sorted(src for crate in discover_domain_crates(root) if (src := root / crate.rel_dir / "src").is_dir())
 
 
 def domain_files(root: Path, domain_crates: list[WorkspaceCrate] | None = None) -> list[str]:

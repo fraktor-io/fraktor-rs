@@ -185,6 +185,46 @@ class PrScopeSummaryTest(unittest.TestCase):
             _commit(repo, "hidden crate")
             self.assertNotEqual(pr_scope_summary.main(["--root", str(repo), "--base", "origin/main"]), 0)
 
+    def test_unregistered_dotdir_and_symlinked_crates_fail_and_cycles_terminate(self) -> None:
+        from workspace_crates import WorkspaceCratesError, load_workspace_crates
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_repo(repo, (("fraktor-actor-kernel", "crates/actor/kernel"),))
+
+            # Dot-prefixed directory under crates/ is scanned and rejected when unregistered.
+            dot_crate = repo / "crates/.hidden"
+            (dot_crate / "src").mkdir(parents=True)
+            (dot_crate / "Cargo.toml").write_text(
+                '[package]\nname = "hidden-dot"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            (dot_crate / "src/lib.rs").write_text("", encoding="utf-8")
+            with self.assertRaisesRegex(WorkspaceCratesError, r"crates/\.hidden/Cargo\.toml"):
+                load_workspace_crates(repo)
+            import shutil
+
+            shutil.rmtree(dot_crate)
+
+            # Symlinked directory pointing to an unregistered crate is followed and rejected.
+            external = Path(tmp) / "external_crate"
+            (external / "src").mkdir(parents=True)
+            (external / "Cargo.toml").write_text(
+                '[package]\nname = "ext-crate"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            (external / "src/lib.rs").write_text("", encoding="utf-8")
+            link_dir = repo / "crates/linked"
+            link_dir.symlink_to(external)
+            with self.assertRaisesRegex(WorkspaceCratesError, r"crates/linked/Cargo\.toml"):
+                load_workspace_crates(repo)
+            link_dir.unlink()
+
+            # Symlink cycle back to crates/ terminates cleanly when all crates are registered.
+            cycle = repo / "crates/cycle"
+            cycle.symlink_to(repo / "crates")
+            crates = load_workspace_crates(repo)
+            self.assertEqual([c.name for c in crates], ["fraktor-actor-kernel"])
+
 
 if __name__ == "__main__":
     unittest.main()

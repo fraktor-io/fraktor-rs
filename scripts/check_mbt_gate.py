@@ -47,9 +47,7 @@ def discover_crates(root: Path, workspace_crates: Iterable[WorkspaceCrate] | Non
     """Return workspace crate names from Cargo metadata and standalone packages under tools/."""
     crates: set[str] = {
         c.name
-        for c in (
-            load_workspace_crates(root, under_crates=False) if workspace_crates is None else workspace_crates
-        )
+        for c in (load_workspace_crates(root, under_crates=False) if workspace_crates is None else workspace_crates)
     }
     tools_dir = root / "tools"
     if tools_dir.is_dir():

@@ -61,20 +61,24 @@ class Fixture:
         kernel_dir = "crates/actor/kernel" if two_level else "crates/fraktor-actor-kernel"
         testkit_dir = "crates/actor/testkit" if two_level else "crates/fraktor-testkit"
         write(root, "Cargo.toml", f'[workspace]\nmembers = ["{kernel_dir}", "{testkit_dir}"]\nresolver = "2"\n')
-        write(root, f"{kernel_dir}/Cargo.toml", '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n')
+        write(
+            root,
+            f"{kernel_dir}/Cargo.toml",
+            '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n',
+        )
         write(root, f"{kernel_dir}/src/lib.rs", "")
-        write(root, f"{testkit_dir}/Cargo.toml", '[package]\nname = "fraktor-testkit"\nversion = "0.1.0"\nedition = "2021"\n')
+        write(
+            root,
+            f"{testkit_dir}/Cargo.toml",
+            '[package]\nname = "fraktor-testkit"\nversion = "0.1.0"\nedition = "2021"\n',
+        )
         write(root, f"{testkit_dir}/src/lib.rs", "")
         write(
             self.pekko,
             "actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala",
             "private[pekko] class LocalActorRefProvider\n  final case class Nested()\n",
         )
-        write(
-            root,
-            f"{kernel_dir}/src/kernel/provider.rs",
-            "/// `ActorRefProvider.scala:691`\npub struct Provider;\n",
-        )
+        write(root, f"{kernel_dir}/src/kernel/provider.rs", "/// `ActorRefProvider.scala:691`\npub struct Provider;\n")
         write(root, f"{testkit_dir}/src/coroner/watch_handle.rs", "pub struct WatchHandle;\n")
         write(root, f"{kernel_dir}/src/kernel/dispatch/dispatchers_test.rs", "struct DispatchersProbe;\n")
         if with_dispatchers:
@@ -333,7 +337,11 @@ class SpecPortGapsTest(unittest.TestCase):
         self.assertEqual(two_found[DISPATCHERS].evidence.path, "crates/actor/kernel/src/kernel/dispatch/dispatchers.rs")
 
         # Hide an unregistered crate under crates/.
-        write(two.root, "crates/stream/kernel/Cargo.toml", '[package]\nname = "fraktor-stream-kernel"\nversion = "0.1.0"\nedition = "2021"\n')
+        write(
+            two.root,
+            "crates/stream/kernel/Cargo.toml",
+            '[package]\nname = "fraktor-stream-kernel"\nversion = "0.1.0"\nedition = "2021"\n',
+        )
         write(two.root, "crates/stream/kernel/src/lib.rs", "pub struct Hidden;\n")
         with self.assertRaisesRegex(RuntimeError, "crates/stream/kernel/Cargo.toml"):
             gaps.index_implementation(two.crates, two.pekko)
