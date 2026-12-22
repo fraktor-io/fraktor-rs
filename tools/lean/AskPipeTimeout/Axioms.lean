@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import AskPipeTimeout
 #print axioms AskPipeTimeout.Proofs.init_refines
 #print axioms AskPipeTimeout.Proofs.settled_refines

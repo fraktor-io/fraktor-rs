@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import DispatcherResolution.Spec
 import DispatcherResolution.Proofs

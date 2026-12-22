@@ -21,7 +21,7 @@ import lean_verify_ci  # noqa: E402
 import quint_lean_inventory  # noqa: E402
 
 COVERAGE_DOC_REL = Path("docs/design/quint-lean-coverage.md")
-GENERATED_STEMS = frozenset({"Funs", "Types", "Generated", "Judge", "CoreTime", "HeavyQueueGuard"})
+GENERATED_STEMS = frozenset({"Funs", "Types", "Generated", "Judge", "CoreTime"})
 parse_public_theorems = parse.parse_public_theorems
 parse_printed_axioms = parse.parse_printed_axioms
 

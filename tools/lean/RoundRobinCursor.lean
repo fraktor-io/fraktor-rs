@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RoundRobinCursor.Generated
 import RoundRobinCursor.Spec
 import RoundRobinCursor.Proofs

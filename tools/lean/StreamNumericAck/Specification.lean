@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 namespace StreamNumericAck.Specification
 
 structure Format where

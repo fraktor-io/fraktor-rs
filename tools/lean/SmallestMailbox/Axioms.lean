@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import SmallestMailbox
 #print axioms SmallestMailbox.Selection.score_nonneg
 #print axioms SmallestMailbox.Selection.score_eq_zero_iff

@@ -69,7 +69,6 @@ def project(work):
         "CoreTime.lean",
         "RestartHistory.lean",
         "FsmTransition.lean",
-        "HeavyQueueGuard.lean",
     ):
         shutil.copy(os.path.join(LEAN, name), root)
     shutil.copytree(os.path.join(LEAN, "targets"), os.path.join(root, "targets"))

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Whether an `EventFilter` eventMatches a log event, translated from the Quint model
 `crates/fraktor-testkit/specs/event_filter_match.qnt` (#1408), which is checked by

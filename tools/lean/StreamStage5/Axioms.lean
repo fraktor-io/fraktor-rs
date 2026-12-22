@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamStage5
 #print axioms StreamStage5.Proofs.wire_rejects_already_wired
 #print axioms StreamStage5.Proofs.wire_marks_unwired_port

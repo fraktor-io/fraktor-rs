@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import PermitAcquire
 #print axioms PermitAcquire.Proofs.decide_refines
 #print axioms PermitAcquire.Proofs.pooled_ticket_never_refused

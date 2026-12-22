@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ExtensionRegistration
 
 #print axioms ExtensionRegistration.Proofs.reentry_refines

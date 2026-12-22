@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RouterFallback.Proofs
 
 #print axioms RouterFallback.Proofs.is_pool_refines

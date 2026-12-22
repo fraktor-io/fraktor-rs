@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import GroupRouteeSource
 #print axioms GroupRouteeSource.Proofs.select_refines
 #print axioms GroupRouteeSource.Proofs.prefers_local_when_present

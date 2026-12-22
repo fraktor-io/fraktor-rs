@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import LoggerInit.Proofs
 
 #print axioms LoggerInit.Proofs.decide_refines

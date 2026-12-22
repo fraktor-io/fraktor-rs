@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedTimerExamples.Spec
 
 /-! Quint sources and their pure rules:

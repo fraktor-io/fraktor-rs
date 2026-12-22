@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The message `Slf4jLogger` hands on for a log event, as the tracing logger writes it and as the
 typed testkit converts and matches it (#1408). Translated from the Quint models

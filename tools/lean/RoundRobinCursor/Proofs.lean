@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `RoundRobinCursor` (`crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs`,
 #2626) against `RoundRobinCursor.Spec`, translated from

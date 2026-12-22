@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ResizerBounds
 #print axioms ResizerBounds.Proofs.bound_as_int_of_le_max
 #print axioms ResizerBounds.Proofs.is_time_for_resize_refines

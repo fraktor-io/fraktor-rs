@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `CircuitBreakerMachine` and `ResetTimeoutBackoff`
 (`crates/fraktor-actor-kernel-domain/src/pattern/`, #1775), against the Spec translated from

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `UtcTimeOfDay::from_epoch_millis`
 (`crates/fraktor-actor-kernel-domain/src/event/utc_time_of_day.rs`, Issue #1219):

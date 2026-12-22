@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import Mathlib.Data.Nat.Log
 import StreamNumericAck.Specification
 import StreamNumericAck.Rounding

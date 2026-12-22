@@ -80,14 +80,7 @@ def project(work):
     """A copy of tools/lean with only what RestartHistory needs."""
     root = os.path.join(work, "lean")
     os.makedirs(root)
-    for name in (
-        "lakefile.lean",
-        "lean-toolchain",
-        "lake-manifest.json",
-        "CoreTime.lean",
-        "RestartHistory.lean",
-        "HeavyQueueGuard.lean",
-    ):
+    for name in ("lakefile.lean", "lean-toolchain", "lake-manifest.json", "CoreTime.lean", "RestartHistory.lean"):
         shutil.copy(os.path.join(LEAN, name), root)
     shutil.copytree(os.path.join(LEAN, "targets"), os.path.join(root, "targets"))
     # extract.sh takes the Lean lock through scripts/build.sh beside it (#1697).

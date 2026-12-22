@@ -1,7 +1,6 @@
 /-
 `rollup.is_done` on the generated model: what a done node must record.
 -/
-import HeavyQueueGuard
 import LedgerDomain.CountSpec
 open Aeneas Aeneas.Std Result
 

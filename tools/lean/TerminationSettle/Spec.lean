@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The termination settle decision translated from the Quint model
 `crates/fraktor-actor/specs/parallel_executor_lifecycle.qnt` (#1224, #2179).

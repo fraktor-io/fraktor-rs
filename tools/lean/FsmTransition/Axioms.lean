@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import FsmTransition
 #print axioms FsmTransition.Proofs.termination_decision_refines
 #print axioms FsmTransition.Proofs.transition_decision_refines

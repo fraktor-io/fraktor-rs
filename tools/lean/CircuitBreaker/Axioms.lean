@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import CircuitBreaker
 
 #print axioms CircuitBreaker.Proofs.transition_refines

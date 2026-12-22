@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import QuintShards.Funs
 import QuintShards.Spec
 

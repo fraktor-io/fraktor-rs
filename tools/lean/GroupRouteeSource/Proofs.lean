@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `GroupRouteeSource` (`crates/fraktor-actor-typed-domain/src/routing/group_routee_source.rs`,
 #134) against `GroupRouteeSource.Spec`, translated from

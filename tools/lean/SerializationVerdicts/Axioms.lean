@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import SerializationVerdicts.Proofs
 
 #print axioms SerializationVerdicts.Proofs.id_verdict_refines

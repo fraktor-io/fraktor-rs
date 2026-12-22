@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /- Translation of resolveSetting, allowlistClass, matchesAllowlist and
 millisRepresentable in crates/fraktor-actor/specs/circuit_breaker_registry.qnt. -/
 namespace CircuitBreakerRegistry.Spec

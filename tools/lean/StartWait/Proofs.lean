@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-! Pure startup and polling decisions for
 `TestActorRef::wait_for_start` and `TestFsmRef::start` (#2008).
 

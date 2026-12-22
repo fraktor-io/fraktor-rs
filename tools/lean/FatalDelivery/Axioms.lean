@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import FatalDelivery
 #print axioms FatalDelivery.Proofs.record_escape_refines
 #print axioms FatalDelivery.Proofs.begin_handling_refines

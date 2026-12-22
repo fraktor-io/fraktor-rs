@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedBehaviorStep.Proofs
 
 #print axioms TypedBehaviorStep.Proofs.next_step_refines_spec

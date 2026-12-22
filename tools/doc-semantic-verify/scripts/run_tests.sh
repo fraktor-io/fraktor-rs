@@ -5,7 +5,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$REPO_ROOT"
 
-if [[ "${FRAKTOR_REQUIRE_LEAN_KERNEL:-0}" == "1" ]] || command -v lake >/dev/null 2>&1; then
+if [[ "${FRAKTOR_REQUIRE_LEAN_KERNEL:-0}" == "1" ]] || { [[ "${GITHUB_ACTIONS:-}" == "true" ]] && command -v lake >/dev/null 2>&1; }; then
   if ! command -v lake >/dev/null 2>&1; then
     echo "ERROR: FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires lake on PATH" >&2
     exit 1
@@ -13,7 +13,7 @@ if [[ "${FRAKTOR_REQUIRE_LEAN_KERNEL:-0}" == "1" ]] || command -v lake >/dev/nul
   (cd tools/doc-semantic-verify/lean && lake build)
   uv run --with pyyaml python3 tools/doc-semantic-verify/scripts/check_lean_proofs.py
 else
-  echo "doc-semantic-verify: lake not found on PATH; running check_lean_proofs.py --skip-axioms (set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to fail closed)" >&2
+  echo "doc-semantic-verify: skipping local lake build (set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to run the Lean kernel build locally); running check_lean_proofs.py --skip-axioms" >&2
   uv run --with pyyaml python3 tools/doc-semantic-verify/scripts/check_lean_proofs.py --skip-axioms
 fi
 

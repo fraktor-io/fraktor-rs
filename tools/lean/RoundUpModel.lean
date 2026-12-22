@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-! A hand-written model of `round_up` on nanoseconds, compared with Rust by `tools/lean/correspondence` (#1148). -/
 
 namespace RoundUpModel

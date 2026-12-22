@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RestartHistory.Funs
 
 /-! Proofs of `HookOutcomeResolution::resolve` and `HookOutcomeResolution::is_failed`

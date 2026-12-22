@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The two passes of `SmallestMailbox.Spec` keep `zeroFirst` and `lowestScore` of
 `crates/fraktor-actor/specs/smallest_mailbox_routing.qnt`:

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamNumericAck.Generated
 
 namespace RoundSpec

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamAsyncSlots
 #print axioms StreamAsyncSlots.Proofs.validate_ok_implies_at_least_one
 #print axioms StreamAsyncSlots.Proofs.validate_rejects_below_one

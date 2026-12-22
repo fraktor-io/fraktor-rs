@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The pure schedule, underutilization, performance-recording, downsize, optimization,
 exploration, and clamping judgments of `DefaultOptimalSizeExploringResizer`,

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about the score and the scan step of a smallest-mailbox router
 (`crates/fraktor-actor-kernel-domain/src/routing/mailbox_depth.rs`,

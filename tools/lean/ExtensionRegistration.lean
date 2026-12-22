@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import ExtensionRegistration.Proofs
 import ExtensionRegistration.Preparation

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TokenBucket.Funs
 
 /-! Properties of `TokenBucket::offer` in

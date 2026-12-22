@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `PipePollState::{on_wake, on_poll_start, on_poll_end, on_pending_poll_end, on_run_dropped, on_system_stop}`
 (`crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs`, #2468), against the

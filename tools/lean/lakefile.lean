@@ -5,8 +5,6 @@ require aeneas from ".aeneas/backends/lean"
 
 package «fraktor_lean_verification»
 
-lean_lib «HeavyQueueGuard» {}
-
 lean_lib «CoreTime» {}
 
 /-! Each `targets/<Name>.json` declares the `lean_lib «Name»` (#2426), so adding a target edits no

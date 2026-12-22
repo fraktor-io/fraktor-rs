@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import BoundedPushWait.Proofs
 import BoundedPushWait.PushTimeoutProofs

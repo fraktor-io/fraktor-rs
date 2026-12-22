@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `fraktor-stream-kernel-domain::actor_interop` (#1898, stage 9B) against the
 stage 9A Quint specifications:

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamNumericAck.Specification
 
 namespace StreamNumericAck.Layout

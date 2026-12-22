@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import DeploySetting.Proofs
 
 #print axioms DeploySetting.Proofs.with_fallback_refines

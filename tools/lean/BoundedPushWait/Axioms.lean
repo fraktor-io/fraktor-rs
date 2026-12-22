@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import BoundedPushWait
 
 #print axioms BoundedPushWait.negative_nanos_is_infinite

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `TerminationSettleDecision::decide`
 (`crates/fraktor-actor-kernel-domain/src/executor/termination_settle_decision.rs`, #1224, #2179),

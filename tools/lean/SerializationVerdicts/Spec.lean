@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 namespace SerializationVerdicts.Spec
 
 /-- An identifier is free, already names this instance, or names a different instance. -/

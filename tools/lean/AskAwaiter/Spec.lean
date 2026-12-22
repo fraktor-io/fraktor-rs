@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The awaiter of an ask, translated from the Quint model
 `crates/fraktor-actor/specs/ask_await.qnt` (#2449), which is checked by Quint Verify and replayed

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamNumericAck
 
 #print axioms RoundCorrespondence.rustRoundMeetsGrid

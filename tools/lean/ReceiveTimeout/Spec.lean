@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The receive timeout state machine, translated from the Quint model
 `crates/fraktor-actor/specs/receive_timeout.qnt` (#1704), which is checked by Quint Verify

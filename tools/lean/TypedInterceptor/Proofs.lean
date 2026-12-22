@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedInterceptor.Generated
 
 /-! Proofs of pure typed interceptor routing, deduplication, and

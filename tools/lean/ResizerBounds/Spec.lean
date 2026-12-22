@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The pure bound and schedule judgments of a resizable pool, translated from the Quint model
 `crates/fraktor-actor/specs/resizable_pool.qnt` (#1357, #1771), which is checked by Quint Verify

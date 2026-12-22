@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Declared subclass links of the typed event stream, translated from the Quint
 model `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt`

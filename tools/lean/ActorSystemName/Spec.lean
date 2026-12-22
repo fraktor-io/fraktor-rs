@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import Aeneas
 /-
 ActorSystem name validation predicate translated from the Quint model

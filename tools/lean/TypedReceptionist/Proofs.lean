@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedReceptionist.Generated
 import TypedReceptionist.Spec
 

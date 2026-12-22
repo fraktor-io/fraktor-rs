@@ -66,7 +66,6 @@ Both rules are enforced mechanically by a new `xtask` check (section 9.1), not b
 - `#![no_std]`, no `alloc`, no dependencies of any kind. `scripts/check_domain_lean_coverage.py` picks the crate up through its `crates/*-domain` glob.
 - Every non-wiring source file is listed by exact path in the `rust_paths` of one `tools/lean/targets/<Name>.json` whose `Proofs.lean` states at least one theorem. No `sorry`, `sorryAx`, `admit`, or `axiom`. No new `omega`; proofs use `scalar_tac`, `agrind`, `decide`, `simp`, or explicit lemmas.
 - Shapes Aeneas extracts today: integer scalars including `u128` (precedent `RoundUp`, `RemoteDomain`, `RestartHistory`), `&[u8]` and `&mut [u8]` slices (precedent `StreamDomain`, `RemoteDomain`), fixed-size arrays, enums, plain structs, and `while` loops under `-loops-to-rec`. Avoid closures that capture, iterator adapters, trait objects, `&str` methods, and floating point. Text enters the domain as `&[u8]`.
-- New Lean roots must not import `HeavyQueueGuard`.
 
 Several Lean targets share one `crate_dir`, as the `StreamStage5`, `StreamStage6`, `StreamStage8`, and `StreamStage9` targets do. Each Phase 1 slice adds its own target file, so no two slices edit the same target JSON.
 

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `CallingThreadLockDecision::decide`
 (`crates/fraktor-actor-kernel-domain/src/executor/calling_thread_lock_decision.rs`, #1224, #2179),

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import Aeneas
 
 /-!

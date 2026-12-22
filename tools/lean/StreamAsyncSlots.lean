@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamAsyncSlots.Types
 import StreamAsyncSlots.Funs
 import StreamAsyncSlots.Proofs

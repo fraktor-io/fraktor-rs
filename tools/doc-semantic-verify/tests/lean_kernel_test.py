@@ -369,32 +369,73 @@ end DocSemanticVerify
                 )
             with self.assertRaises(unittest.SkipTest):
                 ensure_lean_kernel_binary(binary_path=missing_bin, lean_dir=LEAN_DIR, env={"PATH": ""})
-            failed_build = subprocess.CompletedProcess(["lake", "build"], 1, stdout="", stderr="build error")
+            with self.assertRaises(unittest.SkipTest):
+                ensure_lean_kernel_binary(
+                    binary_path=missing_bin, lean_dir=LEAN_DIR, env={"PATH": "", "GITHUB_ACTIONS": "true"}
+                )
+
+    def test_ensure_lean_kernel_binary_skips_local_lake_build_without_ci_or_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_bin = Path(tmp) / "doc-semantic-verify"
             with (
                 mock.patch.object(shutil, "which", return_value="/usr/bin/lake"),
-                mock.patch.object(subprocess, "run", return_value=failed_build),
-                self.assertRaises(RuntimeError),
+                mock.patch.object(subprocess, "run") as mock_run,
+                self.assertRaises(unittest.SkipTest),
             ):
                 ensure_lean_kernel_binary(binary_path=missing_bin, lean_dir=LEAN_DIR, env={"PATH": "/usr/bin"})
+            mock_run.assert_not_called()
 
             existing_bin = Path(tmp) / "existing-doc-semantic-verify"
             existing_bin.write_text("#!/bin/sh\n", encoding="utf-8")
             with (
                 mock.patch.object(shutil, "which", return_value="/usr/bin/lake"),
-                mock.patch.object(subprocess, "run", return_value=failed_build) as mock_run,
-                self.assertRaises(RuntimeError),
+                mock.patch.object(subprocess, "run") as mock_run,
             ):
                 ensure_lean_kernel_binary(binary_path=existing_bin, lean_dir=LEAN_DIR, env={"PATH": "/usr/bin"})
-            mock_run.assert_called_once()
+            mock_run.assert_not_called()
+
+    def test_ensure_lean_kernel_binary_runs_lake_build_in_ci_or_when_opted_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_bin = Path(tmp) / "doc-semantic-verify"
+            existing_bin = Path(tmp) / "existing-doc-semantic-verify"
+            existing_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            failed_build = subprocess.CompletedProcess(["lake", "build"], 1, stdout="", stderr="build error")
+            ok_build = subprocess.CompletedProcess(["lake", "build"], 0, stdout="", stderr="")
+
+            for env in (
+                {"PATH": "/usr/bin", "GITHUB_ACTIONS": "true"},
+                {"PATH": "/usr/bin", "FRAKTOR_REQUIRE_LEAN_KERNEL": "1"},
+            ):
+                with (
+                    self.subTest(env=env, case="build-fails"),
+                    mock.patch.object(shutil, "which", return_value="/usr/bin/lake"),
+                    mock.patch.object(subprocess, "run", return_value=failed_build) as mock_run,
+                    self.assertRaises(RuntimeError),
+                ):
+                    ensure_lean_kernel_binary(binary_path=missing_bin, lean_dir=LEAN_DIR, env=env)
+                mock_run.assert_called_once()
+
+                with (
+                    self.subTest(env=env, case="rebuilds-existing-binary"),
+                    mock.patch.object(shutil, "which", return_value="/usr/bin/lake"),
+                    mock.patch.object(subprocess, "run", return_value=ok_build) as mock_run,
+                ):
+                    ensure_lean_kernel_binary(binary_path=existing_bin, lean_dir=LEAN_DIR, env=env)
+                mock_run.assert_called_once()
+
+
+def _allow_lake_build(env: dict[str, str] | os._Environ[str]) -> bool:
+    return env.get("GITHUB_ACTIONS") == "true" or env.get("FRAKTOR_REQUIRE_LEAN_KERNEL") == "1"
 
 
 def ensure_lean_kernel_binary(
     binary_path: Path = BINARY_PATH, lean_dir: Path = LEAN_DIR, env: dict[str, str] | None = None
 ) -> None:
-    """Build the Lean kernel binary when `lake` is available, or fail closed when required."""
+    """Build the Lean kernel binary in CI or when opted in, or skip locally."""
     active_env = os.environ if env is None else env
     require_kernel = active_env.get("FRAKTOR_REQUIRE_LEAN_KERNEL") == "1"
-    if shutil.which("lake", path=active_env.get("PATH")) is not None:
+    lake_available = shutil.which("lake", path=active_env.get("PATH")) is not None
+    if _allow_lake_build(active_env) and lake_available:
         proc = subprocess.run(["lake", "build"], cwd=str(lean_dir), capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"lake build failed: {proc.stderr or proc.stdout}")
@@ -406,6 +447,11 @@ def ensure_lean_kernel_binary(
     if require_kernel:
         raise RuntimeError(
             "FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires the Lean kernel binary or `lake` on PATH, but neither is available"
+        )
+    if lake_available:
+        raise unittest.SkipTest(
+            "Skipping local `lake build` outside GitHub Actions "
+            "(set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to run the Lean kernel build locally)"
         )
     raise unittest.SkipTest(
         "Lean binary not built and `lake` is not available (set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to fail closed)"
@@ -876,6 +922,11 @@ class LeanKernelCliTests(unittest.TestCase):
         self.assertIn("dup_edge", proc.stderr)
 
     def test_live_check_axioms_and_main_succeed(self) -> None:
+        if not _allow_lake_build(os.environ):
+            self.skipTest(
+                "Skipping live `lake` axiom probe outside GitHub Actions "
+                "(set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to run locally)"
+            )
         if shutil.which("lake") is None:
             if os.environ.get("FRAKTOR_REQUIRE_LEAN_KERNEL") == "1":
                 self.fail("FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires `lake` on PATH for live axiom probe")

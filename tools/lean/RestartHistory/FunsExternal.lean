@@ -1,5 +1,4 @@
 module
-public meta import HeavyQueueGuard
 public import Aeneas
 public import RestartHistory.Types
 @[expose] public section

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import SystemTerminateDecision
 
 #print axioms SystemTerminateDecision.Proofs.should_exit_now_refines

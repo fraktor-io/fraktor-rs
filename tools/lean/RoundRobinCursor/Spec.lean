@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The round robin cursor of the typed pool router, translated from the Quint model
 `crates/fraktor-actor-typed/specs/typed_pool_router.qnt` (#2626), which is checked by Quint Verify

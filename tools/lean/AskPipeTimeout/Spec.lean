@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The ask pipe-and-timeout state machine, translated from the Quint model
 `crates/fraktor-actor/specs/ask_pipe_timeout.qnt` (#1703, #164), which is checked by

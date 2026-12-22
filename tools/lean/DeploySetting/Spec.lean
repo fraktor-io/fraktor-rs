@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-! The member rules of `Deploy.withFallback`, translated from `givenOr`, `configWithFallback` and the
 invariant `givenSettingsWin` of `crates/fraktor-actor/specs/deploy_fallback.qnt` (#1358). The `.qnt`
 names the Pekko v2.0.0 lines: `Deployer.scala:109-117` (`withFallback`), `Deployer.scala:29-30`

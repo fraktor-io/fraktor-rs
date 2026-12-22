@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RestartHistory
 #print axioms RestartHistory.Proofs.request_permission_refines
 #print axioms RestartHistory.Proofs.retries_in_window_okay_refines

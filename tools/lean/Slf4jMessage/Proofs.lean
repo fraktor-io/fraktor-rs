@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs that the message rules satisfy the invariants of the Quint models
 `crates/fraktor-actor/specs/tracing_logger_message.qnt` and

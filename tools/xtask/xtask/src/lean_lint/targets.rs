@@ -14,7 +14,7 @@ use super::static_lint::{mask_lean_source, parse_imports};
 
 pub(crate) type Res<T> = Result<T, Box<dyn Error>>;
 
-const GENERATED_STEMS: &[&str] = &["Types", "Funs", "Generated", "Judge", "HeavyQueueGuard"];
+const GENERATED_STEMS: &[&str] = &["Types", "Funs", "Generated", "Judge"];
 
 #[derive(Debug, Deserialize)]
 struct RawTarget {

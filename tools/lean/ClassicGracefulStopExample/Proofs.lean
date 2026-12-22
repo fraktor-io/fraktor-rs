@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ClassicGracefulStopExample.Spec
 
 /-! Translated from `crates/fraktor-actor/specs/classic_graceful_stop_example.qnt`:

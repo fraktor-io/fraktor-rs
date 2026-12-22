@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `fraktor-stream-kernel-domain::termination_signal` (#1896, stage 8B) against the
 stage 8A Quint specification:

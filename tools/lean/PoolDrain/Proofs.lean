@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `PoolDrainDecision::decide`
 (`crates/fraktor-actor-kernel-domain/src/executor/pool_drain_decision.rs`, #2242, #2486),

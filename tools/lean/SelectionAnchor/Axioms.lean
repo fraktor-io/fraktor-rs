@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import SelectionAnchor
 
 #print axioms SelectionAnchor.Proofs.for_relative_refines

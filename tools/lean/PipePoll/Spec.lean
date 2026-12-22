@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The poller of a piped future, translated from the Quint model
 `crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt` (#2468), which is checked by

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import AskAwaiter
 #print axioms AskAwaiter.Proofs.poll_refines
 #print axioms AskAwaiter.Proofs.settle_refines

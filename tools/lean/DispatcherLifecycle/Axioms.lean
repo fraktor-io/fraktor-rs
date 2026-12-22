@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import DispatcherLifecycle
 #print axioms DispatcherLifecycle.Proofs.attach_refines
 #print axioms DispatcherLifecycle.Proofs.on_idle_refines

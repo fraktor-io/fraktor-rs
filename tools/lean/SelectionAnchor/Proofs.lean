@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RestartHistory.Funs
 
 /-! Proofs about `SelectionAnchor`

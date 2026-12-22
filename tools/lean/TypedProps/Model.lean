@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-! Pure model of `fraktor-actor-typed` `Props` linked-chain resolution and
 `DispatcherSelector` / `MailboxSelector` first-wins precedence
 (`crates/fraktor-actor-typed/src/props/{props_value.rs,lookup.rs,dispatcher_selector.rs}`,

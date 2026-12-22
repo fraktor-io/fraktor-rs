@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import UtcTimeOfDay.Proofs
 
 #print axioms UtcTimeOfDay.Proofs.from_epoch_millis_refines

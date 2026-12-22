@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamDomain
 #print axioms StreamDomain.Proofs.pull_in_requires_open_in_ready
 #print axioms StreamDomain.Proofs.push_requires_out_ready

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint specifications:
 

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The logger-initialization verdict, translated from the Quint model
 `crates/fraktor-actor/specs/event_stream_subscriptions.qnt` (#1925), which is checked by

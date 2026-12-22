@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedReceptionist.Generated
 
 /-! Project the set updates of `local_receptionist.qnt` onto one (key, actor)

@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import TypedSupervise.Generated
 import TypedSupervise.Proofs

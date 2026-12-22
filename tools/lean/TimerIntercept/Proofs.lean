@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TimerIntercept.Generated
 
 /-! Proofs of the real-system typed timer intercept and generation counter in

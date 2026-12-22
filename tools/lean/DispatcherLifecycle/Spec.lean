@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The lifecycle of a thread pool dispatcher's executor, translated from the Quint model
 `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` (#1513). Only the fixed mode is
