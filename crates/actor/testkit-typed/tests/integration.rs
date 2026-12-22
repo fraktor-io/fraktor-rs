@@ -20,6 +20,7 @@ mod support {
   mod dispatching;
   mod mailbox_fill;
   mod promise;
+  mod scheduler_clock;
   mod spawner;
 
   pub(crate) use dispatching::{dispatchers, executors, setup, thread_name};
@@ -27,6 +28,7 @@ mod support {
     assert_mailbox_holds, define_non_blocking_bounded_mailbox, define_single_consumer_only_unbounded_mailbox,
   };
   pub(crate) use promise::Promise;
+  pub(crate) use scheduler_clock::{SchedulerClock, SCHEDULER_TICK};
   pub(crate) use spawner::Spawn;
 }
 
