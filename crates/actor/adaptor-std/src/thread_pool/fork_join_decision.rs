@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The scheduling decisions of a [`ForkJoinExecutor`](super::ForkJoinExecutor)
+//! (#118).
+//!
+//! Mirrors `wakesPeer`, `prefersLocal`, and `nextStreak` in
+//! `crates/actor/adaptor-std/specs/std_fork_join_executor.qnt`.
+
+/// The most tasks in a row a worker claims from its own queue while other
+/// work waits.
+///
+/// A task that waits for a worker is behind at most this many local tasks per
+/// claim. The check costs no lock of its own, so a larger limit would save
+/// nothing and only lengthen the wait.
+pub(super) const LOCAL_CLAIM_CAP: usize = 3;
+
+/// Whether to signal a sleeping worker, given the tasks that wait, the
+/// workers that sleep, and the signals no worker has answered yet.
+///
+/// One signal at a time is enough: the worker that answers it signals the
+/// next one while tasks still wait.
+#[must_use]
+pub(super) const fn wakes_peer(pending: usize, asleep: usize, signalled: usize) -> bool {
+  pending > 0 && asleep > 0 && signalled == 0
+}
+
+/// Whether a worker claims from its own queue rather than the oldest task of
+/// the others, given the tasks in its own queue, the tasks elsewhere, and how
+/// many it claimed from its own queue in a row.
+#[must_use]
+pub(super) const fn prefers_local(own: usize, foreign: usize, streak: usize) -> bool {
+  own > 0 && (foreign == 0 || streak < LOCAL_CLAIM_CAP)
+}
+
+/// The local claims in a row after one more claim, counted up to the cap.
+#[must_use]
+pub(super) const fn next_streak(streak: usize, from_local: bool) -> usize {
+  if !from_local {
+    0
+  } else if streak < LOCAL_CLAIM_CAP {
+    streak + 1
+  } else {
+    LOCAL_CLAIM_CAP
+  }
+}

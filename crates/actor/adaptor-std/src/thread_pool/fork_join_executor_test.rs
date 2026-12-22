@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use crate::tests::dilated;
+use std::num::NonZeroUsize;
+use std::panic;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use fraktor_actor_port::DispatcherExecutor;
+
+use super::ForkJoinExecutor;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+fn pool(threads: usize) -> Arc<ForkJoinExecutor> {
+  Arc::new(ForkJoinExecutor::new("pool", NonZeroUsize::new(threads).unwrap()))
+}
+
+fn submit(pool: &ForkJoinExecutor, task: impl FnOnce() + Send + 'static) {
+  pool.execute(Box::new(task)).unwrap_or_else(|_| panic!("the pool takes tasks"));
+}
+
+fn next<T>(received: &Receiver<T>) -> T {
+  received.recv_timeout(dilated(WAIT)).unwrap()
+}
+
+fn thread_name() -> String {
+  thread::current().name().unwrap_or_default().to_owned()
+}
+
+/// Submits a successor `left` times, as an actor that keeps telling itself.
+fn keep_busy(pool: &Arc<ForkJoinExecutor>, left: usize, ran: Sender<&'static str>) {
+  ran.send("busy").unwrap();
+  if left > 0 {
+    let next = Arc::clone(pool);
+    submit(pool, move || keep_busy(&next, left - 1, ran));
+  }
+}
+
+#[test]
+fn a_worker_claims_three_of_its_own_tasks_before_a_waiting_outside_task() {
+  let pool = pool(1);
+  let (sent, received) = channel();
+  let (go, gate) = channel::<()>();
+  let (inner, busy) = (Arc::clone(&pool), sent.clone());
+  submit(&pool, move || {
+    next(&gate);
+    keep_busy(&inner, 8, busy);
+  });
+  submit(&pool, move || sent.send("outside").unwrap());
+  go.send(()).unwrap();
+
+  let ran: Vec<_> = (0..10).map(|_| next(&received)).collect();
+
+  assert_eq!(ran.iter().position(|task| *task == "outside"), Some(4), "{ran:?}");
+}
+
+#[test]
+fn a_callback_that_waits_for_its_own_submission_is_served_by_a_sleeping_worker() {
+  let pool = pool(2);
+  let (sent, received) = channel();
+  let inner = Arc::clone(&pool);
+  submit(&pool, move || {
+    let (child, ran) = channel();
+    submit(&inner, move || child.send(thread_name()).unwrap());
+    sent.send((thread_name(), next(&ran))).unwrap();
+  });
+
+  let (parent, child) = next(&received);
+  assert_ne!(parent, child);
+}
+
+#[test]
+fn a_worker_of_another_pool_counts_as_outside() {
+  let (pool, other) = (pool(1), pool(1));
+  let (sent, received) = channel();
+  let (go, gate) = channel::<()>();
+  submit(&pool, move || next(&gate));
+  let (first, second, crossed) = (sent.clone(), sent, Arc::clone(&pool));
+  submit(&pool, move || first.send("older").unwrap());
+  submit(&other, move || {
+    submit(&crossed, move || second.send("younger").unwrap());
+    go.send(()).unwrap();
+  });
+
+  assert_eq!([next(&received), next(&received)], ["older", "younger"]);
+}
+
+struct PayloadThatWaits(Receiver<()>);
+
+impl Drop for PayloadThatWaits {
+  fn drop(&mut self) {
+    self.0.recv_timeout(dilated(WAIT * 2)).unwrap_or(());
+  }
+}
+
+#[test]
+fn the_replacement_runs_the_panicked_callbacks_tasks_before_the_payload_is_dropped() {
+  let pool = pool(1);
+  let (release, released) = channel();
+  let (sent, received) = channel();
+  let inner = Arc::clone(&pool);
+  submit(&pool, move || {
+    submit(&inner, move || {
+      release.send(()).unwrap();
+      sent.send(thread_name()).unwrap();
+    });
+    drop(inner);
+    panic::panic_any(PayloadThatWaits(released));
+  });
+
+  assert_eq!(next(&received), "pool-2");
+}
+
+#[test]
+fn a_refused_task_is_handed_back() {
+  let pool = pool(1);
+  pool.shutdown();
+  let (sent, received) = channel();
+
+  let refused = pool.execute(Box::new(move || sent.send(()).unwrap())).unwrap_err();
+
+  assert!(received.try_recv().is_err(), "the pool ran a task it refused");
+  refused.into_task()();
+  received.try_recv().expect("the refused task is the one handed in");
+}
+
+#[test]
+fn every_task_of_concurrent_bursts_runs_once() {
+  let pool = pool(4);
+  let (sent, received) = channel();
+  let producers: Vec<_> = (0..4_u32)
+    .map(|producer| {
+      let (pool, sent) = (Arc::clone(&pool), sent.clone());
+      thread::spawn(move || {
+        for i in 0..2_000_u32 {
+          let (inner, sent) = (Arc::clone(&pool), sent.clone());
+          submit(&pool, move || {
+            submit(&inner, move || sent.send(producer * 2_000 + i).unwrap());
+          });
+        }
+      })
+    })
+    .collect();
+  producers.into_iter().for_each(|producer| producer.join().unwrap());
+
+  let mut ran: Vec<_> = (0..8_000).map(|_| next(&received)).collect();
+  ran.sort_unstable();
+  assert_eq!(ran, (0..8_000).collect::<Vec<_>>());
+}

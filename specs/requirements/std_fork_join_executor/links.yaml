@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: std_fork_join_executor
+domain_code: FJE
+quint:
+  spec: crates/actor/adaptor-std/specs/std_fork_join_executor.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, step]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - actor-tests/src/test/scala/org/apache/pekko/dispatch/ForkJoinPoolStarvationSpec.scala
+source_cases:
+- node: actor-tests/src/test/scala/org/apache/pekko/dispatch/ForkJoinPoolStarvationSpec.scala
+  case: not starve tasks arriving from external dispatchers under high internal traffic
+  scenarios: [SCN-FJE-002]
+scenarios:
+  SCN-FJE-001:
+    quint_runs: [blockedCallbackChildRunsTest, burstIsHandedOnTest, ownerWinsRaceTest, oldestForeignTaskFirstTest, settledStatesKeepWorkersBusyTest]
+    quint_actions: [submit, fork, finish, wake]
+    quint_invariants: [oldestFirst, workVisible, coalesced]
+    mbt_replays: &replay [mbt-replays/std-fork-join-executor.json]
+    rust_tests: &replayed
+    - crates/actor/adaptor-std/tests/std_fork_join_executor_mbt_test.rs::std_fork_join_executor_matches_quint_spec
+    pekko_sources:
+    - actor/src/main/resources/reference.conf:476-490
+  SCN-FJE-002:
+    quint_runs: [busyWorkersYieldToExternalTest, busyWorkerServesBlockedPeerQueueTest]
+    quint_actions: [submit, fork, finish]
+    quint_invariants: [boundedWait]
+    mbt_replays: *replay
+    rust_tests: *replayed
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/dispatch/ForkJoinPoolStarvationSpec.scala:24-80
+  SCN-FJE-003:
+    quint_runs: [panicLeavesQueueToReplacementTest, panicDuringDrainTest, shutdownRefusesReentryAndDrainsTest, dropDrainsTest]
+    quint_actions: [submit, fork, finish, wake, panicIn, closePool]
+    quint_invariants: [conserved, admissionClosed, workersStay]
+    mbt_replays: *replay
+    rust_tests: *replayed
+negative_control_runs:
+  lifoViolatesTest:
+    ears_ids: [EARS-FJE-001]
+    breaks: [oldestFirst]
+    mbt_replays: &mutants [mbt-replays/std-fork-join-executor-mutants.json]
+  missLocalWakeViolatesTest:
+    ears_ids: [EARS-FJE-002]
+    breaks: [workVisible]
+    mbt_replays: *mutants
+  noHandOnViolatesTest:
+    ears_ids: [EARS-FJE-002]
+    breaks: [workVisible]
+    mbt_replays: *mutants
+  duplicateWakeViolatesTest:
+    ears_ids: [EARS-FJE-002]
+    breaks: [coalesced]
+    mbt_excluded_reason: 'A second signal only makes a worker look at empty queues and sleep again. The replay observes tasks, not signals; the Quint control and the Lean proof of wakes_peer cover it.'
+  ignoreCapViolatesTest:
+    ears_ids: [EARS-FJE-003]
+    breaks: [boundedWait]
+    mbt_replays: *mutants
+  ignorePeersViolatesTest:
+    ears_ids: [EARS-FJE-003]
+    breaks: [boundedWait]
+    mbt_replays: *mutants
+  discardViolatesTest:
+    ears_ids: [EARS-FJE-004]
+    breaks: [conserved]
+    mbt_replays: *mutants
+  acceptLateViolatesTest:
+    ears_ids: [EARS-FJE-004]
+    breaks: [admissionClosed]
+    mbt_replays: *mutants
+  leaveEarlyViolatesTest:
+    ears_ids: [EARS-FJE-004]
+    breaks: [workersStay]
+    mbt_replays: *mutants
+  abandonViolatesTest:
+    ears_ids: [EARS-FJE-005]
+    breaks: [workersStay]
+    mbt_replays: *mutants
