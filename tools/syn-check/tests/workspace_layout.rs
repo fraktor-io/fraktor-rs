@@ -97,7 +97,11 @@ fn build_fixture(label: &str, spec: &LayoutSpec) -> TempWorkspace {
   ws.write(&format!("{}/src/lib.rs", spec.actor_kernel), "pub mod kernel;\nmod internal;\npub fn actor_api() {}\n");
   ws.write(
     &format!("{}/src/kernel.rs", spec.actor_kernel),
-    "use std::vec::Vec;\npub fn bad_kernel() -> Vec<u8> { Vec::new() }\n",
+    "mod clock;\nuse std::vec::Vec;\npub fn bad_kernel() -> Vec<u8> { Vec::new() }\n",
+  );
+  ws.write(
+    &format!("{}/src/kernel/clock.rs", spec.actor_kernel),
+    "use std::time::Duration;\nfn bad_nested_kernel() -> Duration { Duration::from_secs(1) }\n",
   );
   ws.write(
     &format!("{}/src/internal.rs", spec.actor_kernel),
@@ -113,7 +117,11 @@ fn build_fixture(label: &str, spec: &LayoutSpec) -> TempWorkspace {
   ws.write(&format!("{}/src/lib.rs", spec.actor_adaptor), "pub mod adaptor;\n");
   ws.write(
     &format!("{}/src/adaptor.rs", spec.actor_adaptor),
-    "use fraktor_actor::kernel::ClusterApi;\npub struct Wrapper { pub api: ClusterApi }\n",
+    "mod bridge;\nuse fraktor_actor::kernel::ClusterApi;\npub struct Wrapper { pub api: ClusterApi }\n",
+  );
+  ws.write(
+    &format!("{}/src/adaptor/bridge.rs", spec.actor_adaptor),
+    "use fraktor_actor::kernel::ClusterApi;\npub struct Bridge { pub api: ClusterApi }\n",
   );
 
   // actor testkit: excluded from production callers (#13)
@@ -220,13 +228,22 @@ fn flat_and_two_level_layouts_produce_identical_verdicts() {
   let two_violations = normalized_violations(&two_ws, &TWO_LEVEL);
   assert_eq!(flat_violations, two_violations);
 
-  // Confirm every single rule fired on the expected target (none went silent).
+  // Confirm every single rule fired on the expected target (none went silent),
+  // including directory-form modules (`src/kernel/*` and `src/adaptor/*`).
   let rules: Vec<&str> = two_violations.iter().map(|(r, _, _)| r.as_str()).collect();
   assert!(rules.contains(&"cfg-std-forbid"), "{two_violations:?}");
   assert!(rules.contains(&"port-adaptor-boundary"), "{two_violations:?}");
   assert!(rules.contains(&"module-examples"), "{two_violations:?}");
   assert!(rules.contains(&"internal-pub-fn"), "{two_violations:?}");
   assert!(rules.contains(&"package-cohesion"), "{two_violations:?}");
+  let rule_paths: Vec<(&str, &str)> = two_violations.iter().map(|(r, p, _)| (r.as_str(), p.as_str())).collect();
+  assert!(rule_paths.contains(&("cfg-std-forbid", "<actor-kernel>/src/kernel.rs")), "{two_violations:?}");
+  assert!(rule_paths.contains(&("cfg-std-forbid", "<actor-kernel>/src/kernel/clock.rs")), "{two_violations:?}");
+  assert!(rule_paths.contains(&("port-adaptor-boundary", "<actor-adaptor>/src/adaptor.rs")), "{two_violations:?}");
+  assert!(
+    rule_paths.contains(&("port-adaptor-boundary", "<actor-adaptor>/src/adaptor/bridge.rs")),
+    "{two_violations:?}"
+  );
   // `used_by_stream` is called from `stream/kernel`, so only `only_used_by_testkit` is flagged.
   let internal_msgs: Vec<&str> =
     two_violations.iter().filter(|(r, _, _)| r == "internal-pub-fn").map(|(_, _, m)| m.as_str()).collect();
@@ -423,4 +440,53 @@ fn workspace_mode_handles_symlinked_crates_directory() {
     report["violations"].as_array().unwrap().iter().map(|v| v["rule"].as_str().unwrap()).collect();
   assert!(rules.contains(&"cfg-std-forbid"), "{report:?}");
   assert!(rules.contains(&"module-examples"), "{report:?}");
+}
+
+#[test]
+fn workspace_mode_scans_every_product_crate_and_examples() {
+  for (label, spec) in [("flat-all-roots", &FLAT), ("two-level-all-roots", &TWO_LEVEL)] {
+    let ws = build_fixture(label, spec);
+    // Give every workspace root (including stream-kernel, testkit, and examples) a detectable
+    // `mod-file` finding so silently dropping any single root from `--workspace` fails.
+    let expected_roots =
+      [spec.actor_kernel, spec.actor_adaptor, spec.actor_testkit, spec.stream_kernel, "examples"];
+    for root in expected_roots {
+      ws.write(&format!("{root}/src/sub/mod.rs"), "pub fn item() {}\n");
+    }
+
+    let mut actual_roots: Vec<PathBuf> =
+      syn_check::resolve_workspace_roots(ws.path()).expect("resolve_workspace_roots");
+    actual_roots.sort();
+    let mut want_roots: Vec<PathBuf> = expected_roots.iter().map(|rel| ws.path().join(rel)).collect();
+    want_roots.sort();
+    assert_eq!(actual_roots, want_roots, "{label}: resolved workspace roots mismatch");
+
+    let output = Command::new(syn_check_bin())
+      .args(["--format", "json", "--rules", "mod-file", "--workspace", ws.path().to_str().unwrap()])
+      .output()
+      .expect("run syn-check --workspace");
+    assert_eq!(
+      output.status.code(),
+      Some(1),
+      "{label}: stdout: {}\nstderr: {}",
+      String::from_utf8_lossy(&output.stdout),
+      String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).expect("parse json");
+    let prefix = format!("{}/", ws.path().display());
+    let mut flagged_paths: Vec<String> = report["violations"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|v| {
+        assert_eq!(v["rule"].as_str(), Some("mod-file"));
+        let p = v["path"].as_str().unwrap();
+        p.strip_prefix(&prefix).unwrap_or(p).to_string()
+      })
+      .collect();
+    flagged_paths.sort();
+    let mut want_paths: Vec<String> = expected_roots.iter().map(|rel| format!("{rel}/src/sub/mod.rs")).collect();
+    want_paths.sort();
+    assert_eq!(flagged_paths, want_paths, "{label}: --workspace missed one or more roots");
+  }
 }
