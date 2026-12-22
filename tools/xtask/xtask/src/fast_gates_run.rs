@@ -12,8 +12,17 @@ mod gate_task;
 mod scheduler;
 mod task_result;
 
-use gate_task::parse_tasks;
-use scheduler::{resolve_jobs, run_tasks};
+use gate_task::{parse_tasks, GateTask};
+use scheduler::{resolve_jobs, run_tasks_with};
+use task_result::{execute_task, TaskResult};
+
+fn run_tasks_stdio_with<F>(tasks: Vec<GateTask>, jobs: usize, exec_fn: F) -> Result<u8, String>
+where
+  F: Fn(&GateTask) -> TaskResult + Send + Sync + 'static, {
+  let mut out = io::stdout();
+  let mut err = io::stderr();
+  run_tasks_with(tasks, jobs, exec_fn, &mut out, &mut err)
+}
 
 /// CLI entry point reading `<gate>\t<label>\t<arg1>[\t<arg2>...]` task manifests from stdin.
 pub(crate) fn execute(args: &[String]) -> ExitCode {
@@ -41,11 +50,7 @@ pub(crate) fn execute(args: &[String]) -> ExitCode {
       return ExitCode::from(2);
     },
   };
-  let stdout = io::stdout();
-  let stderr = io::stderr();
-  let mut out = stdout.lock();
-  let mut err = stderr.lock();
-  match run_tasks(tasks, jobs, &mut out, &mut err) {
+  match run_tasks_stdio_with(tasks, jobs, execute_task) {
     | Ok(code) => ExitCode::from(code),
     | Err(msg) => {
       eprintln!("error: {msg}");

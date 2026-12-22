@@ -1,14 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::sync::{
-  atomic::{AtomicUsize, Ordering},
-  Arc, Barrier, Mutex,
+use std::{
+  env, io,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc, Arc, Barrier, Mutex,
+  },
+  thread,
+  time::Duration,
 };
 
 use super::{
   gate_task::{order_lpt, parse_tasks, GateTask},
-  scheduler::{resolve_jobs, run_tasks, run_tasks_with, DEFAULT_MAX_JOBS},
+  run_tasks_stdio_with,
+  scheduler::{resolve_jobs, run_tasks_with, DEFAULT_MAX_JOBS},
   task_result::{execute_task, TaskResult},
 };
+
+fn dilated(base: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|v| v.parse::<f64>().ok())
+    .filter(|v| v.is_finite() && *v > 0.0)
+    .map(|v| v.max(1.0))
+    .unwrap_or(1.0);
+  Duration::try_from_secs_f64(base.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
 
 fn make_task(gate: &str, label: &str, command: Vec<String>, weight: u32, resource: Option<&'static str>) -> GateTask {
   GateTask { gate: gate.to_owned(), label: label.to_owned(), command, weight, resource }
@@ -306,10 +322,43 @@ fn execute_task_missing_executable_returns_127() {
 }
 
 #[test]
+fn negative_control_worker_panic_under_real_stdio_does_not_deadlock() {
+  let tasks = vec![
+    make_task("python", "ok-task", vec!["noop".into()], 2, None),
+    make_task("python", "crash-task", vec!["noop".into()], 1, None),
+  ];
+  let (tx, rx) = mpsc::channel();
+  let handle = thread::spawn(move || {
+    let outcome = run_tasks_stdio_with(tasks, 2, |task| {
+      if task.label == "crash-task" {
+        drop(io::stdout().lock());
+        drop(io::stderr().lock());
+        panic!("simulated stdio worker crash");
+      }
+      TaskResult {
+        task:       task.clone(),
+        returncode: 0,
+        stdout:     String::new(),
+        stderr:     String::new(),
+        elapsed:    0.01,
+      }
+    });
+    if let Err(send_err) = tx.send(outcome) {
+      drop(send_err);
+    }
+  });
+
+  let result =
+    rx.recv_timeout(dilated(Duration::from_secs(5))).expect("worker panic deadlocked while scheduler held stdio locks");
+  handle.join().expect("scheduler thread should exit cleanly");
+  assert_eq!(result, Ok(1));
+}
+
+#[test]
 fn empty_manifest_returns_zero_silently() {
   let mut out = Vec::new();
   let mut err = Vec::new();
-  let code = run_tasks(Vec::new(), 8, &mut out, &mut err).unwrap();
+  let code = run_tasks_with(Vec::new(), 8, execute_task, &mut out, &mut err).unwrap();
   assert_eq!(code, 0);
   assert!(out.is_empty());
   assert!(err.is_empty());

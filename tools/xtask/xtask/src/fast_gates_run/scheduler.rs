@@ -12,7 +12,7 @@ use std::{
 
 use super::{
   gate_task::{order_lpt, GateTask},
-  task_result::{execute_task, report_result, TaskResult},
+  task_result::{report_result, TaskResult},
 };
 
 pub(crate) const DEFAULT_MAX_JOBS: usize = 8;
@@ -169,14 +169,4 @@ where
     return Ok(1);
   }
   Ok(0)
-}
-
-/// Executes all tasks via real subprocesses and returns 0 only if every task succeeded.
-pub(crate) fn run_tasks(
-  tasks: Vec<GateTask>,
-  jobs: usize,
-  out: &mut dyn Write,
-  err: &mut dyn Write,
-) -> Result<u8, String> {
-  run_tasks_with(tasks, jobs, execute_task, out, err)
 }
