@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/week_cadence.qnt",
+  "source": "tools/xtask/tests/week_cadence_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "week_cadence_mbt",
+  "test": "replays_week_cadence_cases",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "positive",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/cadence.rs",
+    "tools/xtask/xtask/src/check_workflows/cadence.rs"
+  ],
+  "negative_controls": [
+    "week-cadence-ignore-sat-sun-wrap",
+    "week-cadence-collapse-cross-cron-dup",
+    "week-cadence-accept-179m"
+  ]
+}

@@ -18,7 +18,7 @@ use std::{
 
 use serde_json::Value;
 use workflows_domain::{
-  cadence::{check_week_cadence, CadenceFault, DaySchedule, WeekSchedule, DAYS_PER_WEEK, MAX_DAILY_SLOTS},
+  cadence::{check_week_cadence, parse_crons_to_week, CadenceFault},
   contract::{QUINT_VERIFY_FULL_SCHEDULE, QUINT_VERIFY_HOURLY_IF, QUINT_VERIFY_HOURLY_SCHEDULES},
 };
 
@@ -94,122 +94,6 @@ fn domain_fault_detail(fault: CadenceFault, crons: &[String]) -> String {
       format!("cron schedule `{crons:?}` has adjacent days closer than 180 minutes across midnight (#2189)")
     },
   }
-}
-
-fn parse_u16_strict(raw: &str) -> Result<u16, CadenceCheckFault> {
-  if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
-    return Err(CadenceCheckFault::UnparseableCron);
-  }
-  raw.parse::<u16>().map_err(|_| CadenceCheckFault::UnparseableCron)
-}
-
-fn parse_cron_item(
-  item: &str,
-  min: u16,
-  max: u16,
-  wrap_seven: bool,
-  out: &mut BTreeSet<u16>,
-) -> Result<(), CadenceCheckFault> {
-  if item.is_empty() {
-    return Err(CadenceCheckFault::UnparseableCron);
-  }
-  let (range_part, step) = match item.split_once('/') {
-    | Some((left, step_raw)) => {
-      let s = parse_u16_strict(step_raw)?;
-      if s == 0 {
-        return Err(CadenceCheckFault::UnparseableCron);
-      }
-      (left, s)
-    },
-    | None => (item, 1),
-  };
-  let (start, end) = if range_part == "*" {
-    (min, if wrap_seven { 6 } else { max })
-  } else if let Some((lo_raw, hi_raw)) = range_part.split_once('-') {
-    let lo = parse_u16_strict(lo_raw)?;
-    let hi = parse_u16_strict(hi_raw)?;
-    if lo < min || hi > max || lo > hi {
-      return Err(CadenceCheckFault::UnparseableCron);
-    }
-    (lo, hi)
-  } else {
-    if item.contains('/') {
-      return Err(CadenceCheckFault::UnparseableCron);
-    }
-    let val = parse_u16_strict(range_part)?;
-    if val < min || val > max {
-      return Err(CadenceCheckFault::UnparseableCron);
-    }
-    (val, val)
-  };
-  let mut cur = start;
-  while cur <= end {
-    let normalized = if wrap_seven && cur == 7 { 0 } else { cur };
-    out.insert(normalized);
-    match cur.checked_add(step) {
-      | Some(next) => cur = next,
-      | None => break,
-    }
-  }
-  Ok(())
-}
-
-fn parse_cron_field(field: &str, min: u16, max: u16, wrap_seven: bool) -> Result<Vec<u16>, CadenceCheckFault> {
-  if field.is_empty() {
-    return Err(CadenceCheckFault::UnparseableCron);
-  }
-  let mut values = BTreeSet::new();
-  for item in field.split(',') {
-    parse_cron_item(item, min, max, wrap_seven, &mut values)?;
-  }
-  if values.is_empty() {
-    return Err(CadenceCheckFault::UnparseableCron);
-  }
-  Ok(values.into_iter().collect())
-}
-
-/// Parses a slice of 5-field cron expressions into a 7-day `WeekSchedule`.
-/// Duplicates inside a single cron (`0,0`) collapse to one firing; duplicates across separate
-/// crons are preserved in sorted order so `workflows_domain::cadence::check_week_cadence` rejects
-/// them with `CadenceFault::UnsortedOrDuplicate` (and days with more than 8 total firings set
-/// `overflow = true` so the domain rejects them with `CadenceFault::TooFrequent`).
-pub(crate) fn parse_crons_to_week(crons: &[String]) -> Result<WeekSchedule, CadenceCheckFault> {
-  let mut day_vecs: [Vec<u16>; DAYS_PER_WEEK] = std::array::from_fn(|_| Vec::new());
-  for cron in crons {
-    let fields: Vec<&str> = cron.split_whitespace().collect();
-    if fields.len() != 5 || fields[2] != "*" || fields[3] != "*" {
-      return Err(CadenceCheckFault::UnparseableCron);
-    }
-    let minutes = parse_cron_field(fields[0], 0, 59, false)?;
-    let hours = parse_cron_field(fields[1], 0, 23, false)?;
-    let dows = parse_cron_field(fields[4], 0, 7, true)?;
-    let mut single_cron_days: [BTreeSet<u16>; DAYS_PER_WEEK] = std::array::from_fn(|_| BTreeSet::new());
-    for dow in dows {
-      let day_idx = usize::from(dow);
-      for &hour in &hours {
-        for &minute in &minutes {
-          single_cron_days[day_idx].insert(hour * 60 + minute);
-        }
-      }
-    }
-    for (day_idx, set) in single_cron_days.into_iter().enumerate() {
-      day_vecs[day_idx].extend(set);
-    }
-  }
-  let mut days = [DaySchedule::EMPTY; DAYS_PER_WEEK];
-  for (day_idx, mut vec) in day_vecs.into_iter().enumerate() {
-    vec.sort_unstable();
-    if vec.len() > MAX_DAILY_SLOTS {
-      days[day_idx] = DaySchedule { count: MAX_DAILY_SLOTS, overflow: true, minutes: [0; MAX_DAILY_SLOTS] };
-    } else {
-      let mut minutes = [0u16; MAX_DAILY_SLOTS];
-      for (slot_idx, minute) in vec.iter().copied().enumerate() {
-        minutes[slot_idx] = minute;
-      }
-      days[day_idx] = DaySchedule { count: vec.len(), overflow: false, minutes };
-    }
-  }
-  Ok(WeekSchedule { days })
 }
 
 fn local_reusable_workflow_target(uses: &str) -> Option<&str> {
@@ -605,10 +489,11 @@ pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
       detail:   "missing classified heavy workflow file (#2189)".to_owned(),
     })?;
     let crons = schedule_crons(heavy, doc)?.unwrap_or_default();
-    let week = parse_crons_to_week(&crons).map_err(|fault| CadenceError {
+    let cron_refs: Vec<&str> = crons.iter().map(String::as_str).collect();
+    let week = parse_crons_to_week(&cron_refs).ok_or_else(|| CadenceError {
       workflow: heavy.to_owned(),
-      fault,
-      detail: format!("cron schedule `{crons:?}` cannot be parsed (#2189)"),
+      fault:    CadenceCheckFault::UnparseableCron,
+      detail:   format!("cron schedule `{crons:?}` cannot be parsed (#2189)"),
     })?;
     if let Some(fault) = check_week_cadence(&week) {
       return Err(CadenceError {

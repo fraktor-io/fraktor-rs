@@ -227,3 +227,141 @@ pub fn check_week_cadence(week: &WeekSchedule) -> Option<CadenceFault> {
   }
   check_all_cross_day_gaps(week)
 }
+
+fn parse_u16_strict(raw: &str) -> Option<u16> {
+  if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+    return None;
+  }
+  raw.parse::<u16>().ok()
+}
+
+fn parse_cron_item<const N: usize>(
+  item: &str,
+  min: u16,
+  max: u16,
+  wrap_seven: bool,
+  out: &mut [bool; N],
+) -> Option<()> {
+  if item.is_empty() {
+    return None;
+  }
+  let (range_part, step) = match item.split_once('/') {
+    | Some((left, step_raw)) => {
+      let s = parse_u16_strict(step_raw)?;
+      if s == 0 {
+        return None;
+      }
+      (left, s)
+    },
+    | None => (item, 1),
+  };
+  let (start, end) = if range_part == "*" {
+    (min, if wrap_seven { 6 } else { max })
+  } else if let Some((lo_raw, hi_raw)) = range_part.split_once('-') {
+    let lo = parse_u16_strict(lo_raw)?;
+    let hi = parse_u16_strict(hi_raw)?;
+    if lo < min || hi > max || lo > hi {
+      return None;
+    }
+    (lo, hi)
+  } else {
+    if item.contains('/') {
+      return None;
+    }
+    let val = parse_u16_strict(range_part)?;
+    if val < min || val > max {
+      return None;
+    }
+    (val, val)
+  };
+  let mut cur = start;
+  while cur <= end {
+    let normalized = if wrap_seven && cur == 7 { 0 } else { cur };
+    out[usize::from(normalized)] = true;
+    match cur.checked_add(step) {
+      | Some(next) => cur = next,
+      | None => break,
+    }
+  }
+  Some(())
+}
+
+fn parse_cron_field<const N: usize>(field: &str, min: u16, max: u16, wrap_seven: bool) -> Option<[bool; N]> {
+  if field.is_empty() {
+    return None;
+  }
+  let mut flags = [false; N];
+  for item in field.split(',') {
+    parse_cron_item(item, min, max, wrap_seven, &mut flags)?;
+  }
+  if !flags.iter().any(|&v| v) {
+    return None;
+  }
+  Some(flags)
+}
+
+/// Parses a slice of 5-field cron expressions (`minute hour * * dow`) into a 7-day `WeekSchedule`.
+///
+/// Duplicates inside a single cron (`0,0`, `0,7`) collapse to one firing; duplicates across
+/// separate crons are preserved in sorted order so `check_week_cadence` rejects them with
+/// `CadenceFault::UnsortedOrDuplicate`, and days with more than 8 total firings set
+/// `overflow = true` so `check_week_cadence` rejects them with `CadenceFault::TooFrequent`.
+pub fn parse_crons_to_week(crons: &[&str]) -> Option<WeekSchedule> {
+  let mut days = [DaySchedule::EMPTY; DAYS_PER_WEEK];
+  for &cron in crons {
+    let mut fields = cron.split_whitespace();
+    let f0 = fields.next()?;
+    let f1 = fields.next()?;
+    let f2 = fields.next()?;
+    let f3 = fields.next()?;
+    let f4 = fields.next()?;
+    if fields.next().is_some() || f2 != "*" || f3 != "*" {
+      return None;
+    }
+    let minutes = parse_cron_field::<60>(f0, 0, 59, false)?;
+    let hours = parse_cron_field::<24>(f1, 0, 23, false)?;
+    let dows = parse_cron_field::<7>(f4, 0, 7, true)?;
+    for (dow, &day_active) in dows.iter().enumerate() {
+      if !day_active {
+        continue;
+      }
+      let day = &mut days[dow];
+      for (hour, &hour_active) in hours.iter().enumerate() {
+        if !hour_active {
+          continue;
+        }
+        for (minute, &min_active) in minutes.iter().enumerate() {
+          if !min_active {
+            continue;
+          }
+          if day.overflow {
+            continue;
+          }
+          if day.count >= MAX_DAILY_SLOTS {
+            day.overflow = true;
+            day.count = MAX_DAILY_SLOTS;
+            day.minutes = [0; MAX_DAILY_SLOTS];
+          } else {
+            day.minutes[day.count] = (hour as u16) * 60 + (minute as u16);
+            day.count += 1;
+          }
+        }
+      }
+    }
+  }
+  for day in &mut days {
+    if !day.overflow {
+      // Insertion sort over at most MAX_DAILY_SLOTS (8) elements.
+      for i in 1..day.count {
+        let key = day.minutes[i];
+        let mut j = i;
+        while j > 0 && day.minutes[j - 1] > key {
+          day.minutes[j] = day.minutes[j - 1];
+          j -= 1;
+        }
+        day.minutes[j] = key;
+      }
+    }
+  }
+  Some(WeekSchedule { days })
+}

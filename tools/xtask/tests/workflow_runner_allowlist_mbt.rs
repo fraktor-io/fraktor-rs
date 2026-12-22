@@ -73,7 +73,7 @@ fn shape_from_state(current: &Value) -> JobRunnerShape {
     | "reusable-workflow" => JobRunnerShape::ReusableWorkflow,
     | "literal" => JobRunnerShape::Literal(classify_runner_label(current["label"].as_str().unwrap())),
     | "matrix" => JobRunnerShape::Matrix {
-      non_empty:  current["matrixNonEmpty"].as_bool().unwrap(),
+      non_empty: current["matrixNonEmpty"].as_bool().unwrap(),
       all_hosted: current["matrixAllHosted"].as_bool().unwrap(),
     },
     | "unresolved" => JobRunnerShape::Unresolved,
@@ -92,29 +92,29 @@ fn probe_workflow_yaml(case_name: &str) -> String {
   match case_name {
     | "ubuntu-latest" | "ubuntu-24.04" | "windows-latest" | "macos-latest" | "fraktor-pr" | "fraktor-mq" => {
       format!(
-        "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    runs-on: {case_name}\n    steps:\n      - run: echo ok\n"
+        "name: Probe\non:\n  pull_request:\npermissions: {{}}\njobs:\n  probe:\n    runs-on: {case_name}\n    steps:\n      - run: echo ok\n"
       )
     },
     | "matrix-hosted" => {
-      "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-latest]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n".into()
+      "name: Probe\non:\n  pull_request:\npermissions: {}\njobs:\n  probe:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-latest]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n".into()
     },
     | "reusable-workflow" => {
-      "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    uses: ./.github/workflows/ignored-tests.yml\n".into()
+      "name: Probe\non:\n  pull_request:\npermissions: {}\njobs:\n  probe:\n    uses: ./.github/workflows/ignored-tests.yml\n".into()
     },
     | "label-array-no-self-hosted" => {
-      "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    runs-on: [linux, fraktor, fraktor-pr]\n    steps:\n      - run: echo ok\n".into()
+      "name: Probe\non:\n  pull_request:\npermissions: {}\njobs:\n  probe:\n    runs-on: [linux, fraktor, fraktor-pr]\n    steps:\n      - run: echo ok\n".into()
     },
     | "matrix-self-hosted" => {
-      "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    strategy:\n      matrix:\n        runner:\n          - [self-hosted, linux, fraktor, fraktor-pr]\n    runs-on: ${{ matrix.runner }}\n    steps:\n      - run: echo ok\n".into()
+      "name: Probe\non:\n  pull_request:\npermissions: {}\njobs:\n  probe:\n    strategy:\n      matrix:\n        runner:\n          - [self-hosted, linux, fraktor, fraktor-pr]\n    runs-on: ${{ matrix.runner }}\n    steps:\n      - run: echo ok\n".into()
     },
     | "control-self-hosted-array" => {
-      "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    runs-on: [self-hosted, linux, fraktor, fraktor-pr]\n    steps:\n      - run: echo ok\n".into()
+      "name: Probe\non:\n  pull_request:\npermissions: {}\njobs:\n  probe:\n    runs-on: [self-hosted, linux, fraktor, fraktor-pr]\n    steps:\n      - run: echo ok\n".into()
     },
     | "matrix-empty" => {
-      "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    strategy:\n      matrix:\n        os: []\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n".into()
+      "name: Probe\non:\n  pull_request:\npermissions: {}\njobs:\n  probe:\n    strategy:\n      matrix:\n        os: []\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n".into()
     },
     | "unknown-expr" => {
-      "name: Probe\non:\n  pull_request:\njobs:\n  probe:\n    runs-on: ${{ inputs.runner }}\n    steps:\n      - run: echo ok\n".into()
+      "name: Probe\non:\n  pull_request:\npermissions: {}\njobs:\n  probe:\n    runs-on: ${{ inputs.runner }}\n    steps:\n      - run: echo ok\n".into()
     },
     | other => panic!("unexpected case name in trace: {other}"),
   }
@@ -194,12 +194,12 @@ fn observe_cli(root: &Path, case_name: &str) -> &'static str {
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  step:      usize,
-  action:    String,
+  step: usize,
+  action: String,
   case_name: String,
-  field:     &'static str,
-  expected:  String,
-  actual:    String,
+  field: &'static str,
+  expected: String,
+  actual: String,
 }
 
 fn replay(trace: &str) -> Result<(), Divergence> {
@@ -250,12 +250,12 @@ fn accept_fraktor_pr_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_fraktor_pr_traces.json")),
     Err(Divergence {
-      step:      6,
-      action:    "step".into(),
+      step: 6,
+      action: "step".into(),
       case_name: "fraktor-pr".into(),
-      field:     "result",
-      expected:  "allowed".into(),
-      actual:    "rejected".into(),
+      field: "result",
+      expected: "allowed".into(),
+      actual: "rejected".into(),
     })
   );
 }
@@ -265,12 +265,12 @@ fn accept_label_array_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_label_array_traces.json")),
     Err(Divergence {
-      step:      7,
-      action:    "step".into(),
+      step: 7,
+      action: "step".into(),
       case_name: "label-array-no-self-hosted".into(),
-      field:     "result",
-      expected:  "allowed".into(),
-      actual:    "rejected".into(),
+      field: "result",
+      expected: "allowed".into(),
+      actual: "rejected".into(),
     })
   );
 }
@@ -280,12 +280,12 @@ fn accept_matrix_self_hosted_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_matrix_self_hosted_traces.json")),
     Err(Divergence {
-      step:      8,
-      action:    "step".into(),
+      step: 8,
+      action: "step".into(),
       case_name: "matrix-self-hosted".into(),
-      field:     "result",
-      expected:  "allowed".into(),
-      actual:    "rejected".into(),
+      field: "result",
+      expected: "allowed".into(),
+      actual: "rejected".into(),
     })
   );
 }
@@ -295,12 +295,12 @@ fn accept_fraktor_mq_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_fraktor_mq_traces.json")),
     Err(Divergence {
-      step:      9,
-      action:    "step".into(),
+      step: 9,
+      action: "step".into(),
       case_name: "fraktor-mq".into(),
-      field:     "result",
-      expected:  "allowed".into(),
-      actual:    "rejected".into(),
+      field: "result",
+      expected: "allowed".into(),
+      actual: "rejected".into(),
     })
   );
 }

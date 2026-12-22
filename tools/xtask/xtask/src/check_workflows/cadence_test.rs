@@ -5,9 +5,11 @@ use std::{
 };
 
 use tempfile::TempDir;
-use workflows_domain::cadence::{check_week_cadence, CadenceFault, DaySchedule, WeekSchedule, DAYS_PER_WEEK};
+use workflows_domain::cadence::{
+  check_week_cadence, parse_crons_to_week, CadenceFault, DaySchedule, WeekSchedule, DAYS_PER_WEEK,
+};
 
-use super::{check_in_dir, parse_crons_to_week, CadenceCheckFault};
+use super::{check_in_dir, CadenceCheckFault};
 
 fn repo_workflows_dir() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(".github/workflows")
@@ -109,8 +111,7 @@ fn cron_parser_table_cases() {
     (&["17 0,3,9,15,21 * * *", "17 3 * * *"], Some(CadenceFault::UnsortedOrDuplicate)),
   ];
   for (crons, expected) in valid_cases {
-    let owned: Vec<String> = crons.iter().map(|s| (*s).to_owned()).collect();
-    let week = parse_crons_to_week(&owned).unwrap_or_else(|e| panic!("expected parse ok for {crons:?}, got {e:?}"));
+    let week = parse_crons_to_week(crons).unwrap_or_else(|| panic!("expected parse ok for {crons:?}"));
     assert_eq!(check_week_cadence(&week), *expected, "crons={crons:?}");
   }
 
@@ -129,7 +130,7 @@ fn cron_parser_table_cases() {
     "0/1 * * * *",
   ];
   for cron in bad_crons {
-    assert_eq!(parse_crons_to_week(&[cron.to_owned()]), Err(CadenceCheckFault::UnparseableCron), "cron={cron}");
+    assert_eq!(parse_crons_to_week(&[cron]), None, "cron={cron}");
   }
 }
 
