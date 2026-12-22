@@ -376,11 +376,10 @@ fn push_if_dir(out: &mut Vec<PathBuf>, candidate: PathBuf) {
 }
 
 fn collect_lake_build_dirs(base: &Path, olean_dirs: &mut Vec<PathBuf>, lib_dirs: &mut Vec<PathBuf>) {
-  let build = base.join(".lake/build");
-  let lib_lean = build.join("lib/lean");
-  let lib = build.join("lib");
-  push_if_dir(olean_dirs, lib_lean);
-  push_if_dir(olean_dirs, lib.clone());
+  let lib = base.join(".lake/build/lib");
+  // Adding `lib` to `LEAN_PATH` lets its `lean` directory shadow the `Lean` module on
+  // case-insensitive filesystems.
+  push_if_dir(olean_dirs, lib.join("lean"));
   push_if_dir(lib_dirs, lib);
 }
 
@@ -464,7 +463,8 @@ mod tests {
     let _removed = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("aeneas/backends/lean/.lake/build/lib/lean")).unwrap();
     fs::create_dir_all(dir.join("packages/mathlib/.lake/build/lib/lean")).unwrap();
-    fs::create_dir_all(dir.join("packages/aesop/.lake/build/lib")).unwrap();
+    fs::create_dir_all(dir.join("packages/aesop/.lake/build/lib/lean")).unwrap();
+    fs::create_dir_all(dir.join("packages/native/.lake/build/lib")).unwrap();
     fs::create_dir_all(dir.join("toolchain/bin")).unwrap();
     fs::write(dir.join("toolchain/bin/lean"), "#!/bin/sh\n").unwrap();
 
@@ -472,10 +472,14 @@ mod tests {
     assert_eq!(paths.lean_bin, Some(dir.join("toolchain/bin/lean")));
     assert_eq!(paths.olean_dirs, vec![
       dir.join("aeneas/backends/lean/.lake/build/lib/lean"),
+      dir.join("packages/aesop/.lake/build/lib/lean"),
+      dir.join("packages/mathlib/.lake/build/lib/lean"),
+    ]);
+    assert_eq!(paths.lib_dirs, vec![
       dir.join("aeneas/backends/lean/.lake/build/lib"),
       dir.join("packages/aesop/.lake/build/lib"),
-      dir.join("packages/mathlib/.lake/build/lib/lean"),
       dir.join("packages/mathlib/.lake/build/lib"),
+      dir.join("packages/native/.lake/build/lib"),
     ]);
     let _removed = fs::remove_dir_all(&dir);
   }
