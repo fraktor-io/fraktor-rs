@@ -242,3 +242,41 @@ args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "x
   assert_eq!(stderr, "warnings by rule: none\n");
   assert!(!stderr.contains("warning[workflow-python-debt]"), "{stderr}");
 }
+
+#[test]
+fn arithmetic_bit_shifts_here_strings_and_real_heredocs_are_distinguished() {
+  let workflow = r#"name: ShiftsAndHeredocs
+on: workflow_dispatch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          val=$(( 1 << shift ))
+          python3 scripts/foo.py
+          (( x = a << b ))
+          python3 scripts/bar.py
+          nested=$(( (1 + (2)) << shift ))
+          (( x <<= 2 ))
+          let x<<=1
+          cat <<< word
+          python3 scripts/baz.py
+          cat <<EOF
+          python3 scripts/inside_bare_heredoc.py
+          EOF
+          cat <<'SINGLE'
+          python3 scripts/inside_single_heredoc.py
+          SINGLE
+          cat <<-DASH
+          python3 scripts/inside_dash_heredoc.py
+          DASH
+          cat <<"DOUBLE"
+          python3 scripts/inside_double_heredoc.py
+          DOUBLE
+          python3 scripts/after_heredocs.py
+"#;
+
+  let findings = scan_workflow(".github/workflows/shifts.yml", workflow);
+  let lines: Vec<usize> = findings.iter().map(|f| f.line).collect();
+  assert_eq!(lines, vec![9, 11, 16, 29], "{findings:?}");
+}

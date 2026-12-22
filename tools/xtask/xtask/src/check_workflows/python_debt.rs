@@ -238,6 +238,7 @@ fn heredoc_delimiter(cmd: &str) -> Option<String> {
   let bytes = cmd.as_bytes();
   let mut i = 0;
   let mut quote: u8 = 0;
+  let mut arith_stack: Vec<usize> = Vec::new();
   while i < bytes.len() {
     let b = bytes[i];
     if quote != 0 {
@@ -251,41 +252,84 @@ fn heredoc_delimiter(cmd: &str) -> Option<String> {
       i += 1;
       continue;
     }
+    if b == b'\\' && i + 1 < bytes.len() {
+      i += 2;
+      continue;
+    }
     if b == b'\'' || b == b'"' {
       quote = b;
       i += 1;
       continue;
     }
+    if b == b'#'
+      && arith_stack.is_empty()
+      && (i == 0 || matches!(bytes[i - 1], b' ' | b'\t' | b';' | b'&' | b'|' | b'(' | b')'))
+    {
+      break;
+    }
+    if b == b'$' && bytes.get(i + 1) == Some(&b'(') && bytes.get(i + 2) == Some(&b'(') {
+      arith_stack.push(0);
+      i += 3;
+      continue;
+    }
+    if let Some(inner_parens) = arith_stack.last_mut() {
+      match b {
+        | b'(' => {
+          *inner_parens += 1;
+          i += 1;
+        },
+        | b')' if *inner_parens > 0 => {
+          *inner_parens -= 1;
+          i += 1;
+        },
+        | b')' => {
+          let close_len = if bytes.get(i + 1) == Some(&b')') { 2 } else { 1 };
+          arith_stack.pop();
+          i += close_len;
+        },
+        | _ => i += 1,
+      }
+      continue;
+    }
+    if b == b'(' && bytes.get(i + 1) == Some(&b'(') {
+      arith_stack.push(0);
+      i += 2;
+      continue;
+    }
     if b == b'<' && bytes.get(i + 1) == Some(&b'<') {
-      if bytes.get(i + 2) == Some(&b'<') {
+      if matches!(bytes.get(i + 2), Some(b'<' | b'=')) {
         i += 3;
         continue;
       }
-      let mut j = i + 2;
-      if bytes.get(j) == Some(&b'-') {
-        j += 1;
+      if let Some(delim) = parse_heredoc_delimiter(cmd, i + 2) {
+        return Some(delim);
       }
-      while matches!(bytes.get(j), Some(b' ' | b'\t')) {
-        j += 1;
-      }
-      let delim_quote = matches!(bytes.get(j), Some(b'\'' | b'"')).then(|| {
-        let q = bytes[j];
-        j += 1;
-        q
-      });
-      let start = j;
-      while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || matches!(bytes[j], b'_' | b'-')) {
-        j += 1;
-      }
-      if j > start && delim_quote.is_none_or(|q| bytes.get(j) == Some(&q)) {
-        return Some(cmd[start..j].to_owned());
-      }
-      i = j;
+      i += 2;
       continue;
     }
     i += 1;
   }
   None
+}
+
+fn parse_heredoc_delimiter(cmd: &str, mut j: usize) -> Option<String> {
+  let bytes = cmd.as_bytes();
+  if bytes.get(j) == Some(&b'-') {
+    j += 1;
+  }
+  while matches!(bytes.get(j), Some(b' ' | b'\t')) {
+    j += 1;
+  }
+  let delim_quote = matches!(bytes.get(j), Some(b'\'' | b'"')).then(|| {
+    let q = bytes[j];
+    j += 1;
+    q
+  });
+  let start = j;
+  while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || matches!(bytes[j], b'_' | b'-')) {
+    j += 1;
+  }
+  (j > start && delim_quote.is_none_or(|q| bytes.get(j) == Some(&q))).then(|| cmd[start..j].to_owned())
 }
 
 pub(super) fn scan_makefile(rel_path: &str, text: &str) -> Vec<PythonDebtFinding> {
