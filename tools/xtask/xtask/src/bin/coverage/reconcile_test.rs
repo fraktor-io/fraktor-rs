@@ -360,8 +360,8 @@ fn rejects_collapsed_parents_with_the_same_closure_ordinal() {
 
 #[test]
 fn unindented_source_rows_ending_in_colons_are_not_headers() {
-  let raw = "SF:a.rs\nFN:10000,f\nFNF:1\nDA:10000,1\nDA:100000,0\nLF:2\nLH:1\n";
-  let view = "10000|      1|let x:\n100000|      0|let y:\n";
+  let raw = "SF:a.rs\nFN:10000,f\nFNF:1\nDA:10000,1\nDA:10001,0\nLF:2\nLH:1\n";
+  let view = "10000|      1|let x:\n10001|      0|let y:\n";
   assert_eq!(verify(raw, view, &format!("f:\n{view}"), (2, 1)), (2, 1));
 }
 
@@ -495,4 +495,97 @@ fn an_unknown_count_suffix_fails() {
 #[should_panic(expected = "300|  18.4E|          } (invalid counter)")]
 fn the_file_view_still_requires_binary_counters() {
   verify(UNWOUND_RAW, &UNWOUND_VIEW.replace("  300|      0", "  300|  18.4E"), &unwound_functions("18.4E"), (3, 2));
+}
+
+// Rows printed by LLVM 23.1.5 `llvm-cov show` for a generic function that
+// starts on line 9998, its closure on line 10003, and two instances of each.
+const WIDE_VIEW: &str = " 9998|      1|pub fn lend<R: Copy>(value: R) -> R {
+ 9999|      1|  let value = std::convert::identity(value);
+10000|      1|  let value = std::convert::identity(value);
+10003|      1|  let work = |v: R| v;
+  ------------------
+  | lend::<u8>::{closure#0}:
+  |10003|      1|  let work = |v: R| v;
+  ------------------
+  | lend::<u16>::{closure#0}:
+  |10003|      1|  let work = |v: R| v;
+  ------------------
+10004|      1|  work(value)
+10005|      1|}
+  ------------------
+  | lend::<u8>:
+  | 9998|      1|pub fn lend<R: Copy>(value: R) -> R {
+  | 9999|      1|  let value = std::convert::identity(value);
+  |10000|      1|  let value = std::convert::identity(value);
+  |10003|       |  let work = |v: R| v;
+  |10004|      1|  work(value)
+  |10005|      1|}
+  ------------------
+  | Unexecuted instantiation: lend::<u16>
+  ------------------
+";
+
+#[test]
+fn nested_rows_from_line_10000_have_no_space_after_the_gutter() {
+  let lines = [9998, 9999, 10000, 10003, 10004, 10005];
+  assert_eq!(physical_lines("a.rs", WIDE_VIEW), lines.map(|number| (number, true)).into());
+}
+
+#[test]
+fn nested_instances_reconcile_across_line_10000() {
+  let body = " 9998|      1|fn\n 9999|      1|a\n10000|      1|b\n10004|      1|c\n10005|      1|}\n";
+  let mut functions = String::new();
+  for ty in ["u8", "u16"] {
+    let outer = if ty == "u8" { body.to_owned() } else { body.replace("      1|", "      0|") };
+    functions
+      .push_str(&format!("lend::<{ty}>:\n{outer}lend::<{ty}>::{{closure#0}}:\n10003|      1|  let work = |v: R| v;\n"));
+  }
+  let mut raw = String::from("SF:a.rs\nFN:9998,a\nFN:9998,b\nFN:10003,c\nFN:10003,d\nFNF:2\n");
+  for number in [9998, 9999, 10000, 10003, 10004, 10005] {
+    raw.push_str(&format!("DA:{number},1\n"));
+  }
+  raw.push_str("LF:6\nLH:6\n");
+  assert_eq!(verify(&raw, WIDE_VIEW, &functions, (6, 6)), (6, 6));
+}
+
+#[test]
+fn deeper_nested_rows_are_skipped_at_every_width() {
+  let view =
+    "10003|      1|m!()\n  |  | 9999|      1|a\n  |  |10000|      1|b\n  |  |10003|      1|c\n10004|      0|}\n";
+  assert_eq!(physical_lines("a.rs", view), Lines::from([(10003, true), (10004, false)]));
+}
+
+// LLVM cuts line numbers to their first five digits, so line 100000 is printed
+// as 10000. Nested rows are skipped, but a top-level row cannot be trusted.
+#[test]
+fn nested_rows_cut_from_line_100000_are_skipped() {
+  let view = "99999|      1|a\n  |99999|      1|a\n  |10000|      1|b\n  |10000|       |c\n";
+  assert_eq!(physical_lines("a.rs", view), Lines::from([(99999, true)]));
+}
+
+#[test]
+#[should_panic(expected = "a.rs: 10000|      1|b (invalid or unordered line)")]
+fn a_top_level_row_cut_from_line_100000_fails() {
+  physical_lines("a.rs", "99999|      1|a\n10000|      1|b\n");
+}
+
+#[test]
+fn malformed_or_unordered_rows_next_to_wide_lines_fail() {
+  for row in [
+    " 9999|      1|a",
+    "10000|      1|a",
+    "10003|      1|a",
+    "1000x|      1|a",
+    "     |      1|a",
+    "|10004|      1|a",
+    " |10004|      1|a",
+    "  |1000|      1|a",
+    "  |1000x|      1|a",
+    "  |10004",
+    "  |100000|      1|a",
+    "  ||      1|a",
+  ] {
+    let view = format!("10003|      1|a\n{row}\n");
+    assert!(panic::catch_unwind(|| physical_lines("a.rs", &view)).is_err(), "{row}");
+  }
 }

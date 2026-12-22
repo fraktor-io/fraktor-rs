@@ -73,6 +73,8 @@ jobs:
     needs: build
     if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Holds the deployment token and admits only main (#2242).
+    environment: docs-production
     timeout-minutes: 20
     concurrency:
       group: docs-deploy-production

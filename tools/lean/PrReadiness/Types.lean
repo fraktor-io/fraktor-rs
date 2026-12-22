@@ -75,7 +75,7 @@ inductive ci.Count where
 | Ignored : ci.Count
 
 /-- [pr_readiness_domain::ci::Seen]
-    Source: 'pr-readiness-domain/src/ci.rs', lines 184:0-190:1 -/
+    Source: 'pr-readiness-domain/src/ci.rs', lines 187:0-193:1 -/
 @[discriminant isize]
 inductive ci.Seen where
 | Failed : ci.Seen

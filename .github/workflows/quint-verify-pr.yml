@@ -21,6 +21,14 @@ on:
       - 'quint-verify/*.json'
       - 'scripts/quint_pr_changed.py'
       - 'scripts/quint_time_margin.py'
+      - 'scripts/mbt_registry.py'
+      - 'scripts/quint_changes.py'
+      - 'tools/xtask/Cargo.toml'
+      - 'tools/xtask/Cargo.lock'
+      - 'tools/xtask/quint-pr-specs-domain/**'
+      - 'tools/xtask/src/quint_content.rs'
+      - 'tools/xtask/src/bin/quint-pr-specs.rs'
+      - '.github/actions/workspace-rust/**'
       - '.github/workflows/quint-verify-pr.yml'
 
 permissions:
@@ -38,7 +46,7 @@ jobs:
   select:
     name: Select Changed Quint Specs
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       base: ${{ steps.select.outputs.base }}
       count: ${{ steps.select.outputs.count }}
@@ -51,6 +59,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: ./.github/actions/workspace-rust
+
       - name: Select changed Quint specs
         id: select
         shell: bash
@@ -60,7 +70,16 @@ jobs:
             --pull-request-merge \
             --cutoff-sec 120 \
             --max-shards 7 \
+            --output "$RUNNER_TEMP/quint-verify-pr-selected.json" \
             --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload selected Quint spec manifest
+        if: steps.select.outputs.count != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: quint-verify-pr-selected
+          path: ${{ runner.temp }}/quint-verify-pr-selected.json
+          retention-days: 1
 
   verify-changed:
     name: Quint Verify (Changed PR Specs ${{ matrix.shard }}/${{ needs.select.outputs.total_shards }})
@@ -78,17 +97,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Download selected Quint spec manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: quint-verify-pr-selected
+          path: ${{ runner.temp }}/selected
+
       - name: Assemble shard manifest for changed specs
         shell: bash
         env:
-          BASE: ${{ needs.select.outputs.base }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ needs.select.outputs.total_shards }}
         run: |
           set -euo pipefail
           python3 scripts/quint_pr_changed.py \
-            --base "$BASE" \
-            --cutoff-sec 120 \
+            --manifest "$RUNNER_TEMP/selected/quint-verify-pr-selected.json" \
             --shard "$((SHARD - 1))" \
             --shards "$SHARDS" \
             --output "$RUNNER_TEMP/quint-verify-pr.json"

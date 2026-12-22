@@ -461,8 +461,10 @@ fn evaluate_target(
         .iter()
         .map(|s| {
           let tagged = named(s.suite).get(&tag).copied().unwrap_or(Job::Missing);
-          let count = counts(s.workflow == Workflow::Main, s.fresh, tagged, s.state);
-          Suite { suite: s.suite, workflow: s.workflow, state: s.state, count }
+          let main = s.workflow == Workflow::Main;
+          let count = counts(main, s.fresh, tagged, s.state);
+          let state = if main { s.state } else { gate_job(s.state, tagged) };
+          Suite { suite: s.suite, workflow: s.workflow, state, count }
         })
         .collect::<Vec<_>>();
       let main = counted(&suites, Workflow::Main).map(|s| main_run(s.state, named(s.suite))).collect::<Vec<_>>();

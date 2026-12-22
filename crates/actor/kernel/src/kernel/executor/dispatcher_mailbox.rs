@@ -41,9 +41,10 @@ use fraktor_actor_port::{
 use super::{
   actor_cell::ActorCell,
   executor_value::{
-    fallback_closed_system_message, Executor, ExecutorState, SharedTables, SpawnOrigin, ACTOR_LOG_CLASS,
-    DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT,
+    fallback_closed_system_message, Executor, ExecutorState, SharedTables, ACTOR_LOG_CLASS, DEFAULT_THROUGHPUT,
+    MANUAL_THROUGHPUT,
   },
+  spawn::SpawnOrigin,
 };
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::message::Message;

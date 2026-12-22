@@ -13,6 +13,14 @@ mod replay {
   use md5::{Digest, Md5};
   use serde_json::{json, Value};
 
+  // Model line 1 is printed as line 9991, so the views cross line 10000, where
+  // `llvm-cov` drops the space between the nested gutter and the line number.
+  const OFFSET: usize = 9990;
+
+  fn row(line: usize, count: &str, source: &str) -> String {
+    format!("{:>5}|{count:>7}|{source}\n", line + OFFSET)
+  }
+
   fn source_rel_path(fault: &str, first: bool) -> &'static str {
     if fault == "out_of_scope" && first {
       "tools/demo/tests/outside.rs"
@@ -37,11 +45,11 @@ mod replay {
       };
       let source = if line == 14 { "register(|system| run(system))" } else { "work()" };
       let hit = covered(line);
-      view += &format!("{line}|{hit}|{source}\n");
+      view += &row(line, &hit.to_string(), source);
       for i in 0..size {
         let name =
           if line == 14 { format!("caller{}::REGISTRATION::{{closure#0}}", i % 5) } else { format!("fn{line}<{i}>") };
-        raw += &format!("FN:{line},{name}\n");
+        raw += &format!("FN:{},{name}\n", line + OFFSET);
         // Line 3 is unhit in the file view. One instance hits it, and in
         // "wrapped" another carries the -1 that cancelled that hit.
         let count = match (fault, line, i) {
@@ -49,9 +57,10 @@ mod replay {
           | ("wrapped", 3, 1) => "18.4E".to_owned(),
           | _ => hit.to_string(),
         };
-        funcs += &format!("{name}:\n{line}|{count}|{source}\n");
+        funcs += &format!("{name}:\n{}", row(line, &count, source));
         if size > 1 {
-          view += &format!("  | {name}:\n");
+          let binary = u8::from(count != "0").to_string();
+          view += &format!("  ------------------\n  | {name}:\n  |{}", row(line, &binary, source));
         }
       }
       lf += 1;
@@ -61,7 +70,7 @@ mod replay {
     raw = format!("{sf}{raw}FNF:{}\n", if fault == "group" { 18 } else { 14 });
     for i in 1..=lf {
       if fault != "missing" || i != 2 {
-        raw += &format!("DA:{i},{}\n", covered(i));
+        raw += &format!("DA:{},{}\n", i + OFFSET, covered(i));
       }
     }
     let totals = if matches!(fault, "wrapped" | "disagree") { "LF:14\nLH:13\n" } else { "LF:14\nLH:12\n" };
@@ -131,7 +140,7 @@ mod replay {
 
   fn collect(root: &Path, name: &str, scenario: &str) -> (Value, Output, PathBuf) {
     let dir = root.join(name);
-    let source = format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(14));
+    let source = format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(OFFSET + 14));
     let uses_tools = matches!(scenario, "tools" | "out_of_scope");
     let crate_dir = if uses_tools { "tools/demo" } else { "crates/demo" };
     fs::create_dir_all(dir.join(crate_dir).join("src")).unwrap();
@@ -265,7 +274,7 @@ mod replay {
         let log = dir.join("diagnostics/aaaa/reconciliation.log");
         assert_eq!(log.exists(), !agrees, "{fault}: reconciliation log");
         if !agrees {
-          assert!(fs::read_to_string(log).unwrap().contains("3|0|work() (function and file lines disagree)"));
+          assert!(fs::read_to_string(log).unwrap().contains("9993|      0|work() (function and file lines disagree)"));
         }
       }
       assert_eq!(dir.join("llvm.info").exists(), run.status.success());
@@ -281,7 +290,7 @@ mod replay {
       }
       if run.status.success() {
         let lines = fs::read_to_string(dir.join("llvm.info")).unwrap();
-        assert!(lines.contains("DA:2,0\n"));
+        assert!(lines.contains("DA:9992,0\n"));
         assert_eq!(lines.matches("DA:").count(), 14);
         assert!(lines.contains("LF:14\nLH:13"));
         let summary = fs::read_to_string(dir.join("diagnostics/summary.txt")).unwrap();

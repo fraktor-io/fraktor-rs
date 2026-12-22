@@ -205,18 +205,57 @@ theorem stale_run_never_counts (main : Bool) (tag : pr_readiness_domain.ci.Job) 
   cases main <;> cases tag <;> cases state <;> rfl
 
 /-- A Lean Verify or PR readiness tests run counts only through its tag job
-for this PR. The decision reads no branch and no repository, so a fork PR's tagged runs count like
-any PR's. -/
+for this PR: when that job succeeded, or when the run finished while that job failed, was cancelled
+or never finished (#1864). The decision reads no branch and no repository, so a fork PR's tagged
+runs count like any PR's. -/
 theorem counted_iff_tagged (fresh : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run) :
-    pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Counted ↔ fresh = true ∧ tag = .Succeeded := by
+    pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Counted ↔
+      fresh = true ∧ (tag = .Succeeded ∨ (tag = .Failed ∨ tag = .Running) ∧ state ≠ .Running) := by
   cases fresh <;> cases tag <;> cases state <;> simp [pr_readiness_domain.ci.counts]
 
-/-- A finished run without this PR's tag (a Draft-time run, another PR's run, or what is left
-after this PR's own run was deleted) never stands in for this PR's run. -/
+/-- A finished run whose tag for this PR was skipped or does not exist (a Draft-time run, another
+PR's run, or what is left after this PR's own run was deleted) never stands in for this PR's run. -/
 theorem untagged_finished_run_ignored (fresh : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run)
-    (untagged : tag ≠ .Succeeded) (finished : state ≠ .Running) :
+    (untagged : tag = .Skipped ∨ tag = .Missing) (finished : state ≠ .Running) :
     pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Ignored := by
   cases fresh <;> cases tag <;> cases state <;> simp_all [pr_readiness_domain.ci.counts]
+
+/-- A finished run whose tag job for this PR failed or was cancelled counts as failed or cancelled,
+whatever the run itself reports, and so does a cancelled or failed run whose tag job has not
+finished. The order in which a cancellation reaches the run and its tag job does not matter
+(#1864). -/
+theorem broken_tag_counts_as_broken (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run)
+    (finished : state ≠ .Running)
+    (broke : tag = .Failed ∨ tag = .Running ∧ (state = .Failed ∨ state = .Cancelled)) :
+    pr_readiness_domain.ci.counts false true tag state = ok pr_readiness_domain.ci.Count.Counted ∧
+      (pr_readiness_domain.ci.gate_job state tag = ok pr_readiness_domain.ci.Run.Failed ∨
+        pr_readiness_domain.ci.gate_job state tag = ok pr_readiness_domain.ci.Run.Cancelled) := by
+  cases tag <;> cases state <;>
+    simp_all [pr_readiness_domain.ci.counts, pr_readiness_domain.ci.gate_job, pr_readiness_domain.ci.require, bind_ok]
+
+/-- Such a run fails the decision even next to a green run of the same workflow on the head. -/
+theorem broken_tag_beside_green_run_fails (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run)
+    (broke : tag = .Failed ∨ tag = .Running ∧ (state = .Failed ∨ state = .Cancelled)) :
+    (do
+      let second ← pr_readiness_domain.ci.gate_job state tag
+      let lean ← pr_readiness_domain.ci.merge_run .Succeeded second
+      let runs ← pr_readiness_domain.ci.required .Succeeded lean .Succeeded
+      let gate ← pr_readiness_domain.ci.gate false runs .Passed
+      pr_readiness_domain.ci.verdict gate) = ok Verdict.Failure := by
+  cases tag <;> cases state <;>
+    simp_all [pr_readiness_domain.ci.gate_job, pr_readiness_domain.ci.require, pr_readiness_domain.ci.merge_run,
+      pr_readiness_domain.ci.required, pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken,
+      pr_readiness_domain.ci.verdict, bind_ok]
+
+/-- Negative control for the rule before #1864, which ignored every finished run whose tag job did
+not succeed. -/
+theorem failed_tag_is_not_ignored :
+    ¬ ∀ (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run),
+      tag ≠ .Succeeded → state ≠ .Running →
+        pr_readiness_domain.ci.counts false true tag state = ok pr_readiness_domain.ci.Count.Ignored := by
+  intro old
+  have ignored := old .Failed .Cancelled (by simp) (by simp)
+  simp [pr_readiness_domain.ci.counts] at ignored
 
 theorem untagged_running_run_holds (tag : pr_readiness_domain.ci.Job) (waiting : tag ≠ .Succeeded) :
     pr_readiness_domain.ci.counts false true tag .Running = ok pr_readiness_domain.ci.Count.Running := by

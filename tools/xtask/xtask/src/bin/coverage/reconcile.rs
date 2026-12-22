@@ -100,12 +100,20 @@ fn measured(count: &str) -> Option<Count> {
   })
 }
 
+// LLVM right-aligns line numbers to five columns, so a nested row has no space
+// after the gutter from line 10000 on. Any other text there is malformed.
+fn nested(row: &str) -> bool {
+  row.strip_prefix("  |").is_some_and(|body| {
+    body.starts_with(' ')
+      || body.split_once('|').is_some_and(|(label, _)| label.len() == 5 && label.bytes().all(|b| b.is_ascii_digit()))
+  })
+}
+
 fn counted_lines(file: &str, view: &str, parse: fn(&str) -> Option<Count>) -> BTreeMap<usize, Count> {
   let mut lines = BTreeMap::new();
   let mut previous = 0;
   for row in view.lines() {
-    // LLVM indents instantiation headers, source rows and markers under this gutter.
-    if row.starts_with("  | ") {
+    if nested(row) {
       continue;
     }
     let row = row.trim_start();

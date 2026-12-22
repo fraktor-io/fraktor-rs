@@ -3,5 +3,9 @@ import QuintPrSpecs
 
 #print axioms quint_pr_specs_domain.outside_never_checked
 #print axioms quint_pr_specs_domain.deleted_not_checked
-#print axioms quint_pr_specs_domain.present_spec_checked
-#print axioms quint_pr_specs_domain.checked_iff
+#print axioms quint_pr_specs_domain.uncomparable_always_full
+#print axioms quint_pr_specs_domain.content_changed_always_full
+#print axioms quint_pr_specs_domain.registration_changed_always_full
+#print axioms quint_pr_specs_domain.uncovered_touched_always_full
+#print axioms quint_pr_specs_domain.typecheck_iff
+#print axioms quint_pr_specs_domain.full_iff
