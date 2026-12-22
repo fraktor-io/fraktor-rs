@@ -14,7 +14,7 @@ use super::{
   lineage::lineage_problems,
   markdown::{goal_id_from_document, table_ids_from_document},
   rollup::{is_node_done, run_rollup_in_memory},
-  rust_tests::ScanCache,
+  rust_tests::{audit_rust_tests, ScanCache},
   sorted_goal_docs,
   yaml::{load_ledger_doc, parse_ledger_yaml, YamlValue},
 };
@@ -381,4 +381,54 @@ fn real_goal_documents_all_match_current_ledger_single_parse() {
     let expected = if complete { 0 } else { 1 };
     assert_eq!(exit_code, expected, "{}: goal {goal_id} mismatch\n{output}", doc_path.display());
   }
+}
+
+#[test]
+fn audit_rust_tests_recognizes_unicode_and_raw_identifiers() {
+  let tmp = tempfile::TempDir::new().expect("tempdir");
+  let test_path = tmp.path().join("crates/demo/tests/unicode_spec.rs");
+  fs::create_dir_all(test_path.parent().expect("parent")).expect("mkdir");
+  fs::write(
+    &test_path,
+    concat!(
+      "#[test] #[ignore = \"pending\"] fn café() {}\n",
+      "#[test] fn é_rep() {}\n",
+      "#[test] #[ignore = \"split\"] fn é_split() {}\n",
+      "mod naïve {\n",
+      "  #[test]\n",
+      "  #[ignore = \"pending\"]\n",
+      "  fn r#match() {}\n",
+      "  #[test]\n",
+      "  #[ignore = \"pending\"]\n",
+      "  fn r#café() {}\n",
+      "}\n",
+    ),
+  )
+  .expect("write rust test file");
+
+  let node = parse_ledger_yaml(concat!(
+    "id: a/A.scala\n",
+    "status: green\n",
+    "rust:\n",
+    "  test_file: crates/demo/tests/unicode_spec.rs\n",
+    "  tests_not_counted:\n",
+    "  - test: é_split\n",
+    "    kind: split\n",
+    "    reason: 'split from é_repé_rep and é_rep original case (#123)'\n",
+    "cases:\n",
+    "  total: 4\n",
+    "  ported: 4\n",
+    "  passing: 4\n",
+  ))
+  .expect("parse node yaml");
+
+  let mut cache = ScanCache::default();
+  let audit = audit_rust_tests(&node, tmp.path(), &mut cache);
+  assert!(audit.not_counted_errors.is_empty(), "unexpected not_counted errors: {:?}", audit.not_counted_errors);
+  let expected = vec![
+    "crates/demo/tests/unicode_spec.rs::café".to_owned(),
+    "crates/demo/tests/unicode_spec.rs::naïve::r#match".to_owned(),
+    "crates/demo/tests/unicode_spec.rs::naïve::r#café".to_owned(),
+  ];
+  assert_eq!(audit.ignored, expected);
 }

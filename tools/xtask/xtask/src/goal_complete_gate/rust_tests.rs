@@ -250,12 +250,31 @@ fn is_ignore_attribute(inner: &str) -> bool {
   false
 }
 
-fn is_word_byte(b: u8) -> bool {
-  b.is_ascii_alphanumeric() || b == b'_'
+fn is_ident_start(ch: char) -> bool {
+  ch.is_alphabetic() || ch == '_'
+}
+
+fn is_word_char(ch: char) -> bool {
+  ch.is_alphanumeric() || ch == '_'
+}
+
+fn scan_rust_ident(s: &str) -> Option<(&str, &str)> {
+  let (prefix_len, body) = match s.strip_prefix("r#") {
+    | Some(rest) => (2, rest),
+    | None => (0, s),
+  };
+  let mut chars = body.char_indices();
+  let (_, first) = chars.next()?;
+  if !is_ident_start(first) {
+    return None;
+  }
+  let body_len = chars.find(|&(_, ch)| !is_word_char(ch)).map_or(body.len(), |(idx, _)| idx);
+  let total_len = prefix_len + body_len;
+  Some((&s[..total_len], &s[total_len..]))
 }
 
 fn is_test_attr(inner: &str) -> bool {
-  inner.strip_prefix("test").is_some_and(|rest| rest.as_bytes().first().is_none_or(|&b| !is_word_byte(b)))
+  inner.strip_prefix("test").is_some_and(|rest| rest.chars().next().is_none_or(|c| !is_word_char(c)))
 }
 
 fn is_non_test_cfg(inner: &str) -> bool {
@@ -263,12 +282,9 @@ fn is_non_test_cfg(inner: &str) -> bool {
   while let Some(rel) = inner[pos..].find("cfg") {
     let idx = pos + rel;
     let after_idx = idx + 3;
-    let boundary = inner.as_bytes().get(after_idx).is_none_or(|&b| !is_word_byte(b));
-    if boundary {
-      let tail = &inner[after_idx..];
-      if contains_not_test(tail) {
-        return true;
-      }
+    let boundary = inner[after_idx..].chars().next().is_none_or(|c| !is_word_char(c));
+    if boundary && contains_not_test(&inner[after_idx..]) {
+      return true;
     }
     pos = after_idx;
   }
@@ -328,14 +344,10 @@ fn match_mod_decl(rest: &str) -> Option<&str> {
   if !after_mod.chars().next().is_some_and(char::is_whitespace) {
     return None;
   }
-  let name_start = after_mod.trim_start();
-  let name_len = name_start.bytes().take_while(|&b| is_word_byte(b)).count();
-  if name_len == 0 {
-    return None;
-  }
-  let after_name = name_start[name_len..].trim_start();
+  let (name, after_name) = scan_rust_ident(after_mod.trim_start())?;
+  let after_name = after_name.trim_start();
   if after_name.starts_with(';') || after_name.starts_with('{') {
-    Some(&name_start[..name_len])
+    Some(name)
   } else {
     None
   }
@@ -346,7 +358,7 @@ fn search_fn_decl(rest: &str) -> Option<&str> {
   while let Some(rel) = rest[pos..].find("fn") {
     let idx = pos + rel;
     pos = idx + 2;
-    let prev_ok = idx == 0 || !is_word_byte(rest.as_bytes()[idx - 1]);
+    let prev_ok = rest[..idx].chars().next_back().is_none_or(|c| !is_word_char(c));
     if !prev_ok {
       continue;
     }
@@ -354,13 +366,11 @@ fn search_fn_decl(rest: &str) -> Option<&str> {
     if !after_fn.chars().next().is_some_and(char::is_whitespace) {
       continue;
     }
-    let name_start = after_fn.trim_start();
-    let name_len = name_start.bytes().take_while(|&b| is_word_byte(b)).count();
-    if name_len == 0 {
+    let Some((name, after_name)) = scan_rust_ident(after_fn.trim_start()) else {
       continue;
-    }
-    if name_start[name_len..].trim_start().starts_with('(') {
-      return Some(&name_start[..name_len]);
+    };
+    if after_name.trim_start().starts_with('(') {
+      return Some(name);
     }
   }
   None
@@ -600,12 +610,12 @@ fn mentions_identifier(name: &str, text: &str) -> bool {
   while let Some(rel) = text[pos..].find(name) {
     let idx = pos + rel;
     let end = idx + name.len();
-    let prev_ok = idx == 0 || !is_word_byte(text.as_bytes()[idx - 1]);
-    let next_ok = end == text.len() || !is_word_byte(text.as_bytes()[end]);
+    let prev_ok = text[..idx].chars().next_back().is_none_or(|c| !is_word_char(c));
+    let next_ok = text[end..].chars().next().is_none_or(|c| !is_word_char(c));
     if prev_ok && next_ok {
       return true;
     }
-    pos = idx + 1;
+    pos = idx + text[idx..].chars().next().map_or(1, char::len_utf8);
   }
   false
 }

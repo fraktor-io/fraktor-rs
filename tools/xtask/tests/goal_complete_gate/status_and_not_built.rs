@@ -364,6 +364,24 @@ fn ignored_counted_test_and_unfulfilled_conditional_exclusion_block_completion()
   assert_eq!(exit_code(&res), 1, "{res}");
   assert!(output_str(&res).contains("#[ignore]"), "{res}");
 
+  // Negative control: green node with ignored Unicode-named counted test fails
+  let tmp = TempDir::new().unwrap();
+  write_file(&tmp.path().join("crates/demo/tests/demo_spec.rs"), "#[test] #[ignore = \"pending\"] fn café() {}\n");
+  let ledger = concat!(
+    "nodes:\n- id: a/A.scala\n  kind: test\n  pekko:\n    module: stub\n  status: green\n  goal: G0u\n",
+    "  rust:\n    test_file: crates/demo/tests/demo_spec.rs\n",
+    "  cases:\n    total: 1\n    ported: 1\n    passing: 1\n",
+  );
+  let resp = make_run(
+    tmp.path(),
+    &order_with(&["docs/goals/g0u-stub.md"]),
+    ledger,
+    &one_goal_doc("G0u", &["a/A.scala"], "five"),
+  );
+  let res = run_gate(tmp.path(), Some(&resp));
+  assert_eq!(exit_code(&res), 1, "{res}");
+  assert!(output_str(&res).contains("crates/demo/tests/demo_spec.rs::café"), "{res}");
+
   // Negative control: unfulfilled conditional_exclusion blocks green completion
   let tmp = TempDir::new().unwrap();
   write_file(&tmp.path().join("docs/design/inquiry.md"), "# inquiry\n");
