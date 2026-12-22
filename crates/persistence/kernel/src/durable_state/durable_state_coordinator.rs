@@ -570,7 +570,8 @@ impl DurableStateCoordinator {
   /// Executes a `delete_object` call through [`PersistencePluginRegistry`] using `ErasedDurableStateStore`.
   ///
   /// When `expected_revision` is `None`, reads the current record via
-  /// [`ErasedDurableStateStore::get_object_erased`] and performs a revision-checked CAS delete
+  /// [`ErasedDurableStateStore::get_object_erased`](fraktor_persistence_port::registry::ErasedDurableStateStore::get_object_erased)
+  /// and performs a revision-checked CAS delete
   /// (retrying on concurrent [`DurableStateError::RevisionConflict`]) so the emitted deletion
   /// change carries the tag, timestamp, and tombstone revision of the version actually deleted.
   pub fn execute_delete_via_registry<R: PersistencePluginRegistry + ?Sized, E>(

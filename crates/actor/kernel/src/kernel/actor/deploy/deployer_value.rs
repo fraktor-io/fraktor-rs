@@ -72,7 +72,7 @@ impl Deployer {
   /// whole, which no HOCON input can produce.
   ///
   /// Note (the split trap): keys are split by the rule of
-  /// [`split_deployment_path`], so a key without a leading `/` such
+  /// `split_deployment_path`, so a key without a leading `/` such
   /// as `"a/b"` shrinks to `/b`, and a one-element key such as `"svc"`
   /// splits to nothing and is silently not registered. That is the
   /// original's behaviour, not an error.
@@ -172,7 +172,7 @@ impl Deployer {
 
   /// Looks up the deployment for a path string.
   ///
-  /// The path is split by [`split_deployment_path`], the same rule
+  /// The path is split by `split_deployment_path`, the same rule
   /// the original's tests apply with `service.split("/").drop(1)`.
   #[must_use]
   pub fn lookup_path(&self, path: &str) -> Option<&Deploy> {
