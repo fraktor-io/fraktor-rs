@@ -36,7 +36,8 @@ use fraktor_actor_kernel_domain::routing::effective_pool_size_change;
 use super::{
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, DispatcherLookup},
-  executor_value::{ExecutorState, SharedTables, SpawnOrigin, CONFIGURATION_CAUSE},
+  executor_value::{ExecutorState, SharedTables, CONFIGURATION_CAUSE},
+  spawn::SpawnOrigin,
 };
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
