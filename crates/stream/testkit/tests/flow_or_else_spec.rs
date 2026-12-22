@@ -53,8 +53,8 @@ where
   T: Clone + Send + 'static,
 {
   let mut b = GraphDsl::new();
-  let a = b.add(primary);
-  let z = b.add(secondary);
+  let a = b.add::<A>(primary);
+  let z = b.add::<B>(secondary);
   let stage = b.add(OrElse::new());
   let (sink, probe_mat) = b.add_mat(GraphSeqSink::new());
   b.connect(a, stage.in_port(0)).unwrap();

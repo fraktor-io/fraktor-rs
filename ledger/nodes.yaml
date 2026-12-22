@@ -32089,7 +32089,7 @@ nodes:
       reason: "#1234 で足した、原典 v2.0.0 が pending の use its name on the flows it hands out の代わり。原典の実装の toString（KillSwitch.scala:292,297）を確かめる自前の試験で、件数に含めない。"
     - test: a_cloned_shared_kill_switch_stops_its_flow
       kind: auxiliary
-      reason: "共有 switch の複製でフローを停止する補助試験。実体化の戻り値として共有 switch を取得する原典のケースは shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_switch で数える。"
+      reason: "共有 switch の複製でフローを停止する補助試験（#77）。実体化の戻り値として共有 switch を取得する原典のケースは shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_switch で数える。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
   name: stream-tests:FlowLimitSpec
@@ -34058,7 +34058,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 2 件を graph_mat_value_spec.rs へ移植。うち reusable_traversal_materializes_independent_values は公開 DSL の欠け（#112）のため低層 Traversal で迂回しており移植済みに数えない（残余ケース/GAP 追跡中）。"
+    reason: "Stage 3B (#1888) で代表ケース 2 件を graph_mat_value_spec.rs へ移植。うち reusable_traversal_materializes_independent_values は低層 Traversal の補助試験で移植済みに数えない（原典のケースは #112、残余ケース/GAP 追跡中）。"
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'stream-testkit']
     premise_flags: []
@@ -34075,8 +34075,8 @@ nodes:
     test_file: crates/stream/testkit/tests/graph_mat_value_spec.rs
     tests_not_counted:
     - test: reusable_traversal_materializes_independent_values
-      kind: deferred
-      reason: "#112：原典 GraphMatValueSpec.scala:276-293 は同一 Source.fromGraph を 2 回 runWith するが、fraktor は公開 DSL ではなく低層 Traversal で迂回しているため移植済みに数えない。"
+      kind: auxiliary
+      reason: "低層 Traversal を 2 回実体化する補助試験。同一 Source.fromGraph を 2 回 runWith する原典のケース（GraphMatValueSpec.scala:276-293）は、公開 DSL の API が足りず未移植で、#112 で追跡する。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeLatestSpec.scala
   name: stream-tests:GraphMergeLatestSpec
@@ -35803,7 +35803,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で原典 27 件をすべて retry_flow_spec.rs に移植し通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。また work with a buffer in the inner flow の 1 件は、FlowWithContext.fromTuples に buffer を含むフローを渡せず（#75）別ステージで迂回しているため移植済みに数えない。"
+    reason: "段 6B-1（#1893）で原典 27 件のうち 26 件を retry_flow_spec.rs に移植し通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。未移植は work with a buffer in the inner flow の 1 件で、FlowWithContext.fromTuples に buffer を含むフローを渡せないため #75 で追跡する。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['nano-time']
@@ -35820,8 +35820,8 @@ nodes:
     test_file: crates/stream/testkit/tests/retry_flow_spec.rs
     tests_not_counted:
     - test: retry_flow_with_backoff_and_context_should_work_with_a_buffer_in_the_inner_flow
-      kind: deferred
-      reason: "#75：原典 RetryFlowSpec.scala:35,219-225 は buffer と同一 failEvenValuesFlow をつないだフローを FlowWithContext.fromTuples に渡すが、fraktor の FlowWithContext は任意のフローを受け取れず、専用の StageLogic で迂回しているため移植済みに数えない。"
+      kind: auxiliary
+      reason: "buffer を持つ専用の StageLogic を内側に置く補助試験。buffer と failEvenValuesFlow をつないだフローを FlowWithContext.fromTuples に渡す原典のケース（RetryFlowSpec.scala:219-232）は、FlowWithContext が任意のフローを受け取れず未移植で、#75 で追跡する。"
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/RetryFlowTest.java
   name: stream-tests:RetryFlowTest
