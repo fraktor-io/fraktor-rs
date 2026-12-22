@@ -8,7 +8,10 @@ use std::{
 use quint_fixtures_domain as domain;
 use serde_json::Value;
 
-use super::{Fixture, Output, Plan, Result, ViolationCheck, GENERATOR};
+use super::{
+  simulation::{SimulationFixture, FIXED_KEY, FIXED_STEP},
+  Fixture, Generator, Output, Plan, Result, ViolationCheck, GENERATOR,
+};
 
 fn identifiers(names: &[String]) -> Result<()> {
   let mut seen = BTreeSet::new();
@@ -34,13 +37,15 @@ fn safe_stem<'a>(path: &'a str, suffix: &str) -> Result<&'a str> {
   path.strip_suffix(suffix).ok_or_else(|| format!("expected {suffix}: {path}").into())
 }
 
-fn output(path: String, source: String, runs: &[String]) -> Result<Output> {
+fn output(fixture: &Fixture, path: String, source: String, runs: &[String], positive: bool) -> Result<Output> {
   identifiers(runs)?;
   let mut steps = Vec::new();
   for run in runs {
     steps.push((run.clone(), domain::actions(&source, run)?));
   }
-  Ok(Output { path, source, runs: steps })
+  let generator =
+    Generator::Tests { fields: fixture.fields.clone(), projection: fixture.projection.clone(), runs: steps };
+  Ok(Output { path, source, generator, carries_fixed: positive, carries_counterexamples: !positive })
 }
 
 fn violates(name: &str, value: &Value) -> Result<(String, String)> {
@@ -67,7 +72,7 @@ fn plan(fixture: Fixture) -> Result<Plan> {
   }
   let source = fs::read_to_string(&fixture.spec).map_err(|e| format!("{}: {e}", fixture.spec))?;
   let base = safe_stem(&fixture.out, "_traces.json")?;
-  let mut outputs = vec![output(fixture.out.clone(), source.clone(), &fixture.runs)?];
+  let mut outputs = vec![output(&fixture, fixture.out.clone(), source.clone(), &fixture.runs, true)?];
   let mut violations = Vec::new();
   for mutant in &fixture.mutants {
     identifiers(std::slice::from_ref(&mutant.name))?;
@@ -81,9 +86,40 @@ fn plan(fixture: Fixture) -> Result<Plan> {
     }
     let path = format!("{base}_{}_traces.json", mutant.name);
     safe_stem(&path, "_traces.json")?;
-    outputs.push(output(path, domain::without_expects(&edited)?, &mutant.runs)?);
+    outputs.push(output(&fixture, path, domain::without_expects(&edited)?, &mutant.runs, false)?);
   }
-  Ok(Plan { fixture, source, outputs, violations })
+  Ok(Plan { spec: fixture.spec, source, outputs, violations })
+}
+
+fn seed(seed: &str) -> bool {
+  let digits = seed.strip_prefix("0x").map_or((seed, 10), |hex| (hex, 16));
+  !digits.0.is_empty() && digits.0.chars().all(|c| c.is_digit(digits.1))
+}
+
+fn simulation_plan(fixture: SimulationFixture) -> Result<Plan> {
+  safe_stem(&fixture.spec, ".qnt")?;
+  safe_stem(&fixture.out, ".json")?;
+  let simulation = fixture.simulation;
+  if !seed(&simulation.seed) {
+    return Err(format!("seed must be decimal or 0x-prefixed hexadecimal: {}", simulation.seed).into());
+  }
+  identifiers(&simulation.keys)?;
+  if !simulation.counterexamples.is_empty() {
+    identifiers(&simulation.counterexamples)?;
+  }
+  if simulation.counterexamples.iter().any(|step| step == FIXED_STEP || step == FIXED_KEY) {
+    return Err(format!("{FIXED_STEP} and {FIXED_KEY} are reserved counterexample names").into());
+  }
+  let source = fs::read_to_string(&fixture.spec).map_err(|e| format!("{}: {e}", fixture.spec))?;
+  let carries_counterexamples = !simulation.counterexamples.is_empty();
+  let output = Output {
+    path: fixture.out,
+    source: source.clone(),
+    generator: Generator::Simulation(simulation),
+    carries_fixed: true,
+    carries_counterexamples,
+  };
+  Ok(Plan { spec: fixture.spec, source, outputs: vec![output], violations: Vec::new() })
 }
 
 fn files(directory: &str) -> Result<Vec<PathBuf>> {
@@ -107,9 +143,8 @@ fn files(directory: &str) -> Result<Vec<PathBuf>> {
 fn registrations(plans: &BTreeMap<String, Plan>) -> Result<()> {
   let mut owners = BTreeMap::new();
   for plan in plans.values() {
-    for (index, output) in plan.outputs.iter().enumerate() {
-      let role = if index == 0 { "positive" } else { "negative" };
-      if owners.insert(output.path.as_str(), (&plan.fixture.spec, role)).is_some() {
+    for output in &plan.outputs {
+      if owners.insert(output.path.as_str(), (&plan.spec, output)).is_some() {
         return Err(format!("duplicate output {}", output.path).into());
       }
     }
@@ -130,8 +165,12 @@ fn registrations(plans: &BTreeMap<String, Plan>) -> Result<()> {
     let mut unique = BTreeSet::new();
     for p in paths {
       let file = p.as_str().ok_or("invalid registered path")?;
-      let Some((spec, role)) = owners.get(file) else { return Err(format!("no producer for {file}").into()) };
-      if !unique.insert(file) || !domain::bound(entry["spec"] == **spec, entry["role"] == *role, ours) {
+      let Some((spec, output)) = owners.get(file) else { return Err(format!("no producer for {file}").into()) };
+      let role = entry["role"].as_str().filter(|role| ["positive", "negative"].contains(role));
+      let carried = role.is_some_and(|role| {
+        domain::role_carried(role == "negative", output.carries_fixed, output.carries_counterexamples)
+      });
+      if !unique.insert(file) || !domain::bound(entry["spec"] == **spec, carried, ours) {
         return Err(format!("wrong registration for {file} in {}", path.display()).into());
       }
       seen.insert(file.to_owned());
@@ -150,8 +189,15 @@ pub(super) fn load() -> Result<BTreeMap<String, Plan>> {
   for path in files("quint-fixtures")? {
     let name = path.file_stem().and_then(|s| s.to_str()).ok_or("invalid fixture name")?.to_owned();
     identifiers(std::slice::from_ref(&name))?;
-    let fixture = serde_json::from_slice(&fs::read(&path)?).map_err(|e| format!("{name}: {e}"))?;
-    plans.insert(name.clone(), plan(fixture).map_err(|e| format!("{name}: {e}"))?);
+    let bytes = fs::read(&path)?;
+    let simulated =
+      serde_json::from_slice::<Value>(&bytes).map_err(|e| format!("{name}: {e}"))?.get("simulation").is_some();
+    let planned = if simulated {
+      simulation_plan(serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))?)
+    } else {
+      plan(serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))?)
+    };
+    plans.insert(name.clone(), planned.map_err(|e| format!("{name}: {e}"))?);
   }
   registrations(&plans)?;
   Ok(plans)

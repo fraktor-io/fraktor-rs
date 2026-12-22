@@ -26,7 +26,6 @@ REQUIRED = (
     "scripts/test_actor_ref_held_fixtures.py --check",
     "scripts/test_actor_ref_traces.py --check",
     "scripts/quint_run_fixtures.py --check",
-    "scripts/mailbox_selection_fixtures.py --check",
     "scripts/boundary_close_traces.py --check",
     "scripts/bounded_death_watch_traces.py --check",
     "scripts/executor_timer_deadline_traces.py --check",
