@@ -785,6 +785,10 @@ pub(super) struct ExecutorState {
   /// executor runs outside a cell's `receive`; a message a cell receives and
   /// a hook of a cell are counted in its `CellActivity` instead.
   running: Vec<ActorKey>,
+  /// The frame counts of the actors a fatal end took out of the table while
+  /// another context still ran one of them. That run goes on, and its actor
+  /// lives until its last frame returns.
+  cut_off: Vec<(ActorKey, Arc<CellActivity>)>,
   termination_callbacks: Vec<TerminationCallback>,
   termination_callback_queue: VecDeque<(ActorRef, Vec<TerminationCallback>)>,
   driving_termination_callbacks: bool,
@@ -985,7 +989,11 @@ impl ExecutorState {
   /// Returns whether the actor of `key` runs a frame: a hook or a message
   /// delivery has its cell out of the mailbox.
   fn runs_frame(&self, key: ActorKey) -> bool {
-    self.running.contains(&key) || self.actors.get(&key).is_some_and(|entry| entry.activity.runs_frame())
+    let activity = match self.actors.get(&key) {
+      | Some(entry) => Some(&entry.activity),
+      | None => self.cut_off.iter().find(|(actor, _)| *actor == key).map(|(_, activity)| activity),
+    };
+    self.running.contains(&key) || activity.is_some_and(|activity| activity.runs_frame())
   }
 
   /// Returns the next timer, setting the floor of the deadlines to its
@@ -1253,6 +1261,7 @@ impl Executor {
       function_refs,
       event_stream: None,
       running: Vec::new(),
+      cut_off: Vec::new(),
       termination_callbacks: Vec::new(),
       termination_callback_queue: VecDeque::new(),
       driving_termination_callbacks: false,
@@ -6339,6 +6348,9 @@ impl SharedTables {
       let fn_watching = mem::take(&mut s.function_watching);
       let nc_watching = mem::take(&mut s.non_cell_watching);
       let entries = mem::take(&mut s.actors);
+      if s.active_runs > 0 {
+        s.cut_off.extend(entries.iter().map(|(key, entry)| (*key, Arc::clone(&entry.activity))));
+      }
       (dropped_pending, lanes, waiting_fn, fn_refs, fn_parents, (nc_watching, fn_watching), entries)
     });
     let mut unsent = Vec::with_capacity(lanes.len());

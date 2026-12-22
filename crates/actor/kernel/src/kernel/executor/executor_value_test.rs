@@ -9739,14 +9739,80 @@ mod stage4c2_tests {
       "fatal termination must not publish completion while a reservation is still active"
     );
     assert_eq!(counter.0.load(Ordering::SeqCst), 0);
+    assert!(shared.is_live(&actor), "the actor lives until its delivery returns");
 
     release_tx.send(()).expect("blocking actor must be waiting for release");
     runner.join().expect("runner thread must not panic");
 
     assert!(dropped.load(Ordering::SeqCst), "active cell must be dropped outside locks when closed");
     assert!(!mailbox.has_cell(), "closed mailbox must not retain the cell");
+    assert!(!shared.is_live(&actor), "the actor has ended with its delivery");
     assert!(future.is_completed(), "termination must publish once the last reservation drops");
     assert_eq!(counter.0.load(Ordering::SeqCst), 1, "termination waker must fire exactly once");
+  }
+
+  // #102: a fatal end takes the actor table away without waiting for a hook
+  // that runs on another thread. The actor of that hook lives until the hook
+  // returns, for the code the end drops and for the code after it.
+  #[test]
+  fn an_actor_lives_until_its_hook_returns_although_a_fatal_end_closed_the_system() {
+    struct StartsSlowly(ReceiveGate);
+
+    impl Actor for StartsSlowly {
+      fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+        self.0.enter_and_wait();
+        Ok(())
+      }
+
+      fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        Ok(())
+      }
+    }
+
+    struct AsksInDrop {
+      shared: Weak<SharedTables>,
+      starting: ActorRef,
+      found_live: sync::Arc<AtomicBool>,
+    }
+
+    impl Drop for AsksInDrop {
+      fn drop(&mut self) {
+        let live = self.shared.upgrade().is_some_and(|shared| shared.is_live(&self.starting));
+        self.found_live.store(live, Ordering::SeqCst);
+      }
+    }
+
+    impl Actor for AsksInDrop {
+      fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        Ok(())
+      }
+    }
+
+    let executor = stage4c2_executor();
+    let shared = executor.shared_arc();
+    let (gate, entered_rx, release_tx) = ReceiveGate::pair();
+    let starting = executor.try_spawn_user(Props::new(move || StartsSlowly(gate.clone())), Some("starting")).unwrap();
+    let runner_shared = Arc::clone(&shared);
+    let runner = thread::spawn(move || runner_shared.run_until_idle());
+    if let Err(error) = entered_rx.recv_timeout(dilated(RECEIVE_ENTER_TIMEOUT)) {
+      drop(release_tx);
+      panic!("the actor did not enter its start hook before the timeout: {error}");
+    }
+    let found_live = sync::Arc::new(AtomicBool::new(false));
+    let (weak, asked, answer) = (Arc::downgrade(&shared), starting.clone(), sync::Arc::clone(&found_live));
+    let asks =
+      move || AsksInDrop { shared: weak.clone(), starting: asked.clone(), found_live: sync::Arc::clone(&answer) };
+    executor.try_spawn_user(Props::new(asks), Some("asking")).unwrap();
+    shared.run_until_idle();
+
+    shared.mark_fatal();
+    shared.stop_all();
+
+    assert!(found_live.load(Ordering::SeqCst), "the actor lives while the end drops the other cells");
+    assert!(shared.is_live(&starting), "the actor lives until its hook returns");
+    release_tx.send(()).expect("the actor must be waiting for its release");
+    runner.join().expect("the runner thread must not panic");
+    assert!(!shared.is_live(&starting), "the actor has ended with its hook");
   }
 
   type CloseOrderLog = sync::Arc<Mutex<vec::Vec<&'static str>>>;

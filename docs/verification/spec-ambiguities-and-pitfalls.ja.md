@@ -39,11 +39,11 @@ Pekko の `TestAppender` はロガーごとに、登録が新しいフィルタ�
 
 同じロガーのフィルタを二つ登録して一件を発行すると、期待する計数は新しいフィルタで 1、古いフィルタで 0 になる。指定回数 1 で二件を発行すると、期待する判定は `excess` になる。Quint の不変条件は購読の有無と結果のキーを検査する。具体的な計数と判定は `nestedSameLoggerTest` と `excessTest` の期待値を使って、負の対照と Rust のリプレイで照合する。 [`logging_test_kit.qnt:105–160`](../../crates/actor/testkit-typed/specs/logging_test_kit.qnt#L105-L161)
 
-## 配達中のアクターは、致命的な停止の後始末の途中で is_live が先に偽になる
+## 致命的な停止は、フレームが残っていても実行器の表を取り出す
 
-メッセージの配達のフレームは、全体の `running` ではなく、実行器の表の `ActorEntry` とセルが共有する `CellActivity` の数で数える（#2322）。致命的な停止の後始末は、実行器の表を取り出してから全体の `running` を消すまでの間に別の区間を挟む。この間、配達中のアクターの `is_live`・`live_actor_at` は、`running` に残るフックのフレームより少し早く偽になる。メールボックスはこのときすでに閉じている。 [executor_value.rs, `SharedTables::stop_all`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs)
+メッセージの配達のフレーム（#2322）とライフサイクルのフックのフレーム（#102）は、全体の `running` ではなく、実行器の表の `ActorEntry` とセルが共有する `CellActivity` の数で数える。致命的な停止の後始末は、別の実行コンテキストがその間に始めた実行を待たずに、表を取り出す。そのような実行があるときは `CellActivity` の記録を残すので、アクターの最後のフレームが戻るまで `is_live` は真のままである。`live_actor_at` は表そのものを探すので、表を取り出した後は、パスからアクターが見つからない。 [executor_value.rs, `SharedTables::stop_all`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs) [executor_value.rs, `ExecutorState::runs_frame`](../../crates/actor/kernel/src/kernel/executor/executor_value.rs)
 
-この窓に入る試験は `fatal_stop_all_publishes_termination_once_after_last_reservation_drops` だけで、観測は変わらない。 [`executor_value_test.rs:9480`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs#L9480)
+この状態は、メッセージの配達では [executor_value_test.rs, `fatal_stop_all_publishes_termination_once_after_last_reservation_drops`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs) が、ライフサイクルのフックでは [executor_value_test.rs, `an_actor_lives_until_its_hook_returns_although_a_fatal_end_closed_the_system`](../../crates/actor/kernel/src/kernel/executor/executor_value_test.rs) が確かめる。
 
 ## 繰り返しタイマーの再 arm での期限の下限の引き下げは、外しても試験では見分けられない
 

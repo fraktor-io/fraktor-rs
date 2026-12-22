@@ -243,6 +243,7 @@ The six sections of each thread pool task are not part of this stage. They are t
 | A parent that waits for its children handles the messages it set aside later, in the order of their arrival | Only the run of a cell sets messages of that cell aside. The same four kinds are set aside in the same states |
 | What was set aside ends with the actor, and the rest of the batch goes to dead letters | The question for the entry stays wherever a message is left |
 | A subscriber that resolves the path of an actor finds it alive while a hook of the actor runs | The answer comes from both counts, as before |
+| An actor whose hook outlasts a fatal end of the system counts as alive | An end that takes the actor table away while another context still runs an actor keeps the records. Before, such an actor counted as ended when the end was done, although its hook still ran |
 | The hook for a terminated child runs with the strategy of the parent, and not for a parent that never started | The strategy leaves the lock in the section that removes the child. Only the run of the parent can replace it |
 | Debug events follow `pekko.actor.debug` | The value comes from the setup of the system, as before. Nothing is published before the event stream is installed |
 
