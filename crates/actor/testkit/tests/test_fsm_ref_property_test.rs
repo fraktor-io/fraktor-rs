@@ -34,6 +34,7 @@ use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use std::collections::BTreeSet;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -47,6 +48,7 @@ use fraktor_actor_kernel::kernel::actor::{
   ActorContext,
 };
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::Clock;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_fsm_ref::TestFsmRef;
 use fraktor_testkit::test_kit::TestProbe;
@@ -649,19 +651,34 @@ fn a_state_timer_cancelled_by_a_message_does_not_fire() {
   spec.terminate();
 }
 
+#[derive(Default)]
+struct ManualClock(AtomicU64);
+
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_millis(self.0.load(Ordering::SeqCst))
+  }
+}
+
 // I4, I8: a cancelled timer delivers nothing, and a timer started again
 // under the same name replaces the earlier one.
 #[test]
 fn a_cancelled_or_replaced_timer_does_not_deliver() {
   let Machine { mut spec, fsm, received, .. } = start_timeout_machine(true);
+  // The clock stands still while the timers are cancelled and replaced, so none
+  // can come due first however long the thread is paused.
+  let clock = Arc::new(ManualClock::default());
+  spec.system_mut().set_clock(clock.clone());
   fsm.start_single_timer("cancelled", Message::new("cancelled"), Duration::from_millis(50));
   fsm.cancel_timer("cancelled");
   fsm.start_single_timer("replaced", Message::new("first"), Duration::from_millis(50));
   fsm.start_single_timer("replaced", Message::new("second"), Duration::from_millis(100));
-  spec.await_cond(|| received.lock().unwrap().contains(&"second"), SETTLE_MAX);
-  spec.test_kit_mut().expect_no_message(TestTimeFactor::from_env().dilated(Duration::from_millis(200)));
-  settle(&mut spec, &fsm);
-  assert_eq!(*received.lock().unwrap(), vec!["second"]);
+  // "cancelled" and "first" would come due at 50 ms, "second" does at 100 ms.
+  for (now, expected) in [(50, vec![]), (100, vec!["second"]), (1_000, vec!["second"])] {
+    clock.0.store(now, Ordering::SeqCst);
+    spec.system_mut().run_until_idle();
+    assert_eq!(*received.lock().unwrap(), expected, "at {now} ms");
+  }
   spec.terminate();
 }
 

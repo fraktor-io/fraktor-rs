@@ -23,15 +23,10 @@
 use std::{
   collections::BTreeSet,
   panic::panic_any,
-  sync::{
-    atomic::{AtomicI32, AtomicU64, Ordering},
-    Arc,
-  },
-  thread,
+  sync::atomic::{AtomicI32, Ordering},
   time::Duration,
 };
 
-use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
@@ -42,9 +37,10 @@ use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, FishingOutcome, TestException, TestKitSettings,
 };
 
+use crate::support::{SchedulerClock, SCHEDULER_TICK};
+
 const INTERVAL: Duration = Duration::from_millis(100);
 const INTERVAL_SLACK: Duration = Duration::from_millis(40);
-const SCHEDULER_TICK: Duration = Duration::from_millis(10);
 const MIN_TICK_OBSERVATION_WINDOW: Duration = Duration::from_millis(100);
 
 fn probe_timeout(settings: TestKitSettings, base: Duration, min_dilated: Duration) -> Duration {
@@ -55,7 +51,6 @@ fn probe_timeout(settings: TestKitSettings, base: Duration, min_dilated: Duratio
 enum Command {
   Tick(i32),
   Bump,
-  SlowThenBump(Duration),
   End,
   Throw,
   Cancel,
@@ -84,10 +79,6 @@ fn target(
         Behaviors::same()
       },
       | Command::Bump => bump(&monitor, &timer, bump_count, interval),
-      | Command::SlowThenBump(slow) => {
-        thread::sleep(slow);
-        bump(&monitor, &timer, bump_count, interval)
-      },
       | Command::End => Behaviors::stopped(),
       | Command::Cancel => {
         timer.cancel("T");
@@ -143,22 +134,21 @@ fn a_timer_must_schedule_non_repeated_ticks() {
 #[test]
 fn a_timer_must_schedule_repeated_ticks() {
   let kit = ActorTestKit::new("TimerSpecRepeated");
-  let settings = kit.test_kit_settings();
-  let interval = settings.dilated(INTERVAL);
-  let within_max =
-    probe_timeout(settings, INTERVAL * 5, (interval.max(SCHEDULER_TICK) * 5).max(MIN_TICK_OBSERVATION_WINDOW));
+  let clock = SchedulerClock::install(&kit);
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval);
-    target(monitor.clone(), timer, 1, interval)
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL);
+    target(monitor.clone(), timer, 1, INTERVAL)
   }));
+  kit.system().classic().downgrade().run_until_idle();
 
-  probe.within(Duration::ZERO, within_max, || {
+  // Three ticks take less than the five intervals Pekko allows. The clock then
+  // stands still, so no fourth tick can come before the actor stops.
+  for _ in 0..3 {
+    clock.elapse(&kit, INTERVAL + SCHEDULER_TICK);
     probe.expect_message(Event::Tock(1));
-    probe.expect_message(Event::Tock(1));
-    probe.expect_message(Event::Tock(1));
-  });
+  }
 
   actor.tell(Command::End);
   probe.expect_message(Event::GotPostStop(false));
@@ -168,23 +158,26 @@ fn a_timer_must_schedule_repeated_ticks() {
 #[test]
 fn a_timer_must_replace_timer() {
   let kit = ActorTestKit::new("TimerSpecReplace");
-  let settings = kit.test_kit_settings();
-  let interval = settings.dilated(INTERVAL);
-  let wait = interval.max(SCHEDULER_TICK) + settings.dilated(INTERVAL_SLACK).max(SCHEDULER_TICK);
+  let clock = SchedulerClock::install(&kit);
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval);
-    target(monitor.clone(), timer, 1, interval)
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL);
+    target(monitor.clone(), timer, 1, INTERVAL)
   }));
+  let system = kit.system().classic().downgrade();
+  system.run_until_idle();
 
+  let until_next_tick = INTERVAL + SCHEDULER_TICK;
+  clock.elapse(&kit, until_next_tick);
   probe.expect_message(Event::Tock(1));
-  // The next Tock(1) falls due while the actor is slow, but is discarded
-  // because of the new timer. Pekko holds the actor on a latch the test
-  // releases; the probe here runs the system on the test's thread, so the
-  // actor is slow for a fixed time instead.
-  actor.tell(Command::SlowThenBump(wait));
-  probe.expect_no_message_within(wait);
+  // The next Tock(1) falls due behind the command that replaces its timer, as
+  // Pekko does with a latch, but is discarded because of the new timer.
+  actor.tell(Command::Bump);
+  clock.elapse(&kit, until_next_tick);
+  system.run_until_idle();
+  probe.expect_no_message_within(Duration::ZERO);
+  clock.elapse(&kit, until_next_tick);
   probe.expect_message(Event::Tock(2));
 
   actor.tell(Command::End);
@@ -220,33 +213,9 @@ fn a_timer_must_cancel_timer() {
   probe.expect_message(Event::GotPostStop(false));
 }
 
-#[derive(Default)]
-struct TimerClock(AtomicU64);
-
-impl Clock for TimerClock {
-  fn monotonic(&self) -> Duration {
-    Duration::from_nanos(self.0.load(Ordering::Relaxed))
-  }
-}
-
-impl TimerClock {
-  fn elapse(&self, kit: &ActorTestKit, mut remaining: Duration) {
-    let system = kit.system().classic();
-    loop {
-      while let TickOutcome::Advanced = system.advance_scheduler_tick() {}
-      if remaining.is_zero() {
-        break;
-      }
-      self.0.fetch_add(SCHEDULER_TICK.as_nanos() as u64, Ordering::Relaxed);
-      remaining = remaining.saturating_sub(SCHEDULER_TICK);
-    }
-  }
-}
-
 fn check_restart_discards_old_ticks(name: &str, start_tick: impl Fn() -> i32 + Send + Sync + 'static, bump: bool) {
   let kit = ActorTestKit::new(name);
-  let clock = Arc::new(TimerClock::default());
-  kit.system().classic().set_clock(clock.clone());
+  let clock = SchedulerClock::install(&kit);
   let settings = kit.test_kit_settings();
   let interval = settings.dilated(INTERVAL).max(SCHEDULER_TICK * 4);
   let probe = kit.create_test_probe::<Event>();

@@ -49,6 +49,8 @@ use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
 };
 
+use crate::support::{SchedulerClock, SCHEDULER_TICK};
+
 // An ActorContext must "be usable from Behavior.interpretMessage".
 #[test]
 fn an_actor_context_must_be_usable_from_behavior_interpret_message() {
@@ -934,9 +936,11 @@ fn an_actor_context_schedule_once_delivers_message_in_real_system() {
 #[test]
 fn an_actor_context_schedule_once_cancelled_sends_nothing_in_real_system() {
   let kit = ActorTestKit::new("RealSystemScheduleOnceCancelSpec");
-  let settings = kit.test_kit_settings();
-  let cancelled_delay = settings.dilated(Duration::from_millis(20));
-  let after_delay = settings.dilated(Duration::from_millis(40));
+  // The clock stands still between the reservation and its cancellation, so the
+  // reservation cannot come due first however long the thread is paused.
+  let clock = SchedulerClock::install(&kit);
+  let cancelled_delay = Duration::from_millis(20);
+  let after_delay = Duration::from_millis(40);
   let probe = kit.create_test_probe::<String>();
   let reply = probe.actor_ref().clone();
 
@@ -946,7 +950,12 @@ fn an_actor_context_schedule_once_cancelled_sends_nothing_in_real_system() {
     context.schedule_once(after_delay, &reply, String::from("after"));
     Behaviors::empty()
   }));
+  let system = kit.system().classic().downgrade();
+  system.run_until_idle();
 
+  // Both deadlines pass, the cancelled one first.
+  clock.elapse(&kit, after_delay + SCHEDULER_TICK);
+  system.run_until_idle();
   probe.expect_message(String::from("after"));
-  probe.expect_no_message_within(settings.dilated(Duration::from_millis(40)));
+  probe.expect_no_message_within(Duration::ZERO);
 }
