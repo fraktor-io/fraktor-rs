@@ -6,7 +6,7 @@ import ConfigLiteral.Funs
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open literal.escape_decoding literal.keyword_prefix literal.number_shape literal.unquoted_rule text.char_class
+open literal.escape_decoding literal.field_separator literal.keyword_prefix literal.number_shape literal.unquoted_rule text.char_class
 
 private theorem idx_ok (s : Slice Std.U8) (i : Std.Usize) (h : i.val < s.val.length) :
     Slice.index_usize s i = ok (s.val[i.val]'h) := by
@@ -875,5 +875,53 @@ theorem double_slash_stops_unquoted (input : Slice Std.U8) (pos : Std.Usize)
     | true =>
       simp only [↓reduceIte]
       exact hloop (pos.val - 1) 1#usize (by scalar_tac)
+
+private theorem classify_non_newline (cp : Std.U32) (hnn : cp ≠ 10#u32) :
+    ∃ c : CharClass, CharClass.classify cp = ok c ∧ CharClass.is_newline c = ok false := by
+  unfold CharClass.classify
+  split
+  · first | exact absurd rfl hnn | contradiction
+  all_goals exact ⟨_, rfl, rfl⟩
+
+/-- ASCII line feed (`0x0A`) classifies as `FieldSeparator.Newline` (an item separator), separates
+    fields regardless of comma presence, and non-comma/non-newline code points classify as `None`. -/
+theorem newline_separates_fields :
+    FieldSeparator.classify_item_separator 10#u32 = ok .Newline ∧
+    FieldSeparator.is_item_separator .Newline = ok true ∧
+    (∀ saw_comma : Bool, FieldSeparator.separates_fields saw_comma true = ok true) ∧
+    FieldSeparator.separates_fields false false = ok false ∧
+    (∀ cp : Std.U32, cp ≠ 44#u32 → cp ≠ 10#u32 →
+      FieldSeparator.classify_item_separator cp = ok .None) := by
+  refine ⟨?_, rfl, ?_, rfl, ?_⟩
+  · unfold FieldSeparator.classify_item_separator
+    have h10ne44 : ¬ (10#u32 = 44#u32) := by decide
+    have hcc : CharClass.classify 10#u32 = ok .Newline := rfl
+    have hnl : CharClass.is_newline .Newline = ok true := rfl
+    simp only [h10ne44, ↓reduceIte, hcc, hnl, bind_ok]
+  · intro saw_comma
+    cases saw_comma <;> rfl
+  · intro cp hnc hnn
+    obtain ⟨c, hcc, hnl⟩ := classify_non_newline cp hnn
+    unfold FieldSeparator.classify_item_separator
+    simp only [hnc, ↓reduceIte, hcc, hnl, bind_ok, Bool.false_eq_true]
+
+/-- Opening brace `{` (`0x7B`) implies a key-value separator alongside explicit `:` (`0x3A`) and
+    `=` (`0x3D`), and all other bytes classify as `FieldSeparator.None`. -/
+theorem brace_implies_separator :
+    FieldSeparator.classify_key_value_separator 123#u8 = ok .ImpliedBrace ∧
+    FieldSeparator.is_key_value_separator .ImpliedBrace = ok true ∧
+    FieldSeparator.classify_key_value_separator 58#u8 = ok .KeyValue ∧
+    FieldSeparator.classify_key_value_separator 61#u8 = ok .KeyValue ∧
+    FieldSeparator.is_key_value_separator .KeyValue = ok true ∧
+    (∀ b : Std.U8, b ≠ 58#u8 → b ≠ 61#u8 → b ≠ 123#u8 →
+      FieldSeparator.classify_key_value_separator b = ok .None) := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩
+  intro b h58 h61 h123
+  unfold FieldSeparator.classify_key_value_separator
+  split
+  · first | exact absurd rfl h58 | contradiction
+  · first | exact absurd rfl h61 | contradiction
+  · first | exact absurd rfl h123 | contradiction
+  · rfl
 
 end fraktor_config_domain

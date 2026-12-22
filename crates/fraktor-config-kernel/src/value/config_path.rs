@@ -97,6 +97,13 @@ impl ConfigPath {
     }
     out
   }
+
+  /// Quotes and escapes `text` as a double-quoted JSON/HOCON string literal.
+  pub fn quote_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len().saturating_add(2));
+    write_json_string(text, &mut out);
+    out
+  }
 }
 
 impl Display for ConfigPath {

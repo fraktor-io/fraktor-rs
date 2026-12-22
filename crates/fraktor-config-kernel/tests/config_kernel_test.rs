@@ -35,19 +35,16 @@ fn valid_json_and_render_round_trip_property() {
 #[test]
 fn invalid_json_reports_accurate_line_numbers() {
   for (input, line) in [
-    ("", 1),
     ("[]", 1),
     ("42", 1),
     ("{", 1),
-    (r#"{"a":1,}"#, 1),
-    (r#"{"a":[1,]}"#, 1),
     (r#"{"a" 1}"#, 1),
     (r#"{"a":01}"#, 1),
     (r#"{"a":.5}"#, 1),
     (r#"{"a":"\x"}"#, 1),
     (r#"{"a":truefoo}"#, 1),
     ("{\n\"a\":1,\n\"b\":\"\\uD800\"\n}", 3),
-    ("{\n\"a\":1\n\"b\":2\n}", 3),
+    ("{\n\"a\":1 \"b\":2\n}", 2),
     ("{\n\"a\":1\n}\ntrailing", 4),
   ] {
     let err = Config::parse_str(input).unwrap_err();
@@ -336,4 +333,183 @@ fn public_api_empty_has_path_null_and_typed_queries() {
   ]
   .iter()
   .all(|e| matches!(e, Some(ConfigError::WrongType { .. }))));
+}
+
+#[test]
+fn hocon_comments_omitted_braces_separators_and_implied_commas() {
+  assert_eq!(
+    (Config::parse_str(""), Config::parse_str("  # c1\n  // c2  ")),
+    (Ok(Config::empty()), Ok(Config::empty()))
+  );
+  let doc = "# hash\n// slash\na = 1\nb : 2,\nc {\n  nested = true\n  arr = [\n    1\n    2,\n    3\n    ,\n  ]\n}\nd = { x = 10, y = 20, }\n";
+  let cfg = Config::parse_str(doc).expect("valid HOCON");
+  assert_eq!((cfg.get_int("a"), cfg.get_int("b"), cfg.get_bool("c.nested")), (Ok(1), Ok(2), Ok(true)));
+  assert_eq!((cfg.get_int("d.x"), cfg.get_int("d.y")), (Ok(10), Ok(20)));
+  let expected_arr = ConfigValue::parse_str("[1, 2, 3]").expect("root array");
+  assert_eq!(
+    (cfg.get_value("c.arr"), ConfigValue::parse_str("[\n1\n2\n3\n]"), ConfigValue::parse_str("[1,\n2\n,3,]")),
+    (Ok(expected_arr.clone()), Ok(expected_arr.clone()), Ok(expected_arr))
+  );
+  assert_eq!(Config::parse_str("a = 1\n,b = 2,").expect("nl comma").get_int("b"), Ok(2));
+  let lines_cfg = Config::parse_str("a =\n  1\nb :\n  # comment\n  \"hi\"\nc\n{\n  d =\n    true\n}\n").expect("lines");
+  assert_eq!(
+    (
+      lines_cfg.get_value("a").expect("a").origin().line(),
+      lines_cfg.get_value("b").expect("b").origin().line(),
+      lines_cfg.get_value("c").expect("c").origin().line(),
+      lines_cfg.get_value("c.d").expect("c.d").origin().line(),
+    ),
+    (2, 5, 7, 9)
+  );
+}
+
+#[test]
+fn hocon_invalid_conf_and_error_line_numbers() {
+  for (bad, line) in [
+    ("}", 1),
+    ("a = 1 }", 1),
+    ("{, a = 1}", 1),
+    ("a = 1,, b = 2", 1),
+    ("a = 1,\n, b = 2", 2),
+    ("a = 1 b = 2", 1),
+    ("a = [1 2]", 1),
+    ("a = [, 1]", 1),
+    ("a = [1,, 2]", 1),
+    ("a = [1, ,]", 1),
+    ("a [1, 2]", 1),
+    ("a == 1", 1),
+    ("a := 1", 1),
+    (".a = 1", 1),
+    ("a. = 1", 1),
+    ("a..b = 1", 1),
+    ("a$b = 1", 1),
+    ("a = $", 1),
+    ("a = /* c */ 1", 1),
+    ("a = 1\nb = {", 2),
+    ("a = 1\n\"unclosed = 2", 2),
+    ("{\n  a = 1\n}\n  b = 2", 4),
+  ] {
+    let err = Config::parse_str(bad).unwrap_err();
+    assert!(matches!(&err, ConfigError::Parse { origin, .. } if origin.line() == line), "input={bad:?} got={err:?}");
+  }
+  assert!(matches!(ConfigValue::parse_str("[1, 2] trailing"), Err(ConfigError::Parse { .. })));
+  assert!(matches!(ConfigValue::parse_str("[1,,2]"), Err(ConfigError::Parse { .. })));
+}
+
+#[test]
+fn hocon_path_keys_weird_paths_slashes_and_numeric_paths() {
+  let doc = "a.b.c = 1\na.b.d = 2\na.e { f = 3 }\n\"a.b\".c = 4\n\"\".x = 6\na/b = 7\na/b/c.d/e = 8\nslash//comment\n = 9\n1.2.3 = 10\n10.0 = 11\ntrue.false.null = 12\n  foo\u{00A0}bar  .  baz  = 13\n\"\"\"p.q\"\"\".r = 14\n";
+  let cfg = Config::parse_str(doc).expect("path keys");
+  assert_eq!((cfg.get_int("a.b.c"), cfg.get_int("a.b.d"), cfg.get_int("a.e.f")), (Ok(1), Ok(2), Ok(3)));
+  assert_eq!((cfg.get_int("\"a.b\".c"), cfg.get_int("\"\".x")), (Ok(4), Ok(6)));
+  assert_eq!(Config::parse_str("\"\" = 5").expect("empty key").get_int("\"\""), Ok(5));
+  assert_eq!((cfg.get_int("a/b"), cfg.get_int("a/b/c.d/e"), cfg.get_int("slash")), (Ok(7), Ok(8), Ok(9)));
+  assert_eq!((cfg.get_int("1.2.3"), cfg.get_int("10.0"), cfg.get_int("true.false.null")), (Ok(10), Ok(11), Ok(12)));
+  assert_eq!((cfg.get_int("foo\u{00A0}bar.baz"), cfg.get_int("\"p.q\".r")), (Ok(13), Ok(14)));
+  assert_eq!(cfg.root().get("a/b"), Some(&ConfigValue::Int(7, Origin::new("string", 6))));
+}
+
+#[test]
+fn hocon_duplicate_keys_override_and_recursive_object_merging() {
+  let last_wins = Config::parse_str("a = 1\na = 2\nl = [1]\nl = [2, 3]").expect("last wins");
+  assert_eq!((last_wins.get_int("a"), last_wins.get_value("l")), (Ok(2), ConfigValue::parse_str("[2, 3]")));
+  let merged = Config::parse_str("a = { x = 1, y = 2 }\na = { y = 3, z = 4 }").expect("merged");
+  assert_eq!((merged.get_int("a.x"), merged.get_int("a.y"), merged.get_int("a.z")), (Ok(1), Ok(3), Ok(4)));
+  let deep = Config::parse_str("a = { b = { c = { x = 1, y = 2 } } }\na.b.c { y = 20, z = 30 }\na { b { d = 40 } }")
+    .expect("deep merge");
+  assert_eq!(
+    (deep.get_int("a.b.c.x"), deep.get_int("a.b.c.y"), deep.get_int("a.b.c.z"), deep.get_int("a.b.d")),
+    (Ok(1), Ok(20), Ok(30), Ok(40))
+  );
+  let obj_null_obj = Config::parse_str("a = { x = 1 }\na = null\na = { y = 2 }").expect("obj null obj");
+  let obj_num_obj = Config::parse_str("a = { x = 1 }\na = 42\na = { y = 2 }").expect("obj num obj");
+  assert_eq!((obj_null_obj.has_path("a.x"), obj_null_obj.get_int("a.y")), (Ok(false), Ok(2)));
+  assert_eq!((obj_num_obj.has_path("a.x"), obj_num_obj.get_int("a.y")), (Ok(false), Ok(2)));
+}
+
+#[test]
+fn hocon_nested_override_barriers_match_dotted_equivalence() {
+  let braced_null = Config::parse_str("a = { b = { x = 1 } }\na = { b = null, b = { y = 2 } }").expect("braced null");
+  let dotted_null = Config::parse_str("a.b.x = 1\na.b = null\na.b.y = 2").expect("dotted null");
+  assert_eq!(braced_null, dotted_null);
+  assert_eq!((braced_null.has_path("a.b.x"), braced_null.get_int("a.b.y")), (Ok(false), Ok(2)));
+
+  let braced_num = Config::parse_str("a = { b = { x = 1 } }\na = { b = 42, b = { y = 2 } }").expect("braced num");
+  let dotted_num = Config::parse_str("a.b.x = 1\na.b = 42\na.b.y = 2").expect("dotted num");
+  assert_eq!(braced_num, dotted_num);
+  assert_eq!((braced_num.has_path("a.b.x"), braced_num.get_int("a.b.y")), (Ok(false), Ok(2)));
+
+  let three_level =
+    Config::parse_str("r = { a = { b = { x = 1 } } }\nr = { a = { b = null, b = { y = 2 } } }").expect("3-level");
+  let three_dotted = Config::parse_str("r.a.b.x = 1\nr.a.b = null\nr.a.b.y = 2").expect("3-level dotted");
+  assert_eq!(three_level, three_dotted);
+  assert_eq!((three_level.has_path("r.a.b.x"), three_level.get_int("r.a.b.y")), (Ok(false), Ok(2)));
+
+  let multi_after =
+    Config::parse_str("a = { b = { x = 1 } }\na = { b = null, b = { y = 2 }, b = { z = 3 } }").expect("multi after");
+  assert_eq!(
+    (multi_after.has_path("a.b.x"), multi_after.get_int("a.b.y"), multi_after.get_int("a.b.z")),
+    (Ok(false), Ok(2), Ok(3))
+  );
+
+  let inner_dotted =
+    Config::parse_str("a = { b = { c = { x = 1 }, w = 9 } }\na = { b.c = null, b.c.y = 2 }").expect("inner dotted");
+  let flat_dotted = Config::parse_str("a.b.c.x = 1\na.b.w = 9\na.b.c = null\na.b.c.y = 2").expect("flat dotted");
+  assert_eq!(inner_dotted, flat_dotted);
+  assert_eq!(
+    (inner_dotted.get_int("a.b.w"), inner_dotted.has_path("a.b.c.x"), inner_dotted.get_int("a.b.c.y")),
+    (Ok(9), Ok(false), Ok(2))
+  );
+
+  let empty_after = Config::parse_str("a = { b = { x = 1 } }\na = { b = null, b = {} }").expect("empty after");
+  assert_eq!(
+    (empty_after.has_path("a.b.x"), empty_after.get_config("a.b").expect("ab").root().is_empty()),
+    (Ok(false), true)
+  );
+
+  let in_list = Config::parse_str("arr = [{ a = { b = { x = 1 } }, a = { b = null, b = { y = 2 } } }]").expect("list");
+  let expected_list = Config::parse_str("arr = [{ a = { b = { y = 2 } } }]").expect("expected list");
+  assert_eq!(in_list, expected_list);
+}
+
+#[test]
+fn hocon_utf8_bom_handling_and_public_api_path_helpers() {
+  let bom_braced = Config::parse_str("\u{FEFF}{ a = 1 }").expect("bom braced");
+  let bom_unbraced = Config::parse_str("\u{FEFF}a = \"ok\"").expect("bom unbraced");
+  let bom_in_val = Config::parse_str("a = \"\u{FEFF}hello\u{FEFF}\"").expect("bom in string");
+  let bom_ws =
+    Config::parse_str("{\u{FEFF}a\u{FEFF}=\u{FEFF}1\u{FEFF}\n\u{FEFF}b\u{FEFF}:\u{FEFF}2\u{FEFF}}").expect("bom ws");
+  assert_eq!((bom_braced.get_int("a"), bom_unbraced.get_string("a")), (Ok(1), Ok("ok".into())));
+  assert_eq!(
+    (bom_in_val.get_string("a"), bom_ws.get_int("a"), bom_ws.get_int("b")),
+    (Ok("\u{FEFF}hello\u{FEFF}".into()), Ok(1), Ok(2))
+  );
+  assert_eq!(ConfigValue::parse_str("\u{FEFF}[1, 2]"), ConfigValue::parse_str("[1, 2]"));
+  for raw in ["", "plain", "a.b", "with\"quote\\slash\n\t\x01", "a//b", "日本語"] {
+    let quoted = ConfigPath::quote_string(raw);
+    assert!(quoted.starts_with('"') && quoted.ends_with('"'));
+    assert_eq!(ConfigPath::parse(&quoted).expect("reparse").segments(), &[raw.to_string()]);
+    assert_eq!(Config::parse_str(&format!("k = {quoted}")).expect("in value").get_string("k"), Ok(raw.into()));
+  }
+  let joined = ConfigPath::from_segments(vec!["a.b".into(), "".into(), "c/d".into(), "x y".into()]).expect("segs");
+  assert_eq!(ConfigPath::parse(&joined.render()), Ok(joined));
+}
+
+#[test]
+fn hocon_deep_path_and_comment_budgets_enforce_limits() {
+  for doc in ["a.b.c = 1", "a.b { c = 1 }"] {
+    assert!(matches!(
+      Config::parse_str_with_budget(doc, NestingBudget::new(2, 4096, 1024)),
+      Err(ConfigError::Parse { ref reason, .. }) if reason == "nesting depth limit exceeded"
+    ));
+    assert_eq!(
+      Config::parse_str_with_budget(doc, NestingBudget::new(3, 4096, 1024)).expect("d3").get_int("a.b.c"),
+      Ok(1)
+    );
+  }
+  let huge_comment = format!("#{}\na = 1", "z".repeat(200_000));
+  assert!(matches!(
+    Config::parse_str_with_budget(&huge_comment, NestingBudget::new(16, 64, 100)),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+  ));
 }

@@ -11,3 +11,5 @@ import ConfigLiteral
 #print axioms fraktor_config_domain.keyword_prefix_exact
 #print axioms fraktor_config_domain.unquoted_never_starts_with_digit_or_minus
 #print axioms fraktor_config_domain.double_slash_stops_unquoted
+#print axioms fraktor_config_domain.newline_separates_fields
+#print axioms fraktor_config_domain.brace_implies_separator

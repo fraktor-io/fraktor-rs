@@ -31,6 +31,27 @@ inductive literal.escape_decoding.EscapeDecoding where
 | InvalidHex : literal.escape_decoding.EscapeDecoding
 | LoneSurrogate : literal.escape_decoding.EscapeDecoding
 
+/-- [fraktor_config_domain::literal::field_separator::FieldSeparator]
+    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 9:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive literal.field_separator.FieldSeparator where
+| Comma : literal.field_separator.FieldSeparator
+| Newline : literal.field_separator.FieldSeparator
+| KeyValue : literal.field_separator.FieldSeparator
+| ImpliedBrace : literal.field_separator.FieldSeparator
+| None : literal.field_separator.FieldSeparator
+
+/-- [fraktor_config_domain::text::char_class::CharClass]
+    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 7:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive text.char_class.CharClass where
+| Whitespace : text.char_class.CharClass
+| Newline : text.char_class.CharClass
+| ForbiddenInUnquoted : text.char_class.CharClass
+| Ordinary : text.char_class.CharClass
+
 /-- [fraktor_config_domain::literal::keyword_prefix::KeywordPrefix]
     Source: 'crates/fraktor-config-domain/src/literal/keyword_prefix.rs', lines 7:0-16:1
     Visibility: public -/
@@ -50,15 +71,5 @@ inductive literal.number_shape.NumberShape where
 | Decimal : Std.Usize → literal.number_shape.NumberShape
 | NoNumber : literal.number_shape.NumberShape
 | Invalid : literal.number_shape.NumberShape
-
-/-- [fraktor_config_domain::text::char_class::CharClass]
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 7:0-17:1
-    Visibility: public -/
-@[discriminant isize]
-inductive text.char_class.CharClass where
-| Whitespace : text.char_class.CharClass
-| Newline : text.char_class.CharClass
-| ForbiddenInUnquoted : text.char_class.CharClass
-| Ordinary : text.char_class.CharClass
 
 end fraktor_config_domain

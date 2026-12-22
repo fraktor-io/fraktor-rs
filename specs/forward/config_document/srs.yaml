@@ -17,9 +17,21 @@ requirements:
   - id: SRS-CDOC-002
     parent: SRS-CDOC-000
     title: Comments and whitespace classification
-    description: Every Unicode code point is classified into HOCON whitespace (Unicode Zs, Zl, Zp, BOM 0xFEFF, 0x09..=0x0D, and 0x1C..=0x1F), newline (0x0A only), forbidden-in-unquoted, or ordinary without overlap.
+    description: "Every Unicode code point is classified into HOCON whitespace (Unicode Zs, Zl, Zp, BOM 0xFEFF, 0x09..=0x0D, and 0x1C..=0x1F), newline (0x0A only), forbidden-in-unquoted, or ordinary without overlap, and # or // comments are skipped until newline or EOF outside quoted strings."
     status: forward-draft
-    sources: [HOCON.md#whitespace@v1.4.9, HOCON.md#unquoted-strings@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9]
+    sources: [HOCON.md#comments@v1.4.9, HOCON.md#whitespace@v1.4.9, HOCON.md#unquoted-strings@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9, TokenizerTest.scala::commentsHandledInVariousContexts@v1.4.9, TokenizerTest.scala::tokenizeReservedChars@v1.4.9]
+  - id: SRS-CDOC-003
+    parent: SRS-CDOC-000
+    title: Omitted braces and separators
+    description: "Documents not starting with { or [ parse as an unbraced root object, : or = or omitted separator before { joins keys and values, and newlines or single trailing commas separate fields and array elements."
+    status: forward-draft
+    sources: [HOCON.md#omit-root-braces@v1.4.9, HOCON.md#key-value-separator@v1.4.9, HOCON.md#commas@v1.4.9, ConfParserTest.scala::validConfWorks@v1.4.9, ConfParserTest.scala::invalidConfThrows@v1.4.9, ConfParserTest.scala::impliedCommaHandling@v1.4.9]
+  - id: SRS-CDOC-004
+    parent: SRS-CDOC-000
+    title: Duplicate keys and recursive object merging
+    description: Duplicate object keys merge recursively when both values are objects, and otherwise the later value overrides the earlier value including resetting prior objects across null or scalar definitions.
+    status: forward-draft
+    sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfParserTest.scala::duplicateKeyLastWins@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMerged@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursively@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursivelyDeeper@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNullObject@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNumberObject@v1.4.9]
   - id: SRS-CDOC-005
     parent: SRS-CDOC-000
     title: Unquoted string boundaries and keyword prefixes
@@ -38,6 +50,12 @@ requirements:
     description: Parser nesting depth, document byte count, and token count are bounded by a budget that rejects transitions at the limit rather than overflowing or recursing unboundedly.
     status: forward-draft
     sources: []
+  - id: SRS-CDOC-009
+    parent: SRS-CDOC-000
+    title: Byte-order mark and line origins
+    description: The parser accepts UTF-8 BOM at document start and in whitespace while preserving BOM inside quoted strings, and attaches accurate 1-based line numbers to values and parse errors.
+    status: forward-draft
+    sources: [HOCON.md#whitespace@v1.4.9, ConfParserTest.scala::acceptBOMStartingFile@v1.4.9, ConfParserTest.scala::acceptBOMStartOfStringConfig@v1.4.9, ConfParserTest.scala::acceptBOMInStringValue@v1.4.9, ConfParserTest.scala::acceptBOMWhitespace@v1.4.9, ConfParserTest.scala::lineNumbersInErrors@v1.4.9, ConfParserTest.scala::valuesAfterSeparatorNewlineHaveCorrectOriginLine@v1.4.9]
   - id: SRS-CDOC-010
     parent: SRS-CDOC-000
     title: Typed scalar getters

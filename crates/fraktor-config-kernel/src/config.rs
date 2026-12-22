@@ -12,7 +12,7 @@ use fraktor_config_domain::{literal::NumberShape, text::NestingBudget};
 
 use crate::{
   config_error::ConfigError,
-  parse::parse_json_object,
+  parse::parse_hocon_object,
   value::{ConfigObject, ConfigPath, ConfigValue, Origin},
 };
 
@@ -33,14 +33,14 @@ impl Config {
     Self { root }
   }
 
-  /// Parses an RFC 8259 JSON object string into a `Config` with line-bearing [`Origin`]s.
+  /// Parses a HOCON or JSON object document into a `Config` with line-bearing [`Origin`]s.
   pub fn parse_str(input: &str) -> Result<Self, ConfigError> {
     Self::parse_str_with_budget(input, NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000))
   }
 
-  /// Parses an RFC 8259 JSON object string under an explicit [`NestingBudget`].
+  /// Parses a HOCON or JSON object document under an explicit [`NestingBudget`].
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
-    parse_json_object(input, "string", budget).map(Self::from_object)
+    parse_hocon_object(input, "string", budget).map(Self::from_object)
   }
 
   /// Returns a reference to the root [`ConfigObject`].

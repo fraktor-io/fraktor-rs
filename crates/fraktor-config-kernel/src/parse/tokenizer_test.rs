@@ -98,4 +98,57 @@ fn tokenizer_enforces_token_and_byte_budgets_before_scanning_full_string() {
     Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
   ));
   assert_eq!(ws_bytes.pos, 10);
+
+  let huge_comment = format!("#{}\n{{}}", "c".repeat(100_000));
+  let mut comment_bytes = Tokenizer::new(&huge_comment, Origin::new("t", 1), NestingBudget::new(32, 12, 10));
+  assert!(matches!(
+    comment_bytes.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+  ));
+  assert_eq!(comment_bytes.pos, 12);
+}
+
+#[test]
+fn comments_handled_in_various_contexts_and_bom_whitespace() {
+  let doc =
+    "\u{FEFF}# leading\n{\u{00A0}// inline\n\"a\"# after key\n=# after eq\n1# after num\n\"b\"// c\n:true// at eof\n}";
+  let toks = tokenize_all(doc).expect("comments and BOM");
+  assert_eq!(
+    toks.iter().map(|t| &t.kind).collect::<Vec<_>>(),
+    vec![
+      &TokenKind::Punct(b'{'),
+      &TokenKind::String("a".to_string()),
+      &TokenKind::Punct(b'='),
+      &TokenKind::Int(1),
+      &TokenKind::String("b".to_string()),
+      &TokenKind::Punct(b':'),
+      &TokenKind::Bool(true),
+      &TokenKind::Punct(b'}'),
+      &TokenKind::Eof,
+    ]
+  );
+  assert_eq!(toks[0].line, 2);
+  assert_eq!(toks[3].line, 5);
+  assert_eq!(toks[6].line, 7);
+
+  let in_str = tokenize_all(r##""# not a comment // still string""##).expect("in string");
+  assert_eq!(in_str[0].kind, TokenKind::String("# not a comment // still string".to_string()));
+  let no_nl = tokenize_all("1//eof").expect("comment at eof");
+  assert_eq!(no_nl[0].kind, TokenKind::Int(1));
+  let hash_no_nl = tokenize_all("true#eof").expect("hash at eof");
+  assert_eq!(hash_no_nl[0].kind, TokenKind::Bool(true));
+  assert_eq!(tokenize_all("# only comment").expect("only comment"), vec![Token { kind: TokenKind::Eof, line: 1 }]);
+  assert_eq!(tokenize_all("// only comment").expect("only slash"), vec![Token { kind: TokenKind::Eof, line: 1 }]);
+}
+
+#[test]
+fn tokenize_reserved_chars_reports_parse_error_with_line() {
+  for ch in ['$', '!', '&', '*', '+', '?', '@', '\\', '^', '`'] {
+    let input = format!("\n{ch}");
+    let err = tokenize_all(&input).unwrap_err();
+    assert!(
+      matches!(&err, ConfigError::Parse { origin, reason } if origin.line() == 2 && reason.contains("reserved")),
+      "char={ch:?} err={err:?}"
+    );
+  }
 }

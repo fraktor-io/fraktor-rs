@@ -3,7 +3,7 @@
 //! Unit tests for `fraktor-config-domain::literal`.
 
 use fraktor_config_domain::literal::{
-  EscapeDecoding as Ed, KeywordPrefix as Kp, NumberShape as Ns, UnquotedRule as Ur,
+  EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberShape as Ns, UnquotedRule as Ur,
 };
 
 #[test]
@@ -74,4 +74,30 @@ fn keyword_prefix_and_unquoted_rule_follow_hocon_spec() {
   }
   let (e1, e2) = ("foo\u{1F600}bar".as_bytes(), "\u{1F600}\u{00A0}bar".as_bytes());
   assert_eq!((Ur::scan(e1), Ur::scan(e2), Ur::scan(b"foo\xE0\x80\xA0bar"), Ur::scan(b"foo\xC2")), (10, 4, 9, 4));
+}
+
+#[test]
+fn field_separator_classifies_newlines_commas_and_key_value_separators() {
+  assert_eq!(Fs::classify_item_separator(b',' as u32), Fs::Comma);
+  assert_eq!(Fs::classify_item_separator(b'\n' as u32), Fs::Newline);
+  assert!(Fs::Comma.is_item_separator() && Fs::Newline.is_item_separator());
+  assert!(!Fs::KeyValue.is_item_separator() && !Fs::ImpliedBrace.is_item_separator() && !Fs::None.is_item_separator());
+  for non_sep in [b' ' as u32, b'\t' as u32, b'\r' as u32, 0x00A0, 0x2028, 0x2029, 0xFEFF, b'a' as u32] {
+    assert_eq!(Fs::classify_item_separator(non_sep), Fs::None);
+  }
+  assert!(!Fs::separates_fields(false, false));
+  assert!(Fs::separates_fields(true, false));
+  assert!(Fs::separates_fields(false, true));
+  assert!(Fs::separates_fields(true, true));
+
+  assert_eq!(Fs::classify_key_value_separator(b':'), Fs::KeyValue);
+  assert_eq!(Fs::classify_key_value_separator(b'='), Fs::KeyValue);
+  assert_eq!(Fs::classify_key_value_separator(b'{'), Fs::ImpliedBrace);
+  assert!(Fs::KeyValue.is_key_value_separator() && Fs::ImpliedBrace.is_key_value_separator());
+  assert!(
+    !Fs::Comma.is_key_value_separator() && !Fs::Newline.is_key_value_separator() && !Fs::None.is_key_value_separator()
+  );
+  for other in *b"[}], \na" {
+    assert_eq!(Fs::classify_key_value_separator(other), Fs::None);
+  }
 }

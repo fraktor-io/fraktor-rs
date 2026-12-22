@@ -92,3 +92,39 @@ requirements:
     text: If a queried path is missing or explicit null, then Config shall return Missing or Null according to has_path, has_path_or_null, get_is_null, get_value, and typed getter rules.
     status: forward-draft
     sources: [ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::hasPathWorks@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]
+  - id: EARS-CDOC-016
+    parent: SRS-CDOC-002
+    pattern: event_driven
+    text: "When a # or // comment appears outside a quoted string, the tokenizer shall ignore bytes up to the next newline or EOF under NestingBudget and reject unquoted reserved characters with the error line."
+    status: forward-draft
+    sources: [HOCON.md#comments@v1.4.9, TokenizerTest.scala::commentsHandledInVariousContexts@v1.4.9, TokenizerTest.scala::tokenizeReservedChars@v1.4.9]
+  - id: EARS-CDOC-017
+    parent: SRS-CDOC-003
+    pattern: event_driven
+    text: "When parsing a HOCON document, the parser shall support omitted root braces, root arrays via ConfigValue::parse_str, : or = or implied { separators, optional single trailing commas, and newline field separation via FieldSeparator."
+    status: forward-draft
+    sources: [HOCON.md#omit-root-braces@v1.4.9, HOCON.md#key-value-separator@v1.4.9, HOCON.md#commas@v1.4.9, ConfParserTest.scala::validConfWorks@v1.4.9, ConfParserTest.scala::invalidConfThrows@v1.4.9, ConfParserTest.scala::impliedCommaHandling@v1.4.9]
+  - id: EARS-CDOC-018
+    parent: SRS-CDOC-004
+    pattern: event_driven
+    text: When duplicate object keys occur in the same object, the parser shall recursively merge two objects iteratively and otherwise let the later value override earlier scalars, lists, nulls, or objects.
+    status: forward-draft
+    sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfParserTest.scala::duplicateKeyLastWins@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMerged@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursively@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursivelyDeeper@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNullObject@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNumberObject@v1.4.9]
+  - id: EARS-CDOC-019
+    parent: SRS-CDOC-007
+    pattern: event_driven
+    text: When an object key is a HOCON path expression including slashes, numeric multi-period paths, or quoted segments, the parser shall expand it into nested objects bounded by NestingBudget and ConfigPath shall support split, join, and quote_string.
+    status: forward-draft
+    sources: [HOCON.md#paths-as-keys@v1.4.9, ConfParserTest.scala::pathParsing@v1.4.9, ConfParserTest.scala::keysWithSlash@v1.4.9, ConfParserTest.scala::acceptMultiPeriodNumericPath@v1.4.9, ConfigTest.scala::test02UseWeirdPathsWithConfigObject@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9, PublicApiTest.scala::quoteString@v1.4.9]
+  - id: EARS-CDOC-020
+    parent: SRS-CDOC-009
+    pattern: ubiquitous
+    text: The parser shall accept UTF-8 BOM at document start and as HOCON whitespace, preserve BOM inside quoted strings, and attach accurate 1-based line numbers to values and parse errors across separator newlines.
+    status: forward-draft
+    sources: [HOCON.md#whitespace@v1.4.9, ConfParserTest.scala::acceptBOMStartingFile@v1.4.9, ConfParserTest.scala::acceptBOMStartOfStringConfig@v1.4.9, ConfParserTest.scala::acceptBOMInStringValue@v1.4.9, ConfParserTest.scala::acceptBOMWhitespace@v1.4.9, ConfParserTest.scala::lineNumbersInErrors@v1.4.9, ConfParserTest.scala::valuesAfterSeparatorNewlineHaveCorrectOriginLine@v1.4.9]
+  - id: EARS-CDOC-021
+    parent: SRS-CDOC-008
+    pattern: unwanted
+    text: If arbitrary or malformed bytes are fed to the HOCON parser under NestingBudget, then config_parse and fuzz_regressions_test shall end in Ok or ConfigError::Parse without panicking.
+    status: forward-draft
+    sources: []
