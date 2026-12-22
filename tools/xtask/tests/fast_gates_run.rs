@@ -2,7 +2,7 @@
 //! End-to-end CLI tests and negative controls for `xtask fast-gates-run` (#2155).
 
 use std::{
-  io::Write,
+  io::{ErrorKind, Write},
   process::{Output, Stdio},
 };
 
@@ -21,7 +21,13 @@ fn run_cli(manifest: &str, jobs: Option<&str>, extra_args: &[&str]) -> Output {
     },
   }
   let mut child = cmd.spawn().expect("spawn xtask fast-gates-run");
-  child.stdin.take().unwrap().write_all(manifest.as_bytes()).expect("write manifest to stdin");
+  // Invalid args or FAST_GATES_JOBS exit before reading stdin, so the child may close the pipe
+  // first.
+  match child.stdin.take().unwrap().write_all(manifest.as_bytes()) {
+    | Ok(()) => {},
+    | Err(error) if error.kind() == ErrorKind::BrokenPipe => {},
+    | Err(error) => panic!("write manifest to stdin: {error}"),
+  }
   child.wait_with_output().expect("wait for xtask fast-gates-run")
 }
 
