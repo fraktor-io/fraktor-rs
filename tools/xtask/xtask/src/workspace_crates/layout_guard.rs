@@ -92,7 +92,7 @@ pub fn list_indexed_files(root: &Path) -> Result<BTreeSet<String>, String> {
     ));
   }
   let listed = String::from_utf8(output.stdout).map_err(|err| format!("git ls-files non-UTF-8 output: {err}"))?;
-  let files: BTreeSet<String> = listed.split('\0').filter(|p| !p.is_empty()).map(|p| p.replace('\\', "/")).collect();
+  let files: BTreeSet<String> = listed.split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect();
   if files.is_empty() {
     return Err(format!("git index is empty in {} (0 tracked files)", root.display()));
   }
@@ -113,7 +113,7 @@ fn grep_old_path_candidates(root: &Path) -> Result<BTreeSet<String>, String> {
   match output.status.code() {
     | Some(0) => {
       let listed = String::from_utf8(output.stdout).map_err(|err| format!("git grep non-UTF-8 output: {err}"))?;
-      Ok(listed.split('\0').filter(|p| !p.is_empty()).map(|p| p.replace('\\', "/")).collect())
+      Ok(listed.split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect())
     },
     | Some(1) => Ok(BTreeSet::new()),
     | _ => Err(format!("git grep failed in {} (status {:?})", root.display(), output.status.code())),

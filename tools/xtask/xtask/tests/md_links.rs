@@ -317,4 +317,15 @@ fn handles_gitattributes_unstaged_deleted_and_nul_files() {
   git(root, &["add", "blob.bin"]);
   let nul_out = md_links(root);
   assert!(nul_out.status.success(), "stderr={}", String::from_utf8_lossy(&nul_out.stderr));
+
+  // Tracked file whose name contains a backslash must be opened at its literal name (Unix).
+  #[cfg(unix)]
+  {
+    write(root, r"a\b.txt", &format!("see {old_ref}\n"));
+    git(root, &["add", r"a\b.txt"]);
+    let bs_out = md_links(root);
+    assert_eq!(bs_out.status.code(), Some(1));
+    let bs_err = String::from_utf8(bs_out.stderr).unwrap();
+    assert!(bs_err.contains(r"a\b.txt:1:"), "{bs_err}");
+  }
 }

@@ -437,6 +437,17 @@ fn cli_enforces_allowlist_schema_missing_file_deleted_entry_non_utf8_and_web_url
       "file with NUL byte must stay ignored: {}",
       String::from_utf8_lossy(&nul_out.stderr)
     );
+
+    // Tracked file whose name contains a backslash must be opened at its literal name (Unix).
+    #[cfg(unix)]
+    {
+      fs::write(tmp.path().join(r"a\b.txt"), format!("see {old_ref}\n")).unwrap();
+      git(tmp.path(), &["add", r"a\b.txt"]);
+      let bs_out = run_hygiene(tmp.path());
+      let bs_err = String::from_utf8_lossy(&bs_out.stderr);
+      assert_eq!(bs_out.status.code(), Some(1), "backslash filename must be rejected: {bs_err}");
+      assert!(bs_err.contains(r"a\b.txt:1:"), "backslash filename must name a\\b.txt:1: {bs_err}");
+    }
   }
 
   // Item 8: `color.ui=always` must not hide unlisted old paths behind ANSI escape codes.
