@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/wildcard_index.qnt",
+  "main": "wildcard_index",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 3,
+  "full_timeout_sec": 120
+}
