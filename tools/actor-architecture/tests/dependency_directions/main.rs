@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 use archunit::{
-  enumerate_source_files, extract_dependencies, locate_project_from, DependencyReference, ExtractionDiagnosticKind,
-  ImportKind, ProjectLocator, SourceOptions,
+  enumerate_source_files, extract_dependencies, locate_project_from, CargoProject, DependencyReference,
+  ExtractionDiagnosticKind, ImportKind, ProjectLocator, SourceOptions,
 };
 
 mod cfg_predicate;
@@ -39,15 +39,20 @@ const FOUNDATIONS: &[&str] = &[
 #[test]
 fn actor_sources_follow_dependency_directions() {
   let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-  let violations = violations(&repository);
+  let violations = violations_requiring(&repository, ACTOR_CRATES);
   assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 
 fn violations(root: &Path) -> Vec<String> {
+  violations_requiring(root, &[])
+}
+
+fn violations_requiring(root: &Path, required_crates: &[&str]) -> Vec<String> {
   let project = locate_project_from(&ProjectLocator::from_path(root)).expect("read workspace metadata");
+  let layout = ActorCrateLayout::from_project(&project);
   let options = SourceOptions::new().with_dev_targets(true);
   let extraction = extract_dependencies(&project, options).expect("extract Rust dependencies");
-  let production = test_modules::production_modules(&project, extraction.references());
+  let production = test_modules::production_modules(&project, extraction.references(), &layout);
   let mut violations = production.violations;
   for diagnostic in extraction.diagnostics().iter().filter(|diagnostic| production.files.contains(diagnostic.source()))
   {
@@ -59,7 +64,7 @@ fn violations(root: &Path) -> Vec<String> {
     }
   }
   for reference in extraction.references() {
-    if let Some(reason) = forbidden_direction(reference, production.files.contains(reference.source())) {
+    if let Some(reason) = forbidden_direction(reference, production.files.contains(reference.source()), &layout) {
       violations.push(format!(
         "{}:{}: {} ({reason})",
         reference.source(),
@@ -69,7 +74,12 @@ fn violations(root: &Path) -> Vec<String> {
     }
   }
   let files = enumerate_source_files(&project, options).expect("enumerate workspace sources");
-  for file in files.iter().filter(|file| actor_crate(file.identifier()).is_some()) {
+  let mut checked_counts: BTreeMap<&str, usize> = BTreeMap::new();
+  for file in &files {
+    let Some(krate) = layout.actor_crate(file.identifier()) else {
+      continue;
+    };
+    *checked_counts.entry(krate).or_insert(0) += 1;
     let source = fs::read_to_string(file.path()).expect("read source for suppression check");
     for (line, text) in source.lines().enumerate() {
       if has_suppression(text) {
@@ -77,11 +87,22 @@ fn violations(root: &Path) -> Vec<String> {
       }
     }
   }
+  for &required in required_crates {
+    if !layout.contains(required) {
+      violations.push(format!("missing actor crate in workspace metadata: {required}"));
+    } else if checked_counts.get(required).copied().unwrap_or(0) == 0 {
+      violations.push(format!("no source files checked for actor crate: {required}"));
+    }
+  }
   violations.sort();
   violations
 }
 
-fn forbidden_direction(reference: &DependencyReference, production: bool) -> Option<&'static str> {
+fn forbidden_direction(
+  reference: &DependencyReference,
+  production: bool,
+  layout: &ActorCrateLayout,
+) -> Option<&'static str> {
   if production && reference.kind() == ImportKind::ExternCrate && reference.referenced_path() == "self" {
     return Some("ArchUnitRust cannot resolve a self crate alias; use crate:: paths");
   }
@@ -90,8 +111,8 @@ fn forbidden_direction(reference: &DependencyReference, production: bool) -> Opt
   }
   let source = reference.source();
   let target = reference.internal_target()?;
-  let from = actor_crate(source)?;
-  let to = actor_crate(target)?;
+  let from = layout.actor_crate(source)?;
+  let to = layout.actor_crate(target)?;
   if from != to {
     if !allowed_crates(from).contains(&to) {
       return Some("forbidden actor crate dependency");
@@ -107,10 +128,10 @@ fn forbidden_direction(reference: &DependencyReference, production: bool) -> Opt
   if !production {
     return None;
   }
-  if from == KERNEL && foundation(source) && !foundation(target) {
+  if from == KERNEL && layout.foundation(source) && !layout.foundation(target) {
     return Some("kernel foundation depends on the actor runtime or facade");
   }
-  if from == BUNDLE && bundle_wiring_depends_on_facade(source, target) {
+  if from == BUNDLE && layout.bundle_wiring_depends_on_facade(source, target) {
     return Some("bundle wiring depends on its own facade");
   }
   None
@@ -141,30 +162,77 @@ fn crosses_kernel_value_object_boundary(reference: &DependencyReference) -> bool
   direct && segments.next() != Some("actor")
 }
 
-fn actor_crate(file: &str) -> Option<&str> {
-  let (name, _) = file.strip_prefix("crates/")?.split_once('/')?;
-  ACTOR_CRATES.contains(&name).then_some(name)
+struct ActorCrateLayout {
+  dirs_by_crate: BTreeMap<String, String>,
 }
 
-fn foundation(file: &str) -> bool {
-  file
-    .strip_prefix("crates/fraktor-actor-kernel/src/kernel/")
-    .and_then(|relative| relative.split('/').next())
-    .is_some_and(|component| FOUNDATIONS.contains(&component.trim_end_matches(".rs")))
+impl ActorCrateLayout {
+  fn from_project(project: &CargoProject) -> Self {
+    let mut roots: Vec<&Path> = project.member_roots().collect();
+    roots.sort_by(|a, b| b.components().count().cmp(&a.components().count()).then_with(|| b.cmp(a)));
+
+    let mut dirs_by_crate = BTreeMap::new();
+    for target in project.targets() {
+      let pkg = target.package();
+      if !ACTOR_CRATES.contains(&pkg) || dirs_by_crate.contains_key(pkg) {
+        continue;
+      }
+      let Some(member_root) = roots.iter().find(|root| target.source().path().starts_with(root)) else {
+        continue;
+      };
+      let Ok(rel) = member_root.strip_prefix(project.root()) else {
+        continue;
+      };
+      let rel_posix = rel.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_owned();
+      if !rel_posix.is_empty() {
+        dirs_by_crate.insert(pkg.to_owned(), rel_posix);
+      }
+    }
+
+    Self { dirs_by_crate }
+  }
+
+  fn contains(&self, crate_name: &str) -> bool {
+    self.dirs_by_crate.contains_key(crate_name)
+  }
+
+  fn actor_crate(&self, file: &str) -> Option<&str> {
+    let normalized = file.replace('\\', "/");
+    for (pkg, dir) in &self.dirs_by_crate {
+      if normalized.strip_prefix(dir.as_str()).is_some_and(|rest| rest.starts_with('/')) {
+        return Some(pkg.as_str());
+      }
+    }
+    None
+  }
+
+  fn foundation(&self, file: &str) -> bool {
+    let Some(kernel_dir) = self.dirs_by_crate.get(KERNEL) else {
+      return false;
+    };
+    let prefix = format!("{kernel_dir}/src/kernel/");
+    file
+      .strip_prefix(prefix.as_str())
+      .and_then(|relative| relative.split('/').next())
+      .is_some_and(|component| FOUNDATIONS.contains(&component.trim_end_matches(".rs")))
+  }
+
+  fn bundle_wiring_depends_on_facade(&self, source: &str, target: &str) -> bool {
+    let Some(bundle_dir) = self.dirs_by_crate.get(BUNDLE) else {
+      return false;
+    };
+    let root = format!("{bundle_dir}/src/");
+    let (Some(source), Some(target)) = (source.strip_prefix(root.as_str()), target.strip_prefix(root.as_str())) else {
+      return false;
+    };
+    (source != "lib.rs" && target == "lib.rs") || (source.starts_with("adaptor/") && target == "adaptor.rs")
+  }
 }
 
 fn test_source(file: &str) -> bool {
   file.split('/').any(|component| component == "tests" || component == "tests.rs")
     || file.ends_with("_test.rs")
     || file.ends_with("_tests.rs")
-}
-
-fn bundle_wiring_depends_on_facade(source: &str, target: &str) -> bool {
-  const ROOT: &str = "crates/fraktor-actor/src/";
-  let (Some(source), Some(target)) = (source.strip_prefix(ROOT), target.strip_prefix(ROOT)) else {
-    return false;
-  };
-  (source != "lib.rs" && target == "lib.rs") || (source.starts_with("adaptor/") && target == "adaptor.rs")
 }
 
 fn has_suppression(line: &str) -> bool {

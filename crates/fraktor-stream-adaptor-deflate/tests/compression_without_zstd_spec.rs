@@ -26,6 +26,7 @@ extern crate fraktor_actor;
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs::read_to_string,
+  path::{Path, PathBuf},
   sync::Arc,
 };
 
@@ -43,8 +44,21 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_stream_port::{DeflateCodecFactoryPort, DeflateFlush, IoErrorKind};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
+fn workspace_root_from(manifest_dir: &Path) -> PathBuf {
+  manifest_dir
+    .ancestors()
+    .find(|dir| {
+      dir.join("Cargo.lock").is_file()
+        && dir.join("crates").is_dir()
+        && read_to_string(dir.join("Cargo.toml")).is_ok_and(|s| s.contains("[workspace]"))
+    })
+    .expect("repository root containing Cargo.toml with [workspace], Cargo.lock, and crates/")
+    .to_path_buf()
+}
+
 fn lock_dependencies() -> BTreeMap<String, Vec<String>> {
-  let lock = read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).expect("Cargo.lock");
+  let lock_path = workspace_root_from(Path::new(env!("CARGO_MANIFEST_DIR"))).join("Cargo.lock");
+  let lock = read_to_string(&lock_path).expect("Cargo.lock");
   let mut packages = BTreeMap::new();
   for block in lock.split("[[package]]").skip(1) {
     let mut name = None;
@@ -112,6 +126,8 @@ fn inflate_flow(max_bytes_per_chunk: usize, gzip: bool) -> Arc<dyn FlowStage<Mat
 
 #[test]
 fn compression_support_gzip_and_deflate_without_zstd_jni_on_the_classpath() {
+  let root = workspace_root_from(Path::new(env!("CARGO_MANIFEST_DIR")));
+  assert_eq!(workspace_root_from(&root.join("crates/stream/adaptor-deflate")), root);
   let closure = dependency_closure("fraktor-stream-adaptor-deflate");
   assert!(closure.contains("miniz_oxide"), "the closure is read from Cargo.lock: {closure:?}");
   assert!(!closure.iter().any(|name| name.starts_with("zstd")), "zstd is reachable: {closure:?}");

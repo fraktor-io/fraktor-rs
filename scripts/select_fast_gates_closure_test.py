@@ -169,6 +169,14 @@ class FastGateImportClosureTest(unittest.TestCase):
         )
         self.assertIn(("tools/opencode-router/opencode_router_test.py", "tools/opencode-router/*"), uncovered)
 
+    def test_hygiene_gate_covers_xtask_manifests_for_src_hygiene(self) -> None:
+        for path in ("tools/xtask/Cargo.lock", "tools/xtask/Cargo.toml", "tools/xtask/xtask/Cargo.toml"):
+            with self.subTest(path=path):
+                self.assertTrue(
+                    any(fnmatchcase(path, pattern) for pattern in GATE_INPUTS["hygiene"]),
+                    f"{path} must trigger the hygiene gate (xtask src-hygiene build inputs)",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@
 use std::{
   collections::BTreeSet,
   env, fs,
-  path::Path,
+  path::{Path, PathBuf},
   process::{Command, Stdio},
 };
 
@@ -109,8 +109,26 @@ fn verify_no_unregistered_manifests(root: &Path, crates: &[WorkspaceCrate]) -> R
     return Ok(());
   }
   let known_dirs: BTreeSet<&str> = crates.iter().map(|c| c.rel_dir.as_str()).collect();
+  let mut known_canonical_manifests = BTreeSet::new();
+  for krate in crates {
+    let manifest = root.join(&krate.rel_dir).join("Cargo.toml");
+    if let Ok(canon) = fs::canonicalize(&manifest) {
+      known_canonical_manifests.insert(canon);
+    }
+  }
+  let mut visited_dirs = BTreeSet::new();
+  if let Ok(canon) = fs::canonicalize(&crates_dir) {
+    visited_dirs.insert(canon);
+  }
   let mut unregistered = Vec::new();
-  collect_unregistered_manifests(root, &crates_dir, &known_dirs, &mut unregistered)?;
+  collect_unregistered_manifests(
+    root,
+    &crates_dir,
+    &known_dirs,
+    &known_canonical_manifests,
+    &mut visited_dirs,
+    &mut unregistered,
+  )?;
   if !unregistered.is_empty() {
     unregistered.sort();
     return Err(format!("unregistered crate manifest(s) under crates/: {}", unregistered.join(", ")));
@@ -122,6 +140,8 @@ fn collect_unregistered_manifests(
   root: &Path,
   dir: &Path,
   known_dirs: &BTreeSet<&str>,
+  known_canonical_manifests: &BTreeSet<PathBuf>,
+  visited_dirs: &mut BTreeSet<PathBuf>,
   out: &mut Vec<String>,
 ) -> Result<(), String> {
   let entries = fs::read_dir(dir).map_err(|err| format!("failed to read {}: {err}", dir.display()))?;
@@ -131,14 +151,25 @@ fn collect_unregistered_manifests(
     let name = entry.file_name();
     let name_str = name.to_string_lossy();
     let path = entry.path();
-    if ft.is_dir() {
-      if name_str == "target" || name_str.starts_with('.') {
+    let (is_dir, is_file) = if ft.is_symlink() {
+      let meta = fs::metadata(&path).map_err(|err| format!("failed to follow symlink {}: {err}", path.display()))?;
+      (meta.is_dir(), meta.is_file())
+    } else {
+      (ft.is_dir(), ft.is_file())
+    };
+    if is_dir {
+      // Skip only Cargo build output directories (`target`); do not skip dot-prefixed directories.
+      if name_str == "target" {
         continue;
       }
-      collect_unregistered_manifests(root, &path, known_dirs, out)?;
-    } else if ft.is_file() && name_str == "Cargo.toml" {
+      let canon = fs::canonicalize(&path).map_err(|err| format!("failed to canonicalize {}: {err}", path.display()))?;
+      if visited_dirs.insert(canon) {
+        collect_unregistered_manifests(root, &path, known_dirs, known_canonical_manifests, visited_dirs, out)?;
+      }
+    } else if is_file && name_str == "Cargo.toml" {
       let rel_dir = dir.strip_prefix(root).unwrap_or(dir).to_string_lossy().replace('\\', "/");
-      if !known_dirs.contains(rel_dir.as_str()) {
+      let canon = fs::canonicalize(&path).map_err(|err| format!("failed to canonicalize {}: {err}", path.display()))?;
+      if !known_dirs.contains(rel_dir.as_str()) && !known_canonical_manifests.contains(&canon) {
         let rel_manifest = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
         out.push(rel_manifest);
       }
