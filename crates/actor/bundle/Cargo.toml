@@ -115,6 +115,10 @@ path = "tests/frequency_sketch_allocation_test.rs"
 name = "function_ref_memory_test"
 path = "tests/function_ref_memory_test.rs"
 
+[[test]]
+name = "message_allocation_test"
+path = "tests/message_allocation_test.rs"
+
 # Keeps its private companion support/guardian_shutdown_replay.rs crate-root items intact.
 [[test]]
 name = "guardian_failure_test"

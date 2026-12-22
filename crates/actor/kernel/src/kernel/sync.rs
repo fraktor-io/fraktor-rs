@@ -44,6 +44,8 @@ pub use spin_lock_factory::SpinLockFactory;
 use core::mem::ManuallyDrop;
 use core::task::{RawWaker, RawWakerVTable, Waker};
 
+#[cfg(not(target_has_atomic = "ptr"))]
+use alloc::boxed::Box;
 #[cfg(target_has_atomic = "ptr")]
 use alloc::sync;
 
@@ -60,6 +62,23 @@ pub type Arc<T> = portable_atomic_util::Arc<T>;
 pub(crate) type Weak<T> = sync::Weak<T>;
 #[cfg(not(target_has_atomic = "ptr"))]
 pub(crate) type Weak<T> = portable_atomic_util::Weak<T>;
+
+/// Puts `value` behind an [`Arc`] of the trait object `D`.
+///
+/// The caller passes `|pointer| pointer`. Only there does the compiler know
+/// that `T` implements the trait, so only there does it turn the pointer into
+/// one of `D`. The `Arc` of `alloc::sync` allows that, so the value takes one
+/// allocation. The `Arc` of `portable_atomic_util` does not on stable Rust, so
+/// there the value goes through a `Box` first.
+#[cfg(target_has_atomic = "ptr")]
+pub(crate) fn arc_dyn<T, D: ?Sized>(value: T, as_dyn: impl FnOnce(Arc<T>) -> Arc<D>) -> Arc<D> {
+  as_dyn(Arc::new(value))
+}
+
+#[cfg(not(target_has_atomic = "ptr"))]
+pub(crate) fn arc_dyn<T, D: ?Sized>(value: T, as_dyn: impl FnOnce(Box<T>) -> Box<D>) -> Arc<D> {
+  Arc::from(as_dyn(Box::new(value)))
+}
 
 /// Target-portable equivalent of `alloc::task::Wake` backed by [`Arc`].
 pub(crate) trait ArcWake: Send + Sync + 'static {
