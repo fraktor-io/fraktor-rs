@@ -22,7 +22,12 @@ jobs:
   promote:
     if: github.ref == 'refs/heads/main' && github.repository == 'fraktor-io/fraktor-rs'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A run holds the draft-ready group until it ends, and no other promotion can start meanwhile (#2249).
+    # In 229 measured runs the job took 33 seconds at most. A hung checkout once held the group for 11 minutes.
+    # Every step needs its own limit. The job limit also covers the post steps, which cannot have one.
+    # check-workflows rejects a step without a limit, a job limit above 6 and a second job, which would
+    # add its own time to the group. Measure before raising a limit.
+    timeout-minutes: 6
     permissions:
       contents: read
       pull-requests: read
@@ -34,6 +39,7 @@ jobs:
         working-directory: tools/xtask/draft-ready
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        timeout-minutes: 2
         with:
           ref: refs/heads/main
           persist-credentials: false
@@ -43,10 +49,13 @@ jobs:
             tools/xtask/retry-backoff-domain
             tools/xtask/workflows-domain
       - run: rustup toolchain install --no-self-update --profile minimal
+        timeout-minutes: 2
       - name: Build from main
+        timeout-minutes: 2
         run: cargo build --locked
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
+        timeout-minutes: 1
         if: ${{ vars.AUTO_READY_MODE == 'act' }}
         with:
           app-id: ${{ vars.MERGE_LINE_APP_ID }}
@@ -55,6 +64,7 @@ jobs:
           permission-pull-requests: write
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: runners-app
+        timeout-minutes: 1
         if: ${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS != '' }}
         continue-on-error: true
         with:
@@ -62,6 +72,9 @@ jobs:
           private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
           permission-administration: read
       - name: Reconcile drafts
+        # The slowest measured pass took 10 seconds. The rest is room for API retries. A pass cut short
+        # leaves no double or partial promotion. The next run, whenever it starts, reads the Drafts again.
+        timeout-minutes: 4
         env:
           DRAFT_READY_READ_TOKEN: ${{ github.token }}
           DRAFT_READY_WRITE_TOKEN: ${{ steps.app.outputs.token }}
