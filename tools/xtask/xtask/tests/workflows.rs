@@ -1946,7 +1946,8 @@ PY
       mkdir -p pekko/.git
       printf '%s\n' '#!/bin/sh' '[ "$1" = --list ] && { echo "    run"; exit 0; }' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
         '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
-        'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
+        'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
+        '[ "$1" = goal-complete-gate ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.
