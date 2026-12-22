@@ -8,10 +8,12 @@
 #   tools/lean/ledger-domain/negative_control.sh mixed-passing
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+lean_root="$here"
+until [ -f "$lean_root/lakefile.lean" ] || [ "$lean_root" = / ]; do lean_root="$(dirname "$lean_root")"; done
 # This script runs under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
-"$here/../scripts/build.sh" holds-lock || exec "$here/../scripts/build.sh" run bash "$here/negative_control.sh" "$@"
-lean_root="$(cd "$here/.." && pwd)"
-root="$(cd "$here/../../.." && pwd)"
+"$lean_root/scripts/build.sh" holds-lock || exec "$lean_root/scripts/build.sh" run bash "$here/negative_control.sh" "$@"
+root="$(cd "$lean_root/../.." && pwd)"
+proofs="${here#"$lean_root"/}/LedgerDomain"
 aeneas_dir="${AENEAS_DIR:-$lean_root/.aeneas}"
 work="$(mktemp -d)"
 cp "$here/LedgerDomain/Types.lean" "$here/LedgerDomain/Funs.lean" "$work/"
@@ -60,9 +62,9 @@ for entry in "${mutants[@]}"; do
   (cd "$lean_root" && lake build LedgerDomain >"$work/$name/lake.log" 2>&1) || true
   # Only an error inside a proof counts: a mutant that breaks the generated
   # Lean itself would say nothing about the proofs.
-  broken="$(grep -o 'error: ledger-domain/LedgerDomain/[A-Za-z]*\.lean:[0-9]*' "$work/$name/lake.log" \
-    | grep -v '/\(Funs\|Types\)\.lean' | sed 's/^error: ledger-domain\/LedgerDomain\///' | sort -u | paste -sd, - || true)"
-  if grep -q 'error: ledger-domain/LedgerDomain/\(Funs\|Types\)\.lean' "$work/$name/lake.log"; then
+  broken="$(grep -o "error: $proofs/[A-Za-z]*\.lean:[0-9]*" "$work/$name/lake.log" \
+    | grep -v '/\(Funs\|Types\)\.lean' | sed "s|^error: $proofs/||" | sort -u | paste -sd, - || true)"
+  if grep -q "error: $proofs/\(Funs\|Types\)\.lean" "$work/$name/lake.log"; then
     lean="inconclusive (the generated Lean does not build)"
     failures=$((failures + 1))
   elif [ -n "$broken" ]; then

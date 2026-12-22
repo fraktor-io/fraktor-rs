@@ -323,6 +323,13 @@ mod tests {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
   }
 
+  fn source_dir(target: &LeanTarget) -> PathBuf {
+    match &target.src_dir {
+      | Some(dir) => Path::new("tools/lean").join(dir),
+      | None => PathBuf::from("tools/lean"),
+    }
+  }
+
   #[test]
   fn plans_single_target_dag_in_dependency_order() {
     let root = repo_root();
@@ -350,7 +357,7 @@ mod tests {
     assert!(ledger_dag
       .iter()
       .filter(|m| m.module.starts_with("LedgerDomain"))
-      .all(|m| m.src_root.ends_with("tools/lean/ledger-domain")));
+      .all(|m| m.src_root.ends_with(source_dir(&all["LedgerDomain"]))));
     assert!(ledger_dag.iter().any(|m| m.module == "LedgerDomain.Axioms" && m.is_axioms));
 
     let dlw = resolve_requested(&all, &["DeadLetterWarningSubscription".to_string()]).unwrap();
@@ -370,12 +377,11 @@ mod tests {
     let req = resolve_requested(&all, &["BoundedPushWait".to_string()]).unwrap();
     let files = target_own_files(&root, &all, &req).unwrap();
     let rels: Vec<&str> = files.iter().map(|m| m.rel_path.as_str()).collect();
-    assert!(rels.contains(&"tools/lean/CoreTime.lean"), "expected CoreTime.lean in {rels:?}");
-    assert!(rels.contains(&"tools/lean/BoundedPushWait.lean"), "expected BoundedPushWait.lean in {rels:?}");
-    assert!(
-      rels.iter().any(|p| p.starts_with("tools/lean/BoundedPushWait/")),
-      "expected BoundedPushWait/* files in {rels:?}"
-    );
+    let dir = source_dir(&all["BoundedPushWait"]);
+    for file in ["CoreTime.lean", "BoundedPushWait.lean", "BoundedPushWait/Proofs.lean"] {
+      let path = dir.join(file);
+      assert!(rels.contains(&path.to_str().unwrap()), "expected {} in {rels:?}", path.display());
+    }
   }
 
   #[test]

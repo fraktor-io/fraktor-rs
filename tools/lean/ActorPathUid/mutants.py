@@ -21,6 +21,12 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEAN = os.path.dirname(HERE)
+while not os.path.isfile(os.path.join(LEAN, "lakefile.lean")):
+    assert LEAN != os.path.dirname(LEAN), "no lakefile.lean above this script"
+    LEAN = os.path.dirname(LEAN)
+# The directory of the proofs below tools/lean, as `src_dir` in targets/ names it.
+SRC_DIR = os.path.relpath(os.path.dirname(HERE), LEAN)
+ERROR = f"error: {os.path.relpath(HERE, LEAN)}/"
 REPO = os.path.dirname(os.path.dirname(LEAN))
 DOMAIN_CRATE = "crates/actor/kernel-domain"
 UID_FILE = os.path.join(DOMAIN_CRATE, "src", "actor", "actor_path_uid.rs")
@@ -75,24 +81,23 @@ def project(work: str, *, require_lake: bool) -> str:
     """Create a temporary Lean project with only what ActorPathUid needs."""
     root = os.path.join(work, "tools", "lean")
     os.makedirs(root)
-    for name in (
-        "lakefile.lean",
-        "lean-toolchain",
-        "lake-manifest.json",
-        "CoreTime.lean",
-        "RestartHistory.lean",
-        "ActorPathUid.lean",
-    ):
+    for name in ("lakefile.lean", "lean-toolchain", "lake-manifest.json"):
         shutil.copy(os.path.join(LEAN, name), root)
+    proofs = os.path.join(root, SRC_DIR)
+    os.makedirs(proofs, exist_ok=True)
+    for name in ("CoreTime.lean", "RestartHistory.lean", "ActorPathUid.lean"):
+        shutil.copy(os.path.join(LEAN, SRC_DIR, name), proofs)
     shutil.copytree(os.path.join(LEAN, "targets"), os.path.join(root, "targets"))
     os.makedirs(os.path.join(root, "scripts"))
     shutil.copy(os.path.join(LEAN, "scripts", "build.sh"), os.path.join(root, "scripts"))
     shutil.copytree(
-        os.path.join(LEAN, "RestartHistory"),
-        os.path.join(root, "RestartHistory"),
+        os.path.join(LEAN, SRC_DIR, "RestartHistory"),
+        os.path.join(root, SRC_DIR, "RestartHistory"),
         ignore=shutil.ignore_patterns(".extract", "__pycache__"),
     )
-    shutil.copytree(HERE, os.path.join(root, "ActorPathUid"), ignore=shutil.ignore_patterns(".extract", "__pycache__"))
+    shutil.copytree(
+        HERE, os.path.join(root, SRC_DIR, "ActorPathUid"), ignore=shutil.ignore_patterns(".extract", "__pycache__")
+    )
     aeneas_dir = resolve_aeneas_dir()
     if aeneas_dir is not None:
         os.symlink(aeneas_dir, os.path.join(root, ".aeneas"))
@@ -137,7 +142,7 @@ def extract_crate_mutant(work: str, root: str, target: str, old: str, new: str, 
     if "AENEAS_DIR" not in env and (aeneas_dir := resolve_aeneas_dir()) is not None:
         env["AENEAS_DIR"] = aeneas_dir
     ex = subprocess.run(
-        ["bash", os.path.join(root, "RestartHistory", "extract.sh")], capture_output=True, text=True, env=env
+        ["bash", os.path.join(root, SRC_DIR, "RestartHistory", "extract.sh")], capture_output=True, text=True, env=env
     )
     if ex.returncode != 0:
         return None, "EXTRACT-FAILED\n" + (ex.stdout + ex.stderr)[-2000:]
@@ -148,7 +153,7 @@ def run(name: str, target: str, old: str, new: str, *, extract_only: bool, basel
     with tempfile.TemporaryDirectory(prefix=f"uid-mutant-{name}-") as work:
         root = project(work, require_lake=not extract_only)
         if target == SPEC:
-            spec_path = os.path.join(root, "ActorPathUid", "Spec.lean")
+            spec_path = os.path.join(root, SRC_DIR, "ActorPathUid", "Spec.lean")
             before = open(spec_path, encoding="utf-8").read()
             replace_once(spec_path, old, new, name)
             after = open(spec_path, encoding="utf-8").read()
@@ -165,18 +170,14 @@ def run(name: str, target: str, old: str, new: str, *, extract_only: bool, basel
                     return "EXTRACTED-UNCHANGED"
                 return "EXTRACTED-UNCHANGED" if baseline_funs[0] == gen else "EXTRACTED-DRIFT"
             for fname in ("Types.lean", "Funs.lean"):
-                shutil.copy(os.path.join(extract_dir, fname), os.path.join(root, "RestartHistory", fname))
+                shutil.copy(os.path.join(extract_dir, fname), os.path.join(root, SRC_DIR, "RestartHistory", fname))
         env = dict(os.environ, LEAN_NUM_THREADS=os.environ.get("LEAN_NUM_THREADS", "4"))
         b = subprocess.run(["lake", "build", "ActorPathUid"], cwd=root, env=env, capture_output=True, text=True)
     out = b.stdout + b.stderr
-    errors = [line for line in out.splitlines() if line.startswith("error: ActorPathUid/")]
+    errors = [line for line in out.splitlines() if line.startswith(ERROR)]
     if b.returncode == 0:
         return "SURVIVED"
-    proof = [
-        line
-        for line in errors
-        if line.startswith("error: ActorPathUid/Proofs.lean:") and "failed to open file" not in line
-    ]
+    proof = [line for line in errors if line.startswith(f"{ERROR}Proofs.lean:") and "failed to open file" not in line]
     if not proof:
         return "BUILD-FAILED (no error in Proofs.lean)\n" + "\n".join(errors[:3] or [out[-500:]])
     if all("heartbeats" in line for line in proof):

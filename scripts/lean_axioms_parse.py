@@ -61,25 +61,25 @@ def discover_lean_files(root: Path) -> list[tuple[str, Path]]:
     )
 
 
+def source_dir(target: dict) -> str:
+    """The repo-relative directory that holds the Lean modules of `target`."""
+    return posixpath.normpath(f"{LEAN_DIR_REL.as_posix()}/{target.get('src_dir', '.')}")
+
+
 def target_root_paths(target: dict) -> set[str]:
-    src_dir = posixpath.normpath(target.get("src_dir", "."))
-    return {
-        posixpath.normpath(f"tools/lean/{src_dir}/{module.replace('.', '/')}.lean")
-        for module in target.get("roots", [target["name"]])
-    }
+    base = source_dir(target)
+    return {f"{base}/{module.replace('.', '/')}.lean" for module in target.get("roots", [target["name"]])}
 
 
 def target_own_files(target: dict, all_lean_files: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
-    name = target["name"]
-    src_dir = posixpath.normpath(target.get("src_dir", "."))
-    own_prefixes = (
-        f"tools/lean/{name}" if src_dir == "." else f"tools/lean/{src_dir}",
-        *(
-            posixpath.normpath(f"tools/lean/{src_dir}/{module.replace('.', '/')}")
-            for module in target.get("roots", [name])
-        ),
-    )
-    own_patterns = [pattern for pattern in target["lean_paths"] if pattern.startswith(own_prefixes)]
+    """The files of `target` itself, without the shared files its `lean_paths` also list.
+
+    Several targets can share one `src_dir`, so a target owns its whole `src_dir` only when it lists it as `<src_dir>/*`.
+    """
+    base = source_dir(target)
+    modules = (target["name"], *target.get("roots", []))
+    own_prefixes = tuple(f"{base}/{module.replace('.', '/')}" for module in modules)
+    own_patterns = [p for p in target["lean_paths"] if p == f"{base}/*" or p.startswith(own_prefixes)]
     return [(rel, path) for rel, path in all_lean_files if any(fnmatchcase(rel, pat) for pat in own_patterns)]
 
 

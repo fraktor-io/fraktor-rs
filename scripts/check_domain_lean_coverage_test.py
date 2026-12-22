@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_domain_lean_coverage  # noqa: E402
+import lean_axioms_parse  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = "crates/actor/kernel-domain/src"
@@ -32,7 +33,7 @@ DOMAIN_CRATES = (
 )
 BASELINE = "scripts/domain-lean-coverage-baseline.json"
 DECISION = f"{SRC}/executor/pool_drain_decision.rs"
-PROOFS = "tools/lean/PoolDrain/Proofs.lean"
+PROOFS = "tools/lean/product/PoolDrain/Proofs.lean"
 TARGETS_DIR = "tools/lean/targets"
 GOOD_PROOFS = "/- not a sorry -/\ntheorem drains_idle : True := trivial -- admit nothing\n"
 
@@ -65,7 +66,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.write(DECISION, "pub enum PoolDrainDecision { Drain }\n")
         self.write(f"{SRC}/executor/pool_drain_decision_test.rs", "fn untested() {}\n")
         self.write(PROOFS, GOOD_PROOFS)
-        self.targets = {"PoolDrain": {"rust_paths": [DECISION], "lean_paths": ["tools/lean/PoolDrain/*"]}}
+        self.targets = {"PoolDrain": {"rust_paths": [DECISION], "lean_paths": ["tools/lean/product/PoolDrain/*"]}}
         self.save_targets()
 
     def write(self, rel: str, text: str) -> None:
@@ -76,7 +77,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
     def save_targets(self) -> None:
         shutil.rmtree(self.root / TARGETS_DIR, ignore_errors=True)
         for name, body in self.targets.items():
-            self.write(f"{TARGETS_DIR}/{name}.json", json.dumps(body))
+            self.write(f"{TARGETS_DIR}/{name}.json", json.dumps({"src_dir": "product", **body}))
 
     def run_main(self, root: Path, extra_args: list[str] | None = None) -> tuple[int, str]:
         stderr = io.StringIO()
@@ -90,6 +91,13 @@ class DomainLeanCoverageTest(unittest.TestCase):
 
     def test_registered_file_with_complete_proofs_passes(self) -> None:
         self.assertEqual(self.run_main(self.root), (0, ""))
+
+    def test_proofs_are_looked_up_in_the_src_dir_of_the_target(self) -> None:
+        self.targets["PoolDrain"]["src_dir"] = "tooling"
+        self.save_targets()
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("has no Lean proof file tools/lean/tooling/PoolDrain/Proofs.lean", err)
 
     def test_missing_domain_source_directory_fails(self) -> None:
         for _, rel in DOMAIN_CRATES:
@@ -115,8 +123,8 @@ class DomainLeanCoverageTest(unittest.TestCase):
 
     def test_registration_in_any_target_file_counts(self) -> None:
         self.targets = {
-            "Another": {"rust_paths": [], "lean_paths": ["tools/lean/Another/*"]},
-            "PoolDrain": {"rust_paths": [DECISION], "lean_paths": ["tools/lean/PoolDrain/*"]},
+            "Another": {"rust_paths": [], "lean_paths": ["tools/lean/product/Another/*"]},
+            "PoolDrain": {"rust_paths": [DECISION], "lean_paths": ["tools/lean/product/PoolDrain/*"]},
         }
         self.save_targets()
         self.assertEqual(self.run_main(self.root), (0, ""))
@@ -127,7 +135,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn(f"{DECISION}: target 'Renamed' in {TARGETS_DIR}/Renamed.json", err)
-        self.assertIn("has no Lean proof file tools/lean/Renamed/Proofs.lean", err)
+        self.assertIn("has no Lean proof file tools/lean/product/Renamed/Proofs.lean", err)
 
     def test_unreadable_target_files_fail(self) -> None:
         for body in ({"lake_target": "PoolDrain", "rust_paths": [DECISION], "lean_paths": []}, {"lean_paths": []}):
@@ -220,12 +228,12 @@ class DomainLeanCoverageTest(unittest.TestCase):
 
     def test_scoped_interpolation_fails_closed_across_imports_and_open(self) -> None:
         self.write(
-            "tools/lean/Proof/Notation.lean",
+            "tools/lean/product/Proof/Notation.lean",
             "import Lean\nnamespace Proof.Notation\n"
             'scoped macro "describe!" s:interpolatedStr(term) : term => `(s! $s)\n'
             "end Proof.Notation\n",
         )
-        self.write("tools/lean/Proof.lean", "import Proof.Notation\n")
+        self.write("tools/lean/product/Proof.lean", "import Proof.Notation\n")
         call = 'describe! "{(by sorry : Nat)}"'
         for command, term in (
             ("open scoped Proof.Notation\n", call),
@@ -365,13 +373,21 @@ class DomainLeanCoverageTest(unittest.TestCase):
 
     def test_uncovered_files_in_other_domain_crates_fail_and_pass_once_registered(self) -> None:
         cases = (
-            (f"{STREAM_SRC}/graph_ops/new_owner_check.rs", "StreamNewCheck", "tools/lean/StreamNewCheck/Proofs.lean"),
+            (
+                f"{STREAM_SRC}/graph_ops/new_owner_check.rs",
+                "StreamNewCheck",
+                "tools/lean/product/StreamNewCheck/Proofs.lean",
+            ),
             (
                 f"{TYPED_SRC}/behavior/new_transition.rs",
                 "TypedNewTransition",
-                "tools/lean/TypedNewTransition/Proofs.lean",
+                "tools/lean/product/TypedNewTransition/Proofs.lean",
             ),
-            (f"{REMOTE_SRC}/framing/new_frame_rule.rs", "RemoteNewFrame", "tools/lean/RemoteNewFrame/Proofs.lean"),
+            (
+                f"{REMOTE_SRC}/framing/new_frame_rule.rs",
+                "RemoteNewFrame",
+                "tools/lean/product/RemoteNewFrame/Proofs.lean",
+            ),
         )
         for rel_path, target_name, proofs_path in cases:
             with self.subTest(rel_path=rel_path):
@@ -382,7 +398,10 @@ class DomainLeanCoverageTest(unittest.TestCase):
                 self.assertIn(f'expected: "{rel_path}" in rust_paths of {TARGETS_DIR}/<Name>.json', err)
 
                 self.write(proofs_path, GOOD_PROOFS)
-                self.targets[target_name] = {"rust_paths": [rel_path], "lean_paths": [f"tools/lean/{target_name}/*"]}
+                self.targets[target_name] = {
+                    "rust_paths": [rel_path],
+                    "lean_paths": [f"tools/lean/product/{target_name}/*"],
+                }
                 self.save_targets()
                 self.assertEqual(self.run_main(self.root), (0, ""))
 
@@ -429,131 +448,135 @@ class DomainLeanCoverageTest(unittest.TestCase):
     def test_split_proof_files_without_proofs_lean_pass_and_check_sorry(self) -> None:
         numeric_ack = f"{STREAM_SRC}/actor_interop/numeric_ack.rs"
         self.write(numeric_ack, "pub struct NumericAck;\n")
-        self.write("tools/lean/SplitTarget/Generated.lean", "def generated : Nat := 0\n")
-        self.write("tools/lean/SplitTarget/Axioms.lean", "axiom ignored_in_axioms : True\n")
-        self.write("tools/lean/SplitTarget/Matches.lean", GOOD_PROOFS)
+        self.write("tools/lean/product/SplitTarget/Generated.lean", "def generated : Nat := 0\n")
+        self.write("tools/lean/product/SplitTarget/Axioms.lean", "axiom ignored_in_axioms : True\n")
+        self.write("tools/lean/product/SplitTarget/Matches.lean", GOOD_PROOFS)
         self.targets["SplitTarget"] = {
             "rust_paths": [numeric_ack],
-            "lean_paths": ["tools/lean/SplitTarget/*"],
+            "lean_paths": ["tools/lean/product/SplitTarget/*"],
             "axioms_file": "SplitTarget/Axioms.lean",
             "extract": {
                 "generated_files": [
-                    {"generated": "SplitTarget.lean", "committed": "tools/lean/SplitTarget/Generated.lean"}
+                    {"generated": "SplitTarget.lean", "committed": "tools/lean/product/SplitTarget/Generated.lean"}
                 ]
             },
         }
         self.save_targets()
         self.assertEqual(self.run_main(self.root), (0, ""))
 
-        self.write("tools/lean/SplitTarget/Matches.lean", "theorem bad : False := by sorry\n")
+        self.write("tools/lean/product/SplitTarget/Matches.lean", "theorem bad : False := by sorry\n")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn("contains `sorry`", err)
 
     def test_proofs_lean_importing_split_proof_modules_passes_and_checks_sorry(self) -> None:
         self.write(PROOFS, "import CoreTime\nimport PoolDrain.Matches\n")
-        self.write("tools/lean/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\n")
-        self.write("tools/lean/PoolDrain/Sub/Extra.lean", GOOD_PROOFS)
+        self.write("tools/lean/product/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\n")
+        self.write("tools/lean/product/PoolDrain/Sub/Extra.lean", GOOD_PROOFS)
         self.assertEqual(self.run_main(self.root), (0, ""))
 
-        self.write("tools/lean/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\ntheorem bad : False := by sorry\n")
+        self.write(
+            "tools/lean/product/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\ntheorem bad : False := by sorry\n"
+        )
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/Matches.lean contains `sorry`", err)
+        self.assertIn("tools/lean/product/PoolDrain/Matches.lean contains `sorry`", err)
 
-        self.write("tools/lean/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\n")
-        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        self.write("tools/lean/product/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\n")
+        self.write("tools/lean/product/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+        self.assertIn("tools/lean/product/PoolDrain/Sub/Extra.lean contains `sorry`", err)
 
-        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "def helper : Nat := 0\n")
+        self.write("tools/lean/product/PoolDrain/Sub/Extra.lean", "def helper : Nat := 0\n")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn("states no theorem", err)
 
     def test_escaped_module_names_resolve_like_plain_names(self) -> None:
-        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        self.write("tools/lean/product/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
         for module in ("PoolDrain.Sub.Extra", "PoolDrain.Sub.«Extra»", "«PoolDrain».«Sub».Extra"):
             self.write(PROOFS, f"import {module}\n{GOOD_PROOFS}")
             code, err = self.run_main(self.root)
             self.assertEqual(code, 1, module)
-            self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+            self.assertIn("tools/lean/product/PoolDrain/Sub/Extra.lean contains `sorry`", err)
 
     def test_escaped_dotted_component_keeps_the_full_file_name(self) -> None:
-        self.write("tools/lean/PoolDrain/Sub/Extra.Proof.lean", "theorem bad : False := by sorry\n")
+        self.write("tools/lean/product/PoolDrain/Sub/Extra.Proof.lean", "theorem bad : False := by sorry\n")
         self.write(PROOFS, f"import PoolDrain.Sub.«Extra.Proof»\n{GOOD_PROOFS}")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/Sub/Extra.Proof.lean contains `sorry`", err)
+        self.assertIn("tools/lean/product/PoolDrain/Sub/Extra.Proof.lean contains `sorry`", err)
 
     def test_unicode_identifier_import_resolves_to_its_file(self) -> None:
-        self.write("tools/lean/PoolDrain/Sub/Proof₁.lean", "theorem bad : False := by sorry\n")
+        self.write("tools/lean/product/PoolDrain/Sub/Proof₁.lean", "theorem bad : False := by sorry\n")
         self.write(PROOFS, f"import PoolDrain.Sub.Proof₁\n{GOOD_PROOFS}")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/Sub/Proof₁.lean contains `sorry`", err)
+        self.assertIn("tools/lean/product/PoolDrain/Sub/Proof₁.lean contains `sorry`", err)
 
     def test_imports_are_followed_through_non_proof_files(self) -> None:
         self.write(PROOFS, f"import PoolDrain.Spec\n{GOOD_PROOFS}")
-        self.write("tools/lean/PoolDrain/Spec.lean", "import PoolDrain.Sub.Extra\ndef admit (n : Nat) : Nat := n\n")
-        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        self.write(
+            "tools/lean/product/PoolDrain/Spec.lean", "import PoolDrain.Sub.Extra\ndef admit (n : Nat) : Nat := n\n"
+        )
+        self.write("tools/lean/product/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
-        self.assertNotIn("tools/lean/PoolDrain/Spec.lean", err)
+        self.assertIn("tools/lean/product/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+        self.assertNotIn("tools/lean/product/PoolDrain/Spec.lean", err)
 
     def test_import_clauses_sharing_a_line_are_all_followed(self) -> None:
-        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
-        for header in (
-            "import CoreTime import PoolDrain.Sub.Extra",
-            "import CoreTime\nimport PoolDrain.Sub.Extra",
-        ):
+        self.write("tools/lean/product/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        for header in ("import CoreTime import PoolDrain.Sub.Extra", "import CoreTime\nimport PoolDrain.Sub.Extra"):
             self.write(PROOFS, f"{header}\n{GOOD_PROOFS}")
             code, err = self.run_main(self.root)
             self.assertEqual(code, 1, header)
-            self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+            self.assertIn("tools/lean/product/PoolDrain/Sub/Extra.lean contains `sorry`", err)
 
     def test_nested_proof_module_imported_by_library_root_is_checked(self) -> None:
-        self.write("tools/lean/PoolDrain.lean", "import PoolDrain.Proofs\nimport PoolDrain.Nested.Deep\n")
-        self.write("tools/lean/PoolDrain/Nested/Deep.lean", GOOD_PROOFS)
+        self.write("tools/lean/product/PoolDrain.lean", "import PoolDrain.Proofs\nimport PoolDrain.Nested.Deep\n")
+        self.write("tools/lean/product/PoolDrain/Nested/Deep.lean", GOOD_PROOFS)
         self.assertEqual(self.run_main(self.root), (0, ""))
 
-        self.write("tools/lean/PoolDrain/Nested/Deep.lean", "theorem bad : False := by sorry\n")
+        self.write("tools/lean/product/PoolDrain/Nested/Deep.lean", "theorem bad : False := by sorry\n")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/Nested/Deep.lean contains `sorry`", err)
-        self.assertNotIn("tools/lean/PoolDrain.lean", err)
+        self.assertIn("tools/lean/product/PoolDrain/Nested/Deep.lean contains `sorry`", err)
+        self.assertNotIn("tools/lean/product/PoolDrain.lean", err)
 
     def test_proofs_lean_cyclic_missing_and_external_imports(self) -> None:
-        self.write("tools/lean/OtherTarget/Proofs.lean", GOOD_PROOFS)
+        self.write("tools/lean/product/OtherTarget/Proofs.lean", GOOD_PROOFS)
         self.write(PROOFS, "import PoolDrain.Missing\nimport OtherTarget.Proofs\nimport PoolDrain.CycleA\n")
-        self.write("tools/lean/PoolDrain/CycleA.lean", "import PoolDrain.CycleB\n")
-        self.write("tools/lean/PoolDrain/CycleB.lean", "import PoolDrain.CycleA\nimport PoolDrain.Proofs\n")
+        self.write("tools/lean/product/PoolDrain/CycleA.lean", "import PoolDrain.CycleB\n")
+        self.write("tools/lean/product/PoolDrain/CycleB.lean", "import PoolDrain.CycleA\nimport PoolDrain.Proofs\n")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn("states no theorem", err)
 
         self.write(
-            "tools/lean/PoolDrain/CycleB.lean", f"import PoolDrain.CycleA\nimport PoolDrain.Proofs\n{GOOD_PROOFS}"
+            "tools/lean/product/PoolDrain/CycleB.lean",
+            f"import PoolDrain.CycleA\nimport PoolDrain.Proofs\n{GOOD_PROOFS}",
         )
         self.assertEqual(self.run_main(self.root), (0, ""))
 
-        self.write("tools/lean/PoolDrain/CycleB.lean", "import PoolDrain.CycleA\ntheorem bad : False := by sorry\n")
+        self.write(
+            "tools/lean/product/PoolDrain/CycleB.lean", "import PoolDrain.CycleA\ntheorem bad : False := by sorry\n"
+        )
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/CycleB.lean contains `sorry`", err)
+        self.assertIn("tools/lean/product/PoolDrain/CycleB.lean contains `sorry`", err)
 
     def test_proofs_lean_with_sibling_split_proof_and_spec_file(self) -> None:
         self.write(PROOFS, f"import PoolDrain.Spec\n{GOOD_PROOFS}")
-        self.write("tools/lean/PoolDrain/Spec.lean", "def admit (n : Nat) : Nat := n\n")
-        self.write("tools/lean/PoolDrain/ExtraProofs.lean", "theorem extra : True := trivial\n")
+        self.write("tools/lean/product/PoolDrain/Spec.lean", "def admit (n : Nat) : Nat := n\n")
+        self.write("tools/lean/product/PoolDrain/ExtraProofs.lean", "theorem extra : True := trivial\n")
         self.assertEqual(self.run_main(self.root), (0, ""))
 
-        self.write("tools/lean/PoolDrain/ExtraProofs.lean", "theorem extra_bad : False := by sorry\n")
+        self.write("tools/lean/product/PoolDrain/ExtraProofs.lean", "theorem extra_bad : False := by sorry\n")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn("tools/lean/PoolDrain/ExtraProofs.lean contains `sorry`", err)
+        self.assertIn("tools/lean/product/PoolDrain/ExtraProofs.lean contains `sorry`", err)
 
     def commit_moved_baseline_entry(self) -> tuple[str, str]:
         old = f"{STREAM_SRC}/graph_ops/legacy_bounds.rs"
@@ -694,7 +717,8 @@ class DomainLeanCoverageTest(unittest.TestCase):
             + ']\nresolver = "2"\n',
             encoding="utf-8",
         )
-        for source in (*(ROOT / TARGETS_DIR).glob("*.json"), *(ROOT / "tools/lean").glob("*/*.lean")):
+        lean_files = [path for _, path in lean_axioms_parse.discover_lean_files(ROOT)]
+        for source in (*(ROOT / TARGETS_DIR).glob("*.json"), *lean_files):
             dest = tree / source.relative_to(ROOT)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, dest)
@@ -734,7 +758,10 @@ class DomainLeanCoverageTest(unittest.TestCase):
             (two / PROOFS).write_text(GOOD_PROOFS, encoding="utf-8")
             (two / TARGETS_DIR).mkdir(parents=True)
             (two / f"{TARGETS_DIR}/PoolDrain.json").write_text(
-                json.dumps({"rust_paths": [decision], "lean_paths": ["tools/lean/PoolDrain/*"]}), encoding="utf-8"
+                json.dumps(
+                    {"rust_paths": [decision], "lean_paths": ["tools/lean/product/PoolDrain/*"], "src_dir": "product"}
+                ),
+                encoding="utf-8",
             )
             self.assertEqual(self.run_main(two), (0, ""))
 
@@ -786,7 +813,10 @@ class DomainLeanCoverageTest(unittest.TestCase):
             (two / PROOFS).write_text(GOOD_PROOFS, encoding="utf-8")
             (two / TARGETS_DIR).mkdir(parents=True)
             (two / f"{TARGETS_DIR}/PoolDrain.json").write_text(
-                json.dumps({"rust_paths": [decision], "lean_paths": ["tools/lean/PoolDrain/*"]}), encoding="utf-8"
+                json.dumps(
+                    {"rust_paths": [decision], "lean_paths": ["tools/lean/product/PoolDrain/*"], "src_dir": "product"}
+                ),
+                encoding="utf-8",
             )
             code, err = self.run_main(two)
             self.assertEqual(code, 1)

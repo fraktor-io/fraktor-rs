@@ -2,11 +2,13 @@
 # Translate ReceiveTimeoutState in fraktor-actor-kernel-domain to $OUT/{Types,Funs,...}.lean with
 # Charon and Aeneas (#1704). The tools come from tools/lean/.aeneas, or from AENEAS_DIR.
 set -eu
-LEAN=$(cd "$(dirname "$0")/.." && pwd)
+HERE=$(cd "$(dirname "$0")" && pwd)
+LEAN=$HERE
+until [ -f "$LEAN/lakefile.lean" ] || [ "$LEAN" = / ]; do LEAN=$(dirname "$LEAN"); done
 # This script runs under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
-"$LEAN/scripts/build.sh" holds-lock || exec "$LEAN/scripts/build.sh" run bash "$LEAN/ReceiveTimeout/extract.sh" "$@"
+"$LEAN/scripts/build.sh" holds-lock || exec "$LEAN/scripts/build.sh" run bash "$HERE/extract.sh" "$@"
 AENEAS_DIR=$(cd "${AENEAS_DIR:-$LEAN/.aeneas}" && pwd)
-OUT=${OUT:-$LEAN/ReceiveTimeout/.extract}
+OUT=${OUT:-$HERE/.extract}
 rm -rf "$OUT" && mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 CRATE_DIR=$(cd "${CRATE_DIR:-$LEAN/../../crates/actor/kernel-domain}" && pwd)

@@ -13,6 +13,12 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEAN = os.path.dirname(HERE)
+while not os.path.isfile(os.path.join(LEAN, "lakefile.lean")):
+    assert LEAN != os.path.dirname(LEAN), "no lakefile.lean above this script"
+    LEAN = os.path.dirname(LEAN)
+# The directory of the proofs below tools/lean, as `src_dir` in targets/ names it.
+SRC_DIR = os.path.relpath(os.path.dirname(HERE), LEAN)
+ERROR = f"error: {os.path.relpath(HERE, LEAN)}/"
 REPO = os.path.dirname(os.path.dirname(LEAN))
 DOMAIN_CRATE = os.path.join(REPO, "crates/actor/kernel-domain")
 STATE = "src/receive_timeout/receive_timeout_state.rs"
@@ -86,13 +92,17 @@ def project(work):
     """A copy of tools/lean with only what ReceiveTimeout needs."""
     root = os.path.join(work, "lean")
     os.makedirs(root)
-    for name in ("lakefile.lean", "lean-toolchain", "lake-manifest.json", "CoreTime.lean", "ReceiveTimeout.lean"):
+    for name in ("lakefile.lean", "lean-toolchain", "lake-manifest.json"):
         shutil.copy(os.path.join(LEAN, name), root)
+    proofs = os.path.join(root, SRC_DIR)
+    os.makedirs(proofs, exist_ok=True)
+    for name in ("CoreTime.lean", "ReceiveTimeout.lean"):
+        shutil.copy(os.path.join(LEAN, SRC_DIR, name), proofs)
     shutil.copytree(os.path.join(LEAN, "targets"), os.path.join(root, "targets"))
     os.makedirs(os.path.join(root, "scripts"))
     shutil.copy(os.path.join(LEAN, "scripts", "build.sh"), os.path.join(root, "scripts"))
     shutil.copytree(
-        HERE, os.path.join(root, "ReceiveTimeout"), ignore=shutil.ignore_patterns(".extract", "__pycache__")
+        HERE, os.path.join(root, SRC_DIR, "ReceiveTimeout"), ignore=shutil.ignore_patterns(".extract", "__pycache__")
     )
     packages = os.path.realpath(os.path.join(LEAN, ".lake", "packages"))
     if not os.path.isdir(os.path.join(packages, "mathlib", ".lake", "build")):
@@ -126,7 +136,7 @@ def run(name, target, old, new):
     with tempfile.TemporaryDirectory(prefix=f"rt-mutant-{name}-") as work:
         root = project(work)
         if target == SPEC:
-            replace_once(os.path.join(root, "ReceiveTimeout", "Spec.lean"), old, new, name)
+            replace_once(os.path.join(root, SRC_DIR, "ReceiveTimeout", "Spec.lean"), old, new, name)
         else:
             crate_dir = isolated_crate(work)
             replace_once(os.path.join(crate_dir, target), old, new, name)
@@ -140,16 +150,14 @@ def run(name, target, old, new):
                 diag = "\n".join(part for part in (ex.stdout, ex.stderr) if part)
                 return f"EXTRACT-FAILED\n{diag[-2000:]}"
             for f in ("Types.lean", "Funs.lean"):
-                shutil.copy(os.path.join(work, "extract", f), os.path.join(root, "ReceiveTimeout", f))
+                shutil.copy(os.path.join(work, "extract", f), os.path.join(root, SRC_DIR, "ReceiveTimeout", f))
         env = dict(os.environ, LEAN_NUM_THREADS=os.environ.get("LEAN_NUM_THREADS", "4"))
         b = subprocess.run(["lake", "build", "ReceiveTimeout"], cwd=root, env=env, capture_output=True, text=True)
         out = b.stdout + b.stderr
-        errors = [l for l in out.splitlines() if l.startswith("error: ReceiveTimeout/")]
+        errors = [l for l in out.splitlines() if l.startswith(ERROR)]
         if b.returncode == 0:
             return "SURVIVED"
-        proof = [
-            l for l in errors if l.startswith("error: ReceiveTimeout/Proofs.lean:") and "failed to open file" not in l
-        ]
+        proof = [l for l in errors if l.startswith(f"{ERROR}Proofs.lean:") and "failed to open file" not in l]
         if not proof:
             return "BUILD-FAILED (no error in Proofs.lean)\n" + "\n".join(errors[:3] or [out[-500:]])
         if all("heartbeats" in l for l in proof):

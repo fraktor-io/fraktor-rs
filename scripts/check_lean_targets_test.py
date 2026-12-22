@@ -114,7 +114,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
             with self.subTest(src_dir=src_dir), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 copy_minimal_repo(root)
-                proof = root / "tools/lean/PoolDrain/Proofs.lean"
+                proof = root / "tools/lean" / "PoolDrain" / "Proofs.lean"
                 proof.parent.mkdir(parents=True, exist_ok=True)
                 proof.write_text("import RestartHistory.Funs\n", encoding="utf-8")
                 targets = lean_verify_ci.load_targets(root)
@@ -122,6 +122,7 @@ class CheckLeanTargetsTests(unittest.TestCase):
                     if target["name"] == "PoolDrain":
                         target["depends_on"] = []
                         target["src_dir"] = src_dir
+                        target["lean_paths"] = [f"tools/lean/{target['name']}/*"]
                 errors = check_lean_targets.check_lean_import_dependencies(root, targets)
                 self.assertTrue(any("PoolDrain" in e and "'RestartHistory'" in e for e in errors), errors)
 
@@ -146,19 +147,42 @@ class CheckLeanTargetsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_minimal_repo(root)
-            proof = root / "tools/lean/Alternate/Proofs.lean"
+            proof = root / "tools/lean/other/Alternate/Proofs.lean"
             proof.parent.mkdir(parents=True, exist_ok=True)
             proof.write_text("import RestartHistory.Funs\n", encoding="utf-8")
             targets = lean_verify_ci.load_targets(root)
             for target in targets:
                 if target["name"] == "PoolDrain":
                     target["roots"] = ["Alternate"]
-                    target["lean_paths"] = ["tools/lean/Alternate.lean", "tools/lean/Alternate/*"]
+                    target["src_dir"] = "other"
+                    target["lean_paths"] = ["tools/lean/other/Alternate.lean", "tools/lean/other/Alternate/*"]
                     target["depends_on"] = []
             errors = check_lean_targets.check_lean_import_dependencies(root, targets)
             self.assertIn(
                 "tools/lean/targets/PoolDrain.json: imports 'RestartHistory' without declaring depends_on", errors
             )
+
+    def test_a_target_does_not_own_the_shared_files_beside_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel, text in (
+                ("tools/lean/other/Base/Types.lean", "import Deep.Types\n"),
+                ("tools/lean/other/User/Proofs.lean", "import Base.Types\n"),
+            ):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            targets = [
+                {"name": "Deep", "src_dir": "other", "lean_paths": []},
+                {"name": "Base", "src_dir": "other", "lean_paths": ["tools/lean/other/Base/*"], "depends_on": ["Deep"]},
+                {
+                    "name": "User",
+                    "src_dir": "other",
+                    "lean_paths": ["tools/lean/other/User/*", "tools/lean/other/Base/Types.lean"],
+                    "depends_on": ["Base"],
+                },
+            ]
+            self.assertEqual(check_lean_targets.check_lean_import_dependencies(root, targets), [])
 
     def test_import_owner_takes_the_longest_root(self) -> None:
         owners = {"Foo": "Foo", "Foo.Bar": "Other"}

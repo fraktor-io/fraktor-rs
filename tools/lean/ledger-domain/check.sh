@@ -3,14 +3,16 @@
 # Lean's standard three. It runs lake build under the machine-wide Lean lock.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+lean_root="$here"
+until [ -f "$lean_root/lakefile.lean" ] || [ "$lean_root" = / ]; do lean_root="$(dirname "$lean_root")"; done
 # This script runs under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
-"$here/../scripts/build.sh" holds-lock || exec "$here/../scripts/build.sh" run bash "$here/check.sh" "$@"
+"$lean_root/scripts/build.sh" holds-lock || exec "$lean_root/scripts/build.sh" run bash "$here/check.sh" "$@"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
-cd "$here/.."
+cd "$lean_root"
 lake build LedgerDomain 2>&1 | tee "$log" | tail -1
 if grep -n "declaration uses .sorry." "$log"; then exit 1; fi
-axioms="$(lake env lean ledger-domain/LedgerDomain/Axioms.lean)"
+axioms="$(lake env lean "$here/LedgerDomain/Axioms.lean")"
 echo "$axioms"
 python3 - "$axioms" <<'PY'
 import sys
