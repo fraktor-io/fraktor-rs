@@ -33,7 +33,7 @@ use quint_connect::{
 use serde::Deserialize;
 use spin::Mutex;
 
-use super::{death_watch_executor, ActorKey, Executor, Guardian};
+use super::{catching_executor, ActorKey, Executor, Guardian};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
@@ -68,7 +68,6 @@ use crate::kernel::tests::pick_enum;
 use crate::kernel::tests::pick_i64;
 use crate::kernel::tests::run_mbt;
 use crate::kernel::tests::RunMutant;
-use crate::kernel::tests::UnwindCatcher;
 
 use crate::kernel::actor::supervision::ActorError;
 use core::mem;
@@ -496,12 +495,11 @@ struct ReceiveTimeoutDriver {
 
 impl Default for ReceiveTimeoutDriver {
   fn default() -> Self {
-    let executor = death_watch_executor();
+    let executor = catching_executor("DeathWatch");
     let dead_letter_bus = EventStreamBus::new();
     executor.set_dead_letter_bus(dead_letter_bus.downgrade());
     let clock = Arc::new(MbtClock::new());
     executor.set_clock(clock.clone());
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
     executor.register_not_influence_receive_timeout(TypeId::of::<NotInfluencingMsg>());
     executor.register_not_influence_receive_timeout(TypeId::of::<NotInfluencingSetTimeoutCmd>());
     executor.register_not_influence_receive_timeout(TypeId::of::<MultiNotInfluencingSetTimeoutCmd>());

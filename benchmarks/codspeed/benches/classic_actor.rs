@@ -1,26 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
+  collections::VecDeque,
   hint::black_box,
   sync::{
     atomic::{AtomicU64, Ordering},
-    Arc,
+    Arc, Mutex,
   },
   time::Duration,
 };
 
 use codspeed_criterion_compat::{criterion_group, criterion_main, Criterion, Throughput};
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, Props,
+  },
+  dispatch::{Dispatchers, Throughput as DispatcherThroughput, DEFAULT_DISPATCHER_ID},
   message::Message,
   routing::{RoundRobinRoutingLogic, Routee, Router},
 };
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
 
 const MESSAGES: u64 = 100;
 const SPAWN_BATCH: u64 = 32;
 const PING_PONG_ROUNDS: u64 = 50;
 const ROUTER_ROUTEES: usize = 4;
+const EXECUTOR_DISPATCHER: &str = "executor-dispatcher";
 const WAIT: Duration = Duration::from_secs(30);
 
 struct Summer(Arc<AtomicU64>);
@@ -154,12 +161,18 @@ fn spawn_stop(c: &mut Criterion) {
   system.terminate_and_run().await_result(WAIT).expect("classic spawn_stop system terminates");
 }
 
+/// Starts two actors on `dispatcher` and returns the one that begins a game, with the number of games it has finished.
+fn ping_pong_pair(system: &mut ActorSystem, dispatcher: &str) -> (ActorRef, Arc<AtomicU64>) {
+  let completed = Arc::new(AtomicU64::new(0));
+  let pong = system.actor_of(Props::new(|| Pong).with_dispatcher(dispatcher));
+  let done = completed.clone();
+  let ping = Props::new(move || Ping { pong: pong.clone(), completed: done.clone() }).with_dispatcher(dispatcher);
+  (system.actor_of(ping), completed)
+}
+
 fn ping_pong(c: &mut Criterion) {
   let mut system = ActorSystem::new("CodspeedClassicPingPong", Arc::new(ChannelBoundary::new()));
-  let completed = Arc::new(AtomicU64::new(0));
-  let pong = system.actor_of(Props::new(|| Pong));
-  let done = completed.clone();
-  let ping = system.actor_of(Props::new(move || Ping { pong: pong.clone(), completed: done.clone() }));
+  let (ping, completed) = ping_pong_pair(&mut system, DEFAULT_DISPATCHER_ID);
   system.run_until_idle();
   let mut group = c.benchmark_group("classic_actor");
   group.throughput(Throughput::Elements(PING_PONG_ROUNDS));
@@ -173,6 +186,69 @@ fn ping_pong(c: &mut Criterion) {
   });
   group.finish();
   system.terminate_and_run().await_result(WAIT).expect("classic ping_pong system terminates");
+}
+
+type Task = Box<dyn FnOnce() + Send>;
+
+/// An executor whose tasks the calling thread runs. A dispatcher treats it like a thread pool, and no second thread
+/// disturbs the count.
+#[derive(Clone, Default)]
+struct CallingThread(Arc<Mutex<VecDeque<Task>>>);
+
+impl CallingThread {
+  /// Runs the oldest task, and returns whether there was one.
+  fn run_one(&self) -> bool {
+    // The task submits the next one, so the lock is released first.
+    let oldest = self.0.lock().expect("task queue").pop_front();
+    oldest.map(|task| task()).is_some()
+  }
+}
+
+impl DispatcherExecutor for CallingThread {
+  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+    self.0.lock().expect("task queue").push_back(task);
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for CallingThread {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+fn ping_pong_on_executor(c: &mut Criterion) {
+  let executor = CallingThread::default();
+  let dispatchers = Dispatchers::with_defaults().with_executor(
+    EXECUTOR_DISPATCHER,
+    Arc::new(executor.clone()),
+    DispatcherThroughput::new(5),
+  );
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("CodspeedClassicExecutorPingPong", Arc::new(ChannelBoundary::new()), setup);
+  let (ping, completed) = ping_pong_pair(&mut system, EXECUTOR_DISPATCHER);
+  system.run_until_idle();
+  while executor.run_one() {
+    system.run_until_idle();
+  }
+  let mut group = c.benchmark_group("classic_actor");
+  group.throughput(Throughput::Elements(PING_PONG_ROUNDS));
+  group.bench_function("ping_pong_on_executor", |b| {
+    b.iter(|| {
+      let before = completed.load(Ordering::Relaxed);
+      ping.tell(black_box(PING_PONG_ROUNDS), ping.no_sender());
+      while executor.run_one() {}
+      assert_eq!(completed.load(Ordering::Relaxed) - before, 1, "ping-pong completed all rounds");
+    });
+  });
+  group.finish();
+  system.terminate_and_run().await_result(WAIT).expect("classic executor ping_pong system terminates");
 }
 
 fn router_round_robin(c: &mut Criterion) {
@@ -208,5 +284,5 @@ fn router_round_robin(c: &mut Criterion) {
   system.terminate_and_run().await_result(WAIT).expect("classic router system terminates");
 }
 
-criterion_group!(benches, tell, ask, spawn_stop, ping_pong, router_round_robin);
+criterion_group!(benches, tell, ask, spawn_stop, ping_pong, ping_pong_on_executor, router_round_robin);
 criterion_main!(benches);

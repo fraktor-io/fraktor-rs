@@ -161,7 +161,8 @@ impl ActorSystem {
     boundary: Arc<dyn ShardBoundary>,
     setup: ActorSystemSetup,
   ) -> Result<Self, ConfigurationException> {
-    Self::try_start(name, boundary, setup, None, None).map(Self::with_library_extensions)
+    let catcher = boundary.failure_catcher();
+    Self::try_start(name, boundary, setup, None, catcher).map(Self::with_library_extensions)
   }
 
   /// Starts the system without creating any extension. Every public
@@ -177,12 +178,14 @@ impl ActorSystem {
     setup: ActorSystemSetup,
     guardian: Option<Props>,
   ) -> Self {
-    Self::try_start(name, boundary, setup, guardian, None).unwrap_or_else(|error| panic!("{error}"))
+    let catcher = boundary.failure_catcher();
+    Self::try_start(name, boundary, setup, guardian, catcher).unwrap_or_else(|error| panic!("{error}"))
   }
 
   /// Starts the system without creating any extension, returning a
   /// [`ConfigurationException`] after terminating the system if a configured
-  /// logger fails to start.
+  /// logger fails to start. The system keeps `failure_catcher`, or none, for
+  /// as long as it lives.
   pub(super) fn try_start(
     name: &str,
     boundary: Arc<dyn ShardBoundary>,
@@ -202,8 +205,7 @@ impl ActorSystem {
     #[cfg(feature = "blocking-api")]
     let _deadline_timer = deadline_timer();
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();
-    let failure_catcher =
-      failure_catcher.or_else(|| boundary.failure_catcher()).map(|catcher| Self::described(catcher, &setup));
+    let failure_catcher = failure_catcher.map(|catcher| Self::described(catcher, &setup));
     let boundary_weak = Arc::downgrade(&boundary);
     let scheduler = SystemScheduler::new(&setup, &boundary, failure_catcher.clone());
     if let Some(dispatchers) = setup.get::<Dispatchers>() {
@@ -404,9 +406,9 @@ impl ActorSystem {
   #[doc(hidden)]
   pub fn without_failure_catcher(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
-    let system = Self::start(name, boundary, setup, None);
-    Executor::lend(&system.executor, |executor| executor.clear_failure_catcher());
-    system.with_library_extensions()
+    Self::try_start(name, boundary, setup, None, None)
+      .unwrap_or_else(|error| panic!("{error}"))
+      .with_library_extensions()
   }
 
   /// Creates a running actor system whose dead letter publications run

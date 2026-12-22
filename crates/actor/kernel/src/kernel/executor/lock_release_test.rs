@@ -229,8 +229,7 @@ fn aborting_an_external_child_releases_its_decider_outside_the_executor_locks() 
 #[test]
 fn an_explicit_decider_runs_and_releases_its_capture_outside_the_executor_locks() {
   finishes("the decider or the drop of its capture", || {
-    let executor = executor();
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = catching_executor("LockRelease");
     let top = executor.try_spawn_user(Props::empty(), Some("top")).unwrap();
     let parent = executor.spawn_child(&top, Props::empty(), Some("parent"), SupervisorStrategy::default_strategy());
     executor.run_until_idle();

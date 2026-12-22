@@ -12,6 +12,7 @@ autobenches = false
 codspeed-criterion-compat = { version = "6.1.0", default-features = false }
 fraktor-actor = { path = "../../crates/actor/bundle" }
 fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
+fraktor-actor-port = { path = "../../crates/actor/port" }
 fraktor-actor-typed = { path = "../../crates/actor/typed" }
 fraktor-remote-kernel = { path = "../../crates/remote/kernel" }
 fraktor-remote-kernel-domain = { path = "../../crates/remote/kernel-domain" }

@@ -110,14 +110,6 @@ impl Executor {
   }
 }
 
-impl SharedTables {
-  pub(crate) fn set_failure_catcher(&self, catcher: Arc<dyn FailureCatcher>) {
-    self.scheduler.set_failure_catcher(Some(Arc::clone(&catcher)));
-    let previous = self.catcher.with(|slot| slot.replace(catcher));
-    drop(previous);
-  }
-}
-
 impl CellLocalState {
   pub(crate) fn unlimited() -> Self {
     Self::new((CapacityLimit::Unlimited, CapacityLimit::Unlimited))
@@ -815,6 +807,14 @@ fn death_watch_executor() -> Executor {
   let address = Address::new("pekko", "DeathWatch");
   let root = actor_path::RootActorPath::new(address);
   Executor::new(ActorPath::from_root(root), Arc::new(ChannelBoundary::new()))
+}
+
+/// An executor of the system `name` that catches the panics of its actors.
+fn catching_executor(name: &str) -> Executor {
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", name)));
+  let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
+  let (scheduler, fatal) = (SchedulerSettings::defaults(), FatalErrorSettings::defaults());
+  Executor::new_with_scheduler(root, Arc::new(ChannelBoundary::new()), scheduler, Some(catcher), fatal, false)
 }
 
 #[test]
@@ -2365,8 +2365,7 @@ impl Actor for FailingRestartStasher {
 
 #[test]
 fn a_stash_returned_by_a_restart_whose_replacement_fails_reaches_dead_letters() {
-  let executor = death_watch_executor();
-  executor.set_failure_catcher(Arc::new(UnwindCatcher));
+  let executor = catching_executor("DeathWatch");
   let (delivered, _bus) = record_dead_letters(&executor);
   let stasher = executor.try_spawn_user(Props::new(|| FailingRestartStasher), None).unwrap();
   let sender = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
@@ -3279,7 +3278,6 @@ mod stage3 {
 // suspended.
 mod stage4a {
   use super::{arm_observation, observed_run_one, observed_run_task, observed_run_until_idle, take_observation};
-  use crate::kernel::actor::actor_path;
   use crate::kernel::actor::actor_system::configuration::LoggingSettings;
   use crate::kernel::actor::logging::LogLevel;
   use crate::kernel::actor::logging::LoggersSetup;
@@ -3292,7 +3290,6 @@ mod stage4a {
   use alloc::vec;
   use core::mem;
   use core::time::Duration;
-  use fraktor_actor_kernel_domain::actor::Address;
   use std::format;
   use std::panic as std_panic;
   use std::string::String;
@@ -5145,10 +5142,7 @@ mod stage4a {
     // place a `Resume` is sent). The runs are taken one at a time, and the
     // `Resume`s `k` sends are read from its children's mailboxes before
     // either child runs: `x` is given the cause, `y` is not.
-    let address = Address::new("pekko", "Stage4bResumeCause");
-    let root = actor_path::RootActorPath::new(address);
-    let executor = super::Executor::new(super::ActorPath::from_root(root), Arc::new(ChannelBoundary::new()));
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = super::catching_executor("Stage4bResumeCause");
     let log = new_log();
     let asked_for_k = Arc::new(AtomicUsize::new(0));
     let asked_for_x = Arc::new(AtomicUsize::new(0));
@@ -6984,10 +6978,7 @@ mod stage4a {
   // The course of R3 on an executor of the test's own, whose mailboxes it can
   // read. Nothing has run since `c1` was made and `p` was told.
   fn stopping_parent_of_a_failed_start_on_an_executor(name: &str) -> (super::Executor, Log, ActorRef, ActorRef) {
-    let address = Address::new("pekko", name);
-    let root = actor_path::RootActorPath::new(address);
-    let executor = super::Executor::new(super::ActorPath::from_root(root), Arc::new(ChannelBoundary::new()));
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = super::catching_executor(name);
     let log = new_log();
     let p = executor.try_spawn_user(StopsItselfThenFailsAndRecords::props(&log), None).expect("`p`");
     executor.run_until_idle();
@@ -7137,7 +7128,7 @@ mod closed_mailbox_system_messages {
   use std::vec;
   use std::vec::Vec;
 
-  use super::{ActorCell, RecoveryEventSink, RecoveryObservations};
+  use super::{catching_executor, ActorCell, RecoveryEventSink, RecoveryObservations};
   use crate::kernel::actor::actor_path::ActorPath;
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::dead_letter::AllDeadLetters;
@@ -7165,7 +7156,6 @@ mod closed_mailbox_system_messages {
   use crate::kernel::message::Message;
   use crate::kernel::sync::{Arc, Weak};
   use crate::kernel::tests::ChannelBoundary;
-  use crate::kernel::tests::UnwindCatcher;
 
   // Replays specs/mailbox_close_drain.qnt on the stop of #323 (#739).
   mod mailbox_close_drain_mbt_test;
@@ -7205,17 +7195,17 @@ mod closed_mailbox_system_messages {
 
   type Reports = Arc<Mutex<Vec<Message>>>;
 
-  fn executor_with_dead_letter_bus() -> (Executor, EventStreamBus) {
-    let address = Address::new("pekko", "ClosedSystemMessages");
-    let root = actor_path::RootActorPath::new(address);
-    let executor = Executor::new(ActorPath::from_root(root), Arc::new(ChannelBoundary::new()));
+  fn with_dead_letter_bus(executor: Executor) -> (Executor, EventStreamBus) {
     let bus = EventStreamBus::new();
     executor.set_dead_letter_bus(bus.downgrade());
     (executor, bus)
   }
 
   fn executor_with_reports() -> (Executor, EventStreamBus, Reports) {
-    let (executor, bus) = executor_with_dead_letter_bus();
+    let address = Address::new("pekko", "ClosedSystemMessages");
+    let root = actor_path::RootActorPath::new(address);
+    let (executor, bus) =
+      with_dead_letter_bus(Executor::new(ActorPath::from_root(root), Arc::new(ChannelBoundary::new())));
     let delivered: Reports = Arc::new(Mutex::new(Vec::new()));
     let inbox = delivered.clone();
     let collector = executor.function_ref("systemMessageCollector", move |_: Option<&ActorRef>, message: Message| {
@@ -7459,8 +7449,7 @@ mod closed_mailbox_system_messages {
   }
 
   fn check_mixed_stop(fail_hook: bool, send_during_cleanup: bool) {
-    let (executor, bus) = executor_with_dead_letter_bus();
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let (executor, bus) = with_dead_letter_bus(catching_executor("ClosedSystemMessages"));
     let failures = Arc::new(Mutex::new(RecoveryObservations::default()));
     executor.set_event_sink(Arc::new(RecoveryEventSink(failures.clone())));
     let mut settings = DispatchSettings::new();
@@ -10481,8 +10470,7 @@ fn a_failed_delayed_restart_drops_the_old_frame_before_the_original_cause() {
 
   let mut traces = Vec::new();
   for reject_timeout in [false, true] {
-    let executor = death_watch_executor();
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = catching_executor("DeathWatch");
     let log = Arc::new(Mutex::new(Vec::new()));
     let events = Arc::clone(&log);
     let actor = executor
@@ -10985,8 +10973,7 @@ mod active_runs_termination_c7_tests {
       }
     }
 
-    let executor = new_executor("CallbacksResettleReportsEachPanic");
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = catching_executor("CallbacksResettleReportsEachPanic");
     let errors = Arc::new(Mutex::new(Vec::new()));
     executor.set_event_sink(Arc::new(ErrorMessages(Arc::clone(&errors))));
     let other = executor.effective_context_id().map(|own| own.wrapping_add(1));
@@ -11041,8 +11028,7 @@ mod active_runs_termination_c7_tests {
       }
     }
 
-    let executor = new_executor("CallbackPayloadPanicsInDrop");
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = catching_executor("CallbackPayloadPanicsInDrop");
     executor.set_event_sink(Arc::new(PanicsOnError));
     let target = executor.function_ref("target", |_, _| {});
     executor.on_termination(|_| std_panic::panic_any(PanicsOnDrop));

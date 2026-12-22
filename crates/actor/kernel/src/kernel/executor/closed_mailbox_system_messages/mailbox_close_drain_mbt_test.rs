@@ -60,8 +60,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use serde::Deserialize;
 
 use super::{
-  closed_cause, closed_recreate, executor_with_dead_letter_bus, HeldMailbox, RecoveryEventSink, RecoveryObservations,
-  Sink,
+  catching_executor, closed_cause, closed_recreate, with_dead_letter_bus, HeldMailbox, RecoveryEventSink,
+  RecoveryObservations, Sink,
 };
 use crate::kernel::{
   actor::actor_ref::ActorRef,
@@ -76,7 +76,6 @@ use crate::kernel::{
   executor::Executor,
   message::Message,
   sync::Arc,
-  tests::UnwindCatcher,
 };
 
 use crate::kernel::actor::dispatch_settings::PushTimeout;
@@ -248,8 +247,7 @@ fn run_next(executor: &Executor) {
 }
 
 fn replay(setup: &Setup) -> Outcome {
-  let (executor, bus) = executor_with_dead_letter_bus();
-  executor.set_failure_catcher(Arc::new(UnwindCatcher));
+  let (executor, bus) = with_dead_letter_bus(catching_executor("ClosedSystemMessages"));
   let failures = Arc::new(Mutex::new(RecoveryObservations::default()));
   executor.set_event_sink(Arc::new(RecoveryEventSink(failures.clone())));
   let mut settings = DispatchSettings::new();

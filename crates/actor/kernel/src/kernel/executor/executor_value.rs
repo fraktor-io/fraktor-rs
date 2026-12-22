@@ -1156,9 +1156,9 @@ pub(crate) struct SharedTables {
   /// only inside the executor's lock, together with
   /// [`ExecutorState::clock_generation`].
   clock: LockCell<(Option<Arc<dyn Clock>>, ClockGeneration)>,
-  /// The system's failure catcher, under a lock of its own so that a
-  /// message delivery reads it without the executor's lock.
-  catcher: LockCell<Option<Arc<dyn FailureCatcher>>>,
+  /// The failure catcher the system started with. It never changes, so a
+  /// message delivery reads it without a lock (#2299).
+  catcher: Option<Arc<dyn FailureCatcher>>,
   pub(super) routes_closed: Arc<AtomicBool>,
   /// Whether a settle can find anything to do, raised by the lifecycle in
   /// the sections of `inner` that ask for the end, so the end of a run
@@ -1465,7 +1465,7 @@ impl Executor {
         not_influence_receive_timeout: Arc::new(NotInfluenceRegistry::new()),
         timer_floor,
         clock: LockCell::new(SpinLockFactory.new_lock(), "SharedTables::clock", (None, ClockGeneration::initial())),
-        catcher: LockCell::new(SpinLockFactory.new_lock(), "SharedTables::catcher", failure_catcher),
+        catcher: failure_catcher,
         routes_closed,
         settle_attention,
         unsubscriber_debug_waiting: AtomicBool::new(false),
@@ -2260,22 +2260,14 @@ impl SharedTables {
     }
   }
 
-  pub(crate) fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
-    self.catcher.with(|catcher| catcher.clone())
+  /// Returns the failure catcher the system started with.
+  pub(crate) fn failure_catcher(&self) -> Option<&dyn FailureCatcher> {
+    self.catcher.as_deref()
   }
 
-  /// Returns whether a failure catcher is set.
+  /// Returns whether the system has a failure catcher.
   pub(super) fn has_failure_catcher(&self) -> bool {
-    self.catcher.with(|catcher| catcher.is_some())
-  }
-
-  /// Removes the failure catcher, so the panics of this system's actors
-  /// unwind to the caller instead of reaching a supervisor.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn clear_failure_catcher(&self) {
-    self.scheduler.clear_failure_catcher();
-    let previous = self.catcher.with(Option::take);
-    drop(previous);
+    self.catcher.is_some()
   }
 
   pub(crate) fn set_event_sink(&self, sink: Arc<dyn EventSink>) {
@@ -2598,7 +2590,7 @@ impl SharedTables {
           // The failure is dropped outside every lock, its payload under the
           // catcher, so a value whose `Drop` panics does not unwind either.
           if let RunOutcome::Failed { payload: Some(payload), .. } = outcome {
-            Self::drop_caught(payload, catcher.as_ref());
+            Self::drop_caught(payload, catcher);
           }
         },
         | None => stream.publish(event.clone()),
@@ -3179,7 +3171,7 @@ impl SharedTables {
       let mut identity =
         Some(Message::new(ActorIdentity::from_message(identify.message_id().clone(), Some(guardian.clone()))));
       let catcher = self.failure_catcher();
-      let outcome = match catcher.as_deref() {
+      let outcome = match catcher {
         | Some(catcher) => catcher.run(&mut || {
           if let Some(identity) = identity.take() {
             sender.send_message(identity, guardian.clone());
@@ -3522,7 +3514,7 @@ impl SharedTables {
     }
     let catcher = self.failure_catcher();
     let frame = self.enter_frame(target);
-    let (outcome, _sender, death_pact, _) = cell.receive(self, message, sender, catcher.as_deref());
+    let (outcome, _sender, death_pact, _) = cell.receive(self, message, sender, catcher);
     let outcome = match (outcome, death_pact) {
       | (HookOutcome::Failed { .. }, Some(exception)) => RunOutcome::Failed {
         message: Some(String::from(exception.message())),
@@ -3977,7 +3969,7 @@ impl SharedTables {
       if creation_failure.is_some() { InitializationWrapper::CellCreation } else { InitializationWrapper::Creation };
     let outcome = {
       let mut context = ActorContext::new(&self_ref, dead_letters, self, &mut stack, &mut local);
-      run_actor_hook(catcher.as_deref(), false, || match creation_failure.take() {
+      run_actor_hook(catcher, false, || match creation_failure.take() {
         | Some(payload) => execution_host::resume_panic(payload),
         | None => cell.create(&mut context),
       })
@@ -4566,7 +4558,7 @@ impl SharedTables {
     let catcher = self.failure_catcher();
     let ran = {
       let mut context = ActorContext::new(&self_ref, hook_sender, self, &mut stack, &mut local);
-      run_actor_hook(catcher.as_deref(), false, || cell.post_stop_with_context(&mut context))
+      run_actor_hook(catcher, false, || cell.post_stop_with_context(&mut context))
     };
     if let HookOutcome::Failed { message, cause_type, cause, .. } = ran {
       self.publish_cell_failure(&self_ref, cause_type, message.as_deref(), cause);
@@ -4834,7 +4826,7 @@ impl SharedTables {
           let Some(function) = loan.function.as_ref() else {
             continue;
           };
-          match catcher.as_deref() {
+          match catcher {
             | Some(catcher) => {
               if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut || function(&target)) {
                 self.report_termination_callback_failure(message, cause_type, payload, catcher);
@@ -4893,7 +4885,7 @@ impl SharedTables {
     if let RunOutcome::Failed { payload: Some(thrown), .. } =
       catcher.run(&mut || described = error.described_by(&self.failure_descriptions))
     {
-      Self::drop_caught(thrown, catcher.as_ref());
+      Self::drop_caught(thrown, catcher);
     }
     described
   }
@@ -5669,10 +5661,10 @@ impl SharedTables {
     let (outcome, sender, death_pact, failed_payload) = if let Some(identify) = message.downcast_ref::<Identify>() {
       let _frame = CellFrame::enter(cell.activity());
       let failed_payload = cell.retains_message_during_receive().then(|| message.clone());
-      let (outcome, sender, death_pact) = Self::invoke_identify(cell, identify, sender, catcher.as_deref());
+      let (outcome, sender, death_pact) = Self::invoke_identify(cell, identify, sender, catcher);
       (outcome, sender, death_pact, failed_payload)
     } else {
-      cell.receive(self, message, sender, catcher.as_deref())
+      cell.receive(self, message, sender, catcher)
     };
     self.receive_timeout_end(cell, Some(payload_type), timeout_begun);
     self.fire_due_timers();
@@ -6614,7 +6606,7 @@ impl SharedTables {
       return;
     }
     let boundary = &self.boundary;
-    let outcome = match catcher.as_deref() {
+    let outcome = match catcher {
       | Some(catcher) => catcher.run(&mut || boundary.close()),
       | None => {
         boundary.close();
@@ -7663,7 +7655,7 @@ impl SharedTables {
       HookOutcome::Completed
     } else {
       let mut context = ActorContext::new(&target, hook_sender, self, &mut old_stack, &mut local);
-      run_actor_hook(catcher.as_deref(), false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()))
+      run_actor_hook(catcher, false, || cell.pre_restart(&mut context, &reason, failed_message.as_ref()))
     };
     cell.restore_local_state(local);
     drop(frame);
@@ -7760,7 +7752,7 @@ impl SharedTables {
     let reason = Self::restart_reason(&target, &cause);
     let restarted = {
       let mut context = ActorContext::new(&target, dead_letters, self, &mut stack, &mut local);
-      run_actor_hook(catcher.as_deref(), false, || cell.restart(&mut context, &reason))
+      run_actor_hook(catcher, false, || cell.restart(&mut context, &reason))
     };
     cell.restore_local_state(local);
     drop(frame);
@@ -8334,7 +8326,6 @@ impl Executor {
     executor.finish_fatal_termination();
     executor.finish_if_ready();
     let (callbacks, pending_completion) = executor.take_deferred_end();
-    let catcher = if callbacks.is_empty() { None } else { executor.failure_catcher() };
     let pending_completion = if pending_completion {
       Some((Arc::clone(&executor.reservations), executor.termination.clone(), executor.termination_outcome()))
     } else {
@@ -8344,7 +8335,7 @@ impl Executor {
     let deferred_completion =
       has_deferred.then(|| (executor.enter_deferred_completion(), executor.enter_teardown_context()));
     let finish_on_drop = FinishOnDrop { pending: pending_completion };
-    let run_callbacks = || executor.run_system_termination_callbacks(callbacks, catcher);
+    let run_callbacks = || executor.run_system_termination_callbacks(callbacks);
     let result = match result {
       | Ok(value) => {
         run_callbacks();
@@ -8393,16 +8384,12 @@ impl Executor {
   }
 
   /// Runs the system termination callbacks, the last registered first. One
-  /// that panics under `catcher` is reported and the rest still run, as each
-  /// Pekko callback runs in its own `Future.andThen`
+  /// that panics under the failure catcher is reported and the rest still
+  /// run, as each Pekko callback runs in its own `Future.andThen`
   /// (`ActorSystem.scala:1335-1363`).
-  fn run_system_termination_callbacks(
-    &self,
-    callbacks: Vec<SystemTerminationCallback>,
-    catcher: Option<Arc<dyn FailureCatcher>>,
-  ) {
+  fn run_system_termination_callbacks(&self, callbacks: Vec<SystemTerminationCallback>) {
     for callback in callbacks.into_iter().rev() {
-      match &catcher {
+      match self.failure_catcher() {
         | Some(catcher) => {
           let mut slot = Some(callback);
           let mut body = move || {
@@ -8411,7 +8398,7 @@ impl Executor {
             }
           };
           if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut body) {
-            self.report_termination_callback_failure(message, cause_type, payload, catcher.as_ref());
+            self.report_termination_callback_failure(message, cause_type, payload, catcher);
           }
         },
         | None => callback(),

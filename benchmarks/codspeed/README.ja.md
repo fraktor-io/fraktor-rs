@@ -39,6 +39,7 @@ codspeed run --mode simulation -- cargo codspeed run
 | `classic_actor/ask_round_trip` | エコーアクターへ classic の `ask` を 1 回送り、アイドルまで駆動する。返信を検証する。 |
 | `classic_actor/spawn_stop` | classic アクター 32 体を 1 バッチで生成して停止し、アイドルまで駆動する。`pre_start` と `post_stop` の件数を検証する。 |
 | `classic_actor/ping_pong` | classic アクター 2 体の間で 50 往復の ping-pong を行い、アイドルまで駆動する。全往復の完了を検証する。 |
+| `classic_actor/ping_pong_on_executor` | ディスパッチャーが executor を持つアクター 2 体の間で、同じ 50 往復を行う。executor のタスクは呼び出し元スレッドが実行する。全往復の完了を検証する。 |
 | `classic_actor/router_round_robin_100` | `Router` と `RoundRobinRoutingLogic` で 4 体のルーティーへ 100 件を配送し、アイドルまで駆動する。各ルーティーへの配送と合計を検証する。 |
 | `typed_actor/tell_100` | typed のガーディアンへ `tell` を 100 回送り、アイドルまで駆動する。ガーディアンが受け取った合計を検証する。 |
 | `typed_actor/ask_10` | typed アクター 2 体の間で `ActorContext::ask` の往復を順に 10 回行い、アイドルまで駆動する。10 件の応答がすべて届いたことを検証する。 |
@@ -54,7 +55,7 @@ codspeed run --mode simulation -- cargo codspeed run
 | `remote_codec/tcp_framing_decode_32` | 1 接続分のバイト列から `TcpFramingDecoder` で 64 バイトのフレームを 32 個切り出す。フレーム数とペイロードの大きさを検証する。 |
 | `remote_codec/envelope_encode_decode` | `EnvelopeHeader` と 64 バイトのペイロードを再利用するバッファへエンコードし、`EnvelopeDecoder` でデコードする。ヘッダーとペイロードを検証する。 |
 
-アクターのベンチマークは既定のアクターシステムを使う。このシステムは、呼び出し元スレッドが `run_until_idle` で駆動したときだけメッセージを配送する。そのため全ケースが 1 スレッドで動き、計測区間にスレッドプールが入らず、結果が再現しやすい。例外が 1 つある。`typed_actor/ask_10` は往復ごとにシステムのスケジューラへ ask のタイムアウトを登録し、応答が届くと取り消す。スケジューラのホイールは実時間で進むため、このケースだけは遅い実行でわずかに仕事が増えることがある。システムの起動とグラフの構築は計測区間の外にある。グラフのマテリアライズは計測区間に含む。
+アクターのベンチマークは既定のアクターシステムを使う。このシステムは、呼び出し元スレッドが `run_until_idle` で駆動したときだけメッセージを配送する。そのため全ケースが 1 スレッドで動き、計測区間にスレッドプールが入らず、結果が再現しやすい。`classic_actor/ping_pong_on_executor` は 2 体のアクターを executor を持つディスパッチャーに置き、executor のタスクも呼び出し元スレッドで実行する。メッセージはスレッドプールの上と同じ経路を通り、2 本目のスレッドは動かない。例外が 1 つある。`typed_actor/ask_10` は往復ごとにシステムのスケジューラへ ask のタイムアウトを登録し、応答が届くと取り消す。スケジューラのホイールは実時間で進むため、このケースだけは遅い実行でわずかに仕事が増えることがある。システムの起動とグラフの構築は計測区間の外にある。グラフのマテリアライズは計測区間に含む。
 
 各ケースは計測ループの中で結果を検証する。配送経路が壊れると、速い時間を報告するのではなく実行が失敗する。
 

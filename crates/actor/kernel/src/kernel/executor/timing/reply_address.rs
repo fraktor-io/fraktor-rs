@@ -158,7 +158,7 @@ impl SharedTables {
   fn judge_system_bound_deadlines(
     &self,
     mut due: Vec<ScatterGatherTimeout>,
-    catcher: Option<&Arc<dyn FailureCatcher>>,
+    catcher: Option<&dyn FailureCatcher>,
   ) -> Vec<ScatterGatherTimeout> {
     let bound = self.inner.with(|state| mem::take(&mut state.system_bound_deadlines));
     for deadline in &bound {
@@ -283,7 +283,7 @@ impl SharedTables {
       self.inner.with(|state| state.discarded_scatter_gather_timeouts.extend(discarded_keys));
     }
     #[cfg(feature = "blocking-api")]
-    let due = self.judge_system_bound_deadlines(due, catcher.as_ref());
+    let due = self.judge_system_bound_deadlines(due, catcher);
     for expire in due {
       let mut expire = Some(expire);
       let mut run = || {
@@ -291,7 +291,7 @@ impl SharedTables {
           expire();
         }
       };
-      match &catcher {
+      match catcher {
         | Some(catcher) => drop(catcher.run(&mut run)),
         | None => run(),
       }

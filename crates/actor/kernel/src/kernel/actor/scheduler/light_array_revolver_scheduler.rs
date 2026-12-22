@@ -812,13 +812,6 @@ impl LightArrayRevolverScheduler {
     drop(replaced);
   }
 
-  /// Removes the [`FailureCatcher`] used to catch repeating task panics.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn clear_failure_catcher(&self) {
-    let replaced = self.inner.failure_catcher.with(Option::take);
-    drop(replaced);
-  }
-
   /// Installs the log for failures detected by the scheduler while running
   /// tasks, as Pekko's `LightArrayRevolverScheduler` does during close
   /// (`LightArrayRevolverScheduler.scala:188-205`).

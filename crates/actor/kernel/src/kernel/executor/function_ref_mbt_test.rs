@@ -45,7 +45,9 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-use super::{death_watch_executor, Actor, ActorContext, ActorRef, EventStreamBus, Executor, Message, Props};
+use super::{
+  catching_executor, death_watch_executor, Actor, ActorContext, ActorRef, EventStreamBus, Executor, Message, Props,
+};
 use crate::kernel::{
   actor::{
     dead_letter::DeadLetter,
@@ -54,10 +56,7 @@ use crate::kernel::{
   },
   event::EventClass,
   sync::{Arc, Weak},
-  tests::{
-    assert_rejects_run_mutants, pick_bool, pick_i64, rejected_as_named, run_mbt, run_mbt_with_step, RunMutant,
-    UnwindCatcher,
-  },
+  tests::{assert_rejects_run_mutants, pick_bool, pick_i64, rejected_as_named, run_mbt, run_mbt_with_step, RunMutant},
 };
 
 use crate::kernel::actor::supervision::ActorError;
@@ -341,10 +340,9 @@ struct FunctionRefDriver {
 
 impl FunctionRefDriver {
   fn reset(&mut self) {
-    let executor = death_watch_executor();
     // The model is the contract of a system with a catcher: a termination
     // callback that fails does not cut the stop short (#637).
-    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let executor = catching_executor("DeathWatch");
     let reports = Arc::new(AtomicUsize::new(0));
     executor.set_event_sink(Arc::new(CallbackFailureReports(Arc::clone(&reports))));
     let dead_letter_bus = EventStreamBus::new();
