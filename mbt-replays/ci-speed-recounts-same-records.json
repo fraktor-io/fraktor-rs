@@ -1,0 +1,18 @@
+{
+  "spec": "tools/xtask/specs/ci_speed.qnt",
+  "source": "tools/xtask/tests/ci_speed_mbt.rs",
+  "layer": "domain",
+  "target_crate": "ci-speed-domain",
+  "target_files": [
+    "tools/xtask/ci-speed-domain/src/comparison.rs",
+    "tools/xtask/ci-speed-domain/src/watch.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "ci_speed_mbt",
+  "test": "rejects_counting_the_same_records_twice",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": []
+}

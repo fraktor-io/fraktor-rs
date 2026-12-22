@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "tools/xtask/ci-speed-domain/src/*",
+    "tools/xtask/specs/ci_speed.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/CiSpeed.lean",
+    "tools/lean/CiSpeed/*"
+  ],
+  "axioms_file": "CiSpeed/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/ci-speed-domain",
+    "start_from": "crate::comparison::judge,crate::comparison::pair_count::PairCount::new,crate::comparison::sample_count::SampleCount::new,crate::watch::step,crate::watch::watch_state::WatchState::NEW",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "CiSpeed.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/CiSpeed/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/CiSpeed/Funs.lean"
+      }
+    ]
+  }
+}
