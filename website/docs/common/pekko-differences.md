@@ -35,7 +35,7 @@ Some differences come directly from the Rust language model or from supporting `
 
 All known differences from Apache Pekko v2.0.0 are recorded in the repository under [`docs/pekko-differences/`](https://github.com/fraktor-io/fraktor-rs/tree/main/docs/pekko-differences) using one YAML file per difference.
 
-To check whether a subsystem is available, consult the [crate map](overview.md). For example, the persistence crates define decisions and plugin contracts. They do not ship a storage backend.
+To check whether a subsystem is available, consult the [crate map](overview.md). For example, `fraktor-persistence-adaptor-std` ships file-based stores, and any other storage backend implements the contracts in `fraktor-persistence-port`.
 
 Each entry records seven fields:
 

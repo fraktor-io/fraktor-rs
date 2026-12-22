@@ -38,6 +38,8 @@
 - `fraktor-actor-port` は `ExecutionHost`、`Clock`、`TaskSpawner`、`ThreadFactory`、`DispatcherExecutor`、`DeadlineTimer` などの環境トレイトを定義します。
 - `fraktor-actor-adaptor-std` は標準ライブラリ上の実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`）を提供します。
 - `fraktor-actor-adaptor-tokio` は Tokio との統合（`TokioClock`, `TokioSpawner`, `TokioChannel`）を提供します。
+- `fraktor-actor-adaptor-wasm` は、ブラウザーや Node のシングルスレッドのイベントループでアクターを動かします。
+- `fraktor-actor-adaptor-embassy` は、Cortex-M マイコン向けの Embassy エグゼキューターでアクターを動かします。
 - `fraktor-actor` は `links = "fraktor_actor_execution_host"` を宣言します。Cargo は同じ依存グラフ内で同じ値を宣言するパッケージの重複を拒否します。キーを省略した実装は検出できません。このリポジトリでは、テスト以外でホストのシンボルを定義するパッケージがこのキーを宣言しているかを `scripts/check_execution_host_definers.py` で検査します。
 
 ## リアクティブストリームとバックプレッシャ
@@ -64,7 +66,7 @@
 
 - **Quint 仕様**: アクターのライフサイクル、スーパービジョン、タイマー、ルーティング、ストリームのプロトコルを状態機械として記述します。
 - **モデルベーステスト（MBT）**: Quint のトレースを Rust 実装に対して直接リプレイします。
-- **Lean 4 と Aeneas による証明**: 依存関係ゼロのドメインクレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-stream-kernel-domain`、`fraktor-persistence-domain`、`fraktor-remote-kernel-domain`）に抽出した純粋な判定ロジックを形式証明します。
+- **Lean 4 と Aeneas による証明**: 依存関係ゼロのドメインクレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-stream-kernel-domain`、`fraktor-persistence-domain`、`fraktor-remote-kernel-domain`、`fraktor-config-domain`、`fraktor-edge-domain`）に抽出した純粋な判定ロジックを形式証明します。
 
 ## 関連ページ
 

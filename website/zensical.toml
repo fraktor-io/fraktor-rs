@@ -6,7 +6,7 @@ site_dir = "site"
 exclude_docs = "wip/**"
 repo_url = "https://github.com/fraktor-io/fraktor-rs"
 repo_name = "fraktor-io/fraktor-rs"
-copyright = "Copyright 2024-2026 IDEO PLUS LLC · Copyright 2026 The Fraktor Project Authors"
+copyright = "Copyright 2024-2026 IDEO PLUS LLC · Copyright 2026 The Fraktor Project Authors<br>Hosting supported by IDEO PLUS LLC"
 extra_javascript = ["assets/lang-switch.js"]
 
 nav = [
@@ -20,6 +20,7 @@ nav = [
   { "User" = [
     { "Getting started" = "user/getting-started.md" },
     { "Guides" = "user/guides.md" },
+    { "Security" = "user/security.md" },
     { "Concepts" = "user/concepts.md" },
     { "Examples" = "user/examples.md" },
     { "API reference" = "user/api-reference.md" },

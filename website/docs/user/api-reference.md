@@ -6,10 +6,10 @@ This page lists the workspace crates, their `no_std` compatibility, and their pr
 
 ## Rustdoc
 
-Run this command at the repository root. It includes `spawn_system`, `SpawnedActorSystem`, and `TracingLogger` in `fraktor_actor::adaptor` and both transport bundles in `fraktor_remote`.
+Run this command at the repository root. It includes `spawn_system`, `SpawnedActorSystem`, and `TracingLogger` in `fraktor_actor::adaptor`, both transport bundles in `fraktor_remote`, both bundles in `fraktor_persistence`, and the `client` and `gateway` entry points in `fraktor_edge`.
 
 ```sh
-cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio --open
+cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio,fraktor-persistence/tokio,fraktor-edge/client,fraktor-edge/gateway,fraktor-actor-adaptor-embassy/embassy-time --open
 ```
 
 ## Import conventions
@@ -20,7 +20,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 - Classic actors: `fraktor_actor_kernel::kernel::actor::...`
 - Standard-library and Tokio adaptors: `fraktor_actor::adaptor::...`, `fraktor_actor_adaptor_std::...`, `fraktor_actor_adaptor_tokio::...`
 - Streams: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` and `fraktor_stream::dsl`
-- Typed streams — `fraktor_stream_typed::{actor_flow, actor_sink, actor_source, materializer}`
+- Typed streams — `fraktor_stream_typed::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
 
 ## Workspace crate map
 
@@ -28,7 +28,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | `no_std` | Primary public modules |
 | :--- | :--- | :--- |
-| `fraktor-actor-typed` | Yes (`alloc`) | `actor_ref`, `actor_system`, `adapter`, `behavior`, `context`, `eventstream`, `extension`, `logging`, `pattern`, `props`, `pubsub`, `receptionist`, `routing`, `scheduler`, `spawn_protocol`, `stash`, `timer` |
+| `fraktor-actor-typed` | Yes (`alloc`) | `actor_ref`, `actor_system`, `adapter`, `behavior`, `context`, `delivery`, `eventstream`, `extension`, `logging`, `pattern`, `props`, `pubsub`, `receptionist`, `routing`, `scheduler`, `spawn_protocol`, `stash`, `timer` |
 | `fraktor-actor-typed-domain` | Yes (no Cargo dependencies, uses `alloc`) | Pure decision logic extracted from `fraktor-actor-typed` for Lean 4 verification |
 
 ### Actor core and ports
@@ -43,16 +43,18 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | `std` / runtime | Role |
 | :--- | :--- | :--- |
-| `fraktor-actor` | Optional (`std` default, `tokio` and `tracing` optional) | Bundle crate that exposes `adaptor` and links one `ExecutionHost` (`links = "fraktor_actor_execution_host"`) |
+| `fraktor-actor` | Optional (`std` default, `tokio`, `tracing`, `wasm`, and `embassy` optional) | Bundle crate that exposes `adaptor` and links one `ExecutionHost` (`links = "fraktor_actor_execution_host"`) |
 | `fraktor-actor-adaptor-std` | `std` | Standard-library port implementations (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`) |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio runtime integration (`TokioClock`, `TokioSpawner`, `TokioChannel`) |
+| `fraktor-actor-adaptor-wasm` | Single-threaded Wasm | Browser and Node event loop integration (`WasmExecutionHost`, `Host`, `Driver`) |
+| `fraktor-actor-adaptor-embassy` | `no_std` + `alloc` | Embassy integration for Cortex-M (`EmbassyExecutionHost`, `EmbassyHost`, `EmbassyDriver`) |
 
 ### Stream layer
 
 | Crate | `no_std` / runtime | Primary public modules / role |
 | :--- | :--- | :--- |
 | `fraktor-stream-port` | Yes (no Cargo dependencies, uses `alloc`) | Port traits connecting `fraktor-stream-kernel` to host IO and codecs |
-| `fraktor-stream-typed` | Yes (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer` |
+| `fraktor-stream-typed` | Yes (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
 | `fraktor-stream-kernel-domain` | Yes (zero deps) | Pure value objects and decision logic extracted for Lean 4 verification |
 | `fraktor-stream-kernel` | Yes (`alloc`) | `kernel` (`attributes`, `boundary`, `dsl`, `error`, `materializer`), `async_map`, `async_time` |
 | `fraktor-stream-adaptor-std` | `std` | Standard-library IO adaptor implementing `fraktor-stream-port` |
@@ -77,15 +79,37 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | :--- | :--- | :--- |
 | `fraktor-persistence-domain` | `no_std` | Event sourcing, at-least-once delivery, and `DurableStateRevision` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
+| `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`, `delivery`, `durable_state`, `lifecycle`, `replay` |
+| `fraktor-persistence-adaptor-std` | `std` | `driver`, `storage` (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`), `StdPluginRegistry` |
+| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `driver`, `supervisor`, `TokioPluginRegistry` |
+| `fraktor-persistence` | `std` / Tokio | `StdPersistenceBundle` by default, `TokioPersistenceBundle` with `tokio` |
+
+### Configuration
+
+| Crate | Environment | Public API |
+| :--- | :--- | :--- |
+| `fraktor-config-domain` | `no_std` | `literal`, `text` |
+| `fraktor-config-kernel` | `no_std` + `alloc` | `Config`, `ConfigError`, `value` |
+
+### Edge
+
+| Crate | Environment | Public API |
+| :--- | :--- | :--- |
+| `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`, `EdgeCodecPort`, `EdgeClockPort`, `EdgeTimerPort`, `frame` |
+| `fraktor-edge-domain` | `no_std` | `EdgeProfile`, `EdgeCreditBudget`, `EdgeReconnectBackoff`, `offline`, `sequence`, `session` |
+| `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`, `EdgeGatewayProxy`, `message` |
+| `fraktor-edge` | `no_std` | `EdgeConfig` (with the `client` and `gateway` features) |
 
 ### Testkits
 
 | Crate | `std` | Primary public modules |
 | :--- | :--- | :--- |
 | `fraktor-testkit-typed` | `std` | `actor_test_kit`, `behavior_test_kit`, `logging_test_kit`, `test_probe`, `TestKitSettings` |
-| `fraktor-testkit` | `std` | `fraktorspec`, `test_kit`, `test_actor_ref`, `test_fsm_ref`, `event_filter`, `manual_scheduler`, `default_timeout`, `implicit_sender` |
+| `fraktor-testkit` | `std` | `fraktorspec`, `test_kit`, `test_actor_ref`, `test_fsm_ref`, `event_filter`, `manual_scheduler`, `DefaultTimeout`, `ImplicitSender` |
 | `fraktor-stream-testkit` | `std` | `testkit` (`TestSubscriber`, `TestPublisher`, `TestSink`, `GraphSourceProbe`) |
 | `fraktor-remote-testkit` | `std` | `FakeClock`, `FakeTimer`, and `FakeTransport` |
+| `fraktor-persistence-testkit` | `std` | `memory`, `fault`, `tck` |
+| `fraktor-testkit-pbt` (in `tools/`) | `std` | `boundary`, `corpus`, `rng`, `runner`, `shrink` |
 
 ## Related pages
 

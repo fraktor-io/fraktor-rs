@@ -17,7 +17,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory website/.build/site
 
 ## Rust の開発環境
 
-Rust（`rust-toolchain.toml` で指定された `stable`）、Node.js 22 以上、npm、`jq` を用意します。組み込み向けの `no_std` ターゲットと、Quint などの開発ツールをインストールします。
+`rustup` で入れた Rust（ツールチェーンのバージョンは `rust-toolchain.toml` で固定）、Node.js 22 以上、npm、`jq` を用意します。組み込み向けの `no_std` ターゲットと、Quint などの開発ツールをインストールします。
 
 ```sh
 rustup target add thumbv7em-none-eabihf

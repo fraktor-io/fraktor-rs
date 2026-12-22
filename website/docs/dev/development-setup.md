@@ -17,7 +17,7 @@ Open `http://127.0.0.1:8000/` and `http://127.0.0.1:8000/ja/`. Check that the la
 
 ## Set up Rust development
 
-Install Rust (`stable` in `rust-toolchain.toml`), Node.js 22 or later, npm and `jq`. Add the embedded `no_std` target and install the development tools, including Quint.
+Install Rust with `rustup` (`rust-toolchain.toml` pins the toolchain version), Node.js 22 or later, npm and `jq`. Add the embedded `no_std` target and install the development tools, including Quint.
 
 ```sh
 rustup target add thumbv7em-none-eabihf

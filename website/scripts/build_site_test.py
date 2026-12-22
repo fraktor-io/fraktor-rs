@@ -313,6 +313,7 @@ class LocaleConfigTests(unittest.TestCase):
                 "ユーザー": [
                     {"はじめに": "user/getting-started.md"},
                     {"ガイド": "user/guides.md"},
+                    {"セキュリティ": "user/security.md"},
                     {"コンセプト": "user/concepts.md"},
                     {"サンプル": "user/examples.md"},
                     {"API リファレンス": "user/api-reference.md"},
@@ -523,6 +524,14 @@ class WhitelistStagingTests(unittest.TestCase):
             self.assertEqual(report.broken_links, [])
             self.assertIn(EXPECTED_COPYRIGHT, (out_dir / "index.html").read_text(encoding="utf-8"))
             self.assertIn(EXPECTED_COPYRIGHT, (out_dir / "ja" / "index.html").read_text(encoding="utf-8"))
+            en_notice = f"{EXPECTED_COPYRIGHT}<br>Hosting supported by IDEO PLUS LLC"
+            ja_notice = f"{EXPECTED_COPYRIGHT}<br>ホスティング支援: IDEO PLUS LLC"
+            for page in sorted(out_dir.rglob("*.html")):
+                rel = page.relative_to(out_dir)
+                expected, other = (ja_notice, en_notice) if rel.parts[0] == "ja" else (en_notice, ja_notice)
+                body = page.read_text(encoding="utf-8")
+                self.assertIn(expected, body, msg=str(rel))
+                self.assertNotIn(other, body, msg=str(rel))
 
 
 if __name__ == "__main__":

@@ -38,6 +38,8 @@ This separation keeps the same kernel code portable across standard-library serv
 - `fraktor-actor-port` defines environment traits including `ExecutionHost`, `Clock`, `TaskSpawner`, `ThreadFactory`, `DispatcherExecutor`, and `DeadlineTimer`.
 - `fraktor-actor-adaptor-std` implements those traits on the Rust standard library (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`).
 - `fraktor-actor-adaptor-tokio` integrates with Tokio (`TokioClock`, `TokioSpawner`, `TokioChannel`).
+- `fraktor-actor-adaptor-wasm` runs actors on a single-threaded browser or Node event loop.
+- `fraktor-actor-adaptor-embassy` runs actors on an Embassy executor for Cortex-M microcontrollers.
 - `fraktor-actor` declares `links = "fraktor_actor_execution_host"`. Cargo rejects two packages with that same value in one dependency graph. It cannot detect a provider that omits the key. In this repository, `scripts/check_execution_host_definers.py` checks that packages defining host symbols outside tests declare the key.
 
 ## Reactive streams and backpressure
@@ -64,7 +66,7 @@ To keep concurrency and state-machine invariants sound across refactors, the pro
 
 - **Quint specifications** model actor lifecycle, supervision, timers, routing, and stream protocols as state machines.
 - **Model-based testing (MBT)** replays Quint traces directly against the Rust runtime implementation.
-- **Lean 4 proofs via Aeneas** verify pure decision logic extracted into zero-dependency domain crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-persistence-domain`, and `fraktor-remote-kernel-domain`).
+- **Lean 4 proofs via Aeneas** verify pure decision logic extracted into zero-dependency domain crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-persistence-domain`, `fraktor-remote-kernel-domain`, `fraktor-config-domain`, and `fraktor-edge-domain`).
 
 ## Related pages
 

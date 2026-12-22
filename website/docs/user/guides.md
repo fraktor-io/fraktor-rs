@@ -301,7 +301,7 @@ These commands check the sample library for the embedded target and run its test
 
 ```sh
 cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
-cargo test -p fraktor-examples --test integration no_std_minimal_test::
+cargo test -p fraktor-examples --test no_std_minimal_test
 ```
 
 To check your own code, run this in your workspace. Replace `my-app` with your Cargo package name.

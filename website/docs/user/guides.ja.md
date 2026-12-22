@@ -301,7 +301,7 @@ mat.shutdown();
 
 ```sh
 cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
-cargo test -p fraktor-examples --test integration no_std_minimal_test::
+cargo test -p fraktor-examples --test no_std_minimal_test
 ```
 
 自分のコードは、自分のワークスペースで次のように検査します。`my-app` を対象の Cargo パッケージ名に置き換えてください。

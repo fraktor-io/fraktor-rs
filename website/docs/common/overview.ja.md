@@ -2,11 +2,11 @@
 
 [English](overview.md) | 日本語
 
-`fraktor-rs` は [Apache Pekko](https://pekko.apache.org/) v2.0.0 のクリーンルーム Rust 移植です。`no_std` のコアはクラシックアクターと型付きアクター、リアクティブストリーム、Artery プロトコル、永続化の判定ロジックとプラグイン契約を扱います。
+`fraktor-rs` は [Apache Pekko](https://pekko.apache.org/) v2.0.0 のクリーンルーム Rust 移植です。`no_std` のコアはクラシックアクターと型付きアクター、リアクティブストリーム、Artery プロトコル、永続化、HOCON 設定、エッジゲートウェイのセッションを扱います。
 
 > **開発状況:** `fraktor-rs` は開発中です。ワークスペースの各クレートは現在 `publish = false` であり、crates.io には公開していません。
 
-ワークスペースは 28 個のライブラリクレートと `fraktor-examples` で構成されています。設定機能は計画段階で、`fraktor-config-*` クレートはまだ含まれていません。
+ワークスペースには、`crates/<group>/<role>` に置いた 41 個のライブラリクレートがあります（たとえば `fraktor-actor-kernel` は `crates/actor/kernel` にあります）。ほかに、`examples/` の `fraktor-examples` と、`tools/` にあるプロパティベーステスト用のクレート `fraktor-testkit-pbt` を含みます。
 
 ## 主な目標
 
@@ -41,7 +41,9 @@
 | `fraktor-actor-typed` | 型付きアクター API（`Behavior<T>`、`Behaviors`、`ActorRef<T>`、`ActorContext`、タイマー、スタッシュ） | `no_std` + `alloc` |
 | `fraktor-actor-adaptor-std` | 標準ライブラリによる `fraktor-actor-port` 実装 | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio による `fraktor-actor-port` 実装 | `std` + Tokio |
-| `fraktor-actor` | 実行ホストをリンクする公開バンドル（既定で `std`、任意で `tokio`・`tracing`） | `std` 任意 |
+| `fraktor-actor-adaptor-wasm` | ブラウザーや Node のイベントループで動くシングルスレッドの WebAssembly ホスト | スレッドなしの Wasm |
+| `fraktor-actor-adaptor-embassy` | Cortex-M マイコン向けの Embassy シングルエグゼキューターホスト | `no_std` + `alloc` |
+| `fraktor-actor` | 実行ホストをリンクする公開バンドル（既定で `std`、任意で `tokio`・`tracing`・`wasm`・`embassy`） | `std` 任意 |
 
 ### ストリームサブシステム
 
@@ -73,6 +75,26 @@
 |:---|:---|:---|
 | `fraktor-persistence-domain` | イベントソーシング、少なくとも 1 回の配信、`DurableStateRevision` | `no_std` |
 | `fraktor-persistence-port` | ジャーナル、スナップショット、永続状態、クエリのプラグイン契約 | `no_std` + `alloc` |
+| `fraktor-persistence-kernel` | 特定のエグゼキューターに依存しない、イベントソーシングの復旧、配信、永続状態の処理 | `no_std` + `alloc` |
+| `fraktor-persistence-adaptor-std` | 同期ドライバー、プラグインレジストリ、ファイルに保存するジャーナル・スナップショット・永続状態ストア | `std` |
+| `fraktor-persistence-adaptor-tokio` | 非同期ドライバー、監視付きタスク、プラグインレジストリ | `std` + Tokio |
+| `fraktor-persistence` | 既定で `StdPersistenceBundle`、`tokio` で `TokioPersistenceBundle` も提供 | `std` / Tokio |
+
+### 設定
+
+| クレート | 役割 | 実行環境 |
+|:---|:---|:---|
+| `fraktor-config-domain` | HOCON のリテラルとパスの値オブジェクトと判定ロジック | `no_std` |
+| `fraktor-config-kernel` | HOCON と JSON のパーサーと、パスを指定する型付きの読み取り | `no_std` + `alloc` |
+
+### エッジ
+
+| クレート | 役割 | 実行環境 |
+|:---|:---|:---|
+| `fraktor-edge-port` | リンク、コーデック、時計、タイマーのポートトレイトと、通信フレームの型 | `no_std` + `alloc` |
+| `fraktor-edge-domain` | セッション、シーケンス、クレジット、オフラインキューの判定ロジック | `no_std` |
+| `fraktor-edge-kernel` | I/O を持たない `EdgeClientBridge` と `EdgeGatewayProxy` | `no_std` + `alloc` |
+| `fraktor-edge` | `EdgeConfig` から `client` と `gateway` の入口を作るバンドル | `no_std` |
 
 ### テストキット
 
@@ -82,6 +104,7 @@
 | `fraktor-testkit-typed` | `BehaviorTestKit`、`ActorTestKit`、`TestProbe`、`LoggingTestKit` | `std` |
 | `fraktor-stream-testkit` | `TestSubscriber`、`TestPublisher`、`TestSink` のストリームプローブ | `std` |
 | `fraktor-remote-testkit` | `FakeClock`、`FakeTimer`、`FakeTransport` | `std` |
+| `fraktor-persistence-testkit` | インメモリのプラグイン、障害の注入、外部プラグイン向けの適合テスト | `std` |
 
 ## 関連ページ
 
