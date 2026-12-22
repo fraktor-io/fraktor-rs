@@ -503,6 +503,8 @@ pub const fn fraktor_edge_kernel::EdgeGatewayProxy::state(&self) -> EdgeSessionS
 pub const fn fraktor_edge_port::frame::EdgeFrame::kind(&self) -> EdgeFrameKind	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::new(seq: u32, kind: EdgeFrameKind, payload: Vec<u8>) -> Self	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::seq(&self) -> u32	edge-port-dto
+pub const fn fraktor_persistence_adaptor_std::driver::SyncDriver::shutdown_handle(&self) -> &DriverShutdown	persistence-adaptor-std-driver
+pub const fn fraktor_persistence_adaptor_std::driver::SyncDriver::with_timeout(mut self, timeout: Duration) -> Self	persistence-adaptor-std-driver
 pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
@@ -1870,6 +1872,7 @@ pub enum fraktor_edge_domain::session::EdgeSessionEvent	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionState	edge-session-domain
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
+pub enum fraktor_persistence_adaptor_std::driver::DriverError	persistence-adaptor-std-driver
 pub enum fraktor_persistence_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
@@ -4405,6 +4408,34 @@ pub fn fraktor_edge_port::EdgeLinkPort::close(&mut self)	edge-port-dto
 pub fn fraktor_edge_port::EdgeLinkPort::queued_outbound_frames(&self) -> usize	edge-port-dto
 pub fn fraktor_edge_port::EdgeLinkPort::send_frame(&mut self, frame: &EdgeFrame) -> Result<(), EdgeLinkError>	edge-port-dto
 pub fn fraktor_edge_port::frame::EdgeFrame::payload(&self) -> &[u8]	edge-port-dto
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::new() -> Self	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::register_durable_state_store(&mut self, id: PersistencePluginId, store: impl DurableStateStorePort)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::register_journal(&mut self, id: PersistencePluginId, journal: impl JournalPort)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::register_read_journal(&mut self, id: PersistencePluginId, read_journal: impl ReadJournalPort)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::register_snapshot_store(&mut self, id: PersistencePluginId, store: impl SnapshotStorePort)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::set_default_durable_state_store(&mut self, id: PersistencePluginId)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::set_default_journal(&mut self, id: PersistencePluginId)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::set_default_read_journal(&mut self, id: PersistencePluginId)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::set_default_snapshot_store(&mut self, id: PersistencePluginId)	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::StdPluginRegistry::with_file_plugins(root: impl AsRef<Path>, journal_id: PersistencePluginId, snapshot_id: PersistencePluginId, durable_state_id: PersistencePluginId) -> io::Result<Self>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::DriverShutdown::is_triggered(&self) -> bool	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::driver::DriverShutdown::new() -> Self	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::driver::DriverShutdown::trigger(&self)	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive<F: PortFuture>(&self, operation: F) -> Result<F::Output, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_durable_state_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_immediate<F: PortFuture>(operation: F) -> Option<F::Output>	persistence-adaptor-std-driver-immediate
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_journal<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_journal_replay<R, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<ReplayResult, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedJournal) -> RegistryFuture<'a, ReplayResult>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_snapshot_store<R, T, F>(&self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, SnapshotError>, DriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a mut dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>	persistence-adaptor-std-registry
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::drive_with_timeout<F: PortFuture>(&self, operation: F, timeout: Duration) -> Result<F::Output, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::new() -> Self	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::driver::SyncDriver::with_shutdown(mut self, shutdown: DriverShutdown) -> Self	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::storage::FileDurableStateStore::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::FileDurableStateStore::root_dir(&self) -> &Path	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::FileJournal::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::FileJournal::root_dir(&self) -> &Path	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::root_dir(&self) -> &Path	persistence-adaptor-std-storage
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::adapt_from_journal(&self, event: E, _manifest: &str) -> Vec<E>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::adapt_to_journal(&self, event: E) -> (E, Vec<String>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, _event: &E) -> String	persistence-recovery-and-journal
@@ -7413,6 +7444,8 @@ pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeAck	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeReject	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Ping	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Pong	edge-port-dto
+pub fraktor_persistence_adaptor_std::driver::DriverError::Shutdown	persistence-adaptor-std-driver
+pub fraktor_persistence_adaptor_std::driver::DriverError::TimedOut	persistence-adaptor-std-driver
 pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value
 pub fraktor_persistence_domain::PersistenceMode::Ephemeral	data-value
 pub fraktor_persistence_domain::PersistenceMode::Persisted	data-value
@@ -8599,6 +8632,8 @@ pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_edge_domain::session	edge-session-domain
 pub mod fraktor_edge_port::frame	edge-port-dto
+pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
+pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
 pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
@@ -9223,6 +9258,13 @@ pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-doma
 pub struct fraktor_edge_kernel::EdgeClientBridge	edge-session-runtime
 pub struct fraktor_edge_kernel::EdgeGatewayProxy	edge-session-runtime
 pub struct fraktor_edge_port::frame::EdgeFrame	edge-port-dto
+pub struct fraktor_persistence_adaptor_std::StdPluginRegistry	persistence-adaptor-std-registry
+pub struct fraktor_persistence_adaptor_std::driver::BlockingPortFuture<T>	persistence-adaptor-std-driver
+pub struct fraktor_persistence_adaptor_std::driver::DriverShutdown	persistence-adaptor-std-driver
+pub struct fraktor_persistence_adaptor_std::driver::SyncDriver	persistence-adaptor-std-driver
+pub struct fraktor_persistence_adaptor_std::storage::FileDurableStateStore	persistence-adaptor-std-storage
+pub struct fraktor_persistence_adaptor_std::storage::FileJournal	persistence-adaptor-std-storage
+pub struct fraktor_persistence_adaptor_std::storage::LocalSnapshotStore	persistence-adaptor-std-storage
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value

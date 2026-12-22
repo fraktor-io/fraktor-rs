@@ -1,0 +1,3 @@
+{
+"wakeBeforeWaitLatchTest":[{"action":"init","phase":"pollable","polls":0,"waits":0,"notified":false,"wakeIssued":false,"deliveries":0,"rawOffset":0,"deliveredRows":0,"lastPage":"","sawBoundaryWriter":false},{"action":"pollPending","phase":"pending","polls":1,"waits":0,"notified":false,"wakeIssued":false,"deliveries":0,"rawOffset":0,"deliveredRows":0,"lastPage":"","sawBoundaryWriter":false},{"action":"wake","phase":"pending","polls":1,"waits":0,"notified":false,"wakeIssued":true,"deliveries":0,"rawOffset":0,"deliveredRows":0,"lastPage":"","sawBoundaryWriter":false},{"action":"enterWait","phase":"waiting","polls":1,"waits":1,"notified":false,"wakeIssued":true,"deliveries":0,"rawOffset":0,"deliveredRows":0,"lastPage":"","sawBoundaryWriter":false}]
+}
