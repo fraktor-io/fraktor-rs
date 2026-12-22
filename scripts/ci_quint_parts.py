@@ -37,7 +37,10 @@ import sys
 # scripts/quint_mbt_checks.py splits mbt into three shards (#127, #168).
 # Each limit carries 15 extra minutes until Node is preinstalled on the self-hosted
 # runners: a slow setup-node npm cache restore alone took 13 minutes (#589, #567).
-PARTS = (("specs", 35, 2), ("mbt", 30, 3), ("fixtures", 40, 3), ("mutants", 20, 1))
+# Temporarily raised mbt timeout from 30 to 75 minutes for the crate-move PR (#2183):
+# moving all crates runs all 410 specs on a single mbt shard (17-39 min observed on
+# scheduled runs plus ~10 min overhead). Revert to 30 minutes in #2209.
+PARTS = (("specs", 35, 2), ("mbt", 75, 3), ("fixtures", 40, 3), ("mutants", 20, 1))
 SPEC_PARTS = {"specs", "fixtures", "mutants"}
 SPEC_INPUTS = re.compile(
     r"\.qnt$"

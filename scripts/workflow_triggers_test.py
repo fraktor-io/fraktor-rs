@@ -1051,9 +1051,9 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             [
                 ("specs 1/2", 35),
                 ("specs 2/2", 35),
-                ("mbt 1/3", 30),
-                ("mbt 2/3", 30),
-                ("mbt 3/3", 30),
+                ("mbt 1/3", 75),
+                ("mbt 2/3", 75),
+                ("mbt 3/3", 75),
                 ("fixtures 1/3", 40),
                 ("fixtures 2/3", 40),
                 ("fixtures 3/3", 40),
