@@ -189,6 +189,9 @@ GATE_INPUTS = {
     "license": ("crates/*.rs", "tools/license-headers/*", "docs/design/issue-206-*", "scripts/baseline_renames.py"),
     "hygiene": (
         "Cargo.toml",
+        "tools/xtask/Cargo.lock",
+        "tools/xtask/Cargo.toml",
+        "tools/xtask/xtask/Cargo.toml",
         "crates/*",
         "*.rs",
         "scripts/check_public_hygiene.py",

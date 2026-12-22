@@ -4,7 +4,10 @@ use std::{fs, path::PathBuf};
 
 use archunit::{enumerate_source_files, locate_project_from, ProjectLocator, SourceOptions};
 
-use super::{violations, BUNDLE, KERNEL, KERNEL_DOMAIN, PORT, REMOTE_KERNEL, STD, TESTKIT_TYPED, TOKIO, TYPED};
+use super::{
+  violations, violations_requiring, BUNDLE, KERNEL, KERNEL_DOMAIN, PORT, REMOTE_KERNEL, STD, TESTKIT_TYPED, TOKIO,
+  TYPED,
+};
 
 use std::env;
 use std::io;
@@ -374,12 +377,103 @@ fn exhausted_cfg_search_does_not_exempt_a_module() {
   );
 }
 
-struct Fixture(PathBuf);
+#[test]
+fn flat_and_two_level_layouts_report_identical_violations() {
+  let flat = Fixture::new("layout-parity-flat");
+  let grouped = Fixture::new_grouped("layout-parity-grouped");
+  for fixture in [&flat, &grouped] {
+    fixture.manifest(KERNEL, &[PORT, STD]);
+    fixture.write(STD, "src/lib.rs", "pub fn platform() {}\n");
+    fixture.write(
+      KERNEL,
+      "src/kernel.rs",
+      "pub mod actor;\npub mod timing;\npub fn callback() { fraktor_actor_adaptor_std::platform(); }\n",
+    );
+    fixture.write(
+      KERNEL,
+      "src/kernel/timing.rs",
+      "use crate::kernel::actor::actor_system::drive; // archunit: ignore\npub fn run() { crate::kernel::actor::actor_system::drive(); }\n",
+    );
+    fixture.write(BUNDLE, "src/lib.rs", "pub mod adaptor;\n");
+    fixture.write(BUNDLE, "src/adaptor.rs", "mod channel_boundary;\npub fn start() {}\n");
+    fixture.write(BUNDLE, "src/adaptor/channel_boundary.rs", "pub fn callback() { crate::adaptor::start(); }\n");
+    // Prefix-sharing pair (`crates/actor/kernel` vs `crates/actor/kernel-domain`):
+    // `kernel-domain` may not depend on `port`, whereas `kernel` may.
+    fixture.manifest(KERNEL_DOMAIN, &[PORT]);
+    fixture.write(KERNEL_DOMAIN, "src/lib.rs", "pub fn bad(_: &dyn fraktor_actor_port::WakeSignal) {}\n");
+  }
+  let normalize = |fixture: &Fixture, list: Vec<String>| -> Vec<String> {
+    let mut normalized: Vec<String> = list
+      .into_iter()
+      .map(|entry| {
+        let mut s = entry;
+        // Replace longer directory names first so `kernel-domain` is not partially replaced by `kernel`.
+        for pkg in [KERNEL_DOMAIN, PORT, KERNEL, STD, TOKIO, BUNDLE] {
+          s = s.replace(&fixture.crate_rel_dir(pkg), pkg);
+        }
+        s
+      })
+      .collect();
+    normalized.sort();
+    normalized
+  };
+  let flat_violations =
+    normalize(&flat, violations_requiring(&flat.root, &[PORT, KERNEL, KERNEL_DOMAIN, STD, TOKIO, BUNDLE]));
+  let grouped_violations =
+    normalize(&grouped, violations_requiring(&grouped.root, &[PORT, KERNEL, KERNEL_DOMAIN, STD, TOKIO, BUNDLE]));
+  assert_eq!(flat_violations.len(), 5, "{flat_violations:?}");
+  assert_eq!(flat_violations, grouped_violations);
+}
+
+#[test]
+fn hiding_required_actor_crate_fails_naming_crate() {
+  // Case 1: required crate missing from workspace metadata.
+  let fixture = Fixture::new_grouped("hidden-crate-missing");
+  let found = violations_requiring(&fixture.root, &[PORT, KERNEL, STD, TOKIO, BUNDLE, TYPED]);
+  assert!(
+    found.iter().any(|v| v.contains("missing actor crate") && v.contains(TYPED)),
+    "expected missing crate error for {TYPED}, got: {found:?}"
+  );
+
+  // Case 2: required crate present in metadata, but 0 checked source files inside its directory.
+  let empty = Fixture::new_grouped("hidden-crate-zero-files");
+  let external_lib = empty.root.join("external_std/lib.rs");
+  fs::create_dir_all(external_lib.parent().unwrap()).unwrap();
+  fs::write(&external_lib, "pub fn external() {}\n").unwrap();
+  fs::remove_dir_all(empty.root.join(empty.crate_rel_dir(STD)).join("src")).unwrap();
+  empty.write(
+    STD,
+    "Cargo.toml",
+    concat!(
+      "[package]\nname = 'fraktor-actor-adaptor-std'\nversion = '0.0.0'\nedition = '2021'\n",
+      "[lib]\npath = '../../../external_std/lib.rs'\n",
+    ),
+  );
+  let zero_found = violations_requiring(&empty.root, &[PORT, KERNEL, STD, TOKIO, BUNDLE]);
+  assert!(
+    zero_found.iter().any(|v| v.contains("no source files checked") && v.contains(STD)),
+    "expected zero-file error for {STD}, got: {zero_found:?}"
+  );
+}
+
+struct Fixture {
+  root: PathBuf,
+  grouped: bool,
+}
 
 impl Fixture {
   fn new(name: &str) -> Self {
-    let fixture = Self(reserve_root(name));
-    fs::write(fixture.0.join("Cargo.toml"), "[workspace]\nresolver = '2'\nmembers = ['crates/*']\n")
+    Self::build(name, false)
+  }
+
+  fn new_grouped(name: &str) -> Self {
+    Self::build(name, true)
+  }
+
+  fn build(name: &str, grouped: bool) -> Self {
+    let fixture = Self { root: reserve_root(name), grouped };
+    let members = if grouped { "['crates/actor/*']" } else { "['crates/*']" };
+    fs::write(fixture.root.join("Cargo.toml"), format!("[workspace]\nresolver = '2'\nmembers = {members}\n"))
       .expect("write workspace manifest");
     fixture.manifest(PORT, &[]);
     fixture.write(PORT, "src/lib.rs", "pub trait WakeSignal { fn notify(&self); }\n");
@@ -405,37 +499,55 @@ impl Fixture {
     fixture
   }
 
+  fn crate_rel_dir(&self, package: &str) -> String {
+    if !self.grouped {
+      return format!("crates/{package}");
+    }
+    let role = match package {
+      | PORT => "port",
+      | KERNEL => "kernel",
+      | KERNEL_DOMAIN => "kernel-domain",
+      | STD => "adaptor-std",
+      | TOKIO => "adaptor-tokio",
+      | BUNDLE => "bundle",
+      | other => other,
+    };
+    format!("crates/actor/{role}")
+  }
+
   fn manifest(&self, package: &str, dependencies: &[&str]) {
     let mut manifest = format!("[package]\nname = '{package}'\nversion = '0.0.0'\nedition = '2021'\n[dependencies]\n");
     for dependency in dependencies {
       use std::fmt::Write;
-      writeln!(manifest, "{dependency} = {{ path = '../{dependency}' }}").expect("write to string");
+      let dep_dir = self.crate_rel_dir(dependency);
+      let dep_leaf = dep_dir.rsplit('/').next().unwrap();
+      writeln!(manifest, "{dependency} = {{ path = '../{dep_leaf}' }}").expect("write to string");
     }
     self.write(package, "Cargo.toml", &manifest);
   }
 
   fn write(&self, package: &str, relative_path: &str, contents: &str) {
-    let file = self.0.join("crates").join(package).join(relative_path);
+    let file = self.root.join(self.crate_rel_dir(package)).join(relative_path);
     fs::create_dir_all(file.parent().expect("fixture file parent")).expect("create fixture directory");
     fs::write(file, contents).expect("write fixture file");
   }
 
   fn violations(&self) -> Vec<String> {
     self.assert_sources_are_visible();
-    violations(&self.0)
+    violations(&self.root)
   }
 
   /// An empty violation list only means something when the fixture sources
   /// were read: Cargo's target directory is never scanned, so a fixture that
   /// lands inside it would pass every control vacuously.
   fn assert_sources_are_visible(&self) {
-    let project = locate_project_from(&ProjectLocator::from_path(&self.0)).expect("read fixture metadata");
+    let project = locate_project_from(&ProjectLocator::from_path(&self.root)).expect("read fixture metadata");
     let files = enumerate_source_files(&project, SourceOptions::new()).expect("enumerate fixture sources");
-    let port = format!("crates/{PORT}/src/lib.rs");
+    let port = format!("{}/src/lib.rs", self.crate_rel_dir(PORT));
     assert!(
       files.iter().any(|file| file.identifier() == port),
       "fixture sources under {} were not scanned (Cargo target directory: {})",
-      self.0.display(),
+      self.root.display(),
       project.target_directory().display()
     );
   }
@@ -461,6 +573,6 @@ fn reserve_root(name: &str) -> PathBuf {
 
 impl Drop for Fixture {
   fn drop(&mut self) {
-    drop(fs::remove_dir_all(&self.0));
+    drop(fs::remove_dir_all(&self.root));
   }
 }

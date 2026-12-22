@@ -8,7 +8,7 @@ use std::{
 use archunit::{CargoProject, DependencyReference, ImportKind};
 use syn::{spanned::Spanned, Attribute, Item};
 
-use super::{actor_crate, cfg_predicate, test_source};
+use super::{cfg_predicate, test_source, ActorCrateLayout};
 
 pub(super) struct ProductionModules<'a> {
   pub(super) files: BTreeSet<&'a str>,
@@ -18,12 +18,13 @@ pub(super) struct ProductionModules<'a> {
 pub(super) fn production_modules<'a>(
   project: &'a CargoProject,
   references: &'a [DependencyReference],
+  layout: &ActorCrateLayout,
 ) -> ProductionModules<'a> {
   let mut findings = Vec::new();
   let mut pending = Vec::new();
   for target in project.targets().iter().filter(|target| !target.is_dev_only()) {
     let file = target.source().identifier();
-    if actor_crate(file).is_none() {
+    if layout.actor_crate(file).is_none() {
       continue;
     }
     if test_source(file) {

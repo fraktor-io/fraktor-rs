@@ -397,7 +397,7 @@ pub const SELECTOR_TIMEOUT_MINUTES: u64 = 10;
 // Docs CI also pins the gate's hygiene requirement for partial reruns.
 pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codeql.yml", "1fd50aa62e290c510e8a9ae94df590e7645f6a0799cb4ed24c492f32ff4d3041"),
-  ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
+  ("codspeed.yml", "02a822f41bf5aa7a83aba850802d376d15f4ad4f93105249b089f837cbada648"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
   ("quint-verify.yml", "ba39ca5c1f0a2b24b96bd816e78a069b40be0394518f79179249e60a2147d187"),

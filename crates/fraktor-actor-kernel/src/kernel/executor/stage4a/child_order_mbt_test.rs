@@ -145,8 +145,20 @@ impl Driver for ChildOrderDriver {
   }
 }
 
+fn workspace_root_from(manifest_dir: &path::Path) -> path::PathBuf {
+  manifest_dir
+    .ancestors()
+    .find(|dir| {
+      dir.join("Cargo.lock").is_file()
+        && dir.join("crates").is_dir()
+        && fs::read_to_string(dir.join("Cargo.toml")).is_ok_and(|s| s.contains("[workspace]"))
+    })
+    .expect("repository root containing Cargo.toml with [workspace], Cargo.lock, and crates/")
+    .to_path_buf()
+}
+
 fn design_spec() -> path::PathBuf {
-  path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/fraktor-actor/specs/child_order.qnt")
+  workspace_root_from(path::Path::new(env!("CARGO_MANIFEST_DIR"))).join("crates/fraktor-actor/specs/child_order.qnt")
 }
 
 // The model's whole trace: both permitted at round 1, then a refused first
@@ -276,6 +288,13 @@ fn rust_matches_the_model_trace_for_either_failing_child() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_the_trace_that_asks_in_registration_order() {
   assert_rust_rejects("reversed", REVERSED, |model, _| *model == ChildOrderState::new(2, [1, 2], false));
+}
+
+#[test]
+fn design_spec_resolves_workspace_root_at_any_crate_depth() {
+  let root = workspace_root_from(path::Path::new(env!("CARGO_MANIFEST_DIR")));
+  assert!(design_spec().is_file(), "design spec missing at {}", design_spec().display());
+  assert_eq!(workspace_root_from(&root.join("crates/actor/kernel")), root);
 }
 
 #[test]

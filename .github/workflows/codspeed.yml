@@ -9,9 +9,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     # Cargo and rustup also read configuration above benchmarks/codspeed.
     paths:
-      - 'crates/*/src/**'
-      - 'crates/*/build.rs'
-      - 'crates/*/Cargo.toml'
+      - 'crates/**/src/**'
+      - 'crates/**/build.rs'
+      - 'crates/**/Cargo.toml'
       - 'benchmarks/codspeed/benches/**'
       - 'benchmarks/codspeed/build.rs'
       - 'benchmarks/codspeed/.cargo/**'
