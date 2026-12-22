@@ -87,7 +87,7 @@ def edge_credit_budget.EdgeCreditBudget.replenish
   else ok { self with available := sum }
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::constrained]:
-    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 18:2-20:3
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 22:2-32:3
     Visibility: public -/
 def edge_profile.EdgeProfile.constrained
   : Result edge_profile.EdgeProfile := do
@@ -95,43 +95,86 @@ def edge_profile.EdgeProfile.constrained
     {
       max_frame_bytes := 2048#u16,
       initial_credits := 8#u16,
-      max_outbound_queue := 8#u16
+      max_outbound_queue := 8#u16,
+      max_offline_queue := 8#u16,
+      connect_timeout_millis := 10000#u32,
+      min_backoff_millis := 500#u32,
+      max_backoff_millis := 30000#u32
     }
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::standard]:
-    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 24:2-26:3
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 36:2-46:3
     Visibility: public -/
 def edge_profile.EdgeProfile.standard : Result edge_profile.EdgeProfile := do
   ok
     {
       max_frame_bytes := 16384#u16,
       initial_credits := 64#u16,
-      max_outbound_queue := 64#u16
+      max_outbound_queue := 64#u16,
+      max_offline_queue := 256#u16,
+      connect_timeout_millis := 10000#u32,
+      min_backoff_millis := 500#u32,
+      max_backoff_millis := 30000#u32
     }
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::max_frame_bytes]:
-    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 30:2-32:3
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 50:2-52:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.max_frame_bytes
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.max_frame_bytes
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::initial_credits]:
-    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 36:2-38:3
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 57:2-59:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.initial_credits
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.initial_credits
 
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::max_outbound_queue]:
-    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 42:2-44:3
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 63:2-65:3
     Visibility: public -/
 def edge_profile.EdgeProfile.impl.max_outbound_queue
   (self : edge_profile.EdgeProfile) : Result Std.U16 := do
   ok self.max_outbound_queue
 
+/-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::max_offline_queue]:
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 69:2-71:3
+    Visibility: public -/
+def edge_profile.EdgeProfile.impl.max_offline_queue
+  (self : edge_profile.EdgeProfile) : Result Std.U16 := do
+  ok self.max_offline_queue
+
+/-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::connect_timeout_millis]:
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 75:2-77:3
+    Visibility: public -/
+def edge_profile.EdgeProfile.impl.connect_timeout_millis
+  (self : edge_profile.EdgeProfile) : Result Std.U32 := do
+  ok self.connect_timeout_millis
+
+/-- [fraktor_edge_domain::edge_reconnect_backoff::{fraktor_edge_domain::edge_reconnect_backoff::EdgeReconnectBackoff}::new]:
+    Source: 'crates/fraktor-edge-domain/src/edge_reconnect_backoff.rs', lines 16:2-19:3
+    Visibility: public -/
+def edge_reconnect_backoff.EdgeReconnectBackoff.new
+  (min_millis : Std.U32) (max_millis : Std.U32) :
+  Result edge_reconnect_backoff.EdgeReconnectBackoff
+  := do
+  if max_millis < min_millis
+  then ok { min_millis, max_millis := min_millis, delay_millis := min_millis }
+  else ok { min_millis, max_millis, delay_millis := min_millis }
+
+/-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::reconnect_backoff]:
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 81:2-83:3
+    Visibility: public -/
+def edge_profile.EdgeProfile.reconnect_backoff
+  (self : edge_profile.EdgeProfile) :
+  Result edge_reconnect_backoff.EdgeReconnectBackoff
+  := do
+  edge_reconnect_backoff.EdgeReconnectBackoff.new self.min_backoff_millis
+    self.max_backoff_millis
+
 /-- [fraktor_edge_domain::edge_profile::{fraktor_edge_domain::edge_profile::EdgeProfile}::empty_credit_budget]:
-    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 48:2-50:3
+    Source: 'crates/fraktor-edge-domain/src/edge_profile.rs', lines 87:2-89:3
     Visibility: public -/
 def edge_profile.EdgeProfile.empty_credit_budget
   (self : edge_profile.EdgeProfile) :
@@ -139,8 +182,185 @@ def edge_profile.EdgeProfile.empty_credit_budget
   := do
   edge_credit_budget.EdgeCreditBudget.new self.initial_credits 0#u16
 
+/-- [fraktor_edge_domain::edge_reconnect_backoff::{fraktor_edge_domain::edge_reconnect_backoff::EdgeReconnectBackoff}::delay_millis]:
+    Source: 'crates/fraktor-edge-domain/src/edge_reconnect_backoff.rs', lines 23:2-25:3
+    Visibility: public -/
+def edge_reconnect_backoff.EdgeReconnectBackoff.impl.delay_millis
+  (self : edge_reconnect_backoff.EdgeReconnectBackoff) : Result Std.U32 := do
+  ok self.delay_millis
+
+/-- [fraktor_edge_domain::edge_reconnect_backoff::{fraktor_edge_domain::edge_reconnect_backoff::EdgeReconnectBackoff}::advance]:
+    Source: 'crates/fraktor-edge-domain/src/edge_reconnect_backoff.rs', lines 28:2-31:3
+    Visibility: public -/
+def edge_reconnect_backoff.EdgeReconnectBackoff.advance
+  (self : edge_reconnect_backoff.EdgeReconnectBackoff) :
+  Result edge_reconnect_backoff.EdgeReconnectBackoff
+  := do
+  let doubled ←
+    lift (core.num.U32.saturating_add self.delay_millis self.delay_millis)
+  if doubled > self.max_millis
+  then ok { self with delay_millis := self.max_millis }
+  else ok { self with delay_millis := doubled }
+
+/-- [fraktor_edge_domain::edge_reconnect_backoff::{fraktor_edge_domain::edge_reconnect_backoff::EdgeReconnectBackoff}::reset]:
+    Source: 'crates/fraktor-edge-domain/src/edge_reconnect_backoff.rs', lines 34:2-36:3
+    Visibility: public -/
+def edge_reconnect_backoff.EdgeReconnectBackoff.reset
+  (self : edge_reconnect_backoff.EdgeReconnectBackoff) :
+  Result edge_reconnect_backoff.EdgeReconnectBackoff
+  := do
+  ok { self with delay_millis := self.min_millis }
+
+/-- [fraktor_edge_domain::offline::edge_offline_policy::{fraktor_edge_domain::offline::edge_offline_policy::EdgeOfflinePolicy}::decide_offline]:
+    Source: 'crates/fraktor-edge-domain/src/offline/edge_offline_policy.rs', lines 46:2-57:3 -/
+def offline.edge_offline_policy.EdgeOfflinePolicy.decide_offline
+  (self : offline.edge_offline_policy.EdgeOfflinePolicy) (queued : Std.U16)
+  (capacity : Std.U16) :
+  Result offline.edge_outbound_decision.EdgeOutboundDecision
+  := do
+  if queued < capacity
+  then ok offline.edge_outbound_decision.EdgeOutboundDecision.Queue
+  else
+    if capacity = 0#u16
+    then ok offline.edge_outbound_decision.EdgeOutboundDecision.DropNewest
+    else
+      match self with
+      | offline.edge_offline_policy.EdgeOfflinePolicy.DropNewest =>
+        ok offline.edge_outbound_decision.EdgeOutboundDecision.DropNewest
+      | offline.edge_offline_policy.EdgeOfflinePolicy.DropOldest =>
+        ok offline.edge_outbound_decision.EdgeOutboundDecision.EvictOldest
+
+/-- [fraktor_edge_domain::offline::edge_offline_policy::{fraktor_edge_domain::offline::edge_offline_policy::EdgeOfflinePolicy}::decide]:
+    Source: 'crates/fraktor-edge-domain/src/offline/edge_offline_policy.rs', lines 24:2-44:3
+    Visibility: public -/
+def offline.edge_offline_policy.EdgeOfflinePolicy.decide
+  (self : offline.edge_offline_policy.EdgeOfflinePolicy)
+  (state : session.edge_session_state.EdgeSessionState)
+  (credits : edge_credit_budget.EdgeCreditBudget) (queued : Std.U16)
+  (capacity : Std.U16) :
+  Result offline.edge_outbound_decision.EdgeOutboundDecision
+  := do
+  match state with
+  | session.edge_session_state.EdgeSessionState.Disconnected =>
+    offline.edge_offline_policy.EdgeOfflinePolicy.decide_offline self queued
+      capacity
+  | session.edge_session_state.EdgeSessionState.Connecting =>
+    offline.edge_offline_policy.EdgeOfflinePolicy.decide_offline self queued
+      capacity
+  | session.edge_session_state.EdgeSessionState.Handshaking =>
+    offline.edge_offline_policy.EdgeOfflinePolicy.decide_offline self queued
+      capacity
+  | session.edge_session_state.EdgeSessionState.Active =>
+    if queued = 0#u16
+    then
+      let b ← edge_credit_budget.EdgeCreditBudget.can_send credits 1#u16
+      if b
+      then ok offline.edge_outbound_decision.EdgeOutboundDecision.Send
+      else ok offline.edge_outbound_decision.EdgeOutboundDecision.Backpressure
+    else ok offline.edge_outbound_decision.EdgeOutboundDecision.Backpressure
+  | session.edge_session_state.EdgeSessionState.Reconnecting =>
+    offline.edge_offline_policy.EdgeOfflinePolicy.decide_offline self queued
+      capacity
+
+/-- [fraktor_edge_domain::sequence::edge_inbound_sequence::{fraktor_edge_domain::sequence::edge_inbound_sequence::EdgeInboundSequence}::new]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_inbound_sequence.rs', lines 18:2-20:3
+    Visibility: public -/
+def sequence.edge_inbound_sequence.EdgeInboundSequence.new
+  : Result sequence.edge_inbound_sequence.EdgeInboundSequence := do
+  ok { last := none }
+
+/-- [fraktor_edge_domain::sequence::edge_inbound_sequence::{fraktor_edge_domain::sequence::edge_inbound_sequence::EdgeInboundSequence}::last]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_inbound_sequence.rs', lines 24:2-26:3
+    Visibility: public -/
+def sequence.edge_inbound_sequence.EdgeInboundSequence.impl.last
+  (self : sequence.edge_inbound_sequence.EdgeInboundSequence) :
+  Result (Option sequence.edge_sequence.EdgeSequence)
+  := do
+  ok self.last
+
+/-- [fraktor_edge_domain::sequence::edge_sequence::{fraktor_edge_domain::sequence::edge_sequence::EdgeSequence}::is_newer_than]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_sequence.rs', lines 33:2-36:3
+    Visibility: public -/
+def sequence.edge_sequence.EdgeSequence.is_newer_than
+  (self : sequence.edge_sequence.EdgeSequence)
+  (other : sequence.edge_sequence.EdgeSequence) :
+  Result Bool
+  := do
+  let distance ← lift (core.num.U32.wrapping_sub self other)
+  if distance != 0#u32
+  then ok (distance < 2147483648#u32)
+  else ok false
+
+/-- [fraktor_edge_domain::sequence::edge_inbound_sequence::{fraktor_edge_domain::sequence::edge_inbound_sequence::EdgeInboundSequence}::admits]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_inbound_sequence.rs', lines 30:2-35:3
+    Visibility: public -/
+def sequence.edge_inbound_sequence.EdgeInboundSequence.admits
+  (self : sequence.edge_inbound_sequence.EdgeInboundSequence)
+  (candidate : sequence.edge_sequence.EdgeSequence) :
+  Result Bool
+  := do
+  match self.last with
+  | none => ok true
+  | some last =>
+    sequence.edge_sequence.EdgeSequence.is_newer_than candidate last
+
+/-- [fraktor_edge_domain::sequence::edge_inbound_sequence::{fraktor_edge_domain::sequence::edge_inbound_sequence::EdgeInboundSequence}::accept]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_inbound_sequence.rs', lines 38:2-45:3
+    Visibility: public -/
+def sequence.edge_inbound_sequence.EdgeInboundSequence.accept
+  (self : sequence.edge_inbound_sequence.EdgeInboundSequence)
+  (candidate : sequence.edge_sequence.EdgeSequence) :
+  Result (Bool × sequence.edge_inbound_sequence.EdgeInboundSequence)
+  := do
+  let b ←
+    sequence.edge_inbound_sequence.EdgeInboundSequence.admits self candidate
+  if b
+  then ok (true, { last := (some candidate) })
+  else ok (false, self)
+
+/-- [fraktor_edge_domain::sequence::edge_sequence::{fraktor_edge_domain::sequence::edge_sequence::EdgeSequence}::new]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_sequence.rs', lines 15:2-17:3
+    Visibility: public -/
+def sequence.edge_sequence.EdgeSequence.new
+  (value : Std.U32) : Result sequence.edge_sequence.EdgeSequence := do
+  ok value
+
+/-- [fraktor_edge_domain::sequence::edge_sequence::{fraktor_edge_domain::sequence::edge_sequence::EdgeSequence}::value]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_sequence.rs', lines 21:2-23:3
+    Visibility: public -/
+def sequence.edge_sequence.EdgeSequence.value
+  (self : sequence.edge_sequence.EdgeSequence) : Result Std.U32 := do
+  ok self
+
+/-- [fraktor_edge_domain::sequence::edge_sequence::{fraktor_edge_domain::sequence::edge_sequence::EdgeSequence}::successor]:
+    Source: 'crates/fraktor-edge-domain/src/sequence/edge_sequence.rs', lines 27:2-29:3
+    Visibility: public -/
+def sequence.edge_sequence.EdgeSequence.successor
+  (self : sequence.edge_sequence.EdgeSequence) :
+  Result sequence.edge_sequence.EdgeSequence
+  := do
+  let i ← lift (core.num.U32.wrapping_add self 1#u32)
+  ok i
+
+/-- [fraktor_edge_domain::session::edge_session_state::{fraktor_edge_domain::session::edge_session_state::EdgeSessionState}::deadline_event]:
+    Source: 'crates/fraktor-edge-domain/src/session/edge_session_state.rs', lines 28:2-34:3
+    Visibility: public -/
+def session.edge_session_state.EdgeSessionState.deadline_event
+  (self : session.edge_session_state.EdgeSessionState) :
+  Result (Option session.edge_session_event.EdgeSessionEvent)
+  := do
+  match self with
+  | session.edge_session_state.EdgeSessionState.Disconnected => ok none
+  | session.edge_session_state.EdgeSessionState.Connecting =>
+    ok (some session.edge_session_event.EdgeSessionEvent.LinkClosed)
+  | session.edge_session_state.EdgeSessionState.Handshaking =>
+    ok (some session.edge_session_event.EdgeSessionEvent.LinkClosed)
+  | session.edge_session_state.EdgeSessionState.Active => ok none
+  | session.edge_session_state.EdgeSessionState.Reconnecting =>
+    ok (some session.edge_session_event.EdgeSessionEvent.BackoffElapsed)
+
 /-- [fraktor_edge_domain::session::edge_session_transition::{fraktor_edge_domain::session::edge_session_transition::EdgeSessionTransition}::next_state]:
-    Source: 'crates/fraktor-edge-domain/src/session/edge_session_transition.rs', lines 18:2-30:3
+    Source: 'crates/fraktor-edge-domain/src/session/edge_session_transition.rs', lines 18:2-33:3
     Visibility: public -/
 def session.edge_session_transition.EdgeSessionTransition.next_state
   (state : session.edge_session_state.EdgeSessionState)

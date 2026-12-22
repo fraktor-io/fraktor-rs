@@ -3,9 +3,19 @@
 //! Unit tests for `fraktor-edge-domain`.
 
 use fraktor_edge_domain::{
+  offline::{EdgeOfflinePolicy, EdgeOutboundDecision},
+  sequence::{EdgeInboundSequence, EdgeSequence},
   session::{EdgeSessionError, EdgeSessionEvent, EdgeSessionState, EdgeSessionTransition},
-  EdgeCreditBudget, EdgeProfile,
+  EdgeCreditBudget, EdgeProfile, EdgeReconnectBackoff,
 };
+
+const STATES: [EdgeSessionState; 5] = [
+  EdgeSessionState::Disconnected,
+  EdgeSessionState::Connecting,
+  EdgeSessionState::Handshaking,
+  EdgeSessionState::Active,
+  EdgeSessionState::Reconnecting,
+];
 
 #[test]
 fn session_transition_walks_full_lifecycle() {
@@ -70,11 +80,100 @@ fn edge_profiles_expose_constrained_and_standard_defaults() {
   assert_eq!(constrained.max_frame_bytes(), 2048);
   assert_eq!(constrained.initial_credits(), 8);
   assert_eq!(constrained.max_outbound_queue(), 8);
+  assert_eq!(constrained.max_offline_queue(), 8);
+  assert_eq!(constrained.connect_timeout_millis(), 10_000);
+  assert_eq!(constrained.reconnect_backoff(), EdgeReconnectBackoff::new(500, 30_000));
   assert_eq!(constrained.empty_credit_budget(), EdgeCreditBudget::new(8, 0));
 
   let standard = EdgeProfile::standard();
   assert_eq!(standard.max_frame_bytes(), 16384);
   assert_eq!(standard.initial_credits(), 64);
   assert_eq!(standard.max_outbound_queue(), 64);
+  assert_eq!(standard.max_offline_queue(), 256);
+  assert_eq!(standard.connect_timeout_millis(), 10_000);
+  assert_eq!(standard.reconnect_backoff(), EdgeReconnectBackoff::new(500, 30_000));
   assert_eq!(standard.empty_credit_budget(), EdgeCreditBudget::new(64, 0));
+}
+
+#[test]
+fn sequence_order_survives_wrap_around() {
+  let last = EdgeSequence::new(u32::MAX);
+  let wrapped = last.successor();
+  assert_eq!(wrapped.value(), 0);
+  assert!(wrapped.is_newer_than(last));
+  assert!(!last.is_newer_than(wrapped));
+  assert!(!last.is_newer_than(last));
+
+  let farthest_newer = EdgeSequence::new(0x7FFF_FFFF);
+  assert!(farthest_newer.is_newer_than(EdgeSequence::new(0)));
+  let opposite = EdgeSequence::new(0x8000_0000);
+  assert!(!opposite.is_newer_than(EdgeSequence::new(0)));
+  assert!(!EdgeSequence::new(0).is_newer_than(opposite));
+}
+
+#[test]
+fn inbound_sequence_accepts_each_frame_once_and_in_order() {
+  let mut inbound = EdgeInboundSequence::default();
+  assert_eq!(inbound.last(), None);
+  assert!(inbound.accept(EdgeSequence::new(5)));
+  assert!(!inbound.admits(EdgeSequence::new(5)));
+  for stale in [5, 4, 0] {
+    assert!(!inbound.accept(EdgeSequence::new(stale)));
+    assert_eq!(inbound.last(), Some(EdgeSequence::new(5)));
+  }
+  assert!(inbound.accept(EdgeSequence::new(9)));
+  assert_eq!(inbound.last(), Some(EdgeSequence::new(9)));
+}
+
+#[test]
+fn active_session_sends_or_refuses_and_never_queues() {
+  let one = EdgeCreditBudget::new(8, 1);
+  let none = EdgeCreditBudget::new(8, 0);
+  for policy in [EdgeOfflinePolicy::DropNewest, EdgeOfflinePolicy::DropOldest] {
+    let decide = |credits, queued| policy.decide(EdgeSessionState::Active, credits, queued, 8);
+    assert_eq!(decide(one, 0), EdgeOutboundDecision::Send);
+    assert_eq!(decide(none, 0), EdgeOutboundDecision::Backpressure);
+    assert_eq!(decide(one, 1), EdgeOutboundDecision::Backpressure);
+  }
+}
+
+#[test]
+fn inactive_session_queues_up_to_the_capacity_and_then_follows_the_policy() {
+  let credits = EdgeCreditBudget::new(8, 0);
+  for state in STATES.into_iter().filter(|state| *state != EdgeSessionState::Active) {
+    let newest = |queued, capacity| EdgeOfflinePolicy::DropNewest.decide(state, credits, queued, capacity);
+    let oldest = |queued, capacity| EdgeOfflinePolicy::DropOldest.decide(state, credits, queued, capacity);
+    assert_eq!(newest(7, 8), EdgeOutboundDecision::Queue);
+    assert_eq!(oldest(7, 8), EdgeOutboundDecision::Queue);
+    assert_eq!(newest(8, 8), EdgeOutboundDecision::DropNewest);
+    assert_eq!(oldest(8, 8), EdgeOutboundDecision::EvictOldest);
+    assert_eq!(oldest(0, 0), EdgeOutboundDecision::DropNewest);
+  }
+}
+
+#[test]
+fn reconnect_backoff_doubles_up_to_the_maximum_and_resets() {
+  let mut backoff = EdgeReconnectBackoff::new(500, 1_500);
+  let mut delays = Vec::new();
+  for _ in 0..4 {
+    delays.push(backoff.delay_millis());
+    backoff.advance();
+  }
+  assert_eq!(delays, [500, 1_000, 1_500, 1_500]);
+  backoff.reset();
+  assert_eq!(backoff.delay_millis(), 500);
+
+  let mut inverted = EdgeReconnectBackoff::new(u32::MAX, 1);
+  inverted.advance();
+  assert_eq!(inverted.delay_millis(), u32::MAX);
+}
+
+#[test]
+fn deadline_event_is_always_a_permitted_transition() {
+  for state in STATES {
+    match state.deadline_event() {
+      | Some(event) => assert!(EdgeSessionTransition::next_state(state, event).is_ok(), "{state:?} on {event:?}"),
+      | None => assert!(matches!(state, EdgeSessionState::Disconnected | EdgeSessionState::Active)),
+    }
+  }
 }

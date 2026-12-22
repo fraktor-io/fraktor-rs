@@ -20,7 +20,11 @@
 
 mod edge_credit_budget;
 mod edge_profile;
+mod edge_reconnect_backoff;
+pub mod offline;
+pub mod sequence;
 pub mod session;
 
 pub use edge_credit_budget::EdgeCreditBudget;
 pub use edge_profile::EdgeProfile;
+pub use edge_reconnect_backoff::EdgeReconnectBackoff;
