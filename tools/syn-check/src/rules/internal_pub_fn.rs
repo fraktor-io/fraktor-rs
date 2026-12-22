@@ -286,10 +286,7 @@ fn find_workspace_root(crate_dir: &Path) -> Option<PathBuf> {
   None
 }
 
-/// Whether a crate directory under `crates/` is a testkit crate.
-pub(crate) fn is_testkit_crate_dir(dir: &Path) -> bool {
-  dir
-    .file_name()
-    .and_then(|name| name.to_str())
-    .is_some_and(|name| name.ends_with("-testkit") || name.contains("-testkit-"))
+/// Whether a Cargo package name identifies a testkit crate.
+pub(crate) fn is_testkit_package_name(name: &str) -> bool {
+  name.ends_with("-testkit") || name.contains("-testkit-")
 }

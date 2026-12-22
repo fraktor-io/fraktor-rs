@@ -6,7 +6,7 @@ use std::path::Path;
 
 use syn::{Attribute, Meta};
 
-use crate::{ast, paths};
+use crate::{ast, cargo_targets, paths, pub_api};
 
 /// Whether code belongs to production sources or test/example/benchmark sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -43,9 +43,16 @@ pub fn is_test_path(path: &Path) -> bool {
 
 /// Infers a stable crate name from `path`.
 ///
-/// Prefers the rightmost `crates/<name>` segment so ancestor directories named
-/// `tools` or `crates` outside the repository cannot shadow the real crate.
+/// Prefers `[package].name` from the nearest enclosing `Cargo.toml` when on
+/// disk, then falls back to path-component heuristics for in-memory snippets.
 pub fn crate_name_for_path(path: &Path) -> String {
+  if let Some(crate_dir) = cargo_targets::crate_dir(path)
+    && !crate_dir.as_os_str().is_empty()
+    && path.strip_prefix(&crate_dir).is_ok_and(|rel| !rel.components().any(|c| c.as_os_str() == "crates"))
+    && let Some(name) = pub_api::read_package_name(&crate_dir)
+  {
+    return name;
+  }
   let components: Vec<&str> = path.components().filter_map(|c| c.as_os_str().to_str()).collect();
   if let Some(name) = last_segment_after(&components, "crates") {
     return name.to_string();

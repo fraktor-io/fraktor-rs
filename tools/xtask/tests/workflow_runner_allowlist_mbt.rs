@@ -56,14 +56,12 @@ fn prepare_repo_copy() -> TempDir {
   }
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
-  for file in ["scripts/check_pr.sh", "scripts/syn_check.sh", "scripts/check_fast_gates.sh", "Cargo.lock"] {
+  for file in ["scripts/check_pr.sh", "scripts/syn_check.sh", "scripts/check_fast_gates.sh", "Cargo.toml", "Cargo.lock"]
+  {
     fs::copy(repo.join(file), root.path().join(file)).unwrap();
   }
-  for entry in fs::read_dir(repo.join("crates")).unwrap() {
-    let entry = entry.unwrap();
-    if entry.path().is_dir() {
-      fs::create_dir_all(root.path().join("crates").join(entry.file_name())).unwrap();
-    }
+  for path in ["crates", "examples", "tools"] {
+    symlink(repo.join(path), root.path().join(path)).unwrap();
   }
   root
 }

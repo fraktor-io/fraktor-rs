@@ -25,7 +25,7 @@ impl Rule for PortAdaptorBoundary {
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
-    if !is_adaptor_source(file.path(), cx.layout) {
+    if !is_adaptor_source(file.path(), cx.layout, cx.workspace) {
       return;
     }
     let Some(ast) = file.ast() else {
@@ -181,14 +181,14 @@ fn is_core_path(segments: &[String], layout: Layout) -> bool {
   }
 }
 
-fn is_adaptor_source(path: &Path, layout: Layout) -> bool {
+fn is_adaptor_source(path: &Path, layout: Layout, workspace: &crate::workspace::Workspace) -> bool {
   match layout {
     | Layout::Legacy => {
       // 旧 lint は絶対パスで判定していた。相対パスの先頭が `modules/` でも同じ結果になるよう `/` を前に置く。
       let normalized = format!("/{}", path.to_string_lossy().replace('\\', "/"));
       normalized.contains("/modules/") && normalized.contains("-adaptor-std/src/")
     },
-    | Layout::Ng => paths::is_ng_module_source(path, "adaptor"),
+    | Layout::Ng => paths::is_ng_module_source(path, "adaptor", workspace),
   }
 }
 

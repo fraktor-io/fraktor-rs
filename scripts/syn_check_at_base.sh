@@ -29,9 +29,4 @@ echo "syn-check of the base commit $base_sha on the crates of $(git rev-parse HE
 cargo build --quiet --release --locked --manifest-path "$manifest"
 checker="$work/tools/syn-check/target/release/syn-check"
 
-status=0
-for dir in crates/*/ examples; do
-  [[ -d "$dir" ]] || continue
-  "$checker" --format text "${dir%/}" || status=1
-done
-exit "$status"
+exec "$checker" --format text --workspace

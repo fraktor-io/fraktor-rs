@@ -12,12 +12,14 @@ use syn_check::metrics;
 const USAGE: &str = "\
 usage:
   syn-check [options] <path>...
+  syn-check [options] --workspace [<workspace-dir>]
   syn-check metrics [metrics-options] <path>...
   syn-check lock-issues [--offline] [<checkout>]
 
 Checks every .rs file under the given paths. The target code is not compiled.
 
 options:
+  --workspace            discover all workspace crates under crates/ (and examples/) via cargo metadata
   --layout <ng|legacy>   repository layout for path-based rules (default: ng)
   --rules <id,id,...>    run only these rules (default: every rule enabled by default)
   --format <json|text>   output format (default: json)
@@ -55,9 +57,23 @@ enum MetricsFormat {
 enum Command {
   Help,
   ListRules,
-  Check { roots: Vec<PathBuf>, options: Options, lock: CohesionLock, ledger: Option<PathBuf>, format: Format },
-  Metrics { roots: Vec<PathBuf>, options: MetricsOptions, format: MetricsFormat },
-  LockIssues { checkout: PathBuf, states: IssueStates },
+  Check {
+    roots: Vec<PathBuf>,
+    workspace: bool,
+    options: Options,
+    lock: CohesionLock,
+    ledger: Option<PathBuf>,
+    format: Format,
+  },
+  Metrics {
+    roots: Vec<PathBuf>,
+    options: MetricsOptions,
+    format: MetricsFormat,
+  },
+  LockIssues {
+    checkout: PathBuf,
+    states: IssueStates,
+  },
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -120,6 +136,7 @@ fn parse_lock_issues(args: impl Iterator<Item = String>) -> Result<Command, Stri
 
 fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
   let mut roots = Vec::new();
+  let mut workspace = false;
   let mut options = Options::default();
   let mut lock = CohesionLock::Embedded;
   let mut ledger = None;
@@ -128,6 +145,7 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
     let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
     match arg.as_str() {
       | "-h" | "--help" => return Ok(Command::Help),
+      | "--workspace" => workspace = true,
       | "--cohesion-baseline" | "--cohesion-base-lock" => {
         if !matches!(lock, CohesionLock::Embedded) {
           return Err("specify only one cohesion lock".into());
@@ -156,10 +174,14 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
       | path => roots.push(PathBuf::from(path)),
     }
   }
-  if roots.is_empty() {
+  if workspace {
+    if roots.len() > 1 {
+      return Err("--workspace takes at most one workspace directory".to_string());
+    }
+  } else if roots.is_empty() {
     return Err("no path given".to_string());
   }
-  Ok(Command::Check { roots, options, lock, ledger, format })
+  Ok(Command::Check { roots, workspace, options, lock, ledger, format })
 }
 
 fn main() -> ExitCode {
@@ -174,8 +196,20 @@ fn main() -> ExitCode {
       }
       ExitCode::SUCCESS
     },
-    | Ok(Command::Check { roots, options, lock, ledger, format }) => {
-      match syn_check::run_with_ledger(&roots, &options, &lock, ledger.as_deref()) {
+    | Ok(Command::Check { roots, workspace, options, lock, ledger, format }) => {
+      let resolved = if workspace {
+        let dir = roots.first().map(PathBuf::as_path).unwrap_or_else(|| std::path::Path::new("."));
+        match syn_check::resolve_workspace_roots(dir) {
+          | Ok(resolved) => resolved,
+          | Err(error) => {
+            eprintln!("syn-check: {error}");
+            return ExitCode::from(2);
+          },
+        }
+      } else {
+        roots
+      };
+      match syn_check::run_with_ledger(&resolved, &options, &lock, ledger.as_deref()) {
         | Ok(report) => {
           match format {
             | Format::Json => println!("{}", report.to_json()),

@@ -26,7 +26,7 @@ const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
 const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
 const SYN_CHECK: &str = include_str!("../../../scripts/syn_check.sh");
-const SYN_SCAN: &str = "--manifest-path tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
+const SYN_SCAN: &str = "--manifest-path tools/syn-check/Cargo.toml -- --format text --workspace";
 const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
@@ -64,7 +64,7 @@ fn cli(root: &Path) -> Command {
 }
 
 fn producer(root: &Path, lane: &str) -> String {
-  let dest = root.join(lane);
+  let dest = root.join(format!("receipt-{lane}.out"));
   fs::write(&dest, "").unwrap();
   let mut outcomes = json!({});
   let ids = match lane {
@@ -176,12 +176,12 @@ fn syn_case(case: &str, script: &mut String) -> String {
       "-- --layout legacy --format text",
       format!(
         "the syn-check scan must pass only --format text before its paths, found [\"--layout\", \"legacy\", \
-         \"--format\", \"text\"] {first}"
+         \"--format\", \"text\", \"--workspace\"] {first}"
       ),
     ),
     | "syn-examples" => (
-      "\" examples",
-      "\"",
+      "--workspace",
+      "crates/*",
       format!("the syn-check scan must cover every crates/* directory and examples, missing examples, unexpected none {first}"),
     ),
     | "syn-swallowed" | "syn-exit-one" | "syn-trailing" => {
@@ -200,8 +200,8 @@ fn syn_case(case: &str, script: &mut String) -> String {
       "the syn-check scan narrows its rules with --rules (CI=true, cargo exit 1); run every default rule".to_owned(),
     ),
     | "syn-listed" => (
-      "\"${crates[@]%/}\"",
-      "crates/fraktor-actor crates/fraktor-stream",
+      "--workspace",
+      "crates/fraktor-actor crates/fraktor-stream examples",
       format!(
         "the syn-check scan must cover every crates/* directory and examples, missing \
          crates/fraktor-actor-adaptor-embassy, crates/fraktor-actor-adaptor-std, crates/fraktor-actor-adaptor-tokio and {} \
@@ -380,10 +380,16 @@ fn replay(root: &Path, case: &str) -> bool {
     }
   }
   fs::write(root.join("scripts/syn_check.sh"), syn).unwrap();
-  for name in crate_dirs() {
-    fs::create_dir_all(root.join("crates").join(name)).unwrap();
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  fs::copy(repo.join("Cargo.toml"), root.join("Cargo.toml")).unwrap();
+  fs::copy(repo.join("Cargo.lock"), root.join("Cargo.lock")).unwrap();
+  #[cfg(unix)]
+  for path in ["crates", "examples", "tools"] {
+    let dest = root.join(path);
+    if !dest.exists() {
+      symlink(repo.join(path), dest).unwrap();
+    }
   }
-  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"), root.join("Cargo.lock")).unwrap();
   let result = cmd.output().unwrap();
   if !result.status.success() {
     eprintln!("{case}: {}", String::from_utf8_lossy(&result.stderr))
@@ -519,7 +525,7 @@ fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: 
 }
 
 struct StateOutcome {
-  actual:   bool,
+  actual: bool,
   observed: Option<String>,
   expected: String,
 }
@@ -1207,8 +1213,15 @@ fn cargo_build_jobs_action_computes_bounded_parallelism() {
   }
 
   for bad_override in ["0", "-2", "abc", "08", "4; echo bad"] {
-    let (code, _, stderr, env_file, out_file) =
-      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), "4", "2", "8", &[("FRAKTOR_CARGO_JOBS", bad_override)]);
+    let (code, _, stderr, env_file, out_file) = run_cargo_build_jobs_action(
+      script,
+      Some(("nproc", "24")),
+      Some(60),
+      "4",
+      "2",
+      "8",
+      &[("FRAKTOR_CARGO_JOBS", bad_override)],
+    );
     assert_eq!(code, Some(1), "invalid override {bad_override:?} must fail closed");
     assert!(stderr.contains("invalid FRAKTOR_CARGO_JOBS"), "{bad_override:?}: {stderr}");
     assert!(env_file.is_empty() && out_file.is_empty(), "{bad_override:?} must not write env/output");

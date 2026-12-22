@@ -35,17 +35,13 @@ fn is_scan(args: &[&str]) -> bool {
   args.first() == Some(&"run") && args.windows(2).any(|pair| pair == ["--manifest-path", MANIFEST])
 }
 
-/// Every crate directory of the checkout and `examples`, sorted as the script's glob lists them.
+/// Every workspace product crate directory of the checkout (from `cargo metadata`) and `examples`.
 fn expected_paths() -> Result<Vec<String>, Box<dyn std::error::Error>> {
-  let mut paths = Vec::new();
-  if Path::new("crates").is_dir() {
-    for entry in fs::read_dir("crates")? {
-      let entry = entry?;
-      if entry.path().is_dir() {
-        paths.push(format!("crates/{}", entry.file_name().to_string_lossy()));
-      }
-    }
-  }
+  let mut paths: Vec<String> = crate::workspace_crates::load_product_crates(Path::new("."))
+    .map_err(|err| format!("{SCRIPT}: {err}"))?
+    .into_iter()
+    .map(|krate| krate.rel_dir)
+    .collect();
   paths.push("examples".into());
   paths.sort_unstable();
   Ok(paths)
@@ -84,8 +80,10 @@ fn probe(
     log.lines().map(|line| line.split_terminator('\t').collect::<Vec<_>>()).filter(|args| is_scan(args)).collect();
   let scan: &[&str] = scans.first().map_or(&[], Vec::as_slice);
   let tail = scan.iter().position(|arg| *arg == "--").map_or(&[][..], |i| &scan[i + 1..]);
-  let options = tail.get(..2) == Some(&["--format", "text"][..]) && !tail[2..].iter().any(|arg| arg.starts_with('-'));
-  let mut paths: Vec<&str> = tail.get(2..).unwrap_or_default().to_vec();
+  let is_workspace = tail.get(2..) == Some(&["--workspace"][..]);
+  let options = tail.get(..2) == Some(&["--format", "text"][..])
+    && (is_workspace || !tail[2..].iter().any(|arg| arg.starts_with('-')));
+  let mut paths: Vec<&str> = if is_workspace { Vec::new() } else { tail.get(2..).unwrap_or_default().to_vec() };
   paths.sort_unstable();
   let missing: Vec<&str> = expected.iter().map(String::as_str).filter(|path| !paths.contains(path)).collect();
   let unexpected: Vec<&str> = paths.iter().copied().filter(|path| !expected.iter().any(|e| e == path)).collect();
@@ -94,7 +92,7 @@ fn probe(
     scans.len() == 1,
     !tail.contains(&"--rules"),
     options,
-    paths.len() == expected.len() && missing.is_empty(),
+    is_workspace || (paths.len() == expected.len() && missing.is_empty()),
     status.code() == Some(failed),
     reviewed,
   ) {

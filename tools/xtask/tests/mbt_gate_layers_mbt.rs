@@ -24,11 +24,11 @@ enum Mutant {
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  step:     usize,
-  action:   &'static str,
-  field:    &'static str,
+  step: usize,
+  action: &'static str,
+  field: &'static str,
   expected: &'static str,
-  actual:   &'static str,
+  actual: &'static str,
 }
 
 fn calls(state: &Value) -> Vec<GateCall> {
@@ -41,7 +41,7 @@ fn calls(state: &Value) -> Vec<GateCall> {
         | "python3" => Interpreter::Python3,
         | other => panic!("unknown interpreter {other}"),
       },
-      layers:      match call["layers"].as_str().unwrap() {
+      layers: match call["layers"].as_str().unwrap() {
         | "every" => Layers::Every,
         | "io-adaptor" => Layers::IoAdaptor,
         | "trace-rules" => Layers::TraceRules,
@@ -77,7 +77,8 @@ fn check_workflows(script: &str) -> Output {
   fs::copy(repo.join("scripts/syn_check.sh"), root.path().join("scripts/syn_check.sh")).unwrap();
   fs::write(root.path().join("scripts/check_fast_gates.sh"), script).unwrap();
   // check-workflows runs scripts/syn_check.sh on this tree, which scans every crate of the repository (#1873).
-  for path in ["crates", "Cargo.lock"] {
+  fs::copy(repo.join("Cargo.toml"), root.path().join("Cargo.toml")).unwrap();
+  for path in ["crates", "examples", "tools", "Cargo.lock"] {
     symlink(repo.join(path), root.path().join(path)).unwrap();
   }
   xtask_cli().arg("check-workflows").current_dir(root.path()).output().unwrap()
@@ -133,15 +134,13 @@ fn replays_mbt_gate_layers_trace() {
 
 #[test]
 fn old_label_diverges() {
-  let divergence =
-    Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
+  let divergence = Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
   assert_eq!(replay(Mutant::OldLabel), Err(divergence));
 }
 
 #[test]
 fn dropped_flag_diverges() {
-  let divergence =
-    Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
+  let divergence = Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
   assert_eq!(replay(Mutant::DroppedFlag), Err(divergence));
 }
 

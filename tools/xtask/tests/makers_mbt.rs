@@ -110,7 +110,8 @@ fn evaluate(case: &str) -> (Output, &'static str) {
       }
     }
   }
-  for path in [".github/actions", "crates", "Cargo.lock"] {
+  fs::copy(repo().join("Cargo.toml"), root.join("Cargo.toml")).unwrap();
+  for path in [".github/actions", "crates", "examples", "tools", "Cargo.lock"] {
     symlink(repo().join(path), root.join(path)).unwrap();
   }
   fs::write(root.join("Makefile.toml"), file).unwrap();

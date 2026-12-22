@@ -10,13 +10,13 @@ use std::{
 };
 
 use serde_json::to_string_pretty;
-use syn_check::pub_api::collect_crate_locations;
+use syn_check::{pub_api::collect_crate_locations, workspace::Workspace};
 
 const USAGE: &str = "\
 usage: pub_api_list [--locations] <crate-dir>...
 
 Extracts the public API items of each crate directory using syn and writes
-a JSON object mapping crate directory name to sorted item lines. With
+a JSON object mapping Cargo package name to sorted item lines. With
 --locations, each crate maps its item lines to [file, line] pairs instead.
 ";
 
@@ -33,13 +33,23 @@ fn main() -> ExitCode {
     eprint!("{USAGE}");
     return ExitCode::from(2);
   }
+  let workspace = Workspace::new();
   let mut by_crate = BTreeMap::new();
   for raw in roots {
     let dir = PathBuf::from(raw);
-    let key = crate_key(&dir);
+    let key = match crate_key(&workspace, &dir) {
+      | Ok(key) => key,
+      | Err(error) => {
+        eprintln!("pub_api_list: {error}");
+        return ExitCode::from(1);
+      },
+    };
     match collect_crate_locations(&dir) {
       | Ok(items) => {
-        by_crate.insert(key, items);
+        if by_crate.insert(key.clone(), items).is_some() {
+          eprintln!("pub_api_list: duplicate package key `{key}` for {}", dir.display());
+          return ExitCode::from(1);
+        }
       },
       | Err(error) => {
         eprintln!("pub_api_list: {error}");
@@ -67,6 +77,16 @@ fn main() -> ExitCode {
   }
 }
 
-fn crate_key(dir: &Path) -> String {
-  dir.file_name().and_then(|name| name.to_str()).unwrap_or("unknown").to_string()
+fn crate_key(workspace: &Workspace, dir: &Path) -> Result<String, String> {
+  if let Some(name) = workspace.package_name(dir) {
+    return Ok(name);
+  }
+  if dir.join("Cargo.toml").is_file() {
+    return Err(format!("cannot read [package].name from {}", dir.join("Cargo.toml").display()));
+  }
+  dir
+    .file_name()
+    .and_then(|name| name.to_str())
+    .map(ToOwned::to_owned)
+    .ok_or_else(|| format!("cannot determine crate key for {}", dir.display()))
 }

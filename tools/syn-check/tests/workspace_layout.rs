@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Equivalence and negative-control tests across flat (`crates/fraktor-<group>-<role>`)
+//! and two-level (`crates/<group>/<role>`) workspace layouts (#2184).
+
+use std::{
+  collections::BTreeMap,
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+  sync::atomic::{AtomicUsize, Ordering},
+};
+
+use serde_json::Value;
+
+static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+
+struct TempWorkspace {
+  root: PathBuf,
+}
+
+impl TempWorkspace {
+  fn new(label: &str) -> Self {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("syn-check-layout-{label}-{}-{id}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("create temp dir");
+    Self { root }
+  }
+
+  fn write(&self, rel: &str, content: &str) {
+    let path = self.root.join(rel);
+    if let Some(parent) = path.parent() {
+      fs::create_dir_all(parent).expect("create parent dirs");
+    }
+    fs::write(path, content).expect("write fixture file");
+  }
+
+  fn path(&self) -> &Path {
+    &self.root
+  }
+}
+
+impl Drop for TempWorkspace {
+  fn drop(&mut self) {
+    let _ = fs::remove_dir_all(&self.root);
+  }
+}
+
+fn syn_check_bin() -> &'static str {
+  env!("CARGO_BIN_EXE_syn-check")
+}
+
+fn pub_api_list_bin() -> &'static str {
+  env!("CARGO_BIN_EXE_pub_api_list")
+}
+
+struct LayoutSpec {
+  actor_kernel: &'static str,
+  actor_adaptor: &'static str,
+  actor_testkit: &'static str,
+  stream_kernel: &'static str,
+  deleted_sibling: &'static str,
+}
+
+const FLAT: LayoutSpec = LayoutSpec {
+  actor_kernel: "crates/fraktor-actor-kernel",
+  actor_adaptor: "crates/fraktor-actor-adaptor",
+  actor_testkit: "crates/fraktor-actor-testkit",
+  stream_kernel: "crates/fraktor-stream-kernel",
+  deleted_sibling: "crates/fraktor-actor-deleted/src",
+};
+
+const TWO_LEVEL: LayoutSpec = LayoutSpec {
+  actor_kernel: "crates/actor/kernel",
+  actor_adaptor: "crates/actor/adaptor",
+  actor_testkit: "crates/actor/testkit",
+  stream_kernel: "crates/stream/kernel",
+  deleted_sibling: "crates/actor/deleted/src",
+};
+
+fn build_fixture(label: &str, spec: &LayoutSpec) -> TempWorkspace {
+  let ws = TempWorkspace::new(label);
+  ws.write(
+    "Cargo.toml",
+    &format!(
+      "[workspace]\nresolver = \"2\"\nmembers = [\n  \"{}\",\n  \"{}\",\n  \"{}\",\n  \"{}\",\n  \"examples\",\n]\n",
+      spec.actor_kernel, spec.actor_adaptor, spec.actor_testkit, spec.stream_kernel,
+    ),
+  );
+
+  // actor kernel: cfg-std-forbid (#2), module-examples (#3), internal-pub-fn (#12/#13), pub_api_list (#11)
+  ws.write(
+    &format!("{}/Cargo.toml", spec.actor_kernel),
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+  );
+  ws.write(&format!("{}/src/lib.rs", spec.actor_kernel), "pub mod kernel;\nmod internal;\npub fn actor_api() {}\n");
+  ws.write(
+    &format!("{}/src/kernel.rs", spec.actor_kernel),
+    "use std::vec::Vec;\npub fn bad_kernel() -> Vec<u8> { Vec::new() }\n",
+  );
+  ws.write(
+    &format!("{}/src/internal.rs", spec.actor_kernel),
+    "pub fn used_by_stream() {}\npub fn only_used_by_testkit() {}\n",
+  );
+  ws.write(&format!("{}/examples/demo.rs", spec.actor_kernel), "fn main() {}\n");
+
+  // actor adaptor: port-adaptor-boundary (#2)
+  ws.write(
+    &format!("{}/Cargo.toml", spec.actor_adaptor),
+    "[package]\nname = \"fraktor-actor-adaptor\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+  );
+  ws.write(&format!("{}/src/lib.rs", spec.actor_adaptor), "pub mod adaptor;\n");
+  ws.write(
+    &format!("{}/src/adaptor.rs", spec.actor_adaptor),
+    "use fraktor_actor::kernel::ClusterApi;\npub struct Wrapper { pub api: ClusterApi }\n",
+  );
+
+  // actor testkit: excluded from production callers (#13)
+  ws.write(
+    &format!("{}/Cargo.toml", spec.actor_testkit),
+    "[package]\nname = \"fraktor-actor-testkit\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+  );
+  ws.write(&format!("{}/src/lib.rs", spec.actor_testkit), "pub fn call_tk() { only_used_by_testkit(); }\n");
+
+  // stream kernel: shares basename `kernel` in 2-level layout (#11, #15) and calls `used_by_stream` (#12)
+  ws.write(
+    &format!("{}/Cargo.toml", spec.stream_kernel),
+    "[package]\nname = \"fraktor-stream-kernel\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+  );
+  ws.write(&format!("{}/src/lib.rs", spec.stream_kernel), "pub fn stream_api() { used_by_stream(); }\n");
+
+  // workspace examples crate (must NOT trigger module-examples)
+  ws.write("examples/Cargo.toml", "[package]\nname = \"fraktor-examples\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+  ws.write("examples/src/lib.rs", "pub fn helper() {}\n");
+  ws.write("examples/examples/ok_demo.rs", "fn main() {}\n");
+
+  // cohesion lock with a deleted sibling crate (#14)
+  ws.write("cohesion.lock", &format!("{} - 25 #1081\n", spec.deleted_sibling));
+
+  ws
+}
+
+fn normalized_violations(ws: &TempWorkspace, spec: &LayoutSpec) -> Vec<(String, String, String)> {
+  let output = Command::new(syn_check_bin())
+    .args([
+      "--format",
+      "json",
+      "--rules",
+      "cfg-std-forbid,port-adaptor-boundary,module-examples,internal-pub-fn,package-cohesion",
+      "--cohesion-baseline",
+      ws.path().join("cohesion.lock").to_str().unwrap(),
+      "--workspace",
+      ws.path().to_str().unwrap(),
+    ])
+    .output()
+    .expect("run syn-check --workspace");
+  assert_eq!(output.status.code(), Some(1), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+  let report: Value = serde_json::from_slice(&output.stdout).expect("parse syn-check json");
+  let prefix = format!("{}/", ws.path().display());
+  let mut rows: Vec<(String, String, String)> = report["violations"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|v| {
+      let rule = v["rule"].as_str().unwrap().to_string();
+      let raw_path = v["path"].as_str().unwrap().strip_prefix(&prefix).unwrap_or(v["path"].as_str().unwrap());
+      let norm_path = raw_path
+        .replace(spec.actor_kernel, "<actor-kernel>")
+        .replace(spec.actor_adaptor, "<actor-adaptor>")
+        .replace(spec.actor_testkit, "<actor-testkit>")
+        .replace(spec.stream_kernel, "<stream-kernel>")
+        .replace(spec.deleted_sibling, "<deleted-sibling>");
+      let msg = v["message"].as_str().unwrap().to_string();
+      (rule, norm_path, msg)
+    })
+    .collect();
+  rows.sort();
+  rows
+}
+
+fn collect_pub_api(ws: &TempWorkspace, spec: &LayoutSpec) -> BTreeMap<String, Vec<String>> {
+  let output = Command::new(pub_api_list_bin())
+    .args([
+      ws.path().join(spec.actor_kernel),
+      ws.path().join(spec.actor_adaptor),
+      ws.path().join(spec.actor_testkit),
+      ws.path().join(spec.stream_kernel),
+    ])
+    .output()
+    .expect("run pub_api_list");
+  assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+  serde_json::from_slice(&output.stdout).expect("parse pub_api_list json")
+}
+
+fn collect_metrics_crates(ws: &TempWorkspace, spec: &LayoutSpec) -> Vec<String> {
+  let output = Command::new(syn_check_bin())
+    .args([
+      "metrics",
+      ws.path().join(spec.actor_kernel).to_str().unwrap(),
+      ws.path().join(spec.stream_kernel).to_str().unwrap(),
+    ])
+    .output()
+    .expect("run syn-check metrics");
+  assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+  let report: Value = serde_json::from_slice(&output.stdout).expect("parse metrics json");
+  let mut crates: Vec<String> =
+    report["summary"].as_array().unwrap().iter().map(|s| s["crate"].as_str().unwrap().to_string()).collect();
+  crates.sort();
+  crates.dedup();
+  crates
+}
+
+#[test]
+fn flat_and_two_level_layouts_produce_identical_verdicts() {
+  let flat_ws = build_fixture("flat", &FLAT);
+  let two_ws = build_fixture("two-level", &TWO_LEVEL);
+
+  let flat_violations = normalized_violations(&flat_ws, &FLAT);
+  let two_violations = normalized_violations(&two_ws, &TWO_LEVEL);
+  assert_eq!(flat_violations, two_violations);
+
+  // Confirm every single rule fired on the expected target (none went silent).
+  let rules: Vec<&str> = two_violations.iter().map(|(r, _, _)| r.as_str()).collect();
+  assert!(rules.contains(&"cfg-std-forbid"), "{two_violations:?}");
+  assert!(rules.contains(&"port-adaptor-boundary"), "{two_violations:?}");
+  assert!(rules.contains(&"module-examples"), "{two_violations:?}");
+  assert!(rules.contains(&"internal-pub-fn"), "{two_violations:?}");
+  assert!(rules.contains(&"package-cohesion"), "{two_violations:?}");
+  // `used_by_stream` is called from `stream/kernel`, so only `only_used_by_testkit` is flagged.
+  let internal_msgs: Vec<&str> =
+    two_violations.iter().filter(|(r, _, _)| r == "internal-pub-fn").map(|(_, _, m)| m.as_str()).collect();
+  assert_eq!(internal_msgs.len(), 1, "{internal_msgs:?}");
+  assert!(internal_msgs[0].contains("only_used_by_testkit"), "{}", internal_msgs[0]);
+
+  // #11 pub_api_list keys are identical package names (no `kernel` collision).
+  let flat_api = collect_pub_api(&flat_ws, &FLAT);
+  let two_api = collect_pub_api(&two_ws, &TWO_LEVEL);
+  assert_eq!(flat_api, two_api);
+  assert!(two_api.contains_key("fraktor-actor-kernel"));
+  assert!(two_api.contains_key("fraktor-stream-kernel"));
+
+  // #15 metrics crate names match package names in both layouts.
+  let flat_crates = collect_metrics_crates(&flat_ws, &FLAT);
+  let two_crates = collect_metrics_crates(&two_ws, &TWO_LEVEL);
+  assert_eq!(flat_crates, vec!["fraktor-actor-kernel", "fraktor-stream-kernel"]);
+  assert_eq!(flat_crates, two_crates);
+}
+
+#[test]
+fn workspace_mode_fails_naming_unregistered_crate() {
+  for (label, spec, hidden) in [
+    ("flat-hidden", &FLAT, "crates/fraktor-hidden/Cargo.toml"),
+    ("two-hidden", &TWO_LEVEL, "crates/actor/hidden/Cargo.toml"),
+  ] {
+    let ws = build_fixture(label, spec);
+    ws.write(hidden, "[package]\nname = \"fraktor-hidden\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    let output = Command::new(syn_check_bin())
+      .args(["--format", "json", "--workspace", ws.path().to_str().unwrap()])
+      .output()
+      .expect("run syn-check --workspace");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unregistered crate manifest"), "stderr: {stderr}");
+    assert!(stderr.contains(hidden), "stderr must name hidden manifest {hidden}: {stderr}");
+  }
+}
+
+#[test]
+fn workspace_mode_fails_when_zero_product_crates() {
+  let ws = TempWorkspace::new("zero-crates");
+  ws.write("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"examples\"]\n");
+  ws.write("examples/Cargo.toml", "[package]\nname = \"fraktor-examples\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+  ws.write("examples/src/lib.rs", "pub fn ok() {}\n");
+
+  let output = Command::new(syn_check_bin())
+    .args(["--format", "json", "--workspace", ws.path().to_str().unwrap()])
+    .output()
+    .expect("run syn-check --workspace");
+  assert_eq!(output.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("no workspace crates found under crates/"), "stderr: {stderr}");
+}
+
+#[test]
+fn pub_api_list_rejects_duplicate_package_keys() {
+  let ws = TempWorkspace::new("dup-key");
+  ws.write("a/Cargo.toml", "[package]\nname = \"dup-pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+  ws.write("a/src/lib.rs", "pub fn one() {}\n");
+  ws.write("b/Cargo.toml", "[package]\nname = \"dup-pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+  ws.write("b/src/lib.rs", "pub fn two() {}\n");
+
+  let output = Command::new(pub_api_list_bin())
+    .args([ws.path().join("a"), ws.path().join("b")])
+    .output()
+    .expect("run pub_api_list");
+  assert_eq!(output.status.code(), Some(1));
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("duplicate package key `dup-pkg`"), "stderr: {stderr}");
+}
