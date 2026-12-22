@@ -158,6 +158,7 @@ fn only_xtask_checkers_run_as_cargo() {
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     "cargo --version",
     install,
+    r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run < "$task_manifest""#,
   ]);
 }
 

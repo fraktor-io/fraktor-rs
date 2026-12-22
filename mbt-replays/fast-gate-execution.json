@@ -6,7 +6,10 @@
   "target_files": [
     "scripts/check_fast_gates.sh",
     "scripts/local_rust_pause_guard.py",
-    "scripts/run_fast_gates_parallel.py"
+    "tools/xtask/xtask/src/fast_gates_run.rs",
+    "tools/xtask/xtask/src/fast_gates_run/gate_task.rs",
+    "tools/xtask/xtask/src/fast_gates_run/scheduler.rs",
+    "tools/xtask/xtask/src/fast_gates_run/task_result.rs"
   ],
   "role": "positive",
   "mode": "fixture",

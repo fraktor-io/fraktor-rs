@@ -16,7 +16,7 @@ fn problems(script: &str, python: &str) -> Vec<String> {
   if exec.split('/').any(|part| matches!(part, "debug" | "release")) {
     problems.push(format!("{exec} is a path cargo writes, so a parallel gate task can replace it under a caller"));
   }
-  let parallel = script.find("run_fast_gates_parallel.py").unwrap_or(script.len());
+  let parallel = script.find("fast-gates-run").unwrap_or(script.len());
   let serial = script[..parallel].replace("\\\n", " ");
   let installs = exec.strip_suffix("/bin/xtask").is_some_and(|root| {
     serial.lines().any(|l| l.trim_start().starts_with("cargo install ") && l.contains(&format!("--root {root} ")))
@@ -40,8 +40,8 @@ fn the_ledger_tools_run_a_binary_no_gate_task_rewrites() {
 #[test]
 fn running_the_binary_cargo_builds_is_rejected() {
   let python = format!("{EXEC_PREFIX}tools/xtask/target/debug/xtask\"\n");
-  let script = "cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask\npython3 \
-                scripts/run_fast_gates_parallel.py\n";
+  let script = "cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask\ncargo run --locked \
+                --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run\n";
   assert_eq!(
     problems(script, &python),
     vec![

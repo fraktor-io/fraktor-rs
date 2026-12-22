@@ -82,7 +82,6 @@ impl Repo {
     fs::copy(repo.join("Makefile.toml"), root.join("Makefile.toml")).unwrap();
     for file in [
       "check_fast_gates.sh",
-      "run_fast_gates_parallel.py",
       "local_rust_pause_guard.py",
       "select_fast_gates.py",
       "select_fast_gates_inputs.py",
@@ -121,6 +120,7 @@ impl Repo {
       .env("CARGO_MAKE_DISABLE_UPDATE_CHECK", "true")
       .env("PYTHONDONTWRITEBYTECODE", "1")
       .env("TEST_PYTHON", super::executable("python3"))
+      .env("TEST_FAST_GATES_RUNNER", workflow_verify::xtask_cli().get_program())
       .env("PATH", env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap());
     if let Some(uv) = env::split_paths(&path).map(|p| p.join("uv")).find(|p| p.is_file()) {
       command.env("TEST_UV", &uv).env("UV_CACHE_DIR", checked(Command::new(uv).args(["cache", "dir"])).trim());

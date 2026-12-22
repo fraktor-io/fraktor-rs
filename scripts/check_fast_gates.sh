@@ -217,14 +217,7 @@ if [ -s "$task_manifest" ]; then
     cargo install --locked --debug --path tools/xtask/xtask --bin xtask \
       --root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target
   fi
-  if [ -f "$repo_root/scripts/run_fast_gates_parallel.py" ]; then
-    python3 "$repo_root/scripts/run_fast_gates_parallel.py" < "$task_manifest"
-  else
-    while IFS=$'\t' read -r -a task_fields; do
-      [ "${#task_fields[@]}" -ge 3 ] || continue
-      "${task_fields[@]:2}"
-    done < "$task_manifest"
-  fi
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run < "$task_manifest"
 fi
 
 if selected aislop; then

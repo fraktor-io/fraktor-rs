@@ -46,11 +46,6 @@ fn setup(root: &Path) {
   let selector = "scripts/select_fast_gates.py";
   symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(selector), root.join(selector)).unwrap();
   fs::write(root.join("scripts/check_fast_gates.sh"), SCRIPT).unwrap();
-  fs::write(
-    root.join("scripts/run_fast_gates_parallel.py"),
-    include_str!("../../../scripts/run_fast_gates_parallel.py"),
-  )
-  .unwrap();
   let compiled = Command::new("rustc")
     .args(["--edition=2021", "-Ccodegen-units=1", "tests/fast_gates/recorder.rs", "-o"])
     .arg(bin.join("python3"))
@@ -75,6 +70,7 @@ fn run(root: &Path, args: &[&str], fail: &str, exit: i32) -> Vec<String> {
     .env_clear()
     .env("PATH", root.join("bin"))
     .env("REAL_PYTHON", executable("python3"))
+    .env("REAL_XTASK", xtask_cli().get_program())
     .env("GITHUB_ACTIONS", if args.is_empty() { "false" } else { "true" })
     .env("FAST_GATES_JOBS", "1")
     .env("FAIL_CALL", fail)
@@ -149,7 +145,7 @@ fn oversized_python(before: bool) {
     );
   }
   db.write("scripts/check_pr.sh", &script);
-  db.git(&["rm", "-q", "scripts/run_fast_gates_parallel.py", "crates/a/src/lib.rs"]);
+  db.git(&["rm", "-q", "crates/a/src/lib.rs"]);
   fs::create_dir_all(db.root().join("crates/demo")).unwrap();
   db.write("pekko/.git", "");
   for name in ["bash", "node"] {

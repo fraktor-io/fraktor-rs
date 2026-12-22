@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+//! End-to-end CLI tests and negative controls for `xtask fast-gates-run` (#2155).
+
+use std::{
+  io::Write,
+  process::{Output, Stdio},
+};
+
+use tempfile::tempdir;
+use workflow_verify::xtask_cli;
+
+fn run_cli(manifest: &str, jobs: Option<&str>, extra_args: &[&str]) -> Output {
+  let mut cmd = xtask_cli();
+  cmd.arg("fast-gates-run").args(extra_args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+  match jobs {
+    | Some(val) => {
+      cmd.env("FAST_GATES_JOBS", val);
+    },
+    | None => {
+      cmd.env_remove("FAST_GATES_JOBS");
+    },
+  }
+  let mut child = cmd.spawn().expect("spawn xtask fast-gates-run");
+  child.stdin.take().unwrap().write_all(manifest.as_bytes()).expect("write manifest to stdin");
+  child.wait_with_output().expect("wait for xtask fast-gates-run")
+}
+
+#[test]
+fn passes_valid_manifest_and_caps_default_jobs() {
+  let manifest =
+    ["python\ttask-alpha\tpython3\t-c\tprint('alpha')", "hygiene\ttask-beta\tpython3\t-c\tprint('beta')"].join("\n");
+  let out = run_cli(&manifest, None, &[]);
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  assert!(stdout.contains("scheduling 2 tasks with FAST_GATES_JOBS="), "{stdout}");
+  assert!(stdout.contains("[PASS] (python) task-alpha ("), "{stdout}");
+  assert!(stdout.contains("[PASS] (hygiene) task-beta ("), "{stdout}");
+  assert!(stdout.contains("2/2 passed, 0 failed"), "{stdout}");
+  assert!(stderr.is_empty(), "{stderr}");
+}
+
+#[test]
+fn negative_control_rejects_invalid_jobs_and_malformed_manifest_and_extra_args() {
+  for bad_jobs in ["0", "-3", "not-a-number"] {
+    let out = run_cli("python\tok\tpython3\t-c\tpass\n", Some(bad_jobs), &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "expected exit 2 for {bad_jobs:?}, got {:?}: {stderr}", out.status.code());
+    assert!(stderr.contains("FAST_GATES_JOBS"), "{stderr}");
+  }
+
+  let out = run_cli("python\tmissing-command\n", Some("2"), &[]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(2), "{stderr}");
+  assert!(stderr.contains("invalid task manifest line 1"), "{stderr}");
+
+  let out = run_cli("", Some("2"), &["--unexpected"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(2), "{stderr}");
+  assert!(stderr.contains("usage: xtask fast-gates-run"), "{stderr}");
+}
+
+#[test]
+fn cargo_tagged_subprocesses_never_overlap_in_parallel_cli() {
+  let tmp = tempdir().unwrap();
+  let active = tmp.path().join("active");
+  let overlap = tmp.path().join("overlap");
+  let probe = concat!(
+    "import pathlib, sys, time; ",
+    "active = pathlib.Path(sys.argv[1]); ",
+    "overlap = pathlib.Path(sys.argv[2]); ",
+    "overlap.write_text('overlap', encoding='utf-8') if active.exists() else None; ",
+    "active.write_text('1', encoding='utf-8'); ",
+    "time.sleep(0.05); ",
+    "active.unlink()"
+  );
+  let cargo_labels = [
+    "xtask public-api-coverage",
+    "ledger-scala-cases reads pekko/ as the Python scanner did",
+    "scripts/check_test_time_factor.py",
+    "ledger/tools/verify_green_test.py",
+  ];
+  let manifest: String = cargo_labels
+    .iter()
+    .map(|label| format!("cargo-test\t{label}\tpython3\t-c\t{probe}\t{}\t{}\n", active.display(), overlap.display()))
+    .collect();
+
+  let out = run_cli(&manifest, Some("4"), &[]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "{stderr}");
+  assert!(!overlap.exists(), "cargo-tagged subprocesses ran concurrently");
+}
+
+#[test]
+fn negative_control_propagates_nonzero_exit_and_captured_output() {
+  let manifest = [
+    "python\tok-task\tpython3\t-c\tprint('ok')",
+    "python\tfail-task\tpython3\t-c\timport sys; print('out-marker'); sys.stderr.write('err-marker\\n'); sys.exit(3)",
+  ]
+  .join("\n");
+  let out = run_cli(&manifest, Some("2"), &[]);
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  assert!(stdout.contains("[PASS] (python) ok-task ("), "{stdout}");
+  assert!(stderr.contains("[FAIL] (python) fail-task (exit=3, "), "{stderr}");
+  assert!(stderr.contains("--- stdout: fail-task ---\nout-marker\n"), "{stderr}");
+  assert!(stderr.contains("--- stderr: fail-task ---\nerr-marker\n"), "{stderr}");
+  assert!(stderr.contains("error: fast gates failed (1): fail-task\n"), "{stderr}");
+}
