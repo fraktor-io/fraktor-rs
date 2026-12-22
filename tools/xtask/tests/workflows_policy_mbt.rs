@@ -179,11 +179,14 @@ fn syn_case(case: &str, script: &mut String) -> String {
          \"--format\", \"text\", \"--workspace\"] {first}"
       ),
     ),
-    | "syn-examples" => (
-      "--workspace",
-      "crates/*",
-      format!("the syn-check scan must cover every crates/* directory and examples, missing examples, unexpected none {first}"),
-    ),
+    | "syn-examples" => {
+      let all_crates = crate_dirs().join(" ");
+      mutate(script, "--workspace", &all_crates);
+      return format!(
+        "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing examples, \
+         unexpected none {first}"
+      );
+    },
     | "syn-swallowed" | "syn-exit-one" | "syn-trailing" => {
       mutate(script, "exec cargo run", "cargo run");
       let tail = match case {
@@ -220,10 +223,33 @@ fn syn_case(case: &str, script: &mut String) -> String {
   format!("scripts/syn_check.sh: {reason}")
 }
 
-/// The crate directories of the repository, which the replay recreates for the syn-check probe.
-fn crate_dirs() -> Vec<std::ffi::OsString> {
-  let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
-  fs::read_dir(crates).unwrap().map(Result::unwrap).filter(|e| e.path().is_dir()).map(|e| e.file_name()).collect()
+/// The workspace crate directories under `crates/` (from `cargo metadata`), matching `workspace_crates`.
+fn crate_dirs() -> Vec<String> {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+  let output = Command::new("cargo")
+    .args(["metadata", "--format-version", "1", "--no-deps", "--offline", "--manifest-path"])
+    .arg(repo.join("Cargo.toml"))
+    .output()
+    .expect("run cargo metadata");
+  assert!(output.status.success(), "cargo metadata failed: {}", String::from_utf8_lossy(&output.stderr));
+  let meta: serde_json::Value = serde_json::from_slice(&output.stdout).expect("parse cargo metadata");
+  let ws_root = Path::new(meta["workspace_root"].as_str().unwrap()).canonicalize().unwrap();
+  let members: std::collections::BTreeSet<&str> =
+    meta["workspace_members"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+  let mut dirs: Vec<String> = meta["packages"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .filter(|p| p["id"].as_str().is_some_and(|id| members.contains(id)))
+    .filter_map(|p| {
+      let manifest = Path::new(p["manifest_path"].as_str()?).canonicalize().ok()?;
+      let rel = manifest.parent()?.strip_prefix(&ws_root).ok()?;
+      let rel_str = rel.to_str()?.replace('\\', "/");
+      rel_str.starts_with("crates/").then_some(rel_str)
+    })
+    .collect();
+  dirs.sort_unstable();
+  dirs
 }
 
 fn lean_case(case: &str, lean: &mut String) -> &'static str {
