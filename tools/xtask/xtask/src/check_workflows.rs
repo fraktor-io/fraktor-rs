@@ -38,6 +38,7 @@ mod cargo_make;
 mod check_tools;
 mod ci_success;
 mod claude_review;
+mod draft_ready;
 mod heavy_dispatch;
 mod parity;
 mod python_debt;
@@ -475,6 +476,9 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
     main_push_concurrency(name, &doc)?;
     if name == "quint-net.yml" {
       quint_net::check(&doc)?;
+    }
+    if name == "draft-ready.yml" {
+      draft_ready::time_limits(&doc)?;
     }
     if name == CARGO_MUTANTS_FILE && digest(&doc) != CARGO_MUTANTS_WORKFLOW {
       return Err(
