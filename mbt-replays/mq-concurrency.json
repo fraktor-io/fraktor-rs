@@ -8,7 +8,7 @@
     "tools/xtask/xtask/src/mq_concurrency.rs"
   ],
   "role": "positive",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "manifest": "tools/xtask/Cargo.toml",
   "target": "mq_concurrency_mbt",
   "test": "replays_mq_concurrency_trace",
@@ -26,7 +26,5 @@
     "mq-concurrency-non-scheduled-scales-up",
     "mq-concurrency-non-scheduled-increments-streak",
     "mq-concurrency-non-scheduled-skips-scale-down"
-  ],
-  "fixture": "tools/xtask/xtask/tests/data/mq_concurrency_traces.json",
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+  ]
 }

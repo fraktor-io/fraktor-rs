@@ -3,15 +3,16 @@ run-name: ${{ format('Merge Queue Concurrency ({0}, {1})', vars.MQ_CONCURRENCY_M
 
 # Auto-tunes the `main` Merge Queue ruleset concurrency (`max_entries_to_build` and
 # `max_entries_to_merge`) from online `fraktor-mq` self-hosted runners using asymmetric
-# hysteresis (#2104, #2118):
-# - Fast / immediate scale-down on the first observation when `desired < current` (including on
-#   default-branch `workflow_run` events from `Merge Line` and `Main Smoke`, and manual
-#   `workflow_dispatch`, so Merge Queue activity reacts immediately even when GitHub Actions
-#   `schedule` ticks are delayed or dropped).
-# - Slow / damped scale-up stepping by `+1` only after `scale_up_threshold` consecutive
-#   `schedule` observations when `desired > current` (non-scheduled events — `workflow_run` and
-#   `workflow_dispatch` — hold `MQ_CONCURRENCY_UP_STREAK` unchanged without incrementing or
-#   scaling up, so event bursts can never accelerate scale-up).
+# hysteresis with a hard minimum concurrency floor of 2 (#2104, #2118, #2176):
+# - Fast / immediate scale-down on the first observation when `desired < current` (clamped to
+#   `>= min_concurrency >= 2`, so transient 3-runner blips never throttle MQ down to `1`),
+#   including on default-branch `workflow_run` events from `Merge Line` and `Main Smoke`, and
+#   manual `workflow_dispatch`.
+# - Slow / damped scale-up stepping by `+1` after `scale_up_threshold` consecutive observations
+#   when `desired > current`, eligible on `schedule` ticks and on non-scheduled runs once at least
+#   `scale_up_cooldown_secs` (default 240s) have elapsed since the last `MQ_CONCURRENCY_UP_STREAK`
+#   update (rapid event bursts within the cooldown hold `MQ_CONCURRENCY_UP_STREAK` unchanged so
+#   bursts never accelerate scale-up, while delayed/dropped `schedule` ticks never stall scale-up).
 # - Strict ruleset preservation: verifies the active ruleset targets `main` (`~DEFAULT_BRANCH`
 #   or `refs/heads/main`), updates only `max_entries_to_build` and `max_entries_to_merge` inside
 #   the unique `merge_queue` rule, re-fetches immediately before PUT to prevent overwriting
@@ -46,20 +47,18 @@ on:
 
 permissions: {}
 
-# Serialize runs in one concurrency group with `queue: max` so `MQ_CONCURRENCY_UP_STREAK` and
-# ruleset updates never race and frequent `workflow_run` completions cannot evict a queued
-# `schedule` tick (only `schedule` advances `MQ_CONCURRENCY_UP_STREAK`).
-concurrency:
-  group: mq-concurrency
-  queue: max
-  cancel-in-progress: false
-
 jobs:
   tune:
     if: >-
       github.ref == 'refs/heads/main'
       && github.repository == 'fraktor-io/fraktor-rs'
-      && (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
+      && (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'cancelled'))
+    # Job-level coalescing concurrency (`cancel-in-progress: false`, no `queue: max`, #2176) is
+    # evaluated after `if`, so skipped/cancelled `workflow_run` events never enter the group or
+    # displace a pending tuner run, while eligible runs still serialize cleanly.
+    concurrency:
+      group: mq-concurrency
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -126,5 +125,6 @@ jobs:
           MQ_CONCURRENCY_MIN_CONCURRENCY: ${{ vars.MQ_CONCURRENCY_MIN_CONCURRENCY }}
           MQ_CONCURRENCY_MAX_CONCURRENCY: ${{ vars.MQ_CONCURRENCY_MAX_CONCURRENCY }}
           MQ_CONCURRENCY_SCALE_UP_THRESHOLD: ${{ vars.MQ_CONCURRENCY_SCALE_UP_THRESHOLD }}
+          MQ_CONCURRENCY_SCALE_UP_COOLDOWN_SECS: ${{ vars.MQ_CONCURRENCY_SCALE_UP_COOLDOWN_SECS }}
           MQ_CONCURRENCY_UP_STREAK: ${{ vars.MQ_CONCURRENCY_UP_STREAK }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mq-concurrency

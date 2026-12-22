@@ -31,15 +31,16 @@ inductive action.Action where
 | NoOp : action.Action
 
 /-- [mq_concurrency_domain::config_error::ConfigError]
-    Source: 'mq-concurrency-domain/src/config_error.rs', lines 8:0-14:1
+    Source: 'mq-concurrency-domain/src/config_error.rs', lines 8:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive config_error.ConfigError where
 | InvalidNumber : config_error.ConfigError
 | ZeroSlotsPerEntry : config_error.ConfigError
-| ZeroMinConcurrency : config_error.ConfigError
+| MinConcurrencyBelowFloor : config_error.ConfigError
 | MinExceedsMax : config_error.ConfigError
 | ZeroScaleUpThreshold : config_error.ConfigError
+| ZeroScaleUpCooldown : config_error.ConfigError
 
 /-- [mq_concurrency_domain::decision::Decision]
     Source: 'mq-concurrency-domain/src/decision.rs', lines 8:0-15:1

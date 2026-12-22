@@ -8,13 +8,11 @@
     "tools/xtask/xtask/src/mq_concurrency.rs"
   ],
   "role": "negative",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "mq_concurrency_mbt",
   "test": "steady_increments_streak_diverges",
   "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/mq_concurrency_steady_increments_streak_traces.json",
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+  "step": "Workflow replays"
 }

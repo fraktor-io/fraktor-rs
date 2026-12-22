@@ -1,6 +1,6 @@
 {
   "issue": 2104,
-  "behavior": "Merge Queue concurrency auto-tuner computes desired concurrency clamped to [min, max], scales down immediately on the first capacity drop across scheduled and event-driven (workflow_run/workflow_dispatch) runs, damps scale-up until scale_up_threshold consecutive scheduled runs stepping by +1 while holding up_streak unchanged on non-scheduled event bursts, stays idempotent on steady state and shadow mode, and patches only max_entries_to_build and max_entries_to_merge while preserving every unrelated ruleset field.",
+  "behavior": "Merge Queue concurrency auto-tuner computes desired concurrency clamped to [min, max] with a hard floor of 2 (preventing transient 3-runner blips from throttling MQ to 1), scales down immediately on the first capacity drop across scheduled and event-driven (workflow_run/workflow_dispatch) runs, damps scale-up until scale_up_threshold consecutive eligible observations (schedule ticks or non-scheduled runs after scale_up_cooldown_secs) stepping by +1 while holding up_streak unchanged on rapid bursts within the cooldown, stays idempotent on steady state and shadow mode, and patches only max_entries_to_build and max_entries_to_merge while preserving every unrelated ruleset field.",
   "spec": "tools/xtask/specs/mq_concurrency.qnt",
   "module": "mq_concurrency",
   "run": "verdictsTest",

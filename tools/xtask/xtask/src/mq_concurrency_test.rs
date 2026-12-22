@@ -252,8 +252,8 @@ fn shadow_mode_builds_validated_diff_preview_and_reports_read_only_streak() {
   assert_eq!(report["updated_streak"], json!(false));
   assert_eq!(report["preserves_unrelated_fields"], json!(true));
   assert_eq!(report["proposed_diff"]["unchanged_fields_verified"], json!(true));
-  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_build"], json!({ "from": 4, "to": 1 }));
-  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_merge"], json!({ "from": 4, "to": 1 }));
+  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_build"], json!({ "from": 4, "to": 2 }));
+  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_merge"], json!({ "from": 4, "to": 2 }));
   let note = report["shadow_mode_note"].as_str().expect("shadow mode note");
   assert!(note.contains("read-only") && note.contains("MQ_CONCURRENCY_UP_STREAK"), "unexpected note: {note}");
 }
@@ -295,12 +295,12 @@ fn workflow_dispatch_holds_scale_up_streak_but_allows_immediate_scale_down() {
   assert!(!out_ruleset.exists(), "workflow_dispatch must never scale up");
   assert!(!out_streak.exists(), "workflow_dispatch must never advance streak");
 
-  // Emergency scale-down must still execute immediately on workflow_dispatch.
+  // Emergency scale-down must still execute immediately on workflow_dispatch (clamped to floor 2).
   fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
   fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
   let down_report = run_with_report(&up_args).unwrap().expect("scale-down report on workflow_dispatch");
   assert_eq!(down_report["action"], json!("scale_down"));
-  assert_eq!(down_report["target"], json!(1));
+  assert_eq!(down_report["target"], json!(2));
   assert_eq!(down_report["mutated_ruleset"], json!(true));
   assert!(out_ruleset.exists());
   assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
@@ -388,12 +388,73 @@ fn workflow_run_burst_holds_scale_up_streak_and_scales_down_immediately() {
   assert_eq!(down_report["event_name"], json!("workflow_run"));
   assert_eq!(down_report["scheduled"], json!(false));
   assert_eq!(down_report["action"], json!("scale_down"));
-  assert_eq!(down_report["target"], json!(1));
+  assert_eq!(down_report["target"], json!(2));
   assert_eq!(down_report["next_up_streak"], json!(0));
   assert_eq!(down_report["mutated_ruleset"], json!(true));
   assert_eq!(down_report["updated_streak"], json!(true));
   assert!(out_ruleset.exists());
   assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+}
+
+#[test]
+fn workflow_run_after_cooldown_recovers_from_current_one_to_floor_two() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(4, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(1, 1, "active")).unwrap()).unwrap();
+
+  let args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_run",
+    "--streak-age-secs",
+    "240",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+    "--up-streak",
+    "2",
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let report = run_with_report(&args).unwrap().expect("scale-up recovery report");
+  assert_eq!(report["action"], json!("scale_up"));
+  assert_eq!(report["target"], json!(2));
+  assert_eq!(report["can_advance_scale_up"], json!(true));
+  assert_eq!(report["mutated_ruleset"], json!(true));
+  assert_eq!(report["updated_streak"], json!(true));
+  assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+}
+
+#[test]
+fn build_ruleset_put_payload_rejects_below_floor_and_parses_rfc3339_timestamps() {
+  let original = sample_ruleset(2, 2, "active");
+  assert!(build_ruleset_put_payload(&original, 0).unwrap_err().contains(">= 2"));
+  assert!(build_ruleset_put_payload(&original, 1).unwrap_err().contains(">= 2"));
+  assert_eq!(parse_rfc3339_utc_secs("1970-01-01T00:00:00Z").unwrap(), 0);
+  assert_eq!(parse_rfc3339_utc_secs("2026-12-22T00:11:12Z").unwrap(), 1_797_898_272);
+  assert_eq!(parse_rfc3339_utc_secs("2026-12-22T00:11:12.500Z").unwrap(), 1_797_898_272);
+  assert!(parse_rfc3339_utc_secs("2026-02-29T00:00:00Z").is_err());
+  assert!(parse_rfc3339_utc_secs("2024-02-29T00:00:00Z").is_ok());
+
+  let payload = json!({
+    "name": "MQ_CONCURRENCY_UP_STREAK",
+    "value": "2",
+    "updated_at": "2026-12-22T00:11:12Z"
+  });
+  assert_eq!(parse_streak_variable_payload(&payload, 1_797_898_572).unwrap(), (2, 300));
+  // Clock skew (updated_at in future) saturates to age 0 (fail-closed).
+  assert_eq!(parse_streak_variable_payload(&payload, 1_797_898_000).unwrap(), (2, 0));
 }
 
 #[test]
@@ -422,7 +483,7 @@ fn act_mode_aborts_before_put_when_ruleset_changed_concurrently() {
       Ok(())
     },
   };
-  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io).unwrap_err();
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(2), io).unwrap_err();
   assert!(err.contains("concurrently"), "unexpected error: {err}");
   assert_eq!(*events.borrow(), vec!["refetch"]);
 }
@@ -450,7 +511,7 @@ fn act_mode_scale_up_resets_streak_before_put_and_aborts_on_streak_error() {
       Ok(())
     },
   };
-  let res = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_ok).unwrap();
+  let res = apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(2), io_ok).unwrap();
   assert_eq!(res, (true, true));
   assert_eq!(*order.borrow(), vec!["refetch", "streak:0", "put"]);
 
@@ -470,7 +531,7 @@ fn act_mode_scale_up_resets_streak_before_put_and_aborts_on_streak_error() {
       Err("variables API unavailable".into())
     },
   };
-  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_streak_err).unwrap_err();
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(2), io_streak_err).unwrap_err();
   assert!(err.contains("variables API unavailable"), "unexpected error: {err}");
   assert_eq!(*failed_order.borrow(), vec!["refetch", "streak_err"]);
 
@@ -490,7 +551,7 @@ fn act_mode_scale_up_resets_streak_before_put_and_aborts_on_streak_error() {
       Ok(())
     },
   };
-  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_put_err).unwrap_err();
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(2), io_put_err).unwrap_err();
   assert!(err.contains("ruleset PUT failed"), "unexpected error: {err}");
   assert_eq!(*put_err_order.borrow(), vec!["refetch", "streak:0", "put_err"]);
 }
@@ -527,7 +588,7 @@ fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
   .collect();
   execute(&args).unwrap();
   let written: Value = serde_json::from_str(&fs::read_to_string(&out_ruleset).unwrap()).unwrap();
-  verify_unrelated_fields_preserved(&original, &written, 1).unwrap();
+  verify_unrelated_fields_preserved(&original, &written, 2).unwrap();
   assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
 }
 
@@ -535,7 +596,7 @@ fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
 fn apply_act_mutations_invalidates_streak_before_scale_down_put() {
   let inspected = sample_ruleset(4, 4, "active");
   let info = inspect_ruleset(&inspected).unwrap();
-  let decision = Decision { desired: 1, action: Action::ScaleDown { target: 1 }, next_up_streak: 0 };
+  let decision = Decision { desired: 2, action: Action::ScaleDown { target: 2 }, next_up_streak: 0 };
   let patch = prepare_proposed_patch(&inspected, &info, "29422058", decision.action).unwrap();
 
   let order = RefCell::new(Vec::<String>::new());
@@ -553,7 +614,7 @@ fn apply_act_mutations_invalidates_streak_before_scale_down_put() {
       Ok(())
     },
   };
-  let (mutated, updated_streak) = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io).unwrap();
+  let (mutated, updated_streak) = apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(2), io).unwrap();
   assert!((mutated, updated_streak) == (true, true));
   assert_eq!(*order.borrow(), vec!["refetch", "streak:0", "put"]);
 
@@ -572,7 +633,301 @@ fn apply_act_mutations_invalidates_streak_before_scale_down_put() {
       Err("variables API unavailable".into())
     },
   };
-  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 2, io_streak_err).unwrap_err();
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(2), io_streak_err).unwrap_err();
   assert!(err.contains("variables API unavailable"), "unexpected error: {err}");
   assert_eq!(*err_order.borrow(), vec!["refetch", "streak_err", "put"]);
+}
+
+#[test]
+fn scale_up_threshold_one_still_persists_streak_to_refresh_cooldown() {
+  let inspected = sample_ruleset(2, 2, "active");
+  let info = inspect_ruleset(&inspected).unwrap();
+  let decision = Decision { desired: 4, action: Action::ScaleUp { target: 3 }, next_up_streak: 0 };
+  let patch = prepare_proposed_patch(&inspected, &info, "29422058", decision.action).unwrap();
+
+  // Even when prev_streak == 0 and next_up_streak == 0 (scale_up_threshold == 1), ScaleUp must
+  // write `0` before PUT so MQ_CONCURRENCY_UP_STREAK's updated_at refreshes the cooldown clock.
+  let order = RefCell::new(Vec::<String>::new());
+  let io_ok = ActIo {
+    refetch_ruleset: || {
+      order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |s| {
+      order.borrow_mut().push(format!("streak:{s}"));
+      Ok(())
+    },
+  };
+  let (mutated, updated_streak) =
+    apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(0), io_ok).unwrap();
+  assert_eq!((mutated, updated_streak), (true, true));
+  assert_eq!(*order.borrow(), vec!["refetch", "streak:0", "put"]);
+
+  // If that streak refresh fails, ScaleUp must abort before PUT so cooldown cannot be bypassed.
+  let err_order = RefCell::new(Vec::<String>::new());
+  let io_err = ActIo {
+    refetch_ruleset: || {
+      err_order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      err_order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |_| {
+      err_order.borrow_mut().push("streak_err".into());
+      Err("variables API unavailable".into())
+    },
+  };
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, Some(0), io_err).unwrap_err();
+  assert!(err.contains("variables API unavailable"), "unexpected error: {err}");
+  assert_eq!(*err_order.borrow(), vec!["refetch", "streak_err"]);
+
+  // End-to-end CLI flow with scale_up_threshold=1: first cooled-down run scales 2 -> 3 and
+  // writes out_streak="0"; immediate follow-up burst within cooldown is held without scaling up.
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(8, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(2, 2, "active")).unwrap()).unwrap();
+
+  let first_args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_run",
+    "--scale-up-threshold",
+    "1",
+    "--scale-up-cooldown-secs",
+    "240",
+    "--up-streak",
+    "0",
+    "--streak-age-secs",
+    "240",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let first = run_with_report(&first_args).unwrap().expect("first threshold=1 scale-up report");
+  assert_eq!(first["action"], json!("scale_up"));
+  assert_eq!(first["target"], json!(3));
+  assert_eq!(first["mutated_ruleset"], json!(true));
+  assert_eq!(first["updated_streak"], json!(true));
+  assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+
+  // Follow-up non-scheduled burst right after the refreshed streak timestamp (age=5s < 240s).
+  fs::remove_file(&out_ruleset).unwrap();
+  fs::remove_file(&out_streak).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(3, 3, "active")).unwrap()).unwrap();
+  let burst_args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_run",
+    "--scale-up-threshold",
+    "1",
+    "--scale-up-cooldown-secs",
+    "240",
+    "--up-streak",
+    "0",
+    "--streak-age-secs",
+    "5",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let burst = run_with_report(&burst_args).unwrap().expect("burst report within cooldown");
+  assert_eq!(burst["action"], json!("hold_for_scale_up"));
+  assert_eq!(burst["target"], json!(3));
+  assert_eq!(burst["mutated_ruleset"], json!(false));
+  assert_eq!(burst["updated_streak"], json!(false));
+  assert!(!out_ruleset.exists());
+  assert!(!out_streak.exists());
+}
+
+#[test]
+fn streak_read_failure_still_applies_validated_scale_down_then_reports_error() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let original = sample_ruleset(4, 4, "active");
+  // 4 online runners / 2 slots_per_entry = desired 2 < current 4 => urgent ScaleDown.
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(4, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&original).unwrap()).unwrap();
+
+  let args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "schedule",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+
+  // Subcase 1: Variables GET fails, streak reset PATCH succeeds -> PUT still executes, then GET error is returned.
+  let order = RefCell::new(Vec::<String>::new());
+  let written_payload = RefCell::new(None::<Value>);
+  let err = run_with_report_and_io(
+    &args,
+    |_, _| Err("variables GET 503".into()),
+    |_, ruleset, proposed, decision, prev_streak| {
+      assert_eq!(prev_streak, None);
+      let io = ActIo {
+        refetch_ruleset: || {
+          order.borrow_mut().push("refetch".into());
+          Ok(original.clone())
+        },
+        write_ruleset: |payload: &Value| {
+          order.borrow_mut().push("put".into());
+          *written_payload.borrow_mut() = Some(payload.clone());
+          Ok(())
+        },
+        write_streak: |s| {
+          order.borrow_mut().push(format!("streak:{s}"));
+          Ok(())
+        },
+      };
+      apply_act_mutations_with(ruleset, proposed, decision, prev_streak, io)
+    },
+  )
+  .unwrap_err();
+  assert!(err.contains("variables GET 503"), "unexpected error: {err}");
+  assert_eq!(*order.borrow(), vec!["refetch", "streak:0", "put"]);
+  verify_unrelated_fields_preserved(&original, written_payload.borrow().as_ref().unwrap(), 2).unwrap();
+
+  // Subcase 2: Both Variables GET and streak reset PATCH fail -> PUT still executes, then error is returned.
+  let both_order = RefCell::new(Vec::<String>::new());
+  let err = run_with_report_and_io(
+    &args,
+    |_, _| Err("variables GET 503".into()),
+    |_, ruleset, proposed, decision, prev_streak| {
+      let io = ActIo {
+        refetch_ruleset: || {
+          both_order.borrow_mut().push("refetch".into());
+          Ok(original.clone())
+        },
+        write_ruleset: |_: &Value| {
+          both_order.borrow_mut().push("put".into());
+          Ok(())
+        },
+        write_streak: |_| {
+          both_order.borrow_mut().push("streak_err".into());
+          Err("variables PATCH 503".into())
+        },
+      };
+      apply_act_mutations_with(ruleset, proposed, decision, prev_streak, io)
+    },
+  )
+  .unwrap_err();
+  assert!(err.contains("variables GET 503"), "missing GET error: {err}");
+  assert!(err.contains("variables PATCH 503"), "missing PATCH error: {err}");
+  assert_eq!(*both_order.borrow(), vec!["refetch", "streak_err", "put"]);
+
+  // Subcase 3: Concurrent ruleset mutation invalidates scale-down -> no PUT is sent.
+  let stale_order = RefCell::new(Vec::<String>::new());
+  let concurrent = sample_ruleset(3, 3, "active");
+  let err = run_with_report_and_io(
+    &args,
+    |_, _| Err("variables GET 503".into()),
+    |_, ruleset, proposed, decision, prev_streak| {
+      let io = ActIo {
+        refetch_ruleset: || {
+          stale_order.borrow_mut().push("refetch".into());
+          Ok(concurrent.clone())
+        },
+        write_ruleset: |_: &Value| {
+          stale_order.borrow_mut().push("put".into());
+          Ok(())
+        },
+        write_streak: |s| {
+          stale_order.borrow_mut().push(format!("streak:{s}"));
+          Ok(())
+        },
+      };
+      apply_act_mutations_with(ruleset, proposed, decision, prev_streak, io)
+    },
+  )
+  .unwrap_err();
+  assert!(err.contains("concurrently"), "unexpected error: {err}");
+  assert_eq!(*stale_order.borrow(), vec!["refetch"]);
+}
+
+#[test]
+fn streak_read_failure_keeps_scale_up_and_noop_fail_closed() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  // 8 online runners / 2 = desired 4.
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(8, 0, 0)).unwrap()).unwrap();
+
+  // ScaleUp / HoldForScaleUp (current 2 < desired 4): must fail closed without calling apply_act.
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(2, 2, "active")).unwrap()).unwrap();
+  let up_args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "schedule",
+    "--scale-up-threshold",
+    "1",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let called = RefCell::new(false);
+  let err = run_with_report_and_io(
+    &up_args,
+    |_, _| Err("variables GET 503".into()),
+    |_, _, _, _, _| {
+      *called.borrow_mut() = true;
+      Ok((true, true))
+    },
+  )
+  .unwrap_err();
+  assert!(err.contains("variables GET 503"), "unexpected error: {err}");
+  assert!(!*called.borrow(), "apply_act must not be invoked on ScaleUp when streak read fails");
+
+  // NoOp (current 4 == desired 4): must also fail closed without calling apply_act.
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
+  let err = run_with_report_and_io(
+    &up_args,
+    |_, _| Err("variables GET 503".into()),
+    |_, _, _, _, _| {
+      *called.borrow_mut() = true;
+      Ok((false, false))
+    },
+  )
+  .unwrap_err();
+  assert!(err.contains("variables GET 503"), "unexpected error: {err}");
+  assert!(!*called.borrow(), "apply_act must not be invoked on NoOp when streak read fails");
 }
