@@ -21,12 +21,12 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_adaptor_std
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::LOCAL_CLAIM_CAP]
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 15:0-15:44 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 29:0-29:44 -/
 @[global_simps, irreducible]
 def thread_pool.fork_join_decision.LOCAL_CLAIM_CAP : Std.Usize := 3#usize
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::wakes_peer]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 23:0-25:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 37:0-39:1 -/
 def thread_pool.fork_join_decision.wakes_peer
   (pending : Std.Usize) (asleep : Std.Usize) (signalled : Std.Usize) :
   Result Bool
@@ -38,7 +38,7 @@ def thread_pool.fork_join_decision.wakes_peer
   else ok false
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::prefers_local]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 31:0-33:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 45:0-47:1 -/
 def thread_pool.fork_join_decision.prefers_local
   (own : Std.Usize) (foreign : Std.Usize) (streak : Std.Usize) :
   Result Bool
@@ -51,7 +51,7 @@ def thread_pool.fork_join_decision.prefers_local
   else ok false
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::next_streak]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 37:0-45:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 51:0-59:1 -/
 def thread_pool.fork_join_decision.next_streak
   (streak : Std.Usize) (from_local : Bool) : Result Std.Usize := do
   if from_local

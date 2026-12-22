@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! 1:1 `quint-connect` model-based tests that replay
 //! `specs/std_fork_join_executor.qnt` against a real two-thread
@@ -408,16 +422,19 @@ fn replay(name: &str, init: &str, step: &str) -> Option<Divergence> {
   let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = ForkJoinDriver { replay: Replay::new(), watch: Rc::clone(&watch) };
-  let gen_config = RunConfig {
-    spec: SPEC.to_owned(),
-    main: Some(MAIN.to_owned()),
-    init: Some(init.to_owned()),
-    step: Some(step.to_owned()),
-    max_samples: Some(SAMPLES),
-    max_steps: Some(STEPS),
-    seed,
+  let config = Config {
+    test_name: name.to_owned(),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: Some(MAIN.to_owned()),
+      init: Some(init.to_owned()),
+      step: Some(step.to_owned()),
+      max_samples: Some(SAMPLES),
+      max_steps: Some(STEPS),
+      seed,
+    },
   };
-  let outcome = run_test(driver, Config { test_name: name.to_owned(), gen_config });
+  let outcome = run_test(driver, config);
   let first = watch.borrow().first.clone();
   match (outcome, first) {
     | (Ok(()), None) => None,
