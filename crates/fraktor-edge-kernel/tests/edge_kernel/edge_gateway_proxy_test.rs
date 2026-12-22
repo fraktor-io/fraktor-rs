@@ -123,6 +123,39 @@ fn malformed_and_unexpected_frames_change_nothing() {
 }
 
 #[test]
+fn oversized_unexpected_frames_are_rejected_as_too_large() {
+  let oversized = vec![0; usize::from(EdgeProfile::constrained().max_frame_bytes()) + 1];
+  let (mut link, _) = TestLink::pair();
+  let mut disconnected = EdgeGatewayProxy::new(EdgeProfile::constrained(), EdgeOfflinePolicy::DropNewest);
+  for kind in [EdgeFrameKind::HandshakeAck, EdgeFrameKind::HandshakeReject, EdgeFrameKind::Pong] {
+    assert_eq!(
+      disconnected.on_inbound(&EdgeFrame::new(1, kind, oversized.clone()), &mut link),
+      Err(EdgeLinkError::FrameTooLarge),
+      "disconnected {kind:?}"
+    );
+    assert_eq!(
+      disconnected.on_inbound(&EdgeFrame::new(1, kind, Vec::new()), &mut link),
+      Err(EdgeLinkError::MalformedFrame),
+      "disconnected valid-size {kind:?}"
+    );
+  }
+
+  let (mut active, mut active_link) = attached(&handshake(1, 8, 8));
+  for kind in [EdgeFrameKind::HandshakeAck, EdgeFrameKind::HandshakeReject, EdgeFrameKind::Pong] {
+    assert_eq!(
+      active.on_inbound(&EdgeFrame::new(2, kind, oversized.clone()), &mut active_link),
+      Err(EdgeLinkError::FrameTooLarge),
+      "active {kind:?}"
+    );
+    assert_eq!(
+      active.on_inbound(&EdgeFrame::new(2, kind, Vec::new()), &mut active_link),
+      Err(EdgeLinkError::MalformedFrame),
+      "active valid-size {kind:?}"
+    );
+  }
+}
+
+#[test]
 fn a_link_failure_leaves_the_session_as_it_was() {
   let (mut link, _) = TestLink::pair();
   link.send_failure = Some(EdgeLinkError::IoFailure);

@@ -132,6 +132,7 @@ impl EdgeGatewayProxy {
         self.accepted_handshake = None;
       },
       | EdgeFrameKind::HandshakeAck | EdgeFrameKind::HandshakeReject | EdgeFrameKind::Pong => {
+        self.flow.screen(frame)?;
         return Err(EdgeLinkError::MalformedFrame);
       },
     }
