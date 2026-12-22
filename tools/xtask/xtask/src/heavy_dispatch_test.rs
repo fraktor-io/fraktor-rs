@@ -825,7 +825,10 @@ fn uncompleted_runs_with_undecided_verdict_count_as_running_and_settle_immediate
   assert!(!due);
   assert_eq!(dec, StartDecision::Defer(DeferReason::LastStartRunning));
 
-  // 4) Once gate finishes and heavy jobs are skipped (even if run is still finishing), none count.
+  // 4) CI: any non-completed qualifying run counts as Running (covering the window after
+  //    schedule-gate completes before heavy jobs materialize); once completed with only
+  //    schedule-gate active, it is not counted. Lean and Quint exclude deferred runs as soon as
+  //    their heavy job entries appear as skipped.
   let mut env_def = FakeEnv::new(now);
   env_def.set_jobs(606, ci_deferred_jobs());
   env_def.set_jobs(607, lean_deferred_jobs());
@@ -837,9 +840,22 @@ fn uncompleted_runs_with_undecided_verdict_count_as_running_and_settle_immediate
   env_def.push_runs(HourlyWorkflow::Ci, vec![cron_run(606, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
   env_def.push_runs(HourlyWorkflow::Lean, vec![cron_run(607, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
   env_def.push_runs(HourlyWorkflow::Quint, vec![cron_run(608, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
-  assert_eq!(find_last_run(&mut env_def, HourlyWorkflow::Ci, HEAD, now).unwrap(), None);
+  assert_eq!(
+    find_last_run(&mut env_def, HourlyWorkflow::Ci, HEAD, now).unwrap(),
+    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false }),
+  );
   assert_eq!(find_last_run(&mut env_def, HourlyWorkflow::Lean, HEAD, now).unwrap(), None);
   assert_eq!(find_last_run(&mut env_def, HourlyWorkflow::Quint, HEAD, now).unwrap(), None);
+
+  // Once the deferred CI run completes, it is not counted as a previous start.
+  env_def.push_runs(HourlyWorkflow::Ci, vec![cron_run(
+    606,
+    HEAD,
+    "completed",
+    Some("success"),
+    "2026-12-18T19:59:00Z",
+  )]);
+  assert_eq!(find_last_run(&mut env_def, HourlyWorkflow::Ci, HEAD, now).unwrap(), None);
 }
 
 #[test]

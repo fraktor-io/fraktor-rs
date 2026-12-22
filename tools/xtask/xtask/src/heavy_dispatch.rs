@@ -50,71 +50,10 @@ const SETTLE_READINGS: u32 = 36;
 const SETTLE_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 10_000, 2, SETTLE_READINGS, Some(180_000));
 const SECS_PER_DAY: u64 = 86_400;
 const SECS_PER_WEEK: u64 = 7 * SECS_PER_DAY;
-/// Parses a single daily `minute hour * * *` cron string into seconds since 00:00 UTC.
-const fn parse_u64_ascii(s: &[u8], start: usize, end: usize) -> u64 {
-  assert!(start < end, "empty integer field in exception cron");
-  let mut i = start;
-  let mut val = 0u64;
-  while i < end {
-    let b = s[i];
-    assert!(b >= b'0' && b <= b'9', "non-digit in exception cron");
-    val = val * 10 + (b - b'0') as u64;
-    i += 1;
-  }
-  val
-}
-
-const fn split_five_fields(cron: &str) -> [(usize, usize); 5] {
-  let b = cron.as_bytes();
-  let mut out = [(0usize, 0usize); 5];
-  let mut field = 0usize;
-  let mut i = 0usize;
-  while i < b.len() && field < 5 {
-    while i < b.len() && b[i] == b' ' {
-      i += 1;
-    }
-    let start = i;
-    while i < b.len() && b[i] != b' ' {
-      i += 1;
-    }
-    assert!(start < i, "missing field in exception cron");
-    out[field] = (start, i);
-    field += 1;
-  }
-  assert!(field == 5 && i == b.len(), "exception cron must have exactly 5 space-separated fields");
-  out
-}
-
-const fn is_star(s: &[u8], range: (usize, usize)) -> bool {
-  range.1 - range.0 == 1 && s[range.0] == b'*'
-}
-
-/// Daily `ci.yml` platform exception derived from `PLATFORM_SCHEDULE` (`17 3 * * *` -> 03:17 UTC).
-const fn parse_daily_exception_secs(cron: &str) -> u64 {
-  let b = cron.as_bytes();
-  let f = split_five_fields(cron);
-  assert!(is_star(b, f[2]) && is_star(b, f[3]) && is_star(b, f[4]), "daily exception cron must end with * * *");
-  let minute = parse_u64_ascii(b, f[0].0, f[0].1);
-  let hour = parse_u64_ascii(b, f[1].0, f[1].1);
-  assert!(minute < 60 && hour < 24, "daily exception cron minute/hour out of range");
-  hour * 3_600 + minute * 60
-}
-
-/// Weekly `quint-verify.yml` Full exception derived from `QUINT_VERIFY_FULL_SCHEDULE` (`37 18 * *
-/// 6`).
-const fn parse_weekly_exception_secs(cron: &str) -> u64 {
-  let b = cron.as_bytes();
-  let f = split_five_fields(cron);
-  assert!(is_star(b, f[2]) && is_star(b, f[3]), "weekly exception cron must have * * for dom/month");
-  let minute = parse_u64_ascii(b, f[0].0, f[0].1);
-  let hour = parse_u64_ascii(b, f[1].0, f[1].1);
-  let dow = parse_u64_ascii(b, f[4].0, f[4].1);
-  assert!(minute < 60 && hour < 24 && dow <= 7, "weekly exception cron field out of range");
-  (dow % 7) * SECS_PER_DAY + hour * 3_600 + minute * 60
-}
-
-const CI_DAILY_EXCEPTION_SECS: u64 = parse_daily_exception_secs(PLATFORM_SCHEDULE);
-const QUINT_WEEKLY_EXCEPTION_SECS: u64 = parse_weekly_exception_secs(QUINT_VERIFY_FULL_SCHEDULE);
+/// Daily `ci.yml` platform exception (`17 3 * * *` -> 03:17 UTC).
+const CI_DAILY_EXCEPTION_SECS: u64 = 3 * 3_600 + 17 * 60;
+/// Weekly `quint-verify.yml` Full exception (`37 18 * * 6` -> Saturday 18:37 UTC, where Sun = 0).
+const QUINT_WEEKLY_EXCEPTION_SECS: u64 = 6 * SECS_PER_DAY + 18 * 3_600 + 37 * 60;
 
 /// One heavy workflow controlled by `schedule-gate` and `heavy-dispatch.yml`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -313,13 +252,6 @@ fn is_ci_heavy_job(job: &Value) -> bool {
   job_is_active(job) && job["name"].as_str().is_some_and(|name| name != CI_SCHEDULE_GATE_JOB)
 }
 
-fn is_ci_schedule_gate_pending(jobs: &[Value]) -> bool {
-  match jobs.iter().find(|job| job["name"].as_str() == Some(CI_SCHEDULE_GATE_JOB)) {
-    | Some(gate) => gate["status"].as_str() != Some("completed"),
-    | None => true,
-  }
-}
-
 fn is_lean_proofs_job(job: &Value) -> bool {
   job_is_active(job) && job["name"].as_str() == Some(LEAN_PROOFS_JOB)
 }
@@ -387,8 +319,9 @@ fn exception_for_schedule(workflow: HourlyWorkflow, schedule: Option<&str>) -> D
 ///     Changes` / `Veil spec checks` are listed).
 ///   - `quint-verify.yml`: no `Quint Verify (hourly ...)` job has appeared in `jobs` yet (even if
 ///     `Quint Full specs` is already `skipped` while `schedule-gate` is still running).
-///   - `ci.yml`: for `schedule`, `schedule-gate` has not completed yet; for bot `workflow_dispatch`
-///     (where `schedule-gate` is `skipped`), no active job has materialized yet.
+///   - `ci.yml`: any non-completed qualifying run counts as `Running` (no post-gate job runs on the
+///     deferred path in `ci.yml`, so deferred runs complete within seconds and are then excluded by
+///     `is_ci_heavy_job`). Job listing errors still propagate to `LastStart::Unreadable`.
 fn is_started_heavy_run(
   env: &mut impl HeavyEnv,
   workflow: HourlyWorkflow,
@@ -415,19 +348,10 @@ fn is_started_heavy_run(
         return Ok(false);
       }
       let jobs = env.run_jobs(run_id)?;
-      if jobs.iter().any(is_ci_heavy_job) {
+      if is_non_completed {
         return Ok(true);
       }
-      if !is_non_completed {
-        return Ok(false);
-      }
-      if jobs.is_empty() {
-        return Ok(true);
-      }
-      if is_schedule {
-        return Ok(is_ci_schedule_gate_pending(&jobs));
-      }
-      Ok(jobs.iter().all(|job| !job_is_active(job)))
+      Ok(jobs.iter().any(is_ci_heavy_job))
     },
     | HourlyWorkflow::Lean => {
       let jobs = env.run_jobs(run_id)?;
