@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -1599,6 +1600,52 @@ class TestTwoLevelAndHiddenCrates(unittest.TestCase):
                 any(v.code == "WORKSPACE_CRATES_ERROR" and "crates/stream/kernel/Cargo.toml" in v.detail for v in violations),
                 violations,
             )
+
+    def test_missing_io_adaptor_crate_fails_in_both_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_two_level_repo(root)
+            shutil.rmtree(root / "crates/actor/adaptor-std")
+            write_text(
+                root,
+                "Cargo.toml",
+                '[workspace]\nmembers = [\n  "crates/actor/bundle",\n  "crates/actor/kernel",\n  "crates/actor/adaptor-tokio",\n]\nresolver = "2"\n',
+            )
+            for io_only in (False, True):
+                with self.subTest(io_adaptor_only=io_only):
+                    violations = gate.check_repository(root, io_adaptor_only=io_only)
+                    self.assertTrue(
+                        any(
+                            v.code == "IO_ADAPTOR_CRATE_MISSING" and v.path == "fraktor-actor-adaptor-std"
+                            for v in violations
+                        ),
+                        violations,
+                    )
+
+    def test_io_adaptor_crate_without_src_dir_fails_in_both_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_two_level_repo(root)
+            shutil.rmtree(root / "crates/actor/adaptor-std/src")
+            write_text(
+                root,
+                "crates/actor/adaptor-std/Cargo.toml",
+                '[package]\nname = "fraktor-actor-adaptor-std"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                '[[bin]]\nname = "adaptor_std"\npath = "main.rs"\n',
+            )
+            write_text(root, "crates/actor/adaptor-std/main.rs", "fn main() {}\n")
+            for io_only in (False, True):
+                with self.subTest(io_adaptor_only=io_only):
+                    violations = gate.check_repository(root, io_adaptor_only=io_only)
+                    self.assertTrue(
+                        any(
+                            v.code == "IO_ADAPTOR_CRATE_MISSING"
+                            and v.path == "crates/actor/adaptor-std/src"
+                            and "fraktor-actor-adaptor-std" in v.detail
+                            for v in violations
+                        ),
+                        violations,
+                    )
 
 
 if __name__ == "__main__":

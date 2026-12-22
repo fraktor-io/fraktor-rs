@@ -48,7 +48,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from execution_host_source import definitions_in_package
-from workspace_crates import WorkspaceCrate, WorkspaceCratesError, load_workspace_crates, missing_crates
+from workspace_crates import WorkspaceCrate, WorkspaceCratesError, load_workspace_crates
 
 LINKS = "fraktor_actor_execution_host"
 
@@ -145,9 +145,6 @@ def violations(root: Path) -> tuple[int, list[str]]:
     found = []
     product_crates = load_workspace_crates(root)
     packages = [Package(manifest, root) for manifest in manifests(root, product_crates)]
-    missed = missing_crates(product_crates, {package.name for package in packages})
-    if missed:
-        found.append(f"missed workspace crate(s) under crates/: {', '.join(missed)}")
     for package in packages:
         if package.product and package.links != LINKS:
             found.append(

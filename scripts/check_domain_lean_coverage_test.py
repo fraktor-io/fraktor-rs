@@ -758,6 +758,43 @@ class DomainLeanCoverageTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("crates/stream/kernel-domain/Cargo.toml", err)
 
+    def test_domain_crate_without_src_dir_fails_and_names_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            two = Path(tmp)
+            actor_dir = two / "crates/actor/kernel-domain"
+            (actor_dir / "src/executor").mkdir(parents=True)
+            stream_dir = two / "crates/stream/kernel-domain"
+            stream_dir.mkdir(parents=True)
+            (two / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/actor/kernel-domain", "crates/stream/kernel-domain"]\nresolver = "2"\n',
+                encoding="utf-8",
+            )
+            (actor_dir / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-actor-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n',
+                encoding="utf-8",
+            )
+            (actor_dir / "src/lib.rs").write_text("#![no_std]\npub mod executor;\n", encoding="utf-8")
+            decision = "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
+            (two / decision).write_text("pub enum PoolDrainDecision { Drain }\n", encoding="utf-8")
+            (stream_dir / "Cargo.toml").write_text(
+                '[package]\nname = "fraktor-stream-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                '[[bin]]\nname = "stream_domain"\npath = "main.rs"\n',
+                encoding="utf-8",
+            )
+            (stream_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+            (two / PROOFS).parent.mkdir(parents=True)
+            (two / PROOFS).write_text(GOOD_PROOFS, encoding="utf-8")
+            (two / TARGETS_DIR).mkdir(parents=True)
+            (two / f"{TARGETS_DIR}/PoolDrain.json").write_text(
+                json.dumps({"rust_paths": [decision], "lean_paths": ["tools/lean/PoolDrain/*"]}), encoding="utf-8"
+            )
+            code, err = self.run_main(two)
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "crates/stream/kernel-domain/src: domain crate `fraktor-stream-kernel-domain` has no src/ directory",
+                err,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
