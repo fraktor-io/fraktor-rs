@@ -56,7 +56,7 @@ python3 tools/execution-host-link-check/check.py
 - 落ちるもの：rustc の `linking with … failed` と、記号の名前と、欠落か重複かの語がそろうことを見る。`links` の競合は、Cargo の文に `links` の値が出ることを見る。
 - 記録だけ：結果を表に出すが、失敗にしない（重複の行。下の「結果」）。
 
-CI では `ci.yml` の `execution-host-link-check` ジョブが、ubuntu と macOS で流す。ブランチだけで流すときは `gh workflow run ci.yml --ref <ブランチ> -f jobs=execution-host-link-check`（`docs/design/ci-branch-run.md`）。
+CI では Linux（ubuntu）分を `ci.yml` の `kernel-no-std` ジョブ内の `execution host link check (#946)` ステップが、macOS 分を `execution-host-link-check` ジョブ（`macos-15-intel`）が流す。ブランチだけで流すときは、Linux 分は `gh workflow run ci.yml --ref <ブランチ> -f jobs=kernel-no-std`、macOS 分は `gh workflow run ci.yml --ref <ブランチ> -f jobs=execution-host-link-check` を使う（`docs/design/ci-branch-run.md`）。
 
 ## 結果
 

@@ -100,7 +100,7 @@ const ALL_SKIPPED: ShortCheckOutcomes = ShortCheckOutcomes {
   condition_one:         StepOutcome::Skipped,
 };
 
-const CASES: [CaseInput; 10] = [
+const CASES: [CaseInput; 15] = [
   CaseInput { sel: ALL_SELECTED, out: ALL_SUCCESS },
   CaseInput {
     sel: ShortCheckSelection { embedded_link: true, ..NONE_SELECTED },
@@ -143,6 +143,34 @@ const CASES: [CaseInput; 10] = [
     out: ShortCheckOutcomes {
       embedded_link: StepOutcome::Success,
       coverage_build: StepOutcome::Cancelled,
+      ..ALL_SKIPPED
+    },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { kernel_no_std_tests: StepOutcome::Failure, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { kernel_test_host: StepOutcome::Skipped, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { kernel_mbt_replays: StepOutcome::Cancelled, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ShortCheckSelection { fsm_timer_scan: true, ..NONE_SELECTED },
+    out: ShortCheckOutcomes {
+      coverage_build: StepOutcome::Skipped,
+      fsm_timer_scan: StepOutcome::Success,
+      ..ALL_SKIPPED
+    },
+  },
+  CaseInput {
+    sel: ShortCheckSelection { fsm_timer_scan: true, ..NONE_SELECTED },
+    out: ShortCheckOutcomes {
+      coverage_build: StepOutcome::Success,
+      fsm_timer_scan: StepOutcome::Success,
       ..ALL_SKIPPED
     },
   },
@@ -403,4 +431,67 @@ fn unselected_failure_ignored_diverges() {
 #[test]
 fn coverage_build_failure_ignored_diverges() {
   assert_mutant_diverges(Mutant::IgnoreCoverageBuildFailure, 5, "step", "fsm-timer-scan-incomplete");
+}
+
+#[test]
+fn cli_treats_missing_or_empty_selection_as_selected_and_keeps_fsm_and_condition_one_distinct() {
+  let skipped_steps = json!({
+    "kernel_no_std_tests": { "outcome": "skipped" },
+    "kernel_test_host": { "outcome": "skipped" },
+    "kernel_blocking_tests": { "outcome": "skipped" },
+    "kernel_mbt_replays": { "outcome": "skipped" },
+    "execution_host_link": { "outcome": "skipped" },
+    "embedded_link": { "outcome": "skipped" },
+    "coverage_build": { "outcome": "skipped" },
+    "fsm_timer_scan": { "outcome": "skipped" },
+    "condition_one": { "outcome": "skipped" },
+  })
+  .to_string();
+
+  for (label, value) in [("unset", None), ("empty", Some(""))] {
+    let mut cmd = Command::new(xtask());
+    cmd
+      .args(["check-workflows", "--verify-short-checks"])
+      .env("CHECK_STEPS", &skipped_steps)
+      .env("SEL_KERNEL_NO_STD", "false")
+      .env("SEL_EXECUTION_HOST_LINK", "false")
+      .env("SEL_FSM_TIMER_SCAN", "false")
+      .env("SEL_CONDITION_ONE", "false");
+    match value {
+      | None => {
+        cmd.env_remove("SEL_EMBEDDED_LINK");
+      },
+      | Some(v) => {
+        cmd.env("SEL_EMBEDDED_LINK", v);
+      },
+    }
+    let output = cmd.output().expect("spawn xtask check-workflows --verify-short-checks");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{label} SEL_EMBEDDED_LINK must fail closed");
+    assert!(stderr.contains("embedded-link-check"), "{label}: unexpected stderr: {stderr}");
+  }
+
+  let condition_one_only_steps = json!({
+    "kernel_no_std_tests": { "outcome": "skipped" },
+    "kernel_test_host": { "outcome": "skipped" },
+    "kernel_blocking_tests": { "outcome": "skipped" },
+    "kernel_mbt_replays": { "outcome": "skipped" },
+    "execution_host_link": { "outcome": "skipped" },
+    "embedded_link": { "outcome": "skipped" },
+    "coverage_build": { "outcome": "success" },
+    "fsm_timer_scan": { "outcome": "skipped" },
+    "condition_one": { "outcome": "success" },
+  })
+  .to_string();
+  let output = Command::new(xtask())
+    .args(["check-workflows", "--verify-short-checks"])
+    .env("CHECK_STEPS", &condition_one_only_steps)
+    .env("SEL_KERNEL_NO_STD", "false")
+    .env("SEL_EXECUTION_HOST_LINK", "false")
+    .env("SEL_EMBEDDED_LINK", "false")
+    .env("SEL_FSM_TIMER_SCAN", "false")
+    .env("SEL_CONDITION_ONE", "true")
+    .output()
+    .expect("spawn xtask check-workflows --verify-short-checks");
+  assert!(output.status.success(), "condition-one-only must pass: {}", String::from_utf8_lossy(&output.stderr));
 }

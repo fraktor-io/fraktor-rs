@@ -746,6 +746,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &host_refs[..2],
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "kernel-no-std": host_job,
       "execution-host-link-check": host_job
     }),
   );
@@ -754,6 +755,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &host_refs,
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "kernel-no-std": host_job,
       "execution-host-link-check": host_job
     }),
   );
@@ -764,6 +766,71 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     "bin",
     "extra"
   )]);
+}
+
+/// Disabling or neutering the macOS `execution-host-link-check` job's step in `ci.yml` must fail
+/// `xtask xtask-tests` even when the Linux step in `kernel-no-std` is intact (#2187).
+#[test]
+fn disabling_macos_execution_host_link_check_fails_xtask_tests() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = tempdir().unwrap();
+  let ci = ".github/workflows/ci.yml";
+  let gates = "scripts/check_fast_gates.sh";
+  for file in [ci, gates] {
+    fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
+  link_xtask_workspace(&repo, root.path());
+  let real_kernel = root.path().join("tools/execution-host-link-check/real-kernel");
+  fs::create_dir_all(real_kernel.join("src/bin")).unwrap();
+  fs::write(
+    real_kernel.join("Cargo.toml"),
+    "[package]\nname = \"real-kernel-user\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+  )
+  .unwrap();
+  fs::write(real_kernel.join("src/bin/start.rs"), "fn main() {}\n").unwrap();
+
+  let run = || Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output();
+  let baseline = run().unwrap();
+  assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+
+  let ci_path = root.path().join(ci);
+  let original = fs::read_to_string(&ci_path).unwrap();
+  let macos_step_header = "      - name: execution host link check (#946)\n        shell: bash\n";
+  let macos_check_line =
+    "          python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"}\n";
+  let expected = unrun_in("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "start");
+
+  for (label, from, to) in [
+    (
+      "continue-on-error: true",
+      macos_step_header,
+      "      - name: execution host link check (#946)\n        continue-on-error: true\n        shell: bash\n",
+    ),
+    (
+      "if: ${{ false }}",
+      macos_step_header,
+      "      - name: execution host link check (#946)\n        if: ${{ false }}\n        shell: bash\n",
+    ),
+    (
+      "check.py || true",
+      macos_check_line,
+      "          python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"} || true\n",
+    ),
+    (
+      "commented out check.py",
+      macos_check_line,
+      "          # python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"}\n",
+    ),
+  ] {
+    assert_eq!(original.matches(from).count(), 1, "{label}: pattern must match macOS job uniquely");
+    fs::write(&ci_path, original.replacen(from, to, 1)).unwrap();
+    let output = run().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{label}: expected failure, got {stderr}");
+    assert!(stderr.lines().any(|line| line == expected), "{label}: missing {expected} in {stderr}");
+    fs::write(&ci_path, &original).unwrap();
+  }
 }
 
 /// A crate under `tools/` that belongs to the repository's root Cargo workspace (`Cargo.toml`) is

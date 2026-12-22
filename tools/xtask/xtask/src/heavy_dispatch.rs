@@ -239,7 +239,7 @@ fn is_quint_full_job(job: &Value) -> bool {
 /// - `lean-verify.yml` has a single 3-hour schedule (`57 */3 * * *`) and inputless bot dispatch.
 /// - `ci.yml` distinguishes 3-hour `HEAVY_SCHEDULE` (`17 0,6,9,12,15,18,21 * * *`) from daily
 ///   `PLATFORM_SCHEDULE` (`17 3 * * *`) by checking that daily platform jobs (`windows`,
-///   `id-allocator`, `execution-host-link-check (macos-15-intel)`) are skipped/absent; bot
+///   `id-allocator`, `execution-host-link-check`) are skipped/absent; bot
 ///   dispatches carry the `CI hourly ` title prefix. A non-completed scheduled run whose jobs have
 ///   not appeared yet is treated conservatively as heavy so dispatch defers until classification is
 ///   possible.

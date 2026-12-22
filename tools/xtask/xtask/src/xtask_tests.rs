@@ -501,8 +501,8 @@ fn embedded_link_check_runs(ci: &Value) -> bool {
   })
 }
 
-/// Whether `kernel-no-std` (Linux) or `execution-host-link-check` (macOS) has a reviewed step
-/// running `tools/execution-host-link-check/check.py`.
+/// Whether both `kernel-no-std` (Linux) and `execution-host-link-check` (macOS) have a reviewed
+/// step running `tools/execution-host-link-check/check.py`.
 fn execution_host_link_check_runs(ci: &Value) -> bool {
   let step_ok = |step: &Value, allowed_if: Option<&str>| -> bool {
     let Some(obj) = step.as_object() else { return false };
@@ -546,7 +546,7 @@ fn execution_host_link_check_runs(ci: &Value) -> bool {
       && plain_job(ci, job)
       && job["steps"].as_array().into_iter().flatten().any(|step| step_ok(step, allowed_if))
   };
-  check_job("kernel-no-std", Some(EXECUTION_HOST_LINK_STEP_IF)) || check_job("execution-host-link-check", None)
+  check_job("kernel-no-std", Some(EXECUTION_HOST_LINK_STEP_IF)) && check_job("execution-host-link-check", None)
 }
 
 /// One row per `run` step of each Cargo job: `read` with each command `read_step` accepted, as its

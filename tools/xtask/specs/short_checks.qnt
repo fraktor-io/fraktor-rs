@@ -139,6 +139,22 @@ module short_checks {
       sel: noneSelected.with("embeddedLink", true),
       out: allSkipped.with("embeddedLink", "success").with("coverageBuild", "cancelled"),
     },
+    // 10: kernel-no-std selected, kernelNoStdTests failed -> kernel-no-std-incomplete
+    { sel: allSelected, out: allSuccess.with("kernelNoStdTests", "failure") },
+    // 11: kernel-no-std selected, kernelTestHost skipped -> kernel-no-std-incomplete
+    { sel: allSelected, out: allSuccess.with("kernelTestHost", "skipped") },
+    // 12: kernel-no-std selected, kernelMbtReplays cancelled -> kernel-no-std-incomplete
+    { sel: allSelected, out: allSuccess.with("kernelMbtReplays", "cancelled") },
+    // 13: only fsm-timer-scan selected, coverage build skipped -> coverage-build-incomplete
+    {
+      sel: noneSelected.with("fsmTimerScan", true),
+      out: allSkipped.with("coverageBuild", "skipped").with("fsmTimerScan", "success"),
+    },
+    // 14: only fsm-timer-scan selected, coverage build and fsm-timer-scan succeeded -> pass
+    {
+      sel: noneSelected.with("fsmTimerScan", true),
+      out: allSkipped.with("coverageBuild", "success").with("fsmTimerScan", "success"),
+    },
   ]
 
   var index: int
@@ -193,4 +209,9 @@ module short_checks {
       .then(step).expect(currentVerdict == "condition-one-incomplete")
       .then(step).expect(currentVerdict == "unexpected-step-failure")
       .then(step).expect(currentVerdict == "unexpected-step-failure")
+      .then(step).expect(currentVerdict == "kernel-no-std-incomplete")
+      .then(step).expect(currentVerdict == "kernel-no-std-incomplete")
+      .then(step).expect(currentVerdict == "kernel-no-std-incomplete")
+      .then(step).expect(currentVerdict == "coverage-build-incomplete")
+      .then(step).expect(currentVerdict == "pass")
 }
