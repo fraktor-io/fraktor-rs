@@ -19,15 +19,16 @@
 
 use alloc::string::String;
 
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-
 use super::PeerCompression;
 
 /// The actor-ref and class-manifest tables an association shares with its current peer. Both kinds
 /// are dropped together, so neither can outlive the peer incarnation it was built for.
+///
+/// Actor refs are kept as the paths the envelope header carries (`HeaderRef::Literal`); resolving a
+/// path to an `ActorRef` belongs to the layer that knows the actor system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssociationCompression {
-  actor_refs: PeerCompression<ActorRef>,
+  actor_refs: PeerCompression<String>,
   manifests: PeerCompression<String>,
 }
 
@@ -38,12 +39,12 @@ impl AssociationCompression {
 
   /// The actor-ref tables.
   #[must_use]
-  pub const fn actor_refs(&self) -> &PeerCompression<ActorRef> {
+  pub const fn actor_refs(&self) -> &PeerCompression<String> {
     &self.actor_refs
   }
 
   /// The actor-ref tables, mutably.
-  pub const fn actor_refs_mut(&mut self) -> &mut PeerCompression<ActorRef> {
+  pub const fn actor_refs_mut(&mut self) -> &mut PeerCompression<String> {
     &mut self.actor_refs
   }
 
