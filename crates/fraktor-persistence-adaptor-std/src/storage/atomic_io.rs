@@ -16,6 +16,8 @@
 
 //! Internal crash-safe atomic file I/O, directory sync, checksummed framing, and binary codecs.
 
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::{
   collections::BTreeSet,
   fmt::Write as FmtWrite,
@@ -29,12 +31,17 @@ use std::{
   },
 };
 
+#[cfg(test)]
+#[path = "atomic_io_test.rs"]
+mod tests;
+
 const FRAME_HEADER_LEN: usize = 12;
 const LOG_FRAME_DELIM: u8 = 0x00;
 const LOG_HEADER_RAW_LEN: usize = 16;
 const LOG_HEADER_COBS_LEN: usize = LOG_HEADER_RAW_LEN + 1;
 static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_ROOTS: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
+static PENDING_ANCESTOR_SYNCS: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
 
 pub(crate) struct RootLock {
   lock_file: Option<File>,
@@ -131,10 +138,52 @@ pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn ensure_dir_durable(dir: &Path) -> io::Result<()> {
-  let mut missing = Vec::new();
+  ensure_dir_durable_with(dir, sync_dir)
+}
+
+fn ensure_dir_durable_with(dir: &Path, mut sync: impl FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
+  let existing_ancestor = find_existing_ancestor(dir)?;
+  fs::create_dir_all(dir)?;
+  let canonical = fs::canonicalize(dir)?;
+  let ancestors = collect_same_dev_ancestors(&canonical)?;
+  let mut required = snapshot_pending_ancestors(&ancestors);
+  required.insert(canonical);
+  if let Some(existing) = existing_ancestor {
+    for anc in &ancestors {
+      required.insert(anc.clone());
+      if anc == &existing {
+        break;
+      }
+    }
+  }
+  for (idx, anc) in ancestors.iter().enumerate() {
+    match sync(anc) {
+      | Ok(()) => {
+        clear_pending_ancestor(anc);
+      },
+      | Err(err) if !required.contains(anc) && is_tolerated_ancestor_sync_error(&err) => {
+        let has_higher_required = ancestors[idx + 1..].iter().any(|higher| required.contains(higher));
+        if !has_higher_required {
+          break;
+        }
+      },
+      | Err(err) => {
+        let remaining_required: Vec<PathBuf> =
+          ancestors[idx..].iter().filter(|path| required.contains(path.as_path())).cloned().collect();
+        record_pending_ancestors(&remaining_required);
+        return Err(err);
+      },
+    }
+  }
+  Ok(())
+}
+
+fn find_existing_ancestor(dir: &Path) -> io::Result<Option<PathBuf>> {
+  if dir.exists() {
+    return Ok(None);
+  }
   let mut cursor = dir.to_path_buf();
   while !cursor.exists() {
-    missing.push(cursor.clone());
     match cursor.parent() {
       | Some(parent) if !parent.as_os_str().is_empty() => cursor = parent.to_path_buf(),
       | _ => {
@@ -143,14 +192,78 @@ pub(crate) fn ensure_dir_durable(dir: &Path) -> io::Result<()> {
       },
     }
   }
-  fs::create_dir_all(dir)?;
-  if !missing.is_empty() {
-    sync_dir(&cursor)?;
-    for created in missing.iter().rev() {
-      sync_dir(created)?;
+  Ok(Some(fs::canonicalize(&cursor)?))
+}
+
+fn collect_same_dev_ancestors(canonical: &Path) -> io::Result<Vec<PathBuf>> {
+  #[cfg(unix)]
+  let root_dev = fs::metadata(canonical)?.dev();
+  let mut ancestors = Vec::new();
+  for anc in canonical.ancestors() {
+    if anc.as_os_str().is_empty() {
+      break;
+    }
+    #[cfg(unix)]
+    if anc != canonical {
+      match fs::metadata(anc) {
+        | Ok(meta) if meta.dev() != root_dev => break,
+        | Ok(_) => {},
+        | Err(err) if err.kind() == ErrorKind::PermissionDenied => break,
+        | Err(err) => return Err(err),
+      }
+    }
+    ancestors.push(anc.to_path_buf());
+  }
+  Ok(ancestors)
+}
+
+fn is_tolerated_ancestor_sync_error(err: &io::Error) -> bool {
+  matches!(
+    err.kind(),
+    ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem | ErrorKind::InvalidInput | ErrorKind::Unsupported
+  )
+}
+
+fn pending_ancestor_syncs() -> &'static Mutex<BTreeSet<PathBuf>> {
+  PENDING_ANCESTOR_SYNCS.get_or_init(|| Mutex::new(BTreeSet::new()))
+}
+
+fn snapshot_pending_ancestors(ancestors: &[PathBuf]) -> BTreeSet<PathBuf> {
+  let Some(lock) = PENDING_ANCESTOR_SYNCS.get() else {
+    return BTreeSet::new();
+  };
+  let pending = lock.lock().unwrap_or_else(|e| e.into_inner());
+  let mut matched = BTreeSet::new();
+  for anc in ancestors {
+    if pending.contains(anc.as_path()) {
+      matched.insert(anc.clone());
     }
   }
-  Ok(())
+  matched
+}
+
+fn record_pending_ancestors(paths: &[PathBuf]) {
+  if paths.is_empty() {
+    return;
+  }
+  let existing_entries: Vec<PathBuf> = {
+    let pending = pending_ancestor_syncs().lock().unwrap_or_else(|e| e.into_inner());
+    pending.iter().cloned().collect()
+  };
+  let stale: Vec<PathBuf> = existing_entries.into_iter().filter(|path| !path.exists()).collect();
+  let mut pending = pending_ancestor_syncs().lock().unwrap_or_else(|e| e.into_inner());
+  for path in stale {
+    pending.remove(&path);
+  }
+  for path in paths {
+    pending.insert(path.clone());
+  }
+}
+
+fn clear_pending_ancestor(path: &Path) {
+  if let Some(lock) = PENDING_ANCESTOR_SYNCS.get() {
+    lock.lock().unwrap_or_else(|e| e.into_inner()).remove(path);
+  }
 }
 
 pub(crate) fn cleanup_temp_files(dir: &Path) -> io::Result<()> {
