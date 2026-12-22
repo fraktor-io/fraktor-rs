@@ -2,7 +2,50 @@
 domain: persistence_domain
 domain_code: PDM
 quint:
-  specs: []
+  specs:
+  - spec: crates/persistence/kernel/specs/persistence_state_and_delivery.qnt
+    invariant_root: invariant
+    step_action: step
+    # No EARS in this domain states the durable-state read, wake, timeout and incarnation behavior,
+    # the delivery snapshots, or the order among overdue deliveries, so these names stay internal.
+    # The trace reads no action from the one-line nondet branches of step (startUpsert, startDelete,
+    # settleTimedOutWrite, confirmMsg, redeliverTick). The runs linked below execute the ones they need.
+    model_internal:
+    - init
+    - step
+    - getState
+    - startGet
+    - finishGet
+    - executeUncheckedDelete
+    - wakePendingWrite
+    - commitPendingWrite
+    - timeoutPendingWrite
+    - restartIncarnation
+    - lateReplyOldIncarnation
+    - saveDeliverySnapshot
+    - restoreDeliverySnapshot
+    - lateResultNeverMutates
+    - staleGetNeverAccepted
+    - wakeIsNotSuccess
+    - noUnsafeRetryBeforeSettlement
+    - noPostTimeoutCorruption
+    - coordNeverRegresses
+    - deleteEmitsActualMetadata
+    - missingIsZeroAndTombstoneRetainsRev
+    - noOverdueStarvation
+    - wakeBeforeFinishTest
+    - staleUncheckedDeleteStepTest
+    - staleUncheckedDeleteReconcilesTest
+    - timeoutSettlementAndLateReplyTest
+    - timeoutReadClearsFenceStepTest
+    - timeoutDeleteOutlivesReadTest
+    - lateWriteCallbackStepTest
+    - lateWriteCallbackPreservesNewerStateTest
+    - staleGetAfterWriteTest
+    - staleGetFencingTest
+    - deliveryFairRedeliveryStepTest
+    - deliveryFairRedeliveryNoStarvationTest
+    - deliverySnapshotRestoreTest
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -18,6 +61,8 @@ scenarios:
     rust_tests:
     - crates/persistence/domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
     - crates/persistence/domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
+    - crates/persistence/kernel/tests/persistence_kernel_test.rs::custom_recovery_forwards_full_snapshot_selection_bounds
+    - crates/persistence/kernel/tests/persistence_kernel_test.rs::recovery_none_reads_highest_sequence_nr_including_after_backoff
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:103-112
     - persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:55
@@ -31,12 +76,24 @@ scenarios:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean events_to_delete_never_beyond_snapshot, events_deleted_only_on_request).
     rust_tests:
     - crates/persistence/domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
+    - crates/persistence/kernel/tests/persistence_kernel_test.rs::snapshot_saved_after_session_bump_still_emits_retention_deletes
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-935
   SCN-PDM-005:
-    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean revision_accepts_only_successor, revision_rejects_stale).
+    # Lean 4: tools/lean/PersistenceDomain/Proofs.lean revision_accepts_only_successor, revision_rejects_stale.
+    quint_runs:
+    - persistence_state_and_delivery::directLifecycleAndDeleteTest
+    - persistence_state_and_delivery::registryConflictAndTombstoneTest
+    quint_invariants:
+    - persistence_state_and_delivery::committedRevMatchesStore
+    quint_actions:
+    - persistence_state_and_delivery::finishPendingWrite
+    - persistence_state_and_delivery::externalUpsert
+    mbt_replays:
+    - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
+    - crates/persistence/kernel/tests/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala:50-63
   SCN-PDM-006:
@@ -51,17 +108,31 @@ scenarios:
     - crates/persistence/domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
     - crates/persistence/domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
   SCN-PDM-008:
-    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant).
+    # Lean 4: tools/lean/PersistenceDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant.
+    quint_runs:
+    - persistence_state_and_delivery::deliveryCapConfirmRedeliverTest
+    quint_invariants:
+    - persistence_state_and_delivery::deliveryWindowInvariant
+    quint_actions:
+    - persistence_state_and_delivery::deliverMsg
+    mbt_replays:
+    - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
+    - crates/persistence/kernel/tests/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-319
   SCN-PDM-009:
-    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/PersistenceDomain/Proofs.lean redelivery_policy_spec).
+    # Lean 4: tools/lean/PersistenceDomain/Proofs.lean redelivery_policy_spec.
+    quint_runs:
+    - persistence_state_and_delivery::deliveryCapConfirmRedeliverTest
+    mbt_replays:
+    - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
+    - crates/persistence/kernel/tests/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
   SCN-PDM-010:
@@ -74,10 +145,21 @@ scenarios:
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:43-72
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
+negative_control_runs:
+  # The BugDeliveryExceedsCap mutant (quint-fixtures/persistence_state_and_delivery.json) delivers beyond the cap.
+  persistence_state_and_delivery::deliveryCapConfirmRedeliverTest:
+    ears_ids:
+    - EARS-PDM-010
+    breaks:
+    - persistence_state_and_delivery::deliveryWindowInvariant
+    mbt_replays:
+    - mbt-replays/persistence-state-and-delivery-mutants.json
+    pekko_sources:
+    - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:272-275
 gaps:
 - id: GAP-PDM-001
-  kind: kernel-model
-  issue: '#942'
+  kind: negative-control-gap
+  issue: '#2250'
   ears_ids:
   - EARS-PDM-001
   - EARS-PDM-002
@@ -86,22 +168,21 @@ gaps:
   - EARS-PDM-005
   - EARS-PDM-006
   - EARS-PDM-008
-  note: These pure judgments are proved in Lean 4. Negative-control Quint runs arrive with the journal, recovery, and retention state machines of the persistence kernel.
+  note: These judgments are proved in Lean 4 and tested on the real code. The merged persistence kernel spec has no broken variant that violates any of them.
 - id: GAP-PDM-002
-  kind: kernel-model
-  issue: '#943'
+  kind: negative-control-gap
+  issue: '#2250'
   ears_ids:
   - EARS-PDM-007
-  note: The revision check is proved in Lean 4. Negative-control Quint runs arrive with the durable-state store lifecycle of the persistence kernel.
+  note: The revision check is proved in Lean 4 and replayed on the real DurableStateCoordinator. No broken variant accepts a revision other than the next one.
 - id: GAP-PDM-003
-  kind: kernel-model
-  issue: '#943'
+  kind: negative-control-gap
+  issue: '#2250'
   ears_ids:
-  - EARS-PDM-010
   - EARS-PDM-011
   - EARS-PDM-012
   - EARS-PDM-013
-  note: The delivery accounting and redelivery timing are proved in Lean 4. Negative-control Quint runs arrive with the at-least-once delivery state machine of the persistence kernel.
+  note: Delivery ids, confirms and redelivery timing are proved in Lean 4 and replayed on the real AtLeastOnceDelivery. No broken variant violates any of them.
 - id: GAP-PDM-004
   kind: kernel-model
   issue: '#947'

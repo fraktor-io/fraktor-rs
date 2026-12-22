@@ -175,3 +175,11 @@ requirements:
   status: reverse-draft
   sources:
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
+- id: EARS-LC-022
+  parent: SRS-LC-011
+  pattern: event_driven
+  text: 親アクターによる子の生成が受理されたとき、アクターセルは親がその子の終了を処理するまで、名前・パス・ルートからのActorSelectionのいずれでもその子を見つけられるようにしなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
