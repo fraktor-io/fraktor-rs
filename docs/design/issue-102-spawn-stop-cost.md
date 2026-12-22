@@ -329,4 +329,4 @@ Measured like stage 2, with stage 3 as the version before. These are the medians
 | Allocations of the whole life | 45.0 | 25.0 | −44 % |
 | Lock takes of the whole life | 92 | 87 | −5 % |
 
-A creation now takes the central lock 16 times. Two of the takes that are gone were the handling of `Supervise` in the parent, the third built a route. The whole life takes 12 % fewer instructions with 10 children and 14 % fewer with 10,000. This note claims no gain in time, because the machine was busy.
+A creation now takes the central lock 16 times. Two of the takes that are gone were the handling of `Supervise` in the parent, the third built a route. The whole life takes 12 % fewer instructions with 10 children and 14 % fewer with 10,000. These counts, too, are from before [#2304](https://github.com/fraktor-io/fraktor-rs/pull/2304) and [#2312](https://github.com/fraktor-io/fraktor-rs/pull/2312). With both, a creation takes the central lock 12 times and a stop 15 times, and the whole life takes 58,300 instructions and 23 allocations. This note claims no gain in time, because the machine was busy.
