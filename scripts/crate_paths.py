@@ -91,10 +91,58 @@ def resolve_crates(
     return loaded, True
 
 
+def canonicalize_crate_path(
+    path: str, read_file: Callable[[str], str | None], crate_map: dict[str, str] | None, action: str
+) -> str | None:
+    """Resolve crates (warning on failure) and normalize a `crates/` path to `crates/<package>/<rest>`."""
+    resolved, ok = resolve_crates(read_file, crate_map, action)
+    return normalize_crate_path(path, resolved) if ok else None
+
+
 def resolve_crates_for_paths(
-    paths: Iterable[str] | None, read_file: Callable[[str], str | None], crate_map: dict[str, str] | None, action: str
+    paths: Iterable[str] | None,
+    read_file: Callable[[str], str | None],
+    crate_map: dict[str, str] | None,
+    action: str,
+    *,
+    base_reader: Callable[[str], str | None] | None = None,
 ) -> tuple[dict[str, str] | None, bool]:
-    """Resolve workspace crates only when `paths` contains a `crates/` entry."""
+    """Resolve workspace crates when `paths` touches `crates/`, and verify base manifests if given."""
     if not paths or not any(normalize_rel_path(path).startswith("crates/") for path in paths):
         return crate_map, True
-    return resolve_crates(read_file, crate_map, action)
+    resolved, ok = resolve_crates(read_file, crate_map, action)
+    if ok and base_reader is not None and not check_base_crate_manifests(paths, resolved, base_reader):
+        return None, False
+    return resolved, ok
+
+
+def _read_package_name(read_file: Callable[[str], str | None], manifest_path: str) -> str | None:
+    doc, _ = _parse_toml(read_file, manifest_path)
+    if doc is None:
+        return None
+    pkg_table = doc.get("package")
+    name = pkg_table.get("name") if isinstance(pkg_table, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def check_base_crate_manifests(
+    paths: Iterable[str] | None, crate_map: dict[str, str] | None, base_reader: Callable[[str], str | None]
+) -> bool:
+    """Fail closed (warn and return False) if any changed registered `<dir>/Cargo.toml` is new, unreadable, or renamed in base."""
+    if not paths or not crate_map:
+        return True
+    for raw_path in paths:
+        norm = normalize_rel_path(raw_path)
+        if not norm.endswith("/Cargo.toml"):
+            continue
+        head_name = crate_map.get(norm.removesuffix("/Cargo.toml"))
+        if head_name is None:
+            continue
+        base_name = _read_package_name(base_reader, norm)
+        if base_name != head_name:
+            print(
+                f"warning: {norm} package name changed or missing in base ({base_name!r} -> {head_name!r}); enabling all heavy jobs",
+                file=sys.stderr,
+            )
+            return False
+    return True

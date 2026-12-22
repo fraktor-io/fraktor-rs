@@ -1099,6 +1099,112 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
                 self.assertTrue(tools, label)
                 self.assertIn("warning:", err.getvalue(), label)
 
+    def test_git_mode_package_rename_and_new_manifest_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write_workspace(
+                repo,
+                [
+                    ("crates/fraktor-actor-kernel", "fraktor-actor-kernel"),
+                    ("crates/fraktor-config-domain", "fraktor-config-domain"),
+                ],
+            )
+            (repo / "crates/fraktor-actor-kernel/src").mkdir(parents=True)
+            (repo / "crates/fraktor-actor-kernel/src/lib.rs").write_text("// v1\n", encoding="utf-8")
+            for cmd in (
+                ["git", "init", "-b", "main"],
+                ["git", "config", "user.email", "test@example.com"],
+                ["git", "config", "user.name", "Test"],
+                ["git", "add", "."],
+                ["git", "commit", "-m", "base"],
+            ):
+                subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+            base_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+
+            # 1. Editing Cargo.toml without changing [package].name keeps existing selection (ALL_FALSE).
+            (repo / "crates/fraktor-config-domain/Cargo.toml").write_text(
+                '[package]\nname = "fraktor-config-domain"\nversion = "0.1.1"\n', encoding="utf-8"
+            )
+            subprocess.run(["git", "commit", "-am", "bump version"], cwd=repo, check=True, capture_output=True)
+            bump_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            buf, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, "stdout", buf), mock.patch.object(sys, "stderr", err):
+                rc = mod.main(
+                    [
+                        "--event",
+                        "pull_request",
+                        "--base-ref",
+                        "main",
+                        "--base",
+                        base_sha,
+                        "--head",
+                        bump_sha,
+                        "--repo-root",
+                        str(repo),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+            )
+
+            # 2. Renaming [package].name to a known skip pattern (fraktor-config-zz) must fail closed (ALL_TRUE).
+            (repo / "crates/fraktor-actor-kernel/Cargo.toml").write_text(
+                '[package]\nname = "fraktor-config-zz"\nversion = "0.1.0"\n', encoding="utf-8"
+            )
+            (repo / "crates/fraktor-actor-kernel/src/lib.rs").write_text("// v2\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-am", "rename package"], cwd=repo, check=True, capture_output=True)
+            rename_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            buf, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, "stdout", buf), mock.patch.object(sys, "stderr", err):
+                rc = mod.main(
+                    [
+                        "--event",
+                        "pull_request",
+                        "--base-ref",
+                        "main",
+                        "--base",
+                        bump_sha,
+                        "--head",
+                        rename_sha,
+                        "--repo-root",
+                        str(repo),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+            )
+            self.assertIn("warning:", err.getvalue())
+
+            # 3. A new or unreadable crate manifest in base must also fail closed.
+            err = io.StringIO()
+            with mock.patch.object(sys, "stderr", err):
+                self.assertFalse(
+                    mod.crate_paths.check_base_crate_manifests(
+                        ["crates/fraktor-config-new/Cargo.toml"],
+                        {"crates/fraktor-config-new": "fraktor-config-new"},
+                        lambda _p: None,
+                    )
+                )
+            self.assertIn("warning:", err.getvalue())
+            err = io.StringIO()
+            with mock.patch.object(sys, "stderr", err):
+                self.assertFalse(
+                    mod.crate_paths.check_base_crate_manifests(
+                        ["crates/fraktor-config-new/Cargo.toml"],
+                        {"crates/fraktor-config-new": "fraktor-config-new"},
+                        lambda _p: "[package\nbroken",
+                    )
+                )
+            self.assertIn("warning:", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
