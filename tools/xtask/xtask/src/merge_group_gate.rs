@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::{fs, path::Path};
+
 use check_domain::merge_group_gate::{
   ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate, merge_group_stage2_runs,
   nextest_shards_complete, quint_verify_full_schedule_runs, quint_verify_gate, quint_verify_pr_runs,
   DownstreamWorkflow, FraktorGateInput, GateVerdict, JobOutcome, LeanVerifyGateInput, QuintVerifyGateInput,
   TriggerEvent,
 };
-use std::{fs, path::Path};
 
 pub(super) fn parse_event(raw: &str) -> Result<TriggerEvent, String> {
   match raw {
@@ -69,11 +70,11 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
     "if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}",
     "if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}",
   ])?;
-  check_wf(
-    root,
-    "main-pr-ci.yml",
-    &["name: Fraktor CI Gate", "if [[ \"$EVENT\" == merge_group ]]; then", "if [[ \"$QUINT_RAN\" != true ]]; then"],
-  )?;
+  check_wf(root, "main-pr-ci.yml", &[
+    "name: Fraktor CI Gate",
+    "if [[ \"$EVENT\" == merge_group ]]; then",
+    "if [[ \"$QUINT_RAN\" != true ]]; then",
+  ])?;
   check_wf(
     root,
     "quint-verify.yml",
@@ -85,7 +86,12 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
       "github.event_name != 'merge_group'",
     ],
   )?;
-  check_wf(root, "lean-verify.yml", &["name: Lean Verify Gate", "merge_group:"])?;
+  check_wf(root, "lean-verify.yml", &[
+    "name: Lean Verify Gate",
+    "merge_group:",
+    "needs: [changes, schedule-gate]",
+    "!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true'",
+  ])?;
   check_wf(root, "quint-result-record.yml", &["github.event.workflow_run.event == 'pull_request'"])?;
   check_wf(root, "quint-net.yml", &[
     "github.event.workflow_run.event == 'schedule'",
@@ -121,39 +127,39 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     },
     | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, qr, qs, mgp, mgt] => {
       verdict_str(fraktor_ci_gate(FraktorGateInput {
-        event:                        parse_event(e)?,
-        docs_only:                    parse_bool(d)?,
-        draft:                        parse_bool(dr)?,
-        ci_result:                    parse_outcome(ci)?,
-        check_result:                 parse_outcome(chk)?,
-        fast_gates_result:            parse_outcome(fg)?,
-        docs_check_result:            parse_outcome(dc)?,
-        full_check:                   parse_bool(fc)?,
-        quint_ran:                    parse_bool(qr)?,
-        quint_specs_valid:            parse_bool(qs)?,
+        event: parse_event(e)?,
+        docs_only: parse_bool(d)?,
+        draft: parse_bool(dr)?,
+        ci_result: parse_outcome(ci)?,
+        check_result: parse_outcome(chk)?,
+        fast_gates_result: parse_outcome(fg)?,
+        docs_check_result: parse_outcome(dc)?,
+        full_check: parse_bool(fc)?,
+        quint_ran: parse_bool(qr)?,
+        quint_specs_valid: parse_bool(qs)?,
         merge_group_preflight_result: parse_outcome(mgp)?,
-        merge_group_tests_result:     parse_outcome(mgt)?,
+        merge_group_tests_result: parse_outcome(mgt)?,
       }))
       .to_string()
     },
     | ["merge-group-gate", "quint-gate", e, dr, ch, sr, fn_, pr, full] => {
       verdict_str(quint_verify_gate(QuintVerifyGateInput {
-        event: parse_event(e)?,
-        draft: parse_bool(dr)?,
-        changes_result: parse_outcome(ch)?,
-        should_run: parse_bool(sr)?,
-        full_needed: parse_bool(fn_)?,
-        verify_pr_result: parse_outcome(pr)?,
+        event:              parse_event(e)?,
+        draft:              parse_bool(dr)?,
+        changes_result:     parse_outcome(ch)?,
+        should_run:         parse_bool(sr)?,
+        full_needed:        parse_bool(fn_)?,
+        verify_pr_result:   parse_outcome(pr)?,
         verify_full_result: parse_outcome(full)?,
       }))
       .to_string()
     },
     | ["merge-group-gate", "lean-gate", e, dr, ch, sr, v] => verdict_str(lean_verify_gate(LeanVerifyGateInput {
-      event: parse_event(e)?,
-      draft: parse_bool(dr)?,
+      event:          parse_event(e)?,
+      draft:          parse_bool(dr)?,
       changes_result: parse_outcome(ch)?,
-      should_run: parse_bool(sr)?,
-      verify_result: parse_outcome(v)?,
+      should_run:     parse_bool(sr)?,
+      verify_result:  parse_outcome(v)?,
     }))
     .to_string(),
     | _ => return Err("usage: xtask merge-group-gate <subcommand> ...".into()),

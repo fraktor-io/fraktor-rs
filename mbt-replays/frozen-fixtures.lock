@@ -330,13 +330,6 @@ mbt-replays/gha-expr-negative.json
 mbt-replays/gha-expr.json
 mbt-replays/guardian-delivery-mutants.json
 mbt-replays/guardian-delivery.json
-mbt-replays/heavy-dispatch-failed-rerun.json
-mbt-replays/heavy-dispatch-group-per-run.json
-mbt-replays/heavy-dispatch-interval.json
-mbt-replays/heavy-dispatch-shared-verdict.json
-mbt-replays/heavy-dispatch-unlisted-run.json
-mbt-replays/heavy-dispatch-unsettled-round.json
-mbt-replays/heavy-dispatch.json
 mbt-replays/hot-swap-mutants.json
 mbt-replays/hot-swap.json
 mbt-replays/lean-layer1-cgroup-v1.json

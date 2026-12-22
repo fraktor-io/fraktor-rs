@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Real-path `quint-connect` MBT replay of `tools/xtask/specs/week_cadence.qnt` (#2189).
 //!
-//! Feeds every cron list from the Quint trace directly into the production
-//! `workflows_domain::cadence::parse_crons_to_week` -> `check_week_cadence` pipeline.
+//! Steps through `CASES` in lockstep with the Quint trace, running each cron list through the
+//! production `workflows_domain::cadence::parse_crons_to_week` -> `check_week_cadence` pipeline
+//! and asserting that `View { index, case_name, crons, result }` matches the Quint state at every
+//! step.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -32,7 +34,7 @@ struct View {
   result:    String,
 }
 
-const CASES: [(&str, &[&str]); 16] = [
+const CASES: [(&str, &[&str]); 17] = [
   ("ci-current", &["17 0,6,9,12,15,18,21 * * *", "17 3 * * *"]),
   ("lean-current", &["57 */3 * * *"]),
   ("quint-current", &["37 18 * * 6", "37 */3 * * 0-5", "37 0,3,6,9,12,15,21 * * 6"]),
@@ -49,6 +51,7 @@ const CASES: [(&str, &[&str]); 16] = [
   ("month-specified", &["17 3 * 1 *"]),
   ("dow-0-and-7-single", &["0 12 * * 0,7"]),
   ("dow-0-and-7-separate", &["0 12 * * 0", "0 12 * * 7"]),
+  ("minute-sensitive-121", &["59 0 * * 1", "0 3 * * 1"]),
 ];
 
 struct Replay {
@@ -143,7 +146,7 @@ fn replay(fault: Option<Fault>) -> (Result<()>, Rc<RefCell<Vec<View>>>) {
       init:        None,
       step:        None,
       max_samples: Some(1),
-      max_steps:   Some(15),
+      max_steps:   Some(16),
       seed:        "0x2189".into(),
     },
   });
@@ -155,13 +158,15 @@ fn replays_week_cadence_cases() {
   let (result, observations) = replay(None);
   result.unwrap();
   let observations = observations.borrow();
-  assert_eq!(observations.len(), 16, "all 16 week_cadence cases must be replayed");
+  assert_eq!(observations.len(), CASES.len(), "all {} week_cadence cases must be replayed", CASES.len());
   assert_eq!(observations[0].case_name, "ci-current");
   assert_eq!(observations[0].result, "accepted");
   assert_eq!(observations[9].case_name, "sat-sun-179");
   assert_eq!(observations[9].result, "wrap_too_close");
   assert_eq!(observations[15].case_name, "dow-0-and-7-separate");
   assert_eq!(observations[15].result, "duplicate");
+  assert_eq!(observations[16].case_name, "minute-sensitive-121");
+  assert_eq!(observations[16].result, "too_frequent");
 }
 
 #[test]

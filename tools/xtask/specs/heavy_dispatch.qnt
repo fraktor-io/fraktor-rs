@@ -5,6 +5,7 @@
 // and `xtask heavy-due decide-all` replay it 1:1.
 module heavy_dispatch {
   type Case = { last: str, head: str, minutes: int }
+  type StartCase = { ex: str, gate: str, queue: str, last: str, nextEx: str }
   type Counts = { ci: int, lean: int, quint: int }
   type Flags = { ci: bool, lean: bool, quint: bool }
 
@@ -25,6 +26,54 @@ module heavy_dispatch {
     else if (i == 11) { last: "failed", head: "changed", minutes: 174 }
     else { last: "failed", head: "changed", minutes: 175 }
   pure val caseCount = 13
+
+  // Unified start-decision boundary cases (#2189): exceptions, gate failure, queue states,
+  // previous-start states (174/175m, running, unreadable), and next-exception window (174/175m).
+  pure def startCaseAt(i: int): StartCase =
+    if (i == 0) { ex: "ci_daily", gate: "failed", queue: "unreadable", last: "running", nextEx: "min:0" }
+    else if (i == 1) { ex: "quint_full", gate: "failed", queue: "1:1:3", last: "unreadable", nextEx: "min:5" }
+    else if (i == 2) { ex: "none", gate: "failed", queue: "0:0:0", last: "never", nextEx: "none" }
+    else if (i == 3) { ex: "none", gate: "ok", queue: "unreadable", last: "never", nextEx: "none" }
+    else if (i == 4) { ex: "none", gate: "ok", queue: "1:0:0", last: "never", nextEx: "none" }
+    else if (i == 5) { ex: "none", gate: "ok", queue: "0:1:0", last: "never", nextEx: "none" }
+    else if (i == 6) { ex: "none", gate: "ok", queue: "0:0:3", last: "never", nextEx: "none" }
+    else if (i == 7) { ex: "none", gate: "ok", queue: "0:0:2", last: "running", nextEx: "none" }
+    else if (i == 8) { ex: "none", gate: "ok", queue: "0:0:2", last: "unreadable", nextEx: "none" }
+    else if (i == 9) { ex: "none", gate: "ok", queue: "0:0:2", last: "min:174", nextEx: "none" }
+    else if (i == 10) { ex: "none", gate: "ok", queue: "0:0:2", last: "min:175", nextEx: "min:174" }
+    else if (i == 11) { ex: "none", gate: "ok", queue: "0:0:0", last: "never", nextEx: "min:174" }
+    else if (i == 12) { ex: "none", gate: "ok", queue: "0:0:2", last: "min:175", nextEx: "min:175" }
+    else if (i == 13) { ex: "none", gate: "ok", queue: "0:0:0", last: "never", nextEx: "none" }
+    else { ex: "none", gate: "ok", queue: "0:0:0", last: "never", nextEx: "min:175" }
+  pure val startCaseCount = 15
+
+  pure def startDecision(sc: StartCase): str =
+    if (sc.ex == "ci_daily" or sc.ex == "quint_full") "start"
+    else if (sc.gate != "ok") "defer:gate_failed"
+    else if (sc.queue == "unreadable") "defer:queue_unreadable"
+    else if (sc.queue == "1:0:0" or sc.queue == "1:1:3") "defer:pr_queued"
+    else if (sc.queue == "0:1:0") "defer:mq_queued"
+    else if (sc.queue == "0:0:3") "defer:pr_in_progress_busy"
+    else if (sc.last == "running") "defer:last_start_running"
+    else if (sc.last == "unreadable") "defer:last_start_unreadable"
+    else if (sc.last == "min:174") "defer:too_soon_since_last_start"
+    else if (sc.nextEx == "min:174" or sc.nextEx == "min:5" or sc.nextEx == "min:0") "defer:too_close_to_next_exception"
+    else "start"
+
+  pure def startSound(sc: StartCase, d: str): bool = and {
+    (sc.ex != "none") implies (d == "start"),
+    (sc.ex == "none" and sc.gate != "ok") implies (d == "defer:gate_failed"),
+    (sc.ex == "none" and sc.gate == "ok" and sc.queue == "unreadable") implies (d == "defer:queue_unreadable"),
+    (sc.ex == "none" and sc.gate == "ok" and (sc.queue == "0:0:0" or sc.queue == "0:0:2")
+      and (sc.last == "never" or sc.last == "min:175")
+      and (sc.nextEx == "none" or sc.nextEx == "min:175")) implies (d == "start"),
+    (d == "start" and sc.ex == "none") implies and {
+      sc.gate == "ok",
+      sc.queue == "0:0:0" or sc.queue == "0:0:2",
+      sc.last == "never" or sc.last == "min:175",
+      sc.nextEx == "none" or sc.nextEx == "min:175",
+    },
+  }
   pure val zeroCounts: Counts = { ci: 0, lean: 0, quint: 0 }
   pure val noFlags: Flags = { ci: false, lean: false, quint: false }
   pure val allFlags: Flags = { ci: true, lean: true, quint: true }
@@ -69,6 +118,9 @@ module heavy_dispatch {
   var index: int
   var current: Case
   var verdict: bool
+  var startIndex: int
+  var startCase: StartCase
+  var startVerdict: str
   var workflowVerdicts: Flags
   var act: str
 
@@ -99,6 +151,7 @@ module heavy_dispatch {
       index' = i,
       current' = c,
       verdict' = due(c),
+      startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
       act' = "visit",
       mode' = mode, holder' = holder,
       phaseA' = phaseA, phaseB' = phaseB,
@@ -124,6 +177,7 @@ module heavy_dispatch {
     },
     act' = "cron",
     index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+    startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
     phaseA' = phaseA, phaseB' = phaseB,
     plannedA' = plannedA, plannedB' = plannedB,
     startedA' = startedA, startedB' = startedB,
@@ -150,6 +204,7 @@ module heavy_dispatch {
       },
       act' = "cron",
       index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+      startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
       phaseA' = phaseA, phaseB' = phaseB,
       plannedA' = plannedA, plannedB' = plannedB,
       startedA' = startedA, startedB' = startedB,
@@ -179,6 +234,7 @@ module heavy_dispatch {
       startedA' = if (isA) noFlags else startedA,
       startedB' = if (isA) startedB else noFlags,
       index' = index, mode' = mode, listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
+      startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
     }
   }
 
@@ -201,6 +257,7 @@ module heavy_dispatch {
       },
       act' = label,
       index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+      startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
       plannedA' = plannedA, plannedB' = plannedB, listed' = listed, giveUps' = giveUps,
       workflowVerdicts' = workflowVerdicts,
     }
@@ -229,6 +286,7 @@ module heavy_dispatch {
     },
     act' = "list",
     index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+    startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
     phaseA' = phaseA, phaseB' = phaseB,
     plannedA' = plannedA, plannedB' = plannedB,
     startedA' = startedA, startedB' = startedB,
@@ -256,6 +314,7 @@ module heavy_dispatch {
       },
       act' = "list",
       index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+      startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
       phaseA' = phaseA, phaseB' = phaseB,
       plannedA' = plannedA, plannedB' = plannedB,
       startedA' = startedA, startedB' = startedB,
@@ -283,6 +342,7 @@ module heavy_dispatch {
       phaseB' = if (isA) phaseB else "done",
       holder' = if (holder == r) "none" else holder,
       index' = index, mode' = mode,
+      startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
       plannedA' = plannedA, plannedB' = plannedB,
       startedA' = startedA, startedB' = startedB,
       listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
@@ -310,9 +370,26 @@ module heavy_dispatch {
       phaseB' = if (isA) phaseB else "done",
       holder' = if (holder == r) "none" else holder,
       index' = index, current' = current, verdict' = verdict, mode' = mode,
+      startIndex' = startIndex, startCase' = startCase, startVerdict' = startVerdict,
       plannedA' = plannedA, plannedB' = plannedB,
       startedA' = startedA, startedB' = startedB,
       listed' = listed, unlisted' = unlisted, workflowVerdicts' = workflowVerdicts,
+    }
+  }
+
+  action visitStart(i: int): bool = {
+    val sc = startCaseAt(i)
+    all {
+      startIndex' = i,
+      startCase' = sc,
+      startVerdict' = startDecision(sc),
+      act' = "visit_start",
+      index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+      phaseA' = phaseA, phaseB' = phaseB,
+      plannedA' = plannedA, plannedB' = plannedB,
+      startedA' = startedA, startedB' = startedB,
+      listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
+      workflowVerdicts' = workflowVerdicts,
     }
   }
 
@@ -320,6 +397,9 @@ module heavy_dispatch {
     index' = 0,
     current' = caseAt(0),
     verdict' = due(caseAt(0)),
+    startIndex' = 0,
+    startCase' = startCaseAt(0),
+    startVerdict' = startDecision(startCaseAt(0)),
     workflowVerdicts' = allFlags,
     act' = "visit",
     mode' = m,
@@ -337,6 +417,8 @@ module heavy_dispatch {
   action init = initWith("serial")
   // The walk over the decision table, which `xtask heavy-due decide` replays.
   action walk = visit(if (index + 1 < caseCount) index + 1 else 0)
+  // The walk over the unified start-decision table, which `xtask heavy-due start-decision` replays.
+  action startWalk = visitStart(if (startIndex + 1 < startCaseCount) startIndex + 1 else 0)
   action decideStep = decide(if (phaseA == "waiting") "a" else "b")
   action dispatchStep = {
     nondet okCi = Bool.oneOf()
@@ -371,7 +453,25 @@ module heavy_dispatch {
   action step = any { round, walkAfterRounds }
 
   val table = 0.to(caseCount - 1).forall(i => sound(caseAt(i), due(caseAt(i))))
-  val safe = and { table, sound(current, verdict), single }
+  val startTable = 0.to(startCaseCount - 1).forall(i => startSound(startCaseAt(i), startDecision(startCaseAt(i))))
+  val safe = and { table, startTable, sound(current, verdict), startSound(startCase, startVerdict), single }
+
+  run startDecisionTableTest = init
+    .then(all { assert(startVerdict == "start"), startWalk })
+    .then(all { assert(startVerdict == "start"), startWalk })
+    .then(all { assert(startVerdict == "defer:gate_failed"), startWalk })
+    .then(all { assert(startVerdict == "defer:queue_unreadable"), startWalk })
+    .then(all { assert(startVerdict == "defer:pr_queued"), startWalk })
+    .then(all { assert(startVerdict == "defer:mq_queued"), startWalk })
+    .then(all { assert(startVerdict == "defer:pr_in_progress_busy"), startWalk })
+    .then(all { assert(startVerdict == "defer:last_start_running"), startWalk })
+    .then(all { assert(startVerdict == "defer:last_start_unreadable"), startWalk })
+    .then(all { assert(startVerdict == "defer:too_soon_since_last_start"), startWalk })
+    .then(all { assert(startVerdict == "defer:too_close_to_next_exception"), startWalk })
+    .then(all { assert(startVerdict == "defer:too_close_to_next_exception"), startWalk })
+    .then(all { assert(startVerdict == "start"), startWalk })
+    .then(all { assert(startVerdict == "start"), startWalk })
+    .expect(startVerdict == "start" and safe)
 
   run seenDueEquivalenceTest =
     init.expect(0.to(2).forall(n => seenDue(n) == due(seenCount(n))))

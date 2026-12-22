@@ -541,17 +541,38 @@ fn dispatch_script_records_attempt_before_gh_workflow_run_fails() {
 }
 
 #[test]
-fn dispatch_script_skips_when_late_hourly_schedule_appears_but_not_for_weekly_or_daily() {
-  // Late hourly Lean schedule (id > 100) skips dispatch without recording an attempt.
+fn dispatch_script_skips_when_late_started_schedule_appears_but_not_for_deferred_runs() {
+  // Late started Lean schedule (id > 100, in_progress) skips dispatch without recording an attempt.
   let late_run = r#"{"workflow_runs":[{"id":105,"status":"in_progress"}]}"#;
+  let completed_run = r#"{"workflow_runs":[{"id":105,"status":"completed"}]}"#;
   let (ok, outputs, log) = run_dispatch_script("lean", "100", late_run, r#"{"jobs":[]}"#, 0);
   assert!(ok);
   assert!(outputs.is_empty(), "skipped step must not record attempt: {outputs}");
-  assert!(!log.contains("workflow run"), "must not dispatch when late hourly schedule appeared: {log}");
+  assert!(!log.contains("workflow run"), "must not dispatch when late Lean schedule appeared: {log}");
 
-  // Late weekly Quint Full schedule (id > 100, Full jobs) must NOT suppress hourly Quint dispatch.
+  // Completed deferred Lean schedule (Lean proofs skipped) must NOT suppress dispatch.
+  let lean_def = serde_json::to_string(&json!({"jobs": lean_deferred_jobs()})).unwrap();
+  let (ok, outputs, log) = run_dispatch_script("lean", "100", completed_run, &lean_def, 0);
+  assert!(ok);
+  assert!(outputs.contains("attempted=true\n"), "{outputs}");
+  assert!(log.contains("workflow run lean-verify.yml --ref main"), "{log}");
+
+  // Late weekly Quint Full schedule (id > 100, Full jobs) DOES suppress hourly Quint dispatch
+  // (#2189).
   let quint_full = serde_json::to_string(&json!({"jobs": quint_weekly_full_jobs()})).unwrap();
-  let (ok, outputs, log) = run_dispatch_script("quint", "100", late_run, &quint_full, 0);
+  let (ok, outputs, log) = run_dispatch_script("quint", "100", completed_run, &quint_full, 0);
+  assert!(ok);
+  assert!(outputs.is_empty(), "{outputs}");
+  assert!(!log.contains("workflow run"), "{log}");
+
+  // Completed deferred Quint schedule (only gate active, hourly skipped) must NOT suppress
+  // dispatch.
+  let quint_def = serde_json::to_string(&json!({"jobs": [
+    {"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"},
+    {"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"},
+  ]}))
+  .unwrap();
+  let (ok, outputs, log) = run_dispatch_script("quint", "100", completed_run, &quint_def, 0);
   assert!(ok);
   assert!(outputs.contains("attempted=true\n"), "{outputs}");
   assert!(outputs.contains("started=true\n"), "{outputs}");
@@ -564,15 +585,23 @@ fn dispatch_script_skips_when_late_hourly_schedule_appears_but_not_for_weekly_or
   assert!(outputs.is_empty(), "{outputs}");
   assert!(!log.contains("workflow run"), "{log}");
 
-  // Late daily CI platform schedule (windows active) must NOT suppress hourly CI dispatch.
+  // Late daily CI platform schedule (windows active) DOES suppress hourly CI dispatch (#2189).
   let ci_daily = serde_json::to_string(&json!({"jobs": ci_daily_platform_jobs()})).unwrap();
-  let (ok, outputs, log) = run_dispatch_script("ci", "100", late_run, &ci_daily, 0);
+  let (ok, outputs, log) = run_dispatch_script("ci", "100", completed_run, &ci_daily, 0);
+  assert!(ok);
+  assert!(outputs.is_empty(), "{outputs}");
+  assert!(!log.contains("workflow run"), "{log}");
+
+  // Completed deferred CI schedule (only schedule-gate active, heavy jobs skipped) must NOT
+  // suppress dispatch.
+  let ci_def = serde_json::to_string(&json!({"jobs": ci_deferred_jobs()})).unwrap();
+  let (ok, outputs, log) = run_dispatch_script("ci", "100", completed_run, &ci_def, 0);
   assert!(ok);
   assert!(outputs.contains("attempted=true\n"), "{outputs}");
   assert!(outputs.contains("started=true\n"), "{outputs}");
   assert!(log.contains("workflow run ci.yml --ref main -f hourly=true"), "{log}");
 
-  // Late hourly CI schedule (windows skipped) DOES suppress dispatch.
+  // Late hourly CI schedule (heavy jobs active) DOES suppress dispatch.
   let ci_hourly = serde_json::to_string(&json!({"jobs": ci_hourly_jobs()})).unwrap();
   let (ok, outputs, log) = run_dispatch_script("ci", "100", late_run, &ci_hourly, 0);
   assert!(ok);

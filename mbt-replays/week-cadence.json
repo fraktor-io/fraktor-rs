@@ -11,8 +11,7 @@
   "step": "Workflow replays",
   "role": "positive",
   "target_files": [
-    "tools/xtask/workflows-domain/src/cadence.rs",
-    "tools/xtask/xtask/src/check_workflows/cadence.rs"
+    "tools/xtask/workflows-domain/src/cadence.rs"
   ],
   "negative_controls": [
     "week-cadence-ignore-sat-sun-wrap",

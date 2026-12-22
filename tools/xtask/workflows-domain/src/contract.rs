@@ -28,6 +28,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
   ("ci.yml", "kernel-no-std", Job::Heavy),
+  ("lean-verify.yml", "schedule-gate", Job::Entry),
   ("lean-verify.yml", "changes", Job::Entry),
   ("lean-verify.yml", "verify", Job::LeanProofs),
   ("lean-verify.yml", "gate", Job::Gate),
@@ -209,7 +210,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
-  ("lean-verify.yml", "39e46e51f3c70ab8697d0637258b4e0655a94e365541574d9197c63498068736"),
+  ("lean-verify.yml", "a4c8a3df54b44f8d5cf852c2c7e66fcda997b0fe64da2c6c5ec62da33a1e1bea"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "d5bd487ec86dd997b455c1084fe1b1266bc5f0a4b4a311a3dbf1b6c39f44d904"),
 ];

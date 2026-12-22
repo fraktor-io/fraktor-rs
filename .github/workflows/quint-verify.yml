@@ -492,34 +492,23 @@ jobs:
     name: Defer scheduled Quint Verify when PR CI is waiting
     if: github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: read
+      contents: read
     outputs:
       defer: ${{ steps.defer.outputs.defer }}
     steps:
-      - name: Defer scheduled run when PR CI is waiting
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+      - name: Evaluate scheduled Quint Verify start policy
         id: defer
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          queued_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=queued&per_page=100" \
-            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml" or .path == ".github/workflows/pr-readiness-tests.yml")] | length' 2>/dev/null || echo 0)
-          queued_mq=$(gh api "repos/$GH_REPO/actions/runs?event=merge_group&status=queued&per_page=100" \
-            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml")] | length' 2>/dev/null || echo 0)
-          in_progress_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=in_progress&per_page=100" \
-            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
-          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || "${in_progress_pr:-0}" -ge 3 ]]; then
-            reason="Deferring scheduled main Quint Verify run: PR/MQ CI is active or waiting (queued_pr=${queued_pr:-0}, queued_mq=${queued_mq:-0}, in_progress_pr=${in_progress_pr:-0})."
-            printf '::notice::%s\n' "$reason"
-            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
-            echo "defer=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "defer=false" >> "$GITHUB_OUTPUT"
-          fi
+          GITHUB_EVENT_SCHEDULE: ${{ github.event.schedule }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- schedule-gate quint
 
   # Every registered spec in 14 PR-budget shards (max-parallel: 7 to keep peak
   # self-hosted runner concurrency unchanged): the 3-hour cron, and a

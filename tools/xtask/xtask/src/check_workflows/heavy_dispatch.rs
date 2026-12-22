@@ -6,20 +6,24 @@ use workflows_domain::{CI_RUN_NAME, QUINT_VERIFY_HOURLY_IF};
 
 use super::Check;
 
-const LEAN_DISPATCH_RUN: &str = "\
-runs=$(gh api \"repos/$GH_REPO/actions/workflows/lean-verify.yml/runs?branch=main&event=schedule&per_page=10\")
-if jq -e --argjson since \"$LAST_SCHEDULE_ID\" 'any(.workflow_runs[]; .id > $since or .status != \"completed\")' <<<\"$runs\" >/dev/null; then
-  exit 0
-fi
-echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
-gh workflow run lean-verify.yml --ref main";
+const LEAN_DISPATCH_RUN: &str = r#"runs=$(gh api "repos/$GH_REPO/actions/workflows/lean-verify.yml/runs?branch=main&event=schedule&per_page=10")
+candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | "\(.id)\t\(.status // "")"' <<<"$runs")
+while IFS=$'\t' read -r id status; do
+  [[ -n "$id" ]] || continue
+  jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
+  if jq -e --arg status "$status" '($status != "completed" and (any(.jobs[]; .name == "Lean proofs") | not)) or any(.jobs[]; .name == "Lean proofs" and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+    exit 0
+  fi
+done <<<"$candidates"
+echo "attempted=true" >> "$GITHUB_OUTPUT"
+gh workflow run lean-verify.yml --ref main"#;
 
 const QUINT_DISPATCH_RUN: &str = r#"runs=$(gh api "repos/$GH_REPO/actions/workflows/quint-verify.yml/runs?branch=main&event=schedule&per_page=10")
 candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | "\(.id)\t\(.status // "")"' <<<"$runs")
 while IFS=$'\t' read -r id status; do
   [[ -n "$id" ]] || continue
   jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; ((.name | startswith("Quint Verify (hourly ")) or .name == "Defer scheduled Quint Verify when PR CI is waiting") and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+  if jq -e --arg status "$status" '($status != "completed" and (any(.jobs[]; .name | startswith("Quint Verify (hourly ")) | not)) or any(.jobs[]; ((.name | startswith("Quint Verify (hourly ")) or .name == "Quint Full specs" or (.name | startswith("Quint Verify (Full "))) and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
     exit 0
   fi
 done <<<"$candidates"
@@ -32,13 +36,188 @@ candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | selec
 while IFS=$'\t' read -r id status; do
   [[ -n "$id" ]] || continue
   jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or ((.jobs | length > 0) and (any(.jobs[]; (.name == "windows" or .name == "id-allocator" or .name == "execution-host-link-check") and .conclusion != "skipped") | not))' <<<"$jobs" >/dev/null; then
+  if jq -e --arg status "$status" '$status != "completed" or any(.jobs[]; .name != "schedule-gate" and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
     exit 0
   fi
 done <<<"$candidates"
 echo "attempted=true" >> "$GITHUB_OUTPUT"
 ci=$(gh workflow run ci.yml --ref main -f hourly=true)
 printf 'started=true\nci=%s\n' "$ci" | tee -a "$GITHUB_OUTPUT""#;
+
+const CI_KNOWN_JOBS: [&str; 21] = [
+  "schedule-gate",
+  "pr-ci-jobs",
+  "docs-check",
+  "merge-group-preflight",
+  "merge-group-tests",
+  "bug-pr-mbt",
+  "ignored-tests",
+  "check-tests-workspace",
+  "check-tests",
+  "check-lints",
+  "check-tools",
+  "check",
+  "fast-gates",
+  "quint-parts",
+  "quint",
+  "no-std-reentry",
+  "wasm-browser-runtime",
+  "kernel-no-std",
+  "id-allocator",
+  "execution-host-link-check",
+  "windows",
+];
+
+const CI_SCHEDULE_GATED_JOBS: [&str; 8] = [
+  "check-tests-workspace",
+  "check-lints",
+  "check-tools",
+  "check",
+  "fast-gates",
+  "quint-parts",
+  "no-std-reentry",
+  "kernel-no-std",
+];
+
+fn needs_contains(job: &Value, required: &str) -> bool {
+  match &job["needs"] {
+    | Value::String(s) => s == required,
+    | Value::Array(items) => items.iter().any(|item| item.as_str() == Some(required)),
+    | _ => false,
+  }
+}
+
+fn schedule_gate_job_ok(workflow: &str, job: &Value, arg: &str) -> Check {
+  let Some(steps) = job["steps"].as_array() else {
+    return Err(format!("{workflow}: schedule-gate job is missing or has no steps (#2189)").into());
+  };
+  let expected_run =
+    format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- schedule-gate {arg}");
+  if job["runs-on"] != "ubuntu-latest" {
+    return Err(format!("{workflow}: schedule-gate must run on ubuntu-latest (#2189)").into());
+  }
+  if job["permissions"] != json!({"actions": "read", "contents": "read"}) {
+    return Err(format!("{workflow}: schedule-gate permissions must be actions: read, contents: read (#2189)").into());
+  }
+  if job["outputs"]["defer"] != "${{ steps.defer.outputs.defer }}" {
+    return Err(format!("{workflow}: schedule-gate must expose outputs.defer from steps.defer (#2189)").into());
+  }
+  if !checkout_and_rust(steps) {
+    return Err(
+      format!("{workflow}: schedule-gate must use checkout (persist-credentials: false) and workspace-rust (#2189)")
+        .into(),
+    );
+  }
+  let gate_step = &steps[2];
+  if gate_step["id"] != "defer" {
+    return Err(format!("{workflow}: schedule-gate step 3 must have id: defer (#2189)").into());
+  }
+  if gate_step["env"]["GH_TOKEN"] != "${{ github.token }}" {
+    return Err(format!("{workflow}: schedule-gate step must pass GH_TOKEN: ${{{{ github.token }}}} (#2189)").into());
+  }
+  if gate_step["env"]["GITHUB_EVENT_SCHEDULE"] != "${{ github.event.schedule }}" {
+    return Err(
+      format!(
+        "{workflow}: schedule-gate step must pass GITHUB_EVENT_SCHEDULE: ${{{{ github.event.schedule }}}} (#2189)"
+      )
+      .into(),
+    );
+  }
+  if gate_step["run"].as_str().map(str::trim) != Some(expected_run.as_str()) {
+    return Err(format!("{workflow}: schedule-gate step must run `{expected_run}` (#2189)").into());
+  }
+  Ok(())
+}
+
+pub(super) fn check_schedule_gates_and_job_names(ci: &Value, lean: &Value, quint: &Value) -> Check {
+  // 1. Unified schedule-gate contract across ci.yml, lean-verify.yml, and quint-verify.yml.
+  schedule_gate_job_ok("ci.yml", &ci["jobs"]["schedule-gate"], "ci")?;
+  schedule_gate_job_ok("lean-verify.yml", &lean["jobs"]["schedule-gate"], "lean")?;
+  schedule_gate_job_ok("quint-verify.yml", &quint["jobs"]["schedule-gate"], "quint")?;
+
+  // 2. Pin the 5 job names matched by heavy_dispatch.rs (#2189 Review B).
+  if let Some(custom_name) = ci["jobs"]["schedule-gate"].get("name").and_then(Value::as_str) {
+    if custom_name != "schedule-gate" {
+      return Err(
+        format!(
+          "ci.yml: schedule-gate job name `{custom_name}` must remain `schedule-gate` for heavy_dispatch.rs (#2189)"
+        )
+        .into(),
+      );
+    }
+  }
+  if lean["jobs"]["verify"]["name"] != "Lean proofs" {
+    return Err("lean-verify.yml: verify job name must remain `Lean proofs` for heavy_dispatch.rs (#2189)".into());
+  }
+  if !quint["jobs"]["quint-verify-hourly"]["name"].as_str().is_some_and(|n| n.starts_with("Quint Verify (hourly ")) {
+    return Err(
+      "quint-verify.yml: quint-verify-hourly job name must start with `Quint Verify (hourly ` for heavy_dispatch.rs (#2189)"
+        .into(),
+    );
+  }
+  if quint["jobs"]["quint-full-specs"]["name"] != "Quint Full specs" {
+    return Err(
+      "quint-verify.yml: quint-full-specs job name must remain `Quint Full specs` for heavy_dispatch.rs (#2189)".into(),
+    );
+  }
+  if !quint["jobs"]["quint-verify-full"]["name"].as_str().is_some_and(|n| n.starts_with("Quint Verify (Full ")) {
+    return Err(
+      "quint-verify.yml: quint-verify-full job name must start with `Quint Verify (Full ` for heavy_dispatch.rs (#2189)"
+        .into(),
+    );
+  }
+
+  // 3. Heavy jobs must obey schedule-gate result == 'success' and defer != 'true'.
+  let require_gate_guard = "needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'";
+  for job_id in CI_SCHEDULE_GATED_JOBS {
+    let job = &ci["jobs"][job_id];
+    let cond = job["if"].as_str().unwrap_or("");
+    if !needs_contains(job, "schedule-gate") || !cond.contains(require_gate_guard) {
+      return Err(
+        format!("ci.yml: job `{job_id}` must need `schedule-gate` and guard on `{require_gate_guard}` (#2189)").into(),
+      );
+    }
+  }
+  let lean_verify = &lean["jobs"]["verify"];
+  let lean_if = lean_verify["if"].as_str().unwrap_or("");
+  if !needs_contains(lean_verify, "changes")
+    || !needs_contains(lean_verify, "schedule-gate")
+    || !lean_if.contains("needs.changes.result == 'success'")
+    || !lean_if.contains("needs.changes.outputs.should_run == 'true'")
+    || !lean_if.contains(require_gate_guard)
+  {
+    return Err(
+      "lean-verify.yml: verify job must need [changes, schedule-gate] and guard on changes success and schedule-gate success/defer (#2189)"
+        .into(),
+    );
+  }
+  let quint_hourly = &quint["jobs"]["quint-verify-hourly"];
+  let quint_if = quint_hourly["if"].as_str().unwrap_or("");
+  if !needs_contains(quint_hourly, "schedule-gate") || !quint_if.contains(require_gate_guard) {
+    return Err(
+      format!(
+        "quint-verify.yml: quint-verify-hourly must need `schedule-gate` and guard on `{require_gate_guard}` (#2189)"
+      )
+      .into(),
+    );
+  }
+
+  // 4. Reject unclassified jobs in ci.yml so adding a light scheduled job forces reviewing
+  //    heavy_dispatch.rs.
+  if let Some(ci_jobs) = ci["jobs"].as_object() {
+    for job_id in ci_jobs.keys() {
+      if !CI_KNOWN_JOBS.contains(&job_id.as_str()) {
+        return Err(
+          format!(
+            "ci.yml: unclassified job `{job_id}` added; review heavy_dispatch.rs (`is_ci_heavy_job` / `CI_SCHEDULE_GATE_JOB`) and CI_KNOWN_JOBS (#2189)"
+          )
+          .into(),
+        );
+      }
+    }
+  }
+  Ok(())
+}
 
 fn only_keys(value: &Value, keys: &[&str]) -> bool {
   value.as_object().is_some_and(|map| map.keys().all(|key| keys.contains(&key.as_str())))
@@ -73,22 +252,14 @@ fn dispatch_steps_ok(job: &Value) -> bool {
   let has = |id, cond, schedule_output, expected_run| {
     steps.iter().any(|step| dispatch_step_ok(step, id, cond, schedule_output, expected_run))
   };
-  has(
-    "lean",
-    "${{ !cancelled() && needs.decide.outputs.lean == 'true' }}",
-    "lean_schedule_id",
-    LEAN_DISPATCH_RUN,
-  ) && has(
-    "quint",
-    "${{ !cancelled() && needs.decide.outputs.quint == 'true' }}",
-    "quint_schedule_id",
-    QUINT_DISPATCH_RUN,
-  ) && has(
-    "ci",
-    "${{ !cancelled() && needs.decide.outputs.ci == 'true' }}",
-    "ci_schedule_id",
-    CI_DISPATCH_RUN,
-  )
+  has("lean", "${{ !cancelled() && needs.decide.outputs.lean == 'true' }}", "lean_schedule_id", LEAN_DISPATCH_RUN)
+    && has(
+      "quint",
+      "${{ !cancelled() && needs.decide.outputs.quint == 'true' }}",
+      "quint_schedule_id",
+      QUINT_DISPATCH_RUN,
+    )
+    && has("ci", "${{ !cancelled() && needs.decide.outputs.ci == 'true' }}", "ci_schedule_id", CI_DISPATCH_RUN)
 }
 
 fn notify_job_ok(job: &Value, started_output: &str, url_output: &str) -> bool {
@@ -205,8 +376,9 @@ pub(super) fn check(ci: &Value) -> Check {
   if hourly["type"] != "boolean" || hourly["default"] != false {
     return Err("ci.yml: the hourly dispatch input is missing or not a boolean that defaults to false (#1349)".into());
   }
-  for name in ["lean-verify.yml", "quint-verify.yml"] {
-    let doc: Value = pr_signal_yaml::parse(&fs::read(Path::new(".github/workflows").join(name))?)?;
+  let lean: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/lean-verify.yml")?)?;
+  let quint: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/quint-verify.yml")?)?;
+  for (name, doc) in [("lean-verify.yml", &lean), ("quint-verify.yml", &quint)] {
     let inputs = doc["on"]["workflow_dispatch"]["inputs"].as_object();
     let required = inputs.into_iter().flatten().any(|(_, input)| input["required"] == true);
     if doc["on"].get("workflow_dispatch").is_none() || required {
@@ -231,6 +403,7 @@ pub(super) fn check(ci: &Value) -> Check {
       }
     }
   }
+  check_schedule_gates_and_job_names(ci, &lean, &quint)?;
   if !Path::new(".github/workflows/quint-net.yml").is_file() {
     return Err("missing quint-net.yml".into());
   }

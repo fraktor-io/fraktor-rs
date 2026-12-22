@@ -9,13 +9,11 @@
     "tools/xtask/xtask/src/check_workflows.rs"
   ],
   "role": "negative",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "heavy_dispatch_mbt",
   "test": "rejects_a_concurrency_group_per_run",
   "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/heavy_dispatch.json",
-  "generator": "tools/xtask/examples/heavy_dispatch_trace.rs"
+  "step": "Workflow replays"
 }

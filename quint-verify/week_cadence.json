@@ -2,8 +2,8 @@
   "spec": "tools/xtask/specs/week_cadence.qnt",
   "main": "week_cadence",
   "invariant": "safe",
-  "max_steps": 15,
+  "max_steps": 16,
   "timeout_sec": 30,
-  "full_max_steps": 16,
+  "full_max_steps": 17,
   "full_timeout_sec": 60
 }

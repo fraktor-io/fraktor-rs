@@ -1537,13 +1537,48 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 self.assertFalse(ci_job_runs(stripped, "fast-gates", event_name, base_ref))
 
     def test_schedule_gate_runs_only_on_schedule_and_on_ubuntu_latest(self):
-        for wf_name, job_id in (("ci.yml", "schedule-gate"), ("quint-verify.yml", "schedule-gate")):
+        for wf_name, job_id in (
+            ("ci.yml", "schedule-gate"),
+            ("lean-verify.yml", "schedule-gate"),
+            ("quint-verify.yml", "schedule-gate"),
+        ):
             job = load(wf_name)["jobs"][job_id]
             self.assertEqual(job["runs-on"], "ubuntu-latest", wf_name)
-            self.assertEqual(job["permissions"], {"actions": "read"}, wf_name)
+            self.assertEqual(job["permissions"], {"actions": "read", "contents": "read"}, wf_name)
             for event_name in ("pull_request", "merge_group", "workflow_dispatch"):
                 ctx = {"github": {"event_name": event_name, "event": {}}, "inputs": {}}
                 self.assertFalse(evaluate(job["if"], ctx), (wf_name, event_name))
+        # lean-verify.yml verify must preserve pull_request and merge_group behavior when
+        # schedule-gate is skipped, and fail closed when schedule-gate fails or defers on schedule.
+        lean_verify_if = load("lean-verify.yml")["jobs"]["verify"]["if"]
+        for event_name in ("pull_request", "merge_group"):
+            ctx = {
+                "github": {"event_name": event_name, "event": {"pull_request": {"draft": False}}},
+                "needs": {
+                    "changes": {"result": "success", "outputs": {"should_run": "true"}},
+                    "schedule-gate": {"result": "skipped", "outputs": {"defer": ""}},
+                },
+            }
+            cond = str(lean_verify_if)
+            for call, value in STATUS_FUNCTIONS:
+                cond = cond.replace(call, value)
+            self.assertTrue(evaluate(cond, ctx), ("lean-verify.yml verify", event_name))
+        for gate_result, defer, expected in (
+            ("success", "false", True),
+            ("success", "true", False),
+            ("failure", "", False),
+        ):
+            ctx = {
+                "github": {"event_name": "schedule", "event": {}},
+                "needs": {
+                    "changes": {"result": "success", "outputs": {"should_run": "true"}},
+                    "schedule-gate": {"result": gate_result, "outputs": {"defer": defer}},
+                },
+            }
+            cond = str(lean_verify_if)
+            for call, value in STATUS_FUNCTIONS:
+                cond = cond.replace(call, value)
+            self.assertEqual(evaluate(cond, ctx), expected, ("lean-verify.yml schedule", gate_result, defer))
         # Daily platform schedule (17 3 * * *) must never be deferred by ci.yml schedule-gate.
         ci_gate = self.ci["jobs"]["schedule-gate"]
         self.assertFalse(
@@ -1617,9 +1652,8 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         )
         lean_changes = load("lean-verify.yml")["jobs"]["changes"]
         self.assertEqual(lean_changes["runs-on"], "ubuntu-latest")
-        self.assertEqual(lean_changes["permissions"], {"actions": "read", "contents": "read"})
-        defer_step = next(s for s in lean_changes["steps"] if s.get("id") == "defer")
-        self.assertEqual(defer_step["if"], "github.event_name == 'schedule'")
+        self.assertEqual(lean_changes["permissions"], {"contents": "read"})
+        self.assertFalse(any(s.get("id") == "defer" for s in lean_changes["steps"]))
 
     def test_the_fast_gates_result_is_the_last_step_wired_to_the_gate(self):
         job = self.ci["jobs"]["fast-gates"]

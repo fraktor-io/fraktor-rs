@@ -142,15 +142,23 @@ module week_cadence {
       overflow: false,
     }
     // 15: Weekday 0 and 7 across separate crons -> duplicate
-    else {
+    else if (i == 15) {
       name: "dow-0-and-7-separate",
       crons: ["0 12 * * 0", "0 12 * * 7"],
       parseOk: true,
       times: [12 * 60, 12 * 60],
       overflow: false,
     }
+    // 16: Minute-sensitive gap (00:59 and 03:00 -> 121m < 180m; dropping minutes would see 180m)
+    else {
+      name: "minute-sensitive-121",
+      crons: ["59 0 * * 1", "0 3 * * 1"],
+      parseOk: true,
+      times: [1440 + 59, 1440 + 3 * 60],
+      overflow: false,
+    }
 
-  pure val caseCount = 16
+  pure val caseCount = 17
 
   pure def sameDay(a: int, b: int): bool =
     (a / MINUTES_PER_DAY) == (b / MINUTES_PER_DAY)
@@ -236,4 +244,5 @@ module week_cadence {
     .then(all { assert(result == "unparseable"), step })
     .then(all { assert(result == "accepted"), step })
     .then(all { assert(result == "duplicate"), step })
+    .then(all { assert(result == "too_frequent"), step })
 }

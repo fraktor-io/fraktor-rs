@@ -87,9 +87,14 @@ jobs:
           LAST_SCHEDULE_ID: ${{ needs.decide.outputs.lean_schedule_id }}
         run: |
           runs=$(gh api "repos/$GH_REPO/actions/workflows/lean-verify.yml/runs?branch=main&event=schedule&per_page=10")
-          if jq -e --argjson since "$LAST_SCHEDULE_ID" 'any(.workflow_runs[]; .id > $since or .status != "completed")' <<<"$runs" >/dev/null; then
-            exit 0
-          fi
+          candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | "\(.id)\t\(.status // "")"' <<<"$runs")
+          while IFS=$'\t' read -r id status; do
+            [[ -n "$id" ]] || continue
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
+            if jq -e --arg status "$status" '($status != "completed" and (any(.jobs[]; .name == "Lean proofs") | not)) or any(.jobs[]; .name == "Lean proofs" and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+              exit 0
+            fi
+          done <<<"$candidates"
           echo "attempted=true" >> "$GITHUB_OUTPUT"
           gh workflow run lean-verify.yml --ref main
       - name: Start Quint Verify
@@ -106,7 +111,7 @@ jobs:
           while IFS=$'\t' read -r id status; do
             [[ -n "$id" ]] || continue
             jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-            if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; ((.name | startswith("Quint Verify (hourly ")) or .name == "Defer scheduled Quint Verify when PR CI is waiting") and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+            if jq -e --arg status "$status" '($status != "completed" and (any(.jobs[]; .name | startswith("Quint Verify (hourly ")) | not)) or any(.jobs[]; ((.name | startswith("Quint Verify (hourly ")) or .name == "Quint Full specs" or (.name | startswith("Quint Verify (Full "))) and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
               exit 0
             fi
           done <<<"$candidates"
@@ -127,7 +132,7 @@ jobs:
           while IFS=$'\t' read -r id status; do
             [[ -n "$id" ]] || continue
             jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-            if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or ((.jobs | length > 0) and (any(.jobs[]; (.name == "windows" or .name == "id-allocator" or .name == "execution-host-link-check") and .conclusion != "skipped") | not))' <<<"$jobs" >/dev/null; then
+            if jq -e --arg status "$status" '$status != "completed" or any(.jobs[]; .name != "schedule-gate" and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
               exit 0
             fi
           done <<<"$candidates"
