@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Machine verification for built documentation output: isolation, links, and Cloudflare Pages limits."""
+"""Machine verification for built documentation output: isolation, navigation, links, and Cloudflare Pages limits."""
 
 from __future__ import annotations
 
@@ -8,11 +8,18 @@ import argparse
 import json
 import re
 import sys
-from collections.abc import Sequence
+import tomllib
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlparse
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from build_site import DEFAULT_CONFIG, DEFAULT_DOCS_SRC
 
 CLOUDFLARE_MAX_FILES = 20_000
 CLOUDFLARE_WARN_FILES = 16_000
@@ -88,6 +95,7 @@ class SiteVerificationReport:
 
     site_dir: str
     isolation: IsolationReport
+    pages_missing_from_nav: list[str]
     broken_links: list[tuple[str, str]]
     cloudflare: CloudflareLimitsReport
 
@@ -96,6 +104,7 @@ class SiteVerificationReport:
         return (
             not self.isolation.leaked_html
             and not self.isolation.leaked_search
+            and not self.pages_missing_from_nav
             and not self.broken_links
             and not self.cloudflare.errors
         )
@@ -162,6 +171,33 @@ def check_isolation(site_dir: Path, canaries: Sequence[str] = ()) -> IsolationRe
         leaked_html=leaked_html,
         leaked_search=leaked_search,
     )
+
+
+def _nav_pages(entry: object) -> Iterator[str]:
+    if isinstance(entry, str):
+        yield entry
+    elif isinstance(entry, dict):
+        for value in entry.values():
+            yield from _nav_pages(value)
+    elif isinstance(entry, list):
+        for item in entry:
+            yield from _nav_pages(item)
+
+
+def check_navigation(docs_src: Path, config_path: Path) -> list[str]:
+    """Return source pages outside `wip/` that the configured navigation does not list.
+
+    The navigation lists English paths, and the build applies it to both languages, so a
+    `*.ja.md` page is covered by the entry of its English counterpart.
+    """
+    config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    listed = set(_nav_pages(config["project"]["nav"]))
+    pages = sorted(path.relative_to(docs_src) for path in docs_src.rglob("*.md"))
+    return [
+        page.as_posix()
+        for page in pages
+        if page.parts[0] != "wip" and page.as_posix().removesuffix(".md").removesuffix(".ja") + ".md" not in listed
+    ]
 
 
 def check_internal_links(site_dir: Path, check_api: bool = False) -> list[tuple[str, str]]:
@@ -242,6 +278,8 @@ def verify_site(
     site_dir: Path,
     canaries: Sequence[str] = (),
     check_api: bool = False,
+    docs_src: Path = DEFAULT_DOCS_SRC,
+    config_path: Path = DEFAULT_CONFIG,
     max_files: int = CLOUDFLARE_MAX_FILES,
     warn_files: int = CLOUDFLARE_WARN_FILES,
     max_file_bytes: int = CLOUDFLARE_MAX_FILE_BYTES,
@@ -251,12 +289,17 @@ def verify_site(
         raise FileNotFoundError(f"Built site directory does not exist: {site_dir}")
 
     isolation = check_isolation(site_dir, canaries=canaries)
+    pages_missing_from_nav = check_navigation(docs_src, config_path)
     broken_links = check_internal_links(site_dir, check_api=check_api)
     cloudflare = check_cloudflare_limits(
         site_dir, max_files=max_files, warn_files=warn_files, max_file_bytes=max_file_bytes
     )
     return SiteVerificationReport(
-        site_dir=str(site_dir), isolation=isolation, broken_links=broken_links, cloudflare=cloudflare
+        site_dir=str(site_dir),
+        isolation=isolation,
+        pages_missing_from_nav=pages_missing_from_nav,
+        broken_links=broken_links,
+        cloudflare=cloudflare,
     )
 
 
@@ -299,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
             f"search_entries={report.isolation.search_entries_checked}, "
             f"leaked_html={len(report.isolation.leaked_html)}, "
             f"leaked_search={len(report.isolation.leaked_search)}, "
+            f"missing_from_nav={len(report.pages_missing_from_nav)}, "
             f"broken_links={len(report.broken_links)}, "
             f"total_files={report.cloudflare.total_files})"
         )
@@ -306,6 +350,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: leaked HTML: {leak}", file=sys.stderr)
         for search_file, detail in report.isolation.leaked_search:
             print(f"ERROR: leaked search entry in {search_file}: {detail}", file=sys.stderr)
+        for page in report.pages_missing_from_nav:
+            print(f"ERROR: page missing from nav in website/zensical.toml: {page}", file=sys.stderr)
         for page_url, href in report.broken_links:
             print(f"ERROR: broken internal link on {page_url}: {href}", file=sys.stderr)
         for error in report.cloudflare.errors:

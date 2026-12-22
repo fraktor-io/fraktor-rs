@@ -28,7 +28,7 @@ Keep discussion notes in `website/docs/wip/` and delete them once you incorporat
 
 Keep local paths and private identifiers out of published content. Run `scripts/check_public_hygiene.py` to check tracked files.
 
-Follow [Development setup](development-setup.md) to build both languages and run `verify_site.py`. It checks for excluded paths, broken internal links and Cloudflare Pages limits (20,000 files, 25 MiB each). If you mounted generated API documentation with `--with-api`, pass `--check-api` to the verifier too.
+Follow [Development setup](development-setup.md) to build both languages and run `verify_site.py`. It checks for pages missing from `nav`, excluded paths, broken internal links and Cloudflare Pages limits (20,000 files, 25 MiB each). If you mounted generated API documentation with `--with-api`, pass `--check-api` to the verifier too.
 
 ## Related guides
 

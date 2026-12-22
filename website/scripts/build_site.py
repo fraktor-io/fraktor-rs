@@ -38,6 +38,7 @@ JA_NAV_LABELS: dict[str, str] = {
     "User": "ユーザー",
     "Getting started": "はじめに",
     "Guides": "ガイド",
+    "Security": "セキュリティ",
     "Concepts": "コンセプト",
     "Examples": "サンプル",
     "API reference": "API リファレンス",
@@ -47,6 +48,8 @@ JA_NAV_LABELS: dict[str, str] = {
     "Testing and verification": "テストと検証",
     "Documentation policy": "ドキュメント方針",
 }
+EN_HOSTING_NOTICE = "Hosting supported by IDEO PLUS LLC"
+JA_HOSTING_NOTICE = "ホスティング支援: IDEO PLUS LLC"
 
 SITE_URL_RE = re.compile(r'^(site_url\s*=\s*")([^"]+)(")$', re.MULTILINE)
 THEME_LANG_RE = re.compile(r'^(language\s*=\s*")en(")$', re.MULTILINE)
@@ -86,6 +89,7 @@ def render_locale_config(base_config_text: str, lang: str) -> str:
     rendered = THEME_LANG_RE.sub(r"\1ja\2", rendered, count=1)
     for en_label, ja_label in JA_NAV_LABELS.items():
         rendered = rendered.replace(f'"{en_label}" =', f'"{ja_label}" =')
+    rendered = rendered.replace(EN_HOSTING_NOTICE, JA_HOSTING_NOTICE)
 
     tomllib.loads(rendered)
     return rendered

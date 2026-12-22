@@ -2,7 +2,7 @@
 
 English | [日本語](examples.ja.md)
 
-The `fraktor-examples` workspace crate (`examples/`) has 72 runnable examples covering typed and classic actors, reactive streams, execution adaptors, and custom ports. The `no_std` library checks and integration tests follow the tables.
+The `fraktor-examples` workspace crate (`examples/`) has 81 runnable examples covering typed and classic actors, reactive streams, Artery remoting, execution adaptors, and custom ports. The `no_std` library checks and integration tests follow the tables.
 
 ## How to run examples
 
@@ -44,6 +44,9 @@ cargo test -p fraktor-examples
 | `typed_adapted_response` | Adapting start, progress, and completion messages with `message_adapter` | Intermediate |
 | `typed_actor_ask` | Adapting responses into self-messages with `ActorContext::ask` | Intermediate |
 | `typed_actor_ask_with_status` | Handling `StatusReply` results via `ActorContext::ask_with_status` | Intermediate |
+| `typed_standalone_ask` | Asking from outside the actor system with `AskPattern::ask`, and discarding replies with `ignore_ref` | Intermediate |
+| `typed_standalone_ask_with_status` | Handling `StatusReply` results from outside the actor system with `AskPattern::ask_with_status` | Intermediate |
+| `typed_pubsub_topic` | Publishing to and subscribing to a typed `Topic` | Intermediate |
 | `typed_lifecycle_watch` | `Behaviors::stopped`, `stop`, `watch`, `watch_with`, `Terminated`, `PostStop` | Intermediate |
 | `typed_supervision_strategies` | `restart` vs `resume`, per-error-type strategies, restart limits | Intermediate |
 | `typed_supervision_lifecycle` | Stop-children vs keep-children on restart, `PreRestart` and `PostStop` | Intermediate |
@@ -115,6 +118,19 @@ cargo test -p fraktor-examples
 | `stream_materializer_attributes_sample` | `StreamMaterializer`, `Attributes`, materialized value composition, fusing and async boundaries | Beginner |
 | `stream_custom_graph_stage_sample` | Custom `StageLogic` (`InHandler` and `OutHandler`), `GraphInterpreter`, `DetacherLogic` | Intermediate |
 
+## Remote examples
+
+`remote_testkit_multi_node` and `remote_diagnostics_and_quarantine` run without sockets. The other examples open TCP sockets on `127.0.0.1` with ports chosen by the operating system.
+
+| Example | Topic | Level |
+| :--- | :--- | :--- |
+| `remote_ping_pong` | Two classic `ActorSystem`s exchanging messages over Artery TCP with `StdRemoteBundle` | Intermediate |
+| `remote_actor_selection` | `SelectionEnvelope` over Artery TCP and cross-node `Identify` / `ActorIdentity` | Intermediate |
+| `remote_association_lifecycle` | Association setup, `RemoteDeathWatch` heartbeats, quarantine, peer restart, and shutdown | Intermediate |
+| `remote_serializer_and_envelope` | Custom `RemoteSerializerPort` implementations and `InboundEnvelope` headers | Intermediate |
+| `remote_diagnostics_and_quarantine` | `PhiAccrualFailureDetector`, `QuarantineAssociation`, `RecordingFlightRecorder`, and `RollingEventLog` | Intermediate |
+| `remote_testkit_multi_node` | Network partitions and handshake recovery with `FakeClock`, `FakeTimer`, and `FakeTransport` | Intermediate |
+
 ## Adaptors and ports
 
 | Example | Topic | Command |
@@ -129,7 +145,7 @@ cargo test -p fraktor-examples
 
 ```sh
 cargo check -p fraktor-examples --lib --no-default-features --target thumbv7em-none-eabihf
-cargo test -p fraktor-examples --test integration no_std_minimal_test::
+cargo test -p fraktor-examples --test no_std_minimal_test
 ```
 
 ## Integration test examples (`examples/tests/`)

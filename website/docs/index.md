@@ -2,7 +2,7 @@
 
 English | [日本語](index.ja.md)
 
-`fraktor-rs` is a clean-room Rust port of Apache Pekko v2.0.0. Explore classic and typed actors, reactive streams, Artery remoting, and persistence contracts.
+`fraktor-rs` is a clean-room Rust port of Apache Pekko v2.0.0. Explore classic and typed actors, reactive streams, Artery remoting, and persistence.
 
 ## Common documentation
 

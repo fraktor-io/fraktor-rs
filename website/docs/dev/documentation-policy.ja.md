@@ -28,7 +28,7 @@
 
 個人の作業パスや非公開の識別子を記載しないでください。`scripts/check_public_hygiene.py` で追跡対象のファイルを検査します。
 
-[開発環境セットアップ](development-setup.ja.md)の手順で両言語をビルドし、`verify_site.py` を実行します。公開対象外のパス、内部リンク切れ、Cloudflare Pages の上限（20,000 ファイル、各 25 MiB）を確認できます。別途生成した API ドキュメントを `--with-api` で組み込んだ場合は、検査時に `--check-api` も指定します。
+[開発環境セットアップ](development-setup.ja.md)の手順で両言語をビルドし、`verify_site.py` を実行します。`nav` にないページ、公開対象外のパス、内部リンク切れ、Cloudflare Pages の上限（20,000 ファイル、各 25 MiB）を確認できます。別途生成した API ドキュメントを `--with-api` で組み込んだ場合は、検査時に `--check-api` も指定します。
 
 ## 関連ガイド
 

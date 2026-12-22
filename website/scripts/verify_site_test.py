@@ -130,6 +130,37 @@ class VerifySiteTests(unittest.TestCase):
             self.assertEqual(report.cloudflare.oversized_files[0].path, "big.bin")
             self.assertEqual(report.cloudflare.oversized_files[0].size_bytes, 512)
 
+    def test_fails_when_a_public_page_is_missing_from_the_navigation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp) / "site"
+            write_minimal_clean_site(site)
+            docs = Path(tmp) / "docs"
+            for page in ("index", "user/listed", "user/unlisted", "extra/outside-layers"):
+                for suffix in (".md", ".ja.md"):
+                    path = docs / f"{page}{suffix}"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("# Page\n", encoding="utf-8")
+            (docs / "user" / "ja-only.ja.md").write_text("# Page\n", encoding="utf-8")
+            (docs / "wip").mkdir()
+            (docs / "wip" / "memo.md").write_text("# Memo\n", encoding="utf-8")
+            config = Path(tmp) / "zensical.toml"
+            config.write_text(
+                '[project]\nnav = ["index.md", { "User" = [{ "Listed" = "user/listed.md" }] }]\n', encoding="utf-8"
+            )
+
+            report = verify_site.verify_site(site, docs_src=docs, config_path=config)
+            self.assertFalse(report.passed)
+            self.assertEqual(
+                report.pages_missing_from_nav,
+                [
+                    "extra/outside-layers.ja.md",
+                    "extra/outside-layers.md",
+                    "user/ja-only.ja.md",
+                    "user/unlisted.ja.md",
+                    "user/unlisted.md",
+                ],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

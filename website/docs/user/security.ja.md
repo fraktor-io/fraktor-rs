@@ -8,16 +8,16 @@
 
 リモート通信の既定は平文 TCP です。
 
-- `TcpBindConfig::new`（`crates/remote/adaptor-std/src/tcp/bind_config.rs`）は `TransportKind::ArteryTcp` を選び、`TokioBindConfig::new`（`crates/remote/adaptor-tokio/src/bind_config.rs`）は `TokioTransportKind::ArteryTcp` を選びます。
-- `StdTcpListener::bind`（`crates/remote/adaptor-std/src/tcp/listener.rs`）または `TokioTcpListener::bind`（`crates/remote/adaptor-tokio/src/tcp_listener.rs`）が、`requires_non_tls_warning()` が真のトランスポートをバインドすると、`RemoteFlightRecorderPort::transport_lifecycle`（`crates/remote/port/src/flight_recorder_port.rs`）へ `non_tls_warning` のライフサイクルイベントを記録します。
-- `TcpBindConfig::requires_non_tls_warning` と `TokioBindConfig::requires_non_tls_warning` は `TransportKind::is_tls`（`crates/remote/adaptor-std/src/transport_kind.rs`）または `TokioTransportKind::is_tls`（`crates/remote/adaptor-tokio/src/transport_kind.rs`）を呼びます。TLS として分類されるのは `ArteryTlsTcp` と `ClassicNettySsl` だけです。
+- `TcpBindConfig::new`（`crates/remote/adaptor-std/src/tcp/tcp_bind_config.rs`）は `TransportKind::ArteryTcp` を選び、`TokioBindConfig::new`（`crates/remote/adaptor-tokio/src/tokio_bind_config.rs`）は `TokioTransportKind::ArteryTcp` を選びます。
+- `StdTcpListener::bind`（`crates/remote/adaptor-std/src/tcp/std_tcp_listener.rs`）または `TokioTcpListener::bind`（`crates/remote/adaptor-tokio/src/tcp/tokio_tcp_listener.rs`）が、`requires_non_tls_warning()` が真のトランスポートをバインドすると、`RemoteFlightRecorderPort::transport_lifecycle`（`crates/remote/port/src/remote_flight_recorder_port.rs`）へ `non_tls_warning` のライフサイクルイベントを記録します。
+- `TcpBindConfig::requires_non_tls_warning` と `TokioBindConfig::requires_non_tls_warning` は `TransportKind::is_tls`（`crates/remote/adaptor-std/src/transport_kind.rs`）または `TokioTransportKind::is_tls`（`crates/remote/adaptor-tokio/src/tokio_transport_kind.rs`）を呼びます。TLS として分類されるのは `ArteryTlsTcp` と `ClassicNettySsl` だけです。
 - リモートアダプターはまだ TLS エンジンを配線していません。`ArteryTlsTcp` が変えるのは警告の分類だけで、`StdTcpListener` と `TokioTcpListener` は平文 TCP 接続を受け付けます。TLS が統合されるまで、リモート通信を信頼できないネットワークへ公開せず、リスナーはループバックか信頼できるネットワークに限定してください。
 
 ### `TlsEnginePort` で TLS エンジンを渡す方法
 
-ストリーム層は TLS の境界を `TlsEnginePort`（`crates/stream/port/src/tls/port.rs`、`fraktor_stream_port::tls::TlsEnginePort` として再公開）で定義しています。この trait は sans-IO です。
+ストリーム層は TLS の境界を `TlsEnginePort`（`crates/stream/port/src/tls/tls_engine_port.rs`、`fraktor_stream_port::tls::TlsEnginePort` として再公開）で定義しています。この trait は sans-IO です。
 
-- `begin_handshake`・`wrap`・`unwrap` がハンドシェイクと変換を進めます。`wrap` と `unwrap` は `TlsEngineResult`（`crates/stream/port/src/tls/result.rs`）を返し、`TlsEngineStatus`（`crates/stream/port/src/tls/status.rs`）と `TlsHandshakeStatus`（`crates/stream/port/src/tls/handshake_status.rs`）を使います。
+- `begin_handshake`・`wrap`・`unwrap` がハンドシェイクと変換を進めます。`wrap` と `unwrap` は `TlsEngineResult`（`crates/stream/port/src/tls/tls_engine_result.rs`）を返し、`TlsEngineStatus`（`crates/stream/port/src/tls/tls_engine_status.rs`）と `TlsHandshakeStatus`（`crates/stream/port/src/tls/tls_handshake_status.rs`）を使います。
 - `handshake_status` はエンジンが次に必要とする処理を返します。
 - `close_inbound`・`close_outbound`・`is_inbound_done`・`is_outbound_done` が終了処理を担当し、切り詰めを検出します。
 
@@ -42,9 +42,10 @@ let stage = TlsStage::new(TlsClosing::EagerClose, || -> Result<Box<dyn TlsEngine
 - `remote_envelope_decoder` は `fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder` と `kernel::control::ControlCodec::decode` を検査します。
 - `remote_control_protobuf` は `HandshakeReq`・`HandshakeRsp`・`UniqueAddress::decode`・`UniqueAddress::decode_address` を検査します。
 - `remote_tcp_framing` は `fraktor_remote_kernel::kernel::framing::TcpFramingDecoder` を検査します。
-- `actor_path_and_byte_string` は `ActorPath::from_string`（`crates/actor/kernel/src/kernel/actor/actor_path.rs`）と `ByteString::{decode_string, decode_base64}` を検査します。
+- `actor_path_and_byte_string` は `ActorPath::from_string`（`crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs`）と `ByteString::{decode_string, decode_base64}` を検査します。
 - `stream_json_framing` は `fraktor_stream_kernel::kernel::framing::JsonObjectParser`（`crates/stream/kernel/src/kernel/framing/json_object_parser.rs`）を検査します。
 - `stream_inflate` は `fraktor_stream_kernel::kernel::compression::InflateDecoderStep`（`crates/stream/kernel/src/kernel/compression/inflate_decoder_step.rs`）を `fraktor_stream_adaptor_deflate::MinizInflater`（`crates/stream/adaptor-deflate/src/miniz_inflater.rs`）で動かして検査します。
+- `config_parse` は `fraktor_config_kernel::Config::parse_str_with_budget` と `ConfigValue::parse_str_with_budget` を検査します。
 
 各ファズターゲットは、独自の入力サイズ上限を超える入力を捨てます。上限と、`JsonObjectParser` が `poll` のたびにオブジェクト長の上限を数え直すためチャンクをまたぐオブジェクトが上限より長くなりうることについては、ファジングガイドに書いています。
 
@@ -52,7 +53,7 @@ let stage = TlsStage::new(TlsClosing::EagerClose, || -> Result<Box<dyn TlsEngine
 
 既定値に任せず、アプリケーションが受け付けるデータに合わせて上限を設定してください。
 
-- **リモートフレームの上限。** `TcpBindConfig::with_frame_limits(max_frame_size, max_large_frame_size)`（`crates/remote/adaptor-std/src/tcp/bind_config.rs`）と `TokioBindConfig::with_frame_limits`（`crates/remote/adaptor-tokio/src/bind_config.rs`）の既定値は、通常フレーム 256 KiB、ラージレーン 2 MiB です。`StdTcpConnection`（`crates/remote/adaptor-std/src/tcp/connection.rs`）と `TokioTcpConnection`（`crates/remote/adaptor-tokio/src/tcp_connection.rs`）は上限を超えるフレームを `FrameTooLarge` で拒否します。アプリケーションが必要とする最大メッセージに合わせて上限を下げてください。
+- **リモートフレームの上限。** `TcpBindConfig::with_frame_limits(max_frame_size, max_large_frame_size)`（`crates/remote/adaptor-std/src/tcp/tcp_bind_config.rs`）と `TokioBindConfig::with_frame_limits`（`crates/remote/adaptor-tokio/src/tokio_bind_config.rs`）の既定値は、通常フレーム 256 KiB、ラージレーン 2 MiB です。`StdTcpConnection`（`crates/remote/adaptor-std/src/tcp/std_tcp_connection.rs`）と `TokioTcpConnection`（`crates/remote/adaptor-tokio/src/tcp/tokio_tcp_connection.rs`）は上限を超えるフレームを `FrameTooLarge` で拒否します。アプリケーションが必要とする最大メッセージに合わせて上限を下げてください。
 - **ストリームのフレーミング。** `Framing::delimiter(delimiter, maximum_frame_length, allow_truncation)` と `Framing::length_field(field_length, field_offset, maximum_frame_length, byte_order)`（`crates/stream/bundle/src/dsl/framing.rs`）は `DelimiterFramingStage` と `LengthFieldFramingStage`（`crates/stream/kernel/src/kernel/framing/`）を作り、`maximum_frame_length` より長いフレームで失敗します。`JsonFraming::object_scanner(maximum_object_length)`（`crates/stream/bundle/src/dsl/json_framing.rs`）は `JsonObjectParser::new(maximum_object_length)`（`crates/stream/kernel/src/kernel/framing/json_object_parser.rs`）を使います。`JsonObjectParser` は `poll` のたびに上限を数え直すため（ファジングガイド参照）、チャンクに分かれた信頼できない入力のメモリ上限をこの制限だけに頼らないでください。
 - **伸張（decompression）。** `Compression::gzip_decompress(max_bytes_per_chunk)` と `Compression::inflate(max_bytes_per_chunk)` / `Compression::inflate_with_nowrap(max_bytes_per_chunk, nowrap)`（`crates/stream/bundle/src/dsl/compression.rs`）は `max_bytes_per_chunk` を `InflateDecoderStep::gzip` と `InflateDecoderStep::deflate`（`crates/stream/kernel/src/kernel/compression/inflate_decoder_step.rs`）へ渡します。既定値は定数 `Compression::MAX_BYTES_PER_CHUNK_DEFAULT`（64 KiB）です。zstd では `ZstdDecompressionSettings::with_max_bytes_per_chunk` と `with_window_log_max`（`crates/stream/kernel/src/kernel/compression/zstd/zstd_decompression_settings.rs`）が `ZstdDecompressorStage`（`crates/stream/kernel/src/kernel/compression/zstd/stages/zstd_decompressor_stage.rs`）を設定し、`Compression::zstd_decompress` または `Compression::zstd_decompress_with_settings`（`crates/stream/bundle/src/dsl/compression.rs`）から使います。チャンクとウィンドウの上限を小さくすると、1 つの圧縮入力が消費できるメモリを抑えられます。
 

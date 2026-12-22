@@ -2,7 +2,7 @@
 
 [English](index.md) | 日本語
 
-`fraktor-rs` は Apache Pekko v2.0.0 のクリーンルーム Rust 移植です。クラシックアクターと型付きアクター、リアクティブストリーム、Artery によるリモート通信、永続化のインターフェースを紹介します。
+`fraktor-rs` は Apache Pekko v2.0.0 のクリーンルーム Rust 移植です。クラシックアクターと型付きアクター、リアクティブストリーム、Artery によるリモート通信、永続化を紹介します。
 
 ## Common ドキュメント
 

@@ -6,10 +6,10 @@
 
 ## Rustdoc
 
-リポジトリのルートで次のコマンドを実行すると、`fraktor_actor::adaptor` の `spawn_system`、`SpawnedActorSystem`、`TracingLogger` と、`fraktor_remote` の両方の通信バンドルが API ドキュメントに含まれます。
+リポジトリのルートで次のコマンドを実行すると、`fraktor_actor::adaptor` の `spawn_system`、`SpawnedActorSystem`、`TracingLogger`、`fraktor_remote` の両方の通信バンドル、`fraktor_persistence` の両方のバンドル、`fraktor_edge` の `client` と `gateway` の入口が API ドキュメントに含まれます。
 
 ```sh
-cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio --open
+cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio,fraktor-persistence/tokio,fraktor-edge/client,fraktor-edge/gateway,fraktor-actor-adaptor-embassy/embassy-time --open
 ```
 
 ## インポート規約
@@ -20,7 +20,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 - クラシックアクター: `fraktor_actor_kernel::kernel::actor::...`
 - 標準ライブラリ / Tokio アダプター: `fraktor_actor::adaptor::...`、`fraktor_actor_adaptor_std::...`、`fraktor_actor_adaptor_tokio::...`
 - ストリーム: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` および `fraktor_stream::dsl`
-- 型付きストリーム — `fraktor_stream_typed::{actor_flow, actor_sink, actor_source, materializer}`
+- 型付きストリーム — `fraktor_stream_typed::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
 
 ## ワークスペースクレート一覧
 
@@ -28,7 +28,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | `no_std` | 主な公開モジュール |
 | :--- | :--- | :--- |
-| `fraktor-actor-typed` | 対応（`alloc`） | `actor_ref`、`actor_system`、`adapter`、`behavior`、`context`、`eventstream`、`extension`、`logging`、`pattern`、`props`、`pubsub`、`receptionist`、`routing`、`scheduler`、`spawn_protocol`、`stash`、`timer` |
+| `fraktor-actor-typed` | 対応（`alloc`） | `actor_ref`、`actor_system`、`adapter`、`behavior`、`context`、`delivery`、`eventstream`、`extension`、`logging`、`pattern`、`props`、`pubsub`、`receptionist`、`routing`、`scheduler`、`spawn_protocol`、`stash`、`timer` |
 | `fraktor-actor-typed-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-typed` から抽出した純粋な判定ロジック |
 
 ### アクターコア・ポート層
@@ -43,16 +43,18 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | `std` / ランタイム | 役割 |
 | :--- | :--- | :--- |
-| `fraktor-actor` | 選択可（既定 `std`、`tokio` と `tracing` は任意） | `adaptor` モジュールを公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
+| `fraktor-actor` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `adaptor` モジュールを公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
 | `fraktor-actor-adaptor-std` | `std` | 標準ライブラリ向けのポート実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`） |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio ランタイム統合（`TokioClock`, `TokioSpawner`, `TokioChannel`） |
+| `fraktor-actor-adaptor-wasm` | シングルスレッドの Wasm | ブラウザーと Node のイベントループとの統合（`WasmExecutionHost`、`Host`、`Driver`） |
+| `fraktor-actor-adaptor-embassy` | `no_std` + `alloc` | Cortex-M 向けの Embassy 統合（`EmbassyExecutionHost`、`EmbassyHost`、`EmbassyDriver`） |
 
 ### ストリーム層
 
 | クレート | `no_std` / ランタイム | 主な公開モジュール・役割 |
 | :--- | :--- | :--- |
 | `fraktor-stream-port` | 対応（Cargo 依存なし、`alloc` 使用） | `fraktor-stream-kernel` とホスト IO・コーデックを結ぶポートトレイト |
-| `fraktor-stream-typed` | 対応 (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer` |
+| `fraktor-stream-typed` | 対応 (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
 | `fraktor-stream-kernel-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
 | `fraktor-stream-kernel` | 対応（`alloc`） | `kernel`（`attributes`、`boundary`、`dsl`、`error`、`materializer`）、`async_map`、`async_time` |
 | `fraktor-stream-adaptor-std` | `std` | `fraktor-stream-port` を実装する標準ライブラリ IO アダプター |
@@ -77,15 +79,37 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | :--- | :--- | :--- |
 | `fraktor-persistence-domain` | `no_std` | イベントソーシング、少なくとも 1 回の配信、`DurableStateRevision` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
+| `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`、`delivery`、`durable_state`、`lifecycle`、`replay` |
+| `fraktor-persistence-adaptor-std` | `std` | `driver`、`storage`（`FileJournal`、`LocalSnapshotStore`、`FileDurableStateStore`）、`StdPluginRegistry` |
+| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `driver`、`supervisor`、`TokioPluginRegistry` |
+| `fraktor-persistence` | `std` / Tokio | 既定で `StdPersistenceBundle`、`tokio` で `TokioPersistenceBundle` も提供 |
+
+### 設定
+
+| クレート | 実行環境 | 公開 API |
+| :--- | :--- | :--- |
+| `fraktor-config-domain` | `no_std` | `literal`、`text` |
+| `fraktor-config-kernel` | `no_std` + `alloc` | `Config`、`ConfigError`、`value` |
+
+### エッジ
+
+| クレート | 実行環境 | 公開 API |
+| :--- | :--- | :--- |
+| `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`、`EdgeCodecPort`、`EdgeClockPort`、`EdgeTimerPort`、`frame` |
+| `fraktor-edge-domain` | `no_std` | `EdgeProfile`、`EdgeCreditBudget`、`EdgeReconnectBackoff`、`offline`、`sequence`、`session` |
+| `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`、`EdgeGatewayProxy`、`message` |
+| `fraktor-edge` | `no_std` | `EdgeConfig`（`client` と `gateway` の feature で入口を追加） |
 
 ### テストキット
 
 | クレート | `std` | 主な公開モジュール |
 | :--- | :--- | :--- |
 | `fraktor-testkit-typed` | `std` | `actor_test_kit`、`behavior_test_kit`、`logging_test_kit`、`test_probe`、`TestKitSettings` |
-| `fraktor-testkit` | `std` | `fraktorspec`、`test_kit`、`test_actor_ref`、`test_fsm_ref`、`event_filter`、`manual_scheduler`、`default_timeout`、`implicit_sender` |
+| `fraktor-testkit` | `std` | `fraktorspec`、`test_kit`、`test_actor_ref`、`test_fsm_ref`、`event_filter`、`manual_scheduler`、`DefaultTimeout`、`ImplicitSender` |
 | `fraktor-stream-testkit` | `std` | `testkit`（`TestSubscriber`、`TestPublisher`、`TestSink`、`GraphSourceProbe`） |
 | `fraktor-remote-testkit` | `std` | `FakeClock`、`FakeTimer`、`FakeTransport` |
+| `fraktor-persistence-testkit` | `std` | `memory`、`fault`、`tck` |
+| `fraktor-testkit-pbt`（`tools/`） | `std` | `boundary`、`corpus`、`rng`、`runner`、`shrink` |
 
 ## 関連ページ
 

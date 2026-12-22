@@ -2,7 +2,7 @@
 
 [English](examples.md) | 日本語
 
-ワークスペースクレート `fraktor-examples`（`examples/`）には、型付きアクター、クラシックアクター、リアクティブストリーム、実行アダプター、独自ポートを扱う実行可能なサンプルが 72 個あります。表の後に `no_std` ライブラリの確認方法と統合テストを紹介します。
+ワークスペースクレート `fraktor-examples`（`examples/`）には、型付きアクター、クラシックアクター、リアクティブストリーム、Artery によるリモート通信、実行アダプター、独自ポートを扱う実行可能なサンプルが 81 個あります。表の後に `no_std` ライブラリの確認方法と統合テストを紹介します。
 
 ## サンプルの実行方法
 
@@ -44,6 +44,9 @@ cargo test -p fraktor-examples
 | `typed_adapted_response` | `message_adapter` で開始・進捗・完了メッセージを変換する応答パターン | 中級 |
 | `typed_actor_ask` | `ActorContext::ask` で応答を自メッセージへ変換するパターン | 中級 |
 | `typed_actor_ask_with_status` | `ActorContext::ask_with_status` による `StatusReply` の処理 | 中級 |
+| `typed_standalone_ask` | アクターシステムの外からの `AskPattern::ask` と、`ignore_ref` による応答の破棄 | 中級 |
+| `typed_standalone_ask_with_status` | アクターシステムの外からの `AskPattern::ask_with_status` による `StatusReply` の処理 | 中級 |
+| `typed_pubsub_topic` | 型付き `Topic` への発行と購読 | 中級 |
 | `typed_lifecycle_watch` | `Behaviors::stopped`、`stop`、`watch`、`watch_with`、`Terminated`、`PostStop` | 中級 |
 | `typed_supervision_strategies` | `restart` と `resume` の比較、エラー型ごとの戦略、再起動回数制限 | 中級 |
 | `typed_supervision_lifecycle` | 再起動時の子停止・維持と `PreRestart` / `PostStop` シグナル | 中級 |
@@ -115,6 +118,19 @@ cargo test -p fraktor-examples
 | `stream_materializer_attributes_sample` | `StreamMaterializer`、`Attributes`、マテリアライズ値合成、フュージングと非同期境界 | 初級 |
 | `stream_custom_graph_stage_sample` | 独自の `StageLogic`（`InHandler` / `OutHandler`）、`GraphInterpreter`、`DetacherLogic` | 中級 |
 
+## リモート通信のサンプル
+
+`remote_testkit_multi_node` と `remote_diagnostics_and_quarantine` はソケットを使いません。ほかのサンプルは、OS が選んだポートで `127.0.0.1` の TCP ソケットを開きます。
+
+| サンプル | 内容 | レベル |
+| :--- | :--- | :--- |
+| `remote_ping_pong` | 2 つのクラシック `ActorSystem` が `StdRemoteBundle` を使って Artery TCP でメッセージを交換 | 中級 |
+| `remote_actor_selection` | Artery TCP での `SelectionEnvelope` の送受信と、ノード間の `Identify` / `ActorIdentity` | 中級 |
+| `remote_association_lifecycle` | アソシエーションの確立、`RemoteDeathWatch` のハートビート、隔離、相手ノードの再起動、終了 | 中級 |
+| `remote_serializer_and_envelope` | 独自の `RemoteSerializerPort` 実装と `InboundEnvelope` のヘッダー | 中級 |
+| `remote_diagnostics_and_quarantine` | `PhiAccrualFailureDetector`、`QuarantineAssociation`、`RecordingFlightRecorder`、`RollingEventLog` | 中級 |
+| `remote_testkit_multi_node` | `FakeClock`、`FakeTimer`、`FakeTransport` によるネットワーク分断とハンドシェイクの復旧 | 中級 |
+
 ## アダプターとポート
 
 | サンプル | 内容 | 実行コマンド |
@@ -129,7 +145,7 @@ cargo test -p fraktor-examples
 
 ```sh
 cargo check -p fraktor-examples --lib --no-default-features --target thumbv7em-none-eabihf
-cargo test -p fraktor-examples --test integration no_std_minimal_test::
+cargo test -p fraktor-examples --test no_std_minimal_test
 ```
 
 ## 統合テスト形式のサンプル（`examples/tests/`）

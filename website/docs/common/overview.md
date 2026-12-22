@@ -2,11 +2,11 @@
 
 English | [日本語](overview.ja.md)
 
-`fraktor-rs` is a clean-room Rust port of [Apache Pekko](https://pekko.apache.org/) v2.0.0. Its `no_std` core covers classic and typed actors, reactive streams, the Artery protocol, and persistence decisions and plugin contracts.
+`fraktor-rs` is a clean-room Rust port of [Apache Pekko](https://pekko.apache.org/) v2.0.0. Its `no_std` core covers classic and typed actors, reactive streams, the Artery protocol, persistence, HOCON configuration, and edge gateway sessions.
 
 > **Status:** `fraktor-rs` is under active development. Workspace crates currently set `publish = false` and are not yet published to crates.io.
 
-The workspace contains 28 library crates and `fraktor-examples`. The planned configuration subsystem has no `fraktor-config-*` workspace crates yet.
+The workspace contains 41 library crates under `crates/<group>/<role>` (for example, `fraktor-actor-kernel` is in `crates/actor/kernel`). It also contains `fraktor-examples` in `examples/` and the property-based testing support crate `fraktor-testkit-pbt` in `tools/`.
 
 ## Core goals
 
@@ -41,7 +41,9 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-actor-typed` | Typed actor API (`Behavior<T>`, `Behaviors`, `ActorRef<T>`, `ActorContext`, timers, stash) | `no_std` + `alloc` |
 | `fraktor-actor-adaptor-std` | Standard-library implementations of `fraktor-actor-port` | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio implementations of `fraktor-actor-port` | `std` + Tokio |
-| `fraktor-actor` | Public bundle that links the execution host (`std` default, optional `tokio` and `tracing`) | Optional `std` |
+| `fraktor-actor-adaptor-wasm` | Single-threaded WebAssembly host for a browser or Node event loop | Wasm without threads |
+| `fraktor-actor-adaptor-embassy` | Embassy single-executor host for Cortex-M microcontrollers | `no_std` + `alloc` |
+| `fraktor-actor` | Public bundle that links the execution host (`std` default, optional `tokio`, `tracing`, `wasm`, and `embassy`) | Optional `std` |
 
 ### Stream subsystem
 
@@ -73,6 +75,26 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 |:---|:---|:---|
 | `fraktor-persistence-domain` | Event sourcing, at-least-once delivery, and `DurableStateRevision` | `no_std` |
 | `fraktor-persistence-port` | Plugin contracts for journals, snapshots, durable state, and queries | `no_std` + `alloc` |
+| `fraktor-persistence-kernel` | Event sourcing recovery, delivery, and durable state logic, independent of any executor | `no_std` + `alloc` |
+| `fraktor-persistence-adaptor-std` | Synchronous driver, plugin registry, and file-based journal, snapshot, and durable state stores | `std` |
+| `fraktor-persistence-adaptor-tokio` | Asynchronous driver, supervised tasks, and plugin registry | `std` + Tokio |
+| `fraktor-persistence` | `StdPersistenceBundle` by default, `TokioPersistenceBundle` with `tokio` | `std` / Tokio |
+
+### Configuration
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-config-domain` | Value objects and decision logic for HOCON literals and paths | `no_std` |
+| `fraktor-config-kernel` | HOCON and JSON parser with typed, path-based reads | `no_std` + `alloc` |
+
+### Edge
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-edge-port` | Port traits for the link, codec, clock, and timer, plus wire frame types | `no_std` + `alloc` |
+| `fraktor-edge-domain` | Session, sequence, credit, and offline queue decisions | `no_std` |
+| `fraktor-edge-kernel` | `EdgeClientBridge` and `EdgeGatewayProxy` without I/O | `no_std` + `alloc` |
+| `fraktor-edge` | Bundle that creates the `client` and `gateway` entry points from `EdgeConfig` | `no_std` |
 
 ### Testkits
 
@@ -82,6 +104,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-testkit-typed` | `BehaviorTestKit`, `ActorTestKit`, `TestProbe`, and `LoggingTestKit` | `std` |
 | `fraktor-stream-testkit` | `TestSubscriber`, `TestPublisher`, and `TestSink` stream probes | `std` |
 | `fraktor-remote-testkit` | `FakeClock`, `FakeTimer`, and `FakeTransport` | `std` |
+| `fraktor-persistence-testkit` | In-memory plugins, fault injection, and conformance suites for third-party plugins | `std` |
 
 ## Related pages
 
