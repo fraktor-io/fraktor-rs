@@ -57,6 +57,8 @@ mailbox のアドレスは、キューにある run がその `Arc` を持って
 
 ### `/user` の子の表（`executor_value.rs` の `ParentEntry`）
 
+> そのあと [#102](./issue-102-spawn-stop-cost.ja.md#段階-2子の表を-1-つにしアクターの表の項目を箱に入れる) で、`ChildTable` を `cell/child_table.rs` に移し、3 つの表を名前の表 1 つに替えた。引く、入れる、消すのは、今も 1 件あたり O(log n) である。
+
 `children: Vec<ChildRecord>` を、新しい `ChildTable` にした。
 
 - `records: BTreeMap<u64, ChildRecord>`：作られた順の番号をキーにする。`iter()` は前と同じく作られた順に返す

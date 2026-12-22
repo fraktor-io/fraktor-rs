@@ -14,7 +14,7 @@ The three largest costs overlap, because the first one counts by owner and the o
 2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 141 times from its creation to its end, 16 of them spin locks that the kernel makes itself.
 3. **Allocating and copying memory: 21.7 % of the samples.** One creation allocates 47 times and asks for 7 KB.
 
-The work lands in stages, one pull request each, the largest gain first. Stage 1 keeps a child in one map of the actor tree instead of four maps and two sets.
+The work lands in stages, one pull request each, the largest gain first. [Stage 1](#stage-1-one-map-per-parent-in-the-actor-tree) keeps a child in one map of the actor tree instead of four maps and two sets. [Stage 2](#stage-2-one-map-in-the-child-table-boxed-actor-entries) does the same for the child table of a parent and boxes the entries of the actor table. Together they take 18 % of the instructions away.
 
 ## How it was counted
 
@@ -172,3 +172,44 @@ The same program ran before and after the change, in five alternating pairs of 3
 | Lock takes of the whole life | 125 | 124 | −1 % |
 
 The instructions of one version differ by less than 1 % from run to run. The whole life takes 4 % fewer instructions with 10 children and 10 % fewer with 10,000. This note claims no gain in time, because the machine was busy.
+
+## Stage 2: one map in the child table, boxed actor entries
+
+### Before
+
+The child table of a parent kept each child in three maps: the records by name and number of creation, the key of a record by handle, and the number of children by name. One child cost 10 map and set operations and five copies of its name.
+
+The actor table held its entries by value. An entry has 632 bytes, and a node of the map holds up to 11 of them, so adding or removing one actor moved the entries of others. The end of each actor also rebuilt the list of the parents that have no entry in that table, although the actor is rarely one of them.
+
+### After
+
+- The child table is one map from a name to the children that hold it, the oldest first. A child is found under the name in the path of its handle, and then by the key of the handle. `NormalChildrenContainer` does the same (`getByRef`, `dungeon/ChildrenContainer.scala:127-130`). The key is the `ElementName` of stage 1, so no name is copied.
+- The actor table keeps each entry in a box. Adding and removing an actor moves pointers.
+- The end of an actor takes its own entry out of the list of parents and leaves the others in place.
+
+### Why nobody can see a difference
+
+| Behavior | Before and after |
+|:--|:--|
+| A parent asks, restarts and stops its children by name | The map is ordered by the text of the name. Equal names stay in the order of creation |
+| A handle of an earlier child with the same name finds nothing | The key of the handle is compared after the name |
+| A name is in use while a child holds it | A name leaves the map together with its last child |
+| The restarts a child has used and the strategy it was started under | They stay in the record of the child |
+| Values are dropped outside the lock | The record, the entry and the parents still leave the lock before they are dropped |
+
+The tests of the child table pass on the old table and on the new one. The replays of `child_order.qnt`, `constructor_children.qnt`, `selection_incarnation.qnt` and of the supervision models pass unchanged. No Quint model was added, for the same reason as in stage 1.
+
+### Result
+
+Measured like stage 1, with stage 1 as the version before. These are the medians for 1,000 children:
+
+| Per actor | Before | After | Change |
+|:--|--:|--:|--:|
+| Map and set operations of the child table | 10 | 5 | −50 % |
+| Instructions of one creation | 44,700 | 41,200 | −8 % |
+| Instructions of one stop | 35,000 | 30,400 | −13 % |
+| Instructions of the whole life | 88,600 | 80,500 | −9 % |
+| Allocations of the whole life | 53.3 | 49.0 | −8 % |
+| Allocated bytes of the whole life | 8,950 | 7,370 | −18 % |
+
+The whole life takes 6 % fewer instructions with 10 children and 10 % fewer with 10,000. The number of lock takes stays the same. This note claims no gain in time here either.

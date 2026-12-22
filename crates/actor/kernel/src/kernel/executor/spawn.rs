@@ -33,11 +33,9 @@ use fraktor_actor_kernel_domain::supervision::RestartHistory;
 use fraktor_actor_port::PanicPayload;
 
 use super::{
-  cell::CellActivity,
+  cell::{CellActivity, ChildRecord},
   child_names::ChildNames,
-  executor_value::{
-    ActorEntry, ActorKey, ChildRecord, CtdLockGuard, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE,
-  },
+  executor_value::{ActorEntry, ActorKey, CtdLockGuard, ExecutorState, ParentEntry, SharedTables, TERMINATED_MESSAGE},
   guardian::Guardian,
   routing::DeferredPool,
   ActorCell,
@@ -350,7 +348,6 @@ impl SharedTables {
     &self,
     self_ref: ActorRef,
     mailbox: Arc<Mailbox<ActorCell>>,
-    path: ActorPath,
     parent: ActorRef,
     strategy: SupervisorStrategy,
     origin: SpawnOrigin,
@@ -358,7 +355,6 @@ impl SharedTables {
     capacities: (CapacityLimit, CapacityLimit),
   ) -> ActorRef {
     let self_ref = self_ref.with_kind(ActorRefKind::Child).with_parent(&parent);
-    let label = path.name().to_string();
     let parent_path = parent.path();
     let deferred = origin.is_deferred();
     let log_class = props.actor_log_class();
@@ -370,7 +366,7 @@ impl SharedTables {
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
     mailbox.attach_observer(&self_ref);
-    let entry = ActorEntry {
+    let entry = Box::new(ActorEntry {
       self_ref: self_ref.clone(),
       mailbox: Arc::clone(&mailbox),
       log_class,
@@ -382,10 +378,10 @@ impl SharedTables {
       child_names: ChildNames::default(),
       dispatcher_id,
       activity,
-    };
+    });
     self.tree.insert_cell(self_ref.clone());
     let parent_mailbox =
-      self.inner.with(|s| Self::commit_actor_entry(s, Some(&parent), &label, &self_ref, &strategy, origin, entry));
+      self.inner.with(|s| Self::commit_actor_entry(s, Some(&parent), &self_ref, &strategy, origin, entry));
     if !deferred {
       self.finish_installed_actor(&mailbox, Some(parent), parent_mailbox, &parent_path, &self_ref, None);
     } else {
@@ -397,11 +393,10 @@ impl SharedTables {
   fn commit_actor_entry(
     s: &mut ExecutorState,
     parent: Option<&ActorRef>,
-    label: &str,
     self_ref: &ActorRef,
     strategy: &SupervisorStrategy,
     origin: SpawnOrigin,
-    mut entry: ActorEntry,
+    mut entry: Box<ActorEntry>,
   ) -> Option<Arc<Mailbox<ActorCell>>> {
     if let Some(parent_ref) = parent {
       if s.parent_entry(parent_ref).is_none() {
@@ -410,7 +405,6 @@ impl SharedTables {
       if let Some(parent_entry) = s.parent_entry_mut(parent_ref) {
         let spawn_strategy = if origin == SpawnOrigin::Inherited { None } else { Some(strategy.clone()) };
         parent_entry.children.push(ChildRecord {
-          name: label.to_string(),
           child: self_ref.clone(),
           history: RestartHistory::new(),
           spawn_strategy,
@@ -515,7 +509,6 @@ impl SharedTables {
     // guardian is the parent that creates it.
     let creator = parent.as_ref().unwrap_or_else(|| self.user_guardian());
     let self_ref = self_ref.with_kind(kind).with_parent(creator);
-    let label = path.name().to_string();
     let parent_path = match parent.as_ref() {
       | Some(parent_ref) => parent_ref.path(),
       | None => path.parent(),
@@ -538,7 +531,7 @@ impl SharedTables {
     let cell = cell.with_strategy(strategy.clone());
     mailbox.put_back_cell(Box::new(cell));
     mailbox.attach_observer(&self_ref);
-    let entry = ActorEntry {
+    let entry = Box::new(ActorEntry {
       self_ref: self_ref.clone(),
       mailbox: Arc::clone(&mailbox),
       log_class,
@@ -550,7 +543,7 @@ impl SharedTables {
       child_names: ChildNames::default(),
       dispatcher_id,
       activity,
-    };
+    });
     // Hold only THIS new CallingThread test actor's `ctdLock` across name
     // publication until `ActorHandle` attachment and `Create` enqueue finish,
     // so concurrent `ActorSelection` sends cannot run the actor before `Create`
@@ -567,7 +560,7 @@ impl SharedTables {
     if require_unique_name {
       if self.tree.try_insert_cell(self_ref.clone()).is_err() {
         drop(mailbox.close());
-        return Err(InvalidActorNameException::name_taken(&label).into());
+        return Err(InvalidActorNameException::name_taken(path.name()).into());
       }
     } else {
       self.tree.insert_cell(self_ref.clone());
@@ -605,7 +598,7 @@ impl SharedTables {
           return Err(IllegalStateException::terminating());
         }
       }
-      Ok(Self::commit_actor_entry(s, parent.as_ref(), &label, &self_ref, &strategy, origin, entry))
+      Ok(Self::commit_actor_entry(s, parent.as_ref(), &self_ref, &strategy, origin, entry))
     });
     let parent_mailbox = match commit_result {
       | Ok(parent_mailbox) => parent_mailbox,
