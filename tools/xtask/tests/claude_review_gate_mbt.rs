@@ -6,8 +6,6 @@ use claude_review_domain::{
   MODEL_LIMIT,
 };
 use serde_json::{json, Value};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::{
   env, fs,
   path::{Path, PathBuf},
@@ -19,16 +17,9 @@ use workflow_verify::xtask_cli;
 const REPO: &str = "org/project";
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const BASE: &str = "89abcdef0123456789abcdef0123456789abcdef";
-const GH: &str = r#"#!/bin/sh
-echo "$*" >> "$MOCK/calls"
-case "$*" in
-  "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
-  "api --paginate repos/org/project/pulls/42/files") cat "$MOCK/files.json" ;;
-  "api --paginate repos/org/project/issues/42/comments") cat "$MOCK/comments.json" ;;
-  "pr comment 42 --repo org/project --body-file "*) cp "${7}" "$MOCK/posted" ;;
-  *) exit 1 ;;
-esac
-"#;
+/// The committed stand-in for `gh`. A test must not run a file it has just written: a child that
+/// another test forks at that moment still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/claude-review-gate-stubs");
 
 /// A world in which the stub disagrees with the trace on purpose, or, for `RenameOut`, reports the
 /// scoped change as a rename out of the reviewed paths.
@@ -47,14 +38,6 @@ fn scratch() -> PathBuf {
   let dir = env::temp_dir().join(format!("claude-review-{}-{}", id(), RUNS.fetch_add(1, Ordering::Relaxed)));
   fs::create_dir(&dir).unwrap();
   dir
-}
-
-fn stub(dir: &Path) {
-  let bin = dir.join("bin");
-  fs::create_dir(&bin).unwrap();
-  fs::write(bin.join("gh"), GH).unwrap();
-  #[cfg(unix)]
-  fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 fn world(dir: &Path, r: &Value, mutant: Option<Mutant>) -> (String, Value) {
@@ -87,7 +70,7 @@ fn run_gate(root: &Path, name: &str, event: &Value, key: &str, model: &str) -> s
   xtask_cli()
     .args(["claude-review", "gate"])
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", root.join("bin").display()))
+    .env("PATH", format!("{STUBS}:/usr/bin:/bin"))
     .env("MOCK", root)
     .env("GITHUB_EVENT_NAME", name)
     .env("GITHUB_EVENT_PATH", root.join("event.json"))
@@ -105,7 +88,6 @@ fn run_gate(root: &Path, name: &str, event: &Value, key: &str, model: &str) -> s
 fn gate(r: &Value, mutant: Option<Mutant>) -> (String, String) {
   let dir = scratch();
   let root = dir.as_path();
-  stub(root);
   let (name_key, event) = world(root, r, mutant);
   let (name, key) = name_key.split_once('\n').unwrap();
   let out = run_gate(root, name, &event, key, "");
@@ -180,7 +162,6 @@ fn renamed_scoped_file_keeps_its_review() {
 
 /// A reviewable world: a same-repository head, a scoped change and no review yet.
 fn reviewable(root: &Path) {
-  stub(root);
   let request = json!({"trigger": "opened", "keyPresent": true, "sameRepository": true, "inScope": true, "reviewed": false});
   world(root, &request, None);
 }
@@ -337,11 +318,10 @@ fn model_choice_accepts_only_plain_names() {
 fn post(summary: &str) -> (String, Option<String>) {
   let dir = scratch();
   let root = dir.as_path();
-  stub(root);
   let out = xtask_cli()
     .args(["claude-review", "post"])
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", root.join("bin").display()))
+    .env("PATH", format!("{STUBS}:/usr/bin:/bin"))
     .env("MOCK", root)
     .env("GITHUB_REPOSITORY", REPO)
     .env("RUNNER_TEMP", root)
