@@ -140,6 +140,7 @@ fn only_xtask_checkers_run_as_cargo() {
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
   let lean_layout = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout";
   let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
+  let bounds = "cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-spec-bounds";
   let public_api = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
   let goal_complete_gate =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
@@ -159,6 +160,7 @@ fn only_xtask_checkers_run_as_cargo() {
     domain_primitives,
     lean_layout,
     mbt_replay_policy,
+    bounds,
     goal_complete_gate,
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
@@ -166,6 +168,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
     &format!(r#"queue_task "lean-layout" "xtask lean-layout" {lean_layout}"#),
     &format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {mbt_replay_policy}"#),
+    &format!(r#"queue_task "quint-bounds" "quint-spec-bounds" {bounds}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     goal_complete_gate,
@@ -2265,6 +2268,38 @@ fn check_lints_rejects_missing_commands_and_attributes() {
   assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// The check of the base judges a change to the check itself (#2222).
+#[test]
+fn fast_gates_rejects_a_changed_base_quint_bounds_step() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let paths = [".github/workflows/ci.yml", ".github/workflows/main-smoke.yml"].map(|path| root.path().join(path));
+  let check = || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output();
+  assert!(check().unwrap().status.success());
+  for (from, to) in [
+    ("          bash \"$driver\" \"$base\"\n      - name: Install", "          true\n      - name: Install"),
+    ("git show \"${base}:scripts/quint_spec_bounds_at_base.sh\"", "cat scripts/quint_spec_bounds_at_base.sh"),
+    (
+      "            base=\"$MBT_BASE_SHA\"\n          fi\n          driver",
+      "            exit 0\n          fi\n          driver",
+    ),
+    (
+      "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
+      "        if: ${{ false }}\n",
+    ),
+  ] {
+    for path in &paths {
+      let text = fs::read_to_string(repo.join(path.strip_prefix(root.path()).unwrap())).unwrap();
+      assert_eq!(text.matches(from).count(), 1, "{from}");
+      fs::write(path, text.replace(from, to)).unwrap();
+    }
+    let output = check().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{from}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("expected reviewed step: BaseQuintBounds\n"), "{from}: {stderr}");
+  }
+}
+
 #[test]
 fn check_lints_rejects_remote_rust_cache() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -2344,7 +2379,7 @@ PY
       mkdir -p pekko/.git
       printf '%s\n' '#!/bin/sh' '[ "$1" = --list ] && { echo "    run"; exit 0; }' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
         '[ "$1" = install ] && exit 0' '[ "$1" = metadata ] && exec "$REAL_CARGO" "$@"' '[ "$1" = run ] || exit 1' \
-        'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
+        'case "$*" in *"--bin quint-spec-bounds") exit 0 ;; esac' 'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
         '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}

@@ -161,11 +161,11 @@ fn check_lints_unique_and_unskipped(steps: &[Value]) -> bool {
   LINTS.iter().all(|id| ids.contains(*id)) && ids.contains("receipt")
 }
 
-struct LintStepContract {
-  id: &'static str,
-  shell: Option<&'static str>,
-  env: &'static [(&'static str, Option<&'static str>)],
-  commands: &'static [&'static str],
+pub(super) struct LintStepContract {
+  pub(super) id:       &'static str,
+  pub(super) shell:    Option<&'static str>,
+  pub(super) env:      &'static [(&'static str, Option<&'static str>)],
+  pub(super) commands: &'static [&'static str],
 }
 
 const LINT_STEP_CONTRACTS: &[LintStepContract] = &[
@@ -281,7 +281,7 @@ fn disables_errexit(line: &str) -> bool {
     || (tokens.first() == Some(&"set") && (tokens.contains(&"+e") || tokens.windows(2).any(|w| w == ["+o", "errexit"])))
 }
 
-fn matches_lint_contract(step: &Value, contract: &LintStepContract) -> bool {
+pub(super) fn matches_lint_contract(step: &Value, contract: &LintStepContract) -> bool {
   if step.get("working-directory").is_some() {
     return false;
   }

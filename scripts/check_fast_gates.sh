@@ -40,6 +40,7 @@ if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-spec-bounds
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -149,6 +150,8 @@ queue_task "domain-primitives" "xtask domain-primitives check" cargo run --locke
 queue_task "lean-layout" "xtask lean-layout" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout
 # Enforce quint-connect standardization, non-increasing frozen fixtures, migrate-on-touch, and exception inventory (#2158).
 queue_task "mbt" "xtask mbt-replay-policy" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
+# A spec can outgrow its limit in any diff, and every row of the list is a warning on every run (#2222).
+queue_task "quint-bounds" "quint-spec-bounds" cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-spec-bounds
 queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then

@@ -91,6 +91,25 @@ jobs:
       - uses: ./.github/actions/cargo-make
       - name: Fast gates (python, ledger, license, hygiene)
         run: bash scripts/check_fast_gates.sh --skip-aislop
+      # The gates above run the quint-spec-bounds of the change. This runs the
+      # one of the base with the driver of the base, so a change cannot raise
+      # the ceiling and use it at once (#2222).
+      - name: quint-spec-bounds at the base
+        id: BaseQuintBounds
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        shell: bash
+        run: |
+          base="HEAD^1"
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            base="$MBT_BASE_SHA"
+          fi
+          driver="$RUNNER_TEMP/quint_spec_bounds_at_base.sh"
+          if [[ -z "$(git ls-tree "$base" -- scripts/quint_spec_bounds_at_base.sh)" ]]; then
+            echo "::notice::The base commit has no quint-spec-bounds yet."
+            exit
+          fi
+          git show "${base}:scripts/quint_spec_bounds_at_base.sh" > "$driver"
+          bash "$driver" "$base"
       - name: Install pinned cargo-deny (#2675)
         shell: bash
         run: |

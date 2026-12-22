@@ -357,6 +357,12 @@ fn mbt_gate_modes() -> Check {
         .into(),
     );
   }
+  let bounds = "cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-spec-bounds";
+  let has_direct = script.lines().map(str::trim).any(|l| l == bounds);
+  let has_queued = script.lines().any(|l| l == format!(r#"queue_task "quint-bounds" "quint-spec-bounds" {bounds}"#));
+  if !has_direct || !has_queued {
+    return Err("check_fast_gates.sh must run quint-spec-bounds on every diff, with and without gates (#2222)".into());
+  }
   cargo_make::gate_calls(&script)
 }
 

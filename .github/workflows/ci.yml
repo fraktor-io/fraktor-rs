@@ -696,7 +696,7 @@ jobs:
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
           cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim --test trace_evidence
-          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p quint-tool-runs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+          cargo test --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p issue-labeler-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p merge-line-domain -p mq-concurrency-domain -p pr-readiness-domain -p pr-signal-yaml -p public-api-coverage-domain -p quint-fixtures-domain -p quint-pr-specs-domain -p quint-spec-bounds-domain -p quint-tool-runs-domain -p retry-backoff-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm-report-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
           cargo test --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
       - name: tool domain and correspondence tests (#1920)
@@ -990,6 +990,25 @@ jobs:
       - uses: ./.github/actions/cargo-make
       - name: Fast gates (python, ledger, license, hygiene)
         run: bash scripts/check_fast_gates.sh --skip-aislop
+      # The gates above run the quint-spec-bounds of the change. This runs the
+      # one of the base with the driver of the base, so a change cannot raise
+      # the ceiling and use it at once (#2222).
+      - name: quint-spec-bounds at the base
+        id: BaseQuintBounds
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        shell: bash
+        run: |
+          base="HEAD^1"
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            base="$MBT_BASE_SHA"
+          fi
+          driver="$RUNNER_TEMP/quint_spec_bounds_at_base.sh"
+          if [[ -z "$(git ls-tree "$base" -- scripts/quint_spec_bounds_at_base.sh)" ]]; then
+            echo "::notice::The base commit has no quint-spec-bounds yet."
+            exit
+          fi
+          git show "${base}:scripts/quint_spec_bounds_at_base.sh" > "$driver"
+          bash "$driver" "$base"
       - name: Install pinned cargo-deny (#2675)
         shell: bash
         run: |

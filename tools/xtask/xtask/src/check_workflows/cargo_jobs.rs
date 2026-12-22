@@ -2,6 +2,8 @@
 //! Structural contracts for adaptive bounded `CARGO_BUILD_JOBS`, `fast-gates`, and `quint` (#2169).
 use serde_json::{json, Value};
 
+use super::structural::{matches_lint_contract, LintStepContract};
+
 pub(super) const CARGO_BUILD_JOBS_ACTION: &str = "./.github/actions/cargo-build-jobs";
 
 fn line_overrides_cargo_jobs(line: &str) -> bool {
@@ -99,6 +101,19 @@ fn find_step(steps: &[Value], pred: impl Fn(&Value) -> bool) -> Option<usize> {
   steps.iter().position(pred)
 }
 
+/// The driver comes from the base, so a change cannot loosen the check that judges it (#2222).
+const BASE_BOUNDS: LintStepContract = LintStepContract {
+  id:       "BaseQuintBounds",
+  shell:    Some("bash"),
+  env:      &[],
+  commands: &[
+    "base=\"HEAD^1\"",
+    "base=\"$MBT_BASE_SHA\"",
+    "git show \"${base}:scripts/quint_spec_bounds_at_base.sh\" > \"$driver\"",
+    "bash \"$driver\" \"$base\"",
+  ],
+};
+
 pub(super) fn fast_gates_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   if steps.iter().any(|s| s.get("continue-on-error").is_some()) {
@@ -129,6 +144,15 @@ pub(super) fn fast_gates_structural(job: &Value) -> bool {
       && s.get("if").is_none()
       && s["run"] == "bash scripts/check_fast_gates.sh --skip-aislop"
   });
+  let base_bounds = find_step(steps, |s| {
+    s["id"] == BASE_BOUNDS.id
+      && s["if"] == "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
+      && s.get("env").is_none()
+      && matches_lint_contract(s, &BASE_BOUNDS)
+  });
+  if base_bounds.is_none() {
+    eprintln!("expected reviewed step: {}", BASE_BOUNDS.id);
+  }
   let deny_install = find_step(steps, |s| s["name"] == "Install pinned cargo-deny (#2675)" && s["shell"] == "bash");
   let deny_run = find_step(steps, |s| {
     s["name"] == "Dependency licenses (#2675)"
@@ -142,7 +166,7 @@ pub(super) fn fast_gates_structural(job: &Value) -> bool {
     s["name"] == "check:aislop" && s["id"] == "aislop" && s.get("if").is_none() && s["run"] == "npm run check:aislop"
   });
   matches!(
-    (checkout, fetch, uv, cache, fmt, node, verify, npm, pekko, makers, gates, deny_install, deny_run),
+    (checkout, fetch, uv, cache, fmt, node, verify, npm, pekko, makers, gates, base_bounds, deny_install, deny_run),
     (
       Some(c),
       Some(_),
@@ -155,8 +179,9 @@ pub(super) fn fast_gates_structural(job: &Value) -> bool {
       Some(p),
       Some(m),
       Some(g),
+      Some(bb),
       Some(di),
       Some(dr)
-    ) if c < n && n < v && v < i && i < p && m < g && di < dr
+    ) if c < n && n < v && v < i && i < p && m < g && g < bb && di < dr
   ) && aislop_last
 }

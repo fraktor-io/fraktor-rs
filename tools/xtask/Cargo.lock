@@ -837,6 +837,10 @@ name = "quint-shards-domain"
 version = "0.0.0"
 
 [[package]]
+name = "quint-spec-bounds-domain"
+version = "0.1.0"
+
+[[package]]
 name = "quint-tool-runs-domain"
 version = "0.1.0"
 
@@ -1519,6 +1523,7 @@ dependencies = [
  "quint-fixtures-domain",
  "quint-pr-specs-domain",
  "quint-shards-domain",
+ "quint-spec-bounds-domain",
  "quint-tool-runs-domain",
  "retry-backoff-domain",
  "selection-scope-domain",

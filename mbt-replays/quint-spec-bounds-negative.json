@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/quint_spec_bounds.qnt",
+  "source": "tools/xtask/tests/quint_spec_bounds_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-spec-bounds-domain",
+  "target_files": [
+    "tools/xtask/quint-spec-bounds-domain/src/lib.rs",
+    "tools/xtask/src/quint_spec_bounds.rs",
+    "tools/xtask/src/bin/quint-spec-bounds.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_spec_bounds_mbt",
+  "test": "rejects_quint_spec_bounds_mutants",
+  "job": "check",
+  "step": "Workflow replays"
+}

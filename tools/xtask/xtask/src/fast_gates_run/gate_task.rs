@@ -21,12 +21,13 @@ const TASK_WEIGHTS: &[(&str, u32)] = &[
 ];
 
 /// Tasks whose passing output carries continuous warning diagnostics that must never be swallowed.
-const PASS_WARNING_TASKS: &[&str] = &["xtask mbt-replay-policy"];
+const PASS_WARNING_TASKS: &[&str] = &["xtask mbt-replay-policy", "quint-spec-bounds"];
 
 /// Tasks that invoke real cargo/rustc and must not contend concurrently on `target/` or Cargo
 /// locks.
 const CARGO_TASKS: &[&str] = &[
   "xtask mbt-replay-policy",
+  "quint-spec-bounds",
   "xtask public-api-coverage",
   "ledger-scala-cases reads pekko/ as the Python scanner did",
   "scripts/check_test_time_factor.py",

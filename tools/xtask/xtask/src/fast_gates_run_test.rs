@@ -10,7 +10,7 @@ use std::{
 };
 
 use super::{
-  gate_task::{order_lpt, parse_tasks, GateTask},
+  gate_task::{forwards_pass_warnings, order_lpt, parse_tasks, task_resource, GateTask},
   run_tasks_stdio_with,
   scheduler::{resolve_jobs, run_tasks_with, DEFAULT_MAX_JOBS},
   task_result::{execute_task, report_result, TaskResult},
@@ -409,6 +409,12 @@ fn parse_tasks_assigns_cargo_resource_to_mbt_replay_policy() {
   let parsed = parse_tasks(manifest).unwrap();
   assert_eq!(parsed.len(), 1);
   assert_eq!(parsed[0].resource, Some("cargo"));
+}
+
+#[test]
+fn quint_spec_bounds_keeps_its_warnings_and_the_cargo_lock() {
+  assert!(forwards_pass_warnings("quint-spec-bounds"));
+  assert_eq!(task_resource("quint-spec-bounds"), Some("cargo"));
 }
 
 #[test]

@@ -1,0 +1,25 @@
+{
+  "rust_paths": [
+    "tools/xtask/quint-spec-bounds-domain/src/*",
+    "tools/xtask/src/quint_spec_bounds.rs",
+    "tools/xtask/src/bin/quint-spec-bounds.rs",
+    "tools/xtask/specs/quint_spec_bounds.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/QuintSpecBounds.lean",
+    "tools/lean/QuintSpecBounds/*"
+  ],
+  "axioms_file": "QuintSpecBounds/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/quint-spec-bounds-domain",
+    "start_from": "crate::verdict,crate::passes,crate::is_unchecked_split",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "QuintSpecBounds.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/QuintSpecBounds/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/QuintSpecBounds/Funs.lean"}
+    ]
+  }
+}
