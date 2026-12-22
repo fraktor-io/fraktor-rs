@@ -2,8 +2,8 @@
 use check_domain::{
   bind, cache_write_allowed, inventory_parity,
   merge_group_gate::{
-    fraktor_ci_gate, merge_group_stage2_runs, nextest_shards_complete, FraktorGateInput, GateVerdict, JobOutcome,
-    TriggerEvent,
+    downstream_workflow_run_triggered, fraktor_ci_gate, issue_action, merge_group_stage2_runs, nextest_shards_complete,
+    reports_job, reports_run, DownstreamWorkflow, FraktorGateInput, GateVerdict, IssueAction, JobOutcome, TriggerEvent,
   },
   release, Attempt, CheckPlan, CommitSha, EventKind, InventoryComparison, LaneAssignment, Platform, Presence, Run,
   Status,
@@ -134,4 +134,20 @@ fn fraktor_ci_gate_enforces_two_stage_merge_group_and_docs_only_contracts() {
     fraktor_ci_gate(FraktorGateInput { docs_check_result: JobOutcome::Skipped, ..docs_mg }),
     GateVerdict::Fail
   );
+}
+
+/// Main Smoke runs on a push to `main`; its failures reached nobody (#2219).
+#[test]
+fn a_failed_run_of_main_is_reported_once_per_cause() {
+  assert!(downstream_workflow_run_triggered(DownstreamWorkflow::QuintNet, TriggerEvent::PushMain));
+  assert!(!downstream_workflow_run_triggered(DownstreamWorkflow::QuintNet, TriggerEvent::PullRequest));
+  assert!(reports_job(true, false, true), "a lane of its own");
+  assert!(reports_job(true, true, false), "check failed by itself");
+  assert!(!reports_job(true, true, true), "check only repeats check-tests");
+  assert!(!reports_job(false, false, false), "a passed job");
+  assert!(reports_run(true, false), "no job explains the failed run");
+  assert!(!reports_run(true, true) && !reports_run(false, false));
+  assert_eq!(issue_action(false, false), IssueAction::Open);
+  assert_eq!(issue_action(false, true), IssueAction::Comment);
+  assert_eq!([issue_action(true, false), issue_action(true, true)], [IssueAction::Skip; 2]);
 }

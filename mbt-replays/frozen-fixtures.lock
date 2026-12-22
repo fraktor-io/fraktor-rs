@@ -1248,8 +1248,6 @@ mbt-replays/workflow-claude-review-secret-reads-negative.json
 mbt-replays/workflow-claude-review-secret-reads.json
 mbt-replays/workflow-draft-ready-negative.json
 mbt-replays/workflow-draft-ready.json
-mbt-replays/workflow-merge-group-gate-negative.json
-mbt-replays/workflow-merge-group-gate.json
 mbt-replays/workflow-merge-line-missing-checks-negative.json
 mbt-replays/workflow-merge-line-negative.json
 mbt-replays/workflow-merge-line-stale-page-negative.json

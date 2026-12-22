@@ -3,8 +3,22 @@
 
 use super::{
   model::{JobResult, Outcome, SummaryEntry, SummaryStatus, SWITCHED_PARTS, SWITCH_FILE},
-  parse::{quint_part, receipt},
+  parse::{is_net_part, quint_part, receipt},
 };
+
+/// The trigger and impact texts of a Quint part, which only `main` runs (#1786).
+const QUINT_TEXT: (&str, &str) = (
+  "Spec-checking jobs (`specs`, `fixtures`, and `mutants` in `ci.yml`, plus weekly `Quint Verify (Full)`) do not run \
+   on pull requests and are caught by the `main` safety net (#1786).",
+  "Because pull requests do not run spec-only checks, this breakage is already on `main`. Until it is fixed, \
+   subsequent PRs can merge without noticing it.",
+);
+/// The texts of every other job (#2219).
+const MAIN_TEXT: (&str, &str) = (
+  "Nothing caught this failure before it reached `main` (#2219).",
+  "This breakage is already on `main`. A gate that compares only the changed files, such as `mbt-replay-policy`, can \
+   pass on the next push although the violation is still there.",
+);
 
 pub(super) struct IssueBodyInput<'a> {
   pub(super) sha: &'a str,
@@ -59,7 +73,9 @@ pub(super) fn title(sha: &str, name: &str, outcome: Outcome) -> String {
     | Outcome::Failure => "failed",
     | Outcome::Timeout => "timed out",
   };
-  format!("ci: {name} {verb} in hourly CI on main ({}, #1786 net)", short_sha(sha))
+  let place = if is_net_part(name) { "in hourly CI on main" } else { "on main" };
+  let net = if is_net_part(name) { "#1786" } else { "#2219" };
+  format!("ci: {name} {verb} {place} ({}, {net} net)", short_sha(sha))
 }
 
 pub(super) fn job_line(name: &str, outcome: Outcome) -> String {
@@ -71,8 +87,11 @@ pub(super) fn job_line(name: &str, outcome: Outcome) -> String {
 
 pub(super) fn recovery_steps(line: Option<usize>, outcome: Outcome, name: &str) -> String {
   if outcome == Outcome::Timeout {
-    return "- Inspect the timed-out job logs and execution limit so the job completes within budget in hourly CI on \
-            main."
+    return "- Inspect the timed-out job logs and execution limit so the job completes within budget in CI on `main`."
+      .to_string();
+  }
+  if !is_net_part(name) {
+    return "- Fix the root cause of the failure.\n- Add a check that stops such a change before it reaches `main`."
       .to_string();
   }
   if !SWITCHED_PARTS.contains(&quint_part(name)) {
@@ -109,17 +128,14 @@ pub(super) fn issue_body(input: &IssueBodyInput<'_>) -> String {
   let acceptance = recovery_steps(input.switch_line, input.job.outcome, &input.job.name);
   let sha_short = short_sha(input.sha);
   let receipt_line = receipt(input.run_url, &input.job.name, input.job.outcome);
+  let (trigger, impact) = if is_net_part(&input.job.name) { QUINT_TEXT } else { MAIN_TEXT };
   format!(
-    "# Trigger\nA scheduled or dispatched CI run on `main` ({run_url}) failed in the following job. Spec-checking \
-     jobs (`specs`, `fixtures`, and `mutants` in `ci.yml`, plus weekly `Quint Verify (Full)`) do not run on pull \
-     requests and are caught by the `main` safety net (#1786).\n{line}\n\n# Reproduction Steps\n1. Check out commit \
-     {sha}.\n2. Open the failed job in the CI run linked above and run the failing step command.\n\n# Expected \
-     Behavior\nAll Quint jobs pass in CI on `main`.\n\n# Actual Behavior\nThe job listed above failed. The PR for \
-     commit {sha_short} is {origin}. Hourly CI on `main` checks the latest commit at each run \
-     (#1217).\n{commits}\n\n# Impact\nBecause pull requests do not run spec-only checks, this breakage is already on \
-     `main`. Until it is fixed, subsequent PRs can merge without noticing it.\n\n# Acceptance \
+    "# Trigger\nA CI run on `main` ({run_url}) failed in the following job. {trigger}\n{line}\n\n# Reproduction \
+     Steps\n1. Check out commit {sha}.\n2. Open the failed job in the CI run linked above and run the failing step \
+     command.\n\n# Expected Behavior\nAll jobs pass in CI on `main`.\n\n# Actual Behavior\nThe job listed above \
+     failed. The PR for commit {sha_short} is {origin}.\n{commits}\n\n# Impact\n{impact}\n\n# Acceptance \
      Criteria\n{acceptance}\n\n# Out of Scope\nNone.\n\n# Verification & Completion Evidence\nThe job listed above \
-     passes in hourly CI on `main`.\n\n# Constraints\nDo not rename required status checks.\n\n{receipt_line}",
+     passes in CI on `main`.\n\n# Constraints\nDo not rename required status checks.\n\n{receipt_line}",
     run_url = input.run_url,
     sha = input.sha,
     commits = input.commits,
@@ -141,7 +157,7 @@ pub(super) fn comment_body(input: &CommentInput<'_>) -> String {
 
 pub(super) fn step_summary(attempt_url: &str, entries: &[SummaryEntry], complete: bool) -> String {
   if entries.is_empty() && complete {
-    return format!("### Quint Net\n\nNo Quint failure or timeout to report for {attempt_url}.\n");
+    return format!("### Quint Net\n\nNo failure or timeout to report for {attempt_url}.\n");
   }
   let mut out = format!("### Quint Net\n\nRun attempt: {attempt_url}\n\n| Part | Outcome | Action |\n|---|---|---|\n");
   for entry in entries {

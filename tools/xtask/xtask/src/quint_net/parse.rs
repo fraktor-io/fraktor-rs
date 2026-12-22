@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Parsing, normalization, receipt encoding, and legacy-issue matching for `quint-net publish`.
+//! Parsing, normalization, cause naming, receipt encoding, and legacy-issue matching for `quint-net publish`.
 
 use std::collections::BTreeSet;
 
-use super::model::{JobResult, Outcome, WorkflowJob, NET_PARTS};
+use check_domain::merge_group_gate::reports_job;
+
+use super::model::{JobResult, Outcome, LANE_PREFIX, LANE_SUMMARY_JOB, NET_PARTS};
 
 const TIMEOUT_PREFIX: &str = "The job has exceeded the maximum execution time of ";
 const LEGACY_HEADER_LINE1: &str = "# 起票のきっかけ";
@@ -87,14 +89,25 @@ pub(super) fn is_net_part(name: &str) -> bool {
   NET_PARTS.contains(&part)
 }
 
-pub(super) fn failed_parts(jobs: &[WorkflowJob]) -> Vec<String> {
-  let mut names: Vec<String> = jobs
-    .iter()
-    .filter(|job| job.conclusion.as_deref() == Some("failure") && is_net_part(&job.name))
-    .map(|job| job.name.clone())
-    .collect();
-  names.sort();
-  names
+/// The name that failures of one job share across runs: a Quint part, or the job without its
+/// matrix values.
+pub(super) fn cause_name(name: &str) -> &str {
+  if is_net_part(name) {
+    return quint_part(name);
+  }
+  let mut cause = name;
+  while let Some((job, _)) = cause.strip_suffix(')').and_then(|rest| rest.rsplit_once(" (")) {
+    cause = job;
+  }
+  cause
+}
+
+/// The causes to report among the failed and timed-out jobs of one run.
+pub(super) fn causes(results: &BTreeSet<JobResult>) -> BTreeSet<JobResult> {
+  let named: BTreeSet<JobResult> =
+    results.iter().map(|job| JobResult::new(cause_name(&job.name), job.outcome)).collect();
+  let lane_failed = named.iter().any(|job| job.name.starts_with(LANE_PREFIX));
+  named.into_iter().filter(|job| reports_job(true, job.name == LANE_SUMMARY_JOB, lane_failed)).collect()
 }
 
 /// Parses `The job has exceeded the maximum execution time of (?:(\d+)h)?(\d+)m(\d+)s` into seconds.
@@ -324,7 +337,7 @@ pub(super) fn reported_attempts(text: &str) -> Vec<(String, JobResult)> {
       continue;
     };
     let decoded = percent_decode(encoded_name);
-    out.push((run_url.to_string(), JobResult::new(quint_part(&decoded), outcome)));
+    out.push((run_url.to_string(), JobResult::new(cause_name(&decoded), outcome)));
   }
   out
 }

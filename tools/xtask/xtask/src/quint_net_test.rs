@@ -12,11 +12,11 @@ use super::{
   client::{run_command_with_timeout, NewIssueRequest, QuintNetClient},
   format::{commit_range, issue_body, title, IssueBodyInput},
   model::{
-    CheckAnnotation, IssueComment, JobResult, Outcome, PublishConfig, TrackedIssue, WorkflowJob,
+    CheckAnnotation, IssueComment, JobResult, Outcome, PublishConfig, RunAttempt, TrackedIssue, WorkflowJob,
     ANNOTATION_TIMEOUT_SECONDS, GITHUB_ACTIONS_USER_ID, MILESTONE, SWITCH_FILE,
   },
   parse::{
-    failed_parts, parse_iso8601_nanos, parse_timeout_annotation, percent_decode, percent_encode, pr_number, quint_part,
+    cause_name, causes, parse_iso8601_nanos, parse_timeout_annotation, percent_decode, percent_encode, pr_number, quint_part,
     switch_line, validate_repo, validate_sha,
   },
   publish::{commits_between, last_green_sha, publish_with_client, timed_out, OutputSinks},
@@ -53,6 +53,7 @@ impl StoredIssue {
 
 struct FakeClient {
   jobs: Vec<WorkflowJob>,
+  run_conclusion: &'static str,
   annotations: BTreeMap<u64, Result<Vec<CheckAnnotation>, String>>,
   issues: BTreeMap<u64, StoredIssue>,
   created_bodies: Vec<String>,
@@ -68,6 +69,7 @@ impl FakeClient {
   fn new(jobs: Vec<WorkflowJob>) -> Self {
     Self {
       jobs,
+      run_conclusion: "cancelled",
       annotations: BTreeMap::new(),
       issues: BTreeMap::new(),
       created_bodies: Vec::new(),
@@ -96,6 +98,10 @@ impl FakeClient {
 impl QuintNetClient for FakeClient {
   fn run_attempt_jobs(&mut self, _repo: &str, _run_id: u64, _attempt: u32) -> Result<Vec<WorkflowJob>, String> {
     Ok(self.jobs.clone())
+  }
+
+  fn run_attempt(&mut self, _repo: &str, _run_id: u64, _attempt: u32) -> Result<RunAttempt, String> {
+    Ok(RunAttempt { name: "Main Smoke".to_string(), conclusion: self.run_conclusion.to_string() })
   }
 
   fn check_run_annotations(
@@ -305,7 +311,7 @@ fn skips_empty_jobs_and_human_cancellations_and_short_timeouts() {
   let (ok, stdout, _) = run_publish(&mut empty, &config_for(48_727_232_529, 1, &sha));
   assert!(ok);
   assert!(empty.created_bodies.is_empty());
-  assert!(stdout.contains("No Quint failure or timeout to report."));
+  assert!(stdout.contains("No failure or timeout to report."));
 
   let mut human_cancel = FakeClient::new(vec![cancelled_job(
     "quint (specs)",
@@ -523,17 +529,20 @@ fn parses_parts_sharding_matrix_pr_switch_and_timestamps() {
     failed_job("Run CI / quint-parts"),
     failed_job("Quint Full specs"),
   ];
+  let results = jobs.into_iter().filter(|job| job.conclusion.as_deref() == Some("failure"));
+  let results = results.map(|job| JobResult::new(job.name, Outcome::Failure)).collect();
+  let names: Vec<String> = causes(&results).into_iter().map(|job| job.name).collect();
   assert_eq!(
-    failed_parts(&jobs),
-    vec![
+    names,
+    [
       "Quint Full specs",
-      "Quint Verify (Full 3/32)",
-      "Quint Verify (Full) (crates/a/specs/x.qnt)",
-      "Quint Verify (hourly 3/14)",
-      "Run CI / quint (specs 10/12)",
-      "Run CI / quint-parts",
-      "quint (mbt 2/3)",
+      "Quint Verify (Full)",
+      "Quint Verify (hourly)",
+      "Quint Verify Gate",
+      "check",
+      "quint (mbt)",
       "quint (specs)",
+      "quint-parts",
     ]
   );
   assert_eq!(quint_part("Quint Verify (Full) (crates/a/specs/x.qnt)"), "Quint Verify (Full)");
@@ -542,6 +551,8 @@ fn parses_parts_sharding_matrix_pr_switch_and_timestamps() {
   assert_eq!(quint_part("Quint Verify (Full 3/32)"), "Quint Verify (Full)");
   assert_eq!(quint_part("Run CI / quint-parts"), "quint-parts");
   assert_eq!(quint_part("check"), "check");
+  assert_eq!(cause_name("check-tests-workspace (2)"), "check-tests-workspace");
+  assert_eq!(cause_name("analyze (a) (b)"), "analyze", "a receipt must name the same cause when read back");
 
   assert_eq!(pr_number("ci: x (#1786) (#1790)\n\nbody (#1)"), Some("1790".to_string()));
   assert_eq!(pr_number("no number"), None);
@@ -682,4 +693,57 @@ fn writes_step_summary_when_configured() {
   assert!(summary.contains("`quint (mutants)`"));
   assert!(summary.contains("Opened https://github.com/fraktor-io/fraktor-rs/issues/1"));
   assert_ascii_english(&summary);
+}
+
+/// Main Smoke 50979453297 and scheduled CI 50513685701 failed without any report (#2219).
+#[test]
+fn reports_a_failed_job_outside_quint_once_per_cause() {
+  let sha = "d".repeat(40);
+  let mut client = FakeClient::new(vec![failed_job("fast-gates")]);
+  assert!(run_publish(&mut client, &config_for(50_979_453_297, 1, &sha)).0);
+  assert!(client.issues[&1].title.starts_with("ci: fast-gates failed on main (ddddddddd"));
+  assert!(!client.issues[&1].body.contains("mbt n/3"), "Quint advice in {}", client.issues[&1].body);
+  assert_ascii_english(&client.issues[&1].body);
+
+  client.jobs = vec![failed_job("fast-gates")];
+  assert!(run_publish(&mut client, &config_for(50_986_353_836, 1, &"e".repeat(40))).0);
+  assert_eq!((client.issues.len(), client.issues[&1].comments.len()), (1, 1), "a repeat must reuse the open issue");
+
+  client.jobs = vec![failed_job("check-tests"), failed_job("check")];
+  assert!(run_publish(&mut client, &config_for(50_513_685_701, 1, &sha)).0);
+  assert_eq!(client.issues.len(), 2, "check only repeats the failure of check-tests");
+  assert!(client.issues[&2].title.contains("check-tests failed"));
+}
+
+/// Main Smoke reaches this path when a job hits its `timeout-minutes` (#2219).
+#[test]
+fn reports_a_timed_out_job_outside_quint() {
+  let job = cancelled_job("fast-gates", 7, 1, "2026-12-20T00:00:00Z", "2026-12-20T00:30:05Z");
+  let mut client = FakeClient::new(vec![job]);
+  client.set_annotations(7, &["The job has exceeded the maximum execution time of 30m0s"]);
+  assert!(run_publish(&mut client, &config_for(3, 1, &"d".repeat(40))).0);
+  assert_eq!(client.issues.len(), 1);
+  assert!(client.issues[&1].title.starts_with("ci: fast-gates timed out on main"), "{}", client.issues[&1].title);
+  assert!(client.issues[&1].body.contains("- fast-gates (timed out)"));
+}
+
+#[test]
+fn a_superseded_job_outside_quint_is_not_reported() {
+  let job = cancelled_job("fast-gates", 7, 1, "2026-12-20T00:00:00Z", "2026-12-20T00:05:00Z");
+  let mut client = FakeClient::new(vec![job]);
+  client.set_annotations(7, &["Canceling since a higher priority waiting request exists"]);
+  assert!(run_publish(&mut client, &config_for(3, 1, &"d".repeat(40))).0);
+  assert!(client.issues.is_empty());
+}
+
+#[test]
+fn reports_a_failed_run_without_a_failed_job() {
+  let sha = "d".repeat(40);
+  let mut client = FakeClient::new(vec![]);
+  client.run_conclusion = "failure";
+  for run in [1, 2] {
+    assert!(run_publish(&mut client, &config_for(run, 1, &sha)).0);
+  }
+  assert_eq!((client.issues.len(), client.issues[&1].comments.len()), (1, 1));
+  assert!(client.issues[&1].title.starts_with("ci: Main Smoke workflow run failed on main"));
 }

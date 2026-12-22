@@ -1,11 +1,10 @@
 name: Quint Net
 
-# The net under #1786. ci.yml's spec, fixture and mutant parts run only in the
-# hourly CI run on main, not on a pull request, and the mbt part runs on both
-# (scripts/ci_quint_parts.py, #1217). Quint Verify's weekly Full run checks every
-# spec with its full budget. When a scheduled or dispatched run of either fails one of those
-# parts, this reports the result in an issue for that part and reason, with the
-# commit and steps to investigate the failure.
+# The net under #1786 and #2219. When a run of main fails, this reports each
+# failed job in an issue for that job and reason, with the commit and steps to
+# investigate the failure. It covers Main Smoke on each push, the scheduled and
+# dispatched runs of ci.yml, whose spec, fixture and mutant parts do not run on a
+# pull request (scripts/ci_quint_parts.py, #1217), and Quint Verify.
 # It runs as its own workflow because ci.yml is also called by Main PR CI,
 # whose grant has no issues: write.
 on:
@@ -16,7 +15,7 @@ on:
         type: string
         required: true
   workflow_run:
-    workflows: [CI, Quint Verify]
+    workflows: [CI, Main Smoke, Quint Verify]
     types: [completed]
     branches: [main]
 
@@ -24,7 +23,7 @@ permissions: {}
 
 jobs:
   report:
-    name: Report a failed Quint part on main
+    name: Report a failed job on main
     # Different commits can share an issue, so lookup and publication take turns.
     # queue: max keeps every waiting report; a plain group would let a third
     # report replace a waiting one that saw the failure.
@@ -32,7 +31,8 @@ jobs:
       group: quint-net
       queue: max
     if: >-
-      ${{ github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main'
+      ${{ (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'push')
+        && github.event.workflow_run.head_branch == 'main'
         && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}
     permissions:
       actions: read
@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
-      - name: Open an issue for a failed spec or fixture part
+      - name: Open an issue for a failed job
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
@@ -57,7 +57,7 @@ jobs:
 
   # Preserve the event's own attempt for manual runs and for later reruns.
   report-dispatched:
-    name: Report a failed Quint part of a dispatched run on main
+    name: Report a failed job of a dispatched run on main
     concurrency: *publication
     if: >-
       ${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'
@@ -74,7 +74,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
-      - name: Open an issue for a failed Quint part
+      - name: Open an issue for a failed job
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
@@ -111,9 +111,9 @@ jobs:
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net watch "$RUN_URL" >> "$GITHUB_OUTPUT"
 
   # Both paths serialize publication. The reporter deduplicates by attempt,
-  # failed part and reason if GitHub also delivers workflow_run.
+  # failed job and reason if GitHub also delivers workflow_run.
   report-hourly:
-    name: Report a failed hourly Quint part
+    name: Report a failed hourly job
     needs: watch
     if: ${{ needs.watch.outputs.report == 'true' }}
     concurrency: *publication
@@ -129,7 +129,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
-      - name: Open an issue for a failed Quint part
+      - name: Open an issue for a failed job
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ needs.watch.outputs.id }}

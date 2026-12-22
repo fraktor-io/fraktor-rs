@@ -1,13 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
+#![cfg(unix)]
 use std::{
+  cell::RefCell,
+  collections::BTreeSet,
   env, fs,
   io::{ErrorKind, Write},
   path::{Path, PathBuf},
   process::{id, Command, Output, Stdio},
+  rc::Rc,
 };
 
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use workflow_verify::xtask_cli;
+
+#[path = "merge_group_gate/delivery.rs"]
+mod delivery;
+#[path = "merge_group_gate/net.rs"]
+mod net;
+
+use delivery::{Delivery, DeliveryView, GH_ECHO, GH_FAILS};
+use net::{FinishedRun, Net, NetView};
 
 // (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
 // quint_ran, quint_specs, changes, should_run, full_needed, verify_pr, verify_full,
@@ -118,27 +135,28 @@ fn repo_root() -> PathBuf {
 
 const URL: &str = "https://github.com/o/r/actions/runs/17";
 
-fn run_metadata(state: &Value) -> Value {
+fn run_metadata(event: &str, main: bool, source: &str, conclusion: &str) -> Value {
   let mut run = json!({
     "id": 17, "run_attempt": 1, "status": "completed", "repository": {"full_name": "o/r"},
     "head_repository": {"full_name": "o/r"}, "head_sha": "a".repeat(40),
-    "head_branch": if state["main"] == true { "main" } else { "topic" },
-    "event": state["event"], "conclusion": state["conclusion"],
+    "head_branch": if main { "main" } else { "topic" },
+    "event": event, "conclusion": conclusion,
     "path": ".github/workflows/quint-verify.yml", "display_title": "Quint Verify",
-    "actor": {"login": if state["source"] == "actor" { "human" } else { "github-actions[bot]" }},
+    "actor": {"login": if source == "actor" { "human" } else { "github-actions[bot]" }},
     "triggering_actor": {"login": "github-actions[bot]"},
     "jobs": [{"name": "Quint Verify (hourly 5/14)", "conclusion": "failure"}]
   });
-  match state["source"].as_str() {
-    | Some("ci") => {
+  match source {
+    | "ci" => {
       run["path"] = json!(".github/workflows/ci.yml");
       run["display_title"] = json!(format!("CI hourly {}", "a".repeat(40)));
     },
-    | Some("trigger") => run["triggering_actor"]["login"] = json!("human"),
-    | Some("title") => run["display_title"] = json!("other"),
-    | Some("full") => run["jobs"] = json!([{"name":"Quint Full specs"}]),
-    | Some("other") => run["path"] = json!(".github/workflows/lean-verify.yml"),
-    | _ => {},
+    | "trigger" => run["triggering_actor"]["login"] = json!("human"),
+    | "title" => run["display_title"] = json!("other"),
+    | "full" => run["jobs"] = json!([{"name":"Quint Full specs"}]),
+    | "other" => run["path"] = json!(".github/workflows/lean-verify.yml"),
+    | "quint" | "actor" => {},
+    | other => panic!("unexpected run source {other}"),
   }
   run
 }
@@ -181,7 +199,7 @@ fn reports(metadata: &Value) -> bool {
 fn only_the_bound_hourly_attempt_can_publish() {
   let identify = cli().args(["quint-net", "identify", URL]).env("GITHUB_REPOSITORY", "o/r").output().unwrap();
   assert_eq!(identify.stdout, b"id=17\n");
-  let mut ci = run_metadata(&json!({"main":true,"source":"quint","event":"workflow_dispatch","conclusion":"failure"}));
+  let mut ci = run_metadata("workflow_dispatch", true, "quint", "failure");
   ci["path"] = json!(".github/workflows/ci.yml");
   ci["display_title"] = json!(format!("CI hourly {}", "a".repeat(40)));
   assert!(reports(&ci));
@@ -221,8 +239,7 @@ fn hourly_shard_matcher_matches_workflow_matrix_and_rejects_mismatches() {
     hourly["strategy"]["matrix"]["shard"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
   assert_eq!(shards, (1..=14).collect::<Vec<_>>(), "quint-verify-hourly matrix must cover 1..=14");
 
-  let base =
-    run_metadata(&json!({"main": true, "source": "quint", "event": "workflow_dispatch", "conclusion": "failure"}));
+  let base = run_metadata("workflow_dispatch", true, "quint", "failure");
   for shard in &shards {
     let name = template.replace("${{ matrix.shard }}", &shard.to_string());
     let mut run = base.clone();
@@ -260,9 +277,7 @@ fn hourly_shard_matcher_matches_workflow_matrix_and_rejects_mismatches() {
 
 #[test]
 fn rejected_url_does_not_require_reading_metadata() {
-  let mut metadata = run_metadata(&json!({
-    "main": true, "source": "quint", "event": "workflow_dispatch", "conclusion": "failure"
-  }));
+  let mut metadata = run_metadata("workflow_dispatch", true, "quint", "failure");
   metadata["padding"] = json!("x".repeat(1 << 20));
   let out = net_cli("https://github.com/fork/r/actions/runs/17", &metadata);
   assert_eq!(out.status.code(), Some(1), "accepted foreign URL");
@@ -275,7 +290,7 @@ fn rejected_url_does_not_require_reading_metadata() {
 fn hourly_attempt_one_survives_a_successful_rerun() {
   let url = "https://github.com/fraktor-io/fraktor-rs/actions/runs/50464159793";
   let sha = "cfa21ae141d4430f4d90261f269ddd59f3691fa5";
-  let mut run = run_metadata(&json!({"main":true,"source":"quint","event":"workflow_dispatch","conclusion":"failure"}));
+  let mut run = run_metadata("workflow_dispatch", true, "quint", "failure");
   run["id"] = json!(50464159793_u64);
   run["head_sha"] = json!(sha);
   run["repository"] = json!({"full_name":"fraktor-io/fraktor-rs"});
@@ -290,42 +305,6 @@ fn hourly_attempt_one_survives_a_successful_rerun() {
   assert!(String::from_utf8_lossy(&later.stderr).contains("completed first attempt"));
 }
 
-#[cfg(unix)]
-fn watch_retry(phase: &Value, mutant: &str) -> Result<(), &'static str> {
-  let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/quint-net.yml")).unwrap();
-  let guard = workflow["jobs"]["watch"]["if"].as_str().unwrap();
-  let guard = match mutant {
-    | "retry_actor" => guard.replace("github.actor", "github.triggering_actor"),
-    | "open_dispatch" => guard.replace("github.actor == 'github-actions[bot]'", "true"),
-    | _ => guard.to_owned(),
-  };
-  let allows = |actor: &str| {
-    guard.trim_start_matches("${{ ").trim_end_matches(" }}").split("&&").all(|term| match term.trim() {
-      | "github.event_name == 'workflow_dispatch'" | "github.ref == 'refs/heads/main'" | "true" => true,
-      | "github.actor == 'github-actions[bot]'" => actor == "bot",
-      | "github.triggering_actor == 'github-actions[bot]'" => phase["trigger"] == "bot",
-      | other => panic!("unexpected watch condition {other}"),
-    })
-  };
-  if !allows(phase["actor"].as_str().unwrap()) {
-    return Err("skipped watch retry");
-  }
-  if allows("human") {
-    return Err("human dispatch");
-  }
-  Ok(())
-}
-
-#[cfg(unix)]
-const GH_ECHO: &str = "#!/bin/sh\nprintf '%s\\n' \"$*\"\n";
-
-#[cfg(unix)]
-const GH_FAILS: &str = "#!/bin/sh\nexit 1\n";
-
-#[cfg(unix)]
-const GH_CAT: &str = "#!/bin/sh\nexec /bin/cat \"$@\"\n";
-
-#[cfg(unix)]
 fn install_gh(dir: &Path, script: &str) {
   // Create the script in a child process so this test process never holds a
   // writable descriptor that another test thread's fork can inherit before we
@@ -341,7 +320,6 @@ fn install_gh(dir: &Path, script: &str) {
   assert!(status.success(), "failed to install gh stub at {}", gh.display());
 }
 
-#[cfg(unix)]
 #[test]
 fn handoff_stub_is_self_contained() {
   let dir = tempfile::tempdir().unwrap();
@@ -364,234 +342,259 @@ fn handoff_stub_is_self_contained() {
   assert_eq!(failed.status.code(), Some(1), "the failing gh stub must exit with status 1");
 }
 
-#[cfg(unix)]
-fn heavy_dispatch_workflow() -> Value {
-  pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap()
+fn workflow(name: &str) -> Value {
+  pr_signal_yaml::parse(&fs::read(repo_root().join(".github/workflows").join(name)).unwrap()).unwrap()
 }
 
-#[cfg(unix)]
-fn retry_delivery(states: &[Value], workflow: &Value, mutant: &str) -> Result<(), &'static str> {
-  let jobs = &workflow["jobs"];
-  let phases = states.iter().map(|s| &s["delivery"]).take(7).collect::<Vec<_>>();
-  let dir = tempfile::tempdir().unwrap();
-  let gh = dir.path().join("gh");
-  for kind in ["quint", "ci"] {
-    let notify = &jobs[format!("notify-{kind}")];
-    let steps = notify["steps"].as_array().ok_or("missing notification")?;
-    if notify["needs"] != "dispatch" || steps.len() != 1 {
-      return Err("missing notification");
-    }
-    let step = &steps[0];
-    if step["env"]["RUN_URL"] != format!("${{{{ needs.dispatch.outputs.{kind} }}}}")
-      || jobs["dispatch"]["outputs"][kind] != format!("${{{{ steps.{kind}.outputs.{kind} }}}}")
-    {
-      return Err("wrong output");
-    }
-    let mut launches = 0;
-    for phase in &phases {
-      match phase["phase"].as_str().unwrap() {
-        | "launch" => launches += 1,
-        | "handoffFailed" | "retry" => {
-          let retry = phase["phase"] == "retry";
-          let url = if retry && mutant == "replace" { "https://github.com/o/r/actions/runs/18" } else { URL };
-          install_gh(dir.path(), if retry { GH_ECHO } else { GH_FAILS });
-          let out = Command::new("/bin/bash")
-            .env_clear()
-            .env("PATH", dir.path())
-            .env("RUN_URL", url)
-            .args(["-ec", step["run"].as_str().unwrap()])
-            .output()
-            .unwrap();
-          fs::remove_file(&gh).unwrap();
-          if out.status.success() != retry {
-            return Err("retry status");
-          }
-          let expected = format!("workflow run quint-net.yml --ref main -f run_url={URL}\n");
-          if retry && out.stdout != expected.as_bytes() {
-            if String::from_utf8_lossy(&out.stdout).lines().count() > 1 {
-              return Err("launch count");
-            }
-            return Err("original URL");
-          }
-        },
-        | "watchFailed" | "humanRetry" | "poll" | "reported" => {},
-        | other => panic!("unexpected handoff phase {other}"),
-      }
-      if phase["launches"]["#bigint"].as_str().and_then(|n| n.parse::<u32>().ok()) != Some(launches)
-        || phase["url"] != "17"
-      {
-        return Err("launch count");
-      }
-    }
-  }
-  let run = dir.path().join("repos/o/r/actions/runs/17");
-  fs::create_dir_all(run.join("attempts")).unwrap();
-  fs::write(dir.path().join("api"), "").unwrap();
-  let watch = || {
-    cli()
-      .current_dir(dir.path())
-      .env("PATH", dir.path())
-      .env("GITHUB_REPOSITORY", "o/r")
-      .args(["quint-net", "watch", URL])
-      .output()
-      .unwrap()
-  };
-  install_gh(dir.path(), GH_FAILS);
-  let failed = watch();
-  fs::remove_file(&gh).unwrap();
-  if phases[3]["phase"] != "watchFailed"
-    || failed.status.code() != Some(1)
-    || !String::from_utf8_lossy(&failed.stderr).contains("cannot read repos/o/r/actions/runs/17/attempts/1")
-  {
-    return Err("initial watch failure");
-  }
-  watch_retry(phases[4], mutant)?;
-  install_gh(dir.path(), GH_CAT);
-  let poll = phases[5];
-  let first = run_metadata(&json!({"source":"ci","main":true,"event":"workflow_dispatch","conclusion":poll["first"]}));
-  let mut latest = first.clone();
-  latest["run_attempt"] = json!(2);
-  latest["status"] = poll["latest"].clone();
-  latest["conclusion"] = Value::Null;
-  fs::write(run.join("attempts/1"), if mutant == "latest" { latest } else { first }.to_string()).unwrap();
-  let out = watch();
-  if !out.status.success()
-    || out.stdout != format!("id=17\nreport=true\nsha={}\n", "a".repeat(40)).as_bytes()
-    || phases[6]["receipts"]["#bigint"] != "1"
-    || phases[6]["callback"] != false
-  {
-    return Err("attempt one report");
-  }
-  Ok(())
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct View {
+  last_event: String,
+  last_report: bool,
+  last_ci_quint_runs: bool,
+  last_qv_runs: bool,
+  last_schedule_full: bool,
+  last_stage2_runs: bool,
+  last_shards_complete: bool,
+  last_fraktor_gate: String,
+  last_quint_gate: String,
+  last_lean_gate: String,
+  last_downstream_record: bool,
+  last_downstream_net: bool,
+  last_downstream_readiness: bool,
+  delivery: DeliveryView,
+  net: NetView,
 }
 
-fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
-  let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
-  assert_eq!(states.len(), 20);
-  for (i, (expected, s)) in states.iter().zip(SCENARIOS.iter().chain(std::iter::repeat(&SCENARIOS[9]))).enumerate() {
-    assert_eq!(expected["event"], s.0, "event at step {i}");
-    let ev = match mutation {
-      | Some((idx, "force_pr_event")) if idx == i => "pull_request",
-      | Some((idx, "force_mg_event")) if idx == i => "merge_group",
-      | _ => s.0,
-    };
-    let qran = if matches!(mutation, Some((idx, "skip_pr_quint")) if idx == i) { "false" } else { s.10 };
-    let vpr = if matches!(mutation, Some((idx, "skip_pr_verify")) if idx == i) { "skipped" } else { s.15 };
-    let fg = if matches!(mutation, Some((idx, "fail_fast_gates")) if idx == i) { "failure" } else { s.7 };
-    let mg_pre = if matches!(mutation, Some((idx, "skip_mg_preflight")) if idx == i) { "skipped" } else { s.19 };
-    let mg_tst = if matches!(mutation, Some((idx, "skip_mg_tests")) if idx == i) { "skipped" } else { s.20 };
-    let sh2 = if matches!(mutation, Some((idx, "skip_shard2")) if idx == i) { "skipped" } else { s.22 };
-    let net_event = if mutation == Some((i, "drop_dispatch")) { "push_main" } else { ev };
-    let mut metadata = run_metadata(expected);
-    if mutation == Some((i, "lose_failure")) {
+/// Breaks the implementation from the replay step with this index on.
+type Fault = (usize, &'static str);
+
+struct Replay {
+  index: usize,
+  fault: Fault,
+  delivery: Delivery,
+  net: Net,
+  observations: Rc<RefCell<Vec<View>>>,
+}
+
+fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
+  T::deserialize(step.nondet_picks.get(name).unwrap_or_else(|| panic!("no {name} in the trace")).clone()).unwrap()
+}
+
+fn domain(args: &[&str]) -> bool {
+  let args: Vec<&str> = ["merge-group-gate"].iter().chain(args).copied().collect();
+  run_cli(&args).parse().unwrap()
+}
+
+fn gate(args: &[&str]) -> String {
+  let args: Vec<&str> = ["merge-group-gate"].iter().chain(args).copied().collect();
+  run_cli(&args)
+}
+
+impl Replay {
+  fn first_view(&self) -> View {
+    View {
+      last_event: "merge_group".to_owned(),
+      last_report: false,
+      last_ci_quint_runs: false,
+      last_qv_runs: false,
+      last_schedule_full: false,
+      last_stage2_runs: false,
+      last_shards_complete: false,
+      last_fraktor_gate: "pass".to_owned(),
+      last_quint_gate: "pass".to_owned(),
+      last_lean_gate: "pass".to_owned(),
+      last_downstream_record: false,
+      last_downstream_net: false,
+      last_downstream_readiness: false,
+      delivery: self.delivery.view.clone(),
+      net: self.net.view.clone(),
+    }
+  }
+
+  fn metadata(&self, step: &Step, event: &str, fault: &str) -> Value {
+    let (source, result): (String, String) = (pick(step, "source"), pick(step, "result"));
+    let mut metadata = run_metadata(event, pick(step, "main"), &source, &result);
+    if fault == "lose_failure" {
       metadata["conclusion"] = json!("success");
-    }
-    if mutation == Some((i, "ignore_branch")) {
+    } else if fault == "ignore_branch" {
       metadata["head_branch"] = json!("main");
-    }
-    if mutation == Some((i, "stale_shard_total")) {
+    } else if fault == "stale_shard_total" {
       metadata["jobs"] = json!([{"name": "Quint Verify (hourly 5/7)", "conclusion": "failure"}]);
-    }
-    if mutation == Some((i, "out_of_range_shard")) {
+    } else if fault == "out_of_range_shard" {
       metadata["jobs"] = json!([{"name": "Quint Verify (hourly 15/14)", "conclusion": "failure"}]);
     }
-    let ok = reports(&metadata) == expected["report"]
-      && run_cli(&["merge-group-gate", "ci-quint", ev, s.1, s.2, s.3])
-        == expected["ci_quint_runs"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "quint-verify", ev, s.4, s.2])
-        == expected["qv_runs"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "quint-schedule", ev])
-        == expected["schedule_full"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "stage2-runs", ev, s.1, mg_pre])
-        == expected["stage2_runs"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "shards-complete", s.21, sh2, s.23])
-        == expected["shards_complete"].as_bool().unwrap().to_string()
-      && run_cli(&[
-        "merge-group-gate", "fraktor-gate", ev, s.1, s.2, s.5, s.6, fg, s.8, s.9, qran, s.11, mg_pre, mg_tst,
-      ]) == expected["fraktor_gate"].as_str().unwrap()
-      && run_cli(&["merge-group-gate", "quint-gate", ev, s.2, s.12, s.13, s.14, vpr, s.16])
-        == expected["quint_gate"].as_str().unwrap()
-      && run_cli(&["merge-group-gate", "lean-gate", ev, s.2, s.12, s.17, s.18])
-        == expected["lean_gate"].as_str().unwrap()
-      && run_cli(&["merge-group-gate", "downstream", "quint_result_record", ev])
-        == expected["downstream_record"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "downstream", "quint_net", net_event])
-        == expected["downstream_net"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "downstream", "pr_readiness", ev])
-        == expected["downstream_readiness"].as_bool().unwrap().to_string();
-    if !ok {
-      return Err(i);
+    metadata
+  }
+
+  fn observe(&mut self, step: &Step) -> View {
+    let fault = if self.fault.0 == self.index { self.fault.1 } else { "" };
+    let s = &SCENARIOS[pick::<usize>(step, "idx")];
+    let or = |name: &str, broken: &'static str, real: &'static str| if fault == name { broken } else { real };
+    let ev = or("force_pr_event", "pull_request", or("force_mg_event", "merge_group", s.0));
+    let (preflight, tests) = (or("skip_mg_preflight", "skipped", s.19), or("skip_mg_tests", "skipped", s.20));
+    let last_report = reports(&self.metadata(step, s.0, fault));
+    self.delivery.advance(self.index);
+    let failed: BTreeSet<String> = pick(step, "failed");
+    self.net.deliver(&FinishedRun {
+      event: s.0,
+      main: pick(step, "main"),
+      source: &pick::<String>(step, "source"),
+      conclusion: &pick::<String>(step, "result"),
+      failed: &failed.into_iter().collect::<Vec<_>>(),
+      handed_over: last_report,
+    });
+    View {
+      last_event: s.0.to_owned(),
+      last_report,
+      last_ci_quint_runs: domain(&["ci-quint", ev, s.1, s.2, s.3]),
+      last_qv_runs: domain(&["quint-verify", ev, s.4, s.2]),
+      last_schedule_full: domain(&["quint-schedule", ev]),
+      last_stage2_runs: domain(&["stage2-runs", ev, s.1, preflight]),
+      last_shards_complete: domain(&["shards-complete", s.21, or("skip_shard2", "skipped", s.22), s.23]),
+      last_fraktor_gate: gate(&[
+        "fraktor-gate",
+        ev,
+        s.1,
+        s.2,
+        s.5,
+        s.6,
+        or("fail_fast_gates", "failure", s.7),
+        s.8,
+        s.9,
+        or("skip_pr_quint", "false", s.10),
+        s.11,
+        preflight,
+        tests,
+      ]),
+      last_quint_gate: gate(&[
+        "quint-gate",
+        ev,
+        s.2,
+        s.12,
+        s.13,
+        s.14,
+        or("skip_pr_verify", "skipped", s.15),
+        s.16,
+      ]),
+      last_lean_gate: gate(&["lean-gate", ev, s.2, s.12, s.17, s.18]),
+      last_downstream_record: domain(&["downstream", "quint_result_record", ev]),
+      last_downstream_net: domain(&["downstream", "quint_net", or("drop_dispatch", "pull_request", ev)]),
+      last_downstream_readiness: domain(&["downstream", "pr_readiness", ev]),
+      delivery: self.delivery.view.clone(),
+      net: self.net.view.clone(),
     }
   }
-  Ok(())
+}
+
+impl State<Replay> for View {
+  fn from_driver(driver: &Replay) -> Result<Self> {
+    Ok(driver.observations.borrow().last().unwrap().clone())
+  }
+}
+
+impl Driver for Replay {
+  type State = View;
+
+  fn step(&mut self, step: &Step) -> Result<()> {
+    let view = if step.action_taken == "init" {
+      self.first_view()
+    } else {
+      let view = self.observe(step);
+      self.index += 1;
+      view
+    };
+    self.observations.borrow_mut().push(view);
+    Ok(())
+  }
+}
+
+/// Replays the first `steps` states and returns the result with every observed state.
+fn replay(steps: usize, fault: Fault) -> (Result<()>, Vec<View>) {
+  let observations = Rc::default();
+  let driver = Replay {
+    index: 0,
+    fault,
+    delivery: Delivery::new(fault.1),
+    net: Net::new(fault),
+    observations: Rc::clone(&observations),
+  };
+  let result = run_test(driver, Config {
+    test_name:  format!("merge group gate {fault:?}"),
+    gen_config: RunConfig {
+      spec:        "specs/merge_group_gate.qnt".into(),
+      main:        None,
+      init:        None,
+      step:        Some("replay".into()),
+      max_samples: Some(1),
+      max_steps:   Some(steps),
+      seed:        "0x2219".into(),
+    },
+  });
+  let observations = observations.borrow().clone();
+  (result, observations)
+}
+
+/// The wrong value a fault left in `field` of the state where the replay stopped.
+fn divergence((index, mutant): Fault, field: &str) -> Value {
+  let (result, observations) = replay(index + 1, (index, mutant));
+  let error = result.map_or_else(|error| error.to_string(), |()| "no divergence".to_owned());
+  assert_eq!(error, "State invariant failed", "{mutant} at step {index}");
+  assert_eq!(observations.len(), index + 2, "{mutant} must diverge at step {index}, not earlier");
+  serde_json::to_value(observations.last().unwrap()).unwrap().pointer(field).unwrap().clone()
 }
 
 #[test]
 fn merge_group_gate_replays() {
-  #[cfg(unix)]
-  assert_eq!(
-    retry_delivery(
-      &serde_json::from_str::<Vec<Value>>(include_str!("merge_group_gate.json")).unwrap(),
-      &heavy_dispatch_workflow(),
-      "",
-    ),
-    Ok(())
-  );
-  assert_eq!(replay(None), Ok(()));
+  let (result, observations) = replay(26, (0, ""));
+  result.unwrap();
+  assert_eq!(observations.len(), 27, "every state must reach the real commands");
   assert_eq!(run_cli(&["merge-group-gate", "audit-workflows", repo_root().to_str().unwrap()]), "ok");
+}
+
+/// A failed run of `main` that ends without a report, one post too many, or a second issue for a
+/// cause whose issue is open must each stop the replay, and so must a report of a superseded run (#2219).
+#[test]
+fn rejects_lost_and_repeated_main_failure_reports() {
+  for (fault, field, value) in [
+    ((20, "smoke_not_listed"), "/net/last", json!([])),
+    ((20, "quint_only"), "/net/last", json!(["run"])),
+    ((20, "each_job_a_cause"), "/net/last", json!(["check", "check-tests"])),
+    ((21, "lost_issues"), "/net/issues/check-tests", json!(2)),
+    ((23, "superseded_as_failure"), "/net/last", json!(["run"])),
+    ((25, "cancelled_ignored"), "/net/last", json!([])),
+    ((9, "second_receipt"), "/net/last", json!(["quint (specs) posted 2 times"])),
+  ] {
+    assert_eq!(divergence(fault, field), value, "{fault:?} must leave this value in {field}");
+  }
 }
 
 #[test]
 fn rejects_merge_group_gate_mutants() {
-  #[cfg(unix)]
-  {
-    let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
-    let workflow = heavy_dispatch_workflow();
-    let mut dropped = workflow.clone();
-    dropped["jobs"].as_object_mut().unwrap().remove("notify-quint");
-    assert_eq!(
-      retry_delivery(&states, &dropped, ""),
-      Err("missing notification"),
-      "dropping notify-quint must fail on the missing notification job"
-    );
-    let mut relaunched = workflow.clone();
-    let run = format!(
-      "{}\ngh workflow run ci.yml --ref main -f hourly=true",
-      relaunched["jobs"]["notify-quint"]["steps"][0]["run"].as_str().unwrap()
-    );
-    relaunched["jobs"]["notify-quint"]["steps"][0]["run"] = json!(run);
-    assert_eq!(
-      retry_delivery(&states, &relaunched, ""),
-      Err("launch count"),
-      "relaunching from the notify step must fail on the extra launch"
-    );
-    for (mutant, reason) in [
-      ("replace", "original URL"),
-      ("latest", "attempt one report"),
-      ("retry_actor", "skipped watch retry"),
-      ("open_dispatch", "human dispatch"),
-    ] {
-      assert_eq!(retry_delivery(&states, &workflow, mutant), Err(reason), "wrong divergence for {mutant}");
-    }
-  }
-  for (index, mutant) in [
-    (0, "force_pr_event"),
-    (0, "fail_fast_gates"),
-    (0, "skip_mg_preflight"),
-    (0, "skip_mg_tests"),
-    (4, "skip_pr_quint"),
-    (4, "skip_pr_verify"),
-    (4, "skip_shard2"),
-    (5, "force_mg_event"),
-    (7, "force_mg_event"),
-    (8, "force_mg_event"),
-    (9, "drop_dispatch"),
-    (9, "lose_failure"),
-    (9, "stale_shard_total"),
-    (9, "out_of_range_shard"),
-    (13, "ignore_branch"),
+  for (fault, field, value) in [
+    ((1, "drop_notify"), "/delivery/phase", json!("notify-quint is not wired")),
+    ((2, "relaunch"), "/delivery/launches", json!(2)),
+    ((2, "replace"), "/delivery/url", json!("18")),
+    ((4, "retry_actor"), "/delivery/phase", json!("watchFailed")),
+    ((4, "open_dispatch"), "/delivery/actor", json!("human")),
+    ((6, "latest"), "/delivery/receipts", json!(0)),
+    ((0, "force_pr_event"), "/lastDownstreamRecord", json!(true)),
+    ((0, "fail_fast_gates"), "/lastFraktorGate", json!("fail")),
+    ((0, "skip_mg_preflight"), "/lastStage2Runs", json!(false)),
+    ((0, "skip_mg_tests"), "/lastFraktorGate", json!("fail")),
+    ((4, "skip_pr_quint"), "/lastFraktorGate", json!("fail")),
+    ((4, "skip_pr_verify"), "/lastQuintGate", json!("fail")),
+    ((4, "skip_shard2"), "/lastShardsComplete", json!(false)),
+    ((5, "force_mg_event"), "/lastDownstreamRecord", json!(false)),
+    ((7, "force_mg_event"), "/lastDownstreamNet", json!(false)),
+    ((8, "force_mg_event"), "/lastDownstreamNet", json!(false)),
+    ((9, "drop_dispatch"), "/lastDownstreamNet", json!(false)),
+    ((9, "lose_failure"), "/lastReport", json!(false)),
+    ((9, "stale_shard_total"), "/lastReport", json!(false)),
+    ((9, "out_of_range_shard"), "/lastReport", json!(false)),
+    ((13, "ignore_branch"), "/lastReport", json!(true)),
   ] {
-    assert_eq!(replay(Some((index, mutant))), Err(index), "mutant ({index}, {mutant}) must fail");
+    assert_eq!(divergence(fault, field), value, "{fault:?} must leave this value in {field}");
   }
   let dir = env::temp_dir().join(format!("mg-gate-audit-{}", id()));
   let wf = dir.join(".github/workflows");

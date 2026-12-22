@@ -25,6 +25,13 @@ import MergeGroupGate
 #print axioms MergeGroupGate.merge_group_triggers_no_downstream
 #print axioms MergeGroupGate.downstream_event_isolation
 #print axioms MergeGroupGate.dispatch_reaches_net
+#print axioms MergeGroupGate.push_main_reaches_net
+#print axioms MergeGroupGate.failed_job_reported_or_repeats_lane
+#print axioms MergeGroupGate.passed_job_not_reported
+#print axioms MergeGroupGate.failed_run_never_unreported
+#print axioms MergeGroupGate.only_failed_run_reported
+#print axioms MergeGroupGate.issue_opened_iff
+#print axioms MergeGroupGate.attempt_reported_once
 #print axioms MergeGroupGate.hourly_report_exact
 #print axioms MergeGroupGate.wait_only_for_first
 #print axioms MergeGroupGate.hourly_source_exact
