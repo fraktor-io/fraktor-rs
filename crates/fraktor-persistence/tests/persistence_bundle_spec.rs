@@ -305,9 +305,11 @@ impl<T> Future for ToggleFuture<T> {
 struct FaultyJournal {
   inner: InMemoryJournal,
   stall_writes: Arc<AtomicBool>,
+  #[cfg(feature = "tokio")]
   commit_then_stall_writes: Arc<AtomicBool>,
   fail_next_write: Arc<AtomicBool>,
   stall_highest: Arc<AtomicBool>,
+  #[cfg(feature = "tokio")]
   stall_replay: Arc<AtomicBool>,
 }
 
@@ -316,18 +318,22 @@ impl FaultyJournal {
     Self {
       inner: InMemoryJournal::new(),
       stall_writes,
+      #[cfg(feature = "tokio")]
       commit_then_stall_writes: Arc::new(AtomicBool::new(false)),
       fail_next_write,
       stall_highest,
+      #[cfg(feature = "tokio")]
       stall_replay: Arc::new(AtomicBool::new(false)),
     }
   }
 
+  #[cfg(feature = "tokio")]
   fn with_commit_then_stall(mut self, flag: Arc<AtomicBool>) -> Self {
     self.commit_then_stall_writes = flag;
     self
   }
 
+  #[cfg(feature = "tokio")]
   fn with_stall_replay(mut self, flag: Arc<AtomicBool>) -> Self {
     self.stall_replay = flag;
     self
@@ -348,6 +354,7 @@ impl JournalPort for FaultyJournal {
       return ToggleFuture::Ready(Some(Err(JournalError::IoFailure("transient write error".into()))));
     }
     let out = StdPersistenceBundle::sync_driver().drive(self.inner.write_messages(batches)).expect("in-memory write");
+    #[cfg(feature = "tokio")]
     if self.commit_then_stall_writes.load(Ordering::SeqCst) {
       return ToggleFuture::Pending;
     }
@@ -355,6 +362,7 @@ impl JournalPort for FaultyJournal {
   }
 
   fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+    #[cfg(feature = "tokio")]
     if self.stall_replay.load(Ordering::SeqCst) {
       return ToggleFuture::Pending;
     }
