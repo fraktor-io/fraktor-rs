@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import mbt_registry
-from mbt_test_selection_build import test_binaries
+from mbt_test_selection_build import run_isolated_tests, test_binaries
 from mbt_test_sharding import owned_by_shard, parse_shard, parse_unit_owners, shard_items
 from mbt_test_sharding import sharded_command as build_sharded_command
 
@@ -327,20 +327,24 @@ def list_binary(message, libtest_args, root, shard=None):
     return entry
 
 
-def collect(command, root, shard=None):
+def collect(command, root, shard=None, *, targets=None):
     cargo_args, libtest_args = split_command(command)
     try:
         try:
             artifacts = test_binaries(cargo_args)
         except subprocess.CalledProcessError as error:
             return [], f"CalledProcessError: {error}", error.returncode
-        return [list_binary(message, libtest_args, root, shard=shard) for message in artifacts], None, 0
+        binaries = [list_binary(message, libtest_args, root, shard=shard) for message in artifacts]
+        if targets is not None:
+            targets.extend((m["executable"], Path(m["manifest_path"]).parent, b) for m, b in zip(artifacts, binaries))
+        return binaries, None, 0
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
         return [], f"{type(error).__name__}: {error}", 0
 
 
 def run(job, step, directory, command, root, shard=None, unit_owners=None):
-    binaries, error, build_status = collect(command, root, shard=shard)
+    targets = []
+    binaries, error, build_status = collect(command, root, shard=shard, targets=targets)
     if error:
         print(
             f"::error::MBT test selection: the list of `{' '.join(command)}` in step `{step}` failed: {error}",
@@ -356,6 +360,8 @@ def run(job, step, directory, command, root, shard=None, unit_owners=None):
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(record, file)
     sys.stdout.flush()
+    if os.environ.get("FRAKTOR_MBT_TRACE_EVIDENCE") and not error:
+        return run_isolated_tests(targets, split_command(command)[1])
     if shard is not None and not error:
         selected = sorted({test for binary in binaries if binary.get("listed") for test in binary["selected"]})
         if not selected:

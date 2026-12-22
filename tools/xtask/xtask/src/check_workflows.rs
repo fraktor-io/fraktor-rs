@@ -16,7 +16,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
     QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
@@ -37,6 +37,7 @@ mod ci_success;
 mod claude_review;
 mod heavy_dispatch;
 mod parity;
+mod quint_job;
 mod structural;
 mod syn_scan;
 
@@ -477,11 +478,11 @@ fn quint_cadence(ci: &Value) -> Check {
     || jobs["quint"]["needs"] != "quint-parts"
     || jobs["quint-parts"].get("continue-on-error").is_some()
     || jobs["quint"].get("continue-on-error").is_some()
-    || !steps_match(&jobs["quint"], QUINT_STEPS)
+    || !quint_job::quint_job_structural(&jobs["quint"])
   {
     return Err(
       "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
-                may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)"
+                may not continue on error (QUINT_PARTS_IF, QUINT_IF, quint_job_structural)"
         .into(),
     );
   }
