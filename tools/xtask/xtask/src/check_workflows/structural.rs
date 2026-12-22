@@ -622,10 +622,11 @@ pub(super) fn mq_concurrency_structural(
       "mq-concurrency.yml triggers must stay default-branch workflow_run + schedule + workflow_dispatch (#2118)".into(),
     );
   }
-  if doc["permissions"] != json!({})
-    || doc["concurrency"] != json!({"group": "mq-concurrency", "cancel-in-progress": false})
-  {
-    return Err("mq-concurrency.yml top-level permissions or concurrency block changed (#2118, #2176)".into());
+  if doc["permissions"] != json!({}) || doc.get("concurrency").is_some() {
+    return Err(
+      "mq-concurrency.yml top-level permissions changed or top-level concurrency re-added (use job-level concurrency so skipped/cancelled runs never displace a pending tuner, #2118, #2176)"
+        .into(),
+    );
   }
   mq_concurrency_tune_job(&doc["jobs"]["tune"])
 }
@@ -634,12 +635,16 @@ fn mq_concurrency_tune_job(job: &Value) -> Result<(), String> {
   let cond = job["if"].as_str().unwrap_or("");
   if job["runs-on"] != "ubuntu-latest"
     || job["permissions"] != json!({"contents": "read"})
+    || job["concurrency"] != json!({"group": "mq-concurrency", "cancel-in-progress": false})
     || !cond.contains("github.ref == 'refs/heads/main'")
     || !cond.contains("github.repository == 'fraktor-io/fraktor-rs'")
     || !cond.contains("github.event.workflow_run.head_repository.full_name == github.repository")
     || !cond.contains("github.event.workflow_run.conclusion != 'cancelled'")
   {
-    return Err("mq-concurrency.yml tune job runner, permissions, or main/same-repo/cancelled guard changed (#2118, #2176)".into());
+    return Err(
+      "mq-concurrency.yml tune job runner, permissions, concurrency, or main/same-repo/cancelled guard changed (#2118, #2176)"
+        .into(),
+    );
   }
   let steps = job["steps"].as_array().ok_or("mq-concurrency.yml tune job missing steps (#2118)")?;
   let checkout = steps

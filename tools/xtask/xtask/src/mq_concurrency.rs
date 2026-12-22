@@ -640,7 +640,8 @@ where
   FPut: FnMut(&Value) -> Result<(), String>,
   FStreak: FnMut(u32) -> Result<(), String>,
 {
-  let needs_streak_write = decision.next_up_streak != prev_streak;
+  let needs_streak_write =
+    decision.next_up_streak != prev_streak || matches!(decision.action, Action::ScaleUp { .. });
   let Some(patch) = proposed else {
     let mut updated_streak = false;
     if needs_streak_write {
@@ -656,9 +657,11 @@ where
   match decision.action {
     | Action::ScaleUp { .. } | Action::ScaleDown { .. } => {
       // Invalidate streak to 0 BEFORE mutating the ruleset so neither ScaleUp nor ScaleDown can
-      // leave a stale qualifying streak if the process terminates after PUT. On ScaleDown, still
-      // apply the urgent safety reduction if streak persistence fails transiently, then surface the
-      // streak error.
+      // leave a stale qualifying streak if the process terminates after PUT, and always persist
+      // `0` on ScaleUp (even when `scale_up_threshold == 1` leaves `up_streak` at `0`) so
+      // `MQ_CONCURRENCY_UP_STREAK`'s `updated_at` advances for subsequent cooldown checks. On
+      // ScaleDown, still apply the urgent safety reduction if streak persistence fails
+      // transiently, then surface the streak error.
       let mut updated_streak = false;
       let mut streak_err: Option<String> = None;
       if needs_streak_write {

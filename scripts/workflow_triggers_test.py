@@ -4689,12 +4689,15 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(load("merge-line.yml")["name"], "Merge Line")
         self.assertEqual(load("main-smoke.yml")["name"], "Main Smoke")
         self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
-        self.assertEqual(
-            workflow["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False}
-        )
+        # Concurrency must live on the gated `tune` job (not workflow-level) so cancelled or
+        # skipped `workflow_run` events never enter `mq-concurrency` and displace a pending tuner.
+        self.assertNotIn("concurrency", workflow)
         self.assertEqual(workflow["permissions"], {})
 
         job = workflow["jobs"]["tune"]
+        self.assertEqual(
+            job["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False}
+        )
         self.assertEqual(job["runs-on"], "ubuntu-latest")
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])

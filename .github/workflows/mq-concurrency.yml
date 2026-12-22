@@ -47,19 +47,18 @@ on:
 
 permissions: {}
 
-# Serialize runs in one standard coalescing concurrency group (`cancel-in-progress: false`, no
-# `queue: max`, #2176) so `MQ_CONCURRENCY_UP_STREAK` and ruleset updates never race while at most
-# one pending run is queued (preventing `queue: max`'s 100-run backlog and ~1s queue-full failures).
-concurrency:
-  group: mq-concurrency
-  cancel-in-progress: false
-
 jobs:
   tune:
     if: >-
       github.ref == 'refs/heads/main'
       && github.repository == 'fraktor-io/fraktor-rs'
       && (github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'cancelled'))
+    # Job-level coalescing concurrency (`cancel-in-progress: false`, no `queue: max`, #2176) is
+    # evaluated after `if`, so skipped/cancelled `workflow_run` events never enter the group or
+    # displace a pending tuner run, while eligible runs still serialize cleanly.
+    concurrency:
+      group: mq-concurrency
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

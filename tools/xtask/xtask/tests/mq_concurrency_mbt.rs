@@ -208,12 +208,14 @@ fn observe_cli(input: CliInput<'_>) -> CliObservation {
   let wrote_ruleset = out_ruleset.is_file();
   let mutates = report["mutated_ruleset"].as_bool().unwrap();
   assert_eq!(wrote_ruleset, mutates, "written ruleset file presence must match mutated_ruleset");
+  let decision = report["action"].as_str().unwrap().to_owned();
   let next_up_streak = report["next_up_streak"].as_u64().unwrap() as u32;
-  let expected_streak_write = input.mode == "act" && next_up_streak != input.up_streak;
+  let expected_streak_write =
+    input.mode == "act" && (next_up_streak != input.up_streak || decision == "scale_up");
   assert_eq!(
     out_streak.is_file(),
     expected_streak_write,
-    "streak file write must occur iff mode==act and next_up_streak changed"
+    "streak file write must occur iff mode==act and either next_up_streak changed or action==scale_up"
   );
   let target = report["target"].as_u64().unwrap() as u32;
   let preserves_unrelated = if wrote_ruleset {
@@ -224,7 +226,7 @@ fn observe_cli(input: CliInput<'_>) -> CliObservation {
   };
   CliObservation {
     desired: report["desired"].as_u64().unwrap() as u32,
-    decision: report["action"].as_str().unwrap().to_owned(),
+    decision,
     target,
     next_up_streak,
     mutates_ruleset: mutates,
@@ -471,4 +473,39 @@ fn non_scheduled_skips_scale_down_diverges() {
       actual: "scale_down".into(),
     })
   );
+}
+
+#[test]
+fn scale_up_threshold_one_writes_streak_for_cooldown_refresh() {
+  let cfg = PolicyConfig { slots_per_entry: 2, min_concurrency: 2, max_concurrency: 4, scale_up_threshold: 1 };
+  let obs = observe_cli(CliInput {
+    cfg,
+    online: 8,
+    current: 2,
+    up_streak: 0,
+    mode: "act",
+    event_name: "workflow_run",
+    elapsed_secs: 240,
+    cooldown_secs: 240,
+  });
+  assert_eq!(obs.decision, "scale_up");
+  assert_eq!(obs.target, 3);
+  assert_eq!(obs.next_up_streak, 0);
+  assert!(obs.mutates_ruleset);
+  assert!(obs.preserves_unrelated);
+
+  let held = observe_cli(CliInput {
+    cfg,
+    online: 8,
+    current: 3,
+    up_streak: 0,
+    mode: "act",
+    event_name: "workflow_run",
+    elapsed_secs: 5,
+    cooldown_secs: 240,
+  });
+  assert_eq!(held.decision, "hold_for_scale_up");
+  assert_eq!(held.target, 3);
+  assert_eq!(held.next_up_streak, 0);
+  assert!(!held.mutates_ruleset);
 }

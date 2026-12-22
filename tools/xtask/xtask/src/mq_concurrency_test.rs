@@ -637,3 +637,131 @@ fn apply_act_mutations_invalidates_streak_before_scale_down_put() {
   assert!(err.contains("variables API unavailable"), "unexpected error: {err}");
   assert_eq!(*err_order.borrow(), vec!["refetch", "streak_err", "put"]);
 }
+
+#[test]
+fn scale_up_threshold_one_still_persists_streak_to_refresh_cooldown() {
+  let inspected = sample_ruleset(2, 2, "active");
+  let info = inspect_ruleset(&inspected).unwrap();
+  let decision = Decision { desired: 4, action: Action::ScaleUp { target: 3 }, next_up_streak: 0 };
+  let patch = prepare_proposed_patch(&inspected, &info, "29422058", decision.action).unwrap();
+
+  // Even when prev_streak == 0 and next_up_streak == 0 (scale_up_threshold == 1), ScaleUp must
+  // write `0` before PUT so MQ_CONCURRENCY_UP_STREAK's updated_at refreshes the cooldown clock.
+  let order = RefCell::new(Vec::<String>::new());
+  let io_ok = ActIo {
+    refetch_ruleset: || {
+      order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |s| {
+      order.borrow_mut().push(format!("streak:{s}"));
+      Ok(())
+    },
+  };
+  let (mutated, updated_streak) = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 0, io_ok).unwrap();
+  assert_eq!((mutated, updated_streak), (true, true));
+  assert_eq!(*order.borrow(), vec!["refetch", "streak:0", "put"]);
+
+  // If that streak refresh fails, ScaleUp must abort before PUT so cooldown cannot be bypassed.
+  let err_order = RefCell::new(Vec::<String>::new());
+  let io_err = ActIo {
+    refetch_ruleset: || {
+      err_order.borrow_mut().push("refetch".into());
+      Ok(inspected.clone())
+    },
+    write_ruleset: |_: &Value| {
+      err_order.borrow_mut().push("put".into());
+      Ok(())
+    },
+    write_streak: |_| {
+      err_order.borrow_mut().push("streak_err".into());
+      Err("variables API unavailable".into())
+    },
+  };
+  let err = apply_act_mutations_with(&inspected, patch.as_ref(), decision, 0, io_err).unwrap_err();
+  assert!(err.contains("variables API unavailable"), "unexpected error: {err}");
+  assert_eq!(*err_order.borrow(), vec!["refetch", "streak_err"]);
+
+  // End-to-end CLI flow with scale_up_threshold=1: first cooled-down run scales 2 -> 3 and
+  // writes out_streak="0"; immediate follow-up burst within cooldown is held without scaling up.
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(8, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(2, 2, "active")).unwrap()).unwrap();
+
+  let first_args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_run",
+    "--scale-up-threshold",
+    "1",
+    "--scale-up-cooldown-secs",
+    "240",
+    "--up-streak",
+    "0",
+    "--streak-age-secs",
+    "240",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let first = run_with_report(&first_args).unwrap().expect("first threshold=1 scale-up report");
+  assert_eq!(first["action"], json!("scale_up"));
+  assert_eq!(first["target"], json!(3));
+  assert_eq!(first["mutated_ruleset"], json!(true));
+  assert_eq!(first["updated_streak"], json!(true));
+  assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+
+  // Follow-up non-scheduled burst right after the refreshed streak timestamp (age=5s < 240s).
+  fs::remove_file(&out_ruleset).unwrap();
+  fs::remove_file(&out_streak).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(3, 3, "active")).unwrap()).unwrap();
+  let burst_args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_run",
+    "--scale-up-threshold",
+    "1",
+    "--scale-up-cooldown-secs",
+    "240",
+    "--up-streak",
+    "0",
+    "--streak-age-secs",
+    "5",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let burst = run_with_report(&burst_args).unwrap().expect("burst report within cooldown");
+  assert_eq!(burst["action"], json!("hold_for_scale_up"));
+  assert_eq!(burst["target"], json!(3));
+  assert_eq!(burst["mutated_ruleset"], json!(false));
+  assert_eq!(burst["updated_streak"], json!(false));
+  assert!(!out_ruleset.exists());
+  assert!(!out_streak.exists());
+}
