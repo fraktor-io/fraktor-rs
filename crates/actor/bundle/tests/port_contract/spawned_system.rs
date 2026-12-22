@@ -19,7 +19,8 @@ use std::env;
 use std::future::pending;
 use std::io::{self, Write};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -42,7 +43,6 @@ use fraktor_actor_kernel::kernel::pattern::calculate_delay;
 use fraktor_actor_port::sync::LockFactory;
 use tokio::runtime::Builder;
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::{sleep_until, Instant};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use tokio::task::yield_now;
@@ -194,45 +194,65 @@ fn shutdown_waits_for_a_hook_that_answers_from_another_task() {
   });
 }
 
-const BLOCKING_STEP: Duration = Duration::from_millis(100);
-const PROBE_PERIOD: Duration = Duration::from_millis(10);
-const PROBE_WINDOW: Duration = Duration::from_secs(1);
+const GATE_LIMIT: Duration = Duration::from_secs(5);
 
-// A factor below 1 must not shrink the step under `LATE_LIMIT`, or a step that
-// blocks the runtime worker would go unseen.
-fn blocking_step() -> Duration {
-  TestTimeFactor::from_env().dilated(BLOCKING_STEP).max(BLOCKING_STEP)
-}
-const LATE_LIMIT: Duration = Duration::from_millis(50);
-
-async fn worst_wake_delay(
-  trigger: impl FnOnce() + Send + 'static,
-  mut finished: mpsc::UnboundedReceiver<()>,
-) -> Duration {
-  tokio::spawn(async move {
-    let start = Instant::now();
-    trigger();
-    let mut worst = Duration::ZERO;
-    let window = TestTimeFactor::from_env().dilated(PROBE_WINDOW).max(PROBE_WINDOW);
-    let ticks = u32::try_from(window.as_nanos() / PROBE_PERIOD.as_nanos()).expect("the probe has a u32 count of ticks");
-    for tick in 1..=ticks {
-      let due = start + PROBE_PERIOD * tick;
-      sleep_until(due).await;
-      worst = worst.max(due.elapsed());
-    }
-    finished.try_recv().expect("the blocking work finished during the probe");
-    worst
-  })
-  .await
-  .expect("the probe finishes")
+/// Blocks its thread until the gate opens. Only `GateKeeper`, on the runtime
+/// worker, opens it, and only after the step has started.
+struct GatedStep {
+  started: mpsc::UnboundedSender<()>,
+  gate: Mutex<Receiver<()>>,
+  ended: mpsc::UnboundedSender<bool>,
 }
 
-struct BlockingActor(mpsc::UnboundedSender<()>);
+impl GatedStep {
+  fn new() -> (Arc<Self>, GateKeeper) {
+    let (started, start) = mpsc::unbounded_channel();
+    let (opener, gate) = channel();
+    let (ended, end) = mpsc::unbounded_channel();
+    let step = Arc::new(Self { started, gate: Mutex::new(gate), ended });
+    (Arc::clone(&step), GateKeeper { step, start, opener, end })
+  }
+
+  fn run(&self) {
+    self.started.send(()).expect("the gate keeper waits for the start");
+    let opened = self.gate.lock().expect("one step at a time").recv_timeout(upper_bound(GATE_LIMIT)).is_ok();
+    self.ended.send(opened).expect("the gate keeper waits for the end");
+  }
+}
+
+struct GateKeeper {
+  // Keeps the gate alive when the system has already dropped the step.
+  step: Arc<GatedStep>,
+  start: mpsc::UnboundedReceiver<()>,
+  opener: Sender<()>,
+  end: mpsc::UnboundedReceiver<bool>,
+}
+
+impl GateKeeper {
+  /// Triggers the step and reports whether the worker ran another task while
+  /// the step was blocked.
+  async fn worker_runs_during_step(self, trigger: impl FnOnce() + Send + 'static) -> bool {
+    let Self { step, mut start, opener, mut end } = self;
+    let keeper = tokio::spawn(async move {
+      trigger();
+      start.recv().await.expect("the step holds the sender");
+      opener.send(()).expect("the step holds the gate");
+    });
+    let opened = timeout(upper_bound(GATE_LIMIT) * 2, end.recv())
+      .await
+      .expect("the step starts and ends within the limit")
+      .expect("the step holds the sender");
+    keeper.await.expect("the gate keeper finishes");
+    drop(step);
+    opened
+  }
+}
+
+struct BlockingActor(Arc<GatedStep>);
 
 impl Actor for BlockingActor {
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
-    thread::sleep(blocking_step());
-    self.0.send(()).expect("the probe is waiting");
+    self.0.run();
     Ok(())
   }
 }
@@ -240,32 +260,28 @@ impl Actor for BlockingActor {
 #[test]
 fn blocking_actor_steps_leave_the_runtime_worker_free() {
   let runtime = Builder::new_current_thread().enable_time().build().unwrap();
-  let (done, finished) = mpsc::unbounded_channel();
+  let (step, keeper) = GatedStep::new();
   let (running, (actor, sender)) =
     spawn_system(runtime.handle(), "BlockingActor", ActorSystemSetup::empty(), |system| {
-      (system.actor_of(Props::new(move || BlockingActor(done.clone()))), system.dead_letters())
+      (system.actor_of(Props::new(move || BlockingActor(Arc::clone(&step)))), system.dead_letters())
     });
 
   runtime.block_on(async {
-    let worst = worst_wake_delay(move || actor.tell((), sender), finished).await;
+    let free = keeper.worker_runs_during_step(move || actor.tell((), sender)).await;
     running.shutdown().await.expect("the driver joins").expect("the system terminates");
-    eprintln!("actor step: worst wake delay {worst:?}");
-    assert!(worst < LATE_LIMIT, "actor step delayed another task by {worst:?}");
+    assert!(free, "the runtime worker ran no other task while the actor step was blocked");
   });
 }
 
 #[test]
 fn blocking_scheduler_callbacks_leave_the_runtime_worker_free() {
   let runtime = Builder::new_current_thread().enable_time().build().unwrap();
-  let (done, finished) = mpsc::unbounded_channel();
+  let (step, keeper) = GatedStep::new();
   let (running, (scheduler, executor)) =
     spawn_system(runtime.handle(), "BlockingScheduler", ActorSystemSetup::empty(), |system| {
       (system.scheduler(), system.default_task_executor())
     });
-  let callback = FnSchedulerTask::new(move || {
-    thread::sleep(blocking_step());
-    done.send(()).expect("the probe is waiting");
-  });
+  let callback = FnSchedulerTask::new(move || step.run());
 
   runtime.block_on(async {
     let schedule = move || {
@@ -273,10 +289,9 @@ fn blocking_scheduler_callbacks_leave_the_runtime_worker_free() {
         .schedule_once(Duration::from_millis(30), Arc::new(callback), executor)
         .expect("the wheel accepts the timer");
     };
-    let worst = worst_wake_delay(schedule, finished).await;
+    let free = keeper.worker_runs_during_step(schedule).await;
     running.shutdown().await.expect("the driver joins").expect("the system terminates");
-    eprintln!("scheduler callback: worst wake delay {worst:?}");
-    assert!(worst < LATE_LIMIT, "scheduler callback delayed another task by {worst:?}");
+    assert!(free, "the runtime worker ran no other task while the scheduler callback was blocked");
   });
 }
 
