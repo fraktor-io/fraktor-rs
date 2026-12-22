@@ -4933,6 +4933,25 @@ mod stage4a {
   }
 
   #[test]
+  fn a_child_of_a_function_reference_frees_its_name_when_it_ends() {
+    let mut system = with_catcher("Stage4aFunctionRefChildName");
+    let parent = system.function_ref("parent", |_: Option<&ActorRef>, _: Message| {});
+    let start = |system: &ActorSystem| {
+      system.downgrade().spawn_child(&parent, Props::empty(), Some("kid"), SupervisorStrategy::default_strategy())
+    };
+    let first = start(&system);
+    system.run_until_idle();
+    system.stop(&first);
+    system.run_until_idle();
+    assert!(system.is_actor_terminated(&first));
+    assert_eq!(system.executor_for_test().children_of(&parent), []);
+
+    let second = start(&system);
+    assert_ne!(first, second);
+    assert_eq!(system.executor_for_test().children_of(&parent), [second]);
+  }
+
+  #[test]
   fn a_child_of_a_function_reference_whose_decider_panics_is_resumed() {
     let mut system = with_catcher("Stage4aFunctionRefDecider");
     let log = new_log();
@@ -9476,7 +9495,10 @@ mod stage4c2_tests {
       ActorRefKind::Child,
       true,
     );
-    assert!(matches!(dup_result, Err(ActorCreationError::InvalidName(_))));
+    let Err(ActorCreationError::InvalidName(taken)) = dup_result else {
+      panic!("the name is taken: {dup_result:?}");
+    };
+    assert_eq!(taken.to_string(), "actor name [dup] is not unique!");
     assert_eq!(
       name_taken_drops.load(Ordering::SeqCst),
       1,
