@@ -6,6 +6,7 @@ use std::{
     Arc, Barrier,
   },
   thread::{scope, Builder},
+  time::Duration,
 };
 
 use criterion::{black_box, Bencher};
@@ -15,6 +16,7 @@ use super::protocol::{await_reply, ActorInit, Address, Backend, Batch, Rally, Re
 pub(super) const ROUNDS: usize = 1_000;
 pub(super) const MESSAGES: usize = 10_000;
 pub(super) const ACTORS: usize = 1_000;
+pub(super) const PAIR_ROUNDS: usize = 300;
 const PRODUCERS: usize = 4;
 
 struct RunningActors {
@@ -73,6 +75,41 @@ pub(super) fn ping_pong(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
     assert_eq!(snapshot(responder), expected);
   });
   pair.stop(|_| Tally::default());
+}
+
+/// Runs `PAIRS` ping-pongs of `PAIR_ROUNDS` round trips at the same time.
+pub(super) fn ping_pong_pairs<const PAIRS: usize>(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
+  let actors = RunningActors::spawn(backend, 2 * PAIRS, None);
+  let (complete, completed) = channel();
+  let expected = sequence_tally(PAIR_ROUNDS);
+  let (pairs, _) = actors.addresses.as_chunks::<2>();
+  bencher.iter(|| {
+    for [initiator, responder] in pairs {
+      Rally::start(initiator, responder, black_box(PAIR_ROUNDS), complete.clone());
+    }
+    for _ in 0..PAIRS {
+      assert_eq!(black_box(await_reply(&completed, "ping-pong pairs")), expected);
+    }
+    for [_, responder] in pairs {
+      assert_eq!(snapshot(responder), expected);
+    }
+  });
+  actors.stop(|_| Tally::default());
+}
+
+/// Gives each of `ACTORS` idle actors `MICROS` microseconds of work, one after
+/// the other, and waits for all of them.
+pub(super) fn burst<const ACTORS: usize, const MICROS: u64>(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
+  let actors = RunningActors::spawn(backend, ACTORS, None);
+  let (reply, received) = channel();
+  let expected = |id| Tally { count: 1, checksum: id };
+  bencher.iter(|| {
+    for address in &actors.addresses {
+      address(Work::Busy(black_box(Duration::from_micros(MICROS)), reply.clone()));
+    }
+    check_batch(&received, ACTORS, "burst", expected);
+  });
+  actors.stop(|_| Tally::default());
 }
 
 fn tell_range(address: &Address, first: usize, end: usize) {

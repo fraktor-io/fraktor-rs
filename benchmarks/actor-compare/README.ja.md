@@ -54,10 +54,22 @@ scripts/bench_actor_compare.sh --locked -- '^ping_pong/fraktor_'
 
 ## スレッドの数を変えた比較
 
-`ACTOR_COMPARE_THREADS` にスレッドの数をカンマで区切って渡すと、既定の 32 ケースの後に `ping_pong_threads/<実装>/<スレッドの数>` と `mpsc_contention_threads/<実装>/<スレッドの数>` を測る。渡さなければ走らない。処理と完了条件は `ping_pong`・`mpsc_contention` と同じ。`ACTOR_COMPARE_REVERSE=1` では、実装の順とスレッドの数の順が両方逆になる。
+`ACTOR_COMPARE_THREADS` にスレッドの数をカンマで区切って渡すと、既定の 32 ケースの後に、下の表のシナリオを `<シナリオ>/<実装>/<スレッドの数>` として測る。渡さなければ走らない。`ACTOR_COMPARE_REVERSE=1` では、実装の順とスレッドの数の順が両方逆になる。
 
 ```sh
 ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threads/'
+```
+
+| シナリオ | 1 回の処理と完了条件 |
+| --- | --- |
+| `ping_pong_threads`・`mpsc_contention_threads` | `ping_pong`・`mpsc_contention` と同じ。同時に動けるアクターは多くて 2 つ。 |
+| `ping_pong_64_pairs_threads` | 64 組のアクターが、それぞれ 300 往復を同時に行う。すべての組で、両方の受信数とチェックサムを確かめる。 |
+| `burst_<A>_actors_<T>us_threads` | 測る側のスレッドが、待っている `A` 個のアクターに `T` µs の計算を 1 つずつ渡し、全員の返事を待つ。組み合わせは、20 µs が 8・16・64 個、100 µs が 8・16 個、計算なしが 64 個。executor がスレッドを起こす速さが出る。 |
+
+シナリオは選べる。8 スレッドで 8 個のアクターに渡す場合は次のとおり。
+
+```sh
+ACTOR_COMPARE_THREADS=8 scripts/bench_actor_compare.sh --locked -- '^burst_8_actors_'
 ```
 
 「同じスレッドの数」は、アクターを処理するスレッドの数とし、実装ごとに次の設定に当てた。スレッドの数が 1 のときは、各実装とも既定のケースと同じ構成になる。

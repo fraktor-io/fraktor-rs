@@ -204,8 +204,8 @@ thread.
 `fraktor_classic_std` and `fraktor_classic_thread_pool` in
 [`benchmarks/actor-compare`](../../benchmarks/actor-compare/README.md) run the
 same scenarios on the new and the former executor in one process. At most two
-actors can run at once in either scenario, so they do not show how the executor
-wakes many workers:
+actors can run at once in `ping_pong_threads` and `mpsc_contention_threads`. The
+`burst` scenarios show how the executor wakes many workers:
 
 ```sh
 ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threads/fraktor_classic_(std|thread_pool)/'

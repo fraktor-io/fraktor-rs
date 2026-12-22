@@ -6,8 +6,10 @@ use std::{
     mpsc::{Receiver, Sender},
     Arc, Weak,
   },
-  time::Duration,
+  time::{Duration, Instant},
 };
+
+use criterion::black_box;
 
 pub(super) const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -48,6 +50,8 @@ pub(super) enum Work {
   Tell(usize),
   Snapshot(Sender<Tally>),
   Probe(usize, Sender<Receipt>),
+  /// Keeps its thread busy for the duration, then replies.
+  Busy(Duration, Sender<Receipt>),
   Ping(Rally),
   Pong(Rally),
   Stop,
@@ -145,6 +149,12 @@ impl Worker {
         self.record(*value);
         reply.send(self.receipt()).expect("probe receiver disappeared");
       },
+      | Work::Busy(duration, reply) => {
+        keep_busy(*duration);
+        self.record(self.init.id);
+        let receipt = Receipt { id: self.init.id, tally: self.snapshot() };
+        reply.send(receipt).expect("busy receiver disappeared");
+      },
       | Work::Ping(rally) => {
         self.record(rally.sequence);
         rally.bounce();
@@ -167,6 +177,16 @@ impl Drop for Worker {
     if *self.stopping.get_mut() {
       drop(self.init.stopped.send(self.receipt()));
     }
+  }
+}
+
+fn keep_busy(duration: Duration) {
+  if duration.is_zero() {
+    return;
+  }
+  let start = Instant::now();
+  while start.elapsed() < duration {
+    black_box(());
   }
 }
 

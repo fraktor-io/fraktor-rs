@@ -23,7 +23,10 @@ use fraktor_backend::{Executor, FraktorClassic, FraktorTyped};
 use kameo_backend::Kameo;
 use protocol::Backend;
 use ractor_backend::Ractor;
-use scenarios::{mpsc_contention, ping_pong, spawn_lifecycle, tell_throughput, ACTORS, MESSAGES, ROUNDS};
+use scenarios::{
+  burst, mpsc_contention, ping_pong, ping_pong_pairs, spawn_lifecycle, tell_throughput, ACTORS, MESSAGES, PAIR_ROUNDS,
+  ROUNDS,
+};
 use xtra_backend::Xtra;
 
 type BackendFactory = fn(&Runtime) -> Box<dyn Backend>;
@@ -59,8 +62,17 @@ const THREADED_BACKENDS: [(&str, ThreadedBackendFactory); 6] = [
   ("ractor", |rt, _| Box::new(Ractor(rt.handle().clone()))),
 ];
 
-const THREADED_SCENARIOS: [(&str, usize, Scenario); 2] =
-  [("ping_pong_threads", ROUNDS, ping_pong), ("mpsc_contention_threads", MESSAGES, mpsc_contention)];
+const THREADED_SCENARIOS: [(&str, usize, Scenario); 9] = [
+  ("ping_pong_threads", ROUNDS, ping_pong),
+  ("mpsc_contention_threads", MESSAGES, mpsc_contention),
+  ("ping_pong_64_pairs_threads", 64 * PAIR_ROUNDS, ping_pong_pairs::<64>),
+  ("burst_8_actors_20us_threads", 8, burst::<8, 20>),
+  ("burst_8_actors_100us_threads", 8, burst::<8, 100>),
+  ("burst_16_actors_20us_threads", 16, burst::<16, 20>),
+  ("burst_16_actors_100us_threads", 16, burst::<16, 100>),
+  ("burst_64_actors_20us_threads", 64, burst::<64, 20>),
+  ("burst_64_actors_0us_threads", 64, burst::<64, 0>),
+];
 
 fn tokio_runtime(name: &str, workers: NonZeroUsize) -> Runtime {
   Builder::new_multi_thread()

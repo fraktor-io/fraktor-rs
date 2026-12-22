@@ -54,10 +54,22 @@ Actor system and worker-pool startup/shutdown, actor creation/teardown for the f
 
 ## Thread-Count Scaling Comparison
 
-Setting `ACTOR_COMPARE_THREADS` to a comma-separated list of thread counts runs `ping_pong_threads/<impl>/<threads>` and `mpsc_contention_threads/<impl>/<threads>` after the 32 default cases (skipped when unset). Workloads and completion checks match `ping_pong` and `mpsc_contention`. `ACTOR_COMPARE_REVERSE=1` reverses both implementation order and thread-count order.
+Setting `ACTOR_COMPARE_THREADS` to a comma-separated list of thread counts runs the scenarios below as `<scenario>/<impl>/<threads>` after the 32 default cases (skipped when unset). `ACTOR_COMPARE_REVERSE=1` reverses both implementation order and thread-count order.
 
 ```sh
 ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threads/'
+```
+
+| Scenario | Batch Workload and Completion Condition |
+| --- | --- |
+| `ping_pong_threads`, `mpsc_contention_threads` | Same as `ping_pong` and `mpsc_contention`. At most two actors can run at once. |
+| `ping_pong_64_pairs_threads` | 64 pairs of actors run 300 round-trips each at the same time; verifies both receive counts and checksums of every pair. |
+| `burst_<A>_actors_<T>us_threads` | The benchmark thread gives each of `A` idle actors `T` µs of busy work and waits for one reply from each. The pairs are 8, 16 and 64 actors with 20 µs, 8 and 16 with 100 µs, and 64 with no work. It shows how fast an executor wakes its threads. |
+
+One scenario can be chosen, for example the bursts of 8 actors on 8 threads:
+
+```sh
+ACTOR_COMPARE_THREADS=8 scripts/bench_actor_compare.sh --locked -- '^burst_8_actors_'
 ```
 
 "Same thread count" means the number of threads executing actors, mapped per implementation as follows (at `N = 1`, each configuration matches the default case):
