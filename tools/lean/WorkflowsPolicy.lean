@@ -612,4 +612,590 @@ theorem fixed_makers_call (extra bound : Bool) :
     cargo_make.fixed_call extra bound = ok true ↔ extra = false ∧ bound = true := by
   cases extra <;> cases bound <;> simp [cargo_make.fixed_call]
 
+/-! Invariant 1 (#2189): minimum 180-minute interval across the entire 7-day week (including
+Saturday -> Sunday wrap-around) and the 180 - 5 = 175-minute Heavy Dispatch floor. All floors
+are written as the literal 180 (and slack 5), so lowering the Rust constants breaks this proof. -/
+
+/-- Minute-of-day value at slot `i` of a `DaySchedule` (0 if out of bounds). -/
+def slotVal (d : cadence.DaySchedule) (i : Nat) : Nat :=
+  match d.minutes.val[i]? with
+  | some x => x.val
+  | none => 0
+
+/-- The `d`-th day of a `WeekSchedule` (`0` = Sunday .. `6` = Saturday). -/
+def dayAt (w : cadence.WeekSchedule) (d : Nat) : cadence.DaySchedule :=
+  match w.days.val[d]? with
+  | some x => x
+  | none => ⟨0#usize, false, Array.repeat 8#usize 0#u16⟩
+
+private theorem spec_at_ok {α : Type} {m : Result α} {P : α → Prop} {x : α}
+    (hs : m ⦃ r => P r ⦄) (h : m = ok x) : P x := by
+  rw [h] at hs
+  simpa [WP.spec_ok] using hs
+
+private theorem spec_const_eq_ok {α : Type} {m : Result α} {v : α}
+    (hs : m ⦃ r => r = v ⦄) : m = ok v := by
+  cases m with
+  | ret r =>
+    have hr : r = v := (WP.spec_ok r).mp hs
+    subst hr; rfl
+  | vis e k =>
+    exact False.elim ((WP.spec_vis e k).mp hs)
+  | div =>
+    exact False.elim (WP.spec_div.mp hs)
+
+private theorem slotVal_of_index (d : cadence.DaySchedule) (n : Nat) (x : Std.U16)
+    (hi : n < 8) (hx : x = d.minutes.val[n]'(by have := d.minutes.property; scalar_tac)) :
+    slotVal d n = x.val := by
+  have hlen : n < d.minutes.val.length := by have := d.minutes.property; scalar_tac
+  simp [slotVal, List.getElem?_eq_getElem hlen, hx]
+
+private theorem dayAt_of_index (w : cadence.WeekSchedule) (n : Nat) (x : cadence.DaySchedule)
+    (hi : n < 7) (hx : x = w.days.val[n]'(by have := w.days.property; scalar_tac)) :
+    dayAt w n = x := by
+  have hlen : n < w.days.val.length := by have := w.days.property; scalar_tac
+  simp [dayAt, List.getElem?_eq_getElem hlen, hx]
+
+private theorem check_pair_spec (prev curr : Std.U16) :
+    cadence.check_pair prev curr ⦃ r =>
+      (r = none → curr.val < 1440 ∧ prev.val + 180 ≤ curr.val) ∧
+      (curr.val < 1440 → prev.val < curr.val → curr.val - prev.val < 180 →
+        r = some .TooFrequent) ⦄ := by
+  have hmin : cadence.MIN_HEAVY_INTERVAL_MINUTES.val = 180 := by
+    unfold cadence.MIN_HEAVY_INTERVAL_MINUTES; rfl
+  have hday : cadence.MINUTES_PER_DAY.val = 1440 := by
+    unfold cadence.MINUTES_PER_DAY; rfl
+  unfold cadence.check_pair
+  split
+  · simp only [WP.spec_ok]
+    exact ⟨fun h => (by cases h), fun h1 => (by scalar_tac)⟩
+  · split
+    · simp only [WP.spec_ok]
+      exact ⟨fun h => (by cases h), fun _ h2 => (by scalar_tac)⟩
+    · step as ⟨d, hd⟩
+      split
+      · simp only [WP.spec_ok]
+        exact ⟨fun h => (by cases h), fun _ _ _ => trivial⟩
+      · simp only [WP.spec_ok]
+        exact ⟨fun _ => ⟨by scalar_tac, by scalar_tac⟩, fun _ _ hgap => (by scalar_tac)⟩
+
+private theorem day_step_lt (d : cadence.DaySchedule) (k : Nat)
+    (hprev : ∀ i < k, slotVal d i < 1440) (hk : slotVal d k < 1440) :
+    ∀ i < k + 1, slotVal d i < 1440 := by
+  intro i hi
+  by_cases h : i < k
+  · exact hprev i h
+  · have : i = k := by scalar_tac
+    subst this; exact hk
+
+private theorem day_step_gap (d : cadence.DaySchedule) (k : Nat)
+    (hprev : ∀ i, i + 1 < k → slotVal d i + 180 ≤ slotVal d (i + 1))
+    (hk : k > 0 → slotVal d (k - 1) + 180 ≤ slotVal d k) :
+    ∀ i, i + 1 < k + 1 → slotVal d i + 180 ≤ slotVal d (i + 1) := by
+  intro i hi
+  by_cases h : i + 1 < k
+  · exact hprev i h
+  · have hi_eq : i + 1 = k := by scalar_tac
+    have hkpos : k > 0 := by scalar_tac
+    have : i = k - 1 := by scalar_tac
+    subst this; rw [hi_eq]; exact hk hkpos
+
+private theorem day_ok_post (day : cadence.DaySchedule) (k : Nat)
+    (hovf : day.overflow = false) (hcount : day.count.val = k) (hle : k ≤ 8)
+    (hlt : ∀ i < k, slotVal day i < 1440)
+    (hgap : ∀ i, i + 1 < k → slotVal day i + 180 ≤ slotVal day (i + 1))
+    (hc0 : day.count ≠ 0#usize) :
+    ((none : Option cadence.CadenceFault) = none → day.overflow = false ∧ day.count.val ≤ 8 ∧
+      (∀ i < day.count.val, slotVal day i < 1440) ∧
+      (∀ i, i + 1 < day.count.val → slotVal day i + 180 ≤ slotVal day (i + 1))) ∧
+    (day.overflow = true → (none : Option cadence.CadenceFault) = some .TooFrequent) ∧
+    (day.overflow = false → day.count = 0#usize → (none : Option cadence.CadenceFault) = none) :=
+  ⟨fun _ => ⟨hovf, by scalar_tac, fun i hi => hlt i (by scalar_tac), fun i hi => hgap i (by scalar_tac)⟩,
+    fun h => (by rw [hovf] at h; cases h),
+    fun _ hc => absurd hc hc0⟩
+
+private theorem day_err_post (day : cadence.DaySchedule) (f : cadence.CadenceFault)
+    (hovf : day.overflow = false) (hc0 : day.count ≠ 0#usize) :
+    (some f = none → day.overflow = false ∧ day.count.val ≤ 8 ∧
+      (∀ i < day.count.val, slotVal day i < 1440) ∧
+      (∀ i, i + 1 < day.count.val → slotVal day i + 180 ≤ slotVal day (i + 1))) ∧
+    (day.overflow = true → some f = some .TooFrequent) ∧
+    (day.overflow = false → day.count = 0#usize → some f = none) :=
+  ⟨fun h => (by cases h), fun h => (by rw [hovf] at h; cases h), fun _ hc => absurd hc hc0⟩
+
+private theorem ite_false_eq {α : Type} (c : Bool) (h : c = false) (t e : α) :
+    (if c = true then t else e) = e := by
+  subst h; rfl
+
+private theorem check_day_spec (day : cadence.DaySchedule) :
+    cadence.check_day day ⦃ r =>
+      (r = none → day.overflow = false ∧ day.count.val ≤ 8 ∧
+        (∀ i < day.count.val, slotVal day i < 1440) ∧
+        (∀ i, i + 1 < day.count.val → slotVal day i + 180 ≤ slotVal day (i + 1))) ∧
+      (day.overflow = true → r = some .TooFrequent) ∧
+      (day.overflow = false → day.count = 0#usize → r = none) ⦄ := by
+  have hmax : cadence.MAX_DAILY_SLOTS.val = 8 := by unfold cadence.MAX_DAILY_SLOTS; rfl
+  have hday : cadence.MINUTES_PER_DAY.val = 1440 := by unfold cadence.MINUTES_PER_DAY; rfl
+  unfold cadence.check_day
+  by_cases hov : day.overflow = true
+  · simp only [hov, ↓reduceIte, WP.spec_ok]
+    exact ⟨fun h => (by cases h), fun _ => trivial, fun h _ => (by cases h)⟩
+  · have hovf : day.overflow = false := by
+      cases h : day.overflow
+      · rfl
+      · exact absurd h hov
+    rw [ite_false_eq day.overflow hovf]
+    split
+    · rename_i hgt
+      simp only [WP.spec_ok]
+      exact ⟨fun h => (by cases h), fun h => (by rw [hovf] at h; cases h),
+        fun _ hc => (by rw [hc] at hgt; scalar_tac)⟩
+    · rename_i hgt
+      split
+      · rename_i hc0
+        simp only [WP.spec_ok]
+        exact ⟨fun _ => ⟨hovf, by scalar_tac, fun i hi => (by rw [hc0] at hi; scalar_tac),
+          fun i hi => (by rw [hc0] at hi; scalar_tac)⟩,
+          fun h => (by rw [hovf] at h; cases h), fun _ _ => trivial⟩
+      · rename_i hc0
+        step as ⟨m0, hm0⟩
+        have hs0 := slotVal_of_index day 0 m0 (by scalar_tac) (by simpa using hm0)
+        split
+        · rw [WP.spec_ok]; exact day_err_post day .InvalidMinute hovf hc0
+        · have hlt1 : ∀ i < 1, slotVal day i < 1440 :=
+            day_step_lt day 0 (fun _ hi => by scalar_tac) (by rw [hs0]; scalar_tac)
+          have hgap1 : ∀ i, i + 1 < 1 → slotVal day i + 180 ≤ slotVal day (i + 1) :=
+            fun _ hi => by scalar_tac
+          split
+          · rw [WP.spec_ok]
+            exact day_ok_post day 1 hovf (by scalar_tac) (by scalar_tac) hlt1 hgap1 hc0
+          · step as ⟨m1, hm1⟩
+            have hs1 := slotVal_of_index day 1 m1 (by scalar_tac) (by simpa using hm1)
+            step with check_pair_spec as ⟨o1, ho1, _⟩
+            split
+            · have ⟨hm1lt, hg01⟩ := ho1 rfl
+              have hlt2 := day_step_lt day 1 hlt1 (by rw [hs1]; exact hm1lt)
+              have hgap2 := day_step_gap day 1 hgap1 (fun _ => by rw [hs0, hs1]; exact hg01)
+              split
+              · rw [WP.spec_ok]
+                exact day_ok_post day 2 hovf (by scalar_tac) (by scalar_tac) hlt2 hgap2 hc0
+              · step as ⟨m2, hm2⟩
+                have hs2 := slotVal_of_index day 2 m2 (by scalar_tac) (by simpa using hm2)
+                step with check_pair_spec as ⟨o2, ho2, _⟩
+                split
+                · have ⟨hm2lt, hg12⟩ := ho2 rfl
+                  have hlt3 := day_step_lt day 2 hlt2 (by rw [hs2]; exact hm2lt)
+                  have hgap3 := day_step_gap day 2 hgap2 (fun _ => by rw [hs1, hs2]; exact hg12)
+                  split
+                  · rw [WP.spec_ok]
+                    exact day_ok_post day 3 hovf (by scalar_tac) (by scalar_tac) hlt3 hgap3 hc0
+                  · step as ⟨m3, hm3⟩
+                    have hs3 := slotVal_of_index day 3 m3 (by scalar_tac) (by simpa using hm3)
+                    step with check_pair_spec as ⟨o3, ho3, _⟩
+                    split
+                    · have ⟨hm3lt, hg23⟩ := ho3 rfl
+                      have hlt4 := day_step_lt day 3 hlt3 (by rw [hs3]; exact hm3lt)
+                      have hgap4 := day_step_gap day 3 hgap3 (fun _ => by rw [hs2, hs3]; exact hg23)
+                      split
+                      · rw [WP.spec_ok]
+                        exact day_ok_post day 4 hovf (by scalar_tac) (by scalar_tac) hlt4 hgap4 hc0
+                      · step as ⟨m4, hm4⟩
+                        have hs4 := slotVal_of_index day 4 m4 (by scalar_tac) (by simpa using hm4)
+                        step with check_pair_spec as ⟨o4, ho4, _⟩
+                        split
+                        · have ⟨hm4lt, hg34⟩ := ho4 rfl
+                          have hlt5 := day_step_lt day 4 hlt4 (by rw [hs4]; exact hm4lt)
+                          have hgap5 := day_step_gap day 4 hgap4 (fun _ => by rw [hs3, hs4]; exact hg34)
+                          split
+                          · rw [WP.spec_ok]
+                            exact day_ok_post day 5 hovf (by scalar_tac) (by scalar_tac) hlt5 hgap5 hc0
+                          · step as ⟨m5, hm5⟩
+                            have hs5 := slotVal_of_index day 5 m5 (by scalar_tac) (by simpa using hm5)
+                            step with check_pair_spec as ⟨o5, ho5, _⟩
+                            split
+                            · have ⟨hm5lt, hg45⟩ := ho5 rfl
+                              have hlt6 := day_step_lt day 5 hlt5 (by rw [hs5]; exact hm5lt)
+                              have hgap6 := day_step_gap day 5 hgap5 (fun _ => by rw [hs4, hs5]; exact hg45)
+                              split
+                              · rw [WP.spec_ok]
+                                exact day_ok_post day 6 hovf (by scalar_tac) (by scalar_tac) hlt6 hgap6 hc0
+                              · step as ⟨m6, hm6⟩
+                                have hs6 := slotVal_of_index day 6 m6 (by scalar_tac) (by simpa using hm6)
+                                step with check_pair_spec as ⟨o6, ho6, _⟩
+                                split
+                                · have ⟨hm6lt, hg56⟩ := ho6 rfl
+                                  have hlt7 := day_step_lt day 6 hlt6 (by rw [hs6]; exact hm6lt)
+                                  have hgap7 := day_step_gap day 6 hgap6 (fun _ => by rw [hs5, hs6]; exact hg56)
+                                  split
+                                  · rw [WP.spec_ok]
+                                    exact day_ok_post day 7 hovf (by scalar_tac) (by scalar_tac) hlt7 hgap7 hc0
+                                  · step as ⟨m7, hm7⟩
+                                    have hs7 := slotVal_of_index day 7 m7 (by scalar_tac) (by simpa using hm7)
+                                    step with check_pair_spec as ⟨o7, ho7, _⟩
+                                    refine ⟨fun h7 => ?_, fun h => (by rw [hovf] at h; cases h),
+                                      fun _ hc => absurd hc hc0⟩
+                                    have ⟨hm7lt, hg67⟩ := ho7 h7
+                                    have hlt8 := day_step_lt day 7 hlt7 (by rw [hs7]; exact hm7lt)
+                                    have hgap8 := day_step_gap day 7 hgap7 (fun _ => by rw [hs6, hs7]; exact hg67)
+                                    exact ⟨hovf, by scalar_tac,
+                                      fun i hi => hlt8 i (by scalar_tac),
+                                      fun i hi => hgap8 i (by scalar_tac)⟩
+                                · rw [WP.spec_ok]; exact day_err_post day _ hovf hc0
+                            · rw [WP.spec_ok]; exact day_err_post day _ hovf hc0
+                        · rw [WP.spec_ok]; exact day_err_post day _ hovf hc0
+                    · rw [WP.spec_ok]; exact day_err_post day _ hovf hc0
+                · rw [WP.spec_ok]; exact day_err_post day _ hovf hc0
+            · rw [WP.spec_ok]; exact day_err_post day _ hovf hc0
+
+private theorem check_adjacent_day_gap_spec (today tomorrow : cadence.DaySchedule) :
+    cadence.check_adjacent_day_gap today tomorrow ⦃ r =>
+      (r = none → today.count.val > 0 → tomorrow.count.val > 0 →
+        (1440 - slotVal today (today.count.val - 1)) + slotVal tomorrow 0 ≥ 180) ∧
+      (today.count.val > 0 → today.count.val ≤ 8 → tomorrow.count.val > 0 →
+        slotVal today (today.count.val - 1) < 1440 → slotVal tomorrow 0 < 1440 →
+        (1440 - slotVal today (today.count.val - 1)) + slotVal tomorrow 0 < 180 →
+        r = some .WrapAroundTooClose) ⦄ := by
+  have hmax : cadence.MAX_DAILY_SLOTS.val = 8 := by unfold cadence.MAX_DAILY_SLOTS; rfl
+  have hmin : cadence.MIN_HEAVY_INTERVAL_MINUTES.val = 180 := by
+    unfold cadence.MIN_HEAVY_INTERVAL_MINUTES; rfl
+  have hday : cadence.MINUTES_PER_DAY.val = 1440 := by unfold cadence.MINUTES_PER_DAY; rfl
+  unfold cadence.check_adjacent_day_gap
+  split
+  · simp only [WP.spec_ok]
+    exact ⟨fun _ ht _ => by scalar_tac, fun ht => by scalar_tac⟩
+  · split
+    · simp only [WP.spec_ok]
+      exact ⟨fun _ _ hn => by scalar_tac, fun _ _ hn => by scalar_tac⟩
+    · split
+      · simp only [WP.spec_ok]
+        exact ⟨fun h _ _ => (by cases h), fun _ hle => by scalar_tac⟩
+      · step as ⟨idx, hidx⟩
+        step as ⟨lt, hlt⟩
+        step as ⟨ft, hft⟩
+        have hslt : slotVal today (today.count.val - 1) = lt.val := by
+          have heq : idx.val = today.count.val - 1 := by scalar_tac
+          rw [← heq]
+          exact slotVal_of_index today idx.val lt (by scalar_tac) (by simpa using hlt)
+        have hsft : slotVal tomorrow 0 = ft.val :=
+          slotVal_of_index tomorrow 0 ft (by scalar_tac) (by simpa using hft)
+        split
+        · simp only [WP.spec_ok]
+          exact ⟨fun h _ _ => (by cases h), fun _ _ _ hltv => by rw [hslt] at hltv; scalar_tac⟩
+        · split
+          · simp only [WP.spec_ok]
+            exact ⟨fun h _ _ => (by cases h), fun _ _ _ _ hftv => by rw [hsft] at hftv; scalar_tac⟩
+          · step as ⟨rem, hrem⟩
+            step as ⟨gap, hgap⟩
+            split
+            · simp only [WP.spec_ok]
+              exact ⟨fun h _ _ => (by cases h), fun _ _ _ _ _ _ => trivial⟩
+            · simp only [WP.spec_ok]
+              exact ⟨fun _ _ _ => by rw [hslt, hsft]; scalar_tac,
+                fun _ _ _ _ _ hclose => by rw [hslt, hsft] at hclose; scalar_tac⟩
+
+private theorem has_any_firing_spec (w : cadence.WeekSchedule) :
+    cadence.has_any_firing w ⦃ b =>
+      (b = true ↔ ∃ d < 7, (dayAt w d).count.val > 0) ⦄ := by
+  unfold cadence.has_any_firing
+  step as ⟨d0, hd0⟩; have ha0 := dayAt_of_index w 0 d0 (by scalar_tac) (by simpa using hd0)
+  split
+  · simp only [WP.spec_ok]; exact ⟨fun _ => ⟨0, by scalar_tac, by rw [ha0]; scalar_tac⟩, fun _ => trivial⟩
+  · step as ⟨d1, hd1⟩; have ha1 := dayAt_of_index w 1 d1 (by scalar_tac) (by simpa using hd1)
+    split
+    · simp only [WP.spec_ok]; exact ⟨fun _ => ⟨1, by scalar_tac, by rw [ha1]; scalar_tac⟩, fun _ => trivial⟩
+    · step as ⟨d2, hd2⟩; have ha2 := dayAt_of_index w 2 d2 (by scalar_tac) (by simpa using hd2)
+      split
+      · simp only [WP.spec_ok]; exact ⟨fun _ => ⟨2, by scalar_tac, by rw [ha2]; scalar_tac⟩, fun _ => trivial⟩
+      · step as ⟨d3, hd3⟩; have ha3 := dayAt_of_index w 3 d3 (by scalar_tac) (by simpa using hd3)
+        split
+        · simp only [WP.spec_ok]; exact ⟨fun _ => ⟨3, by scalar_tac, by rw [ha3]; scalar_tac⟩, fun _ => trivial⟩
+        · step as ⟨d4, hd4⟩; have ha4 := dayAt_of_index w 4 d4 (by scalar_tac) (by simpa using hd4)
+          split
+          · simp only [WP.spec_ok]; exact ⟨fun _ => ⟨4, by scalar_tac, by rw [ha4]; scalar_tac⟩, fun _ => trivial⟩
+          · step as ⟨d5, hd5⟩; have ha5 := dayAt_of_index w 5 d5 (by scalar_tac) (by simpa using hd5)
+            split
+            · simp only [WP.spec_ok]; exact ⟨fun _ => ⟨5, by scalar_tac, by rw [ha5]; scalar_tac⟩, fun _ => trivial⟩
+            · step as ⟨d6, hd6⟩; have ha6 := dayAt_of_index w 6 d6 (by scalar_tac) (by simpa using hd6)
+              constructor
+              · intro h6; exact ⟨6, by scalar_tac, by rw [ha6]; scalar_tac⟩
+              · rintro ⟨d, hd, hpos⟩
+                have : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 := by scalar_tac
+                rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+                · rw [ha0] at hpos; scalar_tac
+                · rw [ha1] at hpos; scalar_tac
+                · rw [ha2] at hpos; scalar_tac
+                · rw [ha3] at hpos; scalar_tac
+                · rw [ha4] at hpos; scalar_tac
+                · rw [ha5] at hpos; scalar_tac
+                · rw [ha6] at hpos; exact decide_eq_true (by scalar_tac)
+
+private theorem check_all_days_spec (w : cadence.WeekSchedule) :
+    cadence.check_all_days w ⦃ r =>
+      (r = none → ∀ d < 7, (dayAt w d).overflow = false ∧ (dayAt w d).count.val ≤ 8 ∧
+        (∀ i < (dayAt w d).count.val, slotVal (dayAt w d) i < 1440) ∧
+        (∀ i, i + 1 < (dayAt w d).count.val →
+          slotVal (dayAt w d) i + 180 ≤ slotVal (dayAt w d) (i + 1))) ∧
+      ((dayAt w 0).overflow = true → r = some .TooFrequent) ∧
+      ((∀ d < 7, (dayAt w d).overflow = false ∧ (dayAt w d).count = 0#usize) → r = none) ⦄ := by
+  unfold cadence.check_all_days
+  step as ⟨d0, hd0⟩; have ha0 := dayAt_of_index w 0 d0 (by scalar_tac) (by simpa using hd0)
+  step with check_day_spec as ⟨o0, ho0a, ho0b, ho0c⟩
+  split
+  · step as ⟨d1, hd1⟩; have ha1 := dayAt_of_index w 1 d1 (by scalar_tac) (by simpa using hd1)
+    step with check_day_spec as ⟨o1, ho1a, _, ho1c⟩
+    split
+    · step as ⟨d2, hd2⟩; have ha2 := dayAt_of_index w 2 d2 (by scalar_tac) (by simpa using hd2)
+      step with check_day_spec as ⟨o2, ho2a, _, ho2c⟩
+      split
+      · step as ⟨d3, hd3⟩; have ha3 := dayAt_of_index w 3 d3 (by scalar_tac) (by simpa using hd3)
+        step with check_day_spec as ⟨o3, ho3a, _, ho3c⟩
+        split
+        · step as ⟨d4, hd4⟩; have ha4 := dayAt_of_index w 4 d4 (by scalar_tac) (by simpa using hd4)
+          step with check_day_spec as ⟨o4, ho4a, _, ho4c⟩
+          split
+          · step as ⟨d5, hd5⟩; have ha5 := dayAt_of_index w 5 d5 (by scalar_tac) (by simpa using hd5)
+            step with check_day_spec as ⟨o5, ho5a, _, ho5c⟩
+            split
+            · step as ⟨d6, hd6⟩; have ha6 := dayAt_of_index w 6 d6 (by scalar_tac) (by simpa using hd6)
+              step with check_day_spec as ⟨o6, ho6a, _, ho6c⟩
+              refine ⟨fun h6 d hd => ?_, fun hov => ?_, fun hemp => ?_⟩
+              · have : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 := by scalar_tac
+                rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+                · rw [ha0]; exact ho0a rfl
+                · rw [ha1]; exact ho1a rfl
+                · rw [ha2]; exact ho2a rfl
+                · rw [ha3]; exact ho3a rfl
+                · rw [ha4]; exact ho4a rfl
+                · rw [ha5]; exact ho5a rfl
+                · rw [ha6]; exact ho6a h6
+              · rw [ha0] at hov; have := ho0b hov; cases this
+              · have h6e := hemp 6 (by scalar_tac); rw [ha6] at h6e; exact ho6c h6e.1 h6e.2
+            · simp only [WP.spec_ok]
+              exact ⟨fun h => (by cases h), fun hov => (by rw [ha0] at hov; have := ho0b hov; cases this),
+                fun hemp => (by have h5e := hemp 5 (by scalar_tac); rw [ha5] at h5e; have := ho5c h5e.1 h5e.2; cases this)⟩
+          · simp only [WP.spec_ok]
+            exact ⟨fun h => (by cases h), fun hov => (by rw [ha0] at hov; have := ho0b hov; cases this),
+              fun hemp => (by have h4e := hemp 4 (by scalar_tac); rw [ha4] at h4e; have := ho4c h4e.1 h4e.2; cases this)⟩
+        · simp only [WP.spec_ok]
+          exact ⟨fun h => (by cases h), fun hov => (by rw [ha0] at hov; have := ho0b hov; cases this),
+            fun hemp => (by have h3e := hemp 3 (by scalar_tac); rw [ha3] at h3e; have := ho3c h3e.1 h3e.2; cases this)⟩
+      · simp only [WP.spec_ok]
+        exact ⟨fun h => (by cases h), fun hov => (by rw [ha0] at hov; have := ho0b hov; cases this),
+          fun hemp => (by have h2e := hemp 2 (by scalar_tac); rw [ha2] at h2e; have := ho2c h2e.1 h2e.2; cases this)⟩
+    · simp only [WP.spec_ok]
+      exact ⟨fun h => (by cases h), fun hov => (by rw [ha0] at hov; have := ho0b hov; cases this),
+        fun hemp => (by have h1e := hemp 1 (by scalar_tac); rw [ha1] at h1e; have := ho1c h1e.1 h1e.2; cases this)⟩
+  · simp only [WP.spec_ok]
+    exact ⟨fun h => (by cases h), fun hov => (by rw [ha0] at hov; exact ho0b hov),
+      fun hemp => (by have h0e := hemp 0 (by scalar_tac); rw [ha0] at h0e; have := ho0c h0e.1 h0e.2; cases this)⟩
+
+private theorem check_all_cross_day_gaps_spec (w : cadence.WeekSchedule) :
+    cadence.check_all_cross_day_gaps w ⦃ r =>
+      r = none → ∀ d < 7, (dayAt w d).count.val > 0 → (dayAt w ((d + 1) % 7)).count.val > 0 →
+        (1440 - slotVal (dayAt w d) ((dayAt w d).count.val - 1)) +
+          slotVal (dayAt w ((d + 1) % 7)) 0 ≥ 180 ⦄ := by
+  unfold cadence.check_all_cross_day_gaps
+  step as ⟨d0, hd0⟩; have ha0 := dayAt_of_index w 0 d0 (by scalar_tac) (by simpa using hd0)
+  step as ⟨d1, hd1⟩; have ha1 := dayAt_of_index w 1 d1 (by scalar_tac) (by simpa using hd1)
+  step with check_adjacent_day_gap_spec as ⟨o0, ho0, _⟩
+  split
+  · step as ⟨d2, hd2⟩; have ha2 := dayAt_of_index w 2 d2 (by scalar_tac) (by simpa using hd2)
+    step with check_adjacent_day_gap_spec as ⟨o1, ho1, _⟩
+    split
+    · step as ⟨d3, hd3⟩; have ha3 := dayAt_of_index w 3 d3 (by scalar_tac) (by simpa using hd3)
+      step with check_adjacent_day_gap_spec as ⟨o2, ho2, _⟩
+      split
+      · step as ⟨d4, hd4⟩; have ha4 := dayAt_of_index w 4 d4 (by scalar_tac) (by simpa using hd4)
+        step with check_adjacent_day_gap_spec as ⟨o3, ho3, _⟩
+        split
+        · step as ⟨d5, hd5⟩; have ha5 := dayAt_of_index w 5 d5 (by scalar_tac) (by simpa using hd5)
+          step with check_adjacent_day_gap_spec as ⟨o4, ho4, _⟩
+          split
+          · step as ⟨d6, hd6⟩; have ha6 := dayAt_of_index w 6 d6 (by scalar_tac) (by simpa using hd6)
+            step with check_adjacent_day_gap_spec as ⟨o5, ho5, _⟩
+            split
+            · step with check_adjacent_day_gap_spec as ⟨o6, ho6, _⟩
+              rename_i h6 d hd ht hn
+              have : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 := by scalar_tac
+              rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+              · simpa [ha0, ha1] using ho0 rfl (by simpa [ha0] using ht) (by simpa [ha1] using hn)
+              · simpa [ha1, ha2] using ho1 rfl (by simpa [ha1] using ht) (by simpa [ha2] using hn)
+              · simpa [ha2, ha3] using ho2 rfl (by simpa [ha2] using ht) (by simpa [ha3] using hn)
+              · simpa [ha3, ha4] using ho3 rfl (by simpa [ha3] using ht) (by simpa [ha4] using hn)
+              · simpa [ha4, ha5] using ho4 rfl (by simpa [ha4] using ht) (by simpa [ha5] using hn)
+              · simpa [ha5, ha6] using ho5 rfl (by simpa [ha5] using ht) (by simpa [ha6] using hn)
+              · simpa [ha6, ha0] using ho6 h6 (by simpa [ha6] using ht) (by simpa [ha0] using hn)
+            · simp only [WP.spec_ok]; intro h; cases h
+          · simp only [WP.spec_ok]; intro h; cases h
+        · simp only [WP.spec_ok]; intro h; cases h
+      · simp only [WP.spec_ok]; intro h; cases h
+    · simp only [WP.spec_ok]; intro h; cases h
+  · simp only [WP.spec_ok]; intro h; cases h
+
+private theorem check_week_cadence_spec (w : cadence.WeekSchedule) :
+    cadence.check_week_cadence w ⦃ r =>
+      (r = none →
+        (∃ d < 7, (dayAt w d).count.val > 0) ∧
+        (∀ d < 7, (dayAt w d).overflow = false ∧ (dayAt w d).count.val ≤ 8 ∧
+          (∀ i < (dayAt w d).count.val, slotVal (dayAt w d) i < 1440) ∧
+          (∀ i, i + 1 < (dayAt w d).count.val →
+            slotVal (dayAt w d) i + 180 ≤ slotVal (dayAt w d) (i + 1))) ∧
+        (∀ d < 7, (dayAt w d).count.val > 0 → (dayAt w ((d + 1) % 7)).count.val > 0 →
+          (1440 - slotVal (dayAt w d) ((dayAt w d).count.val - 1)) +
+            slotVal (dayAt w ((d + 1) % 7)) 0 ≥ 180)) ∧
+      ((dayAt w 0).overflow = true → r = some .TooFrequent) ∧
+      ((∀ d < 7, (dayAt w d).overflow = false ∧ (dayAt w d).count = 0#usize) →
+        r = some .EmptySchedule) ⦄ := by
+  unfold cadence.check_week_cadence
+  step with check_all_days_spec as ⟨oa, hoa1, hoa2, hoa3⟩
+  split
+  · step with has_any_firing_spec as ⟨b, hb⟩
+    split
+    · rename_i hbt
+      step with check_all_cross_day_gaps_spec as ⟨og, hog⟩
+      exact ⟨fun h => ⟨hb.mp hbt, hoa1 rfl, hog h⟩,
+        fun hov => (by have := hoa2 hov; cases this),
+        fun hemp => (by
+          have ⟨d, hd, hpos⟩ := hb.mp hbt
+          have := (hemp d hd).2
+          rw [this] at hpos; scalar_tac)⟩
+    · simp only [WP.spec_ok]
+      exact ⟨fun h => (by cases h), fun hov => (by have := hoa2 hov; cases this), fun _ => trivial⟩
+  · simp only [WP.spec_ok]
+    exact ⟨fun h => (by cases h), fun hov => hoa2 hov,
+      fun hemp => (by have := hoa3 hemp; cases this)⟩
+
+/-- Invariant 1 (accepted direction): an accepted weekly schedule has at least one scheduled run
+across the week, at most 8 runs per day with valid minutes (`< 1440`), at least 180 minutes
+between consecutive runs on the same day, and at least 180 minutes across every adjacent day
+boundary including Saturday (`6`) -> Sunday (`0`) (#2189). -/
+theorem cadence_week_accepted (w : cadence.WeekSchedule)
+    (h : cadence.check_week_cadence w = ok none) :
+    (∃ d < 7, (dayAt w d).count.val > 0) ∧
+    (∀ d < 7, (dayAt w d).overflow = false ∧ (dayAt w d).count.val ≤ 8 ∧
+      (∀ i < (dayAt w d).count.val, slotVal (dayAt w d) i < 1440) ∧
+      (∀ i, i + 1 < (dayAt w d).count.val →
+        slotVal (dayAt w d) i + 180 ≤ slotVal (dayAt w d) (i + 1))) ∧
+    (∀ d < 7, (dayAt w d).count.val > 0 → (dayAt w ((d + 1) % 7)).count.val > 0 →
+      (1440 - slotVal (dayAt w d) ((dayAt w d).count.val - 1)) +
+        slotVal (dayAt w ((d + 1) % 7)) 0 ≥ 180) :=
+  (spec_at_ok (check_week_cadence_spec w) h).1 rfl
+
+/-- Invariant 1 (rejection: empty week): a week with zero firings on every day is rejected with
+`EmptySchedule` (#2189). -/
+theorem cadence_week_empty_rejected (w : cadence.WeekSchedule)
+    (h : ∀ d < 7, (dayAt w d).overflow = false ∧ (dayAt w d).count = 0#usize) :
+    cadence.check_week_cadence w = ok (some .EmptySchedule) :=
+  spec_const_eq_ok (WP.spec_mono (check_week_cadence_spec w) (fun _ hr => hr.2.2 h))
+
+/-- Invariant 1 (rejection: overflow / too frequent): if Sunday overflows (`> 8` firings in a day),
+the weekly check rejects it with `TooFrequent` (#2189). -/
+theorem cadence_week_overflow_rejected (w : cadence.WeekSchedule)
+    (hov : (dayAt w 0).overflow = true) :
+    cadence.check_week_cadence w = ok (some .TooFrequent) :=
+  spec_const_eq_ok (WP.spec_mono (check_week_cadence_spec w) (fun _ hr => hr.2.1 hov))
+
+/-- Invariant 1 (rejection: same-day gap `< 180`): any schedule with two same-day firings closer
+than 180 minutes is never accepted (#2189). -/
+theorem cadence_week_close_pair_rejected (w : cadence.WeekSchedule) (d i : Nat)
+    (hd : d < 7) (hi : i + 1 < (dayAt w d).count.val)
+    (hclose : slotVal (dayAt w d) (i + 1) < slotVal (dayAt w d) i + 180) :
+    cadence.check_week_cadence w ≠ ok none := by
+  intro hacc
+  have hgap := ((cadence_week_accepted w hacc).2.1 d hd).2.2.2 i hi
+  scalar_tac
+
+/-- Invariant 1 (rejection: cross-day wrap-around `< 180`, including Saturday -> Sunday): any
+schedule whose adjacent days violate the 180-minute boundary is never accepted (#2189). -/
+theorem cadence_week_wrap_rejected (w : cadence.WeekSchedule) (d : Nat)
+    (hd : d < 7) (ht : (dayAt w d).count.val > 0) (hn : (dayAt w ((d + 1) % 7)).count.val > 0)
+    (hclose : (1440 - slotVal (dayAt w d) ((dayAt w d).count.val - 1)) +
+      slotVal (dayAt w ((d + 1) % 7)) 0 < 180) :
+    cadence.check_week_cadence w ≠ ok none := by
+  intro hacc
+  have hgap := (cadence_week_accepted w hacc).2.2 d hd ht hn
+  scalar_tac
+
+/-- Invariant 1 (rejection: Saturday -> Sunday wrap-around `< 180` returns `WrapAroundTooClose`)
+when all days and Sunday..Saturday daytime gaps are valid (#2189). -/
+theorem cadence_week_sat_sun_wrap_fault (w : cadence.WeekSchedule)
+    (hdays : cadence.check_all_days w = ok none)
+    (h01 : cadence.check_adjacent_day_gap (dayAt w 0) (dayAt w 1) = ok none)
+    (h12 : cadence.check_adjacent_day_gap (dayAt w 1) (dayAt w 2) = ok none)
+    (h23 : cadence.check_adjacent_day_gap (dayAt w 2) (dayAt w 3) = ok none)
+    (h34 : cadence.check_adjacent_day_gap (dayAt w 3) (dayAt w 4) = ok none)
+    (h45 : cadence.check_adjacent_day_gap (dayAt w 4) (dayAt w 5) = ok none)
+    (h56 : cadence.check_adjacent_day_gap (dayAt w 5) (dayAt w 6) = ok none)
+    (hsat : (dayAt w 6).count.val > 0) (hsun : (dayAt w 0).count.val > 0)
+    (hsatle : (dayAt w 6).count.val ≤ 8)
+    (hltv : slotVal (dayAt w 6) ((dayAt w 6).count.val - 1) < 1440)
+    (hftv : slotVal (dayAt w 0) 0 < 1440)
+    (hclose : (1440 - slotVal (dayAt w 6) ((dayAt w 6).count.val - 1)) +
+      slotVal (dayAt w 0) 0 < 180) :
+    cadence.check_week_cadence w = ok (some .WrapAroundTooClose) := by
+  apply spec_const_eq_ok
+  unfold cadence.check_week_cadence
+  rw [hdays]
+  simp only [bind_ok]
+  step with has_any_firing_spec as ⟨b, hb⟩
+  have hbt : b = true := hb.mpr ⟨0, by scalar_tac, hsun⟩
+  simp only [hbt, ↓reduceIte]
+  unfold cadence.check_all_cross_day_gaps
+  step as ⟨d0, hd0⟩; have ha0 := dayAt_of_index w 0 d0 (by scalar_tac) (by simpa using hd0)
+  step as ⟨d1, hd1⟩; have ha1 := dayAt_of_index w 1 d1 (by scalar_tac) (by simpa using hd1)
+  rw [← ha0, ← ha1, h01]; simp only [bind_ok]
+  step as ⟨d2, hd2⟩; have ha2 := dayAt_of_index w 2 d2 (by scalar_tac) (by simpa using hd2)
+  rw [← ha2, h12]; simp only [bind_ok]
+  step as ⟨d3, hd3⟩; have ha3 := dayAt_of_index w 3 d3 (by scalar_tac) (by simpa using hd3)
+  rw [← ha3, h23]; simp only [bind_ok]
+  step as ⟨d4, hd4⟩; have ha4 := dayAt_of_index w 4 d4 (by scalar_tac) (by simpa using hd4)
+  rw [← ha4, h34]; simp only [bind_ok]
+  step as ⟨d5, hd5⟩; have ha5 := dayAt_of_index w 5 d5 (by scalar_tac) (by simpa using hd5)
+  rw [← ha5, h45]; simp only [bind_ok]
+  step as ⟨d6, hd6⟩; have ha6 := dayAt_of_index w 6 d6 (by scalar_tac) (by simpa using hd6)
+  rw [← ha6, h56]; simp only [bind_ok]
+  refine WP.spec_mono (check_adjacent_day_gap_spec (dayAt w 6) (dayAt w 0)) ?_
+  intro r hr
+  exact hr.2 hsat hsatle hsun hltv hftv hclose
+
+private theorem heavy_interval_elapsed_spec (minutes : Std.U64) :
+    heavy.interval_elapsed minutes ⦃ b => b = decide (minutes.val ≥ 180 - 5) ⦄ := by
+  have hmin : cadence.MIN_HEAVY_INTERVAL_MINUTES.val = 180 := by
+    unfold cadence.MIN_HEAVY_INTERVAL_MINUTES; rfl
+  have hslack : cadence.HEAVY_DISPATCH_SLACK_MINUTES.val = 5 := by
+    unfold cadence.HEAVY_DISPATCH_SLACK_MINUTES; rfl
+  unfold heavy.interval_elapsed heavy.HEAVY_INTERVAL_MINUTES
+  step as ⟨d, hd⟩
+  by_cases h : minutes.val ≥ 180 - 5
+  · have h1 : minutes ≥ UScalar.cast .U64 d := by scalar_tac
+    simp [h, h1]
+  · have h1 : ¬ (minutes ≥ UScalar.cast .U64 d) := by scalar_tac
+    simp [h, h1]
+
+/-- Invariant 1 (Heavy Dispatch floor): `interval_elapsed` accepts `minutes` iff `minutes ≥ 180 - 5`
+(= 175). Lowering `MIN_HEAVY_INTERVAL_MINUTES` below 180 or raising `HEAVY_DISPATCH_SLACK_MINUTES`
+above 5 breaks this proof (#2189). -/
+theorem heavy_interval_floor (minutes : Std.U64) :
+    heavy.interval_elapsed minutes = ok true ↔ minutes.val ≥ 180 - 5 := by
+  have hs := heavy_interval_elapsed_spec minutes
+  constructor
+  · intro h
+    have heq := spec_at_ok hs h
+    exact of_decide_eq_true heq.symm
+  · intro h
+    apply spec_const_eq_ok
+    refine WP.spec_mono hs ?_
+    intro b hb
+    rw [hb]
+    exact decide_eq_true h
+
+/-- Invariant 1 (Heavy Dispatch rejection): fewer than `180 - 5` minutes is always rejected (#2189). -/
+theorem heavy_interval_too_soon_rejected (minutes : Std.U64) (h : minutes.val < 180 - 5) :
+    heavy.interval_elapsed minutes = ok false := by
+  apply spec_const_eq_ok
+  refine WP.spec_mono (heavy_interval_elapsed_spec minutes) ?_
+  intro b hb
+  rw [hb]
+  exact decide_eq_false (by scalar_tac)
+
 end workflows_domain

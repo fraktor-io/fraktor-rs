@@ -13,10 +13,13 @@ run-name: >-
 # MergeGroupGate model, which describes them, is regenerated without them.
 on:
   schedule:
-    # Weekly Sunday 03:00 JST (Saturday 18:00 UTC): the Full run.
-    - cron: "0 18 * * 6"
-    # Every 3 hours (staggered): the 14 PR-budget shards over every spec.
-    - cron: "37 */3 * * *"
+    # Weekly Sunday 03:37 JST (Saturday 18:37 UTC): the Full run, aligned to :37 so every gap in
+    # the union of Quint Verify crons is at least 180 minutes (#2189).
+    - cron: "37 18 * * 6"
+    # Every 3 hours (staggered): the 14 PR-budget shards over every spec (Saturday 18:37 belongs
+    # to the weekly Full run).
+    - cron: "37 */3 * * 0-5"
+    - cron: "37 0,3,6,9,12,15,21 * * 6"
   workflow_dispatch:
     inputs:
       spec:
@@ -42,7 +45,7 @@ env:
 # Each hourly run takes a group of its own and is never cancelled.
 concurrency:
   group: >-
-    ${{ (github.event_name == 'schedule' && github.event.schedule == '0 18 * * 6'
+    ${{ (github.event_name == 'schedule' && github.event.schedule == '37 18 * * 6'
         || github.event_name == 'workflow_dispatch' && inputs.spec != '') && 'quint-verify-full'
       || format('quint-verify-run-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -487,7 +490,7 @@ jobs:
   # (#2173). Runs only on the 3-hour schedule on ubuntu-latest.
   schedule-gate:
     name: Defer scheduled Quint Verify when PR CI is waiting
-    if: github.event_name == 'schedule' && github.event.schedule == '37 */3 * * *'
+    if: github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -528,7 +531,7 @@ jobs:
     name: Quint Verify (hourly ${{ matrix.shard }}/14)
     needs: schedule-gate
     if: >-
-      !cancelled() && (github.event_name == 'schedule' && github.event.schedule == '37 */3 * * *' && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'
+      !cancelled() && (github.event_name == 'schedule' && (github.event.schedule == '37 */3 * * 0-5' || github.event.schedule == '37 0,3,6,9,12,15,21 * * 6') && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'
       || github.event_name == 'workflow_dispatch' && inputs.spec == '')
     # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
     runs-on: >-
@@ -567,7 +570,7 @@ jobs:
   quint-full-specs:
     name: Quint Full specs
     if: >-
-      github.event_name == 'schedule' && github.event.schedule == '0 18 * * 6'
+      github.event_name == 'schedule' && github.event.schedule == '37 18 * * 6'
       || github.event_name == 'workflow_dispatch' && inputs.spec != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5

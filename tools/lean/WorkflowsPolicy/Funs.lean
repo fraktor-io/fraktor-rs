@@ -21,6 +21,265 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cadence::MIN_HEAVY_INTERVAL_MINUTES]
+    Source: 'workflows-domain/src/cadence.rs', lines 5:0-5:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def cadence.MIN_HEAVY_INTERVAL_MINUTES : Std.U16 := 180#u16
+
+/-- [workflows_domain::cadence::HEAVY_DISPATCH_SLACK_MINUTES]
+    Source: 'workflows-domain/src/cadence.rs', lines 8:0-8:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def cadence.HEAVY_DISPATCH_SLACK_MINUTES : Std.U16 := 5#u16
+
+/-- [workflows_domain::cadence::MINUTES_PER_DAY]
+    Source: 'workflows-domain/src/cadence.rs', lines 10:0-10:38
+    Visibility: public -/
+@[global_simps, irreducible] def cadence.MINUTES_PER_DAY : Std.U16 := 1440#u16
+
+/-- [workflows_domain::cadence::MAX_DAILY_SLOTS]
+    Source: 'workflows-domain/src/cadence.rs', lines 13:0-13:37
+    Visibility: public -/
+@[global_simps, irreducible] def cadence.MAX_DAILY_SLOTS : Std.Usize := 8#usize
+
+/-- [workflows_domain::cadence::check_pair]:
+    Source: 'workflows-domain/src/cadence.rs', lines 64:0-75:1 -/
+def cadence.check_pair
+  (prev : Std.U16) (curr : Std.U16) :
+  Result (Option cadence.CadenceFault)
+  := do
+  if curr >= cadence.MINUTES_PER_DAY
+  then ok (some cadence.CadenceFault.InvalidMinute)
+  else
+    if curr <= prev
+    then ok (some cadence.CadenceFault.UnsortedOrDuplicate)
+    else
+      let i ← curr - prev
+      if i < cadence.MIN_HEAVY_INTERVAL_MINUTES
+      then ok (some cadence.CadenceFault.TooFrequent)
+      else ok none
+
+/-- [workflows_domain::cadence::check_day]:
+    Source: 'workflows-domain/src/cadence.rs', lines 77:0-130:1 -/
+def cadence.check_day
+  (day : cadence.DaySchedule) : Result (Option cadence.CadenceFault) := do
+  if day.overflow
+  then ok (some cadence.CadenceFault.TooFrequent)
+  else
+    if day.count > cadence.MAX_DAILY_SLOTS
+    then ok (some cadence.CadenceFault.TooFrequent)
+    else
+      if day.count = 0#usize
+      then ok none
+      else
+        let i ← Array.index_usize day.minutes 0#usize
+        if i >= cadence.MINUTES_PER_DAY
+        then ok (some cadence.CadenceFault.InvalidMinute)
+        else
+          if day.count < 2#usize
+          then ok none
+          else
+            let i1 ← Array.index_usize day.minutes 1#usize
+            let o ← cadence.check_pair i i1
+            match o with
+            | none =>
+              if day.count < 3#usize
+              then ok none
+              else
+                let i2 ← Array.index_usize day.minutes 2#usize
+                let o1 ← cadence.check_pair i1 i2
+                match o1 with
+                | none =>
+                  if day.count < 4#usize
+                  then ok none
+                  else
+                    let i3 ← Array.index_usize day.minutes 3#usize
+                    let o2 ← cadence.check_pair i2 i3
+                    match o2 with
+                    | none =>
+                      if day.count < 5#usize
+                      then ok none
+                      else
+                        let i4 ← Array.index_usize day.minutes 4#usize
+                        let o3 ← cadence.check_pair i3 i4
+                        match o3 with
+                        | none =>
+                          if day.count < 6#usize
+                          then ok none
+                          else
+                            let i5 ← Array.index_usize day.minutes 5#usize
+                            let o4 ← cadence.check_pair i4 i5
+                            match o4 with
+                            | none =>
+                              if day.count < 7#usize
+                              then ok none
+                              else
+                                let i6 ←
+                                  Array.index_usize day.minutes 6#usize
+                                let o5 ← cadence.check_pair i5 i6
+                                match o5 with
+                                | none =>
+                                  if day.count < 8#usize
+                                  then ok none
+                                  else
+                                    let i7 ←
+                                      Array.index_usize day.minutes 7#usize
+                                    cadence.check_pair i6 i7
+                                | some _ => ok o5
+                            | some _ => ok o4
+                        | some _ => ok o3
+                    | some _ => ok o2
+                | some _ => ok o1
+            | some _ => ok o
+
+/-- [workflows_domain::cadence::check_adjacent_day_gap]:
+    Source: 'workflows-domain/src/cadence.rs', lines 132:0-155:1 -/
+def cadence.check_adjacent_day_gap
+  (today : cadence.DaySchedule) (tomorrow : cadence.DaySchedule) :
+  Result (Option cadence.CadenceFault)
+  := do
+  if today.count = 0#usize
+  then ok none
+  else
+    if tomorrow.count = 0#usize
+    then ok none
+    else
+      if today.count > cadence.MAX_DAILY_SLOTS
+      then ok (some cadence.CadenceFault.TooFrequent)
+      else
+        let i ← today.count - 1#usize
+        let last_today ← Array.index_usize today.minutes i
+        let first_tomorrow ← Array.index_usize tomorrow.minutes 0#usize
+        if last_today >= cadence.MINUTES_PER_DAY
+        then ok (some cadence.CadenceFault.InvalidMinute)
+        else
+          if first_tomorrow >= cadence.MINUTES_PER_DAY
+          then ok (some cadence.CadenceFault.InvalidMinute)
+          else
+            let i1 ← cadence.MINUTES_PER_DAY - last_today
+            let gap ← i1 + first_tomorrow
+            if gap < cadence.MIN_HEAVY_INTERVAL_MINUTES
+            then ok (some cadence.CadenceFault.WrapAroundTooClose)
+            else ok none
+
+/-- [workflows_domain::cadence::has_any_firing]:
+    Source: 'workflows-domain/src/cadence.rs', lines 157:0-177:1 -/
+def cadence.has_any_firing (week : cadence.WeekSchedule) : Result Bool := do
+  let ds ← Array.index_usize week.days 0#usize
+  if ds.count > 0#usize
+  then ok true
+  else
+    let ds1 ← Array.index_usize week.days 1#usize
+    if ds1.count > 0#usize
+    then ok true
+    else
+      let ds2 ← Array.index_usize week.days 2#usize
+      if ds2.count > 0#usize
+      then ok true
+      else
+        let ds3 ← Array.index_usize week.days 3#usize
+        if ds3.count > 0#usize
+        then ok true
+        else
+          let ds4 ← Array.index_usize week.days 4#usize
+          if ds4.count > 0#usize
+          then ok true
+          else
+            let ds5 ← Array.index_usize week.days 5#usize
+            if ds5.count > 0#usize
+            then ok true
+            else
+              let ds6 ← Array.index_usize week.days 6#usize
+              ok (ds6.count > 0#usize)
+
+/-- [workflows_domain::cadence::check_all_days]:
+    Source: 'workflows-domain/src/cadence.rs', lines 179:0-199:1 -/
+def cadence.check_all_days
+  (week : cadence.WeekSchedule) : Result (Option cadence.CadenceFault) := do
+  let ds ← Array.index_usize week.days 0#usize
+  let o ← cadence.check_day ds
+  match o with
+  | none =>
+    let ds1 ← Array.index_usize week.days 1#usize
+    let o1 ← cadence.check_day ds1
+    match o1 with
+    | none =>
+      let ds2 ← Array.index_usize week.days 2#usize
+      let o2 ← cadence.check_day ds2
+      match o2 with
+      | none =>
+        let ds3 ← Array.index_usize week.days 3#usize
+        let o3 ← cadence.check_day ds3
+        match o3 with
+        | none =>
+          let ds4 ← Array.index_usize week.days 4#usize
+          let o4 ← cadence.check_day ds4
+          match o4 with
+          | none =>
+            let ds5 ← Array.index_usize week.days 5#usize
+            let o5 ← cadence.check_day ds5
+            match o5 with
+            | none =>
+              let ds6 ← Array.index_usize week.days 6#usize
+              cadence.check_day ds6
+            | some _ => ok o5
+          | some _ => ok o4
+        | some _ => ok o3
+      | some _ => ok o2
+    | some _ => ok o1
+  | some _ => ok o
+
+/-- [workflows_domain::cadence::check_all_cross_day_gaps]:
+    Source: 'workflows-domain/src/cadence.rs', lines 201:0-221:1 -/
+def cadence.check_all_cross_day_gaps
+  (week : cadence.WeekSchedule) : Result (Option cadence.CadenceFault) := do
+  let ds ← Array.index_usize week.days 0#usize
+  let ds1 ← Array.index_usize week.days 1#usize
+  let o ← cadence.check_adjacent_day_gap ds ds1
+  match o with
+  | none =>
+    let ds2 ← Array.index_usize week.days 2#usize
+    let o1 ← cadence.check_adjacent_day_gap ds1 ds2
+    match o1 with
+    | none =>
+      let ds3 ← Array.index_usize week.days 3#usize
+      let o2 ← cadence.check_adjacent_day_gap ds2 ds3
+      match o2 with
+      | none =>
+        let ds4 ← Array.index_usize week.days 4#usize
+        let o3 ← cadence.check_adjacent_day_gap ds3 ds4
+        match o3 with
+        | none =>
+          let ds5 ← Array.index_usize week.days 5#usize
+          let o4 ← cadence.check_adjacent_day_gap ds4 ds5
+          match o4 with
+          | none =>
+            let ds6 ← Array.index_usize week.days 6#usize
+            let o5 ← cadence.check_adjacent_day_gap ds5 ds6
+            match o5 with
+            | none => cadence.check_adjacent_day_gap ds6 ds
+            | some _ => ok o5
+          | some _ => ok o4
+        | some _ => ok o3
+      | some _ => ok o2
+    | some _ => ok o1
+  | some _ => ok o
+
+/-- [workflows_domain::cadence::check_week_cadence]:
+    Source: 'workflows-domain/src/cadence.rs', lines 227:0-235:1
+    Visibility: public -/
+def cadence.check_week_cadence
+  (week : cadence.WeekSchedule) : Result (Option cadence.CadenceFault) := do
+  let o ← cadence.check_all_days week
+  match o with
+  | none =>
+    let b ← cadence.has_any_firing week
+    if b
+    then cadence.check_all_cross_day_gaps week
+    else ok (some cadence.CadenceFault.EmptySchedule)
+  | some _ => ok o
+
 /-- [workflows_domain::cargo_make::makefile_fault]:
     Source: 'workflows-domain/src/cargo_make.rs', lines 205:0-220:1
     Visibility: public -/
@@ -474,7 +733,7 @@ def cargo_mutants.fault
 def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
 
 /-- [workflows_domain::heavy::heavy_run_due]:
-    Source: 'workflows-domain/src/heavy.rs', lines 26:0-38:1
+    Source: 'workflows-domain/src/heavy.rs', lines 28:0-40:1
     Visibility: public -/
 def heavy.heavy_run_due
   (last : Option heavy.last_heavy_run.LastHeavyRun) : Result Bool := do
@@ -504,8 +763,24 @@ def heavy.hourly_runs.HourlyRuns.due
   let b2 ← heavy.heavy_run_due self.quint
   ok { ci := b, lean := b1, quint := b2 }
 
+/-- [workflows_domain::heavy::HEAVY_INTERVAL_MINUTES]
+    Source: 'workflows-domain/src/heavy.rs', lines 18:0-19:101
+    Visibility: public -/
+@[global_simps, irreducible]
+def heavy.HEAVY_INTERVAL_MINUTES : Result Std.U64 := do
+  let i ←
+    cadence.MIN_HEAVY_INTERVAL_MINUTES - cadence.HEAVY_DISPATCH_SLACK_MINUTES
+  ok (UScalar.cast .U64 i)
+
+/-- [workflows_domain::heavy::interval_elapsed]:
+    Source: 'workflows-domain/src/heavy.rs', lines 22:0-24:1
+    Visibility: public -/
+def heavy.interval_elapsed (minutes : Std.U64) : Result Bool := do
+  let i ← heavy.HEAVY_INTERVAL_MINUTES
+  ok (minutes >= i)
+
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 41:0-50:1
+    Source: 'workflows-domain/src/lib.rs', lines 42:0-51:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -566,7 +841,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 78:0-83:1
+    Source: 'workflows-domain/src/lib.rs', lines 79:0-84:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -578,7 +853,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 86:0-88:1
+    Source: 'workflows-domain/src/lib.rs', lines 87:0-89:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -595,7 +870,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 114:0-126:1
+    Source: 'workflows-domain/src/lib.rs', lines 115:0-127:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -613,7 +888,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 149:0-159:1
+    Source: 'workflows-domain/src/lib.rs', lines 150:0-160:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -628,7 +903,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 172:0-182:1
+    Source: 'workflows-domain/src/lib.rs', lines 173:0-183:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -644,7 +919,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 195:0-203:1
+    Source: 'workflows-domain/src/lib.rs', lines 196:0-204:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
+pub mod cadence;
 pub mod cargo_make;
 pub mod cargo_mutants;
 pub mod contract;

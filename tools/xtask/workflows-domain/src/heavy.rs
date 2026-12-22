@@ -13,8 +13,10 @@ pub use hourly_verdicts::HourlyVerdicts;
 pub use last_heavy_run::LastHeavyRun;
 pub use last_outcome::LastOutcome;
 
-/// Minutes that must pass after the last scheduled heavy run started before the next one (3h - 5m, #2173).
-pub const HEAVY_INTERVAL_MINUTES: u64 = 175;
+/// Minutes that must pass after the last scheduled heavy run started before the next one
+/// (`MIN_HEAVY_INTERVAL_MINUTES - HEAVY_DISPATCH_SLACK_MINUTES` = 175, #2173, #2189).
+pub const HEAVY_INTERVAL_MINUTES: u64 =
+  (crate::cadence::MIN_HEAVY_INTERVAL_MINUTES - crate::cadence::HEAVY_DISPATCH_SLACK_MINUTES) as u64;
 
 /// Whether `minutes` since the last run started reach `HEAVY_INTERVAL_MINUTES`.
 pub fn interval_elapsed(minutes: u64) -> bool {

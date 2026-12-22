@@ -81,7 +81,7 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
       "name: Quint Verify Gate",
       "github.event_name == 'pull_request'\n      && needs.changes.outputs.should_run == 'true'",
       "if: github.event_name == 'pull_request' && needs.changes.outputs.full_count != ''",
-      "github.event_name == 'schedule' && github.event.schedule == '0 18 * * 6'\n      || github.event_name == 'workflow_dispatch' && inputs.spec != ''",
+      "github.event_name == 'schedule' && github.event.schedule == '37 18 * * 6'\n      || github.event_name == 'workflow_dispatch' && inputs.spec != ''",
       "github.event_name != 'merge_group'",
     ],
   )?;

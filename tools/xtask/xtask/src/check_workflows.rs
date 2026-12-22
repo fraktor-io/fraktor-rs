@@ -31,6 +31,7 @@ type Check = Result<(), Box<dyn Error>>;
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 
 mod app_token;
+mod cadence;
 mod cargo_jobs;
 mod cargo_make;
 mod check_tools;
@@ -318,6 +319,7 @@ fn validate(needs: Option<Value>) -> Check {
     return Err("Draft routing changed in ci.yml".into());
   }
   main_cadence(&ci)?;
+  cadence::check()?;
   quint_cadence(&ci)?;
   heavy_dispatch::check(&ci)?;
   let mut policy = Policy {

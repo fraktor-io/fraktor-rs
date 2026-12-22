@@ -925,7 +925,7 @@ fn workflow_and_local_drift_are_rejected() {
       "on:\n  merge_group:\n    types: [checks_requested]\n  schedule:\n",
       "runner or event contract changed in quint-verify.yml",
     ),
-    (quint, "    - cron: \"37 */3 * * *\"\n", "", "runner or event contract changed in quint-verify.yml"),
+    (quint, "    - cron: \"37 */3 * * 0-5\"\n", "", "runner or event contract changed in quint-verify.yml"),
     // The MBT step made optional or skipped on a pull request while the part still reports quint-ran.
     (
       ci,
