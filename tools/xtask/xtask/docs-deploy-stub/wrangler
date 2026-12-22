@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in Wrangler for tools/xtask/xtask/tests/workflows/docs_deploy.rs (#2229). It never opens a connection.
+# Kept as a static committed executable, so no test executes a file it has just written (ETXTBSY).
+echo "$*" >> "$FAKE_CALLS"
+case "$1 $2 $3" in
+  "pages project list")
+    printf '%s' "$FAKE_LIST"
+    exit "${FAKE_LIST_STATUS:-0}"
+    ;;
+  "pages project create") exit "${FAKE_CREATE_STATUS:-0}" ;;
+  "pages deploy "*)
+    printf '%s\n' "$FAKE_DEPLOYMENT" >> "$WRANGLER_OUTPUT_FILE_PATH"
+    exit "${FAKE_DEPLOY_STATUS:-0}"
+    ;;
+esac
+exit 64

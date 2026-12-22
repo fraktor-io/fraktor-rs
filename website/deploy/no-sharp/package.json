@@ -1,0 +1,7 @@
+{
+  "name": "sharp",
+  "version": "0.35.5",
+  "private": true,
+  "description": "Empty stand-in for sharp, whose prebuilt libvips is LGPL. Wrangler loads sharp only to emulate the Images binding locally. The version is the one it replaces, so that audits do not report advisories for older releases.",
+  "license": "Apache-2.0"
+}

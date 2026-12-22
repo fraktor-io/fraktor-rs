@@ -92,3 +92,8 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 ## Production Code Hygiene
 
 - `xtask src-hygiene [--root DIR]`: resolves every workspace product crate under `crates/` from `cargo metadata --no-deps --offline`, fails closed if any `Cargo.toml` under `crates/` is not a workspace member or if any product crate yields zero checked files, and checks non-test `src/` files for `review-comment`, `let-underscore`, `allow-dead-or-unused`, and `cfg-attr-allow-dead-or-unused`, plus `kernel-names-adaptor` across kernel files including kernel tests (#279, #931, #2184). `scripts/check_fast_gates.sh` runs it in the `hygiene` gate.
+
+## Documentation Site Deployment
+
+- `xtask docs-deploy api-index <rustdoc dir>`: writes the `index.html` that lists every documented crate, because `cargo doc` writes none for a workspace, and removes Cargo's `.lock` (#2229).
+- `xtask docs-deploy publish <site dir> <wrangler> <commit sha>`: uploads the built site to the Cloudflare Pages project `fraktor-docs` as a production deployment. It fails when `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is missing, creates the project only when a readable project list does not contain it, and fails when Cloudflare reports an environment other than production. `.github/workflows/docs-deploy.yml` is its only caller.

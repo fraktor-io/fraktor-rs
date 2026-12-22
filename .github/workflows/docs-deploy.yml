@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Docs deploy
+
+# Publishes docs.fraktor.io (Cloudflare Pages) from main (#2229). A push that
+# changes the site deploys it; the daily run picks up API changes under crates/.
+# Pull requests build and verify the site in docs-ci.yml and never reach the
+# credentials here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - .github/workflows/docs-deploy.yml
+  schedule:
+    # 05:07 JST.
+    - cron: "7 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Runs never replace each other (#1217). The deploy job's own group keeps one
+# deployment running at a time.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'push' && format('docs-deploy-push-{0}', github.sha)
+      || format('docs-deploy-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and verify the site
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Build the API reference
+        shell: bash
+        env:
+          RUSTDOCFLAGS: -D warnings
+          FEATURES: >-
+            fraktor-actor/tokio,fraktor-actor/tracing,fraktor-remote/tokio,fraktor-persistence/tokio,fraktor-edge/client,fraktor-edge/gateway,fraktor-actor-adaptor-embassy/embassy-time
+        run: |
+          set -euo pipefail
+          cargo doc --locked --workspace --exclude fraktor-examples --exclude fraktor-testkit-pbt \
+            --lib --no-deps --features "$FEATURES"
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- docs-deploy api-index target/doc
+      - name: Build and verify the site
+        shell: bash
+        env:
+          SITE: ${{ runner.temp }}/docs-site
+        run: |
+          set -euo pipefail
+          uv venv .venv-website
+          uv pip install --python .venv-website/bin/python -r website/requirements.txt
+          export PATH="$PWD/.venv-website/bin:$PATH"
+          python3 website/scripts/build_site.py --with-api target/doc --out "$SITE"
+          python3 website/scripts/verify_site.py --check-api "$SITE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: docs-site
+          path: ${{ runner.temp }}/docs-site
+          if-no-files-found: error
+          retention-days: 5
+
+  deploy:
+    name: Deploy to Cloudflare Pages
+    needs: build
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: docs-deploy-production
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Install the pinned Wrangler
+        run: npm ci --ignore-scripts --prefix website/deploy
+      - name: Build xtask
+        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: docs-site
+          path: ${{ runner.temp }}/docs-site
+      # The only step that receives the credentials.
+      - name: Deploy the verified site to production
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SITE: ${{ runner.temp }}/docs-site
+        run: >-
+          tools/xtask/target/debug/xtask docs-deploy publish
+          "$SITE" website/deploy/node_modules/.bin/wrangler "$GITHUB_SHA"

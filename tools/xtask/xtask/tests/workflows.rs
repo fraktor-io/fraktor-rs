@@ -12,6 +12,9 @@ use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, LINTS, SINGLE, TESTS, TOOLS};
 
+#[path = "workflows/docs_deploy.rs"]
+mod docs_deploy;
+
 #[test]
 fn publish_requires_both_success_and_evidence() {
   let output = env::temp_dir().join(format!("workflow-output-{}", id()));
