@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::{
-  authorize_enqueue, authorize_write, decide_pull, evaluate_review_gate, evidence_is_complete, CheckRollup,
-  MergeStateStatus, MergeableState, Mode, PullDecision, PullFacts, ReviewGateVerdict, ReviewStatus, SnapshotEvidence,
-  Stage, REVIEW_CAP_SECS, REVIEW_GRACE_SECS,
+  authorize_enqueue, authorize_write, decide_pull, evaluate_review_gate, evidence_is_complete, is_head_ejected,
+  CheckRollup, MergeStateStatus, MergeableState, Mode, PullDecision, PullFacts, QueueRemoval, ReviewGateVerdict,
+  ReviewStatus, SnapshotEvidence, Stage, REVIEW_CAP_SECS, REVIEW_GRACE_SECS,
 };
 
 fn complete_evidence() -> SnapshotEvidence {
@@ -141,4 +141,15 @@ fn review_gate_grace_and_cap_boundaries() {
     ReviewGateVerdict::Override { coderabbit: true, bugbot: true }
   );
   assert_eq!(evaluate_review_gate(10, ReviewStatus::Success, false), ReviewGateVerdict::Ready);
+}
+
+#[test]
+fn only_a_head_first_seen_after_the_removal_is_released() {
+  assert!(!is_head_ejected(QueueRemoval::None, None));
+  for removal in [QueueRemoval::Failed { at: 100 }, QueueRemoval::Hidden { before: 100 }] {
+    assert!(is_head_ejected(removal, None), "{removal:?}");
+    assert!(is_head_ejected(removal, Some(99)), "{removal:?}");
+    assert!(is_head_ejected(removal, Some(100)), "{removal:?}");
+    assert!(!is_head_ejected(removal, Some(101)), "{removal:?}");
+  }
 }
