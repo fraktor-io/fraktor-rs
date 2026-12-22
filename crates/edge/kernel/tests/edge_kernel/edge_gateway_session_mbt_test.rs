@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Replays `specs/edge_gateway_session.qnt` on `EdgeGatewaySession` over a link with bounded slots.
+
+use std::io;
+
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use fraktor_edge_kernel::{
+  message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
+  EdgeGatewaySession,
+};
+use fraktor_edge_port::frame::EdgeFrameKind;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  model_value::{integer_pick, policy_pick, state_name},
+  replay::{agreed_actions, assert_every_divergence, Divergence, LoggedDriver, SharedLog, SAMPLES, SEED, STEPS},
+  slot_link::{SlotLink, SlotTransport},
+};
+
+const SPEC: &str = "specs/edge_gateway_session.qnt";
+
+/// Fields of the spec's state that the session and the device show.
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Observed {
+  state: String,
+  connected: bool,
+  credits: i64,
+  queued: i64,
+  received: i64,
+  last_received: i64,
+  pongs: i64,
+  delivered: i64,
+  dropped: i64,
+  dead_lettered: i64,
+}
+
+struct SessionDriver {
+  session: EdgeGatewaySession<SlotLink>,
+  transport: Option<SlotTransport>,
+  told: u32,
+  received: i64,
+  last_received: u32,
+  pongs: i64,
+  delivered: usize,
+  dropped: i64,
+  dead_lettered: usize,
+}
+
+/// Number of the handshake, which the session has accepted before any other frame.
+const ACCEPTED: u32 = 1;
+const MESSAGE: [u8; 5] = [0, 0, 0, 1, 7];
+
+impl SessionDriver {
+  fn new(policy: EdgeOfflinePolicy) -> Self {
+    Self {
+      session: EdgeGatewaySession::new(EdgeProfile::constrained(), policy),
+      transport: None,
+      told: 0,
+      received: 0,
+      last_received: 0,
+      pongs: 0,
+      delivered: 0,
+      dropped: 0,
+      dead_lettered: 0,
+    }
+  }
+
+  fn open(&mut self, kind: EdgeFrameKind, payload: &[u8]) {
+    let (mut transport, link) = SlotTransport::open();
+    self.session.open(link);
+    transport.send(kind, payload);
+    self.transport = Some(transport);
+    self.exchange();
+  }
+
+  fn transport(&mut self) -> Result<&mut SlotTransport> {
+    Ok(self.transport.as_mut().ok_or_else(|| io::Error::other("no transport runs"))?)
+  }
+
+  /// Handles one wake-up. The transport ends when the session has given the link up, and the host
+  /// is told so.
+  fn exchange(&mut self) {
+    self.delivered += self.session.exchange().len();
+    if !self.session.is_connected() {
+      self.transport = None;
+      self.delivered += self.session.close().len();
+    }
+  }
+
+  fn tell(&mut self) -> Result {
+    self.told += 1;
+    let message = EdgeMessage::new(EdgeActorId::new(1), self.told.to_be_bytes().to_vec());
+    match self.session.tell(&message)? {
+      | EdgeTellOutcome::Sent | EdgeTellOutcome::Queued => {},
+      | EdgeTellOutcome::QueuedAfterEviction(_) | EdgeTellOutcome::Dropped => self.dropped += 1,
+    }
+    Ok(())
+  }
+
+  /// Takes frames as a transport does, and lets the device receive them.
+  fn write(&mut self, most: usize) -> Result {
+    for _ in 0..most {
+      let Some(frame) = self.transport()?.take() else { break };
+      match (frame.kind(), frame.payload()) {
+        | (EdgeFrameKind::Data, [_, _, _, _, number @ ..]) => {
+          self.received += 1;
+          self.last_received = u32::from_be_bytes(number.try_into()?);
+        },
+        | (EdgeFrameKind::Pong, _) => self.pongs += 1,
+        | _ => {},
+      }
+    }
+    if self.transport()?.is_idle() {
+      self.exchange();
+    }
+    Ok(())
+  }
+}
+
+impl Driver for SessionDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    match step.action_taken.as_str() {
+      | init if init.starts_with("init") => {
+        *self = Self::new(policy_pick(step)?);
+        return Ok(());
+      },
+      | "connect" => {
+        let [high, low] = integer_pick(step, "credit")?.to_be_bytes();
+        self.open(EdgeFrameKind::Handshake, &[0, 8, high, low]);
+        return Ok(());
+      },
+      | "openWithoutHandshake" => {
+        self.open(EdgeFrameKind::Data, &MESSAGE);
+        return Ok(());
+      },
+      | "tellSome" => return (0..integer_pick(step, "n")?).try_for_each(|_| self.tell()),
+      | "writeOne" => return self.write(1),
+      | "writeAll" => return self.write(usize::MAX),
+      | "linkDies" => {
+        if integer_pick(step, "left")? == 1 {
+          self.transport()?.send(EdgeFrameKind::Data, &MESSAGE);
+        }
+        if let Some(transport) = self.transport.take() {
+          transport.die();
+        }
+        return Ok(());
+      },
+      | "closeLink" => {
+        self.delivered += self.session.close().len();
+        return Ok(());
+      },
+      | "stop" => {
+        self.dead_lettered += self.session.stop().len();
+        self.transport = None;
+        return Ok(());
+      },
+      | "pingSome" => {
+        for _ in 0..integer_pick(step, "n")? {
+          self.transport()?.send(EdgeFrameKind::Ping, &[]);
+        }
+      },
+      | "deviceTell" => self.transport()?.send(EdgeFrameKind::Data, &MESSAGE),
+      | "grantSome" => {
+        let credits = integer_pick(step, "n")?.to_be_bytes();
+        self.transport()?.send(EdgeFrameKind::CreditGrant, &credits);
+      },
+      | "repeatFrame" => self.transport()?.send_as(ACCEPTED, EdgeFrameKind::Data, &MESSAGE),
+      | "breakUnexpected" => self.transport()?.send(EdgeFrameKind::HandshakeAck, &[0, 8, 0, 8]),
+      | "breakOversized" => self.transport()?.send(EdgeFrameKind::Data, &[0; 2049]),
+      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+    }
+    self.exchange();
+    Ok(())
+  }
+}
+
+impl State<SessionDriver> for Observed {
+  fn from_driver(driver: &SessionDriver) -> Result<Self> {
+    let session = &driver.session;
+    Ok(Self {
+      state: state_name(session.state()),
+      connected: driver.transport.is_some(),
+      credits: session.credits().available().into(),
+      queued: session.queued_messages().try_into()?,
+      received: driver.received,
+      last_received: driver.last_received.into(),
+      pongs: driver.pongs,
+      delivered: driver.delivered.try_into()?,
+      dropped: driver.dropped,
+      dead_lettered: driver.dead_lettered.try_into()?,
+    })
+  }
+}
+
+/// Replays the walks that start with the action `init` of the spec.
+fn replay(init: &str) -> (Result<()>, SharedLog) {
+  let log = SharedLog::default();
+  let driver = LoggedDriver::over_every_walk(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
+  let config = Config {
+    test_name: format!("edge_gateway_session {init}"),
+    gen_config: RunConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      init: Some(init.to_string()),
+      step: None,
+      max_samples: Some(SAMPLES),
+      max_steps: Some(STEPS),
+      seed: SEED.to_string(),
+    },
+  };
+  (run_test(driver, config), log)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn edge_gateway_session_matches_quint_spec() {
+  let (outcome, log) = replay("init");
+  let expected = [
+    "breakOversized",
+    "breakUnexpected",
+    "closeLink",
+    "connect",
+    "deviceTell",
+    "grantSome",
+    "init",
+    "linkDies",
+    "openWithoutHandshake",
+    "pingSome",
+    "repeatFrame",
+    "stop",
+    "tellSome",
+    "writeAll",
+    "writeOne",
+  ];
+  assert_eq!(agreed_actions(outcome, log), expected.map(str::to_owned).into());
+}
+
+/// Every walk below breaks one rule of the session. Each walk that disagrees must first do so in one
+/// of the ways that the broken rule can show.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn edge_gateway_session_rejects_each_mutant() {
+  // The action, and the fields that differ after it.
+  type Way = (&'static str, &'static [&'static str]);
+  // Both lose as many messages, but not the same ones. The next numbers to arrive show it.
+  const OTHER_MESSAGES: [Way; 2] = [("writeAll", &["lastReceived"]), ("writeOne", &["lastReceived"])];
+
+  let expected: [(&str, &[Way]); 13] = [
+    // Control frames take the slots of the model, so it sends fewer of the messages that have credit.
+    (
+      "initSharesSlots",
+      &[
+        ("connect", &["credits", "queued"]),
+        ("tellSome", &["credits", "queued"]),
+        ("grantSome", &["credits", "queued"]),
+        // The same, when the transport has just freed a slot.
+        ("deviceTell", &["credits", "queued"]),
+        ("pingSome", &["credits", "queued"]),
+        ("repeatFrame", &["credits", "queued"]),
+        ("breakOversized", &["queued"]),
+        ("breakUnexpected", &["queued"]),
+      ],
+    ),
+    // The model sends messages that have credit but no slot.
+    ("initSendsWithoutSlot", &[("tellSome", &["credits", "queued"]), ("grantSome", &["credits", "queued"])]),
+    // The model drops the messages that the session queues, or that push others out of a full queue.
+    ("initDropsWithoutSlot", &[("tellSome", &["dropped", "queued"]), OTHER_MESSAGES[0], OTHER_MESSAGES[1]]),
+    ("initDropsWithoutCredit", &[("tellSome", &["dropped", "queued"]), OTHER_MESSAGES[0], OTHER_MESSAGES[1]]),
+    // The model queues the messages that the session drops.
+    ("initQueuesPastCapacity", &[("tellSome", &["dropped", "queued"])]),
+    // The model ends the connection for a pong without a slot. It loses the credit too, if any is left.
+    (
+      "initEndsOnAFullQueue",
+      &[("pingSome", &["connected", "state"]), ("pingSome", &["connected", "credits", "state"])],
+    ),
+    // The same for a frame that arrives twice.
+    (
+      "initEndsOnARepeatedFrame",
+      &[("repeatFrame", &["connected", "state"]), ("repeatFrame", &["connected", "credits", "state"])],
+    ),
+    // Only the session ends the connection. It loses the credit too, if any is left.
+    (
+      "initSurvivesABrokenProtocol",
+      &[
+        ("openWithoutHandshake", &["connected"]),
+        ("breakOversized", &["connected", "state"]),
+        ("breakOversized", &["connected", "credits", "state"]),
+        ("breakUnexpected", &["connected", "state"]),
+        ("breakUnexpected", &["connected", "credits", "state"]),
+      ],
+    ),
+    // Only the session keeps the messages that wait, or returns them when it stops.
+    (
+      "initForgetsTheQueue",
+      &[
+        ("breakOversized", &["queued"]),
+        ("breakUnexpected", &["queued"]),
+        ("closeLink", &["queued"]),
+        ("stop", &["deadLettered"]),
+      ],
+    ),
+    // Only the session handles the message that arrived before the end.
+    ("initLosesUnreadFrames", &[("closeLink", &["delivered"])]),
+    // The model sends its messages in another order.
+    ("initPutsTheNewestFirst", &OTHER_MESSAGES),
+    // Only the model keeps its credit.
+    (
+      "initKeepsCreditsOnClose",
+      &[
+        ("breakOversized", &["credits"]),
+        ("breakUnexpected", &["credits"]),
+        ("closeLink", &["credits"]),
+        ("stop", &["credits"]),
+      ],
+    ),
+    // The send queue has run empty, and only the session sends the messages that wait.
+    ("initForgetsToWakeUp", &[("writeAll", &["credits", "queued"]), ("writeOne", &["credits", "queued"])]),
+  ];
+  for (mutant, ways) in expected {
+    let (outcome, log) = replay(mutant);
+    let allowed: Vec<_> = ways.iter().map(|(action, fields)| Divergence::new(action, fields)).collect();
+    assert_every_divergence(mutant, outcome, log, &allowed);
+  }
+}
