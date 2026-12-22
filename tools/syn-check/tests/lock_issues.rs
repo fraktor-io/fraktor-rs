@@ -3,23 +3,15 @@
 #![cfg(unix)]
 use std::{
   env, fs,
-  os::unix::fs::PermissionsExt,
   path::{Path, PathBuf},
   process::{Command, Output},
   sync::atomic::{AtomicUsize, Ordering},
 };
 
-const GH: &str = "#!/bin/sh
-[ \"$1 $2 $4 $5\" = 'issue view --json number,state' ] || exit 9
-dir=\"$(dirname \"$0\")\"
-echo \"$3\" >> \"$dir/calls\"
-if [ -f \"$dir/flaky-$3\" ] && [ \"$(grep -cx \"$3\" \"$dir/calls\")\" -le \"$(cat \"$dir/flaky-$3\")\" ]; then
-  echo 'HTTP 502: Bad Gateway' >&2; exit 1
-fi
-answer=\"$dir/issue-$3\"
-[ -f \"$answer\" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }
-exec cat \"$answer\"
-";
+/// The committed stand-in for `gh`, which answers from the files in `$MOCK`.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lock-issues-stubs");
 
 struct Sandbox(PathBuf);
 
@@ -29,28 +21,25 @@ impl Sandbox {
     let root =
       env::temp_dir().join(format!("lock-issues-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir_all(root.join("checkout/tools/syn-check")).unwrap();
-    fs::create_dir_all(root.join("bin")).unwrap();
+    fs::create_dir_all(root.join("gh")).unwrap();
     fs::write(root.join("checkout/tools/syn-check/cohesion.lock"), lock).unwrap();
-    let gh = root.join("bin/gh");
-    fs::write(&gh, GH).unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
     Self(root)
   }
 
   fn answer(&self, id: u32, json: &str) {
-    fs::write(self.0.join(format!("bin/issue-{id}")), json).unwrap();
+    fs::write(self.0.join(format!("gh/issue-{id}")), json).unwrap();
   }
 
   fn fail_first(&self, id: u32, times: u32) {
-    fs::write(self.0.join(format!("bin/flaky-{id}")), times.to_string()).unwrap();
+    fs::write(self.0.join(format!("gh/flaky-{id}")), times.to_string()).unwrap();
   }
 
   fn calls(&self) -> String {
-    fs::read_to_string(self.0.join("bin/calls")).unwrap_or_default()
+    fs::read_to_string(self.0.join("gh/calls")).unwrap_or_default()
   }
 
   fn run(&self, args: &[&str]) -> Output {
-    self.run_with_path(&format!("{}:/usr/bin:/bin", self.0.join("bin").display()), args)
+    self.run_with_path(&format!("{STUBS}:/usr/bin:/bin"), args)
   }
 
   fn run_with_path(&self, path: &str, args: &[&str]) -> Output {
@@ -59,6 +48,7 @@ impl Sandbox {
       .args(args)
       .arg(self.0.join("checkout"))
       .env("PATH", path)
+      .env("MOCK", self.0.join("gh"))
       .output()
       .unwrap()
   }

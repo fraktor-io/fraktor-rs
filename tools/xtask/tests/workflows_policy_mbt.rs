@@ -1267,12 +1267,11 @@ fn rejects_increased_cargo_parallelism() {
   );
 }
 
+/// The committed stand-in for `nproc` and `sysctl`, which prints `$MOCK_CORES`.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
 #[cfg(unix)]
-fn write_exec_stub(path: &Path, body: &str) {
-  use std::os::unix::fs::PermissionsExt;
-  fs::write(path, body).unwrap();
-  fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-}
+const CORE_COUNT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cargo-build-jobs-stubs/core-count");
 
 #[cfg(unix)]
 fn run_cargo_build_jobs_action(
@@ -1292,8 +1291,8 @@ fn run_cargo_build_jobs_action(
     .find(|p| p.is_file())
     .expect("awk on PATH");
   symlink(awk, bin.join("awk")).unwrap();
-  if let Some((name, output)) = tool {
-    write_exec_stub(&bin.join(name), &format!("#!/bin/sh\nprintf '%s\\n' '{output}'\n"));
+  if let Some((name, _)) = tool {
+    symlink(CORE_COUNT, bin.join(name)).unwrap();
   }
   let meminfo = dir.path().join("meminfo");
   let meminfo_arg = if let Some(gib) = mem_gib {
@@ -1312,6 +1311,7 @@ fn run_cargo_build_jobs_action(
     .args(["-c", script])
     .env_clear()
     .env("PATH", &bin)
+    .env("MOCK_CORES", tool.map_or("", |(_, output)| output))
     .env("DIVISOR", divisor)
     .env("MIN_JOBS", min_jobs)
     .env("MAX_JOBS", max_jobs)

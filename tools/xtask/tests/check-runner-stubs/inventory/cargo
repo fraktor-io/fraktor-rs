@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in cargo for tests/check_runner_mbt.rs. The working directory holds its answers (#2337).
+if [ "$1" = test ]; then
+  cat cargo-build.jsonl
+elif [ "$1" = nextest ] && [ "$2" = list ]; then
+  cat nextest-list.json
+else
+  exit 1
+fi

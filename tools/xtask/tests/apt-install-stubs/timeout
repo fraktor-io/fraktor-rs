@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in timeout for tests/apt_install_action.rs. It reports an exceeded limit while the first mirror is slow (#2337).
+echo "timeout $2" >> "$CALLS"
+shift 2
+head -n 1 "$MIRRORS" | grep -q slow && exit 124
+exec "$@"

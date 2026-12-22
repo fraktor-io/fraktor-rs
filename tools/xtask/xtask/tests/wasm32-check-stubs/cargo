@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Records each call and runs the real cargo, for tests/wasm32_check_mbt.rs (#2337).
+printf '%s\n' "$*" >> "$CARGO_CALL_LOG"
+exec "$REAL_CARGO" "$@"
