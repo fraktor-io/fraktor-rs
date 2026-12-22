@@ -123,11 +123,17 @@ struct GateControl {
   panic: Arc<AtomicBool>,
 }
 
+type ControlSlot = Arc<Mutex<Option<GateControl>>>;
+
+/// Writes and highest-sequence reads take their control from separate slots, so a timed-out read
+/// that reaches the journal late cannot take the control armed for the next write.
 #[derive(Clone)]
 struct MbtJournal {
   handle: Handle,
   rows: Arc<Mutex<BTreeMap<String, Vec<JournalRecord>>>>,
-  next_control: Arc<Mutex<Option<GateControl>>>,
+  write_control: ControlSlot,
+  read_control: ControlSlot,
+  write_control_taken: Arc<Notify>,
 }
 
 impl MbtJournal {
@@ -135,25 +141,30 @@ impl MbtJournal {
     let rows = vec![record(1, "A"), record(2, "A"), record(2, "B"), record(3, "B")];
     let mut map = BTreeMap::new();
     map.insert("orders".to_owned(), rows);
-    Self { handle, rows: Arc::new(Mutex::new(map)), next_control: Arc::new(Mutex::new(None)) }
+    Self {
+      handle,
+      rows: Arc::new(Mutex::new(map)),
+      write_control: ControlSlot::default(),
+      read_control: ControlSlot::default(),
+      write_control_taken: Arc::new(Notify::new()),
+    }
   }
 
-  fn arm_control(&self) -> (Arc<Notify>, Arc<AtomicBool>) {
+  fn arm_control(slot: &ControlSlot) -> (Arc<Notify>, Arc<AtomicBool>) {
     let notify = Arc::new(Notify::new());
     let panic = Arc::new(AtomicBool::new(false));
-    *self.next_control.lock().expect("control") =
-      Some(GateControl { notify: Arc::clone(&notify), panic: Arc::clone(&panic) });
+    *slot.lock().expect("control") = Some(GateControl { notify: Arc::clone(&notify), panic: Arc::clone(&panic) });
     (notify, panic)
   }
 
-  fn clear_control(&self) {
-    if let Some(ctrl) = self.next_control.lock().expect("control").take() {
+  fn clear_read_control(&self) {
+    if let Some(ctrl) = self.read_control.lock().expect("control").take() {
       ctrl.notify.notify_one();
     }
   }
 
-  fn take_control(&self) -> (Option<Arc<Notify>>, Arc<AtomicBool>) {
-    match self.next_control.lock().expect("control").take() {
+  fn take_control(slot: &ControlSlot) -> (Option<Arc<Notify>>, Arc<AtomicBool>) {
+    match slot.lock().expect("control").take() {
       | Some(ctrl) => (Some(ctrl.notify), ctrl.panic),
       | None => (None, Arc::new(AtomicBool::new(false))),
     }
@@ -167,7 +178,10 @@ impl JournalPort for MbtJournal {
   type WriteFuture<'a> = GatedFuture<WriteResult>;
 
   fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
-    let (gate, panic_flag) = self.take_control();
+    let (gate, panic_flag) = Self::take_control(&self.write_control);
+    if gate.is_some() {
+      self.write_control_taken.notify_one();
+    }
     let count = batches.len();
     GatedFuture::Lazy {
       handle: self.handle.clone(),
@@ -210,7 +224,7 @@ impl JournalPort for MbtJournal {
   }
 
   fn read_highest_sequence_nr<'a>(&'a self, _: &'a str, _: u64) -> Self::HighestSeqNrFuture<'a> {
-    let (gate, panic_flag) = self.take_control();
+    let (gate, panic_flag) = Self::take_control(&self.read_control);
     GatedFuture::Lazy { handle: self.handle.clone(), gate, panic_flag, work: Some(Box::new(|| Ok(3))) }
   }
 }
@@ -365,12 +379,18 @@ impl TokioDriverMbt {
   }
 
   fn do_start_task(&mut self) {
-    let control = self.journal.arm_control();
+    let control = MbtJournal::arm_control(&self.journal.write_control);
     let batch = JournalWriteBatch::new("orders".into(), vec![record(1, "A")]).expect("batch");
     let (session_id, req_id) = {
       let _enter = self.runtime.enter();
       self.supervisor.spawn_request(TokioPersistenceRequest::WriteMessages { plugin_id: None, batches: vec![batch] })
     };
+    // Stopping a task does not wait for its worker, so every later step must find that the worker
+    // has already taken this control and cannot take the next one.
+    self
+      .runtime
+      .block_on(async { timeout(Self::wait_limit(), self.journal.write_control_taken.notified()).await })
+      .expect("the write took its control");
     self.active_gate = Some(control);
     self.active_request_id = Some(req_id);
     self.active_session = session_id as i64;
@@ -405,7 +425,6 @@ impl TokioDriverMbt {
     assert!(self.supervisor.cancel(req_id));
     let reply = self.block_recv_reply();
     assert_eq!(reply.outcome, Err(TokioDriverError::Cancelled));
-    self.journal.clear_control();
     if let Some((gate, _)) = self.active_gate.take() {
       gate.notify_one();
     }
@@ -431,11 +450,10 @@ impl TokioDriverMbt {
     assert!(self.supervisor.cancel(old_id));
     let cancelled = self.block_recv_reply();
     assert_eq!(cancelled.outcome, Err(TokioDriverError::Cancelled));
-    self.journal.clear_control();
     if let Some((old_gate, _)) = self.active_gate.take() {
       old_gate.notify_one();
     }
-    let (gate, _) = self.journal.arm_control();
+    let (gate, _) = MbtJournal::arm_control(&self.journal.read_control);
     {
       let _enter = self.runtime.enter();
       self.supervisor.spawn_request_with_timeout(
@@ -449,7 +467,7 @@ impl TokioDriverMbt {
     }
     let reply = self.block_recv_reply();
     assert_eq!(reply.outcome, Err(TokioDriverError::TimedOut));
-    self.journal.clear_control();
+    self.journal.clear_read_control();
     gate.notify_one();
     self.deliveries += 1;
     self.task_phase = "timedOut".into();
@@ -459,7 +477,6 @@ impl TokioDriverMbt {
     self.supervisor.driver().shutdown_handle().trigger();
     let reply = self.block_recv_reply();
     assert_eq!(reply.outcome, Err(TokioDriverError::Shutdown));
-    self.journal.clear_control();
     if let Some((gate, _)) = self.active_gate.take() {
       gate.notify_one();
     }
@@ -486,7 +503,6 @@ impl TokioDriverMbt {
 
   fn do_restart_session(&mut self) {
     self.supervisor.restart();
-    self.journal.clear_control();
     if let Some((gate, _)) = self.active_gate.take() {
       gate.notify_one();
     }
@@ -772,4 +788,19 @@ fn persistence_tokio_driver_rejects_mutants() {
       );
     }
   }
+}
+
+#[test]
+fn started_task_has_taken_its_control_when_start_returns() {
+  let mut mbt = TokioDriverMbt::new(Route::Direct);
+  mbt.do_start_task();
+  assert!(mbt.journal.write_control.lock().expect("control").is_none(), "startTask left its control untaken");
+}
+
+#[test]
+fn late_highest_sequence_read_leaves_the_next_write_control_armed() {
+  let mbt = TokioDriverMbt::new(Route::Direct);
+  let _control = MbtJournal::arm_control(&mbt.journal.write_control);
+  drop(mbt.journal.read_highest_sequence_nr("orders", 0));
+  assert!(mbt.journal.write_control.lock().expect("control").is_some(), "a late read took the write control");
 }
