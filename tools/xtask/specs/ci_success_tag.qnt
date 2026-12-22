@@ -5,13 +5,16 @@
 // Draft, review threads, recovery); here Main PR CI is a passed run on every head. CI Success needs
 // every counted run of both workflows to succeed. A run counts when it is a fresh pull_request run
 // from the canonical workflow file and its "CI Success tag #<PR>" job for this PR succeeded, which
-// GitHub skips in every Draft-time run; a run still going without it holds the head. Every counted
+// GitHub skips in every Draft-time run; a run still going without it holds the head. A finished run
+// whose tag for this PR failed, was cancelled or never finished is this PR's run too and never
+// passes (#1864). Every counted
 // run counts, so a Draft-time run created late, after Ready, never masks the Ready-time run, and a
 // run of another PR on the same commit never stands in for this PR's.
 module ci_success_tag {
   // wf: Lean Verify or PR readiness tests. state: queued, running, success, failure or cancelled.
   // tag: the run's "CI Success tag #<PR>" job. mine: it succeeded for this PR; draft: it was
-  // skipped, as in every Draft-time run; failed: it failed; other: it names another PR; none: it has not finished yet.
+  // skipped, as in every Draft-time run; failed or cancelled: it ended that way; other: it names
+  // another PR; none: it has not finished yet.
   // fresh: created at or after the PR last became Ready or its head last changed. file: the run
   // came from the canonical workflow file. pr: it was started by a pull_request event. late marks a
   // Draft-time run that GitHub created after the Ready event. The decision cannot see it; the scenes
@@ -22,9 +25,17 @@ module ci_success_tag {
   var suites: List[Suite]
   var status: str
 
-  // A run counts when it is fresh and tagged for this PR, or while it is still going.
+  // A run counts when it is fresh and has this PR's tag job, however that job ended unless it was
+  // skipped, or while it is still going.
   pure def counts(x: Suite, wf: str): bool =
-    x.wf == wf and x.fresh and x.file and x.pr and (x.tag == "mine" or x.state == "queued" or x.state == "running")
+    x.wf == wf and x.fresh and x.file and x.pr and
+      (Set("mine", "failed", "cancelled", "none").contains(x.tag) or x.state == "queued" or x.state == "running")
+  // What a counted run shows: a run that passed without its tag never shows success.
+  pure def shown(x: Suite): str =
+    if (x.state == "queued") "running"
+    else if (x.state == "success" and Set("failed", "cancelled").contains(x.tag)) "failure"
+    else if (x.state == "success" and x.tag == "none") "running"
+    else x.state
   pure def rank(state: str): int =
     if (state == "failure" or state == "cancelled") 3
     else if (state == "queued" or state == "running") 2
@@ -33,7 +44,7 @@ module ci_success_tag {
   // The worst counted run of `wf`, or "missing" when none counts.
   pure def observed(s: List[Suite], wf: str): str =
     s.foldl("missing", (acc, x) =>
-      if (counts(x, wf) and rank(x.state) > rank(acc)) (if (x.state == "queued") "running" else x.state) else acc)
+      if (counts(x, wf) and rank(shown(x)) > rank(acc)) shown(x) else acc)
   // This model's part of CI Success: Lean Verify and PR readiness tests, each the worst of its
   // counted runs.
   pure def tagPart(isDraft: bool, lean: str, tests: str): str =
@@ -128,8 +139,17 @@ module ci_success_tag {
   // The tag job finishes before its suite. The earlier green runs must wait for the suite.
   action leanTagFailed = move(33, false, created("success").append({ ...mine("Lean Verify", "running"), tag: "failed" }))
   action leanSuiteFinished = move(34, false, update(suites, "Lean Verify", "failure"))
-  action testsTagSkipped = move(35, false, suites.append({ ...late("PR readiness tests"), state: "running" }))
-  action testsSuiteFinished = move(36, false, suites.select(x => not(x.late)).append(late("PR readiness tests")))
+  // A full rerun replaces the failed tag job, so the same run becomes green again.
+  action leanTagRerun = move(35, false, created("success").append({ ...mine("Lean Verify", "running"), tag: "none" }))
+  action leanTagRerunPasses = move(36, false, created("success").append(mine("Lean Verify", "success")))
+  // A run of this PR on the same head is cancelled, as when a push event supersedes the Ready
+  // event's run. It fails whether the cancellation reaches the run or its tag job first, and its
+  // own rerun, which no concurrency group shares, clears it.
+  action leanCancelledBeforeTag = move(37, false, created("success").append({ ...mine("Lean Verify", "cancelled"), tag: "none" }))
+  action leanTagCancelled = move(38, false, created("success").append({ ...mine("Lean Verify", "cancelled"), tag: "cancelled" }))
+  action leanSupersededRerunPasses = move(39, false, created("success").append(mine("Lean Verify", "success")))
+  action testsTagSkipped = move(40, false, suites.append({ ...late("PR readiness tests"), state: "running" }))
+  action testsSuiteFinished = move(41, false, suites.select(x => not(x.late)).append(late("PR readiness tests")))
 
   action step = any {
     openDraft, draftRunPasses, promote, readyQueued, readyRunning, lateDraftRuns, leanLags,
@@ -137,7 +157,9 @@ module ci_success_tag {
     pushDispatchLean, pushForeignFileTests, testsArrives, forcePushBack, pushOwnRuns, leanFailsAgain,
     leanReopened, pushWithForeign, ownVerifyArrives, foreignFailure, toDraftAgain, pushDraftRuns,
     readyLateDraftLeanOnly, readyLeanArrives, pushOtherPrLean, ownLeanFails, ownLeanDeleted,
-    ownLeanRerun, pushGreen, leanSecondRun, leanTagFailed, leanSuiteFinished, testsTagSkipped, testsSuiteFinished
+    ownLeanRerun, pushGreen, leanSecondRun, leanTagFailed, leanSuiteFinished,
+    leanTagRerun, leanTagRerunPasses, leanCancelledBeforeTag, leanTagCancelled, leanSupersededRerunPasses,
+    testsTagSkipped, testsSuiteFinished
   }
 
   val safe = all {
@@ -146,11 +168,14 @@ module ci_success_tag {
     },
     // No counted run failed: a late or another PR's green run never hides one.
     status == "success" implies suites.foldl(true, (each, x) =>
-      each and (not(counts(x, "Lean Verify") or counts(x, "PR readiness tests")) or x.state == "success")),
+      each and (not(counts(x, "Lean Verify") or counts(x, "PR readiness tests")) or shown(x) == "success")),
+    // No finished run of this PR passes without its tag job passing (#1864).
+    status == "success" implies suites.foldl(true, (each, x) =>
+      each and not(x.fresh and x.file and x.pr and Set("failed", "cancelled", "none").contains(x.tag))),
     draft implies status != "success",
-    phase.in(Set(1, 2, 3, 4, 5, 6, 7, 14, 15, 17, 21, 24, 25, 26, 28, 30, 33, 34, 36)) implies status == "pending",
-    phase.in(Set(8, 10, 12, 19, 20, 29)) implies status == "failure",
-    phase.in(Set(9, 11, 13, 16, 18, 22, 23, 27, 31, 32, 35, 37)) implies status == "success"
+    phase.in(Set(1, 2, 3, 4, 5, 6, 7, 14, 15, 17, 21, 24, 25, 26, 28, 30, 33, 34, 36, 41)) implies status == "pending",
+    phase.in(Set(8, 10, 12, 19, 20, 29, 35, 38, 39)) implies status == "failure",
+    phase.in(Set(9, 11, 13, 16, 18, 22, 23, 27, 31, 32, 37, 40, 42)) implies status == "success"
   }
 
   // The seam between the two models. ci_success.qnt decides from Main PR CI (its worst counted run
@@ -216,6 +241,11 @@ module ci_success_tag {
     .then(all { assert(status == "success"), leanSecondRun })
     .then(all { assert(status == "pending"), leanTagFailed })
     .then(all { assert(status == "pending"), leanSuiteFinished })
+    .then(all { assert(status == "failure"), leanTagRerun })
+    .then(all { assert(status == "pending"), leanTagRerunPasses })
+    .then(all { assert(status == "success"), leanCancelledBeforeTag })
+    .then(all { assert(status == "failure"), leanTagCancelled })
+    .then(all { assert(status == "failure"), leanSupersededRerunPasses })
     .then(all { assert(status == "success"), testsTagSkipped })
     .then(all { assert(status == "pending"), testsSuiteFinished })
     .then(all { assert(safe and status == "success"), init })

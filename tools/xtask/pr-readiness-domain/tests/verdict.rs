@@ -83,11 +83,12 @@ fn review_verdict_distinguishes_pr_head_and_merge_group_unknown() {
 
 #[test]
 fn a_finished_tag_cannot_finish_its_suite() {
-  for (workflow, tag, finished) in
-    [(Workflow::Lean, Job::Failed, Run::Failed), (Workflow::Tests, Job::Skipped, Run::Succeeded)]
-  {
+  for (workflow, tag, finished, counted, verdict) in [
+    (Workflow::Lean, Job::Failed, Run::Failed, Count::Counted, "failure"),
+    (Workflow::Tests, Job::Skipped, Run::Succeeded, Count::Ignored, "success"),
+  ] {
     let green = |suite, workflow| Suite { suite, workflow, state: Run::Succeeded, count: Count::Counted };
-    for (run, expected, status) in [(Run::Running, Count::Running, "pending"), (finished, Count::Ignored, "success")] {
+    for (run, expected, status) in [(Run::Running, Count::Running, "pending"), (finished, counted, verdict)] {
       let count = counts(false, true, tag, run);
       let suites =
         [green(1, Workflow::Lean), green(2, Workflow::Tests), Suite { suite: 3, workflow, state: run, count }];
@@ -95,6 +96,22 @@ fn a_finished_tag_cannot_finish_its_suite() {
       let observed = combine(Status("success", String::new()), gate(false, runs, Core::Passed));
       assert_eq!((count, observed.0), (expected, status), "{workflow:?} {tag:?} {run:?}");
     }
+  }
+}
+
+#[test]
+fn a_tagged_run_counts_by_its_tag_and_state() {
+  use Count::{Counted, Ignored, Running};
+  let states = [Run::Missing, Run::Running, Run::Cancelled, Run::Failed, Run::Succeeded];
+  for (tag, expected) in [
+    (Job::Missing, [Ignored, Running, Ignored, Ignored, Ignored]),
+    (Job::Skipped, [Ignored, Running, Ignored, Ignored, Ignored]),
+    (Job::Running, [Counted, Running, Counted, Counted, Counted]),
+    (Job::Failed, [Counted, Running, Counted, Counted, Counted]),
+    (Job::Succeeded, [Counted; 5]),
+  ] {
+    assert_eq!(states.map(|state| counts(false, true, tag, state)), expected, "{tag:?}");
+    assert_eq!(states.map(|state| counts(false, false, tag, state)), [Ignored; 5], "stale {tag:?}");
   }
 }
 
