@@ -78,6 +78,15 @@ inductive admission.Verdict where
 | Backpressure : admission.Verdict
 | InvalidCap : admission.Verdict
 
+/-- [draft_ready_domain::queued_page::queued_page_decision::QueuedPageDecision]
+    Source: 'src/queued_page/queued_page_decision.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive queued_page.queued_page_decision.QueuedPageDecision where
+| Count : queued_page.queued_page_decision.QueuedPageDecision
+| RetryAfter : Std.U64 → queued_page.queued_page_decision.QueuedPageDecision
+| Stop : queued_page.queued_page_decision.QueuedPageDecision
+
 /-- [draft_ready_domain::review_gate::review_gate_input::ReviewGateInput]
     Source: 'src/review_gate/review_gate_input.rs', lines 6:0-19:1
     Visibility: public -/

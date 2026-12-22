@@ -245,6 +245,31 @@ fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() 
 }
 
 #[test]
+fn queued_page_and_transport_retries_use_one_budget() {
+  use std::time::Duration;
+
+  use super::{rest_with_retry, Stop, TIMEOUT_EXIT_CODE};
+
+  let mut calls = 0usize;
+  let mut sleeps = Vec::new();
+  let result = rest_with_retry(
+    "queued-runs",
+    || {
+      calls += 1;
+      if calls == 2 {
+        Ok((true, Some(0), br#"{"total_count":2,"workflow_runs":[]}"#.to_vec(), Vec::new()))
+      } else {
+        Ok((false, Some(TIMEOUT_EXIT_CODE), Vec::new(), Vec::new()))
+      }
+    },
+    |delay| sleeps.push(delay),
+  );
+  assert_eq!(result, Err(Stop("queued-runs", "REST request failed")));
+  assert_eq!(calls, 3);
+  assert_eq!(sleeps, [Duration::from_secs(1), Duration::from_secs(2)]);
+}
+
+#[test]
 fn queued_heavy_runs_counts_only_heavy_workflows_and_fails_closed() {
   use super::{decode_rest, Stop};
   use draft_ready::count_queued_heavy_runs;

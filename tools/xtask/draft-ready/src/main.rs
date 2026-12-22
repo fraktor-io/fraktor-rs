@@ -7,6 +7,7 @@ use draft_ready::{
 use draft_ready_domain::admission::{
   isolate_forbidden, parse_backpressure_limit, parse_runner_headroom_limit, BackpressureLimit, RunnerHeadroomLimit,
 };
+use draft_ready_domain::queued_page::{decide_queued_page, QueuedPageDecision};
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use std::{
@@ -18,6 +19,7 @@ use std::{
 };
 
 const READ_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 4_000, 2, 3, Some(3_000));
+const QUEUED_RUNS_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 8_000, 2, 5, Some(15_000));
 const TIMEOUT_EXIT_CODE: i32 = 124;
 const QUEUED_RUNS_ENDPOINT: &str = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100";
 const PR_RUNNERS_ENDPOINT_PREFIX: &str = "/repos/fraktor-io/fraktor-rs/actions/runners?per_page=100&page=";
@@ -142,24 +144,43 @@ fn decode_rest(operation: &'static str, success: bool, stdout: &[u8], stderr: &[
   Ok(body)
 }
 
+fn queued_runs_retry_delay(body: &Value, backoff: &mut BackoffSchedule) -> Option<u64> {
+  let total = body["total_count"].as_u64()?;
+  let runs = body["workflow_runs"].as_array()?;
+  match decide_queued_page(total, runs.is_empty(), backoff.next_delay_ms(None)) {
+    | QueuedPageDecision::RetryAfter(delay_ms) => Some(delay_ms),
+    | QueuedPageDecision::Count | QueuedPageDecision::Stop => None,
+  }
+}
+
 fn rest_with_retry<F, S>(operation: &'static str, mut exec: F, mut sleep_fn: S) -> Result<Value, Failure>
 where
   F: FnMut() -> Result<(bool, Option<i32>, Vec<u8>, Vec<u8>), Failure>,
   S: FnMut(Duration),
 {
-  let mut backoff = BackoffSchedule::new(READ_RETRY_POLICY);
+  let queued_runs = operation == "queued-runs";
+  let mut backoff = BackoffSchedule::new(if queued_runs { QUEUED_RUNS_RETRY_POLICY } else { READ_RETRY_POLICY });
   loop {
     let (success, code, stdout, stderr) = exec()?;
-    match decode_rest(operation, success, &stdout, &stderr) {
-      | Ok(body) => return Ok(body),
-      | Err(err @ Stop(_, "REST request failed")) if is_retryable_read_failure(operation, code, &stderr) => {
-        let Some(delay_ms) = backoff.next_delay_ms(None) else {
-          return Err(err);
+    let delay_ms = match decode_rest(operation, success, &stdout, &stderr) {
+      | Ok(body) if queued_runs => {
+        let Some(delay_ms) = queued_runs_retry_delay(&body, &mut backoff) else {
+          return Ok(body);
         };
-        sleep_fn(Duration::from_millis(delay_ms));
+        eprintln!("draft-ready: queued-runs: retrying incomplete queued runs after {delay_ms} ms");
+        delay_ms
+      },
+      | Ok(body) => return Ok(body),
+      // The first two wait slots also cover transport failures.
+      | Err(err @ Stop(_, "REST request failed"))
+        if backoff.retries_planned() < READ_RETRY_POLICY.max_attempts - 1
+          && is_retryable_read_failure(operation, code, &stderr) =>
+      {
+        backoff.next_delay_ms(None).ok_or(err)?
       },
       | Err(err) => return Err(err),
-    }
+    };
+    sleep_fn(Duration::from_millis(delay_ms));
   }
 }
 
