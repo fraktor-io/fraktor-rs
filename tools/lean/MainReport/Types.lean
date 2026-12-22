@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::main_report::RowFault]
-    Source: 'workflows-domain/src/main_report.rs', lines 110:0-117:1
+    Source: 'workflows-domain/src/main_report.rs', lines 10:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive main_report.RowFault where

@@ -933,7 +933,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 214:2-222:1
+    Source: 'workflows-domain/src/lib.rs', lines 215:2-223:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -953,7 +953,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 212:0-222:1
+    Source: 'workflows-domain/src/lib.rs', lines 213:0-223:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error

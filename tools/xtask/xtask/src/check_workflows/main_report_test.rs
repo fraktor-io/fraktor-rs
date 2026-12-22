@@ -64,19 +64,65 @@ fn every_fault_is_named_at_once() {
   assert_eq!(faults, [
     "gone.yml: a row names this workflow, but the file does not exist",
     "new.yml: the workflow has no row",
-    "twice.yml: the workflow has more than one row",
+    "twice.yml: the workflow or one of its jobs has more than one row",
   ]);
+}
+
+fn job(workflow: &'static str, name: &'static str) -> ReportRow {
+  ReportRow { job: Some(name), ..listed(workflow) }
 }
 
 #[test]
 fn a_row_for_one_job_does_not_replace_the_row_of_its_workflow() {
   let dir = dir_with(&["net.yml"]);
-  let job = ReportRow {
-    workflow: "net.yml",
-    job:      Some("sweep"),
-    report:   FailureReport::Not(NoticedBy::CronAuthor),
-  };
-  let message = error(dir.path(), &[job]);
+  let message = error(dir.path(), &[job("net.yml", "a")]);
   assert!(message.starts_with("net.yml: the workflow has no row;"), "{message}");
-  assert!(check_rows(dir.path(), &[listed("net.yml"), job]).is_ok());
+  assert!(check_rows(dir.path(), &[listed("net.yml"), job("net.yml", "a"), job("net.yml", "b")]).is_ok());
+}
+
+#[test]
+fn a_row_for_a_job_of_a_missing_workflow_fails_with_its_file_name() {
+  let dir = dir_with(&["net.yml"]);
+  let message = error(dir.path(), &[listed("net.yml"), job("old-net.yml", "a")]);
+  assert!(message.starts_with("old-net.yml: a row names this workflow, but the file does not exist;"), "{message}");
+}
+
+#[test]
+fn two_rows_for_the_same_job_fail_with_the_file_name() {
+  let dir = dir_with(&["net.yml"]);
+  let message = error(dir.path(), &[listed("net.yml"), job("net.yml", "a"), job("net.yml", "b"), job("net.yml", "a")]);
+  assert!(message.starts_with("net.yml: the workflow or one of its jobs has more than one row;"), "{message}");
+}
+
+/// The first fault of a workflow named `Probe` with these triggers, whose row gives `by` as reason.
+fn trigger_fault(on: &str, by: NoticedBy) -> Option<String> {
+  let dir = dir_with(&["quint-net.yml"]);
+  fs::write(dir.path().join("quint-net.yml"), "on: {workflow_run: {workflows: [CI]}}\n").unwrap();
+  fs::write(dir.path().join("probe.yml"), format!("name: Probe\non: {on}\n")).unwrap();
+  let row = ReportRow { report: FailureReport::Not(by), ..listed("probe.yml") };
+  let fault = check_rows(dir.path(), &[listed("quint-net.yml"), row]).err()?.to_string();
+  Some(fault.strip_prefix("probe.yml: ").unwrap().split(['(', ';']).next().unwrap().trim_end().to_owned())
+}
+
+#[test]
+fn a_new_trigger_asks_for_a_new_decision() {
+  let uncovered =
+    |by: &str, trigger: &str| Some(format!("the row says that {by} notices a failed run, which does not cover the trigger `{trigger}`"));
+  for (on, by, fault) in [
+    ("workflow_dispatch", NoticedBy::Starter, None),
+    ("[workflow_dispatch, schedule]", NoticedBy::Starter, uncovered("Starter", "schedule")),
+    ("{pull_request: {}, merge_group: {}}", NoticedBy::PullRequest, None),
+    ("{pull_request: {}, push: {branches: [main]}}", NoticedBy::PullRequest, uncovered("PullRequest", "push")),
+    ("[pull_request, workflow_dispatch]", NoticedBy::PullRequestOrStarter, None),
+    ("[pull_request, schedule]", NoticedBy::PullRequestOrStarter, uncovered("PullRequestOrStarter", "schedule")),
+    ("[schedule, repository_dispatch]", NoticedBy::QuintNet, uncovered("QuintNet", "repository_dispatch")),
+    (
+      "[schedule]",
+      NoticedBy::QuintNet,
+      Some("the row names Quint Net, but `quint-net.yml` does not watch this workflow".into()),
+    ),
+    ("", NoticedBy::Starter, Some("the workflow has no trigger that the check can read".into())),
+  ] {
+    assert_eq!(trigger_fault(on, by), fault, "{on}");
+  }
 }

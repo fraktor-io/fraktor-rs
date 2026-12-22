@@ -22,21 +22,28 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::main_report::row_fault]:
-    Source: 'workflows-domain/src/main_report.rs', lines 121:0-128:1
+    Source: 'workflows-domain/src/main_report.rs', lines 21:0-28:1
     Visibility: public -/
 def main_report.row_fault
-  (file_exists : Bool) (rows : Std.Usize) :
+  (file_exists : Bool) (rows : Std.Usize) (job_rows : Std.Usize) :
   Result (Option main_report.RowFault)
   := do
   if file_exists
   then
     match rows.val with
     | 0 => ok (some main_report.RowFault.NoRow)
-    | 1 => ok none
+    | 1 =>
+      match job_rows.val with
+      | 0 => ok none
+      | 1 => ok none
+      | _ => ok (some main_report.RowFault.Repeated)
     | _ => ok (some main_report.RowFault.Repeated)
   else
     match rows.val with
-    | 0 => ok none
+    | 0 =>
+      match job_rows.val with
+      | 0 => ok none
+      | _ => ok (some main_report.RowFault.NoFile)
     | _ => ok (some main_report.RowFault.NoFile)
 
 end workflows_domain

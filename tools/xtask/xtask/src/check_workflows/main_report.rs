@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Every workflow file has one row in the failure report table (#2235).
 //!
-//! The check compares file names only. It does not read triggers, so a workflow that later gains a
-//! trigger keeps its row until someone changes it.
+//! The check compares file names. For a workflow whose failures are not reported it also compares the
+//! names of the triggers with the reason in the row. It does not read the conditions of the jobs.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -11,7 +11,8 @@ use std::{
   path::Path,
 };
 
-use workflows_domain::main_report::{row_fault, ReportRow, RowFault, REPORT_ROWS};
+use serde_json::Value;
+use workflows_domain::main_report::{row_fault, FailureReport, NoticedBy, ReportRow, RowFault, REPORT_ROWS};
 
 use super::Check;
 
@@ -29,24 +30,68 @@ fn workflow_files(dir: &Path) -> Result<BTreeSet<String>, Box<dyn Error>> {
   Ok(files)
 }
 
+fn read(dir: &Path, workflow: &str) -> Result<Value, Box<dyn Error>> {
+  let bytes = fs::read(dir.join(workflow)).map_err(|error| format!("{workflow}: {error}"))?;
+  Ok(pr_signal_yaml::parse(&bytes).map_err(|error| format!("{workflow}: {error}"))?)
+}
+
+fn triggers(doc: &Value) -> Vec<&str> {
+  match &doc["on"] {
+    | Value::String(name) => vec![name],
+    | Value::Array(names) => names.iter().filter_map(Value::as_str).collect(),
+    | Value::Object(names) => names.keys().map(String::as_str).collect(),
+    | _ => Vec::new(),
+  }
+}
+
+/// Why a workflow can have failures that `by` does not notice.
+fn unnoticed(dir: &Path, workflow: &str, by: NoticedBy) -> Result<Option<String>, Box<dyn Error>> {
+  let doc = read(dir, workflow)?;
+  let triggers = triggers(&doc);
+  if triggers.is_empty() {
+    return Ok(Some("the workflow has no trigger that the check can read".into()));
+  }
+  if let Some(trigger) = triggers.into_iter().find(|trigger| !by.triggers().contains(trigger)) {
+    return Ok(Some(format!(
+      "the row says that {by:?} notices a failed run, which does not cover the trigger `{trigger}`; decide again"
+    )));
+  }
+  if by == NoticedBy::QuintNet {
+    let net = read(dir, "quint-net.yml")?;
+    let watched = net["on"]["workflow_run"]["workflows"].as_array();
+    if !watched.is_some_and(|names| names.contains(&doc["name"])) {
+      return Ok(Some("the row names Quint Net, but `quint-net.yml` does not watch this workflow".into()));
+    }
+  }
+  Ok(None)
+}
+
 fn check_rows(dir: &Path, table: &[ReportRow]) -> Check {
   let files = workflow_files(dir)?;
-  // A row for a single job still needs its file, so it adds the name without counting.
-  let mut rows: BTreeMap<&str, usize> = files.iter().map(|file| (file.as_str(), 0)).collect();
+  // The number of rows for each job of a workflow. `None` stands for the whole workflow.
+  let mut rows: BTreeMap<&str, BTreeMap<Option<&str>, usize>> =
+    files.iter().map(|file| (file.as_str(), BTreeMap::new())).collect();
   for row in table {
-    *rows.entry(row.workflow).or_default() += usize::from(row.job.is_none());
+    *rows.entry(row.workflow).or_default().entry(row.job).or_default() += 1;
   }
-  let faults: Vec<String> = rows
-    .into_iter()
-    .filter_map(|(workflow, count)| {
-      let fault = match row_fault(files.contains(workflow), count)? {
-        | RowFault::NoRow => "the workflow has no row; add one that says how a failed run is noticed",
-        | RowFault::NoFile => "a row names this workflow, but the file does not exist; remove the row",
-        | RowFault::Repeated => "the workflow has more than one row; keep one",
-      };
-      Some(format!("{workflow}: {fault} ({TABLE}, #2235)"))
-    })
-    .collect();
+  let mut faults = Vec::new();
+  for (workflow, mut jobs) in rows {
+    let whole = jobs.remove(&None).unwrap_or(0);
+    let most = jobs.into_values().max().unwrap_or(0);
+    let fault = match row_fault(files.contains(workflow), whole, most) {
+      | Some(RowFault::NoRow) => "the workflow has no row; add one that says how a failed run is noticed",
+      | Some(RowFault::NoFile) => "a row names this workflow, but the file does not exist; remove the row",
+      | Some(RowFault::Repeated) => "the workflow or one of its jobs has more than one row; keep one",
+      | None => continue,
+    };
+    faults.push(format!("{workflow}: {fault} ({TABLE}, #2235)"));
+  }
+  for row in table.iter().filter(|row| files.contains(row.workflow)) {
+    if let FailureReport::Not(by) = row.report {
+      let fault = unnoticed(dir, row.workflow, by)?;
+      faults.extend(fault.map(|fault| format!("{}: {fault} ({TABLE}, #2235)", row.workflow)));
+    }
+  }
   if faults.is_empty() {
     Ok(())
   } else {

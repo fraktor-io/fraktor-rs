@@ -5,6 +5,28 @@
 //! none. A run for a pull request is outside the table, because its own check shows the failure.
 //! Modelled in `tools/xtask/specs/main_report.qnt` and proved in `tools/lean/MainReport.lean`.
 
+/// How the rows of one workflow name disagree with the workflow files.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RowFault {
+  /// The workflow file has no row.
+  NoRow,
+  /// A row names a workflow file that does not exist.
+  NoFile,
+  /// The workflow file, or one of its jobs, has more than one row.
+  Repeated,
+}
+
+/// Compares one workflow name with the table: whether its file exists, how many rows are about the
+/// whole workflow, and the most rows that one of its jobs has.
+pub fn row_fault(file_exists: bool, rows: usize, job_rows: usize) -> Option<RowFault> {
+  match (file_exists, rows, job_rows) {
+    | (true, 0, _) => Some(RowFault::NoRow),
+    | (true, 1, 0 | 1) | (false, 0, 0) => None,
+    | (true, ..) => Some(RowFault::Repeated),
+    | (false, ..) => Some(RowFault::NoFile),
+  }
+}
+
 /// Who notices a failed run that gets no report of its own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NoticedBy {
@@ -17,8 +39,22 @@ pub enum NoticedBy {
   Starter,
   /// The workflow runs for a pull request or by hand, so one of the two above holds.
   PullRequestOrStarter,
-  /// GitHub notifies the person who last changed the cron line of a scheduled workflow.
-  CronAuthor,
+}
+
+impl NoticedBy {
+  /// The triggers that a workflow with this reason can have. A new trigger can start runs that
+  /// nobody notices, so `xtask check-workflows` then asks for a new decision.
+  pub const fn triggers(self) -> &'static [&'static str] {
+    match self {
+      // Quint Net reads the runs of a schedule, of a push, and those that Heavy Dispatch starts.
+      | Self::QuintNet => &["pull_request", "push", "schedule", "workflow_call", "workflow_dispatch"],
+      | Self::PullRequest => &["merge_group", "pull_request", "pull_request_review", "pull_request_review_comment"],
+      | Self::Starter => &["workflow_dispatch"],
+      | Self::PullRequestOrStarter => {
+        &["merge_group", "pull_request", "pull_request_review", "pull_request_review_comment", "workflow_dispatch"]
+      },
+    }
+  }
 }
 
 /// What happens after a failed run.
@@ -26,7 +62,7 @@ pub enum NoticedBy {
 pub enum FailureReport {
   /// Every failed run is reported.
   Each,
-  /// Reported once failures repeat: the workflow runs again within minutes and repairs itself.
+  /// Reported once failures repeat: the next run does the same work again.
   Streak,
   /// Not reported, because someone notices it in another way.
   Not(NoticedBy),
@@ -47,13 +83,19 @@ const fn row(workflow: &'static str, report: FailureReport) -> ReportRow {
   ReportRow { workflow, job: None, report }
 }
 
+const fn job_row(workflow: &'static str, job: &'static str, report: FailureReport) -> ReportRow {
+  ReportRow { workflow, job: Some(job), report }
+}
+
 /// The decision for every workflow, by file name.
-pub const REPORT_ROWS: [ReportRow; 43] = [
+pub const REPORT_ROWS: [ReportRow; 45] = [
   row("bench-actor-compare.yml", FailureReport::Each),
   // A merge group does not wait for it, so its failure there leaves no trace on the pull request.
   row("bug-pr-mbt.yml", FailureReport::Each),
   row("cargo-mutants.yml", FailureReport::Not(NoticedBy::Starter)),
   row("ci-success.yml", FailureReport::Streak),
+  // Quint Net hears of a run that Heavy Dispatch starts only through the jobs `dispatch` and
+  // `notify-ci`, so these have rows of their own.
   row("ci.yml", FailureReport::Not(NoticedBy::QuintNet)),
   row("claude-review.yml", FailureReport::Not(NoticedBy::PullRequest)),
   row("codeql.yml", FailureReport::Each),
@@ -63,6 +105,10 @@ pub const REPORT_ROWS: [ReportRow; 43] = [
   row("draft-ready.yml", FailureReport::Streak),
   row("fuzz.yml", FailureReport::Each),
   row("heavy-dispatch.yml", FailureReport::Streak),
+  // The run that they start or announce does not come again, and its failure would go unnoticed.
+  job_row("heavy-dispatch.yml", "dispatch", FailureReport::Each),
+  job_row("heavy-dispatch.yml", "notify-ci", FailureReport::Each),
+  job_row("heavy-dispatch.yml", "notify-quint", FailureReport::Each),
   row("ignored-tests.yml", FailureReport::Each),
   row("issue-labeler.yml", FailureReport::Streak),
   row("labeler.yml", FailureReport::Streak),
@@ -85,16 +131,9 @@ pub const REPORT_ROWS: [ReportRow; 43] = [
   row("pr-readiness.yml", FailureReport::Streak),
   row("pr-review-signal.yml", FailureReport::Not(NoticedBy::PullRequest)),
   row("quint-net.yml", FailureReport::Each),
-  // The job that will write the reports; it is not in the workflow yet. It cannot report its own
-  // failure. GitHub documents no notice for a run that another workflow started, but a lasting
-  // failure also fails the next scheduled run.
-  ReportRow {
-    workflow: "quint-net.yml",
-    job:      Some("sweep"),
-    report:   FailureReport::Not(NoticedBy::CronAuthor),
-  },
   row("quint-result-record.yml", FailureReport::Streak),
   row("quint-verify-pr.yml", FailureReport::Not(NoticedBy::PullRequest)),
+  // As for `ci.yml`, with the job `notify-quint`.
   row("quint-verify.yml", FailureReport::Not(NoticedBy::QuintNet)),
   row("requirements-trace-daily.yml", FailureReport::Each),
   // A merge group does not wait for it either.
@@ -104,25 +143,3 @@ pub const REPORT_ROWS: [ReportRow; 43] = [
   row("sonarqube-cloud.yml", FailureReport::Each),
   row("spec-port-gaps.yml", FailureReport::Each),
 ];
-
-/// How the rows of one workflow name disagree with the workflow files.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RowFault {
-  /// The workflow file has no row.
-  NoRow,
-  /// A row names a workflow file that does not exist.
-  NoFile,
-  /// The workflow file has more than one row.
-  Repeated,
-}
-
-/// Compares one workflow name with the table: whether its file exists, and how many rows are about
-/// the whole workflow.
-pub fn row_fault(file_exists: bool, rows: usize) -> Option<RowFault> {
-  match (file_exists, rows) {
-    | (true, 0) => Some(RowFault::NoRow),
-    | (true, 1) | (false, 0) => None,
-    | (true, _) => Some(RowFault::Repeated),
-    | (false, _) => Some(RowFault::NoFile),
-  }
-}

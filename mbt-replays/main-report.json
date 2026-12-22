@@ -17,6 +17,7 @@
   "negative_controls": [
     "main-report-no-row-negative",
     "main-report-repeated-row-negative",
-    "main-report-no-file-negative"
+    "main-report-no-file-negative",
+    "main-report-job-rows-negative"
   ]
 }
