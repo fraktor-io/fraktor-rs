@@ -10,6 +10,8 @@
 # checks the specs of ranks k, k+n, k+2n, ... (ranked by size, largest first),
 # running typecheck, tests, and the full 10000-sample simulation for each spec
 # it owns. Without both settings, every spec is checked in full.
+# Each spec's group prints the seconds its check took and, on the next line,
+# the milliseconds of its typecheck, test and run phases (#2222).
 # Design: docs/design/quint-in-ci.md.
 set -uo pipefail
 shopt -s nullglob
@@ -44,11 +46,34 @@ quint_to() {
   return "$status"
 }
 
+# Milliseconds on a clock read only for differences. EPOCHREALTIME is bash 5's,
+# with the locale's decimal separator; an older bash counts whole seconds.
+now_ms() {
+  local now=${EPOCHREALTIME-}
+  if [ -n "$now" ]; then
+    now=${now/[.,]/}
+    printf '%s\n' "${now%???}"
+  else
+    printf '%s\n' $((SECONDS * 1000))
+  fi
+}
+
+# Appends " <phase>=<ms>ms" to $dir/phases: the time since the previous lap, or
+# since check_spec started. A phase that fails returns before its lap, so the
+# file lists the finished phases only.
+lap() {
+  local now
+  now=$(now_ms)
+  printf ' %s=%sms' "$2" $((now - lap_at)) >>"$1/phases"
+  lap_at=$now
+}
+
 check_spec() {
-  local spec=$1 dir=$2 base ir out max
+  local spec=$1 dir=$2 base ir out max lap_at
   base=$(basename "$spec" .qnt)
   ir=$dir/ir.json
   out=$dir/out
+  lap_at=$(now_ms)
 
   check_definitions "$spec" "$dir" "$base" "$ir" "$out" || return 1
 
@@ -61,9 +86,11 @@ check_spec() {
   max=$(sed -nE 's/^Trace length statistics: max=([0-9]+),.*/\1/p' "$out")
   [ -n "$max" ] || fail "$spec" "quint run printed no trace length statistics" || return 1
   [ "$max" -gt 1 ] || fail "$spec" "no trace took a step (max trace length $max): step is never enabled" || return 1
+  lap "$dir" run
 }
 
-# The typecheck and the tests, which one shard runs for each spec.
+# The typecheck and the tests, which one shard runs for each spec. The typecheck
+# phase ends once the parsed run names pass their rules; the test phase follows.
 check_definitions() {
   local spec=$1 dir=$2 base=$3 ir=$4 out=$5 main runs=() bad=() name passing
 
@@ -80,10 +107,12 @@ check_definitions() {
   done < <(jq -r --arg m "$main" '.modules[] | select(.name == $m) | .declarations[] | select(.qualifier == "run") | .name' "$ir")
   [ ${#runs[@]} -gt 0 ] || fail "$spec" "module $main defines no run; every spec needs at least one" || return 1
   [ ${#bad[@]} -eq 0 ] || fail "$spec" "quint test skips these runs because their names do not end in Test: ${bad[*]}" || return 1
+  lap "$dir" typecheck
 
   quint_to "$out" test "$spec" || return 1
   passing=$(sed -nE 's/^ *([0-9]+) passing.*/\1/p' "$out")
   [ "$passing" = "${#runs[@]}" ] || fail "$spec" "quint test passed ${passing:-0} test(s) but module $main defines ${#runs[@]} run(s)" || return 1
+  lap "$dir" test
 }
 
 check_job() {
@@ -224,7 +253,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 export quint samples
-export -f check_job check_spec check_definitions fail main_module quint_to
+export -f check_job check_spec check_definitions fail lap main_module now_ms quint_to
 
 # Give the pool and all its children one process group for signal cleanup.
 set -m
@@ -258,6 +287,7 @@ for i in "${!specs[@]}"; do
   spec=${specs[i]} dir=$work/$i
   echo "::group::$spec"
   [ -f "$dir/seconds" ] && printf 'quint check (%s samples) took %ss\n' "$samples" "$(cat "$dir/seconds")"
+  [ -s "$dir/phases" ] && printf 'quint check phases:%s\n' "$(cat "$dir/phases")"
   if ! cat "$dir/log" 2>&1 || [ "$(cat "$dir/status" 2>/dev/null)" != 0 ]; then
     failed+=("$spec")
   fi
