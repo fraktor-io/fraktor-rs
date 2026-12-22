@@ -37,16 +37,15 @@ pub struct WeekSchedule {
   pub days: [DaySchedule; DAYS_PER_WEEK],
 }
 
-/// Why a scheduled heavy workflow configuration violates Invariant 1 (#2189).
+/// Why a weekly schedule violates Invariant 1 (#2189).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CadenceFault {
-  /// A cron expression could not be parsed into a supported weekly schedule.
-  UnparseableCron,
   /// The workflow has zero scheduled firings across the entire 7-day week.
   EmptySchedule,
   /// A firing minute is `>= 1440`.
   InvalidMinute,
-  /// Firing minutes within a day are not strictly ascending.
+  /// Firing minutes within a day are not strictly ascending (including duplicate firings across
+  /// multiple crons).
   UnsortedOrDuplicate,
   /// Two firings on the same day are closer than `MIN_HEAVY_INTERVAL_MINUTES`, or more than
   /// `MAX_DAILY_SLOTS` firings occur in one day.
@@ -54,11 +53,6 @@ pub enum CadenceFault {
   /// The last firing of one day and the first firing of the following day (including Saturday ->
   /// Sunday) are closer than `MIN_HEAVY_INTERVAL_MINUTES`.
   WrapAroundTooClose,
-  /// A scheduled workflow reaches a self-hosted runner pool without being classified as a heavy
-  /// scheduled workflow.
-  UnclassifiedScheduledHeavy,
-  /// A workflow other than `heavy-dispatch.yml` dispatches one of the heavy workflows.
-  UnauthorizedHeavyDispatch,
 }
 
 fn check_pair(prev: u16, curr: u16) -> Option<CadenceFault> {

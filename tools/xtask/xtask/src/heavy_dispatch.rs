@@ -12,9 +12,7 @@ use std::{
 
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
-use workflows_domain::heavy::{
-  heavy_run_due, interval_elapsed, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome,
-};
+use workflows_domain::heavy::{heavy_run_due, interval_elapsed, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -24,19 +22,15 @@ const QUINT_HOURLY_JOB_PREFIX: &str = "Quint Verify (hourly ";
 const QUINT_SCHEDULE_GATE_JOB: &str = "Defer scheduled Quint Verify when PR CI is waiting";
 const QUINT_FULL_SPECS_JOB: &str = "Quint Full specs";
 const QUINT_FULL_JOB_PREFIX: &str = "Quint Verify (Full ";
-const CI_DAILY_PLATFORM_JOBS: [&str; 3] =
-  ["windows", "id-allocator", "execution-host-link-check (macos-15-intel)"];
+const CI_DAILY_PLATFORM_JOBS: [&str; 3] = ["windows", "id-allocator", "execution-host-link-check (macos-15-intel)"];
 const PR_QUEUED_HEAVY_PATHS: [&str; 4] = [
   ".github/workflows/main-pr-ci.yml",
   ".github/workflows/ci.yml",
   ".github/workflows/lean-verify.yml",
   ".github/workflows/pr-readiness-tests.yml",
 ];
-const MQ_QUEUED_HEAVY_PATHS: [&str; 3] = [
-  ".github/workflows/main-pr-ci.yml",
-  ".github/workflows/ci.yml",
-  ".github/workflows/lean-verify.yml",
-];
+const MQ_QUEUED_HEAVY_PATHS: [&str; 3] =
+  [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml", ".github/workflows/lean-verify.yml"];
 const PR_IN_PROGRESS_CI_PATHS: [&str; 2] = [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml"];
 const PR_IN_PROGRESS_DEFER_THRESHOLD: usize = 3;
 const BOT: &str = "github-actions[bot]";
@@ -135,8 +129,11 @@ impl GitHubEnv {
 
 impl HeavyEnv for GitHubEnv {
   fn runs_page(&mut self, workflow: HourlyWorkflow, page: usize) -> Result<RunsPage, Box<dyn Error>> {
-    let endpoint =
-      format!("repos/{}/actions/workflows/{}/runs?branch=main&per_page={RUNS_PER_PAGE}&page={page}", self.repo, workflow.file());
+    let endpoint = format!(
+      "repos/{}/actions/workflows/{}/runs?branch=main&per_page={RUNS_PER_PAGE}&page={page}",
+      self.repo,
+      workflow.file()
+    );
     let body = self.api_json(&endpoint)?;
     let runs = body["workflow_runs"].as_array().ok_or("missing workflow_runs")?.clone();
     let total_count = body["total_count"].as_u64();
@@ -237,20 +234,20 @@ fn is_quint_full_job(job: &Value) -> bool {
     && job["name"].as_str().is_some_and(|name| name == QUINT_FULL_SPECS_JOB || name.starts_with(QUINT_FULL_JOB_PREFIX))
 }
 
-/// Whether a GitHub workflow run counts as this workflow's hourly run on `main`.
+/// Whether a GitHub workflow run counts as this workflow's scheduled heavy run on `main`.
 ///
-/// - `lean-verify.yml` has a single hourly schedule (`17 * * * *`) and inputless bot dispatch.
-/// - `ci.yml` distinguishes hourly `HEAVY_SCHEDULE` (`17 0-2,4-23 * * *`) from daily
+/// - `lean-verify.yml` has a single 3-hour schedule (`57 */3 * * *`) and inputless bot dispatch.
+/// - `ci.yml` distinguishes 3-hour `HEAVY_SCHEDULE` (`17 0,6,9,12,15,18,21 * * *`) from daily
 ///   `PLATFORM_SCHEDULE` (`17 3 * * *`) by checking that daily platform jobs (`windows`,
 ///   `id-allocator`, `execution-host-link-check (macos-15-intel)`) are skipped/absent; bot
 ///   dispatches carry the `CI hourly ` title prefix. A non-completed scheduled run whose jobs have
-///   not appeared yet is treated conservatively as hourly so dispatch defers until classification
-///   is possible.
-/// - `quint-verify.yml` distinguishes hourly shards (`23 * * * *` / empty-spec bot dispatch) from
-///   weekly Full (`0 18 * * 6` / spec-scoped dispatch) by checking its jobs for active
-///   `Quint Verify (hourly ...)` shards. A non-completed scheduled or bot-dispatched run whose jobs
-///   have not appeared yet is treated conservatively as hourly so dispatch defers until
-///   classification is possible.
+///   not appeared yet is treated conservatively as heavy so dispatch defers until classification is
+///   possible.
+/// - `quint-verify.yml` distinguishes 3-hour shards (`37 */3 * * 0-5`, `37 0,3,6,9,12,15,21 * * 6`
+///   / empty-spec bot dispatch) from weekly Full (`37 18 * * 6` / spec-scoped dispatch) by checking
+///   its jobs for active `Quint Verify (hourly ...)` shards. A non-completed scheduled or
+///   bot-dispatched run whose jobs have not appeared yet is treated conservatively as heavy so
+///   dispatch defers until classification is possible.
 fn is_hourly_run(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, run: &Value) -> Result<bool, Box<dyn Error>> {
   if run["head_branch"] != "main" {
     return Ok(false);
@@ -404,7 +401,14 @@ fn decide_all(args: &[String]) -> Result<HourlyVerdicts, Box<dyn Error>> {
       | _ => return Err(format!("unexpected argument {arg}").into()),
     }
   }
-  Ok(HourlyRuns { ci: ci.ok_or("missing ci")?, lean: lean.ok_or("missing lean")?, quint: quint.ok_or("missing quint")? }.due())
+  Ok(
+    HourlyRuns {
+      ci:    ci.ok_or("missing ci")?,
+      lean:  lean.ok_or("missing lean")?,
+      quint: quint.ok_or("missing quint")?,
+    }
+    .due(),
+  )
 }
 
 /// Reads the recent runs of `workflow` on `main` and decides whether it is due now.

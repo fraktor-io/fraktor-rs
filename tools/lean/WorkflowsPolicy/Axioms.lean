@@ -70,11 +70,13 @@ import WorkflowsPolicy
 #print axioms workflows_domain.fixed_syn_scan
 #print axioms workflows_domain.swallowed_syn_scan
 #print axioms workflows_domain.unreviewed_syn_scan
-#print axioms workflows_domain.cadence_week_accepted
+#print axioms workflows_domain.cadence_week_total
+#print axioms workflows_domain.cadence_week_accepted_iff
 #print axioms workflows_domain.cadence_week_empty_rejected
+#print axioms workflows_domain.cadence_week_invalid_minute_rejected
+#print axioms workflows_domain.cadence_week_unsorted_or_duplicate_rejected
 #print axioms workflows_domain.cadence_week_overflow_rejected
-#print axioms workflows_domain.cadence_week_close_pair_rejected
+#print axioms workflows_domain.cadence_week_too_frequent_rejected
 #print axioms workflows_domain.cadence_week_wrap_rejected
-#print axioms workflows_domain.cadence_week_sat_sun_wrap_fault
 #print axioms workflows_domain.heavy_interval_floor
 #print axioms workflows_domain.heavy_interval_too_soon_rejected

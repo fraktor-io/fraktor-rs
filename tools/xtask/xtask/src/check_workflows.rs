@@ -319,7 +319,6 @@ fn validate(needs: Option<Value>) -> Check {
     return Err("Draft routing changed in ci.yml".into());
   }
   main_cadence(&ci)?;
-  cadence::check()?;
   quint_cadence(&ci)?;
   heavy_dispatch::check(&ci)?;
   let mut policy = Policy {
@@ -363,6 +362,7 @@ fn validate(needs: Option<Value>) -> Check {
     return Err("invalid main PR gate triggers".into());
   }
   validate_workflow_files(&ci, &policy)?;
+  cadence::check()?;
   for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());

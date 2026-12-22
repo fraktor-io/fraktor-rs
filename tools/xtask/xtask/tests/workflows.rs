@@ -339,10 +339,10 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   // A step that does not read as a plain script runs nothing, so all of its targets are named.
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
   let root_step = || {
-    [
-      step(),
-      vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")],
-    ]
+    [step(), vec![
+      unrun("workflow-verify", "lib", "workflow_verify"),
+      unrun("workflow-verify", "test", "workflows_mbt"),
+    ]]
     .concat()
   };
   let clippy = "          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
@@ -551,8 +551,8 @@ fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
 
 /// Scanning `tools/` catches a new workspace outside `tools/xtask`, catches a new target added to a
 /// workspace run in another required job (`kernel-no-std`, `check-lints`, `no-std-reentry`,
-/// `embedded-link-check`), accepts the exact loom command form, and fails closed on unreadable steps
-/// (#1920).
+/// `embedded-link-check`), accepts the exact loom command form, and fails closed on unreadable
+/// steps (#1920).
 #[test]
 fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
   let run_with = |files: &[(&str, &str)], jobs: serde_json::Value| -> (bool, String, String) {
@@ -582,7 +582,8 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
   let pkg =
     |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n");
 
-  // (a) A new workspace under tools/ outside tests/ fails by name; one under tests/ stays out by rule.
+  // (a) A new workspace under tools/ outside tests/ fails by name; one under tests/ stays out by
+  // rule.
   let new_ws = [
     ("tools/new-tool/Cargo.toml", pkg("new-tool")),
     ("tools/new-tool/src/lib.rs", String::new()),
@@ -595,10 +596,12 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     serde_json::json!({"check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]}}),
   );
   assert!(!ok, "{stdout}");
-  assert_eq!(
-    stderr.lines().collect::<Vec<_>>(),
-    vec![unrun_in("tools/new-tool/Cargo.toml", "new-tool", "lib", "new_tool")]
-  );
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in(
+    "tools/new-tool/Cargo.toml",
+    "new-tool",
+    "lib",
+    "new_tool"
+  )]);
 
   // (b) A workspace run in another required job (kernel-no-std) passes with --lib, and adding a new
   // integration test target to it fails by name.
@@ -639,7 +642,8 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
   assert!(!ok, "{stdout}");
   assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in("tools/other/Cargo.toml", "other", "lib", "other")]);
 
-  // (d) The exact loom command form passes ([lib] test = false skipped); --ignored or another RUSTFLAGS fails closed.
+  // (d) The exact loom command form passes ([lib] test = false skipped); --ignored or another
+  // RUSTFLAGS fails closed.
   let loom_manifest = format!("{}\n[lib]\ntest = false\n", pkg("loom-tool"));
   let loom_files = [
     ("tools/loom-tool/Cargo.toml", loom_manifest.as_str()),
@@ -665,10 +669,12 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
       ]}}),
     );
     assert!(!ok, "{stdout}");
-    assert_eq!(
-      stderr.lines().collect::<Vec<_>>(),
-      vec![unrun_in("tools/loom-tool/Cargo.toml", "loom-tool", "test", "model")]
-    );
+    assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in(
+      "tools/loom-tool/Cargo.toml",
+      "loom-tool",
+      "test",
+      "model"
+    )]);
   }
 
   // (e) Link-check jobs credit only the exact (package, kind, target) built by check.py; adding an
@@ -699,10 +705,12 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     }),
   );
   assert!(!ok, "{stdout}");
-  assert_eq!(
-    stderr.lines().collect::<Vec<_>>(),
-    vec![unrun_in("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "test", "extra")]
-  );
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in(
+    "tools/embedded-link-check/Cargo.toml",
+    "embedded-link-check",
+    "test",
+    "extra"
+  )]);
   let extra_bin = [
     ("tools/embedded-link-check/Cargo.toml", pkg("embedded-link-check")),
     ("tools/embedded-link-check/src/main.rs", "fn main() {}\n".into()),
@@ -717,10 +725,12 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     }),
   );
   assert!(!ok, "{stdout}");
-  assert_eq!(
-    stderr.lines().collect::<Vec<_>>(),
-    vec![unrun_in("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "bin", "extra")]
-  );
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in(
+    "tools/embedded-link-check/Cargo.toml",
+    "embedded-link-check",
+    "bin",
+    "extra"
+  )]);
   let host_extra_bin = [
     ("tools/execution-host-link-check/real-kernel/Cargo.toml", pkg("real-kernel-user")),
     ("tools/execution-host-link-check/real-kernel/src/bin/start.rs", "fn main() {}\n".into()),
@@ -748,10 +758,12 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     }),
   );
   assert!(!ok, "{stdout}");
-  assert_eq!(
-    stderr.lines().collect::<Vec<_>>(),
-    vec![unrun_in("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "extra")]
-  );
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in(
+    "tools/execution-host-link-check/real-kernel/Cargo.toml",
+    "real-kernel-user",
+    "bin",
+    "extra"
+  )]);
 }
 
 /// A crate under `tools/` that belongs to the repository's root Cargo workspace (`Cargo.toml`) is
@@ -783,10 +795,12 @@ fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_st
   ]);
   let (ok, stdout, stderr) = scan(&with_standalone, XBIN);
   assert!(!ok, "{stdout}");
-  assert_eq!(
-    stderr.lines().collect::<Vec<_>>(),
-    vec![unrun_in("tools/standalone/Cargo.toml", "standalone", "lib", "standalone")]
-  );
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in(
+    "tools/standalone/Cargo.toml",
+    "standalone",
+    "lib",
+    "standalone"
+  )]);
 }
 
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
@@ -1664,6 +1678,12 @@ fn workflow_and_local_drift_are_rejected() {
       r#""linux", "fraktor-mq""#,
       r#""linux", "fraktor-pr""#,
       "quint-verify.yml: job quint-verify-pr runs-on is not the heavy route of the workflow routing table (#1319)",
+    ),
+    (
+      ".github/workflows/fuzz.yml",
+      "permissions:\n  contents: read\n",
+      "permissions:\n  contents: read\n  actions: write\n",
+      "fuzz.yml: UnauthorizedHeavyDispatch: top-level `permissions` must not grant `actions: write` or `write-all` (#2189)",
     ),
     (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),
     (draft, "          permission-pull-requests: write\n", "", "draft-ready.yml: app token lacks pull-requests: write"),

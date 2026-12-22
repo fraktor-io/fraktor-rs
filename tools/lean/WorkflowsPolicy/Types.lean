@@ -35,18 +35,15 @@ structure cadence.WeekSchedule where
   days : Array cadence.DaySchedule 7#usize
 
 /-- [workflows_domain::cadence::CadenceFault]
-    Source: 'workflows-domain/src/cadence.rs', lines 42:0-62:1
+    Source: 'workflows-domain/src/cadence.rs', lines 42:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive cadence.CadenceFault where
-| UnparseableCron : cadence.CadenceFault
 | EmptySchedule : cadence.CadenceFault
 | InvalidMinute : cadence.CadenceFault
 | UnsortedOrDuplicate : cadence.CadenceFault
 | TooFrequent : cadence.CadenceFault
 | WrapAroundTooClose : cadence.CadenceFault
-| UnclassifiedScheduledHeavy : cadence.CadenceFault
-| UnauthorizedHeavyDispatch : cadence.CadenceFault
 
 /-- [workflows_domain::cargo_make::MakefileFault]
     Source: 'workflows-domain/src/cargo_make.rs', lines 191:0-202:1

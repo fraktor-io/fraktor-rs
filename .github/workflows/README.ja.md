@@ -171,6 +171,10 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
   6. `check-pr`: `ci.yml` の `check` ジョブに含まれるステップと `cargo` コマンドが、`scripts/check_pr.sh` と一致していること（CI 専用ステップは理由付きで明示登録）。
   7. `pull-request-target-checkout`: `pull_request_target` で起動するワークフローのステップは `actions/checkout` を使わないこと。この実行は書き込みトークンとベースリポジトリのシークレットを持つため、PR の head をチェックアウトするとそれらを PR のコードに渡してしまう（`#501`）。
 - **`scripts/workflow_triggers_test.py`**: 各ワークフローのトリガー、並列実行制御、ゲート判定式をオフラインでリプレイし、過去の不具合に対する負の対照を含めて検証します。
+- **`xtask check-workflows` の重い定時実行の頻度方針（`#2189`）**: 次の 3 つの構造規則と形式証明（`workflows_domain::cadence`、`tools/lean/WorkflowsPolicy.lean` で証明）を強制します。
+  1. **最小間隔 180 分**: 重い定時ワークフロー 3 本（`ci.yml`・`lean-verify.yml`・`quint-verify.yml`）について、全 `on.schedule` cron の和集合が 7 曜日全体（すべての日跨ぎと土曜 → 日曜の境界を含む）で連続する起動間隔 180 分以上、異なる cron 間の重複なし、週 1 回以上の起動を満たすこと。Heavy Dispatch 側も対応する下限 `180 - 5 = 175` 分（`HEAVY_INTERVAL_MINUTES`）を守る。受理する cron 形式は 5 フィールド（`分 時 * * 曜日`）のみとし、`*`・`N`・`A-B`・`*/S`・`A-B/S`・カンマ区切りリスト（分 `0..=59`、時 `0..=23`、曜日 `0..=7`（`7` は日曜 `0`）、日と月は `*` のみ）を受け付け、`on.schedule` 要素に `cron` 以外のキー（`timezone` 等）がある場合は `UnparseableCron` で拒否する。
+  2. **未分類の自前プール定時・`workflow_run` ワークフローの禁止**: 分類済みの重い 3 本以外で `schedule` または `workflow_run` を購読するワークフローは、再利用ワークフロー（`uses: ./.github/workflows/*`）経由を含め GitHub-hosted ランナーの許可リスト内に収めること。重い 3 本の `on:` トリガーキー集合も固定する。
+  3. **起動権限の許可リスト**: 全ワークフローに最上位の `permissions:` 宣言を必須とし、`actions: write` と `write-all` は最上位で禁止、ジョブレベルでも `heavy-dispatch.yml`（`dispatch`・`notify-quint`・`notify-ci`）と `merge-group-sweep.yml`（`sweep`）のみ許可する。`actions/create-github-app-token` の各ステップは `permission-*` を 1 つ以上明示し、`permission-actions: write` を持たないこと。*既知の限界*: リポジトリシークレットに置かれた個人アクセストークンによる起動は、静的権限検査の対象外とする。
 
 **キャッシュ保存方針とアーキテクチャ分離**:
 GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です。`Swatinem/rust-cache@v2` の保存を `push`（`refs/heads/main`）に限定することで、PR ごとの重複アップロードによるキャッシュ追い出しを防ぎつつ、PR やマージキューから温かいベースキャッシュを参照できます（`#230`）。

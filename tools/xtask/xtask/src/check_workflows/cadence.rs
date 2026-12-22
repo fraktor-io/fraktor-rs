@@ -4,9 +4,10 @@
 //! Scans every `.github/workflows/*.yml`, parses the union of all cron expressions for each
 //! classified heavy scheduled workflow into `WeekSchedule`, delegates the 180-minute weekly
 //! interval check to `workflows_domain::cadence::check_week_cadence`, rejects unclassified
-//! scheduled workflows that transitively reach a self-hosted pool, rejects unauthorized
-//! dispatches of the heavy workflows from outside `heavy-dispatch.yml`, and verifies that
-//! `quint-verify.yml`'s `github.event.schedule` guards match `contract.rs`.
+//! `schedule` or `workflow_run` workflows that transitively reach a runner outside the
+//! GitHub-hosted allowlist, enforces the `actions: write` / GitHub App token permission allowlist,
+//! pins the allowed `on:` triggers of the three heavy workflows, and verifies exact equality of
+//! `quint-verify.yml`'s `github.event.schedule` guards against `contract.rs`.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -18,18 +19,53 @@ use std::{
 use serde_json::Value;
 use workflows_domain::{
   cadence::{check_week_cadence, CadenceFault, DaySchedule, WeekSchedule, DAYS_PER_WEEK, MAX_DAILY_SLOTS},
-  contract::{QUINT_VERIFY_FULL_SCHEDULE, QUINT_VERIFY_HOURLY_SCHEDULES},
+  contract::{QUINT_VERIFY_FULL_SCHEDULE, QUINT_VERIFY_HOURLY_IF, QUINT_VERIFY_HOURLY_SCHEDULES},
 };
 
 use super::Check;
 
-pub(crate) const HEAVY_SCHEDULED_WORKFLOWS: [&str; 3] = ["ci.yml", "lean-verify.yml", "quint-verify.yml"];
-const ALLOWED_HEAVY_DISPATCHER: &str = "heavy-dispatch.yml";
+const HEAVY_SCHEDULED_WORKFLOWS: [&str; 3] = ["ci.yml", "lean-verify.yml", "quint-verify.yml"];
+
+const ALLOWED_ACTIONS_WRITE_JOBS: [(&str, &str); 4] = [
+  ("heavy-dispatch.yml", "dispatch"),
+  ("heavy-dispatch.yml", "notify-quint"),
+  ("heavy-dispatch.yml", "notify-ci"),
+  ("merge-group-sweep.yml", "sweep"),
+];
+
+const HEAVY_ALLOWED_TRIGGERS: [(&str, &[&str]); 3] = [
+  ("ci.yml", &["pull_request", "schedule", "workflow_call", "workflow_dispatch"]),
+  ("lean-verify.yml", &["merge_group", "pull_request", "schedule", "workflow_dispatch"]),
+  ("quint-verify.yml", &["schedule", "workflow_dispatch"]),
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CadenceCheckFault {
+  /// Domain-level weekly interval violation from `workflows_domain::cadence::check_week_cadence`.
+  Domain(CadenceFault),
+  /// A cron expression cannot be parsed or a `schedule` entry carries a key other than `cron`.
+  UnparseableCron,
+  /// A `schedule` or `workflow_run` workflow reaches a runner outside the GitHub-hosted allowlist
+  /// without being classified as a heavy scheduled workflow.
+  UnclassifiedScheduledHeavy,
+  /// Missing top-level `permissions`, unauthorized `actions: write` / `write-all`, or an
+  /// `actions/create-github-app-token` step without explicit `permission-*` or with
+  /// `permission-actions: write`.
+  UnauthorizedHeavyDispatch,
+  /// One of the three heavy workflows declares a trigger outside its allowed `on:` keys.
+  InvalidHeavyTriggers,
+  /// `quint-verify.yml`'s `github.event.schedule` guards do not exactly match `contract.rs`.
+  QuintScheduleGuardMismatch,
+  /// A classified heavy workflow file is missing.
+  MissingWorkflow,
+  /// Failed to read or parse workflow YAML files.
+  IoError,
+}
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct CadenceError {
   pub(crate) workflow: String,
-  pub(crate) fault:    CadenceFault,
+  pub(crate) fault:    CadenceCheckFault,
   pub(crate) detail:   String,
 }
 
@@ -41,11 +77,29 @@ impl fmt::Display for CadenceError {
 
 impl Error for CadenceError {}
 
-fn parse_u16_strict(raw: &str) -> Result<u16, CadenceFault> {
-  if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
-    return Err(CadenceFault::UnparseableCron);
+fn domain_fault_detail(fault: CadenceFault, crons: &[String]) -> String {
+  match fault {
+    | CadenceFault::EmptySchedule => {
+      format!("cron schedule `{crons:?}` has zero scheduled runs across the week (#2189)")
+    },
+    | CadenceFault::InvalidMinute => format!("cron schedule `{crons:?}` contains a minute outside 0..1440 (#2189)"),
+    | CadenceFault::UnsortedOrDuplicate => {
+      format!("cron schedule `{crons:?}` has multiple crons firing at the same weekday and minute (#2189)")
+    },
+    | CadenceFault::TooFrequent => {
+      format!("cron schedule `{crons:?}` has two runs on the same day closer than 180 minutes (#2189)")
+    },
+    | CadenceFault::WrapAroundTooClose => {
+      format!("cron schedule `{crons:?}` has adjacent days closer than 180 minutes across midnight (#2189)")
+    },
   }
-  raw.parse::<u16>().map_err(|_| CadenceFault::UnparseableCron)
+}
+
+fn parse_u16_strict(raw: &str) -> Result<u16, CadenceCheckFault> {
+  if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+    return Err(CadenceCheckFault::UnparseableCron);
+  }
+  raw.parse::<u16>().map_err(|_| CadenceCheckFault::UnparseableCron)
 }
 
 fn parse_cron_item(
@@ -54,15 +108,15 @@ fn parse_cron_item(
   max: u16,
   wrap_seven: bool,
   out: &mut BTreeSet<u16>,
-) -> Result<(), CadenceFault> {
+) -> Result<(), CadenceCheckFault> {
   if item.is_empty() {
-    return Err(CadenceFault::UnparseableCron);
+    return Err(CadenceCheckFault::UnparseableCron);
   }
   let (range_part, step) = match item.split_once('/') {
     | Some((left, step_raw)) => {
       let s = parse_u16_strict(step_raw)?;
       if s == 0 {
-        return Err(CadenceFault::UnparseableCron);
+        return Err(CadenceCheckFault::UnparseableCron);
       }
       (left, s)
     },
@@ -74,16 +128,16 @@ fn parse_cron_item(
     let lo = parse_u16_strict(lo_raw)?;
     let hi = parse_u16_strict(hi_raw)?;
     if lo < min || hi > max || lo > hi {
-      return Err(CadenceFault::UnparseableCron);
+      return Err(CadenceCheckFault::UnparseableCron);
     }
     (lo, hi)
   } else {
     if item.contains('/') {
-      return Err(CadenceFault::UnparseableCron);
+      return Err(CadenceCheckFault::UnparseableCron);
     }
     let val = parse_u16_strict(range_part)?;
     if val < min || val > max {
-      return Err(CadenceFault::UnparseableCron);
+      return Err(CadenceCheckFault::UnparseableCron);
     }
     (val, val)
   };
@@ -99,53 +153,65 @@ fn parse_cron_item(
   Ok(())
 }
 
-fn parse_cron_field(field: &str, min: u16, max: u16, wrap_seven: bool) -> Result<Vec<u16>, CadenceFault> {
+fn parse_cron_field(field: &str, min: u16, max: u16, wrap_seven: bool) -> Result<Vec<u16>, CadenceCheckFault> {
   if field.is_empty() {
-    return Err(CadenceFault::UnparseableCron);
+    return Err(CadenceCheckFault::UnparseableCron);
   }
   let mut values = BTreeSet::new();
   for item in field.split(',') {
     parse_cron_item(item, min, max, wrap_seven, &mut values)?;
   }
   if values.is_empty() {
-    return Err(CadenceFault::UnparseableCron);
+    return Err(CadenceCheckFault::UnparseableCron);
   }
   Ok(values.into_iter().collect())
 }
 
-/// Parses a slice of 5-field cron expressions into the 7-day `WeekSchedule` union.
-pub(crate) fn parse_crons_to_week(crons: &[String]) -> Result<WeekSchedule, CadenceFault> {
-  let mut day_sets: [BTreeSet<u16>; DAYS_PER_WEEK] = std::array::from_fn(|_| BTreeSet::new());
+/// Parses a slice of 5-field cron expressions into a 7-day `WeekSchedule`.
+/// Duplicates inside a single cron (`0,0`) collapse to one firing; duplicates across separate
+/// crons are preserved in sorted order so `workflows_domain::cadence::check_week_cadence` rejects
+/// them with `CadenceFault::UnsortedOrDuplicate`.
+pub(crate) fn parse_crons_to_week(crons: &[String]) -> Result<WeekSchedule, CadenceCheckFault> {
+  let mut day_vecs: [Vec<u16>; DAYS_PER_WEEK] = std::array::from_fn(|_| Vec::new());
   for cron in crons {
     let fields: Vec<&str> = cron.split_whitespace().collect();
-    if fields.len() != 5 {
-      return Err(CadenceFault::UnparseableCron);
-    }
-    if fields[2] != "*" || fields[3] != "*" {
-      return Err(CadenceFault::UnparseableCron);
+    if fields.len() != 5 || fields[2] != "*" || fields[3] != "*" {
+      return Err(CadenceCheckFault::UnparseableCron);
     }
     let minutes = parse_cron_field(fields[0], 0, 59, false)?;
     let hours = parse_cron_field(fields[1], 0, 23, false)?;
     let dows = parse_cron_field(fields[4], 0, 7, true)?;
+    let mut single_cron_days: [BTreeSet<u16>; DAYS_PER_WEEK] = std::array::from_fn(|_| BTreeSet::new());
     for dow in dows {
       let day_idx = usize::from(dow);
       for &hour in &hours {
         for &minute in &minutes {
-          day_sets[day_idx].insert(hour * 60 + minute);
+          single_cron_days[day_idx].insert(hour * 60 + minute);
         }
       }
     }
+    for (day_idx, set) in single_cron_days.into_iter().enumerate() {
+      day_vecs[day_idx].extend(set);
+    }
   }
   let mut days = [DaySchedule::EMPTY; DAYS_PER_WEEK];
-  for (day_idx, set) in day_sets.into_iter().enumerate() {
-    if set.len() > MAX_DAILY_SLOTS {
-      days[day_idx] = DaySchedule { count: MAX_DAILY_SLOTS, overflow: true, minutes: [0; MAX_DAILY_SLOTS] };
+  for (day_idx, mut vec) in day_vecs.into_iter().enumerate() {
+    vec.sort_unstable();
+    if vec.len() > MAX_DAILY_SLOTS {
+      if let Some(dup) = vec.windows(2).find(|w| w[0] == w[1]).map(|w| w[0]) {
+        let mut minutes = [0u16; MAX_DAILY_SLOTS];
+        minutes[0] = dup;
+        minutes[1] = dup;
+        days[day_idx] = DaySchedule { count: 2, overflow: false, minutes };
+      } else {
+        days[day_idx] = DaySchedule { count: MAX_DAILY_SLOTS, overflow: true, minutes: [0; MAX_DAILY_SLOTS] };
+      }
     } else {
       let mut minutes = [0u16; MAX_DAILY_SLOTS];
-      for (slot_idx, minute) in set.iter().copied().enumerate() {
+      for (slot_idx, minute) in vec.iter().copied().enumerate() {
         minutes[slot_idx] = minute;
       }
-      days[day_idx] = DaySchedule { count: set.len(), overflow: false, minutes };
+      days[day_idx] = DaySchedule { count: vec.len(), overflow: false, minutes };
     }
   }
   Ok(WeekSchedule { days })
@@ -162,7 +228,7 @@ fn local_reusable_workflow_target(uses: &str) -> Option<&str> {
   }
 }
 
-fn uses_self_hosted_transitively(name: &str, docs: &BTreeMap<String, Value>, visited: &mut BTreeSet<String>) -> bool {
+fn reaches_non_allowlisted_runner(name: &str, docs: &BTreeMap<String, Value>, visited: &mut BTreeSet<String>) -> bool {
   if !visited.insert(name.to_owned()) {
     return false;
   }
@@ -175,7 +241,7 @@ fn uses_self_hosted_transitively(name: &str, docs: &BTreeMap<String, Value>, vis
     }
     if let Some(uses) = job.get("uses").and_then(Value::as_str) {
       if let Some(target) = local_reusable_workflow_target(uses) {
-        if !docs.contains_key(target) || uses_self_hosted_transitively(target, docs, visited) {
+        if !docs.contains_key(target) || reaches_non_allowlisted_runner(target, docs, visited) {
           return true;
         }
       }
@@ -191,16 +257,30 @@ fn schedule_crons(workflow: &str, doc: &Value) -> Result<Option<Vec<String>>, Ca
   let Some(entries) = schedule.as_array() else {
     return Err(CadenceError {
       workflow: workflow.to_owned(),
-      fault:    CadenceFault::UnparseableCron,
+      fault:    CadenceCheckFault::UnparseableCron,
       detail:   "on.schedule is not a sequence".to_owned(),
     });
   };
   let mut crons = Vec::with_capacity(entries.len());
   for entry in entries {
-    let Some(cron) = entry.get("cron").and_then(Value::as_str) else {
+    let Some(map) = entry.as_object() else {
       return Err(CadenceError {
         workflow: workflow.to_owned(),
-        fault:    CadenceFault::UnparseableCron,
+        fault:    CadenceCheckFault::UnparseableCron,
+        detail:   "on.schedule entry is not a mapping".to_owned(),
+      });
+    };
+    if map.len() != 1 || !map.contains_key("cron") {
+      return Err(CadenceError {
+        workflow: workflow.to_owned(),
+        fault:    CadenceCheckFault::UnparseableCron,
+        detail:   "on.schedule entry must contain only the `cron` key (no `timezone` or extra keys) (#2189)".to_owned(),
+      });
+    }
+    let Some(cron) = map.get("cron").and_then(Value::as_str) else {
+      return Err(CadenceError {
+        workflow: workflow.to_owned(),
+        fault:    CadenceCheckFault::UnparseableCron,
         detail:   "on.schedule entry is missing a string cron field".to_owned(),
       });
     };
@@ -209,65 +289,166 @@ fn schedule_crons(workflow: &str, doc: &Value) -> Result<Option<Vec<String>>, Ca
   Ok(Some(crons))
 }
 
-fn line_dispatches_heavy(line: &str) -> Option<&'static str> {
-  let trimmed = line.trim();
-  if trimmed.is_empty() || trimmed.starts_with('#') {
-    return None;
+fn permissions_grant_actions_write(perms: &Value) -> bool {
+  match perms {
+    | Value::String(s) => s.eq_ignore_ascii_case("write-all"),
+    | Value::Object(map) => map.get("actions").and_then(Value::as_str).is_some_and(|v| v.eq_ignore_ascii_case("write")),
+    | _ => false,
   }
-  let is_gh_run = trimmed.contains("gh workflow run");
-  let is_dispatch_api = trimmed.contains("/actions/workflows/") && trimmed.contains("/dispatches");
-  if !is_gh_run && !is_dispatch_api {
-    return None;
-  }
-  HEAVY_SCHEDULED_WORKFLOWS.into_iter().find(|target| trimmed.contains(target))
 }
 
-fn check_no_unauthorized_dispatch(name: &str, doc: &Value) -> Result<(), CadenceError> {
-  if name == ALLOWED_HEAVY_DISPATCHER {
+fn check_app_token_step(workflow: &str, job_id: &str, step: &Value) -> Result<(), CadenceError> {
+  let Some(uses) = step.get("uses").and_then(Value::as_str) else {
+    return Ok(());
+  };
+  if !uses.starts_with("actions/create-github-app-token") {
     return Ok(());
   }
-  for (job_id, job) in doc["jobs"].as_object().into_iter().flatten() {
-    for step in job["steps"].as_array().into_iter().flatten() {
-      if let Some(run) = step.get("run").and_then(Value::as_str) {
-        for line in run.lines() {
-          if let Some(target) = line_dispatches_heavy(line) {
-            return Err(CadenceError {
-              workflow: name.to_owned(),
-              fault:    CadenceFault::UnauthorizedHeavyDispatch,
-              detail:   format!("job `{job_id}` dispatches `{target}`; only `{ALLOWED_HEAVY_DISPATCHER}` may (#2189)"),
-            });
-          }
+  let mut has_explicit_permission = false;
+  if let Some(with) = step.get("with").and_then(Value::as_object) {
+    for (k, v) in with {
+      if k.starts_with("permission-") {
+        has_explicit_permission = true;
+        if k.eq_ignore_ascii_case("permission-actions")
+          && v.as_str().is_some_and(|val| val.eq_ignore_ascii_case("write"))
+        {
+          return Err(CadenceError {
+            workflow: workflow.to_owned(),
+            fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+            detail:   format!("job `{job_id}` grants `permission-actions: write` on GitHub App token (#2189)"),
+          });
         }
       }
+    }
+  }
+  if let Some(env_map) = step.get("env").and_then(Value::as_object) {
+    for (k, v) in env_map {
+      if k.to_ascii_uppercase().starts_with("INPUT_PERMISSION-") {
+        has_explicit_permission = true;
+        if k.eq_ignore_ascii_case("INPUT_PERMISSION-ACTIONS")
+          && v.as_str().is_some_and(|val| val.eq_ignore_ascii_case("write"))
+        {
+          return Err(CadenceError {
+            workflow: workflow.to_owned(),
+            fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+            detail:   format!("job `{job_id}` grants `INPUT_PERMISSION-ACTIONS: write` on GitHub App token (#2189)"),
+          });
+        }
+      }
+    }
+  }
+  if !has_explicit_permission {
+    return Err(CadenceError {
+      workflow: workflow.to_owned(),
+      fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+      detail:   format!(
+        "job `{job_id}` uses `actions/create-github-app-token` without explicit `permission-*` scope (#2189)"
+      ),
+    });
+  }
+  Ok(())
+}
+
+fn check_dispatch_permissions(name: &str, doc: &Value) -> Result<(), CadenceError> {
+  let Some(top_perms) = doc.get("permissions") else {
+    return Err(CadenceError {
+      workflow: name.to_owned(),
+      fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+      detail:   "workflow must declare top-level `permissions:` (#2189)".to_owned(),
+    });
+  };
+  if permissions_grant_actions_write(top_perms) {
+    return Err(CadenceError {
+      workflow: name.to_owned(),
+      fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+      detail:   "top-level `permissions` must not grant `actions: write` or `write-all` (#2189)".to_owned(),
+    });
+  }
+  for (job_id, job) in doc["jobs"].as_object().into_iter().flatten() {
+    if let Some(job_perms) = job.get("permissions") {
+      if job_perms.as_str().is_some_and(|s| s.eq_ignore_ascii_case("write-all")) {
+        return Err(CadenceError {
+          workflow: name.to_owned(),
+          fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+          detail:   format!("job `{job_id}` must not grant `write-all` (#2189)"),
+        });
+      }
+      if permissions_grant_actions_write(job_perms) && !ALLOWED_ACTIONS_WRITE_JOBS.contains(&(name, job_id.as_str())) {
+        return Err(CadenceError {
+          workflow: name.to_owned(),
+          fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+          detail:   format!("job `{job_id}` grants `actions: write` outside the allowed dispatch jobs (#2189)"),
+        });
+      }
+    }
+    for step in job["steps"].as_array().into_iter().flatten() {
+      check_app_token_step(name, job_id, step)?;
     }
   }
   Ok(())
 }
 
-fn check_quint_schedule_guards(doc: &Value) -> Result<(), CadenceError> {
-  let make_err = |detail: &str| CadenceError {
-    workflow: "quint-verify.yml".to_owned(),
-    fault:    CadenceFault::UnparseableCron,
-    detail:   detail.to_owned(),
+fn check_heavy_triggers(workflow: &str, doc: &Value) -> Result<(), CadenceError> {
+  let Some(&(_, allowed)) = HEAVY_ALLOWED_TRIGGERS.iter().find(|(name, _)| *name == workflow) else {
+    return Ok(());
   };
-  let full_clause = format!("github.event.schedule == '{QUINT_VERIFY_FULL_SCHEDULE}'");
-  let hourly_clauses: Vec<String> =
-    QUINT_VERIFY_HOURLY_SCHEDULES.iter().map(|c| format!("github.event.schedule == '{c}'")).collect();
-  let group = doc["concurrency"]["group"].as_str().unwrap_or("");
-  if !group.contains(&full_clause) {
-    return Err(make_err("concurrency.group must match QUINT_VERIFY_FULL_SCHEDULE (#2189)"));
-  }
-  let full_if = doc["jobs"]["quint-full-specs"]["if"].as_str().unwrap_or("");
-  if !full_if.contains(&full_clause) {
-    return Err(make_err("jobs.quint-full-specs.if must match QUINT_VERIFY_FULL_SCHEDULE (#2189)"));
-  }
-  for job_id in ["schedule-gate", "quint-verify-hourly"] {
-    let cond = doc["jobs"][job_id]["if"].as_str().unwrap_or("");
-    if !hourly_clauses.iter().all(|clause| cond.contains(clause)) {
-      return Err(make_err(&format!(
-        "jobs.{job_id}.if must match every cron in QUINT_VERIFY_HOURLY_SCHEDULES (#2189)"
-      )));
+  let Some(on_map) = doc["on"].as_object() else {
+    return Err(CadenceError {
+      workflow: workflow.to_owned(),
+      fault:    CadenceCheckFault::InvalidHeavyTriggers,
+      detail:   "heavy workflow `on:` must be a mapping (#2189)".to_owned(),
+    });
+  };
+  for key in on_map.keys() {
+    if !allowed.contains(&key.as_str()) {
+      return Err(CadenceError {
+        workflow: workflow.to_owned(),
+        fault:    CadenceCheckFault::InvalidHeavyTriggers,
+        detail:   format!("heavy workflow trigger `{key}` is not in allowed set `{allowed:?}` (#2189)"),
+      });
     }
+  }
+  Ok(())
+}
+
+fn normalize_ws(raw: &str) -> String {
+  raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn check_quint_schedule_guards(doc: &Value) -> Result<(), CadenceError> {
+  let make_err = |detail: String| CadenceError {
+    workflow: "quint-verify.yml".to_owned(),
+    fault: CadenceCheckFault::QuintScheduleGuardMismatch,
+    detail,
+  };
+  let expected_group = format!(
+    "${{{{ (github.event_name == 'schedule' && github.event.schedule == '{QUINT_VERIFY_FULL_SCHEDULE}' \
+     || github.event_name == 'workflow_dispatch' && inputs.spec != '') && 'quint-verify-full' \
+     || format('quint-verify-run-{{0}}', github.run_id) }}}}"
+  );
+  let actual_group = normalize_ws(doc["concurrency"]["group"].as_str().unwrap_or(""));
+  if actual_group != expected_group {
+    return Err(make_err("concurrency.group does not match QUINT_VERIFY_FULL_SCHEDULE (#2189)".to_owned()));
+  }
+  let expected_gate_if = format!(
+    "github.event_name == 'schedule' && (github.event.schedule == '{}' || github.event.schedule == '{}')",
+    QUINT_VERIFY_HOURLY_SCHEDULES[0], QUINT_VERIFY_HOURLY_SCHEDULES[1]
+  );
+  let actual_gate_if = normalize_ws(doc["jobs"]["schedule-gate"]["if"].as_str().unwrap_or(""));
+  if actual_gate_if != expected_gate_if {
+    return Err(make_err("jobs.schedule-gate.if does not match QUINT_VERIFY_HOURLY_SCHEDULES (#2189)".to_owned()));
+  }
+  let actual_hourly_if = normalize_ws(doc["jobs"]["quint-verify-hourly"]["if"].as_str().unwrap_or(""));
+  if actual_hourly_if != normalize_ws(QUINT_VERIFY_HOURLY_IF) {
+    return Err(make_err("jobs.quint-verify-hourly.if does not match QUINT_VERIFY_HOURLY_IF (#2189)".to_owned()));
+  }
+  let expected_full_if = format!(
+    "github.event_name == 'schedule' && github.event.schedule == '{QUINT_VERIFY_FULL_SCHEDULE}' \
+     || github.event_name == 'workflow_dispatch' && inputs.spec != ''"
+  );
+  let actual_full_if = normalize_ws(doc["jobs"]["quint-full-specs"]["if"].as_str().unwrap_or(""));
+  if actual_full_if != expected_full_if {
+    return Err(make_err("jobs.quint-full-specs.if does not match QUINT_VERIFY_FULL_SCHEDULE (#2189)".to_owned()));
   }
   Ok(())
 }
@@ -290,19 +471,21 @@ fn load_workflows(workflows_dir: &Path) -> Result<BTreeMap<String, Value>, Box<d
 pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
   let docs = load_workflows(workflows_dir).map_err(|e| CadenceError {
     workflow: workflows_dir.display().to_string(),
-    fault:    CadenceFault::UnparseableCron,
+    fault:    CadenceCheckFault::IoError,
     detail:   e.to_string(),
   })?;
   for (name, doc) in &docs {
-    check_no_unauthorized_dispatch(name, doc)?;
-    let has_schedule = doc["on"].get("schedule").is_some();
-    if has_schedule && !HEAVY_SCHEDULED_WORKFLOWS.contains(&name.as_str()) {
+    check_dispatch_permissions(name, doc)?;
+    let has_periodic_or_chained = doc["on"].get("schedule").is_some() || doc["on"].get("workflow_run").is_some();
+    if has_periodic_or_chained && !HEAVY_SCHEDULED_WORKFLOWS.contains(&name.as_str()) {
       let mut visited = BTreeSet::new();
-      if uses_self_hosted_transitively(name, &docs, &mut visited) {
+      if reaches_non_allowlisted_runner(name, &docs, &mut visited) {
         return Err(CadenceError {
           workflow: name.clone(),
-          fault:    CadenceFault::UnclassifiedScheduledHeavy,
-          detail:   "scheduled workflow reaches a self-hosted runner pool without classification (#2189)".to_owned(),
+          fault:    CadenceCheckFault::UnclassifiedScheduledHeavy,
+          detail:   "scheduled or workflow_run workflow reaches a runner outside the GitHub-hosted allowlist without \
+                     classification (#2189)"
+            .to_owned(),
         });
       }
     }
@@ -310,9 +493,10 @@ pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
   for heavy in HEAVY_SCHEDULED_WORKFLOWS {
     let doc = docs.get(heavy).ok_or_else(|| CadenceError {
       workflow: heavy.to_owned(),
-      fault:    CadenceFault::EmptySchedule,
+      fault:    CadenceCheckFault::MissingWorkflow,
       detail:   "missing classified heavy workflow file (#2189)".to_owned(),
     })?;
+    check_heavy_triggers(heavy, doc)?;
     let crons = schedule_crons(heavy, doc)?.unwrap_or_default();
     let week = parse_crons_to_week(&crons).map_err(|fault| CadenceError {
       workflow: heavy.to_owned(),
@@ -322,8 +506,8 @@ pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
     if let Some(fault) = check_week_cadence(&week) {
       return Err(CadenceError {
         workflow: heavy.to_owned(),
-        fault,
-        detail: format!("cron schedule `{crons:?}` violates minimum 180-minute interval (#2189)"),
+        fault:    CadenceCheckFault::Domain(fault),
+        detail:   domain_fault_detail(fault, &crons),
       });
     }
   }

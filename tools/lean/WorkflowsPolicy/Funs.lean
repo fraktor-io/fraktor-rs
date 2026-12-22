@@ -44,7 +44,7 @@ def cadence.HEAVY_DISPATCH_SLACK_MINUTES : Std.U16 := 5#u16
 @[global_simps, irreducible] def cadence.MAX_DAILY_SLOTS : Std.Usize := 8#usize
 
 /-- [workflows_domain::cadence::check_pair]:
-    Source: 'workflows-domain/src/cadence.rs', lines 64:0-75:1 -/
+    Source: 'workflows-domain/src/cadence.rs', lines 58:0-69:1 -/
 def cadence.check_pair
   (prev : Std.U16) (curr : Std.U16) :
   Result (Option cadence.CadenceFault)
@@ -61,7 +61,7 @@ def cadence.check_pair
       else ok none
 
 /-- [workflows_domain::cadence::check_day]:
-    Source: 'workflows-domain/src/cadence.rs', lines 77:0-130:1 -/
+    Source: 'workflows-domain/src/cadence.rs', lines 71:0-124:1 -/
 def cadence.check_day
   (day : cadence.DaySchedule) : Result (Option cadence.CadenceFault) := do
   if day.overflow
@@ -134,7 +134,7 @@ def cadence.check_day
             | some _ => ok o
 
 /-- [workflows_domain::cadence::check_adjacent_day_gap]:
-    Source: 'workflows-domain/src/cadence.rs', lines 132:0-155:1 -/
+    Source: 'workflows-domain/src/cadence.rs', lines 126:0-149:1 -/
 def cadence.check_adjacent_day_gap
   (today : cadence.DaySchedule) (tomorrow : cadence.DaySchedule) :
   Result (Option cadence.CadenceFault)
@@ -164,7 +164,7 @@ def cadence.check_adjacent_day_gap
             else ok none
 
 /-- [workflows_domain::cadence::has_any_firing]:
-    Source: 'workflows-domain/src/cadence.rs', lines 157:0-177:1 -/
+    Source: 'workflows-domain/src/cadence.rs', lines 151:0-171:1 -/
 def cadence.has_any_firing (week : cadence.WeekSchedule) : Result Bool := do
   let ds ← Array.index_usize week.days 0#usize
   if ds.count > 0#usize
@@ -194,7 +194,7 @@ def cadence.has_any_firing (week : cadence.WeekSchedule) : Result Bool := do
               ok (ds6.count > 0#usize)
 
 /-- [workflows_domain::cadence::check_all_days]:
-    Source: 'workflows-domain/src/cadence.rs', lines 179:0-199:1 -/
+    Source: 'workflows-domain/src/cadence.rs', lines 173:0-193:1 -/
 def cadence.check_all_days
   (week : cadence.WeekSchedule) : Result (Option cadence.CadenceFault) := do
   let ds ← Array.index_usize week.days 0#usize
@@ -231,7 +231,7 @@ def cadence.check_all_days
   | some _ => ok o
 
 /-- [workflows_domain::cadence::check_all_cross_day_gaps]:
-    Source: 'workflows-domain/src/cadence.rs', lines 201:0-221:1 -/
+    Source: 'workflows-domain/src/cadence.rs', lines 195:0-215:1 -/
 def cadence.check_all_cross_day_gaps
   (week : cadence.WeekSchedule) : Result (Option cadence.CadenceFault) := do
   let ds ← Array.index_usize week.days 0#usize
@@ -267,7 +267,7 @@ def cadence.check_all_cross_day_gaps
   | some _ => ok o
 
 /-- [workflows_domain::cadence::check_week_cadence]:
-    Source: 'workflows-domain/src/cadence.rs', lines 227:0-235:1
+    Source: 'workflows-domain/src/cadence.rs', lines 221:0-229:1
     Visibility: public -/
 def cadence.check_week_cadence
   (week : cadence.WeekSchedule) : Result (Option cadence.CadenceFault) := do
