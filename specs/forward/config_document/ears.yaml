@@ -149,6 +149,6 @@ requirements:
   - id: EARS-CDOC-025
     parent: SRS-CDOC-014
     pattern: ubiquitous
-    text: "Config::get_object shall return nested ConfigObject values and Config::entries shall enumerate non-null leaf path-value pairs (including empty nested objects) in deterministic order with quoted path expressions that resolve back via get_value."
+    text: "Config::get_object shall return nested ConfigObject values and Config::entries shall enumerate non-null non-object leaf path-value pairs (excluding empty objects) in deterministic order with quoted path expressions that resolve back via get_value."
     status: forward-draft
     sources: [ConfigTest.scala::test01EntrySet@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9]

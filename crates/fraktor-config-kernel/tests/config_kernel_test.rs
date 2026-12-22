@@ -676,10 +676,62 @@ fn hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls() {
   let cfg = Config::parse_str(doc).expect("entries doc");
   let entries = cfg.entries();
   let keys: Vec<&str> = entries.iter().map(|(k, _)| k.as_str()).collect();
-  assert_eq!(keys, vec!["\"\".leaf", "a.empty", "a.x", "\"b.c\".\"has space\"", "list"]);
+  assert_eq!(keys, vec!["\"\".leaf", "a.x", "\"b.c\".\"has space\"", "list"]);
   for (path, val) in &entries {
     assert_eq!(cfg.has_path(path), Ok(true), "has_path({path})");
     assert_eq!(cfg.get_value(path), Ok((*val).clone()), "get_value({path})");
   }
   assert!(cfg.get_object("a.empty").expect("empty obj").is_empty());
+  assert!(Config::parse_str("a = {}").expect("only empty object").entries().is_empty());
+}
+
+#[test]
+fn hocon_deep_entries_round_trip_past_path_expr_max_depth() {
+  for (nested_objects, expected) in [(PathExpr::MAX_DEPTH, 1_i32), (127, 2_i32)] {
+    let doc = format!("{}z = {expected}{}", "a {".repeat(nested_objects), "}".repeat(nested_objects));
+    let cfg = Config::parse_str(&doc).expect("deep doc within default nesting budget");
+    let entries = cfg.entries();
+    assert_eq!(entries.len(), 1);
+    let (path, val) = &entries[0];
+    assert_eq!(path.split('.').count(), nested_objects + 1);
+    assert_eq!(cfg.has_path(path), Ok(true));
+    assert_eq!(cfg.get_value(path), Ok((*val).clone()));
+    assert_eq!(cfg.get_int(path), Ok(expected));
+  }
+
+  let over_default = format!("{}z = 3{}", "a {".repeat(128), "}".repeat(128));
+  assert!(matches!(
+    Config::parse_str(&over_default),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "nesting depth limit exceeded"
+  ));
+
+  let origin = Origin::new("deep", 1);
+  let mut cur = ConfigValue::Int(99, origin.clone());
+  for depth in (1..130_usize).rev() {
+    let key = if depth == 129 {
+      "leaf".to_string()
+    } else if depth == 65 {
+      "k.dot".to_string()
+    } else {
+      format!("d{depth}")
+    };
+    cur = ConfigValue::Object(ConfigObject::new(BTreeMap::from([(key, cur)]), origin.clone()));
+  }
+  let root = ConfigObject::new(BTreeMap::from([("d0".to_string(), cur)]), origin);
+  let manual = Config::from_object(root);
+  let entries = manual.entries();
+  assert_eq!(entries.len(), 1);
+  let (deep_path, deep_val) = &entries[0];
+  assert_eq!(manual.has_path(deep_path), Ok(true));
+  assert_eq!(manual.get_value(deep_path), Ok((*deep_val).clone()));
+  assert_eq!(manual.get_int(deep_path), Ok(99));
+  assert!(matches!(
+    manual.get_int(&format!("{deep_path}.extra")),
+    Err(ConfigError::WrongType { ref path, expected: "object", actual: "number" }) if path == deep_path
+  ));
+
+  let bad_trailing = format!("{}.", "a.".repeat(65).trim_end_matches('.'));
+  assert!(matches!(manual.get_value(&bad_trailing), Err(ConfigError::BadPath { .. })));
+  let bad_quote = format!("{}\"unclosed", "a.".repeat(65));
+  assert!(matches!(manual.has_path(&bad_quote), Err(ConfigError::BadPath { .. })));
 }

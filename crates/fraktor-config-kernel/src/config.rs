@@ -18,7 +18,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::parse_hocon_object,
-  value::{render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin},
+  value::{parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin},
 };
 
 /// Parsed configuration tree exposing typed path-based reads (HOCON analogue: `Config`).
@@ -53,11 +53,12 @@ impl Config {
     &self.root
   }
 
-  /// Returns all leaf path-value pairs in deterministic key order, excluding `null` values.
+  /// Returns all leaf path-value pairs in deterministic key order, excluding `null` and object
+  /// values.
   ///
-  /// Non-empty nested objects are traversed recursively so each returned key is a rendered path
-  /// expression (quoted where required) that resolves back via [`Self::get_value`]. Empty nested
-  /// objects are included as leaf entries, while an empty root produces an empty list.
+  /// Nested objects (including empty objects) are traversed recursively rather than emitted as
+  /// leaf entries, so each returned key is a rendered path expression (quoted where required) that
+  /// resolves back via [`Self::get_value`] and [`Self::has_path`] at any tree depth.
   pub fn entries(&self) -> Vec<(String, &ConfigValue)> {
     let mut out = Vec::new();
     let mut prefix: Vec<String> = Vec::new();
@@ -70,9 +71,11 @@ impl Config {
       };
       match value {
         | ConfigValue::Null(_) => {},
-        | ConfigValue::Object(child) if !child.is_empty() => {
-          prefix.push(key.clone());
-          stack.push(child.entries().iter());
+        | ConfigValue::Object(child) => {
+          if !child.is_empty() {
+            prefix.push(key.clone());
+            stack.push(child.entries().iter());
+          }
         },
         | _ => {
           prefix.push(key.clone());
@@ -186,19 +189,19 @@ impl Config {
   }
 
   fn lookup_value(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {
-    let path = ConfigPath::parse(path_str)?;
-    let (segs, mut cur) = (path.segments(), &self.root);
+    let segs = parse_lookup_segments(path_str)?;
+    let mut cur = &self.root;
     for (idx, seg) in segs[..segs.len().saturating_sub(1)].iter().enumerate() {
       match cur.get(seg) {
         | Some(ConfigValue::Object(child)) => cur = child,
         | Some(ConfigValue::Null(_)) | None => return Err(ConfigError::Missing { path: path_str.to_string() }),
         | Some(other) => {
-          let prefix = ConfigPath::from_segments(segs[..=idx].to_vec()).map_or_else(|_| seg.clone(), |p| p.render());
+          let prefix = render_path_segments(&segs[..=idx]);
           return Err(wrong_type(&prefix, "object", other.type_name()));
         },
       }
     }
-    cur.get(path.last()).ok_or_else(|| ConfigError::Missing { path: path_str.to_string() })
+    cur.get(segs.last().map_or("", String::as_str)).ok_or_else(|| ConfigError::Missing { path: path_str.to_string() })
   }
 
   fn lookup_non_null(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {

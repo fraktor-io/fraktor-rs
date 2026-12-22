@@ -9,8 +9,8 @@ mod finite_f64;
 mod origin;
 
 pub use config_object::ConfigObject;
-pub(crate) use config_path::render_path_segments;
 pub use config_path::ConfigPath;
+pub(crate) use config_path::{parse_lookup_segments, render_path_segments};
 pub(crate) use config_value::decode_json_escape;
 pub use config_value::ConfigValue;
 pub use finite_f64::FiniteF64;
