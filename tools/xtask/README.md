@@ -95,6 +95,11 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 - `xtask fast-gates-run`: reads tab-separated `<gate>\t<label>\t<arg1>[\t<arg2>...]` task manifest lines from stdin, resolves worker concurrency from `FAST_GATES_JOBS` (positive integer >= 1, failing closed with exit code 2 on invalid values) or defaults to `min(8, available_parallelism)`, dispatches tasks in descending LPT weight order with strict mutual exclusion on Cargo-building tasks, prints deterministic `[PASS]` / `[FAIL]` summaries (with captured stdout/stderr on failure), and exits non-zero if any task fails (#2155). `scripts/check_fast_gates.sh` invokes it for all queued fast-gate tasks.
 
+## Quint Spec Size
+
+- `quint-spec-bounds [--root DIR] [--base REV]`: keeps every `*.qnt` within 600 lines, and lets the specs in `quint-verify/oversized-specs.lock` only shrink (#2222). `scripts/check_fast_gates.sh` runs it on every diff. `scripts/quint_spec_bounds_at_base.sh` runs the one of the base commit in CI.
+- `quint-spec-bounds-domain`: `#![no_std]` library with zero dependencies that holds the verdict of one spec (`verdict`, `passes`) and the split rule (`is_unchecked_split`). `tools/lean/QuintSpecBounds.lean` proves them, and `tests/quint_spec_bounds_mbt.rs` replays `specs/quint_spec_bounds.qnt` through the CLI.
+
 ## MBT Replay Policy
 
 - `xtask mbt-replay-policy [ROOT | --root DIR] [--base GIT_REF] [--no-base] [--write-lock]`: enforces `mode: "quint-connect"` standardization for new `mbt-replays/*.json` entries, validates the strictly non-increasing legacy freeze lock `mbt-replays/frozen-fixtures.lock` (including stale-entry cleanup, migrate-on-touch diff checks against `--base` / merge-base, and continuous per-item `warning[legacy-fixture-compat]` / `warning[empty-legacy-compat-lock]` diagnostics plus GitHub Actions `::warning::` annotations until the lock file is burned down to 0 and deleted), and checks 1:1 sync between approved exception annotations (`fixture_exception_kind` in `{"simulation", "cli-replay", "negative-control"}`, non-empty `fixture_exception_reason`, existing `generator`) and [docs/verification/mbt-fixture-exceptions.md](../../docs/verification/mbt-fixture-exceptions.md) (#2158). `scripts/check_fast_gates.sh` runs it on every diff; negative controls live in `tools/xtask/tests/replay_policy.rs`.

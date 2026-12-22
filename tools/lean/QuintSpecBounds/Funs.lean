@@ -32,7 +32,7 @@ namespace quint_spec_bounds_domain
 @[global_simps, irreducible] def STEP : Std.U32 := 50#u32
 
 /-- [quint_spec_bounds_domain::limit]:
-    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 57:0-62:1
+    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 59:0-64:1
     Visibility: public -/
 def limit (cap : Option Std.U32) : Result Std.U32 := do
   match cap with
@@ -40,7 +40,7 @@ def limit (cap : Option Std.U32) : Result Std.U32 := do
   | some cap1 => ok cap1
 
 /-- [quint_spec_bounds_domain::is_inherited]:
-    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 64:0-69:1 -/
+    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 66:0-71:1 -/
 def is_inherited (size : SpecSize) : Result Bool := do
   match size.base with
   | Base.Unknown => ok false
@@ -56,7 +56,7 @@ def is_inherited (size : SpecSize) : Result Bool := do
     else ok false
 
 /-- [quint_spec_bounds_domain::row_verdict]:
-    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 71:0-88:1 -/
+    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 73:0-91:1 -/
 def row_verdict
   (lines : Std.U32) (cap : Std.U32) (base : Base) : Result Verdict := do
   if cap <= CEILING
@@ -78,24 +78,27 @@ def row_verdict
             else ok Verdict.Listed
           else ok Verdict.Listed
         | Base.Absent => ok Verdict.NewRow
-        | Base.Present _ o =>
+        | Base.Present base_lines o =>
           match o with
           | none => ok Verdict.NewRow
           | some base_cap =>
             if cap > base_cap
             then ok Verdict.RaisedRow
             else
-              if lines <= cap
-              then
-                let i ← cap - lines
-                if i >= STEP
-                then ok Verdict.LooseRow
+              if lines > base_lines
+              then ok Verdict.Grown
+              else
+                if lines <= cap
+                then
+                  let i ← cap - lines
+                  if i >= STEP
+                  then ok Verdict.LooseRow
+                  else ok Verdict.Listed
                 else ok Verdict.Listed
-              else ok Verdict.Listed
     else ok Verdict.MalformedRow
 
 /-- [quint_spec_bounds_domain::verdict]:
-    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 91:0-106:1
+    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 94:0-109:1
     Visibility: public -/
 def verdict (size : SpecSize) : Result Verdict := do
   let (o, within) ←
@@ -110,6 +113,7 @@ def verdict (size : SpecSize) : Result Verdict := do
   | Verdict.NeedlessRow => ok Verdict.NeedlessRow
   | Verdict.NewRow => ok Verdict.NewRow
   | Verdict.RaisedRow => ok Verdict.RaisedRow
+  | Verdict.Grown => ok Verdict.Grown
   | Verdict.LooseRow => ok Verdict.LooseRow
   | Verdict.TooLong => ok Verdict.TooLong
   | Verdict.Inherited => ok Verdict.Inherited
@@ -133,7 +137,7 @@ def verdict (size : SpecSize) : Result Verdict := do
     else ok Verdict.Within
 
 /-- [quint_spec_bounds_domain::passes]:
-    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 109:0-111:1
+    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 112:0-114:1
     Visibility: public -/
 def passes (verdict1 : Verdict) : Result Bool := do
   match verdict1 with
@@ -141,6 +145,7 @@ def passes (verdict1 : Verdict) : Result Bool := do
   | Verdict.NeedlessRow => ok false
   | Verdict.NewRow => ok false
   | Verdict.RaisedRow => ok false
+  | Verdict.Grown => ok false
   | Verdict.LooseRow => ok false
   | Verdict.TooLong => ok false
   | Verdict.Inherited => ok true
@@ -148,7 +153,7 @@ def passes (verdict1 : Verdict) : Result Bool := do
   | Verdict.Within => ok true
 
 /-- [quint_spec_bounds_domain::is_unchecked_split]:
-    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 115:0-117:1
+    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 118:0-120:1
     Visibility: public -/
 def is_unchecked_split
   (listed_shrank : Bool) (spec_added : Bool) : Result Bool := do

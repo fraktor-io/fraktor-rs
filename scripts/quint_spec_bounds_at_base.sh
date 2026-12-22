@@ -10,10 +10,10 @@
 set -euo pipefail
 
 base=$(git rev-parse --verify "${1:?usage: quint_spec_bounds_at_base.sh <base-commit>}^{commit}")
-if git diff --quiet "$base" HEAD -- '*.qnt' quint-verify 'tools/xtask/quint-spec-bounds-domain' \
-  'tools/xtask/src' tools/xtask/Cargo.toml scripts/check_fast_gates.sh \
-  scripts/quint_spec_bounds_at_base.sh .github/workflows/ci.yml; then
-  echo "quint-spec-bounds of the base commit: no spec, list or check changed"
+# The check of the base reads only the specs and the list. When both equal those of the base, it
+# would compare the base with itself, whatever else the change edits.
+if git diff --quiet "$base" HEAD -- '*.qnt' quint-verify/oversized-specs.lock; then
+  echo "quint-spec-bounds of the base commit: no spec or list changed"
   exit 0
 fi
 

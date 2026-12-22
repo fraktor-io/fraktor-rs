@@ -95,6 +95,11 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask fast-gates-run`: 標準入力からタブ区切りの `<gate>\t<label>\t<arg1>[\t<arg2>...]` タスクマニフェストを読み取り、`FAST_GATES_JOBS`（1 以上の正整数。不正値は終了コード 2 でフェイルクローズ）または既定の `min(8, available_parallelism)` で並列度を決定し、LPT 重みの降順かつ Cargo ビルド系タスクの厳密な排他制御付きで実行します（#2155）。各タスクの `[PASS]` / `[FAIL]` 要約（失敗時は捕捉した標準出力・標準エラー全文を含む）を出力し、失敗があれば非ゼロで終了します。`scripts/check_fast_gates.sh` がキューに積んだ高速ゲートタスクの実行に呼び出します。
 
+## Quint の仕様の行数
+
+- `quint-spec-bounds [--root DIR] [--base REV]`: `*.qnt` を 1 本 600 行までに保ち、`quint-verify/oversized-specs.lock` に載っている仕様は減らす変更だけを通します（#2222）。`scripts/check_fast_gates.sh` が毎回の差分で実行します。CI では `scripts/quint_spec_bounds_at_base.sh` が、変更前の commit の同じ検査も実行します。
+- `quint-spec-bounds-domain`: 1 本の仕様の判定（`verdict`・`passes`）と分割の規則（`is_unchecked_split`）を持つ外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/QuintSpecBounds.lean` が証明し、`tests/quint_spec_bounds_mbt.rs` が `specs/quint_spec_bounds.qnt` を CLI 経由で再生します。
+
 ## MBT 再生ポリシー
 
 - `xtask mbt-replay-policy [ROOT | --root DIR] [--base GIT_REF] [--no-base] [--write-lock]`: 新規 `mbt-replays/*.json` の `mode: "quint-connect"` 標準化、厳密非増加の既存凍結ロック `mbt-replays/frozen-fixtures.lock`（陳腐化行の排除、`--base` / merge-base に対する変更時移行検査、および残件 0 で削除されるまで毎回の実行で出力する `warning[legacy-fixture-compat]`・`warning[empty-legacy-compat-lock]`・GitHub Actions `::warning::` の継続警告を含む）、および承認済み例外（`fixture_exception_kind` は `simulation`・`cli-replay`・`negative-control` のみ、非空 `fixture_exception_reason`、実在する `generator`）と [docs/verification/mbt-fixture-exceptions.ja.md](../../docs/verification/mbt-fixture-exceptions.ja.md)（機械照合対象の英語版 `docs/verification/mbt-fixture-exceptions.md`）の 1 対 1 同期を検査します（#2158）。`scripts/check_fast_gates.sh` が毎回の差分で実行し、負の対照は `tools/xtask/tests/replay_policy.rs` にあります。

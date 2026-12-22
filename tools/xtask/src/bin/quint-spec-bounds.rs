@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Keeps every Quint spec within 600 lines, or within the cap of its row in
-//! `quint-verify/oversized-specs.lock` (Refs #2222).
+//! Keeps every Quint spec within 600 lines. A spec with a row in
+//! `quint-verify/oversized-specs.lock` may only shrink (Refs #2222).
 //!
 //! `quint-spec-bounds [--root <dir>] [--base <rev>]` compares the working tree with a base commit:
-//! - `pull_request`: `HEAD^1`
+//! - `pull_request`: `HEAD^1`. The checkout must be the merge commit GitHub makes, the default of
+//!   `actions/checkout`. On the head commit of the branch, `HEAD^1` would be an earlier commit of
+//!   it
 //! - `merge_group`: `MBT_BASE_SHA`, the state left by the changes ahead in the queue
 //! - any other GitHub Actions event: none, so nothing excuses a spec that exceeds its limit
 //! - outside GitHub Actions: the merge base with `origin/main`
 //!
-//! Exits 1 on a spec that exceeds its limit or a wrong row. Every row is a warning on every run.
+//! Exits 1 on a spec that exceeds its limit, a listed spec that grew or a wrong row. Every row is a
+//! warning on every run.
 
 use std::{
   collections::BTreeMap,
@@ -127,6 +130,10 @@ fn list_errors(bounds: &Bounds) -> Vec<String> {
 /// The rule and the reason to print. A spec within the ceiling prints nothing.
 fn explain(spec: &Spec, verdict: Verdict) -> Option<(&'static str, String)> {
   let (lines, limit) = (spec.size.lines, limit(spec.size.cap));
+  let before = match spec.size.base {
+    | Base::Present { lines, .. } => format!(" (the base has {lines})"),
+    | Base::Unknown | Base::Absent => String::new(),
+  };
   let result = match verdict {
     | Verdict::Within => return None,
     | Verdict::Listed => ("oversized-quint-spec", format!("{lines} lines (cap {limit}, ceiling {CEILING}); {SPLIT}")),
@@ -135,12 +142,9 @@ fn explain(spec: &Spec, verdict: Verdict) -> Option<(&'static str, String)> {
       format!("{lines} lines, {} over the limit of {limit}, not more than in the base; {SPLIT}", lines - limit),
     ),
     | Verdict::TooLong => {
-      let before = match spec.size.base {
-        | Base::Present { lines, .. } => format!(" (the base has {lines})"),
-        | Base::Unknown | Base::Absent => String::new(),
-      };
       ("too-long", format!("{lines} lines{before}, {} over the limit of {limit}; {SPLIT}", lines - limit))
     },
+    | Verdict::Grown => ("grown-spec", format!("{lines} lines{before}: a listed spec may only shrink; {SPLIT}")),
     | Verdict::MalformedRow => ("malformed-row", format!("the cap {limit} is no multiple of {STEP} above {CEILING}")),
     | Verdict::NeedlessRow => ("needless-row", format!("{lines} lines fit the ceiling {CEILING}: delete the row")),
     | Verdict::NewRow => ("new-row", format!("{lines} lines: rows are never added; {SPLIT}")),

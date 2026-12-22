@@ -104,6 +104,7 @@ jobs:
             base="$MBT_BASE_SHA"
           fi
           driver="$RUNNER_TEMP/quint_spec_bounds_at_base.sh"
+          git rev-parse --verify "${base}^{commit}" >/dev/null
           if [[ -z "$(git ls-tree "$base" -- scripts/quint_spec_bounds_at_base.sh)" ]]; then
             echo "::notice::The base commit has no quint-spec-bounds yet."
             exit

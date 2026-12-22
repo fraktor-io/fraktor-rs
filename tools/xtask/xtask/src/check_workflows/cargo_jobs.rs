@@ -109,6 +109,7 @@ const BASE_BOUNDS: LintStepContract = LintStepContract {
   commands: &[
     "base=\"HEAD^1\"",
     "base=\"$MBT_BASE_SHA\"",
+    "git rev-parse --verify \"${base}^{commit}\" >/dev/null",
     "git show \"${base}:scripts/quint_spec_bounds_at_base.sh\" > \"$driver\"",
     "bash \"$driver\" \"$base\"",
   ],

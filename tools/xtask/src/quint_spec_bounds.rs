@@ -97,6 +97,9 @@ fn head_sizes(root: &Path) -> Result<Sizes, String> {
       return Err(format!("{path} is not a regular file"));
     }
     let bytes = fs::read(root.join(path)).map_err(|err| format!("cannot read {path}: {err}"))?;
+    if bytes.contains(&b'\r') {
+      return Err(format!("{path} has a carriage return: end every line with a line feed only"));
+    }
     match sizes.insert(stem(path).to_string(), (path.to_string(), count_lines(&bytes)?)) {
       | Some((other, _)) if other != path => return Err(format!("{other} and {path} have the same name")),
       | _ => {},

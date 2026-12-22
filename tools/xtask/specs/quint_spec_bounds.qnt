@@ -2,6 +2,7 @@
 // spec-kind: boundary
 // Size of the Quint specs (Refs #2222):
 // - A spec has at most 600 lines, or at most the cap of its row in the list of oversized specs.
+// - A spec with a row has no more lines than in the base.
 // - Rows are only lowered or deleted. A cap is the smallest multiple of 50 the spec fits.
 // - A spec that already exceeded its limit in the base passes while it does not grow. Without a
 //   base (the scheduled run on main) nothing excuses it.
@@ -40,6 +41,7 @@ module quint_spec_bounds {
     else if (s.cap != 0 and s.lines <= CEILING) "needless-row"
     else if (s.cap != 0 and c.hasBase and (s.baseLines < 0 or baseCapOf(c, s) == 0)) "new-row"
     else if (s.cap != 0 and c.hasBase and s.cap > baseCapOf(c, s)) "raised-row"
+    else if (s.cap != 0 and c.hasBase and s.lines > s.baseLines) "grown-spec"
     else if (s.cap - s.lines >= STEP) "loose-row"
     else if (s.lines > limitOf(s.cap)) { if (isInherited(c, s)) "inherited-overflow" else "too-long" }
     else if (s.cap != 0) "oversized-quint-spec"
@@ -71,7 +73,7 @@ module quint_spec_bounds {
     change(spec(601, 0, -1, 0)),
     // 2: a listed spec grows within its cap
     change(spec(650, 650, 640, 650)),
-    // 3: a listed spec outgrows its cap
+    // 3: a listed spec grows beyond its cap
     change(spec(651, 650, 650, 650)),
     // 4, 5, 6: a spec that exceeded the ceiling in the base stays, shrinks or grows by one line
     change(spec(640, 0, 640, 0)),
@@ -85,8 +87,8 @@ module quint_spec_bounds {
     change(spec(640, 650, 640, 0)),
     // 10: a row for a new spec
     change(spec(640, 650, -1, 0)),
-    // 11: a raised cap
-    change(spec(660, 700, 650, 650)),
+    // 11: a cap raised for a spec that exceeded it in the base
+    change(spec(655, 700, 655, 650)),
     // 12, 13: a listed spec shrinks to a lower multiple of 50, with the old and with the new cap
     change(spec(650, 700, 690, 700)),
     change(spec(650, 650, 690, 700)),
@@ -105,6 +107,9 @@ module quint_spec_bounds {
     { hasBase: true, baseChecks: true, specs: [spec(700, 700, 700, 700), { ...spec(100, 0, -1, 0), id: 1 }] },
     // 21: a listed spec over its cap in the base shrinks but still exceeds it
     change(spec(655, 650, 660, 650)),
+    // 22, 23: a listed spec on main, within its cap and one line over it
+    onMain(spec(650, 650, 640, 650)),
+    onMain(spec(651, 650, 640, 650)),
   ]
 
   action init = all {
@@ -156,6 +161,10 @@ module quint_spec_bounds {
       limitOf(s.cap) == limitOf(baseCapOf(lastCase, s)),
     })
 
+  // A listed spec of a passing change has not grown, even within its cap.
+  val listedNeverGrows = (lastExit == 0 and lastCase.hasBase) implies present.forall(s =>
+    s.cap != 0 implies s.lines <= s.baseLines)
+
   // A passing change has no row the base lacks and no higher cap.
   val capsNeverRise = (lastExit == 0 and lastCase.hasBase) implies present.forall(s =>
     s.cap != 0 implies s.baseLines >= 0 and s.cap <= baseCapOf(lastCase, s))
@@ -174,6 +183,7 @@ module quint_spec_bounds {
 
   val safe = and {
     overflowNeverGrows,
+    listedNeverGrows,
     capsNeverRise,
     rowsAreTight,
     noUncheckedSplit,
@@ -184,9 +194,11 @@ module quint_spec_bounds {
     .then(apply(cases[0])).expect(lastVerdicts == Map(0 -> "within") and lastExit == 0)
     .then(apply(cases[1])).expect(lastVerdicts == Map(0 -> "too-long") and lastExit == 1)
 
-  run listedSpecStaysWithinItsCapTest = init
-    .then(apply(cases[2])).expect(lastVerdicts == Map(0 -> "oversized-quint-spec") and lastExit == 0)
-    .then(apply(cases[3])).expect(lastVerdicts == Map(0 -> "too-long") and lastExit == 1)
+  run listedSpecNeverGrowsTest = init
+    .then(apply(cases[2])).expect(lastVerdicts == Map(0 -> "grown-spec") and lastExit == 1)
+    .then(apply(cases[3])).expect(lastVerdicts == Map(0 -> "grown-spec") and lastExit == 1)
+    .then(apply(cases[22])).expect(lastVerdicts == Map(0 -> "oversized-quint-spec") and lastExit == 0)
+    .then(apply(cases[23])).expect(lastVerdicts == Map(0 -> "too-long") and lastExit == 1)
 
   run overflowOfTheBaseMayOnlyShrinkTest = init
     .then(apply(cases[4])).expect(lastVerdicts == Map(0 -> "inherited-overflow") and lastExit == 0)

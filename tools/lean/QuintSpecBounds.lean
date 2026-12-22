@@ -16,10 +16,11 @@ def Green (v : Verdict) : Prop := v = .Inherited ∨ v = .Listed ∨ v = .Within
 theorem passes_iff (v : Verdict) : passes v = ok true ↔ Green v := by
   cases v <;> simp [passes, Green]
 
-/-- `capsNeverRise` and `rowsAreTight` for one row. -/
+/-- `listedNeverGrows`, `capsNeverRise` and `rowsAreTight` for one row. -/
 def GoodRow (lines cap : U32) (base : Base) : Prop :=
   600 < lines.val ∧ cap.val % 50 = 0 ∧ cap.val < lines.val + 50 ∧
-    base ≠ .Absent ∧ ∀ l b, base = .Present l b → ∃ c, b = some c ∧ cap.val ≤ c.val
+    base ≠ .Absent ∧ ∀ l b, base = .Present l b →
+      lines.val ≤ l.val ∧ ∃ c, b = some c ∧ cap.val ≤ c.val
 
 theorem is_multiple_spec (cap : U32) :
     core.num.U32.is_multiple_of cap STEP ⦃ b => b = true ↔ cap.val % 50 = 0 ⦄ := by
@@ -48,9 +49,11 @@ theorem row_verdict_spec (lines cap : U32) (base : Base) :
           · split
             · simp
             · split
-              · step as ⟨d, hd⟩
-                split <;> simp_all; scalar_tac
-              · simp_all; scalar_tac
+              · simp
+              · split
+                · step as ⟨d, hd⟩
+                  split <;> simp_all; scalar_tac
+                · simp_all; scalar_tac
     · simp
 
 /-- `overflowNeverGrows` for one spec: the base had the same limit and no fewer lines. -/
@@ -78,7 +81,7 @@ theorem is_inherited_spec (size : SpecSize) :
     · simp
 
 /-- A verdict that lets the check pass excuses an overflow only when the spec has not grown, and
-    accepts a row only when the base had it with the same or a higher cap. -/
+    accepts a row only when the base had it with the same or a higher cap and no fewer lines. -/
 theorem green_spec (size : SpecSize) :
     verdict size ⦃ v => Green v →
       (limitOf size.cap < size.lines.val → InheritedFrom size) ∧

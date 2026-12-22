@@ -39,7 +39,7 @@ const CASES: &[(bool, bool, &[Sizes])] = &[
   (true, true, &[(700, 0, 700, 700)]),
   (true, true, &[(640, 650, 640, 0)]),
   (true, true, &[(640, 650, -1, 0)]),
-  (true, true, &[(660, 700, 650, 650)]),
+  (true, true, &[(655, 700, 655, 650)]),
   (true, true, &[(650, 700, 690, 700)]),
   (true, true, &[(650, 650, 690, 700)]),
   (true, true, &[(600, 650, 640, 650)]),
@@ -50,12 +50,16 @@ const CASES: &[(bool, bool, &[Sizes])] = &[
   (true, true, &[(-1, 0, 700, 700), (100, 0, -1, 0)]),
   (true, true, &[(700, 700, 700, 700), (100, 0, -1, 0)]),
   (true, true, &[(655, 650, 660, 650)]),
+  (false, true, &[(650, 650, 640, 650)]),
+  (false, true, &[(651, 650, 640, 650)]),
 ];
 
 /// A check with one defect: it misreads a fact, or ignores the split rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fault {
-  /// Excuses a spec that exceeded the ceiling in the base even when it grows.
+  /// Accepts a listed spec that grows within its cap.
+  AcceptListedGrowth,
+  /// Excuses a spec without a row that exceeded the ceiling in the base even when it grows.
   IgnoreGrowth,
   /// Excuses an overflow without a base.
   ExcuseWithoutBase,
@@ -173,6 +177,7 @@ fn word(verdict: Verdict) -> &'static str {
     | Verdict::NeedlessRow => "needless-row",
     | Verdict::NewRow => "new-row",
     | Verdict::RaisedRow => "raised-row",
+    | Verdict::Grown => "grown-spec",
     | Verdict::LooseRow => "loose-row",
     | Verdict::TooLong => "too-long",
     | Verdict::Inherited => "inherited-overflow",
@@ -190,8 +195,11 @@ fn broken_view(dir: &Path, has_base: bool, fault: Fault) -> (BTreeMap<i64, Strin
     let mut size = spec.size;
     let (now, cap) = (size.lines, size.cap);
     size.base = match (fault, size.base) {
-      | (Fault::IgnoreGrowth, Base::Present { lines, cap }) if lines > 600 => {
-        Base::Present { lines: lines.max(now), cap }
+      | (Fault::AcceptListedGrowth, Base::Present { lines, cap: Some(cap) }) => {
+        Base::Present { lines: lines.max(now), cap: Some(cap) }
+      },
+      | (Fault::IgnoreGrowth, Base::Present { lines, cap: None }) if lines > 600 => {
+        Base::Present { lines: lines.max(now), cap: None }
       },
       | (Fault::ExcuseWithoutBase, Base::Unknown) => Base::Present { lines: now, cap },
       | (Fault::IgnoreDeletedRow, Base::Present { lines, .. }) if cap.is_none() => Base::Present { lines, cap },
@@ -273,7 +281,8 @@ fn quint_spec_bounds_replays() {
 #[test]
 fn rejects_quint_spec_bounds_mutants() {
   for (fault, step, wrong, exit) in [
-    (Fault::IgnoreGrowth, 4, "inherited-overflow", 0),
+    (Fault::AcceptListedGrowth, 3, "oversized-quint-spec", 0),
+    (Fault::IgnoreGrowth, 7, "inherited-overflow", 0),
     (Fault::ExcuseWithoutBase, 8, "inherited-overflow", 0),
     (Fault::IgnoreDeletedRow, 9, "inherited-overflow", 0),
     (Fault::AcceptNewRow, 10, "oversized-quint-spec", 0),
@@ -370,6 +379,11 @@ fn rejects_rows_and_files_it_cannot_judge() {
   let output = command(dir.path(), "schedule").output().unwrap();
   assert!(stderr(&output).contains("crates/d/s0.qnt and crates/c/specs/s0.qnt have the same name"));
   fs::remove_file(dir.path().join("crates/d/s0.qnt")).unwrap();
+  write(dir.path(), "crates/d/old_mac.qnt", &"// line\r".repeat(601));
+  let output = command(dir.path(), "schedule").output().unwrap();
+  assert!(stderr(&output).contains("crates/d/old_mac.qnt has a carriage return"));
+  assert_eq!(output.status.code(), Some(1));
+  fs::remove_file(dir.path().join("crates/d/old_mac.qnt")).unwrap();
   std::os::unix::fs::symlink("../c/specs/s0.qnt", dir.path().join("crates/d/link.qnt")).unwrap();
   let output = command(dir.path(), "schedule").output().unwrap();
   assert!(stderr(&output).contains("crates/d/link.qnt is not a regular file"));
@@ -418,7 +432,7 @@ fn the_check_of_the_base_rejects_a_raised_ceiling() {
   git(&copied, &["add", "-A"]);
   git(&copied, &["commit", "-q", "-m", "docs"]);
   let (code, text) = run();
-  assert_eq!((code, text.contains("no spec, list or check changed")), (Some(0), true), "{text}");
+  assert_eq!((code, text.contains("no spec or list changed")), (Some(0), true), "{text}");
 
   let domain = copied.join("tools/xtask/quint-spec-bounds-domain/src/lib.rs");
   let source = fs::read_to_string(&domain).unwrap();

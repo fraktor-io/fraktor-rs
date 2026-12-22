@@ -38,7 +38,7 @@ structure SpecSize where
   base : Base
 
 /-- [quint_spec_bounds_domain::Verdict]
-    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 35:0-54:1
+    Source: 'quint-spec-bounds-domain/src/lib.rs', lines 35:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive Verdict where
@@ -46,6 +46,7 @@ inductive Verdict where
 | NeedlessRow : Verdict
 | NewRow : Verdict
 | RaisedRow : Verdict
+| Grown : Verdict
 | LooseRow : Verdict
 | TooLong : Verdict
 | Inherited : Verdict

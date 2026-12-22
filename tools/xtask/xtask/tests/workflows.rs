@@ -2278,6 +2278,7 @@ fn fast_gates_rejects_a_changed_base_quint_bounds_step() {
   assert!(check().unwrap().status.success());
   for (from, to) in [
     ("          bash \"$driver\" \"$base\"\n      - name: Install", "          true\n      - name: Install"),
+    ("          git rev-parse --verify \"${base}^{commit}\" >/dev/null\n          if [[ -z", "          if [[ -z"),
     ("git show \"${base}:scripts/quint_spec_bounds_at_base.sh\"", "cat scripts/quint_spec_bounds_at_base.sh"),
     (
       "            base=\"$MBT_BASE_SHA\"\n          fi\n          driver",

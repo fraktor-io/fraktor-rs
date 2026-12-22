@@ -41,13 +41,15 @@ pub enum Verdict {
   NewRow,
   /// The cap is above that of the base.
   RaisedRow,
+  /// The spec has a row and more lines than in the base.
+  Grown,
   /// The spec fits a cap that is at least one `STEP` lower.
   LooseRow,
   /// The spec exceeds its limit.
   TooLong,
   /// The spec exceeds its limit as it did in the base, and has not grown.
   Inherited,
-  /// The spec is within the cap of its row.
+  /// The spec is within the cap of its row, and has not grown if there is a base.
   Listed,
   /// The spec is within `CEILING`.
   Within,
@@ -78,6 +80,7 @@ fn row_verdict(lines: u32, cap: u32, base: Base) -> Verdict {
   match base {
     | Base::Absent | Base::Present { cap: None, .. } => return Verdict::NewRow,
     | Base::Present { cap: Some(base_cap), .. } if cap > base_cap => return Verdict::RaisedRow,
+    | Base::Present { lines: base_lines, .. } if lines > base_lines => return Verdict::Grown,
     | Base::Unknown | Base::Present { .. } => {},
   }
   if lines <= cap && cap - lines >= STEP {
