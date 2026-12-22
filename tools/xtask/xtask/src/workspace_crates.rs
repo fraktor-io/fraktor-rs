@@ -11,6 +11,9 @@ use std::{
 
 use serde_json::Value;
 
+#[path = "workspace_crates/layout_guard.rs"]
+pub mod layout_guard;
+
 #[cfg(test)]
 #[path = "workspace_crates_test.rs"]
 mod tests;

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/crate_layout.qnt",
+  "main": "crate_layout",
+  "invariant": "invariant",
+  "max_steps": 10,
+  "timeout_sec": 30,
+  "full_max_steps": 20,
+  "full_timeout_sec": 60
+}

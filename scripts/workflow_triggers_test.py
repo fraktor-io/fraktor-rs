@@ -807,12 +807,9 @@ class DocsCiRunsItsChecksInTheMergeGroup(unittest.TestCase):
 
 # One path of each kind of Quint input, and paths that are not one.
 SPEC_INPUT_PATHS = [
-    "crates/fraktor-actor/specs/fsm_timing.qnt",
     "crates/actor/bundle/specs/fsm_timing.qnt",
     "docs/design/specs/bounded_mailbox.qnt",
-    "crates/fraktor-actor/tests/fsm_timing_traces.json",
     "crates/actor/bundle/tests/fsm_timing_traces.json",
-    "crates/fraktor-actor/tests/fixtures/test_actor_ref/handle_traces.json",
     "crates/actor/bundle/tests/fixtures/test_actor_ref/handle_traces.json",
     "crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/0x1756.txt",
     "tools/no-std-reentry-verify/tests/typed_pipe_to_self_deferred_traces.json",
@@ -844,9 +841,7 @@ SPEC_INPUT_PATHS = [
     ".tool-versions",
 ]
 OTHER_PATHS = [
-    "crates/fraktor-actor/src/lib.rs",
     "crates/actor/bundle/src/lib.rs",
-    "crates/fraktor-actor/tests/ask_test.rs",
     "crates/actor/bundle/tests/ask_test.rs",
     "crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/0x1756.txt.bak",
     "crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/notes.txt",
@@ -3136,7 +3131,7 @@ class CodeqlWorkflowTests(unittest.TestCase):
     def test_paths_ignore_cannot_re_include_and_ordered_paths_can(self):
         docs_ignore = ["docs/**", "**/*.md", "website/docs/**", "!website/docs/assets/**/*.js"]
         self.assertTrue(_paths_ignored(docs_ignore, ["website/docs/assets/lang-switch.js"]))
-        self.assertFalse(_paths_ignored(docs_ignore, ["crates/fraktor-actor/src/lib.rs"]))
+        self.assertFalse(_paths_ignored(docs_ignore, ["crates/actor/bundle/src/lib.rs"]))
         ordered = ["**", "!website/docs/**", "website/docs/assets/**/*.js"]
         self.assertTrue(_paths_triggered(ordered, ["website/docs/assets/lang-switch.js"]))
         self.assertFalse(_paths_triggered(ordered, ["website/docs/en/index.md"]))
@@ -3552,9 +3547,6 @@ class CodspeedWorkflowTests(unittest.TestCase):
     def test_only_benchmark_inputs_start_a_pr_run(self):
         paths = self.workflow["on"]["pull_request"]["paths"]
         for active in (
-            "crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs",
-            "crates/fraktor-actor-kernel/build.rs",
-            "crates/fraktor-actor/Cargo.toml",
             "crates/actor/kernel/src/kernel/executor/executor_value.rs",
             "crates/actor/kernel/build.rs",
             "crates/actor/bundle/Cargo.toml",
@@ -3580,11 +3572,6 @@ class CodspeedWorkflowTests(unittest.TestCase):
             with self.subTest(path=active):
                 self.assertTrue(_paths_triggered(paths, [active]))
         for skipped in (
-            ["crates/fraktor-actor/README.md"],
-            ["crates/fraktor-actor/specs/actor.qnt"],
-            ["crates/fraktor-actor/tests/integration.rs"],
-            ["crates/fraktor-actor-kernel/src/kernel/tests/deadline.rs"],
-            ["crates/fraktor-actor/examples/demo.rs"],
             ["crates/actor/bundle/README.md"],
             ["crates/actor/bundle/specs/actor.qnt"],
             ["crates/actor/bundle/tests/integration.rs"],

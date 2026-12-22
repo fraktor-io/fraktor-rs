@@ -198,7 +198,7 @@ pub fn run() -> Result<(), String> {
   let mut sources: Vec<&String> = tree.files.iter().filter(|p| p.ends_with(".md")).collect();
   sources.sort();
   let mut violations = 0;
-  for source in sources {
+  for source in &sources {
     let findings = if Path::new(source).is_symlink() {
       symlink_finding(&tree, source)?.into_iter().collect()
     } else {
@@ -208,6 +208,10 @@ pub fn run() -> Result<(), String> {
       eprintln!("{finding}");
       violations += 1;
     }
+  }
+  for finding in crate::workspace_crates::layout_guard::check_all_old_path_refs(Path::new("."))? {
+    eprintln!("{finding}");
+    violations += 1;
   }
   if violations == 0 {
     Ok(())

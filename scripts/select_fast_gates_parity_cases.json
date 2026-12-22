@@ -96,6 +96,7 @@
       "gates": [
         "python",
         "ledger",
+        "hygiene",
         "aislop"
       ]
     },
@@ -918,6 +919,7 @@
         "python",
         "ledger",
         "license",
+        "hygiene",
         "aislop"
       ]
     },
@@ -936,6 +938,7 @@
       "gates": [
         "python",
         "ledger",
+        "hygiene",
         "aislop"
       ]
     },

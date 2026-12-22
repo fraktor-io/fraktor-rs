@@ -282,16 +282,16 @@ fn the_reexports_of_the_removed_list_fail() {
     lines.iter().map(|line| (format!("former_allowlist/crates/{file}"), *line)).collect()
   };
   let mut expected: Vec<(String, usize)> = [
-    lines("fraktor-actor-kernel/src/kernel.rs", &[1]),
-    lines("fraktor-actor-kernel/src/kernel/actor.rs", &[1, 2]),
-    lines("fraktor-actor-kernel/src/kernel/dispatch.rs", &[1]),
-    lines("fraktor-actor-kernel/src/kernel/io/dns.rs", &[1, 2, 3, 4, 5, 6, 7, 8]),
-    lines("fraktor-actor-kernel/src/kernel/scheduler.rs", &[3, 5]),
-    lines("fraktor-actor-kernel/src/kernel/supervision.rs", &[1, 2]),
-    lines("fraktor-actor-kernel/src/kernel/sync.rs", &[1, 2]),
-    lines("fraktor-actor/src/adaptor.rs", &[1, 1, 2, 2, 4, 5, 6, 7, 8, 9]),
-    lines("fraktor-actor/src/adaptor.rs", &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20]),
-    lines("fraktor-actor/src/lib.rs", &[1, 2]),
+    lines("actor/kernel/src/kernel.rs", &[1]),
+    lines("actor/kernel/src/kernel/actor.rs", &[1, 2]),
+    lines("actor/kernel/src/kernel/dispatch.rs", &[1]),
+    lines("actor/kernel/src/kernel/io/dns.rs", &[1, 2, 3, 4, 5, 6, 7, 8]),
+    lines("actor/kernel/src/kernel/scheduler.rs", &[3, 5]),
+    lines("actor/kernel/src/kernel/supervision.rs", &[1, 2]),
+    lines("actor/kernel/src/kernel/sync.rs", &[1, 2]),
+    lines("actor/bundle/src/adaptor.rs", &[1, 1, 2, 2, 4, 5, 6, 7, 8, 9]),
+    lines("actor/bundle/src/adaptor.rs", &[11, 12, 13, 14, 15, 16, 17, 18, 19, 20]),
+    lines("actor/bundle/src/lib.rs", &[1, 2]),
   ]
   .concat();
   expected.sort();

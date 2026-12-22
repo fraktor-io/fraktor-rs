@@ -226,6 +226,13 @@ GATE_INPUTS = {
         "scripts/check_mbt_gate_scan.py",
         "scripts/direct-spin-mutex-baseline.json",
         "scripts/direct-spin-mutex-exclusions.json",
+        # Crate-layout and old-path reference guard (#2183).
+        "tools/xtask/old-crate-paths.json",
+        ".github/workflows/*",
+        ".github/CODEOWNERS",
+        "scripts/*.sh",
+        "website/*",
+        "tools/doc-semantic-verify/*",
     ),
     "aislop": (
         "*.ts",

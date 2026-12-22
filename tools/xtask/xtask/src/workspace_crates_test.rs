@@ -236,14 +236,11 @@ fn load_product_crates_handles_symlinks_and_cycles_under_crates() {
 
 #[test]
 fn find_crate_for_path_respects_slash_boundaries_and_longest_match() {
-  let crates = parse_product_crates(&synthetic_metadata(
-    "/repo",
-    &[
-      ("fraktor-actor-kernel", "crates/actor/kernel"),
-      ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
-      ("fraktor-actor", "crates/actor"),
-    ],
-  ))
+  let crates = parse_product_crates(&synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
+    ("fraktor-actor", "crates/actor"),
+  ]))
   .unwrap();
 
   let (krate, rest) = find_crate_for_path(&crates, "crates/actor/kernel-domain/src/lib.rs").unwrap();
@@ -264,11 +261,12 @@ fn find_crate_for_path_respects_slash_boundaries_and_longest_match() {
     .is_some_and(|(c, _)| c.name == "fraktor-actor"));
   assert!(find_crate_for_path(&crates, "tools/xtask/src/lib.rs").is_none());
 
-  // Without a parent `crates/actor` crate, `kernel-extra` and bare `kernel` must not match `kernel`.
-  let sibling_only = parse_product_crates(&synthetic_metadata(
-    "/repo",
-    &[("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain")],
-  ))
+  // Without a parent `crates/actor` crate, `kernel-extra` and bare `kernel` must not match
+  // `kernel`.
+  let sibling_only = parse_product_crates(&synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
+  ]))
   .unwrap();
   assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel").is_none());
   assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel/").is_none());

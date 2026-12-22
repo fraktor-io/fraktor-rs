@@ -74,7 +74,7 @@ fn the_paths_of_the_acceptance_examples_are_classified_as_documentation() {
   for path in ["README.md", "examples/README.md", "examples/README.ja.md", "website/package.json"] {
     assert!(docs_path(path), "{path} must be documentation for both selectors");
   }
-  for path in ["crates/fraktor-actor/src/lib.rs", "examples/examples/smoke_hello.rs", "Cargo.toml"] {
+  for path in ["crates/actor/bundle/src/lib.rs", "examples/examples/smoke_hello.rs", "Cargo.toml"] {
     assert!(!docs_path(path), "{path} must not be documentation");
   }
 }

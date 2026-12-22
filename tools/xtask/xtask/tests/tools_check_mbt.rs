@@ -70,11 +70,7 @@ fn observe_cli(event: &str, docs_only: bool, diff: &str) -> bool {
     .ancestors()
     .find(|dir| dir.join("Cargo.toml").is_file() && dir.join("scripts/select_pr_ci_jobs.py").is_file())
     .expect("repository root");
-  let actor_dir = if repo_root.join("crates/fraktor-actor/Cargo.toml").is_file() {
-    "crates/fraktor-actor"
-  } else {
-    "crates/actor/bundle"
-  };
+  let actor_dir = "crates/actor/bundle";
   let mut cmd = Command::new(xtask());
   cmd.args([
     "check-tools-needed",

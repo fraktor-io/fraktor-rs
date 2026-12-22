@@ -513,14 +513,16 @@ fn collect_rs_recursive(dir: &Path, out: &mut BTreeSet<PathBuf>) -> Result<(), S
   Ok(())
 }
 
-/// Discovers target `.rs` files across every workspace product crate's `src/`, failing if any
-/// product crate yields zero checked files.
-pub fn discover_targets(root: &Path) -> Result<Vec<TargetFile>, String> {
-  let expected = workspace_crates::load_product_crates(root)?;
+/// Discovers target `.rs` files across already-loaded workspace product crates' `src/`, failing
+/// if any product crate yields zero checked files.
+fn discover_targets_with_crates(
+  root: &Path,
+  expected: &[workspace_crates::WorkspaceCrate],
+) -> Result<Vec<TargetFile>, String> {
   let mut visited = BTreeSet::new();
   let mut targets = BTreeSet::new();
 
-  for krate in &expected {
+  for krate in expected {
     let src_dir = root.join(&krate.rel_dir).join("src");
     if !src_dir.is_dir() {
       continue;
@@ -543,11 +545,19 @@ pub fn discover_targets(root: &Path) -> Result<Vec<TargetFile>, String> {
     }
   }
 
-  let missed = workspace_crates::missing_crates(&expected, &visited);
+  let missed = workspace_crates::missing_crates(expected, &visited);
   if !missed.is_empty() {
     return Err(format!("missed workspace crate(s) (0 checked files): {}", missed.join(", ")));
   }
   Ok(targets.into_iter().collect())
+}
+
+/// Discovers target `.rs` files across every workspace product crate's `src/`, failing if any
+/// product crate yields zero checked files.
+#[cfg(test)]
+pub fn discover_targets(root: &Path) -> Result<Vec<TargetFile>, String> {
+  let expected = workspace_crates::load_product_crates(root)?;
+  discover_targets_with_crates(root, &expected)
 }
 
 /// CLI entrypoint for `xtask src-hygiene [--root DIR]`.
@@ -561,7 +571,26 @@ pub fn execute(args: &[String]) -> ExitCode {
     },
   };
   let root = fs::canonicalize(&root_arg).unwrap_or(root_arg);
-  let targets = match discover_targets(&root) {
+  let crates = match workspace_crates::load_product_crates(&root) {
+    | Ok(c) => c,
+    | Err(err) => {
+      eprintln!("error: {err}");
+      return ExitCode::from(2);
+    },
+  };
+  let (_layout_summary, layout_violations) =
+    match workspace_crates::layout_guard::check_layout_guard_with_crates(&root, &crates) {
+      | Ok(result) => result,
+      | Err(err) => {
+        eprintln!("error: {err}");
+        return ExitCode::from(2);
+      },
+    };
+  for v in &layout_violations {
+    eprintln!("{v}");
+  }
+
+  let targets = match discover_targets_with_crates(&root, &crates) {
     | Ok(t) => t,
     | Err(err) => {
       eprintln!("error: {err}");
@@ -585,8 +614,13 @@ pub fn execute(args: &[String]) -> ExitCode {
   for v in &violations {
     eprintln!("{}", format_violation(v));
   }
-  println!("src hygiene: checked {} file(s), {} violation(s)", targets.len(), violations.len());
-  if violations.is_empty() {
+  println!(
+    "src hygiene: checked {} file(s), {} violation(s); crate layout: {} violation(s)",
+    targets.len(),
+    violations.len(),
+    layout_violations.len()
+  );
+  if violations.is_empty() && layout_violations.is_empty() {
     ExitCode::SUCCESS
   } else {
     ExitCode::from(1)

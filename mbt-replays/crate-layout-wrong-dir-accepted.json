@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/crate_layout.qnt",
+  "source": "tools/xtask/tests/crate_layout_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "crate_layout_mbt",
+  "test": "rejects_wrong_member_dir_accepted",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "negative"
+}

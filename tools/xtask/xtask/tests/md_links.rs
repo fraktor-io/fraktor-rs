@@ -92,6 +92,7 @@ fn accepts_a_clean_tree() {
   write(root, "README.ja.md", "[English](README.md) | 日本語\n\n[ガイド](docs/guide.ja.md)\n");
   write(root, "docs/guide.md", "[home](../README.md)\n");
   write(root, "docs/guide.ja.md", "[ホーム](../README.ja.md)\n");
+  git(root, &["add", "-A"]);
   let output = md_links(root);
   assert_eq!(String::from_utf8_lossy(&output.stderr), "");
   assert!(output.status.success());
@@ -132,4 +133,57 @@ fn fails_when_a_listed_markdown_file_cannot_be_inspected() {
   fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
   assert_eq!(output.status.code(), Some(1));
   assert_eq!(String::from_utf8(output.stderr).unwrap(), "locked/page.md: Permission denied (os error 13)\n");
+}
+
+#[test]
+fn rejects_old_crate_paths_in_markdown_and_non_markdown_indexed_files() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(
+    root,
+    "docs/guide.md",
+    "# Guide\n\nBadges: https://crates.io/crates/fraktor-actor and https://lib.rs/crates/fraktor-actor-kernel\n",
+  );
+  write(root, "website/docs/assets/lang-switch.js", "// see crates/fraktor-actor-kernel/src/lib.rs\n");
+  git(root, &["add", "-A"]);
+
+  let output = md_links(root);
+  assert_eq!(output.status.code(), Some(1));
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(stderr.contains("website/docs/assets/lang-switch.js:1:"), "{stderr}");
+  assert!(!stderr.contains("docs/guide.md"), "crates.io and lib.rs URLs must not fail: {stderr}");
+
+  // Markdown file containing an unlisted old crate path is also rejected by md-links.
+  fs::remove_file(root.join("website/docs/assets/lang-switch.js")).unwrap();
+  write(root, "docs/guide.md", "# Guide\n\nSee crates/fraktor-actor-kernel/src/lib.rs\n");
+  git(root, &["add", "-A"]);
+  let md_out = md_links(root);
+  assert_eq!(md_out.status.code(), Some(1));
+  let md_err = String::from_utf8(md_out.stderr).unwrap();
+  assert!(md_err.contains("docs/guide.md:3:"), "{md_err}");
+
+  // Kills E5: md-links must also reject allowlist count mismatches and stale entries.
+  write(
+    root,
+    "tools/xtask/old-crate-paths.json",
+    "{\"entries\":[{\"path\":\"docs/guide.md\",\"category\":\"historical\",\"reason\":\"doc\",\"old_path_lines\":1}]}\n",
+  );
+  write(
+    root,
+    "docs/guide.md",
+    "# Guide\n\nSee crates/fraktor-actor-kernel/src/lib.rs\nAnd crates/fraktor-actor-kernel/Cargo.toml\n",
+  );
+  git(root, &["add", "-A"]);
+  let mismatch_out = md_links(root);
+  assert_eq!(mismatch_out.status.code(), Some(1));
+  let mismatch_err = String::from_utf8(mismatch_out.stderr).unwrap();
+  assert!(mismatch_err.contains("old crate path line count mismatch"), "{mismatch_err}");
+
+  write(root, "docs/guide.md", "# Guide\n\nUpdated to crates/actor/kernel/src/lib.rs\n");
+  git(root, &["add", "-A"]);
+  let stale_out = md_links(root);
+  assert_eq!(stale_out.status.code(), Some(1));
+  let stale_err = String::from_utf8(stale_out.stderr).unwrap();
+  assert!(stale_err.contains("stale allowlist entry `docs/guide.md`"), "{stale_err}");
 }

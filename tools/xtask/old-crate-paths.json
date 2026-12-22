@@ -1,0 +1,292 @@
+{
+  "entries": [
+    {
+      "path": ".github/tests/test_crates_io.py",
+      "category": "non-repo-url",
+      "reason": "crates.io HTTP API endpoint path /api/v1/crates/<pkg>/<ver> in stub test, not a repository path",
+      "old_path_lines": 1
+    },
+    {
+      "path": "docs/design/ci-pr-path-skip-design.md",
+      "category": "historical",
+      "reason": "Pre-move design document with commit-pinned PR path-skip measurements",
+      "old_path_lines": 1
+    },
+    {
+      "path": "docs/design/issue-1018-mailbox-status-cargo-mutants.md",
+      "category": "historical",
+      "reason": "Pre-move mutation testing report with commit-pinned source links",
+      "old_path_lines": 2
+    },
+    {
+      "path": "docs/design/issue-1021-kernel-test-host.ja.md",
+      "category": "historical",
+      "reason": "Historical note naming throwaway probe crate fraktor-actor-kernel-probe (#1021)",
+      "old_path_lines": 1
+    },
+    {
+      "path": "docs/design/issue-1021-kernel-test-host.md",
+      "category": "historical",
+      "reason": "Historical note naming throwaway probe crate fraktor-actor-kernel-probe (#1021)",
+      "old_path_lines": 1
+    },
+    {
+      "path": "docs/design/issue-181-testfsmref.md",
+      "category": "historical",
+      "reason": "Pre-move design document with commit-pinned source link",
+      "old_path_lines": 1
+    },
+    {
+      "path": "docs/design/issue-206-file-origin.tsv",
+      "category": "historical",
+      "reason": "Historical origin manifest retaining 182 pre-move rows for deleted or moved files",
+      "old_path_lines": 182
+    },
+    {
+      "path": "docs/design/issue-234-multithread-executor.ja.md",
+      "category": "historical",
+      "reason": "Pre-move design document with commit-pinned GitHub blob URLs",
+      "old_path_lines": 30
+    },
+    {
+      "path": "docs/design/issue-234-multithread-executor.md",
+      "category": "historical",
+      "reason": "Pre-move design document with commit-pinned GitHub blob URLs",
+      "old_path_lines": 30
+    },
+    {
+      "path": "docs/design/issue-323-mailbox-close-drain.md",
+      "category": "historical",
+      "reason": "Pre-move reproduction document with commit-pinned links",
+      "old_path_lines": 10
+    },
+    {
+      "path": "docs/design/issue-323/reproduction/rust-baseline.patch",
+      "category": "historical",
+      "reason": "Pre-move reproduction patch artifact for issue #323",
+      "old_path_lines": 2
+    },
+    {
+      "path": "docs/design/issue-333-child-order-reproduction.md",
+      "category": "historical",
+      "reason": "Pre-move reproduction document with commit-pinned links",
+      "old_path_lines": 3
+    },
+    {
+      "path": "docs/design/issue-375-sync-state-timeout.md",
+      "category": "historical",
+      "reason": "Pre-move design document with commit-pinned link",
+      "old_path_lines": 1
+    },
+    {
+      "path": "docs/goals/issue-126-segmented-recency-list.md",
+      "category": "historical",
+      "reason": "Goal record with commit-pinned PR #127 evidence link",
+      "old_path_lines": 1
+    },
+    {
+      "path": "docs/goals/issue-128-frequency-list.md",
+      "category": "historical",
+      "reason": "Goal record with commit-pinned PR #129 evidence link",
+      "old_path_lines": 1
+    },
+    {
+      "path": "ledger/mbt-targets/bug-1175.json",
+      "category": "historical",
+      "reason": "MBT evidence record with commit-pinned GitHub blob URL for bug #1175",
+      "old_path_lines": 1
+    },
+    {
+      "path": "ledger/tools/spec_port_gaps_test.py",
+      "category": "test-input",
+      "reason": "Compares flat and two-level layouts (lines 61-62) and retains flat fixture paths (lines 32, 102)",
+      "old_path_lines": 4
+    },
+    {
+      "path": "scripts/check_crate_packaging_test.py",
+      "category": "test-input",
+      "reason": "Synthetic crate fraktor-sample that names no real workspace crate",
+      "old_path_lines": 24
+    },
+    {
+      "path": "scripts/check_execution_host_definers_test.py",
+      "category": "test-input",
+      "reason": "Synthetic crate fraktor-actor-adaptor-extra that names no real workspace crate",
+      "old_path_lines": 11
+    },
+    {
+      "path": "scripts/select_pr_ci_jobs.py",
+      "category": "normalized-key",
+      "reason": "Canonical package-name path rules matched after normalize_path (#2214)",
+      "old_path_lines": 16
+    },
+    {
+      "path": "scripts/select_pr_ci_jobs_test.py",
+      "category": "test-input",
+      "reason": "Tests canonical package-name path rules and synthetic config crates",
+      "old_path_lines": 26
+    },
+    {
+      "path": "scripts/workflow_triggers_test.py",
+      "category": "test-input",
+      "reason": "Synthetic non-existent crate fraktor-actor-typed-other in workflow trigger test",
+      "old_path_lines": 1
+    },
+    {
+      "path": "tools/license-headers/check_changed_origins_test.py",
+      "category": "test-input",
+      "reason": "Tests origin manifest rename matching across flat-to-grouped crate moves",
+      "old_path_lines": 18
+    },
+    {
+      "path": "tools/syn-check/tests/workspace_layout.rs",
+      "category": "test-input",
+      "reason": "Tests syn-check equivalence across flat and two-level layouts",
+      "old_path_lines": 9
+    },
+    {
+      "path": "tools/xtask/specs/loc_badges.qnt",
+      "category": "test-input",
+      "reason": "Frozen legacy MBT spec (mbt-replays/frozen-fixtures.lock) with flat paths naming real crates; left untouched pending quint-connect migration",
+      "old_path_lines": 14
+    },
+    {
+      "path": "tools/xtask/tests/crate_layout_mbt.rs",
+      "category": "test-input",
+      "reason": "MBT replay and negative-control fixtures verifying rejection of old crate paths (#2183)",
+      "old_path_lines": 5
+    },
+    {
+      "path": "tools/xtask/tests/loc_badges.json",
+      "category": "test-input",
+      "reason": "Frozen legacy MBT replay trace (mbt-replays/frozen-fixtures.lock) for loc_badges.qnt; left untouched pending quint-connect migration",
+      "old_path_lines": 18
+    },
+    {
+      "path": "tools/xtask/tests/loc_badges.rs",
+      "category": "test-input",
+      "reason": "Compares flat and two-level layouts (lines 211-213) and retains flat paths in DEFAULT_CRATES fixtures",
+      "old_path_lines": 12
+    },
+    {
+      "path": "tools/xtask/tests/loc_badges_mbt.rs",
+      "category": "test-input",
+      "reason": "Frozen legacy MBT replay test (mbt-replays/frozen-fixtures.lock) for loc_badges.qnt; left untouched pending quint-connect migration",
+      "old_path_lines": 3
+    },
+    {
+      "path": "tools/xtask/tests/merge_group_scope_mbt.rs",
+      "category": "test-input",
+      "reason": "Synthetic workspace crates fraktor-port, fraktor-kernel, and fraktor-typed naming no real crate",
+      "old_path_lines": 8
+    },
+    {
+      "path": "tools/xtask/tests/replay_policy.rs",
+      "category": "test-input",
+      "reason": "Tests migrate-on-touch across flat-to-grouped crate moves",
+      "old_path_lines": 17
+    },
+    {
+      "path": "tools/xtask/tests/src_hygiene.rs",
+      "category": "test-input",
+      "reason": "Negative-control tests verifying src-hygiene rejects flat-layout paths",
+      "old_path_lines": 24
+    },
+    {
+      "path": "tools/xtask/tools-check-domain/src/lib.rs",
+      "category": "test-input",
+      "reason": "Unit test inputs in #[cfg(test)] mod tests using flat crate paths (#2097, #2209)",
+      "old_path_lines": 12
+    },
+    {
+      "path": "tools/xtask/xtask-domain/src/selection.rs",
+      "category": "normalized-key",
+      "reason": "Canonical package-name selection rules tracked in #2097 and #2209",
+      "old_path_lines": 5
+    },
+    {
+      "path": "tools/xtask/xtask-domain/tests/selection_graph_test.rs",
+      "category": "test-input",
+      "reason": "Tests xtask-domain selection rules tracked in #2097 and #2209",
+      "old_path_lines": 13
+    },
+    {
+      "path": "tools/xtask/xtask/src/bin/coverage/summary_test.rs",
+      "category": "test-input",
+      "reason": "Synthetic crates fraktor-alpha and fraktor-beta naming no real workspace crate",
+      "old_path_lines": 9
+    },
+    {
+      "path": "tools/xtask/xtask/src/crate_moves_test.rs",
+      "category": "test-input",
+      "reason": "Unit tests for flat-to-grouped crate move detection",
+      "old_path_lines": 8
+    },
+    {
+      "path": "tools/xtask/xtask/src/domain_primitives_test.rs",
+      "category": "test-input",
+      "reason": "Unit test for flat-to-grouped crate name resolution",
+      "old_path_lines": 2
+    },
+    {
+      "path": "tools/xtask/xtask/src/mbt_replay_policy/crate_moves_test.rs",
+      "category": "test-input",
+      "reason": "Unit test for flat-to-grouped MBT fixture path rewriting",
+      "old_path_lines": 3
+    },
+    {
+      "path": "tools/xtask/xtask/src/per_crate_check_test.rs",
+      "category": "test-input",
+      "reason": "Synthetic crate fraktor-cli naming no real workspace crate",
+      "old_path_lines": 1
+    },
+    {
+      "path": "tools/xtask/xtask/src/workspace_crates_test.rs",
+      "category": "test-input",
+      "reason": "Unit tests for workspace crate parsing and flat-layout rejection",
+      "old_path_lines": 2
+    },
+    {
+      "path": "tools/xtask/xtask/tests/cases.tsv",
+      "category": "test-input",
+      "reason": "Selection test vectors tracked in #2097 and #2209",
+      "old_path_lines": 9
+    },
+    {
+      "path": "tools/xtask/xtask/tests/md_links.rs",
+      "category": "test-input",
+      "reason": "Tests verifying md-links rejects old crate paths in Markdown and non-Markdown indexed files (#2183)",
+      "old_path_lines": 3
+    },
+    {
+      "path": "tools/xtask/xtask/tests/routes.rs",
+      "category": "test-input",
+      "reason": "Selection routing test vectors tracked in #2097 and #2209",
+      "old_path_lines": 2
+    },
+    {
+      "path": "tools/xtask/xtask/tests/scope_select_parity.rs",
+      "category": "test-input",
+      "reason": "Synthetic unknown-crate parity test fraktor-configfoo naming no real crate",
+      "old_path_lines": 1
+    },
+    {
+      "path": "tools/xtask/xtask/tests/selection_mbt.rs",
+      "category": "test-input",
+      "reason": "Selection MBT vectors tracked in #2097 and #2209",
+      "old_path_lines": 12
+    },
+    {
+      "path": "tools/xtask/xtask/tests/tools_check_mbt.rs",
+      "category": "test-input",
+      "reason": "Tests flat-vs-grouped layout equivalence in tools-check",
+      "old_path_lines": 4
+    },
+    {
+      "path": "tools/xtask/xtask/tests/trees.rs",
+      "category": "test-input",
+      "reason": "Selection tree test vectors tracked in #2097 and #2209",
+      "old_path_lines": 2
+    }
+  ]
+}

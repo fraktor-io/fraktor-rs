@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/xtask-domain/src/crate_layout.rs",
+    "tools/xtask/xtask/src/workspace_crates/layout_guard.rs",
+    "tools/xtask/specs/crate_layout.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/CrateLayout.lean",
+    "tools/lean/CrateLayout/*"
+  ],
+  "axioms_file": "CrateLayout/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/xtask-domain",
+    "start_from": "crate::crate_layout::member_verdict,crate::crate_layout::tracked_path_verdict,crate::crate_layout::ref_verdict,crate::crate_layout::guard_verdict",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "CrateLayout.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/CrateLayout/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/CrateLayout/Funs.lean"}
+    ]
+  }
+}

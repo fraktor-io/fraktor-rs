@@ -2,4 +2,4 @@
 name = "fraktor-actor-kernel"
 
 [dependencies]
-fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-actor-port = { path = "../port" }

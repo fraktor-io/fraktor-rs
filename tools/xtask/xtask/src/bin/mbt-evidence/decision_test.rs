@@ -31,7 +31,7 @@ fn obs(test: &str, spec: &str, steps_replayed: u64) -> ObservedRecord {
 
 #[test]
 fn normalize_rel_path_collapses_slashes_and_dot_prefixes() {
-  assert_eq!(normalize_rel_path("././crates\\fraktor-actor//specs/a.qnt"), "crates/fraktor-actor/specs/a.qnt");
+  assert_eq!(normalize_rel_path("././crates\\actor\\bundle//specs/a.qnt"), "crates/actor/bundle/specs/a.qnt");
   assert_eq!(normalize_rel_path("  tools/xtask/specs/mbt_evidence.qnt "), "tools/xtask/specs/mbt_evidence.qnt");
 }
 

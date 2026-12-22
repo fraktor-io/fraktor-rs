@@ -1,0 +1,24 @@
+{
+  "spec": "tools/xtask/specs/crate_layout.qnt",
+  "source": "tools/xtask/tests/crate_layout_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "crate_layout_mbt",
+  "test": "replays_crate_layout_guard",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "positive",
+  "target_files": [
+    "tools/xtask/xtask-domain/src/crate_layout.rs",
+    "tools/xtask/xtask/src/workspace_crates/layout_guard.rs",
+    "tools/xtask/xtask/src/src_hygiene.rs"
+  ],
+  "negative_controls": [
+    "crate-layout-wrong-dir-accepted",
+    "crate-layout-stray-path-accepted",
+    "crate-layout-stale-allowlist-accepted",
+    "crate-layout-count-mismatch-accepted"
+  ]
+}
