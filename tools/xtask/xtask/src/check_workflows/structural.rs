@@ -502,6 +502,83 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && run.contains("if [[ \"$QUINT_SPECS\" != false ]]; then")
 }
 
+pub(super) fn kernel_no_std_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  if job.get("env").is_some() || job.get("continue-on-error").is_some() {
+    return false;
+  }
+  let job_if = job["if"].as_str().unwrap_or("");
+  let all_outputs = [
+    "needs.pr-ci-jobs.outputs.kernel-no-std != 'false'",
+    "needs.pr-ci-jobs.outputs.execution-host-link-check != 'false'",
+    "needs.pr-ci-jobs.outputs.embedded-link-check != 'false'",
+    "needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false'",
+    "needs.pr-ci-jobs.outputs.condition-one-coverage != 'false'",
+  ];
+  if !all_outputs.iter().all(|term| job_if.contains(term)) {
+    return false;
+  }
+  let rust_idx = steps.iter().position(|s| {
+    s["uses"] == "./.github/actions/workspace-rust"
+      && s["with"]["targets"].as_str().is_some_and(|t| t.contains("thumbv7em-none-eabihf"))
+      && s["with"]["components"].as_str().is_some_and(|c| c.contains("llvm-tools"))
+  });
+  let first_run_idx = steps.iter().position(|s| s.get("run").is_some());
+  if !rust_idx.is_some_and(|r| first_run_idx.is_none_or(|c| r < c)) {
+    return false;
+  }
+  // RUSTFLAGS and CARGO_TARGET_DIR may appear only on the shared coverage build step.
+  let env_isolated = steps.iter().all(|s| {
+    let id = s["id"].as_str().unwrap_or("");
+    let env_obj = s["env"].as_object();
+    let sets_cov_env = env_obj
+      .is_some_and(|m| m.contains_key("RUSTFLAGS") || m.contains_key("CARGO_TARGET_DIR"));
+    if id == "coverage_build" {
+      s["env"]["RUSTFLAGS"] == "-C instrument-coverage"
+        && s["env"]["CARGO_TARGET_DIR"] == "target/kernel-coverage"
+    } else {
+      !sets_cov_env
+    }
+  });
+  if !env_isolated {
+    return false;
+  }
+  let has_step = |id: &str, cond: &str| {
+    steps
+      .iter()
+      .any(|s| s["id"] == id && s["if"] == cond && s.get("continue-on-error").is_none())
+  };
+  let k_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}";
+  let h_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}";
+  let e_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}";
+  let cb_if = "${{ !cancelled() && (needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') }}";
+  let f_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && steps.coverage_build.outcome == 'success' }}";
+  let c_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && steps.coverage_build.outcome == 'success' }}";
+  let steps_ok = has_step("kernel_no_std_tests", k_if)
+    && has_step("kernel_test_host", k_if)
+    && has_step("kernel_blocking_tests", k_if)
+    && has_step("kernel_mbt_replays", k_if)
+    && has_step("execution_host_link", h_if)
+    && has_step("embedded_link", e_if)
+    && has_step("coverage_build", cb_if)
+    && has_step("fsm_timer_scan", f_if)
+    && has_step("condition_one", c_if);
+  let last_ok = steps.last().is_some_and(|s| {
+    s["id"] == "verify_short_checks"
+      && s["if"] == "${{ !cancelled() }}"
+      && s.get("continue-on-error").is_none()
+      && s["env"]["CHECK_STEPS"] == "${{ toJSON(steps) }}"
+      && s["env"]["SEL_KERNEL_NO_STD"] == "${{ needs.pr-ci-jobs.outputs.kernel-no-std }}"
+      && s["env"]["SEL_EXECUTION_HOST_LINK"] == "${{ needs.pr-ci-jobs.outputs.execution-host-link-check }}"
+      && s["env"]["SEL_EMBEDDED_LINK"] == "${{ needs.pr-ci-jobs.outputs.embedded-link-check }}"
+      && s["env"]["SEL_FSM_TIMER_SCAN"] == "${{ needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage }}"
+      && s["env"]["SEL_CONDITION_ONE"] == "${{ needs.pr-ci-jobs.outputs.condition-one-coverage }}"
+      && s["run"]
+        == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --verify-short-checks"
+  });
+  steps_ok && last_ok
+}
+
 pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> bool {
   let skipped_on_merge_group = [
     "no-std-reentry",
@@ -509,9 +586,6 @@ pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> boo
     "kernel-no-std",
     "id-allocator",
     "execution-host-link-check",
-    "embedded-link-check",
-    "fsm-timer-scan-coverage",
-    "condition-one-coverage",
     "windows",
     "quint-parts",
     "quint",
@@ -520,16 +594,13 @@ pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> boo
   let mg_ok = skipped_on_merge_group.iter().all(|id| {
     jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains("github.event_name != 'merge_group'"))
   });
-  let daily_ok = ["windows", "id-allocator"]
+  let daily_ok = ["windows", "id-allocator", "execution-host-link-check"]
     .iter()
     .all(|id| jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains(daily_guard)));
-  let macos_exclude_ok = jobs
+  let macos_ok = jobs
     .get("execution-host-link-check")
-    .and_then(|j| j["strategy"]["matrix"]["exclude"].as_array())
-    .is_some_and(|ex| {
-      ex.iter().any(|row| row["os"].as_str().is_some_and(|s| s.contains("17 3 * * *") && s.contains("macos-15-intel")))
-    });
-  mg_ok && daily_ok && macos_exclude_ok
+    .is_some_and(|j| j["runs-on"] == "macos-15-intel" && j.get("strategy").is_none());
+  mg_ok && daily_ok && macos_ok
 }
 
 /// Structural contract for `lean-verify.yml`'s `veil-verify` job (#1353, #1983).

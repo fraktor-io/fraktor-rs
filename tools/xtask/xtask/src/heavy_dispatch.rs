@@ -22,7 +22,7 @@ const QUINT_HOURLY_JOB_PREFIX: &str = "Quint Verify (hourly ";
 const QUINT_SCHEDULE_GATE_JOB: &str = "Defer scheduled Quint Verify when PR CI is waiting";
 const QUINT_FULL_SPECS_JOB: &str = "Quint Full specs";
 const QUINT_FULL_JOB_PREFIX: &str = "Quint Verify (Full ";
-const CI_DAILY_PLATFORM_JOBS: [&str; 3] = ["windows", "id-allocator", "execution-host-link-check (macos-15-intel)"];
+const CI_DAILY_PLATFORM_JOBS: [&str; 3] = ["windows", "id-allocator", "execution-host-link-check"];
 const PR_QUEUED_HEAVY_PATHS: [&str; 4] = [
   ".github/workflows/main-pr-ci.yml",
   ".github/workflows/ci.yml",

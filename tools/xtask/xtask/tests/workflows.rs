@@ -693,7 +693,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &link_refs[..2],
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
-      "embedded-link-check": link_job
+      "kernel-no-std": link_job
     }),
   );
   assert!(ok, "{stdout}\n{stderr}");
@@ -701,7 +701,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &link_refs,
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
-      "embedded-link-check": link_job
+      "kernel-no-std": link_job
     }),
   );
   assert!(!ok, "{stdout}");
@@ -721,7 +721,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &extra_bin_refs,
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
-      "embedded-link-check": link_job
+      "kernel-no-std": link_job
     }),
   );
   assert!(!ok, "{stdout}");

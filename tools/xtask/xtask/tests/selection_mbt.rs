@@ -198,11 +198,7 @@ fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u3
     "Run CI / id-allocator",
     "Run CI / no-std-reentry",
     "Run CI / kernel-no-std",
-    "Run CI / embedded-link-check",
-    "Run CI / execution-host-link-check (ubuntu-latest)",
-    "Run CI / execution-host-link-check (macos-15-intel)",
-    "Run CI / fsm-timer-scan-coverage",
-    "Run CI / condition-one-coverage",
+    "Run CI / execution-host-link-check",
     "Run CI / quint-parts",
     "Run CI / quint (mbt 1/2)",
     "Run CI / quint (mbt 2/2)",
@@ -277,7 +273,7 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
-    jobs.push(job("Run CI / execution-host-link-check (macos-15-intel)", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / execution-host-link-check", head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "skipped", json!([])));
     return jobs;
   }
@@ -313,18 +309,21 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
       "Run CI / windows",
       "Run CI / id-allocator",
       "Run CI / no-std-reentry",
-      "Run CI / kernel-no-std",
-      "Run CI / embedded-link-check",
-      "Run CI / fsm-timer-scan-coverage",
-      "Run CI / condition-one-coverage",
     ] {
       jobs.push(job(name, head, run, attempt, "success", json!([])));
     }
+    let mut short_steps = vec![
+      json!({ "name": "kernel unit tests with the blocking waits (#950)", "conclusion": "success" }),
+      json!({ "name": "embedded link check (#1013)", "conclusion": "success" }),
+      json!({ "name": "Check FSM timer cancellation with coverage", "conclusion": "success" }),
+      json!({ "name": "Count the clones per message with coverage", "conclusion": "success" }),
+    ];
     if case.exec_host_linux_ok {
-      jobs.push(job("Run CI / execution-host-link-check (ubuntu-latest)", head, run, attempt, "success", json!([])));
+      short_steps.push(json!({ "name": "execution host link check (#946)", "conclusion": "success" }));
     }
+    jobs.push(job("Run CI / kernel-no-std", head, run, attempt, "success", Value::Array(short_steps)));
     if case.exec_host_mac_ok && mutant != Mutant::DropMacOsPlatform {
-      jobs.push(job("Run CI / execution-host-link-check (macos-15-intel)", head, run, attempt, "success", json!([])));
+      jobs.push(job("Run CI / execution-host-link-check", head, run, attempt, "success", json!([])));
     }
     jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "success", json!([])));
     if case.shards_ok && mutant != Mutant::DropQuintShard {

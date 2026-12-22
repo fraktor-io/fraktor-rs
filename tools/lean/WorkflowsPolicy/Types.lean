@@ -181,7 +181,7 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   quint : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 26:0-39:1
+    Source: 'workflows-domain/src/lib.rs', lines 31:0-44:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -198,7 +198,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 92:0-97:1
+    Source: 'workflows-domain/src/lib.rs', lines 97:0-102:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -207,7 +207,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 101:0-111:1
+    Source: 'workflows-domain/src/lib.rs', lines 106:0-116:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -217,7 +217,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 130:0-134:1
+    Source: 'workflows-domain/src/lib.rs', lines 135:0-139:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -225,7 +225,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 138:0-146:1
+    Source: 'workflows-domain/src/lib.rs', lines 143:0-151:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -234,7 +234,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 163:0-170:1
+    Source: 'workflows-domain/src/lib.rs', lines 168:0-175:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -243,7 +243,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 186:0-192:1
+    Source: 'workflows-domain/src/lib.rs', lines 191:0-197:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where
@@ -372,6 +372,55 @@ inductive routing.Runner where
 | QueuePool : routing.Runner
 | SharedPool : routing.Runner
 | LeanPool : routing.Runner
+
+/-- [workflows_domain::short_checks::StepOutcome]
+    Source: 'workflows-domain/src/short_checks.rs', lines 9:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive short_checks.StepOutcome where
+| Success : short_checks.StepOutcome
+| Failure : short_checks.StepOutcome
+| Cancelled : short_checks.StepOutcome
+| Skipped : short_checks.StepOutcome
+| Missing : short_checks.StepOutcome
+
+/-- [workflows_domain::short_checks::ShortCheckSelection]
+    Source: 'workflows-domain/src/short_checks.rs', lines 19:0-25:1
+    Visibility: public -/
+structure short_checks.ShortCheckSelection where
+  kernel_no_std : Bool
+  execution_host_link : Bool
+  embedded_link : Bool
+  fsm_timer_scan : Bool
+  condition_one : Bool
+
+/-- [workflows_domain::short_checks::ShortCheckOutcomes]
+    Source: 'workflows-domain/src/short_checks.rs', lines 29:0-39:1
+    Visibility: public -/
+structure short_checks.ShortCheckOutcomes where
+  kernel_no_std_tests : short_checks.StepOutcome
+  kernel_test_host : short_checks.StepOutcome
+  kernel_blocking_tests : short_checks.StepOutcome
+  kernel_mbt_replays : short_checks.StepOutcome
+  execution_host_link : short_checks.StepOutcome
+  embedded_link : short_checks.StepOutcome
+  coverage_build : short_checks.StepOutcome
+  fsm_timer_scan : short_checks.StepOutcome
+  condition_one : short_checks.StepOutcome
+
+/-- [workflows_domain::short_checks::ShortChecksVerdict]
+    Source: 'workflows-domain/src/short_checks.rs', lines 43:0-52:1
+    Visibility: public -/
+@[discriminant isize]
+inductive short_checks.ShortChecksVerdict where
+| Pass : short_checks.ShortChecksVerdict
+| KernelNoStdIncomplete : short_checks.ShortChecksVerdict
+| ExecutionHostLinkIncomplete : short_checks.ShortChecksVerdict
+| EmbeddedLinkIncomplete : short_checks.ShortChecksVerdict
+| CoverageBuildIncomplete : short_checks.ShortChecksVerdict
+| FsmTimerScanIncomplete : short_checks.ShortChecksVerdict
+| ConditionOneIncomplete : short_checks.ShortChecksVerdict
+| UnexpectedStepFailure : short_checks.ShortChecksVerdict
 
 /-- [workflows_domain::syn_scan::SynScanFault]
     Source: 'workflows-domain/src/syn_scan.rs', lines 5:0-18:1

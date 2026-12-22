@@ -110,9 +110,13 @@ const EXECUTION_HOST_LINK_TARGETS: &[(&str, &str, &str, &str)] = &[
   ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "marker_probe"),
   ("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "start"),
 ];
-const ALSO_LINK_EXPR: &str = "${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}";
+const ALSO_LINK_MACOS: &str = "aarch64-apple-darwin";
 const EXECUTION_HOST_CHECK_CMD: &str =
   "python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"}";
+const KERNEL_NO_STD_STEP_IF: &str = "${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}";
+const EMBEDDED_LINK_STEP_IF: &str = "${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}";
+const EXECUTION_HOST_LINK_STEP_IF: &str =
+  "${{ !cancelled() && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}";
 
 /// One `lib`, `bin` or `test` target of a member of a found workspace, as `cargo metadata` lists
 /// it.
@@ -356,9 +360,15 @@ fn command(line: &str, step: &str) -> Option<ScriptCommand> {
 /// other line, such as `set +e`, `exit`, an `if` block, a heredoc or another prefix, makes the
 /// whole step unreadable, so a caller fails closed. A caller must also check the job with
 /// `plain_job`.
-pub(crate) fn read_step(step: &Value) -> Option<Vec<ScriptCommand>> {
-  if step.as_object()?.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run")) {
+fn read_step_with_if(step: &Value, allowed_if: Option<&str>) -> Option<Vec<ScriptCommand>> {
+  let obj = step.as_object()?;
+  if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run" | "if")) {
     return None;
+  }
+  if let Some(cond) = obj.get("if") {
+    if allowed_if.is_none_or(|expected| cond.as_str() != Some(expected)) {
+      return None;
+    }
   }
   let name = step["name"].as_str()?;
   let mut commands = vec![];
@@ -440,26 +450,37 @@ fn cargo_jobs(ci: &Value) -> Result<Vec<(&str, &Value)>> {
 /// `plain_job` does not hold contributes nothing.
 fn resolved(ci: &Value) -> Result<Vec<Run>> {
   let mut runs = vec![];
-  for (_, job) in cargo_jobs(ci)? {
+  for (job_name, job) in cargo_jobs(ci)? {
     if !plain_job(ci, job) {
       continue;
     }
+    let allowed_if = (job_name == "kernel-no-std").then_some(KERNEL_NO_STD_STEP_IF);
     let steps = job["steps"].as_array().into_iter().flatten();
-    runs.extend(steps.filter_map(read_step).flatten().filter_map(|command| resolve(&command.words)));
+    runs.extend(
+      steps
+        .filter_map(|step| read_step_with_if(step, allowed_if))
+        .flatten()
+        .filter_map(|command| resolve(&command.words)),
+    );
   }
   Ok(runs)
 }
 
-/// Whether `embedded-link-check` has a plain step running `python3 tools/embedded-link-check/check.py`.
+/// Whether `kernel-no-std` has a reviewed step running `python3 tools/embedded-link-check/check.py`.
 fn embedded_link_check_runs(ci: &Value) -> bool {
-  let job = &ci["jobs"]["embedded-link-check"];
+  let job = &ci["jobs"]["kernel-no-std"];
   if !job["steps"].is_array() || !plain_job(ci, job) {
     return false;
   }
   job["steps"].as_array().into_iter().flatten().any(|step| {
     let Some(obj) = step.as_object() else { return false };
-    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run")) {
+    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "if" | "run")) {
       return false;
+    }
+    if let Some(cond) = obj.get("if") {
+      if cond.as_str() != Some(EMBEDDED_LINK_STEP_IF) {
+        return false;
+      }
     }
     let Some(run) = step["run"].as_str() else { return false };
     let mut ran_check = false;
@@ -477,23 +498,25 @@ fn embedded_link_check_runs(ci: &Value) -> bool {
   })
 }
 
-/// Whether `execution-host-link-check` has a reviewed step running `tools/execution-host-link-check/check.py`.
+/// Whether `kernel-no-std` (Linux) or `execution-host-link-check` (macOS) has a reviewed step
+/// running `tools/execution-host-link-check/check.py`.
 fn execution_host_link_check_runs(ci: &Value) -> bool {
-  let job = &ci["jobs"]["execution-host-link-check"];
-  if !job["steps"].is_array() || !plain_job(ci, job) {
-    return false;
-  }
-  job["steps"].as_array().into_iter().flatten().any(|step| {
+  let step_ok = |step: &Value, allowed_if: Option<&str>| -> bool {
     let Some(obj) = step.as_object() else { return false };
-    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "shell" | "env" | "run")) {
+    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "if" | "shell" | "env" | "run")) {
       return false;
+    }
+    if let Some(cond) = obj.get("if") {
+      if allowed_if.is_none_or(|expected| cond.as_str() != Some(expected)) {
+        return false;
+      }
     }
     if step.get("shell").is_some_and(|shell| shell.as_str() != Some("bash")) {
       return false;
     }
     if let Some(env_map) = step.get("env") {
       let Some(env_obj) = env_map.as_object() else { return false };
-      if env_obj.iter().any(|(k, v)| k != "ALSO_LINK" || v.as_str() != Some(ALSO_LINK_EXPR)) {
+      if env_obj.iter().any(|(k, v)| k != "ALSO_LINK" || v.as_str() != Some(ALSO_LINK_MACOS)) {
         return false;
       }
     }
@@ -510,7 +533,14 @@ fn execution_host_link_check_runs(ci: &Value) -> bool {
       }
     }
     ran_check
-  })
+  };
+  let check_job = |name: &str, allowed_if: Option<&str>| {
+    let job = &ci["jobs"][name];
+    job["steps"].is_array()
+      && plain_job(ci, job)
+      && job["steps"].as_array().into_iter().flatten().any(|step| step_ok(step, allowed_if))
+  };
+  check_job("kernel-no-std", Some(EXECUTION_HOST_LINK_STEP_IF)) || check_job("execution-host-link-check", None)
 }
 
 /// One row per `run` step of each Cargo job: `read` with each command `read_step` accepted, as its
@@ -518,10 +548,11 @@ fn execution_host_link_check_runs(ci: &Value) -> bool {
 /// does not read as a plain sequence.
 fn step_rows(ci: &Value) -> Result<Vec<String>> {
   let mut rows = vec![];
-  for (_, job) in cargo_jobs(ci)? {
+  for (job_name, job) in cargo_jobs(ci)? {
+    let allowed_if = (job_name == "kernel-no-std").then_some(KERNEL_NO_STD_STEP_IF);
     for step in job["steps"].as_array().into_iter().flatten().filter(|step| step.get("run").is_some()) {
       let name = step["name"].as_str().unwrap_or("(unnamed)");
-      match read_step(step) {
+      match read_step_with_if(step, allowed_if) {
         | None => rows.push(format!("not-read\t{name}")),
         | Some(commands) => {
           for command in commands {

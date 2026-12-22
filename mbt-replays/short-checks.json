@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/short_checks.qnt",
+  "source": "tools/xtask/xtask/tests/short_checks_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/short_checks.rs",
+    "tools/xtask/xtask/src/check_workflows.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "short_checks_mbt",
+  "test": "replays_short_checks_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": [
+    "short-checks-skipped-selected-negative",
+    "short-checks-unselected-failure-negative",
+    "short-checks-coverage-build-negative"
+  ]
+}

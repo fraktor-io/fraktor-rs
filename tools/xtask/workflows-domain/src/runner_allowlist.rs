@@ -92,7 +92,8 @@ pub fn classify_runner_label(raw: &str) -> HostedRunnerLabel {
     | "ubuntu-latest" => HostedRunnerLabel::UbuntuLatest,
     | "ubuntu-24.04" => HostedRunnerLabel::Ubuntu2404,
     | "windows-latest" => HostedRunnerLabel::WindowsLatest,
-    | "macos-latest" => HostedRunnerLabel::MacosLatest,
+    // `macos-15-intel` is GitHub's hosted Intel macOS 15 pool (#1971, #2187).
+    | "macos-latest" | "macos-15-intel" => HostedRunnerLabel::MacosLatest,
     | _ => HostedRunnerLabel::Other,
   }
 }

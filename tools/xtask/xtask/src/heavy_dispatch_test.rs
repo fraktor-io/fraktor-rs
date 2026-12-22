@@ -149,7 +149,7 @@ fn ci_hourly_jobs() -> Vec<Value> {
     json!({"name": "check", "status": "completed", "conclusion": "success"}),
     json!({"name": "windows", "status": "completed", "conclusion": "skipped"}),
     json!({"name": "id-allocator", "status": "completed", "conclusion": "skipped"}),
-    json!({"name": "execution-host-link-check (ubuntu-latest)", "status": "completed", "conclusion": "success"}),
+    json!({"name": "kernel-no-std", "status": "completed", "conclusion": "success"}),
   ]
 }
 
@@ -158,7 +158,7 @@ fn ci_daily_platform_jobs() -> Vec<Value> {
     json!({"name": "check", "status": "completed", "conclusion": "success"}),
     json!({"name": "windows", "status": "completed", "conclusion": "success"}),
     json!({"name": "id-allocator", "status": "completed", "conclusion": "success"}),
-    json!({"name": "execution-host-link-check (macos-15-intel)", "status": "completed", "conclusion": "success"}),
+    json!({"name": "execution-host-link-check", "status": "completed", "conclusion": "success"}),
   ]
 }
 
