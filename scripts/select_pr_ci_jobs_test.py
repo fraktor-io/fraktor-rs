@@ -785,20 +785,39 @@ class CiWorkflowWiringTests(unittest.TestCase):
             self.assertNotIn("name", job if name in mod.ALL_JOBS else {}, name)
 
     def test_pull_request_skips_exactly_the_jobs_the_selector_says_false(self) -> None:
-        for job in mod.HEAVY_JOBS:
-            only = {other: "true" if other == job else "false" for other in mod.HEAVY_JOBS}
-            for other in mod.HEAVY_JOBS:
-                self.assertEqual(self._runs(other, _context("pull_request", only)), other == job, (job, other))
+        short_steps = {
+            "kernel-no-std": "kernel_no_std_tests",
+            "execution-host-link-check": "execution_host_link",
+            "embedded-link-check": "embedded_link",
+            "fsm-timer-scan-coverage": "fsm_timer_scan",
+            "condition-one-coverage": "condition_one",
+        }
+        steps = {step.get("id"): step for step in self.jobs["kernel-no-std"]["steps"]}
+        for selected in mod.HEAVY_JOBS:
+            only = {other: "true" if other == selected else "false" for other in mod.HEAVY_JOBS}
+            ctx = _context("pull_request", only)
+            self.assertEqual(self._runs("no-std-reentry", ctx), selected == "no-std-reentry", selected)
+            self.assertEqual(self._runs("kernel-no-std", ctx), selected in short_steps, selected)
+            self.assertEqual(
+                self._runs("execution-host-link-check", ctx), selected == "execution-host-link-check", selected
+            )
+            step_ctx = {**ctx, "steps.coverage_build.outcome": "success"}
+            for check_name, step_id in short_steps.items():
+                self.assertEqual(
+                    evaluate_if(steps[step_id]["if"], step_ctx), check_name == selected, (selected, check_name)
+                )
 
     def test_missing_selector_output_runs_every_heavy_job(self) -> None:
+        ci_heavy_jobs = ("no-std-reentry", "kernel-no-std", "execution-host-link-check")
         for event in ("pull_request", "push"):
-            for job in mod.HEAVY_JOBS:
+            for job in ci_heavy_jobs:
                 self.assertTrue(self._runs(job, _context(event, None)), (event, job))
 
     def test_merge_group_and_dispatch_keep_their_conditions(self) -> None:
+        ci_heavy_jobs = ("no-std-reentry", "kernel-no-std", "execution-host-link-check")
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
         all_true = {job: "true" for job in mod.HEAVY_JOBS}
-        for job in mod.HEAVY_JOBS:
+        for job in ci_heavy_jobs:
             # Redundant heavy jobs are skipped on merge_group in favor of the two-stage pipeline (#2070).
             self.assertFalse(self._runs(job, _context("merge_group", all_true)), job)
             self.assertFalse(self._runs(job, _context("merge_group", all_false)), job)
@@ -809,11 +828,12 @@ class CiWorkflowWiringTests(unittest.TestCase):
             self.assertFalse(self._runs(job, _context("pull_request", all_false)), job)
 
     def test_docs_only_runs_docs_check_and_skips_all_rust_and_quint_jobs_across_pr_and_merge_group(self) -> None:
+        ci_heavy_jobs = ("no-std-reentry", "kernel-no-std", "execution-host-link-check")
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
         for event in ("pull_request", "merge_group"):
             context = _context(event, all_false, docs_only="true")
             self.assertTrue(self._runs("docs-check", context), event)
-            for job in (*DOCS_SKIPPED_JOBS, *mod.HEAVY_JOBS):
+            for job in (*DOCS_SKIPPED_JOBS, *ci_heavy_jobs):
                 self.assertFalse(self._runs(job, context), (event, job))
             self.assertFalse(self._runs("quint", {**context, "needs.quint-parts.result": "skipped"}), event)
 
