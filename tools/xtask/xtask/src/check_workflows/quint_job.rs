@@ -38,7 +38,8 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
     .iter()
     .position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")) && s["with"]["fetch-depth"] == 2);
   let rust_idx = steps.iter().position(|s| {
-    s["uses"] == "./.github/actions/workspace-rust" && s["if"] == "matrix.part == 'mbt' || matrix.part == 'fixtures'"
+    s["uses"] == "./.github/actions/workspace-rust"
+      && s["if"] == "matrix.part == 'mbt' || matrix.part == 'fixtures' || matrix.part == 'specs'"
   });
   let node_idx = steps.iter().position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/setup-node@")));
   let npm_idx = steps.iter().position(|s| s["name"] == "npm ci" && s["run"] == "npm ci");

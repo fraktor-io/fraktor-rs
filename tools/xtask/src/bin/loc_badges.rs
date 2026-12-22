@@ -7,6 +7,7 @@
 use loc_badges_domain::{abbreviate, category, step, Category, Scale, Scope, Segment};
 use serde_json::{Map, Value};
 use std::{env, fs, io::{ErrorKind, Write}, path::Path, process::ExitCode};
+use workflow_verify::workspace_crates::{find_crate_for_path, load_product_crates, WorkspaceCrate};
 
 /// Indexed by `Category as usize`.
 const LABELS: [&str; 7] = [
@@ -37,9 +38,17 @@ fn segment(name: &str) -> Segment {
   }
 }
 
-fn classify(path: &str) -> Category {
-  let path = path.strip_prefix("./").unwrap_or(path);
-  category(path.split('/').map(segment).fold(Scope::Root, step))
+fn classify(path: &str, crates: &[WorkspaceCrate]) -> Result<Category, String> {
+  let stripped = path.strip_prefix("./").unwrap_or(path);
+  let normalized = if stripped.starts_with("crates/") {
+    let Some((krate, rest)) = find_crate_for_path(crates, stripped) else {
+      return Err(format!("path under crates/ does not belong to any workspace crate: {path}"));
+    };
+    format!("crates/{}/{rest}", krate.name)
+  } else {
+    stripped.to_owned()
+  };
+  Ok(category(normalized.split('/').map(segment).fold(Scope::Root, step)))
 }
 
 fn message(count: u64) -> String {
@@ -68,7 +77,7 @@ fn code(report: &Map<String, Value>, language: &str) -> Result<u64, String> {
 }
 
 /// Files and code lines per category, indexed like `LABELS`.
-fn tally(rust: &Value) -> Result<[(u64, u64); 7], String> {
+fn tally(rust: &Value, crates: &[WorkspaceCrate]) -> Result<[(u64, u64); 7], String> {
   let reports = rust.get("reports").and_then(Value::as_array).ok_or("Rust.reports must be an array")?;
   let mut rows = [(0u64, 0u64); 7];
   for (index, report) in reports.iter().enumerate() {
@@ -77,7 +86,7 @@ fn tally(rust: &Value) -> Result<[(u64, u64); 7], String> {
     let (Some(name), Some(lines)) = (name, lines) else {
       return Err(format!("Rust.reports[{index}] needs a string name and a non-negative stats.code"));
     };
-    let row = &mut rows[classify(name) as usize];
+    let row = &mut rows[classify(name, crates)? as usize];
     row.0 += 1;
     row.1 = row.1.checked_add(lines).ok_or("Rust code sum overflows u64")?;
   }
@@ -97,7 +106,9 @@ fn render(source: &Path, out: &Path) -> Result<String, String> {
   let report = report.as_object().ok_or("tokei report top level must be an object")?;
   let total = code(report, "Total")?;
   let rust = code(report, "Rust")?;
-  let rows = tally(&report["Rust"])?;
+  let root = env::current_dir().map_err(|err| format!("cannot read current directory: {err}"))?;
+  let crates = load_product_crates(&root)?;
+  let rows = tally(&report["Rust"], &crates)?;
   let classified =
     rows.iter().try_fold(0u64, |sum, row| sum.checked_add(row.1)).ok_or("Rust code sum overflows u64")?;
   if classified != rust {

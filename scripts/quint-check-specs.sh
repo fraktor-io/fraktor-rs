@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks every crates/*/specs/*.qnt with the quint pinned in package-lock.json:
+# Checks every workspace crate's specs/*.qnt with the quint pinned in package-lock.json:
 # typecheck, every `run` as a test, and a short simulation of `invariant`.
 # Run from the repository root. CI runs it in the `quint` job of ci.yml.
 # Spec paths given as arguments are checked instead of every spec: on a pull
@@ -97,10 +97,71 @@ check_job() {
   printf '%s\n' "$status" >"$dir/status"
 }
 
+discover_specs() {
+  local meta crate_dir spec manifest rel_dir known
+  if ! meta=$("${CARGO:-cargo}" metadata --format-version 1 --no-deps --offline); then
+    echo '::error::cargo metadata failed while discovering Quint specs'
+    exit 1
+  fi
+  local crate_dirs=()
+  while IFS= read -r crate_dir; do
+    [ -n "$crate_dir" ] && crate_dirs+=("$crate_dir")
+  done < <(
+    printf '%s\n' "$meta" | jq -r '
+      .workspace_root as $root
+      | (.workspace_members | map({(.): true}) | add // {}) as $members
+      | [
+          .packages[]
+          | select($members[.id])
+          | .manifest_path
+          | sub("/Cargo\\.toml$"; "")
+          | if startswith($root + "/") then .[(($root | length) + 1):] else empty end
+          | select(startswith("crates/"))
+        ]
+      | sort
+      | unique
+      | .[]'
+  )
+  if [ ${#crate_dirs[@]} -eq 0 ]; then
+    echo '::error::No workspace crate found under crates/'
+    exit 1
+  fi
+  local unregistered=() manifests
+  if [ -d crates ]; then
+    if ! manifests=$(find -L crates -name target -prune -o -type f -name Cargo.toml -print); then
+      echo '::error::Failed to scan crates/ for Cargo.toml manifests (symlink loop or unreadable path)'
+      exit 1
+    fi
+    while IFS= read -r manifest; do
+      [ -n "$manifest" ] || continue
+      rel_dir=${manifest%/Cargo.toml}
+      known=false
+      for crate_dir in "${crate_dirs[@]}"; do
+        if [ "$crate_dir" = "$rel_dir" ]; then
+          known=true
+          break
+        fi
+      done
+      if ! $known; then
+        unregistered+=("$manifest")
+      fi
+    done < <(printf '%s\n' "$manifests" | sort)
+  fi
+  if [ ${#unregistered[@]} -gt 0 ]; then
+    echo "::error::Unregistered crate manifest(s) under crates/: ${unregistered[*]}"
+    exit 1
+  fi
+  for crate_dir in "${crate_dirs[@]}"; do
+    for spec in "$crate_dir"/specs/*.qnt; do
+      specs+=("$spec")
+    done
+  done
+}
+
 specs=("$@")
-[ $# -gt 0 ] || specs=(crates/*/specs/*.qnt)
+[ $# -gt 0 ] || discover_specs
 if [ ${#specs[@]} -eq 0 ]; then
-  echo '::error::No Quint spec matched crates/*/specs/*.qnt'
+  echo '::error::No Quint spec found under workspace crates specs/*.qnt'
   exit 1
 fi
 

@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Runs `scripts/quint-check-specs.sh` (typecheck, `quint test` and a short `quint run`) on the
-//! `crates/*/specs/*.qnt` files a pull request adds or modifies (Refs #1352). Every spec is checked
-//! in the hourly run on main; a pull request that changes no spec runs nothing.
+//! workspace crate `specs/*.qnt` files a pull request adds or modifies (Refs #1352, #2184). Every
+//! spec is checked in the hourly run on main; a pull request that changes no spec runs nothing.
 //!
 //! Usage: `quint-pr-specs --base <rev>`, from the repository root. The change is
 //! `git diff <rev> HEAD`. Exits with the script's status, 0 when no spec changed, 1 when the diff
-//! cannot be read, and 2 on a usage error.
+//! or workspace crate metadata cannot be read, and 2 on a usage error.
 
 use std::{
   env,
   path::Path,
-  process::{Command, ExitCode},
+  process::{Command, ExitCode, Stdio},
 };
 
 use quint_pr_specs_domain::{verdict, Change, Verdict};
+use workflow_verify::workspace_crates::{find_crate_for_path, load_product_crates, WorkspaceCrate};
 
 fn main() -> ExitCode {
   let args: Vec<String> = env::args().skip(1).collect();
@@ -32,16 +33,25 @@ fn main() -> ExitCode {
       return ExitCode::from(1);
     },
   };
+  let crates = match load_product_crates(Path::new(".")) {
+    | Ok(crates) => crates,
+    | Err(reason) => {
+      eprintln!("quint-pr-specs: {reason}");
+      return ExitCode::from(1);
+    },
+  };
   let mut specs = Vec::new();
   for path in &paths {
-    match verdict(Change { crate_spec: crate_spec(path), present: Path::new(path).is_file() }) {
+    let present = Path::new(path).is_file();
+    let is_spec = crate_spec(base, path, present, &crates);
+    match verdict(Change { crate_spec: is_spec, present }) {
       | Verdict::Check => specs.push(path.as_str()),
       | Verdict::Deleted => println!("quint-pr-specs: {path} is deleted"),
       | Verdict::Outside => {},
     }
   }
   if specs.is_empty() {
-    println!("quint-pr-specs: the pull request changes no crates/*/specs/*.qnt; the hourly run on main checks every spec");
+    println!("quint-pr-specs: the pull request changes no crate specs/*.qnt; the hourly run on main checks every spec");
     return ExitCode::SUCCESS;
   }
   println!("quint-pr-specs: checking {}", specs.join(" "));
@@ -74,14 +84,40 @@ fn changed(base: &str) -> Result<Vec<String>, String> {
   Ok(text.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
 }
 
-/// `crates/<crate>/specs/<name>.qnt`, the files `crates/*/specs/*.qnt` matches: `*` matches no
-/// `/` and no leading `.`.
-fn crate_spec(path: &str) -> bool {
-  let segments: Vec<&str> = path.split('/').collect();
-  match segments.as_slice() {
-    | ["crates", krate, "specs", name] => {
-      !krate.is_empty() && !krate.starts_with('.') && !name.starts_with('.') && name.ends_with(".qnt")
-    },
-    | _ => false,
+fn is_direct_spec(rest: &str) -> bool {
+  let Some(name) = rest.strip_prefix("specs/") else {
+    return false;
+  };
+  !name.is_empty() && !name.contains('/') && !name.starts_with('.') && name.ends_with(".qnt")
+}
+
+/// Whether `path` is `<crate>/specs/<name>.qnt` for a workspace crate under `crates/`.
+/// When `present` is false and the crate moved or was removed since `base` (e.g. a flat-to-grouped
+/// layout migration PR), checks whether `base` had `<crate_dir>/Cargo.toml`.
+fn crate_spec(base: &str, path: &str, present: bool, crates: &[WorkspaceCrate]) -> bool {
+  if let Some((_, rest)) = find_crate_for_path(crates, path) {
+    if is_direct_spec(rest) {
+      return true;
+    }
   }
+  if present || !path.starts_with("crates/") {
+    return false;
+  }
+  let Some((crate_dir, name)) = path.rsplit_once("/specs/") else {
+    return false;
+  };
+  if !crate_dir.starts_with("crates/")
+    || name.is_empty()
+    || name.contains('/')
+    || name.starts_with('.')
+    || !name.ends_with(".qnt")
+  {
+    return false;
+  }
+  Command::new("git")
+    .args(["cat-file", "-e", &format!("{base}:{crate_dir}/Cargo.toml")])
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()
+    .is_ok_and(|status| status.success())
 }

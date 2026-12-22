@@ -604,7 +604,10 @@ fn declared_fixture_routes() {
     panic!("expected one declared fixture check in the Quint job, found {}", checks.len());
   };
   let setup = steps[..*index].iter().find(|step| step["uses"] == "./.github/actions/workspace-rust").unwrap();
-  assert_eq!(setup["if"], "matrix.part == 'mbt' || matrix.part == 'fixtures'", "Rust setup for the fixture shards");
+  assert_eq!(
+    setup["if"], "matrix.part == 'mbt' || matrix.part == 'fixtures' || matrix.part == 'specs'",
+    "Rust setup for the mbt, fixture, and specs shards"
+  );
   let build_jobs = steps[..*index].iter().find(|step| step["uses"] == "./.github/actions/cargo-build-jobs").unwrap();
   assert_eq!(
     build_jobs["if"], "matrix.part == 'mbt' || matrix.part == 'fixtures'",

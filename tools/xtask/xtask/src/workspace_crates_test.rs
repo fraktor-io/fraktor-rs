@@ -233,3 +233,44 @@ fn load_product_crates_handles_symlinks_and_cycles_under_crates() {
   let dangling_err = load_product_crates(root).unwrap_err();
   assert!(dangling_err.contains("dangling_link"), "{dangling_err}");
 }
+
+#[test]
+fn find_crate_for_path_respects_slash_boundaries_and_longest_match() {
+  let crates = parse_product_crates(&synthetic_metadata(
+    "/repo",
+    &[
+      ("fraktor-actor-kernel", "crates/actor/kernel"),
+      ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
+      ("fraktor-actor", "crates/actor"),
+    ],
+  ))
+  .unwrap();
+
+  let (krate, rest) = find_crate_for_path(&crates, "crates/actor/kernel-domain/src/lib.rs").unwrap();
+  assert_eq!(krate.name, "fraktor-actor-kernel-domain");
+  assert_eq!(rest, "src/lib.rs");
+
+  let (krate, rest) = find_crate_for_path(&crates, "./crates/actor/kernel/specs/actor.qnt").unwrap();
+  assert_eq!(krate.name, "fraktor-actor-kernel");
+  assert_eq!(rest, "specs/actor.qnt");
+
+  let (krate, rest) = find_crate_for_path(&crates, "crates/actor/src/lib.rs").unwrap();
+  assert_eq!(krate.name, "fraktor-actor");
+  assert_eq!(rest, "src/lib.rs");
+
+  assert!(find_crate_for_path(&crates, "crates/actor").is_none());
+  assert!(find_crate_for_path(&crates, "crates/actor/").is_none());
+  assert!(find_crate_for_path(&crates, "crates/actor/kernel-extra/src/lib.rs")
+    .is_some_and(|(c, _)| c.name == "fraktor-actor"));
+  assert!(find_crate_for_path(&crates, "tools/xtask/src/lib.rs").is_none());
+
+  // Without a parent `crates/actor` crate, `kernel-extra` and bare `kernel` must not match `kernel`.
+  let sibling_only = parse_product_crates(&synthetic_metadata(
+    "/repo",
+    &[("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain")],
+  ))
+  .unwrap();
+  assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel").is_none());
+  assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel/").is_none());
+  assert!(find_crate_for_path(&sibling_only, "crates/actor/kernel-extra/src/lib.rs").is_none());
+}

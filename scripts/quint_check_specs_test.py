@@ -52,7 +52,7 @@ def fake_quint(command, *args):
     print(f"stderr {command} {spec}", file=sys.stderr, flush=True)
     if command == "typecheck":
         if mode == "barrier":
-            Path(f"{Path(spec).parts[1]}.ready").touch()
+            Path(f"{Path(spec).parent.parent.name}.ready").touch()
             deadline = time.monotonic() + 10
             while len(list(Path.cwd().glob("*.ready"))) < 4:
                 if time.monotonic() >= deadline:
@@ -145,11 +145,27 @@ class QuintCheckSpecsTest(unittest.TestCase):
             "PATH": f"{quint.parent}{os.pathsep}{os.environ['PATH']}",
             "TMPDIR": str(self.scratch),
         }
+        self.workspace_members: list[str] = []
+
+    def add_crate(self, rel_dir, pkg_name=None, register=True):
+        pkg = pkg_name or rel_dir.replace("/", "-")
+        crate_root = self.root / rel_dir
+        (crate_root / "src").mkdir(parents=True, exist_ok=True)
+        (crate_root / "Cargo.toml").write_text(
+            f'[package]\nname = "{pkg}"\nversion = "0.1.0"\nedition = "2021"\n'
+        )
+        (crate_root / "src" / "lib.rs").write_text("")
+        if register and rel_dir not in self.workspace_members:
+            self.workspace_members.append(rel_dir)
+        members = ", ".join(f'"{m}"' for m in sorted(self.workspace_members))
+        (self.root / "Cargo.toml").write_text(f'[workspace]\nmembers = [{members}]\nresolver = "2"\n')
 
     def spec(self, crate, mode="ok", name="shared", padding=0):
-        path = Path("crates", crate, "specs", f"{name}.qnt")
+        rel_dir = f"crates/{crate}"
+        self.add_crate(rel_dir)
+        path = Path(rel_dir, "specs", f"{name}.qnt")
         fixture = self.root / path
-        fixture.parent.mkdir(parents=True)
+        fixture.parent.mkdir(parents=True, exist_ok=True)
         fixture.write_text(f"// {mode}\n{MUTANTS.get(mode, MODEL)}" + "// pad\n" * padding)
         return str(path)
 
@@ -368,6 +384,72 @@ class QuintCheckSpecsTest(unittest.TestCase):
         result = self.check(QUINT_SHARD="2", QUINT_SHARDS="2")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Shard 2 of 2 has no spec", result.stdout)
+
+    def test_grouped_layout_discovers_all_specs(self):
+        specs = sorted([
+            self.spec("actor/kernel", name="actor"),
+            self.spec("stream/kernel", name="stream"),
+        ])
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(self.groups(result.stdout)), specs)
+
+    def test_hidden_crate_zero_crates_and_zero_specs_fail(self):
+        # Hidden (unregistered) crate under crates/
+        self.spec("actor/kernel", name="actor")
+        self.add_crate("crates/actor/rogue", pkg_name="fraktor-actor-rogue", register=False)
+        hidden = self.check()
+        self.assertEqual(hidden.returncode, 1, hidden.stdout)
+        self.assertIn("crates/actor/rogue/Cargo.toml", hidden.stdout)
+
+        # Zero specs across registered crates
+        for spec_file in self.root.rglob("*.qnt"):
+            spec_file.unlink()
+        (self.root / "crates" / "actor" / "rogue" / "Cargo.toml").unlink()
+        no_specs = self.check()
+        self.assertEqual(no_specs.returncode, 1, no_specs.stdout)
+        self.assertIn("No Quint spec found", no_specs.stdout)
+
+        # Zero crates under crates/
+        self.workspace_members = []
+        self.add_crate("examples", pkg_name="demo-examples", register=True)
+        no_crates = self.check()
+        self.assertEqual(no_crates.returncode, 1, no_crates.stdout)
+        self.assertIn("No workspace crate found under crates/", no_crates.stdout)
+
+    def test_hidden_dotdir_symlink_and_symlink_loop_handling(self):
+        self.spec("actor/kernel", name="actor")
+        # target/Cargo.toml is pruned and ignored.
+        target_manifest = self.root / "crates" / "actor" / "kernel" / "target" / "Cargo.toml"
+        target_manifest.parent.mkdir(parents=True, exist_ok=True)
+        target_manifest.write_text('[package]\nname = "ignored-target"\nversion = "0.1.0"\n')
+        ok = self.check()
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+        # Dot-prefixed directory under crates/ is scanned (not skipped).
+        self.add_crate("crates/.hidden", pkg_name="fraktor-hidden", register=False)
+        hidden = self.check()
+        self.assertEqual(hidden.returncode, 1, hidden.stdout)
+        self.assertIn("crates/.hidden/Cargo.toml", hidden.stdout)
+        (self.root / "crates" / ".hidden" / "Cargo.toml").unlink()
+
+        # Symlinked directory under crates/ is followed.
+        external = self.root / "external-crate"
+        external.mkdir()
+        (external / "Cargo.toml").write_text('[package]\nname = "ext"\nversion = "0.1.0"\n')
+        link = self.root / "crates" / "actor" / "linked"
+        link.symlink_to(external)
+        linked = self.check()
+        self.assertEqual(linked.returncode, 1, linked.stdout)
+        self.assertIn("crates/actor/linked/Cargo.toml", linked.stdout)
+        link.unlink()
+
+        # Symlink loop under crates/ fails closed instead of silently succeeding.
+        loop_link = self.root / "crates" / "actor" / "loop"
+        loop_link.symlink_to("..")
+        looped = self.check()
+        self.assertEqual(looped.returncode, 1, looped.stdout + looped.stderr)
+        self.assertIn("Failed to scan crates/ for Cargo.toml manifests", looped.stdout)
 
     def wait_for(self, path):
         deadline = time.monotonic() + 10

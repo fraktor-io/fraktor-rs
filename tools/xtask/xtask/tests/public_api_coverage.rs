@@ -684,3 +684,82 @@ fn unicode_pbt_helper_name_is_recognized() {
   );
   fx.assert_passes();
 }
+
+#[test]
+fn grouped_layout_inventory_and_same_crate_mbt_import_match_flat_layout() {
+  let fx = CoverageFixture::new();
+  fs::remove_dir_all(fx.root().join("crates/demo")).unwrap();
+  fx.write(
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/actor/kernel\", \"crates/actor/kernel-domain\"]\nresolver = \"2\"\n",
+  );
+  fx.write("crates/actor/kernel/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+  fx.write("crates/actor/kernel/src/lib.rs", "pub fn count() -> u8 { 0 }\n");
+  fx.write(
+    "crates/actor/kernel-domain/Cargo.toml",
+    "[package]\nname = \"demo-domain\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  fx.write("crates/actor/kernel-domain/src/lib.rs", "");
+
+  let grouped_spec = "crates/actor/kernel/specs/counter.qnt";
+  let grouped_replay = "crates/actor/kernel/src/counter_mbt_test.rs";
+  let grouped_fixture = "crates/actor/kernel/tests/counter.json";
+  let grouped_pbt = "crates/actor/kernel/tests/counter_property_test.rs";
+  fx.write(grouped_spec, "module counter {\n  action step = true\n}\n");
+  fx.write("quint-verify/counter.json", &json!({"spec": grouped_spec}).to_string());
+  fx.write(grouped_fixture, "{}\n");
+  // Uses `crate::count` inside a 2-level crate directory whose basename (`kernel`) != package name (`demo`).
+  fx.write(
+    grouped_replay,
+    "use crate::count;\n\
+     fn traces() { for row in include_str!(\"../tests/counter.json\").lines() { assert_eq!(row.len(), count().into()); } }\n\
+     #[test]\nfn replay_counter() { traces(); }\n\
+     #[test]\nfn rejects_broken_counter() { traces(); }\n",
+  );
+  fx.write(grouped_pbt, "#[test]\nfn count_stays_bounded() { for _ in 0..50 { assert!(demo::count() <= 1); } }\n");
+
+  let mut fx = fx;
+  for replay in fx.replays.values_mut() {
+    let map = replay.as_object_mut().unwrap();
+    map.insert("spec".to_owned(), json!(grouped_spec));
+    map.insert("source".to_owned(), json!(grouped_replay));
+    map.insert("fixture".to_owned(), json!(grouped_fixture));
+  }
+  fx.write_replays();
+  fx.profile["quint"] = json!([format!("{grouped_spec}#step")]);
+  fx.profile["pbt"] = json!([format!("{grouped_pbt}#count_stays_bounded")]);
+  fx.write_profile(fx.profile.clone());
+
+  let stdout = fx.assert_passes();
+  assert!(stdout.contains("1 API"), "{stdout}");
+
+  // Sibling crate `kernel-domain` using `crate::count` must NOT satisfy `target_crate = "demo"`.
+  let sibling_replay = "crates/actor/kernel-domain/src/wrong_mbt_test.rs";
+  fx.write(
+    sibling_replay,
+    "use crate::count;\n\
+     fn traces() { for row in include_str!(\"../../kernel/tests/counter.json\").lines() { assert_eq!(row.len(), count().into()); } }\n\
+     #[test]\nfn replay_counter() { traces(); }\n\
+     #[test]\nfn rejects_broken_counter() { traces(); }\n",
+  );
+  for replay in fx.replays.values_mut() {
+    replay.as_object_mut().unwrap().insert("source".to_owned(), json!(sibling_replay));
+  }
+  fx.write_replays();
+  fx.assert_rejected(&["NO_PRODUCTION_CRATE_IMPORT"]);
+}
+
+#[test]
+fn fails_closed_on_hidden_crate_and_zero_crates() {
+  let fx = CoverageFixture::new();
+  fx.write("crates/actor/rogue/Cargo.toml", "[package]\nname = \"rogue\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+  fx.write("crates/actor/rogue/src/lib.rs", "");
+  fx.assert_rejected(&["crates/actor/rogue/Cargo.toml"]);
+
+  let empty = CoverageFixture::new();
+  fs::remove_dir_all(empty.root().join("crates")).unwrap();
+  empty.write("examples/Cargo.toml", "[package]\nname = \"ex\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+  empty.write("examples/src/lib.rs", "");
+  empty.write("Cargo.toml", "[workspace]\nmembers = [\"examples\"]\nresolver = \"2\"\n");
+  empty.assert_rejected(&["no workspace crates found under crates/"]);
+}

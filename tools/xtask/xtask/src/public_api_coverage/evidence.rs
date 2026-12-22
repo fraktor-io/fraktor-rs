@@ -11,7 +11,10 @@ use public_api_coverage_domain::{
 };
 use serde_json::Value;
 
-use crate::trace_read::{self, TraceRead};
+use crate::{
+  trace_read::{self, TraceRead},
+  workspace_crates::WorkspaceCrate,
+};
 
 use super::{
   lean_scan::{fnmatch_case, load_lean_patterns, read_lean_proofs, LeanProofs, TARGETS_DIR},
@@ -26,6 +29,7 @@ use super::{
 
 struct EvidenceCache<'a> {
   root: &'a Path,
+  product_crates: &'a [WorkspaceCrate],
   quint_specs: Option<Result<BTreeSet<String>, String>>,
   lean_patterns: Option<Result<Vec<String>, String>>,
   qnt_symbols: BTreeMap<String, BTreeSet<String>>,
@@ -71,9 +75,10 @@ fn normalize_posix_exact(relative: &str) -> bool {
 }
 
 impl<'a> EvidenceCache<'a> {
-  fn new(root: &'a Path) -> Self {
+  fn new(root: &'a Path, product_crates: &'a [WorkspaceCrate]) -> Self {
     Self {
       root,
+      product_crates,
       quint_specs: None,
       lean_patterns: None,
       qnt_symbols: BTreeMap::new(),
@@ -221,7 +226,13 @@ impl<'a> EvidenceCache<'a> {
       check_layer_crate(entry, &mut violations);
       check_replay_files_exist(entry, self.root, &mut self.raw_sources, &mut violations);
     }
-    check_mbt_source_quality(self.root, &ordered_replays, &mut self.source_quality, &mut violations);
+    check_mbt_source_quality(
+      self.root,
+      self.product_crates,
+      &ordered_replays,
+      &mut self.source_quality,
+      &mut violations,
+    );
     if !violations.is_empty() {
       let msg =
         violations.iter().map(|v| format!("{}: {}: {}", v.path, v.code, v.detail)).collect::<Vec<_>>().join("\n");
@@ -238,6 +249,7 @@ impl<'a> EvidenceCache<'a> {
 
 pub(super) fn check_evidence(
   root: &Path,
+  product_crates: &[WorkspaceCrate],
   rows: &BTreeMap<String, (usize, String)>,
   profiles: &BTreeMap<String, Profile>,
   errors: &mut Vec<String>,
@@ -249,7 +261,7 @@ pub(super) fn check_evidence(
     }
   }
 
-  let mut cache = EvidenceCache::new(root);
+  let mut cache = EvidenceCache::new(root, product_crates);
   let mut pending_mbt: Vec<(usize, PendingMbtCheck)> = Vec::new();
   let mut ordered_errors: Vec<(usize, String)> = Vec::new();
   let mut scheduled = BTreeSet::new();

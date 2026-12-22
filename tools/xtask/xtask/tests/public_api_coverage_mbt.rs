@@ -199,7 +199,8 @@ fn write_replay_pair(root: &Path, id: &str, pos_ok: bool, ctrl_ok: bool) {
 fn observe_cli(input: &Value) -> CliObservation {
   let dir = tempdir().unwrap();
   let root = dir.path();
-  write_file(root, "crates/demo/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n");
+  write_file(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/demo\"]\nresolver = \"2\"\n");
+  write_file(root, "crates/demo/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
   write_file(root, "docs/verification/public-api-baseline.sha256", "");
   write_file(root, "crates/demo/specs/demo.qnt", "module demo {\n  action step = true\n}\n");
   write_file(root, "quint-verify/demo.json", &json!({"spec": "crates/demo/specs/demo.qnt"}).to_string());

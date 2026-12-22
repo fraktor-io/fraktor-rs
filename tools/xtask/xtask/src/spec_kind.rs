@@ -17,6 +17,8 @@ use spec_kind_domain::{
   header_verdict, hint, package_surface, replay_surface, replay_verdict, Declared, Host, Kind, Package, Remedy, Verdict,
 };
 
+use crate::workspace_crates::{load_product_crates, WorkspaceCrate};
+
 #[derive(Deserialize)]
 struct Metadata {
   packages:       Vec<MetadataPackage>,
@@ -115,27 +117,36 @@ fn entries(directory: &Path) -> Result<Vec<fs::DirEntry>, String> {
   }
 }
 
-/// Every `crates/*/specs/*.qnt` and `tools/*/specs/*.qnt` with its header.
-fn specs(root: &Path) -> Result<BTreeMap<String, Declared>, String> {
+/// Every workspace crate `specs/*.qnt` under `crates/` and every `tools/*/specs/*.qnt` with its header.
+fn specs(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<BTreeMap<String, Declared>, String> {
   let mut found = BTreeMap::new();
-  for family in ["crates", "tools"] {
-    for package in entries(&root.join(family))?.into_iter().filter(|entry| entry.path().is_dir()) {
-      for file in entries(&package.path().join("specs"))? {
-        let name = file.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".qnt") {
-          continue;
-        }
-        let path = format!("{family}/{}/specs/{name}", package.file_name().to_string_lossy());
-        let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
-        found.insert(path.clone(), header(&path, &text)?);
+  for krate in product_crates {
+    for file in entries(&root.join(&krate.rel_dir).join("specs"))? {
+      let name = file.file_name().to_string_lossy().into_owned();
+      if !name.ends_with(".qnt") {
+        continue;
       }
+      let path = format!("{}/specs/{name}", krate.rel_dir);
+      let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
+      found.insert(path.clone(), header(&path, &text)?);
+    }
+  }
+  for package in entries(&root.join("tools"))?.into_iter().filter(|entry| entry.path().is_dir()) {
+    for file in entries(&package.path().join("specs"))? {
+      let name = file.file_name().to_string_lossy().into_owned();
+      if !name.ends_with(".qnt") {
+        continue;
+      }
+      let path = format!("tools/{}/specs/{name}", package.file_name().to_string_lossy());
+      let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
+      found.insert(path.clone(), header(&path, &text)?);
     }
   }
   Ok(found)
 }
 
 /// The root workspace from `cargo metadata`, and every other manifest with a library.
-fn workspace(root: &Path) -> Result<Workspace, String> {
+fn workspace(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<Workspace, String> {
   let output = Command::new("cargo")
     .args(["metadata", "--format-version", "1", "--no-deps", "--offline", "--manifest-path"])
     .arg(root.join("Cargo.toml"))
@@ -145,7 +156,8 @@ fn workspace(root: &Path) -> Result<Workspace, String> {
     return Err(input("cargo metadata", String::from_utf8_lossy(&output.stderr).trim()));
   }
   let metadata: Metadata = serde_json::from_slice(&output.stdout).map_err(|err| input("cargo metadata", err))?;
-  let crates = metadata.workspace_root.join("crates");
+  let product_by_name: BTreeMap<&str, &str> =
+    product_crates.iter().map(|c| (c.name.as_str(), c.rel_dir.as_str())).collect();
   let mut found = Workspace { libraries: BTreeMap::new(), imported: BTreeMap::new() };
   let mut members = BTreeSet::new();
   for package in metadata.packages {
@@ -154,9 +166,8 @@ fn workspace(root: &Path) -> Result<Workspace, String> {
     let lib = package.targets.iter().find(|target| target.kind.iter().any(|kind| kind == "lib" || kind == "rlib"));
     let Some(lib) = lib else { continue };
     found.imported.insert(lib.name.clone(), package.name.clone());
-    if directory.parent() == Some(crates.as_path()) {
-      let local = directory.strip_prefix(&metadata.workspace_root).map(Path::to_path_buf).unwrap_or(directory);
-      found.libraries.insert(package.name, local);
+    if let Some(rel_dir) = product_by_name.get(package.name.as_str()) {
+      found.libraries.insert(package.name, PathBuf::from(rel_dir));
     }
   }
   let mut manifests = vec![];
@@ -317,8 +328,9 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | _ => return Err("usage: xtask spec-kind <repository root> [--list]".into()),
   };
   let root = Path::new(root);
-  let specs = specs(root)?;
-  let replays = replays(root, &workspace(root)?)?;
+  let product_crates = load_product_crates(root).map_err(|err| input("workspace-crates", err))?;
+  let specs = specs(root, &product_crates)?;
+  let replays = replays(root, &workspace(root, &product_crates)?)?;
   if list {
     print!("{}", listing(&specs, &replays));
   }
