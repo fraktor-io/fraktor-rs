@@ -799,12 +799,14 @@
   },
   "edge-client-bridge": {
     "mbt": [
-      "edge-session"
+      "edge-session",
+      "edge-gateway-proxy"
     ],
     "quint": [
-      "crates/edge/kernel/specs/edge_session.qnt#invariant"
+      "crates/edge/kernel/specs/edge_session.qnt#invariant",
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#invariant"
     ],
-    "scope": "EdgeClientBridge lifecycle, credits, offline queue, deduplication, and reconnect deadlines replayed against edge_session.qnt with negative controls."
+    "scope": "EdgeClientBridge lifecycle, credits, offline queue, deduplication, and reconnect deadlines replayed against both edge specs with negative controls."
   },
   "edge-credit-budget": {
     "lean": [
@@ -818,28 +820,35 @@
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_reconnect_window_spec"
     ],
     "mbt": [
-      "edge-session"
+      "edge-session",
+      "edge-gateway-proxy"
     ],
     "quint": [
       "crates/edge/kernel/specs/edge_session.qnt#creditsBounded",
-      "crates/edge/kernel/specs/edge_session.qnt#windowRespectsBuffer"
+      "crates/edge/kernel/specs/edge_session.qnt#windowRespectsBuffer",
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#creditsBounded"
     ],
     "scope": "Credit budgets never exceed their capacity and are spent only when credit is left."
   },
   "edge-gateway-proxy": {
     "mbt": [
+      "edge-gateway-proxy",
       "edge-session"
     ],
     "quint": [
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#invariant",
       "crates/edge/kernel/specs/edge_session.qnt#invariant"
     ],
-    "scope": "EdgeGatewayProxy handshake, rejection, credits, offline queue, targeting, and repeated acknowledgement replayed against edge_session.qnt with negative controls."
+    "scope": "EdgeGatewayProxy handshake, rejection, credits, offline queue, targeting, and repeated acknowledgement replayed against both edge specs with negative controls."
   },
   "edge-message": {
     "mbt": [
+      "edge-gateway-proxy",
       "edge-session"
     ],
     "quint": [
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#receivedMessageHasTarget",
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#everyMessageAccountedOnce",
       "crates/edge/kernel/specs/edge_session.qnt#invariant"
     ],
     "scope": "Messages keep their target and payload across the link, and every tell outcome accounts for its message once."
@@ -849,6 +858,16 @@
       "tools/lean/EdgeSession/Proofs.lean#offline_policy_decide_refines",
       "tools/lean/EdgeSession/Proofs.lean#decided_queue_stays_bounded",
       "tools/lean/EdgeSession/Proofs.lean#active_session_never_queues"
+    ],
+    "mbt": [
+      "edge-session",
+      "edge-gateway-proxy"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_session.qnt#offlineQueueBounded",
+      "crates/edge/kernel/specs/edge_session.qnt#activeQueueWaitsOnlyWithoutCredits",
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#offlineQueueBounded",
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#activeHasEmptyQueue"
     ],
     "scope": "Decision to send, refuse, queue, evict, or drop an outbound message, for both overflow policies."
   },
@@ -867,6 +886,12 @@
       "tools/lean/EdgeSession/Proofs.lean#backoff_reset_bounded",
       "tools/lean/EdgeSession/Proofs.lean#profile_backoff_bounded"
     ],
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_session.qnt#deadlineBounded"
+    ],
     "scope": "The reconnect delay doubles from its minimum, never exceeds its maximum, and returns to the minimum."
   },
   "edge-sequence": {
@@ -877,6 +902,14 @@
       "tools/lean/EdgeSession/Proofs.lean#sequence_newer_is_asymmetric",
       "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_accept_spec",
       "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_rejects_redelivery"
+    ],
+    "mbt": [
+      "edge-session",
+      "edge-gateway-proxy"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_session.qnt#everyMessageAccountedOnce",
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#everyMessageAccountedOnce"
     ],
     "scope": "Wrapping order of frame numbers and rejection of duplicate or older frames."
   },
