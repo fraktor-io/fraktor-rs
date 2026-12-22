@@ -154,6 +154,7 @@ fn run_metadata(event: &str, main: bool, source: &str, conclusion: &str) -> Valu
     | "trigger" => run["triggering_actor"]["login"] = json!("human"),
     | "title" => run["display_title"] = json!("other"),
     | "full" => run["jobs"] = json!([{"name":"Quint Full specs"}]),
+    | "deploy" => run["path"] = json!(".github/workflows/docs-deploy.yml"),
     | "other" => run["path"] = json!(".github/workflows/lean-verify.yml"),
     | "quint" | "actor" => {},
     | other => panic!("unexpected run source {other}"),
@@ -546,9 +547,9 @@ fn divergence((index, mutant): Fault, field: &str) -> Value {
 
 #[test]
 fn merge_group_gate_replays() {
-  let (result, observations) = replay(26, (0, ""));
+  let (result, observations) = replay(29, (0, ""));
   result.unwrap();
-  assert_eq!(observations.len(), 27, "every state must reach the real commands");
+  assert_eq!(observations.len(), 30, "every state must reach the real commands");
   assert_eq!(run_cli(&["merge-group-gate", "audit-workflows", repo_root().to_str().unwrap()]), "ok");
 }
 
@@ -563,6 +564,7 @@ fn rejects_lost_and_repeated_main_failure_reports() {
     ((21, "lost_issues"), "/net/issues/check-tests", json!(2)),
     ((23, "superseded_as_failure"), "/net/last", json!(["run"])),
     ((25, "cancelled_ignored"), "/net/last", json!([])),
+    ((26, "deploy_not_listed"), "/net/last", json!([])),
     ((9, "second_receipt"), "/net/last", json!(["quint (specs) posted 2 times"])),
   ] {
     assert_eq!(divergence(fault, field), value, "{fault:?} must leave this value in {field}");

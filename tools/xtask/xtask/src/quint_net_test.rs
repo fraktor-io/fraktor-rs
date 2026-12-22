@@ -2,18 +2,21 @@
 //! Unit tests for `xtask quint-net publish` (#1786, #2117).
 
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, BTreeSet},
   env, fs,
   path::PathBuf,
   time::{Duration, Instant},
 };
+
+use serde_json::{json, Value};
 
 use super::{
   client::{run_command_with_timeout, NewIssueRequest, QuintNetClient},
   format::{commit_range, issue_body, title, IssueBodyInput},
   model::{
     CheckAnnotation, IssueComment, JobResult, Outcome, PublishConfig, RunAttempt, TrackedIssue, WorkflowJob,
-    ANNOTATION_TIMEOUT_SECONDS, GITHUB_ACTIONS_USER_ID, MILESTONE, SWITCH_FILE,
+    ANNOTATION_TIMEOUT_SECONDS, DEPLOY_BUILD_JOB, DEPLOY_JOBS, GITHUB_ACTIONS_USER_ID, MILESTONE, RUN_CAUSE_SUFFIX,
+    SWITCH_FILE,
   },
   parse::{
     cause_name, causes, parse_iso8601_nanos, parse_timeout_annotation, percent_decode, percent_encode, pr_number, quint_part,
@@ -746,4 +749,117 @@ fn reports_a_failed_run_without_a_failed_job() {
   }
   assert_eq!((client.issues.len(), client.issues[&1].comments.len()), (1, 1));
   assert!(client.issues[&1].title.starts_with("ci: Main Smoke workflow run failed on main"));
+}
+
+const BUILD_CAUSE: &str = "The cause is in the repository, such as a rustdoc warning or a broken page or link,";
+const OWNER_CAUSE: &str = "The cause can need the repository owner: an expired token,";
+const DEPLOY_ADVICE: [&str; 2] = [
+  "Do not rerun the failed run. A rerun publishes the old commit of that run.",
+  "Start a new `Docs deploy` run on `main`, and check that it succeeds.",
+];
+
+/// The daily run fails for the same reason every day, for example with an expired token (#2241).
+#[test]
+fn a_failed_deployment_asks_for_a_new_run_and_names_no_pull_request() {
+  for name in DEPLOY_JOBS {
+    let mut client = FakeClient::new(vec![failed_job(name)]);
+    assert!(run_publish(&mut client, &config_for(1, 1, &"d".repeat(40))).0);
+    assert!(run_publish(&mut client, &config_for(2, 1, &"e".repeat(40))).0);
+    assert_eq!((client.issues.len(), client.issues[&1].comments.len()), (1, 1), "{name}");
+    let issue = &client.issues[&1];
+    assert_eq!(issue.title, format!("ci: {name} failed on main (ddddddddd, #2219 net)"));
+    let (cause, other_cause) =
+      if name == DEPLOY_BUILD_JOB { (BUILD_CAUSE, OWNER_CAUSE) } else { (OWNER_CAUSE, BUILD_CAUSE) };
+    for text in [&issue.body, &issue.comments[0]] {
+      assert!(text.contains(cause) && !text.contains(other_cause), "{name}: wrong cause:\n{text}");
+    }
+    assert!(issue.comments[0].contains("in [`Docs deploy` run 2 attempt 1]("), "{}", issue.comments[0]);
+    for advice in DEPLOY_ADVICE {
+      assert!(issue.body.contains(advice), "{name}: the issue lacks {advice:?}:\n{}", issue.body);
+      assert!(issue.comments[0].contains(advice), "{name}: the comment lacks {advice:?}:\n{}", issue.comments[0]);
+    }
+    for ci_text in ["#123", "commit range", "Add a check", "Nothing caught"] {
+      assert!(!issue.body.contains(ci_text), "{name}: the issue has the CI text {ci_text:?}:\n{}", issue.body);
+    }
+    assert_ascii_english(&issue.body);
+  }
+}
+
+#[test]
+fn a_timed_out_deployment_gets_the_same_advice() {
+  let job = cancelled_job(DEPLOY_JOBS[1], 7, 1, "2026-12-20T00:00:00Z", "2026-12-20T00:20:05Z");
+  let mut client = FakeClient::new(vec![job]);
+  client.set_annotations(7, &["The job has exceeded the maximum execution time of 20m0s"]);
+  for run in [1, 2] {
+    assert!(run_publish(&mut client, &config_for(run, 1, &"d".repeat(40))).0);
+  }
+  let issue = &client.issues[&1];
+  assert!(issue.body.contains("- Deploy to Cloudflare Pages (timed out)"), "{}", issue.body);
+  for advice in DEPLOY_ADVICE.into_iter().chain([OWNER_CAUSE]) {
+    assert!(issue.body.contains(advice) && issue.comments[0].contains(advice), "missing {advice:?}");
+  }
+}
+
+fn workflow_file(name: &str) -> Value {
+  pr_signal_yaml::parse(&fs::read(repo_root().join(".github/workflows").join(name)).unwrap()).unwrap()
+}
+
+fn docs_deploy_workflow() -> Value {
+  workflow_file("docs-deploy.yml")
+}
+
+fn starts_quint_net(workflow: &Value, quint_net: &Value) -> bool {
+  quint_net["on"]["workflow_run"]["workflows"].as_array().unwrap().contains(&workflow["name"])
+}
+
+/// GitHub matches `workflow_run` by name, so a rename on one side would stop every report.
+#[test]
+fn quint_net_listens_to_the_current_name_of_docs_deploy() {
+  let (workflow, quint_net) = (docs_deploy_workflow(), workflow_file("quint-net.yml"));
+  assert!(starts_quint_net(&workflow, &quint_net));
+
+  let mut renamed = workflow.clone();
+  renamed["name"] = json!("Docs publish");
+  assert!(!starts_quint_net(&renamed, &quint_net), "only docs-deploy.yml was renamed");
+
+  let mut other_list = quint_net.clone();
+  let names = other_list["on"]["workflow_run"]["workflows"].as_array_mut().unwrap();
+  *names.iter_mut().find(|name| **name == workflow["name"]).unwrap() = json!("Docs publish");
+  assert!(!starts_quint_net(&workflow, &other_list), "only the list of quint-net.yml was changed");
+  assert!(starts_quint_net(&renamed, &other_list));
+}
+
+/// The names in `DEPLOY_JOBS` and in the workflow that have no partner on the other side.
+fn unmatched_deploy_names(workflow: &Value) -> Vec<String> {
+  let jobs = workflow["jobs"].as_object().unwrap();
+  let mut actual: BTreeSet<String> =
+    jobs.iter().map(|(id, job)| job["name"].as_str().unwrap_or(id).to_string()).collect();
+  actual.insert(format!("{}{RUN_CAUSE_SUFFIX}", workflow["name"].as_str().unwrap()));
+  let known = BTreeSet::from(DEPLOY_JOBS.map(str::to_string));
+  actual.symmetric_difference(&known).cloned().collect()
+}
+
+/// The text is chosen by job name, so a renamed job would silently get the text of a CI failure.
+#[test]
+fn every_job_of_docs_deploy_has_the_deployment_text() {
+  assert_eq!(unmatched_deploy_names(&docs_deploy_workflow()), Vec::<String>::new());
+}
+
+#[test]
+fn a_renamed_or_added_job_of_docs_deploy_is_detected() {
+  let changes: [(&str, Value, &[&str]); 5] = [
+    ("/jobs/build/name", json!("Build the site"), &["Build and verify the site", "Build the site"]),
+    ("/jobs/deploy/name", json!("Publish"), &["Deploy to Cloudflare Pages", "Publish"]),
+    ("/jobs/deploy/name", Value::Null, &["Deploy to Cloudflare Pages", "deploy"]),
+    ("/name", json!("Docs publish"), &["Docs deploy workflow run", "Docs publish workflow run"]),
+    ("/jobs/build/name", json!("Deploy to Cloudflare Pages"), &["Build and verify the site"]),
+  ];
+  for (field, value, unmatched) in changes {
+    let mut workflow = docs_deploy_workflow();
+    *workflow.pointer_mut(field).unwrap() = value.clone();
+    assert_eq!(unmatched_deploy_names(&workflow), unmatched, "{field} = {value}");
+  }
+  let mut workflow = docs_deploy_workflow();
+  workflow["jobs"]["notify"] = json!({"name": "Notify"});
+  assert_eq!(unmatched_deploy_names(&workflow), ["Notify"]);
 }

@@ -82,7 +82,10 @@ impl Net {
     if fault.1 == "smoke_not_listed" {
       workflow["on"]["workflow_run"]["workflows"].as_array_mut().unwrap().retain(|name| name != "Main Smoke");
     }
-    let issues = ["quint (specs)", "check-tests", "check", "run"].map(|cause| (cause.to_owned(), 0));
+    if fault.1 == "deploy_not_listed" {
+      workflow["on"]["workflow_run"]["workflows"].as_array_mut().unwrap().retain(|name| name != "Docs deploy");
+    }
+    let issues = ["quint (specs)", "check-tests", "check", "Deploy to Cloudflare Pages", "run"].map(|cause| (cause.to_owned(), 0));
     let view = NetView { issues: BTreeMap::from(issues), last: BTreeSet::new() };
     Self { dir, workflow, fault, runs: FIRST_RUN, issues: Vec::new(), view }
   }
@@ -121,6 +124,7 @@ impl Net {
   /// The workflow that a run of this event belongs to, as `quint-net.yml` names it.
   fn workflow_name(run: &FinishedRun<'_>) -> &'static str {
     match (run.event, run.source) {
+      | (_, "deploy") => "Docs deploy",
       | ("push_main", _) => "Main Smoke",
       | ("workflow_dispatch", source) if source != "ci" => "Quint Verify",
       | _ => "CI",

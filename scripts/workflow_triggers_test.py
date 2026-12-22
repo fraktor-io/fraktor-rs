@@ -1711,7 +1711,11 @@ class QuintNetReport(unittest.TestCase):
         workflow = load("quint-net.yml")
         self.assertEqual(
             workflow["on"]["workflow_run"],
-            {"workflows": ["CI", "Main Smoke", "Quint Verify"], "types": ["completed"], "branches": ["main"]},
+            {
+                "workflows": ["CI", "Main Smoke", "Quint Verify", "Docs deploy"],
+                "types": ["completed"],
+                "branches": ["main"],
+            },
         )
         job = workflow["jobs"]["report"]
         cases = (

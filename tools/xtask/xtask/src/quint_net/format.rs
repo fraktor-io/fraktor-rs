@@ -2,7 +2,9 @@
 //! English issue, comment, and step-summary formatting for `xtask quint-net publish` (#2117).
 
 use super::{
-  model::{JobResult, Outcome, SummaryEntry, SummaryStatus, SWITCHED_PARTS, SWITCH_FILE},
+  model::{
+    JobResult, Outcome, SummaryEntry, SummaryStatus, DEPLOY_BUILD_JOB, DEPLOY_JOBS, SWITCHED_PARTS, SWITCH_FILE,
+  },
   parse::{is_net_part, quint_part, receipt},
 };
 
@@ -19,6 +21,25 @@ const MAIN_TEXT: (&str, &str) = (
   "This breakage is already on `main`. A gate that compares only the changed files, such as `mbt-replay-policy`, can \
    pass on the next push although the violation is still there.",
 );
+
+/// Why the build of the documentation site can fail (#2241).
+const DEPLOY_BUILD_CAUSE: &str = "\
+- This job uses no credentials and does not contact Cloudflare. The cause is in the repository, such as a rustdoc \
+  warning or a broken page or link, or it is a failed download. Fix a cause in the repository with a pull request to \
+  `main`.";
+/// Why the other causes in `DEPLOY_JOBS` can occur (#2241).
+const DEPLOY_OWNER_CAUSE: &str = "\
+- The cause can need the repository owner: an expired token, a missing variable or Pages project, or an outage at \
+  Cloudflare. A bot must leave those to the owner and must not use the credentials.";
+
+/// What to do about a failed `Docs deploy` run, whether a job failed or timed out (#2241).
+fn deploy_recovery(name: &str) -> String {
+  let cause = if name == DEPLOY_BUILD_JOB { DEPLOY_BUILD_CAUSE } else { DEPLOY_OWNER_CAUSE };
+  format!(
+    "- Fix the cause that the job log shows.\n{cause}\n- Do not rerun the failed run. A rerun publishes the old commit \
+     of that run.\n- Start a new `Docs deploy` run on `main`, and check that it succeeds."
+  )
+}
 
 pub(super) struct IssueBodyInput<'a> {
   pub(super) sha: &'a str,
@@ -86,6 +107,9 @@ pub(super) fn job_line(name: &str, outcome: Outcome) -> String {
 }
 
 pub(super) fn recovery_steps(line: Option<usize>, outcome: Outcome, name: &str) -> String {
+  if DEPLOY_JOBS.contains(&name) {
+    return deploy_recovery(name);
+  }
   if outcome == Outcome::Timeout {
     return "- Inspect the timed-out job logs and execution limit so the job completes within budget in CI on `main`."
       .to_string();
@@ -119,7 +143,30 @@ pub(super) fn recovery_steps(line: Option<usize>, outcome: Outcome, name: &str) 
   .join("\n")
 }
 
+/// A failed deployment names no origin pull request and no commit range: the latest commit of a
+/// daily run is often not the cause, and the range is computed from the runs of `ci.yml`.
+fn deploy_issue_body(input: &IssueBodyInput<'_>) -> String {
+  format!(
+    "# Trigger\nA `Docs deploy` run on `main` ({run_url}) did not publish the documentation site. The following job \
+     failed.\n{line}\n\n# Reproduction Steps\n1. Check out commit {sha}.\n2. Open the job in the run linked above and \
+     read its log. Do not run the deployment by hand.\n\n# Expected Behavior\nEvery `Docs deploy` run on `main` \
+     publishes the site.\n\n# Actual Behavior\nThe job listed above failed for commit {sha_short}.\n\n# \
+     Impact\n`docs.fraktor.io` stays at the last published version until a deployment succeeds.\n\n# Acceptance \
+     Criteria\n{recovery}\n\n# Out of Scope\nNone.\n\n# Verification & Completion Evidence\nA new `Docs \
+     deploy` run on `main` succeeds.\n\n# Constraints\nDo not rename required status checks.\n\n{receipt_line}",
+    run_url = input.run_url,
+    line = job_line(&input.job.name, input.job.outcome),
+    sha = input.sha,
+    sha_short = short_sha(input.sha),
+    recovery = deploy_recovery(&input.job.name),
+    receipt_line = receipt(input.run_url, &input.job.name, input.job.outcome),
+  )
+}
+
 pub(super) fn issue_body(input: &IssueBodyInput<'_>) -> String {
+  if DEPLOY_JOBS.contains(&input.job.name.as_str()) {
+    return deploy_issue_body(input);
+  }
   let origin = match input.pr {
     | Some(pr) => format!("#{pr}"),
     | None => "(could not parse PR number from commit subject)".to_string(),
@@ -146,8 +193,9 @@ pub(super) fn comment_body(input: &CommentInput<'_>) -> String {
   let line = job_line(&input.job.name, input.job.outcome);
   let steps = recovery_steps(input.switch_line, input.job.outcome, &input.job.name);
   let marker = receipt(input.run_url, &input.job.name, input.job.outcome);
+  let run = if DEPLOY_JOBS.contains(&input.job.name.as_str()) { "`Docs deploy` run" } else { "CI run" };
   format!(
-    "The following job failed on commit `{sha}` in [CI run {run_id} attempt {attempt}]({run_url}):\n\n{line}\n\n{steps}\n\n{marker}",
+    "The following job failed on commit `{sha}` in [{run} {run_id} attempt {attempt}]({run_url}):\n\n{line}\n\n{steps}\n\n{marker}",
     sha = input.sha,
     run_id = input.run_id,
     attempt = input.attempt,

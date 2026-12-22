@@ -4,7 +4,8 @@ name: Quint Net
 # failed job in an issue for that job and reason, with the commit and steps to
 # investigate the failure. It covers Main Smoke on each push, the scheduled and
 # dispatched runs of ci.yml, whose spec, fixture and mutant parts do not run on a
-# pull request (scripts/ci_quint_parts.py, #1217), and Quint Verify.
+# pull request (scripts/ci_quint_parts.py, #1217), Quint Verify, and every run of
+# Docs deploy, whose failure can need the repository owner (#2241).
 # It runs as its own workflow because ci.yml is also called by Main PR CI,
 # whose grant has no issues: write.
 on:
@@ -15,7 +16,7 @@ on:
         type: string
         required: true
   workflow_run:
-    workflows: [CI, Main Smoke, Quint Verify]
+    workflows: [CI, Main Smoke, Quint Verify, Docs deploy]
     types: [completed]
     branches: [main]
 
