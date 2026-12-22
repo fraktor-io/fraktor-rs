@@ -871,6 +871,15 @@
     ],
     "scope": "EdgeGatewayProxy handshake, rejection, credits, bounded queue of messages that wait for credit or a link, targeting, and repeated acknowledgement replayed against both edge specs with negative controls."
   },
+  "edge-gateway-session": {
+    "mbt": [
+      "edge-gateway-session"
+    ],
+    "quint": [
+      "crates/edge/kernel/specs/edge_gateway_session.qnt#invariant"
+    ],
+    "scope": "EdgeGatewaySession opening, frame exchange, bounded sending, end of the connection, delivery of the frames that arrived before the end, and return of unsent messages replayed against its spec with negative controls."
+  },
   "edge-message": {
     "mbt": [
       "edge-gateway-proxy",
