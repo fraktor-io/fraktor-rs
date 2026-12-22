@@ -38,6 +38,7 @@ mod ci_success;
 mod claude_review;
 mod heavy_dispatch;
 mod parity;
+mod python_debt;
 mod quint_job;
 mod structural;
 mod syn_scan;
@@ -366,6 +367,7 @@ fn validate(needs: Option<Value>) -> Check {
     }
     check_tools::check_tools_receipt(&data, lane_record("tools")?)?;
   }
+  python_debt::report(Path::new("."))?;
   Ok(())
 }
 

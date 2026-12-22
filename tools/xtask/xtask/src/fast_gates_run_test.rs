@@ -363,3 +363,43 @@ fn empty_manifest_returns_zero_silently() {
   assert!(out.is_empty());
   assert!(err.is_empty());
 }
+
+#[test]
+fn passing_task_forwards_structured_warnings_without_ordinary_chatter() {
+  let tasks = vec![make_task("workflows", "xtask check-workflows", vec!["noop".into()], 1, None)];
+  let mut out = Vec::new();
+  let mut err = Vec::new();
+  let code = run_tasks_with(
+    tasks,
+    1,
+    |task| TaskResult {
+      task:       task.clone(),
+      returncode: 0,
+      stdout:     "ordinary stdout\n::warning title=Workflow Python debt (#2164)::2 Python invocation(s)\n".to_owned(),
+      stderr:     concat!(
+        "ordinary cargo build chatter\n",
+        "warning[workflow-python-debt]: .github/workflows/ci.yml:10: invokes Python (python3 a.py); migrate (#2164)\n",
+        "warnings by rule: workflow-python-debt=1\n",
+        "1 workflow/makefile file(s), 0 violations, 1 workflow-python-debt warning(s)\n",
+      )
+      .to_owned(),
+      elapsed:    0.02,
+    },
+    &mut out,
+    &mut err,
+  )
+  .unwrap();
+
+  assert_eq!(code, 0);
+  let stdout = String::from_utf8(out).unwrap();
+  let stderr = String::from_utf8(err).unwrap();
+  assert!(stdout.contains("::warning title=Workflow Python debt (#2164)::2 Python invocation(s)\n"), "{stdout}");
+  assert!(!stdout.contains("ordinary stdout"), "{stdout}");
+  assert!(stderr.contains("warning[workflow-python-debt]: .github/workflows/ci.yml:10:"), "{stderr}");
+  assert!(stderr.contains("warnings by rule: workflow-python-debt=1\n"), "{stderr}");
+  assert!(
+    stderr.contains("1 workflow/makefile file(s), 0 violations, 1 workflow-python-debt warning(s)\n"),
+    "{stderr}"
+  );
+  assert!(!stderr.contains("ordinary cargo build chatter"), "{stderr}");
+}

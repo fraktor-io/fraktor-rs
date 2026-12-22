@@ -2069,3 +2069,44 @@ PY
     String::from_utf8_lossy(&output.stderr)
   );
 }
+
+#[test]
+fn check_workflows_reports_workflow_python_debt_warnings_and_gha_annotation() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let local = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .current_dir(&repo)
+    .arg("check-workflows")
+    .env_remove("GITHUB_ACTIONS")
+    .output()
+    .unwrap();
+  let local_stdout = String::from_utf8_lossy(&local.stdout);
+  let local_stderr = String::from_utf8_lossy(&local.stderr);
+  assert!(local.status.success(), "local check-workflows failed:\n{local_stderr}");
+  assert!(local_stdout.is_empty(), "non-GHA stdout must remain empty:\n{local_stdout}");
+  assert!(
+    local_stderr.contains("warning[workflow-python-debt]: .github/workflows/ci.yml:"),
+    "expected ci.yml python debt warnings on stderr:\n{local_stderr}"
+  );
+  assert!(
+    local_stderr.contains("warnings by rule: workflow-python-debt="),
+    "expected warnings by rule summary on stderr:\n{local_stderr}"
+  );
+  assert!(
+    !local_stderr.contains("warning[workflow-python-debt]: .github/workflows/codeql.yml:"),
+    "codeql.yml globs must not trigger false positives:\n{local_stderr}"
+  );
+
+  let gha = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .current_dir(&repo)
+    .arg("check-workflows")
+    .env("GITHUB_ACTIONS", "true")
+    .output()
+    .unwrap();
+  let gha_stdout = String::from_utf8_lossy(&gha.stdout);
+  let gha_stderr = String::from_utf8_lossy(&gha.stderr);
+  assert!(gha.status.success(), "GHA check-workflows failed:\n{gha_stderr}");
+  assert!(
+    gha_stdout.lines().filter(|line| line.starts_with("::warning title=Workflow Python debt (#2164)::")).count() == 1,
+    "expected exactly one GitHub Actions ::warning summary annotation on stdout:\n{gha_stdout}"
+  );
+}
