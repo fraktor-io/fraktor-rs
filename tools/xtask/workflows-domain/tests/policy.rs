@@ -11,6 +11,7 @@ fn job_key_presence_identifies_the_first_offending_job() {
   let second = ("another-job", true);
   assert_eq!(job_with_continue_on_error::<&str>(&[]), None);
   assert_eq!(job_with_continue_on_error(&[clean, clean]), None);
+  assert_eq!(job_with_continue_on_error(&[first, clean]), Some(&"new-job"));
   assert_eq!(job_with_continue_on_error(&[clean, first, second]), Some(&"new-job"));
   assert_eq!(job_with_continue_on_error(&[clean, clean, second]), Some(&"another-job"));
 }
