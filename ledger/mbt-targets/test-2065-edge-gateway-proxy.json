@@ -7,7 +7,7 @@
   "replay": "edge-gateway-proxy",
   "evidence": {
     "operation": "Drive EdgeGatewayProxy and EdgeClientBridge over an in-memory link through every action of the spec: attach, attachRebooted, rejectEdge, tellSome, loseInFlight, grantSome, redeliverHandshake, redeliverData, detach, and stopProxy.",
-    "observation": "The state, credits of both ends, queue length, received, lost, and undeliverable messages, target of the newest message, and outcome agree with 400 random walks of the spec, and each of the nine spec mutants diverges at its named action and fields.",
+    "observation": "The state, credits of both ends, queue length, received, dropped, refused, and dead-lettered messages, target of the newest message, and outcome agree with 400 random walks of the spec, and each of the nine spec mutants diverges at its named action and fields.",
     "pending": {
       "reach": "The local edge_gateway_proxy_matches_quint_spec replay asserts that the walks take all ten actions. The run of the quint job (shard 2) is pending.",
       "quint": "Local quint runs report a violation of each of the six invariants for at least one mutant, and quint verify reports no violation within 6 steps. A CI verification job is pending.",

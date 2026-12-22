@@ -867,7 +867,7 @@
       "crates/edge/kernel/specs/edge_session.qnt#offlineQueueBounded",
       "crates/edge/kernel/specs/edge_session.qnt#activeQueueWaitsOnlyWithoutCredits",
       "crates/edge/kernel/specs/edge_gateway_proxy.qnt#offlineQueueBounded",
-      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#activeHasEmptyQueue"
+      "crates/edge/kernel/specs/edge_gateway_proxy.qnt#activeQueueWaitsOnlyWithoutCredits"
     ],
     "scope": "Decision to send, refuse, queue, evict, or drop an outbound message, for both overflow policies."
   },

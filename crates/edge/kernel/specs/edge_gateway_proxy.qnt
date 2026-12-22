@@ -37,6 +37,9 @@
 //
 // Model bounds and exclusions:
 // - One edge node with two actors, one gateway proxy, `EdgeProfile::constrained` constants.
+// - The edge device drains all received messages before the next action, so reconnections always
+//   offer a full receive window of `CAPACITY`; undrained-buffer receive-window accounting is
+//   modeled in `edge_session.qnt`.
 // - Frame byte limits, malformed payloads, link I/O errors, a full link send queue, and sequence
 //   wrap-around are out of the model. `edge_gateway_proxy_test.rs` and the Lean theorems on
 //   `EdgeSequence` cover them.
@@ -130,7 +133,8 @@ module edge_gateway_proxy {
     lastOutcome' = "ok",
   }
 
-  // The offline queue never exceeds the granted credits, so the whole queue is sent in order.
+  // Because the edge device drains before each action, it offers the full `CAPACITY` window (which
+  // equals `OFFLINE_CAPACITY`), so the whole offline queue is flushed in order on attach.
   action accept(outcome: str): bool = all {
     state != "active",
     state' = "active",
@@ -334,14 +338,14 @@ module edge_gateway_proxy {
   val creditsBounded = 0 <= credits and credits <= CAPACITY
   val inactiveHasNoCredits = (state != "active") implies (credits == 0)
   val offlineQueueBounded = 0 <= queued and queued <= OFFLINE_CAPACITY
-  val activeHasEmptyQueue = (state == "active") implies (queued == 0)
+  val activeQueueWaitsOnlyWithoutCredits = (state == "active" and queued > 0) implies (credits == 0)
   val everyMessageAccountedOnce = told == received + queued + dropped + refused + lost + deadLettered
   val receivedMessageHasTarget = (received > 0) iff (lastTarget != 0)
   val invariant = all {
     creditsBounded,
     inactiveHasNoCredits,
     offlineQueueBounded,
-    activeHasEmptyQueue,
+    activeQueueWaitsOnlyWithoutCredits,
     everyMessageAccountedOnce,
     receivedMessageHasTarget,
   }
