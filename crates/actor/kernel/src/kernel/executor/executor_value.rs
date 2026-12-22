@@ -99,12 +99,10 @@ use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
-use crate::kernel::actor::logging::empty_mdc;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
-use crate::kernel::actor::logging::Info;
 use crate::kernel::actor::logging::LogEvent;
 use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutState;
@@ -145,7 +143,6 @@ use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::SharedTrampoline;
 use crate::kernel::actor::Terminated;
-use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::actor::WatchNotice;
 use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
@@ -163,7 +160,6 @@ use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
 use crate::kernel::dispatch::ActorInitializationException;
 use crate::kernel::dispatch::CauseOrigin;
-use crate::kernel::dispatch::DispatchFailureReporting;
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::dispatch::Dispatchers;
 use crate::kernel::dispatch::Failure;
@@ -210,7 +206,6 @@ use crate::kernel::execution_host;
 use crate::kernel::execution_host::catch_unwind;
 use alloc::collections::btree_map::Entry;
 use alloc::format;
-use alloc::string;
 use alloc::vec;
 use alloc::vec::IntoIter;
 use core::any;
@@ -2104,19 +2099,6 @@ impl SharedTables {
     }
   }
 
-  /// Returns the event stream of the system, if one is set.
-  pub(crate) fn event_stream(&self) -> Option<EventStream> {
-    self.inner.with(|s| s.event_stream.clone())
-  }
-
-  /// Publishes `event` on the event stream of the system, if one is set.
-  pub(crate) fn publish_event<E: Any + Send + Sync>(&self, event: E) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(event);
-    }
-  }
-
   /// Creates a selection for `path` on this shard.
   ///
   /// The selection captures the shard boundary and the dead letters handle
@@ -2190,15 +2172,6 @@ impl SharedTables {
   /// Returns whether the system has a failure catcher.
   pub(super) fn has_failure_catcher(&self) -> bool {
     self.catcher.is_some()
-  }
-
-  pub(crate) fn set_event_sink(&self, sink: Arc<dyn EventSink>) {
-    #[cfg(feature = "test-support")]
-    self.dead_letters_shared.set_event_sink(sink.clone());
-    // The replaced sink is dropped after the lock is released, so a sink
-    // whose drop reads the system's sink does not spin on this lock.
-    let replaced = self.event_sink.with(|slot| slot.replace(sink));
-    drop(replaced);
   }
 
   /// Installs the monotonic clock that a time-windowed strategy reads.
@@ -2316,84 +2289,6 @@ impl SharedTables {
     }
   }
 
-  /// Publishes a warning that names `source` as its source.
-  pub(crate) fn publish_warning(&self, source: &ActorRef, message: &str) {
-    let warning = Warning::new(source.path().to_string(), ACTOR_LOG_CLASS, message);
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(warning.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&warning);
-    }
-  }
-
-  /// Publishes an error without a cause that names `source` as its source.
-  pub(crate) fn publish_error(&self, source: &ActorRef, message: &str) {
-    let error = Error::new(source.path().to_string(), ACTOR_LOG_CLASS, message);
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
-  }
-
-  /// Publishes the failure of a task the scheduler ran while it closed to
-  /// the system's log, with the panic as its cause, as Pekko's
-  /// `LightArrayRevolverScheduler.close` logs
-  /// `log.error(e, "exception while executing timer task")`
-  /// (`LightArrayRevolverScheduler.scala:190-197`).
-  /// Publishes what the scheduler reports, as Pekko's
-  /// `LightArrayRevolverScheduler` writes it to the system's log, and as the
-  /// default dispatcher's `reportFailure` publishes the `TimeoutException`
-  /// its `close` throws (`AbstractDispatcher.scala:220-224`).
-  pub(super) fn publish_scheduler_event(&self, event: SchedulerLogEvent) {
-    match event {
-      | SchedulerLogEvent::TaskFailed { message, cause_type, payload } => {
-        self.publish_timer_failure("exception while executing timer task", message, cause_type, payload);
-      },
-      | SchedulerLogEvent::DriverFailed { message, cause_type, payload } => {
-        self.publish_timer_failure("exception on LARS’ timer thread", message, cause_type, payload);
-      },
-      | SchedulerLogEvent::DriverGoesOn => {
-        let info = Info::new(self.root_guardian.path().to_string(), ACTOR_LOG_CLASS, "starting new LARS thread");
-        self.publish_scheduler_info(info);
-      },
-      | SchedulerLogEvent::CloseTimedOut { timeout } => {
-        let millis = timeout.as_millis();
-        let unit = if millis == 1 { "millisecond" } else { "milliseconds" };
-        let text = format!("Future timed out after [{millis} {unit}]");
-        let error = Error::with_cause_and_message(
-          String::from("java.util.concurrent.TimeoutException"),
-          Some(text.clone()),
-          String::from(DISPATCHER_LOG_SOURCE),
-          ACTOR_LOG_CLASS,
-          Some(&text),
-        );
-        self.report_dispatch_failure(error);
-      },
-    }
-  }
-
-  /// Publishes `error` as the default dispatcher's `reportFailure` does
-  /// (`AbstractDispatcher.scala:220-224`): through
-  /// [`DispatchFailureReporting`] to the event stream, and to an installed
-  /// sink.
-  pub(super) fn report_dispatch_failure(&self, error: Error) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      DispatchFailureReporting::report(&stream, error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
-  }
-
   /// Reports what a termination callback that panicked under `catcher`
   /// raised, as Pekko reports a termination callback that throws: the
   /// callback runs in `Future.andThen` on the system dispatcher, which hands
@@ -2439,52 +2334,6 @@ impl SharedTables {
     }
   }
 
-  fn publish_scheduler_info(&self, info: Info) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(info.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&info);
-    }
-  }
-
-  fn publish_timer_failure(
-    &self,
-    text: &str,
-    message: Option<String>,
-    cause_type: &'static str,
-    payload: FailurePayload,
-  ) {
-    let source = self.root_guardian.path().to_string();
-    let mut error = match message {
-      | Some(message) => {
-        Error::with_cause_and_message(cause_type.to_string(), Some(message), source, ACTOR_LOG_CLASS, Some(text))
-      },
-      | None => Error::with_cause_name(cause_type, source, ACTOR_LOG_CLASS, text),
-    };
-    if let Some(payload) = payload {
-      error = error.with_captured_cause(ErrorCause::from_payload(payload));
-    }
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
-  }
-
-  /// Publishes a debug event that names `source` as its source, as an actor
-  /// cell does.
-  pub(crate) fn publish_debug(&self, source: &ActorRef, message: &str) {
-    let debug = Debug::new(source.path().to_string(), ACTOR_LOG_CLASS, message)
-      .with_diagnostics(empty_mdc(), self.actor_log_class(source));
-    self.publish_as_cell(debug);
-  }
-
   /// Publishes a log `event` of an actor cell or of a supervisor strategy to
   /// the system's event stream and to an installed sink.
   ///
@@ -2524,11 +2373,6 @@ impl SharedTables {
     }
   }
 
-  /// Returns the class of the actor `source` names, while it has an entry.
-  pub(crate) fn actor_log_class(&self, source: &ActorRef) -> Option<ActorLogClass> {
-    self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.log_class))
-  }
-
   /// Returns the tags of the actor `source` names, while it has an entry.
   pub(crate) fn actor_tags(&self, source: &ActorRef) -> BTreeSet<String> {
     self.inner.with(|s| s.actors.get(&source.key()).map(|entry| entry.tags.clone()).unwrap_or_default())
@@ -2539,42 +2383,9 @@ impl SharedTables {
     self.tree.child_of(&parent.path(), name)
   }
 
-  /// Installs the event stream the system publishes its own events to.
-  pub(crate) fn set_event_stream(&self, stream: EventStream) {
-    self.dispatcher_task_executor.set_event_stream(stream.clone());
-    self.dispatcher_execution_context.set_event_stream(stream.clone());
-    let (previous, tick_duration_warning) =
-      self.inner.with(|s| (s.event_stream.replace(stream), s.tick_duration_warning.take()));
-    drop(previous);
-    if let Some(warning) = tick_duration_warning {
-      self.publish_warning(&self.root_guardian, &warning);
-    }
-  }
-
-  pub(crate) fn event_sink(&self) -> Option<Arc<dyn EventSink>> {
-    self.event_sink.with(|sink| sink.clone())
-  }
-
   /// Returns the default address of this executor's root path.
   pub(crate) fn root_address(&self) -> Address {
     self.root.root().address().clone()
-  }
-
-  /// Publishes a deserialization debug event on the dedicated
-  /// `LocalActorRefProvider.Deserialization` logger when debug logging is
-  /// enabled, constructing the message lazily after the filter check.
-  pub(super) fn publish_deserialization_debug(&self, build_message: impl FnOnce() -> String) {
-    const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
-    let Some(stream) = self.inner.with(|s| s.event_stream.clone()) else {
-      return;
-    };
-    if !stream.logging_filter().is_debug_enabled(None, DESER_LOGGER) {
-      return;
-    }
-    let message = build_message();
-    let event =
-      Debug::new(String::from(DESER_LOGGER), ACTOR_LOG_CLASS, &message).with_logger_name(String::from(DESER_LOGGER));
-    stream.publish(event);
   }
 
   /// Resolves `path` to a handle, as `ActorRefProvider.resolveActorRef` does.
@@ -2777,16 +2588,6 @@ impl SharedTables {
   pub(crate) fn is_in_deferred_completion(&self) -> bool {
     let context = self.effective_context_key();
     self.inner.with(|s| s.deferred_completion_contexts.get(&context).copied().unwrap_or(0) > 0)
-  }
-
-  /// Returns the `pekko.actor.debug` settings of the system.
-  pub(crate) fn debug_settings(&self) -> DebugSettings {
-    self.debug
-  }
-
-  /// Returns whether actor lifecycle debug events are published.
-  pub(super) fn is_debug_lifecycle(&self) -> bool {
-    self.debug_settings().lifecycle()
   }
 
   /// Installs the strategy the user guardian applies to the top-level actors.
@@ -5681,58 +5482,6 @@ impl SharedTables {
     Next::Continue
   }
 
-  /// Publishes `received AutoReceiveMessage Envelope(<message>,<sender>)` from
-  /// the actor of `cell` when `pekko.actor.debug.autoreceive` is on and the cell
-  /// receives `message` itself (Pekko's `ActorCell.autoReceiveMessage`). The
-  /// cell's handle is cloned only when the event is published.
-  ///
-  /// The cell is out of its mailbox here, so the event is published inside a
-  /// frame of the actor: a subscriber that resolves the actor's path while the
-  /// event is delivered finds it alive, as Pekko's cell is while it logs.
-  pub(super) fn publish_auto_receive(&self, cell: &ActorCell, message: &Message, sender: &ActorRef) {
-    self.publish_auto_receive_from(|| (cell.enter_hook_frame(), cell.self_ref()), message, sender);
-  }
-
-  /// Publishes the auto-received message's Debug from the actor `recipient`
-  /// names, calling it only when the event is published. `recipient` also
-  /// returns a scope, such as the actor's frame, held while the event is
-  /// delivered.
-  pub(super) fn publish_auto_receive_from<G>(
-    &self,
-    recipient: impl FnOnce() -> (G, ActorRef),
-    message: &Message,
-    sender: &ActorRef,
-  ) {
-    let auto_received =
-      message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Identify>() || message.is::<Terminated>();
-    if auto_received && self.debug_settings().autoreceive() {
-      let text = Self::auto_receive_text(message);
-      let envelope = format!("received AutoReceiveMessage Envelope({text},{sender})");
-      let (_scope, recipient) = recipient();
-      self.publish_debug(&recipient, &envelope);
-    }
-  }
-
-  /// Returns the text of a message the cell receives itself rather than the
-  /// behaviour.
-  ///
-  /// No cell receives an `ActorSelectionMessage`: a selection is resolved
-  /// along the tree to its targets, as Pekko's `deliverSelection` does for
-  /// local actors, and an unresolved one goes to the system's carrier.
-  fn auto_receive_text(message: &Message) -> String {
-    if message.is::<PoisonPill>() {
-      String::from("PoisonPill")
-    } else if message.is::<Kill>() {
-      String::from("Kill")
-    } else if let Some(identify) = message.downcast_ref::<Identify>() {
-      format!("Identify({})", identify.message_id().display_text())
-    } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
-      format!("Terminated({})", terminated.target())
-    } else {
-      message.display_text()
-    }
-  }
-
   fn invoke_poison_pill(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) -> Next {
     let timeout_begun = self.receive_timeout_begin(cell, None);
     mailbox.system_enqueue(SystemMessage::Terminate).ok();
@@ -8029,42 +7778,6 @@ impl SharedTables {
     };
     let event = Error::new(cell.self_ref().path().to_string(), ACTOR_LOG_CLASS, &message);
     self.publish_failure_event(event);
-  }
-
-  /// Publishes one failure `event` to the system's event stream and to an
-  /// installed sink, as Pekko's straight `system.eventStream.publish` does:
-  /// a subscriber's failure unwinds to the caller.
-  pub(super) fn publish_failure_event(&self, event: Error) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(event.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&event);
-    }
-  }
-
-  /// Publishes the report of a message an actor did not handle.
-  pub(crate) fn publish_unhandled(&self, message: Message, sender: ActorRef, recipient: ActorRef) {
-    let unhandled = UnhandledMessage::new(message.clone(), sender.clone(), recipient.clone());
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(unhandled);
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      let source = recipient.path().to_string();
-      let message_text = match message.downcast_ref::<&'static str>() {
-        | Some(text) => (*text).to_string(),
-        | None => match message.downcast_ref::<string::String>() {
-          | Some(text) => text.clone(),
-          | None => format!("{message:?}"),
-        },
-      };
-      let text = format!("unhandled message from {sender}: {message_text}");
-      sink.publish(&Warning::new(source, ACTOR_LOG_CLASS, &text));
-    }
   }
 
   /// Tells the watchers of a target without a cell.
