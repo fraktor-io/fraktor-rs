@@ -39,6 +39,8 @@ use serde::Deserialize;
 const SPEC: &str = "specs/embassy_host_signal.qnt";
 const SEED: &str = "0x2063";
 const SAMPLES: usize = 80;
+/// Few walks drop a registered wait and then raise the signal, so the mutants need more of them.
+const MUTANT_SAMPLES: usize = 400;
 const STEPS: usize = 15;
 const BOUNDARY_CAP: usize = 2;
 const CLOCK_TICK_MS: u64 = 10;
@@ -474,11 +476,22 @@ fn embassy_host_signal_matches_quint_spec() {
   }
 }
 
+/// First divergence of one walk.
+#[derive(Debug)]
+struct WalkDivergence {
+  action: String,
+  fields: Vec<&'static str>,
+  model: EmbassySignalState,
+  rust: EmbassySignalState,
+}
+
+/// Collects the first divergence of every walk. `quint-connect` reads the walks in the order of the
+/// file system, so a verdict on the first one alone would differ between machines (#49).
 #[derive(Debug, Default)]
 struct DivergenceWatch {
-  current_step: usize,
   current_action: String,
-  first_divergence: Option<(usize, String, EmbassySignalState, EmbassySignalState)>,
+  walk_diverged: bool,
+  found: Vec<WalkDivergence>,
 }
 
 #[derive(Debug)]
@@ -488,24 +501,42 @@ struct WatchedState {
 }
 
 impl PartialEq for WatchedState {
+  /// Records a difference and reports agreement, so that the replay reaches every walk.
   fn eq(&self, other: &Self) -> bool {
-    if self.state == other.state {
-      return true;
+    let (model, rust, watch) = match (&self.watch, &other.watch) {
+      | (Some(watch), _) => (&other.state, &self.state, watch),
+      | (None, Some(watch)) => (&self.state, &other.state, watch),
+      | (None, None) => return self.state == other.state,
+    };
+    let mut watch = watch.borrow_mut();
+    if !watch.walk_diverged && model != rust {
+      watch.walk_diverged = true;
+      let action = watch.current_action.clone();
+      let fields = differing_fields(model, rust);
+      watch.found.push(WalkDivergence { action, fields, model: model.clone(), rust: rust.clone() });
     }
-    let watch = self.watch.as_ref().or(other.watch.as_ref());
-    if let Some(watch) = watch {
-      let mut slot = watch.borrow_mut();
-      if slot.first_divergence.is_none() {
-        let (model, rust) = if self.watch.is_some() {
-          (other.state.clone(), self.state.clone())
-        } else {
-          (self.state.clone(), other.state.clone())
-        };
-        slot.first_divergence = Some((slot.current_step, slot.current_action.clone(), model, rust));
-      }
-    }
-    false
+    true
   }
+}
+
+fn differing_fields(model: &EmbassySignalState, rust: &EmbassySignalState) -> Vec<&'static str> {
+  [
+    ("armed", model.armed != rust.armed),
+    ("clockTicks", model.clock_ticks != rust.clock_ticks),
+    ("closed", model.closed != rust.closed),
+    ("completed", model.completed != rust.completed),
+    ("droppedEnvelopes", model.dropped_envelopes != rust.dropped_envelopes),
+    ("ignored", model.ignored != rust.ignored),
+    ("lastAction", model.last_action != rust.last_action),
+    ("queueLen", model.queue_len != rust.queue_len),
+    ("tryPostRejected", model.try_post_rejected != rust.try_post_rejected),
+    ("waiting0", model.waiting0 != rust.waiting0),
+    ("waiting1", model.waiting1 != rust.waiting1),
+    ("wakes", model.wakes != rust.wakes),
+  ]
+  .into_iter()
+  .filter_map(|(field, differs)| differs.then_some(field))
+  .collect()
 }
 
 impl<'de> Deserialize<'de> for WatchedState {
@@ -529,15 +560,15 @@ impl Driver for WatchedDriver {
   type State = WatchedState;
 
   fn step(&mut self, step: &Step) -> Result {
-    {
-      let mut watch = self.watch.borrow_mut();
-      if step.action_taken.starts_with("init") {
-        watch.current_step = 0;
-      } else {
-        watch.current_step += 1;
-      }
-      watch.current_action.clone_from(&step.action_taken);
+    let mut watch = self.watch.borrow_mut();
+    // Only the first action of a walk is an `init`. After a divergence, the rest of the walk says
+    // nothing more.
+    watch.walk_diverged &= !step.action_taken.starts_with("init");
+    if watch.walk_diverged {
+      return Ok(());
     }
+    watch.current_action.clone_from(&step.action_taken);
+    drop(watch);
     self.inner.step(step)
   }
 }
@@ -545,51 +576,46 @@ impl Driver for WatchedDriver {
 struct MutantCase {
   name: &'static str,
   init_action: &'static str,
-  expected_field: &'static str,
-  matches: fn(&str, &EmbassySignalState, &EmbassySignalState) -> bool,
-}
-
-fn loses_early_raise_differs(action: &str, model: &EmbassySignalState, rust: &EmbassySignalState) -> bool {
-  (action == "pollWait0" || action == "pollWait1") && model.completed + 1 == rust.completed
-}
-
-fn keeps_ended_timer_differs(action: &str, model: &EmbassySignalState, rust: &EmbassySignalState) -> bool {
-  matches!(action, "pollWait0" | "pollWait1" | "dropWait0" | "dropWait1") && model.armed.len() > rust.armed.len()
-}
-
-fn wakes_dropped_wait_differs(action: &str, model: &EmbassySignalState, rust: &EmbassySignalState) -> bool {
-  matches!(action, "notifyStep" | "boundaryTryPostStep" | "boundaryPostStep" | "boundaryCloseStep")
-    && model.wakes > rust.wakes
-}
-
-fn counts_try_post_as_drop_differs(action: &str, model: &EmbassySignalState, rust: &EmbassySignalState) -> bool {
-  action == "boundaryTryPostStep" && model.dropped_envelopes == rust.dropped_envelopes + 1
+  /// Every way in which the broken rule can show first: the actions, and the fields that differ.
+  ways: &'static [(&'static [&'static str], &'static [&'static str])],
+  /// How the values of these fields differ.
+  differs: fn(&EmbassySignalState, &EmbassySignalState) -> bool,
 }
 
 const MUTANTS: &[MutantCase] = &[
   MutantCase {
     name: "loses-early-raise",
     init_action: "initLosesEarlyRaise",
-    expected_field: "completed",
-    matches: loses_early_raise_differs,
+    ways: &[
+      // The wait ends in the adaptor, and the model still waits for the raise that it has lost.
+      (&["pollWait0"], &["completed", "waiting0"]),
+      (&["pollWait1"], &["completed", "waiting1"]),
+      // The same for a limited wait. The model arms its timer, or keeps the armed one.
+      (&["pollWait0"], &["armed", "completed", "waiting0"]),
+      (&["pollWait1"], &["armed", "completed", "waiting1"]),
+    ],
+    differs: |model, rust| model.completed + 1 == rust.completed,
   },
   MutantCase {
     name: "keeps-ended-timer",
     init_action: "initKeepsEndedTimer",
-    expected_field: "armed",
-    matches: keeps_ended_timer_differs,
+    // The limited wait ends or is dropped, and only the adaptor clears its timer.
+    ways: &[(&["pollWait0", "pollWait1", "dropWait0", "dropWait1"], &["armed"])],
+    differs: |model, rust| model.armed.len() == rust.armed.len() + 1 && model.armed.is_superset(&rust.armed),
   },
   MutantCase {
     name: "wakes-dropped-wait",
     init_action: "initWakesDroppedWait",
-    expected_field: "wakes",
-    matches: wakes_dropped_wait_differs,
+    // Each of these raises the signal, and the model also wakes a wait that was dropped.
+    ways: &[(&["notifyStep", "boundaryTryPostStep", "boundaryPostStep", "boundaryCloseStep"], &["wakes"])],
+    differs: |model, rust| model.wakes > rust.wakes,
   },
   MutantCase {
     name: "counts-try-post-as-drop",
     init_action: "initCountsTryPostAsDrop",
-    expected_field: "droppedEnvelopes",
-    matches: counts_try_post_as_drop_differs,
+    // The queue is full, and only the model counts the refused envelope as a silent drop.
+    ways: &[(&["boundaryTryPostStep"], &["droppedEnvelopes"])],
+    differs: |model, rust| model.dropped_envelopes == rust.dropped_envelopes + 1,
   },
 ];
 
@@ -606,25 +632,75 @@ fn embassy_host_signal_rejects_each_mutant() {
         main: None,
         init: Some(String::from(mutant.init_action)),
         step: Some(String::from("step")),
-        max_samples: Some(SAMPLES),
+        max_samples: Some(MUTANT_SAMPLES),
         max_steps: Some(STEPS),
         seed: String::from(SEED),
       },
     };
-    let outcome = run_test(driver, config);
-    let recorded = watch.borrow().first_divergence.clone();
-    let (step, action, model, rust) = match (outcome, recorded) {
-      | (Err(_), Some(divergence)) => divergence,
-      | (Ok(()), _) => panic!("mutant `{}` unexpectedly matched production Embassy adaptor", mutant.name),
-      | (Err(err), None) => {
-        panic!("mutant `{}` failed without recording a state divergence: {err:#}", mutant.name)
-      },
-    };
+    if let Err(error) = run_test(driver, config) {
+      panic!("mutant `{}` stopped the replay: {error:#}", mutant.name);
+    }
+    assert_every_divergence(mutant, &watch.take().found);
+  }
+}
+
+/// Checks that some walk of `mutant` diverges, and that each one first diverges as `ways` lists.
+fn assert_every_divergence(mutant: &MutantCase, found: &[WalkDivergence]) {
+  assert!(!found.is_empty(), "mutant `{}` unexpectedly matched production Embassy adaptor", mutant.name);
+  for WalkDivergence { action, fields, model, rust } in found {
     assert!(
-      (mutant.matches)(&action, &model, &rust),
-      "mutant `{}` diverged on unexpected field at step {step} action `{action}` (expected field `{}`):\n  model: {model:?}\n  rust:  {rust:?}",
+      mutant.ways.iter().any(|(actions, expected)| actions.contains(&action.as_str()) && fields == expected)
+        && (mutant.differs)(model, rust),
+      "mutant `{}` diverged unexpectedly at `{action}` on {fields:?} (expected one of {:?}):\n  model: {model:?}\n  rust:  {rust:?}",
       mutant.name,
-      mutant.expected_field,
+      mutant.ways,
     );
   }
+}
+
+/// Divergences that the watch records when the model of each walk differs from the adaptor as
+/// `changes` says.
+fn watched(changes: &[fn(&mut EmbassySignalState)]) -> Vec<WalkDivergence> {
+  let rust = EmbassySignalDriver::default().observe();
+  let watch = Rc::new(RefCell::new(DivergenceWatch::default()));
+  for change in changes {
+    let mut model = rust.clone();
+    change(&mut model);
+    *watch.borrow_mut() =
+      DivergenceWatch { current_action: "boundaryTryPostStep".into(), found: watch.take().found, ..Default::default() };
+    let model = WatchedState { state: model, watch: None };
+    assert_eq!(model, WatchedState { state: rust.clone(), watch: Some(Rc::clone(&watch)) }, "the replay goes on");
+  }
+  watch.take().found
+}
+
+fn try_post_mutant() -> &'static MutantCase {
+  MUTANTS.iter().find(|mutant| mutant.name == "counts-try-post-as-drop").expect("a listed mutant")
+}
+
+#[test]
+fn a_listed_divergence_in_every_walk_is_accepted() {
+  let one_drop: fn(&mut EmbassySignalState) = |model| model.dropped_envelopes += 1;
+  assert_every_divergence(try_post_mutant(), &watched(&[one_drop, one_drop]));
+}
+
+#[test]
+#[should_panic(expected = "diverged unexpectedly at `boundaryTryPostStep` on [\"wakes\"]")]
+fn an_unlisted_divergence_after_a_listed_one_is_reported() {
+  assert_every_divergence(
+    try_post_mutant(),
+    &watched(&[|model| model.dropped_envelopes += 1, |model| model.wakes += 1]),
+  );
+}
+
+#[test]
+#[should_panic(expected = "diverged unexpectedly at `boundaryTryPostStep` on [\"droppedEnvelopes\"]")]
+fn a_listed_field_with_another_value_is_reported() {
+  assert_every_divergence(try_post_mutant(), &watched(&[|model| model.dropped_envelopes += 2]));
+}
+
+#[test]
+#[should_panic(expected = "unexpectedly matched production Embassy adaptor")]
+fn a_mutant_that_never_diverges_is_reported() {
+  assert_every_divergence(try_post_mutant(), &watched(&[|_| {}]));
 }
