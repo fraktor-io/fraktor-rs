@@ -91,6 +91,12 @@ quint:
     - init
     - step
     - idle
+  - spec: crates/actor/bundle/specs/child_name_reservation.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
   - spec: crates/actor/bundle/specs/child_terminated_siblings.qnt
     invariant_root: invariant
     step_action: step
@@ -796,7 +802,41 @@ scenarios:
     - crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs::leaving_scope_terminates_the_actor_system
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
+  SCN-LC-027:
+    quint_runs:
+    - child_name_reservation::reservedNameTest
+    - child_name_reservation::childrenByNameTest
+    - child_name_reservation::stoppingSoleChildTest
+    - child_name_reservation::reuseBothNamesTest
+    quint_invariants:
+    - child_name_reservation::heldWhileOwed
+    - child_name_reservation::incarnationsAreUnique
+    - child_name_reservation::acceptedIsHeld
+    - child_name_reservation::childrenByName
+    quint_actions:
+    - child_name_reservation::spawn
+    - child_name_reservation::stop
+    - child_name_reservation::settle
+    mbt_replays:
+    - mbt-replays/child-name-reservation.json
+    # The Quint replay is single-threaded. The slow dispatcher race of the upstream case runs in the actor_system_spec test.
+    rust_tests:
+    - crates/actor/bundle/tests/actor_system_spec.rs::finds_actors_that_just_have_been_created
+    - crates/actor/kernel/src/kernel/executor/child_name_reservation_mbt_test.rs::child_name_reservation_replays_the_quint_runs
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
 negative_control_runs:
+  # The stop_frees_name mutant (scripts/quint_fixtures/child_name_reservation.py) loses the child before its termination.
+  child_name_reservation::reservedNameTest:
+    ears_ids:
+    - EARS-LC-022
+    breaks:
+    - child_name_reservation::heldWhileOwed
+    mbt_replays:
+    - mbt-replays/child-name-reservation-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
   unix_shutdown_installer::noRetryTest:
     ears_ids:
     - EARS-LC-019
@@ -1650,8 +1690,8 @@ source_cases:
   - SCN-LC-007
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: find actors that just have been created
-  gaps:
-  - GAP-LC-005
+  scenarios:
+  - SCN-LC-027
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: reliable deny creation of actors while shutting down
   scenarios:
@@ -1809,7 +1849,3 @@ source_cases:
   case: allow watching the same actor twice in different phases
   scenarios:
   - SCN-LC-018
-gaps:
-- id: GAP-LC-005
-  issue: '#30'
-  reason: ActorSystemSpec.scala:298-301 (find actors that just have been created) is not yet ported or linked to a Quint specification pending concurrent cross-thread driving. Tracked in #30.

@@ -103,3 +103,11 @@ requirements:
   status: reverse-draft
   sources:
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
+- id: SRS-LC-011
+  parent: SRS-LC-000
+  title: Children are found by name as soon as they are created
+  description: Answer a lookup by name, by path and by an ActorSelection from the root with the child, from the accepted creation until the parent handles its termination, even while the parent is still initializing on another thread.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-351
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:298-301
