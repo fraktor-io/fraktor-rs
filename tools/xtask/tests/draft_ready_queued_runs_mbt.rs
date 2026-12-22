@@ -4,7 +4,6 @@
 use std::{
   cell::RefCell,
   fs,
-  os::unix::fs::PermissionsExt,
   path::{Path, PathBuf},
   process::Command,
   rc::Rc,
@@ -70,24 +69,6 @@ fn draft_ready() -> &'static Path {
 }
 
 fn write_responses(dir: &Path, pages: &[Page]) -> Result<()> {
-  let wrapper = dir.join("timeout");
-  fs::write(
-    &wrapper,
-    r#"#!/bin/sh
-case "$4" in
-  '/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100')
-    read -r n < reads
-    printf '%s\n' "$((n+1))" > reads
-    exec /bin/cat "page-$n" ;;
-esac
-case "$6" in
-  *pullRequests*) exec /bin/cat list ;;
-  *'node(id:'*) printf '%s\n' '{"data":{"node":null}}' ;;
-  *) exit 2 ;;
-esac
-"#,
-  )?;
-  fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700))?;
   fs::write(dir.join("reads"), "0\n")?;
   fs::write(
     dir.join("list"),
@@ -109,10 +90,11 @@ esac
 fn run_cli(pages: &[Page]) -> Result<Outcome> {
   let dir = tempdir()?;
   write_responses(dir.path(), pages)?;
+  let stubs = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/draft-ready-queued-runs-stub");
   let out = Command::new(draft_ready())
     .current_dir(dir.path())
     .env_clear()
-    .env("PATH", dir.path())
+    .env("PATH", stubs)
     .env("DRAFT_READY_READ_TOKEN", "reader")
     .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
     .env("DRAFT_READY_MAX_QUEUED_RUNS", "0")
