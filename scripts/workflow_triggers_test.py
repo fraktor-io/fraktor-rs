@@ -140,7 +140,13 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertTrue(runners_token["continue-on-error"])
         runner_permissions = {k: v for k, v in runners_token["with"].items() if k.startswith("permission-")}
         self.assertEqual(runner_permissions, {"permission-administration": "read"})
-        env = job["steps"][-1]["env"]
+        reconcile, limits = job["steps"][-2:]
+        self.assertEqual(reconcile["run"], "./target/debug/draft-ready")
+        # The log of the limits runs after a failed evaluation too, and never changes the job result.
+        self.assertEqual(limits["if"], "${{ !cancelled() }}")
+        self.assertTrue(limits["continue-on-error"])
+        self.assertEqual(limits["env"], {"GH_TOKEN": "${{ github.token }}"})
+        env = reconcile["env"]
         self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
         self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
         self.assertEqual(env["DRAFT_READY_RUNNERS_TOKEN"], "${{ steps.runners-app.outputs.token }}")

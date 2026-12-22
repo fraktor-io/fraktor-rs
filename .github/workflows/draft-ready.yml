@@ -95,3 +95,17 @@ jobs:
           # Empty defaults to CodeRabbit. "none" disables required-reviewer wait; invalid syntax fails closed.
           DRAFT_READY_REQUIRED_REVIEWERS: ${{ vars.DRAFT_READY_REQUIRED_REVIEWERS }}
         run: ./target/debug/draft-ready
+      # Reading the limits does not use them. This step never changes the result of the job, and it does
+      # not print the response, because `gh api` writes the body of an HTTP error to standard output.
+      - name: Log the GITHUB_TOKEN limits
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if limits="$(timeout 30s gh api rate_limit --jq '.resources | {core, graphql} | to_entries[] | "\(.key): limit=\(.value.limit) used=\(.value.used) remaining=\(.value.remaining) reset=\(.value.reset | todate)"' 2>/dev/null)"; then
+            printf '%s\n' "$limits"
+          else
+            echo "could not read the GITHUB_TOKEN limits"
+          fi
