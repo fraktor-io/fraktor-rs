@@ -26,9 +26,16 @@ const LIST: &str = r#"query($cursor:String){
     mergeQueue(branch:"main"){entries{totalCount}}
     pullRequests(first:100,after:$cursor,states:OPEN,baseRefName:"main"){
       totalCount pageInfo{hasNextPage endCursor} nodes{
-        id number isDraft createdAt isInMergeQueue labels(first:100){totalCount nodes{name}}
+        id number isDraft createdAt isInMergeQueue mergeable
+        labels(first:100){totalCount nodes{name}}
+        reviewThreads(first:100){totalCount nodes{isResolved}}
+        files(first:100){totalCount nodes{path}}
         commits(last:1){nodes{commit{statusCheckRollup{
-          contexts(first:100){totalCount nodes{... on CheckRun{name}}}
+          contexts(first:100){totalCount nodes{
+            __typename
+            ... on CheckRun{name conclusion}
+            ... on StatusContext{state}
+          }}
         }}}}
       }
     }
@@ -45,6 +52,7 @@ const READ: &str = r#"query($id:ID!, $labels:String, $checks:String){
   node(id:$id){... on PullRequest{
     id number state mergeable isDraft isInMergeQueue baseRefName headRefOid headRepository{nameWithOwner}
     timelineItems(first:1,itemTypes:[CONVERT_TO_DRAFT_EVENT]){nodes{__typename}}
+    reviewThreads(first:100){totalCount nodes{isResolved}}
     labels(first:100,after:$labels){totalCount pageInfo{hasNextPage endCursor} nodes{id name}}
     commits(last:1){nodes{commit{oid statusCheckRollup{
       contexts(first:100,after:$checks){totalCount pageInfo{hasNextPage endCursor} nodes{
@@ -271,6 +279,8 @@ fn denied_field(path: &Value) -> &'static str {
     "statusCheckRollup",
     "headRepository",
     "labels",
+    "reviewThreads",
+    "files",
   ]
   .into_iter()
   .find(|field| fields.iter().any(|part| part == field))
@@ -514,6 +524,7 @@ fn run() -> Result<(), Failure> {
   let raw_cap = read_env("DRAFT_READY_MAX_ACTIVE_READY");
   let raw_boost_max_ready = read_env("DRAFT_READY_BOOST_MAX_READY");
   let raw_target_mq_depth = read_env("DRAFT_READY_TARGET_MQ_DEPTH");
+  let raw_hard_max_ready = read_env("DRAFT_READY_HARD_MAX_READY");
   let raw_max_queued = read_env("DRAFT_READY_MAX_QUEUED_RUNS");
   let raw_min_free_pr_runners = read_env("DRAFT_READY_MIN_FREE_PR_RUNNERS");
   let mut poll_error = None;
@@ -544,6 +555,7 @@ fn run() -> Result<(), Failure> {
         raw_cap: &raw_cap,
         raw_boost_max_ready: &raw_boost_max_ready,
         raw_target_mq_depth: &raw_target_mq_depth,
+        raw_hard_max_ready: &raw_hard_max_ready,
         mq_depth,
         raw_max_queued: &raw_max_queued,
         queued_heavy_runs: queued,

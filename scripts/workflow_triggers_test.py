@@ -149,6 +149,7 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertEqual(env["DRAFT_READY_MAX_ACTIVE_READY"], "${{ vars.DRAFT_READY_MAX_ACTIVE_READY }}")
         self.assertEqual(env["DRAFT_READY_BOOST_MAX_READY"], "${{ vars.DRAFT_READY_BOOST_MAX_READY }}")
         self.assertEqual(env["DRAFT_READY_TARGET_MQ_DEPTH"], "${{ vars.DRAFT_READY_TARGET_MQ_DEPTH }}")
+        self.assertEqual(env["DRAFT_READY_HARD_MAX_READY"], "${{ vars.DRAFT_READY_HARD_MAX_READY }}")
         self.assertEqual(env["DRAFT_READY_MAX_QUEUED_RUNS"], "${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}")
         self.assertEqual(env["DRAFT_READY_MIN_FREE_PR_RUNNERS"], "${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS }}")
 

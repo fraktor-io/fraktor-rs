@@ -157,7 +157,11 @@ fn rest_command_uses_read_token_and_read_query_omits_app_slug() {
 
   assert!(!READ.contains("app{slug}"));
   assert!(READ.contains("workflowRun{event workflow{name}}"));
+  assert!(READ.contains("reviewThreads(first:100){totalCount nodes{isResolved}}"));
   assert!(LIST.contains(r#"mergeQueue(branch:"main"){entries{totalCount}}"#));
+  assert!(LIST.contains("reviewThreads(first:100){totalCount nodes{isResolved}}"));
+  assert!(LIST.contains("files(first:100){totalCount nodes{path}}"));
+  assert!(LIST.contains("mergeable"));
 
   let auth = Credentials::new(true, "reader".into(), Some("writer".into()), Some("runner-reader".into())).unwrap();
   let cmd = auth.rest_command(QUEUED_RUNS_ENDPOINT);

@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use draft_ready_domain::admission::{
-  effective_ready_cap, free_pr_runners, BackpressureLimit, Budget, DynamicWipInput, PullBoostPolicy,
-  RunnerHeadroomLimit, Verdict,
+  classify_ready_slot, default_hard_max_ready, effective_ready_cap, free_pr_runners, remaining_budget,
+  BackpressureLimit, Budget, DynamicWipInput, Priority, PullBoostPolicy, ReadySlot, RunnerHeadroomLimit, Verdict,
+  DEFAULT_BLOCKED_ALLOWANCE,
 };
 
-fn static_budget<'a>(raw_cap: &'a str, active: u32, raw_max_queued: &'a str, queued_heavy_runs: Option<u32>) -> Budget {
+fn static_budget<'a>(
+  raw_cap: &'a str,
+  healthy_ready: u32,
+  raw_max_queued: &'a str,
+  queued_heavy_runs: Option<u32>,
+) -> Budget {
   Budget::new(DynamicWipInput {
     raw_cap,
     raw_boost_max_ready: "",
     raw_target_mq_depth: "",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active,
+    healthy_ready,
+    blocked_ready: 0,
     raw_max_queued,
     queued_heavy_runs,
     raw_min_free_pr_runners: "",
@@ -87,7 +95,7 @@ fn backpressure_gates_regular_drafts_and_preserves_exempt_priority() {
 
 #[test]
 fn pull_boost_expands_cap_when_mq_is_low_and_cruises_at_target() {
-  let policy = PullBoostPolicy { base_cap: 3, boost_max_ready: 5, target_mq_depth: 4 };
+  let policy = PullBoostPolicy { base_cap: 3, boost_max_ready: 5, target_mq_depth: 4, hard_max_ready: 8 };
   assert_eq!(effective_ready_cap(policy, 0), 5);
   assert_eq!(effective_ready_cap(policy, 1), 5);
   assert_eq!(effective_ready_cap(policy, 2), 5);
@@ -96,11 +104,16 @@ fn pull_boost_expands_cap_when_mq_is_low_and_cruises_at_target() {
   assert_eq!(effective_ready_cap(policy, 10), 3);
 
   // Zero base_cap remains an unconditional kill switch for regular promotions.
-  let kill_switch = PullBoostPolicy { base_cap: 0, boost_max_ready: 5, target_mq_depth: 4 };
+  let kill_switch = PullBoostPolicy { base_cap: 0, boost_max_ready: 5, target_mq_depth: 4, hard_max_ready: 8 };
   assert_eq!(effective_ready_cap(kill_switch, 0), 0);
 
   // Saturating arithmetic near u32::MAX stays bounded.
-  let near_max = PullBoostPolicy { base_cap: u32::MAX - 1, boost_max_ready: u32::MAX, target_mq_depth: 10 };
+  let near_max = PullBoostPolicy {
+    base_cap: u32::MAX - 1,
+    boost_max_ready: u32::MAX,
+    target_mq_depth: 10,
+    hard_max_ready: u32::MAX,
+  };
   assert_eq!(effective_ready_cap(near_max, 0), u32::MAX);
 
   // Monotonicity wrt mq_depth and bounds [base_cap, boost_max_ready].
@@ -127,8 +140,10 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
       raw_cap: "3",
       raw_boost_max_ready: "5",
       raw_target_mq_depth: "4",
+      raw_hard_max_ready: "",
       mq_depth: 0,
-      active: 0,
+      healthy_ready: 0,
+      blocked_ready: 0,
       raw_max_queued: "",
       queued_heavy_runs: Some(0),
       raw_min_free_pr_runners: "2",
@@ -150,8 +165,10 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
     raw_cap: "3",
     raw_boost_max_ready: "",
     raw_target_mq_depth: "",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "0",
@@ -165,8 +182,10 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
     raw_cap: "3",
     raw_boost_max_ready: "",
     raw_target_mq_depth: "",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "0",
@@ -185,8 +204,10 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
     raw_cap: "3",
     raw_boost_max_ready: "5",
     raw_target_mq_depth: "4",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "2",
@@ -209,8 +230,10 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
     raw_cap: "1",
     raw_boost_max_ready: "3",
     raw_target_mq_depth: "2",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "2",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "2",
@@ -231,8 +254,10 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
     raw_cap: "1",
     raw_boost_max_ready: "3",
     raw_target_mq_depth: "2",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "2",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
@@ -255,8 +280,10 @@ fn runner_headroom_enforces_resource_first_brake_and_per_admission_pacing() {
     raw_cap: "3",
     raw_boost_max_ready: "5",
     raw_target_mq_depth: "4",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "2",
@@ -277,8 +304,10 @@ fn invalid_dynamic_wip_configs_fail_closed_and_allow_exempt() {
     raw_cap: "5",
     raw_boost_max_ready: "3",
     raw_target_mq_depth: "4",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
@@ -289,24 +318,47 @@ fn invalid_dynamic_wip_configs_fail_closed_and_allow_exempt() {
   assert_eq!(inverted.admit(false), Verdict::InvalidCap);
   assert_eq!(inverted.admit(true), Verdict::OutOfQuota);
 
+  // hard_max_ready < boost_max_ready is rejected as InvalidCap.
+  let mut inverted_hard = Budget::new(DynamicWipInput {
+    raw_cap: "3",
+    raw_boost_max_ready: "5",
+    raw_target_mq_depth: "4",
+    raw_hard_max_ready: "4",
+    mq_depth: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
+    raw_max_queued: "",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "",
+    free_pr_runners: None,
+  });
+  assert!(inverted_hard.is_invalid());
+  assert_eq!(inverted_hard.cap(), None);
+  assert_eq!(inverted_hard.admit(false), Verdict::InvalidCap);
+  assert_eq!(inverted_hard.admit(true), Verdict::OutOfQuota);
+
   for bad in ["bad", "-1", "+1", "1.5", " 2", "4294967296"] {
-    for (boost, target, min_free) in [(bad, "4", ""), ("5", bad, ""), ("5", "4", bad)] {
+    for (boost, target, hard, min_free) in
+      [(bad, "4", "", ""), ("5", bad, "", ""), ("5", "4", bad, ""), ("5", "4", "", bad)]
+    {
       let mut invalid = Budget::new(DynamicWipInput {
         raw_cap: "3",
         raw_boost_max_ready: boost,
         raw_target_mq_depth: target,
+        raw_hard_max_ready: hard,
         mq_depth: 0,
-        active: 0,
+        healthy_ready: 0,
+        blocked_ready: 0,
         raw_max_queued: "",
         queued_heavy_runs: Some(0),
         raw_min_free_pr_runners: min_free,
         free_pr_runners: Some(4),
       });
-      assert!(invalid.is_invalid(), "{boost}/{target}/{min_free}");
-      assert!(!invalid.needs_detail(false), "{boost}/{target}/{min_free}");
-      assert_eq!(invalid.admit(false), Verdict::InvalidCap, "{boost}/{target}/{min_free}");
-      assert!(invalid.needs_detail(true), "{boost}/{target}/{min_free}");
-      assert_eq!(invalid.admit(true), Verdict::OutOfQuota, "{boost}/{target}/{min_free}");
+      assert!(invalid.is_invalid(), "{boost}/{target}/{hard}/{min_free}");
+      assert!(!invalid.needs_detail(false), "{boost}/{target}/{hard}/{min_free}");
+      assert_eq!(invalid.admit(false), Verdict::InvalidCap, "{boost}/{target}/{hard}/{min_free}");
+      assert!(invalid.needs_detail(true), "{boost}/{target}/{hard}/{min_free}");
+      assert_eq!(invalid.admit(true), Verdict::OutOfQuota, "{boost}/{target}/{hard}/{min_free}");
     }
   }
 
@@ -315,8 +367,10 @@ fn invalid_dynamic_wip_configs_fail_closed_and_allow_exempt() {
     raw_cap: "3",
     raw_boost_max_ready: "5",
     raw_target_mq_depth: "",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
@@ -324,13 +378,16 @@ fn invalid_dynamic_wip_configs_fail_closed_and_allow_exempt() {
   });
   assert!(!only_boost.is_invalid());
   assert_eq!(only_boost.cap(), Some(3));
+  assert_eq!(only_boost.hard_max_ready(), Some(5 + DEFAULT_BLOCKED_ALLOWANCE));
 
   let only_target = Budget::new(DynamicWipInput {
     raw_cap: "3",
     raw_boost_max_ready: "",
     raw_target_mq_depth: "4",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
@@ -338,6 +395,7 @@ fn invalid_dynamic_wip_configs_fail_closed_and_allow_exempt() {
   });
   assert!(!only_target.is_invalid());
   assert_eq!(only_target.cap(), Some(3));
+  assert_eq!(only_target.hard_max_ready(), Some(3 + DEFAULT_BLOCKED_ALLOWANCE));
 }
 
 #[test]
@@ -346,8 +404,10 @@ fn mq_depth_refresh_failure_defers_regular_and_preserves_exempt() {
     raw_cap: "3",
     raw_boost_max_ready: "5",
     raw_target_mq_depth: "2",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
@@ -369,8 +429,10 @@ fn mq_depth_refresh_failure_defers_regular_and_preserves_exempt() {
     raw_cap: "3",
     raw_boost_max_ready: "5",
     raw_target_mq_depth: "2",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "5",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
@@ -388,8 +450,10 @@ fn mq_depth_refresh_failure_defers_regular_and_preserves_exempt() {
     raw_cap: "3",
     raw_boost_max_ready: "5",
     raw_target_mq_depth: "2",
+    raw_hard_max_ready: "",
     mq_depth: 0,
-    active: 0,
+    healthy_ready: 0,
+    blocked_ready: 0,
     raw_max_queued: "bad",
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
@@ -399,4 +463,115 @@ fn mq_depth_refresh_failure_defers_regular_and_preserves_exempt() {
   assert_eq!(invalid_bp.backpressure_limit(), BackpressureLimit::Invalid);
   assert_eq!(invalid_bp.admit(false), Verdict::InvalidCap);
   assert_eq!(invalid_bp.admit(true), Verdict::OutOfQuota);
+}
+
+#[test]
+fn blocked_ready_accounting_and_hard_max_ready_prevent_starvation_while_staying_bounded() {
+  assert_eq!(default_hard_max_ready(5), 5 + DEFAULT_BLOCKED_ALLOWANCE);
+  assert_eq!(default_hard_max_ready(u32::MAX), u32::MAX);
+
+  // Classify Ready PR slots: queued/exempt always Exempt; conflicting/unresolved/failed are Blocked
+  // even if checks look green; clean green is Exempt; clean in-progress is Healthy.
+  assert_eq!(classify_ready_slot(true, false, false, true, true, true), ReadySlot::Exempt);
+  assert_eq!(classify_ready_slot(false, true, false, true, true, true), ReadySlot::Exempt);
+  assert_eq!(classify_ready_slot(false, false, true, true, false, false), ReadySlot::Blocked);
+  assert_eq!(classify_ready_slot(false, false, true, false, true, false), ReadySlot::Blocked);
+  assert_eq!(classify_ready_slot(false, false, false, false, false, true), ReadySlot::Blocked);
+  assert_eq!(classify_ready_slot(false, false, true, false, false, false), ReadySlot::Exempt);
+  assert_eq!(classify_ready_slot(false, false, false, false, false, false), ReadySlot::Healthy);
+
+  // 3 blocked Ready PRs with base_cap=3, hard_max_ready=6: healthy_ready=0 < 3 and total=3 < 6,
+  // so up to 3 clean Draft PRs can be promoted without starving the Merge Queue.
+  let policy = PullBoostPolicy { base_cap: 3, boost_max_ready: 5, target_mq_depth: 4, hard_max_ready: 6 };
+  assert_eq!(remaining_budget(policy, 4, 0, 3), 3);
+  assert_eq!(remaining_budget(policy, 0, 0, 3), 3);
+  assert_eq!(remaining_budget(policy, 0, 1, 3), 2);
+  assert_eq!(remaining_budget(policy, 0, 0, 6), 0);
+  assert_eq!(remaining_budget(policy, 0, 0, 10), 0);
+
+  let mut non_starved = Budget::new(DynamicWipInput {
+    raw_cap: "3",
+    raw_boost_max_ready: "5",
+    raw_target_mq_depth: "4",
+    raw_hard_max_ready: "6",
+    mq_depth: 0,
+    healthy_ready: 1,
+    blocked_ready: 3,
+    raw_max_queued: "",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "",
+    free_pr_runners: None,
+  });
+  assert_eq!(non_starved.cap(), Some(5));
+  assert_eq!(non_starved.hard_max_ready(), Some(6));
+  assert_eq!(non_starved.healthy_ready(), 1);
+  assert_eq!(non_starved.blocked_ready(), 3);
+  // healthy room = 5 - 1 = 4, total room = 6 - (1 + 3) = 2 -> remaining = 2.
+  assert_eq!(non_starved.remaining(), 2);
+  assert_eq!(non_starved.admit(false), Verdict::WithinCap);
+  assert_eq!(non_starved.admit(false), Verdict::WithinCap);
+  assert_eq!(non_starved.remaining(), 0);
+  assert_eq!(non_starved.admit(false), Verdict::AtCapacity);
+  assert_eq!(non_starved.admit(true), Verdict::OutOfQuota);
+
+  // Mid-reconcile refresh preserves blocked_ready and shrinks budget when MQ recovers.
+  let mut refresh_blocked = Budget::new(DynamicWipInput {
+    raw_cap: "2",
+    raw_boost_max_ready: "4",
+    raw_target_mq_depth: "2",
+    raw_hard_max_ready: "6",
+    mq_depth: 0,
+    healthy_ready: 0,
+    blocked_ready: 3,
+    raw_max_queued: "",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "",
+    free_pr_runners: None,
+  });
+  // healthy room = 4, total room = 6 - 3 = 3 -> remaining = 3.
+  assert_eq!(refresh_blocked.remaining(), 3);
+  assert_eq!(refresh_blocked.admit(false), Verdict::WithinCap);
+  // After 1 regular admission: healthy_total=1, blocked=3. MQ recovers to 2 -> eff_cap=2 ->
+  // healthy room = 2 - 1 = 1, total room = 6 - 4 = 2 -> remaining = 1.
+  refresh_blocked.refresh(Some(2), None, None);
+  assert_eq!(refresh_blocked.cap(), Some(2));
+  assert_eq!(refresh_blocked.remaining(), 1);
+  assert_eq!(refresh_blocked.admit(false), Verdict::WithinCap);
+  assert_eq!(refresh_blocked.admit(false), Verdict::AtCapacity);
+
+  // Runner headroom still blocks regular Drafts even when blocked Ready PRs leave capacity open.
+  let mut headroom_guarded = Budget::new(DynamicWipInput {
+    raw_cap: "3",
+    raw_boost_max_ready: "5",
+    raw_target_mq_depth: "4",
+    raw_hard_max_ready: "8",
+    mq_depth: 0,
+    healthy_ready: 0,
+    blocked_ready: 3,
+    raw_max_queued: "",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "2",
+    free_pr_runners: Some(2),
+  });
+  assert_eq!(headroom_guarded.remaining(), 5);
+  assert!(headroom_guarded.is_backpressured());
+  assert_eq!(headroom_guarded.admit(false), Verdict::Backpressure);
+  assert_eq!(headroom_guarded.admit(true), Verdict::OutOfQuota);
+}
+
+#[test]
+fn priority_prefers_exempt_then_non_overlapping_then_oldest() {
+  let mut items = [
+    Priority::new(false, true, "2026-01-01T00:00:00Z", 1),
+    Priority::new(false, false, "2026-01-02T00:00:00Z", 2),
+    Priority::new(false, false, "2026-01-01T12:00:00Z", 3),
+    Priority::new(true, true, "2026-01-05T00:00:00Z", 4),
+    Priority::new(true, false, "2026-01-06T00:00:00Z", 5),
+    Priority::new(false, true, "2026-01-01T00:00:00Z", 0),
+  ];
+  items.sort_unstable();
+  let order: Vec<u64> = items.iter().map(|p| p.number).collect();
+  assert_eq!(order, vec![5, 4, 3, 2, 0, 1]);
+  assert!(!items[2].overlaps_ready());
+  assert!(items[4].overlaps_ready());
 }

@@ -73,6 +73,8 @@ jobs:
           DRAFT_READY_BOOST_MAX_READY: ${{ vars.DRAFT_READY_BOOST_MAX_READY }}
           # Empty disables Merge Queue pull-boost (0). Invalid fails closed for regular promotions.
           DRAFT_READY_TARGET_MQ_DEPTH: ${{ vars.DRAFT_READY_TARGET_MQ_DEPTH }}
+          # Empty defaults to boost_max_ready + 3. Must be >= boost_max_ready; invalid fails closed.
+          DRAFT_READY_HARD_MAX_READY: ${{ vars.DRAFT_READY_HARD_MAX_READY }}
           # Empty disables queued-run backpressure. Invalid values fail closed for regular promotions.
           DRAFT_READY_MAX_QUEUED_RUNS: ${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}
           # Empty disables fraktor-pr runner headroom brake. Invalid/unavailable fails closed for regular promotions.
