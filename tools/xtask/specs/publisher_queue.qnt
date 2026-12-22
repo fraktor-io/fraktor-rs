@@ -6,13 +6,24 @@
 // most one waiting run, that a new run cancels and replaces the waiting one, and that the active run is
 // not cancelled. It does not say that the waiting run starts when the active one ends: that is our
 // reading of it. The order of runs is not assumed: the run of an older event can join after, and
-// replace, the run of a newer one. The replay reads the group from pr-readiness.yml but cannot run
+// replace, the run of a newer one. The replay reads the group from the workflow file but cannot run
 // GitHub's own scheduler.
+// #2211: every run of CI Success shares its one group. It is the same queue without a push run and
+// without a merge_group run, so the invariants cover it, and sharedRunsNeverRegress holds for it.
+// newestEventIsReadFromStart is not asked of PR Readiness, which has push runs. The push run of the newest event
+// can fail while a shared run that started before that event reads it, writes the result and so makes up for the
+// failure: completed, pushed, read(1), failed(2), write(1), confirm(1), end(1). As long as a read is one moment,
+// which this model assumes, no old status stays, because the shown result was read from the newest evidence.
+// A real read can span the push event. If the push run then fails, an old status can stay until the next run that
+// reads, at the latest the next five-minute scheduled run that GitHub starts. PR Readiness already behaved this way
+// before #2211. It does not apply to CI Success, where newestEventIsReadFromStart holds. For every queue,
+// newestEventStartsRun holds.
 // Pekko counterpart: none. This models the CI of this repository only.
 // `latest` is the evidence on GitHub and `shown` the published status. One version stands for the
 // evidence of every head, because one sweep covers them all. A sweep reads, writes when the status
 // differs, and reads again after each write. The limit of four writes per sweep is not modelled.
 // A read is assumed to return the newest evidence. GitHub returning an older value is not modelled.
+// A waiting run that someone cancels by hand is not modelled: nothing then reads the events that it stood for.
 // Merge groups are only counted: the content of the status on their heads is not modelled.
 // Without a fault, neverFalseGreen, neverCrowds, ownRunsStay, neverStarves and nextStarts hold by the
 // construction of the model. The replay and check-workflows tie them to the workflow file.
@@ -21,6 +32,8 @@ module publisher_queue {
   type Evidence = { version: int, green: bool }
   type Run = {
     live: bool, own: bool, sweeps: bool, skips: bool, born: Evidence,
+    // The version of the evidence when the run started. A waiting run has not started: 0.
+    start: int,
     read: bool, seen: Evidence, readable: bool,
     // `writes`: the status that it saw differs, so it writes. `unconfirmed`: it wrote and has not read since.
     writes: bool, unconfirmed: bool,
@@ -37,10 +50,14 @@ module publisher_queue {
     late: Run,
     // Two push runs, which overlap each other and the shared group.
     pushes: int -> Run,
+    // The workflow has a push trigger, and a push run has existed. CI Success has neither.
+    pushable: bool, pushed: bool,
     // The merge_group runs in progress, and the merge group heads without a first status.
     groups: int, unserved: int,
     // The newest version that a sweep read, and the newest that was shown.
     readUpTo: int, newest: int,
+    // The version of the newest event, and the newest start among the runs that read and among those that failed.
+    announced: int, readFrom: int, failedFrom: int,
     // Whose write is shown: 0 is a run that ended, 1 the active run, 2 and 3 the push runs 1 and 2.
     writer: int,
     // The oldest event that no run has read (0 is none), and how many shared runs ended since.
@@ -57,19 +74,22 @@ module publisher_queue {
   var event: Event
 
   pure val nothing = { version: 0, green: false }
-  pure val noRun = { live: false, own: false, sweeps: true, skips: false, born: nothing, read: false, seen: nothing,
+  pure val noRun = { live: false, own: false, sweeps: true, skips: false, born: nothing, start: 0, read: false, seen: nothing,
     readable: false, writes: false, unconfirmed: false, mends: false }
   pure val reviewed = { runGroups: false, sharesOwn: false, cancelsActive: false, skipsJobs: false,
     readsPayload: false, trustsUnreadable: false, skipsConfirm: false, stallsWaiting: false }
   pure val ids = Set(1, 2, 3)
 
-  pure def initially(faults: Faults): World = {
-    faults: faults, latest: nothing, shown: nothing, active: noRun, waiting: noRun, late: noRun,
-    pushes: Map(1 -> noRun, 2 -> noRun), groups: 0, unserved: 0, readUpTo: 0, newest: 0, writer: 0,
+  pure def initially(faults: Faults, pushable: bool): World = {
+    faults: faults, pushable: pushable, latest: nothing, shown: nothing, active: noRun, waiting: noRun, late: noRun,
+    pushes: Map(1 -> noRun, 2 -> noRun), pushed: false, groups: 0, unserved: 0, readUpTo: 0, newest: 0,
+    announced: 0, readFrom: 0, failedFrom: 0, writer: 0,
     owed: 0, passes: 0, lost: false, crowd: 0, displaced: 0, cutShort: 0, falseGreen: false,
   }
-  action initWith(faults: Faults): bool = all { world' = initially(faults), event' = Start }
+  action initFor(faults: Faults, pushable: bool): bool = all { world' = initially(faults, pushable), event' = Start }
+  action initWith(faults: Faults): bool = initFor(faults, true)
   action init = initWith(reviewed)
+  action initCiSuccess = initFor(reviewed, false)
   action update(w: World, e: Event): bool = all { world' = w, event' = e }
 
   pure def runAt(w: World, id: int): Run = if (id == 1) w.active else w.pushes.get(id - 1)
@@ -77,15 +97,23 @@ module publisher_queue {
     if (id == 1) w.with("active", r) else w.with("pushes", w.pushes.set(id - 1, r))
 
   // The evidence changes first. Its run then joins its group.
+  pure def starts(w: World, r: Run): Run = r.with("start", w.latest.version)
+  // With a group per run, the run starts beside the active one, in a free place of the two push runs.
+  pure def beside(w: World, r: Run): World = {
+    val after = w.with("crowd", w.crowd + 1)
+    if (not(w.pushes.get(1).live)) after.with("pushes", w.pushes.set(1, starts(w, r)))
+    else if (not(w.pushes.get(2).live)) after.with("pushes", w.pushes.set(2, starts(w, r)))
+    else after
+  }
   pure def join(w: World, r: Run): World =
-    if (not(w.active.live)) w.with("active", r)
-    else if (w.faults.runGroups) w.with("crowd", w.crowd + 1)
-    else if (w.faults.cancelsActive) w.with("active", r).with("cutShort", w.cutShort + 1)
+    if (not(w.active.live)) w.with("active", starts(w, r))
+    else if (w.faults.runGroups) beside(w, r)
+    else if (w.faults.cancelsActive) w.with("active", starts(w, r)).with("cutShort", w.cutShort + 1)
     else w.with("waiting", r).with("displaced", if (w.waiting.live and w.waiting.own) w.displaced + 1 else w.displaced)
 
   pure def announce(w: World, green: bool): World = {
     val now = { version: w.latest.version + 1, green: green }
-    w.with("latest", now).with("owed", if (w.owed == 0) now.version else w.owed)
+    w.with("latest", now).with("announced", now.version).with("owed", if (w.owed == 0) now.version else w.owed)
   }
   pure def runOf(w: World): Run = noRun.with("live", true).with("born", w.latest)
   pure def complete(w: World, green: bool, skipped: bool): World = {
@@ -99,7 +127,7 @@ module publisher_queue {
   pure def push(w: World, green: bool, id: int): World = {
     val after = announce(w, green)
     val r = runOf(after).with("own", true)
-    if (w.faults.sharesOwn) join(after, r) else after.with("pushes", after.pushes.set(id, r))
+    if (w.faults.sharesOwn) join(after, r) else after.with("pushes", after.pushes.set(id, starts(after, r))).with("pushed", true)
   }
   // A merge_group run writes the first status of its head and reads no open pull request.
   pure def queueGroup(w: World): World = {
@@ -118,6 +146,7 @@ module publisher_queue {
     val r = runAt(w, id).with("read", true).with("readable", readable).with("mends", true)
       .with("seen", if (w.faults.readsPayload) runAt(w, id).born else w.latest)
     covers(withRun(w, id, r.with("writes", status(w, r) != w.shown)), r.seen.version)
+      .with("readFrom", if (r.start > w.readFrom) r.start else w.readFrom)
   }
   // Unreadable evidence is published as pending, which is never green.
   pure def writes(w: World, id: int): World = {
@@ -128,6 +157,7 @@ module publisher_queue {
       .with("newest", if (written.version > w.newest) written.version else w.newest)
       .with("falseGreen", w.falseGreen or (written.green and not(r.readable)))
   }
+  // The second read does not move `readFrom`: only the first read of a run counts for the event it runs for.
   pure def confirms(w: World, id: int): World = {
     val r = runAt(w, id)
     val seen = if (w.faults.readsPayload) r.born else w.latest
@@ -138,14 +168,16 @@ module publisher_queue {
     val after = w.with("writer", if (w.writer == id) 0 else w.writer)
     if (id != 1) withRun(after, id, noRun)
     else if (w.faults.stallsWaiting or not(w.waiting.live)) after.with("active", noRun)
-    else after.with("active", w.waiting).with("waiting", noRun)
+    else after.with("active", starts(w, w.waiting)).with("waiting", noRun)
   }
   pure def passed(w: World, id: int): World =
     if (id != 1 or w.owed == 0) w else w.with("passes", w.passes + 1)
   pure def ends(w: World, id: int): World =
     leaves(passed(w, id), id).with("lost", w.lost and not(runAt(w, id).mends))
   pure def fails(w: World, id: int): World = {
+    val start = runAt(w, id).start
     val after = leaves(w, id).with("lost", true)
+      .with("failedFrom", if (start > w.failedFrom) start else w.failedFrom)
     after.with("active", after.active.with("mends", false))
       .with("pushes", after.pushes.keys().mapBy(k => after.pushes.get(k).with("mends", false)))
   }
@@ -157,7 +189,7 @@ module publisher_queue {
   }
   action joined = all { world.late.live, update(join(world.with("late", noRun), world.late), Joined) }
   action pushed(green: bool, id: int): bool = all {
-    not(world.pushes.get(id).live), update(push(world, green, id), Pushed({ green: green, id: id })),
+    world.pushable, not(world.pushes.get(id).live), update(push(world, green, id), Pushed({ green: green, id: id })),
   }
   action groupQueued = update(queueGroup(world), GroupQueued)
   action groupServed = all {
@@ -206,12 +238,21 @@ module publisher_queue {
 
   // Replaced runs are never the last: some sweep reads the newest event, unless the last run fails.
   val lastEventIsRead = (quiet and not(world.lost)) implies world.readUpTo == world.latest.version
+  // The same from the start of the run, because a real read takes time: the evidence of an event is sure to be
+  // seen only by a run that started after it. Such a run starts for the newest event, and it reads or fails.
+  val newestEventStartsRun = quiet implies (world.readFrom >= world.announced or world.failedFrom >= world.announced)
+  // Without a push trigger no push run exists, so the next invariant always applies to CI Success.
+  val pushRunNeedsTrigger = world.pushed implies world.pushable
+  // Without a push run, a run that makes up for a failure started after the newest event too.
+  val newestEventIsReadFromStart = (quiet and not(world.lost) and not(world.pushed)) implies world.readFrom >= world.announced
   // Once no run is left, the status comes from the newest evidence, unless the last run failed.
   val settles = (quiet and not(world.lost)) implies world.shown.version == world.latest.version
   // A run that read earlier can write over a newer status, because a push run overlaps the shared group.
   // Such a status stays only while its writer has still to read again.
   val oldReadIsCorrected =
     world.shown.version < world.newest implies (world.lost or (world.writer != 0 and unfinished(runAt(world, world.writer))))
+  // Without a push run no two sweeps overlap, so no status goes back to older evidence, not even for a while.
+  val sharedRunsNeverRegress = world.pushed or world.shown.version == world.newest
   val neverFalseGreen = not(world.falseGreen)
   // Shared runs do not pile up: one active run and at most one waiting run.
   val neverCrowds = world.crowd == 0
@@ -224,12 +265,14 @@ module publisher_queue {
   // However often events replace the waiting run, at most one shared run ends before a run reads an
   // event. That one had already read when the event happened.
   val boundedWait = world.passes <= 1
-  val safe = lastEventIsRead and settles and oldReadIsCorrected and neverFalseGreen and neverCrowds
-    and ownRunsStay and neverStarves and nextStarts and boundedWait
+  val safe = lastEventIsRead and newestEventStartsRun and pushRunNeedsTrigger
+    and newestEventIsReadFromStart and settles and oldReadIsCorrected and sharedRunsNeverRegress and neverFalseGreen
+    and neverCrowds and ownRunsStay and neverStarves and nextStarts and boundedWait
 
   // The stronger property that every step preserves.
   pure def sane(w: World, r: Run): bool = all {
-    not(r.skips), r.sweeps, r.seen.version <= w.latest.version, r.born.version <= w.latest.version,
+    not(r.skips), r.sweeps, r.seen.version <= w.latest.version, r.born.version <= w.latest.version, r.start <= w.latest.version,
+    r.read implies r.start <= w.readFrom,
     (r.writes or r.unconfirmed) implies r.read, not(r.writes and r.unconfirmed),
     r.live or r == noRun,
     // A run that has read and has nothing to do was up to date when it last read.
@@ -258,6 +301,19 @@ module publisher_queue {
     not(w.active.own), ids.forall(id => runAt(w, id).mends implies runAt(w, id).read),
     w.shown.version <= w.newest, w.newest <= w.latest.version, w.readUpTo <= w.latest.version,
     w.newest <= w.readUpTo,
+    w.pushed implies w.pushable,
+    w.pushed or all {
+      not(w.pushes.get(1).live), not(w.pushes.get(2).live), w.shown.version == w.newest,
+      w.active.read implies w.newest <= w.active.seen.version,
+    },
+    w.announced <= w.latest.version, w.readFrom <= w.latest.version, w.failedFrom <= w.latest.version,
+    // The run of the newest event is still to start, or started and is still to read, or has read or failed.
+    or {
+      w.readFrom >= w.announced, w.failedFrom >= w.announced, w.waiting.live, w.late.live,
+      ids.exists(id => unread(runAt(w, id)) and runAt(w, id).start >= w.announced),
+    },
+    w.pushed or w.waiting.live or w.late.live
+      or (if (w.active.live) w.active.start >= w.announced else (w.lost or w.readFrom >= w.announced)),
     0 <= w.writer, w.writer <= 3,
     w.writer != 0 implies {
       val r = runAt(w, w.writer)
@@ -307,10 +363,46 @@ module publisher_queue {
     .then(write(1)).then(confirm(1)).then(write(1)).then(confirm(1)).then(end(1)).then(read(1, true)).then(end(1))
     .expect(quiet and safe and world.shown == { version: 13, green: true })
 
+  // The replayed walk of CI Success, which has no push run and no merge_group run: a burst while one run
+  // is active, evidence that moves before the waiting run reads, then unreadable evidence, a failed run
+  // and the run that catches up. Last, the run of an older event joins late and replaces that of a newer one.
+  run ciSuccessBurstTest = initCiSuccess
+    .then(completed(false, false)).then(read(1, true))
+    .then(completed(true, false)).then(completed(false, false)).then(completed(true, true))
+    .then(write(1)).expect(safe and world.shown == { version: 1, green: false })
+    .then(confirm(1)).then(write(1)).then(confirm(1)).then(end(1))
+    .expect(safe and world.shown == { version: 4, green: true } and unread(world.active) and not(world.waiting.live))
+    .then(evidenceMoves(false)).then(sweep(1)).expect(quiet and world.shown == { version: 5, green: false })
+    .then(completed(true, false)).then(sweep(1)).expect(quiet and safe and world.shown == { version: 6, green: true })
+    .then(completed(true, false)).then(read(1, false)).then(write(1)).then(confirm(1)).then(end(1))
+    .expect(world.shown == { version: 7, green: false })
+    .then(completed(true, false)).then(failed(1)).expect(quiet and world.lost and world.shown.version == 7)
+    .then(completed(true, false)).then(sweep(1)).expect(quiet and safe and world.shown == { version: 9, green: true })
+    .then(completed(false, false)).then(read(1, true)).then(delayed(false)).then(completed(true, false)).then(joined)
+    .expect(world.waiting.born.version == 11 and world.latest.version == 12)
+    .then(write(1)).then(confirm(1)).then(write(1)).then(confirm(1)).then(end(1)).then(read(1, true)).then(end(1))
+    .expect(quiet and safe and not(world.pushed) and world.shown == { version: 12, green: true })
+
+  // The walk of the head comment: PR Readiness does not promise newestEventIsReadFromStart. The status is still the newest.
+  run olderRunMakesUpForPushRunTest = init
+    .then(completed(true, false)).then(pushed(false, 1)).then(read(1, true)).then(failed(2))
+    .then(write(1)).then(confirm(1)).then(end(1))
+    .expect(quiet and safe and lastEventIsRead and newestEventStartsRun)
+    .expect(world.shown == world.latest and world.shown == { version: 2, green: false })
+    .expect(not(world.lost) and world.readFrom < world.announced)
+  run ciSuccessHasNoPushRunTest = initCiSuccess.then(pushed(true, 1)).fail()
+
   // One control per fault, each naming the property it breaks.
   run runGroupsCrowdTest = initWith(reviewed.with("runGroups", true))
     .then(completed(true, false)).then(completed(true, false)).then(completed(true, false))
     .expect(not(neverCrowds) and world.crowd == 2)
+  // Runs with a group of their own overlap: the older read is written last. The second read corrects it.
+  run runGroupsRegressTest = initFor(reviewed.with("runGroups", true), false)
+    .then(completed(true, false)).then(read(1, true)).then(completed(false, false)).then(sweep(2))
+    .expect(world.shown == { version: 2, green: false })
+    .then(write(1)).expect(not(sharedRunsNeverRegress) and not(neverCrowds) and world.shown == { version: 1, green: true })
+    .then(confirm(1)).then(write(1)).then(confirm(1)).then(end(1))
+    .expect(quiet and settles and world.shown == { version: 2, green: false })
   run sharedPushIsReplacedTest = initWith(reviewed.with("sharesOwn", true))
     .then(completed(true, false)).then(pushed(false, 1)).then(completed(true, false))
     .expect(not(ownRunsStay) and world.displaced == 1)
@@ -329,6 +421,20 @@ module publisher_queue {
     .then(completed(true, false)).then(read(1, true)).then(write(1)).then(confirm(1)).then(completed(false, false))
     .then(completed(false, true)).then(end(1)).then(skip)
     .expect(quiet and not(world.lost) and not(lastEventIsRead) and not(settles) and world.shown.green)
+  // The active run happens to read the newest event, but it started before that event, and the run that
+  // starts after it reads nothing.
+  run skippedRunStartsLastTest = initWith(reviewed.with("skipsJobs", true))
+    .then(completed(true, false)).then(completed(false, true)).then(sweep(1)).then(skip)
+    .expect(quiet and lastEventIsRead and settles and not(newestEventStartsRun) and not(newestEventIsReadFromStart))
+  // Only newestEventStartsRun fails: the run of the newest event reads nothing, and an earlier failure excuses the other.
+  run skippedRunAfterFailureTest = initFor(reviewed.with("skipsJobs", true), false)
+    .then(completed(true, false)).then(completed(false, true)).then(failed(1)).then(skip)
+    .expect(quiet and world.lost and not(newestEventStartsRun) and newestEventIsReadFromStart)
+  // Only newestEventIsReadFromStart fails: runs overlap, the run of the newest event fails, and an older one makes up for it.
+  run olderRunMakesUpTest = initFor(reviewed.with("runGroups", true), false)
+    .then(completed(true, false)).then(completed(false, false)).then(read(1, true)).then(failed(2))
+    .then(write(1)).then(confirm(1)).then(end(1))
+    .expect(quiet and not(world.lost) and newestEventStartsRun and not(newestEventIsReadFromStart))
   // Skipping runs that keep replacing the waiting one hold back the status for ever.
   run skippedRunsHoldBackTest = initWith(reviewed.with("skipsJobs", true))
     .then(completed(false, false)).then(read(1, true)).then(write(1)).then(confirm(1)).then(completed(true, false))
@@ -346,6 +452,11 @@ module publisher_queue {
   run payloadIsStaleTest = initWith(reviewed.with("readsPayload", true))
     .then(completed(true, false)).then(evidenceMoves(false)).then(sweep(1))
     .expect(quiet and not(settles) and world.shown.green)
+  // The payload of an older event that joins late turns a newer failure green again.
+  run payloadRegressesTest = initWith(reviewed.with("readsPayload", true))
+    .then(delayed(true)).then(completed(false, false)).then(sweep(1)).expect(sharedRunsNeverRegress)
+    .then(joined).then(read(1, true)).then(write(1))
+    .expect(not(sharedRunsNeverRegress) and world.shown.green and not(world.latest.green))
   run unreadableTurnsGreenTest = initWith(reviewed.with("trustsUnreadable", true))
     .then(completed(true, false)).then(read(1, false)).then(write(1)).expect(not(neverFalseGreen))
 }
@@ -400,27 +511,36 @@ module publisher_queue_induction {
       nondet lateBorn = Int.oneOf()
       nondet lateBornGreen = Bool.oneOf()
       nondet groups = Int.oneOf()
+      nondet activeStart = Int.oneOf()
+      nondet firstStart = Int.oneOf()
+      nondet secondStart = Int.oneOf()
+      nondet announced = Int.oneOf()
+      nondet readFrom = Int.oneOf()
+      nondet failedFrom = Int.oneOf()
       nondet readUpTo = Int.oneOf()
       nondet newest = Int.oneOf()
       nondet writer = Int.oneOf()
       nondet owed = Int.oneOf()
       nondet passes = Int.oneOf()
       nondet lost = Bool.oneOf()
-      val candidate = queue::initially(queue::reviewed)
+      nondet pushed = Bool.oneOf()
+      nondet pushable = Bool.oneOf()
+      val candidate = queue::initially(queue::reviewed, pushable)
         .with("latest", { version: latest, green: latestGreen }).with("shown", { version: shown, green: shownGreen })
         .with("active", { live: activeLive, own: false, sweeps: true, skips: false,
-          born: { version: activeBorn, green: activeBornGreen }, read: activeRead, seen: { version: activeSeen, green: activeSeenGreen },
+          born: { version: activeBorn, green: activeBornGreen }, start: activeStart, read: activeRead, seen: { version: activeSeen, green: activeSeenGreen },
           readable: activeReadable, writes: activeWrites, unconfirmed: activeUnconfirmed, mends: activeMends })
         .with("pushes", Map(1 -> { live: firstLive, own: firstOwn, sweeps: true, skips: false,
-          born: { version: firstBorn, green: firstBornGreen }, read: firstRead, seen: { version: firstSeen, green: firstSeenGreen },
+          born: { version: firstBorn, green: firstBornGreen }, start: firstStart, read: firstRead, seen: { version: firstSeen, green: firstSeenGreen },
           readable: firstReadable, writes: firstWrites, unconfirmed: firstUnconfirmed, mends: firstMends },
           2 -> { live: secondLive, own: secondOwn, sweeps: true, skips: false,
-          born: { version: secondBorn, green: secondBornGreen }, read: secondRead, seen: { version: secondSeen, green: secondSeenGreen },
+          born: { version: secondBorn, green: secondBornGreen }, start: secondStart, read: secondRead, seen: { version: secondSeen, green: secondSeenGreen },
           readable: secondReadable, writes: secondWrites, unconfirmed: secondUnconfirmed, mends: secondMends }))
         .with("waiting", queue::noRun.with("live", waitingLive).with("born", { version: waitingBorn, green: waitingBornGreen }))
         .with("late", queue::noRun.with("live", lateLive).with("born", { version: lateBorn, green: lateBornGreen }))
         .with("groups", groups).with("unserved", groups).with("readUpTo", readUpTo).with("newest", newest)
-        .with("writer", writer).with("owed", owed).with("passes", passes).with("lost", lost)
+        .with("writer", writer).with("owed", owed).with("passes", passes).with("lost", lost).with("pushed", pushed)
+        .with("announced", announced).with("readFrom", readFrom).with("failedFrom", failedFrom)
       all { queue::hasWitness(candidate), queue::update(candidate, queue::Start) }
     },
   }

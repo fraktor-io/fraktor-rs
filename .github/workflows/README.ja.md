@@ -34,7 +34,7 @@ flowchart TD
         MG_Docs["docs-ci.yml (base_sha..head_sha から選んだドキュメント検査)"]
         MG_Lean["lean-verify.yml (変更ターゲットの Lean 証明)"]
         MG_Other["bug-pr-mbt.yml, requirements-trace.yml, pr-readiness.yml, pr-readiness-tests.yml, merge-group-sweep.yml"]
-        MG_Gates["必須チェック: Fraktor CI Gate, Lean Verify Gate, PR readiness"]
+        MG_Gates["必須チェック: CI Success（Fraktor CI Gate、Lean Verify Gate、readiness-tests を読む）"]
 
         MG_Event --> MG_Main
         MG_Event --> MG_Docs
@@ -120,7 +120,7 @@ flowchart TD
 
 ### 1. `merge_group` での変更に応じた検査
 
-`main merge queue` ruleset が有効なとき、マージキューのエントリは `main` に先行エントリの PR と自分の PR を重ねたツリーで、どの PR の実行もこのツリーを検証していません。そこで Main PR CI、Lean Verify、Docs CI は、`merge_group.base_sha` と `merge_group.head_sha` の差分から PR と同じ選択器で検査を選び、そのツリーで実行します（#576、#637）。`pr-readiness.yml` は必須チェック `PR readiness` をグループの head に発行します。ruleset が無効なときは同じ必須チェックを `pull_request`（`ready_for_review` とその後の push）で実行し、`pr-readiness.yml` は PR の head に `PR readiness` を発行します。
+`main merge queue` ruleset が有効なとき、マージキューのエントリは `main` に先行エントリの PR と自分の PR を重ねたツリーで、どの PR の実行もこのツリーを検証していません。そこで Main PR CI、Lean Verify、Docs CI は、`merge_group.base_sha` と `merge_group.head_sha` の差分から PR と同じ選択器で検査を選び、そのツリーで実行します（#576、#637）。`ci-success.yml` は唯一の必須ステータス `CI Success` をグループの head に発行します。`pr-readiness.yml` も `PR readiness` を発行しますが、必須ではありません。ruleset が無効なときは同じチェックを `pull_request`（`ready_for_review` とその後の push）で実行し、`pr-readiness.yml` は PR の head に `PR readiness` を発行します。
 
 - **Main PR CI** は `ci.yml` を呼びます。`pr-ci-jobs` が `scripts/select_pr_ci_jobs.py --event merge_group` を実行し、`main` 向け PR と同じパス規則を当てます。docs-only の変更は `docs-check` だけを実行し、それ以外の変更は `check`、`fast-gates`（GitHub Actions 上の `scripts/select_fast_gates.py` が選ぶすべての高速ゲート）、`id-allocator`、`windows`、およびパスが選ぶ重いジョブを実行します。`quint-parts` と `quint` は merge group ではスキップします（#959）。PR は enqueue 前に MBT の部を実行し、`main` の毎時の実行が Quint の全 part を実行します。
 - **Lean Verify** は `scripts/lean_verify_ci.py changes --event merge_group` で選んだターゲットを `fraktor-lean` で証明します。
@@ -239,9 +239,23 @@ Draft では `pr-ci-jobs` が検査を選び、同じジョブ内で `pr-readine
   - 結論は成功でも、キューの読み直しに失敗し、マージキューの head を読まなかった実行。この場合を示すメッセージはないため、実行の summary にある head を、同じ時刻の `merge_group` の実行の head と比べます。
   - 結論は成功でも、一部の PR を読めなかった実行。警告は出ません。summary に `Readiness pending, awaiting fresh evidence` か `Review evidence incomplete, blocker retained` の行があります。その PR の表示は緑にはなりませんが、後の実行までそのまま残ります。`Pending pull requests need fresh evidence or GitHub is recalculating mergeability` の行だけなら数えません。GitHub が再計算しているときにも出るためです。
 
+### CI Success の待ち行列
+
+`ci-success.yml` の実行はすべて、固定の concurrency group `ci-success` に `cancel-in-progress: false` で入ります（#2211）。1 回の実行が、起動元に関係なく、開いているすべての PR とマージキューの head を読みます。そのため、残った実行が、置き換えた待ちの実行の分も扱います。`check-workflows` は、ほかの group、`queue: max`、ジョブの `concurrency`、ジョブとステップの `if` と `continue-on-error`、`trusted-build` の 4 分と `publish` の 10 分以外の上限、この group を名乗るほかのワークフローを拒否します。規則とモデルは PR Readiness の待ち行列と同じものです。`tools/xtask/specs/publisher_queue.qnt` のうち、push と `merge_group` の実行がない歩きを、本物の `pr-readiness ci-success` に対して再生します。
+
+- **仮定。** GitHub の文書は、group が待ちの実行を 1 つだけ残し、新しい実行が前の待ちを取り消して置き換えると説明しています。動いている実行が終わると待ちの実行が始まることは、文書に明文がなく、文書からの読み取りです。モデルは両方を仮定し、実行の順序は仮定しません。GitHub のスケジューラー自体を動かす試験はありません。
+- **`main` の `cancelled` 表示。** 置き換えられた実行は、GitHub で `main` のコミットに `cancelled` と表示されます。`CI Success` では、どの実行でも想定どおりの表示で、失敗ではありません。
+- **実行の失敗。** 最後の実行が失敗すると、次のイベントまでステータスは変わりません。これが 1 回でも出たら、再試行のジョブを足します。実行の結論だけでは数え漏れるため、次の実行を数えます。
+  - 結論が `success` 以外のすべての実行。ただし、ジョブが 1 つもない `cancelled` は置き換えられた実行なので除きます。待ちの実行を人が手で取り消した場合も同じ表示になるため、この数え方では数えられません。
+  - 結論は成功でも、警告 `A status was deferred, rejected or unconfirmed` があるか、summary に `No writes attempted` がある実行。
+  - 結論は成功でも、キューの読み直しに失敗し、マージキューの head を読まなかった実行。この場合を示すメッセージはないため、実行の summary にある head を、同じ時刻の `merge_group` の実行の head と比べます。
+  - 結論は成功でも、一部の PR を読めなかった実行。警告は出ません。summary に `Readiness pending, awaiting fresh evidence` か `Review evidence incomplete, blocker retained` の行があります。その PR の表示は緑にはなりませんが、後の実行までそのまま残ります。`Pending pull requests need fresh evidence or GitHub is recalculating mergeability` の行だけなら数えません。GitHub が再計算しているときにも出るためです。
+- **待ちの実行を取り消さない。** 待ちの `CI Success` の実行は、それが置き換えたすべての実行の代わりです。手で取り消したら、最新の `CI Success` の実行を流し直します。この場合はモデルで扱っていません。
+- **キューの終わり際に付いたスレッド。** merge group の head で `CI Success` が成功した後に付いたレビュースレッドは、マージに間に合わないことがあります。GitHub が約 30 秒以内にマージするためです。この隙間は、待ち行列を共有する前からあります（#2357）。
+
 ### PR readiness の制約
 
-`PR readiness` は `main` の必須チェックです。`pull_request` の実行では、同じ head SHA を共有する main 宛ての開いている PR を一括集計するため、1 件の阻害要因や情報不足が他の PR の表示にも影響します。merge group では、`pr-readiness.yml` が `merge_group.head_ref` のキューの PR の readiness を `merge_group.head_sha` に発行します。それより前のキューのエントリは、それぞれの PR head の context を持ちます。Merge Line はレビューの状態を独立に読み取り、Draft Ready も独自のゲート一覧を確認するので、この context の説明文には依存しません。
+`PR readiness` は `main` の必須チェックではありません。ブランチ保護が必須にしているのは、レビュースレッドとコンフリクトの状態を自分で読む `CI Success` と、会話の解決を求める GitHub 自身の規則だけです。`pull_request` の実行では、同じ head SHA を共有する main 宛ての開いている PR を一括集計するため、1 件の阻害要因や情報不足が他の PR の表示にも影響します。merge group では、`pr-readiness.yml` が `merge_group.head_ref` のキューの PR の readiness を `merge_group.head_sha` に発行します。それより前のキューのエントリは、それぞれの PR head の context を持ちます。Merge Line はレビューの状態を独立に読み取り、Draft Ready も独自のゲート一覧を確認するので、この context の説明文には依存しません。
 
 101 スレッド以上では、複数ページの読取中に未解決のスレッドが入れ替わると、繰り返し取得しても見落とすことがあります。全件解決に見えても複数ページなら error を維持します。解決してもスレッドの総数は減らず、push だけでは復帰しません。対象 PR の全件を 1 ページで確認できる場合、SHA を共有する PR の構成が変わる場合、または将来一貫した取得が保証される場合に復帰できます。それまではスレッドと必須検査を直接確認してください。訂正が拒否された場合は次の正常な走査まで古い成功が残り得ます。
 
