@@ -18,14 +18,13 @@
 //! and `StdPluginRegistry` across both direct and registry paths (#945).
 
 use std::{
-  collections::BTreeMap,
   env, fs,
   future::Future,
   path::{Path, PathBuf},
   pin::Pin,
   process,
   sync::{
-    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
   },
   task::{Context, Poll},
@@ -43,7 +42,12 @@ use fraktor_persistence_port::{
   PersistencePluginId,
 };
 use fraktor_persistence_testkit::dilated;
+use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
+
+use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
+
+const SPEC: &str = "specs/persistence_std_driver.qnt";
 
 static NEXT_MBT_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -70,10 +74,9 @@ enum Route {
   Registry,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Frame {
-  action: String,
   phase: String,
   polls: usize,
   waits: usize,
@@ -109,10 +112,9 @@ fn seed_journal(dir: &Path, driver: &SyncDriver) -> FileJournal {
   journal
 }
 
-fn push_frame(frames: &Mutex<Vec<Frame>>, action: &str, update: impl FnOnce(&mut Frame)) {
+fn push_frame(frames: &Mutex<Vec<Frame>>, update: impl FnOnce(&mut Frame)) {
   let mut log = frames.lock().expect("frames lock");
   let mut frame = log.last().cloned().unwrap_or_default();
-  frame.action = action.into();
   update(&mut frame);
   log.push(frame);
 }
@@ -121,8 +123,6 @@ struct ScriptedFuture {
   actions: Vec<String>,
   frames: Arc<Mutex<Vec<Frame>>>,
   parked: Arc<AtomicBool>,
-  polls: Arc<AtomicUsize>,
-  stop_after_wait: bool,
 }
 
 impl ScriptedFuture {
@@ -137,57 +137,56 @@ impl Future for ScriptedFuture {
 
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
     let this = self.get_mut();
-    if this.stop_after_wait && this.polls.fetch_add(1, Ordering::SeqCst) == 1 {
-      return Poll::Ready(());
-    }
     match this.next_action().as_deref() {
       | Some("pollReady") => {
-        push_frame(&this.frames, "pollReady", |f| {
+        push_frame(&this.frames, |f| {
           (f.phase, f.polls, f.notified, f.wake_issued, f.deliveries) =
             ("ready".into(), f.polls + 1, false, false, f.deliveries + 1);
         });
         Poll::Ready(())
       },
       | Some("pollPending") => {
-        push_frame(&this.frames, "pollPending", |f| (f.phase, f.polls) = ("pending".into(), f.polls + 1));
+        push_frame(&this.frames, |f| (f.phase, f.polls) = ("pending".into(), f.polls + 1));
         while this.next_action().as_deref() == Some("wake") {
           cx.waker().wake_by_ref();
-          push_frame(&this.frames, "wake", |f| (f.notified, f.wake_issued) = (true, true));
+          push_frame(&this.frames, |f| (f.notified, f.wake_issued) = (true, true));
         }
         if this.next_action().as_deref() == Some("enterWait") {
-          push_frame(&this.frames, "enterWait", |f| (f.phase, f.waits) = ("waiting".into(), f.waits + 1));
+          push_frame(&this.frames, |f| (f.phase, f.waits) = ("waiting".into(), f.waits + 1));
           this.parked.store(true, Ordering::SeqCst);
         }
         Poll::Pending
       },
       | Some("resumeWait") => {
-        push_frame(&this.frames, "resumeWait", |f| {
-          (f.phase, f.notified, f.wake_issued) = ("pollable".into(), false, false)
-        });
+        push_frame(&this.frames, |f| (f.phase, f.notified, f.wake_issued) = ("pollable".into(), false, false));
         if this.next_action().as_deref() == Some("pollReady") {
-          push_frame(&this.frames, "pollReady", |f| {
+          push_frame(&this.frames, |f| {
             (f.phase, f.polls, f.notified, f.wake_issued, f.deliveries) =
               ("ready".into(), f.polls + 1, false, false, f.deliveries + 1);
           });
           return Poll::Ready(());
         }
+        if this.next_action().is_none() {
+          return Poll::Ready(());
+        }
         Poll::Pending
       },
+      | None => Poll::Ready(()),
       | other => panic!("unexpected scripted action during poll: {other:?}"),
     }
   }
 }
 
-fn observe(route: Route, steps: &[Frame]) -> Vec<Frame> {
-  let actions: Vec<String> = steps.iter().map(|s| s.action.clone()).collect();
-  let frames =
-    Arc::new(Mutex::new(vec![Frame { action: "init".into(), phase: "pollable".into(), ..Frame::default() }]));
-  let (parked, polls) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+/// Runs the driver once over `actions` and gives the state after the last one. The operation ends
+/// without a record when no action is left, or times out when nothing wakes it.
+fn observe(route: Route, actions: &[String]) -> Frame {
+  let frames = Arc::new(Mutex::new(vec![Frame { phase: "pollable".into(), ..Frame::default() }]));
+  let parked = Arc::new(AtomicBool::new(false));
   let shutdown = DriverShutdown::new();
-  let timeout = if actions.iter().any(|a| a == "interruptTimeout") {
-    dilated(Duration::from_millis(15))
-  } else {
+  let timeout = if actions.iter().any(|a| a == "wake" || a == "interruptShutdown") {
     dilated(Duration::from_secs(5))
+  } else {
+    dilated(Duration::from_millis(15))
   };
   let driver = SyncDriver::new().with_shutdown(shutdown.clone()).with_timeout(timeout);
 
@@ -201,27 +200,19 @@ fn observe(route: Route, steps: &[Frame]) -> Vec<Frame> {
     })
   });
 
-  let outcome = driver.drive(ScriptedFuture {
-    actions: actions.clone(),
-    frames: Arc::clone(&frames),
-    parked,
-    polls,
-    stop_after_wait: actions.last().map(String::as_str) == Some("enterWait"),
-  });
+  let outcome = driver.drive(ScriptedFuture { actions: actions.to_vec(), frames: Arc::clone(&frames), parked });
   if let Some(handle) = trigger {
     handle.join().expect("join shutdown trigger");
   }
+  let ended = frames.lock().expect("frames lock").len() == actions.len();
   match outcome {
+    | _ if ended => {},
     | Ok(()) => {},
     | Err(DriverError::TimedOut) => {
-      push_frame(&frames, "interruptTimeout", |f| {
-        (f.phase, f.notified, f.wake_issued) = ("timeout".into(), false, false)
-      });
+      push_frame(&frames, |f| (f.phase, f.notified, f.wake_issued) = ("timeout".into(), false, false));
     },
     | Err(DriverError::Shutdown) => {
-      push_frame(&frames, "interruptShutdown", |f| {
-        (f.phase, f.notified, f.wake_issued) = ("shutdown".into(), false, false)
-      });
+      push_frame(&frames, |f| (f.phase, f.notified, f.wake_issued) = ("shutdown".into(), false, false));
     },
   }
 
@@ -264,67 +255,105 @@ fn observe(route: Route, steps: &[Frame]) -> Vec<Frame> {
       delivered_rows = delivered_rows.saturating_add(rows.len() as u64);
       saw_boundary |= rows.iter().any(|r| r.sequence_nr == 2 && r.writer_uuid == "B");
       let page_text = rows.iter().map(|r| format!("{}/{}", r.sequence_nr, r.writer_uuid)).collect::<Vec<_>>().join(",");
-      push_frame(&frames, "readPage", |f| {
+      push_frame(&frames, |f| {
         (f.raw_offset, f.delivered_rows, f.last_page, f.saw_boundary_writer) =
           (raw_offset, delivered_rows, page_text, saw_boundary);
       });
     }
   }
-  let out = frames.lock().expect("frames lock").clone();
-  out
+  let mut log = frames.lock().expect("frames lock");
+  assert_eq!(log.len(), actions.len(), "one record for each of {actions:?}");
+  log.pop().expect("a record")
 }
 
-fn replay(json: &str, route: Route) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).expect("valid trace json");
-  if runs.is_empty() {
-    return Err("empty trace set".into());
+/// The driver returns only at the end of an operation, so each step runs it again from the start
+/// over the actions so far, through both routes to the journal.
+#[derive(Default)]
+struct Replayed {
+  actions: Vec<String>,
+  frame: Frame,
+}
+
+impl Driver for Replayed {
+  type State = Frame;
+
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
   }
-  for (name, steps) in runs {
-    let actual = observe(route, &steps);
-    if steps.len() != actual.len() {
-      return Err(format!("{name}: expected {} frames, got {}", steps.len(), actual.len()));
-    }
-    for (index, (expected, observed)) in steps.iter().zip(actual).enumerate() {
-      let want_map = serde_json::to_value(expected).expect("serialize expected");
-      let got_map = serde_json::to_value(observed).expect("serialize observed");
-      for (field, want) in want_map.as_object().expect("json object") {
-        let got = &got_map[field];
-        if want != got {
-          return Err(format!("{name} step {index} {}.{field}: expected {want}, got {got}", expected.action));
-        }
-      }
-    }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    self.actions.push(match step.action_taken.as_str() {
+      | "Init" => "init".into(),
+      | "PollPending" => "pollPending".into(),
+      | "Wake" => "wake".into(),
+      | "EnterWait" => "enterWait".into(),
+      | "ResumeWait" => "resumeWait".into(),
+      | "PollReady" => "pollReady".into(),
+      | "ReadPage" => "readPage".into(),
+      | "Interrupt" => match pick::<String>(step, "reason").as_str() {
+        | "timeout" => "interruptTimeout".into(),
+        | "shutdown" => "interruptShutdown".into(),
+        | other => panic!("unknown interrupt {other}"),
+      },
+      | other => panic!("unknown action {other}"),
+    });
+    self.frame = observe(Route::Direct, &self.actions);
+    let registry = observe(Route::Registry, &self.actions);
+    assert_eq!(registry, self.frame, "{:?} answers as {:?}", Route::Registry, Route::Direct);
+    Ok(())
   }
-  Ok(())
+}
+
+impl State<Replayed> for Frame {
+  fn from_driver(driver: &Replayed) -> QuintResult<Self> {
+    Ok(driver.frame.clone())
+  }
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_driver_and_file_journal_replay_all_runs() {
-  let traces = include_str!("persistence_std_driver_traces.json");
-  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).expect("parse positive traces");
-  assert_eq!(runs.len(), 5);
-  for route in [Route::Direct, Route::Registry] {
-    assert_eq!(replay(traces, route), Ok(()), "positive replay failed for {route:?}");
-  }
+  let runs: [(&str, usize); 5] = [
+    ("immediateDeliveryTest", 2),
+    ("wakeBeforeWaitLatchTest", 4),
+    ("coalescedWakeAndPagedBoundaryTest", 9),
+    ("timeoutInterruptTest", 4),
+    ("shutdownInterruptTest", 4),
+  ];
+  replay_mbt(SPEC, &runs, Replayed::default);
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_driver_and_file_journal_reject_broken_traces() {
-  for route in [Route::Direct, Route::Registry] {
-    assert_eq!(
-      replay(include_str!("persistence_std_driver_BugMissedWake_traces.json"), route),
-      Err("wakeBeforeWaitLatchTest step 2 wake.notified: expected false, got true".into()),
-      "missed wake mutant must diverge for {route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_std_driver_BugDuplicateDelivery_traces.json"), route),
-      Err("immediateDeliveryTest step 1 pollReady.deliveries: expected 2, got 1".into()),
-      "duplicate delivery mutant must diverge for {route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_std_driver_BugSkippedBoundaryWriter_traces.json"), route),
-      Err("coalescedWakeAndPagedBoundaryTest step 8 readPage.deliveredRows: expected 3, got 4".into()),
-      "skipped boundary writer mutant must diverge for {route:?}"
-    );
-  }
+  let mutants: [Mutant<'_>; 3] = [
+    Mutant {
+      name: "BugMissedWake",
+      run: "wakeBeforeWaitLatchTest",
+      edits: &[(r#"pure val BUG: str = "Fixed""#, r#"pure val BUG: str = "BugMissedWake""#)],
+      violates: ("wakeNeverMissed", "wake"),
+      diverges: "wakeBeforeWaitLatchTest step 2 Wake.notified: expected false, got true",
+    },
+    Mutant {
+      name: "BugDuplicateDelivery",
+      run: "immediateDeliveryTest",
+      edits: &[(r#"pure val BUG: str = "Fixed""#, r#"pure val BUG: str = "BugDuplicateDelivery""#)],
+      violates: ("singleDelivery", "pollReady"),
+      diverges: "immediateDeliveryTest step 1 PollReady.deliveries: expected 2, got 1",
+    },
+    Mutant {
+      name: "BugSkippedBoundaryWriter",
+      run: "coalescedWakeAndPagedBoundaryTest",
+      edits: &[(r#"pure val BUG: str = "Fixed""#, r#"pure val BUG: str = "BugSkippedBoundaryWriter""#)],
+      violates: ("noSkippedBoundaryWriter", "readPage"),
+      diverges: "coalescedWakeAndPagedBoundaryTest step 8 ReadPage.deliveredRows: expected 3, got 4",
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, Replayed::default);
+}
+
+#[test]
+fn every_observed_field_is_compared() {
+  let observed = serde_json::to_value(Frame::default()).expect("a state");
+  assert_eq!(observed.as_object().expect("named fields").len(), 10);
 }

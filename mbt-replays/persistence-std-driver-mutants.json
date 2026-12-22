@@ -1,19 +1,13 @@
 {
   "spec": "crates/persistence/adaptor-std/specs/persistence_std_driver.qnt",
-  "source": "crates/persistence/adaptor-std/tests/persistence_std_driver_mbt_test.rs",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/persistence_std_driver_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-adaptor-std",
   "role": "negative",
-  "mode": "fixture",
-  "fixtures": [
-    "crates/persistence/adaptor-std/tests/persistence_std_driver_BugMissedWake_traces.json",
-    "crates/persistence/adaptor-std/tests/persistence_std_driver_BugDuplicateDelivery_traces.json",
-    "crates/persistence/adaptor-std/tests/persistence_std_driver_BugSkippedBoundaryWriter_traces.json"
-  ],
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "mode": "quint-connect",
   "package": "fraktor-persistence-adaptor-std",
-  "target": "persistence_std_driver_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "test": "std_driver_and_file_journal_reject_broken_traces"
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "persistence_std_driver_mbt_test::std_driver_and_file_journal_reject_broken_traces"
 }
