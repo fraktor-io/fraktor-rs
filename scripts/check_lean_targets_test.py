@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_lean_targets  # noqa: E402
+import lean_axioms_parse  # noqa: E402
 import lean_verify_ci  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -183,6 +184,20 @@ class CheckLeanTargetsTests(unittest.TestCase):
                 },
             ]
             self.assertEqual(check_lean_targets.check_lean_import_dependencies(root, targets), [])
+
+    def test_a_target_does_not_own_the_files_of_a_longer_name(self) -> None:
+        files = [
+            "tools/lean/other/CircuitBreaker.lean",
+            "tools/lean/other/CircuitBreaker/Proofs.lean",
+            "tools/lean/other/CircuitBreakerRegistry/Types.lean",
+        ]
+        target = {
+            "name": "CircuitBreaker",
+            "src_dir": "other",
+            "lean_paths": [files[0], "tools/lean/other/CircuitBreaker/*", files[2]],
+        }
+        owned = lean_axioms_parse.target_own_files(target, [(rel, Path(rel)) for rel in files])
+        self.assertEqual([rel for rel, _ in owned], files[:2])
 
     def test_import_owner_takes_the_longest_root(self) -> None:
         owners = {"Foo": "Foo", "Foo.Bar": "Other"}

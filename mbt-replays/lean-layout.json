@@ -11,8 +11,7 @@
   "step": "Workflow replays",
   "role": "positive",
   "target_files": [
-    "tools/xtask/check-domain/src/lean_layout.rs",
-    "tools/xtask/xtask/src/lean_layout.rs"
+    "tools/xtask/check-domain/src/lean_layout.rs"
   ],
   "negative_controls": [
     "lean-layout-blank-directories",

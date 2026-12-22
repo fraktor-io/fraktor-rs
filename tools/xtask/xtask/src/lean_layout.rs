@@ -19,7 +19,8 @@ use super::domain_primitives::{
 mod tests;
 
 const LAKEFILE: &str = "tools/lean/lakefile.lean";
-const DIRECTORIES: Directories<'static> = Directories { product: "product", tooling: "tooling", examples: "examples" };
+const DIRECTORIES: Directories<'static> =
+  Directories { product: "product", tooling: "tooling", examples: "examples" };
 
 fn directory(dirs: Directories<'static>, group: Group) -> &'static str {
   match group {
@@ -48,26 +49,30 @@ fn is_lean_source(path: &str) -> bool {
   path.starts_with("tools/lean/") && path.ends_with(".lean") && path != LAKEFILE
 }
 
-/// The root modules of the libraries `lakefile.lean` declares itself. A library with its own
-/// `roots` is not read, so its files count as files without an owner.
+/// The root modules of the libraries `lakefile.lean` declares itself. Only `lean_lib «X» {}` and
+/// `lean_lib «X» where` with a single `srcDir` line are read. A library in any other form can have
+/// its own `roots`, so its files count as files without an owner.
 fn library_roots(lakefile: &str) -> BTreeSet<String> {
   let mut roots = BTreeSet::new();
-  let mut lines = lakefile.lines().peekable();
+  let is_code = |line: &&str| !line.trim().is_empty() && !line.trim_start().starts_with("--");
+  let mut lines = lakefile.lines().filter(is_code).peekable();
   while let Some(line) = lines.next() {
-    let declaration = line.strip_prefix("@[default_target] ").unwrap_or(line);
-    let Some(rest) = declaration.strip_prefix("lean_lib ") else { continue };
-    let name = rest.split_whitespace().next().unwrap_or_default().trim_matches(|c| matches!(c, '«' | '»'));
-    let mut src_dir = "";
-    let mut default_roots = true;
-    while let Some(field) = lines.next_if(|line| line.starts_with(' ')) {
-      match field.trim().split_once(":=") {
-        | Some((key, value)) if key.trim() == "srcDir" => src_dir = value.trim().trim_matches('"'),
-        | Some((key, _)) if key.trim() == "roots" => default_roots = false,
-        | _ => {},
-      }
-    }
-    if default_roots {
-      let dir = if src_dir.is_empty() { String::new() } else { format!("{src_dir}/") };
+    let Some((name, body)) = line.strip_prefix("lean_lib «").and_then(|rest| rest.split_once("» ")) else { continue };
+    let src_dir = match body.trim() {
+      | "{}" => Some(String::new()),
+      | "where" => lines
+        .next()
+        .and_then(|field| field.trim().strip_prefix("srcDir := \"")?.strip_suffix('"'))
+        .map(|dir| format!("{dir}/")),
+      | _ => None,
+    };
+    // A field can follow a plain block comment. `/-!` starts the next command.
+    let another_field = lines.peek().is_some_and(|line| {
+      line.starts_with(char::is_whitespace)
+        || line.contains(":=")
+        || (line.starts_with("/-") && !line.starts_with("/-!"))
+    });
+    if let (Some(dir), false) = (src_dir, another_field) {
       roots.insert(format!("tools/lean/{dir}{name}.lean"));
     }
   }

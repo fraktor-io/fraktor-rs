@@ -117,8 +117,15 @@ pub(crate) fn target_lists_lean_file(target: &LeanTarget, rel_path: &str) -> boo
   target.lean_paths.iter().any(|pattern| glob_matches(pattern, rel_path))
 }
 
+/// `X.lean`, `X/...` or `X.Y.lean` for the module path `X`, but not a longer name such as `XY`.
+fn names_module(pattern: &str, module: &str) -> bool {
+  pattern.strip_prefix(module).is_some_and(|rest| rest.starts_with(['/', '.']))
+}
+
 /// Several targets can share one `src_dir`, so a target owns its whole `src_dir` only when it
 /// lists it as `<src_dir>/*`. The shared files its `lean_paths` also list are not its own.
+/// Paths are compared as written: a `src_dir` such as `./product` owns nothing, so its files are
+/// reported as files without an owner.
 pub(crate) fn target_owns_lean_file(target: &LeanTarget, rel_path: &str) -> bool {
   let whole_dir = lean_rel_path(&target.src_dir, "*");
   let modules: Vec<String> = [&target.name]
@@ -129,7 +136,7 @@ pub(crate) fn target_owns_lean_file(target: &LeanTarget, rel_path: &str) -> bool
   target
     .lean_paths
     .iter()
-    .filter(|pattern| **pattern == whole_dir || modules.iter().any(|module| pattern.starts_with(module.as_str())))
+    .filter(|pattern| **pattern == whole_dir || modules.iter().any(|module| names_module(pattern, module)))
     .any(|pattern| glob_matches(pattern, rel_path))
 }
 

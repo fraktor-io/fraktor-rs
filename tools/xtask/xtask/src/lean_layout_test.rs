@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use check_domain::lean_layout::Directories;
 use serde_json::{json, Value};
 
-use super::{super::domain_primitives::lean_targets::parse_lean_target, faults};
+use super::{super::domain_primitives::lean_targets::parse_lean_target, faults, DIRECTORIES};
 
 const GROUPED: Directories<'static> = Directories { product: "product", tooling: "tooling", examples: "examples" };
 const FLAT: Directories<'static> = Directories { product: "", tooling: "", examples: "" };
@@ -41,6 +41,22 @@ fn a_target_lives_in_the_directory_of_its_rust_paths() {
     "tools/lean/targets/Ask.json: src_dir \"\" is outside \"product\", the directory of its group"
   ]);
   assert_eq!(check(&[&ask("")], &[], "", FLAT), [""; 0]);
+}
+
+/// With an empty or shared directory in the production table, a misplaced target would pass.
+#[test]
+fn the_production_table_separates_every_group() {
+  let groups = [
+    ("crates/a/src/x.rs", DIRECTORIES.product),
+    ("tools/x/src/x.rs", DIRECTORIES.tooling),
+    ("examples/src/x.rs", DIRECTORIES.examples),
+  ];
+  for (rust, own) in groups {
+    for src_dir in ["", DIRECTORIES.product, DIRECTORIES.tooling, DIRECTORIES.examples] {
+      let faults = check(&[&target("Ask", rust, src_dir, json!({}))], &[], "", DIRECTORIES);
+      assert_eq!(faults.is_empty(), !own.is_empty() && src_dir == own, "{rust} in {src_dir:?}: {faults:?}");
+    }
+  }
 }
 
 #[test]
@@ -103,6 +119,16 @@ fn a_target_does_not_own_the_files_of_others_in_a_shared_directory() {
 }
 
 #[test]
+fn a_target_does_not_own_the_files_of_a_longer_name() {
+  let registry = target("CircuitBreakerRegistry", "crates/a/src/registry.rs", "product", json!({}));
+  let types = "tools/lean/product/CircuitBreakerRegistry/Types.lean";
+  let own = ["tools/lean/product/CircuitBreaker.lean", "tools/lean/product/CircuitBreaker/*", types];
+  let breaker = target("CircuitBreaker", "crates/a/src/breaker.rs", "product", json!({"lean_paths": own}));
+  let files = ["tools/lean/product/CircuitBreaker.lean", "tools/lean/product/CircuitBreaker/Proofs.lean", types];
+  assert_eq!(check(&[&breaker, &registry], &files, "", GROUPED), [""; 0]);
+}
+
+#[test]
 fn a_target_owns_a_whole_directory_only_by_listing_it() {
   let ledger =
     target("Ledger", "tools/x/src/*", "tooling/ledger", json!({"lean_paths": ["tools/lean/tooling/ledger/*"]}));
@@ -147,6 +173,25 @@ fn a_library_root_without_a_target_is_shared_only_when_listed() {
   let unowned = "tools/lean/product/CoreTime.lean: no target in tools/lean/targets/ owns this file";
   assert_eq!(check(&[&user], &[core], "", GROUPED), [unowned], "listed, but not a declared library");
   assert_eq!(check(&[&user], &[core], "lean_lib «CoreTime» {}\n", GROUPED), [unowned], "a root elsewhere");
-  let roots = "lean_lib «CoreTime» where\n  srcDir := \"product\"\n  roots := #[`Else]\n";
-  assert_eq!(check(&[&user], &[core], roots, GROUPED), [unowned], "a library with other roots");
+  let own_roots = [
+    "lean_lib «CoreTime» where\n  srcDir := \"product\"\n  roots := #[`Else]\n",
+    "lean_lib «CoreTime» where\n  srcDir := \"product\"\n\n  roots := #[`Else]\n",
+    "lean_lib «CoreTime» where\n  srcDir := \"product\"\n\troots := #[`Else]\n",
+    "lean_lib «CoreTime» where\n  srcDir := \"product\"\n-- note\n  roots := #[`Else]\n",
+    "lean_lib «CoreTime» where\n  srcDir := \"product\"\n/- note -/\n  roots := #[`Else]\n",
+    "lean_lib «CoreTime» where\n  srcDir := \"product\"\n/- note\n-/\n  roots := #[`Else]\n",
+    "lean_lib «CoreTime» where srcDir := \"product\"; roots := #[`Else]\n",
+    "lean_lib «CoreTime» { srcDir := \"product\", roots := #[`Else] }\n",
+  ];
+  for lakefile in own_roots {
+    assert_eq!(check(&[&user], &[core], lakefile, GROUPED), [unowned], "{lakefile}");
+  }
+  let next_command = format!("{CORE_TIME}-- note\n\n/-! The other libraries. -/\nopen Lean in\n");
+  assert_eq!(check(&[&user], &[core], &next_command, GROUPED), [""; 0]);
+  let flat_core = "tools/lean/CoreTime.lean";
+  let flat_user = target("User", "crates/a/src/user.rs", "product", json!({"lean_paths": [flat_core]}));
+  assert_eq!(check(&[&flat_user], &[flat_core], "lean_lib «CoreTime» {}\n", GROUPED), [""; 0]);
+  assert_eq!(check(&[&flat_user], &[flat_core], "lean_lib «CoreTime» { roots := #[`Else] }\n", GROUPED), [
+    "tools/lean/CoreTime.lean: no target in tools/lean/targets/ owns this file"
+  ]);
 }
