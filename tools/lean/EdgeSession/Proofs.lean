@@ -4,20 +4,34 @@ import EdgeSession.Spec
 
 /-! Proofs of `fraktor-edge-domain` (`crates/fraktor-edge-domain/src/`, #2065), extracted by
 Aeneas into `EdgeSession.Funs`, against `EdgeSession.Spec` translated from
-`crates/fraktor-edge-kernel/specs/edge_session.qnt`:
+`crates/fraktor-edge-kernel/specs/edge_session.qnt` and
+`crates/fraktor-edge-kernel/specs/edge_gateway_proxy.qnt`, which shares the credit, queue, and
+deduplication rules:
 
-| `edge_session.qnt` | theorem |
+| `.qnt` | theorem |
 |---|---|
 | `creditsBounded` (`EdgeCreditBudget::new`, `full`, `replenish`) | `credit_budget_new_bounded`, `credit_budget_full_bounded`, `credit_budget_replenish_bounded` |
 | `inactiveHasNoCredits` (`EdgeProfile::empty_credit_budget`) | `profile_empty_budget_bounded` |
-| `sendData`, `sendBurst` credit guard and debit (`can_send`, `try_consume`) | `credit_budget_can_send_spec`, `credit_budget_try_consume_spec` |
-| `validState` and `connect`, `openLink`, `handshakeAccept`, `handshakeReject`, `closeLink`, `backoffElapsed` | `session_transition_refines`, `session_transition_total`, `session_all_states_reachable`, `session_active_only_from_handshaking` |
+| `tellActive` credit guard and debit (`can_send`, `try_consume`) | `credit_budget_can_send_spec`, `credit_budget_try_consume_spec` |
+| `connect`, `openLink`, `handshakeAccept`, `handshakeReject`, `closeLink` | `session_transition_refines`, `session_transition_total`, `session_all_states_reachable`, `session_active_only_from_handshaking` |
+| `deadlineElapsed` | `deadline_event_is_permitted`, `deadline_event_none_iff_settled` |
+| `tellActive`, `tellOffline` | `offline_policy_decide_refines` |
+| `offlineQueueBounded` | `decided_queue_stays_bounded` |
+| `activeHasEmptyQueue` | `active_session_never_queues` |
+| `deadlineBounded` (`EdgeReconnectBackoff::new`, `advance`, `reset`) | `backoff_new_bounded`, `backoff_advance_bounded`, `backoff_reset_bounded`, `profile_backoff_bounded` |
+| `redeliverData` | `inbound_sequence_rejects_redelivery`, `inbound_sequence_accept_spec` |
+
+The specs leave sequence wrap-around out, so `sequence_successor_is_newer`,
+`sequence_newer_is_irreflexive`, and `sequence_newer_is_asymmetric` prove it here for every pair of
+`u32` values.
 -/
 
 namespace EdgeSession.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_edge_domain
-open edge_credit_budget edge_profile
+open edge_credit_budget edge_profile edge_reconnect_backoff
+open offline.edge_offline_policy offline.edge_outbound_decision
+open sequence.edge_sequence sequence.edge_inbound_sequence
 open session.edge_session_state session.edge_session_event session.edge_session_error
 open session.edge_session_transition
 open EdgeSession.Spec
@@ -156,5 +170,178 @@ theorem session_active_only_from_handshaking (state : EdgeSessionState) (event :
         state = EdgeSessionState.Handshaking ∧ event = EdgeSessionEvent.HandshakeAccepted ⦄ := by
   rw [session_transition_refines, WP.spec_ok]
   exact nextStateSpec_active_only_from_handshaking state event
+
+/- Informal outline: check the five states; the two settled ones return `none`, the other three an
+   event whose table entry is `Ok`. -/
+/-- The event that a deadline stands for is always permitted in the state it was armed in. -/
+theorem deadline_event_is_permitted (state : EdgeSessionState) :
+    EdgeSessionState.deadline_event state ⦃ r =>
+      ∀ event, r = some event → ∃ next, nextStateSpec state event = core.result.Result.Ok next ⦄ := by
+  cases state <;> simp [EdgeSessionState.deadline_event, nextStateSpec]
+
+/- Informal outline: check the five states. -/
+/-- A deadline means nothing exactly in the settled states. -/
+theorem deadline_event_none_iff_settled (state : EdgeSessionState) :
+    EdgeSessionState.deadline_event state ⦃ r =>
+      r = none ↔ state = EdgeSessionState.Disconnected ∨ state = EdgeSessionState.Active ⦄ := by
+  cases state <;> simp [EdgeSessionState.deadline_event]
+
+/- Informal outline: the constructor sets the delay to the minimum and raises the maximum to it. -/
+/-- `EdgeReconnectBackoff::new` establishes the backoff bounds for any two arguments. -/
+theorem backoff_new_bounded (min max : U32) :
+    EdgeReconnectBackoff.new min max ⦃ b =>
+      BackoffInvariant b ∧ b.delay_millis = min ∧ b.min_millis = min ⦄ := by
+  unfold EdgeReconnectBackoff.new BackoffInvariant
+  split_ifs <;> simp only [WP.spec_ok] <;> exact ⟨⟨by scalar_tac, by scalar_tac⟩, trivial, trivial⟩
+
+/- Informal outline: a saturating sum with itself is at least the old delay whenever it does not
+   exceed the maximum; otherwise the delay becomes the maximum, which is at least the old delay. -/
+private theorem saturating_double_ge (x : U32) :
+    x.val ≤ (core.num.U32.saturating_add x x).val := by
+  simp only [core.num.U32.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  have hx := x.hBounds
+  have hm : UScalar.max UScalarTy.U32 = 2 ^ 32 - 1 := by simp [U32.max_eq]
+  rw [hm]
+  simp only [UScalar.val, UScalarTy.numBits] at hx ⊢
+  rw [Nat.mod_eq_of_lt (by scalar_tac)]
+  scalar_tac
+
+/-- `EdgeReconnectBackoff::advance` never shortens the delay and never exceeds the maximum. -/
+theorem backoff_advance_bounded (b : EdgeReconnectBackoff) (hb : BackoffInvariant b) :
+    EdgeReconnectBackoff.advance b ⦃ b' =>
+      BackoffInvariant b' ∧ b.delay_millis.val ≤ b'.delay_millis.val ∧
+      b'.min_millis = b.min_millis ∧ b'.max_millis = b.max_millis ⦄ := by
+  have hge := saturating_double_ge b.delay_millis
+  unfold EdgeReconnectBackoff.advance BackoffInvariant at *
+  simp only [lift, bind_ok]
+  split_ifs <;> simp only [WP.spec_ok] <;>
+    exact ⟨⟨by scalar_tac, by scalar_tac⟩, by scalar_tac, trivial, trivial⟩
+
+/- Informal outline: the delay becomes the minimum, which the invariant places below the maximum. -/
+/-- `EdgeReconnectBackoff::reset` returns to the minimum delay. -/
+theorem backoff_reset_bounded (b : EdgeReconnectBackoff) (hb : BackoffInvariant b) :
+    EdgeReconnectBackoff.reset b ⦃ b' =>
+      BackoffInvariant b' ∧ b'.delay_millis = b.min_millis ∧ b'.max_millis = b.max_millis ⦄ := by
+  unfold EdgeReconnectBackoff.reset BackoffInvariant at *
+  simp only [WP.spec_ok]
+  exact ⟨⟨by scalar_tac, by scalar_tac⟩, trivial, trivial⟩
+
+/- Informal outline: the profile calls the constructor, so `backoff_new_bounded` applies. -/
+/-- Every profile yields a bounded backoff. -/
+theorem profile_backoff_bounded (p : EdgeProfile) :
+    EdgeProfile.reconnect_backoff p ⦃ b => BackoffInvariant b ⦄ := by
+  unfold EdgeProfile.reconnect_backoff
+  exact WP.spec_mono (backoff_new_bounded _ _) (fun _ h => h.1)
+
+/- Informal outline: split on the state, then on the comparisons the Rust code makes; each branch
+   is the matching branch of `decideSpec` once the `U16` comparisons are read as `Nat`. -/
+/-- `EdgeOfflinePolicy::decide` follows the decision table for every input. -/
+theorem offline_policy_decide_refines (policy : EdgeOfflinePolicy) (state : EdgeSessionState)
+    (credits : EdgeCreditBudget) (queued capacity : U16) :
+    EdgeOfflinePolicy.decide policy state credits queued capacity ⦃ d =>
+      d = decideSpec policy state credits.available.val queued.val capacity.val ⦄ := by
+  have hq : queued = 0#u16 ↔ queued.val = 0 := by scalar_tac
+  have hc : capacity = 0#u16 ↔ capacity.val = 0 := by scalar_tac
+  have hlt : queued < capacity ↔ queued.val < capacity.val := by scalar_tac
+  have h1 : credits.available ≥ 1#u16 ↔ 0 < credits.available.val := by scalar_tac
+  cases state <;> cases policy <;>
+    simp only [EdgeOfflinePolicy.decide, EdgeOfflinePolicy.decide_offline,
+      EdgeCreditBudget.can_send, decideSpec, bind_ok, hq, hc, hlt, h1, decide_eq_true_eq] <;>
+    split_ifs <;> simp_all [WP.spec_ok]
+
+/- Informal outline: replace the decision by `decideSpec`; only `Queue` lengthens the queue, and it
+   requires room. -/
+/-- Carrying out any decision keeps a bounded queue bounded, under either policy. -/
+theorem decided_queue_stays_bounded (policy : EdgeOfflinePolicy) (state : EdgeSessionState)
+    (credits : EdgeCreditBudget) (queued capacity : U16) (hq : queued.val ≤ capacity.val) :
+    EdgeOfflinePolicy.decide policy state credits queued capacity ⦃ d =>
+      queuedAfter queued.val d ≤ capacity.val ⦄ := by
+  refine WP.spec_mono (offline_policy_decide_refines policy state credits queued capacity) ?_
+  intro d hd
+  subst hd
+  cases state <;> cases policy <;> simp only [decideSpec] <;> split_ifs <;>
+    simp only [queuedAfter] <;> scalar_tac
+
+/- Informal outline: replace the decision by `decideSpec`; its active row has only these two results. -/
+/-- An active session sends or refuses: the queue does not grow. -/
+theorem active_session_never_queues (policy : EdgeOfflinePolicy) (credits : EdgeCreditBudget)
+    (queued capacity : U16) :
+    EdgeOfflinePolicy.decide policy .Active credits queued capacity ⦃ d =>
+      d = .Send ∨ d = .Backpressure ⦄ := by
+  refine WP.spec_mono (offline_policy_decide_refines policy .Active credits queued capacity) ?_
+  intro d hd
+  subst hd
+  simp only [decideSpec]
+  split_ifs <;> simp
+
+/- Informal outline: `wrapping_sub` is the forward distance on the circle; the two comparisons of
+   the Rust code are the two conjuncts of `Newer`. -/
+/-- `EdgeSequence::is_newer_than` holds exactly when the frame lies ahead by less than half the circle. -/
+theorem sequence_is_newer_than_spec (a b : EdgeSequence) :
+    EdgeSequence.is_newer_than a b ⦃ r => r = true ↔ Newer a b ⦄ := by
+  unfold EdgeSequence.is_newer_than Newer forwardDistance
+  simp only [lift, bind_ok]
+  have hd := core.num.U32.wrapping_sub_val_eq a b
+  simp only [UScalar.size_def, UScalarTy.numBits] at hd
+  generalize core.num.U32.wrapping_sub a b = distance at hd ⊢
+  split_ifs with h <;> simp only [WP.spec_ok, decide_eq_true_eq, Bool.false_eq_true, false_iff] <;>
+    simp only [bne_iff_ne, ne_eq] at h <;> rw [← hd] <;> scalar_tac
+
+/- Informal outline: adding one moves forward by a distance of one, also when the sum wraps to zero. -/
+/-- The next sequence number is newer, across the wrap past `u32::MAX` too. -/
+theorem sequence_successor_is_newer (s : EdgeSequence) :
+    EdgeSequence.successor s ⦃ s' => Newer s' s ⦄ := by
+  unfold EdgeSequence.successor Newer forwardDistance
+  simp only [lift, bind_ok, WP.spec_ok, core.num.U32.wrapping_add_val_eq, UScalar.size_def,
+    UScalarTy.numBits]
+  scalar_tac
+
+/- Informal outline: the distance from a number to itself is a full circle, which is zero. -/
+/-- No sequence number is newer than itself. -/
+theorem sequence_newer_is_irreflexive (s : EdgeSequence) : ¬ Newer s s := by
+  have hs : s.val < 2 ^ 32 := by scalar_tac
+  have hd : forwardDistance s s = 0 := by
+    unfold forwardDistance
+    rw [Nat.add_sub_cancel' (Nat.le_of_lt hs), Nat.mod_self]
+  simp [Newer, hd]
+
+/- Informal outline: the two distances between different numbers add up to a full circle, so both
+   cannot be below half of it. -/
+/-- Two sequence numbers are never both newer than each other. -/
+theorem sequence_newer_is_asymmetric (a b : EdgeSequence) (h : Newer a b) : ¬ Newer b a := by
+  unfold Newer forwardDistance at *
+  scalar_tac
+
+/- Informal outline: `accept` stores the candidate exactly when `admits` allows it, and `admits` is
+   `is_newer_than` on the stored number, or `true` when there is none. -/
+/-- `EdgeInboundSequence::accept` admits exactly the first frame and newer ones, and changes
+nothing when it refuses. -/
+theorem inbound_sequence_accept_spec (s : EdgeInboundSequence) (candidate : EdgeSequence) :
+    EdgeInboundSequence.accept s candidate ⦃ r =>
+      (r.1 = true ↔ ∀ last, s.last = some last → Newer candidate last) ∧
+      (r.1 = true → r.2.last = some candidate) ∧
+      (r.1 = false → r.2 = s) ⦄ := by
+  unfold EdgeInboundSequence.accept EdgeInboundSequence.admits
+  cases h : s.last with
+  | none => simp [WP.spec_ok]
+  | some last =>
+    have hn := sequence_is_newer_than_spec candidate last
+    refine WP.spec_bind hn ?_
+    intro b hb
+    cases b <;> simp_all [WP.spec_ok]
+
+/- Informal outline: acceptance would make the number newer than itself, which
+   `sequence_newer_is_irreflexive` rules out. -/
+/-- A frame accepted once is refused when the link delivers it again. -/
+theorem inbound_sequence_rejects_redelivery (candidate : EdgeSequence) :
+    EdgeInboundSequence.accept { last := some candidate } candidate ⦃ r =>
+      r.1 = false ∧ r.2 = { last := some candidate } ⦄ := by
+  refine WP.spec_mono (inbound_sequence_accept_spec _ candidate) ?_
+  intro r hr
+  have hfalse : r.1 = false := by
+    by_contra htrue
+    have := hr.1.mp (by simpa using htrue) candidate rfl
+    exact sequence_newer_is_irreflexive candidate this
+  exact ⟨hfalse, hr.2.2 hfalse⟩
 
 end EdgeSession.Proofs

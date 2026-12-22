@@ -479,19 +479,36 @@ pub const fn fraktor_edge::EdgeClientBundle::standard_bridge() -> EdgeClientBrid
 pub const fn fraktor_edge::EdgeGatewayBundle::constrained_proxy() -> EdgeGatewayProxy	edge-session-runtime
 pub const fn fraktor_edge::EdgeGatewayBundle::proxy(profile: EdgeProfile) -> EdgeGatewayProxy	edge-session-runtime
 pub const fn fraktor_edge::EdgeGatewayBundle::standard_proxy() -> EdgeGatewayProxy	edge-session-runtime
-pub const fn fraktor_edge_domain::EdgeCreditBudget::available(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::capacity(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::full(capacity: u16) -> Self	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: u16) -> Self	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::constrained() -> Self	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::initial_credits(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-session-domain
-pub const fn fraktor_edge_domain::EdgeProfile::standard() -> Self	edge-session-domain
+pub const fn fraktor_edge_domain::EdgeCreditBudget::available(&self) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::capacity(&self) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::full(capacity: u16) -> Self	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: u16) -> Self	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::connect_timeout_millis(&self) -> u32	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::constrained() -> Self	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::initial_credits(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_offline_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::reconnect_backoff(&self) -> EdgeReconnectBackoff	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeProfile::standard() -> Self	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::advance(&mut self)	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::delay_millis(&self) -> u32	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::new(min_millis: u32, max_millis: u32) -> Self	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::reset(&mut self)	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide(self, state: EdgeSessionState, credits: EdgeCreditBudget, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::accept(&mut self, candidate: EdgeSequence) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::admits(&self, candidate: EdgeSequence) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::last(&self) -> Option<EdgeSequence>	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::new() -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::is_newer_than(self, other: Self) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::new(value: u32) -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::successor(self) -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::value(self) -> u32	edge-sequence
+pub const fn fraktor_edge_domain::session::EdgeSessionState::deadline_event(self) -> Option<EdgeSessionEvent>	edge-session-domain
 pub const fn fraktor_edge_domain::session::EdgeSessionTransition::next_state(state: EdgeSessionState, event: EdgeSessionEvent) -> Result<EdgeSessionState, EdgeSessionError>	edge-session-domain
 pub const fn fraktor_edge_kernel::EdgeClientBridge::credits(&self) -> EdgeCreditBudget	edge-session-runtime
 pub const fn fraktor_edge_kernel::EdgeClientBridge::new(profile: EdgeProfile) -> Self	edge-session-runtime
@@ -1870,6 +1887,8 @@ pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
 pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
+pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
+pub enum fraktor_edge_domain::offline::EdgeOutboundDecision	edge-offline-policy
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionEvent	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionState	edge-session-domain
@@ -7445,6 +7464,13 @@ pub fraktor_config_kernel::value::ConfigValue::List(Vec<ConfigValue>, Origin)	co
 pub fraktor_config_kernel::value::ConfigValue::Null(Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Object(ConfigObject)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::String(String, Origin)	config-kernel-json
+pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropOldest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Backpressure	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::DropNewest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::EvictOldest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Queue	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Send	edge-offline-policy
 pub fraktor_edge_domain::session::EdgeSessionError::InvalidTransition { state: EdgeSessionState, event: EdgeSessionEvent }	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::BackoffElapsed	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::ConnectRequested	edge-session-domain
@@ -8655,6 +8681,8 @@ pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_kernel::value	namespace
+pub mod fraktor_edge_domain::offline	edge-offline-policy
+pub mod fraktor_edge_domain::sequence	edge-sequence
 pub mod fraktor_edge_domain::session	edge-session-domain
 pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
@@ -9279,8 +9307,11 @@ pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeClientBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeGatewayBundle	edge-session-runtime
-pub struct fraktor_edge_domain::EdgeCreditBudget	edge-session-domain
-pub struct fraktor_edge_domain::EdgeProfile	edge-session-domain
+pub struct fraktor_edge_domain::EdgeCreditBudget	edge-credit-budget
+pub struct fraktor_edge_domain::EdgeProfile	edge-profile-dto
+pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff
+pub struct fraktor_edge_domain::sequence::EdgeInboundSequence	edge-sequence
+pub struct fraktor_edge_domain::sequence::EdgeSequence	edge-sequence
 pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-domain
 pub struct fraktor_edge_kernel::EdgeClientBridge	edge-session-runtime
 pub struct fraktor_edge_kernel::EdgeGatewayProxy	edge-session-runtime
