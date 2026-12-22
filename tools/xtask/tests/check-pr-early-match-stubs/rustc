@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in rustc for tests/check_pr_early_match.rs (#2308). The output after the match does not fit in a pipe.
+[ "$MOCK_FAIL" = rustc ] && exit 3
+[ "$MOCK_ATOMICS" = 64 ] || exit 0
+printf 'target_has_atomic="64"\n'
+exec seq 300000

@@ -254,7 +254,13 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 2
 fi
 
-if ! rustup target list --installed | grep -qx 'thumbv7em-none-eabihf'; then
+# Matches read the whole output first: under pipefail, `cmd | grep -q` also fails when grep stops
+# before cmd has written everything (#2308).
+if ! installed_targets="$(rustup target list --installed)"; then
+  echo "error: 'rustup target list --installed' failed" >&2
+  exit 2
+fi
+if ! grep -qx 'thumbv7em-none-eabihf' <<< "$installed_targets"; then
   echo "error: Rust target 'thumbv7em-none-eabihf' is not installed. Run 'rustup target add thumbv7em-none-eabihf' and rerun: bash scripts/check_pr.sh" >&2
   exit 2
 fi
@@ -489,7 +495,11 @@ if in_job id-allocator; then
   if command -v arm-linux-gnueabi-gcc >/dev/null 2>&1 && command -v qemu-arm >/dev/null 2>&1; then
     stage "[jobs] id-allocator (armv5te under qemu-user)"
     rustup target add armv5te-unknown-linux-gnueabi
-    if rustc --print cfg --target armv5te-unknown-linux-gnueabi | grep -qx 'target_has_atomic="64"'; then
+    if ! armv5te_cfg="$(rustc --print cfg --target armv5te-unknown-linux-gnueabi)"; then
+      echo "error: 'rustc --print cfg --target armv5te-unknown-linux-gnueabi' failed" >&2
+      exit 1
+    fi
+    if grep -qx 'target_has_atomic="64"' <<< "$armv5te_cfg"; then
       echo "error: armv5te-unknown-linux-gnueabi has 64-bit atomics, so it does not build the counter" >&2
       exit 1
     fi
@@ -584,14 +594,14 @@ if [ "$scope" = syn-check ]; then
   all_pass "ALL PASS (scope: syn-check)"
 fi
 
-if ! rustup target list --installed | grep -qx 'wasm32-unknown-unknown'; then
+if ! grep -qx 'wasm32-unknown-unknown' <<< "$installed_targets"; then
   echo "error: Rust target 'wasm32-unknown-unknown' is not installed. Run 'rustup target add wasm32-unknown-unknown' and rerun: bash scripts/check_pr.sh" >&2
   exit 2
 fi
 
 if in_scope fraktor-edge; then
   for edge_target in thumbv6m-none-eabi thumbv8m.main-none-eabihf; do
-    if ! rustup target list --installed | grep -qx "$edge_target"; then
+    if ! grep -qx "$edge_target" <<< "$installed_targets"; then
       echo "error: Rust target '$edge_target' is not installed. Run 'rustup target add $edge_target' and rerun: bash scripts/check_pr.sh" >&2
       exit 2
     fi
@@ -748,7 +758,11 @@ if in_scope fraktor-actor; then
     echo "error: fraktor-actor-adaptor-std is in the graph of the bundle without std" >&2
     exit 1
   fi
-  if ! cargo tree --locked -e normal --manifest-path "$verify" | grep -qF fraktor-actor-adaptor-std; then
+  if ! default_tree="$(cargo tree --locked -e normal --manifest-path "$verify")"; then
+    echo "error: 'cargo tree' failed for the default bundle" >&2
+    exit 1
+  fi
+  if ! grep -qF fraktor-actor-adaptor-std <<< "$default_tree"; then
     echo "error: fraktor-actor-adaptor-std is missing from the graph of the default bundle" >&2
     exit 1
   fi
