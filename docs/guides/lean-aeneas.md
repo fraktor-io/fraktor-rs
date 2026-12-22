@@ -7,7 +7,7 @@ For toolchain versions, pilot results, and CI setup, see [docs/design/lean-pilot
 
 ## 1. Role and Scope
 
-- Place Lean 4 proofs under `tools/lean/`. PRs modifying target Rust files or proofs are verified by `Lean Verify Gate`. Register each new target by adding a single file `tools/lean/targets/<Name>.json`; the filename becomes both the target name and the `lean_lib` name. See the [Lean Verify Workflow](../../.github/workflows/lean-verify.yml).
+- Place Lean 4 proofs under `tools/lean/product/` (Rust in `crates/`), `tools/lean/examples/` (Rust in `examples/`), or `tools/lean/tooling/` (every other tool). PRs modifying target Rust files or proofs are verified by `Lean Verify Gate`. Register each new target by adding a single file `tools/lean/targets/<Name>.json`; the filename becomes both the target name and the `lean_lib` name. See the [Lean Verify Workflow](../../.github/workflows/lean-verify.yml).
   - Required fields: `rust_paths` (Rust paths whose changes trigger re-extraction and proof checking), `lean_paths` (proof paths), `axioms_file` (path relative to `tools/lean`, or `null` if none), `extract` (Charon/Aeneas arguments and generated outputs, or `null` for hand-written targets), and `depends_on` (other imported targets). Specify `src_dir` (`lean_lib` `srcDir`, the directory of the proof below `tools/lean`), `group` (`product`, `tooling`, or `examples`; required when `rust_paths` is empty, rejected otherwise), and `"default_target": false` (exclude from bare `lake build`) only when needed. `xtask lean-layout` checks `src_dir` and `group` (#2224).
   - Because Lake reuses its cached configuration until `lakefile.lean` changes, `tools/lean/scripts/build.sh` invokes `lake -R` to rebuild configuration only when target files change. `scripts/check_lean_targets.py` rejects inline `lean_lib` declarations in `lakefile.lean` and the deprecated `tools/lean/targets.json`.
   - Source: Owner decision (2026-12-07), #2426, `scripts/lean_verify_ci.py`, `tools/lean/lakefile.lean`.
@@ -121,7 +121,7 @@ When adding or modifying a hand-written `PartialEq`, `Eq`, `PartialOrd`, or `Ord
   - Totality: `cmp a b ⦃ o => o ≠ .gt ⦄ ∨ cmp b a ⦃ o => o ≠ .gt ⦄`
   - Coherence: `cmp a b = ok o → partial_cmp a b = ok (some o)`, `cmp a b = ok o → (o = .eq ↔ eq a b = ok true)`, and `partial_cmp a b = ok opt → (opt = some .eq ↔ eq a b = ok true)`
 - **Hygiene and axiom registration**:
-  - Register every public theorem with `#print axioms <Namespace>.<theorem>` in `tools/lean/<Target>/Axioms.lean`.
+  - Register every public theorem with `#print axioms <Namespace>.<theorem>` in `tools/lean/<src_dir>/<Target>/Axioms.lean`.
   - Leave zero `sorry`/`admit`, use no `omega` tactics (`scripts/check_lean_omega.py`), and never import `Proofs.lean` or `TraitLaws.lean` from `Spec.lean`.
 
 ### Reusable Lean 4 Template
@@ -188,7 +188,7 @@ end <Target>.TraitLaws
 
 ## 8. Rust-to-Aeneas-Lean Representation Quick Reference
 
-The table below summarizes how the repository's pinned Charon/Aeneas toolchain translates common Rust constructs into Lean 4 (`tools/lean/*/Types.lean` and `Funs.lean`).
+The table below summarizes how the repository's pinned Charon/Aeneas toolchain translates common Rust constructs into Lean 4 (`tools/lean/*/*/Types.lean` and `Funs.lean`).
 
 | Rust Construct | Aeneas Lean 4 Representation | Notes / Proof Tips |
 |---|---|---|

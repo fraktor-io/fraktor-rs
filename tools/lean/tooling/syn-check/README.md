@@ -54,7 +54,7 @@ Breaking the engine code fails in `Refine` (the engine computes `Model`). Breaki
 
 ## Running
 
-This target is the `SynCheck` library in the `tools/lean` Lake project (`"src_dir": "syn-check"` in `tools/lean/targets/SynCheck.json`) and shares the Aeneas release and Mathlib with the other proofs. CI runs `.github/workflows/lean-verify.yml`, which re-extracts `judge`, compares it against `SynCheck/Judge.lean`, and verifies the proofs against the re-extracted output. Locally, symlink the Aeneas release and prebuilt Mathlib from `tools/lean` to avoid rebuilding Mathlib (use the same Aeneas release as CI, `nightly-2026.12.04-bdd300b`).
+This target is the `SynCheck` library in the `tools/lean` Lake project (`"src_dir": "tooling/syn-check"` in `tools/lean/targets/SynCheck.json`) and shares the Aeneas release and Mathlib with the other proofs. CI runs `.github/workflows/lean-verify.yml`, which re-extracts `judge`, compares it against `SynCheck/Judge.lean`, and verifies the proofs against the re-extracted output. Locally, symlink the Aeneas release and prebuilt Mathlib from `tools/lean` to avoid rebuilding Mathlib (use the same Aeneas release as CI, `nightly-2026.12.04-bdd300b`).
 
 ```sh
 cd tools/lean
@@ -73,18 +73,18 @@ When building only dependency packages, also use the standard entry point from t
 Locally, run only the following regeneration commands.
 
 ```sh
-scripts/build.sh run bash syn-check/extract.sh                        # Extract judge to Lean (syn-check/.extract/Judge.lean)
-cp syn-check/.extract/Judge.lean syn-check/SynCheck/Judge.lean        # Only when re-extracted
+scripts/build.sh run bash tooling/syn-check/extract.sh                        # Extract judge to Lean (tooling/syn-check/.extract/Judge.lean)
+cp tooling/syn-check/.extract/Judge.lean tooling/syn-check/SynCheck/Judge.lean        # Only when re-extracted
 ```
 
 Draft PR CI (`lean-verify.yml`) runs proof and axiom checks. The next block is for reference only; do not run it locally.
 
 ```sh
 scripts/build.sh lake build SynCheck                                  # Verify proofs
-scripts/build.sh lake lean syn-check/Axioms.lean                      # Check used axioms
+scripts/build.sh lake lean tooling/syn-check/Axioms.lean                      # Check used axioms
 ```
 
-Run `mutants.py` only when you want to confirm that mutated engines fail (`scripts/build.sh run python3 syn-check/mutants.py`). Even when invoked directly, `extract.sh` and `mutants.py` acquire the lock through `build.sh`.
+Run `mutants.py` only when you want to confirm that mutated engines fail (`scripts/build.sh run python3 tooling/syn-check/mutants.py`). Even when invoked directly, `extract.sh` and `mutants.py` acquire the lock through `build.sh`.
 
 ## Result equivalence
 

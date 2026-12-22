@@ -8,7 +8,7 @@
 #   build.sh lint [opts] <Target...>    fast static Lean 4.36 lint + hygiene checks (+ single-target check when Layer 1 is seeded)
 #   build.sh check [opts] <Target...>   fast single-target Lean 4.36 check using the read-only shared Layer 1 store
 #   build.sh seed-layer1 [opts]         one-time local Layer 1 store seeder ($FRAKTOR_LEAN_LAYER1_STORE or $HOME/.cache/lean/layer1)
-#   build.sh run <command> <args>       any other Lean command, e.g. `build.sh run bash RestartHistory/extract.sh`
+#   build.sh run <command> <args>       any other Lean command, e.g. `build.sh run bash product/RestartHistory/extract.sh`
 #   build.sh holds-lock                 exits 0 when this process already holds the Lean lock or runs on GitHub Actions, else 1
 #
 # Every entry takes one lock for the whole machine first ($FRAKTOR_LEAN_LOCK_FILE, default

@@ -7,7 +7,7 @@
 
 ## 1. 位置づけと対象範囲
 
-- Lean 4 の証明は `tools/lean/` に置く。対象の Rust ファイルや証明を変更する PR は `Lean Verify Gate` で検証する。新しい対象は `tools/lean/targets/<Name>.json` を 1 つ足して登録する。登録ファイルの名前がターゲットと `lean_lib` の名前になる。[Lean Verify のワークフロー](../../.github/workflows/lean-verify.yml)
+- Lean 4 の証明は、`crates/` の Rust が対象なら `tools/lean/product/`、`examples/` の Rust なら `tools/lean/examples/`、それ以外の道具なら `tools/lean/tooling/` に置く。対象の Rust ファイルや証明を変更する PR は `Lean Verify Gate` で検証する。新しい対象は `tools/lean/targets/<Name>.json` を 1 つ足して登録する。登録ファイルの名前がターゲットと `lean_lib` の名前になる。[Lean Verify のワークフロー](../../.github/workflows/lean-verify.yml)
   - 書く欄：`rust_paths`（変わったら再抽出と証明を流す Rust のパス）、`lean_paths`（証明のパス）、`axioms_file`（`tools/lean` からのパス、無ければ `null`）、`extract`（Charon・Aeneas の引数と生成物、手書きだけなら `null`）、`depends_on`（import するほかのターゲット）。`src_dir`（`lean_lib` の `srcDir`。証明を置くディレクトリを `tools/lean` からのパスで書く）、`group`（`product`・`tooling`・`examples` のどれか。`rust_paths` が空なら必須で、空でなければ書けない）、`"default_target": false`（引数なしの `lake build` から外す）は要るときだけ書く。`src_dir` と `group` は `xtask lean-layout` が検査する（#2224）。
   - Lake は `lakefile.lean` が変わるまで設定を使い回すので、`tools/lean/scripts/build.sh` はターゲットのファイルが変わったときだけ `lake -R` で流して設定を作り直す。`scripts/check_lean_targets.py` は、`lakefile.lean` にターゲットの `lean_lib` を書くことと、廃止した `tools/lean/targets.json` を置くことを落とす。
   - 出どころ：オーナー決定（2026-12-07）、#2426、`scripts/lean_verify_ci.py`、`tools/lean/lakefile.lean`
@@ -121,7 +121,7 @@
   - 全順序性（完全性）: `cmp a b ⦃ o => o ≠ .gt ⦄ ∨ cmp b a ⦃ o => o ≠ .gt ⦄`
   - 整合性（coherence）: `cmp a b = ok o → partial_cmp a b = ok (some o)`、`cmp a b = ok o → (o = .eq ↔ eq a b = ok true)`、`partial_cmp a b = ok opt → (opt = some .eq ↔ eq a b = ok true)`
 - **衛生規約と公理監査の登録**:
-  - 追加した公開定理はすべて `tools/lean/<Target>/Axioms.lean` に `#print axioms <Namespace>.<theorem>` として登録する。
+  - 追加した公開定理はすべて `tools/lean/<src_dir>/<Target>/Axioms.lean` に `#print axioms <Namespace>.<theorem>` として登録する。
   - `sorry`・`admit` を残さず、`omega` タクティクを使わず（`scripts/check_lean_omega.py`）、`Spec.lean` から `Proofs.lean` や `TraitLaws.lean` を import しない。
 
 ### 再利用可能な Lean 4 テンプレート
@@ -188,7 +188,7 @@ end <Target>.TraitLaws
 
 ## 8. Rust から Aeneas Lean への型・表現クイックリファレンス
 
-このリポジトリで固定している Charon / Aeneas ツールチェーンが、主な Rust 構文を Lean 4（`tools/lean/*/Types.lean`・`Funs.lean`）へどのように翻訳するかをまとめる。
+このリポジトリで固定している Charon / Aeneas ツールチェーンが、主な Rust 構文を Lean 4（`tools/lean/*/*/Types.lean`・`Funs.lean`）へどのように翻訳するかをまとめる。
 
 | Rust 構文 | Aeneas Lean 4 での表現 | 補足・証明時の注意点 |
 |---|---|---|

@@ -54,7 +54,7 @@ lock-callback の (a)「ガードが生きている間の代入で、行き先�
 
 ## 流し方
 
-証明は `tools/lean` の lake の project の `SynCheck` ライブラリ（`tools/lean/targets/SynCheck.json` の `"src_dir": "syn-check"`）で、ほかの証明と Aeneas の release・Mathlib を共有する。CI は `.github/workflows/lean-verify.yml` で、judge を訳し直して `SynCheck/Judge.lean` と比べ、訳し直した物に対して証明を通す。手元では、Aeneas の release とビルド済みの Mathlib へ `tools/lean` から symlink を張れば、Mathlib をビルドし直さずに済む（Aeneas は CI と同じ `nightly-2026.12.04-bdd300b` を使う）。
+証明は `tools/lean` の lake の project の `SynCheck` ライブラリ（`tools/lean/targets/SynCheck.json` の `"src_dir": "tooling/syn-check"`）で、ほかの証明と Aeneas の release・Mathlib を共有する。CI は `.github/workflows/lean-verify.yml` で、judge を訳し直して `SynCheck/Judge.lean` と比べ、訳し直した物に対して証明を通す。手元では、Aeneas の release とビルド済みの Mathlib へ `tools/lean` から symlink を張れば、Mathlib をビルドし直さずに済む（Aeneas は CI と同じ `nightly-2026.12.04-bdd300b` を使う）。
 
 ```sh
 cd tools/lean
@@ -73,18 +73,18 @@ Lean の実行は `tools/lean/scripts/build.sh` から流す（#1697、#632）�
 手元で流すのは次の再生成だけにする。
 
 ```sh
-scripts/build.sh run bash syn-check/extract.sh                        # judge を Lean に訳す（syn-check/.extract/Judge.lean）
-cp syn-check/.extract/Judge.lean syn-check/SynCheck/Judge.lean        # 訳し直したときだけ
+scripts/build.sh run bash tooling/syn-check/extract.sh                        # judge を Lean に訳す（tooling/syn-check/.extract/Judge.lean）
+cp tooling/syn-check/.extract/Judge.lean tooling/syn-check/SynCheck/Judge.lean        # 訳し直したときだけ
 ```
 
 証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
 
 ```sh
 scripts/build.sh lake build SynCheck                                  # 証明を確かめる
-scripts/build.sh lake lean syn-check/Axioms.lean                      # 使う公理
+scripts/build.sh lake lean tooling/syn-check/Axioms.lean                      # 使う公理
 ```
 
-`mutants.py` は壊したエンジンが落ちることを確かめたいときだけ流す（`scripts/build.sh run python3 syn-check/mutants.py`）。`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通ってロックを取る。
+`mutants.py` は壊したエンジンが落ちることを確かめたいときだけ流す（`scripts/build.sh run python3 tooling/syn-check/mutants.py`）。`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通ってロックを取る。
 
 ## 結果を変えないこと
 
