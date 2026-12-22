@@ -425,12 +425,14 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
       job("Run CI / windows", vec![]),
       job("Run CI / id-allocator", vec![]),
       job("Run CI / no-std-reentry", vec![]),
-      job("Run CI / kernel-no-std", vec![]),
-      job("Run CI / embedded-link-check", vec![]),
-      job("Run CI / execution-host-link-check (ubuntu-latest)", vec![]),
-      job("Run CI / execution-host-link-check (macos-15-intel)", vec![]),
-      job("Run CI / fsm-timer-scan-coverage", vec![]),
-      job("Run CI / condition-one-coverage", vec![]),
+      job("Run CI / kernel-no-std", vec![
+        Step { name: "kernel unit tests with the blocking waits (#950)", conclusion: "success" },
+        Step { name: "execution host link check (#946)", conclusion: "success" },
+        Step { name: "embedded link check (#1013)", conclusion: "success" },
+        Step { name: "Check FSM timer cancellation with coverage", conclusion: "success" },
+        Step { name: "Count the clones per message with coverage", conclusion: "success" },
+      ]),
+      job("Run CI / execution-host-link-check", vec![]),
       job("Run CI / quint (mbt 1/2)", vec![]),
       job("Run CI / quint (mbt 2/2)", vec![]),
       job("Run CI / quint (mutants)", vec![]),
@@ -483,7 +485,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
 
   // Missing macOS execution-host platform fails.
   let mut no_mac = full_capture();
-  no_mac.jobs.retain(|j| j.name != "Run CI / execution-host-link-check (macos-15-intel)");
+  no_mac.jobs.retain(|j| j.name != "Run CI / execution-host-link-check");
   assert_eq!(audit(&plan, &no_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15-intel")));
 
   // Skipped required macOS execution-host platform still fails.
@@ -491,7 +493,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   skipped_mac
     .jobs
     .iter_mut()
-    .find(|j| j.name == "Run CI / execution-host-link-check (macos-15-intel)")
+    .find(|j| j.name == "Run CI / execution-host-link-check")
     .unwrap()
     .conclusion = "skipped";
   assert_eq!(audit(&plan, &skipped_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15-intel")));
@@ -580,7 +582,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job(CHECK_LINTS_JOB_NAME, "skipped", vec![]),
       mk_job(CHECK_TOOLS_JOB_NAME, "skipped", vec![]),
       mk_job("Run CI / windows", "skipped", vec![]),
-      mk_job("Run CI / execution-host-link-check (macos-15-intel)", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check", "skipped", vec![]),
       mk_job("Run CI / quint (mbt 1/2)", "skipped", vec![]),
       mk_job("Run CI / bug-pr-mbt", "skipped", vec![]),
     ],
@@ -617,11 +619,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / id-allocator", "success", vec![]),
       mk_job("Run CI / no-std-reentry", "skipped", vec![]),
       mk_job("Run CI / kernel-no-std", "skipped", vec![]),
-      mk_job("Run CI / embedded-link-check", "skipped", vec![]),
-      mk_job("Run CI / execution-host-link-check (ubuntu-latest)", "skipped", vec![]),
-      mk_job("Run CI / execution-host-link-check (macos-15-intel)", "skipped", vec![]),
-      mk_job("Run CI / fsm-timer-scan-coverage", "skipped", vec![]),
-      mk_job("Run CI / condition-one-coverage", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check", "skipped", vec![]),
       mk_job("Run CI / quint (mbt 1/2)", "success", vec![]),
       mk_job("Run CI / quint (mbt 2/2)", "success", vec![]),
       mk_job("Run CI / quint (mutants)", "success", vec![]),
@@ -728,8 +726,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
       mk_job("Run CI / docs-check", "skipped", vec![]),
       mk_job("Run CI / windows", "skipped", vec![]),
       mk_job("Run CI / id-allocator", "skipped", vec![]),
-      mk_job("Run CI / execution-host-link-check (ubuntu-latest)", "skipped", vec![]),
-      mk_job("Run CI / execution-host-link-check (macos-15-intel)", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check", "skipped", vec![]),
       mk_job("Run CI / quint-parts", "skipped", vec![]),
       mk_job("Run CI / quint (mbt 1/2)", "skipped", vec![]),
     ],

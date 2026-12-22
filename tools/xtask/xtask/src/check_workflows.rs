@@ -19,9 +19,10 @@ use workflows_domain::{
     LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
     QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
-  lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
-  Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
-  Policy, CHECK, CI_ONLY, DOCS_CHECK, EVENTS, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
+  lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
+  BaseSynFault, GateCall, Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault,
+  MainPushConcurrency, MainPushFault, Policy, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict, StepOutcome,
+  CHECK, CI_ONLY, DOCS_CHECK, EVENTS, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
   LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
   SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
@@ -99,6 +100,7 @@ pub(super) fn run(command: &[String]) -> Check {
     | [mode, option, gates] if mode == "--if-needed" && option == "--gates" => validate_if_needed(gates),
     | [mode] if mode == "--needs" => validate(Some(serde_json::from_str(&env::var("CHECK_NEEDS")?)?)),
     | [mode, lane] if mode == "--receipt" => receipt(lane),
+    | [mode] if mode == "--verify-short-checks" => verify_short_checks(),
     | [mode] if mode == "--publish" => {
       let full = env::var("VERIFY_OUTCOME")? == "success" && env::var("FULL_CHECK")? == "true";
       writeln!(OpenOptions::new().append(true).open(env::var("GITHUB_OUTPUT")?)?, "full-check={full}")?;
@@ -108,8 +110,70 @@ pub(super) fn run(command: &[String]) -> Check {
       Ok(())
     },
     | _ => Err(
-      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools | --publish]".into(),
+      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools | \
+       --verify-short-checks | --publish]"
+        .into(),
     ),
+  }
+}
+
+fn parse_step_outcome(steps: &Value, id: &str) -> StepOutcome {
+  match steps.get(id).and_then(|s| s.get("outcome")).and_then(Value::as_str) {
+    | Some("success") => StepOutcome::Success,
+    | Some("failure") => StepOutcome::Failure,
+    | Some("cancelled") => StepOutcome::Cancelled,
+    | Some("skipped") => StepOutcome::Skipped,
+    | _ => StepOutcome::Missing,
+  }
+}
+
+fn selected_from_env(name: &str) -> bool {
+  env::var(name).ok().as_deref() != Some("false")
+}
+
+fn verify_short_checks() -> Check {
+  let steps: Value = serde_json::from_str(&env::var("CHECK_STEPS")?)?;
+  let sel = ShortCheckSelection {
+    kernel_no_std:       selected_from_env("SEL_KERNEL_NO_STD"),
+    execution_host_link: selected_from_env("SEL_EXECUTION_HOST_LINK"),
+    embedded_link:       selected_from_env("SEL_EMBEDDED_LINK"),
+    fsm_timer_scan:      selected_from_env("SEL_FSM_TIMER_SCAN"),
+    condition_one:       selected_from_env("SEL_CONDITION_ONE"),
+  };
+  let out = ShortCheckOutcomes {
+    kernel_no_std_tests:   parse_step_outcome(&steps, "kernel_no_std_tests"),
+    kernel_test_host:      parse_step_outcome(&steps, "kernel_test_host"),
+    kernel_blocking_tests: parse_step_outcome(&steps, "kernel_blocking_tests"),
+    kernel_mbt_replays:    parse_step_outcome(&steps, "kernel_mbt_replays"),
+    execution_host_link:   parse_step_outcome(&steps, "execution_host_link"),
+    embedded_link:         parse_step_outcome(&steps, "embedded_link"),
+    coverage_build:        parse_step_outcome(&steps, "coverage_build"),
+    fsm_timer_scan:        parse_step_outcome(&steps, "fsm_timer_scan"),
+    condition_one:         parse_step_outcome(&steps, "condition_one"),
+  };
+  match short_checks_complete(sel, out) {
+    | ShortChecksVerdict::Pass => Ok(()),
+    | ShortChecksVerdict::KernelNoStdIncomplete => {
+      Err("short-checks incomplete: kernel-no-std selected but not all steps succeeded".into())
+    },
+    | ShortChecksVerdict::ExecutionHostLinkIncomplete => {
+      Err("short-checks incomplete: execution-host-link-check selected but step did not succeed".into())
+    },
+    | ShortChecksVerdict::EmbeddedLinkIncomplete => {
+      Err("short-checks incomplete: embedded-link-check selected but step did not succeed".into())
+    },
+    | ShortChecksVerdict::CoverageBuildIncomplete => {
+      Err("short-checks incomplete: coverage build required by selected coverage checks did not succeed".into())
+    },
+    | ShortChecksVerdict::FsmTimerScanIncomplete => {
+      Err("short-checks incomplete: fsm-timer-scan-coverage selected but step did not succeed".into())
+    },
+    | ShortChecksVerdict::ConditionOneIncomplete => {
+      Err("short-checks incomplete: condition-one-coverage selected but step did not succeed".into())
+    },
+    | ShortChecksVerdict::UnexpectedStepFailure => {
+      Err("short-checks incomplete: an unselected short-check step failed or was cancelled".into())
+    },
   }
 }
 
@@ -217,6 +281,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
     && jobs.as_object().is_some_and(|m| m.keys().map(String::as_str).collect::<BTreeSet<_>>() == expected)
     && cargo_jobs::fast_gates_structural(&jobs["fast-gates"])
     && cargo_jobs::guarded_cargo_jobs_ok(jobs)
+    && structural::kernel_no_std_structural(&jobs["kernel-no-std"])
     && steps_match(&jobs["docs-check"], DOCS_CHECK)
     && ci["env"]["FRAKTOR_TEST_TIME_FACTOR"] == "3"
     && dispatch["default"] == "all"

@@ -80,3 +80,9 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cadence_week_wrap_rejected
 #print axioms workflows_domain.heavy_interval_floor
 #print axioms workflows_domain.heavy_interval_too_soon_rejected
+#print axioms workflows_domain.short_checks_job_runs_spec
+#print axioms workflows_domain.short_checks_coverage_build_needed_spec
+#print axioms workflows_domain.short_checks_step_outcome_ok_iff
+#print axioms workflows_domain.short_checks_selected_non_success_fails
+#print axioms workflows_domain.short_checks_unselected_skipped_ok
+#print axioms workflows_domain.short_checks_complete_pass_iff

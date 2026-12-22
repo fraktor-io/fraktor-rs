@@ -14,7 +14,7 @@ use std::{
 
 use serde_json::Value;
 use tempfile::tempdir;
-use workflows_domain::{LOCAL, SELECTED};
+use workflows_domain::{LOCAL, LOCAL_SELECTED, SELECTED};
 
 use super::Check;
 
@@ -119,7 +119,7 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
     "cargo",
     "#!/bin/sh\ntrap '' PIPE\nif [ \"${1:-}\" = tree ]; then\n  no_default=0\n  for a in \"$@\"; do\n    case \"$a\" in --no-default-features|-i) no_default=1;; esac\n  done\n  [ \"$no_default\" = 0 ] && { printf 'fraktor-actor-adaptor-std\\n' 2>/dev/null || true; }\nfi\nprintf '%s\\0' 'cargo' \"${RUSTFLAGS:-}\" \"$#\" \"$@\" > \"$WORKFLOW_CALLS/$$\"\n",
   )?;
-  let selected = SELECTED.join(" ");
+  let selected = LOCAL_SELECTED.join(" ");
   write_shim(
     &bin,
     "python3",
@@ -214,7 +214,7 @@ pub(super) fn parity(ci: &Value) -> Check {
   let selected = selected?;
   let names = String::from_utf8(selected.stdout)?;
   if !selected.status.success()
-    || names.split_whitespace().collect::<BTreeSet<_>>() != SELECTED.iter().copied().collect()
+    || names.split_whitespace().collect::<BTreeSet<_>>() != LOCAL_SELECTED.iter().copied().collect()
   {
     return Err("local job selector differs from workflow inventory".into());
   }
@@ -226,7 +226,7 @@ pub(super) fn parity(ci: &Value) -> Check {
       // Only the exact B2 steps already matched against the reviewed contract are CI-only.
       const CI_ONLY_XTASK_SUBCOMMANDS: &[&str] =
         &["install-nextest", "check-inventory", "check-run", "check-workflows", "check-verify"];
-      if matches!(*name, "check-tests" | "check-lints" | "check-tools" | "check")
+      if matches!(*name, "check-tests" | "check-lints" | "check-tools" | "check" | "kernel-no-std")
         && ci["jobs"].get("check-tests").is_some()
         && run
           .strip_prefix("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- ")

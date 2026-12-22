@@ -20,8 +20,15 @@ pub const CHECK_TESTS_JOB_NAME: &str = "Run CI / check-tests";
 pub const CHECK_TOOLS_JOB_NAME: &str = "Run CI / check-tools";
 pub const MERGE_GROUP_PREFLIGHT_JOB_NAME: &str = "Run CI / merge-group-preflight";
 pub const MERGE_GROUP_TESTS_JOB_NAME: &str = "Run CI / merge-group-tests";
+pub const KERNEL_NO_STD_JOB_NAME: &str = "Run CI / kernel-no-std";
+pub const EXECUTION_HOST_MACOS_JOB_NAME: &str = "Run CI / execution-host-link-check";
 pub const SYN_CHECKER_STEP: &str = "syn checker";
 pub const QUINT_SHARDS_STEP: &str = "quint shards domain (#2620)";
+pub const KERNEL_NO_STD_STEP: &str = "kernel unit tests with the blocking waits (#950)";
+pub const EXECUTION_HOST_LINUX_STEP: &str = "execution host link check (#946)";
+pub const EMBEDDED_LINK_STEP: &str = "embedded link check (#1013)";
+pub const FSM_TIMER_SCAN_STEP: &str = "Check FSM timer cancellation with coverage";
+pub const CONDITION_ONE_STEP: &str = "Count the clones per message with coverage";
 
 pub const QUINT_SHARDS_OBLIGATIONS: [&str; 5] = [
   "quint-shards",
@@ -93,10 +100,6 @@ fn map_primary_name(name: &str) -> Option<&'static str> {
     | "Run CI / windows" | "windows" => Some("windows"),
     | "Run CI / id-allocator" | "id-allocator" => Some("id-allocator"),
     | "Run CI / no-std-reentry" | "no-std-reentry" => Some("heavy/no-std-reentry"),
-    | "Run CI / kernel-no-std" | "kernel-no-std" => Some("heavy/kernel-no-std"),
-    | "Run CI / embedded-link-check" | "embedded-link-check" => Some("heavy/embedded-link-check"),
-    | "Run CI / fsm-timer-scan-coverage" | "fsm-timer-scan-coverage" => Some("heavy/fsm-timer-scan-coverage"),
-    | "Run CI / condition-one-coverage" | "condition-one-coverage" => Some("heavy/condition-one-coverage"),
     | "Run CI / trusted-base" | "trusted-base" => Some("trusted-base"),
     | "Run CI / candidate" | "candidate" => Some("candidate"),
     | "Run CI / quint-parts" | "quint-parts" => Some("quint-parts"),
@@ -183,6 +186,40 @@ fn push_step_job<'a>(
   }
 }
 
+fn push_kernel_short_checks<'a>(
+  job: &Job<'a>,
+  binding: RunBinding<'a>,
+  passed: bool,
+  out: &mut Vec<NormalizedRow<'a>>,
+) {
+  let mut emitted = false;
+  let mut emitted_failed = false;
+  for step in &job.steps {
+    if step.conclusion == "skipped" {
+      continue;
+    }
+    let obligation = match step.name {
+      | KERNEL_NO_STD_STEP => Some("heavy/kernel-no-std"),
+      | EXECUTION_HOST_LINUX_STEP => Some("heavy/execution-host-link-check:ubuntu-latest"),
+      | EMBEDDED_LINK_STEP => Some("heavy/embedded-link-check"),
+      | FSM_TIMER_SCAN_STEP => Some("heavy/fsm-timer-scan-coverage"),
+      | CONDITION_ONE_STEP => Some("heavy/condition-one-coverage"),
+      | _ => None,
+    };
+    if let Some(ob) = obligation {
+      emitted = true;
+      let step_passed = passed && step.conclusion == "success";
+      emitted_failed |= !step_passed;
+      out.push(NormalizedRow { obligation: ob.to_string(), binding, passed: step_passed });
+    }
+  }
+  if !emitted {
+    out.push(NormalizedRow { obligation: "heavy/kernel-no-std".to_string(), binding, passed });
+  } else if !passed && !emitted_failed {
+    out.push(NormalizedRow { obligation: job.name.to_string(), binding, passed: false });
+  }
+}
+
 struct QuintTracking {
   saw_shard:    bool,
   all_passed:   bool,
@@ -218,11 +255,16 @@ fn normalize_job<'a>(
     push_step_job(job, binding, passed, syn_job, shards_job, rows);
     return;
   }
-  if let Some(platform) =
-    strip_parens(job.name, &["Run CI / execution-host-link-check (", "execution-host-link-check ("])
-  {
-    let ok = passed && EXECUTION_HOST_PLATFORMS.contains(&platform);
-    rows.push(NormalizedRow { obligation: format!("{EXECUTION_HOST_PREFIX}{platform}"), binding, passed: ok });
+  if matches!(job.name, KERNEL_NO_STD_JOB_NAME | "kernel-no-std") {
+    push_kernel_short_checks(job, binding, passed, rows);
+    return;
+  }
+  if matches!(job.name, EXECUTION_HOST_MACOS_JOB_NAME | "execution-host-link-check") {
+    rows.push(NormalizedRow {
+      obligation: format!("{EXECUTION_HOST_PREFIX}{}", EXECUTION_HOST_PLATFORMS[1]),
+      binding,
+      passed,
+    });
     return;
   }
   if let Some(label) = strip_parens(job.name, &["Run CI / quint (", "quint ("]) {

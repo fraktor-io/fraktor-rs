@@ -28,10 +28,6 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
   ("ci.yml", "kernel-no-std", Job::Heavy),
-  ("ci.yml", "execution-host-link-check", Job::HostLink),
-  ("ci.yml", "embedded-link-check", Job::Heavy),
-  ("ci.yml", "fsm-timer-scan-coverage", Job::Heavy),
-  ("ci.yml", "condition-one-coverage", Job::Heavy),
   ("lean-verify.yml", "changes", Job::Entry),
   ("lean-verify.yml", "verify", Job::LeanProofs),
   ("lean-verify.yml", "gate", Job::Gate),
@@ -122,7 +118,8 @@ impl Layout {
 /// The jobs of ci.yml that run `syn-check lock-issues`. Each reads issue states with its own token,
 /// so it needs `issues: read` and `GH_TOKEN` (#1172, #2070).
 pub const ISSUE_READERS: &[&str] = &["check-lints", "merge-group-preflight"];
-pub const SELECTED: &[&str] = &[
+pub const SELECTED: &[&str] = &["kernel-no-std", "id-allocator", "execution-host-link-check"];
+pub const LOCAL_SELECTED: &[&str] = &[
   "kernel-no-std",
   "id-allocator",
   "execution-host-link-check",

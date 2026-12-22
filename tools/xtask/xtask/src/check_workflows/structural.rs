@@ -3,6 +3,9 @@
 use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
+use xtask_domain::audit::{
+  CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, FSM_TIMER_SCAN_STEP, KERNEL_NO_STD_STEP,
+};
 use workflows_domain::{LINTS, SELECT, TESTS};
 
 use super::cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs};
@@ -502,6 +505,156 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && run.contains("if [[ \"$QUINT_SPECS\" != false ]]; then")
 }
 
+const KERNEL_NO_STD_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
+
+fn non_empty_lines(run: &str) -> Vec<&str> {
+  run.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
+}
+
+pub(super) fn kernel_no_std_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  if job.get("env").is_some() || job.get("continue-on-error").is_some() {
+    return false;
+  }
+  if job["if"].as_str() != Some(KERNEL_NO_STD_IF) {
+    return false;
+  }
+  let checkout_idx = steps.iter().position(|s| {
+    s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@"))
+      && s["with"]["persist-credentials"] == false
+  });
+  let rust_idx = steps.iter().position(|s| {
+    s["uses"] == "./.github/actions/workspace-rust"
+      && s["with"]["targets"].as_str().is_some_and(|t| t.contains("thumbv7em-none-eabihf"))
+      && s["with"]["components"].as_str().is_some_and(|c| c.contains("llvm-tools"))
+  });
+  let first_run_idx = steps.iter().position(|s| s.get("run").is_some());
+  if !checkout_idx.zip(rust_idx).is_some_and(|(co, r)| co < r && first_run_idx.is_none_or(|c| r < c)) {
+    return false;
+  }
+  // RUSTFLAGS and CARGO_TARGET_DIR may appear only on the shared coverage build step.
+  let env_isolated = steps.iter().all(|s| {
+    let id = s["id"].as_str().unwrap_or("");
+    let env_obj = s["env"].as_object();
+    let sets_cov_env = env_obj.is_some_and(|m| m.contains_key("RUSTFLAGS") || m.contains_key("CARGO_TARGET_DIR"));
+    if id == "coverage_build" {
+      s["env"]["RUSTFLAGS"] == "-C instrument-coverage" && s["env"]["CARGO_TARGET_DIR"] == "target/kernel-coverage"
+    } else {
+      !sets_cov_env
+    }
+  });
+  if !env_isolated {
+    return false;
+  }
+  let step_ok = |id: &str, name: Option<&str>, cond: &str, check_run: &dyn Fn(&Value, &str) -> bool| {
+    steps.iter().any(|s| {
+      s["id"] == id
+        && name.is_none_or(|expected| s["name"] == expected)
+        && s["if"] == cond
+        && s.get("continue-on-error").is_none()
+        && s["timeout-minutes"].as_u64().is_some_and(|t| t > 0)
+        && s["run"].as_str().is_some_and(|run| check_run(s, run))
+    })
+  };
+  let k_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}";
+  let h_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}";
+  let e_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}";
+  let cb_if = "${{ !cancelled() && (needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') }}";
+  let f_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && steps.coverage_build.outcome == 'success' }}";
+  let c_if = "${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && steps.coverage_build.outcome == 'success' }}";
+  let exact_cmd = |expected: &'static str| move |_: &Value, run: &str| run.trim() == expected;
+  let exact_lines = |expected: &'static [&'static str]| move |_: &Value, run: &str| non_empty_lines(run) == expected;
+  let coverage_cmd = |expected: &'static str| {
+    move |step: &Value, run: &str| {
+      step["env"]["COVERAGE_BINARY"] == "${{ steps.coverage_build.outputs.binary }}" && run.trim() == expected
+    }
+  };
+  let coverage_build_ok = |_: &Value, run: &str| {
+    run.contains(
+      "cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features \
+       --features test-support,blocking-api --no-run --message-format=json",
+    ) && run.contains("test -x \"$binary\"")
+      && run.contains("echo \"binary=$binary\" >> \"$GITHUB_OUTPUT\"")
+  };
+  let steps_ok = step_ok(
+    "kernel_no_std_tests",
+    None,
+    k_if,
+    &exact_cmd(
+      "cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features \
+       --features test-support",
+    ),
+  ) && step_ok(
+    "kernel_test_host",
+    None,
+    k_if,
+    &exact_cmd("cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host"),
+  ) && step_ok(
+    "kernel_blocking_tests",
+    Some(KERNEL_NO_STD_STEP),
+    k_if,
+    &exact_cmd(
+      "python3 scripts/mbt_test_selection.py --job kernel-no-std run --step \"kernel unit tests with the blocking \
+       waits (#950)\" -- cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib \
+       --no-default-features --features test-support,blocking-api",
+    ),
+  ) && step_ok(
+    "kernel_mbt_replays",
+    None,
+    k_if,
+    &exact_cmd("python3 scripts/mbt_test_selection.py --job kernel-no-std check"),
+  ) && step_ok(
+    "execution_host_link",
+    Some(EXECUTION_HOST_LINUX_STEP),
+    h_if,
+    &exact_lines(&[
+      "python3 tools/execution-host-link-check/check_test.py",
+      "python3 tools/execution-host-link-check/check.py",
+    ]),
+  ) && step_ok(
+    "embedded_link",
+    Some(EMBEDDED_LINK_STEP),
+    e_if,
+    &exact_lines(&[
+      "python3 tools/embedded-link-check/check_test.py",
+      "python3 tools/embedded-link-check/check.py",
+    ]),
+  ) && step_ok("coverage_build", None, cb_if, &coverage_build_ok)
+    && step_ok(
+      "fsm_timer_scan",
+      Some(FSM_TIMER_SCAN_STEP),
+      f_if,
+      &coverage_cmd(
+        "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary \
+         \"$COVERAGE_BINARY\" --out \"$RUNNER_TEMP/kernel-coverage-profiles/fsm-timer-scan\"",
+      ),
+    )
+    && step_ok(
+      "condition_one",
+      Some(CONDITION_ONE_STEP),
+      c_if,
+      &coverage_cmd(
+        "python3 scripts/condition_one_coverage.py --binary \"$COVERAGE_BINARY\" --out \
+         \"$RUNNER_TEMP/kernel-coverage-profiles/condition-one\"",
+      ),
+    );
+  let last_ok = steps.last().is_some_and(|s| {
+    s["id"] == "verify_short_checks"
+      && s["if"] == "${{ !cancelled() }}"
+      && s.get("continue-on-error").is_none()
+      && s["timeout-minutes"].as_u64().is_some_and(|t| t > 0)
+      && s["env"]["CHECK_STEPS"] == "${{ toJSON(steps) }}"
+      && s["env"]["SEL_KERNEL_NO_STD"] == "${{ needs.pr-ci-jobs.outputs.kernel-no-std }}"
+      && s["env"]["SEL_EXECUTION_HOST_LINK"] == "${{ needs.pr-ci-jobs.outputs.execution-host-link-check }}"
+      && s["env"]["SEL_EMBEDDED_LINK"] == "${{ needs.pr-ci-jobs.outputs.embedded-link-check }}"
+      && s["env"]["SEL_FSM_TIMER_SCAN"] == "${{ needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage }}"
+      && s["env"]["SEL_CONDITION_ONE"] == "${{ needs.pr-ci-jobs.outputs.condition-one-coverage }}"
+      && s["run"]
+        == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --verify-short-checks"
+  });
+  steps_ok && last_ok
+}
+
 pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> bool {
   let skipped_on_merge_group = [
     "no-std-reentry",
@@ -509,9 +662,6 @@ pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> boo
     "kernel-no-std",
     "id-allocator",
     "execution-host-link-check",
-    "embedded-link-check",
-    "fsm-timer-scan-coverage",
-    "condition-one-coverage",
     "windows",
     "quint-parts",
     "quint",
@@ -520,16 +670,13 @@ pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> boo
   let mg_ok = skipped_on_merge_group.iter().all(|id| {
     jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains("github.event_name != 'merge_group'"))
   });
-  let daily_ok = ["windows", "id-allocator"]
+  let daily_ok = ["windows", "id-allocator", "execution-host-link-check"]
     .iter()
     .all(|id| jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains(daily_guard)));
-  let macos_exclude_ok = jobs
+  let macos_ok = jobs
     .get("execution-host-link-check")
-    .and_then(|j| j["strategy"]["matrix"]["exclude"].as_array())
-    .is_some_and(|ex| {
-      ex.iter().any(|row| row["os"].as_str().is_some_and(|s| s.contains("17 3 * * *") && s.contains("macos-15-intel")))
-    });
-  mg_ok && daily_ok && macos_exclude_ok
+    .is_some_and(|j| j["runs-on"] == "macos-15-intel" && j.get("strategy").is_none());
+  mg_ok && daily_ok && macos_ok
 }
 
 /// Structural contract for `lean-verify.yml`'s `veil-verify` job (#1353, #1983).

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/short_checks.qnt",
+  "main": "short_checks",
+  "invariant": "invPassMatchesSelection",
+  "max_steps": 14,
+  "timeout_sec": 30,
+  "full_max_steps": 16,
+  "full_timeout_sec": 60
+}

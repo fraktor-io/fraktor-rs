@@ -127,7 +127,7 @@ jobs:
           while IFS=$'\t' read -r id status; do
             [[ -n "$id" ]] || continue
             jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-            if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or ((.jobs | length > 0) and (any(.jobs[]; (.name == "windows" or .name == "id-allocator" or .name == "execution-host-link-check (macos-15-intel)") and .conclusion != "skipped") | not))' <<<"$jobs" >/dev/null; then
+            if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or ((.jobs | length > 0) and (any(.jobs[]; (.name == "windows" or .name == "id-allocator" or .name == "execution-host-link-check") and .conclusion != "skipped") | not))' <<<"$jobs" >/dev/null; then
               exit 0
             fi
           done <<<"$candidates"
