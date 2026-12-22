@@ -2,4 +2,5 @@
 #![no_std]
 
 pub mod admission;
+pub mod review_gate;
 pub mod skip_policy;

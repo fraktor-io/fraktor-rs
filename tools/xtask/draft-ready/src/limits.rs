@@ -13,4 +13,5 @@ pub struct Limits<'a> {
   pub queued_heavy_runs: Option<u32>,
   pub raw_min_free_pr_runners: &'a str,
   pub pr_runners: Option<PrRunnerCounts>,
+  pub raw_required_reviewers: &'a str,
 }

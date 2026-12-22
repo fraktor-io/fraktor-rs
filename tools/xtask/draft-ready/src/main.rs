@@ -54,6 +54,7 @@ const READ: &str = r#"query($id:ID!, $labels:String, $checks:String, $threads:St
     timelineItems(first:1,itemTypes:[CONVERT_TO_DRAFT_EVENT]){nodes{__typename}}
     reviewThreads(first:100,after:$threads){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}}
     labels(first:100,after:$labels){totalCount pageInfo{hasNextPage endCursor} nodes{id name}}
+    reviewThreads(first:100,after:$threads){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}}
     commits(last:1){nodes{commit{oid statusCheckRollup{
       contexts(first:100,after:$checks){totalCount pageInfo{hasNextPage endCursor} nodes{
         __typename
@@ -277,6 +278,7 @@ fn denied_field(path: &Value) -> &'static str {
     "checkSuite",
     "timelineItems",
     "statusCheckRollup",
+    "reviewThreads",
     "headRepository",
     "labels",
     "reviewThreads",
@@ -536,6 +538,7 @@ fn run() -> Result<(), Failure> {
   let raw_hard_max_ready = read_env("DRAFT_READY_HARD_MAX_READY");
   let raw_max_queued = read_env("DRAFT_READY_MAX_QUEUED_RUNS");
   let raw_min_free_pr_runners = read_env("DRAFT_READY_MIN_FREE_PR_RUNNERS");
+  let raw_required_reviewers = read_env("DRAFT_READY_REQUIRED_REVIEWERS");
   let mut poll_error = None;
   let queued = match parse_backpressure_limit(&raw_max_queued) {
     | BackpressureLimit::Max(_) => match queued_heavy_runs(&auth) {
@@ -570,6 +573,7 @@ fn run() -> Result<(), Failure> {
         queued_heavy_runs: queued,
         raw_min_free_pr_runners: &raw_min_free_pr_runners,
         pr_runners: runners,
+        raw_required_reviewers: &raw_required_reviewers,
       },
       act: auth.write.is_some(),
     },

@@ -34,6 +34,15 @@ fn a_new_hold_while_checks_are_paging_invalidates_the_read() {
   changed["nodes"][0]["name"] = json!("merge-hold");
   changed["totalCount"] = json!(1);
   assert!(labels.append(&changed).is_err());
+
+  // Same fail-closed pagination invariant applies to reviewThreads if a thread opens mid-read.
+  let mut threads = Pages::default();
+  threads.append(&empty).unwrap();
+  threads.append(&empty).unwrap();
+  let mut new_thread = page(0, 1, false);
+  new_thread["nodes"][0]["isResolved"] = json!(false);
+  new_thread["totalCount"] = json!(1);
+  assert!(threads.append(&new_thread).is_err());
 }
 
 #[test]
@@ -93,6 +102,7 @@ fn partial_forbidden_is_local_only_for_detail_reads() {
 #[test]
 fn only_known_fields_reach_denial_diagnostics() {
   assert_eq!(super::denied_field(&json!(["node", "statusCheckRollup", "checkSuite", "app", "slug"])), "slug");
+  assert_eq!(super::denied_field(&json!(["node", "reviewThreads"])), "reviewThreads");
   assert_eq!(super::denied_field(&json!(["node", "sensitive detail"])), "unknown field");
 }
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use draft_ready::{count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, PrRunnerCounts, RunnerPages, Snapshot};
+use draft_ready::{
+  count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, PrRunnerCounts, ReviewConfig, RunnerPages, Snapshot,
+};
 use draft_ready_domain::admission::{
   parse_backpressure_limit, parse_runner_headroom_limit, BackpressureLimit, RunnerHeadroomLimit,
 };
@@ -16,6 +18,7 @@ fn static_limits<'a>(raw_cap: &'a str) -> Limits<'a> {
     queued_heavy_runs: Some(0),
     raw_min_free_pr_runners: "",
     pr_runners: None,
+    raw_required_reviewers: "",
   }
 }
 
@@ -148,6 +151,39 @@ fn snapshot(v: &Value) -> Snapshot {
       }
     }
   }
+  match v["reviewerState"].as_str().unwrap_or("SUCCESS") {
+    | "ABSENT" => (),
+    | "PENDING" => {
+      s.checks.insert(
+        "coderabbit".into(),
+        json!({"__typename":"CheckRun","name":"CodeRabbit","status":"IN_PROGRESS","conclusion":null,
+          "checkSuite":{"createdAt":"2026-01-01T00:00:00Z","workflowRun":null}}),
+      );
+    },
+    | "FAILED" => {
+      s.checks.insert(
+        "coderabbit".into(),
+        json!({"__typename":"CheckRun","name":"CodeRabbit","status":"COMPLETED","conclusion":"FAILURE",
+          "checkSuite":{"createdAt":"2026-01-01T00:00:00Z","workflowRun":null}}),
+      );
+    },
+    | conclusion @ ("SUCCESS" | "NEUTRAL" | "SKIPPED") => {
+      s.checks.insert(
+        "coderabbit".into(),
+        json!({"__typename":"CheckRun","name":"CodeRabbit","status":"COMPLETED","conclusion":conclusion,
+          "checkSuite":{"createdAt":"2026-01-01T00:00:00Z","workflowRun":null}}),
+      );
+    },
+    | other => panic!("unknown reviewerState {other}"),
+  }
+  if v["threadsComplete"] == false {
+    s.threads.insert("thread-bad".into(), json!({"id": "thread-bad"}));
+  } else {
+    let unresolved = v["unresolvedThreads"].as_u64().unwrap_or(0);
+    for idx in 0..unresolved {
+      s.threads.insert(format!("thread-{idx}"), json!({"id": format!("thread-{idx}"), "isResolved": false}));
+    }
+  }
   s
 }
 
@@ -182,12 +218,18 @@ fn replay(rows: &[Value]) -> Vec<Step> {
   let mut writes = vec![0; rows.len()];
   let mut stopped_at = None;
   let mut offset = 0;
-  for batch in rows.chunk_by(|a, b| a["view"]["act"] == b["view"]["act"]) {
+  for batch in rows.chunk_by(|a, b| {
+    a["view"]["act"] == b["view"]["act"] && a["view"]["reviewerConfigValid"] == b["view"]["reviewerConfigValid"]
+  }) {
     let mut last = None;
     let cap = batch.len().to_string();
+    let mut limits = static_limits(&cap);
+    if batch[0]["view"]["reviewerConfigValid"] == false {
+      limits.raw_required_reviewers = "CodeRabbit,";
+    }
     let outcome = reconcile(
       listing((offset..offset + batch.len()).map(|i| i.to_string())),
-      static_limits(&cap),
+      limits,
       batch[0]["view"]["act"].as_bool().unwrap(),
       |id| {
         let i = id.parse::<usize>().unwrap();
@@ -380,6 +422,7 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
       queued_heavy_runs,
       raw_min_free_pr_runners: effective_raw_min_free,
       pr_runners,
+      raw_required_reviewers: "",
     },
     true,
     |id| {
@@ -452,10 +495,10 @@ fn draft_ready_replays() {
   #[cfg(unix)]
   cli::check(false);
   let rows = trace(include_str!("decisions.json"));
-  assert_eq!(rows.len(), 51);
+  assert_eq!(rows.len(), 59);
   assert_eq!(replay_queue_detail(&rows, QueueMutant::None), Ok(()));
   assert_eq!(replay_scan_admission(&rows, ScanMutant::None), Ok(()));
-  for run in [&rows[..], &rows[49..]] {
+  for run in [&rows[..], &rows[57..]] {
     let observed = replay(run);
     for (i, step) in observed.iter().enumerate() {
       if i > 0 && run[i - 1]["stopped"] == true {
@@ -661,6 +704,10 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
         v["veilOther"] = json!(0);
       }) as fn(&mut Value),
     ),
+    (49usize, "reviewerState", (|v: &mut Value| v["reviewerState"] = json!("NEUTRAL")) as fn(&mut Value)),
+    (52usize, "unresolvedThreads", (|v: &mut Value| v["unresolvedThreads"] = json!(0)) as fn(&mut Value)),
+    (53usize, "threadsComplete", (|v: &mut Value| v["threadsComplete"] = json!(true)) as fn(&mut Value)),
+    (54usize, "reviewerConfigValid", (|v: &mut Value| v["reviewerConfigValid"] = json!(true)) as fn(&mut Value)),
   ] {
     let mut mutated = rows.clone();
     mutate(&mut mutated[step_idx]["view"]);
@@ -679,8 +726,8 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     );
   }
   let observed = replay(&rows);
-  assert_eq!(observed[47], Step { reads: 2, writes: 1, stopped: true });
-  assert_eq!(observed[48], Step { reads: 0, writes: 0, stopped: true });
+  assert_eq!(observed[55], Step { reads: 2, writes: 1, stopped: true });
+  assert_eq!(observed[56], Step { reads: 0, writes: 0, stopped: true });
 }
 
 #[test]
@@ -704,7 +751,11 @@ fn only_completed_trusted_gates_and_successful_light_jobs_pass() {
       ("conclusion", "NEUTRAL"),
     ] {
       // A check no gate requires, as Quint Verify's now, may end neutral like any other.
-      if bad == "NEUTRAL" && matches!(key.as_str(), "quint" | "spec") {
+      // Automated reviewers (CodeRabbit) may end NEUTRAL (rate-limited) or SKIPPED without deadlocking.
+      if bad == "NEUTRAL" && matches!(key.as_str(), "quint" | "spec" | "coderabbit") {
+        continue;
+      }
+      if bad == "SKIPPED" && key == "coderabbit" {
         continue;
       }
       let mut s = snapshot(&rows[5]["view"]);
@@ -1319,6 +1370,7 @@ fn run_scan(scan: &Value, mutant: ScanMutant) -> Vec<String> {
     queued_heavy_runs: queued,
     raw_min_free_pr_runners,
     pr_runners: if mutant == ScanMutant::IgnoreMinFreePrRunners { None } else { pr_runners },
+    raw_required_reviewers: "",
   };
   let ready = match (mutant, scan["ready"].as_str().unwrap()) {
     | (ScanMutant::StarveBehindBlockedReady, "conflicting" | "unresolved" | "failed") => "pending",
@@ -2605,7 +2657,6 @@ fn deferred_jobs_only_allow_skips_from_their_own_workflow() {
     assert!(!s.eligible(), "{name} failure");
   }
 }
-
 #[test]
 fn blocked_ready_classification_and_hard_max_ready_unit_coverage() {
   // 1) A Ready PR whose older run failed but whose latest rerun is IN_PROGRESS is healthy (not blocked),
@@ -2821,4 +2872,83 @@ fn review_thread_pagination_in_list_bypasses_fast_path_and_classifies_accurately
       assert!(writes.is_empty(), "resolved or malformed threads must keep Ready PR 1 Healthy");
     }
   }
+}
+
+#[test]
+fn automated_reviewers_and_unresolved_threads_gate_draft_promotion() {
+  // Default config requires CodeRabbit; SUCCESS, NEUTRAL (rate-limited), and SKIPPED allow promotion.
+  for conclusion in ["SUCCESS", "NEUTRAL", "SKIPPED"] {
+    let mut s = clean();
+    s.checks.get_mut("coderabbit").unwrap()["conclusion"] = json!(conclusion);
+    assert!(s.eligible(), "CodeRabbit {conclusion} must allow promotion");
+  }
+  // Absent, IN_PROGRESS, or non-terminal/failed CodeRabbit blocks promotion.
+  let mut absent = clean();
+  absent.checks.remove("coderabbit");
+  assert!(!absent.eligible(), "absent CodeRabbit must block promotion");
+  for bad in ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
+    let mut s = clean();
+    s.checks.get_mut("coderabbit").unwrap()["conclusion"] = json!(bad);
+    assert!(!s.eligible(), "CodeRabbit {bad} must block promotion");
+  }
+  let mut in_progress = clean();
+  in_progress.checks.get_mut("coderabbit").unwrap()["status"] = json!("IN_PROGRESS");
+  assert!(!in_progress.eligible(), "in-progress CodeRabbit must block promotion");
+
+  // StatusContext CodeRabbit is also recognized.
+  let mut status_ok = clean();
+  status_ok.checks.remove("coderabbit");
+  status_ok.checks.insert(
+    "cr-status".into(),
+    json!({"__typename":"StatusContext","context":"CodeRabbit","state":"SUCCESS","createdAt":"2026-01-01T00:00:00Z"}),
+  );
+  assert!(status_ok.eligible(), "StatusContext CodeRabbit SUCCESS must allow promotion");
+
+  // Multi-reviewer config waits for every configured reviewer and accepts NEUTRAL/SKIPPED.
+  let multi = ReviewConfig::parse("CodeRabbit, Cursor Bugbot");
+  assert!(multi.is_valid());
+  let mut only_cr = clean();
+  assert!(!only_cr.eligible_with_reviewers(&multi), "missing Cursor Bugbot must block");
+  only_cr.checks.insert(
+    "bugbot".into(),
+    json!({"__typename":"CheckRun","name":"Cursor Bugbot","status":"COMPLETED","conclusion":"NEUTRAL",
+      "checkSuite":{"createdAt":"2026-01-01T00:00:00Z","workflowRun":null}}),
+  );
+  assert!(only_cr.eligible_with_reviewers(&multi), "both reviewers terminal-ok must allow");
+
+  // Known automated reviewers (Sourcery review, Codex) with SKIPPED do not block.
+  for bot in ["Sourcery review", "Codex"] {
+    let mut s = clean();
+    s.checks.insert(
+      "bot".into(),
+      json!({"__typename":"CheckRun","name":bot,"status":"COMPLETED","conclusion":"SKIPPED",
+        "checkSuite":{"createdAt":"2026-01-01T00:00:00Z","workflowRun":null}}),
+    );
+    assert!(s.eligible(), "{bot} SKIPPED must not block");
+  }
+
+  // "none" disables required-reviewer wait, but still enforces unresolved threads and present checks.
+  let disabled = ReviewConfig::parse("none");
+  assert!(disabled.is_valid());
+  assert!(absent.eligible_with_reviewers(&disabled));
+  let mut absent_with_thread = absent;
+  absent_with_thread.threads.insert("t1".into(), json!({"id": "t1", "isResolved": false}));
+  assert!(!absent_with_thread.eligible_with_reviewers(&disabled), "unresolved thread must still block");
+
+  // Invalid reviewer config fails closed.
+  for bad_cfg in [" ", ",", "CodeRabbit,", ",CodeRabbit", "none,CodeRabbit", "CodeRabbit\n"] {
+    let parsed = ReviewConfig::parse(bad_cfg);
+    assert!(!parsed.is_valid(), "expected invalid config for {bad_cfg:?}");
+    assert!(!clean().eligible_with_reviewers(&parsed), "invalid config {bad_cfg:?} must fail closed");
+  }
+
+  // Resolved threads allow promotion; unresolved or malformed threads fail closed.
+  let mut resolved = clean();
+  resolved.threads.insert("t1".into(), json!({"id": "t1", "isResolved": true}));
+  assert!(resolved.eligible(), "resolved review thread must allow promotion");
+  resolved.threads.insert("t2".into(), json!({"id": "t2", "isResolved": false}));
+  assert!(!resolved.eligible(), "unresolved review thread must block promotion");
+  let mut malformed = clean();
+  malformed.threads.insert("t1".into(), json!({"id": "t1", "isResolved": null}));
+  assert!(!malformed.eligible(), "malformed review thread must fail closed");
 }
