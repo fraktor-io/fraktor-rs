@@ -24,6 +24,21 @@ fn requires_complete_distinct_pages() {
 }
 
 #[test]
+fn keeps_every_pull_request_of_three_pages_in_page_order() {
+  let prs: Vec<_> = (0..41).map(|i| json!({"id": format!("{i:02}"), "number": i, "isDraft": i % 2 == 0})).collect();
+  let mut pages = Pages::default();
+  let mut cursors = Vec::new();
+  for (index, batch) in prs.chunks(20).enumerate() {
+    cursors.push(pages.next.clone());
+    let info = json!({"hasNextPage": index < 2, "endCursor": format!("c{index}")});
+    pages.append(&json!({"totalCount": prs.len(), "pageInfo": info, "nodes": batch})).unwrap();
+  }
+  assert_eq!(cursors, [None, Some("c0".into()), Some("c1".into())]);
+  assert_eq!(pages.next, None);
+  assert_eq!(pages.nodes.into_values().collect::<Vec<_>>(), prs);
+}
+
+#[test]
 fn a_new_hold_while_checks_are_paging_invalidates_the_read() {
   let mut labels = Pages::default();
   let mut empty = page(0, 0, false);

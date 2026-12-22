@@ -1798,7 +1798,7 @@ case "$4" in
     exit 0 ;;
 esac
 case "$6" in
-  *pullRequests*) /bin/cat list ;;
+  *pullRequests*) /bin/cat "list${8:+-${8#cursor=}}" ;;
   *mergeQueue*)
     echo mq-depth >> calls
     if [ -f "mq-err" ]; then
@@ -2531,6 +2531,78 @@ esac
     let capped_writes: Vec<_> = capped_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
     assert!(capped_writes.is_empty(), "hard_max_ready=1 with 1 blocked Ready PR must defer all regular drafts");
     assert_eq!(capped_calls.lines().filter(|s| *s == "read").count(), 0);
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  /// Writes 41 Drafts as pages of 20, 20 and 1. The last page holds the oldest Draft.
+  fn write_list_pages(dir: &Path, totals: [usize; 3], last_page: &[usize]) {
+    let draft = |number: &usize| {
+      json!({
+        "id": number.to_string(), "number": number, "createdAt": format!("2026-01-01T00:{:02}:00Z", 59 - number),
+        "isDraft": true, "isInMergeQueue": false, "labels": {"totalCount": 0, "nodes": []},
+        "files": {"totalCount": 0, "nodes": []}
+      })
+    };
+    let numbers: Vec<_> = (1..=40).collect();
+    let pages = [("list", &numbers[..20], 1), ("list-c1", &numbers[20..], 3), ("list-c2", last_page, 2)];
+    for (index, (file, numbers, mq_depth)) in pages.into_iter().enumerate() {
+      let list = json!({"data": {"repository": {
+        "mergeQueue": {"entries": {"totalCount": mq_depth}},
+        "pullRequests": {
+          "totalCount": totals[index],
+          "pageInfo": {"hasNextPage": index < 2, "endCursor": format!("c{}", index + 1)},
+          "nodes": numbers.iter().map(draft).collect::<Vec<_>>()
+        }
+      }}});
+      fs::write(dir.join(file), list.to_string()).unwrap();
+    }
+    reset_calls(dir);
+  }
+
+  fn run_list_pages(dir: &Path, max_active_ready: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(dir)
+      .env_clear()
+      .env("PATH", dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", max_active_ready)
+      .output()
+      .unwrap()
+  }
+
+  #[test]
+  fn cli_reads_every_list_page_and_stops_when_the_list_changes_between_pages() {
+    let dir = temp_dir().join(format!("draft-ready-list-pages-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+
+    write_list_pages(&dir, [41; 3], &[41]);
+    let complete = run_list_pages(&dir, "0");
+    assert_eq!(complete.status.code(), Some(0), "{complete:?}");
+    let stdout = String::from_utf8(complete.stdout).unwrap();
+    let mut rows = stdout.lines().map(|line| serde_json::from_str::<Value>(line).unwrap());
+    assert_eq!(rows.next().unwrap()["mq_depth"], 3, "the deepest merge queue of the three pages counts");
+    let numbers: Vec<_> = rows.map(|row| row["number"].as_u64().unwrap()).collect();
+    assert_eq!(numbers, (1..=41).rev().collect::<Vec<_>>(), "every Draft must be judged once, oldest first");
+
+    for (change, totals, last_page) in [
+      ("a pull request opened", [41, 42, 42], &[41, 42][..]),
+      ("a pull request closed", [41, 41, 40], &[41][..]),
+      ("one closed on the first page and one opened", [41; 3], &[41, 42][..]),
+    ] {
+      write_list_pages(&dir, totals, last_page);
+      let out = run_list_pages(&dir, "1");
+      let stderr = String::from_utf8(out.stderr).unwrap();
+      assert_eq!(out.status.code(), Some(1), "{change}: {stderr}");
+      assert_eq!(stderr, "draft-ready: list: incomplete GraphQL response or pagination\n", "{change}");
+      assert_eq!(String::from_utf8(out.stdout).unwrap(), "", "{change}: no Draft may be judged");
+      assert_eq!(fs::read_to_string(dir.join("calls")).unwrap(), "", "{change}: nothing may be read or written");
+    }
     fs::remove_dir_all(dir).unwrap();
   }
 

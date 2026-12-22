@@ -23,10 +23,12 @@ const QUEUED_RUNS_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 8_000,
 const TIMEOUT_EXIT_CODE: i32 = 124;
 const QUEUED_RUNS_ENDPOINT: &str = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100";
 const PR_RUNNERS_ENDPOINT_PREFIX: &str = "/repos/fraktor-io/fraktor-rs/actions/runners?per_page=100&page=";
+/// GitHub charges this query by the number of nested nodes it may return: 1 point for each page of 20
+/// pull requests, and 5 points for one page of 100 (#2249).
 const LIST: &str = r#"query($cursor:String){
   repository(owner:"fraktor-io", name:"fraktor-rs"){
     mergeQueue(branch:"main"){entries{totalCount}}
-    pullRequests(first:100,after:$cursor,states:OPEN,baseRefName:"main"){
+    pullRequests(first:20,after:$cursor,states:OPEN,baseRefName:"main"){
       totalCount pageInfo{hasNextPage endCursor} nodes{
         id number isDraft createdAt isInMergeQueue mergeable
         labels(first:100){totalCount nodes{name}}
