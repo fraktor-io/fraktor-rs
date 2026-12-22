@@ -20,8 +20,8 @@ mod harness;
 
 use harness::{
   create_fifo, dilate_with, dilated, hold_flock_exclusive, is_alive_non_zombie, read_pid, real_ps,
-  run_output_with_timeout, send_signal, spawn_zombie_in_group, strip_lean_block_comments, try_flock_exclusive,
-  wait_until, ChildGuard, PgidGuard, PidGuard, ScratchLean, TouchOnDrop,
+  run_output_with_timeout, send_signal, spawn_zombie_in_group, try_flock_exclusive, wait_until, ChildGuard, PgidGuard,
+  PidGuard, ScratchLean, TouchOnDrop,
 };
 
 const BUILD_SH: &str = include_str!("../../lean/scripts/build.sh");
@@ -608,9 +608,23 @@ fn no_lean_file_or_lakefile_checks_a_heavy_queue_ticket() {
 }
 
 #[test]
-fn the_kept_heavy_queue_guard_module_has_no_code() {
-  let text = fs::read_to_string(repo_root().join("tools/lean/HeavyQueueGuard.lean")).unwrap();
-  let code = strip_lean_block_comments(&text);
-  let lines: Vec<&str> = code.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-  assert_eq!(lines, vec!["module"]);
+fn no_tracked_lean_file_mentions_heavy_queue_guard() {
+  let root = repo_root();
+  assert!(
+    !root.join("tools/lean/HeavyQueueGuard.lean").exists(),
+    "tools/lean/HeavyQueueGuard.lean must stay deleted (#633)"
+  );
+  let out = Command::new("git").args(["ls-files", "--", "*.lean"]).current_dir(&root).output().expect("git ls-files");
+  assert!(out.status.success());
+  let mut mentioning = Vec::new();
+  for name in String::from_utf8_lossy(&out.stdout).lines() {
+    if name.is_empty() {
+      continue;
+    }
+    let text = fs::read_to_string(root.join(name)).unwrap();
+    if text.contains("HeavyQueueGuard") {
+      mentioning.push(name.to_owned());
+    }
+  }
+  assert!(mentioning.is_empty(), "Tracked Lean files still mention HeavyQueueGuard: {mentioning:?}");
 }

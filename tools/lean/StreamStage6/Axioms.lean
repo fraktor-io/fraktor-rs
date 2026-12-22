@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamStage6
 #print axioms StreamStage6.Proofs.validate_ok_implies_valid_rate
 #print axioms StreamStage6.Proofs.validate_rejects_non_positive_cost

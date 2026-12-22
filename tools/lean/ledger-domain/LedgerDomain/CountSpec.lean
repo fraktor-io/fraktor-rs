@@ -2,7 +2,6 @@
 `ledger_node_check._check_counts` and the green check on `#[ignore]` (#1609) on
 the generated model: what a green node that passes must record.
 -/
-import HeavyQueueGuard
 import LedgerDomain.Spec
 open Aeneas Aeneas.Std Result
 

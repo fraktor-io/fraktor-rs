@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RemoteDomain
 #print axioms RemoteDomain.Proofs.stream_id_round_trip
 #print axioms RemoteDomain.Proofs.unknown_stream_rejected

@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-! The kind-by-kind rule of `RouterConfig.withFallback`, translated from `verdict` in
 `crates/fraktor-actor/specs/deploy_fallback.qnt` (#1358). The `.qnt` names the Pekko v2.0.0 lines:
 `RouterConfig.scala:94, 114-133, 373`, `Balancing.scala:151-165` and

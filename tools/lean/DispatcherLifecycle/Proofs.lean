@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `DispatcherLifecycle`
 (`crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs`, #1513), against the

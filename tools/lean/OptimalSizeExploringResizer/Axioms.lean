@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import OptimalSizeExploringResizer
 #print axioms OptimalSizeExploringResizer.Proofs.is_time_for_resize_refines
 #print axioms OptimalSizeExploringResizer.Proofs.next_underutilization_streak_clears_when_full

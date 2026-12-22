@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedReceptionist.Proofs
 
 open TypedReceptionist.Proofs

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `AskLifecycle` (`crates/fraktor-actor-kernel-domain/src/pattern/ask_lifecycle.rs`,
 #1703, #164) against the Spec translated from `crates/fraktor-actor/specs/ask_pipe_timeout.qnt`:

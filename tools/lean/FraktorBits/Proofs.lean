@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import FraktorBits.Generated
 
 /-! Properties of `Bits` in `crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs` (#1148). -/

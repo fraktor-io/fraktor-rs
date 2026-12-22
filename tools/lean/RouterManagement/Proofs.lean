@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `effective_pool_size_change`
 (`crates/fraktor-actor-kernel-domain/src/routing/effective_pool_size_change.rs`, #145), against

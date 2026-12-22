@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The size change of a pool without a resizer for `AdjustPoolSize`, translated from the Quint model
 `crates/fraktor-actor/specs/router_management.qnt` (#145), which is checked by Quint Verify

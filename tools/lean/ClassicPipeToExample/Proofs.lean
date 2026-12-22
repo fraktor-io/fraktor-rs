@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ClassicPipeToExample.Spec
 
 /-! Source: `crates/fraktor-actor/specs/classic_pipe_to_example.qnt`.

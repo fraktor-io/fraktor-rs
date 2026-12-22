@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The routee-source selection of the typed group router, translated from the Quint model
 `crates/fraktor-actor-typed/specs/typed_group_router.qnt` (#134), which is checked by Quint Verify

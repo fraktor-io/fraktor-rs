@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import QuintShards
 
 #print axioms QuintShards.Proofs.checks_all_refines

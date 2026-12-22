@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamStage8
 #print axioms StreamStage8.Proofs.first_signal_sets_the_result
 #print axioms StreamStage8.Proofs.later_signal_changes_nothing

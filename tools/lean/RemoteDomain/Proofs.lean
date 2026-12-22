@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `fraktor-remote-kernel-domain` (#2404, stage 1B) against the stage 1A Quint
 specifications under `crates/fraktor-remote-kernel/specs/`:

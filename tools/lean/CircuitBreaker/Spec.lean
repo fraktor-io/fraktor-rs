@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The state machine of the classic circuit breaker, translated from
 `crates/fraktor-actor/specs/circuit_breaker.qnt` (#1775): its pure defs `enter`, `transition`,

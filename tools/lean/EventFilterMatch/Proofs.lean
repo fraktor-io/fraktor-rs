@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs that the matching rule of `EventFilter` satisfies the invariants of
 `crates/fraktor-testkit/specs/event_filter_match.qnt` (#1408):

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `OptimalResizerPolicy`
 (`crates/fraktor-actor-kernel-domain/src/routing/optimal_resizer_policy.rs`, #1693),

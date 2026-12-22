@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import TimerIntercept.Generated
 import TimerIntercept.Proofs

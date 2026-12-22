@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ChildSelection.Generated
 
 /-! Properties of the selection value objects in

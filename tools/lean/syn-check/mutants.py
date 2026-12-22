@@ -62,7 +62,7 @@ def run(name, old, new):
     shutil.copytree(os.path.join(SYN_CHECK, "judge"), os.path.join(work, "syn-check", "judge"))
     root = os.path.join(work, "lean")
     os.makedirs(root)
-    for name_ in ("lakefile.lean", "lean-toolchain", "lake-manifest.json", "HeavyQueueGuard.lean"):
+    for name_ in ("lakefile.lean", "lean-toolchain", "lake-manifest.json"):
         shutil.copy(os.path.join(ROOT, name_), root)
     shutil.copytree(os.path.join(ROOT, "targets"), os.path.join(root, "targets"))
     shutil.copytree(LEAN, os.path.join(root, "syn-check"), ignore=shutil.ignore_patterns(".extract"))

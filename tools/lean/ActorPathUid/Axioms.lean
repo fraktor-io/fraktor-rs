@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ActorPathUid.Proofs
 
 #print axioms ActorPathUid.Proofs.undefined_is_zero

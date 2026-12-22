@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import EventFilterMatch.Spec
 import EventFilterMatch.Proofs

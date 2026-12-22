@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ActorSystemName.Proofs
 
 #print axioms ActorSystemName.Proofs.empty_rejected

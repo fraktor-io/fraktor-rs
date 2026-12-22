@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Pure judgments of consistent-hashing and tail-chopping routers, translated from
 `crates/fraktor-actor/specs/consistent_hashing_router.qnt` and

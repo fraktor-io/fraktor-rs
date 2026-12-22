@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import SynCheck.Judge
 import SynCheck.Model
 import SynCheck.Refine

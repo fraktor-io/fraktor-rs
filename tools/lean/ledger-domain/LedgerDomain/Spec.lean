@@ -2,7 +2,6 @@
 Specifications of the generated ledger model: what "no problem" means for the
 problem records, stated once over the generated types.
 -/
-import HeavyQueueGuard
 import LedgerDomain.Funs
 open Aeneas Aeneas.Std Result
 

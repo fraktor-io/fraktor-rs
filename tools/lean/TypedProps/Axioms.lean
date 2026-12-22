@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedProps
 #print axioms TypedProps.Proofs.empty_has_no_dispatcher
 #print axioms TypedProps.Proofs.empty_resolves_to_default

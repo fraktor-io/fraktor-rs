@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `fraktor-stream-kernel-domain::graph_ops` (#1891, stream stage 5B-1) against the
 stage 5A Quint specifications:

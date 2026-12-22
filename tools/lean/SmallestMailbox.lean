@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RestartHistory.Funs
 import SmallestMailbox.Spec
 import SmallestMailbox.Selection

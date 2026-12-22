@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import Slf4jMessage.Proofs
 
 #print axioms Slf4jMessage.Proofs.tracing_present_message_is_logged

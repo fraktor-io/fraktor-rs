@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import ChildSelection.Generated
 import ChildSelection.Proofs

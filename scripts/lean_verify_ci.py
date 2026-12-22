@@ -26,12 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS_DIR = Path("tools/lean/targets")
 LEAN_DIR = Path("tools/lean")
-SHARED_LEAN_PATHS = (
-    "tools/lean/lakefile.lean",
-    "tools/lean/lean-toolchain",
-    "tools/lean/lake-manifest.json",
-    "tools/lean/HeavyQueueGuard.lean",
-)
+SHARED_LEAN_PATHS = ("tools/lean/lakefile.lean", "tools/lean/lean-toolchain", "tools/lean/lake-manifest.json")
 WORKFLOW_SHARED_PATHS = (".github/workflows/lean-verify.yml", "scripts/lean_verify_ci.py")
 TARGET_KEYS = frozenset(
     {"rust_paths", "lean_paths", "axioms_file", "depends_on", "extract", "src_dir", "roots", "default_target"}

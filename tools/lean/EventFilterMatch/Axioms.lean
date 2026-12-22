@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import EventFilterMatch.Proofs
 
 #print axioms EventFilterMatch.Proofs.level_must_agree

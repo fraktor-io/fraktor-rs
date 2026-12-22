@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `ReceiveTimeoutState`
 (`crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs`, #1704),

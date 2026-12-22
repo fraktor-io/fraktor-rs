@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TimerFloor.Generated
 
 /-! Properties of the floor of the executor's timer deadlines in

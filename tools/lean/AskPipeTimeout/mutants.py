@@ -110,13 +110,7 @@ def project(work):
     """A copy of tools/lean with only what AskPipeTimeout needs."""
     root = os.path.join(work, "lean")
     os.makedirs(root)
-    for name in (
-        "lakefile.lean",
-        "lean-toolchain",
-        "lake-manifest.json",
-        "AskPipeTimeout.lean",
-        "HeavyQueueGuard.lean",
-    ):
+    for name in ("lakefile.lean", "lean-toolchain", "lake-manifest.json", "AskPipeTimeout.lean"):
         shutil.copy(os.path.join(LEAN, name), root)
     os.makedirs(os.path.join(root, "scripts"))
     shutil.copy(os.path.join(LEAN, "scripts", "build.sh"), os.path.join(root, "scripts"))

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import Address.Proofs
 import Address.TraitLaws
 

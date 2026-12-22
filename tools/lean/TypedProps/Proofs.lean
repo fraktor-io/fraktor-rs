@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedProps.Generated
 import TypedProps.Model
 

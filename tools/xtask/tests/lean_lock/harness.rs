@@ -332,25 +332,3 @@ impl ScratchLean {
 pub fn read_pid(path: &Path) -> Option<i32> {
   fs::read_to_string(path).ok()?.trim().parse::<i32>().ok()
 }
-
-pub fn strip_lean_block_comments(text: &str) -> String {
-  let mut out = String::with_capacity(text.len());
-  let bytes = text.as_bytes();
-  let mut idx = 0;
-  let mut depth = 0usize;
-  while idx < bytes.len() {
-    if idx + 1 < bytes.len() && bytes[idx] == b'/' && bytes[idx + 1] == b'-' {
-      depth += 1;
-      idx += 2;
-    } else if depth > 0 && idx + 1 < bytes.len() && bytes[idx] == b'-' && bytes[idx + 1] == b'/' {
-      depth -= 1;
-      idx += 2;
-    } else if depth == 0 {
-      out.push(bytes[idx] as char);
-      idx += 1;
-    } else {
-      idx += 1;
-    }
-  }
-  out
-}

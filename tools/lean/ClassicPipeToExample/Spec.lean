@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 namespace ClassicPipeToExample
 
 /-- A slot is true when it holds a live adapter. -/

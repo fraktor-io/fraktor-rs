@@ -1,3 +1,2 @@
-import HeavyQueueGuard
 import ActorSystemName.Spec
 import ActorSystemName.Proofs

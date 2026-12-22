@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-
 Translation of tools/quint-shards-domain/specs/quint_shards.qnt (#2620). Specs are list
 indices and a split gives the shard (0..6) of each spec.

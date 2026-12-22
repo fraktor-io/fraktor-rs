@@ -1,2 +1,1 @@
-import HeavyQueueGuard
 import ClassicGracefulStopExample.Proofs

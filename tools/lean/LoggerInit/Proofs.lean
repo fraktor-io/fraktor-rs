@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `LoggerInitVerdict::{decide, should_start, should_warn}`
 (`crates/fraktor-actor-kernel-domain/src/event/logger_init_verdict.rs`, #1925), against the

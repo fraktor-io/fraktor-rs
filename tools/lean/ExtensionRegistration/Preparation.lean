@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ExtensionRegistration.Funs
 import ExtensionRegistration.Spec
 

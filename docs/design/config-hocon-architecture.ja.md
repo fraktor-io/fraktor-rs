@@ -66,7 +66,6 @@ fraktor-config --> fraktor-config-kernel, fraktor-config-port,
 - `#![no_std]`、`alloc` なし、依存は一切なし。`scripts/check_domain_lean_coverage.py` は `crates/*-domain` のグロブでこの crate を拾う。
 - 配線だけでないソースファイルは、すべて `tools/lean/targets/<Name>.json` の `rust_paths` に正確なパスで載せ、その `Proofs.lean` は定理を 1 つ以上持つ。`sorry`、`sorryAx`、`admit`、`axiom` は使わない。新しい `omega` も使わず、`scalar_tac`、`agrind`、`decide`、`simp`、明示的な補題で証明する。
 - いまの Aeneas が抽出できる形：`u128` を含む整数（前例 `RoundUp`、`RemoteDomain`、`RestartHistory`）、`&[u8]` と `&mut [u8]` のスライス（前例 `StreamDomain`、`RemoteDomain`）、固定長配列、列挙型、素朴な構造体、`-loops-to-rec` の下の `while` ループ。捕捉するクロージャ、イテレータのアダプタ、トレイトオブジェクト、`&str` のメソッド、浮動小数点は避ける。文字列は `&[u8]` としてドメインに入れる。
-- 新しい Lean の根は `HeavyQueueGuard` を import しない。
 
 `StreamStage5`、`StreamStage6`、`StreamStage8`、`StreamStage9` の対象と同じく、複数の Lean の対象が 1 つの `crate_dir` を共有する。Phase 1 の各スライスは自分の対象ファイルを足すので、2 つのスライスが同じ対象の JSON を書き換えることはない。
 

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedLogLevel.Generated
 
 /-! Proofs of pure typed log level ordering, classic-level conversion,

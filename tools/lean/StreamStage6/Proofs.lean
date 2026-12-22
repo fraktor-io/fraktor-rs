@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `fraktor-stream-kernel-domain::async_time` (#1893, stage 6B-1) against the
 stage 6A Quint specifications:

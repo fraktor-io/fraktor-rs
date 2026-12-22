@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import CircuitBreakerRegistry
 
 #print axioms CircuitBreakerRegistry.Proofs.named_setting_wins

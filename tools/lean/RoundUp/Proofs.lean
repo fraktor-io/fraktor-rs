@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RoundUp.Funs
 
 namespace RoundUp.Proofs

@@ -1,5 +1,4 @@
 module
-public meta import HeavyQueueGuard
 public import Aeneas
 public import RoundUp.Types
 @[expose] public section

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs of the pure FSM termination and transition judgments in
 `crates/fraktor-actor-kernel-domain/src/fsm/` (`FsmTerminationDecision::decide`,

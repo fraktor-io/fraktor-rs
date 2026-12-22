@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The score and the scan step of a smallest-mailbox router, translated from the Quint model
 `crates/fraktor-actor/specs/smallest_mailbox_routing.qnt` (#2671), which is checked by Quint Verify

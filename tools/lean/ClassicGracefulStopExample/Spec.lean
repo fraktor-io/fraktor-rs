@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 namespace ClassicGracefulStopExample
 
 /-- The coordinator's behavior: `receive`, then `shutting_down`, then stopped. -/

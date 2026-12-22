@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RestartHistory.Funs
 import DispatcherLifecycle.Spec
 import DispatcherLifecycle.Proofs

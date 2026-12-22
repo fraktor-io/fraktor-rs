@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 namespace TypedTimerExamples
 
 /-- The Buncher starts a timer for the first item and tests the size on later items. -/

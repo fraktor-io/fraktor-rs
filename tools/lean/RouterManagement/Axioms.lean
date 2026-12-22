@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RouterManagement
 #print axioms RouterManagement.Proofs.effective_pool_size_change_refines
 #print axioms RouterManagement.Proofs.effective_pool_size_change_keeps_one_routee

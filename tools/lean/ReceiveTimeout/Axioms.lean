@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import ReceiveTimeout
 #print axioms ReceiveTimeout.Proofs.wrapping_add_one_ne
 #print axioms ReceiveTimeout.Proofs.new_refines

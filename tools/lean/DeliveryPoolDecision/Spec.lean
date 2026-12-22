@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-! Pure scheduling decisions of the standard-library ask deadline delivery pool,
 translated from `crates/fraktor-actor-adaptor-std/specs/std_deadline_timer.qnt` (#163).
 

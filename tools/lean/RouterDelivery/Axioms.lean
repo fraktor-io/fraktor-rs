@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RouterDelivery
 #print axioms RouterDelivery.Proofs.effective_virtual_nodes_factor_refines
 #print axioms RouterDelivery.Proofs.effective_virtual_nodes_factor_positive

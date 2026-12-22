@@ -1,7 +1,6 @@
 /-
 Concrete nodes for the rule gaps of the ledger tools that #1610 and #1611 closed.
 -/
-import HeavyQueueGuard
 import LedgerDomain.Done
 open Aeneas Aeneas.Std Result
 

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The restart permission, translated from the Quint model
 `crates/fraktor-actor/specs/restart_permission.qnt` (#1687), which is checked by Quint Verify

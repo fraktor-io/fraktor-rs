@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `ResizerBounds`
 (`crates/fraktor-actor-kernel-domain/src/routing/resizer_bounds.rs`, #1771), against the

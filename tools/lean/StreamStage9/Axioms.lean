@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamStage9
 #print axioms StreamStage9.Proofs.stopped_dispatch_drops_tells
 #print axioms StreamStage9.Proofs.completed_stage_drops_tells

@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedBehaviorStep.Generated
 import TypedBehaviorStep.Spec
 import TypedBehaviorStep.Proofs

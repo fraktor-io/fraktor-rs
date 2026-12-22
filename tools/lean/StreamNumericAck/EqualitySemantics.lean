@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamNumericAck.Specification
 import StreamNumericAck.Layout
 import StreamNumericAck.Equality

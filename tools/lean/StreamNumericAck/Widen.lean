@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import Mathlib.Data.Nat.Log
 import StreamNumericAck.Generated
 import StreamNumericAck.Specification

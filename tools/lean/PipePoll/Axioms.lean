@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import PipePoll.Proofs
 
 #print axioms PipePoll.Proofs.on_wake_refines

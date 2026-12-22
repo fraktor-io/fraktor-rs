@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `AskAwaiter::poll`, `settle` and `release`
 (`crates/fraktor-actor-kernel-domain/src/pattern/ask_awaiter.rs`, #2449), against the Spec

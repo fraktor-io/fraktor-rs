@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedSupervise.Generated
 
 /-! Proofs of pure typed supervision decisions in

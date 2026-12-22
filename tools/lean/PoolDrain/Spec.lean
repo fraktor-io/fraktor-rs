@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The pool drain idle decision translated from the Quint model
 `crates/fraktor-actor/specs/pool_drain_idle.qnt` (#2242, #2486).

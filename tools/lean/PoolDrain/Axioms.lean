@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import PoolDrain
 #print axioms PoolDrain.Proofs.decide_refines
 #print axioms PoolDrain.Proofs.idle_iff_drained

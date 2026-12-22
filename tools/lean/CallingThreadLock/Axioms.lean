@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import CallingThreadLock
 #print axioms CallingThreadLock.Proofs.decide_refines
 #print axioms CallingThreadLock.Proofs.reentry_never_blocks

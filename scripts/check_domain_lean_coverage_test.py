@@ -429,7 +429,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertIn("contains `sorry`", err)
 
     def test_proofs_lean_importing_split_proof_modules_passes_and_checks_sorry(self) -> None:
-        self.write(PROOFS, "import HeavyQueueGuard\nimport PoolDrain.Matches\n")
+        self.write(PROOFS, "import CoreTime\nimport PoolDrain.Matches\n")
         self.write("tools/lean/PoolDrain/Matches.lean", "import PoolDrain.Sub.Extra\n")
         self.write("tools/lean/PoolDrain/Sub/Extra.lean", GOOD_PROOFS)
         self.assertEqual(self.run_main(self.root), (0, ""))
@@ -484,8 +484,8 @@ class DomainLeanCoverageTest(unittest.TestCase):
     def test_import_clauses_sharing_a_line_are_all_followed(self) -> None:
         self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
         for header in (
-            "import HeavyQueueGuard import PoolDrain.Sub.Extra",
-            "import HeavyQueueGuard\nimport PoolDrain.Sub.Extra",
+            "import CoreTime import PoolDrain.Sub.Extra",
+            "import CoreTime\nimport PoolDrain.Sub.Extra",
         ):
             self.write(PROOFS, f"{header}\n{GOOD_PROOFS}")
             code, err = self.run_main(self.root)

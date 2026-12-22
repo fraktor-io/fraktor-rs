@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TypedBehaviorStep.Generated
 /-
 Specification of how a typed actor moves on to the behavior an input returned

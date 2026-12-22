@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import DispatcherResolution.Proofs
 
 #print axioms DispatcherResolution.Proofs.resolve_for_actor_refines

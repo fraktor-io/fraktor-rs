@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `FatalDeliveryState`
 (`crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs`, #1224, #2179),

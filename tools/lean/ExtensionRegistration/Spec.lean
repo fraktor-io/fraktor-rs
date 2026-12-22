@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 namespace ExtensionRegistration.Spec
 
 inductive Caller (Context : Type) where

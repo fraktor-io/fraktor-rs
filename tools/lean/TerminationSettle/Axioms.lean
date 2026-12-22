@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import TerminationSettle
 #print axioms TerminationSettle.Proofs.decide_refines
 #print axioms TerminationSettle.Proofs.idle_while_active_or_callbacks

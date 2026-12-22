@@ -82,7 +82,6 @@ def project(work: str, *, require_lake: bool) -> str:
         "CoreTime.lean",
         "RestartHistory.lean",
         "ActorPathUid.lean",
-        "HeavyQueueGuard.lean",
     ):
         shutil.copy(os.path.join(LEAN, name), root)
     shutil.copytree(os.path.join(LEAN, "targets"), os.path.join(root, "targets"))

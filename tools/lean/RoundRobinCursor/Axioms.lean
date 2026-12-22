@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import RoundRobinCursor
 #print axioms RoundRobinCursor.Proofs.first_diff_index_nil_right
 #print axioms RoundRobinCursor.Proofs.first_diff_index_drop

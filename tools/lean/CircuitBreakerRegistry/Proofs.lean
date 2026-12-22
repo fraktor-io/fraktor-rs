@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import CircuitBreakerRegistry.Spec
 import RestartHistory.Funs
 

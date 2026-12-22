@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import DeliveryPoolDecision
 #print axioms DeliveryPoolDecision.Proofs.on_submit_spec
 #print axioms DeliveryPoolDecision.Proofs.on_spawn_failure_spec

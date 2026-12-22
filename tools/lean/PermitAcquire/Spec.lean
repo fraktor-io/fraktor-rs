@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 The permit acquisition decision for pooled tickets, translated from the Quint model
 `crates/fraktor-actor/specs/inline_ticket_permit.qnt` (#1630), which is checked by Quint Verify

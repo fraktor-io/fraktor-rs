@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 /-
 Proofs about `PermitAcquireDecision::decide`
 (`crates/fraktor-actor-kernel-domain/src/executor/permit_acquire_decision.rs`, #1630),

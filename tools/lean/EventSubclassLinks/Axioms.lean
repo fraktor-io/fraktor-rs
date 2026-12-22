@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import EventSubclassLinks.Proofs
 
 #print axioms EventSubclassLinks.Proofs.mem_declare

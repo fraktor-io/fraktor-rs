@@ -1,5 +1,4 @@
 module
-public meta import HeavyQueueGuard
 public import Aeneas
 @[expose] public section
 open Aeneas Aeneas.Std Result

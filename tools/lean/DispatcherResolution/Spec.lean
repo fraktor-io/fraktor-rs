@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-! Specification of built-in dispatchers (`internal-dispatcher`,
 `default-blocking-io-dispatcher`) and parent dispatcher inheritance (`..`),
 translated from `crates/fraktor-actor/specs/dispatcher_inheritance.qnt`

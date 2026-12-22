@@ -1,5 +1,3 @@
-import HeavyQueueGuard
-
 /-! Bounded-queue wait decisions (#1512).
 
 Source specification (Quint):

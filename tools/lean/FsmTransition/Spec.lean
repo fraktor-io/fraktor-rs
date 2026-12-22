@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import Mathlib.Data.Finset.Filter
 import Mathlib.Data.Finset.SDiff
 /-

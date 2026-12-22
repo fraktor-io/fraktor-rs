@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import BoundedPushWait.Funs
 
 open Aeneas Aeneas.Std Result
