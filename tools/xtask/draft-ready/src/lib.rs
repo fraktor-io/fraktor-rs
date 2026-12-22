@@ -16,6 +16,7 @@ use draft_ready_domain::{
     classify_ready_slot, exempt, free_pr_runners, BackpressureLimit, Budget, DynamicWipInput, Priority, ReadySlot,
     RunnerHeadroomLimit, Verdict,
   },
+  queued_page::{decide_queued_page, QueuedPageDecision},
   review_gate::{review_gate_allows_promotion, reviewer_check_is_terminal_ok, ReviewGateInput, ReviewerCheckState},
   skip_policy::{allow_ci_success_tag_skip, allow_veil_spec_skip, CiSuccessTagKind, WorkflowOriginCounts},
 };
@@ -349,8 +350,7 @@ pub fn parse_merge_queue_depth(repo: &Value) -> Result<u32, Failure> {
 pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
   let total = body["total_count"].as_u64().ok_or(Failure::Stop("queued-runs", "invalid total_count"))?;
   let runs = body["workflow_runs"].as_array().ok_or(Failure::Stop("queued-runs", "invalid workflow_runs"))?;
-  // per_page=100: fail closed on pagination overflow or an empty page for a non-zero total.
-  if total > 100 || (total > 0 && runs.is_empty()) {
+  if decide_queued_page(total, runs.is_empty(), None) != QueuedPageDecision::Count {
     return Err(Failure::Stop("queued-runs", "incomplete queued runs"));
   }
   let mut seen = HashSet::with_capacity(runs.len());

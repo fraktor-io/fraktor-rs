@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/draft_ready_queued_runs.qnt",
+  "source": "tools/xtask/tests/draft_ready_queued_runs_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "draft-ready",
+  "target_files": [
+    "tools/xtask/draft-ready/src/main.rs",
+    "tools/xtask/draft-ready/src/lib.rs",
+    "tools/xtask/draft-ready-domain/src/queued_page.rs"
+  ],
+  "mode": "quint-connect",
+  "role": "positive",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "draft_ready_queued_runs_mbt",
+  "test": "replays_queued_runs_through_draft_ready",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": ["draft-ready-queued-runs-first-page-only"]
+}

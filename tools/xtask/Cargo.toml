@@ -8,6 +8,7 @@
 
 [workspace]
 members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "issue-labeler-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "merge-line-domain", "mq-concurrency-domain", "public-api-coverage-domain", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "wasm-report-domain", "spec-kind-domain", "wasm32-check-domain"]
+exclude = ["draft-ready", "draft-ready-domain"]
 resolver = "2"
 
 [package]
@@ -143,6 +144,7 @@ quint-pr-specs-domain = { path = "quint-pr-specs-domain" }
 serde_json = "1"
 
 [dev-dependencies]
+draft-ready = { path = "draft-ready" }
 quint-fixtures-domain = { path = "quint-fixtures-domain" }
 retry-backoff-domain = { path = "retry-backoff-domain" }
 trace-read-domain = { path = "trace-read-domain" }

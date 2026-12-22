@@ -249,6 +249,20 @@ name = "domain-primitives-domain"
 version = "0.1.0"
 
 [[package]]
+name = "draft-ready"
+version = "0.0.0"
+dependencies = [
+ "draft-ready-domain",
+ "retry-backoff-domain",
+ "serde_json",
+ "workflows-domain",
+]
+
+[[package]]
+name = "draft-ready-domain"
+version = "0.0.0"
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1477,6 +1491,7 @@ dependencies = [
  "coverage-badge-domain",
  "crate-boundary-domain",
  "domain-primitives-domain",
+ "draft-ready",
  "forward-trace-domain",
  "fsm-timer-scan-domain",
  "gha-expr-domain",

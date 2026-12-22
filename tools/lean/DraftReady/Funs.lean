@@ -334,6 +334,28 @@ def admission.isolate_forbidden
        else ok node_path
   else ok false
 
+/-- [draft_ready_domain::queued_page::decide_queued_page]:
+    Source: 'src/queued_page.rs', lines 8:0-19:1
+    Visibility: public -/
+def queued_page.decide_queued_page
+  (total : Std.U64) (runs_empty : Bool) (retry_delay_ms : Option Std.U64) :
+  Result queued_page.queued_page_decision.QueuedPageDecision
+  := do
+  if total > 100#u64
+  then ok queued_page.queued_page_decision.QueuedPageDecision.Stop
+  else
+    if total = 0#u64
+    then ok queued_page.queued_page_decision.QueuedPageDecision.Count
+    else
+      if runs_empty
+      then
+        match retry_delay_ms with
+        | none => ok queued_page.queued_page_decision.QueuedPageDecision.Stop
+        | some delay_ms =>
+          ok (queued_page.queued_page_decision.QueuedPageDecision.RetryAfter
+            delay_ms)
+      else ok queued_page.queued_page_decision.QueuedPageDecision.Count
+
 /-- [draft_ready_domain::review_gate::reviewer_check_is_terminal_ok]:
     Source: 'src/review_gate.rs', lines 14:0-16:1
     Visibility: public -/

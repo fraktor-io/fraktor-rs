@@ -1,13 +1,17 @@
 {
+  "depends_on": ["RetryBackoff"],
   "rust_paths": [
     "tools/xtask/draft-ready-domain/src/admission.rs",
     "tools/xtask/draft-ready-domain/src/admission/*",
+    "tools/xtask/draft-ready-domain/src/queued_page.rs",
+    "tools/xtask/draft-ready-domain/src/queued_page/*",
     "tools/xtask/draft-ready-domain/src/review_gate.rs",
     "tools/xtask/draft-ready-domain/src/review_gate/*",
     "tools/xtask/draft-ready-domain/src/skip_policy.rs",
     "tools/xtask/draft-ready-domain/src/skip_policy/*",
     "tools/xtask/draft-ready/src/*",
-    "tools/xtask/specs/draft_ready.qnt"
+    "tools/xtask/specs/draft_ready.qnt",
+    "tools/xtask/specs/draft_ready_queued_runs.qnt"
   ],
   "lean_paths": [
     "tools/lean/DraftReady.lean",
@@ -16,7 +20,7 @@
   "axioms_file": "DraftReady/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/draft-ready-domain",
-    "start_from": "crate::admission::classify_ready_slot,crate::admission::default_hard_max_ready,crate::admission::free_pr_runners,crate::admission::effective_ready_cap,crate::admission::remaining_budget,crate::admission::is_backpressured,crate::admission::is_valid_limit,crate::admission::is_runner_congested,crate::admission::is_valid_headroom_limit,crate::admission::is_valid_resources,crate::admission::is_resource_congested,crate::admission::next_queued_heavy_runs,crate::admission::next_free_pr_runners,crate::admission::refresh_queued_heavy_runs,crate::admission::refresh_free_pr_runners,crate::admission::admit_verdict,crate::admission::needs_detail,crate::admission::isolate_forbidden,crate::review_gate::reviewer_check_is_terminal_ok,crate::review_gate::evaluate_review_gate,crate::review_gate::review_gate_allows_promotion,crate::skip_policy::allow_veil_spec_skip,crate::skip_policy::allow_ci_success_tag_skip",
+    "start_from": "crate::admission::classify_ready_slot,crate::admission::default_hard_max_ready,crate::admission::free_pr_runners,crate::admission::effective_ready_cap,crate::admission::remaining_budget,crate::admission::is_backpressured,crate::admission::is_valid_limit,crate::admission::is_runner_congested,crate::admission::is_valid_headroom_limit,crate::admission::is_valid_resources,crate::admission::is_resource_congested,crate::admission::next_queued_heavy_runs,crate::admission::next_free_pr_runners,crate::admission::refresh_queued_heavy_runs,crate::admission::refresh_free_pr_runners,crate::admission::admit_verdict,crate::admission::needs_detail,crate::admission::isolate_forbidden,crate::review_gate::reviewer_check_is_terminal_ok,crate::review_gate::evaluate_review_gate,crate::review_gate::review_gate_allows_promotion,crate::skip_policy::allow_veil_spec_skip,crate::skip_policy::allow_ci_success_tag_skip,crate::queued_page::decide_queued_page",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

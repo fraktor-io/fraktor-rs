@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+
+case "$4" in
+  '/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100')
+    read -r n < reads
+    printf '%s\n' "$((n+1))" > reads
+    exec /bin/cat "page-$n" ;;
+esac
+case "$6" in
+  *pullRequests*) exec /bin/cat list ;;
+  *'node(id:'*) printf '%s\n' '{"data":{"node":null}}' ;;
+  *) exit 2 ;;
+esac

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/draft_ready_queued_runs.qnt",
+  "main": "draft_ready_queued_runs",
+  "invariant": "safe",
+  "max_steps": 6,
+  "timeout_sec": 30,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/draft_ready_queued_runs.qnt",
+  "source": "tools/xtask/tests/draft_ready_queued_runs_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "draft-ready",
+  "mode": "quint-connect",
+  "role": "negative",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "draft_ready_queued_runs_mbt",
+  "test": "rejects_stopping_at_the_first_inconsistent_page",
+  "job": "check",
+  "step": "Workflow replays"
+}

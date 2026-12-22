@@ -1770,6 +1770,11 @@ mod cli {
       r#"#!/bin/sh
 if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100" ]; then
   echo queued >> calls
+  if [ -f "queued-first" ]; then
+    /bin/cat queued-first
+    /bin/rm queued-first
+    exit 0
+  fi
   if [ -f "written" ] && [ -f "queued-after-write" ]; then
     /bin/cat queued-after-write
     exit 0
@@ -1853,6 +1858,39 @@ esac
       }
     }
     fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn cli_retries_an_empty_queued_page_and_promotes_from_the_fresh_count() {
+    let dir = temp_dir().join(format!("draft-ready-queued-retry-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+    reset_calls(&dir);
+    fs::write(dir.join("queued-first"), r#"{"total_count":19,"workflow_runs":[]}"#).unwrap();
+    fs::write(
+      dir.join("queued"),
+      r#"{"total_count":2,"workflow_runs":[{"id":1,"path":".github/workflows/ci.yml"},{"id":2,"path":".github/workflows/docs-ci.yml"}]}"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_MAX_QUEUED_RUNS", "1")
+      .output()
+      .unwrap();
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(0), "queued-runs recovery should exit successfully: {stderr}");
+    assert!(stderr.contains("queued-runs: retrying incomplete queued runs after 1000 ms"), "{stderr}");
+    assert_eq!(calls.lines().filter(|line| *line == "queued").count(), 2);
+    assert!(calls.lines().any(|line| line == "write 1"), "the fresh count should allow the first promotion");
   }
 
   #[test]

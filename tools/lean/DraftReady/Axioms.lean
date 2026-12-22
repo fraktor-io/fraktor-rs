@@ -1,6 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 import DraftReady
+import DraftReady.QueuedRuns
 
+#print axioms DraftReady.inconsistent_queued_page_never_counts
+#print axioms DraftReady.inconsistent_queued_page_without_wait_stops
+#print axioms DraftReady.inconsistent_queued_page_at_attempt_cap_stops
 #print axioms DraftReady.rerun
 #print axioms DraftReady.tie
 #print axioms DraftReady.optional_cases
