@@ -1,3 +1,0 @@
-{
-"cancelTest":[{"action":"init","query":"init","start":0,"end":0,"limit":0,"firstOffset":0,"secondOffset":0,"emitted":0,"result":"idle"},{"action":"cancel","query":"cancel","start":0,"end":0,"limit":0,"firstOffset":0,"secondOffset":0,"emitted":0,"result":"idle"},{"action":"late","query":"late","start":0,"end":0,"limit":0,"firstOffset":0,"secondOffset":0,"emitted":1,"result":"idle"},{"action":"page(\"tag\", 0, 3, 1)","query":"tag","start":0,"end":3,"limit":1,"firstOffset":1,"secondOffset":0,"emitted":1,"result":"ok"}]
-}

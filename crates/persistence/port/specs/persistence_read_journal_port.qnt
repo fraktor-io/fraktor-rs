@@ -20,6 +20,10 @@
 // Each page is a separate call. The driver can abandon a pending tag query.
 // A later wake cannot deliver rows, even if no destructor acknowledged it.
 module persistence_read_journal_port {
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action = Init | Cancel | Late | Page({ kind: str, low: int, high: int, cap: int })
+
+  var lastAction: Action
   var query: str
   var start: int
   var end: int
@@ -34,9 +38,9 @@ module persistence_read_journal_port {
     firstOffset' = 0, secondOffset' = 0, emitted' = count, result' = "idle",
   }
 
-  action init = empty("init", 0)
-  action cancel = empty("cancel", 0)
-  action late = all { query == "cancel", empty("late", 0) }
+  action init = all { lastAction' = Init, empty("init", 0) }
+  action cancel = all { lastAction' = Cancel, empty("cancel", 0) }
+  action late = all { query == "cancel", lastAction' = Late, empty("late", 0) }
 
   // A sequence range includes its lower bound. Other cursors resume after it.
   action page(kind: str, low: int, high: int, cap: int): bool = {
@@ -44,6 +48,7 @@ module persistence_read_journal_port {
     val available = if (high < lower) 0 else high - lower + 1
     val count = if (kind == "invalid") 0 else if (cap < available) cap else available
     all {
+      lastAction' = Page({ kind: kind, low: low, high: high, cap: cap }),
       query' = kind, start' = low, end' = high, limit' = cap,
       firstOffset' = if (count > 0) lower else 0,
       secondOffset' = if (count > 1) lower + 1 else 0,

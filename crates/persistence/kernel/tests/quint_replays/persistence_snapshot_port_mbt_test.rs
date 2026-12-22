@@ -16,14 +16,7 @@
 
 //! Replay snapshot calls through the kernel driver and the public plugin registry.
 
-mod support {
-  mod port_route;
-
-  pub(super) use port_route::{routes, Route, Signal};
-}
-
 use std::{
-  collections::BTreeMap,
   future::Future,
   pin::{pin, Pin},
   sync::{atomic::Ordering, Arc},
@@ -36,8 +29,16 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
+use quint_connect::Step;
 use serde::{Deserialize, Serialize};
-use support::{routes, Route, Signal};
+
+use crate::{
+  all_routes::{AllRoutes, Subject},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+  port_route::{Route, Signal},
+};
+
+const SPEC: &str = "../port/specs/persistence_snapshot_port.qnt";
 
 const ID: &str = "orders";
 const BOUNDED: SnapshotSelection =
@@ -174,23 +175,14 @@ fn lookup(registry: &mut dyn PersistencePluginRegistry) -> &mut dyn ErasedSnapsh
   registry.snapshot_store(&PersistencePluginId::new("snapshots").unwrap()).unwrap()
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Step {
-  action: String,
-  request: String,
-  #[serde(flatten)]
-  expected: Observation,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Observation {
   rows: Rows,
   result: String,
   accepted: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Rows {
   early: bool,
   late: bool,
@@ -273,30 +265,15 @@ impl Route {
   }
 }
 
-fn compare(name: &str, index: usize, step: &Step, observation: Observation) -> Result<(), String> {
-  let actual = serde_json::to_value(observation).unwrap();
-  let expected = serde_json::to_value(&step.expected).unwrap();
-  for (field, want) in expected.as_object().unwrap() {
-    let got = &actual[field];
-    if want != got {
-      let action = step.action.split('(').next().unwrap();
-      return Err(format!("{name} step {index} {action}.{field}: expected {want}, got {got}"));
-    }
-  }
-  Ok(())
-}
-
 fn interrupt_then_restart<F: PortFuture<Output = Loaded>>(
   route: Route,
   load: impl Fn(SnapshotSelection) -> F,
-  on_timeout: impl FnOnce(&str) -> Result<(), String>,
-) -> Result<(String, bool), String> {
+) -> (String, String, bool) {
   let mut first = pin!(load(SnapshotSelection::latest()));
   let signal = Arc::new(Signal::default());
   let waker = Waker::from(signal.clone());
   let timeout = drive(first.as_mut(), &waker, || Err("interrupted")).expect_err("timeout.result");
   assert_eq!(signal.0.load(Ordering::Relaxed), 1, "timeout.wakes");
-  on_timeout(timeout)?;
 
   // Keep the interrupted operation pinned until the second load has suspended.
   let mut next = pin!(load(SnapshotSelection::none()));
@@ -309,83 +286,100 @@ fn interrupt_then_restart<F: PortFuture<Output = Loaded>>(
   assert_eq!(late, Ok(Some(record(ID, 2, 20))), "timeout.late");
   let current = resume.run(next);
   let accepted = current == late;
-  Ok((describe(current), accepted))
+  (timeout.into(), describe(current), accepted)
 }
 
-fn replay_run(name: &str, steps: &[Step], route: Route) -> Result<(), String> {
-  let mut store = Store::new(route.deferred);
-  let id = String::from(ID);
-  let mut actions = steps.iter().enumerate().peekable();
-  while let Some((index, step)) = actions.next() {
-    let result = match step.action.as_str() {
-      | "init" => "idle".into(),
-      | "timeout" => {
-        store.deferred = true;
-        let rows = store.observed_rows();
-        let on_timeout = |reason: &str| {
-          compare(name, index, step, Observation { rows, result: reason.into(), accepted: false })?;
-          if actions.peek().is_some_and(|(_, next)| next.action == "restart") {
-            Ok(())
-          } else {
-            Err(format!("{name} step {index} timeout: expected restart"))
-          }
-        };
-        let (result, accepted) = if route.registry {
-          let selected: &dyn ErasedSnapshotStore = lookup(&mut store);
-          interrupt_then_restart(route, |criteria| selected.load_snapshot_erased(&id, criteria), on_timeout)?
-        } else {
-          interrupt_then_restart(route, |criteria| store.load_snapshot(&id, criteria), on_timeout)?
-        };
-        let (at, restart) = actions.next().unwrap();
-        compare(name, at, restart, Observation { rows: store.observed_rows(), result, accepted })?;
-        continue;
-      },
-      | action if action == format!("load({:?})", step.request) => route.load(&mut store, &id, &step.request),
-      | action if action == step.request => route.change(&mut store, &id, action),
+struct Subjected {
+  store: Store,
+  /// What the load after the interrupted one gave, until the restart is replayed.
+  restarted: Option<Observation>,
+}
+
+impl Subjected {
+  fn new(route: Route) -> Self {
+    Self { store: Store::new(route.deferred), restarted: None }
+  }
+
+  /// Interrupts a load and starts the next one while the first is still pinned. The spec allows
+  /// only a restart after a timeout, so both run here and the restart is compared at its own step.
+  fn time_out(&mut self, route: Route, id: &str) -> Observation {
+    let store = &mut self.store;
+    store.deferred = true;
+    let rows = store.observed_rows();
+    let (timeout, result, accepted) = if route.registry {
+      let selected: &dyn ErasedSnapshotStore = lookup(store);
+      interrupt_then_restart(route, |criteria| selected.load_snapshot_erased(id, criteria))
+    } else {
+      interrupt_then_restart(route, |criteria| store.load_snapshot(id, criteria))
+    };
+    self.restarted = Some(Observation { rows: store.observed_rows(), result, accepted });
+    Observation { rows, result: timeout, accepted: false }
+  }
+}
+
+impl Subject for Subjected {
+  type Output = Observation;
+  type Route = Route;
+
+  fn call(&mut self, route: Route, step: &Step) -> Observation {
+    let id = String::from(ID);
+    let store = &mut self.store;
+    let result = match step.action_taken.as_str() {
+      | "Init" => "idle".into(),
+      | "Timeout" => return self.time_out(route, &id),
+      | "Restart" => return self.restarted.take().expect("a restart follows a timeout"),
+      | "Load" => route.load(store, &id, &pick::<String>(step, "which")),
+      | "Save" => route.change(store, &id, "save"),
+      | "Exact" => route.change(store, &id, "exact"),
+      | "Sequence" => route.change(store, &id, "sequence"),
+      | "Criteria" => route.change(store, &id, "criteria"),
       | other => panic!("unknown request {other}"),
     };
-    compare(name, index, step, Observation { rows: store.observed_rows(), result, accepted: false })?;
+    Observation { rows: store.observed_rows(), result, accepted: false }
   }
-  Ok(())
-}
-
-fn replay(json: &str, route: Route) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(json).unwrap();
-  for (name, steps) in runs {
-    replay_run(&name, &steps, route)?;
-  }
-  Ok(())
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn snapshot_replays_all_runs() {
-  let traces = include_str!("persistence_snapshot_port_traces.json");
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 6);
-  for route in routes() {
-    assert_eq!(replay(traces, route), Ok(()), "{route:?}");
-  }
+  let runs = [
+    ("newestTest", 5),
+    ("exactTest", 4),
+    ("sequenceTest", 3),
+    ("criteriaTest", 4),
+    ("failureTest", 3),
+    ("restartTest", 3),
+  ];
+  replay_mbt(SPEC, &runs, || AllRoutes::new(Subjected::new));
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn snapshot_rejects_broken_traces() {
-  for route in routes() {
-    assert_eq!(
-      replay(include_str!("persistence_snapshot_port_BugHiddenFailure_traces.json"), route),
-      Err(r#"failureTest step 2 load.result: expected "missing", got "io failure""#.into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_snapshot_port_BugSkippedBound_traces.json"), route),
-      Err(r#"newestTest step 4 load.result: expected "missing", got "2@20""#.into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_snapshot_port_BugStaleResult_traces.json"), route),
-      Err("restartTest step 2 restart.accepted: expected true, got false".into()),
-      "{route:?}"
-    );
-  }
+  let mutants = [
+    Mutant {
+      name: "BugHiddenFailure",
+      run: "failureTest",
+      edits: &[(r#"if (which == "fault") "io failure""#, r#"if (which == "fault") "missing""#)],
+      violates: ("failureIsDistinct", "load"),
+      diverges: r#"failureTest step 2 Load.result: expected "missing", got "io failure""#,
+    },
+    Mutant {
+      name: "BugSkippedBound",
+      run: "newestTest",
+      edits: &[(r#"if (r.late) "2@20" else "missing""#, r#""missing""#)],
+      violates: ("boundedMatch", "load"),
+      diverges: r#"newestTest step 4 Load.result: expected "missing", got "2@20""#,
+    },
+    Mutant {
+      name: "BugStaleResult",
+      run: "restartTest",
+      edits: &[(r#"result' = "missing", accepted' = false"#, r#"result' = "missing", accepted' = true"#)],
+      violates: ("noStaleResult", "restart"),
+      diverges: "restartTest step 2 Restart.accepted: expected true, got false",
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, || AllRoutes::new(Subjected::new));
 }
 
 #[test]

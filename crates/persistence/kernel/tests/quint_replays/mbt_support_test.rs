@@ -166,7 +166,10 @@ where
   let source = fs::read_to_string(spec).expect("read the spec");
   let fixed = SpecCopy::new(spec, "fixed", &source);
   assert_eq!(fixed.violation("invariant"), None, "the invariant holds without a mutation");
+  let unexpecting = SpecCopy::new(spec, "fixed", &without_expects(&source));
   for Mutant { name, run, edits, violates: (term, action), diverges } in mutants {
+    let unmutated = replay(unexpecting.path(), run, driver());
+    assert!(unmutated.is_ok(), "{name}: {run} diverges without the mutation: {unmutated:?}");
     let mut edited = source.clone();
     for (before, after) in *edits {
       assert_eq!(edited.matches(before).count(), 1, "{name}: `{before}` names one place in {spec}");
@@ -177,8 +180,26 @@ where
     let by_term = broken.violation(term).unwrap_or_else(|| panic!("{name}: {term} holds"));
     assert_eq!(by_term.last().expect("a state")["mbt::actionTaken"], **action, "{name}: {term}");
     assert_eq!(by_term, by_invariant, "{name}: {term} and the invariant fail on the same trace");
-    assert_eq!(replay(broken.path(), run, driver()), Err((*diverges).into()), "{name}");
+    let replayed = SpecCopy::new(spec, name, &without_expects(&edited));
+    assert_eq!(replay(replayed.path(), run, driver()), Err((*diverges).into()), "{name}");
   }
+}
+
+/// `source` without the `.expect(...)` of its runs. A mutant breaks what the runs expect, and
+/// `quint test` writes no trace for a run that fails.
+fn without_expects(source: &str) -> String {
+  let mut kept = String::new();
+  let mut rest = source;
+  while let Some(at) = rest.find(".expect(") {
+    kept.push_str(&rest[..at]);
+    let mut depth = 0_usize;
+    let close = rest[at..].find(|c| {
+      depth = depth + usize::from(c == '(') - usize::from(c == ')');
+      c == ')' && depth == 0
+    });
+    rest = &rest[at + close.expect("a closed expectation") + 1..];
+  }
+  kept + rest
 }
 
 /// Creates a new directory, passing over one that a killed run with the same process ID left.

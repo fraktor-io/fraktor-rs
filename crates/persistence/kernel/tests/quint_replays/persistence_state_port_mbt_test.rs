@@ -16,14 +16,7 @@
 
 //! Replay durable state operations on typed stores and through registry dispatch.
 
-mod support {
-  mod port_route;
-
-  pub(super) use port_route::{routes, Route, Signal};
-}
-
 use std::{
-  collections::BTreeMap,
   future::Future,
   pin::Pin,
   sync::{atomic::Ordering, Arc},
@@ -36,8 +29,16 @@ use fraktor_persistence_port::{
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry,
 };
+use quint_connect::Step;
 use serde::{Deserialize, Serialize};
-use support::{routes, Route, Signal};
+
+use crate::{
+  all_routes::{AllRoutes, Subject},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+  port_route::{Route, Signal},
+};
+
+const SPEC: &str = "../port/specs/persistence_state_port.qnt";
 
 const ID: &str = "cart";
 
@@ -160,17 +161,7 @@ fn lookup(registry: &mut dyn PersistencePluginRegistry) -> &mut dyn ErasedDurabl
   registry.durable_state_store(&PersistencePluginId::new("state").unwrap()).unwrap()
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Step {
-  action: String,
-  proposed: i64,
-  input_tag: String,
-  #[serde(flatten)]
-  output: Output,
-}
-
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Output {
   revision: u64,
   tag: String,
@@ -204,34 +195,37 @@ impl Route {
 
   fn call(self, store: &mut Store, step: &Step) -> Output {
     let id = String::from(ID);
-    let result = match step.action.as_str() {
-      | "init" => return observe(store.stored.as_ref(), store.revision, "idle", 0),
-      | "read" => return self.read(store, &id),
-      | name if name == format!("upsert({}, {:?})", step.proposed, step.input_tag) => {
-        let row = record(u64::try_from(step.proposed).unwrap(), &step.input_tag);
-        if self.registry {
+    let (proposed, result) = match step.action_taken.as_str() {
+      | "Init" => return observe(store.stored.as_ref(), store.revision, "idle", 0),
+      | "Read" => return self.read(store, &id),
+      | "Upsert" => {
+        let revision = pick(step, "rev");
+        let row = record(revision, &pick::<String>(step, "value"));
+        let result = if self.registry {
           self.run(lookup(store).upsert_object_erased(row))
         } else {
           self.run(store.upsert_object(row))
-        }
+        };
+        (Some(revision), result)
       },
-      | name if name == format!("delete({})", step.proposed) => {
-        let revision = match step.proposed {
+      | "Delete" => {
+        let revision = match pick::<i64>(step, "rev") {
           | -1 => None,
           | n => Some(u64::try_from(n).unwrap()),
         };
-        if self.registry {
+        let result = if self.registry {
           self.run(lookup(store).delete_object_erased(&id, revision))
         } else {
           self.run(store.delete_object(&id, revision))
-        }
+        };
+        (revision, result)
       },
       | other => panic!("unknown stimulus {other}"),
     };
     let (status, expected) = match result {
       | Ok(()) => ("ok", 0),
       | Err(DurableStateError::RevisionConflict { expected, actual }) => {
-        assert_eq!(actual, u64::try_from(step.proposed).unwrap(), "conflict.actual");
+        assert_eq!(Some(actual), proposed, "conflict.actual");
         ("conflict", expected)
       },
       | Err(other) => panic!("unexpected store failure {other}"),
@@ -240,54 +234,60 @@ impl Route {
   }
 }
 
-fn replay(json: &str, route: Route) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(json).unwrap();
-  for (name, steps) in runs {
-    let mut store = Store { deferred: route.deferred, ..Store::default() };
-    for (index, step) in steps.iter().enumerate() {
-      let actual = serde_json::to_value(route.call(&mut store, step)).unwrap();
-      let expected = serde_json::to_value(&step.output).unwrap();
-      for (field, want) in expected.as_object().unwrap() {
-        let got = &actual[field];
-        if want != got {
-          let action = step.action.split('(').next().unwrap();
-          return Err(format!("{name} step {index} {action}.{field}: expected {want}, got {got}"));
-        }
-      }
-    }
+impl Subject for Store {
+  type Output = Output;
+  type Route = Route;
+
+  fn call(&mut self, route: Route, step: &Step) -> Output {
+    route.call(self, step)
   }
-  Ok(())
+}
+
+fn stores() -> AllRoutes<Store> {
+  AllRoutes::new(|route: Route| Store { deferred: route.deferred, ..Store::default() })
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_replays_all_runs() {
-  let traces = include_str!("persistence_state_port_traces.json");
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 6);
-  for route in routes() {
-    assert_eq!(replay(traces, route), Ok(()), "{route:?}");
-  }
+  let runs = [
+    ("taggedTest", 5),
+    ("staleTest", 4),
+    ("gapTest", 3),
+    ("checkedTest", 5),
+    ("uncheckedTest", 4),
+    ("recreateTest", 6),
+  ];
+  replay_mbt(SPEC, &runs, stores);
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn state_rejects_broken_traces() {
-  for route in routes() {
-    assert_eq!(
-      replay(include_str!("persistence_state_port_BugAdvanceConflict_traces.json"), route),
-      Err("staleTest step 2 upsert.revision: expected 2, got 1".into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_state_port_BugDropTag_traces.json"), route),
-      Err(r#"taggedTest step 2 upsert.tag: expected "", got "red""#.into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_state_port_BugLostTombstone_traces.json"), route),
-      Err(r#"checkedTest step 4 read.result: expected "missing", got "deleted""#.into()),
-      "{route:?}"
-    );
-  }
+  let mutants = [
+    Mutant {
+      name: "BugAdvanceConflict",
+      run: "staleTest",
+      edits: &[("revision + 1 else revision", "revision + 1 else revision + 1")],
+      violates: ("conflictPreservesRevision", "delete"),
+      diverges: "staleTest step 2 Upsert.revision: expected 2, got 1",
+    },
+    Mutant {
+      name: "BugDropTag",
+      run: "taggedTest",
+      edits: &[("if (allowed) value else tag", "if (allowed) \"\" else tag")],
+      violates: ("storesTag", "upsert"),
+      diverges: r#"taggedTest step 2 Upsert.tag: expected "", got "red""#,
+    },
+    Mutant {
+      name: "BugLostTombstone",
+      run: "checkedTest",
+      edits: &[("else \"deleted\"", "else \"missing\"")],
+      violates: ("absentOnlyAtZero", "read"),
+      diverges: r#"checkedTest step 4 Read.result: expected "missing", got "deleted""#,
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, stores);
 }
 
 #[test]

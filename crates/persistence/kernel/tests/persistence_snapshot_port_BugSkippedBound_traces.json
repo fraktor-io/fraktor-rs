@@ -1,3 +1,0 @@
-{
-"newestTest":[{"action":"init","request":"init","rows":{"early":true,"late":true,"saved":false},"result":"idle","accepted":false},{"action":"load(\"latest\")","request":"latest","rows":{"early":true,"late":true,"saved":false},"result":"2@20","accepted":false},{"action":"save","request":"save","rows":{"early":true,"late":true,"saved":true},"result":"ok","accepted":false},{"action":"load(\"latest\")","request":"latest","rows":{"early":true,"late":true,"saved":true},"result":"3@30","accepted":false},{"action":"load(\"bounded\")","request":"bounded","rows":{"early":true,"late":true,"saved":true},"result":"missing","accepted":false}]
-}

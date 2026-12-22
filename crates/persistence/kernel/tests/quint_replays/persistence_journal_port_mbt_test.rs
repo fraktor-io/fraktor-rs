@@ -17,7 +17,6 @@
 //! Replay the journal interface through the kernel driver and the public registry.
 
 use std::{
-  collections::BTreeMap,
   future::{ready, Future, Ready},
   marker::PhantomPinned,
   pin::Pin,
@@ -36,20 +35,17 @@ use fraktor_persistence_port::{
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
+use quint_connect::Step;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Step {
-  action: String,
-  offset: u64,
-  limit: u64,
-  fault: i64,
-  #[serde(flatten)]
-  expected: Output,
-}
+use crate::{
+  all_routes::{AllRoutes, Routes, Subject},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+};
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+const SPEC: &str = "../port/specs/persistence_journal_port.qnt";
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Output {
   raw_rows: Vec<String>,
@@ -211,7 +207,7 @@ impl Wake for Signal {
   }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Route {
   registry: bool,
   awaiting: bool,
@@ -238,14 +234,15 @@ impl Route {
   }
 
   fn read(self, store: &mut Store, step: &Step, id: &str) -> Output {
+    let limit = pick(step, "count");
     let request = ReplayRead {
       persistence_id: id,
       session_id: 7,
       batch_id: 9,
       from_sequence_nr: 1,
       to_sequence_nr: 2,
-      raw_offset: step.offset,
-      max: step.limit,
+      raw_offset: pick(step, "start"),
+      max: limit,
     };
     let polls = store.polls.load(Ordering::Relaxed);
     let result = if self.registry {
@@ -253,7 +250,7 @@ impl Route {
     } else {
       self.run(store.replay_messages(request))
     };
-    assert_eq!(store.polls.load(Ordering::Relaxed), polls + if step.limit == 0 { 1 } else { 2 }, "read.polls");
+    assert_eq!(store.polls.load(Ordering::Relaxed), polls + if limit == 0 { 1 } else { 2 }, "read.polls");
     match result {
       | Ok(rows) => Output { raw_rows: describe(rows), status: "page".into(), ..Output::default() },
       | Err(err) => {
@@ -264,16 +261,19 @@ impl Route {
   }
 
   fn observe(self, store: &mut Store, step: &Step) -> Output {
-    store.fault = usize::try_from(step.fault).ok();
-    store.offline = step.action == "outage";
+    store.fault = match step.action_taken.as_str() {
+      | "Read" => usize::try_from(pick::<i64>(step, "after")).ok(),
+      | _ => None,
+    };
+    store.offline = step.action_taken == "Outage";
     let id = String::from("p-1");
     let mut out = Output::default();
-    match step.action.as_str() {
-      | "init" => {
+    match step.action_taken.as_str() {
+      | "Init" => {
         assert_eq!(store.polls.load(Ordering::Relaxed), 0, "init.polls");
         out.status = "idle".into();
       },
-      | "write" | "outage" => {
+      | "Write" | "Outage" => {
         let batches = [vec![record(4, "B", false)], vec![], vec![record(5, "B", false)], vec![record(6, "B", false)]]
           .into_iter()
           .map(|rows| JournalWriteBatch::new(id.clone(), rows).unwrap())
@@ -294,7 +294,7 @@ impl Route {
           | Err(other) => panic!("unexpected write failure {other}"),
         }
       },
-      | "highest" => {
+      | "Highest" => {
         let high = if self.registry {
           self.run(lookup(store).read_highest_sequence_nr_erased(&id, 99))
         } else {
@@ -302,7 +302,7 @@ impl Route {
         };
         out.status = format!("highest {}", high.unwrap());
       },
-      | "delete" => {
+      | "Delete" => {
         if self.registry {
           self.run(lookup(store).delete_messages_to_erased(&id, 1)).unwrap();
         } else {
@@ -311,9 +311,7 @@ impl Route {
         assert_eq!(store.deletion, Some((id, 1)), "delete request");
         out.status = "deleted".into();
       },
-      | name if name == format!("read({}, {}, {})", step.offset, step.limit, step.fault) => {
-        return self.read(store, step, &id)
-      },
+      | "Read" => return self.read(store, step, &id),
       | other => panic!("unknown stimulus {other}"),
     }
     out
@@ -384,56 +382,73 @@ fn unpolled_registry_read_is_lazy_and_raw_positions_are_repeatable() {
   }
 }
 
-fn replay(json: &str, route: Route) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(json).unwrap();
-  for (name, steps) in runs {
-    let mut store = journal();
-    for (index, step) in steps.iter().enumerate() {
-      let actual = serde_json::to_value(route.observe(&mut store, step)).unwrap();
-      let expected = serde_json::to_value(&step.expected).unwrap();
-      for (field, want) in expected.as_object().unwrap() {
-        let got = &actual[field];
-        if want != got {
-          let action = step.action.split('(').next().unwrap();
-          return Err(format!("{name} step {index} {action}.{field}: expected {want}, got {got}"));
-        }
-      }
+impl Subject for Store {
+  type Output = Output;
+  type Route = Route;
+
+  fn call(&mut self, route: Route, step: &Step) -> Output {
+    route.observe(self, step)
+  }
+}
+
+impl Routes for Route {
+  fn all() -> Vec<Self> {
+    let mut routes = Vec::new();
+    for registry in [false, true] {
+      routes.extend([false, true].map(|awaiting| Self { registry, awaiting }));
     }
+    routes
   }
-  Ok(())
-}
-
-fn routes() -> impl Iterator<Item = Route> {
-  [false, true].into_iter().flat_map(|registry| [false, true].map(|awaiting| Route { registry, awaiting }))
 }
 
 #[test]
+fn all_routes_are_listed_once() {
+  let fields = |Route { registry, awaiting }: Route| [registry, awaiting].len();
+  let mut routes = Route::all();
+  routes.sort_unstable();
+  routes.dedup();
+  assert_eq!(routes.len(), 1 << fields(routes[0]));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn journal_replays_all_runs() {
-  let traces = include_str!("persistence_journal_port_traces.json");
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 6);
-  for route in routes() {
-    assert_eq!(replay(traces, route), Ok(()), "{route:?}");
-  }
+  let runs = [
+    ("writeTest", 3),
+    ("metadataTest", 3),
+    ("pagesTest", 4),
+    ("zeroTest", 2),
+    ("emptyFailureTest", 2),
+    ("prefixTest", 3),
+  ];
+  replay_mbt(SPEC, &runs, || AllRoutes::new(|_| journal()));
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn journal_rejects_broken_traces() {
-  for route in routes() {
-    assert_eq!(
-      replay(include_str!("persistence_journal_port_BugLostPrefix_traces.json"), route),
-      Err(r#"prefixTest step 2 read.prefix: expected [], got ["2/B"]"#.into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_journal_port_BugSkippedTie_traces.json"), route),
-      Err(r#"pagesTest step 2 read.rawRows: expected [], got ["2/B"]"#.into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_journal_port_BugLostRejection_traces.json"), route),
-      Err(r#"writeTest step 1 write.batchResults: expected ["ok","ok","ok"], got ["ok","rejected","ok","ok"]"#.into()),
-      "{route:?}"
-    );
-  }
+  let mutants = [
+    Mutant {
+      name: "BugLostPrefix",
+      run: "prefixTest",
+      edits: &[("else page(start, after)", "else []")],
+      violates: ("preservesPrefix", "read"),
+      diverges: r#"prefixTest step 2 Read.prefix: expected [], got ["2/B"]"#,
+    },
+    Mutant {
+      name: "BugSkippedTie",
+      run: "pagesTest",
+      edits: &[("page(start, count) else []", "page(if (start == 2) 3 else start, count) else []")],
+      violates: ("preservesTie", "read"),
+      diverges: r#"pagesTest step 2 Read.rawRows: expected [], got ["2/B"]"#,
+    },
+    Mutant {
+      name: "BugLostRejection",
+      run: "writeTest",
+      edits: &[(r#"batchResults' = ["ok", "rejected", "ok", "ok"]"#, r#"batchResults' = ["ok", "ok", "ok"]"#)],
+      violates: ("orderedDecisions", "write"),
+      diverges: r#"writeTest step 1 Write.batchResults: expected ["ok","ok","ok"], got ["ok","rejected","ok","ok"]"#,
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, || AllRoutes::new(|_| journal()));
 }

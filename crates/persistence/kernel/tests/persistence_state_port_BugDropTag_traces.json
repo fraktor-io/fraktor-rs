@@ -1,3 +1,0 @@
-{
-"taggedTest":[{"action":"init","proposed":0,"inputTag":"","revision":0,"tag":"","result":"idle","expected":0},{"action":"read","proposed":0,"inputTag":"","revision":0,"tag":"","result":"missing","expected":0},{"action":"upsert(1, \"red\")","proposed":1,"inputTag":"red","revision":1,"tag":"","result":"ok","expected":0},{"action":"upsert(2, \"blue\")","proposed":2,"inputTag":"blue","revision":2,"tag":"","result":"ok","expected":0},{"action":"read","proposed":0,"inputTag":"","revision":2,"tag":"","result":"deleted","expected":0}]
-}
