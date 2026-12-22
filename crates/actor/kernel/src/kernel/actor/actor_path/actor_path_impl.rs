@@ -55,7 +55,9 @@ impl ActorPath {
     Self { node: Arc::new(PathNode::Root(root)) }
   }
 
-  fn child(&self, name: String) -> Self {
+  /// Returns the child path for a name the kernel made itself, which holds
+  /// neither of the characters that [`with_child`](Self::with_child) refuses.
+  pub(crate) fn child(&self, name: String) -> Self {
     self.child_with_uid(name, ActorPathUid::UNDEFINED.get())
   }
 

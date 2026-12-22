@@ -7319,6 +7319,26 @@ mod closed_mailbox_system_messages {
     assert_eq!(dead.recipient(), &target);
   }
 
+  // A parent is told of a started child only when it logs the child. One that
+  // has stopped cannot take it, so `Supervise` is a dead letter, as the mailbox
+  // of a stopped actor makes it upstream (`Mailboxes.scala:62-63`).
+  #[test]
+  fn a_started_child_of_a_closed_mailbox_announces_itself_to_dead_letters() {
+    let (mut executor, _bus, reports) = executor_with_reports();
+    let (parent, _held) = actor_with_a_closed_mailbox(&mut executor);
+
+    let child = executor.spawn_child(&parent, Props::new(|| Sink), None, SupervisorStrategy::default_strategy());
+
+    let seen = reports.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    let dead = seen[0].downcast_ref::<DeadLetter>().expect("a plain dead letter");
+    let Some(SystemMessage::Supervise { child: announced }) = dead.message().downcast_ref::<SystemMessage>() else {
+      panic!("the dead letter should announce the child");
+    };
+    assert_eq!(announced, &child);
+    assert_eq!(dead.recipient(), &parent);
+  }
+
   // Issue #297: `Terminate` and `DeathWatchNotification` for a closed
   // mailbox are suppressed, and the dead letter listener does not count them.
   //
@@ -7986,7 +8006,7 @@ mod full_bounded_mailbox {
       RunLimits::new(Throughput::new(super::MANUAL_THROUGHPUT)),
       &SpinLockFactory,
       Arc::downgrade(&executor.manual),
-      executor.dead_letter_route(),
+      Arc::clone(&executor.refused_route),
     ));
     let path = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "FullBoundedMailbox"))).with_child("full");
     let target = ActorRef::for_mailbox(super::next_actor_id(), Arc::new(path), mailbox);

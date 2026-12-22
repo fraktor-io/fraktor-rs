@@ -1063,6 +1063,10 @@ pub(crate) struct SharedTables {
   pub(super) control_messages: Arc<LockCell<BTreeSet<TypeId>>>,
   pub(super) dead_letters: Arc<ActorRef>,
   pub(super) dead_letters_shared: Arc<DeadLettersShared>,
+  /// Where every mailbox of the system sends an envelope it turns away.
+  pub(super) refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+  /// Where every mailbox of the system sends a system message it turns away.
+  pub(super) refused_system_route: SystemRoute,
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
   pub(super) custom_scheduler: Option<Arc<dyn Scheduler>>,
   pub(super) default_task_executor: Arc<dyn TaskExecutor>,
@@ -1139,7 +1143,7 @@ impl Deref for Executor {
 
 /// Answers a `Watch` addressed to a target whose owning `SharedTables` has
 /// already been dropped.
-pub(super) fn fallback_closed_system_message(message: SystemMessage) {
+fn fallback_closed_system_message(message: SystemMessage) {
   if let SystemMessage::Watch { watchee, watcher } = message {
     if !watchee.is_dead_letters() && !watcher.is_dead_letters() {
       drop(watcher.send_system_message(SystemMessage::DeathWatchNotification {
@@ -1376,6 +1380,8 @@ impl Executor {
         root,
         event_sink,
         control_messages: Arc::new(LockCell::new(locks.new_lock(), "SharedTables::control_messages", BTreeSet::new())),
+        refused_route: SharedTables::dead_letter_route(Arc::clone(&dead_letters_shared), dead_letters.as_ref().clone()),
+        refused_system_route: SharedTables::closed_mailbox_route(weak_shared.clone()),
         dead_letters,
         dead_letters_shared,
         scheduler,
@@ -1571,6 +1577,18 @@ impl SharedTables {
     Arc::from(Box::new(move |message, recipient| {
       if let Some(shared) = weak_shared.upgrade() {
         shared.route_non_cell_system_message(&recipient, message);
+      } else {
+        fallback_closed_system_message(message);
+      }
+    }) as Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync>)
+  }
+
+  /// Builds the route of a system message that a closed mailbox of `owner`
+  /// turns away ([`route_closed_system_message`](Self::route_closed_system_message)).
+  fn closed_mailbox_route(owner: Weak<SharedTables>) -> SystemRoute {
+    Arc::from(Box::new(move |message, recipient| {
+      if let Some(shared) = owner.upgrade() {
+        shared.route_closed_system_message(message, recipient);
       } else {
         fallback_closed_system_message(message);
       }

@@ -182,15 +182,15 @@ impl SharedTables {
       return Err(IllegalStateException::terminating().into());
     }
     self.require_restart_clock(&guardian_strategy);
-    let label = match name {
-      | Some(name) => name.to_string(),
-      | None => self.next_child_name(self.user_guardian()),
+    let guardian = self.user_guardian();
+    let path = match name {
+      | Some(name) => guardian.path().with_child(name),
+      | None => self.next_child_path(guardian),
     };
-    let path = self.root.with_child("user").with_child(&label);
-    if name.is_some() && self.tree.has_child_name(&self.user_guardian().path(), &label) {
-      return Err(InvalidActorNameException::name_taken(&label).into());
+    if let Some(name) = name.filter(|name| self.tree.has_child_name(&guardian.path(), name)) {
+      return Err(InvalidActorNameException::name_taken(name).into());
     }
-    let props = self.resolve_deployed_props(props, &path, Some(self.user_guardian()));
+    let props = self.resolve_deployed_props(props, &path, Some(guardian));
     self.verify_configuration(&props, &path)?;
     self.try_spawn_router(props, path, None, SupervisorStrategy::default_strategy(), origin, name.is_some())
   }
@@ -247,7 +247,7 @@ impl SharedTables {
   ) -> Result<ActorRef, ActorCreationError> {
     let path = match name {
       | Some(name) => parent.path().with_child(name),
-      | None => parent.path().with_child(&self.next_child_name(parent)),
+      | None => self.next_child_path(parent),
     };
     let props = self.resolve_deployed_props(props, &path, Some(parent));
     self.verify_configuration(&props, &path)?;
@@ -446,11 +446,15 @@ impl SharedTables {
     mailbox.observer.notify_registered();
     Mailbox::schedule(mailbox);
     // Pekko's `ActorCell.init` sends the parent `Supervise` after `Create`.
-    // The child's mailbox is already pointed, so the parent's turn only logs
-    // it; a guardian has no turn and logs it here.
+    // The child's mailbox is already pointed, so the parent's turn has nothing
+    // to do but to log the child, and a parent that logs nothing is not told.
+    // One that has stopped since is told, which makes `Supervise` the dead
+    // letter it is upstream. A guardian has no turn and logs here.
     match parent {
       | Some(parent) if parent_has_cell => {
-        self.send_system(&parent, SystemMessage::Supervise { child: self_ref.clone() });
+        if self.is_debug_lifecycle() || parent.mailbox_is_closed() {
+          self.send_system(&parent, SystemMessage::Supervise { child: self_ref.clone() });
+        }
       },
       | _ => {
         if let Some(guardian) = self.guardian_at(parent_path) {
@@ -888,10 +892,10 @@ impl SharedTables {
     }
   }
 
-  /// Returns the name for the next unnamed child of `parent` (Pekko's
-  /// `randomName`).
-  pub(super) fn next_child_name(&self, parent: &ActorRef) -> String {
-    self.draw_child_name(parent, ChildNames::next_child)
+  /// Returns the path for the next unnamed child of `parent`, under the name
+  /// Pekko's `randomName` gives it.
+  pub(super) fn next_child_path(&self, parent: &ActorRef) -> ActorPath {
+    parent.path().child(self.draw_child_name(parent, ChildNames::next_child))
   }
 
   /// Returns the name for the next function reference of `parent`, drawn

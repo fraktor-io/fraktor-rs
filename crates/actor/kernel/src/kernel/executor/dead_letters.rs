@@ -102,17 +102,19 @@ impl SharedTables {
   /// letter rules, run on the sender's thread, as Pekko's dead letter
   /// mailbox sends `DeadLetter(message, sender, receiver)` to `deadLetters`
   /// from its `enqueue`. The route captures the routing state and the dead
-  /// letters handle once, when the actor is spawned, and a routing passes
+  /// letters handle once, when the system is created, and a routing passes
   /// the handle by reference, so routing one envelope clones no handle of
-  /// the executor's and walks no way back.
+  /// the executor's and walks no way back. Every mailbox shares it, as
+  /// Pekko's stopped cells share the dead letter mailbox.
   ///
   /// The route stays open after the system has terminated, as Pekko's dead
   /// letter mailbox does: a stopped cell keeps it (`AbstractDispatcher.scala:282`)
   /// and its `enqueue` tells `deadLetters`, which publishes whatever the
   /// system's state (`Mailboxes.scala:54-55`, `ActorRef.scala:705-714`, #2017).
-  pub(super) fn dead_letter_route(&self) -> Arc<dyn Fn(Envelope) + Send + Sync> {
-    let shared = self.dead_letters_shared.clone();
-    let dead_letters = self.dead_letters.as_ref().clone();
+  pub(super) fn dead_letter_route(
+    shared: Arc<DeadLettersShared>,
+    dead_letters: ActorRef,
+  ) -> Arc<dyn Fn(Envelope) + Send + Sync> {
     Arc::from(Box::new(move |envelope: Envelope| {
       let (recipient, message, sender) = envelope.into_parts();
       #[cfg(feature = "test-support")]

@@ -32,6 +32,7 @@ fn names_follow_the_base64_digits_lowest_first() {
     (65, "$bb"),
     (4095, "$~~"),
     (4096, "$aab"),
+    (u64::MAX, "$~~~~~~~~~~p"),
   ];
   for (number, name) in cases {
     assert_eq!(ChildNames::child_name(number), name, "number {number}");

@@ -444,7 +444,7 @@ impl SharedTables {
   /// problem that refuses it.
   fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ConfigurationException> {
     self.assert_can_spawn_under(head);
-    let path = head.path().with_child(&self.next_child_name(head));
+    let path = self.next_child_path(head);
     let props = self.resolve_deployed_props(props, &path, Some(head));
     self.verify_configuration(&props, &path)?;
     match self.spawn_child_at(head, props, path, SupervisorStrategy::default_strategy(), SpawnOrigin::Inherited) {
@@ -656,7 +656,7 @@ impl SharedTables {
     count: usize,
   ) -> Result<Vec<PreparedRoutee>, ConfigurationException> {
     let routees = (0_u64..).take(count).map(|number| {
-      let path = head_path.with_child(&ChildNames::child_name(number));
+      let path = head_path.child(ChildNames::child_name(number));
       let deployed =
         self.resolve_deployed_props_with_parent_dispatcher(routee_props.clone(), &path, Some(head_dispatcher));
       self
