@@ -224,6 +224,8 @@ pub enum ConfigError {
 }
 ```
 
+種類の混ざった連結は、原典と同じく、その値のパスを付けた `WrongType` で読み取りに失敗する。
+
 各列挙子の rustdoc は、原典で対応するものを "Upstream analogue: Lightbend config `ConfigException.Missing`" のように書く。この系の rustdoc では "Mirrors"、"Ported from"、"the original"、"corresponding to" の語句を使わない。ライセンスヘッダーの出どころの分類器はこれらを Pekko 由来の証拠として読むが、これらのファイルは独自に書いたものだからである。出どころの行がある誤りは、すべてその行を持つ（`ConfParserTest.lineNumbersInErrors`）。
 
 ### 5.6 Quint のモデルと MBT
