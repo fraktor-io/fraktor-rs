@@ -1657,11 +1657,16 @@ fn shadow_stop_identifies_missing_credentials_without_echoing_input() {
 
 #[cfg(unix)]
 mod cli {
-  use std::{env::temp_dir, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+  use std::{env::temp_dir, fs, path::Path, process::Command};
 
   use serde_json::{json, Value};
 
   use super::{clean, listing, max_queued_setting, min_free_setting, queued_fixture, runners_fixture, trace};
+
+  /// The committed stand-in for `timeout`, which starts `gh`. A test must not run a file it has
+  /// just written: a child that another test forks at that moment can hold it open for writing
+  /// (`ETXTBSY`, #2255). The answers of one test are data files in its working directory.
+  const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/draft-ready-stubs");
 
   fn page(nodes: Vec<Value>) -> Value {
     json!({"totalCount":nodes.len(),"nodes":nodes,"pageInfo":{"hasNextPage":false}})
@@ -1724,7 +1729,7 @@ mod cli {
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(dir)
       .env_clear()
-      .env("PATH", dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -1763,85 +1768,9 @@ mod cli {
     "promoted":writes.first().map_or(0,|id|id.parse::<usize>().unwrap())})
   }
 
-  fn write_stub(dir: &Path) {
-    let stub = dir.join("timeout");
-    fs::write(
-      &stub,
-      r#"#!/bin/sh
-if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100" ]; then
-  echo queued >> calls
-  if [ -f "queued-first" ]; then
-    /bin/cat queued-first
-    /bin/rm queued-first
-    exit 0
-  fi
-  if [ -f "written" ] && [ -f "queued-after-write" ]; then
-    /bin/cat queued-after-write
-    exit 0
-  fi
-  /bin/cat queued
-  exit 0
-fi
-case "$4" in
-  /repos/fraktor-io/fraktor-rs/actions/runners\?per_page=100\&page=*)
-    page="${4##*page=}"
-    echo "runners $page" >> calls
-    if [ -f "runners-err" ]; then
-      /bin/cat "runners-err" >&2
-      exit 1
-    fi
-    if [ -f "written" ] && [ -f "runners-after-write-$page" ]; then
-      /bin/cat "runners-after-write-$page"
-      exit 0
-    fi
-    /bin/cat "runners-$page"
-    exit 0 ;;
-esac
-case "$6" in
-  *pullRequests*) /bin/cat list ;;
-  *mergeQueue*)
-    echo mq-depth >> calls
-    if [ -f "mq-err" ]; then
-      /bin/cat "mq-err" >&2
-      exit 1
-    fi
-    if [ -f "written" ] && [ -f "mq-after-write" ]; then
-      /bin/cat mq-after-write
-    else
-      /bin/cat list
-    fi ;;
-  *markPullRequestReadyForReview*)
-    echo "write ${8#id=}" >> calls
-    : > written
-    printf '{"data":{"markPullRequestReadyForReview":{"pullRequest":{"id":"%s","isDraft":false}}}}' "${8#id=}" ;;
-  *'node(id:'*)
-    echo read >> calls
-    id="${8#id=}"
-    threads=""
-    shift 8
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        threads=*) threads="${1#threads=}" ;;
-      esac
-      shift
-    done
-    if [ -n "$threads" ] && [ -f "${id}-threads-${threads}" ]; then
-      /bin/cat "${id}-threads-${threads}"
-    else
-      /bin/cat "$id"
-    fi ;;
-  *) exit 2 ;;
-esac
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(stub, fs::Permissions::from_mode(0o700)).unwrap();
-  }
-
   pub(super) fn check(negative: bool) {
     let dir = temp_dir().join(format!("draft-ready-{}-{negative}", std::process::id()));
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     for row in trace(include_str!("decisions.json")) {
       let expected = &row["detail"];
       let fault = expected["fault"].as_str().unwrap();
@@ -1864,7 +1793,6 @@ esac
   fn cli_retries_an_empty_queued_page_and_promotes_from_the_fresh_count() {
     let dir = temp_dir().join(format!("draft-ready-queued-retry-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
     reset_calls(&dir);
     fs::write(dir.join("queued-first"), r#"{"total_count":19,"workflow_runs":[]}"#).unwrap();
@@ -1876,7 +1804,7 @@ esac
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -1900,7 +1828,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
     // Override PR 2 to carry the exempt `bug` label and poison the queued-runs payload with >100 runs.
     let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
@@ -1924,7 +1851,7 @@ esac
       cmd
         .current_dir(&dir)
         .env_clear()
-        .env("PATH", &dir)
+        .env("PATH", STUBS)
         .env("DRAFT_READY_READ_TOKEN", "reader")
         .env("DRAFT_READY_WRITE_TOKEN", "writer")
         .env("AUTO_READY_MODE", "act")
@@ -1952,7 +1879,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
     // Give PR 2 the exempt `bug` label while PR 1 stays regular, and poison queued-runs payload.
     let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
@@ -1972,7 +1898,7 @@ esac
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2002,7 +1928,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
     fs::write(dir.join("queued"), json!({"total_count": 0, "workflow_runs": []}).to_string()).unwrap();
     fs::write(dir.join("calls"), "").unwrap();
@@ -2010,7 +1935,7 @@ esac
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2040,7 +1965,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
     for (case_name, mq_json, expected_writes, expected_cap) in [
       ("null_mq_boosts", json!(null), vec!["1", "2"], r#""effective_cap":3"#),
@@ -2055,7 +1979,7 @@ esac
       let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
         .current_dir(&dir)
         .env_clear()
-        .env("PATH", &dir)
+        .env("PATH", STUBS)
         .env("DRAFT_READY_READ_TOKEN", "reader")
         .env("DRAFT_READY_WRITE_TOKEN", "writer")
         .env("AUTO_READY_MODE", "act")
@@ -2081,7 +2005,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
 
     // Build 2 pages: 100 runners on page 1 (1 online free fraktor-pr + 99 fraktor-mq) and
@@ -2100,7 +2023,7 @@ esac
     let at_threshold = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("DRAFT_READY_RUNNERS_TOKEN", "runners-reader")
@@ -2138,7 +2061,7 @@ esac
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("DRAFT_READY_RUNNERS_TOKEN", "runners-reader")
@@ -2178,7 +2101,7 @@ esac
     let denied = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2207,7 +2130,7 @@ esac
       cmd
         .current_dir(&dir)
         .env_clear()
-        .env("PATH", &dir)
+        .env("PATH", STUBS)
         .env("DRAFT_READY_READ_TOKEN", "reader")
         .env("DRAFT_READY_WRITE_TOKEN", "writer")
         .env("AUTO_READY_MODE", "act")
@@ -2236,7 +2159,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
 
     // 1) MQ depth rises from 0 to target=2 after PR 1 promotes: live refresh shrinks cap from 3 to 1
@@ -2250,7 +2172,7 @@ esac
     let mq_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2289,7 +2211,7 @@ esac
     let queued_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2348,7 +2270,7 @@ esac
     let runner_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2375,7 +2297,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
     fs::write(dir.join("mq-err"), "gh: Resource not accessible by integration (HTTP 403)\n").unwrap();
 
@@ -2385,7 +2306,7 @@ esac
     let regular_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2424,7 +2345,7 @@ esac
     let exempt_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2458,7 +2379,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
     fixtures(&dir, "clean");
 
     // Add conflicting Ready PR "3" touching shared.rs; Draft "1" (older) touches shared.rs,
@@ -2493,7 +2413,7 @@ esac
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2518,7 +2438,7 @@ esac
     let capped = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
-      .env("PATH", &dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2598,7 +2518,7 @@ esac
     Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(dir)
       .env_clear()
-      .env("PATH", dir)
+      .env("PATH", STUBS)
       .env("DRAFT_READY_READ_TOKEN", "reader")
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
@@ -2615,7 +2535,6 @@ esac
       fs::remove_dir_all(&dir).unwrap();
     }
     fs::create_dir(&dir).unwrap();
-    write_stub(&dir);
 
     // 1) Page 2 has an unresolved thread: Ready PR 3 is Blocked even though checks are still pending,
     //    so Draft 1 promotes under base_cap=1, hard_max_ready=2.
