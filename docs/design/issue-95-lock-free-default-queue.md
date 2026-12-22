@@ -46,7 +46,7 @@ A consumer takes envelopes from `outgoing`. Once `outgoing` is empty, it takes e
 
 | Operation | What it does |
 |:---|:---|
-| Send | Allocates a node, links it to the front it sees, and makes it the front with a compare-and-set. If the front has changed, it links the node to the new front and tries again. If the front is the mark, the sender gets its envelope back |
+| Send | Makes a node for the envelope (section 7), links it to the front it sees, and makes it the front with a compare-and-set. If the front has changed, it links the node to the new front and tries again. If the front is the mark, the sender gets its envelope back |
 | Dequeue | Takes the first node of `outgoing`, after a refill from `incoming` if `outgoing` is empty |
 | Has messages | Reads the front. If it is no node, looks at both parts inside the lock of `outgoing`, so that a consumer cannot move the last envelope between the two reads |
 | Count | Moves `incoming` to `outgoing` and returns the length, so that a later count does not walk the same nodes again |
@@ -83,8 +83,9 @@ Three mailboxes need more than this rule:
 | Situation | What happens |
 |:---|:---|
 | A sender stops between the link and the compare-and-set | Nobody else knows its node. Other senders, the consumer and a close go on. When the sender goes on, its envelope takes its place behind those that came before, or comes back to it from a closed queue |
-| The front that a sender has seen is freed, and a new node gets its address | The compare-and-set succeeds, and that is correct: the node at that address is the front now, and the sender's link leads to it. Section 6 explains why the link is an address and not a pointer |
+| The front that a sender has seen leaves the queue, and another node gets its address. Its memory may have been freed, or the same message may have been sent again | The compare-and-set succeeds, and that is correct: the node at that address is the front now, and the sender's link leads to it. Section 6 explains why the link is an address and not a pointer |
 | A queue is dropped with envelopes on it | The nodes leave the list first. Then each envelope is dropped once, also when the `Drop` of a payload panics |
+| The last other handle on a message goes away while an envelope with that message waits in a box | The envelope stays in its box. A node never moves, and its address says where it lies (section 7) |
 | The `Drop` of a payload sends to the same actor | A send takes no lock. The consumer drops nodes and envelopes only after it has left the lock of `outgoing`, and a drain returns the envelopes to its caller. So no lock is held while code of the user runs |
 | A consumer panics | A run takes one envelope at a time. What is left stays in `outgoing` for the next run |
 
@@ -93,11 +94,32 @@ Three mailboxes need more than this rule:
 - A sender publishes its node with a releasing compare-and-set, and the consumer takes the list with an acquiring exchange. Every write to the front is a read-modify-write operation. So the exchange also synchronizes with the senders of the earlier nodes, whose addresses it never reads from the front itself.
 - After a send, the sender asks whether the mailbox needs a run. After a run, the runner lowers the scheduled bit and asks the same question. `can_be_scheduled` starts with a sequentially consistent fence, so at least one of the two sees what the other wrote. This fence was there before, for the read of the scheduled bit. The queue's lock used to order the two as well. Now the fence is all that does, so it must stay. Without it, loom finds a message on the queue of a mailbox that nobody runs (section 9).
 - The front and the links are addresses (`usize`) with exposed provenance. A sender compares an address that it has seen with the front. The node at that address may be another one by then. A pointer that was made for the freed node must not be used to reach the new node, so the consumer makes its pointer from the address.
+- The place for an envelope in a message has no atomic word of its own. Whoever writes there owns a handle on the message and has just read that there is no other one. Two facts make that enough, although the read synchronizes with nobody:
+  - The owner of a handle can rely on a count of one. The value may be old, but it is not from before that handle was made. There was no other handle at that moment. A later one would be a copy of this handle, and its owner would see the copy in the count.
+  - A thread that has just dropped another handle never touched the place. Whoever used the place earlier had the only handle at that time. So every other handle since then was copied later, and it came to its thread through a synchronizing hand-over.
 - The code uses `portable_atomic` and `alloc` only. It needs a compare-and-set on `usize`, as the rest of the kernel does, and it compiles on targets where `portable_atomic` provides that operation.
 
 ## 7. One allocation per message
 
-A node per envelope is one more allocation than the old queue made. Alone, it made a single sender 8 to 10% slower. `Message` had two allocations: a counted pointer to a box that held the payload. [Issue #2299](https://github.com/fraktor-io/fraktor-rs/issues/2299) put the payload beside its count, so a message is one allocation now. A send thus allocates as often as before.
+The queue needs a node per envelope. A box for each node is one more allocation than the old queue made. Alone, it made a single sender 8 to 10% slower. Two steps avoid it:
+
+1. [Issue #2299](https://github.com/fraktor-io/fraktor-rs/issues/2299) put the payload of a message beside the count of its handles. A message was two allocations before and is one now.
+2. The same allocation has a place for one envelope (`EnvelopePlace`). A send writes the envelope and its link there (`QueuedEnvelope`), so it allocates nothing beside the message.
+
+Pekko does the second step for its system messages. The link is a field of the message, "to avoid extra allocations and overhead", and nobody may send one system message to two actors (`SystemMessage.scala:187-199`). Users of Pekko may send one normal message to several actors, and it has one place here. So the number of handles on the message decides where the node lies:
+
+| Handles on the message at the send | The node lies in |
+|:---|:---|
+| One, which is the one in the envelope | The place in the message |
+| More | A box of its own, as in the first version of this queue |
+
+**The place has one user at a time.** The send owns the envelope, and with it the only handle. A handle is copied only from a handle, because a message never gives out a `Weak`. So nobody else can get one until the envelope has left the queue. The send reads the count and does not write it, so the decision costs no atomic update.
+
+**Where a node lies is not stored.** The address of the node says it. If it is the address of the place in the envelope's own message, there is no box to free.
+
+**A message that holds itself.** An envelope in the place of its message owns the handle that keeps that memory alive. The coding rules forbid cycles of `Arc`, and this is one for as long as the envelope waits. `QueuedEnvelope` always ends it. It owns the node as a `Box` does, and it moves the envelope out when somebody takes it and also when it is dropped. The list and the `VecDeque` of the queue own nothing but nodes, so dropping a queue drops every envelope on it. Tests count these drops, and Miri reports a leak.
+
+**Cost.** The place adds 88 bytes to every message on a 64-bit machine, also to one that waits in a stash or that a user keeps. A message that goes through a queue needed them before too, in the box.
 
 ## 8. Rejected alternatives
 
@@ -109,7 +131,9 @@ The times in this table and in section 7 come from alternating runs on a machine
 | Remove the lock and keep the count | No gain. The senders meet at the count |
 | A linked queue whose sender first swaps the tail and then links its node | A sender that stops between the two steps hides every later envelope from the consumer. The consumer would have to wait for it |
 | An array or a list of segments | More unsafe code and more memory per actor. The front is not the bottleneck once the lock and the count are gone |
-| The envelope inside the allocation of its message | More unsafe code, in `Message` as well. A later change can do it by itself and save the allocation of the node |
+| A box for every envelope (the first version of this queue) | One more allocation per message, and 10% more instructions with one sender |
+| Forbid sending one message to two actors, as Pekko does for system messages | Users of Pekko may do that with a normal message |
+| A mark in the message that says whether its place is taken, so that one of several handles can use it | An atomic write per send and another one when the envelope leaves the queue |
 | Move the taken envelopes into a `VecDeque<Envelope>` and free the nodes at once | The copy made the receiver 8 to 18% slower with four senders |
 | Padding around the front or the processing flag | No gain beyond the variation between runs, and more memory per actor |
 | Close every queue on its drain and delete the count | The other queues check a bound or a priority inside their lock, so they gain nothing now. A follow-up can do it and delete `SenderAdmissions` |
@@ -121,11 +145,13 @@ The times in this table and in section 7 come from alternating runs on a machine
 | Model of the queue, with a stopped sender and reused addresses: the order, no envelope lost, closed for good. A look at whether the queue holds an envelope takes two steps, as in the code, and says no only if the queue was empty at some moment of it. Seven negative controls | `crates/actor/bundle/specs/unbounded_queue.qnt` |
 | Model of the mailbox around it: sends during a close, the drain, a run that looks at the status and then takes a message, the reservation at the end of a run, a queue built late. Seven negative controls | `crates/actor/bundle/specs/mailbox_closing_queue.qnt` |
 | Model of the move to a queue that the guardian has just built, with sends and a close between its steps. Three negative controls | `crates/actor/bundle/specs/unstarted_queue.qnt` |
-| Replays of the three models on the real queue and the real mailbox | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs`, `unstarted_queue_mbt_test.rs` |
+| Model of the place in a message: never two envelopes in it, its memory lives as long as the envelope, no box without need. Four negative controls | `crates/actor/bundle/specs/queued_envelope.qnt` |
+| Replays of the four models on the real queue, the real mailbox and real messages | `unbounded_queue_mbt_test.rs`, `mailbox_closing_queue_mbt_test.rs`, `unstarted_queue_mbt_test.rs`, `queued_envelope_mbt_test.rs` |
 | Replays of the count, now on a bounded queue | `mailbox_send_admission_mbt_test.rs` |
 | The memory orders. loom runs the real queue and the real mailbox through every order of a send against a take, a count, a close and the end of a run, with the older values that a load may return. It finds a failure when the fence, every `Acquire` or every `Release` is left out | `tools/kernel-loom-tests` (`default_queue.rs`, `wake_up.rs`), in the job `check` of CI |
 | A send takes no lock. A stopped sender holds up nobody. Racing senders, a consumer and a drain lose nothing | `message_queue_test.rs`, `unbounded_queue_test.rs`, `mailbox_test.rs` |
-| The two unsafe blocks | Miri, once by hand for this change, with permissive provenance and 16 seeds |
+| A send of a new message allocates once, and a send of a message with another handle twice | `message_allocation_test.rs` in the actor bundle |
+| The unsafe blocks of the queue and of `QueuedEnvelope` | Miri, by hand, with permissive provenance |
 
 These checks have limits:
 

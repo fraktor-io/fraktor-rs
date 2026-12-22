@@ -295,7 +295,8 @@ enum UnlimitedOp {
 }
 
 // A count moves envelopes from the senders' list to the consumer's buffer, so
-// this compares the counts only where a sequence counts.
+// this compares the counts only where a sequence counts. Every second message
+// has a copy, so envelopes wait inside their messages and beside them.
 #[test]
 fn unlimited_queues_are_first_in_first_out_and_close_on_their_drain() {
   let alphabet =
@@ -305,10 +306,15 @@ fn unlimited_queues_are_first_in_first_out_and_close_on_their_drain() {
     let queue = &unlimited_queues(&SpinLockFactory)[usize::from(single_consumer)];
     let mut model = VecDeque::new();
     let mut closed = false;
+    let mut copies = Vec::new();
     for (index, op) in ops.iter().enumerate() {
       let context = format!("single_consumer={single_consumer}: {:?}", &ops[..=index]);
       let id = u32::try_from(index).expect("a short sequence");
-      let put = |id| envelope(Item { id, class: 0 });
+      let mut put = |id| {
+        let envelope = envelope(Item { id, class: 0 });
+        copies.extend((id % 2 == 0).then(|| envelope.message().clone()));
+        envelope
+      };
       match op {
         | UnlimitedOp::Enqueue => {
           let refused = queue.enqueue(put(id)).err().map(|refused| item_of(&refused).id);
@@ -316,11 +322,11 @@ fn unlimited_queues_are_first_in_first_out_and_close_on_their_drain() {
           model.extend((!closed).then_some(id));
         },
         | UnlimitedOp::EnqueueFirst => {
-          let refused = queue.enqueue_first(vec![put(id), put(100 + id)]).err().map(|refused| ids(&refused));
+          let refused = queue.enqueue_first(vec![put(id), put(101 + id)]).err().map(|refused| ids(&refused));
           let refuses = closed || single_consumer;
-          assert_eq!(refused, refuses.then(|| vec![id, 100 + id]), "{context}");
+          assert_eq!(refused, refuses.then(|| vec![id, 101 + id]), "{context}");
           if !refuses {
-            model.push_front(100 + id);
+            model.push_front(101 + id);
             model.push_front(id);
           }
         },
@@ -356,11 +362,17 @@ fn race_senders_with_a_consumer_and_a_drain(queue: &dyn MessageQueue, round: usi
   const SENDERS: i32 = 4;
   const PER_SENDER: u32 = if cfg!(miri) { 12 } else { 500 };
   let start = &Barrier::new(SENDERS as usize + 2);
+  // A sender keeps a copy of every second message until it is done.
   let send = |class| {
     move || {
       start.wait();
-      let refused = |id: &u32| queue.enqueue(envelope(Item { id: *id, class })).is_err();
-      (0..PER_SENDER).filter(refused).collect::<Vec<_>>()
+      let mut copies = Vec::new();
+      let mut refused = |id: &u32| {
+        let envelope = envelope(Item { id: *id, class });
+        copies.extend((id % 2 == 0).then(|| envelope.message().clone()));
+        queue.enqueue(envelope).is_err()
+      };
+      (0..PER_SENDER).filter(|id| refused(id)).collect::<Vec<_>>()
     }
   };
   thread::scope(|scope| {

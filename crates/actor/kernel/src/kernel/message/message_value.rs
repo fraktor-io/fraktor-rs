@@ -23,6 +23,7 @@ use core::any::{self, Any, TypeId};
 use core::fmt;
 use core::marker::PhantomData;
 
+use crate::kernel::message::queued_envelope::EnvelopePlace;
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::sync::{arc_dyn, Arc};
 
@@ -176,6 +177,18 @@ impl fmt::Display for DisplayAdapter<'_> {
   }
 }
 
+/// What a message allocates beside the count of its handles.
+struct MessageBlock<P: ?Sized> {
+  place: EnvelopePlace,
+  payload: P,
+}
+
+impl<P: Payload> MessageBlock<P> {
+  fn shared(payload: P) -> Arc<MessageBlock<dyn Payload>> {
+    arc_dyn::<_, MessageBlock<dyn Payload>>(Self { place: EnvelopePlace::empty(), payload }, |pointer| pointer)
+  }
+}
+
 /// A message that carries a value of any type that can cross a thread.
 ///
 /// Mirrors the object an `org.apache.pekko.actor.Actor` receives in its
@@ -187,11 +200,11 @@ impl fmt::Display for DisplayAdapter<'_> {
 ///
 /// A message is cheap to clone: cloning shares the payload instead of copying
 /// it, which is how one delivery reaches more than one consumer. The payload
-/// lies beside its count, so a message is one allocation.
-
+/// lies beside its count and beside a place for the envelope that carries it
+/// through a mailbox, so sending a message is one allocation.
 #[derive(Clone)]
 pub struct Message {
-  payload: Arc<dyn Payload>,
+  block: Arc<MessageBlock<dyn Payload>>,
 }
 
 impl Message {
@@ -211,7 +224,7 @@ impl Message {
   /// The payload itself stays available as `M` for routing and downcasting.
   #[doc(hidden)]
   pub fn with_unwrapped_type<M: Any + Send + Sync, T: 'static>(payload: M) -> Self {
-    Self { payload: arc_dyn::<_, dyn Payload>(PlainPayload::<M, T>(Some(payload), PhantomData), |pointer| pointer) }
+    Self { block: MessageBlock::shared(PlainPayload::<M, T>(Some(payload), PhantomData)) }
   }
 
   /// Wraps a value as a message, keeping its `Display` text.
@@ -224,20 +237,20 @@ impl Message {
   /// [`Message::new`], which returns a `Message` unchanged and so
   /// keeps the text it was wrapped with.
   pub fn with_display<M: Any + Send + Sync + fmt::Display>(payload: M) -> Self {
-    Self { payload: arc_dyn::<_, dyn Payload>(DisplayPayload(Some(payload)), |pointer| pointer) }
+    Self { block: MessageBlock::shared(DisplayPayload(Some(payload))) }
   }
 
   /// Wraps a [`ConsistentHashable`] value as a message, preserving its
   /// consistent hash key for consistent-hashing routers.
   pub fn from_hashable<M: Any + ConsistentHashable>(payload: M) -> Self {
-    Self { payload: arc_dyn::<_, dyn Payload>(HashablePayload(Some(payload)), |pointer| pointer) }
+    Self { block: MessageBlock::shared(HashablePayload(Some(payload))) }
   }
 
   /// Returns the consistent hash key when this message was built with
   /// [`from_hashable`](Self::from_hashable).
   #[must_use]
   pub fn consistent_hash_key(&self) -> Option<ConsistentHashKey> {
-    self.payload.consistent_hash_key()
+    self.block.payload.consistent_hash_key()
   }
 
   /// Returns the text Pekko's `value.toString` would print for the
@@ -248,8 +261,8 @@ impl Message {
   /// answers with its own text, without quotes; anything else answers
   /// with the name of its type.
   pub fn display_text(&self) -> String {
-    if self.payload.has_display() {
-      return format!("{}", DisplayAdapter(&*self.payload));
+    if self.block.payload.has_display() {
+      return format!("{}", DisplayAdapter(&self.block.payload));
     }
     self.primitive_display_text().unwrap_or_else(|| self.payload_type_name().to_string())
   }
@@ -313,7 +326,7 @@ impl Message {
 
   /// Returns the payload as the given type, or `None` if it has another type.
   pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
-    self.payload.as_any().and_then(|any| any.downcast_ref::<T>())
+    self.block.payload.as_any().and_then(|any| any.downcast_ref::<T>())
   }
 
   /// Moves an unshared payload into a type-erased box, retaining its concrete type.
@@ -323,15 +336,15 @@ impl Message {
   /// Returns the original message when another handle shares its payload.
   pub fn try_into_erased_payload(self) -> Result<Box<dyn Any + Send>, Self> {
     let mut message = self;
-    match Arc::get_mut(&mut message.payload) {
-      | Some(payload) => Ok(payload.take_erased()),
+    match Arc::get_mut(&mut message.block) {
+      | Some(block) => Ok(block.payload.take_erased()),
       | None => Err(message),
     }
   }
 
   /// Calls `inspect` with a borrow of the concrete payload as `dyn Any`.
   pub fn inspect_payload<R>(&self, inspect: impl FnOnce(&dyn Any) -> R) -> R {
-    inspect(self.payload.as_any().expect("message has a payload"))
+    inspect(self.block.payload.as_any().expect("message has a payload"))
   }
 
   /// Moves the payload out as `T` when this message is its sole owner.
@@ -345,8 +358,8 @@ impl Message {
   pub fn try_into_inner<T: Any>(self) -> Result<T, Self> {
     let mut message = self;
     let mut inner: Option<T> = None;
-    if let Some(payload) = Arc::get_mut(&mut message.payload) {
-      payload.take_into(&mut inner);
+    if let Some(block) = Arc::get_mut(&mut message.block) {
+      block.payload.take_into(&mut inner);
     }
     inner.ok_or(message)
   }
@@ -354,7 +367,23 @@ impl Message {
   /// Returns whether `other` is a handle on the very payload this one holds,
   /// rather than on an equal one.
   pub(crate) fn is_same_instance(&self, other: &Message) -> bool {
-    Arc::ptr_eq(&self.payload, &other.payload)
+    Arc::ptr_eq(&self.block, &other.block)
+  }
+
+  /// Returns whether this is the only handle on the message.
+  ///
+  /// The owner of the handle can rely on a `true`. The count it reads may be
+  /// old, but it is not from before this handle was made. There was no other
+  /// handle at that moment, and no `Weak` is made of a message, so every later
+  /// handle would be a copy of this one. A copy that somebody made while the
+  /// owner lent the handle shows in the count.
+  pub(super) fn is_unshared(&self) -> bool {
+    Arc::strong_count(&self.block) == 1
+  }
+
+  /// Returns the place for the envelope that carries this message.
+  pub(super) fn place(&self) -> &EnvelopePlace {
+    &self.block.place
   }
 
   /// Returns the type of the payload it carries.
@@ -364,24 +393,24 @@ impl Message {
   /// which is how `EventStream` behaves in Pekko: an event is published to the
   /// subscribers of `event.getClass`.
   pub(crate) fn payload_type_id(&self) -> TypeId {
-    self.payload.payload_type_id()
+    self.block.payload.payload_type_id()
   }
 
   /// Returns the name of the type of the payload it carries.
   ///
   /// This is the type a receiver can downcast the message to.
   pub fn payload_type_name(&self) -> &'static str {
-    self.payload.type_name()
+    self.block.payload.type_name()
   }
 
   /// Returns the payload type name to use in dead letter logs.
   pub(crate) fn unwrapped_type_name(&self) -> &'static str {
-    self.payload.unwrapped_type_name()
+    self.block.payload.unwrapped_type_name()
   }
 
   /// Returns whether the payload has the given type.
   pub fn is<T: Any>(&self) -> bool {
-    self.payload.as_any().is_some_and(|any| any.is::<T>())
+    self.block.payload.as_any().is_some_and(|any| any.is::<T>())
   }
 }
 

@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 // A message takes one heap allocation, which holds its payload beside the
-// count of its handles (#2299).
+// count of its handles (#2299) and beside a place for the envelope that
+// carries it through a mailbox (#95).
 //
 // Not a port of a Pekko case and not counted in the ledger. The binary has a
 // global allocator that counts the allocations of each thread, so the threads
@@ -24,7 +25,13 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::fmt;
+use std::mem;
+use std::sync::{Arc, Mutex};
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 
@@ -105,4 +112,41 @@ fn a_clone_of_a_message_and_its_way_out_take_no_allocation() {
 
   assert_eq!((cloned, moved_out), (0, 0));
   assert_eq!(taken, Some(order()));
+}
+
+struct Keeper(Arc<Mutex<Vec<i64>>>);
+
+impl Actor for Keeper {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let order = message.downcast_ref::<Order>().expect("an order");
+    self.0.lock().expect("the orders").push(order.id);
+    Ok(())
+  }
+}
+
+#[test]
+fn a_send_allocates_for_its_envelope_only_when_the_message_has_a_copy() {
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let sink = Arc::clone(&received);
+  let mut system = ActorSystem::new("MessageAllocation", Arc::new(ChannelBoundary::new()));
+  let actor = system.try_actor_of(Props::new(move || Keeper(Arc::clone(&sink))), None).expect("an actor");
+  let sender = actor.no_sender();
+  let numbered = |id| Order { id, ..order() };
+  system.run_until_idle();
+
+  // The first send of each run schedules the actor, which the counts leave out.
+  actor.tell(numbered(1), sender.clone());
+  let ((), new) = counted(|| actor.tell(numbered(2), sender.clone()));
+  let message = Message::new(numbered(3));
+  let copy = message.clone();
+  let ((), copied) = counted(|| actor.tell(copy, sender.clone()));
+  system.run_until_idle();
+  actor.tell(numbered(4), sender.clone());
+  let ((), sent_again) = counted(|| actor.tell(message, sender.clone()));
+  system.run_until_idle();
+
+  assert_eq!(new, 1, "the message");
+  assert_eq!(copied, 1, "a box for the envelope, beside the message that the test holds");
+  assert_eq!(sent_again, 0, "the test sent its only handle");
+  assert_eq!(mem::take(&mut *received.lock().expect("the orders")), [1, 2, 3, 4, 3]);
 }

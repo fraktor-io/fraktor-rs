@@ -18,6 +18,8 @@
 
 mod envelope;
 mod message_value;
+mod queued_envelope;
 
 pub use envelope::Envelope;
 pub use message_value::Message;
+pub(crate) use queued_envelope::QueuedEnvelope;

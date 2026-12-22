@@ -253,6 +253,9 @@ struct ClosingDriver {
   phase: BTreeMap<String, Sender>,
   // The messages on the real queue, in the order the real queue took them.
   queue: Vec<String>,
+  // Copies of what the second sender sent, so that its envelope waits beside
+  // its message and that of the first one inside.
+  copies: Vec<Message>,
   handled: Vec<String>,
   drained: Vec<String>,
   built_late: bool,
@@ -300,6 +303,7 @@ impl ClosingDriver {
       closing: None,
       phase: SENDERS.iter().map(|name| (name.to_string(), Sender::Idle)).collect(),
       queue: Vec::new(),
+      copies: Vec::new(),
       handled: Vec::new(),
       drained: Vec::new(),
       built_late: false,
@@ -326,8 +330,9 @@ impl ClosingDriver {
   }
 
   fn send(&mut self, name: String) -> Result {
-    let phase = match self.mailbox.enqueue(Envelope::without_recipient(Message::new(name.clone()), self.sender.clone()))
-    {
+    let message = Message::new(name.clone());
+    self.copies.extend((name == SENDERS[1]).then(|| message.clone()));
+    let phase = match self.mailbox.enqueue(Envelope::without_recipient(message, self.sender.clone())) {
       | Ok(()) => {
         if self.closer == Closer::Closing {
           self.reached.sent_while_closing.fetch_add(1, Ordering::Relaxed);

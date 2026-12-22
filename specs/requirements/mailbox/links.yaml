@@ -33,6 +33,8 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/unstarted_queue.qnt
       model_internal: [init, step]
+    - spec: crates/actor/bundle/specs/queued_envelope.qnt
+      model_internal: [init, step]
     - spec: crates/actor/bundle/specs/priority_mailbox.qnt
       model_internal: [init, initWith, step]
 pekko:
@@ -455,7 +457,8 @@ scenarios:
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt
       - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_test.rs::a_sender_stopped_on_its_way_holds_up_neither_senders_nor_the_consumer
-      - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_test.rs::a_sender_links_to_the_new_node_at_an_address_it_has_seen
+      - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_test.rs::a_sender_links_to_the_new_envelope_in_a_message_it_has_seen_before
+      - crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_test.rs::a_sender_links_to_the_new_box_at_an_address_it_has_seen
       - crates/actor/kernel/src/kernel/dispatch/message_queue_test.rs::unlimited_queues_lose_nothing_between_racing_senders_a_consumer_and_a_drain
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
@@ -515,6 +518,19 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-290
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
+  SCN-MBX-045:
+    quint_runs: [queued_envelope::theSameMessageWaitsInsideAgainTest, queued_envelope::aCopyKeepsTheEnvelopeOutsideTest, queued_envelope::copiesWaitAtTheSameTimeTest, queued_envelope::aDroppedQueueFreesTheMessageInsideTest]
+    quint_invariants: [queued_envelope::oneEnvelopeInThePlace, queued_envelope::aliveWhileAHandleExists, queued_envelope::noNeedlessBox]
+    quint_actions: [queued_envelope::create, queued_envelope::copy, queued_envelope::drop, queued_envelope::look, queued_envelope::write, queued_envelope::take, queued_envelope::discard]
+    mbt_replays: [mbt-replays/queued-envelope.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/message/queued_envelope_mbt_test.rs::queued_envelope_mbt
+      - crates/actor/kernel/src/kernel/message/queued_envelope_test.rs::copies_of_a_message_wait_beside_it_and_the_last_one_inside
+      - crates/actor/kernel/src/kernel/message/queued_envelope_test.rs::a_dropped_envelope_drops_a_message_without_another_handle_once
+      - crates/actor/bundle/tests/message_allocation_test.rs::a_send_allocates_for_its_envelope_only_when_the_message_has_a_copy
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:677-690
 negative_control_runs:
   mailbox_selection::withoutFallbackBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
@@ -741,6 +757,26 @@ negative_control_runs:
     breaks: [unbounded_queue::closedForGood]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
+  queued_envelope::ignoreTheCountTest:
+    ears_ids: [EARS-MBX-030]
+    breaks: [queued_envelope::oneEnvelopeInThePlace]
+    mbt_replays: [mbt-replays/queued-envelope-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/message/queued_envelope_mbt_test.rs::queued_envelope_mbt_rejects_each_mutant]
+  queued_envelope::countTheHeldOnlyTest:
+    ears_ids: [EARS-MBX-030]
+    breaks: [queued_envelope::oneEnvelopeInThePlace]
+    mbt_replays: [mbt-replays/queued-envelope-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/message/queued_envelope_mbt_test.rs::queued_envelope_mbt_rejects_each_mutant]
+  queued_envelope::alwaysABoxTest:
+    ears_ids: [EARS-MBX-030]
+    breaks: [queued_envelope::noNeedlessBox]
+    mbt_replays: [mbt-replays/queued-envelope-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/message/queued_envelope_mbt_test.rs::queued_envelope_mbt_rejects_each_mutant]
+  queued_envelope::keepADroppedMessageTest:
+    ears_ids: [EARS-MBX-030]
+    breaks: [queued_envelope::aliveWhileAHandleExists]
+    mbt_replays: [mbt-replays/queued-envelope-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/message/queued_envelope_mbt_test.rs::queued_envelope_mbt_rejects_each_mutant]
   priority_mailbox::bugFifoInsteadOfPriorityTest:
     ears_ids: [EARS-MBX-029]
     breaks: [priority_mailbox::priorityRespected]

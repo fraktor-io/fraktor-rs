@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/bundle/specs/queued_envelope.qnt",
+  "main": "queued_envelope",
+  "invariant": "invariant",
+  "max_steps": 7,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 240
+}

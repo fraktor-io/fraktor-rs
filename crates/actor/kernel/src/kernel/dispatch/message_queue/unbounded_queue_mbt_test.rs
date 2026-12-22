@@ -23,24 +23,23 @@
 //! at the list and the one under the consumer's lock. A dequeue, a count and a
 //! drain are the queue's own.
 //!
-//! The replay repeats addresses where the trace does. It keeps a node that
-//! the consumer has finished with, and writes the next envelope that gets the
-//! node's address in the model into that very node. A compare-and-set thus
-//! meets a new node at an address its sender has seen before, on every run
-//! and with every allocator.
+//! The replay repeats addresses where the trace does. Each address of the
+//! model is a real message, whose envelope waits inside it, and the replay
+//! sends that message again when the model gives the address to another node.
+//! A compare-and-set thus meets a new envelope at an address its sender has
+//! seen before, on every run and with every allocator.
 //!
 //! After each step the driver compares the front and the front each sender on
 //! its way is linked to, the phase of each sender, the consumer's buffer, what
 //! was handed out and drained, what the look has found, and whether the queue
 //! says it holds a message to whoever asks at once.
 
-use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::mem;
 use core::ops::ControlFlow;
-use core::ptr;
 use core::result;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::env;
@@ -50,8 +49,10 @@ use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
 use super::super::{CLOSED, NONE};
-use super::{envelope, id, EnvelopeNode};
+use super::sender;
+use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::dispatch::message_queue::{MessageQueue, UnboundedQueue};
+use crate::kernel::message::{Envelope, Message, QueuedEnvelope};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{
   assert_all_rejected, assert_rejects_mutants_with_start, named_mbt_config, pick_i64, rejected_as_named, run_mbt,
@@ -172,21 +173,26 @@ fn mismatch(what: String) -> io::Error {
   io::Error::other(what)
 }
 
-fn address_of(node: &EnvelopeNode) -> usize {
-  ptr::from_ref(node).addr()
+/// The address that a push of `node` puts at the front.
+fn address_of(node: QueuedEnvelope) -> (usize, QueuedEnvelope) {
+  let address = node.into_address();
+  // SAFETY: `into_address` returned it just above.
+  (address, unsafe { QueuedEnvelope::from_address(address) })
 }
 
 struct QueueDriver {
   reached: Arc<Reached>,
   queue: UnboundedQueue,
-  on_their_way: BTreeMap<i64, Box<EnvelopeNode>>,
+  /// The reference that each sender puts on its envelope.
+  senders: BTreeMap<i64, ActorRef>,
+  on_their_way: BTreeMap<i64, QueuedEnvelope>,
   phase: BTreeMap<i64, Phase>,
   /// The model's address of each sender's node, and the real address of each
   /// address of the model.
   node: BTreeMap<i64, i64>,
   real: BTreeMap<i64, usize>,
-  /// The nodes that wait for the next envelope at their address.
-  finished: BTreeMap<i64, Box<EnvelopeNode>>,
+  /// The messages that wait for the next envelope at their address.
+  finished: BTreeMap<i64, Message>,
   /// The front that each sender on its way is linked to, and the sender whose
   /// envelope was there.
   seen: BTreeMap<i64, (i64, Option<i64>)>,
@@ -200,6 +206,7 @@ impl Default for QueueDriver {
     Self {
       reached: Arc::default(),
       queue: UnboundedQueue::new(&SpinLockFactory),
+      senders: (1..=3).map(|name| (name, sender())).collect(),
       on_their_way: BTreeMap::new(),
       phase: (1..=3).map(|sender| (sender, Phase::Idle)).collect(),
       node: BTreeMap::new(),
@@ -236,16 +243,18 @@ impl QueueDriver {
     self.node.iter().find(holds).map(|(sender, _)| *sender)
   }
 
+  fn name_of(&self, reference: &ActorRef) -> Result<i64> {
+    let named = self.senders.iter().find(|(_, sender)| *sender == reference).map(|(name, _)| *name);
+    Ok(named.ok_or_else(|| mismatch("nobody sent this envelope".into()))?)
+  }
+
   fn link(&mut self, sender: i64, address: i64) -> Result {
-    let next = envelope(u32::try_from(sender)?);
-    let node = match self.finished.remove(&address) {
-      | Some(mut node) => {
-        *node = EnvelopeNode { earlier: NONE, envelope: next };
-        node
-      },
-      | None => EnvelopeNode::new(next),
-    };
-    self.real.insert(address, address_of(&node));
+    let message = self.finished.remove(&address).unwrap_or_else(|| Message::new(()));
+    let envelope = Envelope::without_recipient(message, self.senders[&sender].clone());
+    let (real, node) = address_of(QueuedEnvelope::new(envelope));
+    if *self.real.entry(address).or_insert(real) != real {
+      return Err(mismatch(format!("the message at address {address} put its envelope elsewhere")).into());
+    }
     let node = self.queue.incoming.link(node);
     self.stays_on_its_way(sender, node)?;
     self.node.insert(sender, address);
@@ -255,8 +264,8 @@ impl QueueDriver {
 
   /// Notes the front that `node` is linked to by its name in the model, which
   /// may give the address to another node before the sender goes on.
-  fn stays_on_its_way(&mut self, sender: i64, node: Box<EnvelopeNode>) -> Result {
-    let front = self.front_of(node.earlier)?;
+  fn stays_on_its_way(&mut self, sender: i64, node: QueuedEnvelope) -> Result {
+    let front = self.front_of(node.link())?;
     self.seen.insert(sender, (front, self.holder(front)));
     self.on_their_way.insert(sender, node);
     Ok(())
@@ -275,8 +284,9 @@ impl QueueDriver {
         self.phase.insert(sender, Phase::Pushed);
       },
       | ControlFlow::Break(Err(refused)) => {
-        if i64::from(id(&refused)) != sender {
-          return Err(mismatch(format!("sender {sender} got the envelope of {} back", id(&refused))).into());
+        let owner = self.finish(refused)?;
+        if owner != sender {
+          return Err(mismatch(format!("sender {sender} got the envelope of {owner} back")).into());
         }
         self.reached.refused.fetch_add(1, Ordering::Relaxed);
         self.phase.insert(sender, Phase::Refused);
@@ -289,12 +299,14 @@ impl QueueDriver {
     Ok(())
   }
 
-  /// Reads whose envelope `node` holds and keeps the node for its next one.
-  fn finish(&mut self, node: Box<EnvelopeNode>) -> i64 {
-    let sender = i64::from(id(&node.envelope));
-    let address = self.node.remove(&sender).expect("a sender whose node was published");
-    self.finished.insert(address, node);
-    sender
+  /// Reads who sent `envelope` and keeps its message for the next envelope at
+  /// its address.
+  fn finish(&mut self, envelope: Envelope) -> Result<i64> {
+    let (message, reference) = envelope.into_message();
+    let sender = self.name_of(&reference)?;
+    let address = self.node.remove(&sender).ok_or_else(|| mismatch(format!("sender {sender} has no address")))?;
+    self.finished.insert(address, message);
+    Ok(sender)
   }
 
   fn look_again(&mut self) {
@@ -306,8 +318,19 @@ impl QueueDriver {
     };
   }
 
-  fn outgoing(&self) -> Vec<i64> {
-    self.queue.outgoing.with(|outgoing| outgoing.iter().map(|node| i64::from(id(&node.envelope))).collect())
+  /// Reads who sent the envelopes in the consumer's buffer by taking each out
+  /// and putting it back into its message.
+  fn outgoing(&self) -> Result<Vec<i64>> {
+    self.queue.outgoing.with(|outgoing| {
+      let envelopes: Vec<_> = mem::take(outgoing).into_iter().map(QueuedEnvelope::into_envelope).collect();
+      let mut senders = Vec::new();
+      for envelope in envelopes {
+        let (message, reference) = envelope.into_message();
+        senders.push(self.name_of(&reference));
+        outgoing.push_back(QueuedEnvelope::new(Envelope::without_recipient(message, reference)));
+      }
+      senders.into_iter().collect()
+    })
   }
 }
 
@@ -317,7 +340,7 @@ impl State<QueueDriver> for QueueState {
       front: driver.front()?,
       phase: driver.phase.clone(),
       seen: driver.seen.iter().map(|(sender, (front, _))| (*sender, *front)).collect(),
-      outgoing: driver.outgoing(),
+      outgoing: driver.outgoing()?,
       handed_out: driver.handed_out.clone(),
       drained: driver.drained.clone(),
       look: driver.look,
@@ -342,19 +365,19 @@ impl Driver for QueueDriver {
       | "Link" => self.link(pick_i64(step, "s")?, pick_i64(step, "a")?)?,
       | "Publish" => self.publish(pick_i64(step, "s")?)?,
       | "Dequeue" => {
-        let node = self.queue.take_next().ok_or_else(|| mismatch("the real queue is empty".into()))?;
-        let sender = self.finish(node);
+        let envelope = self.queue.dequeue().ok_or_else(|| mismatch("the real queue is empty".into()))?;
+        let sender = self.finish(envelope)?;
         self.handed_out.push(sender);
       },
       | "Count" => {
         let counted = self.queue.number_of_messages();
-        if counted != self.outgoing().len() {
+        if counted != self.outgoing()?.len() {
           return Err(mismatch(format!("a count of {counted} left envelopes with the senders")).into());
         }
       },
       | "Drain" => {
-        for node in self.queue.take_rest() {
-          let sender = self.finish(node);
+        for envelope in self.queue.drain() {
+          let sender = self.finish(envelope)?;
           self.drained.push(sender);
         }
       },
