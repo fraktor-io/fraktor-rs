@@ -98,6 +98,7 @@ module merge_group_gate {
   // Quint Net's open issues of each cause, and the causes the last run reported (#2219). "run" is a
   // failed run whose failure no job explains.
   var net: { issues: str -> int, last: Set[str] }
+  var lastFailed: Set[str]
 
   pure val failedSets = Set(Set(), Set("quint (specs)"), Set("check-tests", "check"), Set("check"))
 
@@ -267,6 +268,7 @@ module merge_group_gate {
     lastReport' = false,
     lastDownstreamReadiness' = false,
     net' = { issues: causeSet.mapBy(c => 0), last: Set() },
+    lastFailed' = Set(),
   }
 
   type Eval = {
@@ -343,6 +345,7 @@ module merge_group_gate {
     lastDownstreamReadiness' = ev.downstreamReadiness,
     net' = publish(net, if (ev.downstreamNet and main and Set("failure", "cancelled").contains(result)) causes(result, failed)
       else Set()),
+    lastFailed' = failed,
   }
 
   action apply(s: Scenario, main: bool, source: str, result: str): bool = fire(evalScenario(s), main, source, result, Set())
@@ -357,24 +360,26 @@ module merge_group_gate {
   }
 
   // After the 20 deliveries: Main Smoke fails, the hourly CI fails for the same cause, a run fails
-  // with no failed job, a push run is superseded, and check fails alone (#2219).
+  // with no failed job, a push run is superseded, check fails alone, and a run is cancelled after a
+  // job failed (#2219).
   pure val mainRuns = [
     { idx: 7, result: "failure", failed: Set("check-tests", "check") },
     { idx: 8, result: "failure", failed: Set("check-tests", "check") },
     { idx: 8, result: "failure", failed: Set() },
     { idx: 7, result: "cancelled", failed: Set() },
     { idx: 7, result: "failure", failed: Set("check") },
+    { idx: 7, result: "cancelled", failed: Set("check-tests", "check") },
   ]
 
   // One choice each: the replay reads its inputs from the choices in the trace.
   action replay = {
     val late = index >= 20
-    val delivered = mainRuns[if (late) (index - 20) % 5 else 0]
+    val delivered = mainRuns[if (late) (index - 20) % 6 else 0]
     nondet idx = Set(if (late) delivered.idx else if (index < 10) index else 9).oneOf()
     nondet main = Set(index != 13).oneOf()
     nondet source = Set(if (late or index < 14) "quint" else sources[(index - 13) % 7]).oneOf()
     nondet result = Set(if (late) delivered.result else if (index < 14) outcomes[(index + 3) % 4] else "failure").oneOf()
-    nondet failed = Set(if (late) delivered.failed else if (index == 10) Set() else Set("quint (specs)")).oneOf()
+    nondet failed = Set(if (late) delivered.failed else Set("quint (specs)")).oneOf()
     fire(evalAt(idx), main, source, result, failed)
   }
 
@@ -432,15 +437,18 @@ module merge_group_gate {
     lastEvent == "merge_group" implies (not(lastDownstreamRecord) and not(lastDownstreamNet) and not(lastDownstreamReadiness)),
     lastEvent == "push_main" implies (not(lastCiQuintRuns) and not(lastDownstreamRecord)),
     lastEvent == "schedule" implies (lastScheduleFull and lastCiQuintRuns and lastDownstreamNet),
-    // A failed run of main ends without a report.
+    // Every failed run of main is reported.
     (lastDownstreamNet and lastMain and lastConclusion == "failure") implies net.last != Set(),
-    // A run that is no failed run of main is reported.
-    not(lastDownstreamNet and lastMain and Set("failure", "cancelled").contains(lastConclusion)) implies net.last == Set(),
-    // A superseded run is reported as a failure.
-    lastConclusion != "failure" implies not(net.last.contains("run")),
-    // A second issue is opened for a cause whose issue is open.
-    causeSet.forall(c => net.issues.get(c) <= 1),
-    // One failure is reported as two causes.
+    // Every failed job of a failed or cancelled run of main is reported; check may be left to check-tests.
+    (lastDownstreamNet and lastMain and Set("failure", "cancelled").contains(lastConclusion)) implies
+      lastFailed.forall(job => net.last.contains(job) or (job == "check" and net.last.contains("check-tests"))),
+    // Only a failed or cancelled run of main is reported.
+    net.last != Set() implies (lastDownstreamNet and lastMain and Set("failure", "cancelled").contains(lastConclusion)),
+    // The run itself is reported only when it failed and no job explains the failure.
+    net.last.contains("run") implies (lastConclusion == "failure" and lastFailed == Set()),
+    // A failure that check only repeats is one cause.
     not(Set("check", "check-tests").subseteq(net.last)),
+    // Every reported cause has an open issue, and no cause has two.
+    causeSet.forall(c => net.issues.get(c) <= 1 and (net.last.contains(c) implies net.issues.get(c) == 1)),
   }
 }

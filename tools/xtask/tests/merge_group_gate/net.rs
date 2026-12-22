@@ -101,6 +101,7 @@ impl Net {
     let failed: Vec<&str> = run.failed.iter().map(String::as_str).collect();
     let failed: Vec<&[&str]> = match self.broken() {
       | "quint_only" if !failed.iter().all(|job| job.starts_with("quint")) => vec![&[]],
+      | "cancelled_ignored" if run.conclusion == "cancelled" => vec![&[]],
       | "each_job_a_cause" => failed.chunks(1).collect(),
       | _ => vec![&failed],
     };

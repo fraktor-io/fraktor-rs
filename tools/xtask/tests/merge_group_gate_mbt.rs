@@ -546,9 +546,9 @@ fn divergence((index, mutant): Fault, field: &str) -> Value {
 
 #[test]
 fn merge_group_gate_replays() {
-  let (result, observations) = replay(25, (0, ""));
+  let (result, observations) = replay(26, (0, ""));
   result.unwrap();
-  assert_eq!(observations.len(), 26, "every state must reach the real commands");
+  assert_eq!(observations.len(), 27, "every state must reach the real commands");
   assert_eq!(run_cli(&["merge-group-gate", "audit-workflows", repo_root().to_str().unwrap()]), "ok");
 }
 
@@ -562,6 +562,7 @@ fn rejects_lost_and_repeated_main_failure_reports() {
     ((20, "each_job_a_cause"), "/net/last", json!(["check", "check-tests"])),
     ((21, "lost_issues"), "/net/issues/check-tests", json!(2)),
     ((23, "superseded_as_failure"), "/net/last", json!(["run"])),
+    ((25, "cancelled_ignored"), "/net/last", json!([])),
     ((9, "second_receipt"), "/net/last", json!(["quint (specs) posted 2 times"])),
   ] {
     assert_eq!(divergence(fault, field), value, "{fault:?} must leave this value in {field}");

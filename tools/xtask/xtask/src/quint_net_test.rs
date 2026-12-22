@@ -715,6 +715,18 @@ fn reports_a_failed_job_outside_quint_once_per_cause() {
   assert!(client.issues[&2].title.contains("check-tests failed"));
 }
 
+/// Main Smoke reaches this path when a job hits its `timeout-minutes` (#2219).
+#[test]
+fn reports_a_timed_out_job_outside_quint() {
+  let job = cancelled_job("fast-gates", 7, 1, "2026-12-20T00:00:00Z", "2026-12-20T00:30:05Z");
+  let mut client = FakeClient::new(vec![job]);
+  client.set_annotations(7, &["The job has exceeded the maximum execution time of 30m0s"]);
+  assert!(run_publish(&mut client, &config_for(3, 1, &"d".repeat(40))).0);
+  assert_eq!(client.issues.len(), 1);
+  assert!(client.issues[&1].title.starts_with("ci: fast-gates timed out on main"), "{}", client.issues[&1].title);
+  assert!(client.issues[&1].body.contains("- fast-gates (timed out)"));
+}
+
 #[test]
 fn a_superseded_job_outside_quint_is_not_reported() {
   let job = cancelled_job("fast-gates", 7, 1, "2026-12-20T00:00:00Z", "2026-12-20T00:05:00Z");
