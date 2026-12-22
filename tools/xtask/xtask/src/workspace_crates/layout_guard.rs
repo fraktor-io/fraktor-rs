@@ -101,7 +101,7 @@ pub fn list_indexed_files(root: &Path) -> Result<BTreeSet<String>, String> {
 
 fn grep_old_path_candidates(root: &Path) -> Result<BTreeSet<String>, String> {
   let output = Command::new("git")
-    .args(["grep", "--no-color", "-lIz", "--cached", "-F", OLD_PATH_PREFIX])
+    .args(["grep", "--no-color", "-laz", "-F", OLD_PATH_PREFIX])
     .current_dir(root)
     .stdin(Stdio::null())
     .output()

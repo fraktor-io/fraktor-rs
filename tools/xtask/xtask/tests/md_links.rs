@@ -273,3 +273,48 @@ fn emits_normalized_key_warnings_without_changing_exit_code() {
   assert_eq!(String::from_utf8(clean_out.stderr).unwrap(), "");
   assert_eq!(String::from_utf8(clean_out.stdout).unwrap(), "");
 }
+
+#[test]
+fn handles_gitattributes_unstaged_deleted_and_nul_files() {
+  let old_ref = concat!("crates/", "fraktor-actor-kernel/src/lib.rs");
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "README.md", "# Readme\n");
+
+  // `.gitattributes` `-diff` must not hide an old crate path.
+  write(root, ".gitattributes", "note.txt -diff\n");
+  write(root, "note.txt", &format!("see {old_ref}\n"));
+  git(root, &["add", "-A"]);
+  let attr_out = md_links(root);
+  assert_eq!(attr_out.status.code(), Some(1));
+  let attr_err = String::from_utf8(attr_out.stderr).unwrap();
+  assert!(attr_err.contains("note.txt:1:"), "{attr_err}");
+
+  // Unstaged old crate path in a tracked file must be rejected.
+  write(root, "note.txt", "clean\n");
+  write(root, "tracked.txt", "clean\n");
+  git(root, &["add", "-A"]);
+  write(root, "tracked.txt", &format!("unstaged {old_ref}\n"));
+  let unstaged_out = md_links(root);
+  assert_eq!(unstaged_out.status.code(), Some(1));
+  let unstaged_err = String::from_utf8(unstaged_out.stderr).unwrap();
+  assert!(unstaged_err.contains("tracked.txt:1:"), "{unstaged_err}");
+
+  // Tracked file deleted from working tree still passes.
+  write(root, "tracked.txt", "clean\n");
+  write(root, "gone.txt", &format!("{old_ref}\n"));
+  git(root, &["add", "-A"]);
+  fs::remove_file(root.join("gone.txt")).unwrap();
+  let deleted_out = md_links(root);
+  assert!(deleted_out.status.success(), "stderr={}", String::from_utf8_lossy(&deleted_out.stderr));
+
+  // Indexed file containing a NUL byte stays ignored.
+  let mut bin = b"bin\0".to_vec();
+  bin.extend_from_slice(old_ref.as_bytes());
+  bin.push(b'\n');
+  fs::write(root.join("blob.bin"), &bin).unwrap();
+  git(root, &["add", "blob.bin"]);
+  let nul_out = md_links(root);
+  assert!(nul_out.status.success(), "stderr={}", String::from_utf8_lossy(&nul_out.stderr));
+}

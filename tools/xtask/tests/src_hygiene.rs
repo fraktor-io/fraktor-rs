@@ -375,8 +375,10 @@ fn cli_enforces_allowlist_schema_missing_file_deleted_entry_non_utf8_and_web_url
     );
   }
 
-  // Item 2 (2.1): missing blob in index makes `git grep --cached` write to stderr even when
-  // exiting 0 on another match; the guard must fail closed with exit 2.
+  // A tracked directory replaced by a self-referential symlink (`sub -> sub`, ELOOP) makes
+  // `git grep` write an error to stderr while still exiting 0 on another matching file — even
+  // when tests run as root; the guard must fail closed with exit 2.
+  #[cfg(unix)]
   {
     let tmp = tempdir().unwrap();
     write_workspace(tmp.path(), &[("fraktor-actor-kernel", "crates/actor/kernel")]);
@@ -385,19 +387,56 @@ fn cli_enforces_allowlist_schema_missing_file_deleted_entry_non_utf8_and_web_url
       r#"[{"path":"docs/ok.md","category":"historical","reason":"match","old_path_lines":1}]"#,
     );
     fs::create_dir_all(tmp.path().join("docs")).unwrap();
+    fs::create_dir_all(tmp.path().join("sub")).unwrap();
     fs::write(tmp.path().join("docs/ok.md"), "crates/fraktor-actor-kernel/src/lib.rs\n").unwrap();
-    fs::write(tmp.path().join("docs/missing_blob.md"), "unique missing blob content 2183\n").unwrap();
+    fs::write(tmp.path().join("sub/a.md"), "tracked file behind symlink loop 2183\n").unwrap();
     git(tmp.path(), &["add", "-A"]);
-    let ls =
-      Command::new("git").args(["ls-files", "-s", "docs/missing_blob.md"]).current_dir(tmp.path()).output().unwrap();
-    assert!(ls.status.success());
-    let sha = String::from_utf8(ls.stdout).unwrap().split_whitespace().nth(1).unwrap().to_owned();
-    let obj = tmp.path().join(".git/objects").join(&sha[..2]).join(&sha[2..]);
-    fs::remove_file(&obj).unwrap();
+    fs::remove_dir_all(tmp.path().join("sub")).unwrap();
+    std::os::unix::fs::symlink("sub", tmp.path().join("sub")).unwrap();
     let out = run_hygiene(tmp.path());
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "missing blob must fail exit 2: {err}");
-    assert!(err.contains("git grep failed"), "missing blob must report git grep error: {err}");
+    assert_eq!(out.status.code(), Some(2), "ELOOP tracked file must fail exit 2: {err}");
+    assert!(err.contains("git grep failed"), "ELOOP tracked file must report git grep error: {err}");
+  }
+
+  // PR #2352 review findings: `.gitattributes` `-diff` must not hide an old path, an unstaged
+  // edit to a tracked file must be caught, and a file containing a NUL byte stays ignored.
+  {
+    let old_ref = concat!("crates/", "fraktor-actor-kernel/src/lib.rs");
+    let tmp = tempdir().unwrap();
+    write_workspace(tmp.path(), &[("fraktor-actor-kernel", "crates/actor/kernel")]);
+    fs::write(tmp.path().join(".gitattributes"), "note.txt -diff\n").unwrap();
+    fs::write(tmp.path().join("note.txt"), format!("see {old_ref}\n")).unwrap();
+    git(tmp.path(), &["add", "-A"]);
+    let attr_out = run_hygiene(tmp.path());
+    let attr_err = String::from_utf8_lossy(&attr_out.stderr);
+    assert_eq!(attr_out.status.code(), Some(1), "-diff file must be rejected: {attr_err}");
+    assert!(attr_err.contains("note.txt:1:"), "-diff file must name note.txt:1: {attr_err}");
+
+    // Clean note.txt, stage a clean tracked.txt, then add an old path without `git add`.
+    fs::write(tmp.path().join("note.txt"), "clean\n").unwrap();
+    fs::write(tmp.path().join("tracked.txt"), "clean\n").unwrap();
+    git(tmp.path(), &["add", "-A"]);
+    fs::write(tmp.path().join("tracked.txt"), format!("unstaged {old_ref}\n")).unwrap();
+    let unstaged_out = run_hygiene(tmp.path());
+    let unstaged_err = String::from_utf8_lossy(&unstaged_out.stderr);
+    assert_eq!(unstaged_out.status.code(), Some(1), "unstaged old path must be rejected: {unstaged_err}");
+    assert!(unstaged_err.contains("tracked.txt:1:"), "unstaged old path must name tracked.txt:1: {unstaged_err}");
+
+    // File containing a NUL byte stays ignored even when it contains an old path.
+    fs::write(tmp.path().join("tracked.txt"), "clean\n").unwrap();
+    let mut bin = b"bin\0".to_vec();
+    bin.extend_from_slice(old_ref.as_bytes());
+    bin.push(b'\n');
+    fs::write(tmp.path().join("blob.bin"), &bin).unwrap();
+    git(tmp.path(), &["add", "-A"]);
+    let nul_out = run_hygiene(tmp.path());
+    assert_eq!(
+      nul_out.status.code(),
+      Some(0),
+      "file with NUL byte must stay ignored: {}",
+      String::from_utf8_lossy(&nul_out.stderr)
+    );
   }
 
   // Item 8: `color.ui=always` must not hide unlisted old paths behind ANSI escape codes.
