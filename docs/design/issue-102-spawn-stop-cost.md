@@ -11,7 +11,7 @@ Starting and stopping an actor is slow because of the fixed work each actor caus
 The three largest costs overlap, because the first one counts by owner and the other two by kind of instruction:
 
 1. **Tables that index each child: 33 % of the samples.** One child is recorded in the actor tree, in the child table of its parent and in the actor table. The tree alone does 26 map operations for one actor.
-2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 125 times from its creation to its end.
+2. **Taking locks: 22.5 % of the samples.** One actor takes a lock 141 times from its creation to its end, 16 of them spin locks that the kernel makes itself.
 3. **Allocating and copying memory: 21.7 % of the samples.** One creation allocates 47 times and asks for 7 KB.
 
 The work lands in stages, one pull request each, the largest gain first. Stage 1 keeps a child in one map of the actor tree instead of four maps and two sets.
@@ -21,7 +21,7 @@ The work lands in stages, one pull request each, the largest gain first. Stage 1
 The machine was busy with other work, so the analysis uses numbers that the load does not change. A small program outside this repository runs the path of `spawn_lifecycle` in [`benchmarks/actor-compare`](../../benchmarks/actor-compare/README.md) on the classic API with the std host. One parent creates 1,000 children, each child gets one message, and then each child gets a message on which it stops itself. The program uses one worker thread and counts:
 
 - allocations, with a counting global allocator
-- lock takes, with a counting `LockFactory`
+- lock takes, with a counting `LockFactory`, which does not see the spin locks that the kernel makes itself
 - tasks handed to the thread pool, with a counting `DispatcherExecutorFactory`
 - instructions and cycles, as the operating system reports them for the process
 - how often each source line runs, with the coverage counters of the compiler
@@ -98,6 +98,8 @@ The state that all actors of a system share is behind one lock. It is the lock a
 | Run queue | 2 | 3 |
 | Actor tree | 1 | 2 |
 
+The spin locks that the kernel makes itself come on top. They guard the dispatcher pools and the hook that catches a panic. The coverage counters show 6 takes for the creation, 4 for the message and 6 for the stop.
+
 These places take a lock at least three times for one actor:
 
 | Place | Creation | Stop | What it does |
@@ -141,7 +143,7 @@ Every handle is registered at the node of its own path, and nowhere else. A node
 
 - The map key is the path of the child, compared by its last element (`ElementName`). No name is copied.
 - The parent and the name of a handle come from its path. The callers no longer pass them, so they cannot disagree with it.
-- The slot for the lookup by exact path is gone. A stopped actor left it when its mailbox closed, but stayed in the list of its parent until the parent handled the end. Every reader looked in both places, so the slot never changed an answer.
+- The slot for the lookup by exact path is gone. A stopped actor left it when its mailbox closed, but stayed in the list of its parent until the parent handled the end. Every reader looked in both places. `parent_of` alone preferred the slot, for a handle that records no creator. The guardians and dead letters are the only such handles, and the root guardian is the one cell at the path of their parent. So the slot never changed an answer.
 
 ### Why nobody can see a difference
 
