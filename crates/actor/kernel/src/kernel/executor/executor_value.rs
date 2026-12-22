@@ -478,7 +478,7 @@ enum GuardianReceipt {
 }
 
 /// The value a failure raised, as [`RunOutcome`] reports it.
-type FailurePayload = Option<Box<dyn Any + Send>>;
+pub(super) type FailurePayload = Option<Box<dyn Any + Send>>;
 
 /// The failure a child-terminated hook raised: the name of its cause, the
 /// name of the type of the value it threw, its message, and the value itself.
@@ -818,7 +818,7 @@ pub(super) struct ExecutorState {
   pub(super) scheduler_tick_duration: Duration,
   /// The warning Pekko's scheduler logs when it raised the tick, held until
   /// the event stream is installed.
-  tick_duration_warning: Option<String>,
+  pub(super) tick_duration_warning: Option<String>,
   pub(super) function_parents: Vec<(ActorRef, ActorRef)>,
   pub(super) function_watching: Vec<(ActorRef, ActorRef)>,
   termination_cause: Option<TerminationFailure>,
@@ -1066,7 +1066,7 @@ pub(crate) struct SharedTables {
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
   pub(super) custom_scheduler: Option<Arc<dyn Scheduler>>,
   pub(super) default_task_executor: Arc<dyn TaskExecutor>,
-  dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
+  pub(super) dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
   pub(super) dispatcher_execution_context: Arc<DispatcherExecutionContext>,
   internal_task_executor: Arc<InternalTaskExecutor>,
   pub(super) not_influence_receive_timeout: Arc<NotInfluenceRegistry>,
@@ -1093,7 +1093,7 @@ pub(crate) struct SharedTables {
   coordinated_shutdown_settings: Option<CoordinatedShutdownSettings>,
   jvm_shutdown_hooks: bool,
   /// The `pekko.actor.debug` settings.
-  debug: DebugSettings,
+  pub(super) debug: DebugSettings,
   failure_descriptions: FailureDescriptions,
   #[cfg(target_has_atomic = "64")]
   next_delivery: AtomicU64,
@@ -1102,7 +1102,7 @@ pub(crate) struct SharedTables {
   /// The `Terminated` notices already queued for a local watcher, counted so
   /// the system termination can deliver them before the next branch stops.
   queued_notices: AtomicUsize,
-  root_guardian: ActorRef,
+  pub(super) root_guardian: ActorRef,
   /// The `/user` handle: the built-in guardian's handle, or the cell of a
   /// provided guardian installed while the executor is built.
   user_guardian: ActorRef,
@@ -2351,7 +2351,7 @@ impl SharedTables {
   /// `LightArrayRevolverScheduler` writes it to the system's log, and as the
   /// default dispatcher's `reportFailure` publishes the `TimeoutException`
   /// its `close` throws (`AbstractDispatcher.scala:220-224`).
-  fn publish_scheduler_event(&self, event: SchedulerLogEvent) {
+  pub(super) fn publish_scheduler_event(&self, event: SchedulerLogEvent) {
     match event {
       | SchedulerLogEvent::TaskFailed { message, cause_type, payload } => {
         self.publish_timer_failure("exception while executing timer task", message, cause_type, payload);
@@ -2383,7 +2383,7 @@ impl SharedTables {
   /// (`AbstractDispatcher.scala:220-224`): through
   /// [`DispatchFailureReporting`] to the event stream, and to an installed
   /// sink.
-  fn report_dispatch_failure(&self, error: Error) {
+  pub(super) fn report_dispatch_failure(&self, error: Error) {
     let stream = self.inner.with(|s| s.event_stream.clone());
     if let Some(stream) = stream {
       DispatchFailureReporting::report(&stream, error.clone());
@@ -2497,7 +2497,7 @@ impl SharedTables {
   /// the failure unwinds as any actor's does. A log event Pekko publishes
   /// straight to `system.eventStream` goes through
   /// [`Self::publish_failure_event`] instead, which drops nothing.
-  fn publish_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
+  pub(super) fn publish_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
     let stream = self.inner.with(|s| s.event_stream.clone());
     let catcher = self.failure_catcher();
     if let Some(stream) = stream {
@@ -2563,7 +2563,7 @@ impl SharedTables {
   /// Publishes a deserialization debug event on the dedicated
   /// `LocalActorRefProvider.Deserialization` logger when debug logging is
   /// enabled, constructing the message lazily after the filter check.
-  fn publish_deserialization_debug(&self, build_message: impl FnOnce() -> String) {
+  pub(super) fn publish_deserialization_debug(&self, build_message: impl FnOnce() -> String) {
     const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
     let Some(stream) = self.inner.with(|s| s.event_stream.clone()) else {
       return;
@@ -5689,7 +5689,7 @@ impl SharedTables {
   /// The cell is out of its mailbox here, so the event is published inside a
   /// frame of the actor: a subscriber that resolves the actor's path while the
   /// event is delivered finds it alive, as Pekko's cell is while it logs.
-  fn publish_auto_receive(&self, cell: &ActorCell, message: &Message, sender: &ActorRef) {
+  pub(super) fn publish_auto_receive(&self, cell: &ActorCell, message: &Message, sender: &ActorRef) {
     self.publish_auto_receive_from(|| (cell.enter_hook_frame(), cell.self_ref()), message, sender);
   }
 
@@ -5697,7 +5697,7 @@ impl SharedTables {
   /// names, calling it only when the event is published. `recipient` also
   /// returns a scope, such as the actor's frame, held while the event is
   /// delivered.
-  fn publish_auto_receive_from<G>(
+  pub(super) fn publish_auto_receive_from<G>(
     &self,
     recipient: impl FnOnce() -> (G, ActorRef),
     message: &Message,
@@ -8034,7 +8034,7 @@ impl SharedTables {
   /// Publishes one failure `event` to the system's event stream and to an
   /// installed sink, as Pekko's straight `system.eventStream.publish` does:
   /// a subscriber's failure unwinds to the caller.
-  fn publish_failure_event(&self, event: Error) {
+  pub(super) fn publish_failure_event(&self, event: Error) {
     let stream = self.inner.with(|s| s.event_stream.clone());
     if let Some(stream) = stream {
       stream.publish(event.clone());
