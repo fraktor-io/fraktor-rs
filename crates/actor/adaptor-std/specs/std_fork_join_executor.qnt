@@ -7,16 +7,19 @@
 // (`reference.conf:388-400,476-490,643-653`), and asks that external tasks are
 // not starved by internal traffic (`ForkJoinPoolStarvationSpec.scala:60-80`).
 // It specifies neither a wake count, nor a local limit, nor what a panic does
-// to a thread: wake coalescing, the cap, `Drop`, and the replacement of a
+// to a thread: the wake rule, the cap, `Drop`, and the replacement of a
 // thread after an unwind are Rust-specific paths with no upstream counterpart.
 //
 // Two workers. Each owns a local queue, which takes what its own callback
 // submits; `outside` takes every other submission. A task's id is its place in
 // the order of all submissions, so the smallest id is the oldest task. The
 // foreign work of a worker is what waits in `outside` and in its peer's queue.
-// The executor keeps all of this behind one lock, and each action below is one
-// critical section of that lock: publishing a task and choosing whom to wake,
-// or claiming a task and going to sleep, cannot interleave.
+// The executor keeps all of this behind one lock. Publishing a task and choosing
+// whom to wake is one action, and so is claiming a task or going to sleep.
+// The notification itself, which the executor sends after it lets the lock go,
+// is not a step. Nor is a worker that answers a left-over signal itself instead
+// of sleeping: here it sleeps, and the signalled one wakes and sleeps again,
+// which ends in the same counts. `tools/lean/ForkJoinDecision` has both steps.
 //
 // Rust-specific transitions:
 //   (1) in-flight / deferred : a claimed task whose callback has not returned,
@@ -25,13 +28,13 @@
 //   (3) re-entry : a running callback submits to its own pool, and may then
 //       block until that task has run (`fork` with no `finish` after it).
 //
-// Apalache explores `step`, whose actions are single critical sections.
+// Apalache explores `step`, with one action at a time.
 //
 // Broken modes (negative controls):
 //   Lifo          : a queue yields its newest task
 //   MissLocalWake : (3) a callback's own submission wakes nobody
-//   NoHandOn      : (1) the woken worker leaves a burst's rest to nobody
-//   DuplicateWake : a second signal goes out before the first is answered
+//   OneSignal     : (1) one signal stands for every task that waits
+//   DuplicateWake : a signal goes out for a task that has one already
 //   IgnoreCap     : a worker never leaves its local queue while it has tasks
 //   IgnorePeers   : tasks behind a blocked peer do not count as foreign work
 //   Discard       : (2) shutdown drops what waits in `outside`
@@ -43,7 +46,7 @@ module std_fork_join_executor {
     | Fixed
     | Lifo
     | MissLocalWake
-    | NoHandOn
+    | OneSignal
     | DuplicateWake
     | IgnoreCap
     | IgnorePeers
@@ -75,9 +78,11 @@ module std_fork_join_executor {
     closed: bool,
     dropped: bool,
     // Ghosts: the tasks taken before the shutdown, and whether a claim ever
-    // passed over an older task of the queues it chose from.
+    // passed over an older task of the queues it chose from, and whether a
+    // signal ever went out beyond the tasks that wait.
     acceptedAtClose: int,
     disorder: bool,
+    spare: bool,
   }
 
   pure val WORKERS = Set(1, 2)
@@ -85,7 +90,7 @@ module std_fork_join_executor {
 
   // The pure decisions (`fork_join_decision.rs`).
   pure def wakesPeer(pending: int, asleep: int, signalled: int): bool =
-    pending > 0 and asleep > 0 and signalled == 0
+    asleep > 0 and signalled < pending
   pure def prefersLocal(own: int, foreign: int, streak: int): bool =
     own > 0 and (foreign == 0 or streak < cap)
   pure def nextStreak(streak: int, fromLocal: bool): int =
@@ -101,7 +106,7 @@ module std_fork_join_executor {
         local: List(), streak: 0, bypassed: 0, renewed: false,
       }),
       outside: List(), next: held + 1, claimed: held, rejected: 0,
-      closed: false, dropped: false, acceptedAtClose: 0, disorder: false,
+      closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
     }
 
   // Two busy workers, `streak` local claims into passing over task 1, which
@@ -118,20 +123,33 @@ module std_fork_join_executor {
         streak: if (w == 1) streak else 0, bypassed: if (w == 1) streak else 0,
       }),
       outside: if (behindPeer) List() else List(1), next: 4, claimed: 2, rejected: 0,
-      closed: false, dropped: false, acceptedAtClose: 0, disorder: false,
+      closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
+    }
+
+  // Worker 1 ran the task worker 2 was signalled for, and sleeps before worker 2
+  // answers. `spareSignalServesNextTaskTest` passes through this state.
+  action initSpareSignal(mode: Mode): bool =
+    s' = {
+      mode: mode,
+      workers: WORKERS.mapBy(w => {
+        phase: if (w == 1) Asleep else Signalled, task: 0,
+        local: List(), streak: 0, bypassed: 0, renewed: false,
+      }),
+      outside: List(), next: 3, claimed: 2, rejected: 0,
+      closed: false, dropped: false, acceptedAtClose: 0, disorder: false, spare: false,
     }
 
   action initMode(mode: Mode): bool = {
     nondet held = 0.to(2).oneOf()
     nondet streak = 0.to(cap).oneOf()
     nondet behindPeer = Set(true, false).oneOf()
-    any { initHolding(mode, held), initBypassing(mode, streak, behindPeer) }
+    any { initHolding(mode, held), initBypassing(mode, streak, behindPeer), initSpareSignal(mode) }
   }
 
   action init = initMode(Fixed)
   action initLifo = initMode(Lifo)
   action initMissLocalWake = initMode(MissLocalWake)
-  action initNoHandOn = initMode(NoHandOn)
+  action initOneSignal = initMode(OneSignal)
   action initDuplicateWake = initMode(DuplicateWake)
   action initIgnoreCap = initMode(IgnoreCap)
   action initIgnorePeers = initMode(IgnorePeers)
@@ -148,12 +166,15 @@ module std_fork_join_executor {
 
   // Marks one sleeping worker as signalled when the decision asks for it.
   pure def signal(st: State): State =
-    val wakes = wakesPeer(pendingOf(st), count(st, Asleep),
-      if (st.mode == DuplicateWake) 0 else count(st, Signalled))
+    val signalled = count(st, Signalled)
+    val wakes = wakesPeer(
+      if (st.mode == OneSignal) 1 else pendingOf(st), count(st, Asleep),
+      if (st.mode == DuplicateWake) 0 else signalled)
     if (not(wakes)) st
     else
       val w = if (st.workers.get(1).phase == Asleep) 1 else 2
-      { ...st, workers: st.workers.setBy(w, me => { ...me, phase: Signalled }) }
+      { ...st, spare: (st.spare or signalled >= pendingOf(st)),
+        workers: st.workers.setBy(w, me => { ...me, phase: Signalled }) }
 
   // `origin` is the submitting worker, or 0 outside the pool.
   pure def stored(st: State, origin: int): State =
@@ -201,13 +222,6 @@ module std_fork_join_executor {
         workers: if (fromPeer) st.workers.set(w, held).setBy(peer, p => { ...p, local: p.local.tail() })
                  else st.workers.set(w, held) }
 
-  // The claiming worker hands the signal on while tasks still wait.
-  pure def signalRest(st: State): State = if (st.mode == NoHandOn) st else signal(st)
-
-  pure def claim(st: State, w: int): State =
-    val mine = taken(st, w)
-    signalRest(mine)
-
   pure def panicked(st: State, w: int): State =
     if (st.mode == Abandon)
       { ...st, workers: st.workers.setBy(w, me => { ...me, phase: Gone, task: 0 }) }
@@ -230,16 +244,12 @@ module std_fork_join_executor {
     nondet kept = Set(stored(s, origin)).oneOf()
     s' = announced(kept, origin)
   }
-  action handOn(claimed: State): bool = {
-    nondet mine = Set(claimed).oneOf()
-    s' = signalRest(mine)
-  }
 
   action submit = publish(0)
   action fork(w: int): bool = all { held(w), publish(w) }
-  action finish(w: int): bool = all { held(w), handOn(taken(s, w)) }
-  action panicIn(w: int): bool = all { held(w), handOn(panicked(s, w)) }
-  action wake(w: int): bool = all { s.workers.get(w).phase == Signalled, handOn(taken(s, w)) }
+  action finish(w: int): bool = all { held(w), s' = taken(s, w) }
+  action panicIn(w: int): bool = all { held(w), s' = panicked(s, w) }
+  action wake(w: int): bool = all { s.workers.get(w).phase == Signalled, s' = taken(s, w) }
   action closePool = all { not(s.closed), s' = close(s) }
 
   action step = any {
@@ -257,17 +267,19 @@ module std_fork_join_executor {
   val conserved = s.next - 1 == s.claimed + pending
   // A claim takes the oldest task of the own queue, or the oldest foreign one.
   val oldestFirst = not(s.disorder)
-  // A task never waits beside a worker that sleeps with no signal under way:
-  // a callback that blocks on the task it submitted cannot strand it.
-  val workVisible = pending == 0 or count(s, Asleep) == 0 or count(s, Signalled) > 0
-  val coalesced = s.closed or count(s, Signalled) <= 1
+  // While a worker sleeps, every task that waits has a signal of its own under
+  // way: a callback that blocks on the task it submitted cannot strand it, and
+  // no claim has to pass a signal on.
+  val workVisible = count(s, Asleep) == 0 or count(s, Signalled) >= pending
+  // No signal goes out for a task that has one already.
+  val noSpareSignal = not(s.spare)
   val boundedWait = WORKERS.forall(w => s.workers.get(w).bypassed <= cap)
   val admissionClosed = not(s.closed) or s.next == s.acceptedAtClose
   // A worker ends only after shutdown, and not before the queues are empty.
   val workersStay = count(s, Gone) == 0 or (s.closed and pending == 0)
 
   val invariant = and {
-    conserved, oldestFirst, workVisible, coalesced, boundedWait, admissionClosed, workersStay,
+    conserved, oldestFirst, workVisible, noSpareSignal, boundedWait, admissionClosed, workersStay,
   }
 
   def runs(w: int, t: int): bool = s.workers.get(w).phase == Held and s.workers.get(w).task == t
@@ -282,12 +294,20 @@ module std_fork_join_executor {
     initHolding(Fixed, 1).then(fork(1)).then(wake(2))
       .expect(runs(1, 1) and runs(2, 2) and pending == 0 and invariant)
 
-  run burstIsHandedOnTest =
+  run burstSignalsEachSleeperTest =
     initHolding(Fixed, 0).then(submit).then(submit)
-      .expect(count(s, Signalled) == 1 and pending == 2 and invariant)
-      .then(wake(1))
-      .expect(runs(1, 1) and s.workers.get(2).phase == Signalled and invariant)
-      .then(wake(2)).expect(runs(2, 2) and invariant)
+      .expect(count(s, Signalled) == 2 and pending == 2 and invariant)
+      .then(submit).expect(count(s, Signalled) == 2 and pending == 3 and invariant)
+      .then(wake(2)).then(wake(1))
+      .expect(runs(2, 1) and runs(1, 2) and pending == 1 and invariant)
+
+  // Worker 2 is still on its way for a task that worker 1 took. The next task
+  // needs no second signal, and one more task does.
+  run spareSignalServesNextTaskTest =
+    initHolding(Fixed, 1).then(fork(1)).then(finish(1)).then(finish(1))
+      .expect(count(s, Asleep) == 1 and count(s, Signalled) == 1 and pending == 0 and invariant)
+      .then(submit).expect(count(s, Asleep) == 1 and count(s, Signalled) == 1 and invariant)
+      .then(submit).expect(count(s, Signalled) == 2 and invariant)
 
   // The owner takes its task before the woken peer answers; the peer sleeps
   // again, and the next task wakes it again.
@@ -339,13 +359,13 @@ module std_fork_join_executor {
     initHolding(MissLocalWake, 1).then(fork(1))
       .expect(count(s, Asleep) == 1 and pending == 1 and not(workVisible) and not(invariant))
 
-  run noHandOnViolatesTest =
-    initHolding(NoHandOn, 0).then(submit).then(submit).then(wake(1))
+  run oneSignalViolatesTest =
+    initHolding(OneSignal, 0).then(submit).then(submit).then(wake(1))
       .expect(count(s, Asleep) == 1 and pending == 1 and not(workVisible) and not(invariant))
 
   run duplicateWakeViolatesTest =
-    initHolding(DuplicateWake, 0).then(submit).then(submit)
-      .expect(count(s, Signalled) == 2 and not(coalesced) and not(invariant))
+    initHolding(DuplicateWake, 1).then(fork(1)).then(finish(1)).then(finish(1)).then(submit)
+      .expect(count(s, Signalled) == 2 and pending == 1 and not(noSpareSignal) and not(invariant))
 
   run ignoreCapViolatesTest =
     initHolding(IgnoreCap, 2).then(submit)
@@ -392,7 +412,7 @@ module std_fork_join_executor_replay {
   action start = startMode(Fixed)
   action startLifo = startMode(Lifo)
   action startMissLocalWake = startMode(MissLocalWake)
-  action startNoHandOn = startMode(NoHandOn)
+  action startOneSignal = startMode(OneSignal)
   action startDuplicateWake = startMode(DuplicateWake)
   action startIgnoreCap = startMode(IgnoreCap)
   action startIgnorePeers = startMode(IgnorePeers)
@@ -402,7 +422,7 @@ module std_fork_join_executor_replay {
   action startAbandon = startMode(Abandon)
 
   pure def answer(st: State, w: int): State =
-    if (st.workers.get(w).phase == Signalled) claim(st, w) else st
+    if (st.workers.get(w).phase == Signalled) taken(st, w) else st
   pure def settle(st: State): State = answer(answer(st, 1), 2)
 
   // Which of two sleeping threads wakes is the platform's choice. The replay
@@ -412,7 +432,7 @@ module std_fork_join_executor_replay {
       or s.workers.get(1).renewed == s.workers.get(2).renewed
 
   action replaySubmit = all { not(s.dropped), sleepersAlike, s.next < 12, s' = settle(enqueue(s, 0)) }
-  // Two tasks arrive before the woken worker answers.
+  // Two tasks arrive before a woken worker answers.
   action replayBurst = all {
     not(s.dropped), sleepersAlike, s.next < 12,
     s' = settle(enqueue(enqueue(s, 0), 0)),
@@ -421,10 +441,10 @@ module std_fork_join_executor_replay {
     not(s.dropped), held(w), s.next < 12, s' = settle(enqueue(s, w)),
   }
   action replayRepeat(w: int): bool = all {
-    not(s.dropped), held(w), s.next < 12, count(s, Asleep) == 0, s' = settle(claim(enqueue(s, w), w)),
+    not(s.dropped), held(w), s.next < 12, count(s, Asleep) == 0, s' = settle(taken(enqueue(s, w), w)),
   }
-  action replayFinish(w: int): bool = all { held(w), s' = settle(claim(s, w)) }
-  action replayPanic(w: int): bool = all { held(w), s' = settle(signalRest(panicked(s, w))) }
+  action replayFinish(w: int): bool = all { held(w), s' = settle(taken(s, w)) }
+  action replayPanic(w: int): bool = all { held(w), s' = settle(panicked(s, w)) }
   action fork1 = replayFork(1)
   action fork2 = replayFork(2)
   action repeat1 = replayRepeat(1)

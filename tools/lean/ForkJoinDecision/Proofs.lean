@@ -6,7 +6,8 @@ import ForkJoinDecision.Spec
 
 Source of specification (Quint):
 `crates/actor/adaptor-std/specs/std_fork_join_executor.qnt`
-(`wakesPeer`, `prefersLocal`, `nextStreak`, `boundedWait`, `coalesced`). -/
+(`wakesPeer`, `prefersLocal`, `nextStreak`, `boundedWait`, `workVisible`,
+`noSpareSignal`). -/
 
 namespace ForkJoinDecision.Proofs
 
@@ -19,22 +20,16 @@ theorem wakes_peer_spec (pending asleep signalled : Std.Usize) :
       ⦃ r => r = wakesPeer pending.val asleep.val signalled.val ⦄ := by
   unfold thread_pool.fork_join_decision.wakes_peer wakesPeer
   split
-  · rename_i hp
-    have hp' : pending.val > 0 := by scalar_tac
-    split
-    · rename_i ha
-      have ha' : asleep.val > 0 := by scalar_tac
-      by_cases hs : signalled.val = 0
-      · have : signalled = 0#usize := by scalar_tac
-        simp [WP.spec_ok, hp', ha', this]
-      · have : ¬ signalled = 0#usize := by scalar_tac
-        simp [WP.spec_ok, hs, this]
-    · rename_i ha
-      have ha' : ¬ asleep.val > 0 := by scalar_tac
-      simp [WP.spec_ok, ha']
-  · rename_i hp
-    have hp' : ¬ pending.val > 0 := by scalar_tac
-    simp [WP.spec_ok, hp']
+  · rename_i ha
+    have ha' : asleep.val > 0 := by scalar_tac
+    by_cases hs : signalled.val < pending.val
+    · have : signalled < pending := by scalar_tac
+      simp [WP.spec_ok, ha', hs, this]
+    · have : ¬ signalled < pending := by scalar_tac
+      simp [WP.spec_ok, hs, this]
+  · rename_i ha
+    have ha' : ¬ asleep.val > 0 := by scalar_tac
+    simp [WP.spec_ok, ha']
 
 /-- `prefers_local` refines `prefersLocal`. -/
 theorem prefers_local_spec (own foreign streak : Std.Usize) :
@@ -140,23 +135,80 @@ theorem bounded_wait (claims : List Claim) :
 
 /-! ### Signals -/
 
-/-- `coalesced`: a decision to signal keeps at most one signal under way. -/
-theorem signals_stay_coalesced (pending asleep signalled : Nat) (h : signalled ≤ 1) :
-    (if wakesPeer pending asleep signalled then signalled + 1 else signalled) ≤ 1 := by
-  by_cases hs : signalled = 0
-  · subst hs
-    split
-    · exact Nat.le_refl 1
-    · exact Nat.zero_le 1
-  · simpa [wakesPeer, hs] using h
+/-- No signal is spare: a submission signals only when a worker sleeps, and only
+when fewer signals are under way than tasks wait. -/
+theorem a_signal_has_a_sleeper_and_a_task (pending asleep signalled : Nat)
+    (wakes : wakesPeer pending asleep signalled = true) :
+    asleep > 0 ∧ signalled + 1 ≤ pending := by
+  simpa [wakesPeer] using wakes
 
-/-- `workVisible`: after the decision, waiting work beside a sleeping worker
-has a signal under way. -/
-theorem no_task_waits_beside_a_sleeper (pending asleep signalled : Nat)
-    (waits : pending > 0) (sleeps : asleep > 0) :
-    (if wakesPeer pending asleep signalled then signalled + 1 else signalled) > 0 := by
-  by_cases hs : signalled = 0
-  · simp [wakesPeer, waits, sleeps, hs]
-  · simpa [wakesPeer, hs] using Nat.pos_of_ne_zero hs
+theorem enqueue_keeps (workers : Nat) (p : Pool) (h : Sound workers p) :
+    Sound workers (enqueue p) := by
+  obtain ⟨hw, ht, hs, hv⟩ := h
+  unfold enqueue
+  split
+  · rename_i wakes
+    obtain ⟨ha, hp⟩ := a_signal_has_a_sleeper_and_a_task _ _ _ wakes
+    constructor <;> simp only at * <;> scalar_tac
+  · rename_i quiet
+    have hq : p.asleep = 0 ∨ p.pending + 1 ≤ p.signalled := by
+      simp only [wakesPeer, Bool.and_eq_true, decide_eq_true_eq, not_and] at quiet
+      by_cases ha : p.asleep = 0
+      · exact Or.inl ha
+      · exact Or.inr (Nat.le_of_not_lt (quiet (Nat.pos_of_ne_zero ha)))
+    exact ⟨hw, ht, hs, hq⟩
+
+/-- A notification that finds nobody blocked is not missed: every thread is on
+its way already. -/
+theorem notify_keeps (workers : Nat) (p : Pool) (h : Sound workers p) (u : p.unsent > 0) :
+    Sound workers (notifyOne { p with unsent := p.unsent - 1 }) := by
+  obtain ⟨hw, ht, hs, hv⟩ := h
+  unfold notifyOne
+  split <;> rename_i hb <;> constructor <;> simp only at * <;> scalar_tac
+
+theorem step_keeps (workers : Nat) (p q : Pool) (h : Sound workers p) (s : Step p q) :
+    Sound workers q := by
+  cases s
+  case submits => exact enqueue_keeps workers p h
+  case notifies u => exact notify_keeps workers p h u
+  all_goals
+    obtain ⟨hw, ht, hs, hv⟩ := h
+    constructor <;> simp only at * <;> scalar_tac
+
+/-- Every state a pool of any size reaches is sound. -/
+theorem reachable_is_sound (workers : Nat) (p : Pool) (h : Reachable workers p) :
+    Sound workers p := by
+  induction h with
+  | start => exact ⟨by simp, by simp, Nat.le_refl 0, Or.inl rfl⟩
+  | step _ s ih => exact step_keeps workers _ _ ih s
+
+/-- In every state a pool reaches while a task waits, a worker runs, or a signal
+has a notified thread or a notification still to be sent. The pool is never all
+asleep beside work. This does not say that the task runs in the end: a callback
+that never returns also counts as a running worker. -/
+theorem waiting_work_has_a_worker (workers : Nat) (p : Pool) (some_workers : workers > 0)
+    (h : Reachable workers p) (waits : p.pending > 0) :
+    p.running > 0 ∨ (p.signalled > 0 ∧ p.notified + p.unsent > 0) := by
+  obtain ⟨hw, ht, hs, hv⟩ := reachable_is_sound workers p h
+  by_cases hr : p.running > 0
+  · exact Or.inl hr
+  · exact Or.inr (by constructor <;> scalar_tac)
+
+/-- In every state a pool reaches while a worker sleeps without a signal, each
+waiting task has a notified thread or a notification still to be sent. -/
+theorem each_waiting_task_has_a_notification (workers : Nat) (p : Pool)
+    (h : Reachable workers p) (sleeps : p.asleep > 0) :
+    p.pending ≤ p.notified + p.unsent := by
+  obtain ⟨hw, ht, hs, hv⟩ := reachable_is_sound workers p h
+  scalar_tac
+
+/-- A claim never has to wake anyone: in every state a pool reaches, the decision
+asks for no signal. -/
+theorem no_signal_is_owed (workers : Nat) (p : Pool) (h : Reachable workers p) :
+    wakesPeer p.pending p.asleep p.signalled = false := by
+  obtain ⟨hw, ht, hs, hv⟩ := reachable_is_sound workers p h
+  cases hv with
+  | inl ha => simp [wakesPeer, ha]
+  | inr hp => simp [wakesPeer, Nat.not_lt.mpr hp]
 
 end ForkJoinDecision.Proofs

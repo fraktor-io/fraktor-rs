@@ -22,6 +22,10 @@ use std::collections::VecDeque;
 use super::fork_join_decision::{next_streak, prefers_local, wakes_peer};
 use super::worker_loop::Task;
 
+#[cfg(test)]
+#[path = "fork_join_state_test.rs"]
+mod tests;
+
 /// A task with its place in the order of all submissions.
 type Ticket = (u64, Task);
 
@@ -90,13 +94,20 @@ impl ForkJoinState {
       | None => self.outside.push_back(ticket),
     }
     self.pending += 1;
-    self.signal()
+    let wakes = wakes_peer(self.pending, self.asleep, self.signalled);
+    if wakes {
+      self.asleep -= 1;
+      self.signalled += 1;
+    }
+    wakes
   }
 
   /// Takes the next task of the worker `slot`: the oldest of its own queue,
-  /// or the oldest of all the others. Returns it with whether to notify a
-  /// sleeping worker, or `None` when no task waits.
-  pub(super) fn claim(&mut self, slot: usize) -> Option<(Task, bool)> {
+  /// or the oldest of all the others. Returns `None` when no task waits.
+  ///
+  /// It wakes nobody: each task that waits beside a sleeping worker has had
+  /// its signal when it was queued.
+  pub(super) fn claim(&mut self, slot: usize) -> Option<Task> {
     let own = self.slots[slot].local.len();
     let local = prefers_local(own, self.pending - own, self.slots[slot].streak);
     let source = if local { Some(slot) } else { self.oldest_foreign(slot) };
@@ -110,7 +121,7 @@ impl ForkJoinState {
     };
     self.pending -= 1;
     self.slots[slot].streak = next_streak(self.slots[slot].streak, local);
-    Some((task, self.signal()))
+    Some(task)
   }
 
   /// Counts the worker `slot`, which found no task, among the sleeping ones.
@@ -145,14 +156,5 @@ impl ForkJoinState {
     let peers = self.slots.iter().enumerate().filter(|(peer, _)| *peer != slot);
     let heads = peers.filter_map(|(peer, theirs)| theirs.local.front().map(|(order, _)| (*order, peer)));
     heads.min().filter(|(order, _)| *order < outside).map(|(_, peer)| peer)
-  }
-
-  fn signal(&mut self) -> bool {
-    let wakes = wakes_peer(self.pending, self.asleep, self.signalled);
-    if wakes {
-      self.asleep -= 1;
-      self.signalled += 1;
-    }
-    wakes
   }
 }

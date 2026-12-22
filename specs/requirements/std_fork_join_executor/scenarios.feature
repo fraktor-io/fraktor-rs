@@ -5,8 +5,8 @@ Feature: Scheduling in the standard fork-join executor
   @SCN-FJE-001 @EARS-FJE-001 @EARS-FJE-002 @status:reverse-draft
   Scenario: A burst reaches sleeping workers
     Given sleeping workers
-    When several tasks arrive before the first woken worker answers
-    Then one signal is under way at a time and each woken worker hands it on
+    When several tasks arrive before a woken worker answers
+    Then each waiting task has a signal of its own while a worker sleeps
     And every worker claims the oldest task it can choose
 
   @SCN-FJE-002 @EARS-FJE-003 @status:reverse-draft

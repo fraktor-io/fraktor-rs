@@ -55,9 +55,8 @@ thread_local! {
 ///   other queues, so that neither outside tasks nor the ones a blocked
 ///   worker submitted starve behind actors that keep telling themselves.
 /// - A submission wakes a sleeping worker, also when it comes from a callback
-///   that goes on to wait for it. While one woken worker is still on its way,
-///   further submissions wake no other; that worker wakes the next one when
-///   tasks are left.
+///   that goes on to wait for it. It wakes none when as many woken workers are
+///   still on their way as tasks wait.
 ///
 /// Threads are named, replaced after a panic, and ended by
 /// [`shutdown`](DispatcherExecutor::shutdown) or the drop of the pool as those
@@ -113,7 +112,9 @@ impl DispatcherExecutor for ForkJoinExecutor {
     }
     let wakes = state.enqueue(origin, task);
     drop(state);
-    self.shared.notify(wakes);
+    if wakes {
+      self.shared.available.notify_one();
+    }
     Ok(())
   }
 
@@ -141,12 +142,6 @@ impl Shared {
     worker.filter(|(pool, _)| *pool == self.id).map(|(_, slot)| slot)
   }
 
-  fn notify(&self, wakes: bool) {
-    if wakes {
-      self.available.notify_one();
-    }
-  }
-
   fn start_thread(shared: &Arc<Self>, slot: usize) -> io::Result<()> {
     let number = shared.started.fetch_add(1, Ordering::Relaxed) + 1;
     let worker = Arc::clone(shared);
@@ -162,9 +157,7 @@ impl Shared {
   fn take(&self, slot: usize) -> Option<Task> {
     let mut state = self.lock();
     loop {
-      if let Some((task, wakes)) = state.claim(slot) {
-        drop(state);
-        self.notify(wakes);
+      if let Some(task) = state.claim(slot) {
         return Some(task);
       }
       if state.is_shutdown() {

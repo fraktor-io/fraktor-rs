@@ -31,11 +31,13 @@ pub(super) const LOCAL_CLAIM_CAP: usize = 3;
 /// Whether to signal a sleeping worker, given the tasks that wait, the
 /// workers that sleep, and the signals no worker has answered yet.
 ///
-/// One signal at a time is enough: the worker that answers it signals the
-/// next one while tasks still wait.
+/// Every task that waits gets a signal of its own while workers sleep, so a
+/// burst wakes as many workers as it can use, and the worker that answers has
+/// nobody to wake. A signal left over from a task another worker took serves
+/// the next task.
 #[must_use]
 pub(super) const fn wakes_peer(pending: usize, asleep: usize, signalled: usize) -> bool {
-  pending > 0 && asleep > 0 && signalled == 0
+  asleep > 0 && signalled < pending
 }
 
 /// Whether a worker claims from its own queue rather than the oldest task of

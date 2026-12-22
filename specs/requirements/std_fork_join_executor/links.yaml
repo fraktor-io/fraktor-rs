@@ -18,9 +18,9 @@ source_cases:
   scenarios: [SCN-FJE-002]
 scenarios:
   SCN-FJE-001:
-    quint_runs: [blockedCallbackChildRunsTest, burstIsHandedOnTest, ownerWinsRaceTest, oldestForeignTaskFirstTest, settledStatesKeepWorkersBusyTest]
+    quint_runs: [blockedCallbackChildRunsTest, burstSignalsEachSleeperTest, spareSignalServesNextTaskTest, ownerWinsRaceTest, oldestForeignTaskFirstTest, settledStatesKeepWorkersBusyTest]
     quint_actions: [submit, fork, finish, wake]
-    quint_invariants: [oldestFirst, workVisible, coalesced]
+    quint_invariants: [oldestFirst, workVisible, noSpareSignal]
     mbt_replays: &replay [mbt-replays/std-fork-join-executor.json]
     rust_tests: &replayed
     - crates/actor/adaptor-std/tests/std_fork_join_executor_mbt_test.rs::std_fork_join_executor_matches_quint_spec
@@ -49,14 +49,14 @@ negative_control_runs:
     ears_ids: [EARS-FJE-002]
     breaks: [workVisible]
     mbt_replays: *mutants
-  noHandOnViolatesTest:
+  oneSignalViolatesTest:
     ears_ids: [EARS-FJE-002]
     breaks: [workVisible]
     mbt_replays: *mutants
   duplicateWakeViolatesTest:
     ears_ids: [EARS-FJE-002]
-    breaks: [coalesced]
-    mbt_excluded_reason: 'A second signal only makes a worker look at empty queues and sleep again. The replay observes tasks, not signals; the Quint control and the Lean proof of wakes_peer cover it.'
+    breaks: [noSpareSignal]
+    mbt_excluded_reason: 'A spare signal only makes a worker look at empty queues and sleep again. The replay observes tasks, not signals; the Quint control and the Lean proof of wakes_peer cover it.'
   ignoreCapViolatesTest:
     ears_ids: [EARS-FJE-003]
     breaks: [boundedWait]
