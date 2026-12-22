@@ -589,6 +589,15 @@ if ! rustup target list --installed | grep -qx 'wasm32-unknown-unknown'; then
   exit 2
 fi
 
+if in_scope fraktor-edge; then
+  for edge_target in thumbv6m-none-eabi thumbv8m.main-none-eabihf; do
+    if ! rustup target list --installed | grep -qx "$edge_target"; then
+      echo "error: Rust target '$edge_target' is not installed. Run 'rustup target add $edge_target' and rerun: bash scripts/check_pr.sh" >&2
+      exit 2
+    fi
+  done
+fi
+
 stage "[rust 1/7] cargo fmt --check"
 cargo fmt --all -- --check
 
