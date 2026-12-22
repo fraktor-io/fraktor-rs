@@ -194,24 +194,14 @@ pub fn compute_crate_moves(
   Ok(moves)
 }
 
-/// Detect strict 1-to-1 `old_dir -> new_dir` crate moves between `base` and `head_crates`
-/// (loading current workspace crates via `cargo metadata` when `head_crates` is `None`).
-pub fn detect_crate_moves(
-  root: &Path,
-  base: &str,
-  head_crates: Option<&[WorkspaceCrate]>,
-) -> Result<BTreeMap<String, String>, String> {
+/// Detect strict 1-to-1 `old_dir -> new_dir` crate moves between `base` and the current workspace at `root`.
+pub fn detect_crate_moves(root: &Path, base: &str) -> Result<BTreeMap<String, String>, String> {
   let base_crates = load_base_crates(root, base)?;
   if base_crates.is_empty() {
     return Ok(BTreeMap::new());
   }
-  match head_crates {
-    | Some(crates) => compute_crate_moves(&base_crates, crates),
-    | None => {
-      let loaded = load_product_crates(root)?;
-      compute_crate_moves(&base_crates, &loaded)
-    },
-  }
+  let head_crates = load_product_crates(root)?;
+  compute_crate_moves(&base_crates, &head_crates)
 }
 
 /// Rewrite a repository-relative path across moved crates on `/` boundaries only.

@@ -355,7 +355,7 @@ pub(super) fn check_against_base(
 ) -> Result<(), String> {
   let changed = changed_files(root, base)?;
   check_lock_non_increasing(root, base, current_lock, &changed, violations)?;
-  let moves = detect_crate_moves(root, base, None)?;
+  let moves = detect_crate_moves(root, base)?;
   if moves.is_empty() {
     return check_migrate_on_touch(root, base, replays, current_lock, &changed, violations);
   }

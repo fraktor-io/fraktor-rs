@@ -137,7 +137,6 @@ coverage-badge-domain = { path = "coverage-badge-domain" }
 loc-badges-domain = { path = "loc-badges-domain" }
 quint-pr-specs-domain = { path = "quint-pr-specs-domain" }
 serde_json = "1"
-toml = "0.8"
 
 [dev-dependencies]
 quint-fixtures-domain = { path = "quint-fixtures-domain" }

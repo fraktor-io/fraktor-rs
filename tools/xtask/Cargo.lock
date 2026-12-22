@@ -1500,7 +1500,6 @@ dependencies = [
  "serde_json",
  "spec-kind-domain",
  "tempfile",
- "toml",
  "tools-check-domain",
  "trace-read-domain",
  "veil-domain",
