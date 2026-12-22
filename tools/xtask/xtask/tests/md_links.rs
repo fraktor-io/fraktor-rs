@@ -16,7 +16,18 @@ fn git(root: &Path, args: &[&str]) {
 }
 
 fn md_links(root: &Path) -> Output {
-  Command::new(env!("CARGO_BIN_EXE_xtask")).arg("md-links").current_dir(root).output().unwrap()
+  md_links_with_gha(root, false)
+}
+
+fn md_links_with_gha(root: &Path, github_actions: bool) -> Output {
+  let mut cmd = Command::new(env!("CARGO_BIN_EXE_xtask"));
+  cmd.arg("md-links").current_dir(root);
+  if github_actions {
+    cmd.env("GITHUB_ACTIONS", "true");
+  } else {
+    cmd.env_remove("GITHUB_ACTIONS");
+  }
+  cmd.output().unwrap()
 }
 
 const GUIDE: &str = "# Guide
@@ -186,4 +197,79 @@ fn rejects_old_crate_paths_in_markdown_and_non_markdown_indexed_files() {
   assert_eq!(stale_out.status.code(), Some(1));
   let stale_err = String::from_utf8(stale_out.stderr).unwrap();
   assert!(stale_err.contains("stale allowlist entry `docs/guide.md`"), "{stale_err}");
+}
+
+#[test]
+fn emits_normalized_key_warnings_without_changing_exit_code() {
+  let old_ref = concat!("crates/", "fraktor-actor-kernel/src/lib.rs");
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "docs/guide.md", format!("# Guide\n\nSee {old_ref}\n").as_str());
+  write(root, "scripts/select.py", format!("# {old_ref}\n# {old_ref}\n").as_str());
+  write(root, "tools/select.rs", format!("// {old_ref}\n").as_str());
+  write(
+    root,
+    "tools/xtask/old-crate-paths.json",
+    "{\"entries\":[\
+     {\"path\":\"docs/guide.md\",\"category\":\"historical\",\"reason\":\"doc\",\"old_path_lines\":1},\
+     {\"path\":\"scripts/select.py\",\"category\":\"normalized-key\",\"reason\":\"debt (#2335)\",\"old_path_lines\":2},\
+     {\"path\":\"tools/select.rs\",\"category\":\"normalized-key\",\"reason\":\"debt (#2335)\",\"old_path_lines\":1}\
+     ]}\n",
+  );
+  git(root, &["add", "-A"]);
+
+  // Without GITHUB_ACTIONS: 2 warning lines + total on stderr, no stdout annotation, exit 0.
+  let local_out = md_links_with_gha(root, false);
+  assert!(local_out.status.success(), "stderr={}", String::from_utf8_lossy(&local_out.stderr));
+  let local_err = String::from_utf8(local_out.stderr).unwrap();
+  let local_stdout = String::from_utf8(local_out.stdout).unwrap();
+  assert_eq!(
+    local_err,
+    "warning[normalized-crate-path-key]: scripts/select.py: 2 line(s) match crates by package-name paths; match real \
+     crate paths instead (#2335)\n\
+     warning[normalized-crate-path-key]: tools/select.rs: 1 line(s) match crates by package-name paths; match real \
+     crate paths instead (#2335)\n\
+     warnings by rule: normalized-crate-path-key=2\n"
+  );
+  assert_eq!(local_stdout, "");
+
+  // With GITHUB_ACTIONS=true: same stderr plus one ::warning annotation on stdout, exit 0.
+  let gha_out = md_links_with_gha(root, true);
+  assert!(gha_out.status.success(), "stderr={}", String::from_utf8_lossy(&gha_out.stderr));
+  let gha_err = String::from_utf8(gha_out.stderr).unwrap();
+  let gha_stdout = String::from_utf8(gha_out.stdout).unwrap();
+  assert_eq!(gha_err, local_err);
+  assert_eq!(
+    gha_stdout,
+    "::warning file=tools/xtask/old-crate-paths.json,title=Normalized crate-path key debt::2 file(s) still match \
+     crates by package-name paths in tools/xtask/old-crate-paths.json; match real crate paths instead (#2335).\n"
+  );
+
+  // Unlisted old path: still exits 1 AND still prints the normalized-key warnings and annotation.
+  write(root, "scripts/unlisted.py", format!("# {old_ref}\n").as_str());
+  git(root, &["add", "-A"]);
+  let fail_out = md_links_with_gha(root, true);
+  assert_eq!(fail_out.status.code(), Some(1));
+  let fail_err = String::from_utf8(fail_out.stderr).unwrap();
+  let fail_stdout = String::from_utf8(fail_out.stdout).unwrap();
+  assert!(fail_err.contains("scripts/unlisted.py:1:"), "{fail_err}");
+  assert!(fail_err.contains("warning[normalized-crate-path-key]: scripts/select.py: 2 line(s)"), "{fail_err}");
+  assert!(fail_err.contains("warnings by rule: normalized-crate-path-key=2"), "{fail_err}");
+  assert!(fail_stdout.starts_with("::warning file=tools/xtask/old-crate-paths.json,title="), "{fail_stdout}");
+
+  // Tree with only non-normalized-key entries: prints no warning and no annotation even in GHA.
+  fs::remove_file(root.join("scripts/unlisted.py")).unwrap();
+  fs::remove_file(root.join("scripts/select.py")).unwrap();
+  fs::remove_file(root.join("tools/select.rs")).unwrap();
+  write(
+    root,
+    "tools/xtask/old-crate-paths.json",
+    "{\"entries\":[{\"path\":\"docs/guide.md\",\"category\":\"historical\",\"reason\":\"doc\",\"old_path_lines\":1}]}\n",
+  );
+  git(root, &["add", "-A"]);
+  let clean_out = md_links_with_gha(root, true);
+  assert!(clean_out.status.success(), "stderr={}", String::from_utf8_lossy(&clean_out.stderr));
+  assert_eq!(String::from_utf8(clean_out.stderr).unwrap(), "");
+  assert_eq!(String::from_utf8(clean_out.stdout).unwrap(), "");
 }

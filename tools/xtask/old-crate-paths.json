@@ -117,7 +117,7 @@
     {
       "path": "scripts/select_pr_ci_jobs.py",
       "category": "normalized-key",
-      "reason": "Canonical package-name path rules matched after normalize_path (#2214)",
+      "reason": "Canonical package-name path rules matched after normalize_path (#2214; removed by #2335)",
       "old_path_lines": 16
     },
     {
@@ -201,7 +201,7 @@
     {
       "path": "tools/xtask/xtask-domain/src/selection.rs",
       "category": "normalized-key",
-      "reason": "Canonical package-name selection rules tracked in #2097 and #2209",
+      "reason": "Canonical package-name selection rules tracked in #2097 and #2209 (removed by #2335)",
       "old_path_lines": 5
     },
     {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{collections::HashSet, fs, io::ErrorKind, path::Path, process::Command};
+use std::{collections::HashSet, env, fs, io::ErrorKind, path::Path, process::Command};
 
 use md_links_domain::{verdict, Lang, Link, Target, Verdict};
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
@@ -191,6 +191,27 @@ fn check_file(tree: &Tree, source: &str, text: &str) -> Vec<String> {
   found
 }
 
+fn emit_normalized_key_warnings(entries: &[(String, usize)]) {
+  if entries.is_empty() {
+    return;
+  }
+  let count = entries.len();
+  for (path, lines) in entries {
+    eprintln!(
+      "warning[normalized-crate-path-key]: {path}: {lines} line(s) match crates by package-name paths; match real \
+       crate paths instead (#2335)"
+    );
+  }
+  eprintln!("warnings by rule: normalized-crate-path-key={count}");
+  if env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+    let allowlist_rel = crate::workspace_crates::layout_guard::ALLOWLIST_REL;
+    println!(
+      "::warning file={allowlist_rel},title=Normalized crate-path key debt::{count} file(s) still match crates by \
+       package-name paths in {allowlist_rel}; match real crate paths instead (#2335)."
+    );
+  }
+}
+
 /// Checks every relative link in the Markdown files of the repository rooted at the working
 /// directory.
 pub fn run() -> Result<(), String> {
@@ -209,10 +230,12 @@ pub fn run() -> Result<(), String> {
       violations += 1;
     }
   }
-  for finding in crate::workspace_crates::layout_guard::check_all_old_path_refs(Path::new("."))? {
+  let report = crate::workspace_crates::layout_guard::check_all_old_path_refs(Path::new("."))?;
+  for finding in report.violations {
     eprintln!("{finding}");
     violations += 1;
   }
+  emit_normalized_key_warnings(&report.normalized_keys);
   if violations == 0 {
     Ok(())
   } else {

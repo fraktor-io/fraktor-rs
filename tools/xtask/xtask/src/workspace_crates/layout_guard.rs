@@ -44,6 +44,17 @@ struct AllowlistEntry {
   old_path_lines: usize,
 }
 
+struct AllowlistInfo {
+  category:       String,
+  old_path_lines: usize,
+}
+
+/// Output of `check_all_old_path_refs`: violations plus `normalized-key` debt entries.
+pub struct OldPathRefsReport {
+  pub violations:      Vec<String>,
+  pub normalized_keys: Vec<(String, usize)>,
+}
+
 /// Summary of a crate-layout guard run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuardSummary {
@@ -109,7 +120,7 @@ fn grep_old_path_candidates(root: &Path) -> Result<BTreeSet<String>, String> {
   }
 }
 
-fn load_allowlist(path: &Path) -> Result<BTreeMap<String, usize>, String> {
+fn load_allowlist(path: &Path) -> Result<BTreeMap<String, AllowlistInfo>, String> {
   let raw = fs::read_to_string(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
   let parsed: AllowlistFile =
     serde_json::from_str(&raw).map_err(|err| format!("invalid JSON in {}: {err}", path.display()))?;
@@ -138,7 +149,8 @@ fn load_allowlist(path: &Path) -> Result<BTreeMap<String, usize>, String> {
         return Err(format!("{ALLOWLIST_REL}: entries must be sorted by path (`{}` comes after `{last}`)", entry.path));
       }
     }
-    if map.insert(entry.path.clone(), entry.old_path_lines).is_some() {
+    let info = AllowlistInfo { category: entry.category, old_path_lines: entry.old_path_lines };
+    if map.insert(entry.path.clone(), info).is_some() {
       return Err(format!("{ALLOWLIST_REL}: duplicate allowlist entry `{}`", entry.path));
     }
     prev = Some(entry.path);
@@ -234,7 +246,7 @@ fn scan_old_path_refs(
   root: &Path,
   indexed: &BTreeSet<String>,
   grep_hits: &BTreeSet<String>,
-  allowlist: &BTreeMap<String, usize>,
+  allowlist: &BTreeMap<String, AllowlistInfo>,
   by_name: &BTreeMap<&str, &str>,
 ) -> Result<RefViolations, String> {
   let mut candidates: BTreeSet<&str> = BTreeSet::new();
@@ -254,7 +266,7 @@ fn scan_old_path_refs(
 
   for path in candidates {
     let scan = if indexed.contains(path) { read_regular_file_scan(root, path)? } else { None };
-    let expected_lines = allowlist.get(path).copied();
+    let expected_lines = allowlist.get(path).map(|info| info.old_path_lines);
     let actual_lines = scan.as_ref().map_or(0, |s| s.line_count);
     let verdict = ref_verdict(scan.is_some(), expected_lines.is_some(), expected_lines == Some(actual_lines));
     match verdict {
@@ -313,7 +325,7 @@ fn evaluate_layout_guard(
   crates: &[WorkspaceCrate],
   indexed: &BTreeSet<String>,
   grep_hits: &BTreeSet<String>,
-  allowlist: &BTreeMap<String, usize>,
+  allowlist: &BTreeMap<String, AllowlistInfo>,
 ) -> Result<Vec<String>, String> {
   let by_name: BTreeMap<&str, &str> = crates.iter().map(|c| (c.name.as_str(), c.rel_dir.as_str())).collect();
 
@@ -392,16 +404,21 @@ fn evaluate_layout_guard(
 /// (`website/`, `tools/doc-semantic-verify/`, `.github/CODEOWNERS`). When the allowlist file is
 /// absent, every indexed file with an old path is rejected as unlisted (clean trees with no old
 /// paths pass).
-pub fn check_all_old_path_refs(root: &Path) -> Result<Vec<String>, String> {
+pub fn check_all_old_path_refs(root: &Path) -> Result<OldPathRefsReport, String> {
   let indexed = list_indexed_files(root)?;
   let grep_hits = grep_old_path_candidates(root)?;
   let allowlist_path = root.join(ALLOWLIST_REL);
   let allowlist = if allowlist_path.is_file() { load_allowlist(&allowlist_path)? } else { BTreeMap::new() };
   let empty_crates = BTreeMap::new();
   let refs = scan_old_path_refs(root, &indexed, &grep_hits, &allowlist, &empty_crates)?;
-  let mut all = Vec::new();
-  all.extend(refs.unlisted);
-  all.extend(refs.stale);
-  all.extend(refs.count);
-  Ok(all)
+  let mut violations = Vec::new();
+  violations.extend(refs.unlisted);
+  violations.extend(refs.stale);
+  violations.extend(refs.count);
+  let normalized_keys = allowlist
+    .into_iter()
+    .filter(|(_, info)| info.category == "normalized-key")
+    .map(|(path, info)| (path, info.old_path_lines))
+    .collect();
+  Ok(OldPathRefsReport { violations, normalized_keys })
 }
