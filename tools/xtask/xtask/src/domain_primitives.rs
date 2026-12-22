@@ -5,12 +5,19 @@
 //! The pure decisions live in `domain_primitives_domain`.
 mod lean_targets;
 
+#[cfg(test)]
+#[path = "domain_primitives_test.rs"]
+mod tests;
+
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
   io::ErrorKind,
+  path::Path,
   process::{self, Command},
 };
+
+use crate::workspace_crates::load_product_crates;
 
 use domain_primitives_domain::{
   catalogue_verdict, ident, lean_symbol, rust_type_path, verdict, Catalogue, Entry, Verdict,
@@ -46,8 +53,10 @@ enum LeanScope {
 }
 
 struct CheckContext<'a> {
+  root: &'a Path,
   files: &'a BTreeSet<String>,
   targets: &'a BTreeMap<String, LeanTarget>,
+  product_crates: &'a BTreeMap<String, String>,
   lean_cache: BTreeMap<String, LeanDecls>,
   axioms_cache: BTreeMap<String, BTreeSet<String>>,
   seen_names: BTreeSet<String>,
@@ -128,21 +137,62 @@ fn rust_file_tracked(path: &str, files: &BTreeSet<String>) -> bool {
     && files.contains(path)
 }
 
-fn rust_path_matches_file(file: &str, type_path: &str) -> bool {
+fn parse_package_name(toml_text: &str, label: &str) -> Result<String, String> {
+  let value: toml::Value = toml::from_str(toml_text).map_err(|err| format!("{label}: {err}"))?;
+  value
+    .get("package")
+    .and_then(|pkg| pkg.get("name"))
+    .and_then(toml::Value::as_str)
+    .map(str::trim)
+    .filter(|name| !name.is_empty())
+    .map(str::to_owned)
+    .ok_or_else(|| format!("{label}: missing non-empty `[package].name`"))
+}
+
+fn resolve_tool_crate_name(root: &Path, crate_prefix: &str, file: &str) -> Result<String, String> {
+  let mut cursor = Some(Path::new(crate_prefix));
+  while let Some(rel_dir) = cursor {
+    if rel_dir == Path::new("tools") || rel_dir.as_os_str().is_empty() {
+      break;
+    }
+    let manifest = root.join(rel_dir).join("Cargo.toml");
+    if manifest.is_file() {
+      let text = fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
+      return parse_package_name(&text, &manifest.display().to_string());
+    }
+    cursor = rel_dir.parent();
+  }
+  Err(format!("{file}: cannot resolve crate package name (no Cargo.toml found under `{crate_prefix}`)"))
+}
+
+fn resolve_crate_name(root: &Path, file: &str, product_crates: &BTreeMap<String, String>) -> Result<String, String> {
+  let Some((crate_prefix, _)) = file.split_once("/src/") else {
+    return Err(format!("{file}: cannot resolve crate directory (missing `/src/`)"));
+  };
+  if file.starts_with("crates/") {
+    return product_crates
+      .get(crate_prefix)
+      .cloned()
+      .ok_or_else(|| format!("{file}: crate directory `{crate_prefix}` not found in workspace crates"));
+  }
+  if file.starts_with("tools/") {
+    return resolve_tool_crate_name(root, crate_prefix, file);
+  }
+  Err(format!("{file}: cannot resolve crate package name outside `crates/` and `tools/`"))
+}
+
+fn rust_path_matches_file(file: &str, type_path: &str, crate_name: &str) -> bool {
   if !rust_type_path(type_path) {
     return false;
   }
-  let Some((crate_prefix, rel_rs)) = file.split_once("/src/") else {
-    return false;
-  };
-  let Some(crate_dir) = crate_prefix.rsplit('/').next() else {
+  let Some((_, rel_rs)) = file.split_once("/src/") else {
     return false;
   };
   let Some(rel) = rel_rs.strip_suffix(".rs") else {
     return false;
   };
   let segments: Vec<&str> = type_path.split("::").collect();
-  if segments[0] != crate_dir.replace('-', "_") {
+  if segments[0] != crate_name.replace('-', "_") {
     return false;
   }
   let mod_segments = &segments[1..segments.len() - 1];
@@ -156,12 +206,18 @@ fn rust_path_matches_file(file: &str, type_path: &str) -> bool {
   mod_segments == parts.as_slice() || mod_segments == &parts[..parts.len() - 1]
 }
 
-fn rust_declares_type(file: &str, type_path: &str) -> Result<bool, String> {
-  if !rust_path_matches_file(file, type_path) {
+fn rust_declares_type(
+  root: &Path,
+  file: &str,
+  type_path: &str,
+  product_crates: &BTreeMap<String, String>,
+) -> Result<bool, String> {
+  let crate_name = resolve_crate_name(root, file, product_crates)?;
+  if !rust_path_matches_file(file, type_path, &crate_name) {
     return Ok(false);
   }
   let type_ident = type_path.rsplit("::").next().unwrap_or_default();
-  let source = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+  let source = fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))?;
   let parsed = syn::parse_file(&source).map_err(|e| format!("{file}: {e}"))?;
   Ok(parsed.items.iter().any(|item| match item {
     | Item::Struct(item) => item.ident == type_ident,
@@ -377,7 +433,8 @@ fn evaluate_entry(file: &str, raw: &RawEntry, ctx: &mut CheckContext<'_>) -> Res
   let metadata = ident(raw.name.as_bytes()) && !raw.constraint.trim().is_empty();
   let duplicate = ident(raw.name.as_bytes()) && !ctx.seen_names.insert(raw.name.clone());
   let rust_file = rust_file_tracked(&raw.rust_file, ctx.files);
-  let rust_type = if rust_file { rust_declares_type(&raw.rust_file, &raw.rust_type)? } else { false };
+  let rust_type =
+    if rust_file { rust_declares_type(ctx.root, &raw.rust_file, &raw.rust_type, ctx.product_crates)? } else { false };
   let predicate_file = lean_file_tracked(&raw.predicate_file, ctx.files);
   let predicate_decl = if predicate_file && lean_symbol(&raw.predicate_symbol) {
     load_lean_decls(&mut ctx.lean_cache, &raw.predicate_file)?.predicates.contains(&raw.predicate_symbol)
@@ -417,13 +474,18 @@ fn evaluate_entry(file: &str, raw: &RawEntry, ctx: &mut CheckContext<'_>) -> Res
 }
 
 fn check() -> Result<(), String> {
+  let root = Path::new(".");
   let files = tree()?;
   let targets = load_lean_targets(&files)?;
+  let product_crates: BTreeMap<String, String> =
+    load_product_crates(root)?.into_iter().map(|item| (item.rel_dir, item.name)).collect();
   let is_entry =
     |p: &&String| p.strip_prefix(CATALOGUE_DIR).is_some_and(|name| name.ends_with(".json") && !name.contains('/'));
   let mut ctx = CheckContext {
+    root,
     files: &files,
     targets: &targets,
+    product_crates: &product_crates,
     lean_cache: BTreeMap::new(),
     axioms_cache: BTreeMap::new(),
     seen_names: BTreeSet::new(),

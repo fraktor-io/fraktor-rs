@@ -81,7 +81,10 @@ fn test_await_assert() {
 
   probe.await_assert_default(|| ());
   probe.await_assert_within(Duration::from_secs(3), || ());
-  let await_assert_result = probe.await_assert(Duration::from_secs(3), Duration::from_millis(100), || "some result");
+  let await_assert_result =
+    probe.await_assert(Duration::from_secs(3), kit.test_kit_settings().dilated(Duration::from_millis(100)), || {
+      "some result"
+    });
 
   assert_eq!(await_assert_result, "some result");
 }

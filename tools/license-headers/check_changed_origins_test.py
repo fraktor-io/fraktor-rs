@@ -271,5 +271,175 @@ class MovedManifestRow(unittest.TestCase):
         self.assertIn("manifest-row-added crates/a/src/c.rs", self.errors()[0])
 
 
+class CrateMoveOrigins(unittest.TestCase):
+    """#2184: moving a crate directory preserves manifest row and notice checks even when content changes."""
+
+    HEADER = "path\t判定\t付けるSPDX\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        git(self.repo, "init", "-q")
+        self.manifest = self.repo / o.MANIFEST
+        self.manifest.parent.mkdir(parents=True)
+        self.headed = apply_header("pub fn a() {}\n", "pekko")
+        self.write_crate("crates/fraktor-actor", "fraktor-actor", "src/a.rs", self.headed)
+        self.write_crate("crates/fraktor-actor-kernel", "fraktor-actor-kernel", "src/k.rs", self.headed)
+        self.write_rows(
+            ("crates/fraktor-actor/src/a.rs", "Pekko 由来"), ("crates/fraktor-actor-kernel/src/k.rs", "Pekko 由来")
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "base")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+
+    def write_crate(self, rel_dir, name, rel_file, content):
+        cargo = self.repo / rel_dir / "Cargo.toml"
+        cargo.parent.mkdir(parents=True, exist_ok=True)
+        cargo.write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n', encoding="utf-8")
+        target = self.repo / rel_dir / rel_file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    def write_rows(self, *rows):
+        self.manifest.write_text(
+            self.HEADER + "".join(f"{path}\t{origin}\tApache-2.0\n" for path, origin in rows), encoding="utf-8"
+        )
+
+    def move_both_crates(self, actor_content=None, kernel_content=None):
+        git(self.repo, "rm", "-rfq", "crates/fraktor-actor", "crates/fraktor-actor-kernel")
+        self.write_crate(
+            "crates/actor/bundle",
+            "fraktor-actor",
+            "src/a.rs",
+            actor_content if actor_content is not None else self.headed + "// doc link updated\n",
+        )
+        self.write_crate(
+            "crates/actor/kernel",
+            "fraktor-actor-kernel",
+            "src/k.rs",
+            kernel_content if kernel_content is not None else self.headed + "// kernel doc link updated\n",
+        )
+        git(self.repo, "add", "-A")
+
+    def test_crate_move_with_modified_content_and_prefix_sharing_crates_passes(self):
+        self.move_both_crates()
+        self.write_rows(("crates/actor/bundle/src/a.rs", "Pekko 由来"), ("crates/actor/kernel/src/k.rs", "Pekko 由来"))
+        self.assertEqual(o.added_row_errors(self.repo, self.base), [])
+        self.assertEqual(o.lost_notice_errors(self.repo, self.base, o.changed_rust_files(self.repo, self.base)), [])
+
+    def test_crate_move_that_changes_another_manifest_column_fails(self):
+        self.move_both_crates()
+        self.write_rows(
+            ("crates/actor/bundle/src/a.rs", "fraktor 独自"), ("crates/actor/kernel/src/k.rs", "Pekko 由来")
+        )
+        errors = o.added_row_errors(self.repo, self.base)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("manifest-row-added crates/actor/bundle/src/a.rs", errors[0])
+
+    def test_crate_move_that_drops_origin_notice_even_with_low_similarity_fails(self):
+        # Rewrite the body heavily so `git diff -M` reports A/D instead of R; crate identity must still catch lost notice.
+        rewritten = "// SPDX-License-Identifier: Apache-2.0\n\n" + "\n".join(f"pub fn f{i}() {{}}" for i in range(40))
+        self.move_both_crates(actor_content=rewritten)
+        errors = o.lost_notice_errors(self.repo, self.base, o.changed_rust_files(self.repo, self.base))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("notice-lost crates/actor/bundle/src/a.rs（base では crates/fraktor-actor/src/a.rs）", errors[0])
+
+    def test_moving_file_to_different_crate_with_changed_content_fails(self):
+        self.move_both_crates()
+        (self.repo / "crates/actor/bundle/src/a.rs").unlink()
+        (self.repo / "crates/actor/kernel/src/a.rs").write_text(self.headed + "pub fn moved() {}\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        self.write_rows(("crates/actor/kernel/src/a.rs", "Pekko 由来"), ("crates/actor/kernel/src/k.rs", "Pekko 由来"))
+        errors = o.added_row_errors(self.repo, self.base)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("manifest-row-added crates/actor/kernel/src/a.rs", errors[0])
+
+    def test_adding_new_row_beside_crate_move_fails(self):
+        self.move_both_crates()
+        (self.repo / "crates/actor/bundle/src/new.rs").write_text(self.headed, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        self.write_rows(
+            ("crates/actor/bundle/src/a.rs", "Pekko 由来"),
+            ("crates/actor/bundle/src/new.rs", "Pekko 由来"),
+            ("crates/actor/kernel/src/k.rs", "Pekko 由来"),
+        )
+        errors = o.added_row_errors(self.repo, self.base)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("manifest-row-added crates/actor/bundle/src/new.rs", errors[0])
+
+    def test_crate_move_when_git_pairs_x_with_deleted_z_still_catches_lost_notice(self):
+        # x.rs has a Pekko notice; z.rs has none.
+        x_body = "".join(f"pub fn ax_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
+        z_body = "".join(f"pub fn az_{i}(v: u32) -> u32 {{ v.wrapping_mul({i + 3}) }}\n" for i in range(60))
+        x_headed = apply_header(x_body, "pekko")
+        z_headed = apply_header(z_body, "original", year="2026")
+        self.write_crate("crates/fraktor-actor", "fraktor-actor", "src/x.rs", x_headed)
+        self.write_crate("crates/fraktor-actor", "fraktor-actor", "src/z.rs", z_headed)
+        self.write_rows(
+            ("crates/fraktor-actor/src/a.rs", "Pekko 由来"),
+            ("crates/fraktor-actor/src/x.rs", "Pekko 由来"),
+            ("crates/fraktor-actor/src/z.rs", "fraktor 独自"),
+            ("crates/fraktor-actor-kernel/src/k.rs", "Pekko 由来"),
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "base with x and z")
+        base = git(self.repo, "rev-parse", "HEAD")
+
+        # Move crates; overwrite x.rs with z.rs's body + x.rs's body without notice, and delete z.rs.
+        self.move_both_crates()
+        (self.repo / "crates/actor/bundle/src/x.rs").write_text(
+            z_headed.replace(z_body, z_body + x_body), encoding="utf-8"
+        )
+        git(self.repo, "add", "-A")
+
+        # Confirm git diff -M really pairs crates/fraktor-actor/src/z.rs -> crates/actor/bundle/src/x.rs.
+        raw_diff = git(self.repo, "diff", "--name-status", "-M", base, "--", "crates")
+        self.assertIn("crates/fraktor-actor/src/z.rs\tcrates/actor/bundle/src/x.rs", raw_diff)
+
+        changes = o.changed_rust_files(self.repo, base)
+        self.assertEqual(len([new for _, _, new in changes if new == "crates/actor/bundle/src/x.rs"]), 1)
+
+        # Case 1: manifest row of x.rs dropped.
+        self.write_rows(
+            ("crates/actor/bundle/src/a.rs", "Pekko 由来"),
+            ("crates/actor/kernel/src/k.rs", "Pekko 由来"),
+        )
+        errors_dropped = o.lost_notice_errors(self.repo, base, changes)
+        self.assertEqual(len(errors_dropped), 1, errors_dropped)
+        self.assertIn("notice-lost crates/actor/bundle/src/x.rs（base では crates/fraktor-actor/src/x.rs）", errors_dropped[0])
+
+        # Case 2: manifest row of x.rs kept with path rewritten.
+        self.write_rows(
+            ("crates/actor/bundle/src/a.rs", "Pekko 由来"),
+            ("crates/actor/bundle/src/x.rs", "Pekko 由来"),
+            ("crates/actor/kernel/src/k.rs", "Pekko 由来"),
+        )
+        errors_kept = o.lost_notice_errors(self.repo, base, changes)
+        self.assertEqual(len(errors_kept), 1, errors_kept)
+        self.assertIn("notice-lost crates/actor/bundle/src/x.rs（base では crates/fraktor-actor/src/x.rs）", errors_kept[0])
+
+    def test_crate_move_with_swapped_file_contents_fails_with_notice_lost(self):
+        x_body = "".join(f"pub fn sx_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
+        y_body = "".join(f"pub fn sy_{i}(v: u32) -> u32 {{ v.wrapping_mul({i + 5}) }}\n" for i in range(40))
+        x_headed = apply_header(x_body, "pekko")
+        y_headed = apply_header(y_body, "original", year="2026")
+        self.write_crate("crates/fraktor-actor", "fraktor-actor", "src/x.rs", x_headed)
+        self.write_crate("crates/fraktor-actor", "fraktor-actor", "src/y.rs", y_headed)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "base with x and y")
+        base = git(self.repo, "rev-parse", "HEAD")
+
+        self.move_both_crates()
+        (self.repo / "crates/actor/bundle/src/x.rs").write_text(y_headed, encoding="utf-8")
+        (self.repo / "crates/actor/bundle/src/y.rs").write_text(x_headed, encoding="utf-8")
+        git(self.repo, "add", "-A")
+
+        changes = o.changed_rust_files(self.repo, base)
+        errors = o.lost_notice_errors(self.repo, base, changes)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("notice-lost crates/actor/bundle/src/x.rs（base では crates/fraktor-actor/src/x.rs）", errors[0])
+
+
 if __name__ == "__main__":
     unittest.main()

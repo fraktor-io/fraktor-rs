@@ -503,7 +503,7 @@ impl Replay {
       if Instant::now() >= deadline {
         return Err(Failure::Diverged { step: step.to_owned(), model: model.clone(), kit: self.observe() });
       }
-      thread::sleep(Duration::from_millis(1));
+      thread::sleep(dilated(Duration::from_millis(1)));
     }
   }
 
@@ -520,7 +520,7 @@ impl Replay {
       if Instant::now() >= deadline {
         return Err(Failure::Stuck(format!("the caller {who} did not begin its command")));
       }
-      thread::sleep(Duration::from_millis(1));
+      thread::sleep(dilated(Duration::from_millis(1)));
     }
     Ok(())
   }
@@ -547,7 +547,7 @@ impl Replay {
       if Instant::now() >= deadline {
         return Err(Failure::Stuck(format!("the caller {who} did not change its hold of the writer")));
       }
-      thread::sleep(Duration::from_millis(1));
+      thread::sleep(dilated(Duration::from_millis(1)));
     }
     Ok(())
   }

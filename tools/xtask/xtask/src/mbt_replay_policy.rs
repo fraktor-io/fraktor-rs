@@ -6,6 +6,7 @@
 //! migrate-on-touch when frozen fixtures are edited, and validates approved exception categories
 //! (`simulation`, `cli-replay`, `negative-control`) 1:1 against
 //! `docs/verification/mbt-fixture-exceptions.md`.
+mod crate_moves;
 mod git_diff;
 mod inventory;
 mod registry;

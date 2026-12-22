@@ -11,6 +11,7 @@ mod check;
 mod check_workflows;
 mod claude_review;
 mod crate_boundary;
+mod crate_moves;
 mod domain_primitives;
 mod envelope;
 mod evidence_audit;
