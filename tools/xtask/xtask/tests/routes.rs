@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
-  io::Write,
+  io::{self, ErrorKind, Write},
   process::{Command, Stdio},
 };
 
@@ -24,7 +24,9 @@ fn raw(rows: &str) -> Vec<u8> {
   diff
 }
 
-fn cli(event: &str, diff: &[u8], args: &[&str]) -> (bool, String) {
+/// Returns the result of writing `diff` to the command, whether the command succeeded, and its
+/// output.
+fn send(event: &str, diff: &[u8], args: &[&str]) -> (io::Result<()>, bool, String) {
   let mut child = Command::new(env!("CARGO_BIN_EXE_xtask"))
     .args(["shadow", event])
     .args(args)
@@ -32,13 +34,40 @@ fn cli(event: &str, diff: &[u8], args: &[&str]) -> (bool, String) {
     .stdout(Stdio::piped())
     .spawn()
     .unwrap();
-  child.stdin.take().unwrap().write_all(diff).unwrap();
+  let sent = child.stdin.take().unwrap().write_all(diff);
   let out = child.wait_with_output().unwrap();
-  (out.status.success(), String::from_utf8(out.stdout).unwrap())
+  (sent, out.status.success(), String::from_utf8(out.stdout).unwrap())
+}
+
+fn cli(event: &str, diff: &[u8], args: &[&str]) -> (bool, String) {
+  let (sent, ok, out) = send(event, diff, args);
+  // An unsupported event exits before the diff is read, so the child may close the pipe first. The
+  // exit status and the output decide the result.
+  match sent {
+    | Ok(()) => {},
+    | Err(error) if error.kind() == ErrorKind::BrokenPipe => {},
+    | Err(error) => panic!("write the diff to stdin: {error}"),
+  }
+  (ok, out)
 }
 
 fn case(name: &str) -> Vec<u8> {
   raw(CASES.lines().find(|l| l.split('\t').next() == Some(name)).unwrap().splitn(3, '\t').nth(2).unwrap())
+}
+
+#[test]
+fn an_unsupported_event_is_rejected_before_the_diff_is_read() {
+  // Larger than the pipe buffer, so the write finishes only when the command reads the diff.
+  let rows: Vec<_> = (1..=12_000).map(|i| format!("A:{i:040x}:docs/{i}.md")).collect();
+  let diff = raw(&rows.join("\t"));
+  assert!(diff.len() > 1 << 20, "{}", diff.len());
+  let (sent, ok, out) = send("pull_request", &diff, &[]);
+  sent.unwrap();
+  assert!(ok);
+  assert!(out.starts_with("docs "), "{out}");
+  let (sent, ok, out) = send("push", &diff, &[]);
+  assert_eq!(sent.map_err(|error| error.kind()), Err(ErrorKind::BrokenPipe));
+  assert_eq!((ok, out), (false, String::new()));
 }
 
 #[test]

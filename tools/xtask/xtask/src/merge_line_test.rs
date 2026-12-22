@@ -10,7 +10,6 @@ use std::{
 
 use merge_line_domain::{CheckRollup, MergeStateStatus, MergeableState, Mode, SnapshotEvidence, Stage};
 use serde_json::{json, Value};
-use tempfile::tempdir;
 
 use super::{
   checks::{ejected_at, required_checks, to_pull},
@@ -1189,78 +1188,96 @@ fn dilated(base: Duration) -> Duration {
   Duration::try_from_secs_f64(base.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
 
+/// Longest time that one runner call may take.
+fn max_elapsed() -> Duration {
+  dilated(Duration::from_secs(5))
+}
+
+/// Deadline for a command that hangs, so the test does not wait longer than needed.
+fn short_deadline() -> Duration {
+  dilated(Duration::from_millis(80))
+}
+
+fn shell(deadline: Duration, script: &str, args: &[String]) -> Result<String, String> {
+  let mut full = vec!["-c".into(), script.into(), "sh".into()];
+  full.extend_from_slice(args);
+  GhRunner::with_command("/bin/sh", deadline).run(&full)
+}
+
+/// Runs a script that gets the attempt number as `$1`. Attempt 1 hangs and gets the short deadline.
+/// Later attempts have to succeed on a loaded machine, so they get the full limit.
+struct FirstAttemptHangs {
+  script:  String,
+  attempt: u32,
+}
+
+impl Runner for FirstAttemptHangs {
+  fn run(&mut self, _args: &[String]) -> Result<String, String> {
+    self.attempt += 1;
+    let deadline = if self.attempt == 1 { short_deadline() } else { max_elapsed() };
+    shell(deadline, &self.script, &[self.attempt.to_string()])
+  }
+}
+
+/// `hang` is what attempt 1 runs. Attempt 2 takes longer than the short deadline and then succeeds.
+fn assert_recovers_after_timeout(hang: &str) {
+  let slow_secs = short_deadline().as_secs_f64() * 2.0;
+  let script = format!("if [ \"$1\" = 1 ]; then {hang}; fi; sleep {slow_secs}; printf 'recovered'");
+  let mut sleeps = Vec::new();
+  let mut retrying = RetryingRunner::with_policy(FirstAttemptHangs { script, attempt: 0 }, 2, 1, 1, |d: Duration| {
+    sleeps.push(d.as_millis())
+  });
+  let start = Instant::now();
+  assert_eq!(retrying.run(&[]), Ok("recovered".to_owned()));
+  assert_eq!(sleeps, vec![1]);
+  assert!(start.elapsed() < max_elapsed(), "retried command hung: {:?}", start.elapsed());
+}
+
+/// The shell has to exit before the deadline for the timeout to come from `stream`. When a loaded
+/// machine needs longer than the deadline for that, the deadline is doubled.
+fn assert_pipe_timeout(script: &str, stream: &str) {
+  let mut deadline = short_deadline();
+  loop {
+    let start = Instant::now();
+    let err = shell(deadline, script, &[]).unwrap_err();
+    assert!(start.elapsed() < max_elapsed(), "descendant holding {stream} blocked runner: {:?}", start.elapsed());
+    assert!(err.contains("timed out"), "expected {stream} timeout, got: {err}");
+    if err.ends_with(&format!("collecting {stream}")) {
+      return;
+    }
+    deadline *= 2;
+    assert!(deadline < max_elapsed(), "expected {stream} timeout, got: {err}");
+  }
+}
+
 #[test]
 fn gh_runner_enforces_deadline_and_retrying_runner_retries_timeouts() {
   assert_eq!(GhRunner::new().timeout, Duration::from_secs(120));
+  assert_eq!(shell(max_elapsed(), "printf 'ok'", &[]), Ok("ok".to_owned()));
 
-  let short_deadline = dilated(Duration::from_millis(80));
-  let max_elapsed = dilated(Duration::from_secs(5));
-  let hang_secs = max_elapsed.as_secs().saturating_add(30);
-
-  let mut normal = GhRunner::with_command("/bin/sh", max_elapsed);
-  let out = normal.run(&["-c".into(), "printf 'ok'".into()]).unwrap();
-  assert_eq!(out, "ok");
-
-  let dir = tempdir().unwrap();
-  let marker = dir.path().join("seen");
-  let script = format!("if [ ! -f \"$1\" ]; then : > \"$1\"; exec sleep {hang_secs}; fi; printf 'recovered'");
-  let args = vec!["-c".into(), script, "sh".into(), marker.to_string_lossy().into_owned()];
-  let mut sleeps = Vec::new();
-  let mut retrying =
-    RetryingRunner::with_policy(GhRunner::with_command("/bin/sh", short_deadline), 2, 1, 1, |d: Duration| {
-      sleeps.push(d.as_millis())
-    });
-  let start = Instant::now();
-  let recovered = retrying.run(&args).unwrap();
-  assert_eq!(recovered, "recovered");
-  assert_eq!(sleeps, vec![1]);
-  assert!(start.elapsed() < max_elapsed, "retried command hung: {:?}", start.elapsed());
+  let hang = format!("exec sleep {}", max_elapsed().as_secs().saturating_add(30));
+  assert_recovers_after_timeout(&hang);
 
   let mut exhaust_sleeps = Vec::new();
   let mut always_hangs =
-    RetryingRunner::with_policy(GhRunner::with_command("/bin/sh", short_deadline), 2, 1, 1, |d: Duration| {
+    RetryingRunner::with_policy(GhRunner::with_command("/bin/sh", short_deadline()), 2, 1, 1, |d: Duration| {
       exhaust_sleeps.push(d.as_millis())
     });
   let start = Instant::now();
-  let err = always_hangs.run(&["-c".into(), format!("exec sleep {hang_secs}")]).unwrap_err();
+  let err = always_hangs.run(&["-c".into(), hang]).unwrap_err();
   assert!(err.contains("timed out"), "expected timeout error, got: {err}");
   assert_eq!(exhaust_sleeps, vec![1]);
-  assert!(start.elapsed() < max_elapsed, "hanging command exceeded timeout: {:?}", start.elapsed());
+  assert!(start.elapsed() < max_elapsed(), "hanging command exceeded timeout: {:?}", start.elapsed());
 }
 
 #[test]
 fn gh_runner_enforces_deadline_when_descendant_holds_pipes_open() {
-  let short_deadline = dilated(Duration::from_millis(80));
-  let max_elapsed = dilated(Duration::from_secs(5));
-  let hang_secs = max_elapsed.as_secs().saturating_add(30);
+  let hang_secs = max_elapsed().as_secs().saturating_add(30);
 
-  // Direct child exits immediately while a background descendant keeps stdout open.
-  let mut stdout_holder = GhRunner::with_command("/bin/sh", short_deadline);
-  let start = Instant::now();
-  let err = stdout_holder.run(&["-c".into(), format!("sleep {hang_secs} & printf 'partial'")]).unwrap_err();
-  assert!(err.contains("timed out") && err.contains("stdout"), "expected stdout timeout, got: {err}");
-  assert!(start.elapsed() < max_elapsed, "grandchild holding stdout blocked runner: {:?}", start.elapsed());
+  // The direct child exits while a background descendant keeps one of the pipes open.
+  assert_pipe_timeout(&format!("sleep {hang_secs} & printf 'partial'"), "stdout");
+  assert_pipe_timeout(&format!("sleep {hang_secs} >/dev/null & printf 'ok'"), "stderr");
 
-  // Direct child exits immediately while a background descendant keeps stderr open.
-  let mut stderr_holder = GhRunner::with_command("/bin/sh", short_deadline);
-  let start = Instant::now();
-  let err = stderr_holder.run(&["-c".into(), format!("sleep {hang_secs} >/dev/null & printf 'ok'")]).unwrap_err();
-  assert!(err.contains("timed out") && err.contains("stderr"), "expected stderr timeout, got: {err}");
-  assert!(start.elapsed() < max_elapsed, "grandchild holding stderr blocked runner: {:?}", start.elapsed());
-
-  // RetryingRunner retries pipe-collection timeout and succeeds on the next attempt.
-  let dir = tempdir().unwrap();
-  let marker = dir.path().join("seen");
-  let script = format!("if [ ! -f \"$1\" ]; then : > \"$1\"; sleep {hang_secs} & exit 0; fi; printf 'recovered'");
-  let args = vec!["-c".into(), script, "sh".into(), marker.to_string_lossy().into_owned()];
-  let mut sleeps = Vec::new();
-  let mut retrying =
-    RetryingRunner::with_policy(GhRunner::with_command("/bin/sh", short_deadline), 2, 1, 1, |d: Duration| {
-      sleeps.push(d.as_millis())
-    });
-  let start = Instant::now();
-  let recovered = retrying.run(&args).unwrap();
-  assert_eq!(recovered, "recovered");
-  assert_eq!(sleeps, vec![1]);
-  assert!(start.elapsed() < max_elapsed, "retried pipe-timeout command hung: {:?}", start.elapsed());
+  // RetryingRunner retries the timeout of a held pipe and succeeds on the next attempt.
+  assert_recovers_after_timeout(&format!("sleep {hang_secs} & exit 0"));
 }
