@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -229,6 +230,48 @@ class LayoutDiscoveryTest(unittest.TestCase):
             shutil.rmtree(repo / "crates/demo")
             with self.assertRaisesRegex(RuntimeError, "no workspace crates found"):
                 collect_pub_api(repo, repo / "crates")
+
+    def test_zero_library_crates_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            crate_dir = repo / "crates/demo/bin-only"
+            crate_dir.mkdir(parents=True)
+            (repo / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/demo/bin-only"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            (crate_dir / "Cargo.toml").write_text(
+                '[package]\nname = "demo-bin-only"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                '[[bin]]\nname = "demo_bin"\npath = "main.rs"\n',
+                encoding="utf-8",
+            )
+            (crate_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "no library crates found"):
+                collect_pub_api(repo, repo / "crates")
+
+    def test_pub_api_list_missing_crate_fails_and_names_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            crate_dir = repo / "crates/demo/kernel"
+            (crate_dir / "src").mkdir(parents=True)
+            (repo / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/demo/kernel"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            (crate_dir / "Cargo.toml").write_text(
+                '[package]\nname = "demo-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            (crate_dir / "src/lib.rs").write_text("pub struct K;\n", encoding="utf-8")
+            fake_bin = Path(tmp) / "bin"
+            fake_bin.mkdir()
+            real_cargo = shutil.which("cargo") or "cargo"
+            fake_cargo = fake_bin / "cargo"
+            fake_cargo.write_text(
+                f'#!/bin/sh\nif [ "$1" = "metadata" ]; then exec "{real_cargo}" "$@"; fi\nprintf "{{}}\\n"\n',
+                encoding="utf-8",
+            )
+            fake_cargo.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}):
+                with self.assertRaisesRegex(RuntimeError, r"pub_api_list output missing workspace crate\(s\): demo-kernel"):
+                    collect_pub_api(repo, repo / "crates")
 
 
 if __name__ == "__main__":

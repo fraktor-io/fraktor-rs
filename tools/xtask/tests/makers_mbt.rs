@@ -3,7 +3,7 @@
 use std::{
   collections::BTreeMap,
   env, fs,
-  os::unix::fs::symlink,
+  os::unix::fs::{symlink, PermissionsExt},
   path::{Path, PathBuf},
   process::{Command, Output},
   sync::{Mutex, OnceLock},
@@ -170,7 +170,10 @@ fn run_task(case: &str) -> (Output, &'static str) {
   let mut reason = "";
   match case {
     | "download" | "download-failed" | "download-extra" => {
-      symlink(if case == "download-failed" { "/usr/bin/false" } else { "/bin/echo" }, root.join("curl")).unwrap();
+      let curl = root.join("curl");
+      let script = if case == "download-failed" { "#!/bin/sh\nexit 1\n" } else { "#!/bin/sh\nprintf '%s\\n' \"$*\"\n" };
+      fs::write(&curl, script).unwrap();
+      fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
       cmd.env(
         "PATH",
         env::join_paths(std::iter::once(root.to_owned()).chain(env::split_paths(&env::var_os("PATH").unwrap())))

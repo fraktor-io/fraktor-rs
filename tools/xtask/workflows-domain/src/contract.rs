@@ -373,7 +373,7 @@ pub const READY_JOBS: &[ReadyJob] = &[
   },
   ReadyJob {
     file: "requirements-trace.yml",
-    triggers: "5a58728bceafc0022034bfc829646af4060c43355d583c5b4bc6cf95e77767fb",
+    triggers: "9b398f4e920f138d1f4ef398511689211d91591b079f27423f852728e0e99d0d",
     workflow: "Requirements trace",
     job: "trace",
     check: "Requirements trace (changed)",
