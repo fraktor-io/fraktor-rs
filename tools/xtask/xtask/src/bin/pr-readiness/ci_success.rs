@@ -406,16 +406,17 @@ fn main_run(state: Run, named: &BTreeMap<String, Job>) -> (Run, Core) {
   (gate_job(state, read("Fraktor CI Gate")), jobs)
 }
 
-/// Resolves the sharded `merge-group-tests` job check runs on a `merge_group` Main PR CI suite.
+/// Resolves the `merge-group-tests` job check runs on a `merge_group` Main PR CI suite.
+///
+/// Accepts the single-job `"Run CI / merge-group-tests"` check run (target shape for #2177) as
+/// well as the legacy 2-shard matrix (`"Run CI / merge-group-tests (1)"` and `(2)`). The legacy
+/// shard branch is a temporary 1-step rollout bridge so `main`'s trusted `pr-readiness` binary
+/// accepts single-job runs before `ci.yml` removes the matrix in the follow-up PR; that follow-up
+/// PR removes the shard branch immediately after this PR lands.
 fn merge_group_tests_job(named: &BTreeMap<String, Job>) -> Job {
   let shards = named.iter().filter(|(name, _)| name.starts_with("Run CI / merge-group-tests (")).collect::<Vec<_>>();
   if shards.is_empty() {
-    match named.get("Run CI / merge-group-tests").copied() {
-      // Unexpanded `merge-group-tests` only occurs when skipped (docs-only / Stage 1 failure)
-      // or cancelled before matrix expansion; it cannot legitimately succeed without its shards.
-      | Some(Job::Succeeded) | None => Job::Missing,
-      | Some(other) => other,
-    }
+    named.get("Run CI / merge-group-tests").copied().unwrap_or(Job::Missing)
   } else {
     let s1 = named.get("Run CI / merge-group-tests (1)").copied().unwrap_or(Job::Missing);
     let s2 = named.get("Run CI / merge-group-tests (2)").copied().unwrap_or(Job::Missing);

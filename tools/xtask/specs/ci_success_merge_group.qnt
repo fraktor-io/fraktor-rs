@@ -4,7 +4,8 @@
 // Evaluates an active `merge_group` commit alongside its queued Ready PR.
 // Only `merge_group`-event runs from the canonical workflow files (Main PR CI, Lean Verify,
 // PR readiness tests) count. Main PR CI requires its terminal Fraktor CI Gate and either the
-// two-stage pipeline (`fast-gates`, `merge-group-preflight`, and both `merge-group-tests` shards
+// two-stage pipeline (`fast-gates`, `merge-group-preflight`, and `merge-group-tests` — either the
+// single-job target shape for #2177 or the temporary 1-step rollout bridge's `(1)`/`(2)` shards —
 // succeeded with `docs-check` skipped) or docs-only (`docs-check` succeeded with all three
 // pipeline jobs skipped); unlike `pull_request`, there is no Draft shape on `merge_group`, so
 // skipping all jobs fails. Lean Verify requires `Lean Verify Gate` succeeded, and PR readiness
@@ -19,7 +20,7 @@ module ci_success_merge_group {
   // state: "queued", "running", "success", "failure", or "cancelled".
   // gate: terminal gate job ("missing", "running", "success", "skipped", "failure").
   // jobs (Main PR CI only):
-  //   "none", "running", "shard2running", "shard2missing", "unexpanded",
+  //   "none", "running", "shard2running", "shard2missing", "singlepassed",
   //   "passed", "docs", "failed", "testsskipped", "allskipped", "docswithfast".
   type Suite = { wf: str, ev: bool, file: bool, state: str, gate: str, jobs: str }
 
@@ -47,7 +48,7 @@ module ci_success_merge_group {
 
   pure def unfinished(jobs: str): bool =
     jobs == "none" or jobs == "running" or jobs == "shard2running"
-      or jobs == "shard2missing" or jobs == "unexpanded"
+      or jobs == "shard2missing"
 
   pure def failedJobs(jobs: str): bool =
     jobs == "failed" or jobs == "testsskipped" or jobs == "allskipped" or jobs == "docswithfast"
@@ -96,7 +97,7 @@ module ci_success_merge_group {
     else if (at == 1 or at == 17) "running"
     else if (at == 2) "shard2running"
     else if (at == 3) "shard2missing"
-    else if (at == 4) "unexpanded"
+    else if (at == 4) "singlepassed"
     else if (at == 15) "docs"
     else if (at == 16 or at == 31) "failed"
     else if (at == 19) "testsskipped"
@@ -183,7 +184,7 @@ module ci_success_merge_group {
   action stage1Running = go(1)
   action shard1DoneShard2Running = go(2)
   action shard2Missing = go(3)
-  action unexpandedTestsSucceeded = go(4)
+  action singleJobTestsSucceeded = go(4)
   action mainPassedLeanWaiting = go(5)
   action leanGateMissing = go(6)
   action testsWaiting = go(7)
@@ -219,7 +220,7 @@ module ci_success_merge_group {
 
   // Named-action step for quint-connect MBT replays (executes the exact same sceneAt(phase) transitions).
   action mbtStep = any {
-    enterQueue, stage1Running, shard1DoneShard2Running, shard2Missing, unexpandedTestsSucceeded,
+    enterQueue, stage1Running, shard1DoneShard2Running, shard2Missing, singleJobTestsSucceeded,
     mainPassedLeanWaiting, leanGateMissing, testsWaiting, allGreen,
     reviewThreadOpens, reviewThreadResolved, conflictAppears, conflictResolved,
     prBecomesDraft, prReadyAgain, docsOnlyPasses,
@@ -232,13 +233,13 @@ module ci_success_merge_group {
   }
 
   pure def isPendingPhase(p: int): bool =
-    (p >= 1 and p <= 8) or p == 14 or p == 18 or (p >= 25 and p <= 27) or p == 30 or p == 31
+    (p >= 1 and p <= 4) or (p >= 6 and p <= 8) or p == 14 or p == 18 or (p >= 25 and p <= 27) or p == 30 or p == 31
 
   pure def isFailurePhase(p: int): bool =
     p == 10 or p == 12 or p == 17 or (p >= 20 and p <= 24) or p == 29 or p == 32
 
   pure def isSuccessPhase(p: int): bool =
-    p == 9 or p == 11 or p == 13 or p == 15 or p == 16 or p == 19 or p == 28
+    p == 5 or p == 9 or p == 11 or p == 13 or p == 15 or p == 16 or p == 19 or p == 28
 
   val safe = all {
     groupStatus == "success" implies all {
@@ -249,7 +250,7 @@ module ci_success_merge_group {
       obsMain == "success",
       obsLean == "success",
       obsTests == "success",
-      coreJobs == "passed" or coreJobs == "docs",
+      coreJobs == "passed" or coreJobs == "singlepassed" or coreJobs == "docs",
     },
     (mergeable == "UNKNOWN" and threads == 0) implies prStatus == "pending",
     draft implies groupStatus != "success",
@@ -265,8 +266,8 @@ module ci_success_merge_group {
     .then(all { assert(groupStatus == "pending"), stage1Running })
     .then(all { assert(groupStatus == "pending"), shard1DoneShard2Running })
     .then(all { assert(groupStatus == "pending"), shard2Missing })
-    .then(all { assert(groupStatus == "pending"), unexpandedTestsSucceeded })
-    .then(all { assert(groupStatus == "pending"), mainPassedLeanWaiting })
+    .then(all { assert(groupStatus == "pending"), singleJobTestsSucceeded })
+    .then(all { assert(groupStatus == "success"), mainPassedLeanWaiting })
     .then(all { assert(groupStatus == "pending"), leanGateMissing })
     .then(all { assert(groupStatus == "pending"), testsWaiting })
     .then(all { assert(groupStatus == "pending"), allGreen })

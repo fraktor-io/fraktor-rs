@@ -10,5 +10,5 @@
   "selection_tracking_issue": 923,
   "step": "Run PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
   "role": "negative",
-  "test": "ci_success::merge_group::rejects_merge_group_success_while_required_checks_wait_or_unexpanded"
+  "test": "ci_success::merge_group::rejects_merge_group_success_while_required_checks_wait_or_missing"
 }
