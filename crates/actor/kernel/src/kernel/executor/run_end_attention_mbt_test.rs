@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 model-based tests replaying `specs/run_end_attention.qnt` against a
-//! real [`Executor`] (#2323).
+//! real [`Executor`] with a pool (#2323, #94).
 //!
 //! Each of the model's two threads is a real thread of its own, so it is an
 //! execution context of its own, and every action runs the code the system
@@ -23,25 +23,33 @@
 //!
 //! - `startRun(t)`: thread `t` enters a run frame with
 //!   [`InRunGuard::try_enter`], nested in its own frame at depth 2.
+//! - `postEnvelope(t)`: thread `t` tells `/system`, which takes the message in
+//!   through the boundary, as it takes in the answer of a hook.
 //! - `leaveRun(t)`: thread `t` leaves its innermost frame with
-//!   `InRunGuard::finish`, as `run_task` does.
-//! - `settleAfterRun(t)`: thread `t` settles as `run_task` does after it
-//!   leaves (`finish_requested_fatal_shutdown`, then `settle_termination`,
-//!   which is `settle_after_run`).
+//!   `InRunGuard::finish`, as `run_task` and a ticket do.
+//! - `settleAfterRun(t)`: thread `t` settles as `run_task` and a ticket do
+//!   after they leave (`finish_requested_fatal_shutdown`, then
+//!   `settle_termination`, which is `settle_after_run`).
+//! - `handOver(t)`: thread `t` hands the boundary over with
+//!   `hand_boundary_to_pool`, as a ticket does after its settle.
 //! - `requestEnd`: the test thread asks for the end with
-//!   `begin_termination`, as `terminate` does.
-//! - `requesterSettles`: the test thread settles with `settle_after_run`, as
-//!   `Executor::lend` does.
+//!   `begin_termination`, as `terminate` does. The pool keeps the internal
+//!   task this hands it, and the test thread does what its drain does:
+//! - `requesterSettles`: the test thread settles with `settle_after_run`.
+//! - `requesterHandsOver`: the test thread hands the boundary over with
+//!   `hand_boundary_to_pool`.
 //!
 //! After each action every state variable is read from the executor: the
 //! runs and each thread's depth from `active_runs` and `run_frames`, the
 //! request and the drive from the lifecycle, the attention from
-//! `SettleAttention`. A settle's decision is what it did: `Drive` when the
-//! end started in it, `Skipped` when it read the attention lowered (the
-//! attention is read on the test thread before the settle, while no other
-//! thread moves), and `Idle` otherwise. Only `settle1`, `settle2` and
-//! `requester` are the driver's bookkeeping, as they name which action may
-//! come next and no field of the system holds them.
+//! `SettleAttention`, and the waiting envelope from the boundary. A
+//! decision is what the call did: `Drive` when the end started in a settle,
+//! `Handed` when a hand-over emptied the boundary, `Skipped` when the call
+//! read the attention lowered (the attention is read on the test thread
+//! before the call, while no other thread moves), and `Idle` otherwise. Only
+//! `settle1`, `settle2`, `hand1`, `hand2` and `requester` are the driver's
+//! bookkeeping, as they name which action may come next and no field of the
+//! system holds them.
 //!
 //! Every action stops the real code at its own boundary (the command's
 //! answer, or the call's return), so each row is checked where it happens.
@@ -52,27 +60,35 @@
 //! | `fixedRunInFrameDrivesTheEndTest` | 0-5 | | |
 //! | `fixedSkippedRunLeavesTheEndToTheRequesterTest` | 0-5 | | |
 //! | `fixedRequestInFlightDrivesTheEndTest` | 0-5 | | |
+//! | `fixedSkippedRunLeavesItsEnvelopeToTheRequesterTest` | 0-8 | | |
+//! | `fixedRunHandsOverWhatItPostedAfterTheRequestTest` | 0-8 | | |
 //! | `fixedNestedRunLeavesTheEndToTheOuterRunTest` | 0-8 | | |
 //! | `checkBeforeLeaveStrandsTheEndTest` | 0-5 | 6 (`settleAfterRun`) | 2 (`peek`): no run reads the attention in its frame, so the row only reads the state |
+//! | `handOverBeforeLeaveStrandsTheEnvelopeTest` | 0-8 | 9 (`handOver`) | 2 (`peek`), as above |
 //! | `raiseLateStrandsTheEndTest` | 0 | 1 (`requestEnd`) | 3 (`raiseAttention`): the request raises the attention in its own section |
 //!
 //! The order inside `run_task`, the frame left before the attention is read,
 //! has no place to stop the real code between the two, so the replay calls
 //! the two halves in that order and
 //! `run_task_leaves_its_frame_before_it_settles` checks that `run_task`
-//! calls them in the same order.
+//! calls them in the same order. A ticket's frame is a local of `run_ticket`,
+//! so `run_pooled_ticket` settles and hands over after it is left, and
+//! `a_ticket_starts_the_end_its_own_run_asked_for` checks that it does.
 //!
 //! Measured on the negative controls: the real executor drives the end at
-//! `settleAfterRun` of `checkBeforeLeaveStrandsTheEndTest`, where the model
-//! skips, and shows the attention raised at `requestEnd` of
+//! `settleAfterRun` of `checkBeforeLeaveStrandsTheEndTest` and hands the
+//! envelope over at `handOver` of
+//! `handOverBeforeLeaveStrandsTheEnvelopeTest`, where the model skips both,
+//! and shows the attention raised at `requestEnd` of
 //! `raiseLateStrandsTheEndTest`, where the model has it lowered. Broken real
 //! code is rejected too: with `SystemLifecycle::request_end` not raising the
 //! attention, the replay fails at `fixedRunInFrameDrivesTheEndTest`; with
 //! `run_task` settling before it leaves its frame,
-//! `run_task_leaves_its_frame_before_it_settles` fails.
+//! `run_task_leaves_its_frame_before_it_settles` fails; with a ticket that
+//! settles in its frame, `a_ticket_starts_the_end_its_own_run_asked_for`
+//! fails.
 
 use alloc::{format, string::String, vec::Vec};
-use fraktor_actor_kernel_domain::actor::Address;
 
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
@@ -80,12 +96,13 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::{actor_path, ChannelBoundary};
-use crate::kernel::actor::actor_path::ActorPath;
+use super::pooled_ticket_test::{pooled_executor, HeldPool};
 use crate::kernel::executor::executor_value::{Executor, InRunGuard};
+use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
-  assert_all_rejected, assert_rejects_mutants, pick_i64, rejected_as_named, run_mbt, TraceMutant,
+  assert_all_rejected, assert_rejects_mutants, pick_i64, rejected_as_named, run_mbt, ChannelBoundary, StdLockFactory,
+  TraceMutant,
 };
 
 use std::io;
@@ -104,6 +121,9 @@ struct RunEndAttentionState {
   depth2: i64,
   settle1: bool,
   settle2: bool,
+  hand1: bool,
+  hand2: bool,
+  waiting: bool,
   end_requested: bool,
   attention: bool,
   requester: i64,
@@ -115,8 +135,10 @@ struct RunEndAttentionState {
 /// What the test thread asks a model thread to do on its own context.
 enum Command {
   Start,
+  Post,
   Leave,
   Settle,
+  HandOver,
 }
 
 /// A thread of the model: a real thread that keeps its run frames and runs
@@ -140,11 +162,13 @@ impl ModelThread {
       for command in inbox {
         match command {
           | Command::Start => frames.push(InRunGuard::try_enter(&executor).expect("the executor takes runs")),
+          | Command::Post => executor.system_guardian.tell("answer", executor.system_guardian.no_sender()),
           | Command::Leave => {
             let frame = frames.pop().expect("a run frame to leave");
             let _released = frame.finish();
           },
           | Command::Settle => executor.settle_after_run(),
+          | Command::HandOver => executor.hand_boundary_to_pool(),
         }
         done_tx.send(()).expect("the test thread waits for each command");
       }
@@ -171,7 +195,9 @@ impl Drop for ModelThread {
 struct RunEndAttentionDriver {
   threads: [ModelThread; 2],
   executor: Arc<Executor>,
+  boundary: Arc<ChannelBoundary>,
   settle: [bool; 2],
+  hand: [bool; 2],
   requester: i64,
   last_action: &'static str,
   last_decision: &'static str,
@@ -179,10 +205,19 @@ struct RunEndAttentionDriver {
 
 impl Default for RunEndAttentionDriver {
   fn default() -> Self {
-    let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "RunEndAttention")));
-    let executor = Arc::new(Executor::new(root, Arc::new(ChannelBoundary::new())));
+    let boundary = Arc::new(ChannelBoundary::new());
+    let executor = pooled_executor("RunEndAttention", &boundary, &HeldPool::default(), Arc::new(StdLockFactory));
     let threads = [ModelThread::spawn(&executor), ModelThread::spawn(&executor)];
-    Self { threads, executor, settle: [false; 2], requester: 0, last_action: "init", last_decision: "none" }
+    Self {
+      threads,
+      executor,
+      boundary,
+      settle: [false; 2],
+      hand: [false; 2],
+      requester: 0,
+      last_action: "init",
+      last_decision: "none",
+    }
   }
 }
 
@@ -198,18 +233,25 @@ impl RunEndAttentionDriver {
     self.executor.inner.with(|s| s.lifecycle.end().is_some())
   }
 
-  /// Runs `settle` and names its decision by what it did.
-  fn settle_with(&self, settle: impl FnOnce()) -> &'static str {
+  /// Runs `call` and names its decision by what it did.
+  fn decision_of(&self, call: impl FnOnce()) -> &'static str {
     let seen = self.executor.settle_attention.needs_settle();
-    let driven = self.driven();
-    settle();
+    let (driven, waiting) = (self.driven(), self.boundary.has_pending());
+    call();
     if !seen {
       "Skipped"
     } else if !driven && self.driven() {
       "Drive"
+    } else if waiting && !self.boundary.has_pending() {
+      "Handed"
     } else {
       "Idle"
     }
+  }
+
+  fn depth(&self, slot: usize) -> usize {
+    let context = self.threads[slot].context;
+    self.executor.inner.with(|s| s.run_frames.iter().filter(|(frame, _)| *frame == context).count())
   }
 }
 
@@ -231,6 +273,10 @@ impl Driver for RunEndAttentionDriver {
         self.threads[Self::slot(pick_i64(step, "t")?)?].run(Command::Start);
         "startRun"
       },
+      | "PostEnvelope" => {
+        self.threads[Self::slot(pick_i64(step, "t")?)?].run(Command::Post);
+        "postEnvelope"
+      },
       | "Peek" => "peek",
       | "LeaveRun" => {
         let slot = Self::slot(pick_i64(step, "t")?)?;
@@ -241,9 +287,15 @@ impl Driver for RunEndAttentionDriver {
       | "SettleAfterRun" => {
         let slot = Self::slot(pick_i64(step, "t")?)?;
         self.settle[slot] = false;
-        let thread = &self.threads[slot];
-        self.last_decision = self.settle_with(|| thread.run(Command::Settle));
+        self.hand[slot] = self.depth(slot) == 0;
+        self.last_decision = self.decision_of(|| self.threads[slot].run(Command::Settle));
         "settleAfterRun"
+      },
+      | "HandOver" => {
+        let slot = Self::slot(pick_i64(step, "t")?)?;
+        self.hand[slot] = false;
+        self.last_decision = self.decision_of(|| self.threads[slot].run(Command::HandOver));
+        "handOver"
       },
       | "RequestEnd" => {
         self.executor.begin_termination();
@@ -252,10 +304,14 @@ impl Driver for RunEndAttentionDriver {
       },
       | "RaiseAttention" => "raiseAttention",
       | "RequesterSettles" => {
-        let executor = Arc::clone(&self.executor);
-        self.last_decision = self.settle_with(|| executor.settle_after_run());
+        self.last_decision = self.decision_of(|| self.executor.settle_after_run());
         self.requester = 2;
         "requesterSettles"
+      },
+      | "RequesterHandsOver" => {
+        self.last_decision = self.decision_of(|| self.executor.hand_boundary_to_pool());
+        self.requester = 3;
+        "requesterHandsOver"
       },
       | "Stutter" => "stutter",
       | action => {
@@ -268,19 +324,18 @@ impl Driver for RunEndAttentionDriver {
 
 impl State<RunEndAttentionDriver> for RunEndAttentionState {
   fn from_driver(driver: &RunEndAttentionDriver) -> Result<Self> {
-    let contexts = [driver.threads[0].context, driver.threads[1].context];
-    let (active_runs, depth) = driver.executor.inner.with(|s| {
-      let depth = contexts.map(|context| s.run_frames.iter().filter(|(frame, _)| *frame == context).count());
-      (s.active_runs, depth)
-    });
+    let active_runs = driver.executor.inner.with(|s| s.active_runs);
     let count = |n: usize| i64::try_from(n).expect("a count of runs");
     let end_requested = driver.executor.inner.with(|s| s.lifecycle.is_end_requested() || s.lifecycle.end().is_some());
     Ok(Self {
       active_runs: count(active_runs),
-      depth1: count(depth[0]),
-      depth2: count(depth[1]),
+      depth1: count(driver.depth(0)),
+      depth2: count(driver.depth(1)),
       settle1: driver.settle[0],
       settle2: driver.settle[1],
+      hand1: driver.hand[0],
+      hand2: driver.hand[1],
+      waiting: driver.boundary.has_pending(),
       end_requested,
       attention: driver.executor.settle_attention.needs_settle(),
       requester: driver.requester,
@@ -305,6 +360,8 @@ fn run_end_attention_matches_quint_spec() {
     "fixedRunInFrameDrivesTheEndTest",
     "fixedSkippedRunLeavesTheEndToTheRequesterTest",
     "fixedRequestInFlightDrivesTheEndTest",
+    "fixedSkippedRunLeavesItsEnvelopeToTheRequesterTest",
+    "fixedRunHandsOverWhatItPostedAfterTheRequestTest",
     "fixedNestedRunLeavesTheEndToTheOuterRunTest",
   ] {
     if let Err(error) = run_test(RunEndAttentionDriver::default(), named_run(run)) {
@@ -344,6 +401,12 @@ fn check_before_leave_differs(model: &RunEndAttentionState, rust: &RunEndAttenti
   model.last_action == "settleAfterRun" && model.last_decision == "Skipped" && rust.last_decision != "Skipped"
 }
 
+/// The model that decides in the frame whether to hand the boundary over
+/// leaves an end asked for meanwhile unseen, which the real executor sees.
+fn hand_over_before_leave_differs(model: &RunEndAttentionState, rust: &RunEndAttentionState) -> bool {
+  model.last_action == "handOver" && model.last_decision == "Skipped" && rust.last_decision != "Skipped"
+}
+
 /// The model that raises the attention after the request's section shows it
 /// lowered where the real request has raised it.
 fn raise_late_differs(model: &RunEndAttentionState, rust: &RunEndAttentionState) -> bool {
@@ -360,6 +423,13 @@ fn run_end_attention_rejects_each_mutant() {
       Some("SettleAfterRun"),
       check_before_leave_differs,
       |driver| run_test(driver, named_run("checkBeforeLeaveStrandsTheEndTest")),
+    ),
+    rejected_as_named(
+      "handOverBeforeLeaveStrandsTheEnvelopeTest",
+      RunEndAttentionDriver::default(),
+      Some("HandOver"),
+      hand_over_before_leave_differs,
+      |driver| run_test(driver, named_run("handOverBeforeLeaveStrandsTheEnvelopeTest")),
     ),
     rejected_as_named(
       "raiseLateStrandsTheEndTest",
@@ -380,6 +450,12 @@ fn run_end_attention_rejects_each_mutant() {
         from: "action init = initWith(\"fixed\")",
         to: "action init = initWith(\"checkBeforeLeave\")",
         differs: check_before_leave_differs,
+      },
+      Mutant {
+        name: "hand-over-before-leave",
+        from: "action init = initWith(\"fixed\")",
+        to: "action init = initWith(\"handOverBeforeLeave\")",
+        differs: hand_over_before_leave_differs,
       },
       Mutant {
         name: "raise-late",

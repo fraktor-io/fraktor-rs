@@ -520,16 +520,14 @@ impl SharedTables {
   }
 
   /// Runs the first runnable task of the executor `slot` of the pools, on a
-  /// thread of that executor (#256).
+  /// thread of that executor (#256), in the one run frame of the ticket (#94).
   pub(super) fn run_ticket(&self, slot: usize) {
-    let Some(_in_run) = super::executor_value::InRunGuard::try_enter(self) else {
+    let Some(in_run) = super::executor_value::InRunGuard::try_enter(self) else {
       return;
     };
     self.fire_due_timers();
     match ManualExecutor::pop_for(&self.manual, slot) {
-      | Some(task) => {
-        self.run_task(task, None);
-      },
+      | Some(task) => self.run_ticket_task(in_run, task),
       | None => self.manual.park_ticket(slot),
     }
   }
