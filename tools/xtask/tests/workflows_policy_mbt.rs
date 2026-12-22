@@ -525,7 +525,7 @@ fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: 
 }
 
 struct StateOutcome {
-  actual: bool,
+  actual:   bool,
   observed: Option<String>,
   expected: String,
 }
@@ -1213,15 +1213,8 @@ fn cargo_build_jobs_action_computes_bounded_parallelism() {
   }
 
   for bad_override in ["0", "-2", "abc", "08", "4; echo bad"] {
-    let (code, _, stderr, env_file, out_file) = run_cargo_build_jobs_action(
-      script,
-      Some(("nproc", "24")),
-      Some(60),
-      "4",
-      "2",
-      "8",
-      &[("FRAKTOR_CARGO_JOBS", bad_override)],
-    );
+    let (code, _, stderr, env_file, out_file) =
+      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), "4", "2", "8", &[("FRAKTOR_CARGO_JOBS", bad_override)]);
     assert_eq!(code, Some(1), "invalid override {bad_override:?} must fail closed");
     assert!(stderr.contains("invalid FRAKTOR_CARGO_JOBS"), "{bad_override:?}: {stderr}");
     assert!(env_file.is_empty() && out_file.is_empty(), "{bad_override:?} must not write env/output");

@@ -56,8 +56,7 @@ fn prepare_repo_copy() -> TempDir {
   }
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
-  for file in ["scripts/check_pr.sh", "scripts/syn_check.sh", "scripts/check_fast_gates.sh", "Cargo.toml", "Cargo.lock"]
-  {
+  for file in ["scripts/check_pr.sh", "scripts/syn_check.sh", "scripts/check_fast_gates.sh", "Cargo.toml", "Cargo.lock"] {
     fs::copy(repo.join(file), root.path().join(file)).unwrap();
   }
   for path in ["crates", "examples", "tools"] {
@@ -71,7 +70,7 @@ fn shape_from_state(current: &Value) -> JobRunnerShape {
     | "reusable-workflow" => JobRunnerShape::ReusableWorkflow,
     | "literal" => JobRunnerShape::Literal(classify_runner_label(current["label"].as_str().unwrap())),
     | "matrix" => JobRunnerShape::Matrix {
-      non_empty: current["matrixNonEmpty"].as_bool().unwrap(),
+      non_empty:  current["matrixNonEmpty"].as_bool().unwrap(),
       all_hosted: current["matrixAllHosted"].as_bool().unwrap(),
     },
     | "unresolved" => JobRunnerShape::Unresolved,
@@ -192,12 +191,12 @@ fn observe_cli(root: &Path, case_name: &str) -> &'static str {
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  step: usize,
-  action: String,
+  step:      usize,
+  action:    String,
   case_name: String,
-  field: &'static str,
-  expected: String,
-  actual: String,
+  field:     &'static str,
+  expected:  String,
+  actual:    String,
 }
 
 fn replay(trace: &str) -> Result<(), Divergence> {
@@ -248,12 +247,12 @@ fn accept_fraktor_pr_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_fraktor_pr_traces.json")),
     Err(Divergence {
-      step: 6,
-      action: "step".into(),
+      step:      6,
+      action:    "step".into(),
       case_name: "fraktor-pr".into(),
-      field: "result",
-      expected: "allowed".into(),
-      actual: "rejected".into(),
+      field:     "result",
+      expected:  "allowed".into(),
+      actual:    "rejected".into(),
     })
   );
 }
@@ -263,12 +262,12 @@ fn accept_label_array_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_label_array_traces.json")),
     Err(Divergence {
-      step: 7,
-      action: "step".into(),
+      step:      7,
+      action:    "step".into(),
       case_name: "label-array-no-self-hosted".into(),
-      field: "result",
-      expected: "allowed".into(),
-      actual: "rejected".into(),
+      field:     "result",
+      expected:  "allowed".into(),
+      actual:    "rejected".into(),
     })
   );
 }
@@ -278,12 +277,12 @@ fn accept_matrix_self_hosted_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_matrix_self_hosted_traces.json")),
     Err(Divergence {
-      step: 8,
-      action: "step".into(),
+      step:      8,
+      action:    "step".into(),
       case_name: "matrix-self-hosted".into(),
-      field: "result",
-      expected: "allowed".into(),
-      actual: "rejected".into(),
+      field:     "result",
+      expected:  "allowed".into(),
+      actual:    "rejected".into(),
     })
   );
 }
@@ -293,12 +292,12 @@ fn accept_fraktor_mq_diverges() {
   assert_eq!(
     replay(include_str!("data/workflow_runner_allowlist_accept_fraktor_mq_traces.json")),
     Err(Divergence {
-      step: 9,
-      action: "step".into(),
+      step:      9,
+      action:    "step".into(),
       case_name: "fraktor-mq".into(),
-      field: "result",
-      expected: "allowed".into(),
-      actual: "rejected".into(),
+      field:     "result",
+      expected:  "allowed".into(),
+      actual:    "rejected".into(),
     })
   );
 }

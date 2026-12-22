@@ -56,8 +56,7 @@ fn only_claude_review_may_name_a_claude_api_key() {
   // Reading the whole context, or by a computed name, reaches a key without naming it.
   let dynamic = "may read a secret only by a literal name";
   let inherit = "may not pass secrets: inherit";
-  let job_env =
-    |value: &str| security.replacen("    steps:\n", &format!("    env:\n      K: {value}\n    steps:\n"), 1);
+  let job_env = |value: &str| security.replacen("    steps:\n", &format!("    env:\n      K: {value}\n    steps:\n"), 1);
   for (name, text, reason) in [
     ("claude-review2.yml", original.clone(), named),
     ("security.yml", job_env("${{ secrets.claude_api_key_2 }}"), named),
@@ -279,8 +278,7 @@ fn outside_tar_globs(workflow: &str) -> Vec<String> {
       if let Some(dir) = dependency["path"].as_str() {
         let dependency = Path::new(dir).join("Cargo.toml");
         if !seen.contains(&dependency) {
-          queue
-            .extend(packages(&dependency).into_iter().filter(|p| p["manifest_path"].as_str() == dependency.to_str()));
+          queue.extend(packages(&dependency).into_iter().filter(|p| p["manifest_path"].as_str() == dependency.to_str()));
         }
       }
     }
@@ -362,9 +360,7 @@ fn rejects_claude_review_secret_reads_mutants() {
   // Each mutant names the verdict it must produce.
   let (root, dir) = workflows();
   let security = fs::read_to_string(dir.join("security.yml")).unwrap();
-  for (index, mutant, accepted) in
-    [(7, ReadMutant::Unwrap, true), (0, ReadMutant::Serialize, false), (1, ReadMutant::Wildcard, false)]
-  {
+  for (index, mutant, accepted) in [(7, ReadMutant::Unwrap, true), (0, ReadMutant::Serialize, false), (1, ReadMutant::Wildcard, false)] {
     assert_eq!(replay_secret_reads(Some((index, mutant))), Err(index));
     let states: Vec<serde_json::Value> = serde_json::from_str(include_str!("claude_review_secret_reads.json")).unwrap();
     let form = mutate(states[index]["row"]["form"].as_str().unwrap(), Some(mutant));

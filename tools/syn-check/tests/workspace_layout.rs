@@ -252,6 +252,7 @@ fn workspace_mode_fails_naming_unregistered_crate() {
   for (label, spec, hidden) in [
     ("flat-hidden", &FLAT, "crates/fraktor-hidden/Cargo.toml"),
     ("two-hidden", &TWO_LEVEL, "crates/actor/hidden/Cargo.toml"),
+    ("dot-hidden", &TWO_LEVEL, "crates/.hidden/Cargo.toml"),
   ] {
     let ws = build_fixture(label, spec);
     ws.write(hidden, "[package]\nname = \"fraktor-hidden\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
@@ -264,6 +265,48 @@ fn workspace_mode_fails_naming_unregistered_crate() {
     assert!(stderr.contains("unregistered crate manifest"), "stderr: {stderr}");
     assert!(stderr.contains(hidden), "stderr must name hidden manifest {hidden}: {stderr}");
   }
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_mode_follows_symlinks_to_unregistered_crate() {
+  use std::os::unix::fs::symlink;
+
+  let ws = build_fixture("symlink-hidden", &TWO_LEVEL);
+  let external = TempWorkspace::new("external-hidden");
+  external.write("Cargo.toml", "[package]\nname = \"fraktor-symlinked\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+  external.write("src/lib.rs", "pub fn hidden() {}\n");
+  symlink(external.path(), ws.path().join("crates/actor/linked")).expect("symlink external crate");
+
+  let output = Command::new(syn_check_bin())
+    .args(["--format", "json", "--workspace", ws.path().to_str().unwrap()])
+    .output()
+    .expect("run syn-check --workspace");
+  assert_eq!(output.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("unregistered crate manifest"), "stderr: {stderr}");
+  assert!(stderr.contains("crates/actor/linked/Cargo.toml"), "stderr: {stderr}");
+}
+
+#[test]
+fn cohesion_fails_when_workspace_metadata_is_unreadable() {
+  let ws = build_fixture("broken-cohesion-ws", &TWO_LEVEL);
+  ws.write("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"crates/actor/missing\"]\n");
+  let output = Command::new(syn_check_bin())
+    .args([
+      "--format",
+      "json",
+      "--rules",
+      "package-cohesion",
+      "--cohesion-baseline",
+      ws.path().join("cohesion.lock").to_str().unwrap(),
+      ws.path().join(TWO_LEVEL.actor_kernel).to_str().unwrap(),
+    ])
+    .output()
+    .expect("run syn-check package-cohesion");
+  assert_eq!(output.status.code(), Some(2), "stdout: {}", String::from_utf8_lossy(&output.stdout));
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("cargo metadata"), "stderr must report metadata failure: {stderr}");
 }
 
 #[test]

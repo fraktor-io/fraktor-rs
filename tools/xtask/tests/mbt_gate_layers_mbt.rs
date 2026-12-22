@@ -24,11 +24,11 @@ enum Mutant {
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  step: usize,
-  action: &'static str,
-  field: &'static str,
+  step:     usize,
+  action:   &'static str,
+  field:    &'static str,
   expected: &'static str,
-  actual: &'static str,
+  actual:   &'static str,
 }
 
 fn calls(state: &Value) -> Vec<GateCall> {
@@ -41,7 +41,7 @@ fn calls(state: &Value) -> Vec<GateCall> {
         | "python3" => Interpreter::Python3,
         | other => panic!("unknown interpreter {other}"),
       },
-      layers: match call["layers"].as_str().unwrap() {
+      layers:      match call["layers"].as_str().unwrap() {
         | "every" => Layers::Every,
         | "io-adaptor" => Layers::IoAdaptor,
         | "trace-rules" => Layers::TraceRules,
@@ -134,13 +134,15 @@ fn replays_mbt_gate_layers_trace() {
 
 #[test]
 fn old_label_diverges() {
-  let divergence = Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
+  let divergence =
+    Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
   assert_eq!(replay(Mutant::OldLabel), Err(divergence));
 }
 
 #[test]
 fn dropped_flag_diverges() {
-  let divergence = Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
+  let divergence =
+    Divergence { step: 0, action: "init", field: "cli", expected: "accepted", actual: "rejected" };
   assert_eq!(replay(Mutant::DroppedFlag), Err(divergence));
 }
 

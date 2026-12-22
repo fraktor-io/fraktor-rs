@@ -31,12 +31,12 @@ fn xtask(root: &Path, args: &[String]) -> Output {
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  trace: &'static str,
-  step: usize,
-  action: String,
-  field: &'static str,
+  trace:    &'static str,
+  step:     usize,
+  action:   String,
+  field:    &'static str,
   expected: String,
-  actual: String,
+  actual:   String,
 }
 
 /// A wrong reading of the trace's facts that a negative control feeds the CLI.

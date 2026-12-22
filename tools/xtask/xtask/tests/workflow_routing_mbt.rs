@@ -33,11 +33,11 @@ fn xtask(root: &Path, args: &[String]) -> Output {
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  step: usize,
-  action: &'static str,
-  field: &'static str,
+  step:     usize,
+  action:   &'static str,
+  field:    &'static str,
   expected: String,
-  actual: String,
+  actual:   String,
 }
 
 const FIELDS: [&str; 8] = ["event", "draft", "origin", "phase", "dispatch", "os", "hourly", "job"];
@@ -53,7 +53,7 @@ fn decide(state: &Value) -> &'static str {
   let run = &state["current"];
   let chosen = route(
     Run {
-      event: pick(
+      event:    pick(
         &[
           ("pull_request", Event::PullRequest),
           ("merge_group", Event::MergeGroup),
@@ -63,12 +63,12 @@ fn decide(state: &Value) -> &'static str {
         ],
         &run["event"],
       ),
-      draft: pick(&[("draft", Draft::Draft), ("ready", Draft::Ready)], &run["draft"]),
-      origin: pick(&[("same-repository", Origin::SameRepository), ("fork", Origin::Fork)], &run["origin"]),
-      phase: pick(&[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)], &run["phase"]),
+      draft:    pick(&[("draft", Draft::Draft), ("ready", Draft::Ready)], &run["draft"]),
+      origin:   pick(&[("same-repository", Origin::SameRepository), ("fork", Origin::Fork)], &run["origin"]),
+      phase:    pick(&[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)], &run["phase"]),
       dispatch: pick(&[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)], &run["dispatch"]),
-      os: pick(&[("linux", Os::Linux), ("macos", Os::Macos)], &run["os"]),
-      hourly: pick(&[("none", Hourly::Absent), ("trusted", Hourly::Trusted)], &run["hourly"]),
+      os:       pick(&[("linux", Os::Linux), ("macos", Os::Macos)], &run["os"]),
+      hourly:   pick(&[("none", Hourly::Absent), ("trusted", Hourly::Trusted)], &run["hourly"]),
     },
     pick(
       &[
@@ -337,13 +337,13 @@ fn routes_keep_forks_drafts_and_light_jobs_hosted_and_send_ready_heavy_jobs_to_t
     }
   }
   let ready = Run {
-    event: Event::PullRequest,
-    draft: Draft::Ready,
-    origin: Origin::SameRepository,
-    phase: Phase::AfterReady,
+    event:    Event::PullRequest,
+    draft:    Draft::Ready,
+    origin:   Origin::SameRepository,
+    phase:    Phase::AfterReady,
     dispatch: DispatchRunner::Hosted,
-    os: Os::Macos,
-    hourly: Hourly::Absent,
+    os:       Os::Macos,
+    hourly:   Hourly::Absent,
   };
   assert_eq!(route(ready, Job::HostLink), Runner::MatrixOs);
 }

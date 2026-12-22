@@ -181,6 +181,12 @@ impl CargoTargets {
   }
 }
 
+/// Verifies that every `Cargo.toml` under `crates/` belongs to a workspace member.
+///
+/// `syn-check --workspace` runs independently of `xtask src-hygiene` (for example in
+/// `check-lints`, `docs-check`, and `syn_check_at_base.sh`), so it enforces the same
+/// fail-closed rule as `xtask`'s `workspace_crates`: do not skip dot-prefixed directories,
+/// and follow symlinks (with a canonical-directory cycle guard) while skipping only `target`.
 fn verify_no_unregistered_manifests(
   workspace_root: &Path,
   crates_dir: &Path,
@@ -190,8 +196,10 @@ fn verify_no_unregistered_manifests(
     return Ok(());
   }
   let known: BTreeSet<&Path> = products.iter().map(|pkg| pkg.dir.as_path()).collect();
+  let mut visited = BTreeSet::new();
+  visited.insert(canonical(crates_dir));
   let mut unregistered = Vec::new();
-  collect_unregistered_manifests(workspace_root, crates_dir, &known, &mut unregistered)?;
+  collect_unregistered_manifests(workspace_root, crates_dir, &known, &mut visited, &mut unregistered)?;
   if !unregistered.is_empty() {
     unregistered.sort();
     return Err(format!("unregistered crate manifest(s) under crates/: {}", unregistered.join(", ")));
@@ -203,21 +211,25 @@ fn collect_unregistered_manifests(
   workspace_root: &Path,
   dir: &Path,
   known: &BTreeSet<&Path>,
+  visited: &mut BTreeSet<PathBuf>,
   out: &mut Vec<String>,
 ) -> Result<(), String> {
   let entries = fs::read_dir(dir).map_err(|err| format!("failed to read {}: {err}", dir.display()))?;
   for entry in entries {
     let entry = entry.map_err(|err| format!("failed to read entry in {}: {err}", dir.display()))?;
-    let ft = entry.file_type().map_err(|err| format!("failed to inspect {}: {err}", entry.path().display()))?;
     let name = entry.file_name();
     let name_str = name.to_string_lossy();
     let path = entry.path();
-    if ft.is_dir() {
-      if name_str == "target" || name_str.starts_with('.') {
+    let meta = fs::metadata(&path).map_err(|err| format!("failed to inspect {}: {err}", path.display()))?;
+    if meta.is_dir() {
+      if name_str == "target" {
         continue;
       }
-      collect_unregistered_manifests(workspace_root, &path, known, out)?;
-    } else if ft.is_file() && name_str == "Cargo.toml" {
+      let canon_sub = canonical(&path);
+      if visited.insert(canon_sub) {
+        collect_unregistered_manifests(workspace_root, &path, known, visited, out)?;
+      }
+    } else if meta.is_file() && name_str == "Cargo.toml" {
       let canon_dir = canonical(dir);
       if !known.contains(canon_dir.as_path()) {
         let rel = path.strip_prefix(workspace_root).unwrap_or(&path).to_string_lossy().replace('\\', "/");

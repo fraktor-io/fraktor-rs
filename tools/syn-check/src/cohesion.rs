@@ -352,7 +352,12 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], source: &CohesionLock)
       files.iter().filter(|p| dirs.iter().any(|r| p.starts_with(r))).map(|p| canonical(p)).collect::<Result<_, _>>()?;
     let mut found = measure(&checkout, covered);
     let scopes = dirs.iter().map(|p| canonical(p)).collect::<Result<Vec<_>, _>>()?;
-    let targets = CargoTargets::read(&checkout).ok();
+    let manifest = checkout.join("Cargo.toml");
+    let targets = if manifest.is_file() {
+      Some(CargoTargets::read(&checkout).map_err(|message| invalid_data(&manifest, message))?)
+    } else {
+      None
+    };
     for key in ratchet.cand.keys() {
       if scopes.iter().any(|root| covers(&checkout, root, &key.0, targets.as_ref())) {
         found.counts.entry((checkout.join(&key.0), key.1.clone())).or_default();
