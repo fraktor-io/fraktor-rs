@@ -407,10 +407,10 @@ jobs:
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: check-lints-${{ runner.arch }}
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+      # Omit Swatinem/rust-cache on check-lints (#2175, Refs #567): clippy-public-docs writes
+      # 6 isolated target directories under target/clippy-public-docs/<hash> that rust-cache
+      # never cleans, inflating the archive to ~1.8 GB (~448s download on fraktor-pr) while
+      # freshly built clippy-public-docs as RUSTC_WRAPPER still busts Cargo fingerprints.
       # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
       - name: actor Cargo dependency directions (#930)
         id: Dependencies

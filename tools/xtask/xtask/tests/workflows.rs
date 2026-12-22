@@ -1978,6 +1978,35 @@ fn check_lints_rejects_missing_commands_and_attributes() {
 }
 
 #[test]
+fn check_lints_rejects_remote_rust_cache() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let ci_path = root.path().join(".github/workflows/ci.yml");
+  let mut ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(&ci_path).unwrap()).unwrap();
+  let steps = ci["jobs"]["check-lints"]["steps"].as_array_mut().unwrap();
+  steps.insert(
+    3,
+    serde_json::json!({
+      "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0",
+      "with": {
+        "key": "check-lints-${{ runner.arch }}",
+        "save-if": "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}"
+      }
+    }),
+  );
+  fs::write(&ci_path, ci.to_string()).unwrap();
+  let output =
+    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    !output.status.success()
+      && stderr.contains("expected check-lints to omit Swatinem/rust-cache (#2175)")
+      && stderr.contains("layout=false"),
+    "expected check-lints rust-cache rejection, got: {stderr}"
+  );
+}
+
+#[test]
 fn workflow_selection_uses_real_git_and_cli() {
   let root = tempdir().unwrap();
   let output = Command::new("bash")
