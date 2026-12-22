@@ -12,8 +12,9 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
 
 - 一覧そのもの：base の一覧に無い path の行を足さない（manifest-row-added）。新しいファイルは上の
   確かめで足りるので、一覧に行は要らない。行を足すと、並行の PR が同じ一覧の同じあたりを書き換えて
-  競合する（#1416）。ただし、中身を変えずに `git mv` したファイルの行は、path だけを新しい path に
-  書き換えてよい（他の列はそのまま。#1077）。
+  競合する（#1416）。ただし、中身を変えずに `git mv` したファイルの行（#1077）、またはクレートごと
+  ディレクトリを移したファイル（`Cargo.toml` の `[package].name` とクレート内相対パスが同じもの、
+  #2184）の行は、path だけを新しい path に書き換えてよい（他の列はそのまま）。
 
 帰属の判定の規則は分類スクリプト（案 B の引き継ぎ）と同じものを使う。例外の仕組みは無い。
 落ちたら直すか、表示を替える正当な理由があるならレビュー担当経由でオーナーに上げて決めてもらう。
@@ -36,7 +37,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from baseline_renames import pure_renames  # noqa: E402
+from baseline_renames import crate_move_map, moved_crate_source, pure_renames  # noqa: E402
 from header_check import _check_c6  # noqa: E402
 from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header  # noqa: E402
 
@@ -94,7 +95,22 @@ def changed_rust_files(repo, base):
         if not new.endswith(".rs") or status[0] == "D":
             continue
         changes.append((status[0], old if status[0] != "A" else None, new))
-    return changes
+    new_to_old_dir = crate_move_map(repo, base)
+    if not new_to_old_dir:
+        return changes
+    resolved = []
+    for status, old, new in changes:
+        if old is None:
+            candidate = moved_crate_source(new, new_to_old_dir)
+            if (
+                candidate is not None
+                and not os.path.lexists(repo / candidate)
+                and git(repo, "cat-file", "-e", f"{base}:{candidate}", check=False).returncode == 0
+            ):
+                resolved.append(("R", candidate, new))
+                continue
+        resolved.append((status, old, new))
+    return resolved
 
 
 def notice_lines(text):
@@ -114,20 +130,34 @@ def keeps_lines(before, after):
 
 
 def lost_notice_errors(repo, base, changes):
+    new_to_old_dir = crate_move_map(repo, base)
     errors = []
     for status, old, new in changes:
-        if old is None:
-            continue
-        shown = git(repo, "show", f"{base}:{old}", check=False)
-        if shown.returncode != 0:
-            continue
-        before = notice_lines(shown.stdout)
-        if not before:
+        predecessors = []
+        if old is not None:
+            predecessors.append(old)
+        if new_to_old_dir:
+            candidate = moved_crate_source(new, new_to_old_dir)
+            if (
+                candidate is not None
+                and candidate != old
+                and not os.path.lexists(repo / candidate)
+                and git(repo, "cat-file", "-e", f"{base}:{candidate}", check=False).returncode == 0
+            ):
+                predecessors.append(candidate)
+        if not predecessors:
             continue
         after = notice_lines((repo / new).read_text(encoding="utf-8", errors="replace"))
-        if not keeps_lines(before, after):
-            moved = "" if old == new else f"（base では {old}）"
-            errors.append(f"notice-lost {new}{moved}: base のヘッダーにあった原典の表示を消したか替えた")
+        for pred in predecessors:
+            shown = git(repo, "show", f"{base}:{pred}", check=False)
+            if shown.returncode != 0:
+                continue
+            before = notice_lines(shown.stdout)
+            if not before:
+                continue
+            if not keeps_lines(before, after):
+                moved = "" if pred == new else f"（base では {pred}）"
+                errors.append(f"notice-lost {new}{moved}: base のヘッダーにあった原典の表示を消したか替えた")
     return errors
 
 
@@ -137,7 +167,7 @@ def manifest_rows(text):
 
 
 def added_row_errors(repo, base):
-    """base の一覧に無い path の行を、今の一覧に足していないか（#1416）。中身を変えない `git mv` の行の付け替えは許す（#1077）。"""
+    """base の一覧に無い path の行を、今の一覧に足していないか（#1416）。中身を変えない `git mv`（#1077）と同一クレートの移動（#2184）の行の付け替えは許す。"""
     current = repo / MANIFEST
     shown = git(repo, "show", f"{base}:{MANIFEST}", check=False)
     if not current.is_file() or shown.returncode != 0:
@@ -148,7 +178,7 @@ def added_row_errors(repo, base):
     moves = pure_renames(repo, base, added, before.keys() - now.keys())
     return [
         f"manifest-row-added {path}: {MANIFEST} に行を足さない（新しいファイルはヘッダーと上の確かめで足りる。#1416。"
-        "中身を変えずに git mv したファイルなら、元の行の path だけを書き換える。#1077）"
+        "中身を変えずに git mv したファイル、または同じパッケージ名のクレートごと移動したファイルなら、元の行の path だけを書き換える。#1077・#2184）"
         for path in sorted(added)
         if path not in moves or {**now[path], "path": moves[path]} != before[moves[path]]
     ]

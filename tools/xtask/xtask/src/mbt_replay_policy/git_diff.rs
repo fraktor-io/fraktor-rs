@@ -2,14 +2,19 @@
 //! Git diff inspection for non-increasing freeze lock and migrate-on-touch enforcement.
 use std::{
   collections::{BTreeMap, BTreeSet},
-  env,
+  env, fs,
   path::{Path, PathBuf},
   process::Command,
 };
 
 use serde_json::Value;
 
-use super::registry::{normalize_rel_path, parse_lock_text, parse_replay_value, ReplayRecord, LOCK_REL};
+use crate::crate_moves::{detect_crate_moves, git_blob_mode, git_show_bytes, rewrite_path};
+
+use super::{
+  crate_moves::{fixtures_match_after_move, rewrite_replay_record},
+  registry::{normalize_rel_path, parse_lock_text, parse_replay_value, ReplayRecord, LOCK_REL},
+};
 
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 
@@ -96,16 +101,10 @@ pub(super) fn resolve_base(root: &Path, explicit: Option<&str>, no_base: bool) -
 
 /// Read a repository-relative blob at `<base>`, returning `Ok(None)` if absent at `<base>`.
 pub(super) fn git_show(root: &Path, base: &str, rel_path: &str) -> Result<Option<String>, String> {
-  let spec = format!("{base}:{rel_path}");
-  let exists = git_cmd(root, &["cat-file", "-e", &spec])?;
-  if !exists.status.success() {
+  let Some(bytes) = git_show_bytes(root, base, rel_path)? else {
     return Ok(None);
-  }
-  let output = git_cmd(root, &["show", &spec])?;
-  if !output.status.success() {
-    return Err(format!("git show {spec}: {}", String::from_utf8_lossy(&output.stderr).trim()));
-  }
-  String::from_utf8(output.stdout).map(Some).map_err(|err| format!("git show {spec}: non-UTF-8 blob: {err}"))
+  };
+  String::from_utf8(bytes).map(Some).map_err(|err| format!("git show {base}:{rel_path}: non-UTF-8 blob: {err}"))
 }
 
 /// Collect all committed, staged, unstaged, and untracked paths modified since `base`.
@@ -191,6 +190,25 @@ fn check_lock_non_increasing(
   Ok(())
 }
 
+fn push_fixture_touched(violations: &mut Vec<String>, entry: &str, fixture_path: &str, base: &str) {
+  violations.push(format!(
+    "[FROZEN_FIXTURE_TOUCHED] {entry}: frozen fixture `{fixture_path}` was modified relative to `{base}`; \
+     migrate `{entry}` to `\"mode\": \"quint-connect\"` (and remove it from `{LOCK_REL}`) or declare an \
+     approved exception (`fixture_exception_kind`, `fixture_exception_reason`, `generator`, and \
+     `docs/verification/mbt-fixture-exceptions.md`)"
+  ));
+}
+
+fn push_registration_touched(violations: &mut Vec<String>, entry: &str, modified: &[&'static str], base: &str) {
+  violations.push(format!(
+    "[FROZEN_REGISTRATION_TOUCHED] {entry}: modified {} on a frozen fixture registration relative to `{base}`; \
+     migrate `{entry}` to `\"mode\": \"quint-connect\"` (and remove it from `{LOCK_REL}`) or declare an \
+     approved exception (`fixture_exception_kind`, `fixture_exception_reason`, `generator`, and \
+     `docs/verification/mbt-fixture-exceptions.md`)",
+    modified.join(", ")
+  ));
+}
+
 fn check_migrate_on_touch(
   root: &Path,
   base: &str,
@@ -212,24 +230,115 @@ fn check_migrate_on_touch(
     }
     for fixture_path in fixture_paths {
       if changed.contains(fixture_path) {
-        violations.push(format!(
-          "[FROZEN_FIXTURE_TOUCHED] {entry}: frozen fixture `{fixture_path}` was modified relative to `{base}`; \
-           migrate `{entry}` to `\"mode\": \"quint-connect\"` (and remove it from `{LOCK_REL}`) or declare an \
-           approved exception (`fixture_exception_kind`, `fixture_exception_reason`, `generator`, and \
-           `docs/verification/mbt-fixture-exceptions.md`)"
-        ));
+        push_fixture_touched(violations, entry, fixture_path, base);
       }
     }
     if let Some(ref previous) = base_rec {
       let modified = semantic_changes(previous, head_rec);
       if !modified.is_empty() {
-        violations.push(format!(
-          "[FROZEN_REGISTRATION_TOUCHED] {entry}: modified {} on a frozen fixture registration relative to `{base}`; \
-           migrate `{entry}` to `\"mode\": \"quint-connect\"` (and remove it from `{LOCK_REL}`) or declare an \
-           approved exception (`fixture_exception_kind`, `fixture_exception_reason`, `generator`, and \
-           `docs/verification/mbt-fixture-exceptions.md`)",
-          modified.join(", ")
-        ));
+        push_registration_touched(violations, entry, &modified, base);
+      }
+    }
+  }
+  Ok(())
+}
+
+struct MoveCheckCtx<'a> {
+  root: &'a Path,
+  base: &'a str,
+  changed: &'a BTreeSet<String>,
+  moves: &'a BTreeMap<String, String>,
+  fixture_cache: BTreeMap<(String, String), bool>,
+}
+
+fn worktree_file_mode(path: &Path) -> Option<&'static str> {
+  let meta = fs::symlink_metadata(path).ok()?;
+  if !meta.file_type().is_file() {
+    return None;
+  }
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    if meta.permissions().mode() & 0o111 != 0 {
+      return Some("100755");
+    }
+  }
+  Some("100644")
+}
+
+fn fixture_unchanged_after_move(
+  ctx: &mut MoveCheckCtx<'_>,
+  base_fixture: &str,
+  head_fixture: &str,
+) -> Result<bool, String> {
+  let key = (base_fixture.to_owned(), head_fixture.to_owned());
+  if let Some(&cached) = ctx.fixture_cache.get(&key) {
+    return Ok(cached);
+  }
+  let base_mode = git_blob_mode(ctx.root, ctx.base, base_fixture)?;
+  let head_mode = worktree_file_mode(&ctx.root.join(head_fixture));
+  let unchanged = if base_mode.as_deref() != head_mode {
+    false
+  } else {
+    let base_bytes = git_show_bytes(ctx.root, ctx.base, base_fixture)?;
+    let head_bytes = fs::read(ctx.root.join(head_fixture)).ok();
+    match (base_bytes.as_deref(), head_bytes.as_deref()) {
+      | (Some(base_b), Some(head_b)) => fixtures_match_after_move(base_b, head_b, ctx.moves),
+      | _ => false,
+    }
+  };
+  ctx.fixture_cache.insert(key, unchanged);
+  Ok(unchanged)
+}
+
+fn check_moved_entry(
+  ctx: &mut MoveCheckCtx<'_>,
+  entry: &str,
+  head_rec: &ReplayRecord,
+  previous: &ReplayRecord,
+  violations: &mut Vec<String>,
+) -> Result<(), String> {
+  let mut mapped_from_base = BTreeSet::new();
+  for base_fixture in &previous.fixture_paths {
+    let mapped = rewrite_path(base_fixture, ctx.moves);
+    mapped_from_base.insert(mapped.clone());
+    if (mapped != *base_fixture || ctx.changed.contains(base_fixture))
+      && !fixture_unchanged_after_move(ctx, base_fixture, &mapped)?
+    {
+      push_fixture_touched(violations, entry, &mapped, ctx.base);
+    }
+  }
+  for head_fixture in &head_rec.fixture_paths {
+    if !mapped_from_base.contains(head_fixture) && ctx.changed.contains(head_fixture) {
+      push_fixture_touched(violations, entry, head_fixture, ctx.base);
+    }
+  }
+  let expected_rec = rewrite_replay_record(previous, ctx.moves);
+  let modified = semantic_changes(&expected_rec, head_rec);
+  if !modified.is_empty() {
+    push_registration_touched(violations, entry, &modified, ctx.base);
+  }
+  Ok(())
+}
+
+fn check_migrate_on_touch_with_moves(
+  ctx: &mut MoveCheckCtx<'_>,
+  replays: &BTreeMap<String, ReplayRecord>,
+  current_lock: &BTreeSet<String>,
+  violations: &mut Vec<String>,
+) -> Result<(), String> {
+  for entry in current_lock {
+    let Some(head_rec) = replays.get(entry) else {
+      continue;
+    };
+    let base_rec = if ctx.changed.contains(entry) { load_base_replay(ctx.root, ctx.base, entry)? } else { None };
+    if let Some(ref previous) = base_rec {
+      check_moved_entry(ctx, entry, head_rec, previous, violations)?;
+      continue;
+    }
+    for fixture_path in &head_rec.fixture_paths {
+      if ctx.changed.contains(fixture_path) && !fixture_unchanged_after_move(ctx, fixture_path, fixture_path)? {
+        push_fixture_touched(violations, entry, fixture_path, ctx.base);
       }
     }
   }
@@ -246,5 +355,10 @@ pub(super) fn check_against_base(
 ) -> Result<(), String> {
   let changed = changed_files(root, base)?;
   check_lock_non_increasing(root, base, current_lock, &changed, violations)?;
-  check_migrate_on_touch(root, base, replays, current_lock, &changed, violations)
+  let moves = detect_crate_moves(root, base, None)?;
+  if moves.is_empty() {
+    return check_migrate_on_touch(root, base, replays, current_lock, &changed, violations);
+  }
+  let mut ctx = MoveCheckCtx { root, base, changed: &changed, moves: &moves, fixture_cache: BTreeMap::new() };
+  check_migrate_on_touch_with_moves(&mut ctx, replays, current_lock, violations)
 }

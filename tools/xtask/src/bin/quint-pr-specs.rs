@@ -3,18 +3,26 @@
 //! workspace crate `specs/*.qnt` files a pull request adds or modifies (Refs #1352, #2184). Every
 //! spec is checked in the hourly run on main; a pull request that changes no spec runs nothing.
 //!
+//! When workspace crates move to new directories without changing `[package].name`, a spec is
+//! skipped only when all three hold: same package name, same relative path inside the package, and
+//! identical bytes at `--base` (never git's R100 rename detection alone).
+//!
 //! Usage: `quint-pr-specs --base <rev>`, from the repository root. The change is
 //! `git diff <rev> HEAD`. Exits with the script's status, 0 when no spec changed, 1 when the diff
 //! or workspace crate metadata cannot be read, and 2 on a usage error.
 
 use std::{
-  env,
+  collections::BTreeMap,
+  env, fs,
   path::Path,
   process::{Command, ExitCode, Stdio},
 };
 
 use quint_pr_specs_domain::{verdict, Change, Verdict};
-use workflow_verify::workspace_crates::{find_crate_for_path, load_product_crates, WorkspaceCrate};
+use workflow_verify::{
+  crate_moves::{detect_crate_moves, git_show_bytes},
+  workspace_crates::{find_crate_for_path, load_product_crates, WorkspaceCrate},
+};
 
 fn main() -> ExitCode {
   let args: Vec<String> = env::args().skip(1).collect();
@@ -33,22 +41,44 @@ fn main() -> ExitCode {
       return ExitCode::from(1);
     },
   };
-  let crates = match load_product_crates(Path::new(".")) {
+  let root = Path::new(".");
+  let crates = match load_product_crates(root) {
     | Ok(crates) => crates,
     | Err(reason) => {
       eprintln!("quint-pr-specs: {reason}");
       return ExitCode::from(1);
     },
   };
+  let moved_dirs: BTreeMap<String, String> = match detect_crate_moves(root, base, Some(&crates)) {
+    | Ok(old_to_new) => old_to_new.into_iter().map(|(old_dir, new_dir)| (new_dir, old_dir)).collect(),
+    | Err(reason) => {
+      eprintln!("quint-pr-specs: {reason}");
+      return ExitCode::from(1);
+    },
+  };
   let mut specs = Vec::new();
+  let mut skipped_moved = 0usize;
   for path in &paths {
     let present = Path::new(path).is_file();
     let is_spec = crate_spec(base, path, present, &crates);
     match verdict(Change { crate_spec: is_spec, present }) {
-      | Verdict::Check => specs.push(path.as_str()),
+      | Verdict::Check => match is_identical_crate_move(root, base, path, &crates, &moved_dirs) {
+        | Ok(true) => skipped_moved += 1,
+        | Ok(false) => specs.push(path.as_str()),
+        | Err(reason) => {
+          eprintln!("quint-pr-specs: {reason}");
+          return ExitCode::from(1);
+        },
+      },
       | Verdict::Deleted => println!("quint-pr-specs: {path} is deleted"),
       | Verdict::Outside => {},
     }
+  }
+  if skipped_moved > 0 {
+    println!(
+      "quint-pr-specs: skipped {skipped_moved} spec(s) moved with their crate (same package name, relative path, and \
+       identical bytes at {base})"
+    );
   }
   if specs.is_empty() {
     println!("quint-pr-specs: the pull request changes no crate specs/*.qnt; the hourly run on main checks every spec");
@@ -82,6 +112,35 @@ fn changed(base: &str) -> Result<Vec<String>, String> {
   }
   let text = String::from_utf8(output.stdout).map_err(|_| "git diff printed a non-UTF-8 path".to_string())?;
   Ok(text.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
+}
+
+/// True iff `path` moved with its crate under the same package name, same relative path inside the
+/// package, old path absent in `HEAD`, and byte-for-byte identical contents at `base`.
+fn is_identical_crate_move(
+  root: &Path,
+  base: &str,
+  path: &str,
+  crates: &[WorkspaceCrate],
+  moved_dirs: &BTreeMap<String, String>,
+) -> Result<bool, String> {
+  if moved_dirs.is_empty() {
+    return Ok(false);
+  }
+  let Some((ws_crate, rel_in_crate)) = find_crate_for_path(crates, path) else {
+    return Ok(false);
+  };
+  let Some(old_dir) = moved_dirs.get(&ws_crate.rel_dir) else {
+    return Ok(false);
+  };
+  let old_path = format!("{old_dir}/{rel_in_crate}");
+  if root.join(&old_path).exists() {
+    return Ok(false);
+  }
+  let Some(base_bytes) = git_show_bytes(root, base, &old_path)? else {
+    return Ok(false);
+  };
+  let head_bytes = fs::read(root.join(path)).map_err(|err| format!("read {path}: {err}"))?;
+  Ok(base_bytes == head_bytes)
 }
 
 fn is_direct_spec(rest: &str) -> bool {

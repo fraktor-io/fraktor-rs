@@ -89,7 +89,18 @@ fn catalogue_facts(state: &Value) -> Catalogue {
   Catalogue { non_empty: flag("nonEmpty"), unique_names: flag("uniqueNames"), all_valid: flag("allValid") }
 }
 
+fn write_demo_workspace(root: &Path) {
+  write(root, "Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"crates/demo-domain\"]\n");
+  write(
+    root,
+    "crates/demo-domain/Cargo.toml",
+    "[package]\nname = \"demo-domain\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(root, "crates/demo-domain/src/lib.rs", "");
+}
+
 fn write_valid_files(root: &Path) {
+  write_demo_workspace(root);
   write(root, "crates/demo-domain/src/sample_id.rs", "pub struct SampleId { value: u32 }\n");
   write(root, "tools/lean/SampleId.lean", "import SampleId.Spec\nimport SampleId.Proofs\n");
   write(
@@ -159,6 +170,7 @@ fn observe_entry(entry: Entry, mutant: Mutant, root: &Path) -> String {
     "correspondence_theorem": { "file": thm_file, "symbol": "SampleId.Proofs.check_refines" }
   });
   git(root, &["init", "-q"]);
+  write_demo_workspace(root);
   write(root, "ledger/domain-primitives/sample-id.json", &doc.to_string());
   if entry.rust_file && mutant != Mutant::MissingRustFile {
     write(root, rust_file, "pub struct SampleId { value: u32 }\n");
@@ -386,6 +398,7 @@ fn misspelled_module_private_and_commented_declarations_fail_check() {
 
   let priv_root = tempdir().unwrap();
   git(priv_root.path(), &["init", "-q"]);
+  write_demo_workspace(priv_root.path());
   write(priv_root.path(), "crates/demo-domain/src/sample_id.rs", "pub struct SampleId { value: u32 }\n");
   write(
     priv_root.path(),

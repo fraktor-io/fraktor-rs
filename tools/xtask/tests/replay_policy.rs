@@ -594,6 +594,213 @@ fn emits_continuous_warnings_and_gha_annotation_even_when_policy_fails() {
   assert!(gha_stderr.contains("warnings by rule: legacy-fixture-compat=2"), "{gha_stderr}");
 }
 
+fn write_workspace_crate(root: &Path, rel_dir: &str, name: &str) {
+  write_file(
+    root,
+    &format!("{rel_dir}/Cargo.toml"),
+    &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+  );
+  write_file(root, &format!("{rel_dir}/src/lib.rs"), "");
+}
+
+fn write_root_workspace(root: &Path, members: &[&str]) {
+  let quoted: Vec<String> = members.iter().map(|m| format!("  \"{m}\"")).collect();
+  write_file(root, "Cargo.toml", &format!("[workspace]\nresolver = \"2\"\nmembers = [\n{},\n]\n", quoted.join(",\n")));
+}
+
+fn init_movable_workspace_repo() -> TempDir {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write_root_workspace(root, &["crates/fraktor-actor", "crates/fraktor-actor-kernel"]);
+  write_workspace_crate(root, "crates/fraktor-actor", "fraktor-actor");
+  write_workspace_crate(root, "crates/fraktor-actor-kernel", "fraktor-actor-kernel");
+  write_file(root, "scripts/quint_run_fixtures.py", "# generator\n");
+  write_file(root, "scripts/other_generator.py", "# other\n");
+  write_file(
+    root,
+    "crates/fraktor-actor/tests/actor_traces.json",
+    "{\"spec\":\"crates/fraktor-actor/specs/actor.qnt\",\"kernel\":\"crates/fraktor-actor-kernel/specs/kernel.qnt\",\"states\":[1]}\n",
+  );
+  write_file(
+    root,
+    "crates/fraktor-actor-kernel/tests/kernel_traces.json",
+    "{\"spec\":\"crates/fraktor-actor-kernel/specs/kernel.qnt\",\"states\":[2]}\n",
+  );
+  write_file(
+    root,
+    "mbt-replays/actor.json",
+    &fixture_entry(
+      "crates/fraktor-actor/specs/actor.qnt",
+      "replays_actor",
+      "crates/fraktor-actor/tests/actor_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(
+    root,
+    "mbt-replays/kernel.json",
+    &fixture_entry(
+      "crates/fraktor-actor-kernel/specs/kernel.qnt",
+      "replays_kernel",
+      "crates/fraktor-actor-kernel/tests/kernel_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(root, "mbt-replays/frozen-fixtures.lock", "mbt-replays/actor.json\nmbt-replays/kernel.json\n");
+  write_file(root, "docs/verification/mbt-fixture-exceptions.md", EMPTY_INVENTORY);
+  git(root, &["init", "-q", "-b", "main"]);
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-qm", "base"]);
+  git(root, &["switch", "-qc", "topic"]);
+  dir
+}
+
+fn apply_prefix_crate_moves(root: &Path) {
+  fs::remove_dir_all(root.join("crates/fraktor-actor")).unwrap();
+  fs::remove_dir_all(root.join("crates/fraktor-actor-kernel")).unwrap();
+  write_root_workspace(root, &["crates/actor/bundle", "crates/actor/kernel"]);
+  write_workspace_crate(root, "crates/actor/bundle", "fraktor-actor");
+  write_workspace_crate(root, "crates/actor/kernel", "fraktor-actor-kernel");
+  write_file(
+    root,
+    "crates/actor/bundle/tests/actor_traces.json",
+    "{\"spec\":\"crates/actor/bundle/specs/actor.qnt\",\"kernel\":\"crates/actor/kernel/specs/kernel.qnt\",\"states\":[1]}\n",
+  );
+  write_file(
+    root,
+    "crates/actor/kernel/tests/kernel_traces.json",
+    "{\"spec\":\"crates/actor/kernel/specs/kernel.qnt\",\"states\":[2]}\n",
+  );
+  write_file(
+    root,
+    "mbt-replays/actor.json",
+    &fixture_entry(
+      "crates/actor/bundle/specs/actor.qnt",
+      "replays_actor",
+      "crates/actor/bundle/tests/actor_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+  write_file(
+    root,
+    "mbt-replays/kernel.json",
+    &fixture_entry(
+      "crates/actor/kernel/specs/kernel.qnt",
+      "replays_kernel",
+      "crates/actor/kernel/tests/kernel_traces.json",
+      "scripts/quint_run_fixtures.py",
+    )
+    .to_string(),
+  );
+}
+
+#[test]
+fn passes_when_prefix_sharing_crates_move_and_only_crate_paths_change() {
+  let repo = init_movable_workspace_repo();
+  apply_prefix_crate_moves(repo.path());
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn negative_control_rejects_mutated_fixture_value_during_crate_move() {
+  let repo = init_movable_workspace_repo();
+  apply_prefix_crate_moves(repo.path());
+  write_file(
+    repo.path(),
+    "crates/actor/bundle/tests/actor_traces.json",
+    "{\"spec\":\"crates/actor/bundle/specs/actor.qnt\",\"kernel\":\"crates/actor/kernel/specs/kernel.qnt\",\"states\":[9]}\n",
+  );
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains(
+      "[FROZEN_FIXTURE_TOUCHED] mbt-replays/actor.json: frozen fixture `crates/actor/bundle/tests/actor_traces.json`"
+    ),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn negative_control_rejects_test_or_generator_change_during_crate_move() {
+  let repo = init_movable_workspace_repo();
+  apply_prefix_crate_moves(repo.path());
+  write_file(
+    repo.path(),
+    "mbt-replays/actor.json",
+    &fixture_entry(
+      "crates/actor/bundle/specs/actor.qnt",
+      "replays_actor_renamed",
+      "crates/actor/bundle/tests/actor_traces.json",
+      "scripts/other_generator.py",
+    )
+    .to_string(),
+  );
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/actor.json: modified test, generator"),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn negative_control_rejects_package_rename_and_destination_collision_during_crate_move() {
+  let repo = init_movable_workspace_repo();
+  apply_prefix_crate_moves(repo.path());
+  // Rename package at destination: no longer recognized as a move of fraktor-actor.
+  write_workspace_crate(repo.path(), "crates/actor/bundle", "fraktor-actor-v2");
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("[FROZEN_REGISTRATION_TOUCHED] mbt-replays/actor.json:"), "{stderr}");
+
+  // Destination collision: move fraktor-actor into fraktor-actor-kernel's base directory.
+  let collision_repo = init_movable_workspace_repo();
+  fs::remove_dir_all(collision_repo.path().join("crates/fraktor-actor")).unwrap();
+  fs::remove_dir_all(collision_repo.path().join("crates/fraktor-actor-kernel")).unwrap();
+  write_root_workspace(collision_repo.path(), &["crates/fraktor-actor-kernel", "crates/actor/kernel"]);
+  write_workspace_crate(collision_repo.path(), "crates/fraktor-actor-kernel", "fraktor-actor");
+  write_workspace_crate(collision_repo.path(), "crates/actor/kernel", "fraktor-actor-kernel");
+
+  let out = run_policy(collision_repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("collides with base crate"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn negative_control_rejects_mode_only_change_of_frozen_fixture_during_crate_move() {
+  use std::os::unix::fs::PermissionsExt;
+
+  let repo = init_movable_workspace_repo();
+  apply_prefix_crate_moves(repo.path());
+  let fixture = repo.path().join("crates/actor/bundle/tests/actor_traces.json");
+  let mut perms = fs::metadata(&fixture).unwrap().permissions();
+  perms.set_mode(0o755);
+  fs::set_permissions(&fixture, perms).unwrap();
+
+  let out = run_policy(repo.path(), &["--base", "main"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains(
+      "[FROZEN_FIXTURE_TOUCHED] mbt-replays/actor.json: frozen fixture `crates/actor/bundle/tests/actor_traces.json`"
+    ),
+    "{stderr}"
+  );
+}
+
 #[test]
 fn real_repository_passes_mbt_replay_policy() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

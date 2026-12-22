@@ -307,3 +307,133 @@ fn fails_closed_on_hidden_crate_and_zero_crates() {
   let stderr = String::from_utf8_lossy(&out.stderr);
   assert!(stderr.contains("no workspace crates found under crates/"), "{stderr}");
 }
+
+#[test]
+fn skips_identical_crate_move_and_checks_modified_or_relocated_specs() {
+  let setup_base = |root: &Path| {
+    git(root, &["init", "-q"]);
+    write(root, "scripts/quint-check-specs.sh", "printf '%s\\n' \"$@\" > ran.txt\nexit 0\n");
+    write(
+      root,
+      "Cargo.toml",
+      "[workspace]\nmembers = [\"crates/fraktor-actor-kernel\", \"crates/fraktor-actor-port\"]\nresolver = \"2\"\n",
+    );
+    write(
+      root,
+      "crates/fraktor-actor-kernel/Cargo.toml",
+      "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(root, "crates/fraktor-actor-kernel/src/lib.rs", "");
+    write(root, "crates/fraktor-actor-kernel/specs/actor.qnt", "module actor {}\n");
+    write(
+      root,
+      "crates/fraktor-actor-port/Cargo.toml",
+      "[package]\nname = \"fraktor-actor-port\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(root, "crates/fraktor-actor-port/src/lib.rs", "");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "base"]);
+  };
+
+  // 1. Crate move with identical bytes -> skipped.
+  let dir = tempfile::tempdir().unwrap();
+  setup_base(dir.path());
+  fs::remove_dir_all(dir.path().join("crates/fraktor-actor-kernel")).unwrap();
+  fs::remove_dir_all(dir.path().join("crates/fraktor-actor-port")).unwrap();
+  write(
+    dir.path(),
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/actor/kernel\", \"crates/actor/port\"]\nresolver = \"2\"\n",
+  );
+  write(
+    dir.path(),
+    "crates/actor/kernel/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(dir.path(), "crates/actor/kernel/src/lib.rs", "");
+  write(dir.path(), "crates/actor/kernel/specs/actor.qnt", "module actor {}\n");
+  write(
+    dir.path(),
+    "crates/actor/port/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-port\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(dir.path(), "crates/actor/port/src/lib.rs", "");
+  git(dir.path(), &["add", "-A"]);
+  git(dir.path(), &["commit", "-q", "-m", "move crates unchanged"]);
+
+  let out = run(dir.path(), "HEAD^1");
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&out.stderr));
+  assert!(stdout.contains("quint-pr-specs: skipped 1 spec(s) moved with their crate"), "{stdout}");
+  assert!(!dir.path().join("ran.txt").exists(), "identical crate-moved spec must be skipped");
+
+  // 2. Same crate move with 1 changed byte -> checked.
+  let dir = tempfile::tempdir().unwrap();
+  setup_base(dir.path());
+  fs::remove_dir_all(dir.path().join("crates/fraktor-actor-kernel")).unwrap();
+  write(
+    dir.path(),
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/actor/kernel\", \"crates/fraktor-actor-port\"]\nresolver = \"2\"\n",
+  );
+  write(
+    dir.path(),
+    "crates/actor/kernel/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(dir.path(), "crates/actor/kernel/src/lib.rs", "");
+  write(dir.path(), "crates/actor/kernel/specs/actor.qnt", "module actor { }\n");
+  git(dir.path(), &["add", "-A"]);
+  git(dir.path(), &["commit", "-q", "-m", "move crate with 1 byte change"]);
+
+  let out = run(dir.path(), "HEAD^1");
+  assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+  assert_eq!(fs::read_to_string(dir.path().join("ran.txt")).unwrap(), "crates/actor/kernel/specs/actor.qnt\n");
+
+  // 3. Identical bytes at another path inside the same package -> checked.
+  let dir = tempfile::tempdir().unwrap();
+  setup_base(dir.path());
+  fs::remove_dir_all(dir.path().join("crates/fraktor-actor-kernel")).unwrap();
+  write(
+    dir.path(),
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/actor/kernel\", \"crates/fraktor-actor-port\"]\nresolver = \"2\"\n",
+  );
+  write(
+    dir.path(),
+    "crates/actor/kernel/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(dir.path(), "crates/actor/kernel/src/lib.rs", "");
+  write(dir.path(), "crates/actor/kernel/specs/renamed.qnt", "module actor {}\n");
+  git(dir.path(), &["add", "-A"]);
+  git(dir.path(), &["commit", "-q", "-m", "rename spec inside moved crate"]);
+
+  let out = run(dir.path(), "HEAD^1");
+  assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+  assert_eq!(fs::read_to_string(dir.path().join("ran.txt")).unwrap(), "crates/actor/kernel/specs/renamed.qnt\n");
+
+  // 4. Identical bytes moved to another package -> checked.
+  let dir = tempfile::tempdir().unwrap();
+  setup_base(dir.path());
+  fs::remove_file(dir.path().join("crates/fraktor-actor-kernel/specs/actor.qnt")).unwrap();
+  fs::remove_dir_all(dir.path().join("crates/fraktor-actor-port")).unwrap();
+  write(
+    dir.path(),
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/fraktor-actor-kernel\", \"crates/actor/port\"]\nresolver = \"2\"\n",
+  );
+  write(
+    dir.path(),
+    "crates/actor/port/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-port\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(dir.path(), "crates/actor/port/src/lib.rs", "");
+  write(dir.path(), "crates/actor/port/specs/actor.qnt", "module actor {}\n");
+  git(dir.path(), &["add", "-A"]);
+  git(dir.path(), &["commit", "-q", "-m", "move spec to another crate"]);
+
+  let out = run(dir.path(), "HEAD^1");
+  assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+  assert_eq!(fs::read_to_string(dir.path().join("ran.txt")).unwrap(), "crates/actor/port/specs/actor.qnt\n");
+}
