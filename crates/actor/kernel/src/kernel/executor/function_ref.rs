@@ -22,12 +22,7 @@
 
 //! Creation, registration, and end of function references for [`SharedTables`].
 
-use alloc::{
-  boxed::Box,
-  format,
-  string::{String, ToString},
-  vec::Vec,
-};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::mem;
 
 use super::{
@@ -73,7 +68,7 @@ impl SharedTables {
       .with_owner_tables(self.self_shared())
       .with_parent(&self.system_guardian);
     self.inner.with(|s| s.function_refs.push(reference.clone()));
-    self.tree.insert_function_ref(&self.system_guardian.path(), name.to_string(), reference.clone());
+    self.tree.insert_function_ref(reference.clone());
     reference
   }
 
@@ -94,12 +89,12 @@ impl SharedTables {
   {
     self.assert_running();
     let base = self.next_function_ref_name(parent);
-    let (reference, name) = self.prepare_function_ref(parent, base, name_suffix, handler);
+    let reference = self.prepare_function_ref(parent, base, name_suffix, handler);
     self.inner.with(|s| {
       s.function_refs.push(reference.clone());
       s.function_parents.push((reference.clone(), parent.clone()));
     });
-    self.tree.insert_function_ref(&parent.path(), name, reference.clone());
+    self.tree.insert_function_ref(reference.clone());
     FunctionRef::new(reference)
   }
 
@@ -121,8 +116,7 @@ impl SharedTables {
       let entry = state.actors.get_mut(&parent.key())?;
       (!entry.function_ref_registration_closed).then(|| entry.child_names.next_function_ref())
     })?;
-    let (reference, name) = self.prepare_function_ref(parent, base, name_suffix, handler);
-    let parent_path = parent.path();
+    let reference = self.prepare_function_ref(parent, base, name_suffix, handler);
     self
       .inner
       .with(|state| {
@@ -132,19 +126,13 @@ impl SharedTables {
         }
         state.function_refs.push(reference.clone());
         state.function_parents.push((reference.clone(), parent.clone()));
-        self.tree.insert_function_ref(&parent_path, name, reference.clone());
+        self.tree.insert_function_ref(reference.clone());
         true
       })
       .then(|| FunctionRef::new(reference))
   }
 
-  fn prepare_function_ref<H>(
-    &self,
-    parent: &ActorRef,
-    base: String,
-    name_suffix: &str,
-    handler: H,
-  ) -> (ActorRef, String)
+  fn prepare_function_ref<H>(&self, parent: &ActorRef, base: String, name_suffix: &str, handler: H) -> ActorRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
@@ -155,13 +143,12 @@ impl SharedTables {
       FunctionBoundary::function_handler(handler),
       dead_letters,
     ));
-    let reference = next_actor_ref(path, boundary)
+    next_actor_ref(path, boundary)
       .with_uid(next_actor_uid())
       .with_owner_executor(self.id)
       .with_system_route(self.non_cell_system_route())
       .with_owner_tables(self.self_shared())
-      .with_parent(parent);
-    (reference, name)
+      .with_parent(parent)
   }
 
   /// Removes the function reference `target` that `parent` created.
@@ -203,7 +190,7 @@ impl SharedTables {
     let Some(reference) = reference else {
       return false;
     };
-    self.tree.remove_function_ref(&target.path().parent(), target);
+    self.tree.remove_function_ref(target);
     if let Some(boundary) = reference.boundary() {
       boundary.close();
     }

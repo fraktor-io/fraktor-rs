@@ -383,7 +383,7 @@ impl SharedTables {
       dispatcher_id,
       activity,
     };
-    self.tree.insert_cell(&parent_path, label.clone(), self_ref.clone());
+    self.tree.insert_cell(self_ref.clone());
     let parent_mailbox =
       self.inner.with(|s| Self::commit_actor_entry(s, Some(&parent), &label, &self_ref, &strategy, origin, entry));
     if !deferred {
@@ -565,12 +565,12 @@ impl SharedTables {
     #[cfg(not(feature = "test-support"))]
     let spawn_ctd_guard: Option<CtdLockGuard<'_>> = None;
     if require_unique_name {
-      if self.tree.try_insert_cell(&parent_path, label.clone(), self_ref.clone()).is_err() {
+      if self.tree.try_insert_cell(self_ref.clone()).is_err() {
         drop(mailbox.close());
         return Err(InvalidActorNameException::name_taken(&label).into());
       }
     } else {
-      self.tree.insert_cell(&parent_path, label.clone(), self_ref.clone());
+      self.tree.insert_cell(self_ref.clone());
     }
     let commit_result = self.inner.with(|s| {
       if self.is_terminated() {
@@ -610,7 +610,7 @@ impl SharedTables {
     let parent_mailbox = match commit_result {
       | Ok(parent_mailbox) => parent_mailbox,
       | Err(error) => {
-        self.tree.remove_cell(&parent_path, &self_ref);
+        self.tree.remove_cell(&self_ref);
         drop(mailbox.close());
         return Err(error.into());
       },

@@ -20,10 +20,12 @@
 mod actor_path_uid_pbt_test;
 
 mod actor_path_impl;
+mod element_name;
 mod root_actor_path;
 
 use self::actor_path_impl::PathNode;
 use crate::kernel::sync::Arc;
+pub(crate) use element_name::ElementName;
 pub use root_actor_path::RootActorPath;
 
 /// A concrete actor path made of a root address and its child element names.

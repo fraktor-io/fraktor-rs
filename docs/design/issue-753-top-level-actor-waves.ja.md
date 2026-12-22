@@ -69,6 +69,8 @@ mailbox のアドレスは、キューにある run がその `Arc` を持って
 
 ### `ActorTree`（`live_actors.rs`）
 
+> そのあと [#102](./issue-102-spawn-stop-cost.ja.md#段階-1アクターの木を親ごとに-1-つの表にする) で、`ChildList` とその索引を、親ごとに 1 つの名前の表に替えた。引く、入れる、消すのは、今も 1 件あたり O(log n) である。
+
 親のパスごとの `Vec<TreeChild>` を、新しい `ChildList` にした。`entries: BTreeMap<u64, TreeChild>` で入れた順を保つ。cell と関数参照の種類ごとに、名前の索引と handle の鍵の索引（`KindIndex`）を持つ。索引は番号の集合を持つので、同じ名前や同じ handle が重なっても、前と同じく「入れた順で最初のもの」を返す。
 
 `children_of` は、前と同じく cell の子を入れた順に写して返す。空かどうかだけを見る 3 か所（`check_guardian_branch_progress`、関数参照の後片付けの `:5568` と `:5621`）は、写さずに答える `has_cell_children` に替えた。

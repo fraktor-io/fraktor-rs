@@ -848,19 +848,19 @@ fn parent_of_a_stopped_child_does_not_return_a_later_parent_incarnation_with_an_
     Arc::from(Box::new(NoOpBoundary) as Box<dyn executor::ShardBoundary>);
 
   let p1 = ActorRef::new(100, 1, Arc::new(p_path.clone()), Arc::clone(&boundary));
-  tree.try_insert_cell(&user_path, String::from("p"), p1.clone()).expect("p1 reserves /user/p");
+  tree.try_insert_cell(p1.clone()).expect("p1 reserves /user/p");
 
   // p2 draws its identifier (101) on another thread before p1 creates c (102).
-  let p2 = ActorRef::new(101, 2, Arc::new(p_path.clone()), Arc::clone(&boundary));
+  let p2 = ActorRef::new(101, 2, Arc::new(p_path), Arc::clone(&boundary));
   let route: SystemRoute = Arc::new(|_, _| {});
   let c = ActorRef::new(102, 3, Arc::new(c_path), boundary).with_system_route(route).with_parent(&p1);
-  tree.try_insert_cell(&p_path, String::from("c"), c.clone()).expect("c reserves /user/p/c");
+  tree.try_insert_cell(c.clone()).expect("c reserves /user/p/c");
   assert_eq!(tree.parent_of(&c), Some(p1.clone()), "c names p1 while p1 is recorded");
 
-  tree.remove_cell(&p_path, &c);
+  tree.remove_cell(&c);
   assert_eq!(tree.parent_of(&c), Some(p1.clone()), "a stopped c still names its living creator");
-  tree.remove_cell(&user_path, &p1);
-  tree.try_insert_cell(&user_path, String::from("p"), p2).expect("p2 reserves /user/p");
+  tree.remove_cell(&p1);
+  tree.try_insert_cell(p2).expect("p2 reserves /user/p");
 
   assert_eq!(tree.parent_of(&c), None, "stopped child c resolved .. to the later incarnation p2");
 }

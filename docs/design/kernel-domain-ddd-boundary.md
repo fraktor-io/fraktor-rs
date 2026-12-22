@@ -377,6 +377,7 @@ Column definitions:
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs:43,368` | `PathNode`, `PathCode` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Core VO with actor path validation (such as `find_invalid_path_element_char_position`). Top-priority candidate if Decision B passes (proposed theorems: `valid_element_chars_accepted`, `invalid_char_position_is_first`) |
+| `crates/actor/kernel/src/kernel/actor/actor_path/element_name.rs:30` | `ElementName` | VO (no decision) | Keep in kernel | — | — | — | Orders a path by its last element, as the key of the maps that find a child by name |
 | `crates/actor/kernel/src/kernel/actor/actor_path/root_actor_path.rs:34` | `RootActorPath` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 
 ### 8.4 `kernel/actor/actor_ref` (8 files)
@@ -737,7 +738,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor/function_boundary.rs:33` | `Handler`, `FunctionBoundary` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/gated_executor.rs:78` | `GatedExecutor`, `CallingThreadContextGuard`, `CallingThreadRun`, `CallingThreadWaiter`, `Retake`, `ReuseRecord`, `WaitingPermit`, `WaitingState`, `Waiter`, `Permit`, `HolderRecord` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/executor/internal_task_executor.rs:47` | `ExecuteGuard`, `InternalTaskState`, `InFlightGuard`, `DeferredCompletionGuard`, `InternalTaskExecutor` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/executor/live_actors.rs:46` | `ChildKind`, `TreeChild`, `KindIndex`, `ChildList`, `ActorTreeState`, `ActorTree` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
+| `crates/actor/kernel/src/kernel/executor/live_actors.rs:47` | `ChildKind`, `Registration`, `TreeNode`, `ActorTreeState`, `ActorTree` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/actor/kernel/src/kernel/executor/noop_boundary.rs:29` | `NoOpBoundary` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `shard_boundary` |
 | `crates/actor/kernel/src/kernel/executor/timing/receive_timeout.rs:40` | `ReceiveTimeoutIndex`, `ReceiveTimeoutIndexed` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/timing/reply_address.rs:45` | `ScatterGatherTimeout` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
