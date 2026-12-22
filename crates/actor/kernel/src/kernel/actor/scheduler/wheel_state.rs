@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 
 use super::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
+use fraktor_actor_kernel_domain::actor::WheelSlot;
 
 #[cfg(test)]
 #[path = "wheel_state_test.rs"]
@@ -88,8 +89,10 @@ impl WheelState {
   /// tasks whose `ticks == 0` for immediate execution outside the lock.
   ///
   /// Another thread may have moved the wheel since `now_nanos` was read. A
-  /// task due at a tick the wheel has passed goes into the next bucket, where
-  /// it is late by at most a tick, not by a turn of the wheel (#2276).
+  /// task due at a tick the wheel has passed goes into the next bucket
+  /// ([`WheelSlot`]). From there it waits for at most a tick, not for a turn
+  /// of the wheel. It is late by that and by the time the thread was paused
+  /// (#2276).
   pub(crate) fn ingest_queue(
     &mut self,
     pending: impl Iterator<Item = Arc<TaskHolder>>,
@@ -97,19 +100,16 @@ impl WheelState {
   ) -> Vec<Arc<TaskHolder>> {
     let start = self.ensure_started(now_nanos);
     let mut immediate = Vec::new();
-    let elapsed = i128::from(now_nanos.wrapping_sub(start));
-    let tick_nanos = i128::from(self.tick_nanos);
+    let elapsed = now_nanos.wrapping_sub(start);
 
     for holder in pending {
       let ticks = holder.ticks();
       if ticks == 0 {
         immediate.push(holder);
       } else {
-        let future_tick = ((elapsed + i128::from(ticks) * tick_nanos + tick_nanos - 1) / tick_nanos) as i32;
-        let offset = future_tick.wrapping_sub(self.tick).max(0);
-        let bucket = (self.tick.wrapping_add(offset) as usize) & self.wheel_mask;
-        holder.set_ticks(offset);
-        self.wheel[bucket].push_back(holder);
+        let slot = WheelSlot::for_task(elapsed, self.tick_nanos, ticks, self.tick, self.wheel_mask);
+        holder.set_ticks(slot.offset());
+        self.wheel[slot.bucket()].push_back(holder);
         self.held += 1;
       }
     }
@@ -122,7 +122,7 @@ impl WheelState {
   /// the due and cancelled tasks to execute or drop outside the lock.
   pub(crate) fn advance_bucket(&mut self) -> Vec<Arc<TaskHolder>> {
     let wheel_size = self.wheel.len() as i32;
-    let bucket = (self.tick as usize) & self.wheel_mask;
+    let bucket = WheelSlot::bucket_of(self.tick, self.wheel_mask);
     let mut tasks = mem::take(&mut self.wheel[bucket]);
     let mut put_back = mem::take(&mut self.spare_queue);
     let mut due = Vec::new();

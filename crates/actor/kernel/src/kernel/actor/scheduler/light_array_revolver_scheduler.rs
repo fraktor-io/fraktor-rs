@@ -22,7 +22,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::{CatchUpTickBudget, CatchUpTurn};
+use fraktor_actor_kernel_domain::actor::{sleep_before_tick, CatchUpTickBudget, CatchUpTurn};
 use fraktor_actor_port::scheduler::SchedulerTick;
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
@@ -325,16 +325,18 @@ impl SchedulerInner {
   /// the wheel lock is taken, and another thread may schedule tasks or move
   /// the wheel in between. A step that files tasks notes this count before it
   /// reads the clock and files only the tasks counted: the delay of a later
-  /// task would start in the past (#2276).
+  /// task would start in the past (#2276). A count that is out of date only
+  /// leaves a task in the queue for the next step.
   fn scheduled_count(&self) -> u64 {
     self.scheduled_count.load(Ordering::Acquire)
   }
 
   /// Limits `sleep` to one tick. The wheel is at most one tick ahead of the
   /// clock, so a longer sleep comes from a time read before another thread
-  /// moved the wheel (#2276).
+  /// moved the wheel (#2276). Only a thread that is paused while it installs
+  /// a clock can leave the wheel further ahead; the sleeps then add up.
   fn sleep_at_most_a_tick(&self, sleep_nanos: i64) -> Duration {
-    Duration::from_nanos(sleep_nanos.max(0) as u64).min(self.tick_duration)
+    Duration::from_nanos(sleep_before_tick(sleep_nanos, self.tick_duration.as_nanos() as i64) as u64)
   }
 
   /// Returns whether a task waits to be ingested or in the wheel.

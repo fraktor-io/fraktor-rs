@@ -1,0 +1,16 @@
+import WheelFiling.Proofs
+
+#print axioms WheelFiling.Proofs.due_tick_covers
+#print axioms WheelFiling.Proofs.due_tick_tight
+#print axioms WheelFiling.Proofs.due_tick_within_delay
+#print axioms WheelFiling.Proofs.wrapped_difference
+#print axioms WheelFiling.Proofs.for_task_spec
+#print axioms WheelFiling.Proofs.never_behind_the_wheel
+#print axioms WheelFiling.Proofs.for_task_offset
+#print axioms WheelFiling.Proofs.never_early
+#print axioms WheelFiling.Proofs.no_extra_turn
+#print axioms WheelFiling.Proofs.waits_at_most_the_delay_and_a_tick
+#print axioms WheelFiling.Proofs.bucket_is_where_the_wheel_arrives
+#print axioms WheelFiling.Proofs.bucket_within_the_wheel
+#print axioms WheelFiling.Proofs.files_exactly_the_noted_tasks
+#print axioms WheelFiling.Proofs.sleeps_at_most_a_tick

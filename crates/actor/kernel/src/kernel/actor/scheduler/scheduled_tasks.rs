@@ -20,6 +20,7 @@ use alloc::collections::VecDeque;
 
 use super::TaskHolder;
 use crate::kernel::sync::Arc;
+use fraktor_actor_kernel_domain::actor::tasks_to_file;
 
 #[cfg(test)]
 #[path = "scheduled_tasks_test.rs"]
@@ -58,9 +59,7 @@ impl ScheduledTasks {
   /// Takes out the tasks scheduled up to the time [`count`](Self::count)
   /// answered `count`, and leaves the later ones.
   pub(crate) fn take_up_to(&mut self, count: u64) -> impl Iterator<Item = Arc<TaskHolder>> + '_ {
-    let later = self.count.wrapping_sub(count);
-    let taken = usize::try_from(later).map_or(0, |later| self.waiting.len().saturating_sub(later));
-    self.waiting.drain(..taken)
+    self.waiting.drain(..tasks_to_file(self.count, count, self.waiting.len()))
   }
 
   pub(crate) fn take_all(&mut self) -> impl Iterator<Item = Arc<TaskHolder>> + '_ {

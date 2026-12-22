@@ -25,16 +25,17 @@ use std::sync::mpsc;
 use std::sync::Mutex as StdMutex;
 use std::thread::{self, JoinHandle, ThreadId};
 
+use alloc::boxed::Box;
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::ManualClock;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::dilated;
+use crate::kernel::tests::{dilated, CondvarSignal};
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::TickOutcome;
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ThreadFactory, WakeSignal, WakeSignalFactory};
 
 const TICK: Duration = Duration::from_millis(10);
 const DELAY: Duration = Duration::from_millis(100);
@@ -62,6 +63,10 @@ impl PausingClock {
     self.time.advance(by);
   }
 
+  fn pause_this_thread(&self, pause: Pause) {
+    self.pauses.lock().expect("lock the pauses").insert(thread::current().id(), pause);
+  }
+
   fn pause_of_this_read(&self) -> Option<Pause> {
     let mut pauses = self.pauses.lock().expect("lock the pauses");
     let reader = thread::current().id();
@@ -87,9 +92,31 @@ impl Clock for PausingClock {
   }
 }
 
+/// The test's side of a [`Pause`].
+struct Held {
+  read: mpsc::Receiver<()>,
+  resume: mpsc::Sender<()>,
+}
+
+impl Held {
+  fn wait_for_the_read(&self) {
+    self.read.recv_timeout(dilated(GIVE_UP)).expect("the thread reads the clock");
+  }
+
+  fn resume(&self) {
+    self.resume.send(()).expect("the thread waits in its clock read");
+  }
+}
+
+fn pause(reads_before: usize) -> (Pause, Held) {
+  let (captured, read) = mpsc::channel();
+  let (resume, resumed) = mpsc::channel();
+  (Pause { reads_before, captured, resume: resumed }, Held { read, resume })
+}
+
 /// A thread held between its clock read and the wheel lock.
 pub(super) struct PausedStep<R> {
-  resume: mpsc::Sender<()>,
+  held: Held,
   thread: JoinHandle<R>,
 }
 
@@ -102,22 +129,20 @@ impl<R: Send + 'static> PausedStep<R> {
     reads_before: usize,
     step: impl FnOnce(&LightArrayRevolverScheduler) -> R + Send + 'static,
   ) -> Self {
-    let (captured, read) = mpsc::channel();
-    let (resume, resumed) = mpsc::channel();
+    let (pause, held) = pause(reads_before);
     let clock = Arc::clone(clock);
     let scheduler = Arc::clone(scheduler);
     let thread = thread::spawn(move || {
-      let pause = Pause { reads_before, captured, resume: resumed };
-      clock.pauses.lock().expect("lock the pauses").insert(thread::current().id(), pause);
+      clock.pause_this_thread(pause);
       step(&scheduler)
     });
-    read.recv_timeout(dilated(GIVE_UP)).expect("the thread reads the clock");
-    Self { resume, thread }
+    held.wait_for_the_read();
+    Self { held, thread }
   }
 
   /// Lets the thread go on to the wheel lock and returns what its step did.
   pub(super) fn finish(self) -> R {
-    self.resume.send(()).expect("the thread waits in its clock read");
+    self.held.resume();
     self.thread.join().expect("the step ends")
   }
 }
@@ -140,6 +165,10 @@ impl Fixture {
 
   fn catch_up(&self) {
     while self.scheduler.next_tick() == TickOutcome::Advanced {}
+  }
+
+  fn queued(&self) -> usize {
+    self.scheduler.inner.queue.with(|queue| queue.len())
   }
 
   fn schedule(&self, delay: Duration) -> Arc<AtomicBool> {
@@ -239,5 +268,96 @@ fn a_budgeted_turn_with_a_stale_clock_read_leaves_a_later_task_in_the_queue() {
   fixture.clock.advance(TICK * 5);
   let fired = fixture.schedule(DELAY);
   paused.finish();
+  assert_eq!(fixture.queued(), 1, "the turn was held in its last clock read");
   assert_eq!(fixture.time_to_fire(&fired), DELAY);
+}
+
+#[test]
+fn a_delay_longer_than_a_turn_of_the_wheel_survives_a_stale_clock_read() {
+  let long = TICK * 70;
+  let fixture = Fixture::new(SchedulerSettings::new(TICK));
+  let before = fixture.schedule(long);
+  let paused = PausedStep::start(&fixture.clock, &fixture.scheduler, 0, LightArrayRevolverScheduler::next_tick);
+  fixture.clock.advance(TICK * 40);
+  for _ in 0..40 {
+    assert_eq!(fixture.scheduler.next_tick(), TickOutcome::Advanced);
+  }
+  let after = fixture.schedule(long);
+  paused.finish();
+  let first = fixture.time_to_fire(&before);
+  assert_eq!(first, TICK * 30, "the task scheduled before the read counts from the read");
+  assert_eq!(first + fixture.time_to_fire(&after), long, "the task scheduled after the read counts from then");
+}
+
+/// Starts one thread, which the clock holds in its first read.
+struct HeldThread {
+  clock: Arc<PausingClock>,
+  pause: StdMutex<Option<Pause>>,
+}
+
+impl ThreadFactory for HeldThread {
+  fn spawn(&self, body: Box<dyn FnOnce() + Send>) {
+    let clock = Arc::clone(&self.clock);
+    let pause = self.pause.lock().expect("lock the pause").take().expect("one thread");
+    thread::spawn(move || {
+      clock.pause_this_thread(pause);
+      body();
+    });
+  }
+}
+
+/// A signal that reports each wait and ends it only when it is raised, never
+/// because the sleep of a tick is over.
+struct RaisedOnly {
+  signal: CondvarSignal,
+  waits: StdMutex<mpsc::Sender<()>>,
+}
+
+impl WakeSignal for RaisedOnly {
+  fn notify(&self) {
+    self.signal.notify();
+  }
+
+  fn wait(&self, _max: Duration) -> bool {
+    // Nobody receives once the test has ended.
+    self.waits.lock().expect("lock the waits").send(()).ok();
+    self.signal.wait(dilated(GIVE_UP))
+  }
+}
+
+struct RaisedOnlySignals(StdMutex<mpsc::Sender<()>>);
+
+impl WakeSignalFactory for RaisedOnlySignals {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    let waits = self.0.lock().expect("lock the waits").clone();
+    Box::new(RaisedOnly { signal: CondvarSignal::new(), waits: StdMutex::new(waits) })
+  }
+}
+
+#[test]
+fn the_background_driver_files_the_task_it_left_without_sleeping() {
+  let fixture = Fixture::new(SchedulerSettings::new(TICK));
+  let (pause, held) = pause(0);
+  let threads = HeldThread { clock: Arc::clone(&fixture.clock), pause: StdMutex::new(Some(pause)) };
+  let (waits, waiting) = mpsc::channel();
+  let signals = RaisedOnlySignals(StdMutex::new(waits));
+  let next_wait = || waiting.recv_timeout(dilated(GIVE_UP / 2)).expect("the driver goes to sleep");
+  LightArrayRevolverScheduler::start_background(&fixture.scheduler, &threads, Some(&signals));
+  held.wait_for_the_read();
+  fixture.clock.advance(TICK * 5);
+  let fired = fixture.schedule(DELAY);
+  held.resume();
+
+  // The held step leaves the task. Scheduling it raised the signal, so the
+  // first wait ends at once and the driver steps again before the second.
+  next_wait();
+  next_wait();
+  assert_eq!(fixture.queued(), 0, "the driver filed the task");
+  for (elapsed, due) in [(DELAY - TICK, false), (TICK, true)] {
+    fixture.clock.advance(elapsed);
+    fixture.scheduler.inner.wake_driver();
+    next_wait();
+    assert_eq!(fired.load(Ordering::SeqCst), due);
+  }
+  fixture.scheduler.close();
 }
