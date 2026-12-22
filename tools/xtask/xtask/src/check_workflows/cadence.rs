@@ -33,10 +33,11 @@ const ALLOWED_ACTIONS_WRITE_JOBS: [(&str, &str); 4] = [
   ("merge-group-sweep.yml", "sweep"),
 ];
 
-const HEAVY_ALLOWED_TRIGGERS: [(&str, &[&str]); 3] = [
+const PINNED_ALLOWED_TRIGGERS: [(&str, &[&str]); 4] = [
   ("ci.yml", &["pull_request", "schedule", "workflow_call", "workflow_dispatch"]),
   ("lean-verify.yml", &["merge_group", "pull_request", "schedule", "workflow_dispatch"]),
   ("quint-verify.yml", &["schedule", "workflow_dispatch"]),
+  ("merge-group-sweep.yml", &["merge_group"]),
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -234,10 +235,11 @@ fn reaches_non_allowlisted_runner(name: &str, docs: &BTreeMap<String, Value>, vi
       return true;
     }
     if let Some(uses) = job.get("uses").and_then(Value::as_str) {
-      if let Some(target) = local_reusable_workflow_target(uses) {
-        if !docs.contains_key(target) || reaches_non_allowlisted_runner(target, docs, visited) {
-          return true;
-        }
+      let Some(target) = local_reusable_workflow_target(uses) else {
+        return true;
+      };
+      if !docs.contains_key(target) || reaches_non_allowlisted_runner(target, docs, visited) {
+        return true;
       }
     }
   }
@@ -293,8 +295,59 @@ fn permissions_grant_actions_write(perms: &Value) -> bool {
 
 fn is_create_github_app_token(uses: &str) -> bool {
   let trimmed = uses.trim();
-  let action = trimmed.split_once('@').map_or(trimmed, |(name, _)| name);
-  action.eq_ignore_ascii_case("actions/create-github-app-token")
+  let path = trimmed.split_once('@').map_or(trimmed, |(name, _)| name);
+  let mut parts = path.split(['/', '\\']).filter(|s| !s.is_empty());
+  matches!(
+    (parts.next(), parts.next()),
+    (Some(owner), Some(repo))
+      if owner.eq_ignore_ascii_case("actions") && repo.eq_ignore_ascii_case("create-github-app-token")
+  )
+}
+
+fn is_local_step_uses(uses: &str) -> bool {
+  let trimmed = uses.trim();
+  trimmed.starts_with("./") || trimmed.starts_with(".\\")
+}
+
+fn is_allowed_local_step_action(uses: &str) -> bool {
+  let trimmed = uses.trim();
+  if trimmed.contains('\\') {
+    return false;
+  }
+  let Some(rest) = trimmed.strip_prefix("./.github/actions/") else {
+    return false;
+  };
+  !rest.is_empty() && !rest.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+}
+
+fn check_local_step_action(workflow: &str, scope: &str, step: &Value) -> Result<(), CadenceError> {
+  let Some(uses) = step.get("uses").and_then(Value::as_str) else {
+    return Ok(());
+  };
+  if is_local_step_uses(uses) && !is_allowed_local_step_action(uses) {
+    return Err(CadenceError {
+      workflow: workflow.to_owned(),
+      fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+      detail:   format!("{scope} uses local action `{uses}` outside `./.github/actions/` (#2189)"),
+    });
+  }
+  Ok(())
+}
+
+fn check_env_permission_actions(workflow: &str, scope: &str, env: Option<&Value>) -> Result<(), CadenceError> {
+  let Some(env_map) = env.and_then(Value::as_object) else {
+    return Ok(());
+  };
+  for (k, v) in env_map {
+    if k.eq_ignore_ascii_case("INPUT_PERMISSION-ACTIONS") && v.as_str() != Some("read") {
+      return Err(CadenceError {
+        workflow: workflow.to_owned(),
+        fault:    CadenceCheckFault::UnauthorizedHeavyDispatch,
+        detail:   format!("{scope} sets `INPUT_PERMISSION-ACTIONS` to a value other than literal `read` (#2189)"),
+      });
+    }
+  }
+  Ok(())
 }
 
 fn check_app_token_step(workflow: &str, job_id: &str, step: &Value) -> Result<(), CadenceError> {
@@ -387,6 +440,7 @@ fn check_composite_actions_in_dir(actions_dir: &Path) -> Result<(), CadenceError
       detail:   e.to_string(),
     })?;
     for step in doc["runs"]["steps"].as_array().into_iter().flatten() {
+      check_local_step_action(&label, "composite action", step)?;
       if step.get("uses").and_then(Value::as_str).is_some_and(is_create_github_app_token) {
         return Err(CadenceError {
           workflow: label,
@@ -414,7 +468,9 @@ fn check_dispatch_permissions(name: &str, doc: &Value) -> Result<(), CadenceErro
       detail:   "top-level `permissions` must not grant `actions: write` or `write-all` (#2189)".to_owned(),
     });
   }
+  check_env_permission_actions(name, "workflow env", doc.get("env"))?;
   for (job_id, job) in doc["jobs"].as_object().into_iter().flatten() {
+    check_env_permission_actions(name, &format!("job `{job_id}` env"), job.get("env"))?;
     if let Some(job_perms) = job.get("permissions") {
       if job_perms.as_str().is_some_and(|s| s.eq_ignore_ascii_case("write-all")) {
         return Err(CadenceError {
@@ -432,21 +488,22 @@ fn check_dispatch_permissions(name: &str, doc: &Value) -> Result<(), CadenceErro
       }
     }
     for step in job["steps"].as_array().into_iter().flatten() {
+      check_local_step_action(name, &format!("job `{job_id}`"), step)?;
       check_app_token_step(name, job_id, step)?;
     }
   }
   Ok(())
 }
 
-fn check_heavy_triggers(workflow: &str, doc: &Value) -> Result<(), CadenceError> {
-  let Some(&(_, allowed)) = HEAVY_ALLOWED_TRIGGERS.iter().find(|(name, _)| *name == workflow) else {
+fn check_pinned_triggers(workflow: &str, doc: &Value) -> Result<(), CadenceError> {
+  let Some(&(_, allowed)) = PINNED_ALLOWED_TRIGGERS.iter().find(|(name, _)| *name == workflow) else {
     return Ok(());
   };
   let Some(on_map) = doc["on"].as_object() else {
     return Err(CadenceError {
       workflow: workflow.to_owned(),
       fault:    CadenceCheckFault::InvalidHeavyTriggers,
-      detail:   "heavy workflow `on:` must be a mapping (#2189)".to_owned(),
+      detail:   "pinned workflow `on:` must be a mapping (#2189)".to_owned(),
     });
   };
   for key in on_map.keys() {
@@ -454,7 +511,7 @@ fn check_heavy_triggers(workflow: &str, doc: &Value) -> Result<(), CadenceError>
       return Err(CadenceError {
         workflow: workflow.to_owned(),
         fault:    CadenceCheckFault::InvalidHeavyTriggers,
-        detail:   format!("heavy workflow trigger `{key}` is not in allowed set `{allowed:?}` (#2189)"),
+        detail:   format!("pinned workflow trigger `{key}` is not in allowed set `{allowed:?}` (#2189)"),
       });
     }
   }
@@ -526,6 +583,7 @@ pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
   })?;
   for (name, doc) in &docs {
     check_dispatch_permissions(name, doc)?;
+    check_pinned_triggers(name, doc)?;
     let has_periodic_or_chained = doc["on"].get("schedule").is_some() || doc["on"].get("workflow_run").is_some();
     if has_periodic_or_chained && !HEAVY_SCHEDULED_WORKFLOWS.contains(&name.as_str()) {
       let mut visited = BTreeSet::new();
@@ -546,7 +604,6 @@ pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
       fault:    CadenceCheckFault::MissingWorkflow,
       detail:   "missing classified heavy workflow file (#2189)".to_owned(),
     })?;
-    check_heavy_triggers(heavy, doc)?;
     let crons = schedule_crons(heavy, doc)?.unwrap_or_default();
     let week = parse_crons_to_week(&crons).map_err(|fault| CadenceError {
       workflow: heavy.to_owned(),
