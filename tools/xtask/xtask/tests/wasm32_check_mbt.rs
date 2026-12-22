@@ -345,7 +345,11 @@ fn optional(name: &str) -> String {
 #[cfg(unix)]
 fn recorder() -> PathBuf {
   let script = "tools/xtask/xtask/tests/wasm32-check-stubs/cargo";
-  Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|root| root.join(script)).find(|script| script.is_file()).unwrap()
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .map(|root| root.join(script))
+    .find(|script| script.is_file())
+    .unwrap()
 }
 
 fn run_cli_with_cargo_log(root: &Path, args: &[&str]) -> (Output, Vec<String>) {
