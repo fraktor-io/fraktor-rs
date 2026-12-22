@@ -1,18 +1,16 @@
 {
   "spec": "crates/persistence/domain/specs/persistence_effector.qnt",
-  "source": "crates/persistence/domain/tests/persistence_effector_mbt_test.rs",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_effector_mbt_test.rs",
   "layer": "domain",
   "target_crate": "fraktor-persistence-domain",
   "role": "positive",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [
     "persistence-effector-mutants"
   ],
-  "package": "fraktor-persistence-domain",
-  "target": "persistence_effector_mbt_test",
-  "test": "persistence_effector_replays_the_runs",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/persistence/domain/tests/persistence_effector_traces.json",
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "test": "persistence_effector_mbt_test::persistence_effector_replays_the_runs",
+  "job": "quint",
+  "step": "Persistence kernel MBT"
 }

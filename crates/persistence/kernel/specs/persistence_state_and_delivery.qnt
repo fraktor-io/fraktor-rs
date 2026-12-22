@@ -28,6 +28,30 @@
 //    snapshot/restore continuity across restarts.
 module persistence_state_and_delivery {
   // --- DurableStateCoordinator & store state ---
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action =
+    | Init
+    | GetState({ registry: bool })
+    | StartGet
+    | FinishGet
+    | StartUpsert({ registry: bool, rev: int, tag: str })
+    | StartDelete({ registry: bool, rev: int })
+    | ExecuteUncheckedDelete({ registry: bool })
+    | WakePendingWrite
+    | ExternalUpsert({ tag: str })
+    | CommitPendingWrite
+    | FinishPendingWrite
+    | TimeoutPendingWrite
+    | SettleTimedOutWrite({ commit: bool })
+    | RestartIncarnation
+    | LateReplyOldIncarnation
+    | DeliverMsg
+    | ConfirmMsg({ id: int })
+    | RedeliverTick({ delta: int })
+    | SaveDeliverySnapshot
+    | RestoreDeliverySnapshot
+
+  var lastAction: Action
   var viaRegistry: bool
   var incarnation: int
   var inFlightGet: bool
@@ -147,22 +171,34 @@ module persistence_state_and_delivery {
     deleteMetadataInvalid' = deleteMetadataInvalid,
   }
 
-  action keepState = all {
-    viaRegistry' = viaRegistry,
-    incarnation' = incarnation,
-    keepInFlightGet,
+  action keepStore = all {
     storePresent' = storePresent,
     storeRev' = storeRev,
     storeTag' = storeTag,
+  }
+
+  action keepCoordinator = all {
     coordPresent' = coordPresent,
     coordRev' = coordRev,
     coordTag' = coordTag,
-    pendingWrite' = pendingWrite,
-    pendingCommitted' = pendingCommitted,
+  }
+
+  action keepPendingRequest = all {
     pendingKind' = pendingKind,
     pendingRev' = pendingRev,
     pendingTag' = pendingTag,
     pendingChecked' = pendingChecked,
+  }
+
+  action keepState = all {
+    viaRegistry' = viaRegistry,
+    incarnation' = incarnation,
+    keepInFlightGet,
+    keepStore,
+    keepCoordinator,
+    pendingWrite' = pendingWrite,
+    pendingCommitted' = pendingCommitted,
+    keepPendingRequest,
     pendingWoken' = pendingWoken,
     keepTimedOut,
     settlementRequired' = settlementRequired,
@@ -175,6 +211,7 @@ module persistence_state_and_delivery {
   }
 
   action init = all {
+    lastAction' = Init,
     viaRegistry' = false,
     incarnation' = 1,
     inFlightGet' = false,
@@ -237,24 +274,20 @@ module persistence_state_and_delivery {
   // Executes get_object; clears settlementRequired only when no write is pending
   // and any timed-out write has definitively completed/cancelled (not(awaitingCompletion)).
   action getState(registry: bool): bool = all {
+    lastAction' = GetState({ registry: registry }),
     val getClearsBeforeCompletion = false
     val clearsFence = (not(pendingWrite)) and ((not(awaitingCompletion)) or getClearsBeforeCompletion)
     all {
       viaRegistry' = registry,
       incarnation' = incarnation,
       invalidateInFlightGet,
-      storePresent' = storePresent,
-      storeRev' = storeRev,
-      storeTag' = storeTag,
+      keepStore,
       coordPresent' = storePresent,
       coordRev' = storeRev,
       coordTag' = storeTag,
       pendingWrite' = pendingWrite,
       pendingCommitted' = pendingCommitted,
-      pendingKind' = pendingKind,
-      pendingRev' = pendingRev,
-      pendingTag' = pendingTag,
-      pendingChecked' = pendingChecked,
+      keepPendingRequest,
       pendingWoken' = pendingWoken,
       awaitingCompletion' = if (not(pendingWrite) and getClearsBeforeCompletion) false else awaitingCompletion,
       timedOutKind' = timedOutKind,
@@ -281,21 +314,15 @@ module persistence_state_and_delivery {
   // If an older read is already in flight in the channel, keep it captured as stale so
   // finishGet can deliver that stale completion later.
   action startGet = all {
+    lastAction' = StartGet,
     (not(inFlightGet)) or inFlightGetFresh,
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
+    keepStore,
+    keepCoordinator,
     pendingWrite' = pendingWrite,
     pendingCommitted' = pendingCommitted,
-    pendingKind' = pendingKind,
-    pendingRev' = pendingRev,
-    pendingTag' = pendingTag,
-    pendingChecked' = pendingChecked,
+    keepPendingRequest,
     pendingWoken' = pendingWoken,
     keepTimedOut,
     settlementRequired' = settlementRequired,
@@ -318,6 +345,7 @@ module persistence_state_and_delivery {
   // Only a completion matching both current incarnation and an unfenced active read may apply,
   // and it only clears settlementRequired once write completion has been established.
   action finishGet = all {
+    lastAction' = FinishGet,
     inFlightGet,
     val genuinelyFresh = (inFlightGetInc == incarnation) and inFlightGetFresh
     val acceptGet = genuinelyFresh
@@ -329,15 +357,10 @@ module persistence_state_and_delivery {
     all {
       viaRegistry' = viaRegistry,
       incarnation' = incarnation,
-      storePresent' = storePresent,
-      storeRev' = storeRev,
-      storeTag' = storeTag,
+      keepStore,
       pendingWrite' = pendingWrite,
       pendingCommitted' = pendingCommitted,
-      pendingKind' = pendingKind,
-      pendingRev' = pendingRev,
-      pendingTag' = pendingTag,
-      pendingChecked' = pendingChecked,
+      keepPendingRequest,
       pendingWoken' = pendingWoken,
       inFlightGet' = false,
       inFlightGetInc' = 0,
@@ -369,6 +392,7 @@ module persistence_state_and_delivery {
   }
 
   action startUpsert(registry: bool, rev: int, tag: str): bool = all {
+    lastAction' = StartUpsert({ registry: registry, rev: rev, tag: tag }),
     not(pendingWrite),
     val blocked = settlementRequired
     val started = not(blocked) and rev == coordRev + 1
@@ -383,12 +407,8 @@ module persistence_state_and_delivery {
       inFlightGetPresent' = inFlightGetPresent,
       inFlightGetRev' = inFlightGetRev,
       inFlightGetTag' = inFlightGetTag,
-      storePresent' = storePresent,
-      storeRev' = storeRev,
-      storeTag' = storeTag,
-      coordPresent' = coordPresent,
-      coordRev' = coordRev,
-      coordTag' = coordTag,
+      keepStore,
+      keepCoordinator,
       pendingWrite' = accepted,
       pendingCommitted' = false,
       pendingKind' = if (accepted) "upsert" else "",
@@ -412,6 +432,7 @@ module persistence_state_and_delivery {
   }
 
   action startDelete(registry: bool, rev: int): bool = all {
+    lastAction' = StartDelete({ registry: registry, rev: rev }),
     not(pendingWrite),
     val blocked = settlementRequired
     val started = not(blocked) and (rev == -1 or rev == coordRev + 1)
@@ -424,12 +445,8 @@ module persistence_state_and_delivery {
       inFlightGetPresent' = inFlightGetPresent,
       inFlightGetRev' = inFlightGetRev,
       inFlightGetTag' = inFlightGetTag,
-      storePresent' = storePresent,
-      storeRev' = storeRev,
-      storeTag' = storeTag,
-      coordPresent' = coordPresent,
-      coordRev' = coordRev,
-      coordTag' = coordTag,
+      keepStore,
+      keepCoordinator,
       pendingWrite' = started,
       pendingCommitted' = false,
       pendingKind' = if (started) "delete" else "",
@@ -456,6 +473,7 @@ module persistence_state_and_delivery {
   // reads the current stored version first and performs a revision-checked CAS delete so both
   // tombstone revision and deleted record tag come from the version actually deleted.
   action executeUncheckedDelete(registry: bool): bool = all {
+    lastAction' = ExecuteUncheckedDelete({ registry: registry }),
     not(pendingWrite),
     val blocked = settlementRequired
     val nextRev = storeRev + 1
@@ -508,23 +526,17 @@ module persistence_state_and_delivery {
 
   // Waking a pending future signals readiness to poll again; it is never write success.
   action wakePendingWrite = all {
+    lastAction' = WakePendingWrite,
     pendingWrite,
     not(pendingWoken),
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
     keepInFlightGet,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
+    keepStore,
+    keepCoordinator,
     pendingWrite' = true,
     pendingCommitted' = pendingCommitted,
-    pendingKind' = pendingKind,
-    pendingRev' = pendingRev,
-    pendingTag' = pendingTag,
-    pendingChecked' = pendingChecked,
+    keepPendingRequest,
     pendingWoken' = true,
     keepTimedOut,
     settlementRequired' = settlementRequired,
@@ -539,21 +551,17 @@ module persistence_state_and_delivery {
 
   // Competing writer commits directly to the store while our write is pending or idle.
   action externalUpsert(tag: str): bool = all {
+    lastAction' = ExternalUpsert({ tag: tag }),
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
     keepInFlightGet,
     storePresent' = true,
     storeRev' = storeRev + 1,
     storeTag' = tag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
+    keepCoordinator,
     pendingWrite' = pendingWrite,
     pendingCommitted' = pendingCommitted,
-    pendingKind' = pendingKind,
-    pendingRev' = pendingRev,
-    pendingTag' = pendingTag,
-    pendingChecked' = pendingChecked,
+    keepPendingRequest,
     pendingWoken' = pendingWoken,
     keepTimedOut,
     settlementRequired' = settlementRequired,
@@ -568,6 +576,7 @@ module persistence_state_and_delivery {
 
   // Store commits the pending checked write before the completion callback reaches the coordinator.
   action commitPendingWrite = all {
+    lastAction' = CommitPendingWrite,
     pendingWrite,
     not(pendingCommitted),
     pendingChecked,
@@ -578,15 +587,10 @@ module persistence_state_and_delivery {
     storePresent' = (pendingKind == "upsert"),
     storeRev' = storeRev + 1,
     storeTag' = if (pendingKind == "upsert") pendingTag else "",
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
+    keepCoordinator,
     pendingWrite' = true,
     pendingCommitted' = true,
-    pendingKind' = pendingKind,
-    pendingRev' = pendingRev,
-    pendingTag' = pendingTag,
-    pendingChecked' = pendingChecked,
+    keepPendingRequest,
     pendingWoken' = pendingWoken,
     keepTimedOut,
     settlementRequired' = settlementRequired,
@@ -602,6 +606,7 @@ module persistence_state_and_delivery {
   // Delivers the completion callback for pendingWrite (committing first if not already committed).
   // Preserves any newer revision/state already observed via begin_get/on_get_result.
   action finishPendingWrite = all {
+    lastAction' = FinishPendingWrite,
     pendingWrite,
     val alreadyCommitted = pendingCommitted
     val revMatches = (pendingRev == storeRev + 1)
@@ -657,16 +662,13 @@ module persistence_state_and_delivery {
   // Times out a pending write; dropping the polled future does NOT cancel the remote write,
   // which remains outstanding until settleTimedOutWrite establishes completion/cancellation.
   action timeoutPendingWrite = all {
+    lastAction' = TimeoutPendingWrite,
     pendingWrite,
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
     invalidateInFlightGet,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
+    keepStore,
+    keepCoordinator,
     pendingWrite' = false,
     pendingCommitted' = false,
     pendingKind' = "",
@@ -696,6 +698,7 @@ module persistence_state_and_delivery {
   // and establishes completion/barrier; any earlier in-flight read is invalidated and a fresh
   // reconciling read is still required before new writes may start.
   action settleTimedOutWrite(commit: bool): bool = all {
+    lastAction' = SettleTimedOutWrite({ commit: commit }),
     awaitingCompletion or (timedOutKind != ""),
     val willApply = commit and (timedOutKind != "") and ((not(timedOutChecked)) or (timedOutRev == storeRev + 1))
     val corrupted = willApply and not(settlementRequired)
@@ -706,15 +709,10 @@ module persistence_state_and_delivery {
       storePresent' = if (willApply) (timedOutKind == "upsert") else storePresent,
       storeRev' = if (willApply) storeRev + 1 else storeRev,
       storeTag' = if (willApply) (if (timedOutKind == "upsert") timedOutTag else "") else storeTag,
-      coordPresent' = coordPresent,
-      coordRev' = coordRev,
-      coordTag' = coordTag,
+      keepCoordinator,
       pendingWrite' = pendingWrite,
       pendingCommitted' = pendingCommitted,
-      pendingKind' = pendingKind,
-      pendingRev' = pendingRev,
-      pendingTag' = pendingTag,
-      pendingChecked' = pendingChecked,
+      keepPendingRequest,
       pendingWoken' = pendingWoken,
       awaitingCompletion' = false,
       timedOutKind' = "",
@@ -736,17 +734,14 @@ module persistence_state_and_delivery {
   }
 
   action restartIncarnation = all {
+    lastAction' = RestartIncarnation,
     val hadPending = pendingWrite
     all {
       viaRegistry' = viaRegistry,
       incarnation' = incarnation + 1,
       invalidateInFlightGet,
-      storePresent' = storePresent,
-      storeRev' = storeRev,
-      storeTag' = storeTag,
-      coordPresent' = coordPresent,
-      coordRev' = coordRev,
-      coordTag' = coordTag,
+      keepStore,
+      keepCoordinator,
       pendingWrite' = false,
       pendingCommitted' = false,
       pendingKind' = "",
@@ -774,22 +769,16 @@ module persistence_state_and_delivery {
   }
 
   action lateReplyOldIncarnation = all {
+    lastAction' = LateReplyOldIncarnation,
     incarnation > 1,
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
     keepInFlightGet,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
+    keepStore,
+    keepCoordinator,
     pendingWrite' = pendingWrite,
     pendingCommitted' = pendingCommitted,
-    pendingKind' = pendingKind,
-    pendingRev' = pendingRev,
-    pendingTag' = pendingTag,
-    pendingChecked' = pendingChecked,
+    keepPendingRequest,
     pendingWoken' = pendingWoken,
     keepTimedOut,
     settlementRequired' = settlementRequired,
@@ -805,6 +794,7 @@ module persistence_state_and_delivery {
   // --- AtLeastOnceDelivery actions ---
 
   action deliverMsg = all {
+    lastAction' = DeliverMsg,
     keepState,
     val atCap = delUnconfirmedCount >= DEL_MAX_UNCONFIRMED
     val nextId = delLastId + 1
@@ -836,6 +826,7 @@ module persistence_state_and_delivery {
   }
 
   action confirmMsg(id: int): bool = all {
+    lastAction' = ConfirmMsg({ id: id }),
     keepState,
     val match0 = delUnconfirmedCount >= 1 and id > 0 and id == delId0
     val match1 = delUnconfirmedCount >= 2 and id > 0 and id == delId1
@@ -871,6 +862,7 @@ module persistence_state_and_delivery {
   // Advances time by delta and redelivers at most DEL_BURST overdue entry,
   // selecting the least-recently-sent overdue delivery (breaking ties by lowest id).
   action redeliverTick(delta: int): bool = all {
+    lastAction' = RedeliverTick({ delta: delta }),
     keepState,
     val nextNow = delNow + delta
     val has0 = delUnconfirmedCount >= 1
@@ -918,6 +910,7 @@ module persistence_state_and_delivery {
   }
 
   action saveDeliverySnapshot = all {
+    lastAction' = SaveDeliverySnapshot,
     keepState,
     delLastId' = delLastId,
     delUnconfirmedIds' = delUnconfirmedIds,
@@ -941,6 +934,7 @@ module persistence_state_and_delivery {
   }
 
   action restoreDeliverySnapshot = all {
+    lastAction' = RestoreDeliverySnapshot,
     delHasSnap,
     keepState,
     delLastId' = delSnapLastId,
@@ -1018,7 +1012,7 @@ module persistence_state_and_delivery {
     and deliveryWindowInvariant
     and noOverdueStarvation
 
-  // --- Deterministic test runs exported to 1:1 Rust MBT fixtures ---
+  // --- Deterministic test runs that the Rust MBT replays ---
 
   run directLifecycleAndDeleteTest =
     init
