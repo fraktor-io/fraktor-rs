@@ -1102,11 +1102,18 @@ impl ExecutorState {
     self.run_frames.iter().any(|(frame, _)| *frame == context)
   }
 
-  /// Takes the innermost run frame of `context` out, and returns its
-  /// completion flag.
-  fn pop_run_frame(&mut self, context: usize) -> Option<Arc<AtomicBool>> {
-    let index = self.run_frames.iter().rposition(|(frame, _)| *frame == context)?;
-    self.run_frames.remove(index).1
+  /// Leaves the innermost run frame of `context`. A frame that holds a
+  /// completion flag gives the flag up instead, and still counts.
+  fn leave_run_frame(&mut self, context: usize) -> Option<Arc<AtomicBool>> {
+    let index = self.run_frames.iter().rposition(|(frame, _)| *frame == context);
+    let flag = index.and_then(|index| self.run_frames[index].1.take());
+    if flag.is_none() {
+      self.active_runs = self.active_runs.saturating_sub(1);
+      if let Some(index) = index {
+        self.run_frames.remove(index);
+      }
+    }
+    flag
   }
 
   fn termination_settle_decision(&self, start_now: bool, manual_empty: bool) -> TerminationSettleDecision {
@@ -5715,7 +5722,15 @@ impl SharedTables {
   /// such return or for a caller's drive. A default executor that runs the
   /// work on the thread that hands it over leaves the boundary to the
   /// caller's drive, as it leaves the internal tasks (#1229).
+  ///
+  /// Every ticket comes here, so it reads the attention first and takes no
+  /// lock while nobody has asked for the end (#94). A request made after that
+  /// read hands the boundary over itself, where the internal task it hands
+  /// the pool has been drained (`run_end_attention.qnt`).
   fn hand_boundary_to_pool(&self) {
+    if !self.settle_attention.needs_settle() {
+      return;
+    }
     let Some(pool) = self.manual.pool() else {
       return;
     };
@@ -5754,7 +5769,45 @@ impl SharedTables {
       fatal.disarm();
       return false;
     };
-    let delivered = match task {
+    let delivered = self.run_in_frame(task, budget);
+    let user_ready = user_turn.is_some_and(UserTurn::finish);
+    let run_ready = in_run.finish();
+    self.finish_requested_fatal_shutdown();
+    fatal.disarm();
+    // The end moves on outside the delivery's guard: a panic in a stage's
+    // own work, such as a watcher a guardian tells, is not a delivery that
+    // escaped, and the stage's guard marks it as the drive of the end does.
+    self.settle_termination();
+    if (user_ready || run_ready) && !self.is_terminated() {
+      self.manual.notify();
+    }
+    delivered
+  }
+
+  /// Runs the piece of work a ticket of the pool took, in the run frame
+  /// `in_run` the ticket has entered, and leaves the frame.
+  ///
+  /// The ticket settles once this returns
+  /// ([`Executor::run_pooled_ticket`]), so the work does not settle by
+  /// itself as [`run_task`](Self::run_task) does. A delivery that unwinds,
+  /// or the hand-over of a failure that waited for this run, marks the
+  /// system fatal while the frame still counts, so no other context closes
+  /// the system before the mark is complete.
+  pub(super) fn run_ticket_task(&self, mut in_run: InRunGuard<'_>, (task, user_turn): ReadyTask<ActorCell>) {
+    let fatal = FatalOnUnwind::delivery(self);
+    self.run_in_frame(task, None);
+    let user_ready = user_turn.is_some_and(UserTurn::finish);
+    let run_ready = in_run.leave();
+    fatal.disarm();
+    if (user_ready || run_ready) && !self.is_terminated() {
+      self.manual.notify();
+    }
+  }
+
+  /// Runs `task` in the run frame the caller has entered, and returns whether
+  /// it handed a normal message to an actor or delivered an envelope.
+  fn run_in_frame(&self, task: ManualTask<ActorCell>, budget: Option<Throughput>) -> bool {
+    match task {
       | ManualTask::Envelope(envelope) => match envelope.into_parts() {
         | (Some(recipient), message, sender) => self.deliver(recipient, message, sender, budget),
         | (None, _, _) => false,
@@ -5789,19 +5842,7 @@ impl SharedTables {
         self.release_deaths_when_idle(&unsubscriber);
         false
       },
-    };
-    let user_ready = user_turn.is_some_and(UserTurn::finish);
-    let run_ready = in_run.finish();
-    self.finish_requested_fatal_shutdown();
-    fatal.disarm();
-    // The end moves on outside the delivery's guard: a panic in a stage's
-    // own work, such as a watcher a guardian tells, is not a delivery that
-    // escaped, and the stage's guard marks it as the drive of the end does.
-    self.settle_termination();
-    if (user_ready || run_ready) && !self.is_terminated() {
-      self.manual.notify();
     }
-    delivered
   }
 
   /// Does what the end of a run owes: a requested fatal shutdown once the
@@ -6508,6 +6549,16 @@ impl SharedTables {
     }
   }
 
+  /// Lets no run start and no message in from now on. Taking the state shows
+  /// that the caller holds the executor's lock.
+  ///
+  /// The attention goes up first, so whoever finds the routes closed finds it
+  /// raised (#94), also after a fatal close, which no request announced.
+  fn close_routes(&self, _state: &mut ExecutorState) {
+    self.settle_attention.raise_end();
+    self.routes_closed.store(true, Ordering::SeqCst);
+  }
+
   /// Closes the system once every stage of its end is done, no actor run is
   /// active (`active_runs == 0`), and no termination callback is pending or
   /// running.
@@ -6522,7 +6573,7 @@ impl SharedTables {
       if s.termination_settle_decision(false, false) == TerminationSettleDecision::FinishSystem
         && s.lifecycle.take_finish_ready()
       {
-        self.routes_closed.store(true, Ordering::SeqCst);
+        self.close_routes(s);
         true
       } else {
         false
@@ -6539,7 +6590,7 @@ impl SharedTables {
     let claim = self.inner.with(|s| {
       if s.active_runs == 0 && !s.fatal_cleanup_in_progress && self.fatal.load(Ordering::Acquire) {
         s.fatal_cleanup_in_progress = true;
-        self.routes_closed.store(true, Ordering::SeqCst);
+        self.close_routes(s);
         true
       } else {
         false
@@ -6662,9 +6713,7 @@ impl SharedTables {
   fn stop_all(&self) {
     let _teardown_context = self.enter_teardown_context();
     let was_fatal = self.fatal.swap(false, Ordering::AcqRel);
-    self.inner.with(|_| {
-      self.routes_closed.store(true, Ordering::SeqCst);
-    });
+    self.inner.with(|s| self.close_routes(s));
     self.end_reply_deadlines_at_termination();
     self.close_user_guardian_watch();
     let unsubscriber_deaths = self.inner.with(|s| mem::take(&mut s.unsubscriber_deaths));
@@ -6794,6 +6843,20 @@ impl SharedTables {
     if complete_now {
       self.complete_termination();
     }
+  }
+
+  /// Takes the termination callbacks and the completion that the close of the
+  /// system left for the call that drove it, and returns whether a completion
+  /// was left.
+  ///
+  /// Every ticket ends a call, so it reads the attention first and takes no
+  /// lock while it is lowered (#94). Only a close leaves anything here, and
+  /// each close raises the attention ([`close_routes`](Self::close_routes)).
+  fn take_deferred_end(&self) -> (Vec<SystemTerminationCallback>, bool) {
+    if !self.settle_attention.needs_settle() {
+      return (Vec::new(), false);
+    }
+    self.inner.with(|s| (mem::take(&mut s.drained_system_callbacks), s.lifecycle.take_deferred_completion()))
   }
 
   /// Asks the boundary the system was created with to close, once.
@@ -8532,11 +8595,7 @@ impl Executor {
     };
     executor.finish_fatal_termination();
     executor.finish_if_ready();
-    let (callbacks, pending_completion) = executor.inner.with(|s| {
-      let callbacks = mem::take(&mut s.drained_system_callbacks);
-      let pending_completion = s.lifecycle.take_deferred_completion();
-      (callbacks, pending_completion)
-    });
+    let (callbacks, pending_completion) = executor.take_deferred_end();
     let catcher = if callbacks.is_empty() { None } else { executor.failure_catcher() };
     let pending_completion = if pending_completion {
       Some((Arc::clone(&executor.reservations), executor.termination.clone(), executor.termination_outcome()))
@@ -8721,7 +8780,7 @@ impl Drop for DeathReleaseGuard<'_> {
 pub(super) struct InRunGuard<'a> {
   shared: &'a SharedTables,
   context: usize,
-  finished: bool,
+  left: bool,
 }
 
 impl<'a> InRunGuard<'a> {
@@ -8735,28 +8794,34 @@ impl<'a> InRunGuard<'a> {
       s.run_frames.push((context, None));
       true
     });
-    entered.then(|| Self { shared, context, finished: false })
+    entered.then(|| Self { shared, context, left: false })
   }
 
   fn finish(mut self) -> bool {
-    self.finished = true;
     self.leave()
   }
 
+  /// Leaves the frame, and returns whether that gave a caller's drive a task
+  /// it can run.
+  ///
+  /// A failure that `/user` decides waits for the end of the run it comes
+  /// from. It is handed over while the frame still counts, so a ticket marks
+  /// a hand-over that unwinds as it marks a delivery that does.
   fn leave(&mut self) -> bool {
-    let returned = self.shared.inner.with(|s| {
-      s.active_runs = s.active_runs.saturating_sub(1);
-      s.pop_run_frame(self.context)
-    });
-    returned.is_some_and(|returned| self.shared.manual.return_run(&returned))
+    let mut ready = false;
+    while !self.left {
+      match self.shared.inner.with(|s| s.leave_run_frame(self.context)) {
+        | Some(after_run) => ready |= self.shared.manual.return_run(&after_run),
+        | None => self.left = true,
+      }
+    }
+    ready
   }
 }
 
 impl Drop for InRunGuard<'_> {
   fn drop(&mut self) {
-    if !self.finished {
-      self.leave();
-    }
+    self.leave();
   }
 }
 

@@ -28,6 +28,11 @@ use portable_atomic::{AtomicBool, Ordering};
 /// `Mailbox.run` ends a run without touching the system's tables either
 /// (`Mailbox.scala:262-272`); the end moves on only once it is asked for
 /// (`ActorSystem.scala:1120-1148`).
+///
+/// What else a ticket of the pool owes when it ends reads the attention for
+/// the same reason (#94): the hand-over of the boundary's envelopes to the
+/// pool, and the take of what the close of the system left for the call that
+/// drove it. The close raises the attention itself.
 pub(super) struct SettleAttention {
   end: AtomicBool,
   callbacks: AtomicBool,
@@ -40,7 +45,8 @@ impl SettleAttention {
   }
 
   /// Records that the end or the fatal shutdown of the system has been asked
-  /// for. It is never lowered: the system goes on to terminate.
+  /// for, or that the system closes. It is never lowered: the system goes on
+  /// to terminate.
   pub(super) fn raise_end(&self) {
     self.end.store(true, Ordering::Release);
   }
