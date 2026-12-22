@@ -105,6 +105,7 @@ fn main_ci_optional_skip(name: &str) -> bool {
       | "Run CI / ignored-tests"
       | "Run CI / bug-pr-mbt"
       | "Run CI / cargo-mutants (CounterMatrix)"
+      | "Run CI / schedule-gate"
   )
 }
 

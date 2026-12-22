@@ -2952,3 +2952,41 @@ fn automated_reviewers_and_unresolved_threads_gate_draft_promotion() {
   malformed.threads.insert("t1".into(), json!({"id": "t1", "isResolved": null}));
   assert!(!malformed.eligible(), "malformed review thread must fail closed");
 }
+
+#[test]
+fn schedule_gate_skip_rules_for_main_pr_ci() {
+  for result in ["SKIPPED", "SUCCESS", "NEUTRAL", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
+    let mut s = clean();
+    let mut c = job("Run CI / schedule-gate", "Main PR CI");
+    c["conclusion"] = json!(result);
+    s.checks.insert("schedule-gate".into(), c);
+    assert_eq!(
+      s.eligible(),
+      matches!(result, "SKIPPED" | "SUCCESS" | "NEUTRAL"),
+      "Run CI / schedule-gate from Main PR CI with conclusion {result}"
+    );
+  }
+
+  let mut in_progress = clean();
+  let mut c = job("Run CI / schedule-gate", "Main PR CI");
+  c["status"] = json!("IN_PROGRESS");
+  in_progress.checks.insert("schedule-gate".into(), c);
+  assert!(!in_progress.eligible(), "IN_PROGRESS Run CI / schedule-gate must block");
+
+  for wrong_wf in ["Lean Verify", "Docs CI", "PR readiness tests", "other"] {
+    let mut s = clean();
+    let mut c = job("Run CI / schedule-gate", wrong_wf);
+    c["conclusion"] = json!("SKIPPED");
+    s.checks.insert("schedule-gate".into(), c);
+    assert!(!s.eligible(), "Run CI / schedule-gate SKIPPED from {wrong_wf} must be rejected");
+  }
+
+  assert!(
+    ready_pr_releases_slot(|s| {
+      let mut c = job("Run CI / schedule-gate", "Main PR CI");
+      c["conclusion"] = json!("SKIPPED");
+      s.checks.insert("schedule-gate".into(), c);
+    }),
+    "Ready PR with skipped Run CI / schedule-gate from Main PR CI must release WIP slot"
+  );
+}
