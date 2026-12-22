@@ -24,6 +24,9 @@ from collections.abc import Callable, Iterable
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import crate_paths  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 ZERO_SHA = "0" * 40
 
@@ -159,7 +162,9 @@ def _mbt_replay_jobs(path: str, read_file: Callable[[str], str | None]) -> froze
     return frozenset({job}) if job in ALL_JOBS else frozenset()
 
 
-def affected_jobs_for_path(path: str, read_file: Callable[[str], str | None] | None = None) -> frozenset[str]:
+def affected_jobs_for_path(
+    path: str, read_file: Callable[[str], str | None] | None = None, *, crate_map: dict[str, str] | None = None
+) -> frozenset[str]:
     """Return the subset of HEAVY_JOBS affected by a single repository-relative path."""
     normalized = _normalize_path(path)
     if not normalized or normalized.startswith("/") or ".." in normalized.split("/"):
@@ -170,6 +175,12 @@ def affected_jobs_for_path(path: str, read_file: Callable[[str], str | None] | N
         if read_file is None:
             return MBT_HEAVY_JOBS
         return _mbt_replay_jobs(normalized, read_file)
+    if normalized.startswith("crates/"):
+        normalized = crate_paths.canonicalize_crate_path(
+            normalized, read_file or read_repo_file(ROOT), crate_map, "enabling all heavy jobs"
+        )
+        if normalized is None:
+            return ALL_JOBS
     for patterns, jobs in PATH_RULES:
         if any(fnmatchcase(normalized, pattern) for pattern in patterns):
             return jobs
@@ -233,6 +244,8 @@ def select_pr_ci_jobs(
     *,
     base_ref: str = "main",
     read_file: Callable[[str], str | None] | None = None,
+    repo_root: Path = ROOT,
+    crate_map: dict[str, str] | None = None,
 ) -> dict[str, bool]:
     """Decide which of the 6 heavy jobs must run; fail-closed on any ambiguity."""
     if paths is None:
@@ -245,9 +258,14 @@ def select_pr_ci_jobs(
     # A merge group runs the heavy jobs its own change selects, as a PR does (#576).
     if event not in ("pull_request", "merge_group") or _normalize_base_ref(event, base_ref) != "main":
         return _all_true()
+    resolved_crates, ok = crate_paths.resolve_crates_for_paths(
+        path_list, read_file or read_repo_file(repo_root), crate_map, "enabling all heavy jobs"
+    )
+    if not ok:
+        return _all_true()
     required: set[str] = set()
     for path in path_list:
-        required |= affected_jobs_for_path(path, read_file=read_file)
+        required |= affected_jobs_for_path(path, read_file=read_file, crate_map=resolved_crates)
         if required == ALL_JOBS:
             break
     return {job: job in required for job in HEAVY_JOBS}
@@ -305,8 +323,8 @@ def git_changed_files(base: str, head: str, repo_root: Path = ROOT) -> list[str]
     return [entry for entry in proc.stdout.split("\0") if entry]
 
 
-def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT) -> bool:
-    """True only for existing product crate code paths `crates/<crate>/(src|tests|specs|benches|examples)/...` (#2075)."""
+def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT, crate_map: dict[str, str] | None = None) -> bool:
+    """True only for existing product crate code paths `<crate_dir>/(src|tests|specs|benches|examples)/...` (#2075, #2184)."""
     if raw_path != raw_path.strip():
         return False
     path = raw_path
@@ -315,17 +333,26 @@ def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT) -> bool:
     if not path or path.startswith("/") or path.endswith("/") or "\\" in path:
         return False
     parts = path.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in ("", ".", "..") for part in parts) or parts[0] != "crates":
         return False
-    if len(parts) < 4 or parts[0] != "crates" or parts[2] not in PRODUCT_CODE_SUBDIRS:
+    canonical = crate_paths.canonicalize_crate_path(path, read_repo_file(repo_root), crate_map, "running check-tools")
+    if canonical is None:
         return False
-    crate_name = parts[1]
-    if not all(ch.isascii() and (ch.isalnum() or ch in "-_") for ch in crate_name):
+    cparts = canonical.split("/")
+    if len(cparts) < 4 or cparts[0] != "crates" or cparts[2] not in PRODUCT_CODE_SUBDIRS:
         return False
-    return (repo_root / "crates" / crate_name / "Cargo.toml").is_file()
+    return all(ch.isascii() and (ch.isalnum() or ch in "-_") for ch in cparts[1])
 
 
-def run_check_tools(event: str, paths: Iterable[str] | None, *, base_ref: str = "main", repo_root: Path = ROOT) -> bool:
+def run_check_tools(
+    event: str,
+    paths: Iterable[str] | None,
+    *,
+    base_ref: str = "main",
+    repo_root: Path = ROOT,
+    read_file: Callable[[str], str | None] | None = None,
+    crate_map: dict[str, str] | None = None,
+) -> bool:
     """Fail-closed decision on whether `check-tools` must run (#2075)."""
     if docs_only(event, paths, base_ref=base_ref):
         return False
@@ -336,7 +363,12 @@ def run_check_tools(event: str, paths: Iterable[str] | None, *, base_ref: str = 
     path_list = list(paths)
     if not path_list:
         return True
-    return not all(is_product_code_path(path, repo_root=repo_root) for path in path_list)
+    resolved_crates, ok = crate_paths.resolve_crates_for_paths(
+        path_list, read_file or read_repo_file(repo_root), crate_map, "running check-tools"
+    )
+    if not ok:
+        return True
+    return not all(is_product_code_path(path, repo_root=repo_root, crate_map=resolved_crates) for path in path_list)
 
 
 def format_github_output(selection: dict[str, bool]) -> str:
@@ -384,9 +416,17 @@ def main(argv: list[str] | None = None) -> int:
         paths = git_changed_files(args.base, args.head, repo_root=args.repo_root)
 
     reader = read_repo_file(args.repo_root) if args.files is not None else read_git_file(args.repo_root, args.head)
-    selection = select_pr_ci_jobs(args.event, paths, base_ref=args.base_ref, read_file=reader)
+    base_reader = None if args.files is not None else read_git_file(args.repo_root, args.base)
+    crate_map, ok = crate_paths.resolve_crates_for_paths(
+        paths, reader, None, "enabling all heavy jobs and check-tools", base_reader=base_reader
+    )
+    if ok:
+        kw = {"base_ref": args.base_ref, "read_file": reader, "repo_root": args.repo_root, "crate_map": crate_map}
+        selection = select_pr_ci_jobs(args.event, paths, **kw)
+        selection[RUN_CHECK_TOOLS] = run_check_tools(args.event, paths, **kw)
+    else:
+        selection = {**_all_true(), RUN_CHECK_TOOLS: True}
     selection[DOCS_ONLY] = docs_only(args.event, paths, base_ref=args.base_ref)
-    selection[RUN_CHECK_TOOLS] = run_check_tools(args.event, paths, base_ref=args.base_ref, repo_root=args.repo_root)
     print(json.dumps(selection, separators=(",", ":")))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as handle:

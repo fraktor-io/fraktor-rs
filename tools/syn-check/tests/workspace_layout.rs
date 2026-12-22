@@ -414,10 +414,8 @@ fn workspace_mode_handles_symlinked_crates_directory() {
     "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
   );
   real_crates.write("actor/kernel/src/lib.rs", "pub mod kernel;\n");
-  real_crates.write(
-    "actor/kernel/src/kernel.rs",
-    "use std::vec::Vec;\npub fn bad_kernel() -> Vec<u8> { Vec::new() }\n",
-  );
+  real_crates
+    .write("actor/kernel/src/kernel.rs", "use std::vec::Vec;\npub fn bad_kernel() -> Vec<u8> { Vec::new() }\n");
   real_crates.write("actor/kernel/examples/demo.rs", "fn main() {}\n");
 
   let ws = TempWorkspace::new("symlinked-crates-ws");
@@ -436,8 +434,7 @@ fn workspace_mode_handles_symlinked_crates_directory() {
     String::from_utf8_lossy(&output.stderr)
   );
   let report: Value = serde_json::from_slice(&output.stdout).expect("parse json");
-  let rules: Vec<&str> =
-    report["violations"].as_array().unwrap().iter().map(|v| v["rule"].as_str().unwrap()).collect();
+  let rules: Vec<&str> = report["violations"].as_array().unwrap().iter().map(|v| v["rule"].as_str().unwrap()).collect();
   assert!(rules.contains(&"cfg-std-forbid"), "{report:?}");
   assert!(rules.contains(&"module-examples"), "{report:?}");
 }
@@ -448,8 +445,7 @@ fn workspace_mode_scans_every_product_crate_and_examples() {
     let ws = build_fixture(label, spec);
     // Give every workspace root (including stream-kernel, testkit, and examples) a detectable
     // `mod-file` finding so silently dropping any single root from `--workspace` fails.
-    let expected_roots =
-      [spec.actor_kernel, spec.actor_adaptor, spec.actor_testkit, spec.stream_kernel, "examples"];
+    let expected_roots = [spec.actor_kernel, spec.actor_adaptor, spec.actor_testkit, spec.stream_kernel, "examples"];
     for root in expected_roots {
       ws.write(&format!("{root}/src/sub/mod.rs"), "pub fn item() {}\n");
     }
@@ -488,5 +484,64 @@ fn workspace_mode_scans_every_product_crate_and_examples() {
     let mut want_paths: Vec<String> = expected_roots.iter().map(|rel| format!("{rel}/src/sub/mod.rs")).collect();
     want_paths.sort();
     assert_eq!(flagged_paths, want_paths, "{label}: --workspace missed one or more roots");
+  }
+}
+
+#[test]
+fn workspace_mode_rejects_stray_rs_files_and_ignores_target_in_both_layouts() {
+  for (layout_label, spec, cases) in [
+    (
+      "flat",
+      &FLAT,
+      [
+        ("root-stray", "crates/stray.rs"),
+        ("group-stray", "crates/actor/left.rs"),
+        ("orphan-crate-stray", "crates/fraktor-orphaned/src/lib.rs"),
+      ],
+    ),
+    (
+      "two-level",
+      &TWO_LEVEL,
+      [
+        ("root-stray", "crates/stray.rs"),
+        ("group-stray", "crates/actor/left.rs"),
+        ("old-crate-left-behind", "crates/fraktor-actor-kernel/src/lib.rs"),
+      ],
+    ),
+  ] {
+    // Clean fixture with `.rs` files only inside `target/` must pass `--workspace`.
+    let clean = build_fixture(&format!("{layout_label}-stray-clean"), spec);
+    clean.write("crates/target/generated.rs", "pub fn ignored() {}\n");
+    clean.write("crates/actor/target/generated.rs", "pub fn ignored() {}\n");
+    let clean_out = Command::new(syn_check_bin())
+      .args(["--format", "json", "--rules", "mod-file", "--workspace", clean.path().to_str().unwrap()])
+      .output()
+      .expect("run syn-check --workspace on clean fixture");
+    assert_eq!(
+      clean_out.status.code(),
+      Some(0),
+      "{layout_label}: clean fixture with target/*.rs failed: {}",
+      String::from_utf8_lossy(&clean_out.stderr)
+    );
+
+    // Each stray `.rs` placement outside a registered crate must exit 2 and name the file.
+    for (case_label, stray_path) in cases {
+      let ws = build_fixture(&format!("{layout_label}-{case_label}"), spec);
+      ws.write(stray_path, "pub fn left_behind() {}\n");
+      let output = Command::new(syn_check_bin())
+        .args(["--format", "json", "--rules", "mod-file", "--workspace", ws.path().to_str().unwrap()])
+        .output()
+        .expect("run syn-check --workspace with stray .rs");
+      assert_eq!(
+        output.status.code(),
+        Some(2),
+        "{layout_label}/{case_label}: expected exit 2, stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+      );
+      let stderr = String::from_utf8_lossy(&output.stderr);
+      assert!(stderr.contains("stray Rust file(s) under crates/"), "{layout_label}/{case_label}: {stderr}");
+      assert!(stderr.contains(stray_path), "{layout_label}/{case_label}: stderr must name {stray_path}: {stderr}");
+    }
   }
 }

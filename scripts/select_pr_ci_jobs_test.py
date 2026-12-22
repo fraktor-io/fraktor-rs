@@ -121,13 +121,27 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
             "crates/fraktor-config-adaptor-std/src/lib.rs",
             "crates/fraktor-config/src/lib.rs",
         ]
+        crate_map = {
+            path.removesuffix("/src/lib.rs"): pkg
+            for path, pkg in zip(
+                files,
+                (
+                    "fraktor-config-domain",
+                    "fraktor-config-port",
+                    "fraktor-config-kernel",
+                    "fraktor-config-adaptor-std",
+                    "fraktor-config",
+                ),
+                strict=True,
+            )
+        }
         for event in ("pull_request", "merge_group"):
             with self.subTest(event=event):
                 self.assertFalse(mod.docs_only(event, files))
-                self.assertEqual(mod.select_pr_ci_jobs(event, files), ALL_FALSE)
+                self.assertEqual(mod.select_pr_ci_jobs(event, files, crate_map=crate_map), ALL_FALSE)
         for path in files:
             with self.subTest(path=path):
-                self.assertEqual(mod.select_pr_ci_jobs("pull_request", [path]), ALL_FALSE)
+                self.assertEqual(mod.select_pr_ci_jobs("pull_request", [path], crate_map=crate_map), ALL_FALSE)
 
     def test_config_like_unknown_crate_fails_closed(self) -> None:
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-configfoo/src/lib.rs"]), ALL_TRUE)
@@ -996,6 +1010,200 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
         self.assertTrue(mod.run_check_tools("schedule", ["crates/fraktor-actor/src/lib.rs"]))
         self.assertTrue(mod.run_check_tools("workflow_dispatch", ["crates/fraktor-actor/src/lib.rs"]))
         self.assertTrue(mod.run_check_tools("pull_request", ["crates/fraktor-actor/src/lib.rs"], base_ref="release"))
+
+
+class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
+    @staticmethod
+    def _write_workspace(root: Path, crates: list[tuple[str, str]]) -> None:
+        members = []
+        for rel_dir, pkg_name in crates:
+            manifest = root / rel_dir / "Cargo.toml"
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text(f'[package]\nname = "{pkg_name}"\nversion = "0.1.0"\n', encoding="utf-8")
+            members.append(f'"{rel_dir}"')
+        (root / "Cargo.toml").write_text(f"[workspace]\nmembers = [{', '.join(members)}]\n", encoding="utf-8")
+
+    def test_flat_and_two_level_layouts_select_identical_jobs_and_check_tools(self) -> None:
+        pairs = [
+            ("crates/fraktor-actor-kernel", "crates/actor/kernel", "fraktor-actor-kernel"),
+            ("crates/fraktor-actor-adaptor-std", "crates/actor/adaptor-std", "fraktor-actor-adaptor-std"),
+            ("crates/fraktor-actor", "crates/actor/bundle", "fraktor-actor"),
+            ("crates/fraktor-stream-kernel", "crates/stream/kernel", "fraktor-stream-kernel"),
+            ("crates/fraktor-testkit", "crates/actor/testkit", "fraktor-testkit"),
+            ("crates/fraktor-config-domain", "crates/config/domain", "fraktor-config-domain"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            flat_root = Path(tmp) / "flat"
+            grouped_root = Path(tmp) / "grouped"
+            flat_root.mkdir()
+            grouped_root.mkdir()
+            self._write_workspace(flat_root, [(f, pkg) for f, _, pkg in pairs])
+            self._write_workspace(grouped_root, [(g, pkg) for _, g, pkg in pairs])
+            for flat_dir, grouped_dir, _ in pairs:
+                for suffix in ("src/lib.rs", "tests/x.json", "build.rs", "Cargo.toml"):
+                    fp = f"{flat_dir}/{suffix}"
+                    gp = f"{grouped_dir}/{suffix}"
+                    self.assertEqual(
+                        mod.select_pr_ci_jobs("pull_request", [fp], repo_root=flat_root),
+                        mod.select_pr_ci_jobs("pull_request", [gp], repo_root=grouped_root),
+                        (fp, gp),
+                    )
+                    self.assertEqual(
+                        mod.run_check_tools("pull_request", [fp], repo_root=flat_root),
+                        mod.run_check_tools("pull_request", [gp], repo_root=grouped_root),
+                        (fp, gp),
+                    )
+
+    def test_deleted_renamed_unregistered_broken_duplicate_and_empty_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_workspace(root, [("crates/fraktor-actor", "fraktor-actor")])
+            # Boundary: crates/fraktor-actor must not match crates/fraktor-actor-kernel.
+            self.assertEqual(
+                mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-actor-kernel/src/lib.rs"], repo_root=root),
+                ALL_TRUE,
+            )
+            self.assertTrue(
+                mod.run_check_tools("pull_request", ["crates/fraktor-actor-kernel/src/lib.rs"], repo_root=root)
+            )
+            # Deleted / unregistered crate runs everything.
+            self.assertEqual(
+                mod.select_pr_ci_jobs("pull_request", ["crates/deleted/src/lib.rs"], repo_root=root), ALL_TRUE
+            )
+            self.assertTrue(mod.run_check_tools("pull_request", ["crates/deleted/src/lib.rs"], repo_root=root))
+            # Renamed package (unknown package name) runs everything.
+            self._write_workspace(root, [("crates/actor/bundle", "fraktor-actor-renamed")])
+            self.assertEqual(
+                mod.select_pr_ci_jobs("pull_request", ["crates/actor/bundle/src/lib.rs"], repo_root=root), ALL_TRUE
+            )
+            # Broken manifest, duplicate package name, and zero crates run everything with a stderr warning.
+            for label, setup in (
+                ("broken", lambda r: (r / "Cargo.toml").write_text("[workspace\nbroken", encoding="utf-8")),
+                (
+                    "duplicate",
+                    lambda r: self._write_workspace(r, [("crates/a", "fraktor-dup"), ("crates/b", "fraktor-dup")]),
+                ),
+                (
+                    "empty",
+                    lambda r: (r / "Cargo.toml").write_text('[workspace]\nmembers = ["examples"]\n', encoding="utf-8"),
+                ),
+            ):
+                case_dir = root / label
+                case_dir.mkdir()
+                setup(case_dir)
+                err = io.StringIO()
+                with mock.patch.object(sys, "stderr", err):
+                    jobs = mod.select_pr_ci_jobs("pull_request", ["crates/a/src/lib.rs"], repo_root=case_dir)
+                    tools = mod.run_check_tools("pull_request", ["crates/a/src/lib.rs"], repo_root=case_dir)
+                self.assertEqual(jobs, ALL_TRUE, label)
+                self.assertTrue(tools, label)
+                self.assertIn("warning:", err.getvalue(), label)
+
+    def test_git_mode_package_rename_and_new_manifest_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write_workspace(
+                repo,
+                [
+                    ("crates/fraktor-actor-kernel", "fraktor-actor-kernel"),
+                    ("crates/fraktor-config-domain", "fraktor-config-domain"),
+                ],
+            )
+            (repo / "crates/fraktor-actor-kernel/src").mkdir(parents=True)
+            (repo / "crates/fraktor-actor-kernel/src/lib.rs").write_text("// v1\n", encoding="utf-8")
+            for cmd in (
+                ["git", "init", "-b", "main"],
+                ["git", "config", "user.email", "test@example.com"],
+                ["git", "config", "user.name", "Test"],
+                ["git", "add", "."],
+                ["git", "commit", "-m", "base"],
+            ):
+                subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+            base_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+
+            # 1. Editing Cargo.toml without changing [package].name keeps existing selection (ALL_FALSE).
+            (repo / "crates/fraktor-config-domain/Cargo.toml").write_text(
+                '[package]\nname = "fraktor-config-domain"\nversion = "0.1.1"\n', encoding="utf-8"
+            )
+            subprocess.run(["git", "commit", "-am", "bump version"], cwd=repo, check=True, capture_output=True)
+            bump_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            buf, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, "stdout", buf), mock.patch.object(sys, "stderr", err):
+                rc = mod.main(
+                    [
+                        "--event",
+                        "pull_request",
+                        "--base-ref",
+                        "main",
+                        "--base",
+                        base_sha,
+                        "--head",
+                        bump_sha,
+                        "--repo-root",
+                        str(repo),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+            )
+
+            # 2. Renaming [package].name to a known skip pattern (fraktor-config-zz) must fail closed (ALL_TRUE).
+            (repo / "crates/fraktor-actor-kernel/Cargo.toml").write_text(
+                '[package]\nname = "fraktor-config-zz"\nversion = "0.1.0"\n', encoding="utf-8"
+            )
+            (repo / "crates/fraktor-actor-kernel/src/lib.rs").write_text("// v2\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-am", "rename package"], cwd=repo, check=True, capture_output=True)
+            rename_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            buf, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, "stdout", buf), mock.patch.object(sys, "stderr", err):
+                rc = mod.main(
+                    [
+                        "--event",
+                        "pull_request",
+                        "--base-ref",
+                        "main",
+                        "--base",
+                        bump_sha,
+                        "--head",
+                        rename_sha,
+                        "--repo-root",
+                        str(repo),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+            )
+            self.assertIn("warning:", err.getvalue())
+
+            # 3. A new or unreadable crate manifest in base must also fail closed.
+            err = io.StringIO()
+            with mock.patch.object(sys, "stderr", err):
+                self.assertFalse(
+                    mod.crate_paths.check_base_crate_manifests(
+                        ["crates/fraktor-config-new/Cargo.toml"],
+                        {"crates/fraktor-config-new": "fraktor-config-new"},
+                        lambda _p: None,
+                    )
+                )
+            self.assertIn("warning:", err.getvalue())
+            err = io.StringIO()
+            with mock.patch.object(sys, "stderr", err):
+                self.assertFalse(
+                    mod.crate_paths.check_base_crate_manifests(
+                        ["crates/fraktor-config-new/Cargo.toml"],
+                        {"crates/fraktor-config-new": "fraktor-config-new"},
+                        lambda _p: "[package\nbroken",
+                    )
+                )
+            self.assertIn("warning:", err.getvalue())
 
 
 if __name__ == "__main__":

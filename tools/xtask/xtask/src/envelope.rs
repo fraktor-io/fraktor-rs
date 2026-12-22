@@ -13,7 +13,11 @@ use xtask_domain::{
   selection::Change,
 };
 
-use crate::{oid, parse, read_diff};
+use crate::{
+  oid, parse, read_diff,
+  tools_check::{load_crates_from_reader, normalize_crate_path},
+  workspace_crates::WorkspaceCrate,
+};
 
 #[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -160,11 +164,61 @@ impl fmt::Display for PlanError {
   }
 }
 
+fn read_git_blob(hash: &str) -> Result<String, String> {
+  let output = Command::new("git")
+    .args(["--no-replace-objects", "cat-file", "blob", hash])
+    .output()
+    .map_err(|e| e.to_string())?;
+  if !output.status.success() {
+    return Err(format!("git cat-file blob {hash} failed"));
+  }
+  String::from_utf8(output.stdout).map_err(|e| format!("non-UTF-8 blob {hash}: {e}"))
+}
+
+fn load_crates_from_blobs(head_blobs: &BTreeMap<String, String>) -> Result<Vec<WorkspaceCrate>, String> {
+  load_crates_from_reader(|rel| {
+    let hash = head_blobs.get(rel).ok_or_else(|| format!("missing {rel} in head tree"))?;
+    read_git_blob(hash)
+  })
+}
+
+fn canonical_selection_path(path: &str, crates: Option<&[WorkspaceCrate]>) -> String {
+  if !path.starts_with("crates/") {
+    return path.to_owned();
+  }
+  match normalize_crate_path(path, crates) {
+    | Some(canonical) => canonical,
+    | None => format!("crates/__unowned__/{}", path.strip_prefix("crates/").unwrap_or(path)),
+  }
+}
+
+fn rewrite_graph_paths(graph: &Graph, crates: Option<&[WorkspaceCrate]>) -> Graph {
+  let norm = |p: &str| canonical_selection_path(p, crates);
+  Graph {
+    revision: graph.revision.clone(),
+    complete: graph.complete,
+    nodes:    graph
+      .nodes
+      .iter()
+      .map(|n| Record {
+        path:          norm(&n.path),
+        dependencies:  n.dependencies.iter().map(|p| norm(p)).collect(),
+        generated:     n.generated.iter().map(|p| norm(p)).collect(),
+        registrations: n.registrations.iter().map(|p| norm(p)).collect(),
+      })
+      .collect(),
+  }
+}
+
+fn rewrite_blob_keys(blobs: &BTreeMap<String, String>, crates: Option<&[WorkspaceCrate]>) -> BTreeMap<String, String> {
+  blobs.iter().map(|(k, v)| (canonical_selection_path(k, crates), v.clone())).collect()
+}
+
 fn check_tools_needed(
   event: &str,
   docs_only: bool,
   changes: &[Change<'_>],
-  head_blobs: &BTreeMap<String, String>,
+  head_crates: Option<&[WorkspaceCrate]>,
 ) -> bool {
   let event_kind = match event {
     | "pull_request" => EventKind::PullRequest,
@@ -173,21 +227,9 @@ fn check_tools_needed(
   };
   let mut diff = DiffState::Empty;
   for change in changes {
-    let raw_kind = classify_path(change.path);
-    let kind = if raw_kind == PathKind::ProductCrateCode {
-      let mut path = change.path;
-      while let Some(rest) = path.strip_prefix("./") {
-        path = rest;
-      }
-      let manifest =
-        path.strip_prefix("crates/").and_then(|s| s.split_once('/')).map(|(c, _)| format!("crates/{c}/Cargo.toml"));
-      if manifest.is_some_and(|m| head_blobs.contains_key(&m)) {
-        PathKind::ProductCrateCode
-      } else {
-        PathKind::Other
-      }
-    } else {
-      raw_kind
+    let kind = match normalize_crate_path(change.path, head_crates) {
+      | Some(canonical) => classify_path(&canonical),
+      | None => PathKind::Other,
     };
     diff = combine_path(diff, kind);
   }
@@ -219,9 +261,37 @@ pub(crate) fn plan_for_trees(
   let b = blobs(head).ok_or(PlanError::UnreadableGitTree)?;
   augment::augment(old, &a);
   augment::augment(new, &b);
+
+  let has_crate_paths = changes.iter().any(|c| c.path.starts_with("crates/"))
+    || old.nodes.iter().any(|n| n.path.starts_with("crates/"))
+    || new.nodes.iter().any(|n| n.path.starts_with("crates/"));
+  let head_crates = if has_crate_paths {
+    match load_crates_from_blobs(&b) {
+      | Ok(crates) => Some(crates),
+      | Err(reason) => {
+        eprintln!("warning: {reason}; selecting all jobs");
+        None
+      },
+    }
+  } else {
+    None
+  };
+
+  let norm_paths: Vec<String> = changes.iter().map(|c| canonical_selection_path(c.path, head_crates.as_deref())).collect();
+  let norm_changes: Vec<Change<'_>> = changes
+    .iter()
+    .zip(&norm_paths)
+    .map(|(c, path)| Change { path: path.as_str(), blob: c.blob, regular: c.regular, added: c.added, before: c.before })
+    .collect();
+  let norm_old = rewrite_graph_paths(old, head_crates.as_deref());
+  let norm_new = rewrite_graph_paths(new, head_crates.as_deref());
+  let norm_a = rewrite_blob_keys(&a, head_crates.as_deref());
+  let norm_b = rewrite_blob_keys(&b, head_crates.as_deref());
+
   let (mut plan, _complete) =
-    combined(&changes, &inventory(old, &a), &inventory(new, &b)).ok_or(PlanError::InvalidSelection)?;
-  let check_tools = check_tools_needed(event, plan.route == "docs", &changes, &b);
+    combined(&norm_changes, &inventory(&norm_old, &norm_a), &inventory(&norm_new, &norm_b))
+      .ok_or(PlanError::InvalidSelection)?;
+  let check_tools = check_tools_needed(event, plan.route == "docs", &changes, head_crates.as_deref());
   plan.apply_stage(
     binding.stage,
     binding.attempt,

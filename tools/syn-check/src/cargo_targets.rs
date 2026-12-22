@@ -203,7 +203,8 @@ impl CargoTargets {
   }
 }
 
-/// Verifies that every `Cargo.toml` under `crates/` belongs to a workspace member.
+/// Verifies that every `Cargo.toml` and `.rs` file under `crates/` belongs to a registered
+/// workspace product crate.
 ///
 /// `syn-check --workspace` runs independently of `xtask src-hygiene` (for example in
 /// `check-lints`, `docs-check`, and `syn_check_at_base.sh`), so it enforces the same
@@ -213,52 +214,78 @@ fn verify_no_unregistered_manifests(crates_dir: &Path, products: &[&PackageInfo]
   if !crates_dir.is_dir() {
     return Ok(());
   }
-  let known: BTreeSet<&Path> = products.iter().map(|pkg| pkg.dir.as_path()).collect();
-  let mut visited = BTreeSet::new();
-  visited.insert(canonical(crates_dir));
-  let mut unregistered = Vec::new();
-  collect_unregistered_manifests(crates_dir, crates_dir, &known, &mut visited, &mut unregistered)?;
-  if !unregistered.is_empty() {
-    unregistered.sort();
-    return Err(format!("unregistered crate manifest(s) under crates/: {}", unregistered.join(", ")));
+  let mut walk = CratesTreeWalk {
+    crates_dir,
+    known: products.iter().map(|pkg| pkg.dir.as_path()).collect(),
+    visited: BTreeSet::from([canonical(crates_dir)]),
+    unregistered_manifests: Vec::new(),
+    stray_rs: Vec::new(),
+  };
+  walk.visit(crates_dir, false)?;
+  if !walk.unregistered_manifests.is_empty() {
+    walk.unregistered_manifests.sort();
+    return Err(format!("unregistered crate manifest(s) under crates/: {}", walk.unregistered_manifests.join(", ")));
+  }
+  if !walk.stray_rs.is_empty() {
+    walk.stray_rs.sort();
+    let total = walk.stray_rs.len();
+    let shown = if total <= 20 {
+      walk.stray_rs.join(", ")
+    } else {
+      format!("{} and {} more ({total} total)", walk.stray_rs[..20].join(", "), total - 20)
+    };
+    return Err(format!("stray Rust file(s) under crates/ outside any registered workspace crate: {shown}"));
   }
   Ok(())
 }
 
-fn collect_unregistered_manifests(
-  crates_dir: &Path,
-  dir: &Path,
-  known: &BTreeSet<&Path>,
-  visited: &mut BTreeSet<PathBuf>,
-  out: &mut Vec<String>,
-) -> Result<(), String> {
-  let entries = fs::read_dir(dir).map_err(|err| format!("failed to read {}: {err}", dir.display()))?;
-  for entry in entries {
-    let entry = entry.map_err(|err| format!("failed to read entry in {}: {err}", dir.display()))?;
-    let name = entry.file_name();
-    let name_str = name.to_string_lossy();
-    let path = entry.path();
-    let meta = fs::metadata(&path).map_err(|err| format!("failed to inspect {}: {err}", path.display()))?;
-    if meta.is_dir() {
-      if name_str == "target" {
-        continue;
-      }
-      let canon_sub = canonical(&path);
-      if visited.insert(canon_sub) {
-        collect_unregistered_manifests(crates_dir, &path, known, visited, out)?;
-      }
-    } else if meta.is_file() && name_str == "Cargo.toml" {
-      let canon_dir = canonical(dir);
-      if !known.contains(canon_dir.as_path()) {
-        let rel = match path.strip_prefix(crates_dir) {
-          | Ok(sub) => format!("crates/{}", sub.to_string_lossy().replace('\\', "/")),
-          | Err(_) => path.to_string_lossy().replace('\\', "/"),
-        };
-        out.push(rel);
-      }
+struct CratesTreeWalk<'a> {
+  crates_dir: &'a Path,
+  known: BTreeSet<&'a Path>,
+  visited: BTreeSet<PathBuf>,
+  unregistered_manifests: Vec<String>,
+  stray_rs: Vec<String>,
+}
+
+impl CratesTreeWalk<'_> {
+  fn rel_path(&self, path: &Path) -> String {
+    match path.strip_prefix(self.crates_dir) {
+      | Ok(sub) => format!("crates/{}", sub.to_string_lossy().replace('\\', "/")),
+      | Err(_) => path.to_string_lossy().replace('\\', "/"),
     }
   }
-  Ok(())
+
+  fn visit(&mut self, dir: &Path, in_registered: bool) -> Result<(), String> {
+    let canon_dir = canonical(dir);
+    let is_registered_root = self.known.contains(canon_dir.as_path());
+    let in_crate = in_registered || is_registered_root;
+    let entries = fs::read_dir(dir).map_err(|err| format!("failed to read {}: {err}", dir.display()))?;
+    for entry in entries {
+      let entry = entry.map_err(|err| format!("failed to read entry in {}: {err}", dir.display()))?;
+      let name = entry.file_name();
+      let name_str = name.to_string_lossy();
+      let path = entry.path();
+      let meta = fs::metadata(&path).map_err(|err| format!("failed to inspect {}: {err}", path.display()))?;
+      if meta.is_dir() {
+        if name_str == "target" {
+          continue;
+        }
+        let canon_sub = canonical(&path);
+        if self.visited.insert(canon_sub) {
+          self.visit(&path, in_crate)?;
+        }
+      } else if meta.is_file() {
+        if name_str == "Cargo.toml" {
+          if !is_registered_root {
+            self.unregistered_manifests.push(self.rel_path(&path));
+          }
+        } else if !in_crate && path.extension().is_some_and(|ext| ext == "rs") {
+          self.stray_rs.push(self.rel_path(&path));
+        }
+      }
+    }
+    Ok(())
+  }
 }
 
 fn has_kind(target: &Value, allowed: &[&str]) -> bool {

@@ -200,9 +200,9 @@ class SelectRustScopeTest(unittest.TestCase):
         expected_dirs = sorted(
             [
                 *(
-                    path.relative_to(REPO_ROOT).as_posix()
-                    for path in (REPO_ROOT / "crates").iterdir()
-                    if path.is_dir() and any(entry.name != "specs" or not entry.is_dir() for entry in path.iterdir())
+                    manifest.parent.relative_to(REPO_ROOT).as_posix()
+                    for manifest in (REPO_ROOT / "crates").rglob("Cargo.toml")
+                    if "target" not in manifest.relative_to(REPO_ROOT / "crates").parts
                 ),
                 "examples",
             ]

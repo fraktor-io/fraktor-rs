@@ -57,8 +57,15 @@ fn commit_files(dir: &Path, files: &[&str], parents: &[&str]) -> String {
   for path in files {
     let full = dir.join(path);
     fs::create_dir_all(full.parent().unwrap()).unwrap();
-    let content =
-      if path.ends_with("/Cargo.toml") { "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n" } else { path };
+    let content = if *path == "Cargo.toml" {
+      "[workspace]\nmembers = [\"crates/fraktor-actor-kernel\"]\n"
+    } else if *path == PRODUCT_MANIFEST {
+      "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\n"
+    } else if path.ends_with("/Cargo.toml") {
+      "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n"
+    } else {
+      path
+    };
     fs::write(full, content).unwrap();
   }
   git(dir, &["add", "-A"]);
@@ -371,7 +378,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
   let dir = tmp.path();
   git(dir, &["init", "--template=", "-q"]);
 
-  let base = commit_files(dir, &["README.md", PRODUCT_MANIFEST], &[]);
+  let base = commit_files(dir, &["README.md", "Cargo.toml", PRODUCT_MANIFEST], &[]);
   let changed_files: Vec<&str> = match case.route.as_str() {
     | "product" if case.check_tools_required => vec![PRODUCT_FILE, PRODUCT_BUILD_SCRIPT],
     | "product" => vec![PRODUCT_FILE],
@@ -744,4 +751,95 @@ fn stale_and_unverified_checks_cannot_forge_primary_obligations() {
   let audit_ok = json!({ "context": context, "old": old, "new": new, "jobs": [], "checks": verified_checks });
   let ok_out = run_cmd(dir, "audit", "pull_request", &base, &head, &audit_ok);
   assert!(ok_out.status.success(), "{}", String::from_utf8_lossy(&ok_out.stderr));
+}
+
+#[test]
+fn trees_selector_matches_flat_and_two_level_layouts_and_fails_closed() {
+  let make_repo = |crates: &[(&str, &str)], changed: &str, root_override: Option<&str>| {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    git(dir, &["init", "--template=", "-q"]);
+    let mut members = Vec::new();
+    for (rel_dir, pkg) in crates {
+      let m = dir.join(rel_dir).join("Cargo.toml");
+      fs::create_dir_all(m.parent().unwrap()).unwrap();
+      fs::write(&m, format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n")).unwrap();
+      members.push(format!("\"{rel_dir}\""));
+    }
+    let root_toml = root_override
+      .map(str::to_owned)
+      .unwrap_or_else(|| format!("[workspace]\nmembers = [{}]\n", members.join(", ")));
+    fs::write(dir.join("Cargo.toml"), root_toml).unwrap();
+    fs::write(dir.join("README.md"), "base\n").unwrap();
+    git(dir, &["add", "-A"]);
+    let base_tree = git(dir, &["write-tree"]);
+    let base = git(dir, &["commit-tree", &base_tree, "-m", "base"]);
+
+    let target = dir.join(changed);
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, if changed.ends_with("Cargo.toml") { "[package]\nname = \"fraktor-stream\"\nversion = \"0.1.0\"\n# changed\n" } else { "// changed\n" }).unwrap();
+    git(dir, &["add", "-A"]);
+    let head_tree = git(dir, &["write-tree"]);
+    let tip = git(dir, &["commit-tree", &head_tree, "-m", "tip", "-p", &base]);
+    let head = git(dir, &["commit-tree", &head_tree, "-m", "merge", "-p", &base, "-p", &tip]);
+
+    let stdin = json!({
+      "context": {
+        "event": "pull_request",
+        "base": base,
+        "head": head,
+        "source": tip,
+        "parts": 2,
+        "shards": 3,
+        "run": 17,
+        "attempt": 1,
+        "stage": "ready",
+      },
+      "old": { "revision": base, "complete": true, "nodes": [] },
+      "new": { "revision": head, "complete": true, "nodes": [node(changed)] },
+    });
+    let out = run_cmd(dir, "trees", "pull_request", &base, &head, &stdin);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let summary = String::from_utf8(out.stdout).unwrap();
+    let route_and_jobs = summary.split_whitespace().skip(6).collect::<Vec<_>>().join(" ");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    (route_and_jobs, stderr)
+  };
+
+  let flat_crates = [
+    ("crates/fraktor-actor", "fraktor-actor"),
+    ("crates/fraktor-actor-adaptor-std", "fraktor-actor-adaptor-std"),
+    ("crates/fraktor-stream", "fraktor-stream"),
+  ];
+  let grouped_crates = [
+    ("crates/actor/bundle", "fraktor-actor"),
+    ("crates/actor/adaptor-std", "fraktor-actor-adaptor-std"),
+    ("crates/stream/bundle", "fraktor-stream"),
+  ];
+  for (f, g) in [
+    ("crates/fraktor-actor/src/lib.rs", "crates/actor/bundle/src/lib.rs"),
+    ("crates/fraktor-actor/tests/a.json", "crates/actor/bundle/tests/a.json"),
+    ("crates/fraktor-actor-adaptor-std/src/lib.rs", "crates/actor/adaptor-std/src/lib.rs"),
+    ("crates/fraktor-stream/Cargo.toml", "crates/stream/bundle/Cargo.toml"),
+  ] {
+    let (res_f, _) = make_repo(&flat_crates, f, None);
+    let (res_g, _) = make_repo(&grouped_crates, g, None);
+    assert_eq!(res_f, res_g, "flat {f} vs grouped {g}");
+  }
+
+  // Unregistered directory, renamed package, broken manifest, duplicate name, and 0 crates run everything.
+  let (unreg, _) = make_repo(&[("crates/fraktor-actor", "fraktor-actor")], "crates/fraktor-actor-kernel/src/lib.rs", None);
+  assert!(unreg.starts_with("both ") && unreg.contains("heavy/execution-host-link-check"), "{unreg}");
+
+  let (renamed, _) = make_repo(&[("crates/actor/bundle", "fraktor-renamed")], "crates/actor/bundle/src/lib.rs", None);
+  assert!(renamed.starts_with("both ") && renamed.contains("heavy/execution-host-link-check"), "{renamed}");
+
+  let (broken, err) = make_repo(&[("crates/a", "fraktor-actor")], "crates/a/src/lib.rs", Some("[workspace\nbroken"));
+  assert!(broken.starts_with("both ") && err.contains("warning:"), "{broken} | {err}");
+
+  let (dup, err) = make_repo(&[("crates/a", "fraktor-actor"), ("crates/b", "fraktor-actor")], "crates/a/src/lib.rs", None);
+  assert!(dup.starts_with("both ") && err.contains("warning:"), "{dup} | {err}");
+
+  let (empty, err) = make_repo(&[], "crates/a/src/lib.rs", Some("[workspace]\nmembers = [\"examples\"]\n"));
+  assert!(empty.starts_with("both ") && err.contains("warning:"), "{empty} | {err}");
 }

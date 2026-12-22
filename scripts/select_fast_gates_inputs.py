@@ -95,6 +95,7 @@ GATE_INPUTS = {
         "scripts/select_rust_scope*.py",
         "scripts/select_check_pr_jobs*.py",
         "scripts/select_pr_ci_jobs*.py",
+        "scripts/crate_paths.py",
         "scripts/detect_docs_ci_changes*.py",
         "scripts/check_pr_scope_test.py",
         "scripts/check_crate_packaging*.py",

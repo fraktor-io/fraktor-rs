@@ -68,8 +68,13 @@ fn parse_outcome(raw: &str) -> JobOutcome {
 fn observe_cli(event: &str, docs_only: bool, diff: &str) -> bool {
   let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
     .ancestors()
-    .find(|dir| dir.join("crates/fraktor-actor/Cargo.toml").is_file())
+    .find(|dir| dir.join("Cargo.toml").is_file() && dir.join("scripts/select_pr_ci_jobs.py").is_file())
     .expect("repository root");
+  let actor_dir = if repo_root.join("crates/fraktor-actor/Cargo.toml").is_file() {
+    "crates/fraktor-actor"
+  } else {
+    "crates/actor/bundle"
+  };
   let mut cmd = Command::new(xtask());
   cmd.args([
     "check-tools-needed",
@@ -88,10 +93,10 @@ fn observe_cli(event: &str, docs_only: bool, diff: &str) -> bool {
       cmd.arg("--files");
     },
     | "product_only" => {
-      cmd.args(["--files", "crates/fraktor-actor/src/lib.rs", "crates/fraktor-actor/tests/spec.rs"]);
+      cmd.args(["--files", &format!("{actor_dir}/src/lib.rs"), &format!("{actor_dir}/tests/spec.rs")]);
     },
     | "has_non_product" => {
-      cmd.args(["--files", "crates/fraktor-actor/src/lib.rs", "tools/xtask/xtask/src/main.rs"]);
+      cmd.args(["--files", &format!("{actor_dir}/src/lib.rs"), "tools/xtask/xtask/src/main.rs"]);
     },
     | other => panic!("unknown diff state: {other}"),
   }
@@ -219,4 +224,59 @@ fn accept_failed_tests_diverges() {
     replay(include_str!("data/tools_check_accept_failed_tests_traces.json")),
     Err(Divergence { step: 11, action: "step".into(), field: "gatePass".into(), expected: true, actual: false })
   );
+}
+
+#[test]
+fn check_tools_needed_handles_grouped_layout_boundaries_and_fail_closed_manifests() {
+  let run_cli = |root: &Path, files: &[&str]| {
+    Command::new(xtask())
+      .args(["check-tools-needed", "--root", root.to_str().unwrap(), "--event", "pull_request", "--docs-only", "false"])
+      .arg("--files")
+      .args(files)
+      .output()
+      .unwrap()
+  };
+  let write_ws = |root: &Path, crates: &[(&str, &str)]| {
+    let mut members = Vec::new();
+    for (dir, pkg) in crates {
+      let manifest = root.join(dir).join("Cargo.toml");
+      std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+      std::fs::write(&manifest, format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n")).unwrap();
+      members.push(format!("\"{dir}\""));
+    }
+    std::fs::write(root.join("Cargo.toml"), format!("[workspace]\nmembers = [{}]\n", members.join(", "))).unwrap();
+  };
+
+  let flat = tempfile::tempdir().unwrap();
+  let grouped = tempfile::tempdir().unwrap();
+  write_ws(flat.path(), &[("crates/fraktor-actor", "fraktor-actor")]);
+  write_ws(grouped.path(), &[("crates/actor/bundle", "fraktor-actor")]);
+  for (f, g, want) in [
+    ("crates/fraktor-actor/src/lib.rs", "crates/actor/bundle/src/lib.rs", "false"),
+    ("crates/fraktor-actor/build.rs", "crates/actor/bundle/build.rs", "true"),
+    ("crates/fraktor-actor-kernel/src/lib.rs", "crates/actor/kernel/src/lib.rs", "true"),
+    ("crates/unregistered/src/lib.rs", "crates/unregistered/src/lib.rs", "true"),
+  ] {
+    let out_f = run_cli(flat.path(), &[f]);
+    let out_g = run_cli(grouped.path(), &[g]);
+    assert_eq!(String::from_utf8_lossy(&out_f.stdout).trim(), want, "{f}");
+    assert_eq!(String::from_utf8_lossy(&out_g.stdout).trim(), want, "{g}");
+  }
+
+  // Broken manifest, duplicate package name, and zero crates fail closed with stderr warning.
+  for (label, setup) in [
+    ("broken", Box::new(|r: &Path| std::fs::write(r.join("Cargo.toml"), "[workspace\nbroken").unwrap()) as Box<dyn Fn(&Path)>),
+    (
+      "duplicate",
+      Box::new(|r: &Path| write_ws(r, &[("crates/a", "fraktor-dup"), ("crates/b", "fraktor-dup")])),
+    ),
+    ("empty", Box::new(|r: &Path| std::fs::write(r.join("Cargo.toml"), "[workspace]\nmembers = [\"examples\"]\n").unwrap())),
+  ] {
+    let dir = tempfile::tempdir().unwrap();
+    setup(dir.path());
+    let out = run_cli(dir.path(), &["crates/a/src/lib.rs"]);
+    assert_eq!(out.status.code(), Some(0), "{label}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "true", "{label}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("warning:"), "{label}");
+  }
 }
