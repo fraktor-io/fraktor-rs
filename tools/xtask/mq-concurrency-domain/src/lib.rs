@@ -28,27 +28,33 @@ pub use policy_config::PolicyConfig;
 
 /// Default runner slots required per concurrent merge queue entry.
 pub const DEFAULT_SLOTS_PER_ENTRY: u32 = 2;
-/// Default minimum merge queue concurrency (never 0).
-pub const DEFAULT_MIN_CONCURRENCY: u32 = 1;
+/// Hard minimum merge queue concurrency floor (#2176): transient runner blips must never throttle
+/// the Merge Queue down to `1` or `0`.
+pub const MIN_CONCURRENCY_FLOOR: u32 = 2;
+/// Default minimum merge queue concurrency (`>= MIN_CONCURRENCY_FLOOR`).
+pub const DEFAULT_MIN_CONCURRENCY: u32 = MIN_CONCURRENCY_FLOOR;
 /// Default maximum merge queue concurrency.
 pub const DEFAULT_MAX_CONCURRENCY: u32 = 4;
 /// Default consecutive higher-capacity observations required before stepping up by `+1`.
 pub const DEFAULT_SCALE_UP_THRESHOLD: u32 = 3;
 /// Default persisted consecutive scale-up streak.
 pub const DEFAULT_UP_STREAK: u32 = 0;
+/// Default minimum elapsed seconds between non-scheduled scale-up streak advances (4 minutes).
+pub const DEFAULT_SCALE_UP_COOLDOWN_SECS: u32 = 240;
 
 /// Computes `clamp(online_mq_runners / slots_per_entry, min_concurrency, max_concurrency)`.
 ///
-/// Fails closed (`None`) when `slots_per_entry == 0`, `min_concurrency == 0`, or
-/// `min_concurrency > max_concurrency`. When `online_mq_runners == 0`, returns
-/// `Some(min_concurrency)` (never `0`).
+/// Fails closed (`None`) when `slots_per_entry == 0`, `min_concurrency < MIN_CONCURRENCY_FLOOR`
+/// (`2`), or `min_concurrency > max_concurrency`. When `online_mq_runners == 0` (or below
+/// `slots_per_entry * min_concurrency`), returns `Some(min_concurrency)` (at least `2`, never `0`
+/// or `1`).
 pub fn compute_desired(
   online_mq_runners: u32,
   slots_per_entry: u32,
   min_concurrency: u32,
   max_concurrency: u32,
 ) -> Option<u32> {
-  if slots_per_entry == 0 || min_concurrency == 0 || min_concurrency > max_concurrency {
+  if slots_per_entry == 0 || min_concurrency < MIN_CONCURRENCY_FLOOR || min_concurrency > max_concurrency {
     return None;
   }
   let raw = online_mq_runners / slots_per_entry;
@@ -59,6 +65,28 @@ pub fn compute_desired(
   } else {
     Some(raw)
   }
+}
+
+/// Returns whether a control cycle is eligible to advance scale-up hysteresis (#2118, #2176).
+///
+/// - Scheduled (`schedule`) ticks are always eligible.
+/// - Non-scheduled runs (`workflow_run`, `workflow_dispatch`) are eligible once at least
+///   `cooldown_secs` seconds have elapsed since the previous streak update, preventing rapid event
+///   bursts from accelerating scale-up while ensuring scale-up still progresses when GitHub Actions
+///   `schedule` ticks are delayed or dropped.
+/// - Fails closed (`false`) for non-scheduled runs when `cooldown_secs == 0`.
+pub const fn can_advance_scale_up(
+  is_scheduled: bool,
+  elapsed_since_last_update_secs: u32,
+  cooldown_secs: u32,
+) -> bool {
+  if is_scheduled {
+    return true;
+  }
+  if cooldown_secs == 0 {
+    return false;
+  }
+  elapsed_since_last_update_secs >= cooldown_secs
 }
 
 /// Runs one step of the asymmetric hysteresis state machine.
@@ -102,22 +130,26 @@ pub fn evaluate(config: PolicyConfig, online_mq_runners: u32, current: u32, up_s
   }
 }
 
-/// End-to-end pure decision gated by whether the triggering event is a scheduled tick (#2118).
+/// End-to-end pure decision gated by schedule and scale-up cooldown (#2118, #2176).
 ///
-/// Only scheduled ticks (`is_scheduled == true`) may advance `up_streak` or emit `Action::ScaleUp`.
-/// Non-scheduled event-driven runs (such as `workflow_run` or `workflow_dispatch`) still execute
-/// immediate `Action::ScaleDown` when `desired < current` (resetting `up_streak` to `0`) and
-/// idempotent `Action::NoOp` when steady, while holding `up_streak` unchanged whenever
-/// `desired > current` so rapid event bursts can never accelerate scale-up.
+/// Scheduled ticks (`is_scheduled == true`) and non-scheduled runs whose previous streak update is
+/// at least `cooldown_secs` old (`cooldown_secs >= 1 && elapsed_since_last_update_secs >=
+/// cooldown_secs`) may advance `up_streak` and emit `Action::ScaleUp`. Rapid non-scheduled bursts
+/// (`elapsed_since_last_update_secs < cooldown_secs`) hold `up_streak` unchanged when
+/// `desired > current`, while still executing immediate `Action::ScaleDown` when
+/// `desired < current` (resetting `up_streak` to `0`) and idempotent `Action::NoOp` when steady.
 pub fn evaluate_with_schedule(
   config: PolicyConfig,
   online_mq_runners: u32,
   current: u32,
   up_streak: u32,
   is_scheduled: bool,
+  elapsed_since_last_update_secs: u32,
+  cooldown_secs: u32,
 ) -> Option<Decision> {
+  let allow_scale_up = can_advance_scale_up(is_scheduled, elapsed_since_last_update_secs, cooldown_secs);
   match evaluate(config, online_mq_runners, current, up_streak) {
-    | Some(base_decision) => Some(base_decision.apply_schedule_gate(up_streak, is_scheduled)),
+    | Some(base_decision) => Some(base_decision.apply_scale_up_gate(up_streak, allow_scale_up)),
     | None => None,
   }
 }

@@ -6,17 +6,22 @@ namespace mq_concurrency_domain
 
 open action config_error decision policy_config
 
+private theorem min_concurrency_floor_val : MIN_CONCURRENCY_FLOOR.val = 2 := by
+  simp [MIN_CONCURRENCY_FLOOR]
+
 /-- Total specification of `compute_desired`: never panics, fails closed (`none`) iff configuration
-bounds are invalid, clamps valid results to `[min_concurrency, max_concurrency]`, and returns
-`min_concurrency` when zero `fraktor-mq` runners are online. -/
+bounds are invalid (including `min_concurrency < 2`), clamps valid results to
+`[min_concurrency, max_concurrency]` (hence always `>= 2`), and returns `min_concurrency` when zero
+`fraktor-mq` runners are online. -/
 theorem compute_desired_spec (online slots min_c max_c : U32) :
     compute_desired online slots min_c max_c ⦃ r =>
       match r with
-      | none => slots = 0#u32 ∨ min_c = 0#u32 ∨ max_c.val < min_c.val
+      | none => slots = 0#u32 ∨ min_c.val < 2 ∨ max_c.val < min_c.val
       | some d =>
-        1 ≤ slots.val ∧ 1 ≤ min_c.val ∧ min_c.val ≤ max_c.val ∧
+        1 ≤ slots.val ∧ 2 ≤ min_c.val ∧ min_c.val ≤ max_c.val ∧
         min_c.val ≤ d.val ∧ d.val ≤ max_c.val ∧
         (online = 0#u32 → d = min_c) ⦄ := by
+  have hfloor := min_concurrency_floor_val
   unfold compute_desired
   split
   · rename_i hs
@@ -25,7 +30,7 @@ theorem compute_desired_spec (online slots min_c max_c : U32) :
   · split
     · rename_i _ hm
       rw [WP.spec_ok]; dsimp only
-      exact Or.inr (Or.inl hm)
+      exact Or.inr (Or.inl (by scalar_tac))
     · split
       · rename_i _ _ hgt
         rw [WP.spec_ok]; dsimp only
@@ -50,11 +55,11 @@ theorem compute_desired_spec (online slots min_c max_c : U32) :
             simp at hraw
             scalar_tac
 
-/-- `desired` always stays within `[min_concurrency, max_concurrency]` for valid bounds. -/
+/-- `desired` always stays within `[min_concurrency, max_concurrency]` (and `>= 2`) for valid bounds. -/
 theorem compute_desired_in_bounds
     (online slots min_c max_c : U32)
     (hslots : 1 ≤ slots.val)
-    (hmin : 1 ≤ min_c.val)
+    (hmin : 2 ≤ min_c.val)
     (horder : min_c.val ≤ max_c.val) :
     compute_desired online slots min_c max_c ⦃ r =>
       ∃ d, r = some d ∧ min_c.val ≤ d.val ∧ d.val ≤ max_c.val ⦄ := by
@@ -66,11 +71,11 @@ theorem compute_desired_in_bounds
   | some d =>
     exact ⟨d, rfl, hr.2.2.2.1, hr.2.2.2.2.1⟩
 
-/-- When `online_mq_runners == 0`, `desired` clamps to `min_concurrency` (never `0`). -/
+/-- When `online_mq_runners == 0`, `desired` clamps to `min_concurrency` (`>= 2`, never `0` or `1`). -/
 theorem compute_desired_zero_runners
     (slots min_c max_c : U32)
     (hslots : 1 ≤ slots.val)
-    (hmin : 1 ≤ min_c.val)
+    (hmin : 2 ≤ min_c.val)
     (horder : min_c.val ≤ max_c.val) :
     compute_desired 0#u32 slots min_c max_c ⦃ r => r = some min_c ⦄ := by
   refine WP.spec_mono (compute_desired_spec 0#u32 slots min_c max_c) ?_
@@ -80,6 +85,35 @@ theorem compute_desired_zero_runners
     rcases hr with hs | hm | hgt <;> scalar_tac
   | some d =>
     rw [hr.2.2.2.2.2 rfl]
+
+/-- Scheduled runs are always eligible to advance scale-up hysteresis. -/
+theorem can_advance_scale_up_scheduled (elapsed cooldown : U32) :
+    can_advance_scale_up true elapsed cooldown = ok true := rfl
+
+/-- Zero cooldown fails closed for non-scheduled runs. -/
+theorem can_advance_scale_up_zero_cooldown (elapsed : U32) :
+    can_advance_scale_up false elapsed 0#u32 = ok false := rfl
+
+/-- Non-scheduled runs before the cooldown elapses cannot advance scale-up hysteresis. -/
+theorem can_advance_scale_up_before_cooldown
+    (elapsed cooldown : U32)
+    (hlt : elapsed.val < cooldown.val) :
+    can_advance_scale_up false elapsed cooldown = ok false := by
+  unfold can_advance_scale_up
+  have hcd : ¬ (cooldown = 0#u32) := by scalar_tac
+  have hge : ¬ (elapsed >= cooldown) := by scalar_tac
+  simp [hcd, hge]
+
+/-- Non-scheduled runs once a positive cooldown has elapsed are eligible to advance scale-up. -/
+theorem can_advance_scale_up_after_cooldown
+    (elapsed cooldown : U32)
+    (hpos : 1 ≤ cooldown.val)
+    (hge : cooldown.val ≤ elapsed.val) :
+    can_advance_scale_up false elapsed cooldown = ok true := by
+  unfold can_advance_scale_up
+  have hcd : ¬ (cooldown = 0#u32) := by scalar_tac
+  have hcmp : elapsed >= cooldown := by scalar_tac
+  simp [hcd, hcmp]
 
 /-- Scale-down immediacy: whenever `desired < current`, `decide_hysteresis` emits
 `Action.ScaleDown desired` immediately on the first step and resets `next_up_streak` to `0`. -/
@@ -242,10 +276,11 @@ theorem evaluate_scale_up_safe
     rw [hdeq]
     exact ⟨hgt, hle, ho.2.2.2.2.1, hstreak⟩
 
-/-- Fail-closed: `evaluate` returns `none` whenever any configuration invariant is violated. -/
+/-- Fail-closed: `evaluate` returns `none` whenever any configuration invariant is violated
+(including `min_concurrency < 2`). -/
 theorem evaluate_invalid_config_none
     (config : PolicyConfig) (online current up_streak : U32)
-    (hinvalid : config.slots_per_entry = 0#u32 ∨ config.min_concurrency = 0#u32 ∨
+    (hinvalid : config.slots_per_entry = 0#u32 ∨ config.min_concurrency.val < 2 ∨
       config.max_concurrency.val < config.min_concurrency.val ∨ config.scale_up_threshold = 0#u32) :
     evaluate config online current up_streak ⦃ r => r = none ⦄ := by
   unfold evaluate
@@ -279,42 +314,43 @@ theorem mutating_actions_target (target : U32) :
     Action.target (.ScaleUp target) = ok (some target) :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-/-- Non-scheduled runs (such as `workflow_dispatch`) never fire `ScaleUp` and hold `prev_streak`. -/
-theorem schedule_gate_holds_scale_up (desired target next prev_streak : U32) :
-    Decision.apply_schedule_gate
+/-- Gated runs (`allow_scale_up = false`) never fire `ScaleUp` and hold `prev_streak`. -/
+theorem scale_up_gate_holds_scale_up (desired target next prev_streak : U32) :
+    Decision.apply_scale_up_gate
       { desired, action := .ScaleUp target, next_up_streak := next } prev_streak false =
       ok { desired, action := .HoldForScaleUp prev_streak, next_up_streak := prev_streak } := rfl
 
-/-- Non-scheduled runs never advance a pending `HoldForScaleUp` streak. -/
-theorem schedule_gate_holds_streak (desired s next prev_streak : U32) :
-    Decision.apply_schedule_gate
+/-- Gated runs never advance a pending `HoldForScaleUp` streak. -/
+theorem scale_up_gate_holds_streak (desired s next prev_streak : U32) :
+    Decision.apply_scale_up_gate
       { desired, action := .HoldForScaleUp s, next_up_streak := next } prev_streak false =
       ok { desired, action := .HoldForScaleUp prev_streak, next_up_streak := prev_streak } := rfl
 
-/-- Non-scheduled runs still allow immediate safety `ScaleDown`. -/
-theorem schedule_gate_preserves_scale_down (desired target next prev_streak : U32) :
-    Decision.apply_schedule_gate
+/-- Gated runs still allow immediate safety `ScaleDown`. -/
+theorem scale_up_gate_preserves_scale_down (desired target next prev_streak : U32) :
+    Decision.apply_scale_up_gate
       { desired, action := .ScaleDown target, next_up_streak := next } prev_streak false =
       ok { desired, action := .ScaleDown target, next_up_streak := next } := rfl
 
-/-- Non-scheduled runs preserve `NoOp`. -/
-theorem schedule_gate_preserves_noop (desired next prev_streak : U32) :
-    Decision.apply_schedule_gate
+/-- Gated runs preserve `NoOp`. -/
+theorem scale_up_gate_preserves_noop (desired next prev_streak : U32) :
+    Decision.apply_scale_up_gate
       { desired, action := .NoOp, next_up_streak := next } prev_streak false =
       ok { desired, action := .NoOp, next_up_streak := next } := rfl
 
-/-- Scheduled runs pass decisions through unchanged. -/
-theorem schedule_gate_scheduled_identity (dec : Decision) (prev_streak : U32) :
-    Decision.apply_schedule_gate dec prev_streak true = ok dec := rfl
+/-- Eligible runs (`allow_scale_up = true`) pass decisions through unchanged. -/
+theorem scale_up_gate_allowed_identity (dec : Decision) (prev_streak : U32) :
+    Decision.apply_scale_up_gate dec prev_streak true = ok dec := rfl
 
 /-- Total specification of `evaluate`: never panics, and whenever it returns `some dec`,
-`dec.desired` is clamped to `[min_concurrency, max_concurrency]` and `dec` satisfies the full
-asymmetric hysteresis contract across all three capacity regimes (`<`, `=`, `>`). -/
+`dec.desired` is clamped to `[min_concurrency, max_concurrency]` (hence `>= 2`) and `dec` satisfies
+the full asymmetric hysteresis contract across all three capacity regimes (`<`, `=`, `>`). -/
 theorem evaluate_spec
     (config : PolicyConfig) (online current up_streak : U32) :
     evaluate config online current up_streak ⦃ r =>
       ∀ dec, r = some dec →
         1 ≤ config.scale_up_threshold.val ∧
+        2 ≤ config.min_concurrency.val ∧
         config.min_concurrency.val ≤ dec.desired.val ∧
         dec.desired.val ≤ config.max_concurrency.val ∧
         (dec.desired.val < current.val →
@@ -344,7 +380,7 @@ theorem evaluate_spec
       · rw [scale_down_immediate current desired up_streak config.scale_up_threshold hth1 hdown, WP.spec_ok]
         intro dec hsome
         cases hsome
-        refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, fun _ => rfl, ?_, ?_⟩
+        refine ⟨hth1, ho.2.1, ho.2.2.2.1, ho.2.2.2.2.1, fun _ => rfl, ?_, ?_⟩
         · intro heq
           subst heq
           scalar_tac
@@ -354,7 +390,7 @@ theorem evaluate_spec
         · rw [steady_noop current desired up_streak config.scale_up_threshold hth1 heq, WP.spec_ok]
           intro dec hsome
           cases hsome
-          refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, fun _ => rfl, ?_⟩
+          refine ⟨hth1, ho.2.1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, fun _ => rfl, ?_⟩
           · intro hlt
             subst heq
             scalar_tac
@@ -367,7 +403,7 @@ theorem evaluate_spec
             intro r ⟨next, hr, _, _⟩ dec hsome
             rw [hr] at hsome
             cases hsome
-            refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, ?_, fun _ => Or.inr ⟨next, rfl⟩⟩
+            refine ⟨hth1, ho.2.1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, ?_, fun _ => Or.inr ⟨next, rfl⟩⟩
             · intro hlt
               scalar_tac
             · intro hdeq
@@ -378,18 +414,17 @@ theorem evaluate_spec
             intro r ⟨target, hr, _, _, _⟩ dec hsome
             rw [hr] at hsome
             cases hsome
-            refine ⟨hth1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, ?_, fun _ => Or.inl ⟨target, rfl⟩⟩
+            refine ⟨hth1, ho.2.1, ho.2.2.2.1, ho.2.2.2.2.1, ?_, ?_, fun _ => Or.inl ⟨target, rfl⟩⟩
             · intro hlt
               scalar_tac
             · intro hdeq
               subst hdeq
               scalar_tac
 
-/-- Non-scheduled runs (`is_scheduled = false`, such as `workflow_run` or `workflow_dispatch`)
-never emit `Action.ScaleUp`, hold `prev_streak` whenever the raw action was `ScaleUp` or
-`HoldForScaleUp`, and preserve `ScaleDown` and `NoOp` unchanged (#2118). -/
-theorem schedule_gate_non_scheduled_spec (dec : Decision) (prev_streak : U32) :
-    Decision.apply_schedule_gate dec prev_streak false ⦃ d =>
+/-- Gated runs (`allow_scale_up = false`) never emit `Action.ScaleUp`, hold `prev_streak` whenever
+the raw action was `ScaleUp` or `HoldForScaleUp`, and preserve `ScaleDown` and `NoOp` unchanged. -/
+theorem scale_up_gate_blocked_spec (dec : Decision) (prev_streak : U32) :
+    Decision.apply_scale_up_gate dec prev_streak false ⦃ d =>
       d.desired = dec.desired ∧
       (∀ target, d.action ≠ .ScaleUp target) ∧
       (∀ target, dec.action = .ScaleUp target →
@@ -401,42 +436,60 @@ theorem schedule_gate_non_scheduled_spec (dec : Decision) (prev_streak : U32) :
   rcases dec with ⟨desired, action, next⟩
   cases action with
   | ScaleDown target =>
-    rw [schedule_gate_preserves_scale_down, WP.spec_ok]
+    rw [scale_up_gate_preserves_scale_down, WP.spec_ok]
     dsimp only
     exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ _ => rfl), (fun h => nomatch h)⟩
   | ScaleUp target =>
-    rw [schedule_gate_holds_scale_up, WP.spec_ok]
+    rw [scale_up_gate_holds_scale_up, WP.spec_ok]
     dsimp only
     exact ⟨rfl, (fun _ h => nomatch h), (fun _ _ => rfl), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun h => nomatch h)⟩
   | HoldForScaleUp s =>
-    rw [schedule_gate_holds_streak, WP.spec_ok]
+    rw [scale_up_gate_holds_streak, WP.spec_ok]
     dsimp only
     exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ _ => rfl), (fun _ h => nomatch h), (fun h => nomatch h)⟩
   | NoOp =>
-    rw [schedule_gate_preserves_noop, WP.spec_ok]
+    rw [scale_up_gate_preserves_noop, WP.spec_ok]
     dsimp only
     exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ => rfl)⟩
 
 /-- Scheduled runs (`is_scheduled = true`) pass every `evaluate` result through unchanged. -/
 theorem evaluate_with_schedule_scheduled_eq
-    (config : PolicyConfig) (online current up_streak : U32) (o : Option Decision)
+    (config : PolicyConfig) (online current up_streak elapsed cooldown : U32) (o : Option Decision)
     (heval : evaluate config online current up_streak = ok o) :
-    evaluate_with_schedule config online current up_streak true = ok o := by
+    evaluate_with_schedule config online current up_streak true elapsed cooldown = ok o := by
   unfold evaluate_with_schedule
-  rw [heval, bind_ok]
+  rw [can_advance_scale_up_scheduled, bind_ok, heval, bind_ok]
   cases o with
   | none => rfl
   | some dec =>
-    simp only [schedule_gate_scheduled_identity, bind_ok]
+    simp only [scale_up_gate_allowed_identity, bind_ok]
 
-/-- End-to-end non-scheduled safety (#2118): any non-scheduled `evaluate_with_schedule` run
-(such as `workflow_run` or `workflow_dispatch`) never emits `Action.ScaleUp`, holds `up_streak`
+/-- Cooled-down non-scheduled runs (`1 ≤ cooldown ≤ elapsed`) pass every `evaluate` result through
+unchanged so scale-up progresses even when `schedule` ticks are delayed or dropped (#2176). -/
+theorem evaluate_with_schedule_cooled_down_eq
+    (config : PolicyConfig) (online current up_streak elapsed cooldown : U32) (o : Option Decision)
+    (hpos : 1 ≤ cooldown.val)
+    (hge : cooldown.val ≤ elapsed.val)
+    (heval : evaluate config online current up_streak = ok o) :
+    evaluate_with_schedule config online current up_streak false elapsed cooldown = ok o := by
+  unfold evaluate_with_schedule
+  rw [can_advance_scale_up_after_cooldown elapsed cooldown hpos hge, bind_ok, heval, bind_ok]
+  cases o with
+  | none => rfl
+  | some dec =>
+    simp only [scale_up_gate_allowed_identity, bind_ok]
+
+/-- End-to-end rapid-burst safety (#2118, #2176): any non-scheduled `evaluate_with_schedule` run
+before the cooldown elapses (`elapsed < cooldown`) never emits `Action.ScaleUp`, holds `up_streak`
 unchanged without mutating the ruleset whenever `current < desired`, and executes immediate
-`Action.ScaleDown desired` (resetting `next_up_streak` to `0`) whenever `desired < current`. -/
-theorem evaluate_with_schedule_non_scheduled_spec
-    (config : PolicyConfig) (online current up_streak : U32) :
-    evaluate_with_schedule config online current up_streak false ⦃ r =>
+`Action.ScaleDown desired` (with `desired >= 2`, resetting `next_up_streak` to `0`) whenever
+`desired < current`. -/
+theorem evaluate_with_schedule_burst_spec
+    (config : PolicyConfig) (online current up_streak elapsed cooldown : U32)
+    (hlt : elapsed.val < cooldown.val) :
+    evaluate_with_schedule config online current up_streak false elapsed cooldown ⦃ r =>
       ∀ dec, r = some dec →
+        2 ≤ dec.desired.val ∧
         (∀ target, dec.action ≠ .ScaleUp target) ∧
         (current.val < dec.desired.val →
           dec = { desired := dec.desired, action := .HoldForScaleUp up_streak, next_up_streak := up_streak } ∧
@@ -445,6 +498,7 @@ theorem evaluate_with_schedule_non_scheduled_spec
           dec = { desired := dec.desired, action := .ScaleDown dec.desired, next_up_streak := 0#u32 } ∧
           Action.mutates_ruleset dec.action = ok true) ⦄ := by
   unfold evaluate_with_schedule
+  rw [can_advance_scale_up_before_cooldown elapsed cooldown hlt, bind_ok]
   step with evaluate_spec config online current up_streak as ⟨o, ho⟩
   cases o with
   | none =>
@@ -454,53 +508,54 @@ theorem evaluate_with_schedule_non_scheduled_spec
     cases h
   | some raw =>
     dsimp only
-    have ⟨_, _, _, hdown_raw, _, hup_raw⟩ := ho raw rfl
+    have ⟨_, hmin2, hmin_le, _, hdown_raw, _, hup_raw⟩ := ho raw rfl
+    have hdes2 : 2 ≤ raw.desired.val := Nat.le_trans hmin2 hmin_le
     rcases raw with ⟨desired, action, next⟩
     cases action with
     | ScaleDown target =>
-      simp only [schedule_gate_preserves_scale_down, bind_ok, WP.spec_ok]
+      simp only [scale_up_gate_preserves_scale_down, bind_ok, WP.spec_ok]
       intro dec hsome
       cases hsome
-      refine ⟨(fun _ h => nomatch h), ?_, ?_⟩
+      refine ⟨hdes2, (fun _ h => nomatch h), ?_, ?_⟩
       · intro hup
         rcases hup_raw hup with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
       · intro hdown
         exact ⟨hdown_raw hdown, rfl⟩
     | ScaleUp target =>
-      simp only [schedule_gate_holds_scale_up, bind_ok, WP.spec_ok]
+      simp only [scale_up_gate_holds_scale_up, bind_ok, WP.spec_ok]
       intro dec hsome
       cases hsome
-      refine ⟨(fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
+      refine ⟨hdes2, (fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
       · intro hdown
         cases hdown_raw hdown
     | HoldForScaleUp s =>
-      simp only [schedule_gate_holds_streak, bind_ok, WP.spec_ok]
+      simp only [scale_up_gate_holds_streak, bind_ok, WP.spec_ok]
       intro dec hsome
       cases hsome
-      refine ⟨(fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
+      refine ⟨hdes2, (fun _ h => nomatch h), (fun _ => ⟨rfl, rfl⟩), ?_⟩
       · intro hdown
         cases hdown_raw hdown
     | NoOp =>
-      simp only [schedule_gate_preserves_noop, bind_ok, WP.spec_ok]
+      simp only [scale_up_gate_preserves_noop, bind_ok, WP.spec_ok]
       intro dec hsome
       cases hsome
-      refine ⟨(fun _ h => nomatch h), ?_, ?_⟩
+      refine ⟨hdes2, (fun _ h => nomatch h), ?_, ?_⟩
       · intro hup
         rcases hup_raw hup with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
       · intro hdown
         cases hdown_raw hdown
 
-/-- Iterated streak state across `n` consecutive non-scheduled event-driven ticks (#2118). -/
+/-- Iterated streak state across `n` consecutive cooldown-blocked event-driven ticks (#2118, #2176). -/
 def non_scheduled_burst_streak
     (raw_steps : Nat → Decision) (initial_streak : U32) : Nat → Result U32
   | 0 => ok initial_streak
   | n + 1 => do
     let s ← non_scheduled_burst_streak raw_steps initial_streak n
-    let d ← Decision.apply_schedule_gate (raw_steps n) s false
+    let d ← Decision.apply_scale_up_gate (raw_steps n) s false
     ok d.next_up_streak
 
-/-- Burst-invariance (#2118): applying any number `n` of consecutive non-scheduled
-`Decision.apply_schedule_gate` steps while `current < desired` (raw action is `ScaleUp` or
+/-- Burst-invariance (#2118, #2176): applying any number `n` of consecutive cooldown-blocked
+`Decision.apply_scale_up_gate` steps while `current < desired` (raw action is `ScaleUp` or
 `HoldForScaleUp`) leaves the persisted `up_streak` identically equal to `initial_streak`. -/
 theorem non_scheduled_burst_preserves_streak
     (raw_steps : Nat → Decision) (initial_streak : U32)
@@ -519,21 +574,22 @@ theorem non_scheduled_burst_preserves_streak
         rw [hdec] at hact
         dsimp only at hact
         subst hact
-        simp only [schedule_gate_holds_scale_up, bind_ok]
+        simp only [scale_up_gate_holds_scale_up, bind_ok]
     · cases hdec : raw_steps k with
       | mk desired action next =>
         rw [hdec] at hact
         dsimp only at hact
         subst hact
-        simp only [schedule_gate_holds_streak, bind_ok]
+        simp only [scale_up_gate_holds_streak, bind_ok]
 
-/-- `PolicyConfig.validate` succeeds iff every bound invariant holds. -/
+/-- `PolicyConfig.validate` succeeds iff every bound invariant holds (including `min_concurrency >= 2`). -/
 theorem policy_config_validate_ok_iff (cfg : PolicyConfig) :
     PolicyConfig.validate cfg = ok (core.result.Result.Ok cfg) ↔
       1 ≤ cfg.slots_per_entry.val ∧
-      1 ≤ cfg.min_concurrency.val ∧
+      2 ≤ cfg.min_concurrency.val ∧
       cfg.min_concurrency.val ≤ cfg.max_concurrency.val ∧
       1 ≤ cfg.scale_up_threshold.val := by
+  have hfloor := min_concurrency_floor_val
   unfold PolicyConfig.validate
   constructor
   · intro h
@@ -548,10 +604,10 @@ theorem policy_config_validate_ok_iff (cfg : PolicyConfig) :
           · exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
   · rintro ⟨hs, hm, hord, hth⟩
     have hs_ne : ¬ (cfg.slots_per_entry = 0#u32) := by scalar_tac
-    have hm_ne : ¬ (cfg.min_concurrency = 0#u32) := by scalar_tac
+    have hm_ge : ¬ (cfg.min_concurrency < MIN_CONCURRENCY_FLOOR) := by scalar_tac
     have hnot_gt : ¬ (cfg.min_concurrency > cfg.max_concurrency) := by scalar_tac
     have hth_ne : ¬ (cfg.scale_up_threshold = 0#u32) := by scalar_tac
-    simp only [hs_ne, hm_ne, hnot_gt, hth_ne, ↓reduceIte]
+    simp only [hs_ne, hm_ge, hnot_gt, hth_ne, ↓reduceIte]
 
 /-- `PolicyConfig.new` delegates directly to `PolicyConfig.validate`. -/
 theorem policy_config_new_eq_validate (slots min_c max_c threshold : U32) :

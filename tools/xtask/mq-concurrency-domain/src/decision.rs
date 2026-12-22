@@ -15,11 +15,14 @@ pub struct Decision {
 }
 
 impl Decision {
-  /// Prevents non-scheduled runs (such as event-driven `workflow_run` or manual
-  /// `workflow_dispatch`) from advancing `up_streak` or firing `ScaleUp`, while preserving
-  /// immediate safety `ScaleDown` and steady-state `NoOp`.
-  pub const fn apply_schedule_gate(self, prev_streak: u32, is_scheduled: bool) -> Self {
-    if is_scheduled {
+  /// Gates scale-up progress on `allow_scale_up`, while preserving immediate safety `ScaleDown`
+  /// and steady-state `NoOp` (#2118, #2176).
+  ///
+  /// When `allow_scale_up` is `false` (for example during a rapid non-scheduled burst before the
+  /// scale-up cooldown has elapsed), `ScaleUp` and `HoldForScaleUp` hold `prev_streak` unchanged
+  /// without mutating the ruleset.
+  pub const fn apply_scale_up_gate(self, prev_streak: u32, allow_scale_up: bool) -> Self {
+    if allow_scale_up {
       return self;
     }
     match self.action {

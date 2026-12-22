@@ -4690,7 +4690,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(load("main-smoke.yml")["name"], "Main Smoke")
         self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
         self.assertEqual(
-            workflow["concurrency"], {"group": "mq-concurrency", "queue": "max", "cancel-in-progress": False}
+            workflow["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False}
         )
         self.assertEqual(workflow["permissions"], {})
 
@@ -4700,14 +4700,26 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
         self.assertIn("github.repository == 'fraktor-io/fraktor-rs'", job["if"])
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
+        self.assertIn("github.event.workflow_run.conclusion != 'cancelled'", job["if"])
 
-        def eval_tune_if(event_name: str, ref: str = "refs/heads/main", repo: str = REPOSITORY, head_repo: str = REPOSITORY) -> bool:
+        def eval_tune_if(
+            event_name: str,
+            ref: str = "refs/heads/main",
+            repo: str = REPOSITORY,
+            head_repo: str = REPOSITORY,
+            conclusion: str = "success",
+        ) -> bool:
             ctx = {
                 "github": {
                     "event_name": event_name,
                     "ref": ref,
                     "repository": repo,
-                    "event": {"workflow_run": {"head_repository": {"full_name": head_repo}}},
+                    "event": {
+                        "workflow_run": {
+                            "head_repository": {"full_name": head_repo},
+                            "conclusion": conclusion,
+                        }
+                    },
                 }
             }
             return bool(evaluate(job["if"], ctx))
@@ -4715,6 +4727,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertTrue(eval_tune_if("schedule"))
         self.assertTrue(eval_tune_if("workflow_dispatch"))
         self.assertTrue(eval_tune_if("workflow_run"))
+        self.assertFalse(eval_tune_if("workflow_run", conclusion="cancelled"))
         self.assertFalse(eval_tune_if("workflow_run", head_repo="fork/fraktor-rs"))
         self.assertFalse(eval_tune_if("workflow_dispatch", ref="refs/heads/feat"))
         self.assertFalse(eval_tune_if("schedule", repo="fork/fraktor-rs"))
@@ -4816,6 +4829,10 @@ class MqConcurrencyTriggers(unittest.TestCase):
         )
         self.assertEqual(run_step["env"]["GITHUB_EVENT_NAME"], "${{ github.event_name }}")
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_MODE"], "${{ steps.mode.outputs.value }}")
+        self.assertEqual(
+            run_step["env"]["MQ_CONCURRENCY_SCALE_UP_COOLDOWN_SECS"],
+            "${{ vars.MQ_CONCURRENCY_SCALE_UP_COOLDOWN_SECS }}",
+        )
         self.assertEqual(run_step["env"]["MQ_CONCURRENCY_UP_STREAK"], "${{ vars.MQ_CONCURRENCY_UP_STREAK }}")
 
         # Sibling workflows sharing the same GitHub App must never request administration write or variables write

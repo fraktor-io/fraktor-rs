@@ -252,8 +252,8 @@ fn shadow_mode_builds_validated_diff_preview_and_reports_read_only_streak() {
   assert_eq!(report["updated_streak"], json!(false));
   assert_eq!(report["preserves_unrelated_fields"], json!(true));
   assert_eq!(report["proposed_diff"]["unchanged_fields_verified"], json!(true));
-  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_build"], json!({ "from": 4, "to": 1 }));
-  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_merge"], json!({ "from": 4, "to": 1 }));
+  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_build"], json!({ "from": 4, "to": 2 }));
+  assert_eq!(report["proposed_diff"]["changes"]["max_entries_to_merge"], json!({ "from": 4, "to": 2 }));
   let note = report["shadow_mode_note"].as_str().expect("shadow mode note");
   assert!(note.contains("read-only") && note.contains("MQ_CONCURRENCY_UP_STREAK"), "unexpected note: {note}");
 }
@@ -295,12 +295,12 @@ fn workflow_dispatch_holds_scale_up_streak_but_allows_immediate_scale_down() {
   assert!(!out_ruleset.exists(), "workflow_dispatch must never scale up");
   assert!(!out_streak.exists(), "workflow_dispatch must never advance streak");
 
-  // Emergency scale-down must still execute immediately on workflow_dispatch.
+  // Emergency scale-down must still execute immediately on workflow_dispatch (clamped to floor 2).
   fs::write(&runners_path, serde_json::to_vec(&sample_runners(2, 0, 0)).unwrap()).unwrap();
   fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(4, 4, "active")).unwrap()).unwrap();
   let down_report = run_with_report(&up_args).unwrap().expect("scale-down report on workflow_dispatch");
   assert_eq!(down_report["action"], json!("scale_down"));
-  assert_eq!(down_report["target"], json!(1));
+  assert_eq!(down_report["target"], json!(2));
   assert_eq!(down_report["mutated_ruleset"], json!(true));
   assert!(out_ruleset.exists());
   assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
@@ -388,12 +388,73 @@ fn workflow_run_burst_holds_scale_up_streak_and_scales_down_immediately() {
   assert_eq!(down_report["event_name"], json!("workflow_run"));
   assert_eq!(down_report["scheduled"], json!(false));
   assert_eq!(down_report["action"], json!("scale_down"));
-  assert_eq!(down_report["target"], json!(1));
+  assert_eq!(down_report["target"], json!(2));
   assert_eq!(down_report["next_up_streak"], json!(0));
   assert_eq!(down_report["mutated_ruleset"], json!(true));
   assert_eq!(down_report["updated_streak"], json!(true));
   assert!(out_ruleset.exists());
   assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+}
+
+#[test]
+fn workflow_run_after_cooldown_recovers_from_current_one_to_floor_two() {
+  let dir = tempdir().unwrap();
+  let runners_path = dir.path().join("runners.json");
+  let ruleset_path = dir.path().join("ruleset.json");
+  let out_ruleset = dir.path().join("out_ruleset.json");
+  let out_streak = dir.path().join("out_streak.txt");
+  fs::write(&runners_path, serde_json::to_vec(&sample_runners(4, 0, 0)).unwrap()).unwrap();
+  fs::write(&ruleset_path, serde_json::to_vec(&sample_ruleset(1, 1, "active")).unwrap()).unwrap();
+
+  let args: Vec<String> = [
+    "--mode",
+    "act",
+    "--event-name",
+    "workflow_run",
+    "--streak-age-secs",
+    "240",
+    "--runners-file",
+    runners_path.to_str().unwrap(),
+    "--ruleset-file",
+    ruleset_path.to_str().unwrap(),
+    "--out-ruleset-file",
+    out_ruleset.to_str().unwrap(),
+    "--out-streak-file",
+    out_streak.to_str().unwrap(),
+    "--up-streak",
+    "2",
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  let report = run_with_report(&args).unwrap().expect("scale-up recovery report");
+  assert_eq!(report["action"], json!("scale_up"));
+  assert_eq!(report["target"], json!(2));
+  assert_eq!(report["can_advance_scale_up"], json!(true));
+  assert_eq!(report["mutated_ruleset"], json!(true));
+  assert_eq!(report["updated_streak"], json!(true));
+  assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
+}
+
+#[test]
+fn build_ruleset_put_payload_rejects_below_floor_and_parses_rfc3339_timestamps() {
+  let original = sample_ruleset(2, 2, "active");
+  assert!(build_ruleset_put_payload(&original, 0).unwrap_err().contains(">= 2"));
+  assert!(build_ruleset_put_payload(&original, 1).unwrap_err().contains(">= 2"));
+  assert_eq!(parse_rfc3339_utc_secs("1970-01-01T00:00:00Z").unwrap(), 0);
+  assert_eq!(parse_rfc3339_utc_secs("2026-12-22T00:11:12Z").unwrap(), 1_797_898_272);
+  assert_eq!(parse_rfc3339_utc_secs("2026-12-22T00:11:12.500Z").unwrap(), 1_797_898_272);
+  assert!(parse_rfc3339_utc_secs("2026-02-29T00:00:00Z").is_err());
+  assert!(parse_rfc3339_utc_secs("2024-02-29T00:00:00Z").is_ok());
+
+  let payload = json!({
+    "name": "MQ_CONCURRENCY_UP_STREAK",
+    "value": "2",
+    "updated_at": "2026-12-22T00:11:12Z"
+  });
+  assert_eq!(parse_streak_variable_payload(&payload, 1_797_898_572).unwrap(), (2, 300));
+  // Clock skew (updated_at in future) saturates to age 0 (fail-closed).
+  assert_eq!(parse_streak_variable_payload(&payload, 1_797_898_000).unwrap(), (2, 0));
 }
 
 #[test]
@@ -527,7 +588,7 @@ fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
   .collect();
   execute(&args).unwrap();
   let written: Value = serde_json::from_str(&fs::read_to_string(&out_ruleset).unwrap()).unwrap();
-  verify_unrelated_fields_preserved(&original, &written, 1).unwrap();
+  verify_unrelated_fields_preserved(&original, &written, 2).unwrap();
   assert_eq!(fs::read_to_string(&out_streak).unwrap().trim(), "0");
 }
 
@@ -535,7 +596,7 @@ fn act_mode_scales_down_immediately_and_preserves_unrelated_fields() {
 fn apply_act_mutations_invalidates_streak_before_scale_down_put() {
   let inspected = sample_ruleset(4, 4, "active");
   let info = inspect_ruleset(&inspected).unwrap();
-  let decision = Decision { desired: 1, action: Action::ScaleDown { target: 1 }, next_up_streak: 0 };
+  let decision = Decision { desired: 2, action: Action::ScaleDown { target: 2 }, next_up_streak: 0 };
   let patch = prepare_proposed_patch(&inspected, &info, "29422058", decision.action).unwrap();
 
   let order = RefCell::new(Vec::<String>::new());

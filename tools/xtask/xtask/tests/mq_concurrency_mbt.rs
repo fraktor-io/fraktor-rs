@@ -142,40 +142,48 @@ struct CliObservation {
   preserves_unrelated: bool,
 }
 
-fn observe_cli(
+struct CliInput<'a> {
   cfg: PolicyConfig,
   online: u32,
   current: u32,
   up_streak: u32,
-  mode: &str,
-  event_name: &str,
-) -> CliObservation {
+  mode: &'a str,
+  event_name: &'a str,
+  elapsed_secs: u32,
+  cooldown_secs: u32,
+}
+
+fn observe_cli(input: CliInput<'_>) -> CliObservation {
   let dir = tempdir().unwrap();
   let runners_path = dir.path().join("runners.json");
   let ruleset_path = dir.path().join("ruleset.json");
   let out_ruleset = dir.path().join("patched_ruleset.json");
   let out_streak = dir.path().join("next_streak.txt");
-  let original_ruleset = ruleset_fixture(current);
-  fs::write(&runners_path, serde_json::to_vec(&runners_fixture(online)).unwrap()).unwrap();
+  let original_ruleset = ruleset_fixture(input.current);
+  fs::write(&runners_path, serde_json::to_vec(&runners_fixture(input.online)).unwrap()).unwrap();
   fs::write(&ruleset_path, serde_json::to_vec(&original_ruleset).unwrap()).unwrap();
 
   let output = Command::new(xtask())
     .args([
       "mq-concurrency",
       "--mode",
-      mode,
+      input.mode,
       "--event-name",
-      event_name,
+      input.event_name,
       "--slots-per-entry",
-      &cfg.slots_per_entry.to_string(),
+      &input.cfg.slots_per_entry.to_string(),
       "--min-concurrency",
-      &cfg.min_concurrency.to_string(),
+      &input.cfg.min_concurrency.to_string(),
       "--max-concurrency",
-      &cfg.max_concurrency.to_string(),
+      &input.cfg.max_concurrency.to_string(),
       "--scale-up-threshold",
-      &cfg.scale_up_threshold.to_string(),
+      &input.cfg.scale_up_threshold.to_string(),
+      "--scale-up-cooldown-secs",
+      &input.cooldown_secs.to_string(),
       "--up-streak",
-      &up_streak.to_string(),
+      &input.up_streak.to_string(),
+      "--streak-age-secs",
+      &input.elapsed_secs.to_string(),
       "--runners-file",
       runners_path.to_str().unwrap(),
       "--ruleset-file",
@@ -191,17 +199,17 @@ fn observe_cli(
     .unwrap();
   assert_eq!(output.status.code(), Some(0), "mq-concurrency failed: {}", String::from_utf8_lossy(&output.stderr));
   let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report from mq-concurrency");
-  assert_eq!(report["event_name"].as_str(), Some(event_name), "reported event_name must match input");
+  assert_eq!(report["event_name"].as_str(), Some(input.event_name), "reported event_name must match input");
   assert_eq!(
     report["scheduled"].as_bool(),
-    Some(event_name == "schedule"),
+    Some(input.event_name == "schedule"),
     "only exact schedule event may report scheduled=true"
   );
   let wrote_ruleset = out_ruleset.is_file();
   let mutates = report["mutated_ruleset"].as_bool().unwrap();
   assert_eq!(wrote_ruleset, mutates, "written ruleset file presence must match mutated_ruleset");
   let next_up_streak = report["next_up_streak"].as_u64().unwrap() as u32;
-  let expected_streak_write = mode == "act" && next_up_streak != up_streak;
+  let expected_streak_write = input.mode == "act" && next_up_streak != input.up_streak;
   assert_eq!(
     out_streak.is_file(),
     expected_streak_write,
@@ -267,9 +275,12 @@ fn replay(trace: &str) -> Result<(), Divergence> {
     let up_streak = input["upStreak"].as_u64().unwrap() as u32;
     let mode = input["mode"].as_str().unwrap();
     let event_name = input["eventName"].as_str().unwrap();
+    let elapsed_secs = input["elapsedSecs"].as_u64().unwrap() as u32;
+    let cooldown_secs = input["cooldownSecs"].as_u64().unwrap() as u32;
     let is_scheduled = event_name == "schedule";
 
-    let domain = evaluate_with_schedule(cfg, online, current, up_streak, is_scheduled).expect("valid config in trace");
+    let domain = evaluate_with_schedule(cfg, online, current, up_streak, is_scheduled, elapsed_secs, cooldown_secs)
+      .expect("valid config in trace");
     let domain_decision = action_label(domain.action);
     let domain_target = domain.action.target().unwrap_or(current);
     let domain_mutates = mode == "act" && domain.action.mutates_ruleset();
@@ -280,7 +291,7 @@ fn replay(trace: &str) -> Result<(), Divergence> {
     check_field(step, action, "nextUpStreak", expected["nextUpStreak"].as_u64().unwrap(), domain.next_up_streak)?;
     check_field(step, action, "mutatesRuleset", expected["mutatesRuleset"].as_bool().unwrap(), domain_mutates)?;
 
-    let cli = observe_cli(cfg, online, current, up_streak, mode, event_name);
+    let cli = observe_cli(CliInput { cfg, online, current, up_streak, mode, event_name, elapsed_secs, cooldown_secs });
     check_field(step, action, "cli.desired", expected["desired"].as_u64().unwrap(), cli.desired)?;
     check_field(step, action, "cli.decision", expected["decision"].as_str().unwrap(), &cli.decision)?;
     check_field(step, action, "cli.target", expected["target"].as_u64().unwrap(), cli.target)?;
@@ -387,7 +398,7 @@ fn zero_runners_unclamped_diverges() {
       action: "step".into(),
       field: "desired".into(),
       expected: "0".into(),
-      actual: "1".into(),
+      actual: "2".into(),
     })
   );
 }

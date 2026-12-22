@@ -7,9 +7,12 @@ use std::{
   io::Write,
   path::{Path, PathBuf},
   process::{Command, Stdio},
+  time::{SystemTime, UNIX_EPOCH},
 };
 
-use mq_concurrency_domain::{evaluate_with_schedule, Action, Decision, PolicyConfig};
+use mq_concurrency_domain::{
+  can_advance_scale_up, evaluate_with_schedule, Action, Decision, PolicyConfig, MIN_CONCURRENCY_FLOOR,
+};
 use serde_json::{json, Map, Value};
 
 #[cfg(test)]
@@ -59,7 +62,9 @@ struct CliOptions {
   min_concurrency: String,
   max_concurrency: String,
   scale_up_threshold: String,
+  scale_up_cooldown_secs: String,
   up_streak: String,
+  streak_age_secs: Option<u32>,
   runners_file: Option<PathBuf>,
   ruleset_file: Option<PathBuf>,
   out_ruleset_file: Option<PathBuf>,
@@ -84,7 +89,9 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
   let mut min_concurrency = env::var("MQ_CONCURRENCY_MIN_CONCURRENCY").unwrap_or_default();
   let mut max_concurrency = env::var("MQ_CONCURRENCY_MAX_CONCURRENCY").unwrap_or_default();
   let mut scale_up_threshold = env::var("MQ_CONCURRENCY_SCALE_UP_THRESHOLD").unwrap_or_default();
+  let mut scale_up_cooldown_secs = env::var("MQ_CONCURRENCY_SCALE_UP_COOLDOWN_SECS").unwrap_or_default();
   let mut up_streak = env::var(STREAK_VAR_NAME).unwrap_or_default();
+  let mut streak_age_secs: Option<u32> = None;
   let mut runners_file = None;
   let mut ruleset_file = None;
   let mut out_ruleset_file = None;
@@ -105,7 +112,15 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
       | "--min-concurrency" => min_concurrency = val,
       | "--max-concurrency" => max_concurrency = val,
       | "--scale-up-threshold" => scale_up_threshold = val,
+      | "--scale-up-cooldown-secs" => scale_up_cooldown_secs = val,
       | "--up-streak" => up_streak = val,
+      | "--streak-age-secs" => {
+        let trimmed = val.trim();
+        let parsed = trimmed
+          .parse::<u32>()
+          .map_err(|_| format!("invalid --streak-age-secs `{val}`: expected non-negative integer"))?;
+        streak_age_secs = Some(parsed);
+      },
       | "--runners-file" => runners_file = Some(PathBuf::from(val)),
       | "--ruleset-file" => ruleset_file = Some(PathBuf::from(val)),
       | "--out-ruleset-file" => out_ruleset_file = Some(PathBuf::from(val)),
@@ -136,7 +151,9 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
     min_concurrency,
     max_concurrency,
     scale_up_threshold,
+    scale_up_cooldown_secs,
     up_streak,
+    streak_age_secs,
     runners_file,
     ruleset_file,
     out_ruleset_file,
@@ -301,8 +318,8 @@ pub(crate) fn inspect_ruleset(ruleset: &Value) -> Result<RulesetInfo, String> {
 /// `max_entries_to_merge` inside the unique `merge_queue` rule while preserving every other
 /// writable ruleset field verbatim.
 pub(crate) fn build_ruleset_put_payload(ruleset: &Value, target_concurrency: u32) -> Result<Value, String> {
-  if target_concurrency == 0 {
-    return Err("target concurrency must be >= 1".into());
+  if target_concurrency < MIN_CONCURRENCY_FLOOR {
+    return Err(format!("target concurrency must be >= {MIN_CONCURRENCY_FLOOR}"));
   }
   let info = inspect_ruleset(ruleset)?;
   let obj = ruleset.as_object().ok_or("ruleset payload must be a JSON object")?;
@@ -414,6 +431,9 @@ fn gh_api_get(endpoint: &str) -> Result<Value, GhApiError> {
     .map_err(|e| GhApiError::Other(format!("failed to launch gh: {e}")))?;
   if !output.status.success() {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if stderr.contains("HTTP 404") || stderr.contains("Not Found") {
+      return Err(GhApiError::NotFound(stderr));
+    }
     if is_permission_denied(&stderr) {
       return Err(GhApiError::Forbidden(stderr));
     }
@@ -770,9 +790,91 @@ fn load_inputs(opts: &CliOptions) -> Result<Option<(Value, Value)>, String> {
   Ok(Some((runners, ruleset)))
 }
 
+fn parse_rfc3339_utc_secs(ts: &str) -> Result<u64, String> {
+  let s = ts.trim();
+  let core = s.strip_suffix('Z').ok_or_else(|| format!("expected UTC RFC-3339 timestamp ending in Z, got `{ts}`"))?;
+  let main = core.split('.').next().unwrap_or(core);
+  let bytes = main.as_bytes();
+  if bytes.len() != 19 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' {
+    return Err(format!("invalid RFC-3339 UTC timestamp `{ts}`"));
+  }
+  let parse2 = |start: usize| -> Result<u64, String> {
+    main[start..start + 2].parse::<u64>().map_err(|_| format!("invalid RFC-3339 UTC timestamp `{ts}`"))
+  };
+  let year: i64 = main[0..4].parse().map_err(|_| format!("invalid RFC-3339 UTC timestamp `{ts}`"))?;
+  let month = parse2(5)? as u32;
+  let day = parse2(8)? as u32;
+  let hour = parse2(11)?;
+  let minute = parse2(14)?;
+  let second = parse2(17)?;
+  if year < 1970 || !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 59 {
+    return Err(format!("out-of-range RFC-3339 UTC timestamp `{ts}`"));
+  }
+  let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+  let max_day = match month {
+    | 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+    | 4 | 6 | 9 | 11 => 30,
+    | 2 => if leap { 29 } else { 28 },
+    | _ => unreachable!(),
+  };
+  if day == 0 || day > max_day {
+    return Err(format!("invalid calendar date in RFC-3339 UTC timestamp `{ts}`"));
+  }
+  // Civil date to days since 1970-01-01 (Howard Hinnant's algorithm).
+  let y = year - i64::from(month <= 2);
+  let era = y.div_euclid(400);
+  let yoe = (y - era * 400) as u64;
+  let m = month as u64;
+  let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as u64 - 1;
+  let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  let days = era * 146_097 + doe as i64 - 719_468;
+  if days < 0 {
+    return Err(format!("timestamp precedes Unix epoch `{ts}`"));
+  }
+  Ok((days as u64) * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
+fn parse_streak_variable_payload(payload: &Value, now_unix_secs: u64) -> Result<(u32, u32), String> {
+  let obj = payload.as_object().ok_or("streak variable payload must be a JSON object")?;
+  let raw_val = obj.get("value").and_then(Value::as_str).ok_or("streak variable payload missing string value")?;
+  let trimmed = raw_val.trim();
+  let streak = if trimmed.is_empty() {
+    0
+  } else {
+    trimmed.parse::<u32>().map_err(|_| format!("invalid {STREAK_VAR_NAME} value `{raw_val}`"))?
+  };
+  let updated_at =
+    obj.get("updated_at").and_then(Value::as_str).ok_or("streak variable payload missing updated_at timestamp")?;
+  let updated_secs = parse_rfc3339_utc_secs(updated_at)?;
+  let age = now_unix_secs.saturating_sub(updated_secs).min(u32::MAX as u64) as u32;
+  Ok((streak, age))
+}
+
+fn resolve_streak_state(opts: &CliOptions, fallback_streak: u32) -> Result<(u32, u32), String> {
+  if let Some(age) = opts.streak_age_secs {
+    return Ok((fallback_streak, age));
+  }
+  let offline = opts.runners_file.is_some() || opts.ruleset_file.is_some();
+  if offline || opts.mode == Mode::Shadow {
+    return Ok((fallback_streak, 0));
+  }
+  let endpoint = format!("repos/{}/actions/variables/{STREAK_VAR_NAME}", opts.repo);
+  match gh_api_get(&endpoint) {
+    | Ok(payload) => {
+      let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| format!("system clock error: {e}"))?
+        .as_secs();
+      parse_streak_variable_payload(&payload, now_secs)
+    },
+    | Err(GhApiError::NotFound(_)) => Ok((0, u32::MAX)),
+    | Err(e) => Err(e.into_message()),
+  }
+}
+
 fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
   let opts = parse_args(args)?;
-  let (cfg, prev_streak) = PolicyConfig::parse(
+  let (cfg, fallback_streak) = PolicyConfig::parse(
     &opts.slots_per_entry,
     &opts.min_concurrency,
     &opts.max_concurrency,
@@ -780,15 +882,20 @@ fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
     &opts.up_streak,
   )
   .map_err(|e| format!("invalid mq-concurrency config: {e}"))?;
+  let cooldown_secs = PolicyConfig::parse_scale_up_cooldown_secs(&opts.scale_up_cooldown_secs)
+    .map_err(|e| format!("invalid mq-concurrency config: {e}"))?;
 
   let Some((runners, ruleset)) = load_inputs(&opts)? else {
     return Ok(None);
   };
+  let (prev_streak, streak_age_secs) = resolve_streak_state(&opts, fallback_streak)?;
   let online = count_online_runners(&runners, &opts.runner_label)?;
   let info = inspect_ruleset(&ruleset)?;
   let is_scheduled = is_scheduled_event(&opts.event_name);
-  let decision = evaluate_with_schedule(cfg, online, info.current, prev_streak, is_scheduled)
-    .ok_or("mq-concurrency domain refused evaluation due to invalid invariants")?;
+  let allow_scale_up = can_advance_scale_up(is_scheduled, streak_age_secs, cooldown_secs);
+  let decision =
+    evaluate_with_schedule(cfg, online, info.current, prev_streak, is_scheduled, streak_age_secs, cooldown_secs)
+      .ok_or("mq-concurrency domain refused evaluation due to invalid invariants")?;
 
   let proposed = prepare_proposed_patch(&ruleset, &info, &opts.ruleset_id, decision.action)?;
   let (mutated_ruleset, updated_streak) = match opts.mode {
@@ -805,6 +912,9 @@ fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
     "mode": opts.mode.as_str(),
     "event_name": opts.event_name,
     "scheduled": is_scheduled,
+    "streak_age_secs": streak_age_secs,
+    "scale_up_cooldown_secs": cooldown_secs,
+    "can_advance_scale_up": allow_scale_up,
     "online_mq_runners": online,
     "current": info.current,
     "desired": decision.desired,

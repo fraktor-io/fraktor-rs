@@ -98,11 +98,11 @@
       "runs": ["verdictsTest"],
       "edits": [
         {
-          "before": "else if (not(scheduled)) {",
+          "before": "else if (not(allowScaleUp)) {",
           "after": "else if (false) {"
         }
       ],
-      "violates": ["nonScheduledNeverScalesUp", "step"]
+      "violates": ["burstWithinCooldownNeverScalesUp", "step"]
     },
     {
       "name": "non_scheduled_increments_streak",
@@ -113,7 +113,7 @@
           "after": "{ decision: \"hold_for_scale_up\", target: c.current, nextUpStreak: c.upStreak + 1, wantsMutate: false }"
         }
       ],
-      "violates": ["nonScheduledNeverScalesUp", "step"]
+      "violates": ["burstWithinCooldownNeverScalesUp", "step"]
     },
     {
       "name": "non_scheduled_skips_scale_down",
@@ -121,7 +121,7 @@
       "edits": [
         {
           "before": "if (desired < c.current) {",
-          "after": "if (desired < c.current and scheduled) {"
+          "after": "if (desired < c.current and allowScaleUp) {"
         }
       ],
       "violates": ["scaleDownImmediate", "step"]
