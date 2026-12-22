@@ -110,8 +110,8 @@ impl TokioDriver {
         select! {
           biased;
           () = self.shutdown.wait_triggered() => Err(TokioDriverError::Shutdown),
-          () = sleep(limit) => Err(TokioDriverError::TimedOut),
           output = operation => Ok(output),
+          () = sleep(limit) => Err(TokioDriverError::TimedOut),
         }
       },
       | None => {

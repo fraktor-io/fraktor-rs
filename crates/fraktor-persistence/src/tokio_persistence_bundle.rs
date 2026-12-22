@@ -23,6 +23,7 @@ use fraktor_persistence_adaptor_tokio::{
   supervisor::{TokioPersistenceRequest, TokioTaskReply, TokioTaskSupervisor},
   TokioPluginRegistry,
 };
+use fraktor_persistence_domain::effector::EffectorPhase;
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
@@ -33,6 +34,8 @@ use fraktor_persistence_port::{
   snapshot::SnapshotSelection,
   PersistencePluginRegistry,
 };
+
+use crate::PersistBatchOutcome;
 
 /// Entry point wiring `fraktor-persistence-adaptor-tokio` with `fraktor-persistence-kernel`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -78,6 +81,11 @@ impl TokioPersistenceBundle {
   /// Drives `actor` through snapshot loading, high-water-mark inspection, and paged journal
   /// replay asynchronously against `registry` using `driver`.
   ///
+  /// When `actor` is in [`EffectorPhase::Stopping`] awaiting a scheduled write-failure backoff,
+  /// resumes recovery via [`PersistentActor::on_backoff_elapsed`]. If awaiting any storage
+  /// operation is interrupted by timeout or shutdown, notifies `actor` via
+  /// [`PersistentActor::on_timeout`] before returning [`TokioDriverError`].
+  ///
   /// # Errors
   ///
   /// Returns [`TokioDriverError`] if awaiting any storage operation is interrupted.
@@ -87,17 +95,20 @@ impl TokioPersistenceBundle {
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, TokioDriverError> {
-    let (mut outcomes, initial_cmds) = actor.start();
-    let mut pending: VecDeque<PersistenceCommand> = initial_cmds.into();
-    while let Some(cmd) = pending.pop_front() {
-      let mut ctx = TokioRecoveryCtx { driver, registry, config, actor };
-      ctx.step(cmd, &mut outcomes, &mut pending).await?;
-    }
-    Ok(outcomes)
+    let (outcomes, initial_cmds) =
+      if actor.phase() == EffectorPhase::Stopping { actor.on_backoff_elapsed() } else { actor.start() };
+    let mut ctx = TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
+    ctx.run().await?;
+    Ok(ctx.outcomes)
   }
 
   /// Persists `events` for `actor` asynchronously through `registry` using `driver` and feeds
-  /// the write result back into the lifecycle state machine.
+  /// the write result back into the lifecycle state machine, returning both emitted outcomes and
+  /// any follow-up commands (such as [`PersistenceCommand::ScheduleBackoff`] or
+  /// [`PersistenceCommand::StopActor`]).
+  ///
+  /// If awaiting the write is interrupted by timeout or shutdown, notifies `actor` via
+  /// [`PersistentActor::on_timeout`] before returning [`TokioDriverError`].
   ///
   /// # Errors
   ///
@@ -108,24 +119,30 @@ impl TokioPersistenceBundle {
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     events: Vec<JournalRecord>,
-  ) -> Result<Result<Vec<PersistenceOutcome<M>>, JournalError>, TokioDriverError> {
+  ) -> Result<Result<PersistBatchOutcome<M>, JournalError>, TokioDriverError> {
     let cmd = match actor.persist(events) {
       | Ok(cmd) => cmd,
       | Err(err) => return Ok(Err(err)),
     };
     let PersistenceCommand::WriteBatch { session_id, batch_id, batches } = cmd else {
-      return Ok(Ok(Vec::new()));
+      return Ok(Ok(PersistBatchOutcome { outcomes: Vec::new(), commands: vec![cmd] }));
     };
     let write_res = match resolve_journal(registry, config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => driver.drive(journal.write_messages_erased(batches)).await?,
+      | Ok(journal) => match driver.drive(journal.write_messages_erased(batches)).await {
+        | Ok(res) => res,
+        | Err(err) => {
+          drop(actor.on_timeout(session_id, batch_id));
+          return Err(err);
+        },
+      },
       | Err(err) => Err(err),
     };
-    let (outcomes, _cmds) = actor.on_write_result(session_id, batch_id, write_res);
-    Ok(Ok(outcomes))
+    let (outcomes, commands) = actor.on_write_result(session_id, batch_id, write_res);
+    Ok(Ok(PersistBatchOutcome { outcomes, commands }))
   }
 
   /// Converts a storage [`PersistenceCommand`] into an owned [`TokioPersistenceRequest`], spawns
-  /// it on `supervisor`, and awaits its session-fenced [`TokioTaskReply`].
+  /// it on `supervisor`, and awaits the session-fenced [`TokioTaskReply`] matching that request.
   pub async fn dispatch_supervised<R: PersistencePluginRegistry>(
     supervisor: &mut TokioTaskSupervisor<R>,
     config: &PersistenceConfig,
@@ -136,8 +153,8 @@ impl TokioPersistenceBundle {
       config.journal_plugin_id.clone(),
       config.snapshot_plugin_id.clone(),
     )?;
-    supervisor.spawn_request(request);
-    supervisor.recv_reply().await
+    let (session_id, request_id) = supervisor.spawn_request(request);
+    supervisor.recv_reply_for(session_id, request_id).await
   }
 }
 
@@ -146,21 +163,25 @@ struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized> {
   registry: &'a mut R,
   config: &'a PersistenceConfig,
   actor: &'a mut PersistentActor<M>,
+  outcomes: Vec<PersistenceOutcome<M>>,
+  pending: VecDeque<PersistenceCommand>,
 }
 
 impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
-  async fn step(
-    &mut self,
-    cmd: PersistenceCommand,
-    outcomes: &mut Vec<PersistenceOutcome<M>>,
-    pending: &mut VecDeque<PersistenceCommand>,
-  ) -> Result<(), TokioDriverError> {
+  async fn run(&mut self) -> Result<(), TokioDriverError> {
+    while let Some(cmd) = self.pending.pop_front() {
+      self.step(cmd).await?;
+    }
+    Ok(())
+  }
+
+  async fn step(&mut self, cmd: PersistenceCommand) -> Result<(), TokioDriverError> {
     match cmd {
-      | PersistenceCommand::LoadSnapshot { session_id, persistence_id, selection, .. } => {
-        self.step_load_snapshot(session_id, &persistence_id, selection, outcomes, pending).await
+      | PersistenceCommand::LoadSnapshot { session_id, batch_id, persistence_id, selection } => {
+        self.step_load_snapshot(session_id, batch_id, &persistence_id, selection).await
       },
-      | PersistenceCommand::ReadHighestSequenceNr { session_id, persistence_id, from_sequence_nr, .. } => {
-        self.step_read_highest(session_id, &persistence_id, from_sequence_nr, outcomes, pending).await
+      | PersistenceCommand::ReadHighestSequenceNr { session_id, batch_id, persistence_id, from_sequence_nr } => {
+        self.step_read_highest(session_id, batch_id, &persistence_id, from_sequence_nr).await
       },
       | PersistenceCommand::ReplayPage {
         session_id,
@@ -180,7 +201,7 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
           raw_offset,
           max,
         };
-        self.step_replay_page(read, outcomes, pending).await
+        self.step_replay_page(read).await
       },
       | _ => Ok(()),
     }
@@ -189,21 +210,26 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
   async fn step_load_snapshot(
     &mut self,
     session_id: u64,
+    batch_id: u64,
     persistence_id: &str,
     selection: SnapshotSelection,
-    outcomes: &mut Vec<PersistenceOutcome<M>>,
-    pending: &mut VecDeque<PersistenceCommand>,
   ) -> Result<(), TokioDriverError> {
     let loaded = match resolve_snapshot_store(self.registry, self.config.snapshot_plugin_id.as_ref()) {
-      | Ok(store) => self.driver.drive(store.load_snapshot_erased(persistence_id, selection)).await?,
+      | Ok(store) => match self.driver.drive(store.load_snapshot_erased(persistence_id, selection)).await {
+        | Ok(res) => res,
+        | Err(err) => {
+          drop(self.actor.on_timeout(session_id, batch_id));
+          return Err(err);
+        },
+      },
       | Err(err) => Err(err),
     };
     let (out, next) = self.actor.on_snapshot_loaded(session_id, loaded);
     let offered = out.iter().any(|item| matches!(item, PersistenceOutcome::SnapshotOffer(_)));
-    outcomes.extend(out);
-    pending.extend(next);
+    self.outcomes.extend(out);
+    self.pending.extend(next);
     if offered {
-      pending.extend(self.actor.accept_snapshot(true));
+      self.pending.extend(self.actor.accept_snapshot(true));
     }
     Ok(())
   }
@@ -211,39 +237,45 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
   async fn step_read_highest(
     &mut self,
     session_id: u64,
+    batch_id: u64,
     persistence_id: &str,
     from_sequence_nr: u64,
-    outcomes: &mut Vec<PersistenceOutcome<M>>,
-    pending: &mut VecDeque<PersistenceCommand>,
   ) -> Result<(), TokioDriverError> {
     let highest = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
       | Ok(journal) => {
-        self.driver.drive(journal.read_highest_sequence_nr_erased(persistence_id, from_sequence_nr)).await?
+        match self.driver.drive(journal.read_highest_sequence_nr_erased(persistence_id, from_sequence_nr)).await {
+          | Ok(res) => res,
+          | Err(err) => {
+            drop(self.actor.on_timeout(session_id, batch_id));
+            return Err(err);
+          },
+        }
       },
       | Err(err) => Err(err),
     };
     let (out, next) = self.actor.on_highest_sequence_nr(session_id, highest);
-    outcomes.extend(out);
-    pending.extend(next);
+    self.outcomes.extend(out);
+    self.pending.extend(next);
     Ok(())
   }
 
-  async fn step_replay_page(
-    &mut self,
-    read: ReplayRead<'_>,
-    outcomes: &mut Vec<PersistenceOutcome<M>>,
-    pending: &mut VecDeque<PersistenceCommand>,
-  ) -> Result<(), TokioDriverError> {
+  async fn step_replay_page(&mut self, read: ReplayRead<'_>) -> Result<(), TokioDriverError> {
     let (session_id, batch_id) = (read.session_id, read.batch_id);
     let page = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => self.driver.drive(journal.replay_messages_erased(read)).await?,
+      | Ok(journal) => match self.driver.drive(journal.replay_messages_erased(read)).await {
+        | Ok(res) => res,
+        | Err(err) => {
+          drop(self.actor.on_timeout(session_id, batch_id));
+          return Err(err);
+        },
+      },
       | Err(err) => Err(ReplayFailure { prefix: Vec::new(), cause: err }),
     };
     let (out, next) = self.actor.on_replay_page(session_id, batch_id, page);
-    outcomes.extend(out);
-    pending.extend(next);
+    self.outcomes.extend(out);
+    self.pending.extend(next);
     if let Some(next_page) = self.actor.ack_replay_batch(session_id, batch_id) {
-      pending.push_back(next_page);
+      self.pending.push_back(next_page);
     }
     Ok(())
   }

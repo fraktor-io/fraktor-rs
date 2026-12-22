@@ -31,10 +31,14 @@
 )]
 
 #[cfg(feature = "std")]
+mod persist_batch_outcome;
+#[cfg(feature = "std")]
 mod std_persistence_bundle;
 #[cfg(feature = "tokio")]
 mod tokio_persistence_bundle;
 
+#[cfg(feature = "std")]
+pub use persist_batch_outcome::PersistBatchOutcome;
 #[cfg(feature = "std")]
 pub use std_persistence_bundle::StdPersistenceBundle;
 #[cfg(feature = "tokio")]

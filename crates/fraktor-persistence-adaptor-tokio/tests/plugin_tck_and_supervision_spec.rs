@@ -616,6 +616,17 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
   ));
 
   assert_eq!(
+    driver.drive_with_timeout(ready(42u8), Duration::ZERO).await,
+    Ok(42),
+    "immediately ready future must complete even with Duration::ZERO"
+  );
+  assert_eq!(
+    TokioDriver::new().with_timeout(Duration::ZERO).drive(ready(7u8)).await,
+    Ok(7),
+    "default Duration::ZERO timeout must allow immediately ready future to complete"
+  );
+  assert_eq!(driver.drive_with_timeout(pending::<()>(), Duration::ZERO).await, Err(TokioDriverError::TimedOut));
+  assert_eq!(
     driver.drive_with_timeout(pending::<()>(), dilated(Duration::from_millis(15))).await,
     Err(TokioDriverError::TimedOut)
   );
@@ -631,6 +642,7 @@ async fn tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_
   releaser.await.expect("join");
   assert!(shutdown.is_triggered());
   assert_eq!(sd_driver.drive(ready(1u8)).await, Err(TokioDriverError::Shutdown));
+  assert_eq!(sd_driver.drive_with_timeout(ready(1u8), Duration::ZERO).await, Err(TokioDriverError::Shutdown));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

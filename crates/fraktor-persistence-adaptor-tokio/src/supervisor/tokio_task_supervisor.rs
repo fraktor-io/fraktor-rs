@@ -16,7 +16,12 @@
 
 //! Supervised `Send + 'static` Tokio task dispatcher with single-delivery and restart fencing.
 
-use std::{collections::BTreeMap, mem, sync::Arc, time::Duration};
+use std::{
+  collections::{BTreeMap, VecDeque},
+  mem,
+  sync::Arc,
+  time::Duration,
+};
 
 use fraktor_persistence_kernel::{resolve_durable_state_store, resolve_journal, resolve_snapshot_store};
 use fraktor_persistence_port::{
@@ -35,6 +40,10 @@ use tokio::{
 use crate::driver::{TokioDriver, TokioDriverError, TokioDriverShutdown};
 
 use super::{TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply};
+
+#[cfg(test)]
+#[path = "tokio_task_supervisor_test.rs"]
+mod tests;
 
 struct SupervisedTaskContext<R> {
   registry: Arc<Mutex<R>>,
@@ -59,6 +68,7 @@ pub struct TokioTaskSupervisor<R: PersistencePluginRegistry> {
   session_id: u64,
   next_request_id: u64,
   in_flight: BTreeMap<u64, watch::Sender<bool>>,
+  buffered_replies: VecDeque<TokioTaskReply>,
   reply_tx: mpsc::UnboundedSender<TokioTaskReply>,
   reply_rx: mpsc::UnboundedReceiver<TokioTaskReply>,
 }
@@ -82,6 +92,7 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
       session_id: 1,
       next_request_id: 1,
       in_flight: BTreeMap::new(),
+      buffered_replies: VecDeque::new(),
       reply_tx,
       reply_rx,
     }
@@ -146,6 +157,9 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   /// Callers may pass the reply to [`Self::accept_reply`] to verify stale-session and
   /// duplicate-completion fencing explicitly.
   pub async fn recv_raw(&mut self) -> Option<TokioTaskReply> {
+    if let Some(buffered) = self.buffered_replies.pop_front() {
+      return Some(buffered);
+    }
     self.reply_rx.recv().await
   }
 
@@ -163,9 +177,33 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
 
   /// Awaits the next valid [`TokioTaskReply`] for the active session, discarding stale replies.
   pub async fn recv_reply(&mut self) -> Option<TokioTaskReply> {
-    while let Some(raw) = self.reply_rx.recv().await {
+    while let Some(raw) = self.recv_raw().await {
       if let Some(accepted) = self.accept_reply(raw) {
         return Some(accepted);
+      }
+    }
+    None
+  }
+
+  /// Awaits the [`TokioTaskReply`] matching `(session_id, request_id)` in the active session,
+  /// buffering unrelated replies from the active session for subsequent receives.
+  pub async fn recv_reply_for(&mut self, session_id: u64, request_id: u64) -> Option<TokioTaskReply> {
+    if session_id != self.session_id || !self.in_flight.contains_key(&request_id) {
+      return None;
+    }
+    if let Some(pos) =
+      self.buffered_replies.iter().position(|reply| reply.session_id == session_id && reply.request_id == request_id)
+    {
+      if let Some(reply) = self.buffered_replies.remove(pos) {
+        return self.accept_reply(reply);
+      }
+    }
+    while let Some(raw) = self.reply_rx.recv().await {
+      if raw.session_id == session_id && raw.request_id == request_id {
+        return self.accept_reply(raw);
+      }
+      if raw.session_id == self.session_id {
+        self.buffered_replies.push_back(raw);
       }
     }
     None
@@ -225,11 +263,11 @@ async fn await_supervised(
         worker.abort();
         Err(TokioDriverError::Cancelled)
       },
+      joined = &mut worker => map_join_result(joined),
       () = sleep(limit) => {
         worker.abort();
         Err(TokioDriverError::TimedOut)
       },
-      joined = &mut worker => map_join_result(joined),
     },
     | None => select! {
       biased;
