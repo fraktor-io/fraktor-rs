@@ -225,6 +225,58 @@ class PrScopeSummaryTest(unittest.TestCase):
             crates = load_workspace_crates(repo)
             self.assertEqual([c.name for c in crates], ["fraktor-actor-kernel"])
 
+    def test_deleted_moved_and_unowned_crate_paths(self) -> None:
+        import shutil
+
+        # 1. Deleting an entire crate still counts its package name from base.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(
+                repo,
+                (
+                    ("fraktor-actor-kernel", "crates/actor/kernel"),
+                    ("fraktor-stream-kernel-domain", "crates/stream/kernel-domain"),
+                ),
+            )
+            shutil.rmtree(repo / "crates/stream/kernel-domain")
+            (repo / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/actor/kernel"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            _commit(repo, "delete stream domain crate")
+            base = pr_scope_summary.detect_base_ref(repo, "origin/main")
+            assert base is not None
+            report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
+            self.assertEqual(report.touched_crates, ("fraktor-stream-kernel-domain",))
+            self.assertIn("domain-lean", report.layers)
+
+        # 2. Moving a crate from flat to 2-level counts old and new paths as one crate.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(repo, (("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),))
+            shutil.move(str(repo / "crates/fraktor-actor-kernel"), str(repo / "crates/actor/kernel"))
+            (repo / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/actor/kernel"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            _commit(repo, "move actor kernel to 2-level")
+            base = pr_scope_summary.detect_base_ref(repo, "origin/main")
+            assert base is not None
+            report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
+            self.assertEqual(report.touched_crates, ("fraktor-actor-kernel",))
+
+        # 3. A changed path under crates/ with no crate in head or base fails with an error.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(repo, (("fraktor-actor-kernel", "crates/actor/kernel"),))
+            orphan = repo / "crates/stray/notes.txt"
+            orphan.parent.mkdir(parents=True)
+            orphan.write_text("stray\n", encoding="utf-8")
+            _commit(repo, "orphan under crates/")
+            base = pr_scope_summary.detect_base_ref(repo, "origin/main")
+            assert base is not None
+            with self.assertRaisesRegex(ValueError, "crates/stray/notes.txt"):
+                pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
+            self.assertEqual(pr_scope_summary.main(["--root", str(repo), "--base", "origin/main"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
