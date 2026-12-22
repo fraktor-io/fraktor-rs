@@ -29,22 +29,26 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    setup::ActorSystemSetup,
-    supervision::{ActorError, Directive, RestartLimit, RestartWindow, SupervisorStrategy},
-    Actor, ActorContext, PoisonPill, Props, SchedulerSettings,
-  },
-  message::Message,
-  pattern::{
-    backoff::CurrentChild,
-    backoff::RestartCount,
-    backoff::{BackoffOpts, BackoffSupervisor},
-    calculate_delay, seed_calculate_delay,
-  },
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::Directive;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
+use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts;
+use fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor;
+use fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild;
+use fraktor_actor_kernel::kernel::pattern::backoff::RestartCount;
+use fraktor_actor_kernel::kernel::pattern::calculate_delay;
+use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;

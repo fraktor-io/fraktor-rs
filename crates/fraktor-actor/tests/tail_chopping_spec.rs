@@ -26,10 +26,14 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, GroupRouterConfig, PoolKind, Props, RouterConfig, Status,
-};
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Status;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::{AskTimeoutException, Broadcast};
 use fraktor_actor_port::Clock;
 

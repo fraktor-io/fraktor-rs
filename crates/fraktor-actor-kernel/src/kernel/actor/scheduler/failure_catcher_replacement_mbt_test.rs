@@ -34,11 +34,10 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::{super::SchedulerInner, ManualClock};
-use crate::kernel::{
-  actor::scheduler::LightArrayRevolverScheduler,
-  actor::SchedulerSettings,
-  sync::{Arc, Weak},
-};
+use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
+use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
+use crate::kernel::sync::Arc;
+use crate::kernel::sync::Weak;
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   Clock,

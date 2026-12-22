@@ -52,7 +52,7 @@ impl DebugSettings {
   /// `LoggingReceive` decorates a receive. The decorated receive logs at the
   /// debug level by default, which the event stream admits only when
   /// `pekko.loglevel` is `DEBUG`
-  /// ([`LoggingSettings`](crate::kernel::actor::LoggingSettings)).
+  /// ([`LoggingSettings`](super::LoggingSettings)).
   #[must_use]
   pub const fn with_receive(mut self, enabled: bool) -> Self {
     self.receive = enabled;

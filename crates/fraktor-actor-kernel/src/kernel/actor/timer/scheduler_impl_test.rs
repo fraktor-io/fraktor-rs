@@ -22,10 +22,10 @@ use spin::Mutex;
 use super::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerScheduler, TimerSchedulerImpl};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use crate::kernel::actor::scheduler::{
   Cancellable, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor, TaskHolder,
 };
-use crate::kernel::actor::NotInfluenceReceiveTimeout;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;

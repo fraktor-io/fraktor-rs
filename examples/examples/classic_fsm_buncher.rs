@@ -26,17 +26,20 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    fsm::{Fsm, FsmState, FsmStopReason, FsmView, StateTimeout},
-    logging::LogLevel,
-    setup::ActorSystemSetup,
-    ActorContext, LoggingSettings, PoisonPill, Props,
-  },
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmState;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
+use fraktor_actor_kernel::kernel::actor::fsm::StateTimeout;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
 
 use fraktor_examples::run_example;

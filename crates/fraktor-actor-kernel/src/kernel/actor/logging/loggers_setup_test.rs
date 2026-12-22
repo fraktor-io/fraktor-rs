@@ -27,21 +27,27 @@ use core::{
   time::Duration,
 };
 
-use crate::kernel::{
-  actor::{
-    actor_system::ActorSystem,
-    dispatch_settings::{DispatchSettings, MailboxDefinition},
-    logging::{
-      std_out::StandardOutLogger, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException,
-      LoggerInitialized, LoggerSpec, LoggersSetup,
-    },
-    setup::ActorSystemSetup,
-    Actor, ActorContext, InvalidActorNameException, LoggingSettings, Props,
-  },
-  message::Message,
-  sync::Arc,
-  tests::ChannelBoundary,
-};
+use crate::kernel::actor::actor_system::configuration::LoggingSettings;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
+use crate::kernel::actor::dispatch_settings::MailboxDefinition;
+use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::logging::std_out::StandardOutLogger;
+use crate::kernel::actor::logging::Info;
+use crate::kernel::actor::logging::InitializeLogger;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::logging::LogLevel;
+use crate::kernel::actor::logging::LoggerInitializationException;
+use crate::kernel::actor::logging::LoggerInitialized;
+use crate::kernel::actor::logging::LoggerSpec;
+use crate::kernel::actor::logging::LoggersSetup;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Props;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::ChannelBoundary;
 
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::execution_host::catch_unwind;

@@ -334,6 +334,66 @@ def admission.isolate_forbidden
        else ok node_path
   else ok false
 
+/-- [draft_ready_domain::review_gate::reviewer_check_is_terminal_ok]:
+    Source: 'src/review_gate.rs', lines 14:0-16:1
+    Visibility: public -/
+def review_gate.reviewer_check_is_terminal_ok
+  (state : review_gate.reviewer_check_state.ReviewerCheckState) :
+  Result Bool
+  := do
+  match state with
+  | review_gate.reviewer_check_state.ReviewerCheckState.Absent => ok false
+  | review_gate.reviewer_check_state.ReviewerCheckState.Pending => ok false
+  | review_gate.reviewer_check_state.ReviewerCheckState.Success => ok true
+  | review_gate.reviewer_check_state.ReviewerCheckState.Neutral => ok true
+  | review_gate.reviewer_check_state.ReviewerCheckState.Skipped => ok true
+  | review_gate.reviewer_check_state.ReviewerCheckState.Failed => ok false
+
+/-- [draft_ready_domain::review_gate::evaluate_review_gate]:
+    Source: 'src/review_gate.rs', lines 23:0-37:1
+    Visibility: public -/
+def review_gate.evaluate_review_gate
+  (input : review_gate.review_gate_input.ReviewGateInput) :
+  Result review_gate.review_gate_verdict.ReviewGateVerdict
+  := do
+  if input.config_valid
+  then
+    if input.threads_complete
+    then
+      if input.unresolved_threads > 0#u32
+      then
+        ok review_gate.review_gate_verdict.ReviewGateVerdict.UnresolvedThreads
+      else
+        if input.blocking_reviewers > 0#u32
+        then
+          ok review_gate.review_gate_verdict.ReviewGateVerdict.ReviewerBlocking
+        else
+          if input.completed_reviewers < input.required_reviewers
+          then
+            ok
+              review_gate.review_gate_verdict.ReviewGateVerdict.WaitingReviewers
+          else ok review_gate.review_gate_verdict.ReviewGateVerdict.Ready
+    else ok review_gate.review_gate_verdict.ReviewGateVerdict.IncompleteThreads
+  else ok review_gate.review_gate_verdict.ReviewGateVerdict.InvalidConfig
+
+/-- [draft_ready_domain::review_gate::review_gate_allows_promotion]:
+    Source: 'src/review_gate.rs', lines 40:0-42:1
+    Visibility: public -/
+def review_gate.review_gate_allows_promotion
+  (input : review_gate.review_gate_input.ReviewGateInput) : Result Bool := do
+  let rgv ← review_gate.evaluate_review_gate input
+  match rgv with
+  | review_gate.review_gate_verdict.ReviewGateVerdict.Ready => ok true
+  | review_gate.review_gate_verdict.ReviewGateVerdict.InvalidConfig => ok false
+  | review_gate.review_gate_verdict.ReviewGateVerdict.IncompleteThreads =>
+    ok false
+  | review_gate.review_gate_verdict.ReviewGateVerdict.UnresolvedThreads =>
+    ok false
+  | review_gate.review_gate_verdict.ReviewGateVerdict.ReviewerBlocking =>
+    ok false
+  | review_gate.review_gate_verdict.ReviewGateVerdict.WaitingReviewers =>
+    ok false
+
 /-- [draft_ready_domain::skip_policy::allow_veil_spec_skip]:
     Source: 'src/skip_policy.rs', lines 13:0-15:1
     Visibility: public -/

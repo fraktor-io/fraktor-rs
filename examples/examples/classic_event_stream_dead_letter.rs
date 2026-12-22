@@ -23,18 +23,21 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    dead_letter::{AllDeadLetters, AnyDeadLetter, DeadLetter, DeadLetterSuppression, SuppressedDeadLetter},
-    logging::LogLevel,
-    setup::ActorSystemSetup,
-    Actor, ActorContext, LoggingSettings, Props,
-  },
-  event::EventClass,
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::AllDeadLetters;
+use fraktor_actor_kernel::kernel::actor::dead_letter::AnyDeadLetter;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression;
+use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::message::Message;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_examples::run_example;

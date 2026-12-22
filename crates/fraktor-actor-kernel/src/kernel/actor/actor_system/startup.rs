@@ -29,26 +29,43 @@ use alloc::string::ToString;
 use fraktor_actor_port::deadline_timer;
 use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 
-use crate::kernel::{
-  actor::{
-    actor_path::{ActorPath, RootActorPath},
-    actor_system::{
-      actor_system_value::ActorSystem, configuration::FatalErrorSettings, extensions::ExtensionAccess,
-      weak_actor_system::WeakActorSystem, InvalidActorSystemNameException,
-    },
-    dead_letter::{AllDeadLetters, DeadLetter, DeadLetterLogLimit, DeadLetterSettings, SuppressedDeadLetter},
-    extension::{ExtensionCreationTimeout, ExtensionError, ExtensionPreparation, LibraryExtension},
-    logging::LoggersSetup,
-    scheduler::{LightArrayRevolverScheduler, SystemScheduler},
-    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup},
-    supervision::{DescribingCatcher, ErrorCause, FailureDescriptions},
-    ConfigurationException, DebugSettings, Dropped, LoggingSettings, Props, UnhandledMessage,
-  },
-  dispatch::{DispatcherPrerequisites, Dispatchers},
-  event::EventStream,
-  executor::{Executor, ShardBoundary},
-  sync::Arc,
-};
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
+use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
+use crate::kernel::actor::actor_system::configuration::LoggingSettings;
+use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
+use crate::kernel::actor::actor_system::weak_actor_system::WeakActorSystem;
+use crate::kernel::actor::actor_system::InvalidActorSystemNameException;
+use crate::kernel::actor::dead_letter::AllDeadLetters;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
+use crate::kernel::actor::dead_letter::DeadLetterSettings;
+use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::extension::ExtensionCreationTimeout;
+use crate::kernel::actor::extension::ExtensionError;
+use crate::kernel::actor::extension::ExtensionPreparation;
+use crate::kernel::actor::extension::LibraryExtension;
+use crate::kernel::actor::logging::LoggersSetup;
+use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
+use crate::kernel::actor::scheduler::SystemScheduler;
+use crate::kernel::actor::setup::ActorProtocol;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::BootstrapSetup;
+use crate::kernel::actor::supervision::DescribingCatcher;
+use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::actor::supervision::FailureDescriptions;
+use crate::kernel::actor::Dropped;
+use crate::kernel::actor::Props;
+use crate::kernel::actor::UnhandledMessage;
+use crate::kernel::dispatch::DispatcherPrerequisites;
+use crate::kernel::dispatch::Dispatchers;
+use crate::kernel::event::EventStream;
+use crate::kernel::executor::Executor;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::Address;
 
 #[cfg(test)]

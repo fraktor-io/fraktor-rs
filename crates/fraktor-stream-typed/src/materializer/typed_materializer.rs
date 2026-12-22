@@ -20,9 +20,12 @@
 use alloc::{format, string::ToString, sync::Arc};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::WeakActorRef, ActorCreationError, ClassicActorSystemProvider, IllegalStateException, PoisonPill, Props,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
+use fraktor_actor_kernel::kernel::actor::PoisonPill;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
 use fraktor_stream_kernel::kernel::{attributes::Attributes, error::StreamError, materializer::StreamMaterializer};
 

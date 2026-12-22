@@ -22,7 +22,7 @@ use fraktor_actor_kernel_domain::receive_timeout::{
   ReceiveTimeoutState as DomainReceiveTimeoutState, ReceiveTimeoutTask as DomainReceiveTimeoutTask,
 };
 
-use crate::kernel::actor::ReceiveTimeoutSetting;
+use super::ReceiveTimeoutSetting;
 
 /// Kernel adapter around the pure domain [`DomainReceiveTimeoutState`].
 use core::fmt;

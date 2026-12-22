@@ -23,15 +23,17 @@ use core::{
   convert::Infallible,
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    deploy::DISPATCHER_SAME_AS_PARENT,
-    dispatch_settings::DispatchSettings,
-    supervision::{ActorError, FailureCause, SupervisorStrategy},
-    Actor, ActorContext as ClassicActorContext, Props, ReceiveTimeout, Terminated as ClassicTerminated,
-  },
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::deploy::DISPATCHER_SAME_AS_PARENT;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::actor::Terminated as ClassicTerminated;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
 
 use crate::{

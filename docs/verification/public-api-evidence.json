@@ -447,6 +447,15 @@
     ],
     "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
   },
+  "classic-receive-timeout": {
+    "lean": [
+      "tools/lean/ReceiveTimeout/Proofs.lean#set_receive_timeout_refines"
+    ],
+    "mbt": [
+      "receive-timeout-schedule"
+    ],
+    "scope": "Classic actor receive timeout scheduling, cancellation, and NotInfluenceReceiveTimeout message classification replayed against receive_timeout.qnt with negative controls and ReceiveTimeout Lean proofs."
+  },
   "classic-typed-adapter": {
     "mbt": [
       "classic-actor-system-to-typed"
@@ -781,22 +790,67 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
-  "edge-port-dto": {
-    "exclude": "pure-dto-accessor",
-    "reason": "Pure no_std wire envelope DTOs and sans-IO port trait declarations for fraktor-edge-port."
-  },
-  "edge-session-domain": {
+  "edge-credit-budget": {
     "lean": [
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_new_bounded",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_full_bounded",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_can_send_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
-      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded"
+    ],
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#creditsBounded"
+    ],
+    "scope": "Credit budgets never exceed their capacity and are spent only when credit is left."
+  },
+  "edge-offline-policy": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#offline_policy_decide_refines",
+      "tools/lean/EdgeSession/Proofs.lean#decided_queue_stays_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#active_session_never_queues"
+    ],
+    "scope": "Decision to send, refuse, queue, evict, or drop an outbound message, for both overflow policies."
+  },
+  "edge-port-dto": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Pure no_std wire envelope DTOs and sans-IO port trait declarations for fraktor-edge-port."
+  },
+  "edge-profile-dto": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Constant resource limits of EdgeProfile and accessors that return them. The credit budget and backoff created from a profile have their own evidence."
+  },
+  "edge-reconnect-backoff": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#backoff_new_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#backoff_advance_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#backoff_reset_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#profile_backoff_bounded"
+    ],
+    "scope": "The reconnect delay doubles from its minimum, never exceeds its maximum, and returns to the minimum."
+  },
+  "edge-sequence": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#sequence_is_newer_than_spec",
+      "tools/lean/EdgeSession/Proofs.lean#sequence_successor_is_newer",
+      "tools/lean/EdgeSession/Proofs.lean#sequence_newer_is_irreflexive",
+      "tools/lean/EdgeSession/Proofs.lean#sequence_newer_is_asymmetric",
+      "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_accept_spec",
+      "tools/lean/EdgeSession/Proofs.lean#inbound_sequence_rejects_redelivery"
+    ],
+    "scope": "Wrapping order of frame numbers and rejection of duplicate or older frames."
+  },
+  "edge-session-domain": {
+    "lean": [
       "tools/lean/EdgeSession/Proofs.lean#session_transition_refines",
       "tools/lean/EdgeSession/Proofs.lean#session_transition_total",
       "tools/lean/EdgeSession/Proofs.lean#session_all_states_reachable",
-      "tools/lean/EdgeSession/Proofs.lean#session_active_only_from_handshaking"
+      "tools/lean/EdgeSession/Proofs.lean#session_active_only_from_handshaking",
+      "tools/lean/EdgeSession/Proofs.lean#deadline_event_is_permitted",
+      "tools/lean/EdgeSession/Proofs.lean#deadline_event_none_iff_settled"
     ],
     "mbt": [
       "edge-session"
@@ -804,7 +858,7 @@
     "quint": [
       "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
     ],
-    "scope": "Pure no_std edge session transitions, bounded credit accounting, and target resource profiles proved in Lean 4 and replayed in MBT."
+    "scope": "Session transition table and the meaning of the armed deadline in each state."
   },
   "edge-session-runtime": {
     "mbt": [

@@ -30,7 +30,8 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_examples::{
   run_example,

@@ -79,4 +79,6 @@ jobs:
           DRAFT_READY_MAX_QUEUED_RUNS: ${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}
           # Empty disables fraktor-pr runner headroom brake. Invalid/unavailable fails closed for regular promotions.
           DRAFT_READY_MIN_FREE_PR_RUNNERS: ${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS }}
+          # Empty defaults to CodeRabbit. "none" disables required-reviewer wait; invalid syntax fails closed.
+          DRAFT_READY_REQUIRED_REVIEWERS: ${{ vars.DRAFT_READY_REQUIRED_REVIEWERS }}
         run: ./target/debug/draft-ready

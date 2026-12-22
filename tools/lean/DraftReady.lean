@@ -1183,4 +1183,101 @@ theorem expanded_ci_tag_rejects_mixed_provenance (ready : Bool) (lean readiness 
   · cases ready <;> simp [ho, hl, hr_ne]
   · simp [ho]
 
+theorem reviewer_check_terminal_ok_cases :
+    review_gate.reviewer_check_is_terminal_ok
+      review_gate.reviewer_check_state.ReviewerCheckState.Success = ok true ∧
+    review_gate.reviewer_check_is_terminal_ok
+      review_gate.reviewer_check_state.ReviewerCheckState.Neutral = ok true ∧
+    review_gate.reviewer_check_is_terminal_ok
+      review_gate.reviewer_check_state.ReviewerCheckState.Skipped = ok true ∧
+    review_gate.reviewer_check_is_terminal_ok
+      review_gate.reviewer_check_state.ReviewerCheckState.Absent = ok false ∧
+    review_gate.reviewer_check_is_terminal_ok
+      review_gate.reviewer_check_state.ReviewerCheckState.Pending = ok false ∧
+    review_gate.reviewer_check_is_terminal_ok
+      review_gate.reviewer_check_state.ReviewerCheckState.Failed = ok false := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem review_gate_invalid_config_fail_closed
+    (input : review_gate.review_gate_input.ReviewGateInput)
+    (hcfg : input.config_valid = false) :
+    review_gate.evaluate_review_gate input =
+      ok review_gate.review_gate_verdict.ReviewGateVerdict.InvalidConfig ∧
+    review_gate.review_gate_allows_promotion input = ok false := by
+  simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg]
+
+theorem review_gate_incomplete_threads_fail_closed
+    (input : review_gate.review_gate_input.ReviewGateInput)
+    (hcfg : input.config_valid = true) (hth : input.threads_complete = false) :
+    review_gate.evaluate_review_gate input =
+      ok review_gate.review_gate_verdict.ReviewGateVerdict.IncompleteThreads ∧
+    review_gate.review_gate_allows_promotion input = ok false := by
+  simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth]
+
+theorem review_gate_unresolved_threads_blocks
+    (input : review_gate.review_gate_input.ReviewGateInput)
+    (hunres : input.unresolved_threads > 0#u32) :
+    review_gate.review_gate_allows_promotion input = ok false := by
+  cases hcfg : input.config_valid
+  · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg]
+  · cases hth : input.threads_complete
+    · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth]
+    · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres]
+
+theorem review_gate_blocking_reviewer_blocks
+    (input : review_gate.review_gate_input.ReviewGateInput)
+    (hblk : input.blocking_reviewers > 0#u32) :
+    review_gate.review_gate_allows_promotion input = ok false := by
+  cases hcfg : input.config_valid
+  · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg]
+  · cases hth : input.threads_complete
+    · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth]
+    · by_cases hunres : input.unresolved_threads > 0#u32
+      · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres]
+      · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk]
+
+theorem review_gate_waiting_reviewers_blocks
+    (input : review_gate.review_gate_input.ReviewGateInput)
+    (hwait : input.completed_reviewers < input.required_reviewers) :
+    review_gate.review_gate_allows_promotion input = ok false := by
+  cases hcfg : input.config_valid
+  · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg]
+  · cases hth : input.threads_complete
+    · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth]
+    · by_cases hunres : input.unresolved_threads > 0#u32
+      · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres]
+      · by_cases hblk : input.blocking_reviewers > 0#u32
+        · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk]
+        · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk, hwait]
+
+theorem review_gate_allows_promotion_iff
+    (input : review_gate.review_gate_input.ReviewGateInput) :
+    review_gate.review_gate_allows_promotion input = ok true ↔
+      input.config_valid = true ∧
+      input.threads_complete = true ∧
+      input.unresolved_threads = 0#u32 ∧
+      input.blocking_reviewers = 0#u32 ∧
+      input.required_reviewers ≤ input.completed_reviewers := by
+  cases hcfg : input.config_valid
+  · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg]
+  · cases hth : input.threads_complete
+    · simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth]
+    · by_cases hunres : input.unresolved_threads > 0#u32
+      · have hne : input.unresolved_threads ≠ 0#u32 := by
+          intro h; rw [h] at hunres; exact (by decide : ¬ (0#u32 > 0#u32)) hunres
+        simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hne]
+      · have hunres0 : input.unresolved_threads = 0#u32 := UScalar.eq_of_val_eq (by scalar_tac)
+        by_cases hblk : input.blocking_reviewers > 0#u32
+        · have hne : input.blocking_reviewers ≠ 0#u32 := by
+            intro h; rw [h] at hblk; exact (by decide : ¬ (0#u32 > 0#u32)) hblk
+          simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk, hne]
+        · have hblk0 : input.blocking_reviewers = 0#u32 := UScalar.eq_of_val_eq (by scalar_tac)
+          by_cases hwait : input.completed_reviewers < input.required_reviewers
+          · have hnotle : ¬ (input.required_reviewers ≤ input.completed_reviewers) := by
+              intro hle
+              exact Nat.not_le.mpr ((UScalar.lt_equiv _ _).mp hwait) ((UScalar.le_equiv _ _).mp hle)
+            simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk, hwait, hnotle]
+          · have hle : input.required_reviewers ≤ input.completed_reviewers := u32_le_of_not_lt hwait
+            simp [review_gate.review_gate_allows_promotion, review_gate.evaluate_review_gate, hcfg, hth, hunres, hblk, hwait, hunres0, hblk0, hle]
+
 end DraftReady

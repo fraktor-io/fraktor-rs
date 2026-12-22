@@ -5,6 +5,7 @@ mod pr_runner_counts;
 mod reconcile_options;
 mod refresh_need;
 mod resource_refresh;
+mod review_config;
 mod runner_pages;
 
 use std::collections::{BTreeMap, HashSet};
@@ -15,6 +16,7 @@ use draft_ready_domain::{
     classify_ready_slot, exempt, free_pr_runners, BackpressureLimit, Budget, DynamicWipInput, Priority, ReadySlot,
     RunnerHeadroomLimit, Verdict,
   },
+  review_gate::{review_gate_allows_promotion, reviewer_check_is_terminal_ok, ReviewGateInput, ReviewerCheckState},
   skip_policy::{allow_ci_success_tag_skip, allow_veil_spec_skip, CiSuccessTagKind, WorkflowOriginCounts},
 };
 pub use limits::Limits;
@@ -22,6 +24,7 @@ pub use pr_runner_counts::PrRunnerCounts;
 pub use reconcile_options::ReconcileOptions;
 pub use refresh_need::RefreshNeed;
 pub use resource_refresh::ResourceRefresh;
+pub use review_config::{ReviewConfig, DEFAULT_REQUIRED_REVIEWERS, KNOWN_AUTOMATED_REVIEWERS};
 pub use runner_pages::{RunnerPages, MAX_RUNNER_PAGES, PR_RUNNER_LABEL, RUNNERS_PER_PAGE};
 use serde_json::{json, Value};
 
@@ -173,7 +176,15 @@ fn allowed_ci_tag_skip(name: &str, runs: &[&Value], ready: bool) -> bool {
     .is_some_and(|kind| allow_ci_success_tag_skip(kind, ready, count_workflow_origins(runs)))
 }
 
-fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool, passed_check: bool) -> bool {
+fn allowed_skip(
+  name: &str,
+  runs: &[&Value],
+  ready: bool,
+  docs: bool,
+  code: bool,
+  passed_check: bool,
+  review_config: &ReviewConfig,
+) -> bool {
   let deferred = !ready
     && workflows_domain::contract::READY_JOBS
       .iter()
@@ -188,12 +199,14 @@ fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool
   let quint_pr_optional = name
     == "Quint Verify (Changed PR Specs ${{ matrix.shard }}/${{ needs.select.outputs.total_shards }})"
     && runs.iter().all(|c| from_workflow(c, "Quint Verify (Changed PR Specs)"));
+  let reviewer_skip = review_config.is_automated_reviewer(name);
   deferred
     || ci_tag
     || ready_only_scalar
     || ready_only_matrix
     || main_optional
     || quint_pr_optional
+    || reviewer_skip
     || optional_skip(name, runs)
     || (docs && CODE_JOBS.contains(&name))
     || (code && name == "Run CI / docs-check")
@@ -207,7 +220,7 @@ fn age(c: &Value) -> (u64, &str, &str) {
   )
 }
 
-fn all_green(checks: &Nodes, ready: bool) -> bool {
+fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool {
   let mut groups: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
   for c in checks.values() {
     match c["__typename"].as_str() {
@@ -239,9 +252,88 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
     && (docs || (code && (!ready || passed_check)))
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
-      | Some("SKIPPED") => allowed_skip(name, runs, ready, docs, code, passed_check),
+      | Some("SKIPPED") => allowed_skip(name, runs, ready, docs, code, passed_check, review_config),
       | _ => false,
     })
+}
+
+fn classify_reviewer_state(checks: &Nodes, reviewer_name: &str) -> ReviewerCheckState {
+  let mut runs: Vec<&Value> =
+    checks.values().filter(|c| c["__typename"] == "CheckRun" && c["name"].as_str() == Some(reviewer_name)).collect();
+  if !runs.is_empty() {
+    let Some(newest) = runs.iter().copied().map(age).max() else {
+      return ReviewerCheckState::Failed;
+    };
+    runs.retain(|c| age(c) == newest);
+    if runs.iter().any(|c| c["status"] != "COMPLETED") {
+      return ReviewerCheckState::Pending;
+    }
+    if runs.iter().any(|c| c["conclusion"] != runs[0]["conclusion"]) {
+      return ReviewerCheckState::Failed;
+    }
+    return match runs[0]["conclusion"].as_str() {
+      | Some("SUCCESS") => ReviewerCheckState::Success,
+      | Some("NEUTRAL") => ReviewerCheckState::Neutral,
+      | Some("SKIPPED") => ReviewerCheckState::Skipped,
+      | _ => ReviewerCheckState::Failed,
+    };
+  }
+  let mut statuses: Vec<&Value> = checks
+    .values()
+    .filter(|c| c["__typename"] == "StatusContext" && c["context"].as_str() == Some(reviewer_name))
+    .collect();
+  if !statuses.is_empty() {
+    let Some(newest) = statuses.iter().map(|c| c["createdAt"].as_str().unwrap_or_default()).max() else {
+      return ReviewerCheckState::Failed;
+    };
+    statuses.retain(|c| c["createdAt"].as_str().unwrap_or_default() == newest);
+    if statuses.iter().any(|c| c["state"] != statuses[0]["state"]) {
+      return ReviewerCheckState::Failed;
+    }
+    return match statuses[0]["state"].as_str() {
+      | Some("SUCCESS") => ReviewerCheckState::Success,
+      | Some("PENDING") => ReviewerCheckState::Pending,
+      | _ => ReviewerCheckState::Failed,
+    };
+  }
+  ReviewerCheckState::Absent
+}
+
+fn count_unresolved_threads(threads: &Nodes) -> Option<u32> {
+  let mut unresolved = 0u32;
+  for thread in threads.values() {
+    let resolved = thread["isResolved"].as_bool()?;
+    if !resolved {
+      unresolved = unresolved.checked_add(1)?;
+    }
+  }
+  Some(unresolved)
+}
+
+fn review_gate_ok(checks: &Nodes, review_threads: &Nodes, review_config: &ReviewConfig) -> bool {
+  let (threads_complete, unresolved_threads) = match count_unresolved_threads(review_threads) {
+    | Some(count) => (true, count),
+    | None => (false, 0),
+  };
+  let required_reviewers = u32::try_from(review_config.required().len()).unwrap_or(u32::MAX);
+  let mut completed_reviewers = 0u32;
+  let mut blocking_reviewers = 0u32;
+  for name in review_config.required() {
+    let state = classify_reviewer_state(checks, name);
+    if reviewer_check_is_terminal_ok(state) {
+      completed_reviewers = completed_reviewers.saturating_add(1);
+    } else if matches!(state, ReviewerCheckState::Pending | ReviewerCheckState::Failed) {
+      blocking_reviewers = blocking_reviewers.saturating_add(1);
+    }
+  }
+  review_gate_allows_promotion(ReviewGateInput {
+    config_valid: review_config.is_valid(),
+    required_reviewers,
+    completed_reviewers,
+    blocking_reviewers,
+    threads_complete,
+    unresolved_threads,
+  })
 }
 
 pub fn parse_merge_queue_depth(repo: &Value) -> Result<u32, Failure> {
@@ -287,6 +379,10 @@ pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
 
 impl Snapshot {
   pub fn eligible(&self) -> bool {
+    self.eligible_with_reviewers(&ReviewConfig::default_reviewers())
+  }
+
+  pub fn eligible_with_reviewers(&self, review_config: &ReviewConfig) -> bool {
     let p = &self.pr;
     p["state"] == "OPEN"
       && p["mergeable"] == "MERGEABLE"
@@ -297,7 +393,8 @@ impl Snapshot {
       && p["headRefOid"] == p["commits"]["nodes"][0]["commit"]["oid"]
       && p["timelineItems"]["nodes"].as_array().is_some_and(Vec::is_empty)
       && self.labels.values().all(|l| l["name"].as_str().is_some_and(|n| !n.eq_ignore_ascii_case("merge-hold")))
-      && all_green(&self.checks, false)
+      && all_green(&self.checks, false, review_config)
+      && review_gate_ok(&self.checks, &self.threads, review_config)
   }
 }
 
@@ -414,14 +511,14 @@ fn has_failed_checks(checks: &Nodes) -> bool {
   false
 }
 
-fn classify_snapshot_slot(s: &Snapshot) -> Result<ReadySlot, Failure> {
+fn classify_snapshot_slot(s: &Snapshot, review_config: &ReviewConfig) -> Result<ReadySlot, Failure> {
   let p = &s.pr;
   if p["state"] != "OPEN" || p["baseRefName"] != "main" || p["isDraft"] != false {
     return Err(Failure::Skip);
   }
   let current = p["headRefOid"].as_str().is_some_and(|v| !v.is_empty())
     && p["headRefOid"] == p["commits"]["nodes"][0]["commit"]["oid"];
-  let green = current && all_green(&s.checks, true);
+  let green = current && all_green(&s.checks, true, review_config);
   let failed = current && has_failed_checks(&s.checks);
   Ok(classify_ready_slot(
     p["isInMergeQueue"].as_bool().ok_or(Failure::Skip)?,
@@ -456,6 +553,7 @@ struct Inventory<'a> {
 fn classify_ready_pr(
   id: &str,
   pr: &Value,
+  review_config: &ReviewConfig,
   read: &mut impl FnMut(&str) -> Result<Snapshot, Failure>,
 ) -> Result<ReadySlot, Failure> {
   if is_conflicting(pr) {
@@ -471,7 +569,7 @@ fn classify_ready_pr(
   {
     return Ok(ReadySlot::Healthy);
   }
-  match read(id).and_then(|s| classify_snapshot_slot(&s)) {
+  match read(id).and_then(|s| classify_snapshot_slot(&s, review_config)) {
     | Ok(slot) => Ok(slot),
     | Err(Failure::Skip) => {
       eprintln!("{id} incomplete Ready read counted as healthy active");
@@ -483,6 +581,7 @@ fn classify_ready_pr(
 
 fn inventory<'a>(
   prs: &'a Nodes,
+  review_config: &ReviewConfig,
   read: &mut impl FnMut(&str) -> Result<Snapshot, Failure>,
 ) -> Result<Inventory<'a>, Failure> {
   let mut ready = ReadyCounts::default();
@@ -530,7 +629,7 @@ fn inventory<'a>(
         files: ChangedFiles::from_pr(p),
       });
     } else if !priority {
-      match classify_ready_pr(id, p, read)? {
+      match classify_ready_pr(id, p, review_config, read)? {
         | ReadySlot::Exempt => (),
         | ReadySlot::Healthy => ready.healthy = ready.healthy.saturating_add(1),
         | ReadySlot::Blocked => ready.blocked = ready.blocked.saturating_add(1),
@@ -552,7 +651,7 @@ fn pop_next_candidate<'a>(
   Some((priority, pending.swap_remove(idx)))
 }
 
-fn emit_summary(mode: &str, limits: Limits<'_>, ready: ReadyCounts, budget: &Budget) {
+fn emit_summary(mode: &str, limits: Limits<'_>, ready: ReadyCounts, budget: &Budget, review_config: &ReviewConfig) {
   let max_queued = match budget.backpressure_limit() {
     | BackpressureLimit::Max(max) => Value::from(max),
     | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Value::Null,
@@ -589,6 +688,9 @@ fn emit_summary(mode: &str, limits: Limits<'_>, ready: ReadyCounts, budget: &Bud
       "busy_pr_runners": limits.pr_runners.map(|c| c.busy),
       "free_pr_runners": budget.free_pr_runners(),
       "backpressured": budget.is_backpressured(),
+      "raw_required_reviewers": limits.raw_required_reviewers,
+      "required_reviewers": review_config.required(),
+      "invalid_reviewers": !review_config.is_valid(),
     })
   );
 }
@@ -613,7 +715,8 @@ pub fn reconcile_with_refresh(
   let limits = options.limits;
   let act = options.act;
   let mode = if act { "act" } else { "shadow" };
-  let Inventory { ready, mut ready_files, mut drafts } = inventory(&prs, &mut read)?;
+  let review_config = ReviewConfig::parse(limits.raw_required_reviewers);
+  let Inventory { ready, mut ready_files, mut drafts } = inventory(&prs, &review_config, &mut read)?;
   let free_runners = limits.pr_runners.map(|c| free_pr_runners(c.online, c.busy));
   let mut budget = Budget::new(DynamicWipInput {
     raw_cap: limits.raw_cap,
@@ -628,7 +731,7 @@ pub fn reconcile_with_refresh(
     raw_min_free_pr_runners: limits.raw_min_free_pr_runners,
     free_pr_runners: free_runners,
   });
-  emit_summary(mode, limits, ready, &budget);
+  emit_summary(mode, limits, ready, &budget, &review_config);
   let mut needs_refresh = false;
   while let Some((priority, draft)) = pop_next_candidate(&mut drafts, &ready_files) {
     let id = draft.id;
@@ -665,7 +768,7 @@ pub fn reconcile_with_refresh(
       continue;
     }
     let candidate = read(id).and_then(|first| {
-      if !first.eligible() || out_of_quota(first.labels.values())? != priority.exempt() {
+      if !first.eligible_with_reviewers(&review_config) || out_of_quota(first.labels.values())? != priority.exempt() {
         return Ok(false);
       }
       Ok(first == read(id)?)

@@ -26,22 +26,38 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
-use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
-  actor::setup::ActorSystemSetup,
-  actor::supervision::{Directive, SupervisorStrategy},
-  actor::{
-    deploy::{
-      CustomRouterRegistry, DefaultResizer, Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection,
-      NumberOfInstances, RouterSelection,
-    },
-    Actor, ActorContext, ActorCreationError, CustomRouterConfig, FromConfig, PoolKind, Props, RouterConfig,
-  },
-  dispatch::{DispatcherConfig, DispatcherKind, Dispatchers},
-  message::Message,
-  routing::{management::GetRoutees, management::Routees, CustomRoutee, Routee, Router, RoutingLogic},
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry;
+use fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer;
+use fraktor_actor_kernel::kernel::actor::deploy::Deploy;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::Directive;
+use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherConfig;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherKind;
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
+use fraktor_actor_kernel::kernel::routing::management::Routees;
+use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::CustomRoutee;
+use fraktor_actor_kernel::kernel::routing::Routee;
+use fraktor_actor_kernel::kernel::routing::Router;
+use fraktor_actor_kernel::kernel::routing::RoutingLogic;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 type Deliveries = Arc<Mutex<BTreeMap<String, usize>>>;

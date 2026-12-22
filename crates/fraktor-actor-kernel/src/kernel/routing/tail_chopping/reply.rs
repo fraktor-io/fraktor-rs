@@ -24,10 +24,10 @@ use fraktor_actor_port::sync::LockFactory;
 use super::TailChoppingRequest;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
-use crate::kernel::actor::{
-  dead_letter::{DeadLetter, SuppressedDeadLetter},
-  ActorKilledException, Status,
-};
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
+use crate::kernel::actor::error::ActorKilledException;
+use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{ShardBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};

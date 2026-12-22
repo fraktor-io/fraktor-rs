@@ -68,13 +68,17 @@ use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmState;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
+use fraktor_actor_kernel::kernel::actor::fsm::StateTimeout;
+use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmDataSlot};
-use fraktor_actor_kernel::kernel::actor::{
-  fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout, FSM_TIMER_MAX_DELAY},
-  ActorContext, SchedulerSettings,
-};
+use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;

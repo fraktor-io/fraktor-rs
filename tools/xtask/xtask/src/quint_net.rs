@@ -13,6 +13,15 @@ use serde_json::Value;
 
 use crate::merge_group_gate::{parse_event, parse_outcome};
 
+mod client;
+mod format;
+mod model;
+mod parse;
+mod publish;
+#[cfg(test)]
+#[path = "quint_net_test.rs"]
+mod tests;
+
 fn run_id(repo: &str, url: &str) -> Result<u64, String> {
   url
     .strip_prefix(&format!("https://github.com/{repo}/actions/runs/"))
@@ -94,8 +103,15 @@ fn watch(repo: &str, id: u64) -> Result<String, String> {
 }
 
 pub(super) fn execute(args: &[String]) -> Result<(), String> {
+  if let Some(first) = args.first().map(String::as_str) {
+    if first == "publish" {
+      return publish::execute(&args[1..]);
+    }
+  }
   let repo = env::var("GITHUB_REPOSITORY").map_err(|err| err.to_string())?;
-  let [action, url] = args else { return Err("expected quint-net <identify|watch|report> <run-url>".into()) };
+  let [action, url] = args else {
+    return Err("expected quint-net <identify|watch|report> <run-url> or quint-net publish [--root <dir>]".into());
+  };
   let id = run_id(&repo, url)?;
   match action.as_str() {
     | "watch" => println!("id={id}\n{}", watch(&repo, id)?),

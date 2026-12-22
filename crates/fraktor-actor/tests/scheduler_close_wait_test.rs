@@ -27,11 +27,11 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::SchedulerSettings;
 use fraktor_testkit::test_kit_extension::TestKitSettings;
 
 /// Keeps the source, message and cause of every Error the system logs.

@@ -26,14 +26,14 @@ use core::{
   time::Duration,
 };
 
-use crate::kernel::{
-  actor::actor_system::coordinated_shutdown::{
-    CoordinatedShutdownConfig, CoordinatedShutdownSettingsError, Reason, ShutdownPhase, ShutdownPhaseConfig,
-    ShutdownReasonOverride,
-  },
-  actor::setup::Setup,
-  actor::ConfigurationException,
-};
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig;
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError;
+use crate::kernel::actor::actor_system::coordinated_shutdown::Reason;
+use crate::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase;
+use crate::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig;
+use crate::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride;
+use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::setup::Setup;
 
 #[cfg(test)]
 #[path = "settings_test.rs"]

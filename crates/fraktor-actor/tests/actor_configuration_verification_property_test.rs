@@ -24,11 +24,13 @@ use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{ActorCreationError, PoolKind, Props, RouterConfig};
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 
-use fraktor_actor_kernel::kernel::actor;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 fn system() -> ActorSystem {
@@ -135,7 +137,7 @@ fn verification_matches_the_table_for_every_combination() {
 #[test]
 fn router_head_reports_messages_as_unhandled() {
   let mut spec = FraktorSpec::new("ActorConfigurationVerificationTable");
-  let props = Props::empty().with_router(actor::RouterConfig::new(PoolKind::Broadcast, 5));
+  let props = Props::empty().with_router(RouterConfig::new(PoolKind::Broadcast, 5));
   let head = spec.system_mut().try_actor_of(props, None).expect("the router head is created");
   let dead_letters = spec.system().dead_letters();
   let message = "hello";

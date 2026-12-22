@@ -23,12 +23,16 @@
 use core::time::Duration;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmState;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
+use fraktor_actor_kernel::kernel::actor::fsm::StateTimeout;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{
-  fsm::{Fsm, FsmState, FsmView, StateTimeout},
-  ActorContext, DebugSettings, LoggingSettings, Props,
-};
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;

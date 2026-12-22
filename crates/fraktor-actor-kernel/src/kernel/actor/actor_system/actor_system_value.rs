@@ -33,28 +33,40 @@ use core::{
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::{Clock, DeadLetterTrampoline};
 
-use crate::kernel::{
-  actor::{
-    actor_path::ActorPath,
-    actor_ref::ActorRef,
-    actor_system::{
-      actor_name_arg::ActorNameArg, coordinated_shutdown::ActorSystemTerminateReason, extensions::ExtensionAccess,
-      termination::TerminationFuture, weak_actor_system::WeakActorSystem, RejectedExecutionException, SystemPlatform,
-    },
-    dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings, DeadLetterSuppression},
-    logging::EventSink,
-    scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor},
-    setup::ActorSystemSetup,
-    ActorCreationError, Dropped, FunctionRef, InvalidActorNameException, NotInfluenceReceiveTimeout, Props,
-    UnhandledMessage,
-  },
-  dispatch::message_queue::ControlMessage,
-  event::{EventClass, EventStream},
-  execution_host,
-  executor::{Executor, ShardBoundary},
-  message::Message,
-  sync::{Arc, Weak},
-};
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
+use crate::kernel::actor::actor_system::coordinated_shutdown::ActorSystemTerminateReason;
+use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
+use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::actor_system::weak_actor_system::WeakActorSystem;
+use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::SystemPlatform;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
+use crate::kernel::actor::dead_letter::DeadLetterSettings;
+use crate::kernel::actor::dead_letter::DeadLetterSuppression;
+use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::logging::EventSink;
+use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
+use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
+use crate::kernel::actor::scheduler::Scheduler;
+use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::Dropped;
+use crate::kernel::actor::FunctionRef;
+use crate::kernel::actor::Props;
+use crate::kernel::actor::UnhandledMessage;
+use crate::kernel::dispatch::message_queue::ControlMessage;
+use crate::kernel::event::EventClass;
+use crate::kernel::event::EventStream;
+use crate::kernel::execution_host;
+use crate::kernel::executor::Executor;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::sync::Weak;
 
 #[cfg(test)]
 #[path = "actor_system_value_test.rs"]
@@ -196,7 +208,7 @@ impl ActorSystem {
   /// `ConfigurationException` for a configuration that fails
   /// verification. The name is free again once the actor that holds it
   /// has stopped. The port returns these refusals as one
-  /// [`ActorCreationError`](crate::kernel::actor::ActorCreationError).
+  /// [`ActorCreationError`](crate::kernel::actor::error::ActorCreationError).
   ///
   /// The name is taken as an [`ActorNameArg`]: a reference to a
   /// type that implements `AsRef<str>` is the name, and `None` (an
@@ -208,7 +220,7 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`](crate::kernel::actor::ActorCreationError)
+  /// Returns [`ActorCreationError`](crate::kernel::actor::error::ActorCreationError)
   /// when the name, system state, or configuration is refused.
   pub fn actor_of_named<'name>(
     &mut self,
@@ -240,7 +252,7 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`](crate::kernel::actor::ActorCreationError)
+  /// Returns [`ActorCreationError`](crate::kernel::actor::error::ActorCreationError)
   /// when the name, system state, or configuration is refused.
   pub fn try_actor_of(&mut self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError> {
     Executor::lend(&self.executor, |executor| executor.try_attach_user(props, name))

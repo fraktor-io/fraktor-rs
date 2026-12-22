@@ -48,8 +48,10 @@ use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::tests::ChannelBoundary;
 
+use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
 use crate::kernel::actor::dead_letter::DeadLetterSettings;
+use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::logging;
 use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::logging::EventSink;
@@ -57,8 +59,6 @@ use crate::kernel::actor::supervision;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::Directive;
 use crate::kernel::actor::supervision::FailureKind;
-use crate::kernel::actor::ActorCreationError;
-use crate::kernel::actor::DebugSettings;
 use crate::kernel::event;
 use crate::kernel::event::EventStream;
 use crate::kernel::executor::Executor;
@@ -2945,7 +2945,7 @@ fn named_top_level_creation_verifies_dispatcher_configuration() {
   let props = Props::empty().with_dispatcher("does not exist");
 
   let named_err = system.actor_of_named(props, "missing-a").expect_err("unknown dispatcher must be refused");
-  assert!(matches!(named_err, crate::kernel::actor::ActorCreationError::Configuration(_)));
+  assert!(matches!(named_err, crate::kernel::actor::error::ActorCreationError::Configuration(_)));
   assert!(named_err.to_string().contains("does not exist"));
 
   // A refused creation must not reserve the name.
@@ -2956,8 +2956,9 @@ fn named_top_level_creation_verifies_dispatcher_configuration() {
 #[test]
 fn named_top_level_creation_applies_router_verification_and_head() {
   use crate::kernel::actor::setup::ActorSystemSetup;
-  use crate::kernel::actor::{PoolKind, RouterConfig};
   use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
+  use crate::kernel::routing::router_config::PoolKind;
+  use crate::kernel::routing::router_config::RouterConfig;
 
   let dispatchers = Dispatchers::new(vec![DispatcherConfig {
     id: "balancing-dispatcher".to_string(),
@@ -2969,7 +2970,7 @@ fn named_top_level_creation_applies_router_verification_and_head() {
   let bad_router = Props::empty()
     .with_router(RouterConfig::new(PoolKind::RoundRobin, 2).with_router_dispatcher("balancing-dispatcher"));
   let named_err = system.actor_of_named(bad_router, "bad-router-a").expect_err("balancing router head must be refused");
-  assert!(matches!(named_err, crate::kernel::actor::ActorCreationError::Configuration(_)));
+  assert!(matches!(named_err, crate::kernel::actor::error::ActorCreationError::Configuration(_)));
 
   // Valid router starts the router head and routes Broadcast(2) messages to both routees.
   let seen = Arc::new(Mutex::new(Vec::new()));

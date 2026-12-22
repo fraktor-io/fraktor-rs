@@ -60,21 +60,31 @@ use std::{any::type_name, fmt, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use fraktor_actor::adaptor::{ChannelBoundary, TracingLogger};
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::ActorSystem,
-    dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
-    logging::{
-      marker::LogMarkerAdapter, LogClass, LogLevel, LogMarker, LogPublisher, LoggerSpec, LoggersSetup, Mdc, MdcValue,
-    },
-    setup::ActorSystemSetup,
-    Actor, ActorContext, DiagnosticActorLogging, LoggingSettings, Props,
-  },
-  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
-  event::EventStream,
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterLogLimit;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSettings;
+use fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter;
+use fraktor_actor_kernel::kernel::actor::logging::LogClass;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::logging::LogMarker;
+use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+use fraktor_actor_kernel::kernel::actor::logging::LoggerSpec;
+use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
+use fraktor_actor_kernel::kernel::actor::logging::Mdc;
+use fraktor_actor_kernel::kernel::actor::logging::MdcValue;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::Actor;
+use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
+use fraktor_actor_kernel::kernel::dispatch::Throughput;
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::event::EventStream;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit::TestKit;
 use support::{CapturedEvent, TracingCapture};
 use tracing_core::metadata::Level;

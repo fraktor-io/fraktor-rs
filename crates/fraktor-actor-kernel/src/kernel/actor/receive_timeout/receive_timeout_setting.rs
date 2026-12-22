@@ -21,7 +21,7 @@ use core::time::Duration;
 use fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting as DomainReceiveTimeoutSetting;
 
 /// The receive timeout an actor sets through
-/// [`ActorContext::set_receive_timeout`](super::ActorContext::set_receive_timeout).
+/// [`ActorContext::set_receive_timeout`](crate::kernel::actor::ActorContext::set_receive_timeout).
 ///
 /// Mirrors the `scala.concurrent.duration.Duration` values that
 /// `ActorContext.setReceiveTimeout` accepts, without a general

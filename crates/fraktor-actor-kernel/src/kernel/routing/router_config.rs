@@ -14,22 +14,30 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The router configuration a recipe can carry, as verification sees it.
+//! Router configurations carried by a recipe or resolved from deployment.
+
+mod custom_router_config;
+mod from_config;
+mod group_router_config;
+mod pool_kind;
+#[cfg(test)]
+mod router_config_test;
+
+pub use custom_router_config::CustomRouterConfig;
+pub use from_config::FromConfig;
+pub use group_router_config::GroupRouterConfig;
+pub use pool_kind::PoolKind;
 
 use alloc::{format, string::String};
 
 use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::supervision::{Directive, RestartLimit, RestartWindow, SupervisorStrategy},
-  actor::{PoolKind, Props},
+  actor::Props,
   dispatch::DEFAULT_DISPATCHER_ID,
   routing::{consistent_hashing::ConsistentHashMapping, Resizer},
   sync::Arc,
 };
-
-#[cfg(test)]
-#[path = "router_config_test.rs"]
-mod tests;
 
 /// A pool router configuration: the pool, the number of routees, the
 /// dispatcher of the router head, the resizer, the strategy that supervises

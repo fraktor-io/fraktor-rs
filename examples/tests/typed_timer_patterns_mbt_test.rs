@@ -12,9 +12,10 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  logging::LogLevel, setup::ActorSystemSetup, LoggingSettings, SchedulerSettings,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_examples::{

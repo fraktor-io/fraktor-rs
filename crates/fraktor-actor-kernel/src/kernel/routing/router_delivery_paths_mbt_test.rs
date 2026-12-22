@@ -35,16 +35,24 @@ use fraktor_actor_port::Clock;
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use crate::kernel::{
-  actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, deploy::GroupKind, supervision::ActorError, Actor, ActorContext,
-    GroupRouterConfig, Props,
-  },
-  message::Message,
-  routing::Broadcast,
-  sync::Arc,
-  tests::{assert_rejects_mutants_at, dilated, finishes_within, pick_value, run_mbt, ChannelBoundary, TraceMutant},
-};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::deploy::GroupKind;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Props;
+use crate::kernel::message::Message;
+use crate::kernel::routing::router_config::GroupRouterConfig;
+use crate::kernel::routing::Broadcast;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_rejects_mutants_at;
+use crate::kernel::tests::dilated;
+use crate::kernel::tests::finishes_within;
+use crate::kernel::tests::pick_value;
+use crate::kernel::tests::run_mbt;
+use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::TraceMutant;
 
 const SPEC: &str = "../../crates/fraktor-actor/specs/router_delivery_paths.qnt";
 const SEED: &str = "0x148";

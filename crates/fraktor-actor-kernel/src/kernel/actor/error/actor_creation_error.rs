@@ -19,10 +19,10 @@
 use core::any::{Any, TypeId};
 use core::fmt;
 
-use crate::kernel::actor::ConfigurationException;
-use crate::kernel::actor::IllegalStateException;
-use crate::kernel::actor::InvalidActorNameException;
-use crate::kernel::actor::UnsupportedOperationException;
+use super::ConfigurationException;
+use super::IllegalStateException;
+use super::InvalidActorNameException;
+use super::UnsupportedOperationException;
 
 /// The ways starting an actor can be refused, as one error.
 ///

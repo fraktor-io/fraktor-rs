@@ -21,10 +21,11 @@ mod entry;
 mod evict;
 mod get;
 
-use fraktor_actor_kernel::kernel::{
-  actor::{PoolKind, Props, RouterConfig},
-  routing::consistent_hashing::{ConsistentHashKey, ConsistentHashMapping},
-};
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey;
+use fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
+use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 
 pub use cache::Cache;
 pub use entry::Entry;

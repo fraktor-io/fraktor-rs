@@ -2,6 +2,8 @@
 
 //! Lifecycle states for an edge session.
 
+use super::EdgeSessionEvent;
+
 /// Connection lifecycle state of an edge session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EdgeSessionState {
@@ -15,4 +17,19 @@ pub enum EdgeSessionState {
   Active,
   /// Waiting for reconnect backoff before initiating the next connection attempt.
   Reconnecting,
+}
+
+impl EdgeSessionState {
+  /// Returns the event that the session's armed deadline stands for in this state.
+  ///
+  /// The deadline retries the connection while reconnecting and gives an attempt up while
+  /// connecting or handshaking. It means nothing in the settled states.
+  #[must_use]
+  pub const fn deadline_event(self) -> Option<EdgeSessionEvent> {
+    match self {
+      | Self::Reconnecting => Some(EdgeSessionEvent::BackoffElapsed),
+      | Self::Connecting | Self::Handshaking => Some(EdgeSessionEvent::LinkClosed),
+      | Self::Disconnected | Self::Active => None,
+    }
+  }
 }

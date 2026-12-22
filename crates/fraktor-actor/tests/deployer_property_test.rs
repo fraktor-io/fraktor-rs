@@ -30,8 +30,8 @@ use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::deploy::{
   Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection, NumberOfInstances, ResizerSection, RouterSelection,
 };
-use fraktor_actor_kernel::kernel::actor::PoolKind;
 use fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 
 struct SplitMix64(u64);
 

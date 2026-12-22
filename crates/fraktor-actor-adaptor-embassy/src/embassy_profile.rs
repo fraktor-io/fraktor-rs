@@ -4,11 +4,11 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::{
-  dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout},
-  setup::ActorSystemSetup,
-  SchedulerSettings,
-};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 
 const DEFAULT_MAILBOX_ID: &str = "pekko.actor.default-mailbox";
 

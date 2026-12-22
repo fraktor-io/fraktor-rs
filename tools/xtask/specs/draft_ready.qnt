@@ -6,12 +6,23 @@ module draft_ready {
     docs: bool, bug: bool, merge: str, optional: str, external: str,
     readyOnly: str, veil: str, veilLean: int, veilOther: int,
     ciTagKind: str, ciTagLean: int, ciTagReadiness: int, ciTagOther: int,
+    reviewerState: str, reviewerConfigValid: bool, threadsComplete: bool, unresolvedThreads: int,
     prior: bool, latest: bool, tied: bool,
     complete: bool, current: bool, unchanged: bool, act: bool, readable: bool, fatal: bool, ambiguous: bool }
 
-  pure val CASE_COUNT: int = 51
+  pure val CASE_COUNT: int = 59
   pure val SCAN_COUNT: int = 47
   pure val FAULT_COUNT: int = 11
+
+  pure def reviewerTerminalOk(state: str): bool =
+    state == "SUCCESS" or state == "NEUTRAL" or state == "SKIPPED"
+
+  pure def reviewGateOk(v: View): bool = and {
+    v.reviewerConfigValid,
+    v.threadsComplete,
+    v.unresolvedThreads == 0,
+    reviewerTerminalOk(v.reviewerState)
+  }
 
   pure def allowVeilSpecSkip(leanCount: int, otherCount: int): bool =
     leanCount > 0 and otherCount == 0
@@ -45,19 +56,21 @@ module draft_ready {
     v.readyOnly == "ABSENT" or v.readyOnly == "SKIPPED_MAIN",
     veilOk(v),
     ciTagOk(v),
+    reviewGateOk(v),
     v.latest, not(v.tied) or v.prior,
     v.unchanged, v.act, v.readable, not(v.fatal)
   }
 
-  // Construct each of the 51 case views directly by index so Apalache encodes one 33-field record
-  // per step instead of a 51-element list of records built via chained .with(...) updates (#2123).
+  // Construct each of the 59 case views directly by index so Apalache encodes one record
+  // per step instead of a 59-element list of records built via chained .with(...) updates (#2123).
   // 0..17: basic eligibility, gate, freshness, and retry checks (5, 8, 16 clean/eligible)
   // 18..24: optional checks, prior/latest rerun tie-breaking, and external status contexts
   // 25..32: mergeability, docs/bug gates, and ready-only skip conclusions
   // 33..38: unexpanded CI Success tag origin and cardinality rules
   // 39..42: expanded canonical CI Success tag homogeneous-origin rules
   // 43..46: Veil spec checks skip origin and conclusion rules
-  // 47..50: terminal ambiguous and fatal error handling
+  // 47..54: automated reviewer completion (NEUTRAL/SKIPPED/ABSENT/PENDING/FAILED), unresolved threads, and config fail-closed (#2174)
+  // 55..58: terminal ambiguous and fatal error handling
   pure def caseAt(i: int): View = {
     open: i != 0,
     draft: i != 1 and i != 17,
@@ -108,6 +121,16 @@ module draft_ready {
       else if (i == 33 or i == 35 or i == 38 or i == 40 or i == 41) 1
       else 0,
     ciTagOther: if (i == 38 or i == 42) 1 else 0,
+    reviewerState:
+      if (i == 47) "NEUTRAL"
+      else if (i == 48) "SKIPPED"
+      else if (i == 49) "ABSENT"
+      else if (i == 50) "PENDING"
+      else if (i == 51) "FAILED"
+      else "SUCCESS",
+    reviewerConfigValid: i != 54,
+    threadsComplete: i != 53,
+    unresolvedThreads: if (i == 52) 1 else 0,
     prior: i != 20 and i != 22,
     latest: i != 21,
     tied: i == 22,
@@ -116,8 +139,8 @@ module draft_ready {
     unchanged: i != 13,
     act: i != 14,
     readable: i != 15,
-    fatal: i == 49,
-    ambiguous: i == 47
+    fatal: i == 57,
+    ambiguous: i == 55
   }
 
   // Each bounded scan has one primary Ready PR, optional extra blocked Ready PRs, and four eligible Drafts.
@@ -408,13 +431,14 @@ module draft_ready {
     else if (i < 2 * FAULT_COUNT) i - FAULT_COUNT
     else if (i < 3 * FAULT_COUNT) i - 2 * FAULT_COUNT
     else if (i < 4 * FAULT_COUNT) i - 3 * FAULT_COUNT
-    else i - 4 * FAULT_COUNT
+    else if (i < 5 * FAULT_COUNT) i - 4 * FAULT_COUNT
+    else i - 5 * FAULT_COUNT
 
   // Case 8 has no Quint Verify Gate check; Quint Verify runs hourly on main, not on a pull request (#1352).
   pure def isPermittedCase(idx: int): bool =
     idx == 5 or idx == 8 or idx == 16 or idx == 18 or idx == 20 or idx == 23 or idx == 30
       or idx == 33 or idx == 34 or idx == 35 or idx == 39 or idx == 40 or idx == 43
-      or idx == 48 or idx == 50
+      or idx == 47 or idx == 48 or idx == 56 or idx == 58
 
   pure def nextWrite(isStopped: bool, c: View): bool = not(isStopped) and permit(c)
   pure def nextStopped(isStopped: bool, c: View): bool = isStopped or c.fatal or c.ambiguous
@@ -482,9 +506,9 @@ module draft_ready {
   action step = any { stepView, stepAdmission, stepDetail }
   val safe = and {
     capacitySafe, detailSafe,
-    write implies (isPermittedCase(index) or index == 47),
+    write implies (isPermittedCase(index) or index == 55),
     write implies (view.merge == "MERGEABLE" and view.latest and (not(view.tied) or view.prior)),
-    write implies (veilOk(view) and ciTagOk(view)),
+    write implies (veilOk(view) and ciTagOk(view) and reviewGateOk(view)),
     (stopped and not(view.ambiguous)) implies not(write),
     (not(stopped) and isPermittedCase(index)) implies write
   }
@@ -554,6 +578,15 @@ module draft_ready {
   run rerunTest = init.then(checkWrite(20, true)).then(checkWrite(21, false)).then(checkWrite(22, false))
   run externalTest = init.then(checkWrite(23, true)).then(checkWrite(24, false))
   run conflictTest = init.then(checkWrite(25, false)).then(checkWrite(26, false)).then(checkWrite(27, false))
-  run fatalTest = init.then(visit(49)).then(checkWrite(50, false))
-  run ambiguousTest = init.then(visit(47)).then(checkWrite(48, false))
+  run reviewGateTest = init
+    .then(checkWrite(47, true))
+    .then(checkWrite(48, true))
+    .then(checkWrite(49, false))
+    .then(checkWrite(50, false))
+    .then(checkWrite(51, false))
+    .then(checkWrite(52, false))
+    .then(checkWrite(53, false))
+    .then(checkWrite(54, false))
+  run fatalTest = init.then(visit(57)).then(checkWrite(58, false))
+  run ambiguousTest = init.then(visit(55)).then(checkWrite(56, false))
 }

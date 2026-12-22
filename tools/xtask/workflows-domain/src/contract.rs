@@ -354,35 +354,35 @@ pub const SMOKE_BUILD: &[(&str, &str)] = &[
 
 /// Draft Ready uses the same job identities as the workflow checker.
 pub struct ReadyJob {
-  pub file:     &'static str,
+  pub file: &'static str,
   pub workflow: &'static str,
-  pub job:      &'static str,
-  pub check:    &'static str,
+  pub job: &'static str,
+  pub check: &'static str,
   /// Digest of the complete trigger mapping, including non-PR events and path filters.
   pub triggers: &'static str,
 }
 
 pub const READY_JOBS: &[ReadyJob] = &[
   ReadyJob {
-    file:     "pr-readiness-tests.yml",
+    file: "pr-readiness-tests.yml",
     triggers: "806dbbe4d553185699100fc5751c58352dcabdff6388aca39b4b6ac1f0a35b37",
     workflow: "PR readiness tests",
-    job:      "readiness-tests",
-    check:    "readiness-tests",
+    job: "readiness-tests",
+    check: "readiness-tests",
   },
   ReadyJob {
-    file:     "requirements-trace.yml",
+    file: "requirements-trace.yml",
     triggers: "5a58728bceafc0022034bfc829646af4060c43355d583c5b4bc6cf95e77767fb",
     workflow: "Requirements trace",
-    job:      "trace",
-    check:    "Requirements trace (changed)",
+    job: "trace",
+    check: "Requirements trace (changed)",
   },
   ReadyJob {
-    file:     "ledger-domain-differential.yml",
+    file: "ledger-domain-differential.yml",
     triggers: "6669686c8e42be1b6c1b3eae05c3785a7896cac2c3907854145d3eecf71a55c9",
     workflow: "Ledger Domain Differential",
-    job:      "compare",
-    check:    "Ledger domain against the ledger tools",
+    job: "compare",
+    check: "Ledger domain against the ledger tools",
   },
 ];
 
@@ -442,8 +442,6 @@ pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
   ("Assemble the Quint verify manifest", "f06ed005e90f3800733f73dfa19b0a74f81fb9202cd719acc5d3a811046a0e42"),
   ("j5ik2o/ci/actions/quint-verify", "4c105a53098f929d9df8508a560dbf0212698f1bf19fa80e1add9cfab018c3a2"),
 ];
-/// All three publishers share a single queue.
-pub const QUINT_NET: &str = "7bcc0619de198eaf152b7a197d9c528d6c0df93f0bb28f3ed956cd431300dfa6";
 /// The `if` of quint-verify.yml's hourly shards. heavy-dispatch.yml dispatches Quint Verify without
 /// a `spec`, and this clause sends that run to the seven shards over every registered spec (#1349).
 pub const QUINT_VERIFY_HOURLY_IF: &str = "!cancelled() && (github.event_name == 'schedule' && github.event.schedule \

@@ -19,16 +19,22 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 use spin::Mutex;
 
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::supervision::FailureCause;
-use crate::kernel::{
-  actor::actor_ref::ActorRef,
-  actor::actor_system::ActorSystem,
-  actor::supervision::SupervisorStrategy,
-  actor::{Actor, ActorContext, ActorCreationError, Props},
-  message::Message,
-  sync::Arc,
-  tests::{assert_rejects_mutants_with_start, pick_bool, run_mbt, ChannelBoundary, TraceMutant, UnwindCatcher},
-};
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Props;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::assert_rejects_mutants_with_start;
+use crate::kernel::tests::pick_bool;
+use crate::kernel::tests::run_mbt;
+use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::TraceMutant;
+use crate::kernel::tests::UnwindCatcher;
 
 use crate::kernel::actor::supervision::ActorError;
 use core::result;

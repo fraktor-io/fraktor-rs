@@ -18,16 +18,17 @@
 
 use alloc::{boxed::Box, format, string::String};
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef,
-    actor_system::{ActorSystem, WeakActorSystem},
-    logging::{LogClass, LogLevel, LogPublisher},
-    ActorCreationError, FunctionRef, Props,
-  },
-  event::EventStream,
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::logging::LogClass;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
+use fraktor_actor_kernel::kernel::actor::FunctionRef;
+use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::event::EventStream;
+use fraktor_actor_kernel::kernel::message::Message;
 use portable_atomic::{AtomicU64, Ordering};
 
 use super::{AbortHook, IgnoredControl, StreamSupervisorActor, SupervisorAborts};

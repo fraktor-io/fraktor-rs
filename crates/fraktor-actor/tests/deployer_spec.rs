@@ -30,13 +30,16 @@ use core::time::Duration;
 // Links the execution host the resizers' locks need.
 use fraktor_actor as _;
 
-use fraktor_actor_kernel::kernel::actor::{
-  deploy::{
-    DefaultResizer, Deploy, DeployError, DeployedResizer, DeployedRouter, Deployer, DeploymentSection,
-    NumberOfInstances, RouterSelection,
-  },
-  PoolKind,
-};
+use fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer;
+use fraktor_actor_kernel::kernel::actor::deploy::Deploy;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter;
+use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
+use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
+use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 
 use fraktor_actor_kernel::kernel::actor::deploy::ResizerSection;
 fn section(router: RouterSelection) -> DeploymentSection {
