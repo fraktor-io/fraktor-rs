@@ -44,6 +44,7 @@ jobs:
         id: pin
         run: echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: ./.github/actions/workspace-rust
       - name: Pekko source
         run: bash tools/pekko-source/prepare_pekko_source.sh
       - name: Render the list

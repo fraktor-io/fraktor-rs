@@ -11,11 +11,17 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from trace_model import EARS_PATTERNS, Domain, Finding, PatternCatalog, Tree, parse_feature
-from trace_quint import QuintSymbols, quint_symbols
+_SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from trace_model import EARS_PATTERNS, Domain, Finding, PatternCatalog, Tree, parse_feature  # noqa: E402
+from trace_quint import QuintSymbols, quint_symbols  # noqa: E402
+from workspace_crates import WorkspaceCratesError, load_workspace_crates  # noqa: E402
 
 STATUSES = {"reverse-draft", "reviewed"}
 REVIEW_FIELDS = ("status", "reviewed_by", "reviewed_at", "reviewed_hash")
@@ -65,6 +71,14 @@ class Context:
         self.invalid_extra_invariants: set[str] = set()
         self.model_internal: set[str] = set()
         self.symbols = QuintSymbols()
+        self.crate_dirs: set[str] | None = None
+        self.workspace_crates_error: str | None = None
+        if not hasattr(tree, "rev"):
+            try:
+                self.crate_dirs = {c.rel_dir for c in load_workspace_crates(tree.root)}
+            except WorkspaceCratesError as exc:
+                self.workspace_crates_error = str(exc)
+                self.crate_dirs = set()
         for entry in entries:
             spec = str(entry.get("spec") or "")
             qnt = tree.read(spec) if spec else None
@@ -72,7 +86,7 @@ class Context:
                 self.missing_specs.append(spec)
                 continue
             self.spec_paths.add(spec)
-            if not QUINT_SPECS.fullmatch(spec):
+            if not is_valid_quint_spec(tree, spec, self.crate_dirs):
                 self.invalid_specs.append(spec)
             parsed = quint_symbols(qnt, entry.get("invariant_root", "invariant"), entry.get("step_action", "step"))
             prefix = f"{Path(spec).stem}::" if self.multi_spec else ""
@@ -106,7 +120,17 @@ class Context:
         return Finding(rule, self.domain.name, key, message)
 
 
-QUINT_SPECS = re.compile(r"crates/[^/]+/specs/[^/]+\.qnt")
+QUINT_SPECS = re.compile(r"crates/(?:[^/]+/)*specs/[^/]+\.qnt")
+
+
+def is_valid_quint_spec(tree: Tree, spec: str, crate_dirs: set[str] | None = None) -> bool:
+    """Return True if `spec` is `<workspace-crate>/specs/<name>.qnt`."""
+    if not QUINT_SPECS.fullmatch(spec):
+        return False
+    crate_dir = spec.rsplit("/specs/", 1)[0]
+    if crate_dirs is not None:
+        return crate_dir in crate_dirs
+    return tree.read(f"{crate_dir}/Cargo.toml") is not None
 
 
 def case_wrapper_error(ctx: Context) -> str | None:
@@ -117,6 +141,8 @@ def case_wrapper_error(ctx: Context) -> str | None:
 
 
 def check_load(ctx: Context) -> Iterator[Finding]:
+    if ctx.workspace_crates_error is not None:
+        yield ctx.finding("load", "Cargo.toml", ctx.workspace_crates_error)
     for error in ctx.patterns.errors:
         yield ctx.finding("load", EARS_PATTERNS, error)
     if error := case_wrapper_error(ctx):

@@ -19,7 +19,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from pub_api_diff import CrateDiff, compute_diffs, export_crates_at_ref, item_path, render_markdown  # noqa: E402
+from pub_api_diff import (  # noqa: E402
+    CrateDiff,
+    collect_pub_api,
+    compute_diffs,
+    export_crates_at_ref,
+    item_path,
+    list_crate_dirs,
+    render_markdown,
+)
 
 
 class ItemPathTest(unittest.TestCase):
@@ -109,6 +117,10 @@ class RustBuildPauseTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         repo = self.tmp / "repo"
         (repo / "crates" / "c" / "src").mkdir(parents=True)
+        (repo / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/c"]\nresolver = "2"\n', encoding="utf-8")
+        (repo / "crates" / "c" / "Cargo.toml").write_text(
+            '[package]\nname = "c"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+        )
         (repo / "crates" / "c" / "src" / "lib.rs").write_text("pub struct C;\n", encoding="utf-8")
         git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
         for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "c"]):
@@ -118,8 +130,13 @@ class RustBuildPauseTest(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.tmp / "cargo.log"
         self.summary = self.tmp / "summary.md"
+        real_cargo = shutil.which("cargo") or "cargo"
         cargo = self.bin / "cargo"
-        cargo.write_text(f'#!/bin/sh\necho "$*" >> "{self.log}"\nexit 1\n', encoding="utf-8")
+        cargo.write_text(
+            f'#!/bin/sh\necho "$*" >> "{self.log}"\n'
+            f'if [ "$1" = "metadata" ]; then exec "{real_cargo}" "$@"; fi\nexit 1\n',
+            encoding="utf-8",
+        )
         cargo.chmod(0o755)
 
     def run_script(self, active: bool) -> subprocess.CompletedProcess[str]:
@@ -158,6 +175,60 @@ class RustBuildPauseTest(unittest.TestCase):
     def test_not_paused_reaches_cargo(self) -> None:
         self.run_script(active=False)
         self.assertIn("pub_api_list", self.cargo_calls())
+
+
+class LayoutDiscoveryTest(unittest.TestCase):
+    def test_two_level_layout_exports_and_lists_crates_and_fails_on_zero_or_hidden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            flat_dir = "crates/demo-flat-kernel"
+            two_dir = "crates/demo/kernel"
+            (repo / flat_dir / "src").mkdir(parents=True)
+            (repo / "Cargo.toml").write_text(
+                f'[workspace]\nmembers = ["{flat_dir}"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            (repo / flat_dir / "Cargo.toml").write_text(
+                '[package]\nname = "demo-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            (repo / flat_dir / "src/lib.rs").write_text("pub struct K;\n", encoding="utf-8")
+            for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "flat"]):
+                subprocess.run([*git, *args], check=True, capture_output=True)
+            base_ref = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+
+            # Move to 2-level layout in head.
+            shutil.rmtree(repo / flat_dir)
+            (repo / two_dir / "src").mkdir(parents=True)
+            (repo / "Cargo.toml").write_text(
+                f'[workspace]\nmembers = ["{two_dir}"]\nresolver = "2"\n', encoding="utf-8"
+            )
+            (repo / two_dir / "Cargo.toml").write_text(
+                '[package]\nname = "demo-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            (repo / two_dir / "src/lib.rs").write_text("pub struct K;\n", encoding="utf-8")
+            for args in (["add", "-A"], ["commit", "-q", "-m", "two-level"]):
+                subprocess.run([*git, *args], check=True, capture_output=True)
+
+            exported_base = export_crates_at_ref(repo, base_ref, Path(tmp) / "base")
+            self.assertEqual([p.name for p in list_crate_dirs(exported_base)], ["demo-flat-kernel"])
+            self.assertEqual([p.relative_to(repo).as_posix() for p in list_crate_dirs(repo / "crates")], [two_dir])
+
+            # Hidden crate fails and names the manifest.
+            hidden = repo / "crates/other/kernel"
+            (hidden / "src").mkdir(parents=True)
+            (hidden / "Cargo.toml").write_text(
+                '[package]\nname = "other-kernel"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
+            )
+            (hidden / "src/lib.rs").write_text("pub struct S;\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "crates/other/kernel/Cargo.toml"):
+                list_crate_dirs(repo / "crates")
+            shutil.rmtree(hidden)
+
+            # Zero crates fails instead of returning {}.
+            (repo / "Cargo.toml").write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding="utf-8")
+            shutil.rmtree(repo / "crates/demo")
+            with self.assertRaisesRegex(RuntimeError, "no workspace crates found"):
+                collect_pub_api(repo, repo / "crates")
 
 
 if __name__ == "__main__":

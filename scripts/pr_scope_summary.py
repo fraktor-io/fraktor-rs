@@ -16,9 +16,14 @@ import argparse
 import os
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from workspace_crates import WorkspaceCrate, WorkspaceCratesError, find_crate_for_path, load_workspace_crates  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -78,9 +83,11 @@ def detect_base_ref(root: Path, explicit_base: str | None = None) -> str | None:
     return None
 
 
-def classify_layer(rel_path: str) -> str | None:
+def classify_layer(rel_path: str, crate: WorkspaceCrate | None = None) -> str | None:
     path = rel_path.replace("\\", "/")
-    if path.startswith("tools/lean/") or (path.startswith("crates/") and "-domain/" in path):
+    if path.startswith("tools/lean/") or (
+        crate.is_domain if crate is not None else (path.startswith("crates/") and "-domain/" in path)
+    ):
         return "domain-lean"
     if path.endswith(".qnt") or path.startswith(("mbt-replays/", "quint-verify/")) or "_mbt_test.rs" in path:
         return "quint-mbt"
@@ -91,16 +98,39 @@ def classify_layer(rel_path: str) -> str | None:
     return None
 
 
-def _crate_name(rel_path: str) -> str | None:
-    parts = rel_path.replace("\\", "/").split("/")
-    if len(parts) >= 2 and parts[0] == "crates" and parts[1]:
-        return parts[1]
-    return None
-
-
 def _is_hot_file(rel_path: str) -> bool:
     norm = rel_path.replace("\\", "/")
     return any(fnmatchcase(norm, pattern) for pattern in HOT_FILE_PATTERNS)
+
+
+def _resolve_base_crate(
+    root: Path, base: str, rel_path: str, cache: dict[str, WorkspaceCrate | None]
+) -> WorkspaceCrate | None:
+    """Resolve a deleted/moved `crates/...` path by walking ancestors in `base` for `Cargo.toml`."""
+    norm = rel_path.replace("\\", "/")
+    if norm.startswith("./"):
+        norm = norm[2:]
+    current = PurePosixPath(norm).parent
+    while str(current).startswith("crates/") and str(current) != "crates":
+        dir_str = current.as_posix()
+        if dir_str not in cache:
+            res = _git(root, "show", f"{base}:{dir_str}/Cargo.toml")
+            resolved: WorkspaceCrate | None = None
+            if res.returncode == 0:
+                try:
+                    parsed = tomllib.loads(res.stdout)
+                except tomllib.TOMLDecodeError:
+                    parsed = {}
+                pkg = parsed.get("package")
+                if isinstance(pkg, dict) and isinstance(pkg.get("name"), str) and pkg["name"]:
+                    resolved = WorkspaceCrate(
+                        name=pkg["name"], rel_dir=dir_str, manifest_path=(root / dir_str / "Cargo.toml"), has_lib=False
+                    )
+            cache[dir_str] = resolved
+        if cache[dir_str] is not None:
+            return cache[dir_str]
+        current = current.parent
+    return None
 
 
 def collect_scope(root: Path, base: str, include_working_tree: bool = True) -> ScopeReport:
@@ -141,9 +171,29 @@ def collect_scope(root: Path, base: str, include_working_tree: bool = True) -> S
                     except (OSError, UnicodeDecodeError):
                         pass
 
-    crates = tuple(sorted({c for path in files if (c := _crate_name(path)) is not None}))
+    product_crates = load_workspace_crates(root)
+    base_cache: dict[str, WorkspaceCrate | None] = {}
+    resolved_crates: dict[str, WorkspaceCrate | None] = {}
+    for path in sorted(files):
+        match = find_crate_for_path(product_crates, path)
+        if match is not None:
+            resolved_crates[path] = match[0]
+            continue
+        norm = path.replace("\\", "/")
+        if norm.startswith("./"):
+            norm = norm[2:]
+        if norm.startswith("crates/"):
+            base_crate = _resolve_base_crate(root, base, norm, base_cache)
+            if base_crate is None:
+                raise ValueError(f"cannot resolve workspace crate for changed path under crates/: {path}")
+            resolved_crates[path] = base_crate
+        else:
+            resolved_crates[path] = None
+    crates = tuple(sorted({wc.name for wc in resolved_crates.values() if wc is not None}))
     hot = tuple(sorted(path for path in files if _is_hot_file(path)))
-    layers = tuple(sorted({layer for path in files if (layer := classify_layer(path)) is not None}))
+    layers = tuple(
+        sorted({layer for path, wc in resolved_crates.items() if (layer := classify_layer(path, wc)) is not None})
+    )
     return ScopeReport(len(files), added, deleted, crates, hot, layers)
 
 
@@ -195,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         report = collect_scope(root, base, include_working_tree=not args.committed_only)
-    except ValueError as exc:
+    except (ValueError, WorkspaceCratesError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 

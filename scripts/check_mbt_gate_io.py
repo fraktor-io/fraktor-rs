@@ -5,18 +5,28 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 from bug_pr_mbt_routes import rust_tokens
 from check_mbt_gate_negative_syntax import generic_end
 from check_mbt_gate_scan import ReplayEntry, Violation, fail, iter_repo_files, lex_rust, strip_cfg_test, strip_comments
+from workspace_crates import WorkspaceCrate, load_workspace_crates
 
-IO_ADAPTOR_CRATES = (
-    ("fraktor-actor-adaptor-std", "crates/fraktor-actor-adaptor-std/src"),
-    ("fraktor-actor-adaptor-tokio", "crates/fraktor-actor-adaptor-tokio/src"),
-)
-IO_ADAPTOR_CRATE_NAMES = frozenset(name for name, _ in IO_ADAPTOR_CRATES)
-IO_ADAPTOR_PREFIXES = tuple(f"crates/{name}/" for name, _ in IO_ADAPTOR_CRATES)
+IO_ADAPTOR_CRATE_ORDER = ("fraktor-actor-adaptor-std", "fraktor-actor-adaptor-tokio")
+IO_ADAPTOR_CRATE_NAMES = frozenset(IO_ADAPTOR_CRATE_ORDER)
+
+
+def resolve_io_adaptor_crates(crates: Sequence[WorkspaceCrate]) -> dict[str, str]:
+    """Map each required `io-adaptor` crate name present in `crates` to its workspace-relative directory."""
+    return {c.name: c.rel_dir for c in crates if c.name in IO_ADAPTOR_CRATE_NAMES}
+
+
+def io_adaptor_prefixes(crates: Sequence[WorkspaceCrate]) -> tuple[str, ...]:
+    """Return `<rel_dir>/` prefixes for all resolved `io-adaptor` crates."""
+    dirs = resolve_io_adaptor_crates(crates)
+    return tuple(f"{dirs[name]}/" for name in IO_ADAPTOR_CRATE_ORDER if name in dirs)
+
 
 STATEFUL_PRIMITIVE_RE = re.compile(
     r"\b(?:Mutex|Condvar|Notify|Waker|Atomic[A-Za-z0-9_]*|spawn_blocking|BinaryHeap|VecDeque|mpsc)\b"
@@ -27,7 +37,7 @@ PUB_TYPE_RE = re.compile(r"\bpub(?:\([^)]*\))?\s+(?:struct|enum|trait)\s+([A-Za-
 PUB_FN_LINE_RE = re.compile(r"^\s*pub(?:\([^)]*\))?\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)")
 
 
-def is_io_adaptor_replay(entry: ReplayEntry) -> bool:
+def is_io_adaptor_replay(entry: ReplayEntry, io_prefixes: tuple[str, ...]) -> bool:
     """Return True if a replay entry belongs to or references the `io-adaptor` layer."""
     data = entry.data
     if data.get("layer") == "io-adaptor":
@@ -37,14 +47,14 @@ def is_io_adaptor_replay(entry: ReplayEntry) -> bool:
         for name in (data.get("target_crate"), data.get("package"))
     ):
         return True
-    return any(
-        isinstance(data.get(field), str) and data[field].startswith(IO_ADAPTOR_PREFIXES) for field in ("source", "spec")
+    return bool(io_prefixes) and any(
+        isinstance(data.get(field), str) and data[field].startswith(io_prefixes) for field in ("source", "spec")
     )
 
 
-def select_io_adaptor_replays(replays: dict[str, ReplayEntry]) -> dict[str, ReplayEntry]:
+def select_io_adaptor_replays(replays: dict[str, ReplayEntry], io_prefixes: tuple[str, ...]) -> dict[str, ReplayEntry]:
     """Return all `io-adaptor` replays plus any existing `negative_controls` entries they reference."""
-    selected = {rid: entry for rid, entry in replays.items() if is_io_adaptor_replay(entry)}
+    selected = {rid: entry for rid, entry in replays.items() if is_io_adaptor_replay(entry, io_prefixes)}
     for entry in list(selected.values()):
         controls = entry.data.get("negative_controls")
         if isinstance(controls, list):
@@ -119,9 +129,16 @@ def io_adaptor_file_covered(
 
 
 def check_io_adaptor_coverage(
-    root: Path, replays: dict[str, ReplayEntry], violations: list[Violation], *, require_unique_names: bool = False
+    root: Path,
+    replays: dict[str, ReplayEntry],
+    violations: list[Violation],
+    *,
+    require_unique_names: bool = False,
+    crates: Sequence[WorkspaceCrate] | None = None,
 ) -> None:
     """Require every stateful/concurrent file in `adaptor-std`/`adaptor-tokio` to be covered by an `io-adaptor` MBT."""
+    resolved_crates = load_workspace_crates(root) if crates is None else crates
+    io_dirs = resolve_io_adaptor_crates(resolved_crates)
     positive_by_crate: dict[str, list[ReplayEntry]] = {}
     source_cache: dict[str, str] = {}
     for entry in replays.values():
@@ -134,9 +151,24 @@ def check_io_adaptor_coverage(
         if isinstance(source_rel, str) and source_rel not in source_cache:
             src_file = root / source_rel
             source_cache[source_rel] = lex_rust(src_file.read_text(encoding="utf-8"))[1] if src_file.is_file() else ""
-    for crate_name, rel_dir in IO_ADAPTOR_CRATES:
-        src_dir = root / rel_dir
+    for crate_name in IO_ADAPTOR_CRATE_ORDER:
+        rel_crate_dir = io_dirs.get(crate_name)
+        if rel_crate_dir is None:
+            fail(
+                violations,
+                "IO_ADAPTOR_CRATE_MISSING",
+                crate_name,
+                f"required io-adaptor crate `{crate_name}` is missing from workspace metadata",
+            )
+            continue
+        src_dir = root / rel_crate_dir / "src"
         if not src_dir.is_dir():
+            fail(
+                violations,
+                "IO_ADAPTOR_CRATE_MISSING",
+                f"{rel_crate_dir}/src",
+                f"required io-adaptor crate `{crate_name}` has no `src/` directory",
+            )
             continue
         entries = positive_by_crate.get(crate_name, [])
         sources = {

@@ -808,9 +808,12 @@ class DocsCiRunsItsChecksInTheMergeGroup(unittest.TestCase):
 # One path of each kind of Quint input, and paths that are not one.
 SPEC_INPUT_PATHS = [
     "crates/fraktor-actor/specs/fsm_timing.qnt",
+    "crates/actor/bundle/specs/fsm_timing.qnt",
     "docs/design/specs/bounded_mailbox.qnt",
     "crates/fraktor-actor/tests/fsm_timing_traces.json",
+    "crates/actor/bundle/tests/fsm_timing_traces.json",
     "crates/fraktor-actor/tests/fixtures/test_actor_ref/handle_traces.json",
+    "crates/actor/bundle/tests/fixtures/test_actor_ref/handle_traces.json",
     "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt",
     "tools/no-std-reentry-verify/tests/typed_pipe_to_self_deferred_traces.json",
     "tools/xtask/generate.py",
@@ -842,7 +845,9 @@ SPEC_INPUT_PATHS = [
 ]
 OTHER_PATHS = [
     "crates/fraktor-actor/src/lib.rs",
+    "crates/actor/bundle/src/lib.rs",
     "crates/fraktor-actor/tests/ask_test.rs",
+    "crates/actor/bundle/tests/ask_test.rs",
     "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt.bak",
     "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/notes.txt",
     "docs/fixtures/test_fsm_ref_decision/0x1756.txt",

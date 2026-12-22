@@ -21,7 +21,7 @@ from unicodedata import normalize
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bug_pr_mbt_routes import rust_test_path  # noqa: E402
-from check_mbt_gate_io import IO_ADAPTOR_PREFIXES, check_io_adaptor_coverage, select_io_adaptor_replays  # noqa: E402
+from check_mbt_gate_io import check_io_adaptor_coverage, io_adaptor_prefixes, select_io_adaptor_replays  # noqa: E402
 from check_mbt_gate_negative import check_negative_replays  # noqa: E402
 from check_mbt_gate_scan import (  # noqa: E402
     ReplayEntry,
@@ -33,6 +33,7 @@ from check_mbt_gate_scan import (  # noqa: E402
     qnt_has_run,
 )
 from check_mbt_gate_traces import check_trace_rules  # noqa: E402
+from workspace_crates import WorkspaceCrate, WorkspaceCratesError, load_workspace_crates  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 VALID_LAYERS = frozenset({"runtime", "io-adaptor", "domain"})
@@ -42,20 +43,12 @@ REQUIRED_STR_FIELDS = ("spec", "source", "target", "test", "job", "step")
 FIDELITY_VIOLATION_RE = re.compile(r"^\[([A-Z0-9_]+)\] ([^:\s]+): (.*)$")
 
 
-def discover_crates(root: Path) -> set[str]:
-    """Return workspace crate names from Cargo.toml and standalone packages under tools/."""
-    crates: set[str] = set()
-    root_toml = root / "Cargo.toml"
-    if root_toml.is_file():
-        doc = tomllib.loads(root_toml.read_text(encoding="utf-8"))
-        workspace = doc.get("workspace")
-        members = workspace.get("members", ()) if isinstance(workspace, dict) else ()
-        for member in members:
-            member_toml = root / member / "Cargo.toml"
-            if member_toml.is_file():
-                pkg = tomllib.loads(member_toml.read_text(encoding="utf-8")).get("package")
-                if isinstance(pkg, dict) and isinstance(pkg.get("name"), str):
-                    crates.add(pkg["name"])
+def discover_crates(root: Path, workspace_crates: Iterable[WorkspaceCrate] | None = None) -> set[str]:
+    """Return workspace crate names from Cargo metadata and standalone packages under tools/."""
+    crates: set[str] = {
+        c.name
+        for c in (load_workspace_crates(root, under_crates=False) if workspace_crates is None else workspace_crates)
+    }
     tools_dir = root / "tools"
     if tools_dir.is_dir():
         for toml_path in (*tools_dir.glob("*/Cargo.toml"), *tools_dir.glob("xtask/*/Cargo.toml")):
@@ -293,7 +286,11 @@ def check_specs_have_positive_replays(
 
 
 def check_quint_and_targets(
-    root: Path, replays: dict[str, ReplayEntry], violations: list[Violation], scope: set[str] | None
+    root: Path,
+    replays: dict[str, ReplayEntry],
+    violations: list[Violation],
+    scope: set[str] | None,
+    io_prefixes: tuple[str, ...],
 ) -> set[str]:
     """Validate `quint-verify/*.json` and `ledger/mbt-targets/*.json`, returning registered quint-verify specs."""
     io_specs = replay_paths(replays[rid] for rid in scope) if scope is not None else set()
@@ -302,13 +299,13 @@ def check_quint_and_targets(
         spec = data.get("spec")
         if isinstance(spec, str) and spec and (root / spec).is_file():
             quint_specs.add(spec)
-        elif scope is None or (isinstance(spec, str) and (spec in io_specs or spec.startswith(IO_ADAPTOR_PREFIXES))):
+        elif scope is None or (isinstance(spec, str) and (spec in io_specs or spec.startswith(io_prefixes))):
             fail(violations, "DEAD_REGISTRATION", rel, f"quint-verify spec does not exist: {spec!r}")
     for rel, data in load_json_entries(root / "ledger/mbt-targets", root, violations).values():
         spec = data.get("spec")
         replay_id = data.get("replay")
         if scope is not None:
-            in_scope = (isinstance(spec, str) and (spec in io_specs or spec.startswith(IO_ADAPTOR_PREFIXES))) or (
+            in_scope = (isinstance(spec, str) and (spec in io_specs or spec.startswith(io_prefixes))) or (
                 isinstance(replay_id, str) and replay_id in scope
             )
             if not in_scope:
@@ -346,27 +343,36 @@ def replay_paths(entries: Iterable[ReplayEntry], field: str = "spec") -> set[str
 def check_repository(root: Path, io_adaptor_only: bool = False) -> list[Violation]:
     """Run all MBT structural quality, Option-B layer, and trace-loading checks against `root`."""
     violations: list[Violation] = []
-    crates = discover_crates(root)
+    try:
+        all_workspace_crates = load_workspace_crates(root, under_crates=False)
+    except WorkspaceCratesError as exc:
+        fail(violations, "WORKSPACE_CRATES_ERROR", "Cargo.toml", str(exc))
+        return violations
+    product_crates = [c for c in all_workspace_crates if c.rel_dir.startswith("crates/")]
+    crates = discover_crates(root, all_workspace_crates)
+    crate_dirs = {c.name: c.rel_dir for c in all_workspace_crates}
+    crate_dir_set = frozenset(c.rel_dir for c in product_crates)
+    io_prefixes = io_adaptor_prefixes(product_crates)
     all_replays = load_replays(root, violations)
-    replays = select_io_adaptor_replays(all_replays) if io_adaptor_only else all_replays
+    replays = select_io_adaptor_replays(all_replays, io_prefixes) if io_adaptor_only else all_replays
     scope = set(replays) if io_adaptor_only else None
     check_replays(all_replays, crates, root, violations, scope)
     check_specs_have_positive_replays(replays, violations, io_adaptor_only=io_adaptor_only)
-    quint_specs = check_quint_and_targets(root, all_replays, violations, scope)
+    quint_specs = check_quint_and_targets(root, all_replays, violations, scope, io_prefixes)
     replay_specs = replay_paths(replays.values())
     registered_sources = replay_paths(replays.values(), "source")
-    qnt_scope = (replay_specs, IO_ADAPTOR_PREFIXES) if io_adaptor_only else None
-    only_prefixes = IO_ADAPTOR_PREFIXES if io_adaptor_only else ()
-    check_qnt_files(root, replay_specs, quint_specs, violations, scope=qnt_scope)
+    qnt_scope = (replay_specs, io_prefixes) if io_adaptor_only else None
+    only_prefixes = io_prefixes if io_adaptor_only else ()
+    check_qnt_files(root, replay_specs, quint_specs, violations, scope=qnt_scope, crate_dirs=crate_dir_set)
     check_unregistered_mbt_files(root, registered_sources, violations, only_prefixes=only_prefixes)
-    check_mbt_source_quality(root, replays, violations)
+    check_mbt_source_quality(root, replays, violations, crate_dirs=crate_dirs)
     check_negative_replays(root, replays, violations)
-    check_io_adaptor_coverage(root, replays, violations, require_unique_names=io_adaptor_only)
+    check_io_adaptor_coverage(root, replays, violations, require_unique_names=io_adaptor_only, crates=product_crates)
     violations.extend(check_replay_fidelity(root, replays, io_adaptor_only))
     trace_violations = check_trace_rules(root, replays)
     if io_adaptor_only:
         in_scope = {entry.path for entry in replays.values()} | replay_specs
-        trace_violations = [v for v in trace_violations if v.path in in_scope or v.path.startswith(IO_ADAPTOR_PREFIXES)]
+        trace_violations = [v for v in trace_violations if v.path in in_scope or v.path.startswith(io_prefixes)]
     violations.extend(trace_violations)
     return violations
 

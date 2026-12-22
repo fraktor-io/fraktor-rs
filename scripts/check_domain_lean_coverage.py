@@ -30,9 +30,9 @@ from baseline_renames import pure_renames  # noqa: E402
 from check_direct_spin_mutex import detect_base_ref  # noqa: E402
 from check_mbt_gate_scan import lex_rust  # noqa: E402
 from lean_proof_source import AMBIGUOUS_INTERPOLATION, mask_lean_source, read_lean_proofs  # noqa: E402
+from workspace_crates import WorkspaceCrate, WorkspaceCratesError, load_workspace_crates  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-DOMAIN_CRATES_GLOB = "*-domain"
 DEFAULT_BASELINE_REL = Path("scripts/domain-lean-coverage-baseline.json")
 NON_PROOF_LEAN_FILES = frozenset(
     {
@@ -103,16 +103,21 @@ def is_test_file(rel: Path) -> bool:
     return rel.name == "tests.rs" or rel.name.endswith(("_test.rs", "_tests.rs")) or "tests" in rel.parts
 
 
+def discover_domain_crates(root: Path) -> list[WorkspaceCrate]:
+    return [crate for crate in load_workspace_crates(root) if crate.is_domain]
+
+
 def discover_domain_src_dirs(root: Path) -> list[Path]:
-    crates_dir = root / "crates"
-    if not crates_dir.is_dir():
-        return []
-    return sorted(src for crate in crates_dir.glob(DOMAIN_CRATES_GLOB) if (src := crate / "src").is_dir())
+    return sorted(src for crate in discover_domain_crates(root) if (src := root / crate.rel_dir / "src").is_dir())
 
 
-def domain_files(root: Path) -> list[str]:
+def domain_files(root: Path, domain_crates: list[WorkspaceCrate] | None = None) -> list[str]:
+    crates = discover_domain_crates(root) if domain_crates is None else domain_crates
     files: list[str] = []
-    for src in discover_domain_src_dirs(root):
+    for crate in crates:
+        src = root / crate.rel_dir / "src"
+        if not src.is_dir():
+            continue
         for path in sorted(src.rglob("*.rs")):
             rel = path.relative_to(root)
             if is_test_file(path.relative_to(src)):
@@ -295,8 +300,13 @@ def check_all(root: Path, baseline_path: Path | None = None, base_ref: str | Non
         targets = load_targets(root)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return [f"{lean_verify_ci.TARGETS_DIR}: cannot read targets: {exc}"]
-    if not discover_domain_src_dirs(root):
-        return ["crates/*-domain/src: no domain source directories found; check crates/*-domain layout"]
+    try:
+        domain_crates = discover_domain_crates(root)
+    except WorkspaceCratesError as exc:
+        return [str(exc)]
+    missing_src = [crate for crate in domain_crates if not (root / crate.rel_dir / "src").is_dir()]
+    if not domain_crates or len(missing_src) == len(domain_crates):
+        return ["crates/*-domain/src: no domain source directories found; check workspace *-domain crates"]
 
     resolved_baseline = baseline_path if baseline_path is not None else (root / DEFAULT_BASELINE_REL)
     try:
@@ -309,7 +319,10 @@ def check_all(root: Path, baseline_path: Path | None = None, base_ref: str | Non
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return [f"{baseline_rel}: cannot read baseline: {exc}"]
 
-    for rust_path in domain_files(root):
+    for crate in missing_src:
+        errors.append(f"{crate.rel_dir}/src: domain crate `{crate.name}` has no src/ directory")
+
+    for rust_path in domain_files(root, domain_crates):
         owners = [t for t in targets if rust_path in t.rust_paths]
         if not owners:
             if rust_path in allowed_uncovered:

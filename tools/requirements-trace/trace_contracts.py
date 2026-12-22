@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 from trace_model import Finding
 from trace_quint import quint_symbols
-from trace_rules import QUINT_SPECS, Context
+from trace_rules import Context, is_valid_quint_spec
 
 PROFILES = "docs/verification/public-api-evidence.json"
 API_LEDGER = "docs/verification/public-api-coverage.tsv"
@@ -34,7 +34,7 @@ def check_implementation(ctx: Context, contracts: dict, properties: dict) -> Ite
             continue
         for ref in refs:
             path, _, symbol = str(ref).partition("#")
-            qnt = ctx.tree.read(path) if QUINT_SPECS.fullmatch(path) else None
+            qnt = ctx.tree.read(path) if is_valid_quint_spec(ctx.tree, path, ctx.crate_dirs) else None
             if qnt is None or symbol not in quint_symbols(qnt, "invariant", "step").definitions:
                 yield ctx.finding("implementation-property", name, f"quint の宣言 {ref!r} が無い")
 

@@ -5,12 +5,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 EXCLUDED_DIRS = frozenset({".git", "node_modules", "target", "pekko", ".aeneas"})
 
-SPEC_LOCATION_RE = re.compile(r"^(?:crates|tools)/[^/]+/specs/.+\.qnt$")
+TOOLS_SPEC_LOCATION_RE = re.compile(r"^tools/[^/]+/specs/.+\.qnt$")
 QNT_IMPORT_RE = re.compile(r'\bimport\b[^\n]*\bfrom\s+"([^"]+)"')
 QNT_ACTION_OR_RUN_RE = re.compile(r"\b(?:action|run)\s+[A-Za-z_][A-Za-z0-9_]*\b")
 TEST_ATTR_RE = re.compile(r"#\[(?:[A-Za-z0-9_:]+::)?test\b")
@@ -208,14 +209,24 @@ def qnt_has_run(root: Path, spec_path: Path, run_name: str) -> bool:
     return False
 
 
+def is_valid_spec_location(rel: str, crate_dirs: Collection[str]) -> bool:
+    """Return True if `rel` lives under `<workspace-crate>/specs/` or `tools/<tool>/specs/`."""
+    if TOOLS_SPEC_LOCATION_RE.match(rel):
+        return True
+    return rel.endswith(".qnt") and any(rel.startswith(f"{crate_dir}/specs/") for crate_dir in crate_dirs)
+
+
 def check_qnt_files(
     root: Path,
     replay_specs: set[str],
     quint_specs: set[str],
     violations: list[Violation],
+    *,
+    crate_dirs: Collection[str],
     scope: tuple[set[str], tuple[str, ...]] | None = None,
 ) -> None:
     """Check `.qnt` locations, mechanical library detection, and 1:1 registry registration."""
+    resolved_crate_dirs = tuple(crate_dirs)
     qnt_files = iter_repo_files(root, ".qnt")
     resolved_root = root.resolve()
     imported: set[str] = set()
@@ -231,8 +242,13 @@ def check_qnt_files(
         rel = qnt_path.relative_to(root).as_posix()
         if scope is not None and rel not in scope[0] and not rel.startswith(scope[1]):
             continue
-        if not SPEC_LOCATION_RE.match(rel):
-            fail(violations, "STRAY_QNT_LOCATION", rel, "`.qnt` must live under `crates/*/specs/` or `tools/*/specs/`")
+        if not is_valid_spec_location(rel, resolved_crate_dirs):
+            fail(
+                violations,
+                "STRAY_QNT_LOCATION",
+                rel,
+                "`.qnt` must live under a workspace crate's `specs/` or `tools/*/specs/`",
+            )
             continue
         if rel in imported and rel not in has_exec:
             continue
@@ -287,19 +303,27 @@ def has_verified_step_loop(clean_source: str) -> bool:
     return False
 
 
-def imports_target_crate(rel_source: str, target_crate: str | None, clean_source: str) -> bool:
+def imports_target_crate(
+    rel_source: str, target_crate: str | None, clean_source: str, crate_dirs: Mapping[str, str]
+) -> bool:
     """Verify `clean_source` imports `target_crate` (or `crate::` when inside `target_crate`)."""
     if not target_crate:
         return bool(re.search(r"\b(?:crate|fraktor_[a-z0-9_]+)::", clean_source))
     crate_ident = target_crate.replace("-", "_")
     if re.search(rf"\b{re.escape(crate_ident)}::", clean_source):
         return True
-    in_same_crate = rel_source.startswith(f"crates/{target_crate}/") or rel_source.startswith(f"tools/{target_crate}/")
+    target_dir = crate_dirs.get(target_crate)
+    in_same_crate = (target_dir is not None and rel_source.startswith(f"{target_dir}/")) or rel_source.startswith(
+        f"tools/{target_crate}/"
+    )
     return in_same_crate and bool(re.search(r"\bcrate::", clean_source))
 
 
-def check_mbt_source_quality(root: Path, replays: dict[str, ReplayEntry], violations: list[Violation]) -> None:
+def check_mbt_source_quality(
+    root: Path, replays: dict[str, ReplayEntry], violations: list[Violation], *, crate_dirs: Mapping[str, str]
+) -> None:
     """Verify target-crate import, no swallowed action wildcards, and per-step verification."""
+    resolved_crate_dirs = dict(crate_dirs)
     checked_quality: set[str] = set()
     checked_pairs: set[tuple[str, str]] = set()
     for entry in replays.values():
@@ -314,7 +338,7 @@ def check_mbt_source_quality(root: Path, replays: dict[str, ReplayEntry], violat
         pair = (rel, target_crate or "")
         if pair not in checked_pairs:
             checked_pairs.add(pair)
-            if not imports_target_crate(rel, target_crate, clean):
+            if not imports_target_crate(rel, target_crate, clean, resolved_crate_dirs):
                 fail(
                     violations,
                     "NO_PRODUCTION_CRATE_IMPORT",

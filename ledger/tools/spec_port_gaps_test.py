@@ -52,25 +52,33 @@ def write(root: Path, rel: str, text: str) -> None:
 
 
 class Fixture:
-    def __init__(self, with_dispatchers=True):
+    def __init__(self, with_dispatchers=True, two_level=False):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
+        self.root = root
         self.crates = root / "crates"
         self.pekko = root / "pekko"
+        kernel_dir = "crates/actor/kernel" if two_level else "crates/fraktor-actor-kernel"
+        testkit_dir = "crates/actor/testkit" if two_level else "crates/fraktor-testkit"
+        write(root, "Cargo.toml", f'[workspace]\nmembers = ["{kernel_dir}", "{testkit_dir}"]\nresolver = "2"\n')
+        write(root, f"{kernel_dir}/Cargo.toml", '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n')
+        write(root, f"{kernel_dir}/src/lib.rs", "")
+        write(root, f"{testkit_dir}/Cargo.toml", '[package]\nname = "fraktor-testkit"\nversion = "0.1.0"\nedition = "2021"\n')
+        write(root, f"{testkit_dir}/src/lib.rs", "")
         write(
             self.pekko,
             "actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala",
             "private[pekko] class LocalActorRefProvider\n  final case class Nested()\n",
         )
         write(
-            self.crates,
-            "fraktor-actor-kernel/src/kernel/provider.rs",
+            root,
+            f"{kernel_dir}/src/kernel/provider.rs",
             "/// `ActorRefProvider.scala:691`\npub struct Provider;\n",
         )
-        write(self.crates, "fraktor-testkit/src/coroner/watch_handle.rs", "pub struct WatchHandle;\n")
-        write(self.crates, "fraktor-actor-kernel/src/kernel/dispatch/dispatchers_test.rs", "struct DispatchersProbe;\n")
+        write(root, f"{testkit_dir}/src/coroner/watch_handle.rs", "pub struct WatchHandle;\n")
+        write(root, f"{kernel_dir}/src/kernel/dispatch/dispatchers_test.rs", "struct DispatchersProbe;\n")
         if with_dispatchers:
-            write(self.crates, "fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs", "pub struct Dispatchers;\n")
+            write(root, f"{kernel_dir}/src/kernel/dispatch/dispatchers.rs", "pub struct Dispatchers;\n")
 
     def rows(self):
         impl = gaps.index_implementation(self.crates, self.pekko)
@@ -313,6 +321,40 @@ class SpecPortGapsTest(unittest.TestCase):
             out.write_text(text, encoding="utf-8")
             self.assertEqual(gaps.report_diff(out, text), 0)
             self.assertEqual(gaps.report_diff(out, text + "x\n"), 1)
+
+    def test_two_level_layout_matches_flat_evidence_and_fails_on_hidden_crate(self):
+        flat = Fixture(two_level=False)
+        two = Fixture(two_level=True)
+        self.addCleanup(flat.close)
+        self.addCleanup(two.close)
+        flat_found = {r.node_id: r for r in gaps.gaps(flat.rows())}
+        two_found = {r.node_id: r for r in gaps.gaps(two.rows())}
+        self.assertEqual(set(flat_found), set(two_found))
+        self.assertEqual(two_found[DISPATCHERS].evidence.path, "crates/actor/kernel/src/kernel/dispatch/dispatchers.rs")
+
+        # Hide an unregistered crate under crates/.
+        write(two.root, "crates/stream/kernel/Cargo.toml", '[package]\nname = "fraktor-stream-kernel"\nversion = "0.1.0"\nedition = "2021"\n')
+        write(two.root, "crates/stream/kernel/src/lib.rs", "pub struct Hidden;\n")
+        with self.assertRaisesRegex(RuntimeError, "crates/stream/kernel/Cargo.toml"):
+            gaps.index_implementation(two.crates, two.pekko)
+
+    def test_crate_without_src_directory_fails_and_names_the_crate(self):
+        fixture = Fixture(two_level=True)
+        self.addCleanup(fixture.close)
+        write(
+            fixture.root,
+            "Cargo.toml",
+            '[workspace]\nmembers = ["crates/actor/kernel", "crates/actor/testkit", "crates/actor/no-src"]\nresolver = "2"\n',
+        )
+        write(
+            fixture.root,
+            "crates/actor/no-src/Cargo.toml",
+            '[package]\nname = "fraktor-actor-no-src"\nversion = "0.1.0"\nedition = "2021"\n\n'
+            '[[bin]]\nname = "no_src"\npath = "main.rs"\n',
+        )
+        write(fixture.root, "crates/actor/no-src/main.rs", "fn main() {}\n")
+        with self.assertRaisesRegex(RuntimeError, "fraktor-actor-no-src"):
+            gaps.index_implementation(fixture.crates, fixture.pekko)
 
 
 if __name__ == "__main__":

@@ -90,17 +90,21 @@ fn channel_rejects_mutant() {
 
 def build_valid_repo(root: Path) -> None:
     """Create a minimal synthetic repository that passes the MBT gate."""
-    members = [
-        "crates/fraktor-actor",
-        "crates/fraktor-actor-kernel",
-        "crates/fraktor-actor-kernel-domain",
-        "crates/fraktor-actor-adaptor-std",
-        "crates/fraktor-actor-adaptor-tokio",
-    ]
-    write_text(root, "Cargo.toml", "[workspace]\nmembers = [\n" + "".join(f'  "{m}",\n' for m in members) + "]\n")
-    for member in members:
-        name = Path(member).name
-        write_text(root, f"{member}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n')
+    members = (
+        ("fraktor-actor", "crates/fraktor-actor"),
+        ("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),
+        ("fraktor-actor-kernel-domain", "crates/fraktor-actor-kernel-domain"),
+        ("fraktor-actor-adaptor-std", "crates/fraktor-actor-adaptor-std"),
+        ("fraktor-actor-adaptor-tokio", "crates/fraktor-actor-adaptor-tokio"),
+    )
+    write_text(
+        root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\n" + "".join(f'  "{rel}",\n' for _, rel in members) + ']\nresolver = "2"\n',
+    )
+    for name, rel in members:
+        write_text(root, f"{rel}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
+        write_text(root, f"{rel}/src/lib.rs", "")
 
     # Library .qnt (imported by sample.qnt, defines no action/run)
     write_text(root, "crates/fraktor-actor/specs/sample_lib.qnt", "module sample_lib {\n  pure val zero = 0\n}\n")
@@ -1481,6 +1485,120 @@ class StripCommentsLexTest(unittest.TestCase):
         self.assertEqual(
             gate_scan.extract_brace_body(code, open_brace).strip(), "let _ = ('}', '\\u{7d}', r#\"}\"#, \"}\");"
         )
+
+
+class TestTwoLevelAndHiddenCrates(unittest.TestCase):
+    """2-level crate layout and hidden-crate negative controls (#2184)."""
+
+    def _build_two_level_repo(self, root: Path) -> None:
+        members = (
+            ("fraktor-actor", "crates/actor/bundle"),
+            ("fraktor-actor-kernel", "crates/actor/kernel"),
+            ("fraktor-actor-adaptor-std", "crates/actor/adaptor-std"),
+            ("fraktor-actor-adaptor-tokio", "crates/actor/adaptor-tokio"),
+        )
+        write_text(
+            root,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\n" + "".join(f'  "{d}",\n' for _, d in members) + ']\nresolver = "2"\n',
+        )
+        for name, rel_dir in members:
+            write_text(
+                root, f"{rel_dir}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n'
+            )
+            write_text(root, f"{rel_dir}/src/lib.rs", "")
+        write_text(
+            root,
+            "crates/actor/bundle/specs/sample.qnt",
+            "module sample {\n  var x: int\n  action init = { x' = 0 }\n  run sampleRunTest = init\n}\n",
+        )
+        # Uses `crate::` from inside `crates/actor/bundle` to prove same-crate detection works in 2-level layout.
+        same_crate_mbt = VALID_SAMPLE_MBT_RS.replace("use fraktor_actor::ActorSystem;", "use crate::ActorSystem;")
+        write_text(root, "crates/actor/bundle/tests/sample_mbt_test.rs", same_crate_mbt)
+        write_text(root, "crates/actor/bundle/tests/sample_traces.json", "[]\n")
+        write_text(root, "scripts/quint_run_fixtures.py", "# generator\n")
+        write_text(root, "crates/actor/adaptor-std/src/io_error.rs", "pub struct IoError;\n")
+        write_text(
+            root,
+            "crates/actor/adaptor-tokio/src/channel.rs",
+            "use std::sync::Mutex;\npub struct TokioChannel(Mutex<usize>);\n",
+        )
+        write_text(
+            root,
+            "crates/actor/adaptor-tokio/specs/tokio_channel.qnt",
+            "module tokio_channel {\n  var n: int\n  action init = { n' = 0 }\n  run channelTest = init\n}\n",
+        )
+        write_text(root, "crates/actor/adaptor-tokio/tests/channel_mbt_test.rs", VALID_IO_MBT_RS)
+        write_text(root, "crates/actor/adaptor-tokio/tests/channel_traces.json", "[]\n")
+        base = {
+            "spec": "crates/actor/bundle/specs/sample.qnt",
+            "source": "crates/actor/bundle/tests/sample_mbt_test.rs",
+            "layer": "runtime",
+            "target_crate": "fraktor-actor",
+            "mode": "fixture",
+            "package": "fraktor-actor",
+            "target": "sample_mbt_test",
+            "job": "check",
+            "step": "cargo test",
+            "fixture": "crates/actor/bundle/tests/sample_traces.json",
+            "generator": "scripts/quint_run_fixtures.py",
+        }
+        write_json(
+            root,
+            "mbt-replays/sample.json",
+            {**base, "role": "positive", "negative_controls": ["sample-mutants"], "test": "sample_replays_positive"},
+        )
+        write_json(root, "mbt-replays/sample-mutants.json", {**base, "role": "negative", "test": "sample_rejects_mutant"})
+        io_base = {
+            "spec": "crates/actor/adaptor-tokio/specs/tokio_channel.qnt",
+            "source": "crates/actor/adaptor-tokio/tests/channel_mbt_test.rs",
+            "layer": "io-adaptor",
+            "target_crate": "fraktor-actor-adaptor-tokio",
+            "mode": "fixture",
+            "package": "fraktor-actor-adaptor-tokio",
+            "target": "channel_mbt_test",
+            "job": "check",
+            "step": "cargo test",
+            "fixture": "crates/actor/adaptor-tokio/tests/channel_traces.json",
+            "generator": "scripts/quint_run_fixtures.py",
+        }
+        write_json(
+            root,
+            "mbt-replays/io-channel.json",
+            {**io_base, "role": "positive", "negative_controls": ["io-channel-mut"], "test": "channel_replays_positive"},
+        )
+        write_json(
+            root, "mbt-replays/io-channel-mut.json", {**io_base, "role": "negative", "test": "channel_rejects_mutant"}
+        )
+        write_json(root, "quint-verify/sample.json", {"spec": "crates/actor/bundle/specs/sample.qnt"})
+        write_json(root, "quint-verify/io.json", {"spec": "crates/actor/adaptor-tokio/specs/tokio_channel.qnt"})
+
+    def test_two_level_layout_passes_and_catches_io_uncovered_and_hidden_crate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_two_level_repo(root)
+            self.assertEqual(gate.check_repository(root), [])
+            self.assertEqual(gate.check_repository(root, io_adaptor_only=True), [])
+
+            # Uncovered stateful file in 2-level adaptor-std fails.
+            stateful = root / "crates/actor/adaptor-std/src/stateful.rs"
+            stateful.write_text("use std::sync::Mutex;\npub struct S(Mutex<u8>);\n", encoding="utf-8")
+            codes = {v.code for v in gate.check_repository(root, io_adaptor_only=True)}
+            self.assertIn("IO_ADAPTOR_UNCOVERED_STATEFUL_FILE", codes)
+            stateful.unlink()
+
+            # Hidden crate under crates/ fails and names the manifest.
+            write_text(
+                root,
+                "crates/stream/kernel/Cargo.toml",
+                '[package]\nname = "fraktor-stream-kernel"\nversion = "0.1.0"\nedition = "2021"\n',
+            )
+            write_text(root, "crates/stream/kernel/src/lib.rs", "")
+            violations = gate.check_repository(root)
+            self.assertTrue(
+                any(v.code == "WORKSPACE_CRATES_ERROR" and "crates/stream/kernel/Cargo.toml" in v.detail for v in violations),
+                violations,
+            )
 
 
 if __name__ == "__main__":
