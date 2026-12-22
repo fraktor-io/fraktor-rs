@@ -880,7 +880,7 @@ private theorem classify_non_newline (cp : Std.U32) (hnn : cp ≠ 10#u32) :
     ∃ c : CharClass, CharClass.classify cp = ok c ∧ CharClass.is_newline c = ok false := by
   unfold CharClass.classify
   split
-  · first | exact absurd rfl hnn | contradiction
+  · exact absurd rfl hnn
   all_goals exact ⟨_, rfl, rfl⟩
 
 /-- ASCII line feed (`0x0A`) classifies as `FieldSeparator.Newline` (an item separator), separates
@@ -919,15 +919,15 @@ theorem brace_implies_separator :
   intro b h58 h61 h123
   unfold FieldSeparator.classify_key_value_separator
   split
-  · first | exact absurd rfl h58 | contradiction
-  · first | exact absurd rfl h61 | contradiction
-  · first | exact absurd rfl h123 | contradiction
+  · exact absurd rfl h58
+  · exact absurd rfl h61
+  · exact absurd rfl h123
   · rfl
 
-private theorem ok_none_ne_true : (ok BoolWord.None : Result BoolWord) ≠ ok .True := fun h => by cases h
-private theorem ok_none_ne_false : (ok BoolWord.None : Result BoolWord) ≠ ok .False := fun h => by cases h
-private theorem ok_true_ne_false : (ok BoolWord.True : Result BoolWord) ≠ ok .False := fun h => by cases h
-private theorem ok_false_ne_true : (ok BoolWord.False : Result BoolWord) ≠ ok .True := fun h => by cases h
+private theorem ok_none_ne_true : (ok BoolWord.None : Result BoolWord) ≠ ok .True := by simp
+private theorem ok_none_ne_false : (ok BoolWord.None : Result BoolWord) ≠ ok .False := by simp
+private theorem ok_true_ne_false : (ok BoolWord.True : Result BoolWord) ≠ ok .False := by simp
+private theorem ok_false_ne_true : (ok BoolWord.False : Result BoolWord) ≠ ok .True := by simp
 
 private theorem ite_ok_eq {P : Prop} [Decidable P] {a b : Result BoolWord} {r : BoolWord}
     (h : (if P then a else b) = ok r) (hb : b ≠ ok r) : P ∧ a = ok r := by
@@ -981,7 +981,8 @@ private theorem bool_word_parse_len3 (input : Slice Std.U8)
       else ok .None := by
   unfold BoolWord.parse
   dsimp only
-  simp only [h2, h3, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
+  simp only [h2, ↓reduceIte]
+  simp only [h3, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
     idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt,
     idx_ok_nat input 2#usize 2 (by scalar_tac) h2lt, bind_ok]
 
@@ -1000,7 +1001,8 @@ private theorem bool_word_parse_len4 (input : Slice Std.U8)
       else ok .None := by
   unfold BoolWord.parse
   dsimp only
-  simp only [h2, h3, h4, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
+  simp only [h2, h3, ↓reduceIte]
+  simp only [h4, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
     idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt,
     idx_ok_nat input 2#usize 2 (by scalar_tac) h2lt,
     idx_ok_nat input 3#usize 3 (by scalar_tac) h3lt, bind_ok]
@@ -1022,7 +1024,8 @@ private theorem bool_word_parse_len5 (input : Slice Std.U8)
       else ok .None := by
   unfold BoolWord.parse
   dsimp only
-  simp only [h2, h3, h4, h5, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
+  simp only [h2, h3, h4, ↓reduceIte]
+  simp only [h5, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
     idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt,
     idx_ok_nat input 2#usize 2 (by scalar_tac) h2lt,
     idx_ok_nat input 3#usize 3 (by scalar_tac) h3lt,
