@@ -91,7 +91,7 @@ impl ActorPath {
   }
 
   /// Returns the element names from the root to this path, borrowed.
-  fn names_from_root(&self) -> Vec<&str> {
+  pub(crate) fn names_from_root(&self) -> Vec<&str> {
     let mut names: Vec<&str> = self.names_from_leaf().collect();
     names.reverse();
     names

@@ -221,9 +221,10 @@ impl Deployer {
   /// router branch only the deployment's router, by `withFallback` over the
   /// router of the `Props`.
   pub(crate) fn deployment_for(&self, path: &ActorPath) -> Option<Deploy> {
-    let elements = path.elements();
-    let refs: Vec<&str> = elements.iter().skip(1).map(String::as_str).collect();
-    self.lookup(&refs).cloned()
+    if self.index.is_empty() {
+      return None;
+    }
+    self.lookup(path.names_from_root().get(1..)?).cloned()
   }
 }
 

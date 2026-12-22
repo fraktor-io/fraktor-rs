@@ -28,7 +28,7 @@ use super::super::{
 use super::{DispatchSettings, DEFAULT_MAILBOX_ID};
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 
-use alloc::format;
+use alloc::{format, string::String};
 use core::time::Duration;
 fn limited(bound: usize) -> CapacityLimit {
   CapacityLimit::Limited(NonZeroUsize::new(bound).expect("a positive bound"))
@@ -150,6 +150,46 @@ fn alias_cycle_and_unknown_target_and_depth_are_errors() {
   }
   settings.alias_dispatcher("a25", "d0");
   assert!(matches!(settings.resolve_dispatcher("a0"), Err(DispatchResolutionError::AliasTooDeep { .. })));
+}
+
+#[test]
+fn a_chain_of_twenty_aliases_resolves_and_one_more_does_not() {
+  let chain = |aliases: usize| {
+    let mut settings = DispatchSettings::new();
+    settings.define_dispatcher("a0", MailboxDefinition::bounded(1, 1));
+    for i in 1..=aliases {
+      settings.alias_dispatcher(&format!("a{i}"), &format!("a{}", i - 1));
+    }
+    settings.resolve_dispatcher(&format!("a{aliases}"))
+  };
+  assert_eq!(chain(20), Ok(Some(MailboxDefinition::bounded(1, 1))));
+  assert_eq!(chain(21), Err(DispatchResolutionError::AliasTooDeep { name: String::from("a21") }));
+}
+
+#[test]
+fn a_cycle_is_found_wherever_the_chain_enters_it() {
+  let mut settings = DispatchSettings::new();
+  settings.alias_dispatcher("itself", "itself");
+  settings.alias_dispatcher("outside", "x");
+  settings.alias_dispatcher("x", "y");
+  settings.alias_dispatcher("y", "x");
+  for name in ["itself", "x", "y", "outside"] {
+    let cycle = DispatchResolutionError::AliasCycle { name: String::from(name) };
+    assert_eq!(settings.resolve_dispatcher(name), Err(cycle), "from {name}");
+  }
+}
+
+#[test]
+fn the_longest_cycle_that_is_told_apart_has_twenty_names() {
+  let resolve_in_cycle_of = |names: usize| {
+    let mut settings = DispatchSettings::new();
+    for i in 0..names {
+      settings.alias_dispatcher(&format!("a{i}"), &format!("a{}", (i + 1) % names));
+    }
+    settings.resolve_dispatcher("a0")
+  };
+  assert_eq!(resolve_in_cycle_of(20), Err(DispatchResolutionError::AliasCycle { name: String::from("a0") }));
+  assert_eq!(resolve_in_cycle_of(21), Err(DispatchResolutionError::AliasTooDeep { name: String::from("a0") }));
 }
 
 #[test]
