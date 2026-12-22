@@ -16,14 +16,7 @@
 
 //! Replay finite read-journal queries through the typed and registry interfaces.
 
-mod support {
-  mod port_route;
-
-  pub(super) use port_route::{routes, Route, Signal};
-}
-
 use std::{
-  collections::BTreeMap,
   future::Future,
   pin::Pin,
   sync::{
@@ -39,8 +32,16 @@ use fraktor_persistence_port::{
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
-use serde::Deserialize;
-use support::{routes, Route, Signal};
+use quint_connect::Step;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  all_routes::{AllRoutes, Subject},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+  port_route::{Route, Signal},
+};
+
+const SPEC: &str = "../port/specs/persistence_read_journal_port.qnt";
 
 const IDS: [&str; 3] = ["cart", "item", "order"];
 
@@ -216,14 +217,9 @@ fn lookup(registry: &dyn PersistencePluginRegistry) -> &dyn ErasedReadJournal {
   registry.read_journal(&PersistencePluginId::new("query").unwrap()).unwrap()
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Step {
-  action: String,
-  query: String,
-  start: u64,
-  end: u64,
-  limit: usize,
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Output {
   first_offset: u64,
   second_offset: u64,
   emitted: usize,
@@ -242,14 +238,15 @@ fn events(rows: Vec<ReadJournalEnvelope>) -> Vec<u64> {
 
 impl Route {
   fn query(self, journal: &Journal, step: &Step) -> Result<Vec<u64>, ReadJournalError> {
-    let (low, high, limit) = (step.start, step.end, step.limit);
+    let kind: String = pick(step, "kind");
+    let (low, high, limit): (u64, u64, usize) = (pick(step, "low"), pick(step, "high"), pick(step, "cap"));
     let tag = String::from("red");
-    let offset = match step.query.as_str() {
+    let offset = match kind.as_str() {
       | "invalid" => ReadJournalOffset::Opaque("expired".into()),
       | _ if low == 0 => ReadJournalOffset::NoOffset,
       | _ => ReadJournalOffset::Sequence(low),
     };
-    match step.query.as_str() {
+    match kind.as_str() {
       | "id" => {
         let id = String::from("cart");
         if self.registry {
@@ -308,83 +305,93 @@ impl Route {
   }
 }
 
-fn replay(json: &str, route: Route) -> Result<(), String> {
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(json).unwrap();
-  for (name, steps) in runs {
-    let mut journal = Journal::new(route.deferred);
-    let signal = Arc::new(Signal::default());
-    for (index, step) in steps.iter().enumerate() {
-      let action = step.action.split('(').next().unwrap();
-      let (status, rows) = match action {
-        | "init" => ("idle", vec![]),
-        | "cancel" => {
-          journal.delayed = Some(Delayed::default());
-          let offset = ReadJournalOffset::NoOffset;
-          if route.registry {
-            route.interrupt(lookup(&journal).events_by_tag_erased("red", &offset, 1), &signal);
-          } else {
-            route.interrupt(journal.events_by_tag("red", &offset, 1), &signal);
-          }
-          assert_eq!(signal.0.load(Ordering::Relaxed), 0, "cancel.wakes");
-          ("idle", vec![])
-        },
-        | "late" => {
-          let reply = journal.delayed.take().unwrap();
-          let wake = reply.wake.into_inner().unwrap().unwrap();
-          wake.wake();
-          assert_eq!(signal.0.load(Ordering::Relaxed), 1, "late.wakes");
-          ("idle", vec![1; reply.delivered.load(Ordering::Relaxed)])
-        },
-        | "page" => match route.query(&journal, step) {
-          | Ok(rows) => ("ok", rows),
-          | Err(ReadJournalError::InvalidOffset(reason)) if &*reason == "cursor" => ("invalid", vec![]),
-          | Err(other) => panic!("unexpected error {other}"),
-        },
-        | other => panic!("unknown action {other}"),
-      };
-      let at = |i| rows.get(i).copied().unwrap_or(0);
-      for (field, want, got) in [
-        ("result", step.result.clone(), status.into()),
-        ("emitted", step.emitted.to_string(), rows.len().to_string()),
-        ("firstOffset", step.first_offset.to_string(), at(0).to_string()),
-        ("secondOffset", step.second_offset.to_string(), at(1).to_string()),
-      ] {
-        if want != got {
-          return Err(format!("{name} step {index} {action}.{field}: expected {want}, got {got}"));
-        }
-      }
+struct Subjected {
+  journal: Journal,
+  signal: Arc<Signal>,
+}
+
+impl Subjected {
+  fn new(route: Route) -> Self {
+    Self { journal: Journal::new(route.deferred), signal: Arc::new(Signal::default()) }
+  }
+
+  fn cancel(&mut self, route: Route) {
+    self.journal.delayed = Some(Delayed::default());
+    let offset = ReadJournalOffset::NoOffset;
+    if route.registry {
+      route.interrupt(lookup(&self.journal).events_by_tag_erased("red", &offset, 1), &self.signal);
+    } else {
+      route.interrupt(self.journal.events_by_tag("red", &offset, 1), &self.signal);
     }
+    assert_eq!(self.signal.0.load(Ordering::Relaxed), 0, "cancel.wakes");
   }
-  Ok(())
+
+  fn deliver_late(&mut self) -> usize {
+    let reply = self.journal.delayed.take().unwrap();
+    let wake = reply.wake.into_inner().unwrap().unwrap();
+    wake.wake();
+    assert_eq!(self.signal.0.load(Ordering::Relaxed), 1, "late.wakes");
+    reply.delivered.load(Ordering::Relaxed)
+  }
+}
+
+impl Subject for Subjected {
+  type Output = Output;
+  type Route = Route;
+
+  fn call(&mut self, route: Route, step: &Step) -> Output {
+    let (status, rows) = match step.action_taken.as_str() {
+      | "Init" => ("idle", vec![]),
+      | "Cancel" => {
+        self.cancel(route);
+        ("idle", vec![])
+      },
+      | "Late" => ("idle", vec![0; self.deliver_late()]),
+      | "Page" => match route.query(&self.journal, step) {
+        | Ok(rows) => ("ok", rows),
+        | Err(ReadJournalError::InvalidOffset(reason)) if &*reason == "cursor" => ("invalid", vec![]),
+        | Err(other) => panic!("unexpected error {other}"),
+      },
+      | other => panic!("unknown action {other}"),
+    };
+    let at = |i| rows.get(i).copied().unwrap_or(0);
+    Output { first_offset: at(0), second_offset: at(1), emitted: rows.len(), result: status.into() }
+  }
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn read_journal_replays_all_runs() {
-  let traces = include_str!("persistence_read_journal_port_traces.json");
-  let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 6);
-  for route in routes() {
-    assert_eq!(replay(traces, route), Ok(()), "{route:?}");
-  }
+  let runs =
+    [("rangeTest", 3), ("tagTest", 4), ("idsTest", 4), ("changesTest", 3), ("invalidTest", 2), ("cancelTest", 4)];
+  replay_mbt(SPEC, &runs, || AllRoutes::new(Subjected::new));
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn read_journal_rejects_broken_traces() {
-  for route in routes() {
-    assert_eq!(
-      replay(include_str!("persistence_read_journal_port_BugInclusive_traces.json"), route),
-      Err("tagTest step 2 page.firstOffset: expected 1, got 2".into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_read_journal_port_BugIgnoreLimit_traces.json"), route),
-      Err("rangeTest step 2 page.emitted: expected 1, got 0".into()),
-      "{route:?}"
-    );
-    assert_eq!(
-      replay(include_str!("persistence_read_journal_port_BugLateDelivery_traces.json"), route),
-      Err("cancelTest step 2 late.emitted: expected 1, got 0".into()),
-      "{route:?}"
-    );
-  }
+  let mutants = [
+    Mutant {
+      name: "BugInclusive",
+      run: "tagTest",
+      edits: &[("else low + 1", "else if (low == 0) 1 else low")],
+      violates: ("cursor", "page"),
+      diverges: "tagTest step 2 Page.firstOffset: expected 1, got 2",
+    },
+    Mutant {
+      name: "BugIgnoreLimit",
+      run: "rangeTest",
+      edits: &[("cap else available", "1 else available")],
+      violates: ("bounded", "page"),
+      diverges: "rangeTest step 2 Page.emitted: expected 1, got 0",
+    },
+    Mutant {
+      name: "BugLateDelivery",
+      run: "cancelTest",
+      edits: &[(r#"empty("late", 0)"#, r#"empty("late", 1)"#)],
+      violates: ("bounded", "late"),
+      diverges: "cancelTest step 2 Late.emitted: expected 1, got 0",
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, || AllRoutes::new(Subjected::new));
 }

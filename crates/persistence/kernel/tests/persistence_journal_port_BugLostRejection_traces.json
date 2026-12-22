@@ -1,3 +1,0 @@
-{
-"writeTest":[{"action":"init","offset":0,"limit":0,"fault":-1,"rawRows":[],"prefix":[],"batchResults":[],"status":"idle"},{"action":"write","offset":0,"limit":0,"fault":-1,"rawRows":[],"prefix":[],"batchResults":["ok","ok","ok"],"status":"written"},{"action":"outage","offset":0,"limit":0,"fault":-1,"rawRows":[],"prefix":[],"batchResults":[],"status":"unavailable"}]
-}

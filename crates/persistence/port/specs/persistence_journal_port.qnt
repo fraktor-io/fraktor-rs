@@ -21,6 +21,10 @@
 // covers polling and interruption.
 module persistence_journal_port {
   pure val rows = ["1/A/deleted", "2/A", "2/B"]
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action = Init | Write | Outage | Highest | Delete | Read({ start: int, count: int, after: int })
+
+  var lastAction: Action
   var offset: int
   var limit: int
   var fault: int
@@ -34,18 +38,20 @@ module persistence_journal_port {
     rawRows' = [], prefix' = [], status' = result,
   }
 
-  action init = all { response("idle"), batchResults' = [] }
+  action init = all { lastAction' = Init, response("idle"), batchResults' = [] }
   action write = all {
+    lastAction' = Write,
     response("written"), batchResults' = ["ok", "rejected", "ok", "ok"],
   }
-  action outage = all { response("unavailable"), batchResults' = [] }
-  action highest = all { response("highest 3"), batchResults' = [] }
-  action delete = all { response("deleted"), batchResults' = [] }
+  action outage = all { lastAction' = Outage, response("unavailable"), batchResults' = [] }
+  action highest = all { lastAction' = Highest, response("highest 3"), batchResults' = [] }
+  action delete = all { lastAction' = Delete, response("deleted"), batchResults' = [] }
 
   pure def page(start: int, count: int): List[str] =
     rows.slice(start, if (start + count > rows.length()) rows.length() else start + count)
 
   action read(start: int, count: int, after: int): bool = all {
+    lastAction' = Read({ start: start, count: count, after: after }),
     offset' = start, limit' = count, fault' = after,
     batchResults' = [],
     rawRows' = if (after < 0) page(start, count) else [],

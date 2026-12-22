@@ -19,6 +19,10 @@
 // at the next revision on deletion. A proposal of -1 means unchecked delete.
 // The port forwards this choice. Storage policy and scheduling are external.
 module persistence_state_port {
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action = Init | Read | Upsert({ rev: int, value: str }) | Delete({ rev: int })
+
+  var lastAction: Action
   var revision: int
   var tag: str
   var result: str
@@ -27,11 +31,13 @@ module persistence_state_port {
   var expected: int
 
   action init = all {
+    lastAction' = Init,
     revision' = 0, tag' = "", result' = "idle",
     proposed' = 0, inputTag' = "", expected' = 0,
   }
 
   action read = all {
+    lastAction' = Read,
     revision' = revision, tag' = tag,
     result' = if (tag != "") "found" else if (revision == 0) "missing" else "deleted",
     proposed' = 0, inputTag' = "", expected' = 0,
@@ -45,8 +51,15 @@ module persistence_state_port {
     expected' = if (allowed) 0 else revision + 1,
   }
 
-  action upsert(rev: int, value: str): bool = change(rev, value, rev == revision + 1)
-  action delete(rev: int): bool = change(rev, "", rev == -1 or rev == revision + 1)
+  action upsert(rev: int, value: str): bool = all {
+    lastAction' = Upsert({ rev: rev, value: value }),
+    change(rev, value, rev == revision + 1),
+  }
+
+  action delete(rev: int): bool = all {
+    lastAction' = Delete({ rev: rev }),
+    change(rev, "", rev == -1 or rev == revision + 1),
+  }
 
   action step = any {
     read, upsert(1, "red"), upsert(1, "blue"), upsert(2, "blue"), upsert(3, "red"),

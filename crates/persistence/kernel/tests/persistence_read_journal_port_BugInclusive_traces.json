@@ -1,3 +1,0 @@
-{
-"tagTest":[{"action":"init","query":"init","start":0,"end":0,"limit":0,"firstOffset":0,"secondOffset":0,"emitted":0,"result":"idle"},{"action":"page(\"tag\", 0, 3, 1)","query":"tag","start":0,"end":3,"limit":1,"firstOffset":1,"secondOffset":0,"emitted":1,"result":"ok"},{"action":"page(\"tag\", 1, 3, 2)","query":"tag","start":1,"end":3,"limit":2,"firstOffset":1,"secondOffset":2,"emitted":2,"result":"ok"},{"action":"page(\"tag\", 3, 3, 1)","query":"tag","start":3,"end":3,"limit":1,"firstOffset":3,"secondOffset":0,"emitted":1,"result":"ok"}]
-}

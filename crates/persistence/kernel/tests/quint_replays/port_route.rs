@@ -27,6 +27,8 @@ use std::{
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::PortFuture;
 
+use crate::all_routes::Routes;
+
 #[derive(Default)]
 pub(crate) struct Signal(pub(crate) AtomicUsize);
 
@@ -36,7 +38,7 @@ impl Wake for Signal {
   }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Route {
   pub(crate) registry: bool,
   pub(crate) awaiting: bool,
@@ -68,10 +70,14 @@ impl Route {
   }
 }
 
-pub(crate) fn routes() -> impl Iterator<Item = Route> {
-  [false, true].into_iter().flat_map(|registry| {
-    [false, true]
-      .into_iter()
-      .flat_map(move |awaiting| [false, true].map(|deferred| Route { registry, awaiting, deferred }))
-  })
+impl Routes for Route {
+  fn all() -> Vec<Self> {
+    let mut routes = Vec::new();
+    for registry in [false, true] {
+      for awaiting in [false, true] {
+        routes.extend([false, true].map(|deferred| Self { registry, awaiting, deferred }));
+      }
+    }
+    routes
+  }
 }

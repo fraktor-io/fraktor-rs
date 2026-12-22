@@ -21,6 +21,10 @@
 // Actor recovery and backend durability are outside this interface.
 module persistence_snapshot_port {
   type Rows = { early: bool, late: bool, saved: bool }
+  // The last action with its arguments, so that a replay can repeat it.
+  type Action = Init | Save | Exact | Sequence | Criteria | Load({ which: str }) | Timeout | Restart
+
+  var lastAction: Action
   var rows: Rows
   var result: str
   var request: str
@@ -39,16 +43,27 @@ module persistence_snapshot_port {
     rows' = nextRows, request' = op, result' = output, accepted' = false,
   }
 
-  action init = observe({ early: true, late: true, saved: false }, "init", "idle")
-  action save = all { not(rows.saved), observe(rows.with("saved", true), "save", "ok") }
-  action exact = observe(rows.with("late", false), "exact", "ok")
-  action sequence = observe(rows.with("early", false).with("late", false), "sequence", "ok")
+  action init = all {
+    lastAction' = Init, observe({ early: true, late: true, saved: false }, "init", "idle"),
+  }
+  action save = all { not(rows.saved), lastAction' = Save, observe(rows.with("saved", true), "save", "ok") }
+  action exact = all {
+    lastAction' = Exact, observe(rows.with("late", false), "exact", "ok"),
+  }
+  action sequence = all {
+    lastAction' = Sequence, observe(rows.with("early", false).with("late", false), "sequence", "ok"),
+  }
   // Inclusive sequence 2..3 and time 20..30.
-  action criteria = observe(rows.with("late", false).with("saved", false), "criteria", "ok")
-  action load(which: str): bool = observe(rows, which, selected(rows, which))
-  action timeout = all { request == "init", observe(rows, "timeout", "interrupted") }
+  action criteria = all {
+    lastAction' = Criteria, observe(rows.with("late", false).with("saved", false), "criteria", "ok"),
+  }
+  action load(which: str): bool = all {
+    lastAction' = Load({ which: which }), observe(rows, which, selected(rows, which)),
+  }
+  action timeout = all { request == "init", lastAction' = Timeout, observe(rows, "timeout", "interrupted") }
   action restart = all {
     request == "timeout",
+    lastAction' = Restart,
     rows' = rows, request' = "restart", result' = "missing", accepted' = false,
   }
 
