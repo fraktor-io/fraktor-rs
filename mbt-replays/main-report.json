@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/main_report.qnt",
+  "source": "tools/xtask/tests/main_report_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/main_report.rs",
+    "tools/xtask/xtask/src/check_workflows/main_report.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "main_report_mbt",
+  "test": "replays_main_report_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": [
+    "main-report-no-row-negative",
+    "main-report-repeated-row-negative",
+    "main-report-no-file-negative"
+  ]
+}

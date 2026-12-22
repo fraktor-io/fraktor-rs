@@ -13,7 +13,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
-use workflows_domain::{contract::pinned_files, LINTS, TESTS, TOOLS};
+use workflows_domain::{LINTS, TESTS, TOOLS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -375,15 +375,11 @@ fn replay(root: &Path, case: &str) -> bool {
   fs::write(root.join("Makefile.toml"), makefile).unwrap();
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
-  for file in pinned_files() {
-    if matches!(file, "ci.yml" | "main-pr-ci.yml") {
-      continue;
+  for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.file_name() != "ci.yml" && entry.file_name() != "main-pr-ci.yml" {
+      fs::copy(entry.path(), root.join(".github/workflows").join(entry.file_name())).unwrap();
     }
-    fs::copy(
-      Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows").join(file),
-      root.join(".github/workflows").join(file),
-    )
-    .unwrap();
   }
   if case == "cm-workflow" {
     let path = root.join(".github/workflows/cargo-mutants.yml");

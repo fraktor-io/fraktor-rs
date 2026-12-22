@@ -5,6 +5,7 @@ pub mod cargo_make;
 pub mod cargo_mutants;
 pub mod contract;
 pub mod heavy;
+pub mod main_report;
 mod mbt_gate;
 mod routing;
 pub mod short_checks;

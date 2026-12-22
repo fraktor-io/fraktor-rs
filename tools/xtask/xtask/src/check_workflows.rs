@@ -40,6 +40,7 @@ mod ci_success;
 mod claude_review;
 mod draft_ready;
 mod heavy_dispatch;
+mod main_report;
 mod parity;
 mod python_debt;
 mod quint_job;
@@ -434,6 +435,7 @@ fn validate(needs: Option<Value>) -> Check {
   }
   parity::parity(&ci)?;
   syn_scan::check()?;
+  main_report::check()?;
   if let Some(data) = needs {
     for lane in ["tests", "lints"] {
       let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;

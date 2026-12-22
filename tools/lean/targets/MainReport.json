@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "tools/xtask/workflows-domain/src/main_report.rs",
+    "tools/xtask/specs/main_report.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/MainReport.lean",
+    "tools/lean/MainReport/*"
+  ],
+  "axioms_file": "MainReport/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/workflows-domain",
+    "start_from": "crate::main_report::row_fault",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "MainReport.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/MainReport/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/MainReport/Funs.lean"
+      }
+    ]
+  }
+}

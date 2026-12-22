@@ -1,0 +1,18 @@
+{
+  "spec": "tools/xtask/specs/main_report.qnt",
+  "source": "tools/xtask/tests/main_report_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/main_report.rs",
+    "tools/xtask/xtask/src/check_workflows/main_report.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "main_report_mbt",
+  "test": "accepting_a_file_without_a_row_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": []
+}

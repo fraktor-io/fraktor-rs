@@ -2,8 +2,8 @@
 //! Real-path 1:1 MBT replay of `tools/xtask/specs/workflow_runner_allowlist.qnt` (#1814).
 //!
 //! Every trace state is replayed twice: through `workflows_domain::runner_allowlist_verdict` and
-//! through the real `xtask check-workflows` binary on an uncontracted workflow
-//! `.github/workflows/zz-probe-uncontracted.yml` matching the reproduction cases of #1814.
+//! through the real `xtask check-workflows` binary on an uncontracted workflow, `PROBE`, whose
+//! content is replaced with the reproduction cases of #1814.
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
@@ -20,6 +20,10 @@ use std::{
 use serde_json::Value;
 use tempfile::TempDir;
 use workflows_domain::{classify_runner_label, runner_allowlist_verdict, JobRunnerShape, RunnerAllowlistVerdict};
+
+/// A workflow outside the runner and event contract. It is one of the repository's own files,
+/// because every workflow file needs a row in the failure report table (#2235).
+const PROBE: &str = "spec-port-gaps.yml";
 
 fn xtask() -> &'static Path {
   static CLI: OnceLock<PathBuf> = OnceLock::new();
@@ -163,16 +167,14 @@ fn prewarm_cli(cases: &[&str]) {
 }
 
 fn observe_cli_uncached(root: &Path, case_name: &str) -> &'static str {
-  let probe_path = root.join(".github/workflows/zz-probe-uncontracted.yml");
-  fs::write(&probe_path, probe_workflow_yaml(case_name)).unwrap();
+  fs::write(root.join(".github/workflows").join(PROBE), probe_workflow_yaml(case_name)).unwrap();
   let output = Command::new(xtask()).current_dir(root).arg("check-workflows").output().unwrap();
-  fs::remove_file(&probe_path).unwrap();
   let stderr = String::from_utf8_lossy(&output.stderr);
   if output.status.success() {
     "allowed"
   } else {
     assert!(
-      stderr.contains("runner or event contract changed in zz-probe-uncontracted.yml"),
+      stderr.contains(&format!("runner or event contract changed in {PROBE}")),
       "unexpected check-workflows failure for {case_name}: {stderr}"
     );
     "rejected"
