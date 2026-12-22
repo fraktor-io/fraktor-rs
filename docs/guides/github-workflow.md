@@ -64,6 +64,8 @@ Contributors and bots must fix warnings in the changed area as part of each chan
   - Editing a PR body after creation can interfere with CI triggers or required check rollups (#1210, #1221, #1251). If edits are needed, make them before the next push, and do not edit the PR body after CI turns green. If an edit stalls CI, push a new `HEAD` commit once without touching the body again.
   - If `Bug PR MBT evidence` fails on shift-left formatting, fix the body per [Bug Shift-Left](testing-and-verification.md#4-bug-shift-left). Rerun the failed jobs for the current `HEAD` with `gh run rerun <run> --failed`.
   - Source: Development log (2026-11-28, 2026-12-05; #785, #1210, #1221).
+- **Rerun all jobs when `check` fails**:
+  - When a run needs its `check` job again, rerun every job with `gh run rerun <run>`, not only the failed ones. `check` accepts a receipt from `check-tests`, `check-lints`, or `check-tools` only if it was recorded in the same run attempt. `--failed` keeps the old receipts of the jobs that passed, so `check` fails again with `incorrect producer or failed <lane> receipt`.
 - **Commit messages and code comments**:
   - Reference issues in commit messages as `(#N)`. Use closing keywords only in the pull request body for fully resolved issues.
   - Never record review progress in code comments; record it in design docs or the PR discussion.
