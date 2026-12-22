@@ -27,8 +27,8 @@ const DEFAULT_MAILBOX_ID: &str = "pekko.actor.default-mailbox";
 /// - **ISR-to-task handoff**: interrupt handlers must only call
 ///   `critical_section`-backed entry points such as
 ///   [`EmbassyBoundary::try_post`](crate::EmbassyBoundary::try_post),
-///   [`EmbassyBoundary::post`](crate::EmbassyBoundary::post),
-///   [`EmbassyWakeSignal::notify`](crate::EmbassyWakeSignal::notify), or
+///   [`EmbassyBoundary::post`](fraktor_actor_kernel::kernel::executor::ShardBoundary::post),
+///   [`EmbassyWakeSignal::notify`](fraktor_actor_port::WakeSignal::notify), or
 ///   [`EmbassyWakeSignal::on_timer`](crate::EmbassyWakeSignal::on_timer),
 ///   and must never acquire a `spin::Mutex` inside an ISR.
 /// - **Supervision under `panic = "abort"`**: panics abort on bare-metal

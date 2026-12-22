@@ -61,7 +61,7 @@ impl UnhandledMessage {
   /// delivery path — and invokes `f` with no lock held.
   ///
   /// When a regular typed actor or
-  /// [`ActorContext::delegate`](crate::context::ActorContext::delegate)
+  /// [`ActorContext::delegate`](crate::context::ActorContext)
   /// consumes a message by value and returns `Behaviors::unhandled()`, or an
   /// interceptor declines without returning the message, an empty
   /// `CarriedMessage` is published, so this returns `None` even when `T`

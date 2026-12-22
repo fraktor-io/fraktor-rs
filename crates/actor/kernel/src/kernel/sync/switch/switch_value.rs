@@ -31,7 +31,7 @@ mod tests;
 /// `LockUtil.scala`): the state is an `AtomicBoolean`, and the operations
 /// the original marks as locking synchronize on the switch itself. The
 /// port keeps the state in the single `AtomicBool` and synchronizes on a
-/// [`ReentrantMonitor`], so the immediate operations (`is_on`, `if_on`, and
+/// `ReentrantMonitor`, so the immediate operations (`is_on`, `if_on`, and
 /// the other `if` forms) never take it.
 ///
 /// As with the original's monitor, an action, a `fold` branch, or the code

@@ -262,7 +262,7 @@ impl<T: 'static> Behavior<T> {
   /// leaving non-matching messages unhandled.
   ///
   /// Mirrors `Behavior.transformMessages`. Signals are not transformed.
-  /// Stacking the same [`MessageTransformer`](crate::behavior::MessageTransformer)
+  /// Stacking the same [`MessageTransformer`]
   /// deduplicates to a single interceptor; stacking a different matcher panics.
   #[track_caller]
   pub fn transform_messages<O, F>(self, matcher: F) -> Behavior<O>

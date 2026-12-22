@@ -44,7 +44,7 @@ mod tests;
 /// A reference built in a system that does not know the
 /// calling-thread dispatcher -- one a plain `ActorSystem::new` built,
 /// without the testkit's setup -- is refused with
-/// [`ActorCreationError::Configuration`], as Pekko refuses it when the
+/// [`ActorCreationError::Configuration`](fraktor_actor_kernel::kernel::actor::error::ActorCreationError::Configuration), as Pekko refuses it when the
 /// testkit's `reference.conf` is absent.
 pub struct TestActorRef {
   actor_ref: ActorRef,

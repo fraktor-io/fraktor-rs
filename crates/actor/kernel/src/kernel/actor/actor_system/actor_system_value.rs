@@ -577,6 +577,7 @@ impl ActorSystem {
   ///
   /// The call only copies a handle: it does not borrow the executor, so it
   /// can be taken from inside `receive` or after the system has been dropped.
+  ///
   /// [`Terminated`]: crate::kernel::actor::Terminated
   pub fn when_terminated(&self) -> TerminationFuture {
     self.when_terminated.clone()

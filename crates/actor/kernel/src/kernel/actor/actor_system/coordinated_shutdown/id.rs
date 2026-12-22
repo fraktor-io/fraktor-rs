@@ -39,7 +39,7 @@ const LOG_CLASS: i32 = 0;
 /// Mirrors the `CoordinatedShutdown` extension id
 /// (`actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:191-201`):
 /// `system.register_extension(&CoordinatedShutdownId)` is `CoordinatedShutdown(system)`.
-/// The extension reads the [`CoordinatedShutdownSettings`] of the system's
+/// The extension reads the [`CoordinatedShutdownSettings`](super::CoordinatedShutdownSettings) of the system's
 /// setup, or the defaults when the setup has none, and runs the phase
 /// timeouts on the system's scheduler. It publishes its log lines to the
 /// system's event stream. Creating it adds the task that terminates the
