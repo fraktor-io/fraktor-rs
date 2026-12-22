@@ -1591,7 +1591,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Build scripts run in this job; never leave the token in git config (#2187).
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/workspace-rust
         with:
           targets: thumbv7em-none-eabihf
@@ -1611,10 +1614,12 @@ jobs:
       - name: kernel unit tests without std (#964)
         id: kernel_no_std_tests
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 10
         run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
       - name: kernel test host (#1920)
         id: kernel_test_host
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 5
         run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host
       # The tests the bundle's own unit tests ran before the split (#950): with
       # the blocking waits, which the bundle's std turns on.
@@ -1623,12 +1628,14 @@ jobs:
       - name: kernel unit tests with the blocking waits (#950)
         id: kernel_blocking_tests
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 10
         run: python3 scripts/mbt_test_selection.py --job kernel-no-std run --step "kernel unit tests with the blocking waits (#950)" -- cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api
       # Every replay of mbt-replays/ that names this job must be selected
       # by its step, from the lists the wrapped cargo test commands left (#922).
       - name: MBT replays are selected
         id: kernel_mbt_replays
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 5
         run: python3 scripts/mbt_test_selection.py --job kernel-no-std check
       - name: Report candidate MBT replay selection
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
@@ -1645,6 +1652,7 @@ jobs:
       - name: execution host link check (#946)
         id: execution_host_link
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}
+        timeout-minutes: 5
         run: |
           python3 tools/execution-host-link-check/check_test.py
           python3 tools/execution-host-link-check/check.py
@@ -1652,6 +1660,7 @@ jobs:
       - name: embedded link check (#1013)
         id: embedded_link
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}
+        timeout-minutes: 5
         run: |
           python3 tools/embedded-link-check/check_test.py
           python3 tools/embedded-link-check/check.py
@@ -1661,6 +1670,7 @@ jobs:
       - name: Build kernel-source-tests with coverage
         id: coverage_build
         if: ${{ !cancelled() && (needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') }}
+        timeout-minutes: 10
         env:
           RUSTFLAGS: -C instrument-coverage
           CARGO_TARGET_DIR: target/kernel-coverage
@@ -1673,6 +1683,7 @@ jobs:
       - name: Check FSM timer cancellation with coverage
         id: fsm_timer_scan
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && steps.coverage_build.outcome == 'success' }}
+        timeout-minutes: 10
         env:
           COVERAGE_BINARY: ${{ steps.coverage_build.outputs.binary }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$COVERAGE_BINARY" --out "$RUNNER_TEMP/kernel-coverage-profiles/fsm-timer-scan"
@@ -1680,6 +1691,7 @@ jobs:
       - name: Count the clones per message with coverage
         id: condition_one
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && steps.coverage_build.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           COVERAGE_BINARY: ${{ steps.coverage_build.outputs.binary }}
         run: python3 scripts/condition_one_coverage.py --binary "$COVERAGE_BINARY" --out "$RUNNER_TEMP/kernel-coverage-profiles/condition-one"
@@ -1687,6 +1699,7 @@ jobs:
       - name: Verify selected short checks completed
         id: verify_short_checks
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
         env:
           CHECK_STEPS: ${{ toJSON(steps) }}
           SEL_KERNEL_NO_STD: ${{ needs.pr-ci-jobs.outputs.kernel-no-std }}

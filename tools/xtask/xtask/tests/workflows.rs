@@ -1098,8 +1098,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "python3 scripts/condition_one_coverage.py",
-      "python3 scripts/condition_one_coverage.py && python3 scripts/check_workflows.py",
+      "python3 scripts/mbt_test_selection.py --job no-std-reentry check",
+      "python3 scripts/mbt_test_selection.py --job no-std-reentry check && python3 scripts/check_workflows.py",
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
@@ -1313,9 +1313,81 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-15-intel' || '' }}",
-      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-14' || '' }}",
+      "    runs-on: macos-15-intel\n",
+      "    runs-on: macos-14\n",
+      "can take a self-hosted runner without a row in the workflow routing table",
+    ),
+    (
+      ci,
+      "inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && \
+       (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') &&",
+      "inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' &&",
       "routing=false",
+    ),
+    // Consolidated kernel-no-std short-checks contract (#2187): turning any or all `||` into `&&`,
+    // replacing a step's `run` with `true` or empty, or swapping execution/embedded checks must fail.
+    (
+      ci,
+      "(needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != \
+       'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || \
+       needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || \
+       needs.pr-ci-jobs.outputs.condition-one-coverage != 'false')",
+      "(needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && needs.pr-ci-jobs.outputs.execution-host-link-check != \
+       'false' && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && \
+       needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && \
+       needs.pr-ci-jobs.outputs.condition-one-coverage != 'false')",
+      "layout=false",
+    ),
+    (
+      ci,
+      "needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false'",
+      "needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false'",
+      "layout=false",
+    ),
+    (
+      ci,
+      "run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host",
+      "run: \"true\"",
+      "layout=false",
+    ),
+    (
+      ci,
+      "run: python3 scripts/mbt_test_selection.py --job kernel-no-std check",
+      "run: \"\"",
+      "layout=false",
+    ),
+    (
+      ci,
+      "        id: execution_host_link\n        if: ${{ !cancelled() && \
+       needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          python3 \
+       tools/execution-host-link-check/check_test.py\n          python3 \
+       tools/execution-host-link-check/check.py\n      # Where an embedded binary's `library_extension!` \
+       registrations land (#1013, #852).\n      - name: embedded link check (#1013)\n        id: embedded_link\n        \
+       if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          \
+       python3 tools/embedded-link-check/check_test.py\n          python3 tools/embedded-link-check/check.py",
+      "        id: execution_host_link\n        if: ${{ !cancelled() && \
+       needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          python3 \
+       tools/embedded-link-check/check_test.py\n          python3 tools/embedded-link-check/check.py\n      # Where an \
+       embedded binary's `library_extension!` registrations land (#1013, #852).\n      - name: embedded link check \
+       (#1013)\n        id: embedded_link\n        if: ${{ !cancelled() && \
+       needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          python3 \
+       tools/execution-host-link-check/check_test.py\n          python3 tools/execution-host-link-check/check.py",
+      "layout=false",
+    ),
+    (
+      ci,
+      "      # Build scripts run in this job; never leave the token in git config (#2187).\n      - uses: \
+       actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with:\n          persist-credentials: \
+       false\n",
+      "      # Build scripts run in this job; never leave the token in git config (#2187).\n      - uses: \
+       actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "      - name: Check FSM timer cancellation with coverage\n",
+      "      - name: Check FSM timer cancellation\n",
+      "layout=false",
     ),
     (ci, "    - cron: '17 3 * * *'\n", "", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
     // Lean Verify proves main hourly, never on a push (#1217).

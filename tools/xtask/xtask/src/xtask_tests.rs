@@ -362,7 +362,10 @@ fn command(line: &str, step: &str) -> Option<ScriptCommand> {
 /// `plain_job`.
 fn read_step_with_if(step: &Value, allowed_if: Option<&str>) -> Option<Vec<ScriptCommand>> {
   let obj = step.as_object()?;
-  if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run" | "if")) {
+  if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run" | "if" | "timeout-minutes")) {
+    return None;
+  }
+  if obj.get("timeout-minutes").is_some_and(|v| v.as_u64().is_none_or(|t| t == 0)) {
     return None;
   }
   if let Some(cond) = obj.get("if") {
@@ -474,7 +477,7 @@ fn embedded_link_check_runs(ci: &Value) -> bool {
   }
   job["steps"].as_array().into_iter().flatten().any(|step| {
     let Some(obj) = step.as_object() else { return false };
-    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "if" | "run")) {
+    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "if" | "timeout-minutes" | "run")) {
       return false;
     }
     if let Some(cond) = obj.get("if") {
@@ -503,7 +506,10 @@ fn embedded_link_check_runs(ci: &Value) -> bool {
 fn execution_host_link_check_runs(ci: &Value) -> bool {
   let step_ok = |step: &Value, allowed_if: Option<&str>| -> bool {
     let Some(obj) = step.as_object() else { return false };
-    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "if" | "shell" | "env" | "run")) {
+    if obj
+      .keys()
+      .any(|key| !matches!(key.as_str(), "name" | "id" | "if" | "timeout-minutes" | "shell" | "env" | "run"))
+    {
       return false;
     }
     if let Some(cond) = obj.get("if") {
