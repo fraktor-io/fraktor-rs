@@ -91,6 +91,17 @@ For concurrent primitives that cannot be paused at intermediate states without a
 - Replace fixed-duration sleeps with synchronization or observation confirming actual progress. Run against the pre-fix or mutated implementation and record the first diverging step and state.
 - Register entries in `mbt-replays/` and `ledger/mbt-targets/` as usual. This approach applies to custom concurrency models; for excluding upstream Pekko cases, follow [Criteria for Excluding Java / Scala-Specific Cases](porting-and-design.md#4-criteria-for-excluding-java--scala-specific-cases).
 
+### Judging `quint-connect` Mutants in Every Trace
+
+`quint-connect` 0.1.2 replays traces in an order that depends on the machine, and stops at the first divergence. A negative control must not depend on which trace that is (#2311, #2323).
+
+- **Cause**: Quint writes one ITF file per trace into a temporary directory. `src/trace/iter.rs` returns the files in the order of `std::fs::read_dir`, without sorting them, and `run_test` in `src/runner/mod.rs` returns at the first step or state that disagrees. The file system decides that order. The same seed gives the same traces on every machine, but the first divergence can come from a different trace.
+- **Effect**: The verdict on a correct specification does not change, because it passes only if every trace agrees. The verdict on a mutant changes if the test looks only at the first divergence and several traces diverge in different ways.
+- **Choose one of these forms for a negative control**:
+  - **Replay every trace.** Record the first divergence of each trace, continue with the next trace, and compare all of them with a list that gives a reason for each accepted divergence. Fail on a divergence that is not listed, and on a mutant that never diverges. [replay.rs](../../crates/edge/kernel/tests/edge_kernel/replay.rs) is the model to follow. Use this form when random walks should find the broken rule, or when a rule can show itself in several ways.
+  - **Replay one named `run` at a time.** Use `TestConfig` with `max_samples: Some(1)`, so that there is only one trace. Use this form when a short, fixed scenario shows the broken rule in exactly one way.
+- **Remaining limit**: When a replay fails, the trace that is reported first can differ between machines, also for a correct specification. Look at the results of all traces before you decide on the cause.
+
 ### Checking Quint Budgets and CI Timeouts
 
 - `timeout_sec` in `quint-verify/<spec>.json` is the authoring budget per spec (default: 60 s). Sharded runs warn above 80% of the budget (default: 48 s) and time out at `max(120, timeout_sec)` seconds. Full runs use `full_max_steps` and `full_timeout_sec`, falling back to `max_steps` and `timeout_sec`, and warn above half the timeout. See [Quint Verify](../../.github/workflows/quint-verify.yml) and [quint_time_margin.py](../../scripts/quint_time_margin.py).
