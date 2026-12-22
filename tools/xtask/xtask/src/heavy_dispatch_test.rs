@@ -12,13 +12,16 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use workflows_domain::{
+  cadence::parse_crons_to_week,
+  contract::{PLATFORM_SCHEDULE, QUINT_VERIFY_FULL_SCHEDULE},
   heavy::{heavy_run_due, HourlyVerdicts, LastHeavyRun, LastOutcome},
   start_policy::{DeferReason, NextException, QueueRead, StartDecision},
 };
 
 use super::{
   decide_all, decide_heavy_dispatch_workflow, decide_schedule_gate, decide_snapshot, epoch, find_last_run_inner,
-  next_exception_at, settle_workflows, DecisionSnapshot, HeavyEnv, HourlyWorkflow, RunsPage, SETTLE_READINGS,
+  next_exception_at, parse_self_run_id, settle_workflows, DecisionSnapshot, HeavyEnv, HourlyWorkflow, RunsPage,
+  CI_DAILY_EXCEPTION_SECS, QUINT_WEEKLY_EXCEPTION_SECS, SETTLE_READINGS,
 };
 
 fn find_last_run(
@@ -222,14 +225,21 @@ fn epoch_reads_github_timestamps() {
 fn last_run_is_the_newest_hourly_schedule_or_trusted_hourly_dispatch_on_main() {
   let now = epoch("2026-12-18T20:00:00Z").unwrap();
   let mut env = FakeEnv::new(now);
-  env.set_jobs(3, ci_hourly_jobs());
+  // Every negative run carries active heavy jobs so each is excluded for its own filter reason
+  // (human actor, non-main branch, non-hourly title, non-schedule/non-dispatch event).
+  for id in [1, 2, 3, 5, 6] {
+    env.set_jobs(id, ci_hourly_jobs());
+  }
   let runs = vec![
-    // A person's dispatch and a branch run never count as the hourly run.
+    // A person's dispatch, a branch run, a non-hourly bot dispatch, and a merge_group run never
+    // count as the hourly run even when heavy jobs ran.
     json!({"id": 1, "head_branch": "main", "event": "workflow_dispatch", "display_title": "CI hourly x",
       "triggering_actor": {"login": "someone"}, "status": "completed", "conclusion": "success",
       "head_sha": HEAD, "run_started_at": "2026-12-18T19:59:00Z"}),
     json!({"id": 2, "head_branch": "topic", "event": "schedule", "status": "completed", "conclusion": "success",
       "head_sha": HEAD, "run_started_at": "2026-12-18T19:58:00Z"}),
+    bot_dispatch(5, "CI", HEAD, "completed", Some("success"), "2026-12-18T19:57:00Z"),
+    pr_run(6, HEAD, "2026-12-18T19:56:00Z"),
     bot_dispatch(3, "CI hourly 1111", HEAD, "completed", Some("failure"), "2026-12-18T17:00:00Z"),
   ];
   env.push_runs(HourlyWorkflow::Ci, runs.clone());
@@ -237,7 +247,7 @@ fn last_run_is_the_newest_hourly_schedule_or_trusted_hourly_dispatch_on_main() {
     find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(),
     Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Failed, interval_elapsed: true }),
   );
-  env.push_runs(HourlyWorkflow::Ci, runs[..2].to_vec());
+  env.push_runs(HourlyWorkflow::Ci, runs[..4].to_vec());
   assert_eq!(find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(), None);
 
   env.set_jobs(4, ci_hourly_jobs());
@@ -281,6 +291,7 @@ fn exception_runs_count_as_previous_starts_and_suppress_non_exception_runs_withi
 fn lean_and_quint_recognize_started_schedule_and_bot_dispatch() {
   let now = epoch("2026-12-18T20:00:00Z").unwrap();
   let mut env = FakeEnv::new(now);
+  env.set_jobs(10, lean_proofs_jobs());
   env.push_runs(HourlyWorkflow::Lean, vec![
     json!({"id": 10, "head_branch": "main", "event": "workflow_dispatch", "display_title": "Lean Verify",
       "triggering_actor": {"login": "someone"}, "status": "completed", "conclusion": "success",
@@ -686,6 +697,12 @@ fn deferred_gate_only_runs_are_not_counted_as_previous_starts() {
 
 #[test]
 fn schedule_gate_excludes_self_run_and_fails_closed_on_unreadable_queue_or_history() {
+  assert_eq!(parse_self_run_id(None), None);
+  assert_eq!(parse_self_run_id(Some("")), None);
+  assert_eq!(parse_self_run_id(Some("not-a-number")), None);
+  assert_eq!(parse_self_run_id(Some("0")), None);
+  assert_eq!(parse_self_run_id(Some("999")), Some(999));
+
   let now = epoch("2026-12-18T20:00:00Z").unwrap();
   let mut env = FakeEnv::new(now);
   // Self run is in_progress with empty jobs; excluding self_run_id=999 must allow Start.
@@ -695,12 +712,20 @@ fn schedule_gate_excludes_self_run_and_fails_closed_on_unreadable_queue_or_histo
     StartDecision::Start
   );
 
-  // Without excluding self_run_id, the same in-progress run defers as LastStartRunning.
+  // Another in-progress run (999 != self_run_id=1000) defers as LastStartRunning.
   env.push_runs(HourlyWorkflow::Lean, vec![cron_run(999, HEAD, "in_progress", None, "2026-12-18T19:59:30Z")]);
   assert_eq!(
-    decide_schedule_gate(&mut env, HourlyWorkflow::Lean, Some("57 */3 * * *"), None),
+    decide_schedule_gate(&mut env, HourlyWorkflow::Lean, Some("57 */3 * * *"), Some(1000)),
     StartDecision::Defer(DeferReason::LastStartRunning),
   );
+
+  // Missing or unparseable GITHUB_RUN_ID fails closed without querying history.
+  let mut env_no_id = FakeEnv::new(now);
+  assert_eq!(
+    decide_schedule_gate(&mut env_no_id, HourlyWorkflow::Lean, Some("57 */3 * * *"), None),
+    StartDecision::Defer(DeferReason::LastStartUnreadable),
+  );
+  assert!(env_no_id.queried_pages.is_empty(), "must fail closed before querying runs");
 
   // Unreadable queue fails closed to QueueUnreadable.
   let mut env_q = FakeEnv::new(now);
@@ -720,6 +745,157 @@ fn schedule_gate_excludes_self_run_and_fails_closed_on_unreadable_queue_or_histo
 }
 
 #[test]
+fn uncompleted_runs_with_undecided_verdict_count_as_running_and_settle_immediately() {
+  let now = epoch("2026-12-18T20:00:10Z").unwrap();
+
+  // 1) Lean schedule: only Detect Lean Changes & Veil spec checks materialized (no Lean proofs
+  //    yet).
+  let lean_early_jobs = vec![
+    json!({"name": "Detect Lean Changes", "status": "in_progress", "conclusion": null}),
+    json!({"name": "Veil spec checks", "status": "queued", "conclusion": null}),
+  ];
+  let mut env_lean = FakeEnv::new(now);
+  env_lean.set_jobs(601, lean_early_jobs.clone());
+  env_lean.push_runs(HourlyWorkflow::Lean, vec![cron_run(601, HEAD, "in_progress", None, "2026-12-18T20:00:00Z")]);
+  assert_eq!(
+    decide_schedule_gate(&mut env_lean, HourlyWorkflow::Lean, Some("57 */3 * * *"), Some(699)),
+    StartDecision::Defer(DeferReason::LastStartRunning),
+  );
+  env_lean.push_runs(HourlyWorkflow::Lean, vec![cron_run(601, HEAD, "in_progress", None, "2026-12-18T20:00:00Z")]);
+  let q = env_lean.queue;
+  let (due, dec) = decide_heavy_dispatch_workflow(&mut env_lean, HourlyWorkflow::Lean, HEAD, q, now);
+  assert!(!due);
+  assert_eq!(dec, StartDecision::Defer(DeferReason::LastStartRunning));
+
+  // settle counts a freshly dispatched Lean run immediately before Lean proofs materializes.
+  let mut env_settle = FakeEnv::new(now);
+  env_settle.set_jobs(602, lean_early_jobs);
+  env_settle.push_runs(HourlyWorkflow::Lean, vec![bot_dispatch(
+    602,
+    "Lean Verify",
+    HEAD,
+    "in_progress",
+    None,
+    "2026-12-18T20:00:00Z",
+  )]);
+  settle_workflows(&mut env_settle, HEAD, &[HourlyWorkflow::Lean], SETTLE_READINGS).unwrap();
+  assert!(env_settle.pauses.is_empty(), "settle must recognize Lean dispatch on the first reading");
+
+  // 2) CI schedule: schedule-gate is in_progress, windows/id-allocator already skipped.
+  let mut env_ci = FakeEnv::new(now);
+  env_ci.set_jobs(603, vec![
+    json!({"name": "schedule-gate", "status": "in_progress", "conclusion": null}),
+    json!({"name": "windows", "status": "completed", "conclusion": "skipped"}),
+    json!({"name": "id-allocator", "status": "completed", "conclusion": "skipped"}),
+  ]);
+  env_ci.push_runs(HourlyWorkflow::Ci, vec![cron_run(603, HEAD, "in_progress", None, "2026-12-18T20:00:00Z")]);
+  let q = env_ci.queue;
+  let (due, dec) = decide_heavy_dispatch_workflow(&mut env_ci, HourlyWorkflow::Ci, HEAD, q, now);
+  assert!(!due);
+  assert_eq!(dec, StartDecision::Defer(DeferReason::LastStartRunning));
+
+  // CI bot workflow_dispatch: schedule-gate and pr-ci-jobs are skipped before heavy jobs appear.
+  env_ci.set_jobs(604, vec![
+    json!({"name": "schedule-gate", "status": "completed", "conclusion": "skipped"}),
+    json!({"name": "pr-ci-jobs", "status": "completed", "conclusion": "skipped"}),
+  ]);
+  env_ci.push_runs(HourlyWorkflow::Ci, vec![bot_dispatch(
+    604,
+    "CI hourly 1111",
+    HEAD,
+    "in_progress",
+    None,
+    "2026-12-18T20:00:00Z",
+  )]);
+  let q = env_ci.queue;
+  let (due, dec) = decide_heavy_dispatch_workflow(&mut env_ci, HourlyWorkflow::Ci, HEAD, q, now);
+  assert!(!due);
+  assert_eq!(dec, StartDecision::Defer(DeferReason::LastStartRunning));
+
+  // 3) Quint schedule: gate is in_progress, Quint Full specs already skipped, hourly not listed
+  //    yet.
+  let mut env_quint = FakeEnv::new(now);
+  env_quint.set_jobs(605, vec![
+    json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "status": "in_progress", "conclusion": null}),
+    json!({"name": "Quint Full specs", "status": "completed", "conclusion": "skipped"}),
+  ]);
+  env_quint.push_runs(HourlyWorkflow::Quint, vec![cron_run(605, HEAD, "in_progress", None, "2026-12-18T20:00:00Z")]);
+  let q = env_quint.queue;
+  let (due, dec) = decide_heavy_dispatch_workflow(&mut env_quint, HourlyWorkflow::Quint, HEAD, q, now);
+  assert!(!due);
+  assert_eq!(dec, StartDecision::Defer(DeferReason::LastStartRunning));
+
+  // 4) Once gate finishes and heavy jobs are skipped (even if run is still finishing), none count.
+  let mut env_def = FakeEnv::new(now);
+  env_def.set_jobs(606, ci_deferred_jobs());
+  env_def.set_jobs(607, lean_deferred_jobs());
+  env_def.set_jobs(608, vec![
+    json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "status": "completed", "conclusion": "success"}),
+    json!({"name": "Quint Full specs", "status": "completed", "conclusion": "skipped"}),
+    json!({"name": "Quint Verify (hourly 1/14)", "status": "completed", "conclusion": "skipped"}),
+  ]);
+  env_def.push_runs(HourlyWorkflow::Ci, vec![cron_run(606, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
+  env_def.push_runs(HourlyWorkflow::Lean, vec![cron_run(607, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
+  env_def.push_runs(HourlyWorkflow::Quint, vec![cron_run(608, HEAD, "in_progress", None, "2026-12-18T19:59:00Z")]);
+  assert_eq!(find_last_run(&mut env_def, HourlyWorkflow::Ci, HEAD, now).unwrap(), None);
+  assert_eq!(find_last_run(&mut env_def, HourlyWorkflow::Lean, HEAD, now).unwrap(), None);
+  assert_eq!(find_last_run(&mut env_def, HourlyWorkflow::Quint, HEAD, now).unwrap(), None);
+}
+
+#[test]
+fn ci_daily_exception_and_schedule_gate_next_exception_match_contract() {
+  // Exception seconds must match contract.rs cron strings exactly.
+  let ci_week = parse_crons_to_week(&[PLATFORM_SCHEDULE]).unwrap();
+  for day in &ci_week.days {
+    assert_eq!(day.count, 1);
+    assert_eq!(u64::from(day.minutes[0]) * 60, CI_DAILY_EXCEPTION_SECS);
+  }
+  let quint_week = parse_crons_to_week(&[QUINT_VERIFY_FULL_SCHEDULE]).unwrap();
+  assert_eq!(quint_week.days[6].count, 1);
+  assert_eq!(6 * 86_400 + u64::from(quint_week.days[6].minutes[0]) * 60, QUINT_WEEKLY_EXCEPTION_SECS);
+
+  // CI next_exception_at around 03:17 UTC.
+  let t_0021 = epoch("2026-12-18T00:21:00Z").unwrap();
+  let t_0023 = epoch("2026-12-18T00:23:00Z").unwrap();
+  let t_0300 = epoch("2026-12-18T03:00:00Z").unwrap();
+  let t_0317 = epoch("2026-12-18T03:17:00Z").unwrap();
+  assert_eq!(next_exception_at(HourlyWorkflow::Ci, t_0021), NextException::Minutes(176));
+  assert_eq!(next_exception_at(HourlyWorkflow::Ci, t_0023), NextException::Minutes(174));
+  assert_eq!(next_exception_at(HourlyWorkflow::Ci, t_0300), NextException::Minutes(17));
+  assert_eq!(next_exception_at(HourlyWorkflow::Ci, t_0317), NextException::Minutes(1_440));
+
+  // schedule-gate starts CI daily exception (17 3 * * *) even when PR CI is queued.
+  let mut env_ex = FakeEnv::new(t_0317);
+  env_ex.queue = QueueRead::Ok { queued_pr: 4, queued_mq: 1, in_progress_pr: 3 };
+  assert_eq!(
+    decide_schedule_gate(&mut env_ex, HourlyWorkflow::Ci, Some(PLATFORM_SCHEDULE), Some(901)),
+    StartDecision::Start,
+  );
+
+  // schedule-gate enforces next_exception_at for non-exception CI schedules (00:23Z = 174m before
+  // 03:17Z).
+  let mut env_close = FakeEnv::new(t_0023);
+  assert_eq!(
+    decide_schedule_gate(&mut env_close, HourlyWorkflow::Ci, Some("17 0,6,9,12,15,18,21 * * *"), Some(902)),
+    StartDecision::Defer(DeferReason::TooCloseToNextException),
+  );
+  // 00:21Z (176m before 03:17Z) is allowed when queue and history are clear.
+  let mut env_ok = FakeEnv::new(t_0021);
+  assert_eq!(
+    decide_schedule_gate(&mut env_ok, HourlyWorkflow::Ci, Some("17 0,6,9,12,15,18,21 * * *"), Some(903)),
+    StartDecision::Start,
+  );
+
+  // schedule-gate also enforces next_exception_at for non-exception Quint schedules (Sat 18:32Z).
+  let sat_1832 = epoch("2026-12-19T18:32:00Z").unwrap();
+  let mut env_q = FakeEnv::new(sat_1832);
+  assert_eq!(
+    decide_schedule_gate(&mut env_q, HourlyWorkflow::Quint, Some("37 0,3,6,9,12,15,21 * * 6"), Some(904)),
+    StartDecision::Defer(DeferReason::TooCloseToNextException),
+  );
+}
+
+#[test]
 fn saturday_night_quint_window_defers_before_and_after_weekly_full_with_exact_reasons() {
   // 2026-12-19 is a Saturday.
   // 1) Saturday 18:32 UTC (5 minutes before 18:37 weekly Full) -> TooCloseToNextException.
@@ -732,15 +908,19 @@ fn saturday_night_quint_window_defers_before_and_after_weekly_full_with_exact_re
   assert!(!due);
   assert_eq!(dec, StartDecision::Defer(DeferReason::TooCloseToNextException));
 
-  // 2) Saturday 18:40 UTC (3 minutes after 18:37 weekly Full completed) -> TooSoonSinceLastStart.
+  // 2) Saturday 18:40 UTC (3 minutes after 18:37 weekly Full started; still running) ->
+  //    LastStartRunning.
   let sat_1840 = epoch("2026-12-19T18:40:00Z").unwrap();
   let mut env = FakeEnv::new(sat_1840);
-  env.set_jobs(801, quint_weekly_full_jobs());
-  env.push_runs(HourlyWorkflow::Quint, vec![cron_run(801, HEAD, "completed", Some("success"), "2026-12-19T18:37:00Z")]);
+  env.set_jobs(801, vec![
+    json!({"name": "Quint Full specs", "status": "completed", "conclusion": "success"}),
+    json!({"name": "Quint Verify (Full 1/32)", "status": "in_progress", "conclusion": null}),
+  ]);
+  env.push_runs(HourlyWorkflow::Quint, vec![cron_run(801, HEAD, "in_progress", None, "2026-12-19T18:37:00Z")]);
   let q = env.queue;
   let (due, dec) = decide_heavy_dispatch_workflow(&mut env, HourlyWorkflow::Quint, HEAD, q, sat_1840);
   assert!(!due);
-  assert_eq!(dec, StartDecision::Defer(DeferReason::TooSoonSinceLastStart));
+  assert_eq!(dec, StartDecision::Defer(DeferReason::LastStartRunning));
 
   // 3) Saturday 21:11 UTC (154 minutes after 18:37 weekly Full) -> TooSoonSinceLastStart.
   let sat_2111 = epoch("2026-12-19T21:11:00Z").unwrap();
