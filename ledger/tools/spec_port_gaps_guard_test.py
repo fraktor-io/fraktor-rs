@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -171,6 +172,107 @@ class GuardTests(unittest.TestCase):
             env=env,
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+
+class ShallowHistoryTests(unittest.TestCase):
+    """main の CI と同じ順（HEAD を浅く、次に base を depth 1）で取得した、本物の浅いリポジトリで判定する。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.origin = Path(self.tmp.name) / "origin"
+        self.repo = Path(self.tmp.name) / "checkout"
+        for repo in (self.origin, self.repo):
+            repo.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+        git(self.origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+        git(self.repo, "remote", "add", "origin", self.origin.as_uri())
+        self.cases = 486
+        (self.origin / guard.GAPS).parent.mkdir(parents=True)
+        self.commit("chore: before the base")
+        self.base = self.commit("chore: base")
+
+    def commit(self, subject, rewrite=True):
+        if rewrite:
+            self.cases -= 1
+            (self.origin / guard.GAPS).write_text(f"不足 {self.cases} ケース\n", encoding="utf-8")
+        git(self.origin, "add", "-A")
+        git(self.origin, "commit", "-q", "--allow-empty", "-m", subject)
+        return git(self.origin, "rev-parse", "HEAD").stdout.strip()
+
+    def refresh(self):
+        return self.commit(f"{guard.REFRESH_TITLE} (#9)")
+
+    def checkout(self, boundary, depth=2):
+        head = git(self.origin, "rev-parse", "HEAD").stdout.strip()
+        git(self.repo, "fetch", "-q", "--no-tags", f"--depth={depth}", "origin", head)
+        git(self.repo, "checkout", "-q", "--detach", head)
+        git(self.repo, "fetch", "-q", "--no-tags", "--depth=1", "origin", self.base)
+        shallow = (self.repo / ".git/shallow").read_text(encoding="utf-8").split()
+        self.assertEqual(sorted(shallow), sorted([boundary, self.base]))
+
+    def errors(self):
+        return guard.errors(self.repo, self.base, "push", None, False)
+
+    def test_a_boundary_commit_that_left_the_list_alone_is_not_blamed(self):
+        boundary = self.commit("feat: a を移す (#8)", rewrite=False)
+        self.refresh()
+        self.checkout(boundary)
+        self.assertEqual(self.errors(), [])
+
+    def test_a_boundary_commit_that_rewrote_the_list_fails(self):
+        boundary = self.commit("feat: a を移す (#8)")
+        self.refresh()
+        self.checkout(boundary)
+        found = self.errors()
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("feat: a を移す (#8)", found[0])
+
+    def test_a_rewrite_hidden_behind_the_boundary_fails(self):
+        self.commit("feat: a を移す (#8)")
+        boundary = self.refresh()
+        self.commit("feat: b を移す (#10)", rewrite=False)
+        self.checkout(boundary)
+        found = self.errors()
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("feat: a を移す (#8)", found[0])
+
+    def test_a_range_longer_than_one_deepening_is_read_to_the_base(self):
+        self.commit("feat: a を移す (#8)")
+        commits = [self.refresh() for _ in range(6)]
+        self.checkout(commits[-3], depth=3)
+        with mock.patch.object(guard, "DEEPEN_COMMITS", 2):
+            found = self.errors()
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("feat: a を移す (#8)", found[0])
+
+    def test_history_that_cannot_be_fetched_fails_as_incomplete(self):
+        self.commit("feat: a を移す (#8)")
+        boundary = self.refresh()
+        self.commit("feat: b を移す (#10)", rewrite=False)
+        self.checkout(boundary)
+        git(self.repo, "remote", "set-url", "origin", (self.origin / "missing").as_uri())
+        with mock.patch.object(guard, "DEEPEN_RETRY_SECONDS", 0):
+            found = self.errors()
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("history is incomplete", found[0])
+        self.assertIn(boundary[:12], found[0])
+
+    def test_a_shallow_lock_held_by_a_parallel_gate_is_waited_for(self):
+        boundary = self.commit("feat: a を移す (#8)", rewrite=False)
+        self.refresh()
+        self.checkout(boundary)
+        lock = self.repo / ".git/shallow.lock"
+        lock.touch()
+        releases = []
+
+        def release(_seconds):
+            releases.append(lock.exists())
+            lock.unlink(missing_ok=True)
+
+        with mock.patch.object(guard.time, "sleep", release):
+            self.assertEqual(self.errors(), [])
+        self.assertEqual(releases, [True])
 
 
 if __name__ == "__main__":
