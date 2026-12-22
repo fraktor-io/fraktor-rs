@@ -4,9 +4,12 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use fraktor_edge_domain::{session::EdgeSessionState, EdgeProfile};
-use fraktor_edge_kernel::{EdgeClientBridge, EdgeGatewayProxy};
-use fraktor_edge_port::{frame::EdgeFrame, EdgeLinkError, EdgeLinkPort};
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
+use fraktor_edge_kernel::{
+  message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
+  EdgeClientBridge, EdgeGatewayProxy,
+};
+use fraktor_edge_port::{frame::EdgeFrame, EdgeClockPort, EdgeLinkError, EdgeLinkPort, EdgeTimerPort};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -44,6 +47,10 @@ impl EdgeLinkPort for InMemoryLink {
     Ok(())
   }
 
+  fn try_recv_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError> {
+    Ok(None)
+  }
+
   fn close(&mut self) {
     self.outbound.clear();
   }
@@ -53,11 +60,35 @@ impl EdgeLinkPort for InMemoryLink {
   }
 }
 
+#[derive(Default)]
+struct TestClock {
+  now: u64,
+}
+
+impl EdgeClockPort for TestClock {
+  fn now_millis(&self) -> u64 {
+    self.now
+  }
+}
+
+#[derive(Default)]
+struct TestTimer {
+  deadline: u64,
+}
+
+impl EdgeTimerPort for TestTimer {
+  fn arm(&mut self, deadline_millis: u64) {
+    self.deadline = deadline_millis;
+  }
+}
+
 struct SessionHarness {
   client: EdgeClientBridge,
   gateway: EdgeGatewayProxy,
   c2g: InMemoryLink,
   g2c: InMemoryLink,
+  clock: TestClock,
+  timer: TestTimer,
   delivered_count: usize,
   last_outcome: &'static str,
 }
@@ -66,10 +97,12 @@ impl SessionHarness {
   fn new() -> Self {
     let profile = EdgeProfile::constrained();
     Self {
-      client: EdgeClientBridge::new(profile),
-      gateway: EdgeGatewayProxy::new(profile),
+      client: EdgeClientBridge::new(profile, EdgeOfflinePolicy::DropNewest),
+      gateway: EdgeGatewayProxy::new(profile, EdgeOfflinePolicy::DropNewest),
       c2g: InMemoryLink::default(),
       g2c: InMemoryLink::default(),
+      clock: TestClock::default(),
+      timer: TestTimer::default(),
       delivered_count: 0,
       last_outcome: "ok",
     }
@@ -96,7 +129,7 @@ impl SessionHarness {
     match action {
       | "init" => {},
       | "connect" => {
-        self.client.connect().unwrap();
+        self.client.connect(&self.clock, &mut self.timer).unwrap();
         self.last_outcome = "ok";
       },
       | "openLink" => {
@@ -118,20 +151,24 @@ impl SessionHarness {
         self.pump_both();
         self.last_outcome = "ok";
       },
-      | "sendData" => match self.client.send_data(b"payload".to_vec(), &mut self.c2g) {
-        | Ok(()) => {
-          self.pump_both();
-          self.last_outcome = "ok";
-        },
-        | Err(EdgeLinkError::Backpressure) => {
-          self.last_outcome = "backpressure";
-        },
-        | Err(other) => panic!("unexpected send_data error: {other}"),
+      | "sendData" => {
+        let message = EdgeMessage::new(EdgeActorId::new(1), b"payload".to_vec());
+        match self.client.tell(&message, &mut self.c2g) {
+          | Ok(_) => {
+            self.pump_both();
+            self.last_outcome = "ok";
+          },
+          | Err(EdgeLinkError::Backpressure) => {
+            self.last_outcome = "backpressure";
+          },
+          | Err(other) => panic!("unexpected tell error: {other}"),
+        }
       },
       | other if other.starts_with("sendBurst(") && other.ends_with(')') => {
         let count: usize = other.strip_prefix("sendBurst(").and_then(|s| s.strip_suffix(')')).unwrap().parse().unwrap();
+        let message = EdgeMessage::new(EdgeActorId::new(1), b"payload".to_vec());
         for _ in 0..count {
-          self.client.send_data(b"payload".to_vec(), &mut self.c2g).unwrap();
+          assert_eq!(self.client.tell(&message, &mut self.c2g).unwrap(), EdgeTellOutcome::Sent);
           self.pump_both();
         }
         self.last_outcome = "ok";
@@ -139,14 +176,15 @@ impl SessionHarness {
       | "closeLink" => {
         self.c2g.close();
         self.g2c.close();
-        self.client.on_link_closed().unwrap();
+        self.client.on_link_closed(&self.clock, &mut self.timer).unwrap();
         if self.gateway.state() == EdgeSessionState::Active {
           self.gateway.on_peer_disconnected().unwrap();
         }
         self.last_outcome = "closed";
       },
       | "backoffElapsed" => {
-        self.client.on_backoff_elapsed().unwrap();
+        self.clock.now = self.timer.deadline;
+        self.client.on_deadline(&self.clock, &mut self.timer, &mut self.c2g).unwrap();
         self.last_outcome = "ok";
       },
       | other if other.starts_with("grantCredits(") && other.ends_with(')') => {

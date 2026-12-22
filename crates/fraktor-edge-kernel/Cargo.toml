@@ -15,9 +15,12 @@ publish = false
 exclude = ["**/*.qnt"]
 
 [dependencies]
-fraktor-actor-kernel-domain.workspace = true
 fraktor-edge-domain.workspace = true
 fraktor-edge-port.workspace = true
+
+[[test]]
+name = "edge_kernel"
+path = "tests/edge_kernel/main.rs"
 
 [dev-dependencies]
 serde = { version = "1.0", features = ["derive"] }

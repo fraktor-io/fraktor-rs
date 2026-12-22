@@ -20,6 +20,8 @@ extern crate alloc;
 
 mod edge_client_bridge;
 mod edge_gateway_proxy;
+mod flow;
+pub mod message;
 
 pub use edge_client_bridge::EdgeClientBridge;
 pub use edge_gateway_proxy::EdgeGatewayProxy;

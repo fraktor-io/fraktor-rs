@@ -427,7 +427,6 @@ version = "0.0.0"
 name = "fraktor-edge-kernel"
 version = "0.0.0"
 dependencies = [
- "fraktor-actor-kernel-domain",
  "fraktor-edge-domain",
  "fraktor-edge-port",
  "serde",

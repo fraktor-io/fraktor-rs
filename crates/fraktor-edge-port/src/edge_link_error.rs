@@ -16,6 +16,8 @@ pub enum EdgeLinkError {
   FrameTooLarge,
   /// Frame could not be decoded or is invalid for the current session state.
   MalformedFrame,
+  /// Frame repeats, or is older than, a frame already accepted over this link.
+  DuplicateFrame,
   /// Outbound send rejected because no flow-control credits are available.
   Backpressure,
   /// Underlying transport I/O operation failed.
@@ -28,6 +30,7 @@ impl Display for EdgeLinkError {
       | Self::Closed => "edge link is closed",
       | Self::FrameTooLarge => "edge frame exceeds maximum frame size",
       | Self::MalformedFrame => "edge frame is malformed or unexpected",
+      | Self::DuplicateFrame => "edge frame was already received",
       | Self::Backpressure => "edge credit budget exhausted",
       | Self::IoFailure => "edge link transport I/O failure",
     };
