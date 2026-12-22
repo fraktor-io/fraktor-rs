@@ -1489,6 +1489,44 @@
     ],
     "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, and direct/registry operations."
   },
+  "persistence-adaptor-tokio-driver": {
+    "mbt": [
+      "persistence-tokio-driver"
+    ],
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_plugins",
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#async_mock_plugins_pass_full_plugin_tck_and_replay_failure_prefix"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
+    ],
+    "scope": "Verify TokioDriver, TokioDriverShutdown, and TokioDriverError via Quint model checking, real-path quint-connect MBT replays, direct GAT future Send awaits, and Plugin TCK runs."
+  },
+  "persistence-adaptor-tokio-registry": {
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_plugins"
+    ],
+    "scope": "Verify TokioPluginRegistry registration, default selection (journal, snapshot, durable-state, read-journal), and TokioDriver registry dispatch helpers."
+  },
+  "persistence-adaptor-tokio-supervisor": {
+    "mbt": [
+      "persistence-tokio-driver"
+    ],
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_replies"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-adaptor-tokio/specs/persistence_tokio_driver.qnt#invariant"
+    ],
+    "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart tests."
+  },
+  "persistence-bundle": {
+    "pbt": [
+      "crates/fraktor-persistence/tests/persistence_bundle_spec.rs#std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state",
+      "crates/fraktor-persistence/tests/persistence_bundle_spec.rs#tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_end"
+    ],
+    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins."
+  },
   "persistence-delivery-window": {
     "lean": [
       "tools/lean/PersistenceDomain/Proofs.lean#window_new_invariant",

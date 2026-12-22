@@ -1,0 +1,46 @@
+[package]
+name = "fraktor-persistence"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Persistence bundle for fraktor-rs wiring std and Tokio adaptors into the persistence kernel"
+keywords = ["actor", "persistence", "event-sourcing", "tokio", "fraktor"]
+categories = ["concurrency", "asynchronous"]
+publish = false
+autotests = false
+exclude = ["**/*.qnt"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["std"]
+std = ["dep:fraktor-persistence-adaptor-std"]
+tokio = ["std", "dep:fraktor-persistence-adaptor-tokio"]
+
+[dependencies]
+fraktor-persistence-adaptor-std = { workspace = true, optional = true }
+fraktor-persistence-adaptor-tokio = { workspace = true, optional = true }
+fraktor-persistence-domain = { workspace = true }
+fraktor-persistence-kernel = { workspace = true }
+fraktor-persistence-port = { workspace = true }
+
+[dev-dependencies]
+fraktor-persistence-testkit = { workspace = true }
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+
+[[test]]
+name = "persistence_bundle_spec"
+path = "tests/persistence_bundle_spec.rs"
+required-features = ["std"]
+
+[[test]]
+name = "tokio_persistence_bundle_cancel_mbt_test"
+path = "tests/tokio_persistence_bundle_cancel_mbt_test.rs"
+required-features = ["tokio"]
