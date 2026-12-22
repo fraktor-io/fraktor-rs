@@ -123,7 +123,7 @@ mod tests {
 
   #[test]
   fn hosted_labels_are_allowed_and_self_hosted_labels_are_rejected() {
-    for raw in ["ubuntu-latest", "ubuntu-24.04", "windows-latest", "macos-latest"] {
+    for raw in ["ubuntu-latest", "ubuntu-24.04", "windows-latest", "macos-latest", "macos-15-intel"] {
       let label = classify_runner_label(raw);
       assert!(is_hosted_runner_label(label), "{raw} should be hosted");
       assert_eq!(runner_allowlist_verdict(JobRunnerShape::Literal(label)), RunnerAllowlistVerdict::Allowed);
