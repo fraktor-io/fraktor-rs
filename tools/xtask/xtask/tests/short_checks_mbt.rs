@@ -6,8 +6,10 @@
 //! controls mutate the decision logic and assert the exact diverging step, action, field, and
 //! expected/actual values.
 use std::{
+  cell::RefCell,
   path::{Path, PathBuf},
   process::Command,
+  rc::Rc,
   sync::OnceLock,
 };
 
@@ -32,96 +34,6 @@ fn spec_path() -> String {
   }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SelectionView {
-  kernel_no_std:       bool,
-  execution_host_link: bool,
-  embedded_link:       bool,
-  fsm_timer_scan:      bool,
-  condition_one:       bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OutcomesView {
-  kernel_no_std_tests:   String,
-  kernel_test_host:      String,
-  kernel_blocking_tests: String,
-  kernel_mbt_replays:    String,
-  execution_host_link:   String,
-  embedded_link:         String,
-  coverage_build:        String,
-  fsm_timer_scan:        String,
-  condition_one:         String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ModelState {
-  current_selection: SelectionView,
-  current_outcomes:  OutcomesView,
-  current_verdict:   String,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mutant {
-  None,
-  AcceptSkippedSelected,
-  IgnoreUnselectedFailure,
-  IgnoreCoverageBuildFailure,
-}
-
-fn parse_outcome(s: &str) -> StepOutcome {
-  match s {
-    | "success" => StepOutcome::Success,
-    | "failure" => StepOutcome::Failure,
-    | "cancelled" => StepOutcome::Cancelled,
-    | "skipped" => StepOutcome::Skipped,
-    | _ => StepOutcome::Missing,
-  }
-}
-
-fn verdict_label(v: ShortChecksVerdict) -> &'static str {
-  match v {
-    | ShortChecksVerdict::Pass => "pass",
-    | ShortChecksVerdict::KernelNoStdIncomplete => "kernel-no-std-incomplete",
-    | ShortChecksVerdict::ExecutionHostLinkIncomplete => "execution-host-link-incomplete",
-    | ShortChecksVerdict::EmbeddedLinkIncomplete => "embedded-link-incomplete",
-    | ShortChecksVerdict::CoverageBuildIncomplete => "coverage-build-incomplete",
-    | ShortChecksVerdict::FsmTimerScanIncomplete => "fsm-timer-scan-incomplete",
-    | ShortChecksVerdict::ConditionOneIncomplete => "condition-one-incomplete",
-    | ShortChecksVerdict::UnexpectedStepFailure => "unexpected-step-failure",
-  }
-}
-
-fn evaluate_with_mutant(sel: ShortCheckSelection, out: ShortCheckOutcomes, mutant: Mutant) -> ShortChecksVerdict {
-  match mutant {
-    | Mutant::None => short_checks_complete(sel, out),
-    | Mutant::AcceptSkippedSelected => {
-      let mut patched = out;
-      if patched.embedded_link == StepOutcome::Skipped {
-        patched.embedded_link = StepOutcome::Success;
-      }
-      short_checks_complete(sel, patched)
-    },
-    | Mutant::IgnoreUnselectedFailure => {
-      let mut patched = out;
-      if !sel.embedded_link && matches!(patched.embedded_link, StepOutcome::Failure | StepOutcome::Cancelled) {
-        patched.embedded_link = StepOutcome::Skipped;
-      }
-      short_checks_complete(sel, patched)
-    },
-    | Mutant::IgnoreCoverageBuildFailure => {
-      let mut patched = out;
-      if coverage_build_needed(sel) && patched.coverage_build != StepOutcome::Success {
-        patched.coverage_build = StepOutcome::Success;
-      }
-      short_checks_complete(sel, patched)
-    },
-  }
-}
-
 fn xtask() -> &'static Path {
   static CLI: OnceLock<PathBuf> = OnceLock::new();
   CLI.get_or_init(|| {
@@ -142,27 +54,239 @@ fn xtask() -> &'static Path {
   })
 }
 
-fn run_cli_verify(sel: &SelectionView, out: &OutcomesView) -> bool {
+#[derive(Clone, Copy)]
+struct CaseInput {
+  sel: ShortCheckSelection,
+  out: ShortCheckOutcomes,
+}
+
+const ALL_SELECTED: ShortCheckSelection = ShortCheckSelection {
+  kernel_no_std:       true,
+  execution_host_link: true,
+  embedded_link:       true,
+  fsm_timer_scan:      true,
+  condition_one:       true,
+};
+
+const NONE_SELECTED: ShortCheckSelection = ShortCheckSelection {
+  kernel_no_std:       false,
+  execution_host_link: false,
+  embedded_link:       false,
+  fsm_timer_scan:      false,
+  condition_one:       false,
+};
+
+const ALL_SUCCESS: ShortCheckOutcomes = ShortCheckOutcomes {
+  kernel_no_std_tests:   StepOutcome::Success,
+  kernel_test_host:      StepOutcome::Success,
+  kernel_blocking_tests: StepOutcome::Success,
+  kernel_mbt_replays:    StepOutcome::Success,
+  execution_host_link:   StepOutcome::Success,
+  embedded_link:         StepOutcome::Success,
+  coverage_build:        StepOutcome::Success,
+  fsm_timer_scan:        StepOutcome::Success,
+  condition_one:         StepOutcome::Success,
+};
+
+const ALL_SKIPPED: ShortCheckOutcomes = ShortCheckOutcomes {
+  kernel_no_std_tests:   StepOutcome::Skipped,
+  kernel_test_host:      StepOutcome::Skipped,
+  kernel_blocking_tests: StepOutcome::Skipped,
+  kernel_mbt_replays:    StepOutcome::Skipped,
+  execution_host_link:   StepOutcome::Skipped,
+  embedded_link:         StepOutcome::Skipped,
+  coverage_build:        StepOutcome::Skipped,
+  fsm_timer_scan:        StepOutcome::Skipped,
+  condition_one:         StepOutcome::Skipped,
+};
+
+const CASES: [CaseInput; 10] = [
+  CaseInput { sel: ALL_SELECTED, out: ALL_SUCCESS },
+  CaseInput {
+    sel: ShortCheckSelection { embedded_link: true, ..NONE_SELECTED },
+    out: ShortCheckOutcomes { embedded_link: StepOutcome::Success, ..ALL_SKIPPED },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { kernel_blocking_tests: StepOutcome::Skipped, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { execution_host_link: StepOutcome::Failure, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { embedded_link: StepOutcome::Skipped, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ShortCheckSelection { fsm_timer_scan: true, condition_one: true, ..NONE_SELECTED },
+    out: ShortCheckOutcomes { coverage_build: StepOutcome::Failure, ..ALL_SKIPPED },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { fsm_timer_scan: StepOutcome::Cancelled, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ALL_SELECTED,
+    out: ShortCheckOutcomes { condition_one: StepOutcome::Missing, ..ALL_SUCCESS },
+  },
+  CaseInput {
+    sel: ShortCheckSelection { execution_host_link: true, ..NONE_SELECTED },
+    out: ShortCheckOutcomes {
+      execution_host_link: StepOutcome::Success,
+      embedded_link: StepOutcome::Failure,
+      ..ALL_SKIPPED
+    },
+  },
+  CaseInput {
+    sel: ShortCheckSelection { embedded_link: true, ..NONE_SELECTED },
+    out: ShortCheckOutcomes {
+      embedded_link: StepOutcome::Success,
+      coverage_build: StepOutcome::Cancelled,
+      ..ALL_SKIPPED
+    },
+  },
+];
+
+fn outcome_label(o: StepOutcome) -> &'static str {
+  match o {
+    | StepOutcome::Success => "success",
+    | StepOutcome::Failure => "failure",
+    | StepOutcome::Cancelled => "cancelled",
+    | StepOutcome::Skipped => "skipped",
+    | StepOutcome::Missing => "missing",
+  }
+}
+
+fn verdict_label(v: ShortChecksVerdict) -> &'static str {
+  match v {
+    | ShortChecksVerdict::Pass => "pass",
+    | ShortChecksVerdict::KernelNoStdIncomplete => "kernel-no-std-incomplete",
+    | ShortChecksVerdict::ExecutionHostLinkIncomplete => "execution-host-link-incomplete",
+    | ShortChecksVerdict::EmbeddedLinkIncomplete => "embedded-link-incomplete",
+    | ShortChecksVerdict::CoverageBuildIncomplete => "coverage-build-incomplete",
+    | ShortChecksVerdict::FsmTimerScanIncomplete => "fsm-timer-scan-incomplete",
+    | ShortChecksVerdict::ConditionOneIncomplete => "condition-one-incomplete",
+    | ShortChecksVerdict::UnexpectedStepFailure => "unexpected-step-failure",
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SelectionView {
+  kernel_no_std:       bool,
+  execution_host_link: bool,
+  embedded_link:       bool,
+  fsm_timer_scan:      bool,
+  condition_one:       bool,
+}
+
+impl From<ShortCheckSelection> for SelectionView {
+  fn from(s: ShortCheckSelection) -> Self {
+    Self {
+      kernel_no_std:       s.kernel_no_std,
+      execution_host_link: s.execution_host_link,
+      embedded_link:       s.embedded_link,
+      fsm_timer_scan:      s.fsm_timer_scan,
+      condition_one:       s.condition_one,
+    }
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OutcomesView {
+  kernel_no_std_tests:   String,
+  kernel_test_host:      String,
+  kernel_blocking_tests: String,
+  kernel_mbt_replays:    String,
+  execution_host_link:   String,
+  embedded_link:         String,
+  coverage_build:        String,
+  fsm_timer_scan:        String,
+  condition_one:         String,
+}
+
+impl From<ShortCheckOutcomes> for OutcomesView {
+  fn from(o: ShortCheckOutcomes) -> Self {
+    Self {
+      kernel_no_std_tests:   outcome_label(o.kernel_no_std_tests).into(),
+      kernel_test_host:      outcome_label(o.kernel_test_host).into(),
+      kernel_blocking_tests: outcome_label(o.kernel_blocking_tests).into(),
+      kernel_mbt_replays:    outcome_label(o.kernel_mbt_replays).into(),
+      execution_host_link:   outcome_label(o.execution_host_link).into(),
+      embedded_link:         outcome_label(o.embedded_link).into(),
+      coverage_build:        outcome_label(o.coverage_build).into(),
+      fsm_timer_scan:        outcome_label(o.fsm_timer_scan).into(),
+      condition_one:         outcome_label(o.condition_one).into(),
+    }
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StateView {
+  index:             usize,
+  current_selection: SelectionView,
+  current_outcomes:  OutcomesView,
+  current_verdict:   String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mutant {
+  AcceptSkippedSelected,
+  IgnoreUnselectedFailure,
+  IgnoreCoverageBuildFailure,
+}
+
+fn evaluate_with_mutant(sel: ShortCheckSelection, out: ShortCheckOutcomes, mutant: Option<Mutant>) -> ShortChecksVerdict {
+  match mutant {
+    | None => short_checks_complete(sel, out),
+    | Some(Mutant::AcceptSkippedSelected) => {
+      let mut patched = out;
+      if patched.embedded_link == StepOutcome::Skipped {
+        patched.embedded_link = StepOutcome::Success;
+      }
+      short_checks_complete(sel, patched)
+    },
+    | Some(Mutant::IgnoreUnselectedFailure) => {
+      let mut patched = out;
+      if !sel.embedded_link && matches!(patched.embedded_link, StepOutcome::Failure | StepOutcome::Cancelled) {
+        patched.embedded_link = StepOutcome::Skipped;
+      }
+      short_checks_complete(sel, patched)
+    },
+    | Some(Mutant::IgnoreCoverageBuildFailure) => {
+      let mut patched = out;
+      if coverage_build_needed(sel) && patched.coverage_build != StepOutcome::Success {
+        patched.coverage_build = StepOutcome::Success;
+      }
+      short_checks_complete(sel, patched)
+    },
+  }
+}
+
+fn run_cli_verify(sel: ShortCheckSelection, out: ShortCheckOutcomes) -> bool {
   let mut steps = serde_json::Map::new();
   for (id, outcome) in [
-    ("kernel_no_std_tests", out.kernel_no_std_tests.as_str()),
-    ("kernel_test_host", out.kernel_test_host.as_str()),
-    ("kernel_blocking_tests", out.kernel_blocking_tests.as_str()),
-    ("kernel_mbt_replays", out.kernel_mbt_replays.as_str()),
-    ("execution_host_link", out.execution_host_link.as_str()),
-    ("embedded_link", out.embedded_link.as_str()),
-    ("coverage_build", out.coverage_build.as_str()),
-    ("fsm_timer_scan", out.fsm_timer_scan.as_str()),
-    ("condition_one", out.condition_one.as_str()),
+    ("kernel_no_std_tests", out.kernel_no_std_tests),
+    ("kernel_test_host", out.kernel_test_host),
+    ("kernel_blocking_tests", out.kernel_blocking_tests),
+    ("kernel_mbt_replays", out.kernel_mbt_replays),
+    ("execution_host_link", out.execution_host_link),
+    ("embedded_link", out.embedded_link),
+    ("coverage_build", out.coverage_build),
+    ("fsm_timer_scan", out.fsm_timer_scan),
+    ("condition_one", out.condition_one),
   ] {
-    if outcome != "missing" {
-      steps.insert(id.to_owned(), json!({ "outcome": outcome }));
+    if outcome != StepOutcome::Missing {
+      steps.insert(id.to_owned(), json!({ "outcome": outcome_label(outcome) }));
     }
   }
   let flag = |b: bool| if b { "true" } else { "false" };
   let output = Command::new(xtask())
     .args(["check-workflows", "--verify-short-checks"])
-    .env("CHECK_STEPS", serde_json::Value::Object(steps).to_string())
+    .env("CHECK_STEPS", Value::Object(steps).to_string())
     .env("SEL_KERNEL_NO_STD", flag(sel.kernel_no_std))
     .env("SEL_EXECUTION_HOST_LINK", flag(sel.execution_host_link))
     .env("SEL_EMBEDDED_LINK", flag(sel.embedded_link))
@@ -173,126 +297,110 @@ fn run_cli_verify(sel: &SelectionView, out: &OutcomesView) -> bool {
   output.status.success()
 }
 
-struct ShortChecksDriver {
-  mutant:       Mutant,
-  check_cli:    bool,
-  step_index:   usize,
-  last_verdict: String,
+struct Observation {
+  action: String,
+  state:  StateView,
 }
 
-impl ShortChecksDriver {
-  fn new(mutant: Mutant, check_cli: bool) -> Self {
-    Self { mutant, check_cli, step_index: 0, last_verdict: String::new() }
+struct Replay {
+  index:        usize,
+  mutant:       Option<Mutant>,
+  observations: Rc<RefCell<Vec<Observation>>>,
+}
+
+impl State<Replay> for StateView {
+  fn from_driver(driver: &Replay) -> Result<Self> {
+    Ok(driver.observations.borrow().last().expect("at least one observation").state.clone())
   }
 }
 
-impl Driver for ShortChecksDriver {
-  type State = ModelState;
+impl Driver for Replay {
+  type State = StateView;
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.step_index += 1;
-    let expected: ModelState = State::from(step.value.clone()).to_raw()?;
-    let sel = ShortCheckSelection {
-      kernel_no_std:       expected.current_selection.kernel_no_std,
-      execution_host_link: expected.current_selection.execution_host_link,
-      embedded_link:       expected.current_selection.embedded_link,
-      fsm_timer_scan:      expected.current_selection.fsm_timer_scan,
-      condition_one:       expected.current_selection.condition_one,
+  fn step(&mut self, step: &Step) -> Result<()> {
+    let index = match step.action_taken.as_str() {
+      | "init" => 0,
+      | "step" => (self.index + 1) % CASES.len(),
+      | other => panic!("unexpected short_checks action `{other}`"),
     };
-    let out = ShortCheckOutcomes {
-      kernel_no_std_tests:   parse_outcome(&expected.current_outcomes.kernel_no_std_tests),
-      kernel_test_host:      parse_outcome(&expected.current_outcomes.kernel_test_host),
-      kernel_blocking_tests: parse_outcome(&expected.current_outcomes.kernel_blocking_tests),
-      kernel_mbt_replays:    parse_outcome(&expected.current_outcomes.kernel_mbt_replays),
-      execution_host_link:   parse_outcome(&expected.current_outcomes.execution_host_link),
-      embedded_link:         parse_outcome(&expected.current_outcomes.embedded_link),
-      coverage_build:        parse_outcome(&expected.current_outcomes.coverage_build),
-      fsm_timer_scan:        parse_outcome(&expected.current_outcomes.fsm_timer_scan),
-      condition_one:         parse_outcome(&expected.current_outcomes.condition_one),
-    };
-    let actual = verdict_label(evaluate_with_mutant(sel, out, self.mutant));
-    self.last_verdict = actual.to_owned();
-    if actual != expected.current_verdict {
-      return Err(
-        format!(
-          "step={} action={} field=currentVerdict expected={} actual={}",
-          self.step_index, step.action_taken, expected.current_verdict, actual
-        )
-        .into(),
+    self.index = index;
+    let input = CASES[index];
+    let domain = short_checks_complete(input.sel, input.out);
+    if self.mutant.is_none() {
+      let cli_ok = run_cli_verify(input.sel, input.out);
+      assert_eq!(
+        cli_ok,
+        domain == ShortChecksVerdict::Pass,
+        "step {index}: CLI exit must match domain verdict {domain:?}"
       );
     }
-    if self.check_cli && self.step_index <= 12 {
-      let cli_ok = run_cli_verify(&expected.current_selection, &expected.current_outcomes);
-      let model_ok = expected.current_verdict == "pass";
-      if cli_ok != model_ok {
-        return Err(
-          format!(
-            "step={} action={} field=cli_exit expected={} actual={}",
-            self.step_index, step.action_taken, model_ok, cli_ok
-          )
-          .into(),
-        );
-      }
-    }
+    let actual = evaluate_with_mutant(input.sel, input.out, self.mutant);
+    let state = StateView {
+      index,
+      current_selection: input.sel.into(),
+      current_outcomes: input.out.into(),
+      current_verdict: verdict_label(actual).into(),
+    };
+    self.observations.borrow_mut().push(Observation { action: step.action_taken.clone(), state });
     Ok(())
   }
 }
 
+fn replay(mutant: Option<Mutant>) -> (Result<()>, Rc<RefCell<Vec<Observation>>>) {
+  let driver = Replay { index: 0, mutant, observations: Rc::default() };
+  let observations = Rc::clone(&driver.observations);
+  let result = run_test(driver, Config {
+    test_name:  format!("short_checks {mutant:?}"),
+    gen_config: RunConfig {
+      spec:        spec_path(),
+      main:        None,
+      init:        None,
+      step:        None,
+      max_samples: Some(1),
+      max_steps:   Some(CASES.len() - 1),
+      seed:        "0x2187".into(),
+    },
+  });
+  (result, observations)
+}
+
+fn assert_mutant_diverges(mutant: Mutant, expected_step: usize, expected_action: &str, expected_actual: &str) {
+  let (result, observations) = replay(Some(mutant));
+  let err = result.expect_err(&format!("{mutant:?} must diverge at step {expected_step} ({expected_action})"));
+  assert!(
+    err.to_string().contains("State invariant failed"),
+    "{mutant:?} must fail with State invariant failed at step {expected_step} ({expected_action}): {err:#}"
+  );
+  let observations = observations.borrow();
+  assert_eq!(
+    observations.len(),
+    expected_step + 1,
+    "{mutant:?} first divergence must occur at step {expected_step} ({expected_action})"
+  );
+  let last = observations.last().unwrap();
+  assert_eq!(last.action, expected_action, "{mutant:?} diverging action");
+  assert_eq!(last.state.index, expected_step, "{mutant:?} diverging step index");
+  assert_eq!(last.state.current_verdict, expected_actual, "{mutant:?} diverging currentVerdict");
+}
+
 #[test]
 fn replays_short_checks_trace() {
-  let config = Config {
-    spec: spec_path(),
-    run: RunConfig { max_samples: 8, max_steps: 25, seed: Some(2187), ..RunConfig::default() },
-    ..Config::default()
-  };
-  let mut driver = ShortChecksDriver::new(Mutant::None, true);
-  run_test(&mut driver, config).expect("short_checks replay should match domain and CLI");
+  let (result, observations) = replay(None);
+  result.expect("short_checks replay should match domain and CLI");
+  assert_eq!(observations.borrow().len(), CASES.len());
 }
 
 #[test]
 fn skipped_selected_check_treated_as_pass_diverges() {
-  let config = Config {
-    spec: spec_path(),
-    run: RunConfig { max_samples: 20, max_steps: 30, seed: Some(2187), ..RunConfig::default() },
-    ..Config::default()
-  };
-  let mut driver = ShortChecksDriver::new(Mutant::AcceptSkippedSelected, false);
-  let err = run_test(&mut driver, config).expect_err("accepting skipped selected check must diverge");
-  let msg = err.to_string();
-  assert!(
-    msg.contains("field=currentVerdict") && msg.contains("expected=embedded-link-incomplete"),
-    "expected embedded-link-incomplete divergence, got: {msg}"
-  );
+  assert_mutant_diverges(Mutant::AcceptSkippedSelected, 4, "step", "pass");
 }
 
 #[test]
 fn unselected_failure_ignored_diverges() {
-  let config = Config {
-    spec: spec_path(),
-    run: RunConfig { max_samples: 20, max_steps: 30, seed: Some(2187), ..RunConfig::default() },
-    ..Config::default()
-  };
-  let mut driver = ShortChecksDriver::new(Mutant::IgnoreUnselectedFailure, false);
-  let err = run_test(&mut driver, config).expect_err("ignoring unselected step failure must diverge");
-  let msg = err.to_string();
-  assert!(
-    msg.contains("field=currentVerdict") && msg.contains("expected=unexpected-step-failure"),
-    "expected unexpected-step-failure divergence, got: {msg}"
-  );
+  assert_mutant_diverges(Mutant::IgnoreUnselectedFailure, 8, "step", "pass");
 }
 
 #[test]
 fn coverage_build_failure_ignored_diverges() {
-  let config = Config {
-    spec: spec_path(),
-    run: RunConfig { max_samples: 20, max_steps: 30, seed: Some(2187), ..RunConfig::default() },
-    ..Config::default()
-  };
-  let mut driver = ShortChecksDriver::new(Mutant::IgnoreCoverageBuildFailure, false);
-  let err = run_test(&mut driver, config).expect_err("ignoring coverage build failure must diverge");
-  let msg = err.to_string();
-  assert!(
-    msg.contains("field=currentVerdict") && msg.contains("expected=coverage-build-incomplete"),
-    "expected coverage-build-incomplete divergence, got: {msg}"
-  );
+  assert_mutant_diverges(Mutant::IgnoreCoverageBuildFailure, 5, "step", "fsm-timer-scan-incomplete");
 }

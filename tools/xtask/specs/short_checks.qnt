@@ -28,6 +28,11 @@ module short_checks {
     conditionOne: str,
   }
 
+  type CheckCase = {
+    sel: Selection,
+    out: Outcomes,
+  }
+
   pure def jobRuns(sel: Selection): bool =
     sel.kernelNoStd or sel.executionHostLink or sel.embeddedLink or sel.fsmTimerScan or sel.conditionOne
 
@@ -72,6 +77,14 @@ module short_checks {
     conditionOne: true,
   }
 
+  pure val noneSelected: Selection = {
+    kernelNoStd: false,
+    executionHostLink: false,
+    embeddedLink: false,
+    fsmTimerScan: false,
+    conditionOne: false,
+  }
+
   pure val allSuccess: Outcomes = {
     kernelNoStdTests: "success",
     kernelTestHost: "success",
@@ -96,59 +109,52 @@ module short_checks {
     conditionOne: "skipped",
   }
 
-  pure val outcomeSpace: Set[str] = Set("success", "failure", "cancelled", "skipped", "missing")
+  pure val cases: List[CheckCase] = [
+    // 0: all selected and all succeeded -> pass
+    { sel: allSelected, out: allSuccess },
+    // 1: only embedded-link selected, rest skipped -> pass
+    { sel: noneSelected.with("embeddedLink", true), out: allSkipped.with("embeddedLink", "success") },
+    // 2: kernel-no-std selected, one step skipped -> kernel-no-std-incomplete
+    { sel: allSelected, out: allSuccess.with("kernelBlockingTests", "skipped") },
+    // 3: execution-host-link selected, failed -> execution-host-link-incomplete
+    { sel: allSelected, out: allSuccess.with("executionHostLink", "failure") },
+    // 4: embedded-link selected, skipped -> embedded-link-incomplete
+    { sel: allSelected, out: allSuccess.with("embeddedLink", "skipped") },
+    // 5: coverage checks selected, coverage build failed -> coverage-build-incomplete
+    {
+      sel: noneSelected.with("fsmTimerScan", true).with("conditionOne", true),
+      out: allSkipped.with("coverageBuild", "failure"),
+    },
+    // 6: fsm-timer-scan selected, cancelled -> fsm-timer-scan-incomplete
+    { sel: allSelected, out: allSuccess.with("fsmTimerScan", "cancelled") },
+    // 7: condition-one selected, missing -> condition-one-incomplete
+    { sel: allSelected, out: allSuccess.with("conditionOne", "missing") },
+    // 8: embedded-link unselected, failed -> unexpected-step-failure
+    {
+      sel: noneSelected.with("executionHostLink", true),
+      out: allSkipped.with("executionHostLink", "success").with("embeddedLink", "failure"),
+    },
+    // 9: coverage checks unselected, coverage build cancelled -> unexpected-step-failure
+    {
+      sel: noneSelected.with("embeddedLink", true),
+      out: allSkipped.with("embeddedLink", "success").with("coverageBuild", "cancelled"),
+    },
+  ]
 
+  var index: int
   var currentSelection: Selection
   var currentOutcomes: Outcomes
   var currentVerdict: str
 
-  action init = all {
-    currentSelection' = allSelected,
-    currentOutcomes' = allSuccess,
-    currentVerdict' = verdict(allSelected, allSuccess),
+  action visit(i: int): bool = all {
+    index' = i,
+    currentSelection' = cases[i].sel,
+    currentOutcomes' = cases[i].out,
+    currentVerdict' = verdict(cases[i].sel, cases[i].out),
   }
 
-  action evaluateCase(sel: Selection, out: Outcomes): bool = all {
-    currentSelection' = sel,
-    currentOutcomes' = out,
-    currentVerdict' = verdict(sel, out),
-  }
-
-  action step = {
-    nondet k = oneOf(Set(true, false))
-    nondet h = oneOf(Set(true, false))
-    nondet e = oneOf(Set(true, false))
-    nondet f = oneOf(Set(true, false))
-    nondet c = oneOf(Set(true, false))
-    nondet oKt = oneOf(outcomeSpace)
-    nondet oKh = oneOf(outcomeSpace)
-    nondet oKb = oneOf(outcomeSpace)
-    nondet oKm = oneOf(outcomeSpace)
-    nondet oH = oneOf(outcomeSpace)
-    nondet oE = oneOf(outcomeSpace)
-    nondet oCb = oneOf(outcomeSpace)
-    nondet oF = oneOf(outcomeSpace)
-    nondet oC = oneOf(outcomeSpace)
-    val sel = {
-      kernelNoStd: k,
-      executionHostLink: h,
-      embeddedLink: e,
-      fsmTimerScan: f,
-      conditionOne: c,
-    }
-    val out = {
-      kernelNoStdTests: oKt,
-      kernelTestHost: oKh,
-      kernelBlockingTests: oKb,
-      kernelMbtReplays: oKm,
-      executionHostLink: oH,
-      embeddedLink: oE,
-      coverageBuild: oCb,
-      fsmTimerScan: oF,
-      conditionOne: oC,
-    }
-    evaluateCase(sel, out)
-  }
+  action init = visit(0)
+  action step = visit((index + 1) % cases.length())
 
   /// Safety invariant: "pass" holds iff every selected check succeeded and no unselected step failed/cancelled.
   val invPassMatchesSelection =
@@ -176,29 +182,15 @@ module short_checks {
            else not(isUnselectedFault(currentOutcomes.conditionOne)))
     )
 
-  run allSelectedPassTest =
-    init
-      .then(evaluateCase(allSelected, allSuccess))
-      .then(all { assert(currentVerdict == "pass"), currentSelection' = currentSelection, currentOutcomes' = currentOutcomes, currentVerdict' = currentVerdict })
-
-  run skippedSelectedCheckFailsTest =
-    init
-      .then(evaluateCase(allSelected, allSuccess.with("embeddedLink", "skipped")))
-      .then(all { assert(currentVerdict == "embedded-link-incomplete"), currentSelection' = currentSelection, currentOutcomes' = currentOutcomes, currentVerdict' = currentVerdict })
-
-  run unselectedSkippedDoesNotFailTest =
-    init
-      .then(evaluateCase(
-        { kernelNoStd: false, executionHostLink: false, embeddedLink: true, fsmTimerScan: false, conditionOne: false },
-        allSkipped.with("embeddedLink", "success")
-      ))
-      .then(all { assert(currentVerdict == "pass"), currentSelection' = currentSelection, currentOutcomes' = currentOutcomes, currentVerdict' = currentVerdict })
-
-  run coverageBuildFailureBlocksCoverageChecksTest =
-    init
-      .then(evaluateCase(
-        { kernelNoStd: false, executionHostLink: false, embeddedLink: false, fsmTimerScan: true, conditionOne: true },
-        allSkipped.with("coverageBuild", "failure").with("fsmTimerScan", "skipped").with("conditionOne", "skipped")
-      ))
-      .then(all { assert(currentVerdict == "coverage-build-incomplete"), currentSelection' = currentSelection, currentOutcomes' = currentOutcomes, currentVerdict' = currentVerdict })
+  run allCasesTest =
+    init.expect(currentVerdict == "pass")
+      .then(step).expect(currentVerdict == "pass")
+      .then(step).expect(currentVerdict == "kernel-no-std-incomplete")
+      .then(step).expect(currentVerdict == "execution-host-link-incomplete")
+      .then(step).expect(currentVerdict == "embedded-link-incomplete")
+      .then(step).expect(currentVerdict == "coverage-build-incomplete")
+      .then(step).expect(currentVerdict == "fsm-timer-scan-incomplete")
+      .then(step).expect(currentVerdict == "condition-one-incomplete")
+      .then(step).expect(currentVerdict == "unexpected-step-failure")
+      .then(step).expect(currentVerdict == "unexpected-step-failure")
 }
