@@ -766,7 +766,7 @@ struct SyncFrameEntry {
 
 pub(super) struct ExecutorState {
   pub(super) actors: BTreeMap<ActorKey, Box<ActorEntry>>,
-  pub(super) ref_parents: Vec<ParentEntry>,
+  ref_parents: Vec<ParentEntry>,
   active_runs: usize,
   /// The frames of the active [`InRunGuard`]s in the order they entered,
   /// each with its execution context ID and the `UserGuardianFailure`
@@ -1031,7 +1031,7 @@ impl ExecutorState {
 
   /// Takes out what is kept for `parent` as a parent without an entry in the
   /// actor table, for the caller to drop outside the lock.
-  fn take_ref_parents(&mut self, parent: &ActorRef) -> Vec<ParentEntry> {
+  pub(super) fn take_ref_parents(&mut self, parent: &ActorRef) -> Vec<ParentEntry> {
     self.ref_parents.extract_if(.., |entry| &entry.parent == parent).collect()
   }
 }
