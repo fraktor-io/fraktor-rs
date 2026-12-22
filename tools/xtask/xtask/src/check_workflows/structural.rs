@@ -317,6 +317,13 @@ fn check_lints_steps(steps: &[Value]) -> bool {
     eprintln!("expected reviewed step: wasm32 compile gate (#1711)");
     return false;
   }
+  let uses_remote_rust_cache = steps
+    .iter()
+    .any(|s| s["uses"].as_str().is_some_and(|u| u.to_ascii_lowercase().starts_with("swatinem/rust-cache@")));
+  if uses_remote_rust_cache {
+    eprintln!("expected check-lints to omit Swatinem/rust-cache (#2175)");
+    return false;
+  }
   if !check_lints_contracts(steps, rust_idx) || !check_lints_parallelism(steps) {
     return false;
   }
