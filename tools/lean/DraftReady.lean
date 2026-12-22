@@ -546,7 +546,7 @@ theorem remaining_budget_respects_hard_max_ready
       rw [remaining_budget_pure_val, Nat.min_eq_right hsumLeMax]
       exact Nat.min_le_right _ _
     exact Nat.le_trans (Nat.add_le_add_left hrem (healthy.val + blocked.val))
-      (by rw [Nat.add_sub_of_le hle]; exact Nat.le_refl _)
+      (by rw [Nat.add_sub_of_le hle])
   · intro hge
     have hmax : policy.hard_max_ready.val ≤ UScalar.max .U32 := by scalar_tac
     have hleMin : policy.hard_max_ready.val ≤ min (UScalar.max .U32) (healthy.val + blocked.val) :=
