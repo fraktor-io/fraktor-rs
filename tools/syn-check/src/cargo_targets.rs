@@ -140,21 +140,34 @@ impl CargoTargets {
     self.packages.iter().filter(|pkg| key.starts_with(&pkg.dir)).max_by_key(|pkg| pkg.dir.components().count())
   }
 
+  /// Canonical `<workspace_root>/crates` directory (resolving symlinks so it
+  /// compares consistently against canonical `PackageInfo::dir` values).
+  pub(crate) fn crates_dir(&self) -> PathBuf {
+    canonical(&self.workspace_root.join("crates"))
+  }
+
+  /// Whether canonical `pkg_dir` is a product crate strictly under
+  /// `<workspace_root>/crates/`.
+  pub(crate) fn is_product_crate_dir(&self, pkg_dir: &Path) -> bool {
+    let crates_dir = self.crates_dir();
+    pkg_dir.starts_with(&crates_dir) && pkg_dir != crates_dir
+  }
+
   /// All workspace member packages strictly under `<workspace_root>/crates/`,
   /// failing if zero product crates exist or any `Cargo.toml` under `crates/`
   /// is not registered as a workspace member.
   pub(crate) fn product_packages(&self) -> Result<Vec<&PackageInfo>, String> {
-    let crates_dir = self.workspace_root.join("crates");
+    let crates_dir = self.crates_dir();
     let mut products = Vec::new();
     for pkg in &self.packages {
       if pkg.dir == crates_dir {
         return Err("workspace crate cannot live directly at crates/Cargo.toml".to_string());
       }
-      if pkg.dir.starts_with(&crates_dir) {
+      if self.is_product_crate_dir(&pkg.dir) {
         products.push(pkg);
       }
     }
-    verify_no_unregistered_manifests(&self.workspace_root, &crates_dir, &products)?;
+    verify_no_unregistered_manifests(&crates_dir, &products)?;
     if products.is_empty() {
       return Err("no workspace crates found under crates/".to_string());
     }
@@ -164,18 +177,27 @@ impl CargoTargets {
   /// Scan roots for `--workspace`: every product crate under `crates/`, plus `examples` when present.
   pub(crate) fn workspace_scan_roots(&self, base_dir: &Path) -> Result<Vec<PathBuf>, String> {
     let products = self.product_packages()?;
+    let crates_dir = self.crates_dir();
     let prefix = if base_dir == Path::new(".") { None } else { Some(base_dir) };
+    let format_rel = |rel: &Path| -> PathBuf {
+      match prefix {
+        | None => rel.to_path_buf(),
+        | Some(base) => base.join(rel),
+      }
+    };
     let format_path = |abs: &Path| -> PathBuf {
-      match (prefix, abs.strip_prefix(&self.workspace_root)) {
-        | (None, Ok(rel)) => rel.to_path_buf(),
-        | (Some(base), Ok(rel)) => base.join(rel),
-        | _ => abs.to_path_buf(),
+      if let Ok(rel) = abs.strip_prefix(&self.workspace_root) {
+        format_rel(rel)
+      } else if let Ok(rel) = abs.strip_prefix(&crates_dir) {
+        format_rel(&Path::new("crates").join(rel))
+      } else {
+        abs.to_path_buf()
       }
     };
     let mut roots: Vec<PathBuf> = products.into_iter().map(|pkg| format_path(&pkg.dir)).collect();
     let examples = self.workspace_root.join("examples");
     if examples.is_dir() {
-      roots.push(format_path(&examples));
+      roots.push(format_path(&canonical(&examples)));
     }
     Ok(roots)
   }
@@ -187,11 +209,7 @@ impl CargoTargets {
 /// `check-lints`, `docs-check`, and `syn_check_at_base.sh`), so it enforces the same
 /// fail-closed rule as `xtask`'s `workspace_crates`: do not skip dot-prefixed directories,
 /// and follow symlinks (with a canonical-directory cycle guard) while skipping only `target`.
-fn verify_no_unregistered_manifests(
-  workspace_root: &Path,
-  crates_dir: &Path,
-  products: &[&PackageInfo],
-) -> Result<(), String> {
+fn verify_no_unregistered_manifests(crates_dir: &Path, products: &[&PackageInfo]) -> Result<(), String> {
   if !crates_dir.is_dir() {
     return Ok(());
   }
@@ -199,7 +217,7 @@ fn verify_no_unregistered_manifests(
   let mut visited = BTreeSet::new();
   visited.insert(canonical(crates_dir));
   let mut unregistered = Vec::new();
-  collect_unregistered_manifests(workspace_root, crates_dir, &known, &mut visited, &mut unregistered)?;
+  collect_unregistered_manifests(crates_dir, crates_dir, &known, &mut visited, &mut unregistered)?;
   if !unregistered.is_empty() {
     unregistered.sort();
     return Err(format!("unregistered crate manifest(s) under crates/: {}", unregistered.join(", ")));
@@ -208,7 +226,7 @@ fn verify_no_unregistered_manifests(
 }
 
 fn collect_unregistered_manifests(
-  workspace_root: &Path,
+  crates_dir: &Path,
   dir: &Path,
   known: &BTreeSet<&Path>,
   visited: &mut BTreeSet<PathBuf>,
@@ -227,12 +245,15 @@ fn collect_unregistered_manifests(
       }
       let canon_sub = canonical(&path);
       if visited.insert(canon_sub) {
-        collect_unregistered_manifests(workspace_root, &path, known, visited, out)?;
+        collect_unregistered_manifests(crates_dir, &path, known, visited, out)?;
       }
     } else if meta.is_file() && name_str == "Cargo.toml" {
       let canon_dir = canonical(dir);
       if !known.contains(canon_dir.as_path()) {
-        let rel = path.strip_prefix(workspace_root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        let rel = match path.strip_prefix(crates_dir) {
+          | Ok(sub) => format!("crates/{}", sub.to_string_lossy().replace('\\', "/")),
+          | Err(_) => path.to_string_lossy().replace('\\', "/"),
+        };
         out.push(rel);
       }
     }

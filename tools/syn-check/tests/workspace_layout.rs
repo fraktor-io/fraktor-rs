@@ -341,3 +341,86 @@ fn pub_api_list_rejects_duplicate_package_keys() {
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(stderr.contains("duplicate package key `dup-pkg`"), "stderr: {stderr}");
 }
+
+#[test]
+fn checkout_under_ancestor_named_crates_does_not_flag_examples_package() {
+  let outer = TempWorkspace::new("ancestor-crates");
+  let checkout = outer.path().join("crates/repo");
+  let write = |rel: &str, content: &str| {
+    let path = checkout.join(rel);
+    if let Some(parent) = path.parent() {
+      fs::create_dir_all(parent).expect("create parent dirs");
+    }
+    fs::write(path, content).expect("write file");
+  };
+
+  write("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"crates/actor/kernel\", \"examples\"]\n");
+  write(
+    "crates/actor/kernel/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+  );
+  write("crates/actor/kernel/src/lib.rs", "pub fn ok() {}\n");
+
+  write("examples/Cargo.toml", "[package]\nname = \"fraktor-examples\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+  write("examples/src/lib.rs", "pub mod kernel;\npub mod adaptor;\n");
+  write("examples/src/kernel.rs", "use std::vec::Vec;\npub fn example_uses_std() -> Vec<u8> { Vec::new() }\n");
+  write(
+    "examples/src/adaptor.rs",
+    "use fraktor_actor::kernel::ClusterApi;\npub struct Wrapper { pub api: ClusterApi }\n",
+  );
+  write("examples/examples/ok_demo.rs", "fn main() {}\n");
+
+  let output = Command::new(syn_check_bin())
+    .args(["--format", "json", "--rules", "cfg-std-forbid,port-adaptor-boundary,module-examples", "--workspace"])
+    .arg(&checkout)
+    .output()
+    .expect("run syn-check --workspace");
+  assert_eq!(
+    output.status.code(),
+    Some(0),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&output.stdout),
+    String::from_utf8_lossy(&output.stderr)
+  );
+  let report: Value = serde_json::from_slice(&output.stdout).expect("parse json");
+  assert!(report["violations"].as_array().unwrap().is_empty(), "{report:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_mode_handles_symlinked_crates_directory() {
+  use std::os::unix::fs::symlink;
+
+  let real_crates = TempWorkspace::new("real-crates-target");
+  real_crates.write(
+    "actor/kernel/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-kernel\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+  );
+  real_crates.write("actor/kernel/src/lib.rs", "pub mod kernel;\n");
+  real_crates.write(
+    "actor/kernel/src/kernel.rs",
+    "use std::vec::Vec;\npub fn bad_kernel() -> Vec<u8> { Vec::new() }\n",
+  );
+  real_crates.write("actor/kernel/examples/demo.rs", "fn main() {}\n");
+
+  let ws = TempWorkspace::new("symlinked-crates-ws");
+  ws.write("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"crates/actor/kernel\"]\n");
+  symlink(real_crates.path(), ws.path().join("crates")).expect("symlink crates dir");
+
+  let output = Command::new(syn_check_bin())
+    .args(["--format", "json", "--rules", "cfg-std-forbid,module-examples", "--workspace", ws.path().to_str().unwrap()])
+    .output()
+    .expect("run syn-check --workspace");
+  assert_eq!(
+    output.status.code(),
+    Some(1),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&output.stdout),
+    String::from_utf8_lossy(&output.stderr)
+  );
+  let report: Value = serde_json::from_slice(&output.stdout).expect("parse json");
+  let rules: Vec<&str> =
+    report["violations"].as_array().unwrap().iter().map(|v| v["rule"].as_str().unwrap()).collect();
+  assert!(rules.contains(&"cfg-std-forbid"), "{report:?}");
+  assert!(rules.contains(&"module-examples"), "{report:?}");
+}

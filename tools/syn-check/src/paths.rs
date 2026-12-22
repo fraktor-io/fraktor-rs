@@ -62,15 +62,13 @@ pub(crate) fn is_ng_module_source(path: &Path, module: &str, workspace: &Workspa
     && let Ok(targets) = workspace.cargo_targets(&crate_dir).as_ref()
     && let Some(pkg) = targets.package_for_path(path)
   {
-    let crates_dir = targets.workspace_root.join("crates");
-    let under_crates = (pkg.dir.starts_with(&crates_dir) && pkg.dir != crates_dir)
-      || pkg.dir.components().any(|c| c.as_os_str() == "crates");
     let canon = workspace.canonical_key(path);
     if let Ok(rel) = canon.strip_prefix(&pkg.dir) {
-      if under_crates {
+      if targets.is_product_crate_dir(&pkg.dir) {
         return is_src_module_rel(rel, module);
       }
-      if !rel.components().any(|c| c.as_os_str() == "crates") {
+      let standalone_fixture = pkg.dir == targets.workspace_root && !targets.workspace_root.join("crates").is_dir();
+      if !standalone_fixture && !rel.components().any(|c| c.as_os_str() == "crates") {
         return false;
       }
     }
