@@ -632,7 +632,7 @@ fn apply_act_mutations_with<FRefetch, FPut, FStreak>(
   ruleset: &Value,
   proposed: Option<&ProposedPatch>,
   decision: Decision,
-  prev_streak: u32,
+  prev_streak: Option<u32>,
   mut io: ActIo<FRefetch, FPut, FStreak>,
 ) -> Result<(bool, bool), String>
 where
@@ -641,7 +641,7 @@ where
   FStreak: FnMut(u32) -> Result<(), String>,
 {
   let needs_streak_write =
-    decision.next_up_streak != prev_streak || matches!(decision.action, Action::ScaleUp { .. });
+    prev_streak != Some(decision.next_up_streak) || matches!(decision.action, Action::ScaleUp { .. });
   let Some(patch) = proposed else {
     let mut updated_streak = false;
     if needs_streak_write {
@@ -688,7 +688,7 @@ fn apply_act_mutations(
   ruleset: &Value,
   proposed: Option<&ProposedPatch>,
   decision: Decision,
-  prev_streak: u32,
+  prev_streak: Option<u32>,
 ) -> Result<(bool, bool), String> {
   let ruleset_ep = format!("repos/{}/rulesets/{}", opts.repo, opts.ruleset_id);
   let io = ActIo {
@@ -875,7 +875,15 @@ fn resolve_streak_state(opts: &CliOptions, fallback_streak: u32) -> Result<(u32,
   }
 }
 
-fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
+fn run_with_report_and_io<FStreak, FAct>(
+  args: &[String],
+  resolve_streak: FStreak,
+  apply_act: FAct,
+) -> Result<Option<Value>, String>
+where
+  FStreak: FnOnce(&CliOptions, u32) -> Result<(u32, u32), String>,
+  FAct: FnOnce(&CliOptions, &Value, Option<&ProposedPatch>, Decision, Option<u32>) -> Result<(bool, bool), String>,
+{
   let opts = parse_args(args)?;
   let (cfg, fallback_streak) = PolicyConfig::parse(
     &opts.slots_per_entry,
@@ -891,20 +899,43 @@ fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
   let Some((runners, ruleset)) = load_inputs(&opts)? else {
     return Ok(None);
   };
-  let (prev_streak, streak_age_secs) = resolve_streak_state(&opts, fallback_streak)?;
   let online = count_online_runners(&runners, &opts.runner_label)?;
   let info = inspect_ruleset(&ruleset)?;
   let is_scheduled = is_scheduled_event(&opts.event_name);
+  let (prev_streak, streak_age_secs, streak_read_err) = match resolve_streak(&opts, fallback_streak) {
+    | Ok((streak, age)) => (Some(streak), age, None),
+    | Err(err) => (None, 0, Some(err)),
+  };
+  let eval_streak = prev_streak.unwrap_or(0);
   let allow_scale_up = can_advance_scale_up(is_scheduled, streak_age_secs, cooldown_secs);
   let decision =
-    evaluate_with_schedule(cfg, online, info.current, prev_streak, is_scheduled, streak_age_secs, cooldown_secs)
+    evaluate_with_schedule(cfg, online, info.current, eval_streak, is_scheduled, streak_age_secs, cooldown_secs)
       .ok_or("mq-concurrency domain refused evaluation due to invalid invariants")?;
+
+  // Keep scale-up / steady-state fail-closed when the Variables API read fails, while allowing a
+  // validated urgent ScaleDown to proceed before surfacing the variable error.
+  if !matches!(decision.action, Action::ScaleDown { .. }) {
+    if let Some(read_err) = streak_read_err {
+      return Err(read_err);
+    }
+  }
 
   let proposed = prepare_proposed_patch(&ruleset, &info, &opts.ruleset_id, decision.action)?;
   let (mutated_ruleset, updated_streak) = match opts.mode {
     | Mode::Shadow => (false, false),
-    | Mode::Act => apply_act_mutations(&opts, &ruleset, proposed.as_ref(), decision, prev_streak)?,
+    | Mode::Act => match apply_act(&opts, &ruleset, proposed.as_ref(), decision, prev_streak) {
+      | Ok(res) => res,
+      | Err(act_err) => {
+        return Err(match streak_read_err {
+          | Some(read_err) => format!("{read_err}; {act_err}"),
+          | None => act_err,
+        });
+      },
+    },
   };
+  if let Some(read_err) = streak_read_err {
+    return Err(read_err);
+  }
   let target = decision.action.target().unwrap_or(info.current);
   let proposed_diff = proposed.as_ref().map_or(Value::Null, |p| p.diff_summary.clone());
   let shadow_note = match opts.mode {
@@ -923,7 +954,7 @@ fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
     "desired": decision.desired,
     "action": action_name(decision.action),
     "target": target,
-    "up_streak": prev_streak,
+    "up_streak": eval_streak,
     "next_up_streak": decision.next_up_streak,
     "mutated_ruleset": mutated_ruleset,
     "updated_streak": updated_streak,
@@ -933,6 +964,10 @@ fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
   });
   write_step_summary(&report, cfg)?;
   Ok(Some(report))
+}
+
+fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
+  run_with_report_and_io(args, resolve_streak_state, apply_act_mutations)
 }
 
 pub(crate) fn execute(args: &[String]) -> Result<(), String> {
