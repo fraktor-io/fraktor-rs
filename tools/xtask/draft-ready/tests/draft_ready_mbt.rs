@@ -1199,12 +1199,19 @@ fn lean_verify_conditional_jobs_are_recognized_by_draft_ready() {
   }
   assert!(checked_conditional >= 3, "expected verify, veil-verify, and ci-success-tag conditional jobs");
 
-  // Negative control: an unregistered skipped Lean Verify job must still fail eligibility.
-  let mut unregistered = clean();
-  let mut unknown = job("Unregistered Lean job", "Lean Verify");
-  unknown["conclusion"] = json!("SKIPPED");
-  unregistered.checks.insert("unknown-lean".into(), unknown);
-  assert!(!unregistered.eligible(), "unregistered skipped Lean Verify job must be rejected");
+  // Negative control: an unregistered skipped Lean Verify job (including a standalone
+  // `schedule-gate` job if added to lean-verify.yml, #2189) must fail eligibility.
+  assert!(
+    !jobs.iter().any(|(id, _, _)| id == "schedule-gate"),
+    "lean-verify.yml must not define a standalone schedule-gate job that emits an unregistered SKIPPED check on PRs"
+  );
+  for bad_name in ["Unregistered Lean job", "schedule-gate"] {
+    let mut unregistered = clean();
+    let mut unknown = job(bad_name, "Lean Verify");
+    unknown["conclusion"] = json!("SKIPPED");
+    unregistered.checks.insert(format!("unknown-lean-{bad_name}"), unknown);
+    assert!(!unregistered.eligible(), "unregistered skipped Lean Verify job `{bad_name}` must be rejected");
+  }
 }
 
 #[test]

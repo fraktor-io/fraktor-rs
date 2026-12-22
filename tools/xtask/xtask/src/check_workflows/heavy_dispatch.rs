@@ -129,10 +129,62 @@ fn schedule_gate_job_ok(workflow: &str, job: &Value, arg: &str) -> Check {
   Ok(())
 }
 
+fn lean_schedule_gate_in_changes_ok(lean: &Value) -> Check {
+  if lean["jobs"].get("schedule-gate").is_some() {
+    return Err(
+      "lean-verify.yml: schedule-gate must live inside `changes` (not a standalone job) so pull_request runs do not emit an unregistered SKIPPED check (#2189)"
+        .into(),
+    );
+  }
+  let changes = &lean["jobs"]["changes"];
+  let Some(steps) = changes["steps"].as_array() else {
+    return Err("lean-verify.yml: changes job has no steps (#2189)".into());
+  };
+  if changes["runs-on"] != "ubuntu-latest" {
+    return Err("lean-verify.yml: changes must run on ubuntu-latest (#2189)".into());
+  }
+  if changes["permissions"] != json!({"actions": "read", "contents": "read"}) {
+    return Err("lean-verify.yml: changes permissions must be actions: read, contents: read (#2189)".into());
+  }
+  if changes["outputs"]["defer_schedule"] != "${{ steps.defer.outputs.defer }}" {
+    return Err("lean-verify.yml: changes must expose outputs.defer_schedule from steps.defer (#2189)".into());
+  }
+  let has_checkout = steps.iter().any(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")));
+  let has_rust = steps
+    .iter()
+    .any(|s| s["uses"] == "./.github/actions/workspace-rust" && s["if"] == "github.event_name == 'schedule'");
+  if !has_checkout || !has_rust {
+    return Err(
+      "lean-verify.yml: changes must run actions/checkout and schedule-only ./.github/actions/workspace-rust (#2189)"
+        .into(),
+    );
+  }
+  let Some(defer_step) = steps.iter().find(|s| s["id"] == "defer") else {
+    return Err("lean-verify.yml: changes is missing id: defer step (#2189)".into());
+  };
+  if defer_step["if"] != "github.event_name == 'schedule'" {
+    return Err("lean-verify.yml: changes defer step must run only on github.event_name == 'schedule' (#2189)".into());
+  }
+  if defer_step["env"]["GH_TOKEN"] != "${{ github.token }}" {
+    return Err("lean-verify.yml: changes defer step must pass GH_TOKEN: ${{ github.token }} (#2189)".into());
+  }
+  if defer_step["env"]["GITHUB_EVENT_SCHEDULE"] != "${{ github.event.schedule }}" {
+    return Err(
+      "lean-verify.yml: changes defer step must pass GITHUB_EVENT_SCHEDULE: ${{ github.event.schedule }} (#2189)"
+        .into(),
+    );
+  }
+  let expected_run = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- schedule-gate lean";
+  if defer_step["run"].as_str().map(str::trim) != Some(expected_run) {
+    return Err(format!("lean-verify.yml: changes defer step must run `{expected_run}` (#2189)").into());
+  }
+  Ok(())
+}
+
 pub(super) fn check_schedule_gates_and_job_names(ci: &Value, lean: &Value, quint: &Value) -> Check {
   // 1. Unified schedule-gate contract across ci.yml, lean-verify.yml, and quint-verify.yml.
   schedule_gate_job_ok("ci.yml", &ci["jobs"]["schedule-gate"], "ci")?;
-  schedule_gate_job_ok("lean-verify.yml", &lean["jobs"]["schedule-gate"], "lean")?;
+  lean_schedule_gate_in_changes_ok(lean)?;
   schedule_gate_job_ok("quint-verify.yml", &quint["jobs"]["schedule-gate"], "quint")?;
 
   // 2. Pin the 5 job names matched by heavy_dispatch.rs (#2189 Review B).
@@ -181,13 +233,13 @@ pub(super) fn check_schedule_gates_and_job_names(ci: &Value, lean: &Value, quint
   let lean_verify = &lean["jobs"]["verify"];
   let lean_if = lean_verify["if"].as_str().unwrap_or("");
   if !needs_contains(lean_verify, "changes")
-    || !needs_contains(lean_verify, "schedule-gate")
-    || !lean_if.contains("needs.changes.result == 'success'")
     || !lean_if.contains("needs.changes.outputs.should_run == 'true'")
-    || !lean_if.contains(require_gate_guard)
+    || !lean_if.contains("needs.changes.outputs.defer_schedule != 'true'")
+    || lean_if.contains("always()")
+    || lean_if.contains("failure()")
   {
     return Err(
-      "lean-verify.yml: verify job must need [changes, schedule-gate] and guard on changes success and schedule-gate success/defer (#2189)"
+      "lean-verify.yml: verify job must need changes and guard on should_run == 'true' and defer_schedule != 'true' without bypassing changes failure (#2189)"
         .into(),
     );
   }

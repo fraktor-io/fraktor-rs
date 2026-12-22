@@ -131,21 +131,32 @@ fn schedule_gates_and_job_names_reject_mutations_on_real_workflows() {
   let quint = load("quint-verify.yml");
   super::check_schedule_gates_and_job_names(&ci, &lean, &quint).unwrap();
 
-  // 1) Dropping schedule-gate from any workflow fails.
-  let mut no_gate = lean.clone();
-  no_gate["jobs"].as_object_mut().unwrap().remove("schedule-gate");
-  assert!(super::check_schedule_gates_and_job_names(&ci, &no_gate, &quint).is_err());
+  // 1) Dropping defer step or adding standalone schedule-gate job in lean-verify.yml fails.
+  let mut no_lean_defer = lean.clone();
+  no_lean_defer["jobs"]["changes"]["steps"].as_array_mut().unwrap().retain(|s| s["id"] != "defer");
+  assert!(super::check_schedule_gates_and_job_names(&ci, &no_lean_defer, &quint).is_err());
 
-  // 2) Omitting GITHUB_EVENT_SCHEDULE fails.
+  let mut standalone_lean_gate = lean.clone();
+  standalone_lean_gate["jobs"]["schedule-gate"] = json!({"runs-on": "ubuntu-latest"});
+  assert!(super::check_schedule_gates_and_job_names(&ci, &standalone_lean_gate, &quint).is_err());
+
+  // 2) Omitting GITHUB_EVENT_SCHEDULE fails (ci.yml and lean-verify.yml).
   let mut no_sched_env = ci.clone();
   no_sched_env["jobs"]["schedule-gate"]["steps"][2]["env"].as_object_mut().unwrap().remove("GITHUB_EVENT_SCHEDULE");
   assert!(super::check_schedule_gates_and_job_names(&no_sched_env, &lean, &quint).is_err());
 
-  // 3) Ignoring schedule-gate failure in lean verify fails.
+  let mut no_lean_sched_env = lean.clone();
+  for step in no_lean_sched_env["jobs"]["changes"]["steps"].as_array_mut().unwrap() {
+    if step["id"] == "defer" {
+      step["env"].as_object_mut().unwrap().remove("GITHUB_EVENT_SCHEDULE");
+    }
+  }
+  assert!(super::check_schedule_gates_and_job_names(&ci, &no_lean_sched_env, &quint).is_err());
+
+  // 3) Bypassing changes failure in lean verify fails.
   let mut ignore_gate_fail = lean.clone();
-  ignore_gate_fail["jobs"]["verify"]["if"] = json!(
-    "${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true' && needs.schedule-gate.outputs.defer != 'true' }}"
-  );
+  ignore_gate_fail["jobs"]["verify"]["if"] =
+    json!("always() && needs.changes.outputs.should_run == 'true' && needs.changes.outputs.defer_schedule != 'true'");
   assert!(super::check_schedule_gates_and_job_names(&ci, &ignore_gate_fail, &quint).is_err());
 
   // 4) Renaming any of the 5 jobs matched by heavy_dispatch.rs fails.

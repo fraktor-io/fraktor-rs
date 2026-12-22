@@ -985,3 +985,69 @@ fn saturday_night_quint_window_defers_before_and_after_weekly_full_with_exact_re
     StartDecision::Start,
   );
 }
+
+#[test]
+fn dispatch_script_agrees_with_rust_is_started_heavy_run_across_all_workflows() {
+  let now = epoch("2026-12-18T20:00:00Z").unwrap();
+  let cases: Vec<(HourlyWorkflow, &str, &str, Vec<Value>)> = vec![
+    // CI: non-completed runs always count as started (including gate-only while running); completed
+    // deferred runs do not; completed hourly and daily platform runs do.
+    (HourlyWorkflow::Ci, "ci-in-progress-empty", "in_progress", vec![]),
+    (HourlyWorkflow::Ci, "ci-in-progress-gate-running", "in_progress", vec![
+      json!({"name": "schedule-gate", "status": "in_progress", "conclusion": null}),
+      json!({"name": "windows", "status": "completed", "conclusion": "skipped"}),
+    ]),
+    (HourlyWorkflow::Ci, "ci-in-progress-gate-done-deferred", "in_progress", ci_deferred_jobs()),
+    (HourlyWorkflow::Ci, "ci-completed-deferred", "completed", ci_deferred_jobs()),
+    (HourlyWorkflow::Ci, "ci-completed-hourly", "completed", ci_hourly_jobs()),
+    (HourlyWorkflow::Ci, "ci-completed-daily-platform", "completed", ci_daily_platform_jobs()),
+    (HourlyWorkflow::Ci, "ci-completed-empty", "completed", vec![]),
+    // Lean: non-completed without Lean proofs counts as started; Lean proofs skipped does not (even
+    // if run is still finishing); active Lean proofs counts.
+    (HourlyWorkflow::Lean, "lean-in-progress-empty", "in_progress", vec![]),
+    (HourlyWorkflow::Lean, "lean-in-progress-early-changes", "in_progress", vec![
+      json!({"name": "Detect Lean Changes", "status": "in_progress", "conclusion": null}),
+    ]),
+    (HourlyWorkflow::Lean, "lean-in-progress-deferred", "in_progress", lean_deferred_jobs()),
+    (HourlyWorkflow::Lean, "lean-completed-deferred", "completed", lean_deferred_jobs()),
+    (HourlyWorkflow::Lean, "lean-completed-proofs", "completed", lean_proofs_jobs()),
+    (HourlyWorkflow::Lean, "lean-completed-empty", "completed", vec![]),
+    // Quint: non-completed without hourly entry counts as started (even if gate is running and Full
+    // is skipped); hourly skipped does not; active hourly or Full counts.
+    (HourlyWorkflow::Quint, "quint-in-progress-empty", "in_progress", vec![]),
+    (HourlyWorkflow::Quint, "quint-in-progress-gate-running", "in_progress", vec![
+      json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "status": "in_progress", "conclusion": null}),
+      json!({"name": "Quint Full specs", "status": "completed", "conclusion": "skipped"}),
+    ]),
+    (HourlyWorkflow::Quint, "quint-in-progress-deferred", "in_progress", vec![
+      json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "status": "completed", "conclusion": "success"}),
+      json!({"name": "Quint Full specs", "status": "completed", "conclusion": "skipped"}),
+      json!({"name": "Quint Verify (hourly 1/14)", "status": "completed", "conclusion": "skipped"}),
+    ]),
+    (HourlyWorkflow::Quint, "quint-completed-deferred", "completed", vec![
+      json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "status": "completed", "conclusion": "success"}),
+      json!({"name": "Quint Verify (hourly 1/14)", "status": "completed", "conclusion": "skipped"}),
+    ]),
+    (HourlyWorkflow::Quint, "quint-completed-hourly", "completed", quint_hourly_jobs()),
+    (HourlyWorkflow::Quint, "quint-completed-weekly-full", "completed", quint_weekly_full_jobs()),
+    (HourlyWorkflow::Quint, "quint-completed-empty", "completed", vec![]),
+  ];
+
+  for (workflow, label, status, jobs) in cases {
+    let mut env = FakeEnv::new(now);
+    env.set_jobs(105, jobs.clone());
+    let conclusion = if status == "completed" { Some("success") } else { None };
+    env.push_runs(workflow, vec![cron_run(105, HEAD, status, conclusion, "2026-12-18T19:55:00Z")]);
+    let rust_started = find_last_run(&mut env, workflow, HEAD, now).unwrap().is_some();
+
+    let runs_json = json!({"workflow_runs": [{"id": 105, "status": status}]}).to_string();
+    let jobs_json = json!({"jobs": jobs}).to_string();
+    let (ok, outputs, log) = run_dispatch_script(workflow.key(), "100", &runs_json, &jobs_json, 0);
+    assert!(ok, "{label}: dispatch script failed");
+    let bash_skipped = outputs.is_empty() && !log.contains("workflow run");
+    assert_eq!(
+      bash_skipped, rust_started,
+      "{label}: heavy-dispatch.yml bash/jq (skipped={bash_skipped}) diverged from Rust is_started_heavy_run (started={rust_started})",
+    );
+  }
+}
