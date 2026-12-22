@@ -52,7 +52,6 @@ pub const TASKS: &[Task] = &[
     args: &[
       "run",
       "--locked",
-      "-j2",
       "--manifest-path",
       "tools/xtask/Cargo.toml",
       "-p",
@@ -67,7 +66,6 @@ pub const TASKS: &[Task] = &[
     args: &[
       "run",
       "--locked",
-      "-j2",
       "--manifest-path",
       "tools/xtask/Cargo.toml",
       "-p",

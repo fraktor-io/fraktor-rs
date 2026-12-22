@@ -21,7 +21,7 @@ use workflows_domain::{
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
   Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
-  Policy, CHECK, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
+  Policy, CHECK, CI_ONLY, DOCS_CHECK, EVENTS, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
   LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
   SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
@@ -31,6 +31,7 @@ type Check = Result<(), Box<dyn Error>>;
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 
 mod app_token;
+mod cargo_jobs;
 mod cargo_make;
 mod check_tools;
 mod ci_success;
@@ -211,7 +212,8 @@ fn layout(ci: &Value, kind: Layout) -> bool {
   };
   shape
     && jobs.as_object().is_some_and(|m| m.keys().map(String::as_str).collect::<BTreeSet<_>>() == expected)
-    && steps_match(&jobs["fast-gates"], FAST_GATES)
+    && cargo_jobs::fast_gates_structural(&jobs["fast-gates"])
+    && cargo_jobs::guarded_cargo_jobs_ok(jobs)
     && steps_match(&jobs["docs-check"], DOCS_CHECK)
     && ci["env"]["FRAKTOR_TEST_TIME_FACTOR"] == "3"
     && dispatch["default"] == "all"
