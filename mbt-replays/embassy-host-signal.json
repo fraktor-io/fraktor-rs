@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-embassy/specs/embassy_host_signal.qnt",
+  "source": "crates/fraktor-actor-adaptor-embassy/tests/embassy_host_signal_mbt.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-embassy",
+  "target_files": [
+    "crates/fraktor-actor-adaptor-embassy/src/wake_signal.rs",
+    "crates/fraktor-actor-adaptor-embassy/src/embassy_boundary.rs",
+    "crates/fraktor-actor-adaptor-embassy/src/clock.rs",
+    "crates/fraktor-actor-adaptor-embassy/src/embassy_host.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "embassy-host-signal-mutants"
+  ],
+  "package": "fraktor-actor-adaptor-embassy",
+  "target": "embassy_host_signal_mbt",
+  "job": "quint",
+  "step": "Embassy host signal MBT",
+  "test": "embassy_host_signal_matches_quint_spec"
+}

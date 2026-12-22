@@ -134,7 +134,7 @@ DEV_ONLY = {
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
-    ADAPTOR_EMBASSY: {"critical-section", "portable-atomic"},
+    ADAPTOR_EMBASSY: {"critical-section", "embassy-time", "portable-atomic"},
     ADAPTOR_WASM: set(),
     EDGE_KERNEL: set(),
     EDGE_BUNDLE: set(),

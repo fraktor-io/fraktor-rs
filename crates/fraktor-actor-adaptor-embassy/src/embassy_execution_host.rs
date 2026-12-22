@@ -7,6 +7,8 @@ use core::arch::asm;
 use core::{cell::Cell, time::Duration};
 
 use critical_section::Mutex;
+#[cfg(feature = "embassy-time")]
+use embassy_time::Instant;
 use fraktor_actor_port::{ExecutionHost, PanicPayload};
 
 type RandomProvider = fn() -> u64;
@@ -53,6 +55,17 @@ impl EmbassyExecutionHost {
     critical_section::with(|cs| {
       CLOCK_PROVIDER.borrow(cs).set(provider);
     });
+  }
+
+  /// Installs `embassy_time::Instant::now` as the global monotonic clock
+  /// provider used by [`ExecutionHost::wait_time`] and
+  /// [`monotonic_now`](Self::monotonic_now).
+  #[cfg(feature = "embassy-time")]
+  pub fn install_embassy_time_clock() {
+    fn embassy_time_now() -> Duration {
+      Duration::from_micros(Instant::now().as_micros())
+    }
+    Self::set_monotonic_clock(Some(embassy_time_now));
   }
 
   /// Installs (or clears when `None`) the global execution context identity

@@ -91,6 +91,7 @@ version = "0.0.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
+ "critical-section",
  "fraktor-actor",
  "fraktor-actor-kernel",
 ]
@@ -100,8 +101,19 @@ name = "fraktor-actor"
 version = "0.0.0"
 dependencies = [
  "critical-section",
+ "fraktor-actor-adaptor-embassy",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
+]
+
+[[package]]
+name = "fraktor-actor-adaptor-embassy"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "portable-atomic",
 ]
 
 [[package]]

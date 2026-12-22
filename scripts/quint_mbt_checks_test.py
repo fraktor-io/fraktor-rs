@@ -19,7 +19,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def suite_coverage(shards: int, unsharded_suites) -> tuple[list[str], list[str]]:
-    expected = {"fraktor-testkit", "fraktor-actor", *(f"kernel:{k}/{shards}" for k in range(1, shards + 1))}
+    expected = {
+        "fraktor-testkit",
+        "fraktor-actor-adaptor-embassy",
+        "fraktor-actor",
+        *(f"kernel:{k}/{shards}" for k in range(1, shards + 1)),
+    }
     counts = {name: 0 for name in expected}
     for k in range(1, shards + 1):
         counts[f"kernel:{k}/{shards}"] += 1

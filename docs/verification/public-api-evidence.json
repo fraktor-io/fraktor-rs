@@ -809,9 +809,52 @@
     ],
     "scope": "Sans-IO edge client bridge and gateway proxy replayed against edge_session.qnt with negative controls."
   },
-  "embassy-actor-walking-skeleton-pending": {
-    "exclude": "pending-issue:#2063",
-    "reason": "Walking skeleton seam for no_std Embassy host adapter (EmbassyExecutionHost, EmbassyHost, EmbassyWakeSignal, EmbassyTaskSpawner, EmbassyTaskJoin, EmbassyBoundary, EmbassyDriver, EmbassyProfile); formal Quint/MBT evidence and hardware embassy-time bindings are tracked in #2063."
+  "embassy-driver": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-embassy/tests/embassy_runtime.rs#actor_error_supervision_recovers_under_panic_abort_contract",
+      "crates/fraktor-actor-adaptor-embassy/tests/embassy_runtime.rs#cooperative_driver_yields_between_actor_turns",
+      "crates/fraktor-actor-adaptor-embassy/tests/embassy_runtime.rs#isr_to_task_handoff_posts_from_preempting_context_without_deadlock",
+      "crates/fraktor-actor-adaptor-embassy/tests/ping_pong.rs#embassy_walking_skeleton_completes_ping_pong_round_trip"
+    ],
+    "scope": "Verify EmbassyDriver::start, EmbassyDriver::pump, and EmbassyHost::request_pump via cooperative single-turn ActorSystem execution, Ping-Pong round-trip, ISR-to-task handoff, and Result/ActorError supervision recovery tests."
+  },
+  "embassy-execution-host": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-embassy/tests/embassy_runtime.rs#isr_to_task_handoff_posts_from_preempting_context_without_deadlock",
+      "crates/fraktor-actor-adaptor-embassy/tests/ping_pong.rs#embassy_execution_host_wires_clock_context_id_and_rng_hooks"
+    ],
+    "scope": "Verify EmbassyExecutionHost and its set_random_provider, set_monotonic_clock, set_context_id_provider, and monotonic_now hooks across installed providers, default fallbacks, and preempting ISR context switches."
+  },
+  "embassy-host-signal": {
+    "mbt": [
+      "embassy-host-signal"
+    ],
+    "pbt": [
+      "crates/fraktor-actor-adaptor-embassy/tests/ping_pong.rs#embassy_boundary_enforces_capacity_and_reports_overflow"
+    ],
+    "quint": [
+      "crates/fraktor-actor-adaptor-embassy/specs/embassy_host_signal.qnt#invariant"
+    ],
+    "scope": "Replays EmbassyWakeSignal multi-waiter notify/wait_async/on_timer/drop, bounded ISR-safe EmbassyBoundary new/with_capacity/capacity/try_post/post/poll/close/dropped_envelopes, and monotonic EmbassyClock/EmbassyHost timer and clock transitions against the Quint model via quint-connect with negative controls and boundary capacity/overflow tests."
+  },
+  "embassy-profile": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-embassy/tests/embassy_runtime.rs#embassy_profile_rp2350_and_reduced_scheduler_wheel_fire_timers",
+      "crates/fraktor-actor-adaptor-embassy/tests/ping_pong.rs#embassy_profile_bounds_actor_mailboxes_to_profile_capacity"
+    ],
+    "scope": "Verify EmbassyProfile rp2040/rp2350 presets, accessors, scheduler_settings, dispatch_settings, actor_system_setup, and EmbassyBoundary::from_profile via bounded mailbox enforcement and reduced wheel timer tests."
+  },
+  "embassy-task-spawner": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-embassy/tests/embassy_runtime.rs#embassy_task_spawner_yields_once_for_blocking_and_runs_async_inline"
+    ],
+    "scope": "Verify EmbassyTaskSpawner and EmbassyTaskJoin::Done/Task via single-yield blocking join polling, inline async future execution, and detached dropper tests."
+  },
+  "embassy-time-clock": {
+    "pbt": [
+      "crates/fraktor-actor-adaptor-embassy/tests/embassy_runtime.rs#embassy_time_clock_and_execution_host_read_embassy_time_instant"
+    ],
+    "scope": "Verify EmbassyTimeClock::new and EmbassyExecutionHost::install_embassy_time_clock read monotonic embassy_time::Instant ticks across MockDriver advances."
   },
   "erased-actor-context-effects": {
     "mbt": [

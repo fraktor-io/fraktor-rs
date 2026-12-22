@@ -28,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SHARDS = 3
-UNIT_OWNERS: dict[str, int] = {"fraktor-testkit": 1, "fraktor-actor": 3}
+UNIT_OWNERS: dict[str, int] = {"fraktor-testkit": 1, "fraktor-actor-adaptor-embassy": 2, "fraktor-actor": 3}
 
 KERNEL_STEP = "quint-connect MBT"
 KERNEL_CARGO_CMD: tuple[str, ...] = (
@@ -48,6 +48,20 @@ KERNEL_CARGO_CMD: tuple[str, ...] = (
 
 UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (1, "quint-connect MBT", ("cargo", "test", "-p", "fraktor-testkit", "--lib", "_mbt_test::", "--", "--ignored")),
+    (
+        2,
+        "Embassy host signal MBT",
+        (
+            "cargo",
+            "test",
+            "-p",
+            "fraktor-actor-adaptor-embassy",
+            "--test",
+            "embassy_host_signal_mbt",
+            "--",
+            "--ignored",
+        ),
+    ),
     (
         3,
         "ActorSelection ask and resolve_one MBT",

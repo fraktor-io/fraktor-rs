@@ -337,26 +337,55 @@ fn embassy_profile_bounds_actor_mailboxes_to_profile_capacity() {
   assert_eq!(*delivered, (0..u32::try_from(profile.mailbox_capacity()).expect("cap fits")).collect::<Vec<_>>());
 }
 
+struct HookCase {
+  rng_fn: fn() -> u64,
+  expected_rng: u64,
+  clock_fn: fn() -> Duration,
+  expected_clock: Duration,
+  ctx_fn: fn() -> Option<usize>,
+  expected_ctx: Option<usize>,
+}
+
 #[test]
 fn embassy_execution_host_wires_clock_context_id_and_rng_hooks() {
   let _guard = HookGuard::acquire();
-  fn fixed_rng() -> u64 {
-    0xDEAD_BEEF_CAFE_BABE
-  }
-  fn fixed_clock() -> Duration {
-    Duration::from_millis(42)
-  }
-  EmbassyExecutionHost::set_random_provider(Some(fixed_rng));
-  EmbassyExecutionHost::set_monotonic_clock(Some(fixed_clock));
-  EmbassyExecutionHost::set_context_id_provider(Some(|| Some(7)));
+  let cases = [
+    HookCase {
+      rng_fn: || 0xDEAD_BEEF_CAFE_BABE,
+      expected_rng: 0xDEAD_BEEF_CAFE_BABE,
+      clock_fn: || Duration::from_millis(42),
+      expected_clock: Duration::from_millis(42),
+      ctx_fn: || Some(7),
+      expected_ctx: Some(7),
+    },
+    HookCase {
+      rng_fn: || 0x0123_4567_89AB_CDEF,
+      expected_rng: 0x0123_4567_89AB_CDEF,
+      clock_fn: || Duration::from_millis(125),
+      expected_clock: Duration::from_millis(125),
+      ctx_fn: || Some(2),
+      expected_ctx: Some(2),
+    },
+    HookCase {
+      rng_fn: || 0xDEAD_BEEF_CAFE_BABE,
+      expected_rng: 0xDEAD_BEEF_CAFE_BABE,
+      clock_fn: || Duration::from_millis(42),
+      expected_clock: Duration::from_millis(42),
+      ctx_fn: || None,
+      expected_ctx: None,
+    },
+  ];
 
-  assert_eq!(EmbassyExecutionHost.context_id(), Some(7));
-  assert_eq!(EmbassyExecutionHost.random_u64(), 0xDEAD_BEEF_CAFE_BABE);
-  assert_eq!(EmbassyExecutionHost::monotonic_now(), Some(Duration::from_millis(42)));
-  assert_eq!(EmbassyExecutionHost.wait_time(), Some(Duration::from_millis(42)));
+  for case in cases {
+    EmbassyExecutionHost::set_random_provider(Some(case.rng_fn));
+    EmbassyExecutionHost::set_monotonic_clock(Some(case.clock_fn));
+    EmbassyExecutionHost::set_context_id_provider(Some(case.ctx_fn));
 
-  EmbassyExecutionHost::set_context_id_provider(Some(|| None));
-  assert_eq!(EmbassyExecutionHost.context_id(), None);
+    assert_eq!(EmbassyExecutionHost.random_u64(), case.expected_rng);
+    assert_eq!(EmbassyExecutionHost::monotonic_now(), Some(case.expected_clock));
+    assert_eq!(EmbassyExecutionHost.wait_time(), Some(case.expected_clock));
+    assert_eq!(EmbassyExecutionHost.context_id(), case.expected_ctx);
+  }
 
   EmbassyExecutionHost::set_context_id_provider(None);
   EmbassyExecutionHost::set_monotonic_clock(None);
@@ -377,37 +406,44 @@ fn embassy_execution_host_panics_without_random_provider() {
 #[test]
 fn embassy_boundary_enforces_capacity_and_reports_overflow() {
   let _guard = HookGuard::acquire();
-  let host = Arc::new(FakeEmbassyHost::default());
-  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::with_capacity(host, Arc::clone(&signal), 2));
-  let system = ActorSystem::new("embassy-boundary-cap", boundary.clone());
-  let dead = system.dead_letters();
+  let default_host = Arc::new(FakeEmbassyHost::default());
+  let default_signal = Arc::new(EmbassyWakeSignal::new(default_host.clone()));
+  let default_boundary = Arc::new(EmbassyBoundary::new(default_host, default_signal));
+  assert_eq!(default_boundary.capacity(), 64);
+  assert_eq!(default_boundary.dropped_envelopes(), 0);
 
-  assert_eq!(boundary.capacity(), 2);
-  assert_eq!(boundary.dropped_envelopes(), 0);
+  for (requested, expected_cap) in [(0_usize, 1_usize), (1, 1), (2, 2), (4, 4)] {
+    let host = Arc::new(FakeEmbassyHost::default());
+    let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
+    let boundary = Arc::new(EmbassyBoundary::with_capacity(host, signal, requested));
+    let system = ActorSystem::new("embassy-boundary-cap", boundary.clone());
+    let dead = system.dead_letters();
 
-  // Drain any startup envelopes before testing the boundary's capacity bound.
-  while boundary.poll().is_some() {}
+    assert_eq!(boundary.capacity(), expected_cap);
+    assert_eq!(boundary.dropped_envelopes(), 0);
+    while boundary.poll().is_some() {}
 
-  // Harvest three real envelopes via actor_selection().tell -> boundary.post.
-  let selection = system.actor_selection(&system.guardian().path());
-  selection.tell(1_u32, dead.clone());
-  let env1 = boundary.poll().expect("first envelope posted to boundary");
-  selection.tell(2_u32, dead.clone());
-  let env2 = boundary.poll().expect("second envelope posted to boundary");
-  selection.tell(3_u32, dead);
-  let env3 = boundary.poll().expect("third envelope posted to boundary");
+    let selection = system.actor_selection(&system.guardian().path());
+    let mut harvested = Vec::with_capacity(expected_cap + 1);
+    for seq in 0..=expected_cap {
+      selection.tell(u32::try_from(seq).expect("seq fits u32"), dead.clone());
+      harvested.push(boundary.poll().expect("envelope posted to boundary"));
+    }
 
-  assert!(boundary.try_post(env1).is_ok());
-  assert!(boundary.try_post(env2).is_ok());
-  let overflow_env = boundary.try_post(env3).expect_err("third envelope must trigger backpressure");
-  assert_eq!(boundary.dropped_envelopes(), 0, "try_post returns Err without counting a silent drop");
+    for env in harvested.drain(..expected_cap) {
+      assert!(boundary.try_post(env).is_ok());
+    }
+    let overflow_env = boundary
+      .try_post(harvested.pop().expect("overflow envelope"))
+      .expect_err("excess envelope must trigger backpressure");
+    assert_eq!(boundary.dropped_envelopes(), 0, "try_post returns Err without counting a silent drop");
 
-  boundary.post(overflow_env);
-  assert_eq!(boundary.dropped_envelopes(), 1, "post must drop excess envelopes and count overflow");
+    boundary.post(overflow_env);
+    assert_eq!(boundary.dropped_envelopes(), 1, "post must drop excess envelopes and count overflow");
 
-  let popped = boundary.poll().expect("queued envelope should be polled");
-  assert!(boundary.try_post(popped).is_ok(), "polling frees capacity for subsequent posts");
+    let popped = boundary.poll().expect("queued envelope should be polled");
+    assert!(boundary.try_post(popped).is_ok(), "polling frees capacity for subsequent posts");
+  }
 }
 
 #[test]
