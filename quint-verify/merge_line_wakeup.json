@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/merge_line_wakeup.qnt",
+  "main": "merge_line_wakeup_induction",
+  "invariant": "alwaysGreenIsArmed",
+  "max_steps": 1,
+  "timeout_sec": 30,
+  "full_max_steps": 1,
+  "full_timeout_sec": 60
+}

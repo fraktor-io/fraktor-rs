@@ -14,6 +14,9 @@ use merge_line_domain::{evaluate_review_gate, ReviewGateVerdict, ReviewStatus};
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
+#[path = "merge_line/wakeup.rs"]
+mod wakeup;
+
 const REPO: &str = "o/r";
 const WORKFLOWS_JSON: &str = include_str!("../../tests/workflows.json");
 

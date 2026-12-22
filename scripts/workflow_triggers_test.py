@@ -3163,6 +3163,13 @@ class CodeqlWorkflowTests(unittest.TestCase):
 
     def test_merge_line_uses_rust_xtask_single_writer_and_read_only_default(self):
         merge_line = load("merge-line.yml")
+        self.assertEqual(
+            merge_line["on"]["workflow_run"],
+            {
+                "workflows": ["Main PR CI", "Docs CI", "Quint Verify", "Lean Verify", "Bug PR MBT", "CI Success"],
+                "types": ["completed"],
+            },
+        )
         self.assertEqual(merge_line["concurrency"], {"group": "merge-line", "cancel-in-progress": False})
         self.assertEqual(merge_line["permissions"], {})
         job = merge_line["jobs"]["line"]
