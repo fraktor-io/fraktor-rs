@@ -2989,6 +2989,19 @@ fn automated_reviewers_and_unresolved_threads_gate_draft_promotion() {
 }
 
 #[test]
+fn a_tied_skip_from_another_workflow_blocks_a_scoped_check() {
+  let mut s = clean();
+  let mut scoped = job("Run CI / check-tools", "Main PR CI");
+  scoped["conclusion"] = json!("SKIPPED");
+  s.checks.insert("expected".into(), scoped.clone());
+  assert!(s.eligible(), "a Draft may skip check-tools from Main PR CI");
+
+  scoped["checkSuite"]["workflowRun"]["workflow"]["name"] = json!("Docs CI");
+  s.checks.insert("foreign".into(), scoped);
+  assert!(!s.eligible(), "a tied check-tools skip from Docs CI must block promotion");
+}
+
+#[test]
 fn schedule_gate_skip_rules_for_main_pr_ci() {
   for result in ["SKIPPED", "SUCCESS", "NEUTRAL", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
     let mut s = clean();

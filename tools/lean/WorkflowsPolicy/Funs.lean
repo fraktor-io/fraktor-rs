@@ -25,6 +25,22 @@ noncomputable section
 
 namespace workflows_domain
 
+/-- Trait implementation: [core::clone::impls::{impl core::clone::Clone for &'_0 T}]
+    Source: '/rustc/library/core/src/clone.rs', lines 780:4-780:44
+    Name pattern: [core::clone::Clone<&'0 @T>] -/
+@[reducible, rust_trait_impl "core::clone::Clone<&'0 @T>"]
+def Shared0T.Insts.CoreCloneClone (T : Type _) : core.clone.Clone T := {
+  clone := core.clone.impls.CloneShared.clone
+}
+
+/-- Trait implementation: [core::marker::{impl core::marker::Copy for &'_0 T}]
+    Source: '/rustc/library/core/src/marker.rs', lines 489:0-489:33
+    Name pattern: [core::marker::Copy<&'0 @T>] -/
+@[reducible, rust_trait_impl "core::marker::Copy<&'0 @T>"]
+def Shared0T.Insts.CoreMarkerCopy (T : Type _) : core.marker.Copy T := {
+  cloneInst := Shared0T.Insts.CoreCloneClone T
+}
+
 /-- Trait implementation: [core::str::traits::{impl core::cmp::PartialEq<str> for str}]
     Source: '/rustc/library/core/src/str/traits.rs', lines 28:0-28:28
     Name pattern: [core::cmp::PartialEq<str, str>] -/
@@ -745,81 +761,212 @@ def cargo_mutants.fault
 def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
 
 /-- [workflows_domain::draft_skip::matches_pair]:
-    Source: 'workflows-domain/src/draft_skip.rs', lines 30:0-36:1 -/
+    Source: 'workflows-domain/src/draft_skip.rs', lines 133:0-139:1 -/
 def draft_skip.matches_pair
-  («name» : Str) (workflow : Str) (known_name : Str)
-  (known_workflow : Option Str) :
+  {Text : Type _} (corecmpPartialEqInst : core.cmp.PartialEq Text Text)
+  («name» : Text) (workflow : Text) (check : draft_skip.RegisteredCheck Text)
+  :
   Result Bool
   := do
-  let b ← Str.Insts.CoreCmpPartialEqStr.eq «name» known_name
+  let b ← corecmpPartialEqInst.eq «name» check.name
   if b
   then
-    match known_workflow with
+    match check.workflow with
     | none => ok true
-    | some origin => Str.Insts.CoreCmpPartialEqStr.eq origin workflow
+    | some origin => corecmpPartialEqInst.eq origin workflow
   else ok false
 
-/-- [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnMut<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}::call_mut]:
-    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
-def
-  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool.call_mut
-  (c : draft_skip.is_registered.closure) (tupled_args : draft_skip.DraftCheck)
-  :
-  Result (Bool × draft_skip.is_registered.closure)
-  := do
-  let (s, s1) := c
-  let b ← draft_skip.matches_pair s s1 tupled_args.name tupled_args.workflow
-  ok (b, c)
-
-/-- [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnOnce<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}::call_once]:
-    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
-def
-  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool.call_once
-  (c : draft_skip.is_registered.closure) (dc : draft_skip.DraftCheck) :
+/-- [workflows_domain::draft_skip::is_registered]: loop 0:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 123:2-131:1 -/
+@[rust_loop]
+def draft_skip.is_registered_loop
+  {Text : Type _} (corecmpPartialEqInst : core.cmp.PartialEq Text Text)
+  («name» : Text) (workflow : Text)
+  (checks : Slice (draft_skip.RegisteredCheck Text)) (index : Std.Usize) :
   Result Bool
   := do
-  let (b, _) ←
-    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool.call_mut
-      c dc
-  ok b
-
-/-- Trait implementation: [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnOnce<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}]
-    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
-@[reducible]
-def
-  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool
-  : core.ops.function.FnOnce draft_skip.is_registered.closure
-  draft_skip.DraftCheck Bool := {
-  call_once :=
-    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool.call_once
-}
-
-/-- Trait implementation: [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnMut<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}]
-    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
-@[reducible]
-def
-  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool
-  : core.ops.function.FnMut draft_skip.is_registered.closure
-  draft_skip.DraftCheck Bool := {
-  FnOnceInst :=
-    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool
-  call_mut :=
-    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool.call_mut
-}
+  let i := Slice.len checks
+  if index < i
+  then
+    let check ← Slice.index_usize checks index
+    let b ←
+      draft_skip.matches_pair corecmpPartialEqInst «name» workflow check
+    if b
+    then ok true
+    else
+      let index1 ← index + 1#usize
+      draft_skip.is_registered_loop corecmpPartialEqInst «name» workflow
+        checks index1
+  else ok false
+partial_fixpoint
 
 /-- [workflows_domain::draft_skip::is_registered]:
-    Source: 'workflows-domain/src/draft_skip.rs', lines 26:0-28:1
-    Visibility: public -/
+    Source: 'workflows-domain/src/draft_skip.rs', lines 121:0-131:1 -/
+@[reducible]
 def draft_skip.is_registered
-  («name» : Str) (workflow : Str) (checks : Slice draft_skip.DraftCheck) :
+  {Text : Type _} (coremarkerCopyInst : core.marker.Copy Text)
+  (corecmpPartialEqInst : core.cmp.PartialEq Text Text) («name» : Text)
+  (workflow : Text) (checks : Slice (draft_skip.RegisteredCheck Text)) :
   Result Bool
   := do
-  let i ← core.slice.Slice.iter checks
-  let (b, _) ←
-    core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.any
-      draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool
-      i («name», workflow)
-  ok b
+  draft_skip.is_registered_loop corecmpPartialEqInst «name» workflow checks
+    0#usize
+
+/-- [workflows_domain::draft_skip::guard_matches]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 111:0-119:1 -/
+def draft_skip.guard_matches
+  {Text : Type _} (corecmpPartialEqInst : core.cmp.PartialEq Text Text)
+  (condition : Option Text) (has_needs : Bool)
+  (reviewed : Option (draft_skip.RequiredGuard Text)) :
+  Result Bool
+  := do
+  match reviewed with
+  | none => ok false
+  | some guard =>
+    match condition with
+    | none => ok false
+    | some condition1 =>
+      let b ← corecmpPartialEqInst.eq condition1 guard.condition
+      if b
+      then if guard.allows_needs
+           then ok true
+           else ok (¬ has_needs)
+      else ok false
+
+/-- [workflows_domain::draft_skip::required_guard_matches]: loop 0:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 101:2-109:1 -/
+@[rust_loop]
+def draft_skip.required_guard_matches_loop
+  {Text : Type _} (corecmpPartialEqInst : core.cmp.PartialEq Text Text)
+  (candidate : draft_skip.SkipCandidate Text)
+  (required : Slice (draft_skip.RequiredCheck Text)) (index : Std.Usize) :
+  Result (Option Bool)
+  := do
+  let i := Slice.len required
+  if index < i
+  then
+    let check ← Slice.index_usize required index
+    let b ← corecmpPartialEqInst.eq candidate.name check.name
+    if b
+    then
+      let b1 ← corecmpPartialEqInst.eq candidate.workflow check.workflow
+      if b1
+      then
+        let b2 ←
+          draft_skip.guard_matches corecmpPartialEqInst candidate.condition
+            candidate.has_needs check.guard
+        ok (some b2)
+      else
+        let index1 ← index + 1#usize
+        draft_skip.required_guard_matches_loop corecmpPartialEqInst candidate
+          required index1
+    else
+      let index1 ← index + 1#usize
+      draft_skip.required_guard_matches_loop corecmpPartialEqInst candidate
+        required index1
+  else ok none
+partial_fixpoint
+
+/-- [workflows_domain::draft_skip::required_guard_matches]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 96:0-109:1 -/
+@[reducible]
+def draft_skip.required_guard_matches
+  {Text : Type _} (coremarkerCopyInst : core.marker.Copy Text)
+  (corecmpPartialEqInst : core.cmp.PartialEq Text Text)
+  (candidate : draft_skip.SkipCandidate Text)
+  (required : Slice (draft_skip.RequiredCheck Text)) :
+  Result (Option Bool)
+  := do
+  draft_skip.required_guard_matches_loop corecmpPartialEqInst candidate
+    required 0#usize
+
+/-- [workflows_domain::draft_skip::candidate_issue]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 83:0-94:1 -/
+def draft_skip.candidate_issue
+  {Text : Type _} (coremarkerCopyInst : core.marker.Copy Text)
+  (corecmpPartialEqInst : core.cmp.PartialEq Text Text)
+  (candidate : draft_skip.SkipCandidate Text)
+  (required : Slice (draft_skip.RequiredCheck Text))
+  (checks : Slice (draft_skip.RegisteredCheck Text)) :
+  Result (Option draft_skip.InventoryIssue)
+  := do
+  let o ←
+    draft_skip.required_guard_matches coremarkerCopyInst corecmpPartialEqInst
+      candidate required
+  match o with
+  | none =>
+    let b ←
+      draft_skip.is_registered coremarkerCopyInst corecmpPartialEqInst
+        candidate.name candidate.workflow checks
+    if b
+    then ok none
+    else ok (some draft_skip.InventoryIssue.Unregistered)
+  | some b =>
+    if b
+    then ok none
+    else ok (some draft_skip.InventoryIssue.RequiredMaySkip)
+
+/-- [workflows_domain::draft_skip::scan_inventory]: loop 0:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 73:2-79:3 -/
+@[rust_loop]
+def draft_skip.scan_inventory_loop
+  {Id : Type _} {Text : Type _} (coremarkerCopyInst : core.marker.Copy Text)
+  (corecmpPartialEqInst : core.cmp.PartialEq Text Text)
+  (candidates : Slice (Id × (draft_skip.SkipCandidate Text)))
+  (required : Slice (draft_skip.RequiredCheck Text))
+  (checks : Slice (draft_skip.RegisteredCheck Text))
+  (issues : alloc.vec.Vec (Id × draft_skip.InventoryIssue))
+  (index : Std.Usize) :
+  Result (alloc.vec.Vec (Id × draft_skip.InventoryIssue))
+  := do
+  let i := Slice.len candidates
+  if index < i
+  then
+    let p ← Slice.index_usize candidates index
+    let (id, _) := p
+    let (_, candidate) := p
+    let o ←
+      draft_skip.candidate_issue coremarkerCopyInst corecmpPartialEqInst
+        candidate required checks
+    let issues1 ←
+      match o with
+      | none => ok issues
+      | some issue => alloc.vec.Vec.push issues (id, issue)
+    let index1 ← index + 1#usize
+    draft_skip.scan_inventory_loop coremarkerCopyInst corecmpPartialEqInst
+      candidates required checks issues1 index1
+  else ok issues
+partial_fixpoint
+
+/-- [workflows_domain::draft_skip::scan_inventory]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 66:0-81:1 -/
+@[reducible]
+def draft_skip.scan_inventory
+  {Id : Type _} {Text : Type _} (coremarkerCopyInst : core.marker.Copy Id)
+  (coremarkerCopyInst1 : core.marker.Copy Text) (corecmpPartialEqInst :
+  core.cmp.PartialEq Text Text)
+  (candidates : Slice (Id × (draft_skip.SkipCandidate Text)))
+  (required : Slice (draft_skip.RequiredCheck Text))
+  (checks : Slice (draft_skip.RegisteredCheck Text)) :
+  Result (alloc.vec.Vec (Id × draft_skip.InventoryIssue))
+  := do
+  draft_skip.scan_inventory_loop coremarkerCopyInst1 corecmpPartialEqInst
+    candidates required checks (alloc.vec.Vec.new (Id ×
+    draft_skip.InventoryIssue)) 0#usize
+
+/-- [workflows_domain::draft_skip::inventory_issues]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 58:0-64:1
+    Visibility: public -/
+def draft_skip.inventory_issues
+  {Id : Type _} (coremarkerCopyInst : core.marker.Copy Id)
+  (candidates : Slice (Id × (draft_skip.SkipCandidate Str)))
+  (required : Slice (draft_skip.RequiredCheck Str))
+  (checks : Slice (draft_skip.RegisteredCheck Str)) :
+  Result (alloc.vec.Vec (Id × draft_skip.InventoryIssue))
+  := do
+  draft_skip.scan_inventory coremarkerCopyInst (Shared0T.Insts.CoreMarkerCopy
+    Str) (core.cmp.PartialEqShared Str.Insts.CoreCmpPartialEqStr) candidates
+    required checks
 
 /-- [workflows_domain::heavy::heavy_run_due]:
     Source: 'workflows-domain/src/heavy.rs', lines 28:0-40:1

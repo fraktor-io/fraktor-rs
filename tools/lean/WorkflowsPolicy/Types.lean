@@ -148,11 +148,10 @@ inductive cargo_mutants.Fault where
 | Missed : cargo_mutants.Fault
 
 /-- [workflows_domain::draft_skip::SkipPolicy]
-    Source: 'workflows-domain/src/draft_skip.rs', lines 5:0-15:1
+    Source: 'workflows-domain/src/draft_skip.rs', lines 9:0-19:1
     Visibility: public -/
 @[discriminant isize]
 inductive draft_skip.SkipPolicy where
-| Required : draft_skip.SkipPolicy
 | Optional : draft_skip.SkipPolicy
 | DraftOnly : draft_skip.SkipPolicy
 | DraftOrDocs : draft_skip.SkipPolicy
@@ -162,17 +161,45 @@ inductive draft_skip.SkipPolicy where
 | Veil : draft_skip.SkipPolicy
 | CiSuccessTag : draft_skip.SkipPolicy
 
-/-- [workflows_domain::draft_skip::DraftCheck]
-    Source: 'workflows-domain/src/draft_skip.rs', lines 18:0-22:1
+/-- [workflows_domain::draft_skip::RegisteredCheck]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 22:0-26:1
     Visibility: public -/
-structure draft_skip.DraftCheck where
-  «name» : Str
-  workflow : Option Str
+structure draft_skip.RegisteredCheck (Text : Type _) where
+  «name» : Text
+  workflow : Option Text
   policy : draft_skip.SkipPolicy
 
-/-- [workflows_domain::draft_skip::is_registered::{closure}]
-    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
-def draft_skip.is_registered.closure := Str × Str
+/-- [workflows_domain::draft_skip::RequiredGuard]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 31:0-34:1
+    Visibility: public -/
+structure draft_skip.RequiredGuard (Text : Type _) where
+  condition : Text
+  allows_needs : Bool
+
+/-- [workflows_domain::draft_skip::RequiredCheck]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 37:0-41:1
+    Visibility: public -/
+structure draft_skip.RequiredCheck (Text : Type _) where
+  «name» : Text
+  workflow : Text
+  guard : Option (draft_skip.RequiredGuard Text)
+
+/-- [workflows_domain::draft_skip::SkipCandidate]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 44:0-49:1
+    Visibility: public -/
+structure draft_skip.SkipCandidate (Text : Type _) where
+  «name» : Text
+  workflow : Text
+  condition : Option Text
+  has_needs : Bool
+
+/-- [workflows_domain::draft_skip::InventoryIssue]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 52:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive draft_skip.InventoryIssue where
+| Unregistered : draft_skip.InventoryIssue
+| RequiredMaySkip : draft_skip.InventoryIssue
 
 /-- [workflows_domain::heavy::last_outcome::LastOutcome]
     Source: 'workflows-domain/src/heavy/last_outcome.rs', lines 6:0-12:1

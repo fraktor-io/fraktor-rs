@@ -3,6 +3,7 @@
   "source": "tools/xtask/tests/draft_skip_mbt.rs",
   "layer": "domain",
   "target_crate": "workflows-domain",
+  "target_files": ["tools/xtask/workflows-domain/src/draft_skip.rs"],
   "mode": "quint-connect",
   "role": "negative",
   "manifest": "tools/xtask/Cargo.toml",

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{CI_SUCCESS_TAG_NAME, READY_JOBS};
 use crate::draft_skip::{
-  DraftCheck,
+  DraftCheck, RequiredCheck, RequiredGuard,
   SkipPolicy::{
-    self, CiSuccessTag, CodeJob, DocsJob, DraftOnly, DraftOrDocs, DraftOrDocsOrPassingCode, Optional, Required, Veil,
+    self, CiSuccessTag, CodeJob, DocsJob, DraftOnly, DraftOrDocs, DraftOrDocsOrPassingCode, Optional, Veil,
   },
 };
 
@@ -24,14 +24,38 @@ const fn any_workflow(name: &'static str, policy: SkipPolicy) -> DraftCheck<'sta
   DraftCheck { name, workflow: None, policy }
 }
 
+const fn required(
+  name: &'static str,
+  workflow: &'static str,
+  guard: Option<RequiredGuard<&'static str>>,
+) -> RequiredCheck<&'static str> {
+  RequiredCheck { name, workflow, guard }
+}
+
+const fn guard(condition: &'static str, allows_needs: bool) -> Option<RequiredGuard<&'static str>> {
+  Some(RequiredGuard { condition, allows_needs })
+}
+
+/// These checks must succeed. A potentially skipped job may only use its reviewed guard.
+pub const REQUIRED_CHECKS: &[RequiredCheck<&str>] = &[
+  required("Fraktor CI Gate", MAIN_PR_CI, guard("${{ !cancelled() }}", true)),
+  required(
+    "Lean Verify Gate",
+    LEAN_VERIFY,
+    guard("${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}", true),
+  ),
+  required("Docs CI Gate", "Docs CI", guard("${{ always() && !cancelled() }}", true)),
+  required("Bug PR MBT evidence", "Bug PR MBT", None),
+  required(
+    "Run CI / pr-ci-jobs",
+    MAIN_PR_CI,
+    guard("${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}", false),
+  ),
+  required("Detect Lean Changes", LEAN_VERIFY, None),
+  required("Detect doc changes", "Docs CI", None),
+];
+
 const CHECKS: &[DraftCheck<'static>] = &[
-  exact("Fraktor CI Gate", MAIN_PR_CI, Required),
-  exact("Lean Verify Gate", LEAN_VERIFY, Required),
-  exact("Docs CI Gate", "Docs CI", Required),
-  exact("Bug PR MBT evidence", "Bug PR MBT", Required),
-  exact("Run CI / pr-ci-jobs", MAIN_PR_CI, Required),
-  exact("Detect Lean Changes", LEAN_VERIFY, Required),
-  exact("Detect doc changes", "Docs CI", Required),
   any_workflow("Run CI / fast-gates", CodeJob),
   any_workflow("Run CI / windows", CodeJob),
   any_workflow("Run CI / id-allocator", CodeJob),
@@ -87,7 +111,7 @@ const CHECKS: &[DraftCheck<'static>] = &[
   any_workflow("Claude review post", Optional),
 ];
 
-/// The statically known checks, including those that must succeed to promote a draft.
+/// The checks that can be skipped under the matching runtime policy.
 pub fn draft_checks() -> impl Iterator<Item = DraftCheck<'static>> {
   CHECKS
     .iter()

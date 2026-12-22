@@ -16,8 +16,8 @@ use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE,
-    READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
+    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
   BaseSynFault, GateCall, Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault,
@@ -389,18 +389,18 @@ fn validate(needs: Option<Value>) -> Check {
   quint_cadence(ci)?;
   heavy_dispatch::check(ci)?;
   let mut policy = Policy {
-    layout:          layout(ci, kind),
-    gate:            structural::gate_structural(caller),
-    routing:         events("ci.yml", ci),
-    cache_write:     false,
-    push:            false,
-    main:            false,
-    external:        false,
+    layout: layout(ci, kind),
+    gate: structural::gate_structural(caller),
+    routing: events("ci.yml", ci),
+    cache_write: false,
+    push: false,
+    main: false,
+    external: false,
     revision_length: 0,
-    lower_hex:       false,
-    cancelled:       false,
-    tests:           true,
-    lints:           true,
+    lower_hex: false,
+    cancelled: false,
+    tests: true,
+    lints: true,
   };
   if let Some(data) = &needs {
     let tests = &data["check-tests"]["result"];

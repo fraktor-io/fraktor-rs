@@ -28,13 +28,14 @@ pub use resource_refresh::ResourceRefresh;
 pub use review_config::{ReviewConfig, DEFAULT_REQUIRED_REVIEWERS};
 pub use runner_pages::{RunnerPages, MAX_RUNNER_PAGES, PR_RUNNER_LABEL, RUNNERS_PER_PAGE};
 use serde_json::{json, Value};
-pub use workflows_domain::contract::draft_checks::KNOWN_AUTOMATED_REVIEWERS;
 use workflows_domain::{
   contract::{
-    draft_checks::{draft_checks, DOCS_CHECK_NAME, LEAN_VERIFY, MAIN_CHECK_NAME, MAIN_PR_CI, PR_READINESS_TESTS},
+    draft_checks::{
+      draft_checks, DOCS_CHECK_NAME, LEAN_VERIFY, MAIN_CHECK_NAME, MAIN_PR_CI, PR_READINESS_TESTS, REQUIRED_CHECKS,
+    },
     CI_SUCCESS_TAG_NAME,
   },
-  draft_skip::{DraftCheck, SkipPolicy},
+  draft_skip::SkipPolicy,
 };
 
 pub type Nodes = BTreeMap<String, Value>;
@@ -123,7 +124,7 @@ fn allowed_skip(
     || draft_checks().filter(|check| check.name == name).any(|check| {
       check.workflow.is_none_or(|workflow| runs.iter().all(|run| from_workflow(run, workflow)))
         && match check.policy {
-          | SkipPolicy::Required | SkipPolicy::CiSuccessTag => false,
+          | SkipPolicy::CiSuccessTag => false,
           | SkipPolicy::Optional => true,
           | SkipPolicy::DraftOnly => !ready,
           | SkipPolicy::DraftOrDocs => !ready || docs,
@@ -141,10 +142,6 @@ fn age(c: &Value) -> (u64, &str, &str) {
     c["startedAt"].as_str().or_else(|| c["completedAt"].as_str()).unwrap_or_default(),
     c["checkSuite"]["createdAt"].as_str().unwrap_or_default(),
   )
-}
-
-fn required_checks() -> impl Iterator<Item = DraftCheck<'static>> {
-  draft_checks().filter(|check| check.policy == SkipPolicy::Required)
 }
 
 fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool {
@@ -176,7 +173,7 @@ fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool 
   let code =
     draft_checks().filter(|check| check.policy == SkipPolicy::CodeJob).all(|check| passed(check.name, MAIN_PR_CI));
   let passed_check = passed(MAIN_CHECK_NAME, MAIN_PR_CI);
-  required_checks().all(|check| check.workflow.is_some_and(|workflow| passed(check.name, workflow)))
+  REQUIRED_CHECKS.iter().all(|check| passed(check.name, check.workflow))
     && (docs || (code && (!ready || passed_check)))
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
@@ -345,7 +342,7 @@ fn missing_required_check(pr: &Value) -> bool {
     return false;
   };
   contexts["totalCount"] == nodes.len() as u64
-    && required_checks().any(|check| !nodes.iter().any(|node| node["name"] == check.name))
+    && REQUIRED_CHECKS.iter().any(|check| !nodes.iter().any(|node| node["name"] == check.name))
 }
 
 fn is_conflicting(pr: &Value) -> bool {

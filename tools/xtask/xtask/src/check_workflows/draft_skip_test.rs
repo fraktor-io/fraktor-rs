@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
 "#,
   )]);
-  let checks = candidates(&docs).unwrap();
+  let checks = candidates(&docs, REQUIRED_CHECKS).unwrap();
   let names: Vec<_> = checks.iter().map(|check| (check.name.as_str(), check.workflow.as_str())).collect();
   assert_eq!(names, [
     ("dependency", ".github/workflows/sample.yml"),
@@ -79,7 +79,7 @@ jobs:
 "#,
     ),
   ]);
-  let checks = candidates(&docs).unwrap();
+  let checks = candidates(&docs, REQUIRED_CHECKS).unwrap();
   let pairs: Vec<_> =
     checks.iter().map(|check| (check.file, check.job, check.name.as_str(), check.workflow.as_str())).collect();
   assert_eq!(pairs, [
@@ -96,7 +96,7 @@ fn only_main_pull_request_entry_points_are_in_scope() {
     ("target.yml", "on: pull_request_target\njobs: {excluded: {if: false}}"),
     ("list.yml", "on: [pull_request, push]\njobs: {included: {if: false}}"),
   ]);
-  let checks = candidates(&docs).unwrap();
+  let checks = candidates(&docs, REQUIRED_CHECKS).unwrap();
   assert_eq!(checks.iter().map(|check| check.file).collect::<Vec<_>>(), ["list.yml"]);
 }
 
@@ -115,7 +115,7 @@ fn diagnoses_the_split_ci_names_and_the_missing_schedule_gate() {
   ]);
   check(&docs).unwrap();
   let names = ["Run CI / check-tests", "Run CI / check-lints", "Run CI / schedule-gate"];
-  let error = check_registered(&docs, &without(&names)).unwrap_err().to_string();
+  let error = check_registered(&docs, REQUIRED_CHECKS, &without(&names)).unwrap_err().to_string();
   for name in names {
     let job = name.strip_prefix("Run CI / ").unwrap();
     assert!(
@@ -126,21 +126,55 @@ fn diagnoses_the_split_ci_names_and_the_missing_schedule_gate() {
     );
   }
   assert!(error.contains("src/contract/draft_checks.rs"), "missing location for the registration: {error}");
-  assert!(error.contains("Ready manually"), "missing manual promotion guidance: {error}");
+  assert!(error.contains("ask a maintainer to mark the pull request Ready"), "missing promotion guidance: {error}");
+  assert!(error.contains("READY_JOBS"), "missing registration location for jobs deferred until Ready: {error}");
 }
 
 #[test]
 fn recognizes_required_and_veil_checks_but_rejects_an_unregistered_veil_check() {
-  let lean = format!("{LEAN}\n  veil-spec-checks: {{name: Veil spec checks, if: false}}\n  gate: {{name: Lean Verify Gate, if: 'always()'}}");
+  let guard = REQUIRED_CHECKS.iter().find(|check| check.name == "Lean Verify Gate").unwrap().guard.unwrap();
+  let lean = format!(
+    "{LEAN}\n  veil-spec-checks: {{name: Veil spec checks, if: false}}\n  gate: {{name: Lean Verify Gate, if: \"{}\"}}",
+    guard.condition
+  );
   let docs = workflows(&[("lean-verify.yml", &lean)]);
   check(&docs).unwrap();
-  let error = check_registered(&docs, &without(&["Veil spec checks"])).unwrap_err().to_string();
+  let error = check_registered(&docs, REQUIRED_CHECKS, &without(&["Veil spec checks"])).unwrap_err().to_string();
   assert!(
     error
       .contains("job `veil-spec-checks`: unregistered Draft Ready check (`Veil spec checks`, workflow `Lean Verify`)"),
     "missing Veil diagnostic: {error}"
   );
   assert!(!error.contains("job `gate`"), "registered required gate was rejected: {error}");
+}
+
+#[test]
+fn rejects_required_job_condition_and_dependency_changes() {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows");
+  let workflows = super::super::load_workflows(&root).unwrap();
+  check(&workflows).unwrap();
+  let draft_guard = "${{ github.event.pull_request.draft == false }}";
+  let always_draft = "${{ always() && github.event.pull_request.draft == false }}";
+  let cases = [
+    ("main-pr-ci.yml", "gate", "if", "${{ !cancelled() && github.event.pull_request.draft == false }}"),
+    ("lean-verify.yml", "gate", "if", always_draft),
+    ("lean-verify.yml", "changes", "if", draft_guard),
+    ("lean-verify.yml", "changes", "needs", "veil-verify"),
+    ("docs-ci.yml", "gate", "if", always_draft),
+    ("docs-ci.yml", "detect-doc-changes", "if", draft_guard),
+    ("docs-ci.yml", "detect-doc-changes", "needs", "docs-hygiene"),
+    ("bug-pr-mbt.yml", "evidence", "if", draft_guard),
+    ("bug-pr-mbt.yml", "evidence", "if", always_draft),
+    ("ci.yml", "pr-ci-jobs", "if", "${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.pull_request.draft == false }}"),
+    ("ci.yml", "pr-ci-jobs", "needs", "schedule-gate"),
+  ];
+  for (file, job, field, value) in cases {
+    let mut changed = workflows.clone();
+    changed.get_mut(file).unwrap()["jobs"][job][field] = Value::String(value.to_owned());
+    let error = check(&changed).unwrap_err().to_string();
+    let diagnostic = format!(".github/workflows/{file} job `{job}`: required Draft Ready check violates its reviewed");
+    assert!(error.contains(&diagnostic), "{file} {job} {field}={value}: {error}");
+  }
 }
 
 #[test]

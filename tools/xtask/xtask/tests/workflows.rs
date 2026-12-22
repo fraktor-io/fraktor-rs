@@ -2059,6 +2059,43 @@ fn check_workflows_reports_an_unregistered_draft_skip() {
   assert!(diagnostic.contains("contract/draft_checks.rs"), "{diagnostic}");
 }
 
+#[test]
+fn check_workflows_rejects_required_draft_skips() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  for (file, job, before, field) in [
+    ("bug-pr-mbt.yml", "evidence", "", "    if: ${{ github.event.pull_request.draft == false }}\n"),
+    ("bug-pr-mbt.yml", "evidence", "", "    if: ${{ always() && github.event.pull_request.draft == false }}\n"),
+    (
+      "ci.yml",
+      "pr-ci-jobs",
+      "    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}\n",
+      "    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.pull_request.draft == false }}\n",
+    ),
+    (
+      "ci.yml",
+      "pr-ci-jobs",
+      "    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}\n",
+      "",
+    ),
+    ("ci.yml", "pr-ci-jobs", "", "    needs: schedule-gate\n"),
+  ] {
+    let path = root.path().join(".github/workflows").join(file);
+    let yaml = fs::read_to_string(&path).unwrap();
+    let heading = format!("\n  {job}:\n");
+    let anchor = format!("{heading}{before}");
+    assert!(yaml.contains(&anchor), "missing `{file}` job `{job}`");
+    fs::write(&path, yaml.replacen(&anchor, &format!("{heading}{field}"), 1)).unwrap();
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{file} {job} {field}: {diagnostic}");
+    let expected = format!(".github/workflows/{file} job `{job}`: required Draft Ready check violates its reviewed");
+    assert!(diagnostic.contains(&expected), "{file} {job} {field}: {diagnostic}");
+    fs::write(path, yaml).unwrap();
+  }
+}
+
 fn copy_workflow_repo(repo: &Path) -> tempfile::TempDir {
   let root = tempdir().unwrap();
   let dir = root.path().join(".github/workflows");

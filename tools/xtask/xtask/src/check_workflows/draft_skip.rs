@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Compare the inventory of possibly skipped pull request jobs with Draft Ready's check names.
-//! This checks identity and origin. It cannot tell whether a known job skips outside the conditions
-//! Draft Ready permits. Job conditions and matrix expressions are left unevaluated. The scan
-//! follows reusable workflows in the repository and keeps unfamiliar branch patterns in scope.
+//! Compare optional checks by identity and required checks by identity and reviewed guard.
+//! The scan follows local reusable workflows and leaves job and matrix expressions unevaluated.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -11,8 +10,8 @@ use std::{
 
 use serde_json::{Map, Value};
 use workflows_domain::{
-  contract::draft_checks::draft_checks,
-  draft_skip::{is_registered, DraftCheck},
+  contract::draft_checks::{draft_checks, REQUIRED_CHECKS},
+  draft_skip::{inventory_issues, DraftCheck, InventoryIssue, RequiredCheck, SkipCandidate},
 };
 
 use super::{local_reusable_workflow_target, Check};
@@ -21,10 +20,12 @@ const WORKFLOWS: &str = ".github/workflows";
 
 #[derive(Debug, Eq, PartialEq)]
 struct CheckIdentity<'a> {
-  file:     &'a str,
-  job:      &'a str,
-  name:     String,
-  workflow: String,
+  file:      &'a str,
+  job:       &'a str,
+  name:      String,
+  workflow:  String,
+  condition: Option<&'a str>,
+  has_needs: bool,
 }
 
 fn targets_main(event: &Value) -> bool {
@@ -72,6 +73,7 @@ fn possibly_skipped(jobs: &Map<String, Value>) -> BTreeSet<&str> {
 
 fn collect<'a>(
   docs: &'a BTreeMap<String, Value>,
+  required: &[RequiredCheck<&str>],
   file: &'a str,
   workflow: &str,
   prefix: &str,
@@ -89,55 +91,89 @@ fn collect<'a>(
   for (id, job) in jobs {
     let label = job["name"].as_str().unwrap_or(id);
     let name = format!("{prefix}{label}");
-    if skipped.contains(id.as_str()) {
-      out.push(CheckIdentity { file, job: id, name: name.clone(), workflow: workflow.to_owned() });
+    // Keep guarded required jobs in scope when their guard was removed entirely.
+    let reviewed_guard =
+      required.iter().any(|check| check.name == name && check.workflow == workflow && check.guard.is_some());
+    if skipped.contains(id.as_str()) || reviewed_guard {
+      out.push(CheckIdentity {
+        file,
+        job: id,
+        name: name.clone(),
+        workflow: workflow.to_owned(),
+        condition: job["if"].as_str(),
+        has_needs: job.get("needs").is_some(),
+      });
     }
     // A skipped call creates only its own check. When it runs, the callee has its own `if`/`needs`
     // graph. In particular the skipped `Run CI / ignored-tests` never emits its children.
     if let Some(target) = job["uses"].as_str().and_then(local_reusable_workflow_target) {
-      collect(docs, target, workflow, &format!("{name} / "), ancestors, out)?;
+      collect(docs, required, target, workflow, &format!("{name} / "), ancestors, out)?;
     }
   }
   ancestors.pop();
   Ok(())
 }
 
-fn candidates(docs: &BTreeMap<String, Value>) -> Result<Vec<CheckIdentity<'_>>, Box<dyn Error>> {
+fn candidates<'a>(
+  docs: &'a BTreeMap<String, Value>,
+  required: &[RequiredCheck<&str>],
+) -> Result<Vec<CheckIdentity<'a>>, Box<dyn Error>> {
   let mut out = Vec::new();
   for (file, doc) in docs {
     if main_pull_request(&doc["on"]) {
       let path = format!("{WORKFLOWS}/{file}");
       // Preserve the root display name throughout nested calls. GitHub uses the path when unnamed.
       let workflow = doc["name"].as_str().unwrap_or(&path);
-      collect(docs, file, workflow, "", &mut Vec::new(), &mut out)?;
+      collect(docs, required, file, workflow, "", &mut Vec::new(), &mut out)?;
     }
   }
   Ok(out)
 }
 
-fn check_registered(docs: &BTreeMap<String, Value>, checks: &[DraftCheck<'_>]) -> Check {
-  let missing: Vec<_> = candidates(docs)?
-    .into_iter()
-    .filter(|check| !is_registered(&check.name, &check.workflow, checks))
+fn check_registered(
+  docs: &BTreeMap<String, Value>,
+  required: &[RequiredCheck<&str>],
+  checks: &[DraftCheck<'_>],
+) -> Check {
+  let checks_from_yaml = candidates(docs, required)?;
+  let inventory: Vec<_> = checks_from_yaml
+    .iter()
     .map(|check| {
+      (check, SkipCandidate {
+        name:      check.name.as_str(),
+        workflow:  check.workflow.as_str(),
+        condition: check.condition,
+        has_needs: check.has_needs,
+      })
+    })
+    .collect();
+  let issues = inventory_issues(&inventory, required, checks);
+  if issues.is_empty() {
+    return Ok(());
+  }
+  let messages: Vec<_> = issues
+    .into_iter()
+    .map(|(check, issue)| {
+      let detail = match issue {
+        | InventoryIssue::Unregistered => "unregistered Draft Ready check",
+        | InventoryIssue::RequiredMaySkip => "required Draft Ready check violates its reviewed `if` or `needs`",
+      };
       format!(
-        "{WORKFLOWS}/{} job `{}`: unregistered Draft Ready check (`{}`, workflow `{}`)",
+        "{WORKFLOWS}/{} job `{}`: {detail} (`{}`, workflow `{}`)",
         check.file, check.job, check.name, check.workflow
       )
     })
     .collect();
-  if missing.is_empty() {
-    return Ok(());
-  }
   Err(format!(
-    "{}\nRegister each pair and its policy in tools/xtask/workflows-domain/src/contract/draft_checks.rs. \
-     Mark this pull request Ready manually if the new check is skipped on its Draft run, because Draft Ready uses main.",
-    missing.join("\n"),
+    "{}\nRegister optional checks in tools/xtask/workflows-domain/src/contract/draft_checks.rs \
+     and jobs deferred until Ready in READY_JOBS in tools/xtask/workflows-domain/src/contract.rs. \
+     If a new check is skipped on the Draft run, ask a maintainer to mark the pull request Ready because Draft Ready uses main.",
+    messages.join("\n"),
   ).into())
 }
 
 pub(super) fn check(docs: &BTreeMap<String, Value>) -> Check {
-  check_registered(docs, &draft_checks().collect::<Vec<_>>())
+  check_registered(docs, REQUIRED_CHECKS, &draft_checks().collect::<Vec<_>>())
 }
 
 #[cfg(test)]

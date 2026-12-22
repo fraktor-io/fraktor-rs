@@ -1,8 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::collections::BTreeSet;
+
 use workflows_domain::{
-  accepts_workflow, action_allowed, job_with_continue_on_error, main_cadence_fault, main_push_fault,
+  accepts_workflow, action_allowed,
+  contract::draft_checks::{draft_checks, REQUIRED_CHECKS},
+  job_with_continue_on_error, main_cadence_fault, main_push_fault,
   should_run_workflows, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault, Policy,
 };
+
+#[test]
+fn draft_ready_names_and_workflows_are_unique() {
+  let mut seen = BTreeSet::new();
+  let required = REQUIRED_CHECKS.iter().map(|check| (check.name, Some(check.workflow)));
+  let optional = draft_checks().map(|check| (check.name, check.workflow));
+  for (name, workflow) in required.chain(optional) {
+    assert!(seen.insert((name, workflow)), "duplicate Draft Ready check {name:?} from {workflow:?}");
+  }
+}
 
 #[test]
 fn job_key_presence_identifies_the_first_offending_job() {
