@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigLiteral.Funs
 
-/-! Formal proofs for `fraktor-config-domain::literal` (`NumberShape`, `EscapeDecoding`, `KeywordPrefix`, `UnquotedRule`, #1005). -/
+/-! Formal proofs for `fraktor-config-domain::literal` (`NumberShape`, `EscapeDecoding`, `KeywordPrefix`, `UnquotedRule`, `FieldSeparator`, `BoolWord`, #1005, #1007, #1008). -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open literal.escape_decoding literal.field_separator literal.keyword_prefix literal.number_shape literal.unquoted_rule text.char_class
+open literal.bool_word literal.escape_decoding literal.field_separator literal.keyword_prefix literal.number_shape literal.unquoted_rule text.char_class
 
 private theorem idx_ok (s : Slice Std.U8) (i : Std.Usize) (h : i.val < s.val.length) :
     Slice.index_usize s i = ok (s.val[i.val]'h) := by
@@ -880,7 +880,7 @@ private theorem classify_non_newline (cp : Std.U32) (hnn : cp ≠ 10#u32) :
     ∃ c : CharClass, CharClass.classify cp = ok c ∧ CharClass.is_newline c = ok false := by
   unfold CharClass.classify
   split
-  · first | exact absurd rfl hnn | contradiction
+  · exact absurd rfl hnn
   all_goals exact ⟨_, rfl, rfl⟩
 
 /-- ASCII line feed (`0x0A`) classifies as `FieldSeparator.Newline` (an item separator), separates
@@ -919,9 +919,263 @@ theorem brace_implies_separator :
   intro b h58 h61 h123
   unfold FieldSeparator.classify_key_value_separator
   split
-  · first | exact absurd rfl h58 | contradiction
-  · first | exact absurd rfl h61 | contradiction
-  · first | exact absurd rfl h123 | contradiction
+  · exact absurd rfl h58
+  · exact absurd rfl h61
+  · exact absurd rfl h123
   · rfl
+
+private theorem ok_none_ne_true : (ok BoolWord.None : Result BoolWord) ≠ ok .True := by simp
+private theorem ok_none_ne_false : (ok BoolWord.None : Result BoolWord) ≠ ok .False := by simp
+private theorem ok_true_ne_false : (ok BoolWord.True : Result BoolWord) ≠ ok .False := by simp
+private theorem ok_false_ne_true : (ok BoolWord.False : Result BoolWord) ≠ ok .True := by simp
+
+private theorem ite_ok_eq {P : Prop} [Decidable P] {a b : Result BoolWord} {r : BoolWord}
+    (h : (if P then a else b) = ok r) (hb : b ≠ ok r) : P ∧ a = ok r := by
+  by_cases hp : P
+  · simp only [hp, ↓reduceIte] at h
+    exact ⟨hp, h⟩
+  · simp only [hp, ↓reduceIte] at h
+    exact absurd h hb
+
+private theorem ite_ok_eq_else {P : Prop} [Decidable P] {a b : Result BoolWord} {r : BoolWord}
+    (h : (if P then a else b) = ok r) (ha : a ≠ ok r) : ¬ P ∧ b = ok r := by
+  by_cases hp : P
+  · simp only [hp, ↓reduceIte] at h
+    exact absurd h ha
+  · simp only [hp, ↓reduceIte] at h
+    exact ⟨hp, h⟩
+
+private theorem ite_ne_of_branches {P : Prop} [Decidable P] {a b c : Result BoolWord}
+    (ha : a ≠ c) (hb : b ≠ c) : (if P then a else b) ≠ c := by
+  by_cases hp : P
+  · simp only [hp, ↓reduceIte]
+    exact ha
+  · simp only [hp, ↓reduceIte]
+    exact hb
+
+private theorem bool_word_parse_len2 (input : Slice Std.U8) (h2 : Slice.len input = 2#usize)
+    (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length) :
+    BoolWord.parse input =
+      if input.val[0]'h0lt = 111#u8 then
+        if input.val[1]'h1lt = 110#u8 then ok .True else ok .None
+      else if input.val[0]'h0lt = 110#u8 then
+        if input.val[1]'h1lt = 111#u8 then ok .False else ok .None
+      else ok .None := by
+  unfold BoolWord.parse
+  dsimp only
+  simp only [h2, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
+    idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt, bind_ok]
+
+private theorem bool_word_parse_len3 (input : Slice Std.U8)
+    (h2 : ¬ (Slice.len input = 2#usize)) (h3 : Slice.len input = 3#usize)
+    (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length) (h2lt : 2 < input.val.length) :
+    BoolWord.parse input =
+      if input.val[0]'h0lt = 121#u8 then
+        if input.val[1]'h1lt = 101#u8 then
+          if input.val[2]'h2lt = 115#u8 then ok .True else ok .None
+        else ok .None
+      else if input.val[0]'h0lt = 111#u8 then
+        if input.val[1]'h1lt = 102#u8 then
+          if input.val[2]'h2lt = 102#u8 then ok .False else ok .None
+        else ok .None
+      else ok .None := by
+  unfold BoolWord.parse
+  dsimp only
+  simp only [h2, ↓reduceIte]
+  simp only [h3, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
+    idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt,
+    idx_ok_nat input 2#usize 2 (by scalar_tac) h2lt, bind_ok]
+
+private theorem bool_word_parse_len4 (input : Slice Std.U8)
+    (h2 : ¬ (Slice.len input = 2#usize)) (h3 : ¬ (Slice.len input = 3#usize))
+    (h4 : Slice.len input = 4#usize)
+    (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length)
+    (h2lt : 2 < input.val.length) (h3lt : 3 < input.val.length) :
+    BoolWord.parse input =
+      if input.val[0]'h0lt = 116#u8 then
+        if input.val[1]'h1lt = 114#u8 then
+          if input.val[2]'h2lt = 117#u8 then
+            if input.val[3]'h3lt = 101#u8 then ok .True else ok .None
+          else ok .None
+        else ok .None
+      else ok .None := by
+  unfold BoolWord.parse
+  dsimp only
+  simp only [h2, h3, ↓reduceIte]
+  simp only [h4, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
+    idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt,
+    idx_ok_nat input 2#usize 2 (by scalar_tac) h2lt,
+    idx_ok_nat input 3#usize 3 (by scalar_tac) h3lt, bind_ok]
+
+private theorem bool_word_parse_len5 (input : Slice Std.U8)
+    (h2 : ¬ (Slice.len input = 2#usize)) (h3 : ¬ (Slice.len input = 3#usize))
+    (h4 : ¬ (Slice.len input = 4#usize)) (h5 : Slice.len input = 5#usize)
+    (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length)
+    (h2lt : 2 < input.val.length) (h3lt : 3 < input.val.length) (h4lt : 4 < input.val.length) :
+    BoolWord.parse input =
+      if input.val[0]'h0lt = 102#u8 then
+        if input.val[1]'h1lt = 97#u8 then
+          if input.val[2]'h2lt = 108#u8 then
+            if input.val[3]'h3lt = 115#u8 then
+              if input.val[4]'h4lt = 101#u8 then ok .False else ok .None
+            else ok .None
+          else ok .None
+        else ok .None
+      else ok .None := by
+  unfold BoolWord.parse
+  dsimp only
+  simp only [h2, h3, h4, ↓reduceIte]
+  simp only [h5, ↓reduceIte, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt,
+    idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt,
+    idx_ok_nat input 2#usize 2 (by scalar_tac) h2lt,
+    idx_ok_nat input 3#usize 3 (by scalar_tac) h3lt,
+    idx_ok_nat input 4#usize 4 (by scalar_tac) h4lt, bind_ok]
+
+private theorem bool_word_parse_other (input : Slice Std.U8)
+    (h2 : ¬ (Slice.len input = 2#usize)) (h3 : ¬ (Slice.len input = 3#usize))
+    (h4 : ¬ (Slice.len input = 4#usize)) (h5 : ¬ (Slice.len input = 5#usize)) :
+    BoolWord.parse input = ok .None := by
+  unfold BoolWord.parse
+  dsimp only
+  simp only [h2, h3, h4, h5, ↓reduceIte]
+
+/-- `BoolWord.parse` recognizes strictly the six documented lowercase HOCON boolean words
+    (`on`, `yes`, `true` -> `True`; `no`, `off`, `false` -> `False`), and `BoolWord.as_bool` maps
+    them to `some true`, `some false`, and `none`. -/
+theorem bool_word_documented (input : Slice Std.U8) :
+    (BoolWord.parse input = ok .True ↔
+      (∃ h : input.val.length = 2,
+        input.val[0]'(by scalar_tac) = 111#u8 ∧ input.val[1]'(by scalar_tac) = 110#u8) ∨
+      (∃ h : input.val.length = 3,
+        input.val[0]'(by scalar_tac) = 121#u8 ∧ input.val[1]'(by scalar_tac) = 101#u8 ∧
+        input.val[2]'(by scalar_tac) = 115#u8) ∨
+      (∃ h : input.val.length = 4,
+        input.val[0]'(by scalar_tac) = 116#u8 ∧ input.val[1]'(by scalar_tac) = 114#u8 ∧
+        input.val[2]'(by scalar_tac) = 117#u8 ∧ input.val[3]'(by scalar_tac) = 101#u8)) ∧
+    (BoolWord.parse input = ok .False ↔
+      (∃ h : input.val.length = 2,
+        input.val[0]'(by scalar_tac) = 110#u8 ∧ input.val[1]'(by scalar_tac) = 111#u8) ∨
+      (∃ h : input.val.length = 3,
+        input.val[0]'(by scalar_tac) = 111#u8 ∧ input.val[1]'(by scalar_tac) = 102#u8 ∧
+        input.val[2]'(by scalar_tac) = 102#u8) ∨
+      (∃ h : input.val.length = 5,
+        input.val[0]'(by scalar_tac) = 102#u8 ∧ input.val[1]'(by scalar_tac) = 97#u8 ∧
+        input.val[2]'(by scalar_tac) = 108#u8 ∧ input.val[3]'(by scalar_tac) = 115#u8 ∧
+        input.val[4]'(by scalar_tac) = 101#u8)) ∧
+    BoolWord.as_bool .True = ok (some true) ∧
+    BoolWord.as_bool .False = ok (some false) ∧
+    BoolWord.as_bool .None = ok none := by
+  refine ⟨?_, ?_, rfl, rfl, rfl⟩
+  · by_cases h2 : Slice.len input = 2#usize
+    · have hlen2 : input.val.length = 2 := by scalar_tac
+      rw [bool_word_parse_len2 input h2 (by scalar_tac) (by scalar_tac)]
+      refine ⟨fun h => ?_, fun h => ?_⟩
+      · obtain ⟨ho, h⟩ := ite_ok_eq h
+          (ite_ne_of_branches (ite_ne_of_branches ok_false_ne_true ok_none_ne_true) ok_none_ne_true)
+        obtain ⟨hn, _⟩ := ite_ok_eq h ok_none_ne_true
+        exact Or.inl ⟨hlen2, ho, hn⟩
+      · rcases h with ⟨_, ho, hn⟩ | ⟨h3', _⟩ | ⟨h4', _⟩
+        · simp only [ho, hn, ↓reduceIte]
+        · scalar_tac
+        · scalar_tac
+    · by_cases h3 : Slice.len input = 3#usize
+      · have hlen3 : input.val.length = 3 := by scalar_tac
+        rw [bool_word_parse_len3 input h2 h3 (by scalar_tac) (by scalar_tac) (by scalar_tac)]
+        refine ⟨fun h => ?_, fun h => ?_⟩
+        · obtain ⟨hy, h⟩ := ite_ok_eq h
+            (ite_ne_of_branches (ite_ne_of_branches (ite_ne_of_branches ok_false_ne_true ok_none_ne_true)
+              ok_none_ne_true) ok_none_ne_true)
+          obtain ⟨he, h⟩ := ite_ok_eq h ok_none_ne_true
+          obtain ⟨hs, _⟩ := ite_ok_eq h ok_none_ne_true
+          exact Or.inr (Or.inl ⟨hlen3, hy, he, hs⟩)
+        · rcases h with ⟨h2', _⟩ | ⟨_, hy, he, hs⟩ | ⟨h4', _⟩
+          · scalar_tac
+          · simp only [hy, he, hs, ↓reduceIte]
+          · scalar_tac
+      · by_cases h4 : Slice.len input = 4#usize
+        · have hlen4 : input.val.length = 4 := by scalar_tac
+          rw [bool_word_parse_len4 input h2 h3 h4 (by scalar_tac) (by scalar_tac) (by scalar_tac) (by scalar_tac)]
+          refine ⟨fun h => ?_, fun h => ?_⟩
+          · obtain ⟨ht, h⟩ := ite_ok_eq h ok_none_ne_true
+            obtain ⟨hr, h⟩ := ite_ok_eq h ok_none_ne_true
+            obtain ⟨hu, h⟩ := ite_ok_eq h ok_none_ne_true
+            obtain ⟨he, _⟩ := ite_ok_eq h ok_none_ne_true
+            exact Or.inr (Or.inr ⟨hlen4, ht, hr, hu, he⟩)
+          · rcases h with ⟨h2', _⟩ | ⟨h3', _⟩ | ⟨_, ht, hr, hu, he⟩
+            · scalar_tac
+            · scalar_tac
+            · simp only [ht, hr, hu, he, ↓reduceIte]
+        · by_cases h5 : Slice.len input = 5#usize
+          · have hlen5 : input.val.length = 5 := by scalar_tac
+            rw [bool_word_parse_len5 input h2 h3 h4 h5 (by scalar_tac) (by scalar_tac) (by scalar_tac)
+              (by scalar_tac) (by scalar_tac)]
+            exact iff_of_impossible
+              (ite_ne_of_branches (ite_ne_of_branches (ite_ne_of_branches (ite_ne_of_branches
+                (ite_ne_of_branches ok_false_ne_true ok_none_ne_true)
+                ok_none_ne_true) ok_none_ne_true) ok_none_ne_true) ok_none_ne_true)
+              (fun h => by rcases h with ⟨h2', _⟩ | ⟨h3', _⟩ | ⟨h4', _⟩ <;> scalar_tac)
+          · rw [bool_word_parse_other input h2 h3 h4 h5]
+            exact iff_of_impossible ok_none_ne_true (fun h => by
+              rcases h with ⟨hl2, _⟩ | ⟨hl3, _⟩ | ⟨hl4, _⟩
+              · exact h2 (by scalar_tac)
+              · exact h3 (by scalar_tac)
+              · exact h4 (by scalar_tac))
+  · by_cases h2 : Slice.len input = 2#usize
+    · have hlen2 : input.val.length = 2 := by scalar_tac
+      rw [bool_word_parse_len2 input h2 (by scalar_tac) (by scalar_tac)]
+      refine ⟨fun h => ?_, fun h => ?_⟩
+      · obtain ⟨_, h⟩ := ite_ok_eq_else h (ite_ne_of_branches ok_true_ne_false ok_none_ne_false)
+        obtain ⟨hn, h⟩ := ite_ok_eq h ok_none_ne_false
+        obtain ⟨ho, _⟩ := ite_ok_eq h ok_none_ne_false
+        exact Or.inl ⟨hlen2, hn, ho⟩
+      · rcases h with ⟨_, hn, ho⟩ | ⟨h3', _⟩ | ⟨h5', _⟩
+        · have hne : ¬ (110#u8 = 111#u8) := by decide
+          simp only [hn, hne, ho, ↓reduceIte]
+        · scalar_tac
+        · scalar_tac
+    · by_cases h3 : Slice.len input = 3#usize
+      · have hlen3 : input.val.length = 3 := by scalar_tac
+        rw [bool_word_parse_len3 input h2 h3 (by scalar_tac) (by scalar_tac) (by scalar_tac)]
+        refine ⟨fun h => ?_, fun h => ?_⟩
+        · obtain ⟨_, h⟩ := ite_ok_eq_else h
+            (ite_ne_of_branches (ite_ne_of_branches ok_true_ne_false ok_none_ne_false) ok_none_ne_false)
+          obtain ⟨ho, h⟩ := ite_ok_eq h ok_none_ne_false
+          obtain ⟨hf1, h⟩ := ite_ok_eq h ok_none_ne_false
+          obtain ⟨hf2, _⟩ := ite_ok_eq h ok_none_ne_false
+          exact Or.inr (Or.inl ⟨hlen3, ho, hf1, hf2⟩)
+        · rcases h with ⟨h2', _⟩ | ⟨_, ho, hf1, hf2⟩ | ⟨h5', _⟩
+          · scalar_tac
+          · have hne : ¬ (111#u8 = 121#u8) := by decide
+            simp only [ho, hne, hf1, hf2, ↓reduceIte]
+          · scalar_tac
+      · by_cases h4 : Slice.len input = 4#usize
+        · have hlen4 : input.val.length = 4 := by scalar_tac
+          rw [bool_word_parse_len4 input h2 h3 h4 (by scalar_tac) (by scalar_tac) (by scalar_tac) (by scalar_tac)]
+          exact iff_of_impossible
+            (ite_ne_of_branches (ite_ne_of_branches (ite_ne_of_branches
+              (ite_ne_of_branches ok_true_ne_false ok_none_ne_false)
+              ok_none_ne_false) ok_none_ne_false) ok_none_ne_false)
+            (fun h => by rcases h with ⟨h2', _⟩ | ⟨h3', _⟩ | ⟨h5', _⟩ <;> scalar_tac)
+        · by_cases h5 : Slice.len input = 5#usize
+          · have hlen5 : input.val.length = 5 := by scalar_tac
+            rw [bool_word_parse_len5 input h2 h3 h4 h5 (by scalar_tac) (by scalar_tac) (by scalar_tac)
+              (by scalar_tac) (by scalar_tac)]
+            refine ⟨fun h => ?_, fun h => ?_⟩
+            · obtain ⟨hf, h⟩ := ite_ok_eq h ok_none_ne_false
+              obtain ⟨ha, h⟩ := ite_ok_eq h ok_none_ne_false
+              obtain ⟨hl, h⟩ := ite_ok_eq h ok_none_ne_false
+              obtain ⟨hs, h⟩ := ite_ok_eq h ok_none_ne_false
+              obtain ⟨he, _⟩ := ite_ok_eq h ok_none_ne_false
+              exact Or.inr (Or.inr ⟨hlen5, hf, ha, hl, hs, he⟩)
+            · rcases h with ⟨h2', _⟩ | ⟨h3', _⟩ | ⟨_, hf, ha, hl, hs, he⟩
+              · scalar_tac
+              · scalar_tac
+              · simp only [hf, ha, hl, hs, he, ↓reduceIte]
+          · rw [bool_word_parse_other input h2 h3 h4 h5]
+            exact iff_of_impossible ok_none_ne_false (fun h => by
+              rcases h with ⟨hl2, _⟩ | ⟨hl3, _⟩ | ⟨hl5, _⟩
+              · exact h2 (by scalar_tac)
+              · exact h3 (by scalar_tac)
+              · exact h5 (by scalar_tac))
 
 end fraktor_config_domain

@@ -3,7 +3,8 @@
 //! Unit tests for `fraktor-config-domain::literal`.
 
 use fraktor_config_domain::literal::{
-  EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberShape as Ns, UnquotedRule as Ur,
+  BoolWord as Bw, EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberShape as Ns,
+  UnquotedRule as Ur,
 };
 
 #[test]
@@ -99,5 +100,24 @@ fn field_separator_classifies_newlines_commas_and_key_value_separators() {
   );
   for other in *b"[}], \na" {
     assert_eq!(Fs::classify_key_value_separator(other), Fs::None);
+  }
+}
+
+#[test]
+fn bool_word_accepts_only_the_six_documented_lowercase_spellings() {
+  for s in ["true", "yes", "on"] {
+    assert_eq!(Bw::parse(s.as_bytes()), Bw::True, "input={s:?}");
+    assert_eq!(Bw::parse(s.as_bytes()).as_bool(), Some(true), "input={s:?}");
+  }
+  for s in ["false", "no", "off"] {
+    assert_eq!(Bw::parse(s.as_bytes()), Bw::False, "input={s:?}");
+    assert_eq!(Bw::parse(s.as_bytes()).as_bool(), Some(false), "input={s:?}");
+  }
+  for bad in [
+    "", "t", "f", "y", "n", "1", "0", "TRUE", "True", "YES", "Yes", "ON", "On", "FALSE", "False", "NO", "No", "OFF",
+    "Off", " true", "true ", "yes!", "off0", "tru", "fals", "none", "null",
+  ] {
+    assert_eq!(Bw::parse(bad.as_bytes()), Bw::None, "input={bad:?}");
+    assert_eq!(Bw::parse(bad.as_bytes()).as_bool(), None, "input={bad:?}");
   }
 }

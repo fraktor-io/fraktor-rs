@@ -204,7 +204,7 @@ impl HoconParser<'_> {
       | TokenKind::Bool(b) => ParsedValue::Scalar(ConfigValue::Bool(b, origin)),
       | TokenKind::Int(n) => ParsedValue::Scalar(ConfigValue::Int(n, origin)),
       | TokenKind::Double(d) => ParsedValue::Scalar(ConfigValue::Double(d, origin)),
-      | TokenKind::String(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
+      | TokenKind::String(s) | TokenKind::Unquoted(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
       | _ => return Err(self.err(tok.line, "expected HOCON value")),
     };
     self.attach(val)?;

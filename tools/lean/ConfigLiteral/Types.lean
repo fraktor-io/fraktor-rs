@@ -20,6 +20,15 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::literal::bool_word::BoolWord]
+    Source: 'crates/fraktor-config-domain/src/literal/bool_word.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive literal.bool_word.BoolWord where
+| True : literal.bool_word.BoolWord
+| False : literal.bool_word.BoolWord
+| None : literal.bool_word.BoolWord
+
 /-- [fraktor_config_domain::literal::escape_decoding::EscapeDecoding]
     Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 7:0-23:1
     Visibility: public -/

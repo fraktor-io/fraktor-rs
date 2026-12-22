@@ -2,7 +2,12 @@
 
 //! Unit tests for the JSON tokenizer covering the CFG-03 `TokenizerTest` inventory cases.
 
-use alloc::{format, string::ToString, vec, vec::Vec};
+use alloc::{
+  format,
+  string::{String, ToString},
+  vec,
+  vec::Vec,
+};
 
 use fraktor_config_domain::text::NestingBudget;
 
@@ -42,9 +47,10 @@ fn tokenize_empty_newlines_strings_and_numbers() {
   );
   assert!(matches!(n[13].kind, TokenKind::Double(v) if (v.get() - 0.5).abs() < f64::EPSILON));
   assert!(matches!(n[17].kind, TokenKind::Double(v) if (v.get() - 100_000.0).abs() < f64::EPSILON));
-  for bad in ["01", "-01", ".5", "1.", "1e", "1e+", "123abc"] {
+  for bad in ["01", "-01", "1.", "1e", "1e+", "123abc"] {
     assert!(matches!(tokenize_all(bad), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
   }
+  assert_eq!(tokenize_all(".5").expect("unquoted dot5")[0].kind, TokenKind::Unquoted(".5".to_string()));
 }
 
 #[test]
@@ -150,5 +156,91 @@ fn tokenize_reserved_chars_reports_parse_error_with_line() {
       matches!(&err, ConfigError::Parse { origin, reason } if origin.line() == 2 && reason.contains("reserved")),
       "char={ch:?} err={err:?}"
     );
+  }
+}
+
+#[test]
+fn tokenize_keywords_unquoted_text_spaces_and_mixed_strings() {
+  let kinds = |s: &str| tokenize_all(s).expect(s).into_iter().map(|t| t.kind).collect::<Vec<_>>();
+  assert_eq!(kinds("truefoo"), vec![TokenKind::Bool(true), TokenKind::Unquoted("foo".into()), TokenKind::Eof]);
+  assert_eq!(kinds("falsefoo"), vec![TokenKind::Bool(false), TokenKind::Unquoted("foo".into()), TokenKind::Eof]);
+  assert_eq!(kinds("nullfoo"), vec![TokenKind::Null, TokenKind::Unquoted("foo".into()), TokenKind::Eof]);
+  assert_eq!(kinds("true foo"), vec![TokenKind::Bool(true), TokenKind::Unquoted("foo".into()), TokenKind::Eof]);
+  assert_eq!(kinds("(foo)"), vec![TokenKind::Unquoted("(foo)".into()), TokenKind::Eof]);
+  assert_eq!(kinds("foo(bar)"), vec![TokenKind::Unquoted("foo(bar)".into()), TokenKind::Eof]);
+  assert_eq!(kinds("footrue"), vec![TokenKind::Unquoted("footrue".into()), TokenKind::Eof]);
+  assert_eq!(kinds("foo true"), vec![TokenKind::Unquoted("foo true".into()), TokenKind::Eof]);
+  assert_eq!(kinds("a/b"), vec![TokenKind::Unquoted("a/b".into()), TokenKind::Eof]);
+  assert_eq!(kinds("/usr/bin"), vec![TokenKind::Unquoted("/usr/bin".into()), TokenKind::Eof]);
+  assert_eq!(kinds("foo/bar//comment"), vec![TokenKind::Unquoted("foo/bar".into()), TokenKind::Eof]);
+  assert_eq!(kinds("foo bar"), vec![TokenKind::Unquoted("foo bar".into()), TokenKind::Eof]);
+  assert_eq!(kinds("   foo   bar   "), vec![TokenKind::Unquoted("foo   bar".into()), TokenKind::Eof]);
+  assert_eq!(kinds("  foo\t\u{00A0}bar  # c"), vec![TokenKind::Unquoted("foo\t\u{00A0}bar".into()), TokenKind::Eof]);
+  assert_eq!(kinds("foo bar // c"), vec![TokenKind::Unquoted("foo bar".into()), TokenKind::Eof]);
+  assert_eq!(
+    kinds("foo\"bar\"baz"),
+    vec![
+      TokenKind::Unquoted("foo".into()),
+      TokenKind::String("bar".into()),
+      TokenKind::Unquoted("baz".into()),
+      TokenKind::Eof
+    ]
+  );
+  assert_eq!(
+    kinds("foo \"bar\" baz"),
+    vec![
+      TokenKind::Unquoted("foo".into()),
+      TokenKind::String("bar".into()),
+      TokenKind::Unquoted("baz".into()),
+      TokenKind::Eof
+    ]
+  );
+}
+
+#[test]
+fn tokenize_triple_quoted_strings_invalid_strings_and_budgets() {
+  let kinds = |s: &str| tokenize_all(s).expect(s).into_iter().map(|t| t.kind).collect::<Vec<_>>();
+  assert_eq!(kinds("\"\"\"\"\"\""), vec![TokenKind::String(String::new()), TokenKind::Eof]);
+  assert_eq!(kinds("\"\"\"bar\"\"\""), vec![TokenKind::String("bar".into()), TokenKind::Eof]);
+  assert_eq!(kinds(r##""""\n\t\"\\ \u0041""""##), vec![TokenKind::String(r#"\n\t\"\\ \u0041"#.into()), TokenKind::Eof]);
+  assert_eq!(kinds("\"\"\"bar\"\"\"\""), vec![TokenKind::String("bar\"".into()), TokenKind::Eof]);
+  assert_eq!(kinds("\"\"\"\"bar\"\"\"\""), vec![TokenKind::String("\"bar\"".into()), TokenKind::Eof]);
+  assert_eq!(kinds("\"\"\"bar\"\"\"\"\""), vec![TokenKind::String("bar\"\"".into()), TokenKind::Eof]);
+  assert_eq!(kinds("\"\"\"\"\"\"\"\"\""), vec![TokenKind::String("\"\"\"".into()), TokenKind::Eof]);
+  assert_eq!(kinds("\"\"\"a\"b\"\"c\"\"\""), vec![TokenKind::String("a\"b\"\"c".into()), TokenKind::Eof]);
+
+  let multi = tokenize_all("\"\"\"foo\nbar\nbaz\"\"\"\n1").expect("multiline");
+  assert_eq!(
+    multi,
+    vec![
+      Token { kind: TokenKind::String("foo\nbar\nbaz".into()), line: 1 },
+      Token { kind: TokenKind::Int(1), line: 4 },
+      Token { kind: TokenKind::Eof, line: 4 },
+    ]
+  );
+
+  for (bad, line) in [
+    ("\"unclosed", 1),
+    ("\n\"\\q\"", 2),
+    ("\"\\uD800\"", 1),
+    ("\"raw\tcontrol\"", 1),
+    ("\"\"\"unclosed", 1),
+    ("\n\"\"\"still\nunclosed\"\"", 2),
+  ] {
+    let err = tokenize_all(bad).unwrap_err();
+    assert!(matches!(&err, ConfigError::Parse { origin, .. } if origin.line() == line), "bad={bad:?} err={err:?}");
+  }
+
+  for huge in [
+    "a".repeat(100_000),
+    format!("a{}b", " ".repeat(100_000)),
+    format!("a{}#c", " ".repeat(100_000)),
+    format!("\"\"\"{}\"\"\"", "x".repeat(100_000)),
+  ] {
+    let mut tok = Tokenizer::new(&huge, Origin::new("t", 1), NestingBudget::new(32, 16, 100));
+    assert!(matches!(
+      tok.next_token(),
+      Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+    ));
   }
 }
