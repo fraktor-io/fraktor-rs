@@ -57,6 +57,8 @@ We did not adopt upstream's `Mailbox.run` approach of leaving closed mailbox run
 
 ### `/user` child table (`ParentEntry` in `executor_value.rs`)
 
+> [#102](./issue-102-spawn-stop-cost.md#stage-2-one-map-in-the-child-table-boxed-actor-entries) has since moved `ChildTable` to `cell/child_table.rs` and replaced its three maps with one, by name. A lookup, an insertion and a removal still cost `O(log n)`.
+
 Replaced `children: Vec<ChildRecord>` with `ChildTable`:
 
 - `records: BTreeMap<u64, ChildRecord>` keyed by creation sequence number, so `iter()` preserves creation order.

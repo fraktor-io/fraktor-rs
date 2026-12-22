@@ -15,14 +15,17 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The per-actor state an actor cell keeps beside its behaviour: activity,
-//! frames, and the supervision messages it sends to children.
+//! frames, its children, and the supervision messages it sends to them.
 
 mod activity;
 mod all_for_one_children;
+mod child_table;
 mod frame;
 mod supervision_sends;
 
 pub(super) use activity::CellActivity;
 pub(super) use all_for_one_children::AllForOneChildren;
+pub(super) use child_table::ChildRecord;
+pub(super) use child_table::ChildTable;
 pub(super) use frame::CellFrame;
 pub(super) use supervision_sends::SupervisionSends;

@@ -51,7 +51,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::timing::SYSTEM_BOUND_PRUNE_MIN;
 use super::{
   boundary_gate::BoundaryGate,
-  cell::{AllForOneChildren, CellActivity, CellFrame, SupervisionSends},
+  cell::{AllForOneChildren, CellActivity, CellFrame, ChildRecord, ChildTable, SupervisionSends},
   child_names::ChildNames,
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{DefaultExecutorFallback, DispatcherLookup},
@@ -345,104 +345,6 @@ pub(super) struct ParentEntry {
   /// What the parent waits for its dying children for (Pekko's
   /// `TerminatingChildrenContainer`).
   waiting: Option<WaitReason>,
-}
-
-/// What a parent's table keeps of one child (Pekko's `ChildRestartStats`
-/// together with the name and the strategy the child was started under).
-#[derive(Clone)]
-pub(super) struct ChildRecord {
-  /// The name the child was reserved under.
-  pub(super) name: String,
-  /// The child's handle, with its identifier and generation.
-  pub(super) child: ActorRef,
-  /// The restarts the child has used, which the parent's decision reads
-  /// and a granted restart adds to.
-  pub(super) history: RestartHistory,
-  /// The strategy the child was started under, or `None` when it
-  /// inherits the parent's.
-  pub(super) spawn_strategy: Option<SupervisorStrategy>,
-}
-
-/// The children of one parent, by name, found by their handle and by their
-/// name without walking the table.
-///
-/// Pekko's `ChildrenContainer` keeps the children in an immutable `TreeMap`
-/// by name (`dungeon/ChildrenContainer.scala:120-125`), so adding, finding and
-/// removing one child costs a logarithm of their number, and `children`
-/// walks them by name. The table keys each record by its name and a number
-/// handed out at creation, so that children sharing a name keep the order
-/// they were created in, and finds a child through the key of its handle.
-///
-/// A handle is in the table at most once: every child is recorded once, at
-/// its creation, under a handle with a new identifier.
-#[derive(Default)]
-pub(super) struct ChildTable {
-  /// The number the next child is recorded under.
-  next: u64,
-  /// The records, by name and then by the number of their creation.
-  records: BTreeMap<(String, u64), ChildRecord>,
-  /// The key of each child's record, by the key of its handle.
-  by_ref: BTreeMap<ActorKey, (String, u64)>,
-  /// How many children hold each name.
-  names: BTreeMap<String, usize>,
-}
-
-impl ChildTable {
-  /// Records `record` under its name, after every child already in the
-  /// table that holds the same name.
-  pub(super) fn push(&mut self, record: ChildRecord) {
-    let key = (record.name.clone(), self.next);
-    self.next += 1;
-    debug_assert!(!self.by_ref.contains_key(&record.child.key()), "a child is recorded once");
-    self.by_ref.insert(record.child.key(), key.clone());
-    *self.names.entry(record.name.clone()).or_insert(0) += 1;
-    self.records.insert(key, record);
-  }
-
-  /// Returns whether the table holds `child`.
-  fn contains(&self, child: &ActorRef) -> bool {
-    self.by_ref.contains_key(&child.key())
-  }
-
-  /// Returns whether a child in the table holds `name`.
-  pub(super) fn has_name(&self, name: &str) -> bool {
-    self.names.contains_key(name)
-  }
-
-  /// Returns whether the table holds no child.
-  fn is_empty(&self) -> bool {
-    self.records.is_empty()
-  }
-
-  /// Returns the record of `child`, when the table holds it.
-  fn get(&self, child: &ActorRef) -> Option<&ChildRecord> {
-    self.by_ref.get(&child.key()).and_then(|key| self.records.get(key))
-  }
-
-  /// Returns the record of `child` to change, when the table holds it.
-  fn get_mut(&mut self, child: &ActorRef) -> Option<&mut ChildRecord> {
-    let key = self.by_ref.get(&child.key())?;
-    self.records.get_mut(key)
-  }
-
-  /// Takes the record of `child` out of the table, when the table holds it.
-  fn remove(&mut self, child: &ActorRef) -> Option<ChildRecord> {
-    let key = self.by_ref.remove(&child.key())?;
-    let record = self.records.remove(&key)?;
-    if let Some(count) = self.names.get_mut(&record.name) {
-      *count -= 1;
-      if *count == 0 {
-        self.names.remove(&record.name);
-      }
-    }
-    Some(record)
-  }
-
-  /// Returns the records by name, as Pekko's `children` walks the `TreeMap`
-  /// (`dungeon/ChildrenContainer.scala:134-138`).
-  fn iter(&self) -> impl Iterator<Item = &ChildRecord> {
-    self.records.values()
-  }
 }
 
 impl ParentEntry {
@@ -863,8 +765,8 @@ struct SyncFrameEntry {
 }
 
 pub(super) struct ExecutorState {
-  pub(super) actors: BTreeMap<ActorKey, ActorEntry>,
-  pub(super) ref_parents: Vec<ParentEntry>,
+  pub(super) actors: BTreeMap<ActorKey, Box<ActorEntry>>,
+  ref_parents: Vec<ParentEntry>,
   active_runs: usize,
   /// The frames of the active [`InRunGuard`]s in the order they entered,
   /// each with its execution context ID and the `UserGuardianFailure`
@@ -1096,7 +998,7 @@ impl ExecutorState {
   }
 
   pub(super) fn entry(&self, target: &ActorRef) -> Option<&ActorEntry> {
-    self.actors.get(&target.key())
+    self.actors.get(&target.key()).map(|entry| &**entry)
   }
 
   pub(super) fn parent_entry(&self, parent: &ActorRef) -> Option<&ParentEntry> {
@@ -1125,6 +1027,12 @@ impl ExecutorState {
       | Some(entry) => entry.supervision = Some(record),
       | None => self.ref_parents.push(record),
     }
+  }
+
+  /// Takes out what is kept for `parent` as a parent without an entry in the
+  /// actor table, for the caller to drop outside the lock.
+  pub(super) fn take_ref_parents(&mut self, parent: &ActorRef) -> Vec<ParentEntry> {
+    self.ref_parents.extract_if(.., |entry| &entry.parent == parent).collect()
   }
 }
 
@@ -2235,7 +2143,7 @@ impl SharedTables {
         | Ok(built) => built,
         | Err(payload) => execution_host::resume_panic(payload),
       };
-    let guardian = ActorRef::for_mailbox(next_actor_id(), Arc::new(path.clone()), Arc::clone(&mailbox))
+    let guardian = ActorRef::for_mailbox(next_actor_id(), Arc::new(path), Arc::clone(&mailbox))
       .with_kind(ActorRefKind::Child)
       .with_parent(&self.root_guardian);
     self.user_guardian = guardian.clone();
@@ -2243,7 +2151,6 @@ impl SharedTables {
     self.install_system_actor(
       guardian,
       mailbox,
-      path,
       self.root_guardian.clone(),
       root_strategy,
       SpawnOrigin::External,
@@ -4311,18 +4218,7 @@ impl SharedTables {
     self.clear_receive_timeout(target.key());
     let (removed_entry, removed_parents) = self.inner.with(|s| {
       s.hook_child_creation_refused.remove(&target.key());
-      let entry = s.actors.remove(&target.key());
-      let mut kept = Vec::with_capacity(s.ref_parents.len());
-      let mut dropped = Vec::new();
-      for parent in mem::take(&mut s.ref_parents) {
-        if parent.parent == target {
-          dropped.push(parent);
-        } else {
-          kept.push(parent);
-        }
-      }
-      s.ref_parents = kept;
-      (entry, dropped)
+      (s.actors.remove(&target.key()), s.take_ref_parents(&target))
     });
     drop(removed_entry);
     drop(removed_parents);
@@ -4352,19 +4248,9 @@ impl SharedTables {
       }
       self.notify_non_cell_watchers(parent, true, false);
       self.run_termination_callbacks(parent);
-      let dropped: Vec<ParentEntry> = self.inner.with(|s| {
+      let dropped = self.inner.with(|s| {
         s.hook_child_creation_refused.remove(&parent.key());
-        let mut kept = Vec::with_capacity(s.ref_parents.len());
-        let mut dropped = Vec::new();
-        for entry in mem::take(&mut s.ref_parents) {
-          if &entry.parent == parent {
-            dropped.push(entry);
-          } else {
-            kept.push(entry);
-          }
-        }
-        s.ref_parents = kept;
-        dropped
+        s.take_ref_parents(parent)
       });
       drop(dropped);
     }
@@ -7416,7 +7302,9 @@ impl SharedTables {
     if let Some(parent) = table_parent.filter(|_| all_for_one != AllForOne::None) {
       let children = AllForOneChildren::by_name(self.inner.with(|s| {
         s.parent_entry(parent)
-          .map(|entry| entry.children.iter().map(|record| (record.name.clone(), record.child.clone())).collect())
+          .map(|entry| {
+            entry.children.iter().map(|record| (record.child.path().name().to_string(), record.child.clone())).collect()
+          })
           .unwrap_or_default()
       }));
       let permitted = if consumes_budget {

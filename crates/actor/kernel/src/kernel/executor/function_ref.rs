@@ -26,7 +26,7 @@ use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::mem;
 
 use super::{
-  executor_value::{ParentEntry, SharedTables, WaitReason},
+  executor_value::{SharedTables, WaitReason},
   FunctionBoundary, ShardBoundary,
 };
 use crate::kernel::{
@@ -268,19 +268,9 @@ impl SharedTables {
     drop(dropped_parents);
     self.notify_non_cell_watchers(target, true, false);
     self.run_termination_callbacks(target);
-    let dropped_ref_parents: Vec<ParentEntry> = self.inner.with(|s| {
+    let dropped_ref_parents = self.inner.with(|s| {
       s.hook_child_creation_refused.remove(&target.key());
-      let mut kept = Vec::with_capacity(s.ref_parents.len());
-      let mut dropped = Vec::new();
-      for entry in mem::take(&mut s.ref_parents) {
-        if &entry.parent == target {
-          dropped.push(entry);
-        } else {
-          kept.push(entry);
-        }
-      }
-      s.ref_parents = kept;
-      dropped
+      s.take_ref_parents(target)
     });
     drop(dropped_ref_parents);
     if let Some(owner) = owner {
