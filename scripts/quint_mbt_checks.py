@@ -8,7 +8,7 @@ This runner splits the kernel MBT suite across SHARDS jobs via deterministic
 round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
 unsharded suites to specific shards:
   - Shard 1: kernel-source-tests 1/3 + fraktor-testkit
-  - Shard 2: kernel-source-tests 2/3 + fraktor-actor-adaptor-embassy + fraktor-persistence-adaptor-tokio + fraktor-persistence + fraktor-persistence-kernel
+  - Shard 2: kernel-source-tests 2/3 + fraktor-actor-adaptor-embassy + fraktor-actor-adaptor-std + fraktor-persistence-adaptor-tokio + fraktor-persistence + fraktor-persistence-kernel
   - Shard 3: kernel-source-tests 3/3 + fraktor-actor (actor_selection_ask_mbt)
 
 QUINT_SHARD and QUINT_SHARDS select the shard (matching scripts/ci_quint_parts.py).
@@ -31,6 +31,7 @@ SHARDS = 3
 UNIT_OWNERS: dict[str, int] = {
     "fraktor-testkit": 1,
     "fraktor-actor-adaptor-embassy": 2,
+    "fraktor-actor-adaptor-std": 2,
     "fraktor-edge-kernel": 2,
     "fraktor-persistence-adaptor-tokio": 2,
     "fraktor-persistence": 2,
@@ -71,6 +72,20 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "fraktor-actor-adaptor-embassy",
             "--test",
             "embassy_host_signal_mbt",
+            "--",
+            "--ignored",
+        ),
+    ),
+    (
+        2,
+        "Fork-join executor MBT",
+        (
+            "cargo",
+            "test",
+            "-p",
+            "fraktor-actor-adaptor-std",
+            "--test",
+            "std_fork_join_executor_mbt_test",
             "--",
             "--ignored",
         ),

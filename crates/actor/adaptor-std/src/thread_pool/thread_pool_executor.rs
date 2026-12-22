@@ -16,22 +16,20 @@
 
 //! A fixed pool of named threads that runs the tasks a dispatcher hands it.
 
-use std::any::Any;
 use std::collections::VecDeque;
 use std::io;
 use std::num::NonZeroUsize;
-use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
+use super::worker_loop::{run_tasks, Task};
+
 #[cfg(test)]
 #[path = "thread_pool_executor_test.rs"]
 mod tests;
-
-type Task = Box<dyn FnOnce() + Send>;
 
 /// A [`DispatcherExecutor`] with a fixed number of threads that take tasks
 /// from one queue, first in, first out.
@@ -130,29 +128,8 @@ impl Shared {
   fn start_thread(shared: &Arc<Self>) -> io::Result<()> {
     let number = shared.started.fetch_add(1, Ordering::Relaxed) + 1;
     let worker = Arc::clone(shared);
-    thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(move || worker.work()).map(drop)
-  }
-
-  /// Runs tasks until the pool is shut down and no task is left. After a
-  /// task panics, the thread ends and a new one takes its place while there
-  /// is work for it.
-  /// When the operating system refuses the new thread, this one goes on, so
-  /// that the tasks the pool took still run.
-  fn work(self: Arc<Self>) {
-    // The panic hook has already reported each panic. A payload's drop may
-    // wait for a task still queued, so this thread keeps the payloads until
-    // it has handed over or the queue is done.
-    let mut payloads = Vec::new();
-    while let Some(task) = self.take() {
-      let Err(payload) = panic::catch_unwind(AssertUnwindSafe(task)) else {
-        continue;
-      };
-      payloads.push(payload);
-      if self.needs_a_thread() && Self::start_thread(&self).is_ok() {
-        break;
-      }
-    }
-    payloads.into_iter().for_each(discard);
+    let work = move || run_tasks(|| worker.take(), || worker.needs_a_thread() && Self::start_thread(&worker).is_ok());
+    thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
   }
 
   /// Whether a thread is still needed: the pool takes tasks, or tasks wait.
@@ -175,10 +152,4 @@ impl Shared {
       state = self.available.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
     }
   }
-}
-
-/// Drops a panic's payload. A panic in its drop stops here, so that the
-/// payloads after it are still dropped.
-fn discard(payload: Box<dyn Any + Send>) {
-  drop(panic::catch_unwind(AssertUnwindSafe(|| drop(payload))));
 }

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: std_fork_join_executor
+domain_code: FJE
+requirements:
+- id: EARS-FJE-001
+  parent: SRS-FJE-000
+  pattern: event_driven
+  text: When a worker claims a task, the executor shall give it the oldest task of its own queue or the oldest task waiting elsewhere.
+  status: reverse-draft
+  sources:
+  - actor/src/main/resources/reference.conf:487-490
+- id: EARS-FJE-002
+  parent: SRS-FJE-000
+  pattern: event_driven
+  text: When a task starts to wait while a worker sleeps, the executor shall keep exactly one wakeup under way until no task waits or no worker sleeps.
+  status: reverse-draft
+- id: EARS-FJE-003
+  parent: SRS-FJE-000
+  pattern: event_driven
+  text: When a task waits outside the queue of a busy worker, the worker shall claim at most three tasks of its own queue before it claims the oldest task waiting elsewhere.
+  status: reverse-draft
+  sources:
+  - actor-tests/src/test/scala/org/apache/pekko/dispatch/ForkJoinPoolStarvationSpec.scala:60-80
+- id: EARS-FJE-004
+  parent: SRS-FJE-000
+  pattern: event_driven
+  text: When shutdown begins, the executor shall refuse further submissions and run every accepted task.
+  status: reverse-draft
+- id: EARS-FJE-005
+  parent: SRS-FJE-000
+  pattern: event_driven
+  text: When a callback panics, the executor shall replace the worker and hand its queue to the replacement.
+  status: reverse-draft

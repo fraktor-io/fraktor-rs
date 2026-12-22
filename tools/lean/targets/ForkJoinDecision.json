@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ForkJoinDecision.lean",
+    "tools/lean/ForkJoinDecision/*"
+  ],
+  "axioms_file": "ForkJoinDecision/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/adaptor-std",
+    "start_from": "crate::thread_pool::fork_join_decision::wakes_peer,crate::thread_pool::fork_join_decision::prefers_local,crate::thread_pool::fork_join_decision::next_streak",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "-p",
+      "fraktor-actor-adaptor-std"
+    ],
+    "llbc_name": "Generated.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "Generated.lean",
+        "committed": "tools/lean/ForkJoinDecision/Generated.lean"
+      }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/dispatch/ForkJoinPoolStarvationSpec.scala": {
+      "cases": [
+        {
+          "line": 64,
+          "name": "not starve tasks arriving from external dispatchers under high internal traffic"
+        }
+      ],
+      "lines": 84
+    },
+    "actor/src/main/resources/reference.conf": {
+      "lines": 1495
+    }
+  },
+  "ref": "v2.0.0"
+}

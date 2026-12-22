@@ -334,6 +334,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jiff 1.0.3",
  "libc",
+ "quint-connect",
  "serde",
  "serde_json",
  "windows-sys",

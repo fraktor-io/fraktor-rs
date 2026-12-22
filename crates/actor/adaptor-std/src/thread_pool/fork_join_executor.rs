@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A fixed pool of named threads whose workers keep what they submit close.
+
+use std::cell::Cell;
+use std::io;
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+
+use super::fork_join_state::ForkJoinState;
+use super::worker_loop::{run_tasks, Task};
+
+#[cfg(test)]
+#[path = "fork_join_executor_test.rs"]
+mod tests;
+
+/// Tells the pools of a process apart, so that a worker of one pool counts as
+/// outside another.
+static NEXT_POOL: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+  /// The pool this thread works for, and its slot there.
+  static WORKER: Cell<Option<(u64, usize)>> = const { Cell::new(None) };
+}
+
+/// A [`DispatcherExecutor`] with a fixed number of threads, each with a queue
+/// of its own for the tasks its callbacks submit.
+///
+/// Plays the part of the `fork-join-executor` of Pekko's default and internal
+/// dispatchers with `task-peeking-mode = "FIFO"` (`reference.conf:388-400`,
+/// `476-490`, `643-653`). A task submitted from outside the pool waits in a
+/// queue all workers share. Every queue is first in, first out, and every
+/// task can run on every worker:
+///
+/// - A worker claims from its own queue first. While other work waits it does
+///   so at most three times in a row, and then claims the oldest task of the
+///   other queues, so that neither outside tasks nor the ones a blocked
+///   worker submitted starve behind actors that keep telling themselves.
+/// - A submission wakes a sleeping worker, also when it comes from a callback
+///   that goes on to wait for it. While one woken worker is still on its way,
+///   further submissions wake no other; that worker wakes the next one when
+///   tasks are left.
+///
+/// Threads are named, replaced after a panic, and ended by
+/// [`shutdown`](DispatcherExecutor::shutdown) or the drop of the pool as those
+/// of a [`ThreadPoolExecutor`](super::ThreadPoolExecutor) are. The replacement
+/// of a thread takes over its queue.
+pub struct ForkJoinExecutor {
+  shared: Arc<Shared>,
+}
+
+struct Shared {
+  id: u64,
+  name: String,
+  state: Mutex<ForkJoinState>,
+  available: Condvar,
+  started: AtomicU64,
+}
+
+impl ForkJoinExecutor {
+  /// Starts `threads` threads named `<name>-1` to `<name>-<threads>`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the operating system refuses to start a thread, after the
+  /// threads already started have been told to end, and when `name`
+  /// contains a NUL byte, which a thread's name cannot hold.
+  pub fn new(name: &str, threads: NonZeroUsize) -> Self {
+    assert!(!name.contains('\0'), "the name of a fork-join pool cannot contain a NUL byte: {name:?}");
+    let pool = Self {
+      shared: Arc::new(Shared {
+        id: NEXT_POOL.fetch_add(1, Ordering::Relaxed),
+        name: name.to_owned(),
+        state: Mutex::new(ForkJoinState::new(threads.get())),
+        available: Condvar::new(),
+        started: AtomicU64::new(0),
+      }),
+    };
+    for slot in 0..threads.get() {
+      // A panic here drops `pool`, which shuts down the threads started so far.
+      if let Err(error) = Shared::start_thread(&pool.shared, slot) {
+        panic!("failed to start a thread of {name}: {error}");
+      }
+    }
+    pool
+  }
+}
+
+impl DispatcherExecutor for ForkJoinExecutor {
+  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+    let origin = self.shared.current_slot();
+    let mut state = self.shared.lock();
+    if state.is_shutdown() {
+      return Err(RejectedExecution::new(task));
+    }
+    let wakes = state.enqueue(origin, task);
+    drop(state);
+    self.shared.notify(wakes);
+    Ok(())
+  }
+
+  fn shutdown(&self) {
+    self.shared.lock().shut_down();
+    self.shared.available.notify_all();
+  }
+}
+
+impl Drop for ForkJoinExecutor {
+  fn drop(&mut self) {
+    self.shutdown();
+  }
+}
+
+impl Shared {
+  fn lock(&self) -> MutexGuard<'_, ForkJoinState> {
+    self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  /// The slot of the current thread, when it works for this pool. A thread
+  /// that ends has no slot any more once its locals are gone.
+  fn current_slot(&self) -> Option<usize> {
+    let worker = WORKER.try_with(Cell::get).ok().flatten();
+    worker.filter(|(pool, _)| *pool == self.id).map(|(_, slot)| slot)
+  }
+
+  fn notify(&self, wakes: bool) {
+    if wakes {
+      self.available.notify_one();
+    }
+  }
+
+  fn start_thread(shared: &Arc<Self>, slot: usize) -> io::Result<()> {
+    let number = shared.started.fetch_add(1, Ordering::Relaxed) + 1;
+    let worker = Arc::clone(shared);
+    let work = move || {
+      WORKER.set(Some((worker.id, slot)));
+      run_tasks(|| worker.take(slot), || worker.lock().needs_workers() && Self::start_thread(&worker, slot).is_ok());
+    };
+    thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
+  }
+
+  /// Waits for the next task of the worker `slot`. Returns `None` once the
+  /// pool is shut down and no task is left.
+  fn take(&self, slot: usize) -> Option<Task> {
+    let mut state = self.lock();
+    loop {
+      if let Some((task, wakes)) = state.claim(slot) {
+        drop(state);
+        self.notify(wakes);
+        return Some(task);
+      }
+      if state.is_shutdown() {
+        return None;
+      }
+      state.fall_asleep(slot);
+      let asleep = self.available.wait_while(state, |state| state.keeps_sleeping());
+      state = asleep.unwrap_or_else(|poisoned| poisoned.into_inner());
+      state.wake_up();
+    }
+  }
+}

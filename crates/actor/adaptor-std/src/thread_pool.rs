@@ -14,13 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The thread pool that runs the mailboxes of a dispatcher, its factory, and
-//! the size of the pool scaled by the number of processors.
+//! The fork-join and thread pool executors that run the mailboxes of a
+//! dispatcher, their factories, and the size of a pool scaled by the number of
+//! processors.
 
 mod config;
+mod fork_join_decision;
+mod fork_join_executor;
+mod fork_join_executor_factory;
+mod fork_join_state;
 mod thread_pool_executor;
 mod thread_pool_executor_factory;
+mod worker_loop;
 
 pub use config::scaled_pool_size;
+pub use fork_join_executor::ForkJoinExecutor;
+pub use fork_join_executor_factory::ForkJoinExecutorFactory;
 pub use thread_pool_executor::ThreadPoolExecutor;
 pub use thread_pool_executor_factory::ThreadPoolExecutorFactory;

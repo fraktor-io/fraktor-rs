@@ -36,6 +36,8 @@ pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::shutdown_timeout(&se
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::tick_duration(&self) -> Duration	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&self) -> u32	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-time-clock
+pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::new(threads: NonZeroUsize) -> Self	std-fork-join-factory
+pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::threads(&self) -> NonZeroUsize	std-fork-join-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
@@ -2176,6 +2178,7 @@ pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::new(policy: IdGenerator
 pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::policy(&self) -> IdGeneratorPolicy	gap-host-sync
 pub fn fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError::policy(&self) -> IdGeneratorPolicy	gap-host-sync
 pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> Arc<dyn ShutdownHooks>	coordinated-shutdown-hooks
+pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-fork-join-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-thread-pool-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::internal_dispatcher() -> Self	std-scaled-dispatcher-factories
@@ -9009,6 +9012,8 @@ pub struct fraktor_actor_adaptor_std::dns::UnsupportedHostDnsPlatformError	gap-h
 pub struct fraktor_actor_adaptor_std::id::RandomIdGenerator	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
+pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor	std-fork-join-executor
+pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory	std-fork-join-factory
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-thread-pool-factory
 pub struct fraktor_actor_adaptor_tokio::TokioChannel<E>	gap-host-sync

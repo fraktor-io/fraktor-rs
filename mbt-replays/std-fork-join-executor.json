@@ -1,0 +1,22 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/std_fork_join_executor.qnt",
+  "source": "crates/actor/adaptor-std/tests/std_fork_join_executor_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs",
+    "crates/actor/adaptor-std/src/thread_pool/fork_join_state.rs",
+    "crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs",
+    "crates/actor/adaptor-std/src/thread_pool/worker_loop.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "std-fork-join-executor-mutants"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_fork_join_executor_mbt_test",
+  "job": "quint",
+  "step": "Fork-join executor MBT",
+  "test": "std_fork_join_executor_matches_quint_spec"
+}

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: std_fork_join_executor
+domain_code: FJE
+requirements:
+- id: SRS-FJE-000
+  parent: null
+  title: FIFO execution under continuous local traffic
+  description: Keep external submissions runnable while busy callbacks resubmit work. Preserve accepted work across shutdown and worker failure.
+  status: reverse-draft
+  sources:
+  - actor/src/main/resources/reference.conf:476-490
+  - actor-tests/src/test/scala/org/apache/pekko/dispatch/ForkJoinPoolStarvationSpec.scala:24-80
