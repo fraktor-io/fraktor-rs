@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Runs `scripts/syn_check.sh` against a stand-in cargo and checks the scan it starts (#1873).
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-use std::{
-  fs::{self, Permissions},
-  path::Path,
-  process::Command,
-  thread,
-};
+use std::{fs, path::Path, process::Command, thread};
 
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
@@ -20,13 +13,8 @@ use super::Check;
 
 const SCRIPT: &str = "scripts/syn_check.sh";
 const MANIFEST: &str = "tools/syn-check/Cargo.toml";
+const STUB_DIR: &str = "tools/xtask/xtask/syn-scan-stub";
 const DIGEST: &str = "differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT in contract.rs";
-// The stand-in cargo writes one tab-separated line of arguments per call. A call on the syn-check
-// manifest fails with $SCAN_STATUS and any other call succeeds, so a later call cannot stand in
-// for the status of the scan.
-const CARGO: &str = "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\t' \"$arg\"; done >> \"$SCAN_CALLS\"\necho >> \
-                     \"$SCAN_CALLS\"\ncase \" $* \" in *' --manifest-path tools/syn-check/Cargo.toml '*) exit \
-                     \"$SCAN_STATUS\";; esac\nexit 0\n";
 /// Each run of the script: the value of CI, if set, and the status of the failed scan. Exit 1 is a
 /// violation and exit 2 a usage or I/O error of syn-check; CI and local runs take the same scan.
 const RUNS: [(Option<&str>, i32); 4] = [(None, 1), (None, 2), (Some("true"), 1), (Some("true"), 2)];
@@ -48,26 +36,25 @@ fn expected_paths() -> Result<Vec<String>, Box<dyn std::error::Error>> {
 }
 
 /// Run the checkout's script once and name the first property of its scan that differs.
+///
+/// `stub_dir` must point to a pre-existing directory containing the static executable `cargo`
+/// stand-in, so no freshly written file is ever executed (avoiding Linux `ETXTBSY` when sibling
+/// threads spawn child processes concurrently, #2200).
 fn probe(
+  script: &Path,
+  stub_dir: &Path,
   ci: Option<&str>,
   failed: i32,
   expected: &[String],
-  reviewed: bool,
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
   let tmp = tempdir()?;
-  let bin = tmp.path().join("bin");
-  fs::create_dir(&bin)?;
-  let cargo = bin.join("cargo");
-  fs::write(&cargo, CARGO)?;
-  #[cfg(unix)]
-  fs::set_permissions(&cargo, Permissions::from_mode(0o755))?;
   let calls = tmp.path().join("calls");
   fs::write(&calls, "")?;
   let mut command = Command::new("bash");
   command
-    .arg(SCRIPT)
+    .arg(script)
     .env_clear()
-    .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+    .env("PATH", format!("{}:/usr/bin:/bin", stub_dir.display()))
     .env("HOME", tmp.path())
     .env("SCAN_CALLS", &calls)
     .env("SCAN_STATUS", failed.to_string());
@@ -94,7 +81,7 @@ fn probe(
     options,
     is_workspace || (paths.len() == expected.len() && missing.is_empty()),
     status.code() == Some(failed),
-    reviewed,
+    true,
   ) {
     | None => return Ok(None),
     | Some(SynScanFault::Count) => format!("expected one syn-check scan, found {} ({context})", scans.len()),
@@ -135,12 +122,18 @@ fn listing(paths: &[&str]) -> String {
 pub(super) fn check() -> Check {
   let expected = expected_paths()?;
   let expected_slice = expected.as_slice();
+  let stub_dir = fs::canonicalize(STUB_DIR).map_err(|err| format!("{STUB_DIR}: {err}"))?;
+  let stub_dir_path = stub_dir.as_path();
   let reviewed = format!("{:x}", Sha256::digest(fs::read(SCRIPT)?)) == SYN_CHECK_SCRIPT;
   // Every run is judged in RUNS order before the digest, so the diagnostic names what a run saw.
   let outcomes: Vec<Result<Option<String>, String>> = thread::scope(|scope| {
     let handles: Vec<_> = RUNS
       .into_iter()
-      .map(|(ci, failed)| scope.spawn(move || probe(ci, failed, expected_slice, true).map_err(|err| err.to_string())))
+      .map(|(ci, failed)| {
+        scope.spawn(move || {
+          probe(Path::new(SCRIPT), stub_dir_path, ci, failed, expected_slice).map_err(|err| err.to_string())
+        })
+      })
       .collect();
     handles.into_iter().map(|h| h.join().expect("syn_scan probe thread panicked")).collect()
   });
@@ -154,3 +147,7 @@ pub(super) fn check() -> Check {
     | Some(_) => Err(format!("{SCRIPT}: {DIGEST}").into()),
   }
 }
+
+#[cfg(test)]
+#[path = "syn_scan_test.rs"]
+mod tests;
