@@ -219,7 +219,7 @@ fn dropping_the_publisher_wake_loses_the_arm() {
 }
 
 #[test]
-fn workflow_completions_have_no_recursive_path() {
+fn workflow_run_chains_are_acyclic_and_at_most_three_levels() {
   // GitHub does not deliver check_suite from GitHub Actions-created suites, so that trigger
   // contributes no edges. Treat every workflow_run subscription as an edge even with filters.
   // Queue entry events can start merge_group CI in a separate chain. For fixed heads without

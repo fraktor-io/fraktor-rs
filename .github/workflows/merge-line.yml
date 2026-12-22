@@ -31,7 +31,7 @@ run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE ==
 #
 # `check_suite` fires only for check suites that GitHub Actions did not create; `workflow_run` is
 # the signal for the CI workflows. CI Success completion wakes the line after status publication,
-# even if an earlier Merge Line run read a pending status (#2248). A push to main starts no run (#1217).
+# even if an earlier Merge Line run read a pending status (#2248). Merge Line has no direct `push` trigger (#1217).
 # Main PR CI -> CI Success -> Merge Line -> Merge Queue Concurrency reaches GitHub's 3-level workflow_run limit. A fourth trigger silently skips the final workflow.
 on:
   check_suite:
