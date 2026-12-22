@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
-  io::Write,
+  io::{ErrorKind, Write},
   process::{Command, Stdio},
 };
 
@@ -32,13 +32,31 @@ fn cli(event: &str, diff: &[u8], args: &[&str]) -> (bool, String) {
     .stdout(Stdio::piped())
     .spawn()
     .unwrap();
-  child.stdin.take().unwrap().write_all(diff).unwrap();
+  // An unsupported event exits before the diff is read, so the child may close the pipe first. The
+  // exit status and the output decide the result.
+  match child.stdin.take().unwrap().write_all(diff) {
+    | Ok(()) => {},
+    | Err(error) if error.kind() == ErrorKind::BrokenPipe => {},
+    | Err(error) => panic!("write the diff to stdin: {error}"),
+  }
   let out = child.wait_with_output().unwrap();
   (out.status.success(), String::from_utf8(out.stdout).unwrap())
 }
 
 fn case(name: &str) -> Vec<u8> {
   raw(CASES.lines().find(|l| l.split('\t').next() == Some(name)).unwrap().splitn(3, '\t').nth(2).unwrap())
+}
+
+#[test]
+fn an_unsupported_event_is_rejected_before_the_diff_is_read() {
+  // Larger than any pipe buffer, so the write cannot finish unless the command reads the diff.
+  let rows: Vec<_> = (1..=12_000).map(|i| format!("A:{i:040x}:docs/{i}.md")).collect();
+  let diff = raw(&rows.join("\t"));
+  assert!(diff.len() > 1 << 20, "{}", diff.len());
+  let (ok, out) = cli("pull_request", &diff, &[]);
+  assert!(ok);
+  assert!(out.starts_with("docs "), "{out}");
+  assert_eq!(cli("push", &diff, &[]), (false, String::new()));
 }
 
 #[test]
