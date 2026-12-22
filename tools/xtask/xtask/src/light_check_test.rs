@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::{
+  cargo_steps,
+  changes::{Changes, Package, Tests},
+  placements,
+};
+
+fn package(name: &str, workspace: &str, tests: Tests) -> Package {
+  let manifest = format!("{workspace}/{name}/Cargo.toml");
+  Package { name: name.into(), workspace: workspace.into(), manifest, tests }
+}
+
+fn commands(changes: &Changes) -> Vec<String> {
+  let (here, _) = placements(changes);
+  cargo_steps(changes, &here).iter().map(|step| step.args.join(" ")).collect()
+}
+
+#[test]
+fn a_stream_change_runs_its_crates_and_the_check_no_ci_job_runs() {
+  let tests = Tests { lib: true, targets: ["spec".to_owned()].into(), ..Tests::default() };
+  let changes = Changes {
+    product: true,
+    stream_kernel: true,
+    packages: vec![package("fraktor-stream-kernel", "", tests), package("fraktor-stream", "", Tests::default())],
+    ..Changes::default()
+  };
+  let commands = commands(&changes);
+  assert_eq!(commands[0], "fmt --all -- --check");
+  assert!(commands[1].ends_with(
+    "--bin clippy-public-docs -- clippy -p fraktor-stream-kernel -p fraktor-stream --all-targets -- -D warnings"
+  ));
+  assert_eq!(
+    commands[2..],
+    [
+      "test --locked -p fraktor-stream-kernel --lib --test spec",
+      "check --locked -p fraktor-stream-kernel --target thumbv7em-none-eabihf",
+      "check --locked -p fraktor-stream-kernel --features blocking-api --target thumbv7em-none-eabihf",
+    ]
+  );
+}
+
+#[test]
+fn a_tool_change_runs_no_workspace_crate() {
+  let bins = Tests { bins: true, ..Tests::default() };
+  let changes = Changes { packages: vec![package("t", "tools/t", bins)], ..Changes::default() };
+  assert_eq!(
+    commands(&changes),
+    [
+      "check --locked --manifest-path tools/t/t/Cargo.toml --all-targets",
+      "test --locked --manifest-path tools/t/t/Cargo.toml --bins",
+    ]
+  );
+}
+
+#[test]
+fn every_check_left_out_names_its_ci_job() {
+  let changes = Changes { product: true, stream_kernel: true, ..Changes::default() };
+  let (here, left) = placements(&changes);
+  assert_eq!(here.len(), 1);
+  assert!(left.len() > 15, "{left:#?}");
+  assert!(left.iter().all(|line| line.contains(".yml ") && line.contains("PR")), "{left:#?}");
+}
+
+#[test]
+fn a_documentation_change_leaves_nothing_to_list() {
+  let (here, left) = placements(&Changes { docs_only: true, ..Changes::default() });
+  assert!(here.is_empty() && left.is_empty(), "{left:#?}");
+}

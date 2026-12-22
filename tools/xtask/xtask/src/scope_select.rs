@@ -46,7 +46,7 @@ fn git_z(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
 
 /// The paths changed in the working tree, the index and the untracked files since
 /// `base`, the same set `scripts/select_fast_gates_git.py` reads.
-fn changed_paths(root: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn changed_paths(root: &Path) -> Result<Vec<String>, String> {
   let base = merge_base(root).ok_or("no merge-base with origin/main or main")?;
   let diff = |extra: &[&str]| {
     let mut args = vec!["diff", "--name-only", "-z", "--no-renames"];

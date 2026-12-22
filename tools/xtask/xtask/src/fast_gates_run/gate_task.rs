@@ -39,6 +39,10 @@ const CARGO_TASKS: &[&str] = &[
   "scripts/check_crate_packaging_test.py",
 ];
 
+/// Tasks other than the Python tests that a light run leaves to CI (#2363).
+const HEAVY_TASKS: &[&str] =
+  &["xtask public-api-coverage", "ledger-scala-cases reads pekko/ as the Python scanner did"];
+
 /// One executable fast-gate command parsed from the tab-separated manifest.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct GateTask {
@@ -47,6 +51,15 @@ pub(crate) struct GateTask {
   pub(crate) command:  Vec<String>,
   pub(crate) weight:   u32,
   pub(crate) resource: Option<&'static str>,
+}
+
+impl GateTask {
+  /// Whether a light run keeps the task whatever the change is.
+  pub(crate) fn is_light(&self) -> bool {
+    let file = self.label.rsplit('/').next().unwrap_or(&self.label);
+    let python_test = file.ends_with("_test.py") || file.starts_with("test_") && file.ends_with(".py");
+    !python_test && !HEAVY_TASKS.contains(&self.label.as_str())
+  }
 }
 
 pub(crate) fn task_weight(label: &str) -> u32 {

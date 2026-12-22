@@ -14,6 +14,8 @@
 #   bash scripts/check_fast_gates.sh --all
 #   bash scripts/check_fast_gates.sh --docs-only
 #   bash scripts/check_fast_gates.sh [--all] --skip-aislop
+#   FAST_GATES_LIGHT=1 bash scripts/check_fast_gates.sh   # no aislop, and only the Python tests the
+#     change names; `xtask light-check` sets it, and GitHub Actions ignores it (#2363)
 #   FAST_GATES_JOBS=1 bash scripts/check_fast_gates.sh --all --skip-aislop
 set -euo pipefail
 unset CDPATH
@@ -28,6 +30,12 @@ export CHECK_GATES="$gates"
 selected() {
   [[ " $gates " == *" $1 "* ]]
 }
+
+runner_args=()
+if [ "${FAST_GATES_LIGHT:-}" = 1 ] && [ "${GITHUB_ACTIONS:-}" != true ]; then
+  runner_args=(--light)
+  gates="$(printf '%s' " $gates " | sed 's/ aislop / /; s/^ *//; s/ *$//')"
+fi
 
 if ! selected python; then
   python3 scripts/select_fast_gates.py --report-python-gate-skipped
@@ -226,7 +234,7 @@ if [ -s "$task_manifest" ]; then
     cargo install --locked --debug --path tools/xtask/xtask --bin xtask \
       --root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target
   fi
-  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run < "$task_manifest"
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run "${runner_args[@]+"${runner_args[@]}"}" < "$task_manifest"
 fi
 
 if selected aislop; then

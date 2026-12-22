@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Start N scripts/check_pr.sh runs at once and time them until the last ends (#1317).
+"""Start N scripts/check_pr.sh --full runs at once and time them until the last ends (#1317).
 
 Each run gets its own detached worktree of REF and its own cold target/ (one
 shared target/ would measure cargo's build-directory lock instead of the
@@ -170,7 +170,7 @@ def main() -> int:
         for index, worktree in enumerate(worktrees):
             output = (logs / f"run-{index}.log").open("w", encoding="utf-8")
             proc = subprocess.Popen(
-                ["bash", "scripts/check_pr.sh"],
+                ["bash", "scripts/check_pr.sh", "--full"],
                 cwd=worktree,
                 env=env,
                 stdout=output,
