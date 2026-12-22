@@ -24,7 +24,10 @@ use core::time::Duration;
 use std::sync::Mutex;
 
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::dispatch_settings::{MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID};
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dispatch_settings::{
+  MailboxKind, MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
+};
 use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameException, StashOverflowException};
 use crate::kernel::actor::fsm::FsmTimerMode;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;

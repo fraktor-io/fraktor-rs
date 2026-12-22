@@ -21,6 +21,7 @@ mod arrival_notice;
 mod boundary_gate;
 mod cell;
 mod child_names;
+mod dead_letters;
 mod dispatcher_execution_context;
 mod dispatcher_mailbox;
 mod dispatcher_task_executor;
