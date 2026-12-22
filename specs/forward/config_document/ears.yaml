@@ -95,13 +95,13 @@ requirements:
   - id: EARS-CDOC-016
     parent: SRS-CDOC-002
     pattern: event_driven
-    text: When a # or // comment appears outside a quoted string, the tokenizer shall ignore bytes up to the next newline or EOF under NestingBudget and reject unquoted reserved characters with the error line.
+    text: "When a # or // comment appears outside a quoted string, the tokenizer shall ignore bytes up to the next newline or EOF under NestingBudget and reject unquoted reserved characters with the error line."
     status: forward-draft
     sources: [HOCON.md#comments@v1.4.9, TokenizerTest.scala::commentsHandledInVariousContexts@v1.4.9, TokenizerTest.scala::tokenizeReservedChars@v1.4.9]
   - id: EARS-CDOC-017
     parent: SRS-CDOC-003
     pattern: event_driven
-    text: When parsing a HOCON document, the parser shall support omitted root braces, root arrays via ConfigValue::parse_str, : or = or implied { separators, optional single trailing commas, and newline field separation via FieldSeparator.
+    text: "When parsing a HOCON document, the parser shall support omitted root braces, root arrays via ConfigValue::parse_str, : or = or implied { separators, optional single trailing commas, and newline field separation via FieldSeparator."
     status: forward-draft
     sources: [HOCON.md#omit-root-braces@v1.4.9, HOCON.md#key-value-separator@v1.4.9, HOCON.md#commas@v1.4.9, ConfParserTest.scala::validConfWorks@v1.4.9, ConfParserTest.scala::invalidConfThrows@v1.4.9, ConfParserTest.scala::impliedCommaHandling@v1.4.9]
   - id: EARS-CDOC-018

@@ -17,13 +17,13 @@ requirements:
   - id: SRS-CDOC-002
     parent: SRS-CDOC-000
     title: Comments and whitespace classification
-    description: Every Unicode code point is classified into HOCON whitespace (Unicode Zs, Zl, Zp, BOM 0xFEFF, 0x09..=0x0D, and 0x1C..=0x1F), newline (0x0A only), forbidden-in-unquoted, or ordinary without overlap, and # or // comments are skipped until newline or EOF outside quoted strings.
+    description: "Every Unicode code point is classified into HOCON whitespace (Unicode Zs, Zl, Zp, BOM 0xFEFF, 0x09..=0x0D, and 0x1C..=0x1F), newline (0x0A only), forbidden-in-unquoted, or ordinary without overlap, and # or // comments are skipped until newline or EOF outside quoted strings."
     status: forward-draft
     sources: [HOCON.md#comments@v1.4.9, HOCON.md#whitespace@v1.4.9, HOCON.md#unquoted-strings@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9, TokenizerTest.scala::commentsHandledInVariousContexts@v1.4.9, TokenizerTest.scala::tokenizeReservedChars@v1.4.9]
   - id: SRS-CDOC-003
     parent: SRS-CDOC-000
     title: Omitted braces and separators
-    description: Documents not starting with { or [ parse as an unbraced root object, : or = or omitted separator before { joins keys and values, and newlines or single trailing commas separate fields and array elements.
+    description: "Documents not starting with { or [ parse as an unbraced root object, : or = or omitted separator before { joins keys and values, and newlines or single trailing commas separate fields and array elements."
     status: forward-draft
     sources: [HOCON.md#omit-root-braces@v1.4.9, HOCON.md#key-value-separator@v1.4.9, HOCON.md#commas@v1.4.9, ConfParserTest.scala::validConfWorks@v1.4.9, ConfParserTest.scala::invalidConfThrows@v1.4.9, ConfParserTest.scala::impliedCommaHandling@v1.4.9]
   - id: SRS-CDOC-004

@@ -77,9 +77,9 @@ scenarios:
     lean_theorems: [fraktor_config_domain.newline_separates_fields, fraktor_config_domain.brace_implies_separator]
     upstream_sources: [HOCON.md#omit-root-braces@v1.4.9, HOCON.md#key-value-separator@v1.4.9, HOCON.md#commas@v1.4.9, ConfParserTest.scala::validConfWorks@v1.4.9, ConfParserTest.scala::invalidConfThrows@v1.4.9, ConfParserTest.scala::impliedCommaHandling@v1.4.9]
   SCN-CDOC-015:
-    quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
+    quint_excluded_reason: pure function; covered by conformance tests (Lean merge proofs pending ConfigMerge)
     rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_duplicate_keys_override_and_recursive_object_merging]
-    lean_theorems: [fraktor_config_domain.newline_separates_fields, fraktor_config_domain.brace_implies_separator]
+    lean_theorems: []
     upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, ConfParserTest.scala::duplicateKeyLastWins@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMerged@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursively@v1.4.9, ConfParserTest.scala::duplicateKeyObjectsMergedRecursivelyDeeper@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNullObject@v1.4.9, ConfParserTest.scala::duplicateKeyObjectNumberObject@v1.4.9]
   SCN-CDOC-016:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
