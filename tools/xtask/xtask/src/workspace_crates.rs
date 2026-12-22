@@ -18,7 +18,7 @@ mod tests;
 /// One workspace product crate under `crates/`, resolved from `cargo metadata --no-deps`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceCrate {
-  pub name: String,
+  pub name:    String,
   pub rel_dir: String,
 }
 

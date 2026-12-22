@@ -75,7 +75,10 @@ fn changed(base: &str) -> Result<Vec<String>, String> {
     .output()
     .map_err(|err| format!("cannot run git diff: {err}"))?;
   if !output.status.success() {
-    return Err(format!("cannot diff {base} against HEAD: {}", String::from_utf8_lossy(&output.stderr).trim()));
+    return Err(format!(
+      "cannot diff {base} against HEAD: {}",
+      String::from_utf8_lossy(&output.stderr).trim()
+    ));
   }
   let text = String::from_utf8(output.stdout).map_err(|_| "git diff printed a non-UTF-8 path".to_string())?;
   Ok(text.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect())
@@ -93,7 +96,9 @@ fn is_direct_spec(rest: &str) -> bool {
 /// layout migration PR), checks whether `base` had `<crate_dir>/Cargo.toml`.
 fn crate_spec(base: &str, path: &str, present: bool, crates: &[WorkspaceCrate]) -> bool {
   if let Some((_, rest)) = find_crate_for_path(crates, path) {
-    return is_direct_spec(rest);
+    if is_direct_spec(rest) {
+      return true;
+    }
   }
   if present || !path.starts_with("crates/") {
     return false;

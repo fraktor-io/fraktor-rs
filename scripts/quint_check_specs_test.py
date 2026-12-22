@@ -417,6 +417,40 @@ class QuintCheckSpecsTest(unittest.TestCase):
         self.assertEqual(no_crates.returncode, 1, no_crates.stdout)
         self.assertIn("No workspace crate found under crates/", no_crates.stdout)
 
+    def test_hidden_dotdir_symlink_and_symlink_loop_handling(self):
+        self.spec("actor/kernel", name="actor")
+        # target/Cargo.toml is pruned and ignored.
+        target_manifest = self.root / "crates" / "actor" / "kernel" / "target" / "Cargo.toml"
+        target_manifest.parent.mkdir(parents=True, exist_ok=True)
+        target_manifest.write_text('[package]\nname = "ignored-target"\nversion = "0.1.0"\n')
+        ok = self.check()
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+        # Dot-prefixed directory under crates/ is scanned (not skipped).
+        self.add_crate("crates/.hidden", pkg_name="fraktor-hidden", register=False)
+        hidden = self.check()
+        self.assertEqual(hidden.returncode, 1, hidden.stdout)
+        self.assertIn("crates/.hidden/Cargo.toml", hidden.stdout)
+        (self.root / "crates" / ".hidden" / "Cargo.toml").unlink()
+
+        # Symlinked directory under crates/ is followed.
+        external = self.root / "external-crate"
+        external.mkdir()
+        (external / "Cargo.toml").write_text('[package]\nname = "ext"\nversion = "0.1.0"\n')
+        link = self.root / "crates" / "actor" / "linked"
+        link.symlink_to(external)
+        linked = self.check()
+        self.assertEqual(linked.returncode, 1, linked.stdout)
+        self.assertIn("crates/actor/linked/Cargo.toml", linked.stdout)
+        link.unlink()
+
+        # Symlink loop under crates/ fails closed instead of silently succeeding.
+        loop_link = self.root / "crates" / "actor" / "loop"
+        loop_link.symlink_to("..")
+        looped = self.check()
+        self.assertEqual(looped.returncode, 1, looped.stdout + looped.stderr)
+        self.assertIn("Failed to scan crates/ for Cargo.toml manifests", looped.stdout)
+
     def wait_for(self, path):
         deadline = time.monotonic() + 10
         while not path.exists():

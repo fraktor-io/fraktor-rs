@@ -6,12 +6,7 @@
 //! Any malformed input exits 1 before either file is written.
 use loc_badges_domain::{abbreviate, category, step, Category, Scale, Scope, Segment};
 use serde_json::{Map, Value};
-use std::{
-  env, fs,
-  io::{ErrorKind, Write},
-  path::Path,
-  process::ExitCode,
-};
+use std::{env, fs, io::{ErrorKind, Write}, path::Path, process::ExitCode};
 use workflow_verify::workspace_crates::{find_crate_for_path, load_product_crates, WorkspaceCrate};
 
 /// Indexed by `Category as usize`.

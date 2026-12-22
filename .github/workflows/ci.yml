@@ -1012,11 +1012,11 @@ jobs:
         id: aislop
         run: npm run check:aislop
 
-  # Every crates/*/specs/*.qnt is typechecked, its runs are executed and its
+  # Every workspace crate's specs/*.qnt is typechecked, its runs are executed and its
   # `invariant` is simulated (scripts/quint-check-specs.sh). This checks the
   # specs themselves; whether the Rust code keeps a spec's properties is checked
   # by the Rust property tests that name the spec (e.g. test_kit_test.rs
-  # for receive_while.qnt). The glob is re-read on every run: a new crate with
+  # for receive_while.qnt). The workspace metadata is re-read on every run: a new crate with
   # specs needs no change to this job. Design: docs/design/quint-in-ci.md.
   #
   # The spec check, the MBT and the fixture check run side by side (#928).
@@ -1046,7 +1046,7 @@ jobs:
   # Net opens a bug issue for a failure (owner decision of 2026-12-19; on that
   # day the four parts took about 75 self-hosted runner-minutes per PR).
   # The second MBT shard of a pull request still typechecks, tests and briefly
-  # runs the crates/*/specs/*.qnt files the pull request adds or modifies, and
+  # runs the workspace crate specs/*.qnt files the pull request adds or modifies, and
   # nothing when it changes none (owner decision of 2026-12-19, Refs #1352):
   # quint-pr-specs in tools/xtask picks them (quint_pr_specs.qnt) and passes
   # them to scripts/quint-check-specs.sh.
@@ -1124,7 +1124,7 @@ jobs:
         with:
           fetch-depth: 2
       - uses: ./.github/actions/workspace-rust
-        if: matrix.part == 'mbt' || matrix.part == 'fixtures'
+        if: matrix.part == 'mbt' || matrix.part == 'fixtures' || matrix.part == 'specs'
       - uses: ./.github/actions/cargo-build-jobs
         if: matrix.part == 'mbt' || matrix.part == 'fixtures'
       # Cache the MBT builds per shard so they never contend. Shard 2 caches

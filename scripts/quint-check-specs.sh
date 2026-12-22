@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks every crates/*/specs/*.qnt with the quint pinned in package-lock.json:
+# Checks every workspace crate's specs/*.qnt with the quint pinned in package-lock.json:
 # typecheck, every `run` as a test, and a short simulation of `invariant`.
 # Run from the repository root. CI runs it in the `quint` job of ci.yml.
 # Spec paths given as arguments are checked instead of every spec: on a pull
@@ -126,9 +126,14 @@ discover_specs() {
     echo '::error::No workspace crate found under crates/'
     exit 1
   fi
-  local unregistered=()
+  local unregistered=() manifests
   if [ -d crates ]; then
+    if ! manifests=$(find -L crates -name target -prune -o -type f -name Cargo.toml -print); then
+      echo '::error::Failed to scan crates/ for Cargo.toml manifests (symlink loop or unreadable path)'
+      exit 1
+    fi
     while IFS= read -r manifest; do
+      [ -n "$manifest" ] || continue
       rel_dir=${manifest%/Cargo.toml}
       known=false
       for crate_dir in "${crate_dirs[@]}"; do
@@ -140,7 +145,7 @@ discover_specs() {
       if ! $known; then
         unregistered+=("$manifest")
       fi
-    done < <(find crates \( -name target -o -name '.*' \) -prune -o -type f -name Cargo.toml -print | sort)
+    done < <(printf '%s\n' "$manifests" | sort)
   fi
   if [ ${#unregistered[@]} -gt 0 ]; then
     echo "::error::Unregistered crate manifest(s) under crates/: ${unregistered[*]}"

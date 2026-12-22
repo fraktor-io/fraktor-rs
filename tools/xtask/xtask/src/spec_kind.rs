@@ -17,19 +17,19 @@ use spec_kind_domain::{
   header_verdict, hint, package_surface, replay_surface, replay_verdict, Declared, Host, Kind, Package, Remedy, Verdict,
 };
 
-use crate::workspace_crates::{load_product_crates, missing_crates, WorkspaceCrate};
+use crate::workspace_crates::{load_product_crates, WorkspaceCrate};
 
 #[derive(Deserialize)]
 struct Metadata {
-  packages: Vec<MetadataPackage>,
+  packages:       Vec<MetadataPackage>,
   workspace_root: PathBuf,
 }
 
 #[derive(Deserialize)]
 struct MetadataPackage {
-  name: String,
+  name:          String,
   manifest_path: PathBuf,
-  targets: Vec<Target>,
+  targets:       Vec<Target>,
 }
 
 #[derive(Deserialize)]
@@ -39,19 +39,19 @@ struct Target {
 }
 
 struct Replay {
-  id: String,
-  host: Host,
+  id:     String,
+  host:   Host,
   /// Why the replay is in-crate, the rest of `replay <id> ...` when it is.
   inside: String,
   /// Every package the replay names, with its class.
-  named: BTreeMap<String, Package>,
+  named:  BTreeMap<String, Package>,
 }
 
 /// The library crates under `crates/` with their repository-relative directories, and the
 /// package each crate name of the repository (root workspace and `tools/` workspaces) belongs to.
 struct Workspace {
   libraries: BTreeMap<String, PathBuf>,
-  imported: BTreeMap<String, String>,
+  imported:  BTreeMap<String, String>,
 }
 
 fn input(what: impl std::fmt::Display, reason: impl std::fmt::Display) -> String {
@@ -120,9 +120,7 @@ fn entries(directory: &Path) -> Result<Vec<fs::DirEntry>, String> {
 /// Every workspace crate `specs/*.qnt` under `crates/` and every `tools/*/specs/*.qnt` with its header.
 fn specs(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<BTreeMap<String, Declared>, String> {
   let mut found = BTreeMap::new();
-  let mut visited = BTreeSet::new();
   for krate in product_crates {
-    visited.insert(krate.name.clone());
     for file in entries(&root.join(&krate.rel_dir).join("specs"))? {
       let name = file.file_name().to_string_lossy().into_owned();
       if !name.ends_with(".qnt") {
@@ -132,10 +130,6 @@ fn specs(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<BTreeMap<Stri
       let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
       found.insert(path.clone(), header(&path, &text)?);
     }
-  }
-  let missed = missing_crates(product_crates, &visited);
-  if !missed.is_empty() {
-    return Err(input("workspace-crates", format!("missed workspace crate(s): {}", missed.join(", "))));
   }
   for package in entries(&root.join("tools"))?.into_iter().filter(|entry| entry.path().is_dir()) {
     for file in entries(&package.path().join("specs"))? {

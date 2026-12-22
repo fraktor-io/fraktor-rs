@@ -233,6 +233,47 @@ fn checks_grouped_layout_and_flat_to_grouped_migration() {
 }
 
 #[test]
+fn reports_deleted_spec_when_nested_crate_removed_under_remaining_parent_crate() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "-q"]);
+  write(root, "scripts/quint-check-specs.sh", "printf '%s\\n' \"$@\" > ran.txt\nexit 0\n");
+  write(
+    root,
+    "Cargo.toml",
+    "[workspace]\nmembers = [\"crates/actor\", \"crates/actor/child\"]\nresolver = \"2\"\n",
+  );
+  write(
+    root,
+    "crates/actor/Cargo.toml",
+    "[package]\nname = \"fraktor-actor\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(root, "crates/actor/src/lib.rs", "");
+  write(
+    root,
+    "crates/actor/child/Cargo.toml",
+    "[package]\nname = \"fraktor-actor-child\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  );
+  write(root, "crates/actor/child/src/lib.rs", "");
+  write(root, "crates/actor/child/specs/child.qnt", "base\n");
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-q", "-m", "base with parent and nested crate"]);
+
+  // Remove nested crate and its spec while parent crate remains.
+  fs::remove_dir_all(root.join("crates/actor/child")).unwrap();
+  write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/actor\"]\nresolver = \"2\"\n");
+  git(root, &["add", "-A"]);
+  git(root, &["commit", "-q", "-m", "remove nested crate"]);
+
+  let output = run(root, "HEAD^1");
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  assert!(stdout.contains("quint-pr-specs: crates/actor/child/specs/child.qnt is deleted"), "{stdout}");
+  assert!(!root.join("ran.txt").exists(), "deleted spec must not run quint-check-specs.sh");
+}
+
+#[test]
 fn fails_closed_on_hidden_crate_and_zero_crates() {
   // Hidden (unregistered) crate under crates/
   let hidden = tempfile::tempdir().unwrap();

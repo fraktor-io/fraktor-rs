@@ -29,24 +29,18 @@ fn synthetic_metadata(root: &str, entries: &[(&str, &str)]) -> Value {
 
 #[test]
 fn parses_flat_and_grouped_layouts_with_identical_names() {
-  let flat = parse_product_crates(&synthetic_metadata(
-    "/repo",
-    &[
-      ("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),
-      ("fraktor-testkit", "crates/fraktor-testkit"),
-      ("fraktor-examples", "examples"),
-    ],
-  ))
+  let flat = parse_product_crates(&synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),
+    ("fraktor-testkit", "crates/fraktor-testkit"),
+    ("fraktor-examples", "examples"),
+  ]))
   .unwrap();
 
-  let grouped = parse_product_crates(&synthetic_metadata(
-    "/repo",
-    &[
-      ("fraktor-actor-kernel", "crates/actor/kernel"),
-      ("fraktor-testkit", "crates/actor/testkit"),
-      ("fraktor-examples", "examples"),
-    ],
-  ))
+  let grouped = parse_product_crates(&synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-testkit", "crates/actor/testkit"),
+    ("fraktor-examples", "examples"),
+  ]))
   .unwrap();
 
   assert_eq!(flat.len(), 2);
@@ -58,16 +52,16 @@ fn parses_flat_and_grouped_layouts_with_identical_names() {
 
 #[test]
 fn rejects_duplicate_name_duplicate_dir_and_invalid_paths() {
-  let dup_name = synthetic_metadata(
-    "/repo",
-    &[("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-actor-kernel", "crates/stream/kernel")],
-  );
+  let dup_name = synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-actor-kernel", "crates/stream/kernel"),
+  ]);
   assert!(parse_product_crates(&dup_name).unwrap_err().contains("duplicate workspace package name"));
 
-  let dup_dir = synthetic_metadata(
-    "/repo",
-    &[("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-stream-kernel", "crates/actor/kernel")],
-  );
+  let dup_dir = synthetic_metadata("/repo", &[
+    ("fraktor-actor-kernel", "crates/actor/kernel"),
+    ("fraktor-stream-kernel", "crates/actor/kernel"),
+  ]);
   assert!(parse_product_crates(&dup_dir).unwrap_err().contains("duplicate workspace crate directory"));
 
   let direct_crates = synthetic_metadata("/repo", &[("bad", "crates")]);

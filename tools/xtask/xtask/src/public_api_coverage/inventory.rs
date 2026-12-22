@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! AST public API inventory collection via `tools/syn-check`'s `pub_api_list` binary.
 use std::{
-  collections::{BTreeMap, BTreeSet},
+  collections::BTreeMap,
   env, fs,
   path::{Path, PathBuf},
   process::Command,
 };
 
-use crate::workspace_crates::{missing_crates, WorkspaceCrate};
+use crate::workspace_crates::WorkspaceCrate;
 
 pub(super) type Inventory = BTreeMap<String, Vec<(String, u64)>>;
 
@@ -22,7 +22,6 @@ fn syn_check_manifest(root: &Path) -> PathBuf {
 
 fn discover_crate_dirs(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<Vec<String>, String> {
   let mut crates = Vec::new();
-  let mut visited = BTreeSet::new();
   for krate in product_crates {
     let crate_dir = root.join(&krate.rel_dir);
     let manifest = crate_dir.join("Cargo.toml");
@@ -37,12 +36,7 @@ fn discover_crate_dirs(root: &Path, product_crates: &[WorkspaceCrate]) -> Result
     if !crate_dir.join("src/lib.rs").is_file() {
       return Err(format!("{}/src/lib.rs: missing library root", krate.rel_dir));
     }
-    visited.insert(krate.name.clone());
     crates.push(krate.rel_dir.clone());
-  }
-  let missed = missing_crates(product_crates, &visited);
-  if !missed.is_empty() {
-    return Err(format!("missed workspace crate(s): {}", missed.join(", ")));
   }
   if crates.is_empty() {
     return Err("no crate library roots found under crates/".into());

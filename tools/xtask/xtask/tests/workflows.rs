@@ -1054,6 +1054,15 @@ fn workflow_and_local_drift_are_rejected() {
       "      - uses: ./.github/actions/workspace-rust\n",
       QUINT_CADENCE,
     ),
+    // The specs part calls `cargo metadata` and must have workspace-rust prepared (#2184).
+    (
+      ci,
+      "      - uses: ./.github/actions/workspace-rust\n        if: matrix.part == 'mbt' || matrix.part == 'fixtures' \
+       || matrix.part == 'specs'\n",
+      "      - uses: ./.github/actions/workspace-rust\n        if: matrix.part == 'mbt' || matrix.part == \
+       'fixtures'\n",
+      QUINT_CADENCE,
+    ),
     // The hourly Apalache shards made optional.
     (
       quint,

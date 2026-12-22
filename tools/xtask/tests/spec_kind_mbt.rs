@@ -27,10 +27,10 @@ type Report = BTreeSet<String>;
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  run: String,
-  step: usize,
+  run:        String,
+  step:       usize,
   only_model: Vec<String>,
-  only_cli: Vec<String>,
+  only_cli:   Vec<String>,
 }
 
 /// Tests replay in parallel threads of one process, so each repository takes its own number.
