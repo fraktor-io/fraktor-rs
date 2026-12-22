@@ -44,8 +44,8 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
   ("quint-verify.yml", "quint-verify-hourly", Job::QuintFull),
 ];
-pub const SELECT: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.schedule-gate.outputs.defer != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
-pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && needs.schedule-gate.outputs.defer != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
+pub const SELECT: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
+pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently
 // checked action revision.
 pub const CHECK_TESTS: &[(&str, &str)] = &[
@@ -214,7 +214,7 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
   ("lean-verify.yml", "39e46e51f3c70ab8697d0637258b4e0655a94e365541574d9197c63498068736"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "6a29c3f3b6709c8b64f1523a5eaca9dc3675f47cd43b7a94b3583299c97119ff"),
+  ("quint-verify.yml", "c03938baa696afd6ea4f2e2947703fb631aab95b4b21c84ad8194dca6407f362"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its
 /// job-level keys, and its reviewed steps, among them the thread cap and the host Layer 1 probe
@@ -400,7 +400,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "e1b8da38b9cb2e64274d2f44b23be6d7091d1653b7f6cc628e4f2ba8e8c575d4"),
+  ("quint-verify.yml", "ba39ca5c1f0a2b24b96bd816e78a069b40be0394518f79179249e60a2147d187"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -426,8 +426,10 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
 /// main, which runs every part (owner decision of 2026-12-19).
 pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != \
                                   'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && \
-                                  needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.schedule-gate.outputs.defer != \
-                                  'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
+                                  needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || \
+                                  github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && \
+                                  needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == \
+                                  'pull_request' && github.event.pull_request.draft) }}";
 pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
                             'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
                             inputs.jobs == 'quint') }}";
@@ -445,8 +447,9 @@ pub const QUINT_NET: &str = "7bcc0619de198eaf152b7a197d9c528d6c0df93f0bb28f3ed95
 /// The `if` of quint-verify.yml's hourly shards. heavy-dispatch.yml dispatches Quint Verify without
 /// a `spec`, and this clause sends that run to the seven shards over every registered spec (#1349).
 pub const QUINT_VERIFY_HOURLY_IF: &str = "!cancelled() && (github.event_name == 'schedule' && github.event.schedule \
-                                          == '37 */3 * * *' && needs.schedule-gate.outputs.defer != 'true' || \
-                                          github.event_name == 'workflow_dispatch' && inputs.spec == '')";
+                                          == '37 */3 * * *' && needs.schedule-gate.result == 'success' && \
+                                          needs.schedule-gate.outputs.defer != 'true' || github.event_name == \
+                                          'workflow_dispatch' && inputs.spec == '')";
 /// The run name of ci.yml. `xtask heavy-due` recognises the hourly run by the `CI hourly ` prefix,
 /// and an unrecognised run counts as no run, which makes the next run due (#1349).
 pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && inputs.hourly && format('CI hourly \

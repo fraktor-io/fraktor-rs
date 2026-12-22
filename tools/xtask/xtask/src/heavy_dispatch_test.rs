@@ -635,3 +635,47 @@ fn decide_snapshot_defers_all_workflows_when_pr_ci_is_busy() {
   });
   assert!(env.queried_pages.is_empty(), "must skip workflow listing when PR CI is busy");
 }
+
+#[test]
+fn deferred_scheduled_quint_run_covers_hourly_slot_in_due_and_dispatch() {
+  let now = epoch("2026-12-18T20:00:00Z").unwrap();
+  let deferred_jobs = vec![
+    json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"}),
+    json!({"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"}),
+  ];
+  let mut env = FakeEnv::new(now);
+  env.set_jobs(301, deferred_jobs);
+  env.push_runs(HourlyWorkflow::Quint, vec![cron_run(301, HEAD, "completed", Some("success"), "2026-12-18T19:50:00Z")]);
+  assert_eq!(
+    find_last_run(&mut env, HourlyWorkflow::Quint, HEAD, now).unwrap(),
+    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Succeeded, interval_elapsed: false }),
+    "deferred scheduled Quint Verify run must cover the hourly slot",
+  );
+
+  // A newer deferred scheduled Quint Verify run also suppresses dispatch in heavy-dispatch.yml.
+  let deferred_jobs_json = json!({
+    "jobs": [
+      {"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"},
+      {"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"},
+    ]
+  })
+  .to_string();
+  let newer_completed = r#"{"workflow_runs":[{"id":105,"status":"completed"}]}"#;
+  let (ok, outputs, log) = run_dispatch_script("quint", "100", newer_completed, &deferred_jobs_json, 0);
+  assert!(ok, "deferred quint dispatch script failed");
+  assert!(outputs.is_empty(), "deferred quint schedule must suppress dispatch: {outputs}");
+  assert!(!log.contains("workflow run"), "deferred quint schedule must not invoke gh workflow run: {log}");
+
+  // Weekly Full schedule has schedule-gate skipped and must still NOT suppress hourly dispatch.
+  let weekly_full_json = json!({
+    "jobs": [
+      {"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "skipped"},
+      {"name": "Quint Full specs", "conclusion": "success"},
+    ]
+  })
+  .to_string();
+  let (ok, outputs, log) = run_dispatch_script("quint", "100", newer_completed, &weekly_full_json, 0);
+  assert!(ok, "weekly full quint dispatch script failed");
+  assert!(outputs.contains("attempted=true\n"), "weekly full schedule must not suppress hourly dispatch: {outputs}");
+  assert!(log.contains("workflow run"), "weekly full schedule must still allow dispatch: {log}");
+}

@@ -1548,6 +1548,76 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             for event_name in ("pull_request", "merge_group", "workflow_dispatch"):
                 ctx = {"github": {"event_name": event_name, "event": {}}, "inputs": {}}
                 self.assertFalse(evaluate(job["if"], ctx), (wf_name, event_name))
+        # Daily platform schedule (17 3 * * *) must never be deferred by ci.yml schedule-gate.
+        ci_gate = self.ci["jobs"]["schedule-gate"]
+        self.assertFalse(
+            evaluate(ci_gate["if"], {"github": {"event_name": "schedule", "event": {"schedule": "17 3 * * *"}}})
+        )
+        self.assertTrue(
+            evaluate(
+                ci_gate["if"],
+                {"github": {"event_name": "schedule", "event": {"schedule": "17 0,6,9,12,15,18,21 * * *"}}},
+            )
+        )
+        def eval_if(expr: str, ctx: dict) -> bool:
+            cond = str(expr)
+            for call, value in STATUS_FUNCTIONS:
+                cond = cond.replace(call, value)
+            return bool(evaluate(cond, ctx))
+
+        # Daily platform jobs run on 17 3 * * * even when schedule-gate is skipped.
+        daily_ctx = {
+            "github": {"event_name": "schedule", "event": {"schedule": "17 3 * * *"}},
+            "inputs": {"jobs": "all", "hourly": False},
+            "needs": {
+                "pr-ci-jobs": {"outputs": {"docs-only": "", "execution-host-link-check": ""}},
+                "schedule-gate": {"result": "skipped", "outputs": {"defer": ""}},
+            },
+        }
+        for job_id in ("windows", "id-allocator", "execution-host-link-check", "check-tests-workspace"):
+            self.assertTrue(eval_if(self.ci["jobs"][job_id]["if"], daily_ctx), job_id)
+        # 3-hour scheduled runs fail closed when schedule-gate fails (result == 'failure', defer == '').
+        failed_ci_ctx = {
+            "github": {"event_name": "schedule", "event": {"schedule": "17 0,6,9,12,15,18,21 * * *"}},
+            "inputs": {"jobs": "all", "hourly": False},
+            "needs": {
+                "pr-ci-jobs": {"outputs": {"docs-only": "", "run-check-tools": "", "execution-host-link-check": ""}},
+                "schedule-gate": {"result": "failure", "outputs": {"defer": ""}},
+            },
+        }
+        for job_id in ("check-tests-workspace", "check-lints", "check-tools", "fast-gates", "quint-parts"):
+            self.assertFalse(eval_if(self.ci["jobs"][job_id]["if"], failed_ci_ctx), job_id)
+        quint_hourly_if = load("quint-verify.yml")["jobs"]["quint-verify-hourly"]["if"]
+        self.assertFalse(
+            eval_if(
+                quint_hourly_if,
+                {
+                    "github": {"event_name": "schedule", "event": {"schedule": "37 */3 * * *"}},
+                    "inputs": {"spec": ""},
+                    "needs": {"schedule-gate": {"result": "failure", "outputs": {"defer": ""}}},
+                },
+            )
+        )
+        self.assertTrue(
+            eval_if(
+                quint_hourly_if,
+                {
+                    "github": {"event_name": "schedule", "event": {"schedule": "37 */3 * * *"}},
+                    "inputs": {"spec": ""},
+                    "needs": {"schedule-gate": {"result": "success", "outputs": {"defer": "false"}}},
+                },
+            )
+        )
+        self.assertTrue(
+            eval_if(
+                quint_hourly_if,
+                {
+                    "github": {"event_name": "workflow_dispatch", "event": {}},
+                    "inputs": {"spec": ""},
+                    "needs": {"schedule-gate": {"result": "skipped", "outputs": {"defer": ""}}},
+                },
+            )
+        )
         lean_changes = load("lean-verify.yml")["jobs"]["changes"]
         self.assertEqual(lean_changes["runs-on"], "ubuntu-latest")
         self.assertEqual(lean_changes["permissions"], {"actions": "read", "contents": "read"})

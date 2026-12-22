@@ -1287,11 +1287,9 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
-       needs.schedule-gate.outputs.defer != 'true' && (github.event_name != \
+      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != \
        'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}",
-      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
-       needs.schedule-gate.outputs.defer != 'true' }}",
+      "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}",
       "routing=false",
     ),
     (

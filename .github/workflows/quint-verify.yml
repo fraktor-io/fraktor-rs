@@ -528,7 +528,7 @@ jobs:
     name: Quint Verify (hourly ${{ matrix.shard }}/14)
     needs: schedule-gate
     if: >-
-      !cancelled() && (github.event_name == 'schedule' && github.event.schedule == '37 */3 * * *' && needs.schedule-gate.outputs.defer != 'true'
+      !cancelled() && (github.event_name == 'schedule' && github.event.schedule == '37 */3 * * *' && needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true'
       || github.event_name == 'workflow_dispatch' && inputs.spec == '')
     # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
     runs-on: >-

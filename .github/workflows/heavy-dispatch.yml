@@ -106,7 +106,7 @@ jobs:
           while IFS=$'\t' read -r id status; do
             [[ -n "$id" ]] || continue
             jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-            if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; (.name | startswith("Quint Verify (hourly ")) and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+            if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; ((.name | startswith("Quint Verify (hourly ")) or .name == "Defer scheduled Quint Verify when PR CI is waiting") and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
               exit 0
             fi
           done <<<"$candidates"

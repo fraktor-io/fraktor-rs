@@ -19,7 +19,7 @@ candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | selec
 while IFS=$'\t' read -r id status; do
   [[ -n "$id" ]] || continue
   jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; (.name | startswith("Quint Verify (hourly ")) and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; ((.name | startswith("Quint Verify (hourly ")) or .name == "Defer scheduled Quint Verify when PR CI is waiting") and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
     exit 0
   fi
 done <<<"$candidates"
@@ -213,15 +213,22 @@ pub(super) fn check(ci: &Value) -> Check {
       return Err(format!("{name}: heavy-dispatch.yml cannot dispatch it without inputs (#1349)").into());
     }
     // Quint Verify is dispatched without a spec, and only an empty spec selects the hourly shards.
-    if name == "quint-verify.yml"
-      && (doc["on"]["workflow_dispatch"]["inputs"]["spec"]["default"] != ""
-        || text(&doc["jobs"]["quint-verify-hourly"]["if"]).as_deref() != Some(QUINT_VERIFY_HOURLY_IF))
-    {
-      return Err(
-        "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml \
-         relies on (#1349)"
-          .into(),
-      );
+    if name == "quint-verify.yml" {
+      if doc["on"]["workflow_dispatch"]["inputs"]["spec"]["default"] != ""
+        || text(&doc["jobs"]["quint-verify-hourly"]["if"]).as_deref() != Some(QUINT_VERIFY_HOURLY_IF)
+      {
+        return Err(
+          "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml \
+           relies on (#1349)"
+            .into(),
+        );
+      }
+      if doc["jobs"]["schedule-gate"]["name"] != "Defer scheduled Quint Verify when PR CI is waiting" {
+        return Err(
+          "quint-verify.yml: schedule-gate job name changed, which heavy-dispatch.yml and xtask heavy-due match (#2173)"
+            .into(),
+        );
+      }
     }
   }
   if !Path::new(".github/workflows/quint-net.yml").is_file() {

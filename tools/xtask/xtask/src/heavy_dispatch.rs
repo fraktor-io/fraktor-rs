@@ -21,6 +21,7 @@ type Check = Result<(), Box<dyn Error>>;
 /// The run name `ci.yml` gives the hourly run that `heavy-dispatch.yml` starts.
 const HOURLY_TITLE: &str = "CI hourly ";
 const QUINT_HOURLY_JOB_PREFIX: &str = "Quint Verify (hourly ";
+const QUINT_SCHEDULE_GATE_JOB: &str = "Defer scheduled Quint Verify when PR CI is waiting";
 const QUINT_FULL_SPECS_JOB: &str = "Quint Full specs";
 const QUINT_FULL_JOB_PREFIX: &str = "Quint Verify (Full ";
 const CI_DAILY_PLATFORM_JOBS: [&str; 3] =
@@ -227,6 +228,10 @@ fn is_quint_hourly_job(job: &Value) -> bool {
   job_is_active(job) && job["name"].as_str().is_some_and(|name| name.starts_with(QUINT_HOURLY_JOB_PREFIX))
 }
 
+fn is_quint_schedule_gate_job(job: &Value) -> bool {
+  job_is_active(job) && job["name"].as_str() == Some(QUINT_SCHEDULE_GATE_JOB)
+}
+
 fn is_quint_full_job(job: &Value) -> bool {
   job_is_active(job)
     && job["name"].as_str().is_some_and(|name| name == QUINT_FULL_SPECS_JOB || name.starts_with(QUINT_FULL_JOB_PREFIX))
@@ -273,7 +278,7 @@ fn is_hourly_run(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, run: &Value)
     | HourlyWorkflow::Quint => {
       let run_id = run["id"].as_u64().ok_or("quint run without an id")?;
       let jobs = env.run_jobs(run_id)?;
-      if jobs.iter().any(is_quint_hourly_job) {
+      if jobs.iter().any(|job| is_quint_hourly_job(job) || is_quint_schedule_gate_job(job)) {
         return Ok(true);
       }
       if jobs.iter().any(is_quint_full_job) {
