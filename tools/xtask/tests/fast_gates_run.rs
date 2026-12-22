@@ -108,3 +108,20 @@ fn negative_control_propagates_nonzero_exit_and_captured_output() {
   assert!(stderr.contains("--- stderr: fail-task ---\nerr-marker\n"), "{stderr}");
   assert!(stderr.contains("error: fast gates failed (1): fail-task\n"), "{stderr}");
 }
+
+#[test]
+fn forwards_replay_policy_warnings_and_gha_annotations_on_pass() {
+  let manifest = concat!(
+    "mbt\txtask mbt-replay-policy\tpython3\t-c\t",
+    "import sys; print('::warning file=mbt-replays/frozen-fixtures.lock::debt'); print('ok'); ",
+    "sys.stderr.write('warning[legacy-fixture-compat]: a.json\\n')\n"
+  );
+  let out = run_cli(manifest, Some("2"), &[]);
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  assert!(stdout.contains("[PASS] (mbt) xtask mbt-replay-policy ("), "{stdout}");
+  assert!(stdout.contains("::warning file=mbt-replays/frozen-fixtures.lock::debt\n"), "{stdout}");
+  assert!(!stdout.contains("\nok\n"), "{stdout}");
+  assert!(stderr.contains("warning[legacy-fixture-compat]: a.json\n"), "{stderr}");
+}

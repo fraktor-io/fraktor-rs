@@ -8,7 +8,7 @@ use std::{
   time::Instant,
 };
 
-use super::gate_task::GateTask;
+use super::gate_task::{forwards_pass_warnings, GateTask};
 
 /// Outcome of executing one `GateTask`.
 #[derive(Clone, Debug)]
@@ -81,26 +81,36 @@ fn is_structured_warning_stderr(line: &str) -> bool {
     || line.contains("workflow-python-debt warning(s)")
 }
 
-fn is_github_warning_stdout(line: &str) -> bool {
-  line.starts_with("::warning")
+fn is_github_annotation_stdout(line: &str) -> bool {
+  line.starts_with("::warning") || line.starts_with("::notice") || line.starts_with("::error")
 }
 
-/// Prints deterministic `[PASS]` / `[FAIL]` status, forwards structured warnings on pass, and
-/// emits full captured output on failure.
+/// Prints deterministic `[PASS]` / `[FAIL]` status, forwards structured warnings and continuous
+/// passing warnings, and emits full captured output on failure.
 pub(crate) fn report_result(result: &TaskResult, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<()> {
   if result.returncode == 0 {
     writeln!(out, "[PASS] ({}) {} ({:.2}s)", result.task.gate, result.task.label, result.elapsed)?;
-    for line in result.stdout.lines().filter(|line| is_github_warning_stdout(line)) {
+    for line in result.stdout.lines().filter(|line| is_github_annotation_stdout(line)) {
       writeln!(out, "{line}")?;
     }
     out.flush()?;
-    let mut emitted_warning = false;
-    for line in result.stderr.lines().filter(|line| is_structured_warning_stderr(line)) {
-      writeln!(err, "{line}")?;
-      emitted_warning = true;
-    }
-    if emitted_warning {
-      err.flush()?;
+    if forwards_pass_warnings(&result.task.label) {
+      if !result.stderr.is_empty() {
+        write!(err, "{}", result.stderr)?;
+        if !result.stderr.ends_with('\n') {
+          writeln!(err)?;
+        }
+        err.flush()?;
+      }
+    } else {
+      let mut emitted_warning = false;
+      for line in result.stderr.lines().filter(|line| is_structured_warning_stderr(line)) {
+        writeln!(err, "{line}")?;
+        emitted_warning = true;
+      }
+      if emitted_warning {
+        err.flush()?;
+      }
     }
     return Ok(());
   }

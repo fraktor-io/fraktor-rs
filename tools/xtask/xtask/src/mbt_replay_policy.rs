@@ -12,7 +12,7 @@ mod registry;
 
 use std::{
   collections::{BTreeMap, BTreeSet},
-  fs,
+  env, fs, io,
   path::{Path, PathBuf},
 };
 
@@ -83,18 +83,19 @@ fn write_lock(root: &Path) -> Result<(), String> {
   Ok(())
 }
 
-fn load_lock(root: &Path, violations: &mut Vec<String>) -> BTreeSet<String> {
+fn load_lock(root: &Path, violations: &mut Vec<String>) -> (BTreeSet<String>, bool) {
   match fs::read_to_string(root.join(LOCK_REL)) {
     | Ok(text) => match parse_lock_text(&text, LOCK_REL) {
-      | Ok(entries) => entries,
+      | Ok(entries) => (entries, true),
       | Err(mut errs) => {
         violations.append(&mut errs);
-        BTreeSet::new()
+        (BTreeSet::new(), true)
       },
     },
+    | Err(err) if err.kind() == io::ErrorKind::NotFound => (BTreeSet::new(), false),
     | Err(err) => {
-      violations.push(format!("[MISSING_LOCK] {LOCK_REL}: freeze lock file is missing or unreadable ({err})"));
-      BTreeSet::new()
+      violations.push(format!("[MISSING_LOCK] {LOCK_REL}: freeze lock file is unreadable ({err})"));
+      (BTreeSet::new(), true)
     },
   }
 }
@@ -166,6 +167,62 @@ fn check_lock_membership(
   }
 }
 
+fn emit_warnings(
+  replays: &BTreeMap<String, ReplayRecord>,
+  current_lock: &BTreeSet<String>,
+  exceptions: &BTreeMap<String, ExceptionDecl>,
+  has_lock_file: bool,
+) {
+  let total_replays = replays.len();
+  let qc = replays.values().filter(|rec| rec.mode == "quint-connect").count();
+  let exc = exceptions.len();
+  let github_actions = env::var("GITHUB_ACTIONS").as_deref() == Ok("true");
+
+  if !current_lock.is_empty() {
+    let count = current_lock.len();
+    for path in current_lock {
+      eprintln!(
+        "warning[legacy-fixture-compat]: {path}: frozen legacy mode=\"fixture\" registration remains; migrate to \
+         mode=\"quint-connect\""
+      );
+    }
+    eprintln!("warnings by rule: legacy-fixture-compat={count}");
+    eprintln!(
+      "{total_replays} replays, 0 violations, {count} warnings (quint-connect={qc}, approved-exceptions={exc}, \
+       frozen-legacy-compat={count})"
+    );
+    if github_actions {
+      println!(
+        "::warning file={LOCK_REL},title=Legacy MBT fixture compat debt::{count} legacy mode=\"fixture\" \
+         registration(s) remain frozen in {LOCK_REL}. Backward-compatibility freezes must be burned down to 0 and \
+         deleted."
+      );
+    }
+  } else if has_lock_file {
+    eprintln!(
+      "warning[empty-legacy-compat-lock]: {LOCK_REL}: 0 legacy entries remain; delete this file and retire the legacy \
+       freeze mechanism"
+    );
+    eprintln!("warnings by rule: empty-legacy-compat-lock=1");
+    eprintln!(
+      "{total_replays} replays, 0 violations, 1 warnings (quint-connect={qc}, approved-exceptions={exc}, \
+       frozen-legacy-compat=0)"
+    );
+    if github_actions {
+      println!(
+        "::warning file={LOCK_REL},title=Empty legacy compat lock::{LOCK_REL} has 0 entries; delete it and retire the \
+         freeze mechanism."
+      );
+    }
+  } else {
+    eprintln!("warnings by rule: none");
+    eprintln!(
+      "{total_replays} replays, 0 violations, 0 warnings (quint-connect={qc}, approved-exceptions={exc}, \
+       frozen-legacy-compat=0)"
+    );
+  }
+}
+
 /// Run the full MBT replay policy gate against `root`.
 pub fn enforce(root: &Path, explicit_base: Option<&str>, no_base: bool) -> Result<(), String> {
   let base = git_diff::resolve_base(root, explicit_base, no_base)?;
@@ -181,7 +238,7 @@ pub fn enforce(root: &Path, explicit_base: Option<&str>, no_base: bool) -> Resul
 
   let replays = load_replays(root)?;
   let mut violations = Vec::new();
-  let current_lock = load_lock(root, &mut violations);
+  let (current_lock, lock_exists) = load_lock(root, &mut violations);
   let (exceptions, invalid_paths) = collect_exceptions(root, &replays, &mut violations);
   check_lock_membership(&replays, &current_lock, &exceptions, &invalid_paths, &mut violations);
 
@@ -195,6 +252,7 @@ pub fn enforce(root: &Path, explicit_base: Option<&str>, no_base: bool) -> Resul
   }
 
   if violations.is_empty() {
+    emit_warnings(&replays, &current_lock, &exceptions, lock_exists);
     return Ok(());
   }
   for violation in &violations {

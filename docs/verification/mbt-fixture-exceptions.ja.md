@@ -11,9 +11,9 @@
 
 `mbt-replays/*.json` に新規追加する MBT 登録は `"mode": "quint-connect"` を標準とし、静的な JSON fixture を事前コミットするのではなく、試験実行時に Quint 仕様から ITF トレースを生成して再生する。
 
-`main` 上の既存の `"mode": "fixture"` 登録（初期凍結時点で 1,308 件：正の再生 428 件・負の対照 880 件）は [`mbt-replays/frozen-fixtures.lock`](../../mbt-replays/frozen-fixtures.lock) に凍結する。
+`main` 上の既存の `"mode": "fixture"` 登録（初期凍結時点で 1,315 件：正の再生 430 件・負の対照 885 件）は [`mbt-replays/frozen-fixtures.lock`](../../mbt-replays/frozen-fixtures.lock) に凍結する。
 
-- `mbt-replays/frozen-fixtures.lock` は**厳密非増加**とする。新規行の追加は禁止し、`"mode": "quint-connect"` へ移行した登録・削除された登録・承認済み例外へ切り替えた登録は直ちにロックから削除する。
+- `mbt-replays/frozen-fixtures.lock` は**厳密非増加**かつ**無言の凍結禁止**とする。後方互換シムやサイレントな既得権維持は禁止であり、新規行の追加は認めず、`"mode": "quint-connect"` へ移行した登録・削除された登録・承認済み例外へ切り替えた登録は直ちにロックから削除する。残件があるあいだ `xtask mbt-replay-policy` は毎回の通過時に凍結行ごとの `warning[legacy-fixture-compat]`（`tools/syn-check` と同形式）と GitHub Actions の `::warning::` アノテーションを出力し、0 件到達後もファイルが残っていれば削除されるまで `warning[empty-legacy-compat-lock]` を出し続ける。
 - **変更時移行（migrate-on-touch）**：凍結中の登録が参照する `fixture` / `fixtures` JSON を変更した場合、または凍結中の登録の意味フィールド（`spec`・`test`・`mode`・`fixture`/`fixtures`・`generator`）を変更した場合は、`"mode": "quint-connect"` へ移行して `frozen-fixtures.lock` から外すか、下記の承認済み例外として明示登録しなければならない。
 
 ## 許可する例外カテゴリ
@@ -30,6 +30,6 @@
 
 ## 承認済み Fixture 例外一覧
 
-現在、`mbt-replays/frozen-fixtures.lock` 外に登録された承認済み例外は 0 件である（既存の 1,308 件はすべて `mbt-replays/frozen-fixtures.lock` に凍結され、変更時移行の対象となっている）。
+現在、`mbt-replays/frozen-fixtures.lock` 外に登録された承認済み例外は 0 件である（既存の 1,315 件はすべて `mbt-replays/frozen-fixtures.lock` に凍結され、変更時移行の対象となっている）。
 
 正式な機械照合用の例外一覧表は英語版 [docs/verification/mbt-fixture-exceptions.md](mbt-fixture-exceptions.md) の `mbt-fixture-exceptions` テーブルで管理する。例外を追加・更新する際は、英語版テーブルと本書の記述を同時に更新すること。

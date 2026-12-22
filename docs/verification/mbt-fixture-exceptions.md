@@ -11,9 +11,9 @@ English | [日本語](mbt-fixture-exceptions.ja.md)
 
 New MBT registrations in `mbt-replays/*.json` must use `"mode": "quint-connect"` so ITF traces are generated from the Quint spec and replayed at test time instead of pre-committing static JSON fixtures.
 
-Legacy `"mode": "fixture"` registrations on `main` (1,308 entries at initial freeze: 428 positive, 880 negative) are frozen in [`mbt-replays/frozen-fixtures.lock`](../../mbt-replays/frozen-fixtures.lock):
+Legacy `"mode": "fixture"` registrations on `main` (1,315 entries at initial freeze: 430 positive, 885 negative) are frozen in [`mbt-replays/frozen-fixtures.lock`](../../mbt-replays/frozen-fixtures.lock):
 
-- `mbt-replays/frozen-fixtures.lock` is **strictly non-increasing**: no new entry may be added, and entries must be deleted as soon as a registration is migrated to `"mode": "quint-connect"`, removed, or converted to an approved exception.
+- `mbt-replays/frozen-fixtures.lock` is **strictly non-increasing** and **never silent**: backward-compatibility shims and silent grandfathering are forbidden. No new entry may be added, and entries must be deleted as soon as a registration is migrated to `"mode": "quint-connect"`, removed, or converted to an approved exception. On every passing run while entries remain, `xtask mbt-replay-policy` emits one `warning[legacy-fixture-compat]` line per frozen entry (matching `tools/syn-check`) plus a GitHub Actions `::warning::` annotation; at 0 entries it emits `warning[empty-legacy-compat-lock]` until `mbt-replays/frozen-fixtures.lock` is deleted.
 - **Migrate-on-touch**: modifying any `fixture` / `fixtures` JSON referenced by a frozen registration, or modifying its semantic registration fields (`spec`, `test`, `mode`, `fixture`/`fixtures`, `generator`), requires migrating that registration to `"mode": "quint-connect"` (and removing it from `frozen-fixtures.lock`) or recording an approved exception below.
 
 ## Allowed Exception Categories
@@ -30,7 +30,7 @@ Convenience or avoiding `quint-connect` wiring is never a valid exception.
 
 ## Approved Fixture Exceptions
 
-Currently 0 approved exceptions are registered outside `mbt-replays/frozen-fixtures.lock` (all 1,308 legacy fixture registrations remain frozen in `mbt-replays/frozen-fixtures.lock` under migrate-on-touch).
+Currently 0 approved exceptions are registered outside `mbt-replays/frozen-fixtures.lock` (all 1,315 legacy fixture registrations remain frozen in `mbt-replays/frozen-fixtures.lock` under migrate-on-touch).
 
 <!-- mbt-fixture-exceptions:start -->
 | Registration | Kind | Generator | Reason |

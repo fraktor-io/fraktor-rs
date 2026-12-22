@@ -17,7 +17,7 @@
 | `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | 純粋判定は切り出して必須 | **必須** | ランタイム挙動・並行・再入・ライフサイクルの主対象 |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | 純粋計算のみ対象 | **必須**（状態・並行プリミティブを持つ全ファイル） | 自由記述の除外表を置かず、ソース構造で機械判定する（第 4 節） |
 
-後方互換シム、恒久例外リスト、`docs/migration.md`、および `syn-check: allow` はすべて禁止する。
+後方互換シム、無言の既得権凍結（サイレントな grandfathering）、恒久例外リスト、`docs/migration.md`、および `syn-check: allow` はすべて禁止する。既存負債の消化中にやむを得ず設ける一時的な凍結機構は、毎回の実行で項目ごとの `warning[...]` 診断と GitHub Actions の `::warning::` アノテーションを継続出力し、残件が 0 に達したら必ず削除する。
 
 ## 2. 本物の MBT の成立条件（5 原則）
 
@@ -182,6 +182,6 @@
 
 この方針は `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy` により毎回の差分で機械強制する（`scripts/check_fast_gates.sh` に配線し、`xtask check-workflows` で確認。負の対照は `tools/xtask/tests/replay_policy.rs`）。
 
-- **厳密非増加の凍結ロック（`mbt-replays/frozen-fixtures.lock`）**：`main` 上の既存 `"mode": "fixture"` 登録は一括移行せず凍結する。base コミットに対して新規行を追加することは禁止し、登録を削除したとき・`"mode": "quint-connect"` へ移行したとき・承認済み例外へ切り替えたときは即座にロックから削除する（`LOCK_GREW`・`STALE_LOCK_ENTRY`・`UNAPPROVED_FIXTURE`）。
+- **厳密非増加の凍結ロック（`mbt-replays/frozen-fixtures.lock`）と毎回の継続警告**：後方互換シムや無言の既得権凍結は禁止する。`main` 上の既存 `"mode": "fixture"` 登録を消化するあいだ、`mbt-replays/frozen-fixtures.lock` は厳密非増加とし、base コミットに対して新規行を追加することは禁止し、登録を削除したとき・`"mode": "quint-connect"` へ移行したとき・承認済み例外へ切り替えたときは即座にロックから削除する（`LOCK_GREW`・`STALE_LOCK_ENTRY`・`UNAPPROVED_FIXTURE`）。負債が残るあいだ、`xtask mbt-replay-policy` は通過時も含めて毎回、凍結行ごとに `warning[legacy-fixture-compat]` と `tools/syn-check` 形式の集計を標準エラーへ出力し、`GITHUB_ACTIONS=true` では GitHub Actions の `::warning::` アノテーションも出力して負債の埋没を防ぐ。残件が 0 に達した状態でロックファイルが残っていれば `warning[empty-legacy-compat-lock]`（および GitHub Actions `::warning::`）を出し続け、ロックファイル削除と凍結機構の廃止まで警告する。
 - **変更時移行（migrate-on-touch）**：凍結中の登録が参照する `fixture` / `fixtures` JSON ファイルを変更した場合、または凍結中の登録の意味フィールド（`spec`・`test`・`mode`・`fixture`/`fixtures`・`generator`）を変更した場合、`"mode": "quint-connect"` へ移行して `frozen-fixtures.lock` から外すか、承認済み例外として明示登録するまでゲートを落とす（`FROZEN_FIXTURE_TOUCHED`・`FROZEN_REGISTRATION_TOUCHED`）。
 - **承認済み例外カテゴリのみ許可**：`frozen-fixtures.lock` 外で `"mode": "fixture"` を使う場合は、`"fixture_exception_kind"`（`"simulation"`・`"cli-replay"`・`"negative-control"` のみ）、空でない 1 行の `"fixture_exception_reason"`、リポジトリ内に実在する再生成ツールパス `"generator"`、および [MBT Fixture 例外台帳](../verification/mbt-fixture-exceptions.ja.md)（機械照合対象の英語版 `docs/verification/mbt-fixture-exceptions.md`）との 1 対 1 一致を必須とする（`INVALID_EXCEPTION`・`EXCEPTION_INVENTORY_DRIFT`）。

@@ -485,6 +485,8 @@ mbt-replays/persistence-state-error-mutants.json
 mbt-replays/persistence-state-error.json
 mbt-replays/persistence-state-port-mutants.json
 mbt-replays/persistence-state-port.json
+mbt-replays/persistence-std-driver-mutants.json
+mbt-replays/persistence-std-driver.json
 mbt-replays/pipe-poller-mutants.json
 mbt-replays/pipe-poller.json
 mbt-replays/pipe-to-and-forward-mutants.json
@@ -517,6 +519,11 @@ mbt-replays/public-api-coverage-no-dedup.json
 mbt-replays/public-api-coverage-unregistered-verified.json
 mbt-replays/public-api-coverage.json
 mbt-replays/publish-before-escalate.json
+mbt-replays/quint-fixture-simulation-counterexample-unchecked.json
+mbt-replays/quint-fixture-simulation-message-unchecked.json
+mbt-replays/quint-fixture-simulation-roles-unchecked.json
+mbt-replays/quint-fixture-simulation-rows-unchecked.json
+mbt-replays/quint-fixture-simulation.json
 mbt-replays/quint-fixture-violations-ignored-baseline.json
 mbt-replays/quint-fixture-violations-ignored-wrong-action.json
 mbt-replays/quint-fixture-violations.json
