@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in cargo for tools/xtask/xtask/src/check_workflows/syn_scan.rs (#1873, #2200).
+# Kept as a static committed executable so syn_scan never writes an executable file
+# in a multi-threaded process (preventing Linux ETXTBSY / "Text file busy").
+for arg in "$@"; do printf '%s\t' "$arg"; done >> "$SCAN_CALLS"
+echo >> "$SCAN_CALLS"
+case " $* " in *' --manifest-path tools/syn-check/Cargo.toml '*) exit "$SCAN_STATUS";; esac
+exit 0
