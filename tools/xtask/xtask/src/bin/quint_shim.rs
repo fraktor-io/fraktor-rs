@@ -26,6 +26,7 @@ const REAL_QUINT: &str = "quint-real";
 const STDOUT_TAIL_BYTES: usize = 4096;
 const EVIDENCE_ENV: &str = "FRAKTOR_MBT_TRACE_EVIDENCE";
 const REPO_ROOT_ENV: &str = "FRAKTOR_REPO_ROOT";
+const TEST_NAME_ENV: &str = "FRAKTOR_MBT_TEST_NAME";
 const VALUE_FLAGS: &[&str] = &[
   "--seed",
   "--max-samples",
@@ -169,13 +170,17 @@ fn maybe_record_evidence(args: &[OsString]) -> Result<(), String> {
   };
   let spec = normalize_spec_path(&invocation.spec);
   let steps = count_itf_steps(&invocation.out_itf)?;
-  let record = json!({
-    "spec": spec,
-    "steps": steps,
-    "exit_code": 0,
-    "mode": "quint-connect",
-  });
-  let mut line = serde_json::to_string(&record).map_err(|err| format!("serialize evidence record: {err}"))?;
+  let test = read_test_name_env()?;
+  let mut record = serde_json::Map::new();
+  record.insert("spec".into(), json!(spec));
+  if let Some(test_name) = test {
+    record.insert("test".into(), json!(test_name));
+  }
+  record.insert("steps".into(), json!(steps));
+  record.insert("exit_code".into(), json!(0));
+  record.insert("mode".into(), json!("quint-connect"));
+  let mut line =
+    serde_json::to_string(&Value::Object(record)).map_err(|err| format!("serialize evidence record: {err}"))?;
   line.push('\n');
   let mut file = OpenOptions::new()
     .create(true)
@@ -183,6 +188,19 @@ fn maybe_record_evidence(args: &[OsString]) -> Result<(), String> {
     .open(&evidence_path)
     .map_err(|err| format!("open {}: {err}", Path::new(&evidence_path).display()))?;
   file.write_all(line.as_bytes()).map_err(|err| format!("write {}: {err}", Path::new(&evidence_path).display()))
+}
+
+fn read_test_name_env() -> Result<Option<String>, String> {
+  let Some(raw) = env::var_os(TEST_NAME_ENV) else {
+    return Ok(None);
+  };
+  let text = raw.into_string().map_err(|_| format!("{TEST_NAME_ENV} is not valid UTF-8"))?;
+  let trimmed = text.trim();
+  if trimmed.is_empty() {
+    Ok(None)
+  } else {
+    Ok(Some(trimmed.to_owned()))
+  }
 }
 
 fn parse_trace_invocation(args: &[OsString]) -> Result<Option<TraceInvocation>, String> {

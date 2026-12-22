@@ -76,6 +76,7 @@ fn positive_end_to_end_quint_shim_and_verifier_succeed() {
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence_path)
     .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env("FRAKTOR_MBT_TEST_NAME", "alpha_mbt_test::matches_quint")
     .args(["run", "crates/demo/specs/alpha.qnt", "--out-itf"])
     .arg(&itf_path)
     .output()
@@ -85,6 +86,7 @@ fn positive_end_to_end_quint_shim_and_verifier_succeed() {
   let record: serde_json::Value =
     serde_json::from_str(fs::read_to_string(&evidence_path).expect("read evidence").trim()).expect("parse record");
   assert_eq!(record["spec"], "crates/demo/specs/alpha.qnt");
+  assert_eq!(record["test"], "alpha_mbt_test::matches_quint");
   assert_eq!(record["steps"], 2);
   assert_eq!(record["exit_code"], 0);
   assert_eq!(record["mode"], "quint-connect");
@@ -172,7 +174,7 @@ fn positive_shard_filtering_with_lists_and_temp_mutant_copy() {
   // Shard 2 owns only `b_test` (index 1 -> (1 % 3) + 1 = 2); simulate a temp mutant copy.
   fs::write(
     &evidence,
-    "{\"spec\":\"/tmp/fraktor-actor-mutant-x-1-0/two.qnt\",\"steps\":4,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
+    "{\"spec\":\"/tmp/fraktor-actor-mutant-x-1-0/two.qnt\",\"test\":\"b_test\",\"steps\":4,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
   )
   .expect("write evidence");
 
@@ -224,7 +226,7 @@ fn negative_control_stub_test_missing_from_evidence_fails_closed() {
   let evidence = repo.path().join("evidence.jsonl");
   fs::write(
     &evidence,
-    "{\"spec\":\"crates/demo/specs/covered.qnt\",\"steps\":5,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
+    "{\"spec\":\"crates/demo/specs/covered.qnt\",\"test\":\"covered_test\",\"steps\":5,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
   )
   .expect("write evidence");
 
@@ -262,7 +264,7 @@ fn negative_control_zero_step_itf_trace_fails_closed() {
   let evidence = repo.path().join("evidence.jsonl");
   fs::write(
     &evidence,
-    "{\"spec\":\"crates/demo/specs/empty.qnt\",\"steps\":0,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
+    "{\"spec\":\"crates/demo/specs/empty.qnt\",\"test\":\"empty_test\",\"steps\":0,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
   )
   .expect("write evidence");
 
@@ -320,7 +322,7 @@ fn negative_control_missing_empty_malformed_and_nonzero_evidence_fail_closed() {
   let nonzero = repo.path().join("nonzero.jsonl");
   fs::write(
     &nonzero,
-    "{\"spec\":\"crates/demo/specs/alpha.qnt\",\"steps\":3,\"exit_code\":1,\"mode\":\"quint-connect\"}\n",
+    "{\"spec\":\"crates/demo/specs/alpha.qnt\",\"test\":\"alpha_test\",\"steps\":3,\"exit_code\":1,\"mode\":\"quint-connect\"}\n",
   )
   .expect("write nonzero");
   let out_nonzero =
@@ -350,7 +352,7 @@ fn negative_control_wrong_repo_path_and_ambiguous_temp_basename_fail_closed() {
   let wrong_repo_ev = repo.path().join("wrong_repo.jsonl");
   fs::write(
     &wrong_repo_ev,
-    "{\"spec\":\"crates/other/specs/same.qnt\",\"steps\":3,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
+    "{\"spec\":\"crates/other/specs/same.qnt\",\"test\":\"a_test\",\"steps\":3,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
   )
   .expect("write wrong repo evidence");
   let out_wrong =
@@ -373,8 +375,12 @@ fn negative_control_wrong_repo_path_and_ambiguous_temp_basename_fail_closed() {
     }),
   );
   let temp_ev = repo.path().join("temp.jsonl");
-  fs::write(&temp_ev, "{\"spec\":\"/tmp/mutant/same.qnt\",\"steps\":3,\"exit_code\":0,\"mode\":\"quint-connect\"}\n")
-    .expect("write temp evidence");
+  fs::write(
+    &temp_ev,
+    "{\"spec\":\"/tmp/mutant/same.qnt\",\"test\":\"a_test\",\"steps\":3,\"exit_code\":0,\"mode\":\"quint-connect\"}\n\
+     {\"spec\":\"/tmp/mutant/same.qnt\",\"test\":\"b_test\",\"steps\":3,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
+  )
+  .expect("write temp evidence");
   let out_ambig =
     run_verifier(&["--evidence", temp_ev.to_str().expect("utf8"), "--root", repo.path().to_str().expect("utf8")]);
   assert_ne!(out_ambig.status.code(), Some(0));
@@ -412,6 +418,7 @@ fn positive_validation_only_quint_calls_without_out_itf_do_not_poison_shard_evid
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence_path)
     .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env("FRAKTOR_MBT_TEST_NAME", "child_order_mbt_test::rust_matches_model")
     .args(["run", "crates/demo/specs/child_order.qnt", "--out-itf"])
     .arg(&itf_path)
     .output()
@@ -487,6 +494,7 @@ fn negative_control_empty_itf_emitted_with_out_itf_through_quint_shim_is_rejecte
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence_path)
     .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env("FRAKTOR_MBT_TEST_NAME", "empty_test")
     .args(["run", "crates/demo/specs/empty.qnt", "--out-itf"])
     .arg(&itf_path)
     .output()
@@ -509,4 +517,187 @@ fn negative_control_empty_itf_emitted_with_out_itf_through_quint_shim_is_rejecte
   let stderr = text(&verify.stderr);
   assert!(stderr.contains("recorded 0 steps"), "{stderr}");
   assert!(stderr.contains("crates/demo/specs/empty.qnt"), "{stderr}");
+}
+
+#[test]
+fn negative_control_shared_spec_with_only_one_test_producing_evidence_fails_closed() {
+  let repo = tempfile::tempdir().expect("repo dir");
+  let spec_dir = repo.path().join("crates/demo/specs");
+  fs::create_dir_all(&spec_dir).expect("create spec dir");
+  fs::write(spec_dir.join("typed_delivery_ask.qnt"), "module typed_delivery_ask {}\n").expect("write spec");
+
+  write_registration(
+    repo.path(),
+    "typed-delivery-ask",
+    json!({
+      "spec": "crates/demo/specs/typed_delivery_ask.qnt",
+      "mode": "quint-connect",
+      "job": "quint",
+      "step": "Typed delivery MBT",
+      "package": "fraktor-testkit-typed",
+      "target": "reliable_delivery_spec",
+      "role": "positive",
+      "test": "reliable_delivery_ask_mbt_test::ask_matches_quint"
+    }),
+  );
+  write_registration(
+    repo.path(),
+    "typed-delivery-ask-unacknowledged",
+    json!({
+      "spec": "crates/demo/specs/typed_delivery_ask.qnt",
+      "mode": "quint-connect",
+      "job": "quint",
+      "step": "Typed delivery MBT",
+      "package": "fraktor-testkit-typed",
+      "target": "reliable_delivery_spec",
+      "role": "negative",
+      "test": "reliable_delivery_ask_mbt_test::rejects_unacknowledged_ask"
+    }),
+  );
+
+  // Only the negative control produces traces (even with both temp mutant and exact spec paths);
+  // the positive registration `ask_matches_quint` is a passing stub and MUST fail closed.
+  let only_neg_evidence = repo.path().join("only_neg.jsonl");
+  fs::write(
+    &only_neg_evidence,
+    "{\"spec\":\"/tmp/mutant-ask/typed_delivery_ask.qnt\",\"test\":\"reliable_delivery_ask_mbt_test::rejects_unacknowledged_ask\",\"steps\":16,\"exit_code\":0,\"mode\":\"quint-connect\"}\n\
+     {\"spec\":\"crates/demo/specs/typed_delivery_ask.qnt\",\"test\":\"reliable_delivery_ask_mbt_test::rejects_unacknowledged_ask\",\"steps\":16,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
+  )
+  .expect("write negative-only evidence");
+
+  let fail_pos = run_verifier(&[
+    "--evidence",
+    only_neg_evidence.to_str().expect("utf8"),
+    "--root",
+    repo.path().to_str().expect("utf8"),
+    "--job",
+    "quint",
+  ]);
+  assert_ne!(fail_pos.status.code(), Some(0));
+  let stderr = text(&fail_pos.stderr);
+  assert!(stderr.contains("mbt-replays/typed-delivery-ask.json"), "{stderr}");
+  assert!(stderr.contains("reliable_delivery_ask_mbt_test::ask_matches_quint"), "{stderr}");
+  assert!(!stderr.contains("typed-delivery-ask-unacknowledged.json"), "{stderr}");
+
+  // Conversely, only the positive test producing evidence MUST fail closed on the negative control.
+  let itf_path = repo.path().join("ask.itf.json");
+  let both_evidence = repo.path().join("both.jsonl");
+  let shim_dir = shim_with(&format!("printf '{{\"states\":[{{}},{{}}]}}' > '{}'", itf_path.display()));
+  let pos_run = Command::new(shim_dir.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &both_evidence)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env("FRAKTOR_MBT_TEST_NAME", "reliable_delivery_ask_mbt_test::ask_matches_quint")
+    .args(["run", "crates/demo/specs/typed_delivery_ask.qnt", "--out-itf"])
+    .arg(&itf_path)
+    .output()
+    .expect("run positive test through quint-shim");
+  assert_eq!(pos_run.status.code(), Some(0), "{}", text(&pos_run.stderr));
+
+  let fail_neg = run_verifier(&[
+    "--evidence",
+    both_evidence.to_str().expect("utf8"),
+    "--root",
+    repo.path().to_str().expect("utf8"),
+    "--job",
+    "quint",
+  ]);
+  assert_ne!(fail_neg.status.code(), Some(0));
+  let neg_stderr = text(&fail_neg.stderr);
+  assert!(neg_stderr.contains("mbt-replays/typed-delivery-ask-unacknowledged.json"), "{neg_stderr}");
+  assert!(neg_stderr.contains("reliable_delivery_ask_mbt_test::rejects_unacknowledged_ask"), "{neg_stderr}");
+  assert!(!neg_stderr.contains("mbt-replays/typed-delivery-ask.json"), "{neg_stderr}");
+
+  // Once the negative control also produces evidence under its own test identity, verification
+  // passes.
+  let mutant_dir = tempfile::tempdir().expect("mutant dir");
+  let mutant_spec = mutant_dir.path().join("typed_delivery_ask.qnt");
+  fs::write(&mutant_spec, "module typed_delivery_ask {}\n").expect("write mutant spec");
+  let neg_run = Command::new(shim_dir.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &both_evidence)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env("FRAKTOR_MBT_TEST_NAME", "reliable_delivery_ask_mbt_test::rejects_unacknowledged_ask")
+    .args(["run"])
+    .arg(&mutant_spec)
+    .args(["--out-itf"])
+    .arg(&itf_path)
+    .output()
+    .expect("run negative test through quint-shim");
+  assert_eq!(neg_run.status.code(), Some(0), "{}", text(&neg_run.stderr));
+
+  let ok = run_verifier(&[
+    "--evidence",
+    both_evidence.to_str().expect("utf8"),
+    "--root",
+    repo.path().to_str().expect("utf8"),
+    "--job",
+    "quint",
+  ]);
+  assert_eq!(ok.status.code(), Some(0), "stderr: {}", text(&ok.stderr));
+}
+
+#[test]
+fn negative_control_missing_or_empty_test_identity_fails_closed() {
+  let repo = tempfile::tempdir().expect("repo dir");
+  let spec_dir = repo.path().join("crates/demo/specs");
+  fs::create_dir_all(&spec_dir).expect("create spec dir");
+  fs::write(spec_dir.join("alpha.qnt"), "module alpha {}\n").expect("write spec");
+  write_registration(
+    repo.path(),
+    "alpha",
+    json!({
+      "spec": "crates/demo/specs/alpha.qnt",
+      "mode": "quint-connect",
+      "job": "quint",
+      "step": "quint-connect MBT",
+      "package": "demo",
+      "target": "demo",
+      "test": "alpha_test"
+    }),
+  );
+
+  // quint-shim invoked without FRAKTOR_MBT_TEST_NAME emits a record without `test`,
+  // which mbt-trace-evidence must reject.
+  let itf_path = repo.path().join("alpha.itf.json");
+  let missing_test_ev = repo.path().join("missing_test.jsonl");
+  let shim_dir = shim_with(&format!("printf '{{\"states\":[{{}},{{}}]}}' > '{}'", itf_path.display()));
+  let shim_out = Command::new(shim_dir.path().join("quint"))
+    .current_dir(repo.path())
+    .env("FRAKTOR_MBT_TRACE_EVIDENCE", &missing_test_ev)
+    .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env_remove("FRAKTOR_MBT_TEST_NAME")
+    .args(["run", "crates/demo/specs/alpha.qnt", "--out-itf"])
+    .arg(&itf_path)
+    .output()
+    .expect("run shim without test name");
+  assert_eq!(shim_out.status.code(), Some(0), "{}", text(&shim_out.stderr));
+
+  let out_missing = run_verifier(&[
+    "--evidence",
+    missing_test_ev.to_str().expect("utf8"),
+    "--root",
+    repo.path().to_str().expect("utf8"),
+    "--job",
+    "quint",
+  ]);
+  assert_ne!(out_missing.status.code(), Some(0));
+  assert!(text(&out_missing.stderr).contains("missing non-empty string field `test`"), "{}", text(&out_missing.stderr));
+
+  let empty_test_ev = repo.path().join("empty_test.jsonl");
+  fs::write(
+    &empty_test_ev,
+    "{\"spec\":\"crates/demo/specs/alpha.qnt\",\"test\":\"   \",\"steps\":2,\"exit_code\":0,\"mode\":\"quint-connect\"}\n",
+  )
+  .expect("write empty test evidence");
+  let out_empty = run_verifier(&[
+    "--evidence",
+    empty_test_ev.to_str().expect("utf8"),
+    "--root",
+    repo.path().to_str().expect("utf8"),
+    "--job",
+    "quint",
+  ]);
+  assert_ne!(out_empty.status.code(), Some(0));
+  assert!(text(&out_empty.stderr).contains("missing non-empty string field `test`"), "{}", text(&out_empty.stderr));
 }

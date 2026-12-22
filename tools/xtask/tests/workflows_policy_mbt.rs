@@ -667,10 +667,12 @@ fn rejects_declared_fixture_workflow_drift() {
     fs::write(root.path().join(".github/workflows/ci.yml"), format!("{before}{replacement}{next}{after}")).unwrap();
     let output = cli(root.path()).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let reason = format!("expected reviewed step: {DECLARED_FIXTURES}");
+    let reason =
+      "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
+                  may not continue on error (QUINT_PARTS_IF, QUINT_IF, quint_job_structural)";
     assert_eq!(
       (output.status.code(), output.status.success(), stderr.lines().next()),
-      (Some(1), state["accepted"].as_bool().unwrap(), Some(reason.as_str())),
+      (Some(1), state["accepted"].as_bool().unwrap(), Some(reason)),
       "{scenario} declared fixture check drift: {stderr}",
     );
     eprintln!("{scenario}: {reason}");

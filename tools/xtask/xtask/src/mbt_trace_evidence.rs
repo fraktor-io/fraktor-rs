@@ -68,23 +68,23 @@ fn verify(options: &VerifyOptions) -> Result<String, String> {
 }
 
 struct Coverage {
-  exact_specs:    BTreeSet<String>,
-  temp_basenames: BTreeSet<String>,
+  exact_tests_by_spec:         BTreeMap<String, BTreeSet<String>>,
+  temp_tests_by_spec_basename: BTreeMap<String, BTreeSet<String>>,
 }
 
 fn build_coverage(records: &[EvidenceRecord]) -> Coverage {
-  let mut exact_specs = BTreeSet::new();
-  let mut temp_basenames = BTreeSet::new();
+  let mut exact_tests_by_spec: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+  let mut temp_tests_by_spec_basename: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
   for record in records {
     if is_outside_repo_path(&record.spec) {
       if let Some(name) = Path::new(&record.spec).file_name().and_then(|s| s.to_str()) {
-        temp_basenames.insert(name.to_owned());
+        temp_tests_by_spec_basename.entry(name.to_owned()).or_default().insert(record.test.clone());
       }
     } else {
-      exact_specs.insert(record.spec.clone());
+      exact_tests_by_spec.entry(record.spec.clone()).or_default().insert(record.test.clone());
     }
   }
-  Coverage { exact_specs, temp_basenames }
+  Coverage { exact_tests_by_spec, temp_tests_by_spec_basename }
 }
 
 fn is_outside_repo_path(spec: &str) -> bool {
@@ -106,11 +106,12 @@ fn find_ambiguous_basenames(entries: &[ReplayEntry]) -> BTreeSet<String> {
 }
 
 fn is_entry_covered(entry: &ReplayEntry, coverage: &Coverage, ambiguous_basenames: &BTreeSet<String>) -> bool {
-  if coverage.exact_specs.contains(&entry.spec) {
+  if coverage.exact_tests_by_spec.get(&entry.spec).is_some_and(|tests| tests.contains(&entry.test)) {
     return true;
   }
   let Some(name) = Path::new(&entry.spec).file_name().and_then(|s| s.to_str()) else {
     return false;
   };
-  !ambiguous_basenames.contains(name) && coverage.temp_basenames.contains(name)
+  !ambiguous_basenames.contains(name)
+    && coverage.temp_tests_by_spec_basename.get(name).is_some_and(|tests| tests.contains(&entry.test))
 }

@@ -7,6 +7,7 @@ use serde_json::Value;
 /// One parsed line from a `FRAKTOR_MBT_TRACE_EVIDENCE` JSONL file.
 pub(super) struct EvidenceRecord {
   pub(super) spec:      String,
+  pub(super) test:      String,
   pub(super) steps:     usize,
   pub(super) exit_code: i32,
   pub(super) mode:      String,
@@ -51,6 +52,12 @@ fn parse_record(path: &Path, line_no: usize, line: &str) -> Result<EvidenceRecor
     .and_then(Value::as_str)
     .filter(|s| !s.is_empty())
     .ok_or_else(|| format!("{}:{line_no}: missing non-empty string field `spec`", path.display()))?;
+  let test = obj
+    .get("test")
+    .and_then(Value::as_str)
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| format!("{}:{line_no}: missing non-empty string field `test`", path.display()))?;
   let steps_u64 = obj
     .get("steps")
     .and_then(Value::as_u64)
@@ -68,7 +75,7 @@ fn parse_record(path: &Path, line_no: usize, line: &str) -> Result<EvidenceRecor
     .and_then(Value::as_str)
     .filter(|s| !s.is_empty())
     .ok_or_else(|| format!("{}:{line_no}: missing non-empty string field `mode`", path.display()))?;
-  Ok(EvidenceRecord { spec: normalize_slashes(spec), steps, exit_code, mode: mode.to_owned() })
+  Ok(EvidenceRecord { spec: normalize_slashes(spec), test: test.to_owned(), steps, exit_code, mode: mode.to_owned() })
 }
 
 fn validate_record(path: &Path, line_no: usize, record: &EvidenceRecord, errors: &mut Vec<String>) {

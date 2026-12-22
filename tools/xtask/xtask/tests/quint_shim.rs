@@ -262,6 +262,7 @@ fn records_runtime_evidence_for_quint_run_with_literal_and_template_itf() {
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
     .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env("FRAKTOR_MBT_TEST_NAME", "demo_mbt_test::matches_quint")
     .args(["run", "crates/demo/specs/demo.qnt", "--out-itf"])
     .arg(&itf_file)
     .output()
@@ -278,6 +279,7 @@ fn records_runtime_evidence_for_quint_run_with_literal_and_template_itf() {
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
     .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env("FRAKTOR_MBT_TEST_NAME", "demo_mbt_test::rejects_mutant")
     .args(["test", "crates/demo/specs/demo.qnt", &format!("--out-itf={}/run_{{seq}}.itf.json", seq_dir.display())])
     .output()
     .expect("run seq shim");
@@ -290,10 +292,12 @@ fn records_runtime_evidence_for_quint_run_with_literal_and_template_itf() {
     .collect();
   assert_eq!(lines.len(), 2);
   assert_eq!(lines[0]["spec"], "crates/demo/specs/demo.qnt");
+  assert_eq!(lines[0]["test"], "demo_mbt_test::matches_quint");
   assert_eq!(lines[0]["steps"], 2);
   assert_eq!(lines[0]["exit_code"], 0);
   assert_eq!(lines[0]["mode"], "quint-connect");
   assert_eq!(lines[1]["spec"], "crates/demo/specs/demo.qnt");
+  assert_eq!(lines[1]["test"], "demo_mbt_test::rejects_mutant");
   assert_eq!(lines[1]["steps"], 5);
 }
 
@@ -352,6 +356,7 @@ fn records_zero_steps_for_empty_out_itf_and_fails_closed_on_evidence_errors() {
     .current_dir(repo.path())
     .env("FRAKTOR_MBT_TRACE_EVIDENCE", &evidence)
     .env("FRAKTOR_REPO_ROOT", repo.path())
+    .env_remove("FRAKTOR_MBT_TEST_NAME")
     .args(["run", "demo.qnt", "--out-itf"])
     .arg(&empty_itf)
     .output()
@@ -360,6 +365,7 @@ fn records_zero_steps_for_empty_out_itf_and_fails_closed_on_evidence_errors() {
   let line: serde_json::Value =
     serde_json::from_str(fs::read_to_string(&evidence).expect("read evidence").trim()).expect("parse json");
   assert_eq!(line["spec"], "demo.qnt");
+  assert!(line.get("test").is_none(), "unset FRAKTOR_MBT_TEST_NAME must not fabricate a test field: {line}");
   assert_eq!(line["steps"], 0);
   assert_eq!(line["exit_code"], 0);
   assert_eq!(line["mode"], "quint-connect");

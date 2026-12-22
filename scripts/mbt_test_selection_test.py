@@ -590,6 +590,123 @@ class RunTests(unittest.TestCase):
         self.assertEqual(record["shard"], [1, 3])
         self.assertEqual(record["unit_owners"], {"fraktor-testkit": 1, "fraktor-actor": 3})
 
+    def test_trace_evidence_mode_runs_each_selected_test_with_exact_identity(self):
+        log_path = self.base / "invocations.jsonl"
+        libtest = self.bin / "libtest"
+        libtest.write_text(
+            textwrap.dedent(f"""\
+                #!{sys.executable}
+                import json, os, sys
+                TESTS = {{"mod::pos": True, "mod::neg": True, "other::normal": False}}
+                args = [a for a in sys.argv[1:] if a not in ("--list", "--format", "terse")]
+                if "--list" in sys.argv:
+                    ignored = "--ignored" in args
+                    filters = [a for a in args if not a.startswith("--")]
+                    for name, is_ignored in TESTS.items():
+                        if (not ignored or is_ignored) and (not filters or any(f in name for f in filters)):
+                            print(f"{{name}}: test")
+                    sys.exit(0)
+                with open({str(log_path)!r}, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({{
+                        "args": sys.argv[1:],
+                        "test_name": os.environ.get("FRAKTOR_MBT_TEST_NAME"),
+                        "manifest_dir": os.environ.get("CARGO_MANIFEST_DIR"),
+                        "cwd": os.getcwd(),
+                    }}) + "\\n")
+                if os.environ.get("FAIL_TEST") == os.environ.get("FRAKTOR_MBT_TEST_NAME"):
+                    print("boom on stderr", file=sys.stderr)
+                    sys.exit(101)
+            """)
+        )
+        cargo = self.bin / "cargo"
+        cargo.write_text(
+            FAKE_CARGO.format(
+                python=sys.executable,
+                status=99,
+                build_status=0,
+                libtest=libtest,
+                plain=self.bin / "missing",
+                manifest=self.root / "crates/sample/Cargo.toml",
+            )
+        )
+        for path in (libtest, cargo):
+            path.chmod(0o755)
+
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "FRAKTOR_MBT_TRACE_EVIDENCE": str(self.base / "evidence.jsonl"),
+        }
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--root",
+                str(self.root),
+                "--lists",
+                str(self.lists),
+                "--job",
+                "quint",
+                "run",
+                "--step",
+                "mbt",
+                "--",
+                "cargo",
+                "test",
+                "-p",
+                "sample",
+                "--lib",
+                "mod::",
+                "--",
+                "--ignored",
+                "--test-threads",
+                "1",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(sorted(r["test_name"] for r in records), ["mod::neg", "mod::pos"])
+        expected_dir = str((self.root / "crates/sample").resolve())
+        for rec in records:
+            self.assertEqual(Path(rec["manifest_dir"]).resolve(), Path(expected_dir))
+            self.assertEqual(Path(rec["cwd"]).resolve(), Path(expected_dir))
+            self.assertEqual(rec["args"], ["--ignored", "--test-threads", "1", "--exact", rec["test_name"]])
+
+        # Failing test propagates non-zero exit code and stderr.
+        fail_result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--root",
+                str(self.root),
+                "--lists",
+                str(self.lists),
+                "--job",
+                "quint",
+                "run",
+                "--step",
+                "mbt",
+                "--",
+                "cargo",
+                "test",
+                "-p",
+                "sample",
+                "--lib",
+                "mod::",
+                "--",
+                "--ignored",
+            ],
+            capture_output=True,
+            text=True,
+            env={**env, "FAIL_TEST": "mod::neg"},
+        )
+        self.assertEqual(fail_result.returncode, 101)
+        self.assertIn("test mod::neg ... FAILED", fail_result.stdout)
+        self.assertIn("boom on stderr", fail_result.stderr)
+
 
 class ShardingTests(unittest.TestCase):
     def test_parse_shard_and_unit_owners(self):
