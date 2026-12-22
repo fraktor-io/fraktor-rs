@@ -9,9 +9,12 @@ use std::{
 
 use check_domain::lean_layout::{file_verdict, judge_target, passes, Directories, FileVerdict, Group, TargetVerdict};
 
-use super::domain_primitives::{
-  lean_targets::{load_lean_targets, target_lists_lean_file, target_owns_lean_file, LeanTarget},
-  tree,
+use super::{
+  domain_primitives::{
+    lean_targets::{load_lean_targets, target_lists_lean_file, target_owns_lean_file, LeanTarget},
+    tree,
+  },
+  lean_lint::static_lint::mask_lean_source,
 };
 
 #[cfg(test)]
@@ -54,24 +57,21 @@ fn is_lean_source(path: &str) -> bool {
 /// its own `roots`, so its files count as files without an owner.
 fn library_roots(lakefile: &str) -> BTreeSet<String> {
   let mut roots = BTreeSet::new();
-  let is_code = |line: &&str| !line.trim().is_empty() && !line.trim_start().starts_with("--");
-  let mut lines = lakefile.lines().filter(is_code).peekable();
-  while let Some(line) = lines.next() {
-    let Some((name, body)) = line.strip_prefix("lean_lib «").and_then(|rest| rest.split_once("» ")) else { continue };
+  // Comments and strings are blank in `code`, so a commented-out library is not read.
+  let code = mask_lean_source(lakefile);
+  let mut lines = code.lines().zip(lakefile.lines()).filter(|(code, _)| !code.trim().is_empty()).peekable();
+  while let Some((code, _)) = lines.next() {
+    let Some((name, body)) = code.strip_prefix("lean_lib «").and_then(|rest| rest.split_once("» ")) else { continue };
     let src_dir = match body.trim() {
       | "{}" => Some(String::new()),
       | "where" => lines
         .next()
-        .and_then(|field| field.trim().strip_prefix("srcDir := \"")?.strip_suffix('"'))
+        .and_then(|(_, field)| field.trim().strip_prefix("srcDir := \"")?.strip_suffix('"'))
         .map(|dir| format!("{dir}/")),
       | _ => None,
     };
-    // A field can follow a plain block comment. `/-!` starts the next command.
-    let another_field = lines.peek().is_some_and(|line| {
-      line.starts_with(char::is_whitespace)
-        || line.contains(":=")
-        || (line.starts_with("/-") && !line.starts_with("/-!"))
-    });
+    let another_field =
+      lines.peek().is_some_and(|(code, _)| code.starts_with(char::is_whitespace) || code.contains(":="));
     if let (Some(dir), false) = (src_dir, another_field) {
       roots.insert(format!("tools/lean/{dir}{name}.lean"));
     }

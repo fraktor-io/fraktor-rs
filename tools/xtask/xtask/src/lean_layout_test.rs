@@ -51,6 +51,8 @@ fn the_production_table_separates_every_group() {
     ("tools/x/src/x.rs", DIRECTORIES.tooling),
     ("examples/src/x.rs", DIRECTORIES.examples),
   ];
+  let directories = BTreeSet::from(groups.map(|(_, own)| own));
+  assert_eq!(directories.len(), groups.len(), "two groups share a directory: {groups:?}");
   for (rust, own) in groups {
     for src_dir in ["", DIRECTORIES.product, DIRECTORIES.tooling, DIRECTORIES.examples] {
       let faults = check(&[&target("Ask", rust, src_dir, json!({}))], &[], "", DIRECTORIES);
@@ -185,6 +187,9 @@ fn a_library_root_without_a_target_is_shared_only_when_listed() {
   ];
   for lakefile in own_roots {
     assert_eq!(check(&[&user], &[core], lakefile, GROUPED), [unowned], "{lakefile}");
+  }
+  for lakefile in [format!("/-\n{CORE_TIME}-/\n"), format!("/- /- note -/\n{CORE_TIME}-/\n")] {
+    assert_eq!(check(&[&user], &[core], &lakefile, GROUPED), [unowned], "commented out: {lakefile}");
   }
   let next_command = format!("{CORE_TIME}-- note\n\n/-! The other libraries. -/\nopen Lean in\n");
   assert_eq!(check(&[&user], &[core], &next_command, GROUPED), [""; 0]);
