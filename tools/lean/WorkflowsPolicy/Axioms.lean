@@ -87,3 +87,6 @@ import WorkflowsPolicy
 #print axioms workflows_domain.short_checks_selected_non_success_fails
 #print axioms workflows_domain.short_checks_unselected_skipped_ok
 #print axioms workflows_domain.short_checks_complete_pass_iff
+#print axioms workflows_domain.draft_skip_lookup_spec
+#print axioms workflows_domain.draft_skip_inventory_accepts_iff
+#print axioms workflows_domain.draft_skip_inventory_rejects_missing

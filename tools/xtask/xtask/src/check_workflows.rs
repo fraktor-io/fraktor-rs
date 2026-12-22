@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
-  collections::BTreeSet,
+  collections::{BTreeMap, BTreeSet},
   env,
   error::Error,
   fs::{self, OpenOptions},
@@ -16,8 +16,8 @@ use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS,
-    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE,
+    READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
   BaseSynFault, GateCall, Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault,
@@ -39,6 +39,7 @@ mod check_tools;
 mod ci_success;
 mod claude_review;
 mod draft_ready;
+mod draft_skip;
 mod heavy_dispatch;
 mod parity;
 mod python_debt;
@@ -361,20 +362,22 @@ fn mbt_gate_modes() -> Check {
 }
 
 fn validate(needs: Option<Value>) -> Check {
+  let workflows_dir = Path::new(".github/workflows");
+  let workflows = load_workflows(workflows_dir)?;
   mbt_gate_modes()?;
-  let ci: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/ci.yml")?)?;
+  let ci = workflows.get("ci.yml").ok_or("missing ci.yml")?;
   let jobs = ci["jobs"].as_object().ok_or("missing jobs")?;
   structural::check_ci_job_continue_on_error(jobs)?;
-  let caller: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
+  let caller = workflows.get("main-pr-ci.yml").ok_or("missing main-pr-ci.yml")?;
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   if matches!(kind, Layout::B2) {
-    cargo_make::validate(&ci)?;
-    base_syn(&ci)?;
+    cargo_make::validate(ci)?;
+    base_syn(ci)?;
   }
   crate::workflow_route::check()?;
-  issue_readers(&ci, &caller)?;
+  issue_readers(ci, caller)?;
   let selector = &ci["jobs"]["pr-ci-jobs"];
   let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
   if selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES
@@ -382,22 +385,22 @@ fn validate(needs: Option<Value>) -> Check {
   {
     return Err("Draft routing changed in ci.yml".into());
   }
-  main_cadence(&ci)?;
-  quint_cadence(&ci)?;
-  heavy_dispatch::check(&ci)?;
+  main_cadence(ci)?;
+  quint_cadence(ci)?;
+  heavy_dispatch::check(ci)?;
   let mut policy = Policy {
-    layout: layout(&ci, kind),
-    gate: structural::gate_structural(&caller),
-    routing: events("ci.yml", &ci),
-    cache_write: false,
-    push: false,
-    main: false,
-    external: false,
+    layout:          layout(ci, kind),
+    gate:            structural::gate_structural(caller),
+    routing:         events("ci.yml", ci),
+    cache_write:     false,
+    push:            false,
+    main:            false,
+    external:        false,
     revision_length: 0,
-    lower_hex: false,
-    cancelled: false,
-    tests: true,
-    lints: true,
+    lower_hex:       false,
+    cancelled:       false,
+    tests:           true,
+    lints:           true,
   };
   if let Some(data) = &needs {
     let tests = &data["check-tests"]["result"];
@@ -419,21 +422,22 @@ fn validate(needs: Option<Value>) -> Check {
   if let Some(data) = &needs {
     check_tools::check_tools_needs(data)?;
   }
-  actions(&ci, &policy)?;
+  actions(ci, &policy)?;
   if caller["on"]
     != json!({"pull_request":{"branches":["main"],"types":["opened","synchronize","reopened","ready_for_review"]},"merge_group":{"types":["checks_requested"]}})
   {
     return Err("invalid main PR gate triggers".into());
   }
-  validate_workflow_files(&ci, &policy)?;
-  cadence::check()?;
+  validate_workflow_files(workflows_dir, &workflows, &policy)?;
+  cadence::check_in_dir(workflows_dir, &workflows)?;
   for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
     }
   }
-  parity::parity(&ci)?;
+  parity::parity(ci)?;
   syn_scan::check()?;
+  draft_skip::check(&workflows)?;
   if let Some(data) = needs {
     for lane in ["tests", "lints"] {
       let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
@@ -451,63 +455,79 @@ fn validate(needs: Option<Value>) -> Check {
   Ok(())
 }
 
-fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
-  let mut workflow_paths: Vec<PathBuf> =
-    fs::read_dir(".github/workflows")?.collect::<Result<Vec<_>, _>>()?.into_iter().map(|entry| entry.path()).collect();
-  workflow_paths.sort();
-  for path in workflow_paths {
-    if !matches!(path.extension().and_then(|e| e.to_str()), Some("yaml" | "yml")) {
+fn load_workflows(workflows_dir: &Path) -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
+  let mut docs = BTreeMap::new();
+  for entry in fs::read_dir(workflows_dir)? {
+    let path = entry?.path();
+    if !matches!(path.extension().and_then(|ext| ext.to_str()), Some("yaml" | "yml")) {
       continue;
     }
-    let name = path.file_name().and_then(|s| s.to_str()).ok_or("workflow name")?;
-    let text = fs::read_to_string(&path)?;
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or("workflow file name must be UTF-8")?;
+    let doc = pr_signal_yaml::parse(&fs::read(&path)?).map_err(|error| format!("{}: {error}", path.display()))?;
+    docs.insert(name.to_owned(), doc);
+  }
+  Ok(docs)
+}
+
+fn local_reusable_workflow_target(uses: &str) -> Option<&str> {
+  let rest = uses.trim().strip_prefix("./.github/workflows/")?;
+  let file = rest.split('@').next().unwrap_or(rest);
+  if file.is_empty() || file.contains('/') {
+    None
+  } else {
+    Some(file)
+  }
+}
+
+fn validate_workflow_files(workflows_dir: &Path, docs: &BTreeMap<String, Value>, policy: &Policy) -> Check {
+  for (file, doc) in docs {
+    let name = file.as_str();
     if name != "claude-review.yml" {
-      claude_review::other_workflow(name, &text)?;
+      claude_review::other_workflow(name, &fs::read_to_string(workflows_dir.join(name))?)?;
     }
     if name == "ci.yml" {
-      main_push_concurrency(name, ci)?;
+      main_push_concurrency(name, doc)?;
       continue;
     }
-    let doc: Value = pr_signal_yaml::parse(text.as_bytes())?;
     if name == "ignored-tests.yml" {
-      ignored_tests(&doc)?;
+      ignored_tests(doc)?;
     }
-    ready_job(name, &doc)?;
-    main_push_concurrency(name, &doc)?;
+    ready_job(name, doc)?;
+    main_push_concurrency(name, doc)?;
     if name == "quint-net.yml" {
-      quint_net::check(&doc)?;
+      quint_net::check(doc)?;
     }
     if name == "draft-ready.yml" {
-      draft_ready::time_limits(&doc)?;
+      draft_ready::time_limits(doc)?;
     }
-    if name == CARGO_MUTANTS_FILE && digest(&doc) != CARGO_MUTANTS_WORKFLOW {
+    if name == CARGO_MUTANTS_FILE && digest(doc) != CARGO_MUTANTS_WORKFLOW {
       return Err(
         format!("{name}: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed").into(),
       );
     }
     if name == "pr-readiness.yml" {
-      pr_readiness_contract(&doc)?;
+      pr_readiness_contract(doc)?;
     }
     if name == "mq-concurrency.yml" {
-      mq_concurrency_contract(&doc)?;
+      mq_concurrency_contract(doc)?;
     }
     if name == "ci-success.yml" {
-      ci_success::check_workflow(&doc)?;
+      ci_success::check_workflow(doc)?;
     }
     if matches!(name, "lean-verify.yml" | "pr-readiness-tests.yml") {
-      ci_success::check_tag(name, &doc)?;
+      ci_success::check_tag(name, doc)?;
     }
-    actions(&doc, policy).map_err(|e| format!("{name}: {e}"))?;
-    app_token::app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
+    actions(doc, policy).map_err(|e| format!("{name}: {e}"))?;
+    app_token::app_token(name, doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
-      claude_review::check(&doc)?;
+      claude_review::check(doc)?;
     }
-    if !events(name, &doc) {
+    if !events(name, doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
-    draft_routing(name, &doc)?;
+    draft_routing(name, doc)?;
     if name == "lean-verify.yml" {
-      lean_proofs(&doc).map_err(|e| format!("{name}: {e}"))?;
+      lean_proofs(doc).map_err(|e| format!("{name}: {e}"))?;
     }
   }
   Ok(())

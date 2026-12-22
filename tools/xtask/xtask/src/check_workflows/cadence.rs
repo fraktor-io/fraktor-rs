@@ -22,7 +22,7 @@ use workflows_domain::{
   contract::{QUINT_VERIFY_FULL_SCHEDULE, QUINT_VERIFY_HOURLY_IF, QUINT_VERIFY_HOURLY_SCHEDULES},
 };
 
-use super::Check;
+use super::local_reusable_workflow_target;
 
 const HEAVY_SCHEDULED_WORKFLOWS: [&str; 3] = ["ci.yml", "lean-verify.yml", "quint-verify.yml"];
 
@@ -93,17 +93,6 @@ fn domain_fault_detail(fault: CadenceFault, crons: &[String]) -> String {
     | CadenceFault::WrapAroundTooClose => {
       format!("cron schedule `{crons:?}` has adjacent days closer than 180 minutes across midnight (#2189)")
     },
-  }
-}
-
-fn local_reusable_workflow_target(uses: &str) -> Option<&str> {
-  let trimmed = uses.trim();
-  let rest = trimmed.strip_prefix("./.github/workflows/")?;
-  let file = rest.split('@').next().unwrap_or(rest);
-  if file.is_empty() || file.contains('/') {
-    None
-  } else {
-    Some(file)
   }
 }
 
@@ -444,34 +433,14 @@ fn check_quint_schedule_guards(doc: &Value) -> Result<(), CadenceError> {
   Ok(())
 }
 
-fn load_workflows(workflows_dir: &Path) -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
-  let mut docs = BTreeMap::new();
-  for entry in fs::read_dir(workflows_dir)? {
-    let path = entry?.path();
-    let Some(ext) = path.extension().and_then(|e| e.to_str()) else { continue };
-    if ext != "yml" && ext != "yaml" {
-      continue;
-    }
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
-    let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
-    docs.insert(name.to_owned(), doc);
-  }
-  Ok(docs)
-}
-
-pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
-  let docs = load_workflows(workflows_dir).map_err(|e| CadenceError {
-    workflow: workflows_dir.display().to_string(),
-    fault:    CadenceCheckFault::IoError,
-    detail:   e.to_string(),
-  })?;
-  for (name, doc) in &docs {
+pub(super) fn check_in_dir(workflows_dir: &Path, docs: &BTreeMap<String, Value>) -> Result<(), CadenceError> {
+  for (name, doc) in docs {
     check_dispatch_permissions(name, doc)?;
     check_pinned_triggers(name, doc)?;
     let has_periodic_or_chained = doc["on"].get("schedule").is_some() || doc["on"].get("workflow_run").is_some();
     if has_periodic_or_chained && !HEAVY_SCHEDULED_WORKFLOWS.contains(&name.as_str()) {
       let mut visited = BTreeSet::new();
-      if reaches_non_allowlisted_runner(name, &docs, &mut visited) {
+      if reaches_non_allowlisted_runner(name, docs, &mut visited) {
         return Err(CadenceError {
           workflow: name.clone(),
           fault:    CadenceCheckFault::UnclassifiedScheduledHeavy,
@@ -510,10 +479,6 @@ pub(crate) fn check_in_dir(workflows_dir: &Path) -> Result<(), CadenceError> {
     check_quint_schedule_guards(quint_doc)?;
   }
   Ok(())
-}
-
-pub(crate) fn check() -> Check {
-  check_in_dir(Path::new(".github/workflows")).map_err(Into::into)
 }
 
 #[cfg(test)]

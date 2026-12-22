@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/draft_skip.qnt",
+  "source": "tools/xtask/tests/draft_skip_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/draft_skip.rs",
+    "tools/xtask/workflows-domain/src/contract/draft_checks.rs",
+    "tools/xtask/xtask/src/check_workflows/draft_skip.rs"
+  ],
+  "mode": "quint-connect",
+  "role": "positive",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "draft_skip_mbt",
+  "test": "replays_draft_skip_inventory",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": ["draft-skip-ignore-workflow"]
+}

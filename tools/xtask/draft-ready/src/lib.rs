@@ -25,9 +25,17 @@ pub use pr_runner_counts::PrRunnerCounts;
 pub use reconcile_options::ReconcileOptions;
 pub use refresh_need::RefreshNeed;
 pub use resource_refresh::ResourceRefresh;
-pub use review_config::{ReviewConfig, DEFAULT_REQUIRED_REVIEWERS, KNOWN_AUTOMATED_REVIEWERS};
+pub use review_config::{ReviewConfig, DEFAULT_REQUIRED_REVIEWERS};
 pub use runner_pages::{RunnerPages, MAX_RUNNER_PAGES, PR_RUNNER_LABEL, RUNNERS_PER_PAGE};
 use serde_json::{json, Value};
+pub use workflows_domain::contract::draft_checks::KNOWN_AUTOMATED_REVIEWERS;
+use workflows_domain::{
+  contract::{
+    draft_checks::{draft_checks, DOCS_CHECK_NAME, LEAN_VERIFY, MAIN_CHECK_NAME, MAIN_PR_CI, PR_READINESS_TESTS},
+    CI_SUCCESS_TAG_NAME,
+  },
+  draft_skip::{DraftCheck, SkipPolicy},
+};
 
 pub type Nodes = BTreeMap<String, Value>;
 
@@ -45,20 +53,6 @@ pub struct Snapshot {
   pub checks: Nodes,
   pub threads: Nodes,
 }
-
-// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks
-// is required.
-const REQUIRED: &[(&str, &str)] = &[
-  ("Fraktor CI Gate", "Main PR CI"),
-  ("Lean Verify Gate", "Lean Verify"),
-  ("Docs CI Gate", "Docs CI"),
-  ("Bug PR MBT evidence", "Bug PR MBT"),
-  ("Run CI / pr-ci-jobs", "Main PR CI"),
-  ("Detect Lean Changes", "Lean Verify"),
-  ("Detect doc changes", "Docs CI"),
-];
-
-const CODE_JOBS: &[&str] = &["Run CI / fast-gates", "Run CI / windows", "Run CI / id-allocator"];
 
 fn success(check: &Value, workflow: &str) -> bool {
   check["conclusion"] == "SUCCESS" && from_workflow(check, workflow)
@@ -80,41 +74,14 @@ fn from_workflow(check: &Value, workflow: &str) -> bool {
     && suite["workflowRun"]["workflow"]["name"] == workflow
 }
 
-fn ready_only_scalar_main_ci(name: &str) -> bool {
-  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints" | "Run CI / quint-parts")
-}
-
-/// Matrix jobs whose Draft skip uses the unexpanded/unsharded check name while a Ready run
-/// reports distinct shard/label check names on the same head commit.
-fn ready_only_matrix_main_ci(name: &str) -> bool {
-  matches!(name, "Run CI / check-tests-workspace" | "Run CI / quint (${{ matrix.label }})")
-}
-
-fn main_ci_optional_skip(name: &str) -> bool {
-  matches!(
-    name,
-    "Run CI / check-tools"
-      | "Run CI / merge-group-preflight"
-      | "Run CI / merge-group-tests"
-      | "Run CI / no-std-reentry"
-      | "Run CI / wasm-browser-runtime"
-      | "Run CI / execution-host-link-check"
-      | "Run CI / kernel-no-std"
-      | "Run CI / ignored-tests"
-      | "Run CI / bug-pr-mbt"
-      | "Run CI / cargo-mutants (CounterMatrix)"
-      | "Run CI / schedule-gate"
-  )
-}
-
 fn count_workflow_origins(runs: &[&Value]) -> WorkflowOriginCounts {
   let mut lean_verify = 0u32;
   let mut pr_readiness_tests = 0u32;
   let mut other = 0u32;
   for run in runs {
-    if from_workflow(run, "Lean Verify") {
+    if from_workflow(run, LEAN_VERIFY) {
       lean_verify = lean_verify.saturating_add(1);
-    } else if from_workflow(run, "PR readiness tests") {
+    } else if from_workflow(run, PR_READINESS_TESTS) {
       pr_readiness_tests = pr_readiness_tests.saturating_add(1);
     } else {
       other = other.saturating_add(1);
@@ -123,45 +90,12 @@ fn count_workflow_origins(runs: &[&Value]) -> WorkflowOriginCounts {
   WorkflowOriginCounts { lean_verify, pr_readiness_tests, other }
 }
 
-fn optional_skip(name: &str, runs: &[&Value]) -> bool {
-  if name == "Veil spec checks" {
-    return allow_veil_spec_skip(count_workflow_origins(runs));
-  }
-  matches!(
-    name,
-    "Trivy"
-      | "cargo-audit"
-      | "CodSpeed benchmarks"
-      | "select"
-      | "CodeQL"
-      | "Analyze"
-      | "Analyze (rust)"
-      | "Analyze (python)"
-      | "Analyze (actions)"
-      | "Analyze (javascript-typescript)"
-      | "Analyze (${{ matrix.language }})"
-      | "Lean proofs"
-      | "Docs public hygiene"
-      | "Website check"
-      | "Doc semantic verify"
-      | "Quint Verify (Full, changed specs)"
-      | "Quint Full specs"
-      | "Quint Verify (Full)"
-      | "Quint Verify time margin"
-      | "Quint Verify (PR, shard ${{ matrix.shard }}/7)"
-      // Advisory review (claude-review.yml): skipped for forks and while its secret is unset.
-      | "Claude review gate"
-      | "Claude review"
-      | "Claude review post"
-  )
-}
-
 fn is_expanded_ci_success_tag_name(name: &str) -> bool {
   name.strip_prefix("CI Success tag #").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn classify_ci_success_tag_kind(name: &str) -> Option<CiSuccessTagKind> {
-  if name == workflows_domain::contract::CI_SUCCESS_TAG_NAME {
+  if name == CI_SUCCESS_TAG_NAME {
     Some(CiSuccessTagKind::Unexpanded)
   } else if is_expanded_ci_success_tag_name(name) {
     Some(CiSuccessTagKind::Expanded)
@@ -184,31 +118,21 @@ fn allowed_skip(
   passed_check: bool,
   review_config: &ReviewConfig,
 ) -> bool {
-  let deferred = !ready
-    && workflows_domain::contract::READY_JOBS
-      .iter()
-      .any(|job| job.check == name && runs.iter().all(|c| from_workflow(c, job.workflow)));
-  let ci_tag = allowed_ci_tag_skip(name, runs, ready);
-  let ready_only_scalar =
-    (!ready || docs) && ready_only_scalar_main_ci(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
-  let ready_only_matrix = (!ready || docs || (code && passed_check))
-    && ready_only_matrix_main_ci(name)
-    && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
-  let main_optional = main_ci_optional_skip(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
-  let quint_pr_optional = name
-    == "Quint Verify (Changed PR Specs ${{ matrix.shard }}/${{ needs.select.outputs.total_shards }})"
-    && runs.iter().all(|c| from_workflow(c, "Quint Verify (Changed PR Specs)"));
-  let reviewer_skip = review_config.is_automated_reviewer(name);
-  deferred
-    || ci_tag
-    || ready_only_scalar
-    || ready_only_matrix
-    || main_optional
-    || quint_pr_optional
-    || reviewer_skip
-    || optional_skip(name, runs)
-    || (docs && CODE_JOBS.contains(&name))
-    || (code && name == "Run CI / docs-check")
+  allowed_ci_tag_skip(name, runs, ready)
+    || review_config.is_automated_reviewer(name)
+    || draft_checks().filter(|check| check.name == name).any(|check| {
+      check.workflow.is_none_or(|workflow| runs.iter().all(|run| from_workflow(run, workflow)))
+        && match check.policy {
+          | SkipPolicy::Required | SkipPolicy::CiSuccessTag => false,
+          | SkipPolicy::Optional => true,
+          | SkipPolicy::DraftOnly => !ready,
+          | SkipPolicy::DraftOrDocs => !ready || docs,
+          | SkipPolicy::DraftOrDocsOrPassingCode => !ready || docs || (code && passed_check),
+          | SkipPolicy::CodeJob => docs,
+          | SkipPolicy::DocsJob => code,
+          | SkipPolicy::Veil => allow_veil_spec_skip(count_workflow_origins(runs)),
+        }
+    })
 }
 
 fn age(c: &Value) -> (u64, &str, &str) {
@@ -217,6 +141,10 @@ fn age(c: &Value) -> (u64, &str, &str) {
     c["startedAt"].as_str().or_else(|| c["completedAt"].as_str()).unwrap_or_default(),
     c["checkSuite"]["createdAt"].as_str().unwrap_or_default(),
   )
+}
+
+fn required_checks() -> impl Iterator<Item = DraftCheck<'static>> {
+  draft_checks().filter(|check| check.policy == SkipPolicy::Required)
 }
 
 fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool {
@@ -244,10 +172,11 @@ fn all_green(checks: &Nodes, ready: bool, review_config: &ReviewConfig) -> bool 
   }
   let passed =
     |name: &str, workflow: &str| groups.get(name).is_some_and(|runs| runs.iter().all(|c| success(c, workflow)));
-  let docs = passed("Run CI / docs-check", "Main PR CI");
-  let code = CODE_JOBS.iter().all(|name| passed(name, "Main PR CI"));
-  let passed_check = passed("Run CI / check", "Main PR CI");
-  REQUIRED.iter().all(|(name, workflow)| passed(name, workflow))
+  let docs = passed(DOCS_CHECK_NAME, MAIN_PR_CI);
+  let code =
+    draft_checks().filter(|check| check.policy == SkipPolicy::CodeJob).all(|check| passed(check.name, MAIN_PR_CI));
+  let passed_check = passed(MAIN_CHECK_NAME, MAIN_PR_CI);
+  required_checks().all(|check| check.workflow.is_some_and(|workflow| passed(check.name, workflow)))
     && (docs || (code && (!ready || passed_check)))
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
@@ -416,7 +345,7 @@ fn missing_required_check(pr: &Value) -> bool {
     return false;
   };
   contexts["totalCount"] == nodes.len() as u64
-    && REQUIRED.iter().any(|(name, _)| !nodes.iter().any(|node| node["name"] == *name))
+    && required_checks().any(|check| !nodes.iter().any(|node| node["name"] == check.name))
 }
 
 fn is_conflicting(pr: &Value) -> bool {

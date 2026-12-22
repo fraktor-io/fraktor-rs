@@ -2041,6 +2041,24 @@ fn workflow_and_local_drift_are_rejected() {
   fs::write(target, original).unwrap();
 }
 
+#[test]
+fn check_workflows_reports_an_unregistered_draft_skip() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  fs::write(
+    root.path().join(".github/workflows/schedule-example.yml"),
+    "name: Schedule Example\non: pull_request\npermissions: {}\njobs:\n  example:\n    name: Run CI / schedule-gate\n    if: false\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n",
+  ).unwrap();
+  let output =
+    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+  let diagnostic = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{diagnostic}");
+  assert!(diagnostic.contains(
+    ".github/workflows/schedule-example.yml job `example`: unregistered Draft Ready check (`Run CI / schedule-gate`, workflow `Schedule Example`)"
+  ), "{diagnostic}");
+  assert!(diagnostic.contains("contract/draft_checks.rs"), "{diagnostic}");
+}
+
 fn copy_workflow_repo(repo: &Path) -> tempfile::TempDir {
   let root = tempdir().unwrap();
   let dir = root.path().join(".github/workflows");

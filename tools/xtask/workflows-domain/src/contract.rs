@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+pub mod draft_checks;
 use crate::routing::Job;
 
 /// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
@@ -369,7 +370,7 @@ pub const READY_JOBS: &[ReadyJob] = &[
   ReadyJob {
     file: "pr-readiness-tests.yml",
     triggers: "806dbbe4d553185699100fc5751c58352dcabdff6388aca39b4b6ac1f0a35b37",
-    workflow: "PR readiness tests",
+    workflow: draft_checks::PR_READINESS_TESTS,
     job: "readiness-tests",
     check: "readiness-tests",
   },

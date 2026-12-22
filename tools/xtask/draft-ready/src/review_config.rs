@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+use workflows_domain::contract::draft_checks::KNOWN_AUTOMATED_REVIEWERS;
 
 /// Default automated reviewer required on Draft PRs when `DRAFT_READY_REQUIRED_REVIEWERS` is empty.
 /// `.coderabbit.yaml` enables `auto_review.drafts: true` for `main`.
 pub const DEFAULT_REQUIRED_REVIEWERS: &[&str] = &["CodeRabbit"];
-
-/// Known automated reviewer check names whose `SKIPPED` conclusion (for example, path-filtered or
-/// rate-limited skips) is terminal-acceptable rather than a failure.
-pub const KNOWN_AUTOMATED_REVIEWERS: &[&str] = &["CodeRabbit", "Cursor Bugbot", "Codex", "Sourcery review"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReviewConfig {

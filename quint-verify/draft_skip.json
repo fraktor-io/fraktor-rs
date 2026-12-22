@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/draft_skip.qnt",
+  "main": "draft_skip",
+  "invariant": "safe",
+  "max_steps": 2,
+  "timeout_sec": 30,
+  "full_max_steps": 4,
+  "full_timeout_sec": 60
+}

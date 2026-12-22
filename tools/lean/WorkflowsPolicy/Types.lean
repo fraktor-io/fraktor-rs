@@ -147,6 +147,33 @@ inductive cargo_mutants.Fault where
 | Timeout : cargo_mutants.Fault
 | Missed : cargo_mutants.Fault
 
+/-- [workflows_domain::draft_skip::SkipPolicy]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 5:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive draft_skip.SkipPolicy where
+| Required : draft_skip.SkipPolicy
+| Optional : draft_skip.SkipPolicy
+| DraftOnly : draft_skip.SkipPolicy
+| DraftOrDocs : draft_skip.SkipPolicy
+| DraftOrDocsOrPassingCode : draft_skip.SkipPolicy
+| CodeJob : draft_skip.SkipPolicy
+| DocsJob : draft_skip.SkipPolicy
+| Veil : draft_skip.SkipPolicy
+| CiSuccessTag : draft_skip.SkipPolicy
+
+/-- [workflows_domain::draft_skip::DraftCheck]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 18:0-22:1
+    Visibility: public -/
+structure draft_skip.DraftCheck where
+  «name» : Str
+  workflow : Option Str
+  policy : draft_skip.SkipPolicy
+
+/-- [workflows_domain::draft_skip::is_registered::{closure}]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
+def draft_skip.is_registered.closure := Str × Str
+
 /-- [workflows_domain::heavy::last_outcome::LastOutcome]
     Source: 'workflows-domain/src/heavy/last_outcome.rs', lines 6:0-12:1
     Visibility: public -/
@@ -181,7 +208,7 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   quint : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 31:0-44:1
+    Source: 'workflows-domain/src/lib.rs', lines 32:0-45:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -198,7 +225,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 97:0-102:1
+    Source: 'workflows-domain/src/lib.rs', lines 98:0-103:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -207,7 +234,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 106:0-116:1
+    Source: 'workflows-domain/src/lib.rs', lines 107:0-117:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -217,7 +244,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 135:0-139:1
+    Source: 'workflows-domain/src/lib.rs', lines 136:0-140:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -225,7 +252,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-151:1
+    Source: 'workflows-domain/src/lib.rs', lines 144:0-152:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -234,7 +261,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 168:0-175:1
+    Source: 'workflows-domain/src/lib.rs', lines 169:0-176:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -243,7 +270,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 191:0-197:1
+    Source: 'workflows-domain/src/lib.rs', lines 192:0-198:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where

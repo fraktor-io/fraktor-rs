@@ -3,6 +3,7 @@
 module
 public import Aeneas
 public import WorkflowsPolicy.Types
+public import WorkflowsPolicy.FunsExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -19,7 +20,18 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
+
 namespace workflows_domain
+
+/-- Trait implementation: [core::str::traits::{impl core::cmp::PartialEq<str> for str}]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 28:0-28:28
+    Name pattern: [core::cmp::PartialEq<str, str>] -/
+@[reducible, rust_trait_impl "core::cmp::PartialEq<str, str>"]
+def Str.Insts.CoreCmpPartialEqStr : core.cmp.PartialEq Str Str := {
+  eq := Str.Insts.CoreCmpPartialEqStr.eq
+}
 
 /-- [workflows_domain::cadence::MIN_HEAVY_INTERVAL_MINUTES]
     Source: 'workflows-domain/src/cadence.rs', lines 5:0-5:48
@@ -727,10 +739,87 @@ def cargo_mutants.fault
   else ok (some cargo_mutants.Fault.BaselineFailed)
 
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
-    Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
+    Source: 'workflows-domain/src/contract.rs', lines 7:0-7:43
     Visibility: public -/
 @[global_simps, irreducible]
 def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
+
+/-- [workflows_domain::draft_skip::matches_pair]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 30:0-36:1 -/
+def draft_skip.matches_pair
+  («name» : Str) (workflow : Str) (known_name : Str)
+  (known_workflow : Option Str) :
+  Result Bool
+  := do
+  let b ← Str.Insts.CoreCmpPartialEqStr.eq «name» known_name
+  if b
+  then
+    match known_workflow with
+    | none => ok true
+    | some origin => Str.Insts.CoreCmpPartialEqStr.eq origin workflow
+  else ok false
+
+/-- [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnMut<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}::call_mut]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
+def
+  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool.call_mut
+  (c : draft_skip.is_registered.closure) (tupled_args : draft_skip.DraftCheck)
+  :
+  Result (Bool × draft_skip.is_registered.closure)
+  := do
+  let (s, s1) := c
+  let b ← draft_skip.matches_pair s s1 tupled_args.name tupled_args.workflow
+  ok (b, c)
+
+/-- [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnOnce<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}::call_once]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
+def
+  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool.call_once
+  (c : draft_skip.is_registered.closure) (dc : draft_skip.DraftCheck) :
+  Result Bool
+  := do
+  let (b, _) ←
+    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool.call_mut
+      c dc
+  ok b
+
+/-- Trait implementation: [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnOnce<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
+@[reducible]
+def
+  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool
+  : core.ops.function.FnOnce draft_skip.is_registered.closure
+  draft_skip.DraftCheck Bool := {
+  call_once :=
+    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool.call_once
+}
+
+/-- Trait implementation: [workflows_domain::draft_skip::is_registered::{impl core::ops::function::FnMut<(&'_4 workflows_domain::draft_skip::DraftCheck<'_5>,), bool> for workflows_domain::draft_skip::is_registered::{closure}<'_0, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}]
+    Source: 'workflows-domain/src/draft_skip.rs', lines 27:20-27:84 -/
+@[reducible]
+def
+  draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool
+  : core.ops.function.FnMut draft_skip.is_registered.closure
+  draft_skip.DraftCheck Bool := {
+  FnOnceInst :=
+    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnOnceTupleShared4DraftCheckBool
+  call_mut :=
+    draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool.call_mut
+}
+
+/-- [workflows_domain::draft_skip::is_registered]:
+    Source: 'workflows-domain/src/draft_skip.rs', lines 26:0-28:1
+    Visibility: public -/
+def draft_skip.is_registered
+  («name» : Str) (workflow : Str) (checks : Slice draft_skip.DraftCheck) :
+  Result Bool
+  := do
+  let i ← core.slice.Slice.iter checks
+  let (b, _) ←
+    core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.any
+      draft_skip.is_registered.closure.Insts.CoreOpsFunctionFnMutTupleShared4DraftCheckBool
+      i («name», workflow)
+  ok b
 
 /-- [workflows_domain::heavy::heavy_run_due]:
     Source: 'workflows-domain/src/heavy.rs', lines 28:0-40:1
@@ -780,7 +869,7 @@ def heavy.interval_elapsed (minutes : Std.U64) : Result Bool := do
   ok (minutes >= i)
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 47:0-56:1
+    Source: 'workflows-domain/src/lib.rs', lines 48:0-57:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -841,7 +930,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 84:0-89:1
+    Source: 'workflows-domain/src/lib.rs', lines 85:0-90:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -853,7 +942,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 92:0-94:1
+    Source: 'workflows-domain/src/lib.rs', lines 93:0-95:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -870,7 +959,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 120:0-132:1
+    Source: 'workflows-domain/src/lib.rs', lines 121:0-133:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -888,7 +977,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 155:0-165:1
+    Source: 'workflows-domain/src/lib.rs', lines 156:0-166:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -903,7 +992,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 178:0-188:1
+    Source: 'workflows-domain/src/lib.rs', lines 179:0-189:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -919,7 +1008,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 201:0-209:1
+    Source: 'workflows-domain/src/lib.rs', lines 202:0-210:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -933,7 +1022,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 214:2-222:1
+    Source: 'workflows-domain/src/lib.rs', lines 215:2-223:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -953,7 +1042,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 212:0-222:1
+    Source: 'workflows-domain/src/lib.rs', lines 213:0-223:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error

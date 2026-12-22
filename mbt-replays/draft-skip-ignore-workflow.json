@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/draft_skip.qnt",
+  "source": "tools/xtask/tests/draft_skip_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "mode": "quint-connect",
+  "role": "negative",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "draft_skip_mbt",
+  "test": "rejects_matching_a_name_from_the_wrong_workflow",
+  "job": "check",
+  "step": "Workflow replays"
+}

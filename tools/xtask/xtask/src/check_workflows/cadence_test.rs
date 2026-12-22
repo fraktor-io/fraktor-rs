@@ -9,7 +9,11 @@ use workflows_domain::cadence::{
   check_week_cadence, parse_crons_to_week, CadenceFault, DaySchedule, WeekSchedule, DAYS_PER_WEEK,
 };
 
-use super::{check_in_dir, CadenceCheckFault};
+use super::{super::load_workflows, CadenceCheckFault, CadenceError};
+
+fn check_in_dir(dir: &Path) -> Result<(), CadenceError> {
+  super::check_in_dir(dir, &load_workflows(dir).unwrap())
+}
 
 fn repo_workflows_dir() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(".github/workflows")
