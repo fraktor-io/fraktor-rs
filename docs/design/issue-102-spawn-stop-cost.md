@@ -234,7 +234,7 @@ The central state was behind its lock 33 times for one creation, 6 times for one
 
 The end of an actor no longer searches the watches of the function references. Only a function reference is a watcher there, and it clears its own watches when it ends.
 
-The six sections of each thread pool task are not part of this stage. They are the subject of [#94](https://github.com/fraktor-io/fraktor-rs/issues/94), because every message pays for them.
+The six sections of each thread pool task are not part of this stage. They are the subject of [#94](https://github.com/fraktor-io/fraktor-rs/issues/94), because every message pays for them. [#2304](https://github.com/fraktor-io/fraktor-rs/pull/2304) has since taken four of them away. The counts below are from before that.
 
 ### Why nobody can see a difference
 
