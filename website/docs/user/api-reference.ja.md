@@ -98,8 +98,8 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | クレート | 実行環境 | 公開 API |
 | :--- | :--- | :--- |
 | `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`、`EdgeCodecPort`、`EdgeClockPort`、`EdgeTimerPort`、`frame` |
-| `fraktor-edge-domain` | `no_std` | `EdgeProfile`、`EdgeCreditBudget`、`EdgeReconnectBackoff`、`offline`、`sequence`、`session` |
-| `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`、`EdgeGatewayProxy`、`message` |
+| `fraktor-edge-domain` | `no_std` | `EdgeProfile`、`EdgeCreditBudget`、`EdgeReconnectBackoff`、`offline`、`sequence`、`session`、`wire` |
+| `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`、`EdgeGatewayProxy`、`message`、`wire` |
 | `fraktor-edge` | `no_std` | `EdgeConfig`（`client` と `gateway` の feature で入口を追加） |
 
 ### テストキット

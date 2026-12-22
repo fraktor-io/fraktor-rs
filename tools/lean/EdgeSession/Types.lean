@@ -111,4 +111,19 @@ inductive session.edge_session_error.EdgeSessionError where
   session.edge_session_event.EdgeSessionEvent →
   session.edge_session_error.EdgeSessionError
 
+/-- [fraktor_edge_domain::wire::edge_frame_limit::EdgeFrameLimit]
+    Source: 'crates/edge/domain/src/wire/edge_frame_limit.rs', lines 9:0-11:1
+    Visibility: public -/
+structure wire.edge_frame_limit.EdgeFrameLimit where
+  max_payload_bytes : Std.U16
+
+/-- [fraktor_edge_domain::wire::edge_payload_progress::EdgePayloadProgress]
+    Source: 'crates/edge/domain/src/wire/edge_payload_progress.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wire.edge_payload_progress.EdgePayloadProgress where
+| TooLarge : wire.edge_payload_progress.EdgePayloadProgress
+| Incomplete : wire.edge_payload_progress.EdgePayloadProgress
+| Complete : wire.edge_payload_progress.EdgePayloadProgress
+
 end fraktor_edge_domain

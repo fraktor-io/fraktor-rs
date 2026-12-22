@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests driving `EdgeClientBridge` and `EdgeGatewayProxy` over an in-memory link.
+//! Tests driving `EdgeClientBridge` and `EdgeGatewayProxy` over an in-memory link, and of the byte format of frames.
 
 mod edge_client_bridge_test;
+mod edge_frame_stream_mbt_test;
 mod edge_gateway_proxy_mbt_test;
 mod edge_gateway_proxy_test;
 mod edge_session_mbt_test;
+mod edge_wire_codec_test;
 mod model_value;
 mod replay;
 mod test_link;

@@ -4,7 +4,8 @@ import EdgeSession.Spec
 
 /-! Proofs of `fraktor-edge-domain` (`crates/edge/domain/src/`, #2065), extracted by
 Aeneas into `EdgeSession.Funs`, against `EdgeSession.Spec` translated from
-`crates/edge/kernel/specs/edge_session.qnt` and
+`crates/edge/kernel/specs/edge_session.qnt`,
+`crates/edge/kernel/specs/edge_frame_stream.qnt`, and
 `crates/edge/kernel/specs/edge_gateway_proxy.qnt`, which shares the credit, queue, and
 deduplication rules:
 
@@ -20,6 +21,10 @@ deduplication rules:
 | `offlineQueueBounded` | `decided_queue_stays_bounded` |
 | `activeHasEmptyQueue` | `active_session_never_queues` |
 | `deadlineBounded` (`EdgeReconnectBackoff::new`, `advance`, `reset`) | `backoff_new_bounded`, `backoff_advance_bounded`, `backoff_reset_bounded`, `profile_backoff_bounded` |
+| `takeNext` of `edge_frame_stream.qnt` (`EdgeFrameLimit::new`, `progress`) | `frame_limit_new_spec`, `frame_limit_progress_refines` |
+| `refusalMatchesFront`, `payloadWithinLimit` | `frame_limit_refuses_iff_oversized` |
+| `onlyWholeFramesTaken` | `frame_limit_completes_iff_whole` |
+| `waitingBufferBounded` | `frame_limit_waits_below_limit` |
 | `redeliverData` | `inbound_sequence_rejects_redelivery`, `inbound_sequence_accept_spec` |
 
 The specs leave sequence wrap-around out, so `sequence_successor_is_newer`,
@@ -35,6 +40,7 @@ open offline.edge_offline_policy offline.edge_outbound_decision
 open sequence.edge_sequence sequence.edge_inbound_sequence
 open session.edge_session_state session.edge_session_event session.edge_session_error
 open session.edge_session_transition
+open wire.edge_frame_limit wire.edge_payload_progress
 open EdgeSession.Spec
 
 /- Informal outline: unfold `EdgeCreditBudget.new` and split on `initial > capacity`.
@@ -387,5 +393,61 @@ theorem inbound_sequence_rejects_redelivery (candidate : EdgeSequence) :
     have := hr.1.mp (by simpa using htrue) candidate rfl
     exact sequence_newer_is_irreflexive candidate this
   exact ⟨hfalse, hr.2.2 hfalse⟩
+
+/- Informal outline: `new` stores its argument in the only field. -/
+/-- `EdgeFrameLimit::new` keeps the largest payload size. -/
+theorem frame_limit_new_spec (max : U16) :
+    EdgeFrameLimit.new max ⦃ limit => limit.max_payload_bytes = max ⦄ := by
+  unfold EdgeFrameLimit.new
+  simp only [WP.spec_ok]
+
+/- Informal outline: `progress` widens `announced` from `u16` to `usize`, which keeps its value, and
+   compares in the order of `progressSpec`, so both take the same branch. -/
+/-- `EdgeFrameLimit::progress` is the decision table of `takeNext`. -/
+theorem frame_limit_progress_refines (limit : EdgeFrameLimit) (announced : U16) (arrived : Usize) :
+    EdgeFrameLimit.progress limit announced arrived ⦃ p =>
+      p = progressSpec limit.max_payload_bytes.val announced.val arrived.val ⦄ := by
+  have hcast : (UScalar.cast .Usize announced).val = announced.val := by
+    simp
+  unfold EdgeFrameLimit.progress progressSpec
+  simp only [lift]
+  split_ifs <;> simp_all [Nat.not_lt_of_le]
+
+/- Informal outline: only the first branch of `progressSpec` refuses. -/
+/-- A frame is refused exactly when its header announces more than the limit, whatever has arrived. -/
+theorem frame_limit_refuses_iff_oversized (limit : EdgeFrameLimit) (announced : U16)
+    (arrived : Usize) :
+    EdgeFrameLimit.progress limit announced arrived ⦃ p =>
+      p = .TooLarge ↔ limit.max_payload_bytes.val < announced.val ⦄ := by
+  apply WP.spec_mono (frame_limit_progress_refines limit announced arrived)
+  rintro p rfl
+  unfold progressSpec
+  split_ifs <;> simp_all
+
+/- Informal outline: only the last branch of `progressSpec` completes. -/
+/-- A frame is taken exactly when it is within the limit and its whole payload has arrived. -/
+theorem frame_limit_completes_iff_whole (limit : EdgeFrameLimit) (announced : U16)
+    (arrived : Usize) :
+    EdgeFrameLimit.progress limit announced arrived ⦃ p =>
+      p = .Complete ↔ announced.val ≤ limit.max_payload_bytes.val ∧ announced.val ≤ arrived.val ⦄ := by
+  apply WP.spec_mono (frame_limit_progress_refines limit announced arrived)
+  rintro p rfl
+  unfold progressSpec
+  split_ifs <;> simp_all
+
+/- Informal outline: a receiver waits only when `arrived < announced` and `announced ≤ limit`. -/
+/-- A receiver that waits for more bytes holds less than one payload of the permitted size. -/
+theorem frame_limit_waits_below_limit (limit : EdgeFrameLimit) (announced : U16)
+    (arrived : Usize) :
+    EdgeFrameLimit.progress limit announced arrived ⦃ p =>
+      p = .Incomplete → arrived.val < limit.max_payload_bytes.val ⦄ := by
+  apply WP.spec_mono (frame_limit_progress_refines limit announced arrived)
+  rintro p rfl
+  unfold progressSpec
+  split_ifs with hlarge hshort
+  · simp
+  · intro _
+    exact Nat.lt_of_lt_of_le hshort (Nat.le_of_not_lt hlarge)
+  · simp
 
 end EdgeSession.Proofs
