@@ -34,7 +34,7 @@ pub use not_used::NotUsed;
 pub use traversal_builder::TraversalBuilder;
 pub use traversal_step::TraversalStep;
 
-/// Immutable sequence of traversal instructions produced by a completed [`TraversalBuilder`](super::TraversalBuilder).
+/// Immutable sequence of traversal instructions produced by a completed [`TraversalBuilder`].
 #[derive(Debug, Clone)]
 pub struct Traversal {
   steps: Vec<TraversalStep>,

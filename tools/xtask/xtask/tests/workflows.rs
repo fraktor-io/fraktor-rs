@@ -693,7 +693,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &link_refs[..2],
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
-      "embedded-link-check": link_job
+      "kernel-no-std": link_job
     }),
   );
   assert!(ok, "{stdout}\n{stderr}");
@@ -701,7 +701,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &link_refs,
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
-      "embedded-link-check": link_job
+      "kernel-no-std": link_job
     }),
   );
   assert!(!ok, "{stdout}");
@@ -721,7 +721,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &extra_bin_refs,
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
-      "embedded-link-check": link_job
+      "kernel-no-std": link_job
     }),
   );
   assert!(!ok, "{stdout}");
@@ -746,6 +746,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &host_refs[..2],
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "kernel-no-std": host_job,
       "execution-host-link-check": host_job
     }),
   );
@@ -754,6 +755,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     &host_refs,
     serde_json::json!({
       "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "kernel-no-std": host_job,
       "execution-host-link-check": host_job
     }),
   );
@@ -764,6 +766,71 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     "bin",
     "extra"
   )]);
+}
+
+/// Disabling or neutering the macOS `execution-host-link-check` job's step in `ci.yml` must fail
+/// `xtask xtask-tests` even when the Linux step in `kernel-no-std` is intact (#2187).
+#[test]
+fn disabling_macos_execution_host_link_check_fails_xtask_tests() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = tempdir().unwrap();
+  let ci = ".github/workflows/ci.yml";
+  let gates = "scripts/check_fast_gates.sh";
+  for file in [ci, gates] {
+    fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
+  link_xtask_workspace(&repo, root.path());
+  let real_kernel = root.path().join("tools/execution-host-link-check/real-kernel");
+  fs::create_dir_all(real_kernel.join("src/bin")).unwrap();
+  fs::write(
+    real_kernel.join("Cargo.toml"),
+    "[package]\nname = \"real-kernel-user\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+  )
+  .unwrap();
+  fs::write(real_kernel.join("src/bin/start.rs"), "fn main() {}\n").unwrap();
+
+  let run = || Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output();
+  let baseline = run().unwrap();
+  assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+
+  let ci_path = root.path().join(ci);
+  let original = fs::read_to_string(&ci_path).unwrap();
+  let macos_step_header = "      - name: execution host link check (#946)\n        shell: bash\n";
+  let macos_check_line =
+    "          python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"}\n";
+  let expected = unrun_in("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "start");
+
+  for (label, from, to) in [
+    (
+      "continue-on-error: true",
+      macos_step_header,
+      "      - name: execution host link check (#946)\n        continue-on-error: true\n        shell: bash\n",
+    ),
+    (
+      "if: ${{ false }}",
+      macos_step_header,
+      "      - name: execution host link check (#946)\n        if: ${{ false }}\n        shell: bash\n",
+    ),
+    (
+      "check.py || true",
+      macos_check_line,
+      "          python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"} || true\n",
+    ),
+    (
+      "commented out check.py",
+      macos_check_line,
+      "          # python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"}\n",
+    ),
+  ] {
+    assert_eq!(original.matches(from).count(), 1, "{label}: pattern must match macOS job uniquely");
+    fs::write(&ci_path, original.replacen(from, to, 1)).unwrap();
+    let output = run().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{label}: expected failure, got {stderr}");
+    assert!(stderr.lines().any(|line| line == expected), "{label}: missing {expected} in {stderr}");
+    fs::write(&ci_path, &original).unwrap();
+  }
 }
 
 /// A crate under `tools/` that belongs to the repository's root Cargo workspace (`Cargo.toml`) is
@@ -1098,8 +1165,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "python3 scripts/condition_one_coverage.py",
-      "python3 scripts/condition_one_coverage.py && python3 scripts/check_workflows.py",
+      "python3 scripts/mbt_test_selection.py --job no-std-reentry check",
+      "python3 scripts/mbt_test_selection.py --job no-std-reentry check && python3 scripts/check_workflows.py",
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
@@ -1313,9 +1380,81 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-15-intel' || '' }}",
-      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-14' || '' }}",
+      "    runs-on: macos-15-intel\n",
+      "    runs-on: macos-14\n",
+      "can take a self-hosted runner without a row in the workflow routing table",
+    ),
+    (
+      ci,
+      "inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && \
+       (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') &&",
+      "inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' &&",
       "routing=false",
+    ),
+    // Consolidated kernel-no-std short-checks contract (#2187): turning any or all `||` into `&&`,
+    // replacing a step's `run` with `true` or empty, or swapping execution/embedded checks must fail.
+    (
+      ci,
+      "(needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != \
+       'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || \
+       needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || \
+       needs.pr-ci-jobs.outputs.condition-one-coverage != 'false')",
+      "(needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && needs.pr-ci-jobs.outputs.execution-host-link-check != \
+       'false' && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && \
+       needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && \
+       needs.pr-ci-jobs.outputs.condition-one-coverage != 'false')",
+      "layout=false",
+    ),
+    (
+      ci,
+      "needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false'",
+      "needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false'",
+      "layout=false",
+    ),
+    (
+      ci,
+      "run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host",
+      "run: \"true\"",
+      "layout=false",
+    ),
+    (
+      ci,
+      "run: python3 scripts/mbt_test_selection.py --job kernel-no-std check",
+      "run: \"\"",
+      "layout=false",
+    ),
+    (
+      ci,
+      "        id: execution_host_link\n        if: ${{ !cancelled() && \
+       needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          python3 \
+       tools/execution-host-link-check/check_test.py\n          python3 \
+       tools/execution-host-link-check/check.py\n      # Where an embedded binary's `library_extension!` \
+       registrations land (#1013, #852).\n      - name: embedded link check (#1013)\n        id: embedded_link\n        \
+       if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          \
+       python3 tools/embedded-link-check/check_test.py\n          python3 tools/embedded-link-check/check.py",
+      "        id: execution_host_link\n        if: ${{ !cancelled() && \
+       needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          python3 \
+       tools/embedded-link-check/check_test.py\n          python3 tools/embedded-link-check/check.py\n      # Where an \
+       embedded binary's `library_extension!` registrations land (#1013, #852).\n      - name: embedded link check \
+       (#1013)\n        id: embedded_link\n        if: ${{ !cancelled() && \
+       needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}\n        timeout-minutes: 5\n        run: |\n          python3 \
+       tools/execution-host-link-check/check_test.py\n          python3 tools/execution-host-link-check/check.py",
+      "layout=false",
+    ),
+    (
+      ci,
+      "      # Build scripts run in this job; never leave the token in git config (#2187).\n      - uses: \
+       actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with:\n          persist-credentials: \
+       false\n",
+      "      # Build scripts run in this job; never leave the token in git config (#2187).\n      - uses: \
+       actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "      - name: Check FSM timer cancellation with coverage\n",
+      "      - name: Check FSM timer cancellation\n",
+      "layout=false",
     ),
     (ci, "    - cron: '17 3 * * *'\n", "", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
     // Lean Verify proves main hourly, never on a push (#1217).
@@ -1713,8 +1852,20 @@ fn workflow_and_local_drift_are_rejected() {
     (script, "scripts/condition_one_coverage.py", "scripts/other.py", "missing local script"),
     (
       ci,
-      "          targets: thumbv7em-none-eabihf wasm32-unknown-unknown\n",
-      "          targets: thumbv7em-none-eabihf\n",
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "          targets: thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown\n",
+      "          targets: thumbv6m-none-eabi thumbv7em-none-eabihf wasm32-unknown-unknown\n",
       "layout=false",
     ),
     (

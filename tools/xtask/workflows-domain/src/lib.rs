@@ -7,13 +7,18 @@ pub mod contract;
 pub mod heavy;
 mod mbt_gate;
 mod routing;
+pub mod short_checks;
 pub mod syn_scan;
 mod xtask_tests;
 pub use contract::{
   Layout, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CHECK, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS,
   GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS,
-  LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, ROUTED, SELECT, SELECTED,
-  SELECT_TOOLS, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
+  LOCAL, LOCAL_SELECTED, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, ROUTED, SELECT,
+  SELECTED, SELECT_TOOLS, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
+};
+pub use short_checks::{
+  coverage_build_needed, short_checks_complete, short_checks_job_runs, ShortCheckOutcomes, ShortCheckSelection,
+  ShortChecksVerdict, StepOutcome,
 };
 pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
 pub use routing::{

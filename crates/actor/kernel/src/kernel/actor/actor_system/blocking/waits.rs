@@ -28,7 +28,8 @@ impl ActorSystem {
   /// that asks an actor and waits for the reply on its own thread has to run
   /// the system while it waits. After this call, a wait of this context on
   /// the system - `AskFuture::await_result` for an actor of the system,
-  /// [`TerminationFuture::await_result`] for its end - steps the system one
+  /// [`TerminationFuture::await_result`](crate::kernel::actor::actor_system::termination::TerminationFuture::await_result)
+  /// for its end - steps the system one
   /// message at a time until it completes or its limit passes. A context that
   /// did not attach only waits, so another context has to drive the system.
   /// Attaching again from the same context changes nothing.

@@ -100,7 +100,7 @@ fn default_directive(failure: FailureKind) -> Directive {
 /// - `one_for_one_restarting_initialization_failures`, which applies the same count to a child that
 ///   fails while it is being started.
 ///
-/// A strategy may also carry a [`Decider`] and a [`ChildTerminated`] hook,
+/// A strategy may also carry a `Decider` and a `ChildTerminated` hook,
 /// which a parent installs to choose per failure and to react to a terminated
 /// child. The deciders of Pekko that choose per exception, and the escalate
 /// directive, belong to later goals.
@@ -359,7 +359,7 @@ impl SupervisorStrategy {
   ///
   /// Mirrors `OneForOneStrategy()(decider)`: the decider replaces the default
   /// mapping of a failure kind to a directive. When no decider is installed,
-  /// [`SupervisorStrategy::decide`] keeps its default mapping.
+  /// `SupervisorStrategy::decide` keeps its default mapping.
   ///
   /// The strategy owns the closure, and clones share that ownership until the
   /// last strategy holding it is dropped.

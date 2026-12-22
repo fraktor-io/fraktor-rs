@@ -60,7 +60,7 @@ on:
       jobs:
         description: Jobs to run
         type: choice
-        options: [all, check, docs-check, quint, no-std-reentry, kernel-no-std, id-allocator, execution-host-link-check, embedded-link-check, fsm-timer-scan-coverage, condition-one-coverage, windows, bug-pr-mbt, ignored-tests]
+        options: [all, check, docs-check, quint, no-std-reentry, kernel-no-std, id-allocator, execution-host-link-check, windows, bug-pr-mbt, ignored-tests]
         default: all
       pr_numbers:
         description: PRs that jobs=bug-pr-mbt judges, separated by spaces
@@ -252,6 +252,10 @@ jobs:
       - name: cargo test (tracing logger)
         id: Tracing
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+      # The bundle's entry points are built only with its `client` and `gateway` features (#2065).
+      - name: cargo test (edge client and gateway)
+        id: Edge
+        run: cargo test --locked -p fraktor-edge --features client,gateway
       # Loom concurrency tests for bounded mailbox wait and shutdown wake (#1264, #1915).
       - name: kernel loom tests (#1915)
         run: RUSTFLAGS="--cfg loom" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
@@ -402,7 +406,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
         with:
-          targets: thumbv7em-none-eabihf wasm32-unknown-unknown
+          targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown
       - uses: ./.github/actions/cargo-build-jobs
       - *verify_pr
       - *verify_group
@@ -490,6 +494,16 @@ jobs:
       - name: cargo check (no_std, thumbv7em, blocking waits)
         id: Blocking
         run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
+      # The edge client runs on RP2040 (thumbv6m, no CAS), Cortex-M4F, RP2350 (thumbv8m), and Wasm (#2065).
+      - name: cargo check (no_std, edge client)
+        id: Edge
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          cargo check -p fraktor-edge --no-default-features --features client --target thumbv6m-none-eabi
+          cargo check -p fraktor-edge --no-default-features --features client --target thumbv7em-none-eabihf
+          cargo check -p fraktor-edge --no-default-features --features client --target thumbv8m.main-none-eabihf
+          cargo check -p fraktor-edge --no-default-features --features client --target wasm32-unknown-unknown
       # Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
       - name: wasm32 compile gate (#1711)
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
@@ -1565,13 +1579,17 @@ jobs:
           overwrite: true
           path: ${{ runner.temp }}/wasm-browser-reports/*.json
 
-  # The kernel's unit tests without the std feature (#964). The kernel's source
-  # is built as the library of tools/kernel-source-tests, a workspace of its
-  # own, whose unit tests link the test host of tools/kernel-test-host; the
-  # product defines no test-only host (#1021, #931 S10).
+  # The five short Linux checks consolidated onto one fraktor-pr runner (#2187):
+  # kernel unit tests without std (#964, #950, #1021), Linux execution host link
+  # check (#946), embedded link check (#1013), FSM timer scan coverage (#1163),
+  # and condition 1 clone coverage (#985). The job id stays `kernel-no-std`
+  # because 69 `mbt-replays/` entries reference it. Each check runs only when
+  # its `pr-ci-jobs` output is not `false`, continues when an earlier check
+  # fails, and the final completeness step fails the job if any selected check
+  # did not end in `success`.
   kernel-no-std:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1583,35 +1601,58 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
-    # A first measured run sets a tighter bound (#221).
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      # Build scripts run in this job; never leave the token in git config (#2187).
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf
+          components: llvm-tools
       - uses: ./.github/actions/cargo-build-jobs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          key: kernel-no-std-${{ runner.arch }}
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-          workspaces: tools/kernel-source-tests
+          workspaces: |
+            tools/kernel-source-tests
+            tools/execution-host-link-check
+            tools/execution-host-link-check/single-definer
+            tools/execution-host-link-check/deadline
+            tools/execution-host-link-check/real-kernel
+            tools/embedded-link-check
       - name: kernel unit tests without std (#964)
+        id: kernel_no_std_tests
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 10
         run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
       - name: kernel test host (#1920)
+        id: kernel_test_host
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 5
         run: cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host
       # The tests the bundle's own unit tests ran before the split (#950): with
       # the blocking waits, which the bundle's std turns on.
       # The wrapper lists the tests the command selects before it runs it, for
       # the check of the replays at the end of the job (#922).
       - name: kernel unit tests with the blocking waits (#950)
+        id: kernel_blocking_tests
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 10
         run: python3 scripts/mbt_test_selection.py --job kernel-no-std run --step "kernel unit tests with the blocking waits (#950)" -- cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api
       # Every replay of mbt-replays/ that names this job must be selected
       # by its step, from the lists the wrapped cargo test commands left (#922).
       - name: MBT replays are selected
-        if: ${{ !cancelled() }}
+        id: kernel_mbt_replays
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+        timeout-minutes: 5
         run: python3 scripts/mbt_test_selection.py --job kernel-no-std check
       - name: Report candidate MBT replay selection
-        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
         continue-on-error: true
         shell: bash
         run: |
@@ -1620,6 +1661,67 @@ jobs:
             merge_parent=(--prefer-merge-parent)
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job kernel-no-std | tee -a "$GITHUB_STEP_SUMMARY"
+      # Linux execution host link check (#946, #999); macOS ld64 stays in the
+      # separate `execution-host-link-check` job on `macos-15-intel`.
+      - name: execution host link check (#946)
+        id: execution_host_link
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}
+        timeout-minutes: 5
+        run: |
+          python3 tools/execution-host-link-check/check_test.py
+          python3 tools/execution-host-link-check/check.py
+      # Where an embedded binary's `library_extension!` registrations land (#1013, #852).
+      - name: embedded link check (#1013)
+        id: embedded_link
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}
+        timeout-minutes: 5
+        run: |
+          python3 tools/embedded-link-check/check_test.py
+          python3 tools/embedded-link-check/check.py
+      # Both coverage checks read the exact same instrumented test binary
+      # (`tools/kernel-source-tests` with `--features test-support,blocking-api`).
+      # RUSTFLAGS and CARGO_TARGET_DIR are scoped strictly to this build step.
+      - name: Build kernel-source-tests with coverage
+        id: coverage_build
+        if: ${{ !cancelled() && (needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') }}
+        timeout-minutes: 10
+        env:
+          RUSTFLAGS: -C instrument-coverage
+          CARGO_TARGET_DIR: target/kernel-coverage
+        run: |
+          set -o pipefail
+          binary=$(cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')
+          test -x "$binary"
+          echo "binary=$binary" >> "$GITHUB_OUTPUT"
+      - name: Check FSM timer cancellation with coverage
+        id: fsm_timer_scan
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && steps.coverage_build.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          COVERAGE_BINARY: ${{ steps.coverage_build.outputs.binary }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$COVERAGE_BINARY" --out "$RUNNER_TEMP/kernel-coverage-profiles/fsm-timer-scan"
+      # Condition 1 of the ownership model (#234 section 11.11.7, #985).
+      - name: Count the clones per message with coverage
+        id: condition_one
+        if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && steps.coverage_build.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          COVERAGE_BINARY: ${{ steps.coverage_build.outputs.binary }}
+        run: python3 scripts/condition_one_coverage.py --binary "$COVERAGE_BINARY" --out "$RUNNER_TEMP/kernel-coverage-profiles/condition-one"
+      # Fail closed if any selected short check was skipped, cancelled, missing, or failed (#2187).
+      - name: Verify selected short checks completed
+        id: verify_short_checks
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        env:
+          CHECK_STEPS: ${{ toJSON(steps) }}
+          SEL_KERNEL_NO_STD: ${{ needs.pr-ci-jobs.outputs.kernel-no-std }}
+          SEL_EXECUTION_HOST_LINK: ${{ needs.pr-ci-jobs.outputs.execution-host-link-check }}
+          SEL_EMBEDDED_LINK: ${{ needs.pr-ci-jobs.outputs.embedded-link-check }}
+          SEL_FSM_TIMER_SCAN: ${{ needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage }}
+          SEL_CONDITION_ONE: ${{ needs.pr-ci-jobs.outputs.condition-one-coverage }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --verify-short-checks
 
   # The identifier counter of targets without 64-bit atomics (#525, #986).
   # The kernel builds it only on such targets, so the model crate compiles
@@ -1663,52 +1765,16 @@ jobs:
       - name: cargo test (armv5te under qemu-user)
         run: cargo test --locked --manifest-path scripts/issue-263/irq-model/Cargo.toml --target armv5te-unknown-linux-gnueabi
 
-  # The execution host symbol of #931 (design §2.8, #946) across the crates
-  # of the split: each scenario links and runs with the expected host, or
-  # fails to link naming the symbol. Linkers differ, so both systems run it.
-  # single-definer/ is the prototype of #999. deadline/ holds the link
-  # controls of the deadline timer symbol (#931 S10, A2), and real-kernel/
-  # the control of the real kernel crate with blocking-api (#950).
+  # The macOS (Apple ld64) execution host symbol check of #931 (design §2.8,
+  # #946, #999). The Linux half runs inside `kernel-no-std` (#2187). On main
+  # schedules there is no self-hosted macOS runner, so it runs only in the daily
+  # 03:17 UTC platform run (#1217, #1349). It uses `macos-15-intel` (#1971) and
+  # also links every scenario for `aarch64-apple-darwin` (#1974).
   execution-host-link-check:
-    needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # The macOS row is Apple's ld64 of #999. It runs on the Intel pool of
-        # macOS 15 (same Xcode and linker as macos-15): on 2026-12-07 the
-        # arm64 pool did not give a runner within 16 minutes in 5 of 20 merge
-        # groups, and GitHub cancelled the job (#1971, as #1085 before).
-        # macos-15-intel retires with macos-15 on 2027-11-29.
-        os: [ubuntu-latest, macos-15-intel]
-        # There is no self-hosted macOS runner, so the hourly runs on main
-        # leave the macOS row out and the daily run at 03:17 UTC keeps it
-        # (#1217). The empty value matches no row.
-        exclude:
-          - os: ${{ (github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-15-intel' || '' }}
-    # Rendered by `xtask workflow-route render host-link` from the routing table (#1319).
-    runs-on: >-
-      ${{ matrix.os != 'ubuntu-latest'
-        && matrix.os
-        || github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
-    # The first three runs took at most 1.0 minute; 5 minutes is a floor
-    # with room for a cold cache (#221). The Intel macOS runner is slower: its
-    # check step took 3.7 and 4.7 minutes without a cache on 2026-12-07 (a
-    # merge group has no cache of its own), and saving the cache took up to
-    # 0.4 more, so the job came to about 5.5 minutes and its 5-minute limit
-    # cancelled a merge group (#1971, run 47850391499). The macOS row has
-    # three times that. A run from a branch with no cache took 4.8 minutes
-    # (run 47854422843), under half of it. With the aarch64-apple-darwin link
-    # of #1974 a run with no cache took 7.3 minutes (run 47863488729), 43%.
-    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 17 || 5 }}
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    runs-on: macos-15-intel
+    timeout-minutes: 17
     permissions:
       contents: read
     steps:
@@ -1718,7 +1784,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
         with:
-          targets: thumbv7em-none-eabihf ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
+          targets: thumbv7em-none-eabihf aarch64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1733,135 +1799,10 @@ jobs:
       - name: execution host link check (#946)
         shell: bash
         env:
-          ALSO_LINK: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
+          ALSO_LINK: aarch64-apple-darwin
         run: |
           python3 tools/execution-host-link-check/check_test.py
           python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target "$ALSO_LINK"}
-
-  # Where an embedded binary's `library_extension!` registrations land
-  # (#1013, #852). The real fraktor-actor without std is linked for
-  # thumbv7em with cortex-m-rt's link.x, with and without -Tfraktor-ext.x:
-  # build.rs must write the script, and the script must put the
-  # registrations in flash. The link uses rust-lld on every host, so one
-  # system runs it.
-  embedded-link-check:
-    needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
-    # The first three runs, one of them with a cold cache, took at most 1.1
-    # minutes; 5 minutes is a floor (#221).
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      # The link runs build scripts; none of them needs the token.
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/workspace-rust
-        with:
-          targets: thumbv7em-none-eabihf
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-          workspaces: tools/embedded-link-check
-      - name: embedded link check (#1013)
-        run: |
-          python3 tools/embedded-link-check/check_test.py
-          python3 tools/embedded-link-check/check.py
-
-  fsm-timer-scan-coverage:
-    needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      RUSTFLAGS: -C instrument-coverage
-      CARGO_TARGET_DIR: target/fsm-timer-scan-coverage
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/workspace-rust
-        with:
-          components: llvm-tools
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: fsm-timer-scan-coverage
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      - name: Build and check FSM timer cancellation with coverage
-        run: |
-          set -o pipefail
-          binary=$(cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run --message-format=json \
-            | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')
-          test -x "$binary"
-          RUSTFLAGS='' cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fsm-timer-scan-coverage --binary "$binary" --out "$CARGO_TARGET_DIR/profiles"
-
-  # Condition 1 of the ownership model (#234 section 11.11.7, #985): the
-  # handle clones and walks back per message, read from the execution counts
-  # of the clone sites. Each test runs with 1,000 and 2,000 messages, so the
-  # setup and the teardown cancel out of the difference.
-  condition-one-coverage:
-    needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
-    # A first measured run sets a tighter bound (#221).
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      RUSTFLAGS: -C instrument-coverage
-      CARGO_TARGET_DIR: target/condition-one-coverage
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/workspace-rust
-        with:
-          components: llvm-tools
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: condition-one-coverage
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      - name: Build and count the clones per message with coverage
-        run: |
-          set -o pipefail
-          binary=$(cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run --message-format=json \
-            | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')
-          test -x "$binary"
-          python3 scripts/condition_one_coverage.py --binary "$binary" --out "$CARGO_TARGET_DIR/profiles"
 
   # The Windows IP Helper path of `SystemHostDnsConfiguration` (#160) is built
   # and its real-host test runs only on Windows.

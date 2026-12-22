@@ -780,7 +780,7 @@ def heavy.interval_elapsed (minutes : Std.U64) : Result Bool := do
   ok (minutes >= i)
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 42:0-51:1
+    Source: 'workflows-domain/src/lib.rs', lines 47:0-56:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -841,7 +841,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 79:0-84:1
+    Source: 'workflows-domain/src/lib.rs', lines 84:0-89:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -853,7 +853,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 87:0-89:1
+    Source: 'workflows-domain/src/lib.rs', lines 92:0-94:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -870,7 +870,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 115:0-127:1
+    Source: 'workflows-domain/src/lib.rs', lines 120:0-132:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -888,7 +888,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 150:0-160:1
+    Source: 'workflows-domain/src/lib.rs', lines 155:0-165:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -903,7 +903,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 173:0-183:1
+    Source: 'workflows-domain/src/lib.rs', lines 178:0-188:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -919,7 +919,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 196:0-204:1
+    Source: 'workflows-domain/src/lib.rs', lines 201:0-209:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -1103,6 +1103,128 @@ def routing.route
     | routing.Event.Push => ok routing.Runner.LeanPool
     | routing.Event.Schedule => ok routing.Runner.LeanPool
     | routing.Event.Dispatch => ok routing.Runner.LeanPool
+
+/-- [workflows_domain::short_checks::short_checks_job_runs]:
+    Source: 'workflows-domain/src/short_checks.rs', lines 55:0-57:1
+    Visibility: public -/
+def short_checks.short_checks_job_runs
+  (sel : short_checks.ShortCheckSelection) : Result Bool := do
+  if sel.kernel_no_std
+  then ok true
+  else
+    if sel.execution_host_link
+    then ok true
+    else
+      if sel.embedded_link
+      then ok true
+      else if sel.fsm_timer_scan
+           then ok true
+           else ok sel.condition_one
+
+/-- [workflows_domain::short_checks::coverage_build_needed]:
+    Source: 'workflows-domain/src/short_checks.rs', lines 60:0-62:1
+    Visibility: public -/
+def short_checks.coverage_build_needed
+  (sel : short_checks.ShortCheckSelection) : Result Bool := do
+  if sel.fsm_timer_scan
+  then ok true
+  else ok sel.condition_one
+
+/-- [workflows_domain::short_checks::check_step_outcome]:
+    Source: 'workflows-domain/src/short_checks.rs', lines 65:0-81:1
+    Visibility: public -/
+def short_checks.check_step_outcome
+  (selected : Bool) (outcome : short_checks.StepOutcome)
+  (incomplete : short_checks.ShortChecksVerdict) :
+  Result (Option short_checks.ShortChecksVerdict)
+  := do
+  if selected
+  then
+    match outcome with
+    | short_checks.StepOutcome.Success => ok none
+    | short_checks.StepOutcome.Failure => ok (some incomplete)
+    | short_checks.StepOutcome.Cancelled => ok (some incomplete)
+    | short_checks.StepOutcome.Skipped => ok (some incomplete)
+    | short_checks.StepOutcome.Missing => ok (some incomplete)
+  else
+    match outcome with
+    | short_checks.StepOutcome.Success => ok none
+    | short_checks.StepOutcome.Failure =>
+      ok (some short_checks.ShortChecksVerdict.UnexpectedStepFailure)
+    | short_checks.StepOutcome.Cancelled =>
+      ok (some short_checks.ShortChecksVerdict.UnexpectedStepFailure)
+    | short_checks.StepOutcome.Skipped => ok none
+    | short_checks.StepOutcome.Missing => ok none
+
+/-- [workflows_domain::short_checks::short_checks_complete]:
+    Source: 'workflows-domain/src/short_checks.rs', lines 85:0-114:1
+    Visibility: public -/
+def short_checks.short_checks_complete
+  (sel : short_checks.ShortCheckSelection)
+  (out : short_checks.ShortCheckOutcomes) :
+  Result short_checks.ShortChecksVerdict
+  := do
+  let o ←
+    short_checks.check_step_outcome sel.kernel_no_std out.kernel_no_std_tests
+      short_checks.ShortChecksVerdict.KernelNoStdIncomplete
+  match o with
+  | none =>
+    let o1 ←
+      short_checks.check_step_outcome sel.kernel_no_std out.kernel_test_host
+        short_checks.ShortChecksVerdict.KernelNoStdIncomplete
+    match o1 with
+    | none =>
+      let o2 ←
+        short_checks.check_step_outcome sel.kernel_no_std
+          out.kernel_blocking_tests
+          short_checks.ShortChecksVerdict.KernelNoStdIncomplete
+      match o2 with
+      | none =>
+        let o3 ←
+          short_checks.check_step_outcome sel.kernel_no_std
+            out.kernel_mbt_replays
+            short_checks.ShortChecksVerdict.KernelNoStdIncomplete
+        match o3 with
+        | none =>
+          let o4 ←
+            short_checks.check_step_outcome sel.execution_host_link
+              out.execution_host_link
+              short_checks.ShortChecksVerdict.ExecutionHostLinkIncomplete
+          match o4 with
+          | none =>
+            let o5 ←
+              short_checks.check_step_outcome sel.embedded_link
+                out.embedded_link
+                short_checks.ShortChecksVerdict.EmbeddedLinkIncomplete
+            match o5 with
+            | none =>
+              let b ← short_checks.coverage_build_needed sel
+              let o6 ←
+                short_checks.check_step_outcome b out.coverage_build
+                  short_checks.ShortChecksVerdict.CoverageBuildIncomplete
+              match o6 with
+              | none =>
+                let o7 ←
+                  short_checks.check_step_outcome sel.fsm_timer_scan
+                    out.fsm_timer_scan
+                    short_checks.ShortChecksVerdict.FsmTimerScanIncomplete
+                match o7 with
+                | none =>
+                  let o8 ←
+                    short_checks.check_step_outcome sel.condition_one
+                      out.condition_one
+                      short_checks.ShortChecksVerdict.ConditionOneIncomplete
+                  match o8 with
+                  | none => ok short_checks.ShortChecksVerdict.Pass
+                  | some v => ok v
+                | some v => ok v
+              | some v => ok v
+            | some v => ok v
+          | some v => ok v
+        | some v => ok v
+      | some v => ok v
+    | some v => ok v
+  | some v => ok v
 
 /-- [workflows_domain::syn_scan::syn_scan_fault]:
     Source: 'workflows-domain/src/syn_scan.rs', lines 22:0-39:1

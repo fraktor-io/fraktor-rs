@@ -12,4 +12,4 @@
 - `scripts/select_fast_gates.py` が差分に応じて Python の試験を選ぶ。`scripts/select_check_pr_jobs.py` が `ci.yml` の `check` ジョブ以外の検査を選ぶ。必要なジョブとローカルでの実行箇所の対応は `scripts/check_workflows_check_pr.py` の `JOBS` に置く。`cargo test` は CI と同じく `scripts/mbt_test_selection.py` で包み、MBT 再生が選ばれたことを確認する。
 - ローカルで省いた検査は PR の CI で対象差分に応じて実行する。`merge_group` では統合結果に対して `check`、`quint-parts`、`quint`、`Fraktor CI Gate` を実行する。パスごとの選択とランナーの割り当ては [CI のワークフロー](../../.github/workflows/ci.yml) と [Main PR CI](../../.github/workflows/main-pr-ci.yml) を参照する。
 - `check_pr.sh` は、PR の CI と同じ検査（軽量ゲート・Rust の検査・Quint Verify・Lean Verify）を、流した機械の上でまとめて流す。Lean の段は `tools/lean/scripts/build.sh` を通り、Lean は機械全体で同時1本になる。
-- 検査に必要な道具は `uv`、`jq`、`npm ci` で用意する Node.js の依存、`rustup target add thumbv7em-none-eabihf` で追加する Rust ターゲット。Pekko 原典を読む検査は `tools/pekko-source/prepare_pekko_source.sh` で `pekko/` を用意する。
+- 検査に必要な道具は `uv`、`jq`、`npm ci` で用意する Node.js の依存、`rustup target add thumbv7em-none-eabihf wasm32-unknown-unknown` で追加する Rust ターゲット（`fraktor-edge` が対象に含まれる場合は `thumbv6m-none-eabi` と `thumbv8m.main-none-eabihf` も追加する）。Pekko 原典を読む検査は `tools/pekko-source/prepare_pekko_source.sh` で `pekko/` を用意する。

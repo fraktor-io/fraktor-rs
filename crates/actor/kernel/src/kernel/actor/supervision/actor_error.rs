@@ -108,7 +108,7 @@ impl Error for BoxedActorError {
 ///   Sync + 'static` value converts directly with `?`.
 /// - The concrete value is kept in a single `Arc<dyn Any + Send + Sync>` (using
 ///   `crate::kernel::sync::Arc` for `no_std` and `thumbv6m`/`thumbv7em` portability), so converting
-///   into [`ErrorCause::Shared`] is zero-copy, lock-free, and preserves exact `TypeId`,
+///   into `ErrorCause::Shared` is zero-copy, lock-free, and preserves exact `TypeId`,
 ///   `type_name::<E>()`, `Arc::ptr_eq` identity, and `core::error::Error::source` traversal.
 /// - Callers that need a `core::error::Error` trait object at an external boundary can use
 ///   [`as_error`](Self::as_error) or [`into_boxed_error`](Self::into_boxed_error).

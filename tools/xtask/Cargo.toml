@@ -124,6 +124,10 @@ path = "xtask/tests/xtask_tests_mbt.rs"
 name = "selection_mbt"
 path = "xtask/tests/selection_mbt.rs"
 
+[[test]]
+name = "short_checks_mbt"
+path = "xtask/tests/short_checks_mbt.rs"
+
 [[bin]]
 name = "loc-badges"
 path = "src/bin/loc_badges.rs"

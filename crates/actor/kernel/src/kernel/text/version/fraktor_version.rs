@@ -26,7 +26,7 @@ mod tests;
 ///
 /// Mirrors `org.apache.pekko.PekkoVersion`. The check is independent of
 /// [`Version`](super::Version): it compares the major, minor, patch, and
-/// milestone parts of the text directly instead of parsing a [`Version`].
+/// milestone parts of the text directly instead of parsing a `Version`.
 pub struct FraktorVersion;
 
 impl FraktorVersion {

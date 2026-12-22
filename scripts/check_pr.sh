@@ -589,6 +589,15 @@ if ! rustup target list --installed | grep -qx 'wasm32-unknown-unknown'; then
   exit 2
 fi
 
+if in_scope fraktor-edge; then
+  for edge_target in thumbv6m-none-eabi thumbv8m.main-none-eabihf; do
+    if ! rustup target list --installed | grep -qx "$edge_target"; then
+      echo "error: Rust target '$edge_target' is not installed. Run 'rustup target add $edge_target' and rerun: bash scripts/check_pr.sh" >&2
+      exit 2
+    fi
+  done
+fi
+
 stage "[rust 1/7] cargo fmt --check"
 cargo fmt --all -- --check
 
@@ -634,6 +643,9 @@ mbt_run check "cargo test" cargo test -j "$jobs" --locked "${packages[@]}"
 if in_scope fraktor-actor; then
   mbt_run check "cargo test (port contracts with tokio)" cargo test -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract
   mbt_run check "cargo test (tracing logger)" cargo test -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+fi
+if in_scope fraktor-edge; then
+  cargo test -j "$jobs" --locked -p fraktor-edge --features client,gateway
 fi
 cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
 cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
@@ -710,6 +722,12 @@ fi
 # The examples' library without std is no_std_minimal alone (#2494).
 if in_scope fraktor-examples; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
+fi
+if in_scope fraktor-edge; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target thumbv6m-none-eabi
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target thumbv7em-none-eabihf
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target thumbv8m.main-none-eabihf
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-edge --no-default-features --features client --target wasm32-unknown-unknown
 fi
 # Every eligible workspace crate in scope builds for wasm32-unknown-unknown (#1711).
 if [ "$scope" = all ]; then

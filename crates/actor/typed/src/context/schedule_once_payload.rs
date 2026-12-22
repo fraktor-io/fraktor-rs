@@ -20,7 +20,7 @@ use alloc::{boxed::Box, sync::Arc};
 use core::any::Any;
 
 /// The message a behavior passed to
-/// [`ActorContext::schedule_once`](crate::context::ActorContext::schedule_once),
+/// [`ActorContext::schedule_once`](crate::context::ActorContext),
 /// with its type erased, used once.
 ///
 /// The context either delivers it to its target, as Pekko's

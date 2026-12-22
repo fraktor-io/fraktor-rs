@@ -34,7 +34,7 @@ pub trait ClassicActorRefOps {
   /// Mirrors `ClassicActorRefOps.toTyped[T]`. A classic actor reads the
   /// message by its type. Any typed actor reads a uniquely owned raw message
   /// of its own type `T` (without requiring `T: Clone`), and an actor started
-  /// through [`PropsAdapter`](super::PropsAdapter) can also clone a shared
+  /// through [`PropsAdapter`](crate::adapter::PropsAdapter) can also clone a shared
   /// message; a message of another type fails the typed actor, as a Pekko
   /// behavior fails on a message of another class. The kernel carries a
   /// message across threads and shares it among its readers, so `T` must be

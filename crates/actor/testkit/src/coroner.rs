@@ -81,8 +81,8 @@ where
 
 /// Writes the report of the process to `out`.
 ///
-/// Mirrors `Coroner.printReport`. The report starts with `Coroner's Report:
-/// <title>` and ends with the stack of the calling thread.
+/// Mirrors `Coroner.printReport`. The report starts with
+/// `Coroner's Report: <title>` and ends with the stack of the calling thread.
 ///
 /// # Errors
 ///

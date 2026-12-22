@@ -1438,27 +1438,18 @@ PR_AND_PUSH_ONLY_CI_JOBS = (
     "kernel-no-std",
     "id-allocator",
     "execution-host-link-check",
-    "embedded-link-check",
-    "fsm-timer-scan-coverage",
-    "condition-one-coverage",
     "windows",
 )
 HEAVY_SELECTED_CI_JOBS = (
     "no-std-reentry",
     "kernel-no-std",
     "execution-host-link-check",
-    "embedded-link-check",
-    "fsm-timer-scan-coverage",
-    "condition-one-coverage",
 )
 SELF_HOSTED_PR_JOBS = (
     "fast-gates",
     "quint",
     "no-std-reentry",
     "kernel-no-std",
-    "embedded-link-check",
-    "fsm-timer-scan-coverage",
-    "condition-one-coverage",
 )
 
 
@@ -1667,16 +1658,8 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 self.assertEqual(evaluate(runs_on, {**ci_context("push"), **matrix}), "ubuntu-latest", (name, row))
                 self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), **matrix}), labels, (name, row))
 
-        # execution-host-link-check: ubuntu-latest row uses fraktor-pr for same-repo PR,
-        # ubuntu-latest for fork PR; macos-15-intel always stays macos-15-intel.
-        link_runs_on = self.ci["jobs"]["execution-host-link-check"]["runs-on"]
-        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "ubuntu-latest"}}), COMMON_PR_LABELS)
-        self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "ubuntu-latest"}}), "ubuntu-latest")
-        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
-        self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
-        merge_group = ci_context("merge_group")
-        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), MQ_LABELS)
-        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
+        # execution-host-link-check runs on macos-15-intel only (#2187; Linux runs in kernel-no-std).
+        self.assertEqual(self.ci["jobs"]["execution-host-link-check"]["runs-on"], "macos-15-intel")
 
         # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
         unguarded = self.ci["jobs"]["no-std-reentry"]["runs-on"].replace(
@@ -1952,14 +1935,10 @@ SELF_HOSTED_RUNNERS = {
         INDEPENDENT,
         "Rust no_std/std tests and thumbv7em check support ARM64 and X64 (#845)",
     ),
-    ("ci.yml", "kernel-no-std", ""): (INDEPENDENT, "kernel-source-tests run on both ARM64 and X64 (#845)"),
-    ("ci.yml", "execution-host-link-check", "ubuntu-latest"): (
+    ("ci.yml", "kernel-no-std", ""): (
         INDEPENDENT,
-        "links with the host Linux linker on ARM64 and X64 (#845)",
+        "kernel-source-tests, Linux link checks, and llvm-tools coverage run on both ARM64 and X64 (#845, #2187)",
     ),
-    ("ci.yml", "embedded-link-check", ""): (INDEPENDENT, "cross-links thumbv7em via rust-lld on ARM64 and X64 (#845)"),
-    ("ci.yml", "fsm-timer-scan-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
-    ("ci.yml", "condition-one-coverage", ""): (INDEPENDENT, "llvm-tools coverage runs on both ARM64 and X64 (#845)"),
     ("quint-verify.yml", "quint-verify-pr", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
     ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
@@ -1974,7 +1953,6 @@ SELF_HOSTED_RUNNERS = {
 # The matrix rows whose value runs-on reads; quint's matrix is built by ci_quint_parts.
 RUNNER_ROWS = {
     ("ci.yml", "quint"): ("part", [part for part, _, _ in ci_quint_parts.PARTS]),
-    ("ci.yml", "execution-host-link-check"): ("os", None),
 }
 
 
@@ -2392,19 +2370,19 @@ class MergeGroupSweep(unittest.TestCase):
 
 
 class ExecutionHostLinkCheckRunners(unittest.TestCase):
-    """The macOS row of execution-host-link-check takes the Intel pool of macOS 15 (#1971)."""
+    """The macOS execution-host-link-check job takes the Intel pool of macOS 15 (#1971, #2187)."""
 
-    def test_the_macos_row_is_macos_15_intel(self):
-        os_list = load("ci.yml")["jobs"]["execution-host-link-check"]["strategy"]["matrix"]["os"]
-        self.assertEqual(os_list, ["ubuntu-latest", "macos-15-intel"])
+    def test_the_macos_job_is_macos_15_intel(self):
+        job = load("ci.yml")["jobs"]["execution-host-link-check"]
+        self.assertEqual(job["runs-on"], "macos-15-intel")
+        self.assertNotIn("strategy", job)
 
-    def test_the_macos_row_has_three_times_its_cold_job(self):
+    def test_the_macos_job_has_three_times_its_cold_job(self):
         limit = load("ci.yml")["jobs"]["execution-host-link-check"]["timeout-minutes"]
-        self.assertEqual(evaluate(limit, {"matrix": {"os": "macos-15-intel"}}), 17)
-        self.assertEqual(evaluate(limit, {"matrix": {"os": "ubuntu-latest"}}), 5)
+        self.assertEqual(limit, 17)
 
     def test_before_the_row_took_the_arm64_pool(self):
-        self.assertNotIn("macos-15", load("ci.yml")["jobs"]["execution-host-link-check"]["strategy"]["matrix"]["os"])
+        self.assertNotEqual(load("ci.yml")["jobs"]["execution-host-link-check"]["runs-on"], "macos-15")
 
 
 class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
@@ -2422,18 +2400,9 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         # once a day, in the 03:17 UTC run, and in every PR, merge group and manual run (#1217).
         jobs = load("ci.yml")["jobs"]
         # The hourly dispatch on main stands in for the hourly schedule and skips them too (#1349).
-        gate = " && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}"
-        for name in ("windows", "id-allocator"):
-            self.assertTrue(jobs[name]["if"].endswith(gate), name)
-        exclude = jobs["execution-host-link-check"]["strategy"]["matrix"]["exclude"][0]["os"]
-        for cron, expected in (("17 0,6,9,12,15,18,21 * * *", "macos-15-intel"), ("17 3 * * *", "")):
-            context = {"github": {"event_name": "schedule", "event": {"schedule": cron}}, "inputs": {}}
-            self.assertEqual(evaluate(exclude, context), expected, cron)
-        for event in ("pull_request", "merge_group", "workflow_dispatch"):
-            context = {"github": {"event_name": event, "event": {}}, "inputs": {}}
-            self.assertEqual(evaluate(exclude, context), "", event)
-        hourly = {"github": {"event_name": "workflow_dispatch", "event": {}}, "inputs": {"hourly": True}}
-        self.assertEqual(evaluate(exclude, hourly), "macos-15-intel")
+        gate = "(github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *')"
+        for name in ("windows", "id-allocator", "execution-host-link-check"):
+            self.assertIn(gate, jobs[name]["if"], name)
 
     def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
         workflow = load("docs-ci.yml")

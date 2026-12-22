@@ -1031,9 +1031,6 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("wasm-browser", "Run CI / wasm-browser-runtime", "Main PR CI"),
       ("kernel-no-std", "Run CI / kernel-no-std", "Main PR CI"),
       ("host-link", "Run CI / execution-host-link-check", "Main PR CI"),
-      ("emb-link", "Run CI / embedded-link-check", "Main PR CI"),
-      ("fsm-cov", "Run CI / fsm-timer-scan-coverage", "Main PR CI"),
-      ("cond-cov", "Run CI / condition-one-coverage", "Main PR CI"),
       ("bug-mbt", "Run CI / bug-pr-mbt", "Main PR CI"),
       ("ignored", "Run CI / ignored-tests", "Main PR CI"),
     ] {

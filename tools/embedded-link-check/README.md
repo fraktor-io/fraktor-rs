@@ -46,7 +46,7 @@ python3 tools/embedded-link-check/check.py
 
 対照は、置き場所の検査が落ちうることを毎回示す。build.rs が `fraktor-ext.x` を書かないと、`-Tfraktor-ext.x` のリンクが失敗し、2つのリンクとも `OUT_DIR` の行が `no` になって、検査が落ちる。
 
-CI では `ci.yml` の `embedded-link-check` ジョブが流す。ブランチだけで流すときは `gh workflow run ci.yml --ref <ブランチ> -f jobs=embedded-link-check`（`docs/design/ci-branch-run.md`）。
+CI では `ci.yml` の `kernel-no-std` ジョブ内の `embedded link check (#1013)` ステップが流す。ブランチだけで流すときは `gh workflow run ci.yml --ref <ブランチ> -f jobs=kernel-no-std`（`docs/design/ci-branch-run.md`）。
 
 ## 結果
 
