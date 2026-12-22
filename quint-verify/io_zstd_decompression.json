@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_zstd_decompression.qnt",
+  "spec": "crates/stream/kernel/specs/io_zstd_decompression.qnt",
   "main": "io_zstd_decompression",
   "invariant": "invariant",
   "max_steps": 6,

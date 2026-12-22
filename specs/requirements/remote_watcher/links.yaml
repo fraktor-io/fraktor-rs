@@ -2,7 +2,7 @@
 domain: remote_watcher
 domain_code: RWT
 quint:
-  spec: crates/fraktor-remote-kernel/specs/remote_watcher.qnt
+  spec: crates/remote/kernel/specs/remote_watcher.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -29,8 +29,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::have_correct_interaction_when_watching
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_spec.rs::have_correct_interaction_when_watching
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:284-318
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:111-168
@@ -46,9 +46,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_heartbeats
-    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_first_heartbeat
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_heartbeats
+    - crates/remote/kernel/tests/remote_watcher_spec.rs::generate_address_terminated_when_missing_first_heartbeat
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:170-240
@@ -66,8 +66,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_watcher_spec.rs::generate_address_terminated_for_new_watch_after_broken_connection_reestablished_and_broken_again
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_spec.rs::generate_address_terminated_for_new_watch_after_broken_connection_reestablished_and_broken_again
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-247
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:242-320
@@ -84,7 +84,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-218
   SCN-RWT-005:
@@ -101,25 +101,25 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_watcher_runtime_test.rs::watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model
+    - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_runs_replay
+    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:146-161
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:205-208
   SCN-RWT-006:
     quint_excluded_reason: remote_watcher.qnt models one watcher and its nodes, not the fan-out to local watchers. GAP-RWT-001 tracks the end-to-end check.
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs::receive_terminated_when_system_of_deserialized_actor_ref_is_not_running
-    - crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs::receive_terminated_when_watched_node_is_unknown_host
-    - crates/fraktor-remote-kernel/tests/remote_watcher_runtime_test.rs::death_watch_keeps_heartbeating_node_and_quarantines_known_uid_when_it_stops
+    - crates/remote/kernel/tests/remote_death_watch_spec.rs::receive_terminated_when_system_of_deserialized_actor_ref_is_not_running
+    - crates/remote/kernel/tests/remote_death_watch_spec.rs::receive_terminated_when_watched_node_is_unknown_host
+    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::death_watch_keeps_heartbeating_node_and_quarantines_known_uid_when_it_stops
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:290-303
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:70-110
   SCN-RWT-007:
     quint_excluded_reason: Identify resolution is outside remote_watcher.qnt. GAP-RWT-001 tracks the end-to-end check.
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_death_watch_spec.rs::receive_actor_identity_none_when_identified_node_is_unknown_host
-    - crates/fraktor-remote-kernel/tests/remote_watcher_runtime_test.rs::death_watch_completes_identify_once_and_never_answers_it_again_as_unknown_host
+    - crates/remote/kernel/tests/remote_death_watch_spec.rs::receive_actor_identity_none_when_identified_node_is_unknown_host
+    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::death_watch_completes_identify_once_and_never_answers_it_again_as_unknown_host
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala:112-121
 negative_control_runs:

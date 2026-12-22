@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor-typed/specs/typed_classic_adapter.qnt (#1882).
+"""The fixture of crates/actor/typed/specs/typed_classic_adapter.qnt (#1882).
 
 Integers as numbers; statuses, signals and handled messages as strings.
 """
@@ -17,8 +17,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_classic_adapter.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_classic_adapter_traces.json",
+    spec="crates/actor/typed/specs/typed_classic_adapter.qnt",
+    out="crates/actor/testkit-typed/tests/typed_classic_adapter_traces.json",
     runs=(
         "watchTypedCauseTest",
         "watchSupervisedTypedCauseTest",

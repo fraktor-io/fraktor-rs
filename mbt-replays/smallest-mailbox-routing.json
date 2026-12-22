@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/smallest_mailbox_routing.qnt",
-  "source": "crates/fraktor-actor/tests/smallest_mailbox_routing_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/smallest_mailbox_routing.qnt",
+  "source": "crates/actor/bundle/tests/smallest_mailbox_routing_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -11,7 +11,7 @@
   "generator": "scripts/quint_run_fixtures.py",
   "role": "positive",
   "test": "smallest_mailbox_routing_matches_quint_spec",
-  "fixture": "crates/fraktor-actor/tests/smallest_mailbox_routing_traces.json",
+  "fixture": "crates/actor/bundle/tests/smallest_mailbox_routing_traces.json",
   "negative_controls": [
     "smallest-mailbox-routing-closed-as-suspended",
     "smallest-mailbox-routing-shallow-only",

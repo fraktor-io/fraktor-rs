@@ -3,23 +3,23 @@
 # Use literal paths, * within a component, **/ for zero or more directories and /** for all descendants.
 {
   "area:actor-classic": [{"changed-files": [{"any-glob-to-any-file": [
-    "crates/fraktor-actor/**",
-    "crates/fraktor-actor-kernel/**",
-    "crates/fraktor-actor-kernel-domain/**",
-    "crates/fraktor-actor-port/**",
-    "crates/fraktor-actor-adaptor-*/**",
-    "crates/fraktor-testkit/**"
+    "crates/actor/bundle/**",
+    "crates/actor/kernel/**",
+    "crates/actor/kernel-domain/**",
+    "crates/actor/port/**",
+    "crates/actor/adaptor-*/**",
+    "crates/actor/testkit/**"
   ]}]}],
   "area:actor-typed": [{"changed-files": [{"any-glob-to-any-file": [
-    "crates/fraktor-actor-typed/**",
-    "crates/fraktor-actor-typed-domain/**",
-    "crates/fraktor-testkit-typed/**"
+    "crates/actor/typed/**",
+    "crates/actor/typed-domain/**",
+    "crates/actor/testkit-typed/**"
   ]}]}],
   "area:stream": [{"changed-files": [{"any-glob-to-any-file": [
-    "crates/fraktor-stream*/**"
+    "crates/stream/**"
   ]}]}],
   "area:remote": [{"changed-files": [{"any-glob-to-any-file": [
-    "crates/fraktor-remote*/**"
+    "crates/remote/**"
   ]}]}],
   "area:examples": [{"changed-files": [{"any-glob-to-any-file": [
     "examples/**"

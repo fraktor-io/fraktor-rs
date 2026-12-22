@@ -2,7 +2,7 @@
 
 English | [日本語](./issue-1279-tokio-tick-shutdown-drop.ja.md)
 
-This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt`.
+This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt`.
 
 ## Target bug
 
@@ -44,7 +44,7 @@ Added this spec to `quint-verify.json` (previously not covered by `quint verify`
 
 ## Replay and negative controls
 
-Replay is `replay_idle_abort` in `crates/fraktor-actor/tests/port_contract/tick_shutdown_replay.rs`.
+Replay is `replay_idle_abort` in `crates/actor/bundle/tests/port_contract/tick_shutdown_replay.rs`.
 
 - `cancelIdleDrive` only calls `driver.abort()`. On a current-thread runtime, the Future is not dropped until the test task yields.
 - `handOffTermination` and `dropBugTerminatesInline` receive the thread on which the callback starts and compare whether it is the worker against `callbackOnWorker`, returning a mismatch if they differ.

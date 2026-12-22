@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/graph_interpreter.qnt",
+  "spec": "crates/stream/kernel/specs/graph_interpreter.qnt",
   "main": "graph_interpreter",
   "invariant": "invariant",
   "max_steps": 6,

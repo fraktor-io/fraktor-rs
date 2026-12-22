@@ -42,8 +42,8 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 
 ```json
 {
-  "spec": "crates/fraktor-actor/specs/bounded_stash.qnt",
-  "source": "crates/fraktor-actor/tests/bounded_stash_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/bounded_stash.qnt",
+  "source": "crates/actor/bundle/tests/bounded_stash_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -54,7 +54,7 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
   "test": "bounded_stash_replays_selected_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/bounded_stash_traces.json",
+  "fixture": "crates/actor/bundle/tests/bounded_stash_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }
 ```
@@ -88,7 +88,7 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 
 ### 4.1 Structural check for `io-adaptor` (no free-form exclusion list)
 
-Non-test production `.rs` files under `crates/fraktor-actor-adaptor-std/src/` and `crates/fraktor-actor-adaptor-tokio/src/` have no free-form exclusion list. The gate strips comments and `#[cfg(test)]` blocks, scans the code body, and mechanically marks any file containing any of the following state or concurrency primitives as **MBT-required**:
+Non-test production `.rs` files under `crates/actor/adaptor-std/src/` and `crates/actor/adaptor-tokio/src/` have no free-form exclusion list. The gate strips comments and `#[cfg(test)]` blocks, scans the code body, and mechanically marks any file containing any of the following state or concurrency primitives as **MBT-required**:
 
 - Synchronization, waiting, and notification: `Mutex`, `Condvar`, `Notify`, `Waker`, `thread::park`, `park_timeout`
 - Atomic operations: `Atomic*` (`AtomicBool`, `AtomicU8`, `AtomicU64`, `AtomicUsize`, and other atomic types)
@@ -116,7 +116,7 @@ Files containing none of the listed primitives (module wiring and re-exports, er
     2. The file itself defines neither `run` nor `action` (pure types, functions, and constants).
   - Conversely, a `.qnt` file that is imported elsewhere but also defines `action` or `run` (for example, `mailbox_selection.qnt`) is treated as an executable spec and requires registration.
 - **No tool-input exemption.**
-  - A spec that dedicated scripts under `scripts/` also read still needs its `mbt-replays` and `quint-verify` registrations. `crates/fraktor-actor/specs/condition_one_clones.qnt`, which `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py` read, has a call-level replay (#1158). Its per-step clone counts are tracked in #1291.
+  - A spec that dedicated scripts under `scripts/` also read still needs its `mbt-replays` and `quint-verify` registrations. `crates/actor/bundle/specs/condition_one_clones.qnt`, which `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py` read, has a call-level replay (#1158). Its per-step clone counts are tracked in #1291.
 
 ## 5. Strict gate `scripts/check_mbt_gate.py` and violation codes
 
@@ -154,7 +154,7 @@ The `fidelity` rules live in the Rust xtask command `mbt-fidelity` (#1641). `scr
 - **Stage 3.** Add `layer: "io-adaptor"` Quint specs, MBT replays, and negative controls for all stateful/concurrent files in `adaptor-tokio` and `adaptor-std`. Run `scripts/check_mbt_gate.py --io-adaptor` unconditionally in `scripts/check_fast_gates.sh` and drive `io-adaptor` violations to zero.
 - **#1225.** Both CI paths run `scripts/check_fast_gates.sh`, including `--docs-only`. Each runs `scripts/check_mbt_gate.py` on every layer and again with `--io-adaptor` to keep the extra io-adaptor rules until the xtask port (#1226). `xtask check-workflows` checks the two command lines for each interpreter through `workflows_domain::runs_both_modes`. See the model in `tools/xtask/specs/mbt_gate_layers.qnt`, the proofs in `tools/lean/WorkflowsPolicy.lean`, and the replay in `tools/xtask/tests/mbt_gate_layers_mbt.rs`.
 
-`--io-adaptor` checks replays in that layer, their referenced negative controls, `.qnt`/MBT/stateful files under both adaptors, and `quint-verify/` and `ledger/mbt-targets/` entries pointing to them. The 6 Tokio specs in `crates/fraktor-actor/specs/` scheduled for relocation in legacy-2574 are included regardless of replay registration.
+`--io-adaptor` checks replays in that layer, their referenced negative controls, `.qnt`/MBT/stateful files under both adaptors, and `quint-verify/` and `ledger/mbt-targets/` entries pointing to them. The 6 Tokio specs in `crates/actor/bundle/specs/` scheduled for relocation in legacy-2574 are included regardless of replay registration.
 
 Both modes validate JSON syntax and top-level object structure across all three registry directories. Ledger target existence and duplicate-test checks for targeted replays are evaluated against all replay registrations. A `runtime` replay for a shared spec counts as valid if it replays the spec named by the ledger.
 

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::graph_ops::balance_demand::{fraktor_stream_kernel_domain::graph_ops::balance_demand::BalanceDemand}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/balance_demand.rs', lines 31:2-34:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/balance_demand.rs', lines 31:2-34:3
     Visibility: public -/
 def graph_ops.balance_demand.BalanceDemand.new
   (output_ports : Std.U32) (wait_for_all_downstreams : Bool) :
@@ -39,7 +39,7 @@ def graph_ops.balance_demand.BalanceDemand.new
     ok { need_downstream_pulls := 0#u32, downstreams_running := output_ports }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::balance_demand::{fraktor_stream_kernel_domain::graph_ops::balance_demand::BalanceDemand}::on_first_pull]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/balance_demand.rs', lines 38:2-41:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/balance_demand.rs', lines 38:2-41:3
     Visibility: public -/
 def graph_ops.balance_demand.BalanceDemand.on_first_pull
   (self : graph_ops.balance_demand.BalanceDemand) :
@@ -52,14 +52,14 @@ def graph_ops.balance_demand.BalanceDemand.on_first_pull
   else ok { self with need_downstream_pulls := 0#u32 }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::balance_demand::{fraktor_stream_kernel_domain::graph_ops::balance_demand::BalanceDemand}::may_dispatch]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/balance_demand.rs', lines 46:2-48:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/balance_demand.rs', lines 46:2-48:3
     Visibility: public -/
 def graph_ops.balance_demand.BalanceDemand.may_dispatch
   (self : graph_ops.balance_demand.BalanceDemand) : Result Bool := do
   ok (self.need_downstream_pulls = 0#u32)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::balance_demand::{fraktor_stream_kernel_domain::graph_ops::balance_demand::BalanceDemand}::on_downstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/balance_demand.rs', lines 54:2-65:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/balance_demand.rs', lines 54:2-65:3
     Visibility: public -/
 def graph_ops.balance_demand.BalanceDemand.on_downstream_finish
   (self : graph_ops.balance_demand.BalanceDemand) (eager_cancel : Bool)
@@ -83,7 +83,7 @@ def graph_ops.balance_demand.BalanceDemand.on_downstream_finish
       ok (some { need_downstream_pulls, downstreams_running := i })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::bidi_termination::{fraktor_stream_kernel_domain::graph_ops::bidi_termination::BidiTermination}::opposite]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/bidi_termination.rs', lines 35:2-40:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/bidi_termination.rs', lines 35:2-40:3
     Visibility: public -/
 def graph_ops.bidi_termination.BidiTermination.opposite
   (self : graph_ops.bidi_termination.BidiTermination)
@@ -95,7 +95,7 @@ def graph_ops.bidi_termination.BidiTermination.opposite
   | graph_ops.bidi_termination.BidiTermination.Coupled => ok (some outcome)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_cancel_policy::{fraktor_stream_kernel_domain::graph_ops::broadcast_cancel_policy::BroadcastCancelPolicy}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 28:2-34:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 28:2-34:3
     Visibility: public -/
 def graph_ops.broadcast_cancel_policy.BroadcastCancelPolicy.new
   (eager_cancel : Bool) (has_non_eager_outputs : Bool) :
@@ -108,7 +108,7 @@ def graph_ops.broadcast_cancel_policy.BroadcastCancelPolicy.new
        else ok (some { eager_cancel })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_cancel_policy::{fraktor_stream_kernel_domain::graph_ops::broadcast_cancel_policy::BroadcastCancelPolicy}::accepts_non_eager_index]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 39:2-41:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 39:2-41:3
     Visibility: public -/
 def
   graph_ops.broadcast_cancel_policy.BroadcastCancelPolicy.accepts_non_eager_index
@@ -116,7 +116,7 @@ def
   ok (index < output_ports)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_cancel_policy::{fraktor_stream_kernel_domain::graph_ops::broadcast_cancel_policy::BroadcastCancelPolicy}::cancels_stage_eagerly]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 46:2-48:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_cancel_policy.rs', lines 46:2-48:3
     Visibility: public -/
 def
   graph_ops.broadcast_cancel_policy.BroadcastCancelPolicy.cancels_stage_eagerly
@@ -129,7 +129,7 @@ def
   else ok false
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_demand::{fraktor_stream_kernel_domain::graph_ops::broadcast_demand::BroadcastDemand}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_demand.rs', lines 31:2-33:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_demand.rs', lines 31:2-33:3
     Visibility: public -/
 def graph_ops.broadcast_demand.BroadcastDemand.new
   (output_ports : Std.U32) :
@@ -138,7 +138,7 @@ def graph_ops.broadcast_demand.BroadcastDemand.new
   ok { pending_count := output_ports, downstreams_running := output_ports }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_demand::{fraktor_stream_kernel_domain::graph_ops::broadcast_demand::BroadcastDemand}::on_push]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_demand.rs', lines 37:2-39:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_demand.rs', lines 37:2-39:3
     Visibility: public -/
 def graph_ops.broadcast_demand.BroadcastDemand.on_push
   (self : graph_ops.broadcast_demand.BroadcastDemand) :
@@ -147,7 +147,7 @@ def graph_ops.broadcast_demand.BroadcastDemand.on_push
   ok { self with pending_count := self.downstreams_running }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_demand::{fraktor_stream_kernel_domain::graph_ops::broadcast_demand::BroadcastDemand}::on_pull]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_demand.rs', lines 43:2-46:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_demand.rs', lines 43:2-46:3
     Visibility: public -/
 def graph_ops.broadcast_demand.BroadcastDemand.on_pull
   (self : graph_ops.broadcast_demand.BroadcastDemand) :
@@ -160,7 +160,7 @@ def graph_ops.broadcast_demand.BroadcastDemand.on_pull
   else ok { self with pending_count := 0#u32 }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_demand::{fraktor_stream_kernel_domain::graph_ops::broadcast_demand::BroadcastDemand}::should_pull_upstream]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_demand.rs', lines 51:2-53:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_demand.rs', lines 51:2-53:3
     Visibility: public -/
 def graph_ops.broadcast_demand.BroadcastDemand.should_pull_upstream
   (self : graph_ops.broadcast_demand.BroadcastDemand) (upstream_pulled : Bool)
@@ -172,7 +172,7 @@ def graph_ops.broadcast_demand.BroadcastDemand.should_pull_upstream
   else ok false
 
 /-- [fraktor_stream_kernel_domain::graph_ops::broadcast_demand::{fraktor_stream_kernel_domain::graph_ops::broadcast_demand::BroadcastDemand}::on_downstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/broadcast_demand.rs', lines 60:2-68:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/broadcast_demand.rs', lines 60:2-68:3
     Visibility: public -/
 def graph_ops.broadcast_demand.BroadcastDemand.on_downstream_finish
   (self : graph_ops.broadcast_demand.BroadcastDemand) (eager : Bool)
@@ -196,14 +196,14 @@ def graph_ops.broadcast_demand.BroadcastDemand.on_downstream_finish
       ok (some { pending_count, downstreams_running := i })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::concat_cursor::{fraktor_stream_kernel_domain::graph_ops::concat_cursor::ConcatCursor}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/concat_cursor.rs', lines 31:2-33:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/concat_cursor.rs', lines 31:2-33:3
     Visibility: public -/
 def graph_ops.concat_cursor.ConcatCursor.new
   (input_ports : Std.U32) : Result graph_ops.concat_cursor.ConcatCursor := do
   ok { active := 0#u32, input_ports }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::concat_cursor::{fraktor_stream_kernel_domain::graph_ops::concat_cursor::ConcatCursor}::is_active]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/concat_cursor.rs', lines 37:2-39:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/concat_cursor.rs', lines 37:2-39:3
     Visibility: public -/
 def graph_ops.concat_cursor.ConcatCursor.is_active
   (self : graph_ops.concat_cursor.ConcatCursor) (index : Std.U32) :
@@ -212,7 +212,7 @@ def graph_ops.concat_cursor.ConcatCursor.is_active
   ok (self.active = index)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::concat_cursor::{fraktor_stream_kernel_domain::graph_ops::concat_cursor::ConcatCursor}::advance]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/concat_cursor.rs', lines 55:2-61:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/concat_cursor.rs', lines 55:2-61:3
     Visibility: public -/
 def graph_ops.concat_cursor.ConcatCursor.advance
   (self : graph_ops.concat_cursor.ConcatCursor) :
@@ -224,7 +224,7 @@ def graph_ops.concat_cursor.ConcatCursor.advance
   else ok self
 
 /-- [fraktor_stream_kernel_domain::graph_ops::concat_cursor::{fraktor_stream_kernel_domain::graph_ops::concat_cursor::ConcatCursor}::on_upstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/concat_cursor.rs', lines 44:2-50:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/concat_cursor.rs', lines 44:2-50:3
     Visibility: public -/
 def graph_ops.concat_cursor.ConcatCursor.on_upstream_finish
   (self : graph_ops.concat_cursor.ConcatCursor) (index : Std.U32) :
@@ -235,14 +235,14 @@ def graph_ops.concat_cursor.ConcatCursor.on_upstream_finish
   else ok self
 
 /-- [fraktor_stream_kernel_domain::graph_ops::concat_cursor::{fraktor_stream_kernel_domain::graph_ops::concat_cursor::ConcatCursor}::is_exhausted]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/concat_cursor.rs', lines 65:2-67:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/concat_cursor.rs', lines 65:2-67:3
     Visibility: public -/
 def graph_ops.concat_cursor.ConcatCursor.is_exhausted
   (self : graph_ops.concat_cursor.ConcatCursor) : Result Bool := do
   ok (self.active >= self.input_ports)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::{fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::FanInUpstreams}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 31:2-33:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 31:2-33:3
     Visibility: public -/
 def graph_ops.fan_in_upstreams.FanInUpstreams.new
   (input_ports : Std.U32) (eager_complete : Bool) :
@@ -251,7 +251,7 @@ def graph_ops.fan_in_upstreams.FanInUpstreams.new
   ok { running := input_ports, eager_complete }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::{fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::FanInUpstreams}::on_upstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 37:2-40:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 37:2-40:3
     Visibility: public -/
 def graph_ops.fan_in_upstreams.FanInUpstreams.on_upstream_finish
   (self : graph_ops.fan_in_upstreams.FanInUpstreams) :
@@ -266,14 +266,14 @@ def graph_ops.fan_in_upstreams.FanInUpstreams.on_upstream_finish
          ok { self with running }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::{fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::FanInUpstreams}::upstreams_closed]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 44:2-46:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 44:2-46:3
     Visibility: public -/
 def graph_ops.fan_in_upstreams.FanInUpstreams.upstreams_closed
   (self : graph_ops.fan_in_upstreams.FanInUpstreams) : Result Bool := do
   ok (self.running = 0#u32)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::{fraktor_stream_kernel_domain::graph_ops::fan_in_upstreams::FanInUpstreams}::should_complete]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 51:2-53:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/fan_in_upstreams.rs', lines 51:2-53:3
     Visibility: public -/
 def graph_ops.fan_in_upstreams.FanInUpstreams.should_complete
   (self : graph_ops.fan_in_upstreams.FanInUpstreams) (has_pending : Bool) :
@@ -284,14 +284,14 @@ def graph_ops.fan_in_upstreams.FanInUpstreams.should_complete
   else ok false
 
 /-- [fraktor_stream_kernel_domain::graph_ops::free_port_search::{fraktor_stream_kernel_domain::graph_ops::free_port_search::FreePortSearch}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/free_port_search.rs', lines 31:2-33:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/free_port_search.rs', lines 31:2-33:3
     Visibility: public -/
 def graph_ops.free_port_search.FreePortSearch.new
   : Result graph_ops.free_port_search.FreePortSearch := do
   ok { found := false, index := 0#usize }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::free_port_search::{fraktor_stream_kernel_domain::graph_ops::free_port_search::FreePortSearch}::offer]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/free_port_search.rs', lines 37:2-43:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/free_port_search.rs', lines 37:2-43:3
     Visibility: public -/
 def graph_ops.free_port_search.FreePortSearch.offer
   (self : graph_ops.free_port_search.FreePortSearch) (index : Std.Usize)
@@ -305,7 +305,7 @@ def graph_ops.free_port_search.FreePortSearch.offer
        else ok { found := true, index }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::free_port_search::{fraktor_stream_kernel_domain::graph_ops::free_port_search::FreePortSearch}::result]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/free_port_search.rs', lines 47:2-53:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/free_port_search.rs', lines 47:2-53:3
     Visibility: public -/
 def graph_ops.free_port_search.FreePortSearch.result
   (self : graph_ops.free_port_search.FreePortSearch) :
@@ -319,7 +319,7 @@ def graph_ops.free_port_search.FreePortSearch.result
       graph_ops.graph_wiring_error.GraphWiringError.NoFreePort)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::{fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus}::ensure_building]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_build_status.rs', lines 34:2-39:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 34:2-39:3
     Visibility: public -/
 def graph_ops.graph_build_status.GraphBuildStatus.ensure_building
   (self : graph_ops.graph_build_status.GraphBuildStatus) :
@@ -337,7 +337,7 @@ def graph_ops.graph_build_status.GraphBuildStatus.ensure_building
       graph_ops.graph_wiring_error.GraphWiringError.BuilderRejected)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::{fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus}::after_step]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_build_status.rs', lines 43:2-55:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 43:2-55:3
     Visibility: public -/
 def graph_ops.graph_build_status.GraphBuildStatus.after_step
   (self : graph_ops.graph_build_status.GraphBuildStatus) (ok1 : Bool) :
@@ -354,7 +354,7 @@ def graph_ops.graph_build_status.GraphBuildStatus.after_step
     ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::{fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus}::finalize]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_build_status.rs', lines 59:2-71:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 59:2-71:3
     Visibility: public -/
 def graph_ops.graph_build_status.GraphBuildStatus.finalize
   (self : graph_ops.graph_build_status.GraphBuildStatus) (all_settled : Bool) :
@@ -371,7 +371,7 @@ def graph_ops.graph_build_status.GraphBuildStatus.finalize
     ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_cursor.rs', lines 38:2-46:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 38:2-46:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.new
   (input_ports : Std.U32) (segment_size : Std.U32) :
@@ -398,7 +398,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.new
         })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::on_push]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_cursor.rs', lines 51:2-58:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 51:2-58:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.on_push
   (self : graph_ops.interleave_cursor.InterleaveCursor) :
@@ -410,7 +410,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.on_push
   else ok ({ self with counter }, false)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::successor]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_cursor.rs', lines 62:2-68:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 62:2-68:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.successor
   (self : graph_ops.interleave_cursor.InterleaveCursor) (index : Std.U32) :
@@ -422,7 +422,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.successor
   else ok i
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::switch_to]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_cursor.rs', lines 72:2-74:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 72:2-74:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.switch_to
   (self : graph_ops.interleave_cursor.InterleaveCursor) (index : Std.U32) :
@@ -431,7 +431,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.switch_to
   ok { self with counter := 0#u32, current := index }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::on_upstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_cursor.rs', lines 78:2-81:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 78:2-81:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.on_upstream_finish
   (self : graph_ops.interleave_cursor.InterleaveCursor) :
@@ -443,14 +443,14 @@ def graph_ops.interleave_cursor.InterleaveCursor.on_upstream_finish
   else ok { self with running := 0#u32 }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::upstreams_closed]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/interleave_cursor.rs', lines 85:2-87:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 85:2-87:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.upstreams_closed
   (self : graph_ops.interleave_cursor.InterleaveCursor) : Result Bool := do
   ok (self.running = 0#u32)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::mat_owner_check::{fraktor_stream_kernel_domain::graph_ops::mat_owner_check::MatOwnerCheck}::check_owner]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/mat_owner_check.rs', lines 31:2-37:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/mat_owner_check.rs', lines 31:2-37:3
     Visibility: public -/
 def graph_ops.mat_owner_check.MatOwnerCheck.check_owner
   (expected_owner : Std.Usize) (actual_owner : Std.Usize) :
@@ -464,14 +464,14 @@ def graph_ops.mat_owner_check.MatOwnerCheck.check_owner
       graph_ops.graph_wiring_error.GraphWiringError.ForeignMatValue)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::mat_owner_check::{fraktor_stream_kernel_domain::graph_ops::mat_owner_check::MatOwnerCheck}::reindex]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/mat_owner_check.rs', lines 41:2-43:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/mat_owner_check.rs', lines 41:2-43:3
     Visibility: public -/
 def graph_ops.mat_owner_check.MatOwnerCheck.reindex
   (index : Std.Usize) (offset : Std.Usize) : Result (Option Std.Usize) := do
   ok (Usize.checked_add index offset)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::or_else_input::{fraktor_stream_kernel_domain::graph_ops::or_else_input::OrElseInput}::select]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/or_else_input.rs', lines 33:2-41:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/or_else_input.rs', lines 33:2-41:3
     Visibility: public -/
 def graph_ops.or_else_input.OrElseInput.select
   (primary_open : Bool) (fallback_open : Bool) :
@@ -485,7 +485,7 @@ def graph_ops.or_else_input.OrElseInput.select
     else ok none
 
 /-- [fraktor_stream_kernel_domain::graph_ops::or_else_input::{fraktor_stream_kernel_domain::graph_ops::or_else_input::OrElseInput}::closes_fallback]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/or_else_input.rs', lines 45:2-50:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/or_else_input.rs', lines 45:2-50:3
     Visibility: public -/
 def graph_ops.or_else_input.OrElseInput.closes_fallback
   (self : graph_ops.or_else_input.OrElseInput) (fallback_open : Bool) :
@@ -496,7 +496,7 @@ def graph_ops.or_else_input.OrElseInput.closes_fallback
   | graph_ops.or_else_input.OrElseInput.Fallback => ok false
 
 /-- [fraktor_stream_kernel_domain::graph_ops::partition_downstreams::{fraktor_stream_kernel_domain::graph_ops::partition_downstreams::PartitionDownstreams}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/partition_downstreams.rs', lines 29:2-31:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/partition_downstreams.rs', lines 29:2-31:3
     Visibility: public -/
 def graph_ops.partition_downstreams.PartitionDownstreams.new
   (output_ports : Std.U32) :
@@ -505,7 +505,7 @@ def graph_ops.partition_downstreams.PartitionDownstreams.new
   ok { running := output_ports }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::partition_downstreams::{fraktor_stream_kernel_domain::graph_ops::partition_downstreams::PartitionDownstreams}::on_downstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/partition_downstreams.rs', lines 35:2-41:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/partition_downstreams.rs', lines 35:2-41:3
     Visibility: public -/
 def graph_ops.partition_downstreams.PartitionDownstreams.on_downstream_finish
   (self : graph_ops.partition_downstreams.PartitionDownstreams)
@@ -521,7 +521,7 @@ def graph_ops.partition_downstreams.PartitionDownstreams.on_downstream_finish
          ok (some { running := i })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::partition_target::{fraktor_stream_kernel_domain::graph_ops::partition_target::PartitionTarget}::classify]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/partition_target.rs', lines 31:2-37:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/partition_target.rs', lines 31:2-37:3
     Visibility: public -/
 def graph_ops.partition_target.PartitionTarget.classify
   (index : Std.I64) (output_ports : Std.I64) :
@@ -535,7 +535,7 @@ def graph_ops.partition_target.PartitionTarget.classify
     else ok (graph_ops.partition_target.PartitionTarget.Route index)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_bounds::{fraktor_stream_kernel_domain::graph_ops::port_bounds::PortBounds}::check]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_bounds.rs', lines 31:2-37:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_bounds.rs', lines 31:2-37:3
     Visibility: public -/
 def graph_ops.port_bounds.PortBounds.check
   (stage : Std.Usize) (port : Std.Usize) (stage_count : Std.Usize)
@@ -555,14 +555,14 @@ def graph_ops.port_bounds.PortBounds.check
       graph_ops.graph_wiring_error.GraphWiringError.UnknownPort)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_slot.rs', lines 33:2-35:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 33:2-35:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.new
   : Result graph_ops.port_slot.PortSlot := do
   ok { wired := false, exposed := false }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::wire]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_slot.rs', lines 38:2-44:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 38:2-44:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.wire
   (self : graph_ops.port_slot.PortSlot) :
@@ -576,7 +576,7 @@ def graph_ops.port_slot.PortSlot.wire
   else ok (core.result.Result.Ok { self with wired := true })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::expose]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_slot.rs', lines 48:2-50:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 48:2-50:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.expose
   (self : graph_ops.port_slot.PortSlot) :
@@ -585,14 +585,14 @@ def graph_ops.port_slot.PortSlot.expose
   ok { self with exposed := true }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::is_settled]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_slot.rs', lines 56:2-58:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 56:2-58:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.is_settled
   (self : graph_ops.port_slot.PortSlot) : Result Bool := do
   ok (self.wired != self.exposed)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::priority_draw::{fraktor_stream_kernel_domain::graph_ops::priority_draw::PriorityDraw}::add_available]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/priority_draw.rs', lines 31:2-37:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/priority_draw.rs', lines 31:2-37:3
     Visibility: public -/
 def graph_ops.priority_draw.PriorityDraw.add_available
   (total : Std.U64) (available : Bool) (priority : Std.U64) :
@@ -603,7 +603,7 @@ def graph_ops.priority_draw.PriorityDraw.add_available
   else ok total
 
 /-- [fraktor_stream_kernel_domain::graph_ops::priority_draw::{fraktor_stream_kernel_domain::graph_ops::priority_draw::PriorityDraw}::start]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/priority_draw.rs', lines 43:2-49:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/priority_draw.rs', lines 43:2-49:3
     Visibility: public -/
 def graph_ops.priority_draw.PriorityDraw.start
   (random : Std.U64) (total : Std.U64) :
@@ -615,7 +615,7 @@ def graph_ops.priority_draw.PriorityDraw.start
        ok (some { remaining := i })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::priority_draw::{fraktor_stream_kernel_domain::graph_ops::priority_draw::PriorityDraw}::offer]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/priority_draw.rs', lines 53:2-61:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/priority_draw.rs', lines 53:2-61:3
     Visibility: public -/
 def graph_ops.priority_draw.PriorityDraw.offer
   (self : graph_ops.priority_draw.PriorityDraw) (available : Bool)
@@ -632,7 +632,7 @@ def graph_ops.priority_draw.PriorityDraw.offer
   else ok (graph_ops.priority_pick.PriorityPick.Skip self)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::wire_tap_branch::{fraktor_stream_kernel_domain::graph_ops::wire_tap_branch::WireTapBranch}::controls_upstream]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/wire_tap_branch.rs', lines 31:2-33:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/wire_tap_branch.rs', lines 31:2-33:3
     Visibility: public -/
 def graph_ops.wire_tap_branch.WireTapBranch.controls_upstream
   (self : graph_ops.wire_tap_branch.WireTapBranch) : Result Bool := do

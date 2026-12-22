@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/token_bucket.qnt",
+  "spec": "crates/actor/bundle/specs/token_bucket.qnt",
   "main": "token_bucket",
   "invariant": "invariant",
   "max_steps": 5,

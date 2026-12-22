@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/circuit_breaker_registry.qnt",
-  "source": "crates/fraktor-actor/tests/circuit_breaker_registry_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/circuit_breaker_registry.qnt",
+  "source": "crates/actor/bundle/tests/circuit_breaker_registry_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "circuit_breaker_registry_mbt_test",
   "job": "check",
@@ -10,7 +10,7 @@
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
   "test": "circuit_breaker_registry_matches_quint_spec",
-  "fixture": "crates/fraktor-actor/tests/circuit_breaker_registry_traces.json",
+  "fixture": "crates/actor/bundle/tests/circuit_breaker_registry_traces.json",
   "role": "positive",
   "negative_controls": [
     "circuit-breaker-registry-mutants"

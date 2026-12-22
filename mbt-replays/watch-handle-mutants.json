@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/watch_handle.qnt",
-  "source": "crates/fraktor-testkit/src/coroner/watch_handle_mbt_test.rs",
+  "spec": "crates/actor/testkit/specs/watch_handle.qnt",
+  "source": "crates/actor/testkit/src/coroner/watch_handle_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",

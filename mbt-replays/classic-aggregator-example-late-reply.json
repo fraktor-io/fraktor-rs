@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/classic_aggregator_example.qnt",
+  "spec": "crates/actor/bundle/specs/classic_aggregator_example.qnt",
   "source": "examples/tests/classic_aggregator_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-examples",

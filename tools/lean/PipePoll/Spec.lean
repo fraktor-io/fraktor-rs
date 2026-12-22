@@ -1,8 +1,8 @@
 /-
 The poller of a piped future, translated from the Quint model
-`crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt` (#2468), which is checked by
+`crates/actor/typed/specs/typed_pipe_to_self.qnt` (#2468), which is checked by
 Quint Verify and replayed against the Rust code by
-`crates/fraktor-testkit-typed/tests/typed_pipe_to_self_mbt_test.rs`.
+`crates/actor/testkit-typed/tests/typed_pipe_to_self_mbt_test.rs`.
 The model names the lines of Pekko v2.0.0
 `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala`
 it follows (280-294).

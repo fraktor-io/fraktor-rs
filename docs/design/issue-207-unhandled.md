@@ -11,7 +11,7 @@ kernel の土台である。
 
 ## 1. 何を変えるか、何を変えないか
 
-変えるもの（すべて `crates/fraktor-actor`。kernel のままで no_std を保つ）：
+変えるもの（すべて `crates/actor/bundle`。kernel のままで no_std を保つ）：
 
 | ファイル | 中身 |
 |:---|:---|
@@ -195,13 +195,13 @@ green で、この issue はその経路をアクターから使えるように�
 ```text
 $ cargo test -p fraktor-actor --test unhandled_notification_spec
 error[E0599]: no method named `unhandled` found for mutable reference `&mut ActorContext<'_>`
-  --> crates/fraktor-actor/tests/unhandled_notification_spec.rs:44:13
+  --> crates/actor/bundle/tests/unhandled_notification_spec.rs:44:13
 error[E0599]: no associated function or constant named `empty` found for struct `Props`
-  --> crates/fraktor-actor/tests/unhandled_notification_spec.rs (3 か所)
+  --> crates/actor/bundle/tests/unhandled_notification_spec.rs (3 か所)
 error: could not compile `fraktor-actor` (test "unhandled_notification_spec") due to 4 previous errors
 $ cargo test -p fraktor-actor --lib
 error[E0599]: no associated function or constant named `empty` found for struct `props::Props`
-  --> crates/fraktor-actor/src/kernel/actor/props_test.rs (2 か所)
+  --> crates/actor/bundle/src/kernel/actor/props_test.rs (2 か所)
 error: could not compile `fraktor-actor` (lib test) due to 2 previous errors
 ```
 

@@ -74,8 +74,8 @@ fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
 
 | 置き場 | 移す Spec | 理由 |
 |:---|:---|:---|
-| `crates/fraktor-stream-kernel` の試験 | 系を使わない Spec（段2の interpreter の Spec。原典は `GraphInterpreterSpecKit` で actor も materializer も使わない） | no_std の kernel の公開の面だけで回る |
-| `crates/fraktor-stream-testkit/tests/` | 系と materializer を使う Spec（段1の `SourceSpec` の1件と testkit の Spec、段3以降の大半） | testkit は `fraktor-testkit` を通して std の系（バンドル `fraktor-actor`）を持つ。typed の Spec を `fraktor-testkit-typed/tests/` 直下に置いた前例（`actor-typed-plan.md` §3.3、#1830）と同じ形 |
+| `crates/stream/kernel` の試験 | 系を使わない Spec（段2の interpreter の Spec。原典は `GraphInterpreterSpecKit` で actor も materializer も使わない） | no_std の kernel の公開の面だけで回る |
+| `crates/stream/testkit/tests/` | 系と materializer を使う Spec（段1の `SourceSpec` の1件と testkit の Spec、段3以降の大半） | testkit は `fraktor-testkit` を通して std の系（バンドル `fraktor-actor`）を持つ。typed の Spec を `fraktor-testkit-typed/tests/` 直下に置いた前例（`actor-typed-plan.md` §3.3、#1830）と同じ形 |
 
 どちらに置くかは Spec ごとに段の issue で決め、台帳の `rust.test_file` に書く。
 
@@ -128,7 +128,7 @@ Lean にかけるのは上の表の「入れる」の行だけで、Charon・Aen
 |:---|:---|:---|
 | domain の crate 全体 | できる | 依存なし |
 | shape・graph・stage・interpreter・boundary・materializer・attributes・supervision・dsl・operators・control | できる（alloc） | actor の kernel が no_std なので、その上に乗る |
-| 利用者の関数の panic を捕まえて decider に渡すこと | std だけ | port の `execution_host().catch` は no_std の既定では捕まえない（`crates/fraktor-actor-port/src/host.rs:51`、`actor-typed-plan.md` §5.2 の判断3）。§2.3 |
+| 利用者の関数の panic を捕まえて decider に渡すこと | std だけ | port の `execution_host().catch` は no_std の既定では捕まえない（`crates/actor/port/src/host.rs:51`、`actor-typed-plan.md` §5.2 の判断3）。§2.3 |
 | ファイル・TCP・TLS・`InputStream` の橋渡し・圧縮 | できない（adaptor-std・adaptor-tokio） | OS の入出力。圧縮は no_std の実装もあるが、まず std の adaptor に置く |
 | ブロックする変換（`StreamConverters` の同期の pull） | できない | スレッドを止める待ち |
 
@@ -186,7 +186,7 @@ pub trait InHandler: Send {
 - **所有。** interpreter が stage と接続を `Vec` で持ち、添字で引く。handler を呼ぶときは、その handler を枠から取り出し（`Option::take`）、stage の状態と `StageContext`（接続と列と、その stage の handler の表を借りる）を別々に貸す。構造体の別々のフィールドを借りるので、`RefCell` も `Arc` も要らない（試作 Q2）。
 - **handler の差し替え。** `setHandler` は枠にすぐ書く。走っている handler が終わったとき、枠が空のままなら元の handler を戻し、埋まっていれば元の handler を捨てる。同じ呼び出しの中の `getHandler` は新しい handler を見る。原典の `complete`（`:910-914`）が `getHandler(out)` で `Emitting` を見分けるのと同じ振る舞いになる（試作 Q2）。
 - **型。** 利用者向けの `Source<Out, Mat>` などは型引数つきで、中の stage は型を消して持つ（§2.7）。要素は `Box<dyn Any + Send>` で接続の枠に入り、`grab` で型に戻す。
-- **`Send` の制約。** 島は actor の中で動き、actor は `Send` である（`crates/fraktor-actor-kernel/src/kernel/actor.rs:188`）。だから stage の状態と要素は `Send + 'static` を要る。島の境目を越える要素は actor のメッセージに入り、メッセージは `Send + Sync` を要る（`crates/fraktor-actor-kernel/src/kernel/message/message_value.rs:127`）。要素に `Sync` まで課すかどうかは段3で決める（§2.16 の未確認）。どちらも型の制約で、原典の観察できる振る舞いは変えない。
+- **`Send` の制約。** 島は actor の中で動き、actor は `Send` である（`crates/actor/kernel/src/kernel/actor.rs:188`）。だから stage の状態と要素は `Send + 'static` を要る。島の境目を越える要素は actor のメッセージに入り、メッセージは `Send + Sync` を要る（`crates/actor/kernel/src/kernel/message/message_value.rs:127`）。要素に `Sync` まで課すかどうかは段3で決める（§2.16 の未確認）。どちらも型の制約で、原典の観察できる振る舞いは変えない。
 
 ### 2.2 ポートの状態と GraphInterpreter
 
@@ -209,7 +209,7 @@ Rust の形：
 | handler | `Result<(), StreamError>` を返す。`Err` は `reportStageError` と同じ道 | — |
 | no_std | 既定の `map` の panic は捕まえられず、島の actor の外へ出る | `try_map` などの `Result` の版は no_std でも原典どおり decider に入る |
 
-- **既定が原典と同じことの根拠。** std では `catch` が `catch_unwind` で捕まえる（`crates/fraktor-actor-port/src/host.rs:51`、std の host は adaptor-std）。`FlowSupervisionSpec`・`InterpreterSupervisionSpec` の「例外を投げる関数」は、既定の `map` に panic する関数を渡して同じ観察を確かめる。段4の受け入れ条件に入れる。
+- **既定が原典と同じことの根拠。** std では `catch` が `catch_unwind` で捕まえる（`crates/actor/port/src/host.rs:51`、std の host は adaptor-std）。`FlowSupervisionSpec`・`InterpreterSupervisionSpec` の「例外を投げる関数」は、既定の `map` に panic する関数を渡して同じ観察を確かめる。段4の受け入れ条件に入れる。
 - **拡張を使わない利用者から何も変わらないことの根拠。** `try_*` は新しい名前の関数で、既定の `map` の型も振る舞いも変えない。
 **no_std の穴の扱い（オーナー未承認）。** 前例（#730・#737。no_std の配送の panic を環境の違いとした）とは、次の点で違う。前例は配送の panic（系の fatal の道）だったが、これは利用者の関数の失敗で、no_std の host が panic を捕まえないと decider（`Resume`・`Restart`）がまったく効かない。一方で、`Result` の版を使えば no_std でも原典どおりになる。オーナーもこの見立てに同意し、オーナーへの伺いは stream の実装の開始を伺うときに一緒に出す。それまで `docs/pekko-differences.md` は触らない。並べる案は次の2つで、どちらもオーナー未承認である。
 
@@ -242,7 +242,7 @@ Rust の形：
 
 原典：`TimerGraphStageLogic`（`stage/GraphStage.scala:1952-2102`）は timer の鍵ごとに世代の番号（`timerIdGen`、`:1956`）と `Cancellable` を持ち、materializer の scheduler で予約し、届いた知らせを非同期の callback（`:1958-1963`）で受け、番号が今のものでなければ捨てる（`:1966-1980`）。
 
-Rust の形：actor の kernel の `Scheduler::schedule_once`（`crates/fraktor-actor-kernel/src/kernel/scheduler/scheduler_trait.rs:37`）で予約し、知らせは §2.4 の callback で島の actor へ届ける。鍵から（番号、`Cancellable`）への表は stage の状態の中に持ち、島の外と共有しない。#1226（ReceiveTimeout と FSM のタイマを scheduler の port で予約する形）が先に入れば、同じ道を使う。
+Rust の形：actor の kernel の `Scheduler::schedule_once`（`crates/actor/kernel/src/kernel/scheduler/scheduler_trait.rs:37`）で予約し、知らせは §2.4 の callback で島の actor へ届ける。鍵から（番号、`Cancellable`）への表は stage の状態の中に持ち、島の外と共有しない。#1226（ReceiveTimeout と FSM のタイマを scheduler の port で予約する形）が先に入れば、同じ道を使う。
 
 ### 2.6 ActorGraphInterpreter と島の境目
 
@@ -264,7 +264,7 @@ Rust の形：
 
 - 利用者向けの `Source<Out, Mat>`・`Flow<In, Out, Mat>`・`Sink<In, Mat>` は型引数を持ち、`via_mat(flow, combine: fn(L, R) -> M)` などで型のついた合成を受ける。
 - 中の `Traversal` は型を消し、materialized value を `Box<dyn Any + Send>` のスタックで運ぶ。`Transform` と `Compose` は、DSL が型を知っている所（`via_mat` などの呼び出し）で、型のついた関数を「消した値を受けて型に戻し、関数を呼び、結果をまた消す」閉包に包んで持つ。たとえば `combine: fn(i32, String) -> usize` は、スタックの2つの値を `i32` と `String` に戻してから呼ばれる。型に戻すのはこの包む閉包の中と、`run` が最後の値を利用者の `Mat` に戻す所だけにする。原典が `Any` のスタックを使うのと同じ形で、戻す型は外の型引数が決めるので、型の誤りは起こり得ない（戻せなければ内部の誤りとして panic にする）。
-- `SystemMaterializer` は actor の拡張（`register_extension`、`crates/fraktor-actor-kernel/src/kernel/actor_system/actor_system_value.rs:595`）で、`MaterializerGuardian` を `system_actor_of`（`actor_system_guardians.rs:103`）で作る。原典はこの guardian を internal dispatcher で動かす（`SystemMaterializer.scala:65-71`）。fraktor に internal dispatcher はまだ無い（#256）。
+- `SystemMaterializer` は actor の拡張（`register_extension`、`crates/actor/kernel/src/kernel/actor_system/actor_system_value.rs:595`）で、`MaterializerGuardian` を `system_actor_of`（`actor_system_guardians.rs:103`）で作る。原典はこの guardian を internal dispatcher で動かす（`SystemMaterializer.scala:65-71`）。fraktor に internal dispatcher はまだ無い（#256）。
 
 ### 2.8 fusing と非同期の境界
 
@@ -318,7 +318,7 @@ Rust の形：島の actor は shell の `Vec` を持ち、子の shell は acto
 1.（#1286、ロックの再入を構造で防ぐ）が進行中で、`LockCell` の利用を足す段の PR（#1741・#1838）が開いている。`LockCell` を使うファイルは 49 あり（main `185e492f4`）、定義を移すとそれぞれの段の PR と競合する。
 2. port は実行環境の能力の trait と、その契約の型の置き場である（`issue-931-crate-split.md` §1.3）。`LockCell` は不変条件 I16 を持つ kernel の実装で、`syn-check` の `lock-callback` が `RawLock` の `lock`・`try_lock` の本体を外すのも、この I16 と `kernel/sync/lock_cell.rs` を根拠にオーナーが許したものである（`tools/syn-check/notes/lock-callback.md` の「対象外にする本体」）。
 
-**L1 にする。** stream の kernel は `sync` モジュールに自分の閉区間のロックを持つ。土台は actor の port の `LockFactory`・`RawLock`（`crates/fraktor-actor-port/src/sync.rs`）で、actor の kernel には手を入れない。
+**L1 にする。** stream の kernel は `sync` モジュールに自分の閉区間のロックを持つ。土台は actor の port の `LockFactory`・`RawLock`（`crates/actor/port/src/sync.rs`）で、actor の kernel には手を入れない。
 
 `lock-callback` が stream のロックにも当たることは、次の3つで確かめる。
 
@@ -382,7 +382,7 @@ Rust の形：島の actor は shell の `Vec` を持ち、子の shell は acto
 
 ### 4.2 `.qnt` の割り当てと不変条件の候補
 
-置き場は `crates/fraktor-stream-kernel/specs/`。
+置き場は `crates/stream/kernel/specs/`。
 
 | `.qnt` | 書くこと | 不変条件の候補 | 原典 | 段 |
 |:---|:---|:---|:---|:---|
@@ -400,7 +400,7 @@ Rust の形：島の actor は shell の `Vec` を持ち、子の shell は acto
 
 ### 4.3 MBT の再生の形
 
-- 再生は `crates/fraktor-stream-kernel/tests/<qnt 名>_mbt_test.rs`。actor の kernel と同じく `itf` と `quint-connect` を dev の依存にする。
+- 再生は `crates/stream/kernel/tests/<qnt 名>_mbt_test.rs`。actor の kernel と同じく `itf` と `quint-connect` を dev の依存にする。
 - 島の中の再生は actor の系を使わず、`GraphInterpreterSpecKit`（`stream-testkit/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpecKit.scala:253-460`）に当たる試験の道具で interpreter を `execute` で1歩ずつ回す。原典の interpreter の試験も actor も materializer も使わない（`NoMaterializer`、`:43-84`）。no_std の kernel の公開する面がこれで決まる：stage の組み立て、接続、`execute(event_limit)`、上流と下流の試験用の境目の stage。
 - 登録は1件1ファイル（`ledger/mbt-targets/<ID>.json`、`mbt-replays/<再生 ID>.json`、`quint-verify/<qnt 名>.json`）。
 

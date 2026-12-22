@@ -2,7 +2,7 @@
 
 [English](./issue-1278-actor-termination-assert-unwind.md) | 日本語
 
-#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/fraktor-actor/specs/actor_termination.qnt` に当てる。
+#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/actor/bundle/specs/actor_termination.qnt` に当てる。
 
 ## 対象の bug
 
@@ -63,7 +63,7 @@ Pekko v2.0.0 の `faultRecreate` は、`preRestart` と `clearActorFields` の�
 
 ## 再生と負の対照
 
-再生は `crates/fraktor-actor-kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs` である。Rust の系は、assert の失敗とその巻き戻しを `fault_recreate` の1回の呼び出し（mailbox の1回の run）の中で走らせる。再生は `unwind` と2つの bug の action を系自身の仕事として扱い、何も駆動しない。比べるのは、仕様が止まった状態（次の入力の前と終わり）だけである。
+再生は `crates/actor/kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs` である。Rust の系は、assert の失敗とその巻き戻しを `fault_recreate` の1回の呼び出し（mailbox の1回の run）の中で走らせる。再生は `unwind` と2つの bug の action を系自身の仕事として扱い、何も駆動しない。比べるのは、仕様が止まった状態（次の入力の前と終わり）だけである。
 
 負の対照は、bug の action を含む2つの run を、それぞれ変異の fixture（`actor_termination_assert_bug_goes_on_restarting_traces.json`・`actor_termination_unwind_bug_ends_the_process_traces.json`、仕様の書き換えは無い）として再生する。どちらも bug の action の段（状態 19）で、c1（変異は停止も失敗も無い）と、そのあと系が既定の判断で上へ送った p・guardian・通知で実装と違う。
 

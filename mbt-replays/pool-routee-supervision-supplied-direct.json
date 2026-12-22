@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt",
-  "source": "crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/pool_routee_supervision.qnt",
+  "source": "crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -14,6 +14,6 @@
   "test": "supplied_direct_pool_strategy_receives_kill_and_escalates",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/pool_routee_supervision_traces.json",
+  "fixture": "crates/actor/bundle/tests/pool_routee_supervision_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

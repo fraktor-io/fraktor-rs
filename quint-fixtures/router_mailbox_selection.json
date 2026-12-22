@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/router_mailbox_selection.qnt",
-  "out": "crates/fraktor-actor/tests/fixtures/router_mailbox_selection.json",
+  "spec": "crates/actor/bundle/specs/router_mailbox_selection.qnt",
+  "out": "crates/actor/bundle/tests/fixtures/router_mailbox_selection.json",
   "simulation": {
     "seed": "0x837",
     "keys": [

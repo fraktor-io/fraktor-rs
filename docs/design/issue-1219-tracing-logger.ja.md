@@ -44,10 +44,10 @@ MDC の項目が `message`・`marker`・`cause` という名前のときは、�
 
 ## 試験
 
-- `crates/fraktor-actor/tests/slf4j_logger_spec.rs`：`TracingLogger` を系の logger として起動し、プロセスの大域の subscriber が受けた事象のレベル・target・フィールドを照合する。原典の logback の `logger=`、`%X{...}`、`msg=`、`marker=` に当たる。
-- `crates/fraktor-actor/tests/tracing_logger_callsite_limit_test.rs`：MDC の鍵の違う 1100 件を出し、leak が 1024 組で止まり、残りが予備の形（`logger` と `attributes`）で届くことを照合する。表を埋めるとほかの試験の事象の形が変わるので、別のバイナリにした。
-- `crates/fraktor-actor/tests/tracing_logger_test.rs`：原典の試験に無い2つ。ログの事象でないメッセージと、ほかの送り手からの `LoggerInitialized` が `UnhandledMessage` になり、自分の `LoggerInitialized` はならないこと。`&'static str` の MDC の値が引用符なしの文字列になること。
-- `crates/fraktor-actor/src/adaptor/tracing_callsites_test.rs`：8つのスレッドが同時に同じ形の callsite を求めても、callsite は1つで表は1組だけ増えること。レベルかフィールドの並びが違えば別の組になること。名前が 1024 バイトを超える組は表に入らないこと。
+- `crates/actor/bundle/tests/slf4j_logger_spec.rs`：`TracingLogger` を系の logger として起動し、プロセスの大域の subscriber が受けた事象のレベル・target・フィールドを照合する。原典の logback の `logger=`、`%X{...}`、`msg=`、`marker=` に当たる。
+- `crates/actor/bundle/tests/tracing_logger_callsite_limit_test.rs`：MDC の鍵の違う 1100 件を出し、leak が 1024 組で止まり、残りが予備の形（`logger` と `attributes`）で届くことを照合する。表を埋めるとほかの試験の事象の形が変わるので、別のバイナリにした。
+- `crates/actor/bundle/tests/tracing_logger_test.rs`：原典の試験に無い2つ。ログの事象でないメッセージと、ほかの送り手からの `LoggerInitialized` が `UnhandledMessage` になり、自分の `LoggerInitialized` はならないこと。`&'static str` の MDC の値が引用符なしの文字列になること。
+- `crates/actor/bundle/src/adaptor/tracing_callsites_test.rs`：8つのスレッドが同時に同じ形の callsite を求めても、callsite は1つで表は1組だけ増えること。レベルかフィールドの並びが違えば別の組になること。名前が 1024 バイトを超える組は表に入らないこと。
 - 統合試験はどれも `required-features = ["tracing"]`。CI の `check` に `--features tracing` の test と clippy の手順を足した。
 - 負の対照（手元）：MDC を入れないように壊すと「put custom MDC values when specified」が落ち、上限を外すと上限の試験が `1100 shapes were leaked` で落ちる。`unhandled` に渡さないと未処理の試験が待ちの期限で落ち、自分の `LoggerInitialized` も `unhandled` に渡すと同じ試験が件数 2 で落ち、`&'static str` を扱わないと MDC の試験が `"alice"` で落ちる。
 
@@ -100,7 +100,7 @@ MDC の項目が `message`・`marker`・`cause` という名前のときは、�
 - `DefaultLoggingFilter` は原典どおり、問いのたびに event stream の level を読む（原典の `() => eventStream.logLevel`）。後から `set_log_level` で level を変えれば答えも変わる。系の event stream は系の開始で `pekko.loglevel`（既定 INFO）を持つ（#1584）。`EventStream::new` で直接作った流れは level を決めるまで level を持たず、その間は原典の `LoggingBus` の初期値 `OffLevel` と同じく何も通さない（#1616）。
 - 系の絞り込みは `LoggingFilterSetup` で渡す。系は始まるときに、自分の event stream から絞り込みを作る（原典の `ActorSystemImpl.logFilter`）。渡さなければ `DefaultLoggingFilter` である。利用者の絞り込みが受け取った event stream を持つと、event stream の setup → 絞り込み → event stream の循環ができるので、系が終わるとき（既定の loggers を止めるとき）に setup から絞り込みを取り出し、ロックの外で捨てる。絞り込みの工場は系の始まりの途中で event stream を受け取るので、工場が `start_unsubscriber` を呼んでも系の始まりは止まらず、入っている unsubscriber をそのまま使う（原典の `startUnsubscriber` も2度目は何もしない）。このとき既定の dead-letter listener は後から通常の購読で unsubscriber に見張られ、event stream の debug が有効ならその見張りは `watching` の debug の発行の後に回る。系は始まりの終わりに `ActorSystem::run_until_idle` と同じく debug を発行しながら drain するので、見張りと debug は次の駆動まで残らない（`actor_system/logging_filter_start_tests.rs`。drain を戻すと工場が unsubscriber を始める側の1件が落ちる）。
 - `LogPublisher` に `is_enabled`・`is_error_enabled`・`is_warning_enabled`・`is_info_enabled`・`is_debug_enabled` を足した（原典の `LoggingAdapter` の同名の問い）。`log` と `error` は、出さない level なら文面を組み立てずに戻る。
-- 試験は `crates/fraktor-actor/tests/logging_filter_test.rs`。event stream の level で絞ること、level の変更が効くこと、系の流れが設定の level で始まること、`OFF` の問いと `OFF` にした流れは何も通さないこと（原典の `LoggingAdapter.isEnabled` と `OffLevel`、#1627 の `LogLevel::Off`）、直接作った流れは level を決めるまで何も通さないこと（#1616 で原典の `OffLevel` に揃えた）、marker つきでも絞ること、アクターの log は系の絞り込みに聞き、event stream から作った log は聞かないこと、event stream を持つ絞り込みも系の終わりに捨てられ、その Drop が event stream に触れてよいこと、工場が unsubscriber を始めても系が始まること、の9件。Drop の1件は、取り出しを入れる前は落ちた。`log` の絞り込みを外すと3件、アクターへの系の絞り込みの受け渡しを外すと1件、marker の絞り込みを外すと1件が落ちることを確かめた。
+- 試験は `crates/actor/bundle/tests/logging_filter_test.rs`。event stream の level で絞ること、level の変更が効くこと、系の流れが設定の level で始まること、`OFF` の問いと `OFF` にした流れは何も通さないこと（原典の `LoggingAdapter.isEnabled` と `OffLevel`、#1627 の `LogLevel::Off`）、直接作った流れは level を決めるまで何も通さないこと（#1616 で原典の `OffLevel` に揃えた）、marker つきでも絞ること、アクターの log は系の絞り込みに聞き、event stream から作った log は聞かないこと、event stream を持つ絞り込みも系の終わりに捨てられ、その Drop が event stream に触れてよいこと、工場が unsubscriber を始めても系が始まること、の9件。Drop の1件は、取り出しを入れる前は落ちた。`log` の絞り込みを外すと3件、アクターへの系の絞り込みの受け渡しを外すと1件、marker の絞り込みを外すと1件が落ちることを確かめた。
 - MBT 対象外 #1219：絞り込みは level の比較と利用者の述語で、状態を持たない。level の変更そのものは既存の event stream の購読の模型が扱う。
 
 ## 分け方

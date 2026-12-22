@@ -9,7 +9,7 @@ AENEAS_DIR=$(cd "${AENEAS_DIR:-$LEAN/.aeneas}" && pwd)
 OUT=${OUT:-$LEAN/ReceiveTimeout/.extract}
 rm -rf "$OUT" && mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
-CRATE_DIR=$(cd "${CRATE_DIR:-$LEAN/../../crates/fraktor-actor-kernel-domain}" && pwd)
+CRATE_DIR=$(cd "${CRATE_DIR:-$LEAN/../../crates/actor/kernel-domain}" && pwd)
 START="crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::new"
 START="$START,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::setting"
 START="$START,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::version"

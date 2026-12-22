@@ -1,6 +1,6 @@
-"""Plans the replay of crates/fraktor-actor/specs/test_fsm_ref.qnt on a real TestFsmRef (#739, item 21).
+"""Plans the replay of crates/actor/bundle/specs/test_fsm_ref.qnt on a real TestFsmRef (#739, item 21).
 
-The Rust replay is crates/fraktor-testkit/tests/test_fsm_ref_mbt_test.rs.
+The Rust replay is crates/actor/testkit/tests/test_fsm_ref_mbt_test.rs.
 
     python3 scripts/test_fsm_ref_traces.py             # print the selection
     python3 scripts/test_fsm_ref_traces.py --write     # rewrite the fixture
@@ -71,8 +71,8 @@ from pathlib import Path
 from fsm_timing_traces import ROOT, big, generate_spec, plain
 from quint_run_fixtures import chain, run_body
 
-SPEC = "crates/fraktor-actor/specs/test_fsm_ref.qnt"
-FIXTURE = ROOT / "crates/fraktor-testkit/tests/test_fsm_ref_traces.json"
+SPEC = "crates/actor/bundle/specs/test_fsm_ref.qnt"
+FIXTURE = ROOT / "crates/actor/testkit/tests/test_fsm_ref_traces.json"
 SEED = "0x181"
 SAMPLES = 40
 STEPS = 20

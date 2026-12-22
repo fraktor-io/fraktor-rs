@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/tracing_logger_marker.qnt",
-  "source": "crates/fraktor-actor/tests/tracing_logger_marker_replay_test.rs",
+  "spec": "crates/actor/bundle/specs/tracing_logger_marker.qnt",
+  "source": "crates/actor/bundle/tests/tracing_logger_marker_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "positive",
@@ -13,6 +13,6 @@
   "test": "tracing_logger_marker_replay",
   "job": "check",
   "step": "cargo test (tracing logger)",
-  "fixture": "crates/fraktor-actor/tests/tracing_logger_marker_traces.json",
+  "fixture": "crates/actor/bundle/tests/tracing_logger_marker_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

@@ -5,7 +5,7 @@ English | [日本語](./issue-1545-pipe-to-and-forward-qnt.ja.md)
 - Target issue: [#1545](https://github.com/fraktor-io/fraktor-rs/issues/1545) (asynchronous forwarding and `sender` preservation in `PipeToSpec` and `ForwardActorSpec`)
 - Authoring family and model: `antigravity / gemini-4-neon-medium`
 - Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`, `git -C <pekko-checkout> show v2.0.0:<path>`). Modeled strictly from upstream without reading fraktor Rust code.
-- Quint specification: `crates/fraktor-actor/specs/pipe_to_and_forward.qnt`
+- Quint specification: `crates/actor/bundle/specs/pipe_to_and_forward.qnt`
 - Quint verification registration: `quint-verify/pipe_to_and_forward.json` (one file per entry, following `#1341`)
 
 ---
@@ -75,12 +75,12 @@ English | [日本語](./issue-1545-pipe-to-and-forward-qnt.ja.md)
   - Stopping an actor that holds an in-flight forwarded message sends that message to dead letters with the original sender intact and ends the chain (upstream `Mailbox.cleanUp`, fraktor `queued_to_dead_letters`). Previously, `stopActor` only flipped liveness, allowing a stopped actor to keep forwarding or replying. Updated `stopActor` to move the message to dead letters, restricted `forwardHopWith` and `replierReply` to live holders, and added invariants `chainHolderAlive` and `stopDeadLettersChainMessage` plus `stopChainHolderDeadLettersTest`.
   - An `ask` to a stopped entry actor fails immediately without waiting for a reply (no temporary ref wait). Because `ask_start.qnt` covers that case, `sendAskChain` now requires a live entry actor.
   - `ForwardActorSpec` L56-59 runs `chain.ask(ExpectedMessage).pipeTo(testActor)`, sending the `ask` reply itself to the test actor with no sender (`pipeTo` default `Actor.noSender`). The earlier run started a separate pipe value after the reply. Added action `pipeAskReply` to deliver the completed `ask` reply to `OriginTell` (the test actor) with sender 0, constrained by invariant `askReplyPipedWithoutSender`.
-- **Mapping to production functions.** In fraktor, `pattern::pipe_to` and `pipe_to_selection` (`crates/fraktor-actor-kernel/src/kernel/pattern/pipe.rs`) send values as-is and wrap failures in `Status::failure` using the supplied sender. `ActorRef::forward` sends with the received message's sender. Upstream `NoSender` corresponds in fraktor to using the system dead letters as sender.
+- **Mapping to production functions.** In fraktor, `pattern::pipe_to` and `pipe_to_selection` (`crates/actor/kernel/src/kernel/pattern/pipe.rs`) send values as-is and wrap failures in `Status::failure` using the supplied sender. `ActorRef::forward` sends with the received message's sender. Upstream `NoSender` corresponds in fraktor to using the system dead letters as sender.
 - **Verification size.** After the review fixes, Apalache (`quint verify`) took about 3 seconds at 6 steps and about 6 seconds at 8 steps, well below half of the 60-second and 90-second budgets in `quint-verify/pipe_to_and_forward.json`.
 
 ### Rust replay
 
-`crates/fraktor-actor/tests/pipe_to_and_forward_mbt_test.rs` replays fixtures from `scripts/quint_fixtures/pipe_to_and_forward.py` against the real system. Actor IDs match the spec; ID 2 is the temporary `ask` ref (the sender first observed by the receiver).
+`crates/actor/bundle/tests/pipe_to_and_forward_mbt_test.rs` replays fixtures from `scripts/quint_fixtures/pipe_to_and_forward.py` against the real system. Actor IDs match the spec; ID 2 is the temporary `ask` ref (the sender first observed by the receiver).
 
 - Intermediaries and the replier are children of a parent actor. Stopping a child enqueues a system message into the child's mailbox, so it runs ahead of queued user messages and routes them to dead letters. Top-level `ActorSystem::stop` goes through the guardian, so queued messages run first (matching upstream).
 - `forwardHopWith` and `replierReply` use `ActorSystem::run_one` to deliver one message at a time to the holder. The system drains to idle only in steps where the model has no in-flight forwarded message. Steps that stop a non-holder while a message is in flight are not replayed because draining would advance the chain (no replayed run contains such a step, and replay aborts if one appears).

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt",
+  "spec": "crates/remote/kernel/specs/remote_failure_detector.qnt",
   "main": "remote_failure_detector",
   "invariant": "invariant",
   "max_steps": 8,

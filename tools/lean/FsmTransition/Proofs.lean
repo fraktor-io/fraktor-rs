@@ -1,11 +1,11 @@
 /-
 Proofs of the pure FSM termination and transition judgments in
-`crates/fraktor-actor-kernel-domain/src/fsm/` (`FsmTerminationDecision::decide`,
+`crates/actor/kernel-domain/src/fsm/` (`FsmTerminationDecision::decide`,
 `FsmTransitionDecision::decide`, `FsmMachineState::new`,
 `FsmMachineState::terminate`, `FsmMachineState::make_transition`), against the
 specification translated from:
-- `crates/fraktor-actor/specs/fsm_termination.qnt`
-- `crates/fraktor-actor/specs/fsm_transition.qnt` (Classification P)
+- `crates/actor/bundle/specs/fsm_termination.qnt`
+- `crates/actor/bundle/specs/fsm_transition.qnt` (Classification P)
 
 | Quint source & item                                | theorem                                        |
 |----------------------------------------------------|------------------------------------------------|

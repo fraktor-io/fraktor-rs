@@ -6,7 +6,7 @@
 
 ## 1. #271 の変更前
 
-`crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs:635–643` の `ActorSystem::terminate` は executor を借りて `stop_all` する。拡張の初期化失敗（354–365）と所有者の Drop（663–667）もここを通る。以下、E は同じ kernel の `executor/executor_value.rs` を指す。
+`crates/actor/bundle/src/kernel/actor_system/actor_system_value.rs:635–643` の `ActorSystem::terminate` は executor を借りて `stop_all` する。拡張の初期化失敗（354–365）と所有者の Drop（663–667）もここを通る。以下、E は同じ kernel の `executor/executor_value.rs` を指す。
 
 - E3527–3570 は配送境界を閉じ、各 mailbox を閉じてセルを取り出し、一括で drop する。セルの破棄は Rust のデストラクタを走らせるだけである。拡張 A がアクターを起動したあとで拡張 B が失敗すると、A のアクターの終了処理が抜ける。
 - 個別の `Executor::stop`（E2477–2492）はセルへ `SystemMessage::Terminate` を積む。`handle_terminate`（E2512–2527）は子を止めて待ち、最後の子の通知（E2628）または子が空ならその場で `finish_terminate` に進む。E2540–2587 の `run_post_stop` は E2695–2717 でコンテキストを渡す。その後で親、watcher に知らせ、表から個体を外す。
@@ -87,7 +87,7 @@ function ref の閉鎖と所有関係の解消には二つの時点がある。E
 
 ## 6. Quint の範囲と見直し
 
-`crates/fraktor-actor/specs/system_termination.qnt` は通常終了の観測列を扱う。個別停止と系の終了は同じ leaf の postStop・closeRef・finish を通る。観測用の leaf は一つの生存参照を持ち、postStop から一通送る。同期送信のため hook の開始と handler の実行を一手で記録する。ほかのセルは従来どおり完了一手に縮める。
+`crates/actor/bundle/specs/system_termination.qnt` は通常終了の観測列を扱う。個別停止と系の終了は同じ leaf の postStop・closeRef・finish を通る。観測用の leaf は一つの生存参照を持ち、postStop から一通送る。同期送信のため hook の開始と handler の実行を一手で記録する。ほかのセルは従来どおり完了一手に縮める。
 
 - (a) 一時コピーで各ガードを一つずつ外した（seed 0x1、最大12手）。子の待ちを外すと user に先んじて systemChild が完了し、一回限りの条件を外すと leaf が二度完了した。フックを待たずに closeRef できる変異では、個別停止要求の直後に closeRef が現れた。いずれも invariant 違反。閉鎖の前に handler の観測を求める条件は、closeRef のガードと独立にログを読む。
 - (b) 同じ seed、12手、100本で pending は100本、系の終了 complete は43本、individualComplete は57本、siblingFirst は22本。両入口を指定した ordinaryTest と individualTest も成功した。

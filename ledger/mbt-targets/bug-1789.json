@@ -1,7 +1,7 @@
 {
   "issue": 1789,
   "behavior": "finishStop(t) の時点で watchedBy[t] に登録されている全監視者（子 c の親 p を含む）へ DWN が 1 回ずつ発行されることを不変条件 allWatchersNotifiedOnStop で縛る",
-  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "spec": "crates/actor/bundle/specs/death_watch.qnt",
   "module": "death_watch",
   "run": "dropExternalWatchersOnStopTest",
   "replay": "death-watch-drop-external-watchers-on-stop",

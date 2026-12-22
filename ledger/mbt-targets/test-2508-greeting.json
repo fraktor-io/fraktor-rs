@@ -2,7 +2,7 @@
   "issue": 2508,
   "tracking_issue": 2508,
   "behavior": "hello が退避を解除し、切り替え後の振る舞いが bye を処理する。",
-  "spec": "crates/fraktor-actor/specs/classic_stash_protocol.qnt",
+  "spec": "crates/actor/bundle/specs/classic_stash_protocol.qnt",
   "module": "classic_stash_protocol",
   "run": "stashMessagesTest",
   "replay": "classic-stash-greeting",

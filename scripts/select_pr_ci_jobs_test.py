@@ -98,26 +98,26 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_stream_crates_and_lean_only_skips_all_six(self) -> None:
         files = [
-            "crates/fraktor-stream-testkit/src/lib.rs",
-            "crates/fraktor-stream-typed/src/lib.rs",
+            "crates/stream/testkit/src/lib.rs",
+            "crates/stream/typed/src/lib.rs",
             "tools/lean/StreamDomain/Proofs.lean",
         ]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
     def test_stream_kernel_runs_no_std_reentry_and_skips_other_five(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-stream-kernel.
-        files = ["crates/fraktor-stream-kernel/src/lib.rs", "crates/fraktor-stream-kernel-domain/src/attributes.rs"]
+        files = ["crates/stream/kernel/src/lib.rs", "crates/stream/kernel-domain/src/attributes.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_testkit_typed_only_skips_all_six(self) -> None:
-        files = ["crates/fraktor-testkit-typed/src/logging_test_kit/logging_event.rs"]
+        files = ["crates/actor/testkit-typed/src/logging_test_kit/logging_event.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
     def test_config_crates_skip_all_six_and_are_not_docs_only(self) -> None:
         files = [
-            "crates/fraktor-config-domain/src/lib.rs",
+            "crates/config/domain/src/lib.rs",
             "crates/fraktor-config-port/src/lib.rs",
-            "crates/fraktor-config-kernel/src/lib.rs",
+            "crates/config/kernel/src/lib.rs",
             "crates/fraktor-config-adaptor-std/src/lib.rs",
             "crates/fraktor-config/src/lib.rs",
         ]
@@ -148,40 +148,40 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_actor_typed_only_runs_no_std_reentry_and_skips_other_five(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-actor-typed.
-        files = ["crates/fraktor-actor-typed/src/behavior.rs"]
+        files = ["crates/actor/typed/src/behavior.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_mbt_replay_for_quint_skips_all_six(self) -> None:
-        reader = lambda _p: json.dumps({"job": "quint", "source": "crates/fraktor-stream-kernel/src/lib.rs"})
+        reader = lambda _p: json.dumps({"job": "quint", "source": "crates/stream/kernel/src/lib.rs"})
         result = mod.select_pr_ci_jobs(
             "pull_request", ["mbt-replays/stream-substream-lifecycle.json"], read_file=reader
         )
         self.assertEqual(result, ALL_FALSE)
 
     def test_mbt_replay_for_kernel_no_std_runs_only_kernel_no_std(self) -> None:
-        reader = lambda _p: json.dumps({"job": "kernel-no-std", "source": "crates/fraktor-actor-kernel/src/lib.rs"})
+        reader = lambda _p: json.dumps({"job": "kernel-no-std", "source": "crates/actor/kernel/src/lib.rs"})
         result = mod.select_pr_ci_jobs("pull_request", ["mbt-replays/child-order.json"], read_file=reader)
         self.assertEqual(result, _only("kernel-no-std"))
 
     def test_adaptor_and_actor_scoped_jobs(self) -> None:
         self.assertEqual(
-            mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-actor-adaptor-std/src/lib.rs"]),
+            mod.select_pr_ci_jobs("pull_request", ["crates/actor/adaptor-std/src/lib.rs"]),
             _only("no-std-reentry", "embedded-link-check"),
         )
         self.assertEqual(
-            mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-actor-adaptor-tokio/src/boundary.rs"]),
+            mod.select_pr_ci_jobs("pull_request", ["crates/actor/adaptor-tokio/src/boundary.rs"]),
             _only("embedded-link-check"),
         )
         self.assertEqual(
-            mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-actor/src/lib.rs"]), _only("embedded-link-check")
+            mod.select_pr_ci_jobs("pull_request", ["crates/actor/bundle/src/lib.rs"]), _only("embedded-link-check")
         )
         self.assertEqual(
-            mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-actor/tests/death_watch_traces.json"]),
+            mod.select_pr_ci_jobs("pull_request", ["crates/actor/bundle/tests/death_watch_traces.json"]),
             _only("embedded-link-check", "kernel-no-std", "fsm-timer-scan-coverage", "condition-one-coverage"),
         )
 
     def test_mixed_stream_and_website_pr_skips_heavy_jobs_but_is_not_docs_only(self) -> None:
-        files = ["crates/fraktor-stream-testkit/src/lib.rs", "website/zensical.toml"]
+        files = ["crates/stream/testkit/src/lib.rs", "website/zensical.toml"]
         self.assertFalse(mod.docs_only("pull_request", files))
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
@@ -213,9 +213,9 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
             ".github/release-gate.py",
             "scripts/select_pr_ci_jobs.py",
             "tools/syn-check/src/main.rs",
-            "crates/fraktor-actor-kernel/src/kernel/executor/actor_cell.rs",
-            "crates/fraktor-actor-port/src/lib.rs",
-            "crates/fraktor-actor-kernel-domain/src/lib.rs",
+            "crates/actor/kernel/src/kernel/executor/actor_cell.rs",
+            "crates/actor/port/src/lib.rs",
+            "crates/actor/kernel-domain/src/lib.rs",
             "crates/fraktor-new-unknown-crate/src/lib.rs",
             "UNKNOWN_TOP_LEVEL_FILE",
             "../escape.rs",
@@ -229,10 +229,10 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
     def test_a_merge_group_to_main_selects_as_a_pull_request_does(self) -> None:
         # #576: a merge group runs the heavy jobs its own change selects.
         for paths in (
-            ["crates/fraktor-actor/specs/frequency_sketch.qnt"],
-            ["crates/fraktor-stream-kernel/src/lib.rs"],
+            ["crates/actor/bundle/specs/frequency_sketch.qnt"],
+            ["crates/stream/kernel/src/lib.rs"],
             ["tools/lean/Demo.lean"],
-            ["crates/fraktor-actor-kernel/src/lib.rs"],
+            ["crates/actor/kernel/src/lib.rs"],
         ):
             expected = mod.select_pr_ci_jobs("pull_request", paths)
             for base_ref in ("main", "refs/heads/main"):
@@ -243,7 +243,7 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
     def test_other_events_enable_all_six_when_not_docs_only(self) -> None:
         for event in ("push", "workflow_dispatch", ""):
             with self.subTest(event=event):
-                self.assertEqual(mod.select_pr_ci_jobs(event, ["crates/fraktor-stream-kernel/src/lib.rs"]), ALL_TRUE)
+                self.assertEqual(mod.select_pr_ci_jobs(event, ["crates/stream/kernel/src/lib.rs"]), ALL_TRUE)
         for event in ("workflow_dispatch", ""):
             with self.subTest(event=event):
                 self.assertEqual(mod.select_pr_ci_jobs(event, ["docs/guide.md"]), ALL_TRUE)
@@ -316,7 +316,7 @@ class DocsOnlyTests(unittest.TestCase):
             "tools/syn-check/tests/legacy_ui/RESULTS.md",
             "tools/syn-check/tests/ui/legacy/SUMMARY.md",
             "tools/no-std-reentry-verify/src/notes.md",
-            "crates/fraktor-actor/README.md",
+            "crates/actor/bundle/README.md",
         ):
             self.assertFalse(mod.docs_only("pull_request", [path]), path)
 
@@ -364,7 +364,7 @@ class DocsOnlyTests(unittest.TestCase):
             [".github/dependabot.yml"],
             [".github/unknown-config.toml"],
             [".github/CODEOWNERS", ".github/workflows/ci.yml"],
-            [".github/index.md", "crates/fraktor-actor/src/lib.rs"],
+            [".github/index.md", "crates/actor/bundle/src/lib.rs"],
         )
         for paths in disallowed_sets:
             with self.subTest(paths=paths):
@@ -380,7 +380,7 @@ class DocsOnlyTests(unittest.TestCase):
             "Cargo.toml",
             "Cargo.lock",
             ".gitignore",
-            "crates/fraktor-actor/src/lib.rs",
+            "crates/actor/bundle/src/lib.rs",
             ".github/workflows/docs-ci.yml",
             "scripts/select_pr_ci_jobs.py",
             "tools/lean/Main.lean",
@@ -954,11 +954,11 @@ class FraktorCiGateTests(unittest.TestCase):
 class RunCheckToolsSelectionTests(unittest.TestCase):
     def test_product_only_pr_and_merge_group_skip_check_tools(self) -> None:
         product_paths = [
-            "crates/fraktor-actor/src/lib.rs",
-            "crates/fraktor-actor/tests/actor_spec.rs",
-            "crates/fraktor-actor/specs/actor_lifecycle.qnt",
-            "crates/fraktor-actor/benches/mailbox.rs",
-            "crates/fraktor-actor/examples/hello.rs",
+            "crates/actor/bundle/src/lib.rs",
+            "crates/actor/bundle/tests/actor_spec.rs",
+            "crates/actor/bundle/specs/actor_lifecycle.qnt",
+            "crates/actor/bundle/benches/mailbox.rs",
+            "crates/actor/bundle/examples/hello.rs",
         ]
         for event in ("pull_request", "merge_group"):
             with self.subTest(event=event):
@@ -967,9 +967,9 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
 
     def test_non_product_paths_force_check_tools(self) -> None:
         forcing_paths = [
-            "crates/fraktor-actor/Cargo.toml",
-            "crates/fraktor-actor/build.rs",
-            "crates/fraktor-actor/README.md",
+            "crates/actor/bundle/Cargo.toml",
+            "crates/actor/bundle/build.rs",
+            "crates/actor/bundle/README.md",
             "Cargo.toml",
             "Cargo.lock",
             "Makefile.toml",
@@ -984,17 +984,17 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
             "crates/./src/file.rs",
             "crates/../src/file.rs",
             "crates/bad name/src/file.rs",
-            " crates/fraktor-actor/src/outside.rs",
-            "crates/fraktor-actor/src/outside.rs ",
+            " crates/actor/bundle/src/outside.rs",
+            "crates/actor/bundle/src/outside.rs ",
             "crates/unregistered-crate/src/lib.rs",
             "../escape.rs",
-            "/abs/crates/fraktor-actor/src/lib.rs",
+            "/abs/crates/actor/bundle/src/lib.rs",
             "",
         ]
         for path in forcing_paths:
             with self.subTest(path=path):
                 self.assertTrue(
-                    mod.run_check_tools("pull_request", ["crates/fraktor-actor/src/lib.rs", path]),
+                    mod.run_check_tools("pull_request", ["crates/actor/bundle/src/lib.rs", path]),
                     f"{path} must force run-check-tools",
                 )
 
@@ -1007,9 +1007,9 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
         self.assertTrue(mod.run_check_tools("pull_request", []))
         self.assertTrue(mod.run_check_tools("merge_group", None))
         self.assertTrue(mod.run_check_tools("merge_group", []))
-        self.assertTrue(mod.run_check_tools("schedule", ["crates/fraktor-actor/src/lib.rs"]))
-        self.assertTrue(mod.run_check_tools("workflow_dispatch", ["crates/fraktor-actor/src/lib.rs"]))
-        self.assertTrue(mod.run_check_tools("pull_request", ["crates/fraktor-actor/src/lib.rs"], base_ref="release"))
+        self.assertTrue(mod.run_check_tools("schedule", ["crates/actor/bundle/src/lib.rs"]))
+        self.assertTrue(mod.run_check_tools("workflow_dispatch", ["crates/actor/bundle/src/lib.rs"]))
+        self.assertTrue(mod.run_check_tools("pull_request", ["crates/actor/bundle/src/lib.rs"], base_ref="release"))
 
 
 class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):

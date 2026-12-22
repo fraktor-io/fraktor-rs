@@ -2,10 +2,10 @@ import TypedBehaviorStep.Generated
 import TypedBehaviorStep.Spec
 
 /-! Proofs of the step a typed actor takes with the behavior an input returned
-(`crates/fraktor-actor-typed-domain/src/behavior/next_behavior_step.rs` and
+(`crates/actor/typed-domain/src/behavior/next_behavior_step.rs` and
 `canonical_step.rs`, Issue #2321), against `TypedBehaviorStep.Spec` (Pekko v2.0.0
 `ActorAdapter.next` and `Behavior.canonicalize`) and
-`crates/fraktor-actor-typed/specs/typed_actor_adapter_receive.qnt`:
+`crates/actor/typed/specs/typed_actor_adapter_receive.qnt`:
 
 | Theorem | Quint invariant / action |
 |---|---|

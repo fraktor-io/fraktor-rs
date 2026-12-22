@@ -2,7 +2,7 @@
   "issue": 1850,
   "tracking_issue": 1850,
   "behavior": "Kill は Error(\"Kill\") を 1 回ログし（他停止は 0 回）、Identify は running 中に identified・停止後は unidentified で応答する契約を test_actor_auto_receive.qnt の invariant に組み込み、欠落変異を not(invariant) で退ける（Pekko v2.0.0 ActorCell.scala:587-599・FaultHandling.scala:404-422）",
-  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "spec": "crates/actor/testkit/specs/test_actor_auto_receive.qnt",
   "module": "test_actor_auto_receive",
   "run": "killStopsTheWatchedTargetTest",
   "replay": "test-actor-auto-receive",

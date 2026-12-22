@@ -2,7 +2,7 @@
   "issue": 1879,
   "tracking_issue": 1879,
   "behavior": "Pool ルータのカスタム supervisorStrategy による単独 Restart（親へエスカレートせず失敗 routee だけ再起動）と routee Stop 時の Terminated 除去・全 routee 停止時のルータ自動停止を pool_routee_supervision.qnt と MBT 再生に組み込み、3 つの負の対照を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 RoutedActorCell.scala:195・RouterConfig.scala:180-182）",
-  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt",
+  "spec": "crates/actor/bundle/specs/pool_routee_supervision.qnt",
   "module": "pool_routee_supervision",
   "run": "customStopRemovesAndStopsRouterTest",
   "replay": "pool-routee-supervision-custom-stop",

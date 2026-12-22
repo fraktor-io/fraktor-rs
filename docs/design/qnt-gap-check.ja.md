@@ -19,8 +19,8 @@
 
 | 対象の例 | 期待する仕様と経路 | Rust の再生と CI |
 |---|---|---|
-| legacy-708。受信中に `terminate` を呼び、受信が戻った後に `post_stop` が走る | [`terminate_from_receive.qnt`](../../crates/fraktor-actor/specs/terminate_from_receive.qnt) の `terminateFromReceiveTest` | `crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs` の `terminate_from_receive_replay`。`check` の `cargo test --workspace` |
-| legacy-634。`/system` が終了フックを待つ間の `StopChild` | [`system_termination.qnt`](../../crates/fraktor-actor/specs/system_termination.qnt) に専用の `run` を追加する案。試作では `stopChildWhileWaitingForHooksTest` と仮置き | `crates/fraktor-actor/tests/system_termination_mbt_test.rs` の `system_termination_runs_replay_on_the_system` に経路を追加する案。`check` の `cargo test --workspace` |
+| legacy-708。受信中に `terminate` を呼び、受信が戻った後に `post_stop` が走る | [`terminate_from_receive.qnt`](../../crates/actor/bundle/specs/terminate_from_receive.qnt) の `terminateFromReceiveTest` | `crates/actor/bundle/tests/terminate_from_receive_replay_test.rs` の `terminate_from_receive_replay`。`check` の `cargo test --workspace` |
+| legacy-634。`/system` が終了フックを待つ間の `StopChild` | [`system_termination.qnt`](../../crates/actor/bundle/specs/system_termination.qnt) に専用の `run` を追加する案。試作では `stopChildWhileWaitingForHooksTest` と仮置き | `crates/actor/bundle/tests/system_termination_mbt_test.rs` の `system_termination_runs_replay_on_the_system` に経路を追加する案。`check` の `cargo test --workspace` |
 | `ActorSystemSpec.scala` の原典 215–235 行。終了 callback を登録の逆順に一度ずつ呼ぶ | `system_termination.qnt` に `callbacksRunInReverseOrderTest` を追加する案 | `system_termination_runs_replay_on_the_system` で追加の `run` を再生する案。`check` の `cargo test --workspace`。 [台帳ノード](../../ledger/nodes.yaml#L1144)、legacy-883 |
 
 初回のレビューでは、原典ケースか issue から期待する結果を読み、対象にする経路を選ぶ。モデル化が必要か迷った場合は legacy-877 の A、B、C の裁定を参照する。対象 ID を消す変更は基線との差分に出し、移管先か終了理由をレビューする。 legacy-708、legacy-877、legacy-882
@@ -53,8 +53,8 @@ legacy-739 の表とコメント、legacy-877 の修正経路の作業記録か�
 | CI の入口 | 照合できた実例 |
 |---|---|
 | `check` の通常の workspace テスト | `tests/terminate_from_receive_replay_test.rs` の `terminate_from_receive_replay`。`tests/termination_callback_end_replay_test.rs` の `termination_callback_end_replay_terminate_from_a_callback` もここで成功 |
-| `quint` の `--lib _mbt_test:: -- --ignored`。actor と testkit で別の実行 | `crates/fraktor-actor/src/kernel/executor/bounded_stash_mbt_test.rs` の `kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec`。`check` の結果は `ignored`、`quint` は `ok` |
-| `quint` の `--test actor_selection_ask_mbt -- --ignored` | `crates/fraktor-actor/tests/actor_selection_ask_mbt.rs` の `replies_across_clock_replacement`。`#[quint_test]` がテストを生成する |
+| `quint` の `--lib _mbt_test:: -- --ignored`。actor と testkit で別の実行 | `crates/actor/bundle/src/kernel/executor/bounded_stash_mbt_test.rs` の `kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec`。`check` の結果は `ignored`、`quint` は `ok` |
+| `quint` の `--test actor_selection_ask_mbt -- --ignored` | `crates/actor/bundle/tests/actor_selection_ask_mbt.rs` の `replies_across_clock_replacement`。`#[quint_test]` がテストを生成する |
 | `no-std-reentry` の独立 manifest。既定と `--features std` | `tools/no-std-reentry-verify/tests/execution_permit_mbt.rs` の `same_thread_reentry_is_reused`。既定と std の両方で成功 |
 
 手元の Python 検査はソースのパスと宣言を調べる。通常の `#[test]` には [`ledger_rust_source.py`](../../ledger/tools/ledger_rust_source.py) を再利用できる。`#[quint_test]` による試験の生成や、feature による除外は、CI が選んだテストの一覧で確認する。

@@ -1,7 +1,7 @@
 {
   "issue": 1261,
   "behavior": "run-by-actor-system-terminate が on のとき、ActorSystem::terminate は CoordinatedShutdown を ActorSystemTerminateReason で走らせ、最後の phase で系を止める。どの理由の run も、actor の終了を待つタスクが終わってから系を止める",
-  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
+  "spec": "crates/actor/bundle/specs/coordinated_shutdown_system.qnt",
   "module": "coordinated_shutdown_system",
   "run": "terminateWaitsForTheActorTest",
   "replay": "coordinated-shutdown-system",

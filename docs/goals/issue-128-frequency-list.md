@@ -6,7 +6,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/FrequencyListSpec.scala` | `crates/fraktor-actor/tests/frequency_list_spec.rs` | 3 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/FrequencyListSpec.scala` | `crates/actor/bundle/tests/frequency_list_spec.rs` | 3 |
 
 台帳は原典3件、移植3件、成功3件、除外0件。`needs` は空のままで、TestKit の機能は使わない。
 
@@ -135,7 +135,7 @@ age を更新するのは `remove_least_frequent` と `remove_least_frequent_ski
 | `cargo test --workspace` | 0 | 55 スイート、459 passed / 0 failed / 0 ignored。レビュー対応後は 460 passed |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` | 0 | `clean: true`、151 files、違反0 |
+| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` | 0 | `clean: true`、151 files、違反0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 
 台帳は `G0issue128` と `G0a`〜`G0f` の各々で `check_needs.py` と `rollup.py` を実行し、14コマンドすべて終了値0だった（needs 閉性 OK、全対象ノード green。`G0issue128` は1件で `{'green': 1}`）。

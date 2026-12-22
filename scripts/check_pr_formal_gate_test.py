@@ -328,12 +328,12 @@ class DiffPathNegativeControlTest(unittest.TestCase):
 class SelectFormalTargetsTest(unittest.TestCase):
     def test_selects_changed_quint_and_lean_targets(self) -> None:
         q = select_formal_targets.select_quint_targets(
-            REPO_ROOT, {"crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt"}, run_all=False
+            REPO_ROOT, {"crates/actor/testkit/specs/dead_letter_warning_subscription.qnt"}, run_all=False
         )
         self.assertTrue(any(item["main"] == "dead_letter_warning_subscription" for item in q))
 
         l_bits = select_formal_targets.select_lean_targets(
-            REPO_ROOT, {"crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs"}, run_all=False
+            REPO_ROOT, {"crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs"}, run_all=False
         )
         self.assertEqual([(item["name"], item["rust_changed"]) for item in l_bits], [("FraktorBits", True)])
 

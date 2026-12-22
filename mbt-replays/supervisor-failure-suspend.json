@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/supervisor_failure_suspend.qnt",
-  "source": "crates/fraktor-actor/tests/support/supervisor_failure_suspend_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/supervisor_failure_suspend.qnt",
+  "source": "crates/actor/bundle/tests/support/supervisor_failure_suspend_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
@@ -14,5 +14,5 @@
     "supervisor-failure-suspend-mutant"
   ],
   "test": "support::supervisor_failure_suspend_mbt_test::supervisor_failure_suspend_replays_the_quint_runs",
-  "fixture": "crates/fraktor-actor/tests/supervisor_failure_suspend_traces.json"
+  "fixture": "crates/actor/bundle/tests/supervisor_failure_suspend_traces.json"
 }

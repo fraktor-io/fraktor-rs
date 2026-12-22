@@ -6,7 +6,7 @@
 
 ## 変異の件数と時間
 
-6ジョブとも `ea76dd10ac9c2d89ea731e51d62176b2a8dbc3f0` を検査した。対象ファイルは `crates/fraktor-actor/src/kernel/util/frequency_sketch/counter_matrix.rs`。Ubuntu の x86_64 ランナーで Rust と Cargo の 1.100.0、cargo-mutants の 27.1.0 を使った。ホスト向けの各ジョブで、変異なしのビルドと試験を行い、同じ引数で変異を1件ずつ検査した。 [ブランチ CI](https://github.com/fraktor-io/fraktor-rs/actions/runs/47312172726)
+6ジョブとも `ea76dd10ac9c2d89ea731e51d62176b2a8dbc3f0` を検査した。対象ファイルは `crates/actor/bundle/src/kernel/util/frequency_sketch/counter_matrix.rs`。Ubuntu の x86_64 ランナーで Rust と Cargo の 1.100.0、cargo-mutants の 27.1.0 を使った。ホスト向けの各ジョブで、変異なしのビルドと試験を行い、同じ引数で変異を1件ずつ検査した。 [ブランチ CI](https://github.com/fraktor-io/fraktor-rs/actions/runs/47312172726)
 
 | 設定 | 生成 / 検査 | caught | missed | timeout | unviable | 変異なし（ビルド＋試験） | cargo-mutants 全体 | ジョブの実時間 | run |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -35,7 +35,7 @@
 
 ## 手で選ぶ負の対照との照合
 
-`rust_rejects_the_broken_counter_models` は、`.qnt` の4種類の壊れたモデルからトレースを作り、それぞれが破る状態項目の差で Rust が再生を拒むことを確かめる。通常の基準では単体試験25件が通り、Quint を使う4件は `ignored` だった。`--include-ignored` を加えた基準では、この負の対照と、`frequency_sketch_narrow_mbt`、`frequency_sketch_wide_mbt`、`frequency_sketch_model_matches_rust` を含む29件が通った。 [再生試験のソース](../../crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/frequency_sketch_mbt_test.rs) · [再生付きジョブの成果物](https://github.com/fraktor-io/fraktor-rs/actions/runs/47312172726/artifacts/15830781243)
+`rust_rejects_the_broken_counter_models` は、`.qnt` の4種類の壊れたモデルからトレースを作り、それぞれが破る状態項目の差で Rust が再生を拒むことを確かめる。通常の基準では単体試験25件が通り、Quint を使う4件は `ignored` だった。`--include-ignored` を加えた基準では、この負の対照と、`frequency_sketch_narrow_mbt`、`frequency_sketch_wide_mbt`、`frequency_sketch_model_matches_rust` を含む29件が通った。 [再生試験のソース](../../crates/actor/kernel/src/kernel/collections/frequency_sketch/frequency_sketch_mbt_test.rs) · [再生付きジョブの成果物](https://github.com/fraktor-io/fraktor-rs/actions/runs/47312172726/artifacts/15830781243)
 
 コンパイルできた変異34件では、正しいモデルを再生する3試験がすべて失敗した。負の対照を再生する試験は、そのうち27件で失敗した。通常の単体試験だけでも34件を検出した。以下の4つの退行と同じ変更は、自動生成の36件には含まれなかった。
 

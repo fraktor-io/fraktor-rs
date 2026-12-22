@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/restart_pending_child.qnt",
-  "out": "crates/fraktor-actor/tests/restart_pending_child_traces.json",
+  "spec": "crates/actor/bundle/specs/restart_pending_child.qnt",
+  "out": "crates/actor/bundle/tests/restart_pending_child_traces.json",
   "fields": ["w"],
   "projection": {
     "bigint": "integer",

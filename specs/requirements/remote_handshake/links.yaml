@@ -3,13 +3,13 @@ domain: remote_handshake
 domain_code: RHS
 quint:
   specs:
-  - spec: crates/fraktor-remote-kernel/specs/remote_handshake.qnt
+  - spec: crates/remote/kernel/specs/remote_handshake.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/fraktor-remote-kernel/specs/remote_inbound_connection.qnt
+  - spec: crates/remote/kernel/specs/remote_inbound_connection.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -48,7 +48,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-87
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:133-164
@@ -73,7 +73,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:99-125
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:85-90
@@ -91,8 +91,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::an_oversize_handshake_response_keeps_registration_and_the_control_connection
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::an_oversize_handshake_response_keeps_registration_and_the_control_connection
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:68-92
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-315
@@ -106,7 +106,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:95-113
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
@@ -122,7 +122,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:89-97
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:98-109
@@ -147,8 +147,8 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-221
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
@@ -166,8 +166,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::a_different_remote_with_the_local_uid_completes_and_can_repeat_the_handshake
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::a_different_remote_with_the_local_uid_completes_and_can_repeat_the_handshake
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-285
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:784-798
@@ -185,7 +185,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:111-144
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:206-210
@@ -202,7 +202,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:175-188
     - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:152-165
@@ -213,7 +213,7 @@ scenarios:
     quint_actions: []
     mbt_excluded_reason: remote_handshake::livenessSettingsTest は設定値から時間とレーンを決める純粋な計算を確かめる。quint test と下記の Rust 試験で例を照合し、liveness_probe_interval_max と liveness_probe_only_on_control が Rust の判定を全入力について証明する。
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::transport_settings_probe_liveness_on_the_control_lane_only
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::transport_settings_probe_liveness_on_the_control_lane_only
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:849-880
   SCN-RHS-009:
@@ -231,7 +231,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-handshake.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:98-109
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:146-164
@@ -254,8 +254,8 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-288
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-326
@@ -281,8 +281,8 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:116-130
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-172
@@ -305,8 +305,8 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:82-88
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:106-108
@@ -322,9 +322,9 @@ scenarios:
     - mbt-replays/remote-inbound-connection.json
     - mbt-replays/remote-inbound-connection-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::a_request_on_an_ordinary_lane_is_answered_on_the_control_stream
-    - crates/fraktor-remote-kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_rejects_each_mutant
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::a_request_on_an_ordinary_lane_is_answered_on_the_control_stream
+    - crates/remote/kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_runs_replay
+    - crates/remote/kernel/tests/remote_inbound_connection_mbt_test.rs::inbound_connection_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:278-289
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:333-340
@@ -346,9 +346,9 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
-    - crates/fraktor-remote-kernel-domain/src/handshake_test.rs::inbound_admission
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel-domain/src/handshake_test.rs::inbound_admission
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
@@ -366,9 +366,9 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel-domain/src/handshake_test.rs::probed_input_waits_until_demand_returns
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel-domain/src/handshake_test.rs::probed_input_waits_until_demand_returns
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:112-143
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-186
@@ -386,9 +386,9 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel-domain/src/handshake_test.rs::callback_timers_preserve_the_order_of_deadline_and_pull
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel-domain/src/handshake_test.rs::callback_timers_preserve_the_order_of_deadline_and_pull
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:98-108
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:145-161
@@ -406,8 +406,8 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
+    - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:232-256
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:263-287

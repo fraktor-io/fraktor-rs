@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_compression.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/io_compression.qnt",
+  "source": "crates/stream/kernel/tests/io_compression_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "positive",
@@ -14,5 +14,5 @@
     "stream-io-compression-negative"
   ],
   "generator": "scripts/quint_run_fixtures.py",
-  "fixture": "crates/fraktor-stream-kernel/tests/io_compression_traces.json"
+  "fixture": "crates/stream/kernel/tests/io_compression_traces.json"
 }

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/supervisor_failure_suspend.qnt",
+  "spec": "crates/actor/bundle/specs/supervisor_failure_suspend.qnt",
   "main": "supervisor_failure_suspend",
   "invariant": "invariant",
   "max_steps": 11,

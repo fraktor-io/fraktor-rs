@@ -20,7 +20,7 @@ fn kernel_call_to_an_adaptor_is_rejected() {
 
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor-kernel/src/kernel.rs:1: fraktor_actor_adaptor_std::platform (forbidden actor crate dependency)"]
+    ["crates/actor/kernel/src/kernel.rs:1: fraktor_actor_adaptor_std::platform (forbidden actor crate dependency)"]
   );
 }
 
@@ -34,7 +34,7 @@ fn both_calls_from_a_foundation_to_the_runtime_are_rejected() {
     "pub fn callback() {\n  crate::kernel::actor::actor_system::drive();\n  crate::kernel::actor::actor_system::drive();\n}\n",
   );
   let reason = "kernel foundation depends on the actor runtime or facade";
-  let source = "crates/fraktor-actor-kernel/src/kernel/timing.rs";
+  let source = "crates/actor/kernel/src/kernel/timing.rs";
   assert_eq!(
     fixture.violations(),
     [2, 3].map(|line| format!("{source}:{line}: crate::kernel::actor::actor_system::drive ({reason})"))
@@ -52,7 +52,7 @@ fn suppressing_an_import_is_rejected() {
   );
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor-kernel/src/kernel/timing.rs:1: ArchUnitRust suppression is forbidden"]
+    ["crates/actor/kernel/src/kernel/timing.rs:1: ArchUnitRust suppression is forbidden"]
   );
 }
 
@@ -72,8 +72,8 @@ fn adaptor_driving_the_kernel_is_rejected() {
   assert_eq!(
     fixture.violations(),
     [
-      "crates/fraktor-actor-adaptor-std/src/lib.rs:1: fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem (forbidden actor crate dependency)",
-      "crates/fraktor-actor-adaptor-std/src/lib.rs:2: fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one (forbidden actor crate dependency)",
+      "crates/actor/adaptor-std/src/lib.rs:1: fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem (forbidden actor crate dependency)",
+      "crates/actor/adaptor-std/src/lib.rs:2: fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one (forbidden actor crate dependency)",
     ]
   );
 }
@@ -89,7 +89,7 @@ fn adaptor_using_a_kernel_type_without_driving_it_is_rejected() {
   );
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor-adaptor-tokio/src/lib.rs:1: fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem (forbidden actor crate dependency)"]
+    ["crates/actor/adaptor-tokio/src/lib.rs:1: fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem (forbidden actor crate dependency)"]
   );
 }
 
@@ -142,10 +142,10 @@ fn typed_and_remote_crates_can_use_public_kernel_domain_values() {
     fixture.write(package, "src/lib.rs", use_decision);
   }
   assert_eq!(fixture.violations(), [
-    "crates/fraktor-actor-typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
-    "crates/fraktor-actor/src/lib.rs:1: fraktor_actor_kernel_domain::actor::Value (forbidden actor crate dependency)",
-    "crates/fraktor-remote-kernel/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (remote kernel may only use public kernel domain value objects)",
-    "crates/fraktor-testkit-typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
+    "crates/actor/bundle/src/lib.rs:1: fraktor_actor_kernel_domain::actor::Value (forbidden actor crate dependency)",
+    "crates/actor/testkit-typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
+    "crates/actor/typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
+    "crates/remote/kernel/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (remote kernel may only use public kernel domain value objects)",
   ]);
 }
 
@@ -168,9 +168,9 @@ fn typed_crates_reaching_an_adaptor_or_the_bundle_are_rejected() {
   assert_eq!(
     fixture.violations(),
     [
-      "crates/fraktor-actor-typed/src/lib.rs:2: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
-      "crates/fraktor-actor-typed/src/lib.rs:3: fraktor_actor::start (forbidden actor crate dependency)",
-      "crates/fraktor-testkit-typed/src/lib.rs:1: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
+      "crates/actor/testkit-typed/src/lib.rs:1: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
+      "crates/actor/typed/src/lib.rs:2: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
+      "crates/actor/typed/src/lib.rs:3: fraktor_actor::start (forbidden actor crate dependency)",
     ]
   );
 }
@@ -189,7 +189,7 @@ fn bundle_helper_cannot_depend_on_the_wiring_that_owns_it() {
   fixture.write(BUNDLE, "src/adaptor/channel_boundary.rs", "pub fn callback() { crate::adaptor::start(); }\n");
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor/src/adaptor/channel_boundary.rs:1: crate::adaptor::start (bundle wiring depends on its own facade)"]
+    ["crates/actor/bundle/src/adaptor/channel_boundary.rs:1: crate::adaptor::start (bundle wiring depends on its own facade)"]
   );
 }
 
@@ -205,7 +205,7 @@ fn production_cannot_hide_a_dependency_in_a_file_named_like_a_test() {
   );
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor-kernel/src/kernel/timing.rs:1: module crates/fraktor-actor-kernel/src/kernel/timing/callback_test.rs must be gated by cfg(test)"]
+    ["crates/actor/kernel/src/kernel/timing.rs:1: module crates/actor/kernel/src/kernel/timing/callback_test.rs must be gated by cfg(test)"]
   );
 
   fixture.write(KERNEL, "src/kernel/timing.rs", "#[cfg(all(test, unix))]\nmod callback_test;\n");
@@ -240,7 +240,7 @@ fn production_target_cannot_start_from_a_file_named_like_a_test() {
   fixture.write(KERNEL, "src/lib_test.rs", "pub mod kernel;\n");
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor-kernel/src/lib_test.rs: non-test Cargo target uses a test source file"]
+    ["crates/actor/kernel/src/lib_test.rs: non-test Cargo target uses a test source file"]
   );
 }
 
@@ -265,8 +265,8 @@ fn nested_test_modules_are_checked_when_a_production_path_reaches_them() {
   assert_eq!(
     fixture.violations(),
     [
-      "crates/fraktor-actor-kernel/src/kernel/timing/support.rs:1: module crates/fraktor-actor-kernel/src/kernel/timing/support/callback_test.rs must be gated by cfg(test)",
-      "crates/fraktor-actor-kernel/src/kernel/timing/support.rs:2: crate::kernel::actor::actor_system::drive (kernel foundation depends on the actor runtime or facade)",
+      "crates/actor/kernel/src/kernel/timing/support.rs:1: module crates/actor/kernel/src/kernel/timing/support/callback_test.rs must be gated by cfg(test)",
+      "crates/actor/kernel/src/kernel/timing/support.rs:2: crate::kernel::actor::actor_system::drive (kernel foundation depends on the actor runtime or facade)",
     ]
   );
 }
@@ -275,7 +275,7 @@ fn nested_test_modules_are_checked_when_a_production_path_reaches_them() {
 fn cfg_branches_must_use_a_module_archunit_can_inspect() {
   let fixture = Fixture::new("cfg-branches");
   fixture.write(KERNEL, "src/kernel.rs", "pub mod actor;\npub mod timing;\n");
-  let source = "crates/fraktor-actor-kernel/src/kernel/timing.rs";
+  let source = "crates/actor/kernel/src/kernel/timing.rs";
   fixture.write(
     KERNEL,
     "src/kernel/timing.rs",
@@ -316,7 +316,7 @@ fn mixed_module_declarations_are_rejected_in_both_orders() {
   fixture.write(KERNEL, "src/kernel/timing/imp.rs", "fn run() { crate::kernel::actor::actor_system::drive(); }\n");
   let inline = "#[cfg(target_has_atomic = \"64\")]\nmod imp {}\n";
   let outlined = "#[cfg(not(target_has_atomic = \"64\"))]\nmod imp;\n";
-  let expected = "crates/fraktor-actor-kernel/src/kernel/timing.rs:3: ArchUnitRust cannot inspect repeated module imp (first declaration at line 1); put cfg on items within one module".to_owned();
+  let expected = "crates/actor/kernel/src/kernel/timing.rs:3: ArchUnitRust cannot inspect repeated module imp (first declaration at line 1); put cfg on items within one module".to_owned();
   for (first, second) in [(inline, outlined), (outlined, inline)] {
     fixture.write(KERNEL, "src/kernel/timing.rs", &format!("{first}{second}"));
     let found = fixture.violations();
@@ -332,7 +332,7 @@ fn self_crate_aliases_cannot_hide_runtime_references() {
   fixture.write(KERNEL, "src/kernel/timing.rs", "pub fn run() { kernel_root::kernel::actor::actor_system::drive(); }\n");
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor-kernel/src/lib.rs:1: self (ArchUnitRust cannot resolve a self crate alias; use crate:: paths)"]
+    ["crates/actor/kernel/src/lib.rs:1: self (ArchUnitRust cannot resolve a self crate alias; use crate:: paths)"]
   );
 
   fixture.write(KERNEL, "src/lib.rs", "pub mod kernel;\n");
@@ -373,13 +373,13 @@ fn exhausted_cfg_search_does_not_exempt_a_module() {
   fixture.write(KERNEL, "src/kernel/timing/callback_test.rs", "");
   assert_eq!(
     fixture.violations(),
-    ["crates/fraktor-actor-kernel/src/kernel/timing.rs:1: module crates/fraktor-actor-kernel/src/kernel/timing/callback_test.rs must be gated by cfg(test)"]
+    ["crates/actor/kernel/src/kernel/timing.rs:1: module crates/actor/kernel/src/kernel/timing/callback_test.rs must be gated by cfg(test)"]
   );
 }
 
 #[test]
 fn flat_and_two_level_layouts_report_identical_violations() {
-  let flat = Fixture::new("layout-parity-flat");
+  let flat = Fixture::build("layout-parity-flat", false);
   let grouped = Fixture::new_grouped("layout-parity-grouped");
   for fixture in [&flat, &grouped] {
     fixture.manifest(KERNEL, &[PORT, STD]);
@@ -463,7 +463,7 @@ struct Fixture {
 
 impl Fixture {
   fn new(name: &str) -> Self {
-    Self::build(name, false)
+    Self::build(name, true)
   }
 
   fn new_grouped(name: &str) -> Self {
@@ -472,7 +472,7 @@ impl Fixture {
 
   fn build(name: &str, grouped: bool) -> Self {
     let fixture = Self { root: reserve_root(name), grouped };
-    let members = if grouped { "['crates/actor/*']" } else { "['crates/*']" };
+    let members = if grouped { "['crates/*/*']" } else { "['crates/*']" };
     fs::write(fixture.root.join("Cargo.toml"), format!("[workspace]\nresolver = '2'\nmembers = {members}\n"))
       .expect("write workspace manifest");
     fixture.manifest(PORT, &[]);
@@ -503,25 +503,35 @@ impl Fixture {
     if !self.grouped {
       return format!("crates/{package}");
     }
-    let role = match package {
-      | PORT => "port",
-      | KERNEL => "kernel",
-      | KERNEL_DOMAIN => "kernel-domain",
-      | STD => "adaptor-std",
-      | TOKIO => "adaptor-tokio",
-      | BUNDLE => "bundle",
-      | other => other,
-    };
-    format!("crates/actor/{role}")
+    match package {
+      | PORT => "crates/actor/port".to_owned(),
+      | KERNEL => "crates/actor/kernel".to_owned(),
+      | KERNEL_DOMAIN => "crates/actor/kernel-domain".to_owned(),
+      | STD => "crates/actor/adaptor-std".to_owned(),
+      | TOKIO => "crates/actor/adaptor-tokio".to_owned(),
+      | BUNDLE => "crates/actor/bundle".to_owned(),
+      | TYPED => "crates/actor/typed".to_owned(),
+      | TESTKIT_TYPED => "crates/actor/testkit-typed".to_owned(),
+      | REMOTE_KERNEL => "crates/remote/kernel".to_owned(),
+      | other => format!("crates/actor/{other}"),
+    }
   }
 
   fn manifest(&self, package: &str, dependencies: &[&str]) {
     let mut manifest = format!("[package]\nname = '{package}'\nversion = '0.0.0'\nedition = '2021'\n[dependencies]\n");
+    let pkg_dir = self.crate_rel_dir(package);
+    let pkg_group = pkg_dir.split('/').nth(1).unwrap_or("");
     for dependency in dependencies {
       use std::fmt::Write;
       let dep_dir = self.crate_rel_dir(dependency);
-      let dep_leaf = dep_dir.rsplit('/').next().unwrap();
-      writeln!(manifest, "{dependency} = {{ path = '../{dep_leaf}' }}").expect("write to string");
+      let rel = if !self.grouped {
+        format!("../{}", dep_dir.rsplit('/').next().unwrap())
+      } else if dep_dir.split('/').nth(1).unwrap_or("") == pkg_group {
+        format!("../{}", dep_dir.rsplit('/').next().unwrap())
+      } else {
+        format!("../../{}", dep_dir.strip_prefix("crates/").unwrap_or(&dep_dir))
+      };
+      writeln!(manifest, "{dependency} = {{ path = '{rel}' }}").expect("write to string");
     }
     self.write(package, "Cargo.toml", &manifest);
   }

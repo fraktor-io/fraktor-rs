@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/optimal_resizer_stop_exploring.qnt",
-  "source": "crates/fraktor-actor/tests/optimal_resizer_stop_exploring_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/optimal_resizer_stop_exploring.qnt",
+  "source": "crates/actor/bundle/tests/optimal_resizer_stop_exploring_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
@@ -16,9 +16,9 @@
     "optimal-resizer-stop-exploring-default-upper-bound"
   ],
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/routing/default_optimal_size_exploring_resizer.rs",
-    "crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint/resizable_pool.rs"
+    "crates/actor/kernel/src/kernel/routing/default_optimal_size_exploring_resizer.rs",
+    "crates/actor/kernel/src/kernel/routing/routed_endpoint/resizable_pool.rs"
   ],
   "test": "optimal_resizer_stop_exploring_mbt_test::replays_defaults_and_stop_exploring",
-  "fixture": "crates/fraktor-actor/tests/optimal_resizer_stop_exploring_traces.json"
+  "fixture": "crates/actor/bundle/tests/optimal_resizer_stop_exploring_traces.json"
 }

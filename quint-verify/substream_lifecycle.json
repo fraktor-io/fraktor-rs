@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/substream_lifecycle.qnt",
+  "spec": "crates/stream/kernel/specs/substream_lifecycle.qnt",
   "main": "substream_lifecycle",
   "invariant": "invariant",
   "max_steps": 6,

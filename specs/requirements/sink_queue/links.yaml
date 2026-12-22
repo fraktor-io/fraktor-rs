@@ -2,7 +2,7 @@
 domain: sink_queue
 domain_code: SSQ
 quint:
-  spec: crates/fraktor-stream-kernel/specs/sink_queue.qnt
+  spec: crates/stream/kernel/specs/sink_queue.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -30,7 +30,7 @@ scenarios:
     - upstreamPush
     mbt_replays: [mbt-replays/stream-sink-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
+    - crates/stream/kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:315-343
   SCN-SSQ-002:
@@ -44,7 +44,7 @@ scenarios:
     - endProcess
     mbt_replays: [mbt-replays/stream-sink-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
+    - crates/stream/kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:317-320
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:291
@@ -63,7 +63,7 @@ scenarios:
     - pullAfterStop
     mbt_replays: [mbt-replays/stream-sink-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
+    - crates/stream/kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:345-350
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:365-375
@@ -81,7 +81,7 @@ scenarios:
     - upstreamFail
     mbt_replays: [mbt-replays/stream-sink-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
+    - crates/stream/kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:329-337
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:352-357
@@ -98,7 +98,7 @@ scenarios:
     - cancelOrAbruptStop
     mbt_replays: [mbt-replays/stream-sink-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
+    - crates/stream/kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:326
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:359-360
@@ -117,7 +117,7 @@ scenarios:
     - upstreamPush
     mbt_replays: [mbt-replays/stream-sink-queue.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
+    - crates/stream/kernel/tests/sink_queue_mbt_test.rs::replays_sink_queue_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:365-375
 negative_control_runs:

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "spec": "crates/actor/bundle/specs/router_management.qnt",
   "main": "router_management",
   "invariant": "invariant",
   "max_steps": 4,

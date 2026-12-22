@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-typed/src/props/entry_kind.rs",
-    "crates/fraktor-actor-typed/src/props/lookup.rs"
+    "crates/actor/typed/src/props/entry_kind.rs",
+    "crates/actor/typed/src/props/lookup.rs"
   ],
   "lean_paths": [
     "tools/lean/TypedProps.lean",
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "TypedProps/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-typed",
+    "crate_dir": "crates/actor/typed",
     "start_from": "crate::props::lookup::PropsLookup::first_index_of,crate::props::lookup::PropsLookup::count_of,crate::props::lookup::PropsLookup::resolve_dispatcher_code",
     "rustc_cap_lints": true,
     "cargo_args": [

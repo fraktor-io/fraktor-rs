@@ -22,13 +22,13 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::io::dns::settings::ttl::Ttl]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/io/dns/settings/ttl.rs', lines 34:0-36:1
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/ttl.rs', lines 34:0-36:1
     Visibility: public -/
 structure kernel.io.dns.settings.ttl.Ttl where
   value : core.time.Duration
 
 /-- [fraktor_actor_kernel::kernel::io::dns::settings::cache_policy::CachePolicy]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 26:0-33:1
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs', lines 26:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive kernel.io.dns.settings.cache_policy.CachePolicy where
@@ -39,13 +39,13 @@ inductive kernel.io.dns.settings.cache_policy.CachePolicy where
   kernel.io.dns.settings.cache_policy.CachePolicy
 
 /-- [fraktor_actor_kernel::kernel::io::dns::settings::non_positive_ttl_error::NonPositiveTtlError]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/io/dns/settings/non_positive_ttl_error.rs', lines 28:0-28:31
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/non_positive_ttl_error.rs', lines 28:0-28:31
     Visibility: public -/
 @[reducible]
 def kernel.io.dns.settings.non_positive_ttl_error.NonPositiveTtlError := Unit
 
 /-- [fraktor_actor_kernel::kernel::io::dns::settings::ttl_setting::TtlSetting]
-    Source: 'crates/fraktor-actor-kernel/src/kernel/io/dns/settings/ttl_setting.rs', lines 28:0-35:1
+    Source: 'crates/actor/kernel/src/kernel/io/dns/settings/ttl_setting.rs', lines 28:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive kernel.io.dns.settings.ttl_setting.TtlSetting where

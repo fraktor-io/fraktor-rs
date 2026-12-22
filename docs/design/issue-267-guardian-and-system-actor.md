@@ -4,7 +4,7 @@ English | [日本語](./issue-267-guardian-and-system-actor.ja.md)
 
 Status: Design. The `systemActorOf` equivalent (#1206) is implemented in the same PR as this document. The constructor accepting a user guardian (#734) is implemented in a follow-up PR.
 
-Pinned revisions: fraktor-rs `main` `89827d88e825`, Pekko v2.0.0 `9fbd2283b1cf`. Line numbers are relative to `crates/fraktor-actor-kernel/src/kernel/` for fraktor and `actor/src/main/scala/org/apache/pekko/actor/` for Pekko.
+Pinned revisions: fraktor-rs `main` `89827d88e825`, Pekko v2.0.0 `9fbd2283b1cf`. Line numbers are relative to `crates/actor/kernel/src/kernel/` for fraktor and `actor/src/main/scala/org/apache/pekko/actor/` for Pekko.
 
 ## Purpose
 
@@ -86,7 +86,7 @@ impl WeakActorSystem {
 - `try_spawn_child_from_weak` previously checked child names in the tree (`has_child_name`) only under `/user`. Check names under `/system` in the tree as well, because system-created actors such as the dead-letter listener also live under `/system`.
 - Actors can call this method from inside an actor by obtaining `WeakActorSystem` via `ActorContext::system()`. Typed `TestProbe` and receptionist use this path.
 
-Place tests in `crates/fraktor-actor/tests/system_actor_of_test.rs`. Verify that the path is `/system/<name>`, name validation (in-use, empty, invalid, `null`), independent name spaces between `/user` and `/system`, rejection on a terminated system, stopping after `/user` actors during shutdown, and invocation through the weak handle from inside an actor.
+Place tests in `crates/actor/bundle/tests/system_actor_of_test.rs`. Verify that the path is `/system/<name>`, name validation (in-use, empty, invalid, `null`), independent name spaces between `/user` and `/system`, rejection on a terminated system, stopping after `/user` actors during shutdown, and invocation through the weak handle from inside an actor.
 
 Do not reject creation while `/system` is in the shutdown phase waiting for hook replies. Upstream `SystemGuardian` calls `context.stop(self)` only after every hook replies (`ActorRefProvider.scala:373-377`). Until then the child table is not terminating, so `attachChild` accepts creation (`makeChild` in `dungeon/Children.scala` checks only `childrenRefs.isTerminating`). Fraktor likewise accepts creation until `/system` begins stopping (`system_guardian_down`).
 
@@ -148,14 +148,14 @@ Store the `/user` handle in the executor's `SharedTables` as a write-once `spin:
 
 ### 4.6 MBT
 
-Add a new `crates/fraktor-actor/specs/custom_guardian.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
+Add a new `crates/actor/bundle/specs/custom_guardian.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
 
 - Inputs: external creation, message to guardian, guardian self-stop, `PoisonPill`, guardian failure, `terminate`.
 - Invariants: external creation is always rejected; system termination coincides with guardian termination; `post_stop` order is child, guardian, `/system` actor; root guardian never fails (`when_terminated` is `Ok`).
-- Replay: `crates/fraktor-actor/tests/custom_guardian_mbt_test.rs` runs each trace on a system created with `with_guardian` and compares every step against the model.
+- Replay: `crates/actor/bundle/tests/custom_guardian_mbt_test.rs` runs each trace on a system created with `with_guardian` and compares every step against the model.
 - Negative controls: `scripts/quint_fixtures/custom_guardian.py` writes one broken variant per invariant: `guardian_end_keeps_system` (system stays alive after guardian ends), `outside_accepted` (external creation succeeds), `reversed_end_order` (reversed shutdown order), and `root_fails` (root fails). Verify that the replay rejects each variant at the altered step.
 
-Port case 19 to `crates/fraktor-actor/tests/actor_system_spec.rs` (upstream `ActorSystemSpec.scala:394-411`). Place behavioral tests in `crates/fraktor-actor/tests/custom_guardian_test.rs`.
+Port case 19 to `crates/actor/bundle/tests/actor_system_spec.rs` (upstream `ActorSystemSpec.scala:394-411`). Place behavioral tests in `crates/actor/bundle/tests/custom_guardian_test.rs`.
 
 ## 5. PR split
 

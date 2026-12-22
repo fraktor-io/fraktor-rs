@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_inbound_connection.qnt",
+  "spec": "crates/remote/kernel/specs/remote_inbound_connection.qnt",
   "main": "remote_inbound_connection",
   "invariant": "invariant",
   "max_steps": 6,

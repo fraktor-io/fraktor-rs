@@ -40,7 +40,7 @@ Target files were counted with `git ls-files` (untracked files are excluded).
 
 | Item | Measured value |
 |:---|:---|
-| Total `crates/**/*.rs` | 350 files (`crates/fraktor-actor`: 297, `crates/fraktor-testkit`: 53) |
+| Total `crates/**/*.rs` | 350 files (`crates/actor/bundle`: 297, `crates/actor/testkit`: 53) |
 | Of which `crates/*/src/**/*.rs` (excluding `*_test.rs`) | 207 files (76 with `Mirrors \`org.apache.pekko...\``, 86 mentioning `Pekko`) |
 | Of which existing port markers (`Ported from` / `Port of` / `Checked against Pekko`) | 52 files (all under `crates/*/tests/`: `fraktor-actor` 44, `fraktor-testkit` 8). The strict case-sensitive word-boundary definition yields the same 52 files |
 | `crates/**/*.rs` origin breakdown (classification table, §3.3) | 295 Pekko-derived (116 flagged `要確認`), 55 original (`MIT OR Apache-2.0` candidates, unverified) |
@@ -70,7 +70,7 @@ Stages refer to the sequence in §8.1. Stage A publishes `Apache-2.0` only; Stag
 | `LICENSE-APACHE` (new) | Pure Apache License 2.0 text (201 lines, SHA-256 `c71d239d...`) | A |
 | `NOTICE` (updated) | Short `fraktor-rs` preamble + verbatim 74-line upstream `pekko/NOTICE` (`9fbd2283b1`) + verbatim hash-prospector (lines 272-299) and Caffeine (lines 303-305) sections from `pekko/LICENSE` (Decision 7.1, §2.4) | A |
 | `README.md` (updated) | Add License section. Stage A describes `Apache-2.0` only; Stage B adds dual-licensing and the contribution clause (M4, §2.5) | A, B |
-| `crates/fraktor-actor/Cargo.toml`, `crates/fraktor-testkit/Cargo.toml` | Add `license = "Apache-2.0"` (Decision 6.3) | A |
+| `crates/actor/bundle/Cargo.toml`, `crates/actor/testkit/Cargo.toml` | Add `license = "Apache-2.0"` (Decision 6.3) | A |
 | `docs/design/issue-206-file-origin.tsv`, `issue-206-origin-decisions.tsv`, `tools/license-headers/classify_file_origin.py` and `origin_*.py` (placed in this design commit) | Classification table (433 rows), human decisions, and classification script. The header tool reads columns `走査範囲`, `付けるSPDX`, `原典ファイル`, and `第三者の表示` from this TSV (§3.4.2) | Done |
 | `tools/license-headers/license_headers.py` and `_test.py` | Replace existing `apply_ported_headers.py` / `_test.py`. Implement per-kind header formatting (copying upstream notices, §3.1), structured block recognition (F1), strict marker matching (F2), marker-independent `--remove` (F4), `--check` for all manifest rows and new files (M1), external header allowlisting (M3), BOM/shebang/non-UTF-8/Unicode newline handling, and PBT | A |
 | `crates/**/*.rs` (295 files with `付けるSPDX` = `Apache-2.0`) | Apply `Apache-2.0` headers with copied upstream notices (including the 116 `要確認` files, Decision 6.2) | A |
@@ -112,7 +112,7 @@ Apache-2.0 Section 4(c) requires retaining copyright and attribution notices fro
 2. **Capture third-party origins absent from upstream file headers**: Files whose body references `scala.util.hashing.MurmurHash3` or `MurmurHash3.<method>` receive the scala-library notice (same text as `Helpers.scala` lines 18-25, matching Pekko's `LICENSE` appendix and `NOTICE` scala-library section). Files referencing `hash-prospector` carry the upstream `FrequencySketch.scala` lines 334-336 notice as an inline body comment (not in the header, Decision 7.1).
 3. **`NOTICE` (Section 4(d))**: Upstream `pekko/NOTICE` already contains the scala-library and Netty sections, and we reproduce it verbatim.
 
-Measured on the working tree (`main` `f54008c` merged, 295 Pekko-derived files), 39 files receive third-party notices (paths relative to `crates/fraktor-actor/`, all inside `fraktor-actor`):
+Measured on the working tree (`main` `f54008c` merged, 295 Pekko-derived files), 39 files receive third-party notices (paths relative to `crates/actor/bundle/`, all inside `fraktor-actor`):
 
 - **Copyright 2015 Ben Manes. All Rights Reserved. (`FrequencySketch.scala`)** (24 files): `src/kernel/frequency_sketch.rs`, `src/kernel/frequency_sketch/bits.rs`, `src/kernel/frequency_sketch/bits_test.rs`, `src/kernel/frequency_sketch/counter_bits.rs`, `src/kernel/frequency_sketch/counter_matrix.rs`, `src/kernel/frequency_sketch/fast_frequency_sketch.rs`, `src/kernel/frequency_sketch/fast_frequency_sketch_settings.rs`, `src/kernel/frequency_sketch/fast_frequency_sketch_test.rs`, `src/kernel/frequency_sketch/frequency_sketch_error.rs`, `src/kernel/frequency_sketch/frequency_sketch_hasher.rs`, `src/kernel/frequency_sketch/frequency_sketch_settings.rs`, `src/kernel/frequency_sketch/frequency_sketch_value.rs`, `src/kernel/frequency_sketch/frequency_sketch_value_test.rs`, `src/kernel/frequency_sketch/hasher_seal.rs`, `src/kernel/frequency_sketch/murmur3.rs`, `src/kernel/frequency_sketch/reset_size.rs`, `src/kernel/frequency_sketch/sketch_depth.rs`, `src/kernel/frequency_sketch/sketch_width.rs`, `src/kernel/frequency_sketch/string_hash_code.rs`, `src/kernel/frequency_sketch/string_hasher.rs`, `src/kernel/frequency_sketch/string_hasher_test.rs`, `tests/frequency_sketch_allocation_test.rs`, `tests/frequency_sketch_property_test.rs`, `tests/frequency_sketch_spec.rs`.
 - **Copyright 2017 The Netty Project (`DnsSettings.scala`)** (15 files): `src/adaptor/system_host_dns_configuration.rs`, `src/adaptor/system_host_dns_configuration_test.rs`, `src/kernel/io/dns/dns_settings.rs`, `src/kernel/io/dns/dns_settings_config.rs`, `src/kernel/io/dns/dns_settings_config_test.rs`, `src/kernel/io/dns/dns_settings_error.rs`, `src/kernel/io/dns/dns_settings_test.rs`, `src/kernel/io/dns/dns_settings_values.rs`, `src/kernel/io/dns/dns_settings_values_test.rs`, `src/kernel/io/dns/host_dns_configuration.rs`, `src/kernel/io/dns/nameserver_address_error.rs`, `src/kernel/io/dns/nameservers_setting.rs`, `src/kernel/io/dns/ndots_setting.rs`, `tests/dns_settings_spec.rs`, `tests/nameserver_address_parser_spec.rs`.
@@ -292,7 +292,7 @@ Header layout:
 - **Formatting rules**: Strip only the leading ` * ` from each line inside `/* ... */` blocks, leaving the rest of each line (including indentation) untouched. Separate blocks with a single `//` line. Copy `//` line comments verbatim (such as `//The 'Requiring' class ...` in `Helpers.scala`). Deduplicate identical blocks.
 - **Two upstream notice forms** (both copied verbatim):
   - Akka-derived form (2,706 upstream files; 199 ported files): `Licensed to the Apache Software Foundation (ASF) under one or more` / `license agreements; and to You under the Apache License, version 2.0:` ... `This file is part of the Apache Pekko project, which was derived from Akka.`, plus per-file `Copyright (C) <years> Lightbend Inc.` (11 variants, including `2009-2022` in 106 files, `2018-2022` in 32 files, and `2021-2022` in 18 files).
-  - Standard ASF form (files newly authored in Pekko; 11 ported files): 14 lines starting with `... under one or more contributor license agreements. See the NOTICE file distributed with this work ...`, with no Lightbend line. The previous uniform header would have misattributed these 11 files as "derived from Akka" with a Lightbend line. Affected files (relative to `crates/fraktor-actor/`): `src/adaptor/random_id_generator.rs` (`IdGenerator.scala`), `src/kernel/io/dns/id_generator.rs` (`IdGenerator.scala`), `src/kernel/io/dns/id_generator_policy.rs` (`IdGenerator.scala`), `tests/abstract_fsm_with_stash_actor_test.rs` (`AbstractFSMWithStashActorTest.java`), `tests/address_spec.rs` (`AddressSpec.scala`), `tests/byte_string_builder_scala213_plus_spec.rs` (`ByteStringBuilderScala213PlusSpec.scala`), `tests/byte_string_builder_spec.rs` (`ByteStringBuilderSpec.scala`), `tests/byte_string_input_stream_spec.rs` (`ByteStringInputStreamSpec.scala`), `tests/domain_name_spec.rs` (`DomainNameSpec.scala`), `tests/id_generator_spec.rs` (`IdGeneratorSpec.scala`), `tests/unsynchronized_byte_array_input_stream_spec.rs` (`UnsynchronizedByteArrayInputStreamSpec.scala`).
+  - Standard ASF form (files newly authored in Pekko; 11 ported files): 14 lines starting with `... under one or more contributor license agreements. See the NOTICE file distributed with this work ...`, with no Lightbend line. The previous uniform header would have misattributed these 11 files as "derived from Akka" with a Lightbend line. Affected files (relative to `crates/actor/bundle/`): `src/adaptor/random_id_generator.rs` (`IdGenerator.scala`), `src/kernel/io/dns/id_generator.rs` (`IdGenerator.scala`), `src/kernel/io/dns/id_generator_policy.rs` (`IdGenerator.scala`), `tests/abstract_fsm_with_stash_actor_test.rs` (`AbstractFSMWithStashActorTest.java`), `tests/address_spec.rs` (`AddressSpec.scala`), `tests/byte_string_builder_scala213_plus_spec.rs` (`ByteStringBuilderScala213PlusSpec.scala`), `tests/byte_string_builder_spec.rs` (`ByteStringBuilderSpec.scala`), `tests/byte_string_input_stream_spec.rs` (`ByteStringInputStreamSpec.scala`), `tests/domain_name_spec.rs` (`DomainNameSpec.scala`), `tests/id_generator_spec.rs` (`IdGeneratorSpec.scala`), `tests/unsynchronized_byte_array_input_stream_spec.rs` (`UnsynchronizedByteArrayInputStreamSpec.scala`).
 - **Unresolved upstream source files** (85 of 295 Pekko-derived files, of which 76 are `要確認`): Use the Akka-derived ASF notice and `Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>` matching upstream `NOTICE`. The tool prints the count and paths. When an upstream file is later identified, fill in `原典ファイル` and reapply (reapplication is idempotent via §3.4.3 block recognition).
   - **Known exceptions list for #218** (Decision 7.2): Record these 85 files with reasons in the Stage A application PR. Columns: path, evidence kind (`根拠の種類`), reason the upstream file could not be resolved (`要確認の理由` from the TSV, or "strong evidence exists, but does not resolve to an upstream file" for the 9 non-`要確認` files), and year/copyright holder status ("unverified" for all 85 files because their upstream source file was not checked). Every one of the 85 files still carries the ASF notice identifying it as an Apache Pekko derivative.
 - **Line length**: The longest copied line is 78 characters (81 characters including `// `), within `rustfmt.toml`'s `comment_width = 100`, so `wrap_comments` will not wrap it. If any copied line exceeds 100 characters, the tool refuses to apply (wrapping would alter the verbatim notice and break block recognition).
@@ -462,8 +462,8 @@ By crate (`crates/**/*.rs`):
 
 | Crate | Total | Pekko-derived | Of which `要確認` | Non-`要確認` Pekko-derived | Original |
 |:---|--:|--:|--:|--:|--:|
-| `crates/fraktor-actor` | 297 | 250 | 103 | 147 | 47 |
-| `crates/fraktor-testkit` | 53 | 45 | 13 | 32 | 8 |
+| `crates/actor/bundle` | 297 | 250 | 103 | 147 | 47 |
+| `crates/actor/testkit` | 53 | 45 | 13 | 32 | 8 |
 | Total | 350 | 295 | 116 | 179 | 55 |
 
 By file category under `crates/` (`tests/` = integration tests, `*_test.rs` = unit tests under `src`, `src` implementation = all other files):
@@ -721,8 +721,8 @@ Comparing candidates:
 | Manifest | Current `license` | New `license` | Rationale |
 |:---|:---|:---|:---|
 | `Cargo.toml` (root virtual workspace) | None (no `[package]`) | Unchanged | Crates differ (mixed Pekko-derived vs. fully original), so each package `Cargo.toml` declares its own |
-| `crates/fraktor-actor/Cargo.toml` | Unset | `"Apache-2.0"` | §3.3 shows 250 Pekko-derived (including 103 `要確認`) + 47 original candidates out of 297 files. By absorption, `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`. Comment above notes original files are `MIT OR Apache-2.0` |
-| `crates/fraktor-testkit/Cargo.toml` | Unset | `"Apache-2.0"` | 45 Pekko-derived (including 13 `要確認`) + 8 original candidates out of 53 files. Same rationale |
+| `crates/actor/bundle/Cargo.toml` | Unset | `"Apache-2.0"` | §3.3 shows 250 Pekko-derived (including 103 `要確認`) + 47 original candidates out of 297 files. By absorption, `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`. Comment above notes original files are `MIT OR Apache-2.0` |
+| `crates/actor/testkit/Cargo.toml` | Unset | `"Apache-2.0"` | 45 Pekko-derived (including 13 `要確認`) + 8 original candidates out of 53 files. Same rationale |
 | `tools/syn-check/Cargo.toml` | Unset | `"MIT OR Apache-2.0"` | All 33 files are fully original (0 Pekko-derived). Set in Stage B (after confirming legacy `*-lint` origin, L1) |
 | `package.json` | `"Apache-2.0"` | `"Apache-2.0"` (unchanged) | `private: true` (not published to npm; CI `aislop` runner only). Matches effective repository-wide `Apache-2.0` |
 
@@ -775,7 +775,7 @@ This section records crate dependencies and their licenses. Dependencies added i
 
 ```text
 checked: 351  apache: 295  dual: 0  held: 55  missing: 1  errors: 1
-ERROR missing-spdx crates/fraktor-actor/src/kernel/new_feature.rs
+ERROR missing-spdx crates/actor/bundle/src/kernel/new_feature.rs
 Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`
 ```
 

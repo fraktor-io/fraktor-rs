@@ -7,11 +7,11 @@ pekko_source: >-
 current_behavior: >-
   Pekko の `Props(childInstance)` は再起動のたびに同じ Actor を返す。
   `newActor()` は作成済みの個体を受け取るため、Actor のコンストラクタが `contextStack` に積む null の印は増えない。
-  fraktor の `Props` の工場は Actor を `Box<dyn Actor>` として返し、所有権を呼び出し元に渡す（`crates/fraktor-actor-kernel/src/kernel/actor/props.rs:42,462-464`）。
-  `ActorCell::restart` はセルが古い Actor を所有している間に工場を呼ぶ（`crates/fraktor-actor-kernel/src/kernel/executor/actor_cell.rs:543-550`）。
+  fraktor の `Props` の工場は Actor を `Box<dyn Actor>` として返し、所有権を呼び出し元に渡す（`crates/actor/kernel/src/kernel/actor/props.rs:42,462-464`）。
+  `ActorCell::restart` はセルが古い Actor を所有している間に工場を呼ぶ（`crates/actor/kernel/src/kernel/executor/actor_cell.rs:543-550`）。
   工場に同じ Actor の所有権を渡せないため、同じ外側の個体を返す経路は再現できない。
   近似 K1 では工場が呼ばれるたびに薄い Actor を作り、受信とフックを再起動前から共有する処理本体に委ねる。
-  `crates/fraktor-actor/tests/supervisor_spec.rs:516-565` の `restart_properly_when_same_instance_is_returned` は、
+  `crates/actor/bundle/tests/supervisor_spec.rs:516-565` の `restart_properly_when_same_instance_is_returned` は、
   初回の `preStart1`、最初の `ping` への `pong`、3 回の再起動で毎回届く `crashed` と `pong` および 1 から 3 まで続く `preRestart` と `postRestart` の番号、
   4 回目の失敗で届く `crashed` と `postStop1`、`Expected` の失敗事象 4 件、最後に余分な通知がないことを確かめる（`docs/design/issue-202-supervisor-spec.md` §4）。
 issue: '#747'

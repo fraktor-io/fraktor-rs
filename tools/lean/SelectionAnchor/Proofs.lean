@@ -1,8 +1,8 @@
 import RestartHistory.Funs
 
 /-! Proofs about `SelectionAnchor`
-(`crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs`, #166)
-against the Spec translated from `crates/fraktor-actor/specs/selection_anchor.qnt`:
+(`crates/actor/kernel-domain/src/actor/selection_anchor.rs`, #166)
+against the Spec translated from `crates/actor/bundle/specs/selection_anchor.qnt`:
 
 | `selection_anchor.qnt` | theorem |
 |---|---|
@@ -15,7 +15,7 @@ against the Spec translated from `crates/fraktor-actor/specs/selection_anchor.qn
 
 namespace SelectionAnchor.Spec
 
-/-- Anchor outcomes from `crates/fraktor-actor/specs/selection_anchor.qnt`. -/
+/-- Anchor outcomes from `crates/actor/bundle/specs/selection_anchor.qnt`. -/
 inductive Anchor | rootGuardian | lookupRoot | deadLetters
   deriving DecidableEq, Repr
 

@@ -25,11 +25,11 @@ DurationSpec の4件目の「check its range」は、原典でブロックコメ
 |:---|:---|:---|
 | ByteStringInitializationSpec「not get confused by initializing CompactByteString before ByteString」 | **作らない区分を提案する**（§7） | 原典は、専用のクラスローダで Pekko のクラス群を読み直し、`CompactByteString.empty` を先に触ってから `ByteString.empty` を触り、クラスの静的初期化の順序で壊れないことを確かめる。Rust にはクラスローダも静的初期化も無く、fraktor-actor には `CompactByteString` という型自体が無い（`ByteString` が Pekko の3表現を1つの型で担う。§2）。検証する仕組みが存在しないため、等価なテストは書けない |
 | AsciiStringCopySpec「select working algorithm」 | **作らない区分を提案する**（§7） | 原典は、`org.apache.pekko.util.Unsafe`（Java）の2つのアルゴリズム（`String.getBytes(US_ASCII)` を使う方式0と、`VarHandle` で `String.value` の `byte[]` を直接読む方式1）がどちらも動くことを確かめる。JDK の `String` の内部表現に依存する探りであり、Rust の `str` は UTF-8 で `as_bytes()` が内部のバイト列そのものを返すため、アルゴリズムの選択自体が無い |
-| AsciiStringCopySpec「copy string internal representation successfully」 | **作らない区分を提案する**（§7）。却下された場合の移し先は `crates/fraktor-actor/tests/ascii_string_copy_spec.rs` の `copy_us_ascii_str_to_bytes_copies_the_ascii_bytes` | 原典の観測できる振る舞い（US-ASCII 文字列のバイト列が宛先の配列へそのまま写り、US-ASCII として読み戻すと元の文字列に等しい）は、`str::as_bytes()` と `copy_from_slice` で満たせる。ただしその形のテストが確かめるのは Rust 標準ライブラリであり、fraktor-actor のコードは通らない。`Unsafe.copyUSAsciiStrToBytes` の利用者は Pekko の remote（artery の `EnvelopeBufferPool`）だけであり、fraktor-actor に対応する利用者はいない。この最適化のためだけに公開 API を新しく足すことはしない |
+| AsciiStringCopySpec「copy string internal representation successfully」 | **作らない区分を提案する**（§7）。却下された場合の移し先は `crates/actor/bundle/tests/ascii_string_copy_spec.rs` の `copy_us_ascii_str_to_bytes_copies_the_ascii_bytes` | 原典の観測できる振る舞い（US-ASCII 文字列のバイト列が宛先の配列へそのまま写り、US-ASCII として読み戻すと元の文字列に等しい）は、`str::as_bytes()` と `copy_from_slice` で満たせる。ただしその形のテストが確かめるのは Rust 標準ライブラリであり、fraktor-actor のコードは通らない。`Unsafe.copyUSAsciiStrToBytes` の利用者は Pekko の remote（artery の `EnvelopeBufferPool`）だけであり、fraktor-actor に対応する利用者はいない。この最適化のためだけに公開 API を新しく足すことはしない |
 | AsciiStringCopySpec「hash strings successfully」 | **作らない区分を提案する**（§7） | 原典は `Unsafe.fastHash("abcdefghijklmnopqrstuvxyz")` を呼ぶだけで、戻り値への検査は無い。確かめているのは「JDK の内部表現を読む分岐で落ちないこと」であり、Rust にはその分岐が無い。`fastHash` 自体（xorshift128+、初期状態 `s0 = 391408`、`s1 = 601258`、戻り値は `(int)(s0 + s1)`）の利用者は remote のキャッシュ（`ActorRefResolveCache`、`LruBoundedCache`）であり、fraktor には未移植である。JVM と同じ値が要るのは、ハッシュで決まる順序を見る remote の Spec を移すときだけであり、その点は §7 の提案理由に残す |
-| DurationSpec「form a one-dimensional vector field」 | `crates/fraktor-actor/tests/duration_spec.rs` の `duration_forms_a_one_dimensional_vector_field` へ移す | `core::time::Duration` は fraktor-actor の kernel 全体が使う時間の型であり（`Timeout` が包み、`Clock` の port が返す）、その加減乗除の契約は fraktor の契約である。原典の演算はすべて `core::time::Duration` の演算で表せる（§2） |
+| DurationSpec「form a one-dimensional vector field」 | `crates/actor/bundle/tests/duration_spec.rs` の `duration_forms_a_one_dimensional_vector_field` へ移す | `core::time::Duration` は fraktor-actor の kernel 全体が使う時間の型であり（`Timeout` が包み、`Clock` の port が返す）、その加減乗除の契約は fraktor の契約である。原典の演算はすべて `core::time::Duration` の演算で表せる（§2） |
 | DurationSpec「respect correct treatment of infinities」 | **除外を提案する**（§7、承認済み） | `Duration.Inf`、`Duration.MinusInf`、`Duration.Undefined` とその代数（`MinusInf + Inf = Undefined` など）を検証する。`core::time::Duration` には無限と未定義の値が無く、fraktor のコードは「上限が無い」ことを、使う場所ごとの型で表している（`RestartWindow::duration()` の `Option<Duration>`、adaptor の ask の期限の `AskDeadline::BeyondClockRange` と `AskDeadline::Unspecified`）。今の fraktor-actor には、無限の代数を必要とする利用者はいない。等価には書けないため、作らない区分ではなく除外として提案する |
-| DurationSpec「support fromNow」 | `crates/fraktor-actor/tests/duration_spec.rs` の `duration_from_now_time_left_decreases_when_a_manual_clock_advances` へ移す（適応あり） | 原典は `2.seconds.fromNow` が作る `Deadline` について、直後は残りが1秒より大きく、1秒眠った後は残りが1秒より小さいことを確かめる。issue #185 の注意は「原典は Thread.sleep を使う。実時間に頼らず決定的に検証する（待ちを弱めない）」であり、前例（#117、#119）も手動の時計を使う形である。移植は、公開の `fraktor_actor::kernel::Clock`（`monotonic() -> Duration`）を実装した手動の時計をテストの中に置き、期限を `clock.monotonic() + 2秒`、残りを `deadline.saturating_sub(clock.monotonic())` で求める。実時間では眠らない。適応は §2 に書く。原典は `2.seconds.fromNow` と `2.seconds(fromNow)` の2つの書き方で同じ値を作っているが、これは Scala の DSL の書き方が2つあるだけであり、Rust では1つの作り方になる |
+| DurationSpec「support fromNow」 | `crates/actor/bundle/tests/duration_spec.rs` の `duration_from_now_time_left_decreases_when_a_manual_clock_advances` へ移す（適応あり） | 原典は `2.seconds.fromNow` が作る `Deadline` について、直後は残りが1秒より大きく、1秒眠った後は残りが1秒より小さいことを確かめる。issue #185 の注意は「原典は Thread.sleep を使う。実時間に頼らず決定的に検証する（待ちを弱めない）」であり、前例（#117、#119）も手動の時計を使う形である。移植は、公開の `fraktor_actor::kernel::Clock`（`monotonic() -> Duration`）を実装した手動の時計をテストの中に置き、期限を `clock.monotonic() + 2秒`、残りを `deadline.saturating_sub(clock.monotonic())` で求める。実時間では眠らない。適応は §2 に書く。原典は `2.seconds.fromNow` と `2.seconds(fromNow)` の2つの書き方で同じ値を作っているが、これは Scala の DSL の書き方が2つあるだけであり、Rust では1つの作り方になる |
 
 DurationSpec は原典で `PekkoSpec` を継承し、台帳の `needs` に `extends-pekko-spec` と `pekko-spec`、`premise_flags` に `thread-sleep` が付いている。移植する2件はどちらも ActorSystem を使わず、TestKit の前提は要らない。第2段で台帳を更新するときは、`needs.testkit` を空にし、`premise_flags` も空にする（#119 と同じ扱いである。手動の時計を使うため、`thread-sleep` の前提は残らない）。
 
@@ -37,9 +37,9 @@ DurationSpec は原典で `PekkoSpec` を継承し、台帳の `needs` に `exte
 
 | 原典の対象 | fraktor-actor の現状 | この issue で足すもの |
 |:---|:---|:---|
-| `org.apache.pekko.util.ByteString` と `CompactByteString` | `crates/fraktor-actor/src/kernel/byte_string/byte_string_value.rs` の `ByteString` がすでにある。`ByteString::empty() -> Self`、`from_string(&str) -> Self`、`from_array(&[u8], usize, usize) -> Self`、`from_ints(&[i32]) -> Self`、`concat(&self, &ByteString) -> Self` などを持つ。型の文書に書かれているとおり、Pekko の `ByteString1C`、`ByteString1`、`ByteStrings` の3表現を、共有するバイト配列の列で1つの型が担う。`CompactByteString` に当たる型は無い | 無し |
+| `org.apache.pekko.util.ByteString` と `CompactByteString` | `crates/actor/bundle/src/kernel/byte_string/byte_string_value.rs` の `ByteString` がすでにある。`ByteString::empty() -> Self`、`from_string(&str) -> Self`、`from_array(&[u8], usize, usize) -> Self`、`from_ints(&[i32]) -> Self`、`concat(&self, &ByteString) -> Self` などを持つ。型の文書に書かれているとおり、Pekko の `ByteString1C`、`ByteString1`、`ByteStrings` の3表現を、共有するバイト配列の列で1つの型が担う。`CompactByteString` に当たる型は無い | 無し |
 | `org.apache.pekko.util.Unsafe`（Java、`@InternalApi`） | 対応する型も関数も無い。US-ASCII への変換は `ByteString::from_string` が UTF-8 の `as_bytes()` で行っており、US-ASCII 専用の写し関数の利用者は crate の中にいない | 無し |
-| `scala.concurrent.duration.Duration`、`FiniteDuration`、`Deadline` | Pekko のコードではなく Scala 標準ライブラリである。fraktor-actor は `core::time::Duration` を時間の型として使い、`crates/fraktor-actor/src/kernel/timeout/timeout_value.rs` の `Timeout { duration: Duration }`（`Timeout::new(Duration)`、`duration() -> Duration`）が Pekko の `Timeout` に対応する。単調時刻は kernel の `Clock` の port（`monotonic() -> Duration`）が担い、adaptor の `SystemClock` が実装する。テストでは手動の時計が同じ port を実装する（`frequency_list_spec.rs`、`recency_list_spec.rs`、`restart_strategy_spec.rs` の `TestClock` と `ControlledClock` が前例である）。ただし前例の時計は時刻を秒（`TestClock`）かミリ秒（`ControlledClock`）で持ち、1ナノ秒を表せない。この移植の手動の時計は、時刻をナノ秒で持つ（`AtomicU64` にナノ秒を入れ、`Duration::from_nanos` で返す）。「1秒 + 1ナノ秒」進める適応は、この形でなければ書けない。`Deadline` に当たる公開型は無い | 無し |
+| `scala.concurrent.duration.Duration`、`FiniteDuration`、`Deadline` | Pekko のコードではなく Scala 標準ライブラリである。fraktor-actor は `core::time::Duration` を時間の型として使い、`crates/actor/bundle/src/kernel/timeout/timeout_value.rs` の `Timeout { duration: Duration }`（`Timeout::new(Duration)`、`duration() -> Duration`）が Pekko の `Timeout` に対応する。単調時刻は kernel の `Clock` の port（`monotonic() -> Duration`）が担い、adaptor の `SystemClock` が実装する。テストでは手動の時計が同じ port を実装する（`frequency_list_spec.rs`、`recency_list_spec.rs`、`restart_strategy_spec.rs` の `TestClock` と `ControlledClock` が前例である）。ただし前例の時計は時刻を秒（`TestClock`）かミリ秒（`ControlledClock`）で持ち、1ナノ秒を表せない。この移植の手動の時計は、時刻をナノ秒で持つ（`AtomicU64` にナノ秒を入れ、`Duration::from_nanos` で返す）。「1秒 + 1ナノ秒」進める適応は、この形でなければ書けない。`Deadline` に当たる公開型は無い | 無し |
 
 移植する DurationSpec の2件が使う演算と、`core::time::Duration` の対応は次のとおりである。どれも既存の演算であり、新しい公開 API は要らない。
 
@@ -55,7 +55,7 @@ DurationSpec は原典で `PekkoSpec` を継承し、台帳の `needs` に `exte
 
 ### no_std
 
-本体を足さないので、kernel の no_std 性質は変わらない。移植するテストが使う `core::time::Duration` と `Duration::div_duration_f64` は core の型と関数であり、手動の時計は `Clock` の port（core の `Duration` だけを使う）を統合テスト（`crates/fraktor-actor/tests/`）の中で実装する。`std::time::Instant` と `std::thread::sleep` は使わない。
+本体を足さないので、kernel の no_std 性質は変わらない。移植するテストが使う `core::time::Duration` と `Duration::div_duration_f64` は core の型と関数であり、手動の時計は `Clock` の port（core の `Duration` だけを使う）を統合テスト（`crates/actor/bundle/tests/`）の中で実装する。`std::time::Instant` と `std::thread::sleep` は使わない。
 
 ## 3. 守る性質（不変条件）
 
@@ -80,7 +80,7 @@ DurationSpec は原典で `PekkoSpec` を継承し、台帳の `needs` に `exte
 
 ## 5. PBT を足すか
 
-足す。対象は DurationSpec のベクトル空間の性質（I3）だけであり、置き場所は `crates/fraktor-actor/tests/duration_property_test.rs` とする。原典外のテストなので、台帳の件数には含めない。外部の依存は足さず、`frequency_sketch_property_test.rs` と同じく固定 seed の SplitMix64 で入力を作る。
+足す。対象は DurationSpec のベクトル空間の性質（I3）だけであり、置き場所は `crates/actor/bundle/tests/duration_property_test.rs` とする。原典外のテストなので、台帳の件数には含めない。外部の依存は足さず、`frequency_sketch_property_test.rs` と同じく固定 seed の SplitMix64 で入力を作る。
 
 | 番号 | 性質 | 確かめる不変条件 |
 |:---|:---|:---|
@@ -111,7 +111,7 @@ Quint は要らない。3つの Spec はどれも状態遷移を持たず（純�
 
 | ケース | 理由 | 代替例 |
 |:---|:---|:---|
-| ByteStringInitializationSpec「not get confused by initializing CompactByteString before ByteString」 | クラスローダでクラス群を読み直し、Pekko の `ByteString` と `CompactByteString` の object の静的初期化が循環しないことを試す、JVM の言語と実行時のための補助そのものの検査である。Rust には静的初期化が無く、`CompactByteString` という型も無い。さらに、対応する `ByteString::empty()` は static も遅延初期化も持たず、`Self { arrays: Vec::new() }` を返すだけである（`crates/fraktor-actor/src/kernel/byte_string/byte_string_value.rs` の `empty`）。初期化の順序に当たるもの自体が無いため、作らない区分の条件（原典の言語のための補助そのものであること、その振る舞いを代替例で示せること、実行時の契約を自動では入れない但し書きへの答え）のすべてに当たる | `assert_eq!(ByteString::empty().iterator().count(), 0)` を、ByteString に触る最初の操作として実行しても同じ結果になる。順序を入れ替える対象の型が無いため、順序の指定自体が不要である |
+| ByteStringInitializationSpec「not get confused by initializing CompactByteString before ByteString」 | クラスローダでクラス群を読み直し、Pekko の `ByteString` と `CompactByteString` の object の静的初期化が循環しないことを試す、JVM の言語と実行時のための補助そのものの検査である。Rust には静的初期化が無く、`CompactByteString` という型も無い。さらに、対応する `ByteString::empty()` は static も遅延初期化も持たず、`Self { arrays: Vec::new() }` を返すだけである（`crates/actor/bundle/src/kernel/byte_string/byte_string_value.rs` の `empty`）。初期化の順序に当たるもの自体が無いため、作らない区分の条件（原典の言語のための補助そのものであること、その振る舞いを代替例で示せること、実行時の契約を自動では入れない但し書きへの答え）のすべてに当たる | `assert_eq!(ByteString::empty().iterator().count(), 0)` を、ByteString に触る最初の操作として実行しても同じ結果になる。順序を入れ替える対象の型が無いため、順序の指定自体が不要である |
 | AsciiStringCopySpec「select working algorithm」 | JDK の `String` の内部表現（`value` の `byte[]`）へ `VarHandle` で触れる方式が動くかを試す、JVM 専用の探りである。Rust の `str` には内部表現の分岐が無い | `"abc".as_bytes() == b"abc"` であり、バイト列を得る方法は1つだけである |
 | AsciiStringCopySpec「copy string internal representation successfully」 | 観測できる振る舞いは `str::as_bytes()` と `copy_from_slice` で満たせる。最適化の本体（`Unsafe`）は JVM の内部表現に依存し、fraktor に対応する利用者はいない | `let ascii = "abcdefghijklmnopqrstuvxyz"; let mut bytes = [0u8; 25]; bytes.copy_from_slice(ascii.as_bytes()); assert_eq!(std::str::from_utf8(&bytes), Ok(ascii))`。原典の文字列は `w` を含まない25文字であり、代替例もそのままの文字列を使う |
 | AsciiStringCopySpec「hash strings successfully」 | 戻り値への検査が無く、観測できる振る舞いは「25文字の ASCII 文字列をハッシュすると、例外を出さずに値が返る」だけである。確かめている本体は JDK の内部表現を読む分岐で落ちないことであり、Rust にはその分岐が無い。`fastHash` の利用者は remote の未移植のキャッシュ（`ActorRefResolveCache`、`LruBoundedCache`）だけである | `let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(); let _value: u64 = std::hash::BuildHasher::hash_one(&hasher, "abcdefghijklmnopqrstuvxyz");`。標準のハッシュでも、同じ観測できる振る舞い（例外なく値が返る）が示せる。値は一致させない。`ActorRefResolveCache` のハッシュはプロセスの中のキャッシュのキーであり、通信には乗らないため、JVM と同じ値は要らない。JVM と同じ値が要るのは、ハッシュで決まる順序を見る remote の Spec を移すときだけであり、そのときは `Unsafe.fastHash`（xorshift128+、初期状態 391408 と 601258）と一致する実装が別途必要になる。置き場所の前例は、JVM の `String.hashCode` と一致する `kernel::frequency_sketch::StringHashCode` である |
@@ -142,9 +142,9 @@ Quint は要らない。3つの Spec はどれも状態遷移を持たず（純�
 
 ## 10. 第2段の進め方（設計レビューが通ってから）
 
-1. `crates/fraktor-actor/tests/duration_spec.rs` に移植する2件を書き、台帳の DurationSpec を red にして、失敗を確認する（red）。`fromNow` の件は、手動の時計（`Clock` の実装）をテストの中に置き、実時間では眠らない。
+1. `crates/actor/bundle/tests/duration_spec.rs` に移植する2件を書き、台帳の DurationSpec を red にして、失敗を確認する（red）。`fromNow` の件は、手動の時計（`Clock` の実装）をテストの中に置き、実時間では眠らない。
 2. テストが既存の型だけで通ることを確認し、足りないものがあれば実装ではなく設計への差し戻しとして報告する（green）。本体の追加は無い見込みである。
-3. `crates/fraktor-actor/tests/duration_property_test.rs` に §5 の PBT を足す。
+3. `crates/actor/bundle/tests/duration_property_test.rs` に §5 の PBT を足す。
 4. 台帳の3ノードを §7 の見込みどおりに更新し、`docs/baseline/v2.0.0-undocumented-nodes.tsv` を作り直す。台帳の DurationSpec は、`needs.testkit` を空にし、`premise_flags` も空にする。
 5. CI と同じ検査を流す。`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、台帳の Python テスト（`ledger/tools`）である。Quint の仕様は無いので、Quint の検査は無い。
 6. PR をドラフトから外し、必須のチェックが通る状態にする。マージはしない。

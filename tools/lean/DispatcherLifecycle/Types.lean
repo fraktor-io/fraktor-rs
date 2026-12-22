@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::dispatch::creation_join::CreationJoin]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/creation_join.rs', lines 29:0-37:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/creation_join.rs', lines 29:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.creation_join.CreationJoin where
@@ -30,7 +30,7 @@ inductive dispatch.creation_join.CreationJoin where
 | Race : dispatch.creation_join.CreationJoin
 
 /-- [fraktor_actor_kernel_domain::dispatch::shutdown_schedule::ShutdownSchedule]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/shutdown_schedule.rs', lines 25:0-35:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/shutdown_schedule.rs', lines 25:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.shutdown_schedule.ShutdownSchedule where
@@ -39,7 +39,7 @@ inductive dispatch.shutdown_schedule.ShutdownSchedule where
 | Rescheduled : dispatch.shutdown_schedule.ShutdownSchedule
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 40:0-44:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 40:0-44:1
     Visibility: public -/
 structure dispatch.dispatcher_lifecycle.DispatcherLifecycle where
   inhabitants : Std.U64
@@ -47,7 +47,7 @@ structure dispatch.dispatcher_lifecycle.DispatcherLifecycle where
   live : Bool
 
 /-- [fraktor_actor_kernel_domain::dispatch::lifecycle_step::LifecycleStep]
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/lifecycle_step.rs', lines 23:0-34:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/lifecycle_step.rs', lines 23:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.lifecycle_step.LifecycleStep where

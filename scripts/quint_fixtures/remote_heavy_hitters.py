@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt` (#451)."""
+"""Fixture for `crates/remote/kernel/specs/remote_heavy_hitters.qnt` (#451)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt",
-    out="crates/fraktor-remote-kernel/tests/remote_heavy_hitters_traces.json",
+    spec="crates/remote/kernel/specs/remote_heavy_hitters.qnt",
+    out="crates/remote/kernel/tests/remote_heavy_hitters_traces.json",
     runs=(
         "evictLowestAndRejectSmallTest",
         "weightDecreaseBubblesUpTest",

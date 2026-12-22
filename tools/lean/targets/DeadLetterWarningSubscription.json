@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs",
-    "crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs"
+    "crates/actor/kernel-domain/src/event/event_filter_decision.rs",
+    "crates/actor/kernel-domain/src/event/event_filter_source.rs"
   ],
   "lean_paths": [
     "tools/lean/DeadLetterWarningSubscription/*"
@@ -15,7 +15,7 @@
   ],
   "axioms_file": "DeadLetterWarningSubscription/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::event::event_filter_decision::EventFilterDecision::cause_name_matches,crate::event::event_filter_decision::EventFilterDecision::is_fast_throw,crate::event::event_filter_decision::EventFilterDecision::text_matches,crate::event::event_filter_decision::EventFilterDecision::matches_event,crate::event::event_filter_source::EventFilterSource::for_registry,crate::event::event_filter_source::EventFilterSource::handles_routed_dead_letters,crate::event::event_filter_source::EventFilterSource::owns_stream_dead_letter_output,crate::event::event_filter_source::EventFilterSource::accepts_filter,crate::event::event_filter_source::EventFilterSource::counts_for",
     "rustc_cap_lints": true,
     "cargo_args": [

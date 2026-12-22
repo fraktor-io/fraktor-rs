@@ -9,8 +9,8 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/ByteIteratorSpec.scala` | `crates/fraktor-actor/tests/byte_iterator_spec.rs` | 1 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/ByteStringInputStreamSpec.scala` | `crates/fraktor-actor/tests/byte_string_input_stream_spec.rs` | 3 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/ByteIteratorSpec.scala` | `crates/actor/bundle/tests/byte_iterator_spec.rs` | 1 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/ByteStringInputStreamSpec.scala` | `crates/actor/bundle/tests/byte_string_input_stream_spec.rs` | 3 |
 
 台帳はノードごとに次のとおり。合計は原典4件・移植4件・成功4件・除外0件。`needs` はどちらも空で、TestKit の機能は使わない。
 
@@ -148,7 +148,7 @@ already_green ではない。製品にバイト列の型がなく、両テスト
 | `cargo test --workspace` | 0 | 57 スイート、480 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` | 0 | `clean: true`、161 files、違反0、抑制0 |
+| `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` | 0 | `clean: true`、161 files、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
 

@@ -1,8 +1,8 @@
 /-
 The receive timeout state machine, translated from the Quint model
-`crates/fraktor-actor/specs/receive_timeout.qnt` (#1704), which is checked by Quint Verify
+`crates/actor/bundle/specs/receive_timeout.qnt` (#1704), which is checked by Quint Verify
 and replayed against the Rust code by
-`crates/fraktor-actor-kernel/src/kernel/executor/receive_timeout_mbt_test.rs`.
+`crates/actor/kernel/src/kernel/executor/receive_timeout_mbt_test.rs`.
 The model follows Pekko v2.0.0 `dungeon.ReceiveTimeout` (`ReceiveTimeout.scala`) and
 `ActorCell.invoke` (`ActorCell.scala`).
 

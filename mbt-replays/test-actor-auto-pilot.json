@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/test_actor_auto_pilot.qnt",
-  "source": "crates/fraktor-testkit/tests/test_actor_auto_pilot_mbt_test.rs",
+  "spec": "crates/actor/testkit/specs/test_actor_auto_pilot.qnt",
+  "source": "crates/actor/testkit/tests/test_actor_auto_pilot_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "role": "positive",
@@ -15,6 +15,6 @@
   "test": "test_actor_auto_pilot_replays_positive_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit/tests/test_actor_auto_pilot_traces.json",
+  "fixture": "crates/actor/testkit/tests/test_actor_auto_pilot_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

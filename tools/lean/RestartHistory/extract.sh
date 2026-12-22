@@ -10,7 +10,7 @@ OUT=${OUT:-$LEAN/RestartHistory/.extract}
 rm -rf "$OUT" && mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 unset CARGO_TARGET_DIR
-cd "$LEAN/../../crates/fraktor-actor-kernel-domain"
+cd "$LEAN/../../crates/actor/kernel-domain"
 "$AENEAS_DIR/charon" cargo --preset=aeneas \
   --rustc-arg=--cap-lints=warn --dest-file "$OUT/RestartHistory.llbc" -- --lib \
   > "$OUT/charon.log" 2>&1 || { cat "$OUT/charon.log"; exit 1; }

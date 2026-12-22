@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/actor_context_timers.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/actor_context_timers_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/actor_context_timers.qnt",
+  "source": "crates/actor/testkit-typed/tests/actor_context_timers_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "positive",
@@ -16,6 +16,6 @@
   "test": "actor_context_timers_replays_the_selected_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit-typed/tests/actor_context_timers_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/actor_context_timers_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

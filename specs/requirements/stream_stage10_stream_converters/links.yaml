@@ -2,7 +2,7 @@
 domain: stream_stage10_stream_converters
 domain_code: SSC
 quint:
-  spec: crates/fraktor-stream-kernel/specs/io_stream_converters.qnt
+  spec: crates/stream/kernel/specs/io_stream_converters.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -47,15 +47,15 @@ scenarios:
     - mbt-replays/stream-io-stream-converters-input.json
     - mbt-replays/stream-io-stream-converters-public-input.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
-    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::read_bytes_correctly_if_requested_by_input_stream_not_in_chunk_size
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::block_read_until_get_requested_number_of_bytes_from_upstream
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::successfully_read_several_chunks_at_once
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::work_when_read_chunks_bigger_than_stream_chunks
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::return_io_exception_when_stream_is_failed
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::a_read_of_length_0_should_not_request_bytes_from_upstream
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_exception_when_call_read_with_wrong_parameters
+    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
+    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::read_bytes_correctly_if_requested_by_input_stream_not_in_chunk_size
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::block_read_until_get_requested_number_of_bytes_from_upstream
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::successfully_read_several_chunks_at_once
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::work_when_read_chunks_bigger_than_stream_chunks
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::return_io_exception_when_stream_is_failed
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::a_read_of_length_0_should_not_request_bytes_from_upstream
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::throw_exception_when_call_read_with_wrong_parameters
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:70-111
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:158-226
@@ -86,12 +86,12 @@ scenarios:
     - mbt-replays/stream-io-stream-converters-input.json
     - mbt-replays/stream-io-stream-converters-public-input.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
-    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_error_when_reactive_stream_is_closed
-    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_from_inputstream_read_if_terminated_abruptly
-    - crates/fraktor-stream/tests/input_stream_read_timeout_test.rs::a_failure_after_copying_data_leaves_the_next_read_waiting_for_data
-    - crates/fraktor-stream/tests/input_stream_read_timeout_test.rs::partial_read_defers_the_original_error_once
+    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
+    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::throw_error_when_reactive_stream_is_closed
+    - crates/stream/bundle/tests/input_stream_sink_spec.rs::throw_from_inputstream_read_if_terminated_abruptly
+    - crates/stream/bundle/tests/input_stream_read_timeout_test.rs::a_failure_after_copying_data_leaves_the_next_read_waiting_for_data
+    - crates/stream/bundle/tests/input_stream_read_timeout_test.rs::partial_read_defers_the_original_error_once
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-207
@@ -133,12 +133,12 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-io-stream-converters.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_replay_resource_lifecycles
-    - crates/fraktor-stream/tests/input_stream_source_spec.rs::record_number_of_bytes_read
-    - crates/fraktor-stream/tests/input_stream_source_spec.rs::return_fail_if_close_fails
-    - crates/fraktor-stream/tests/input_stream_source_spec.rs::close_the_input_stream_on_actor_materializer_shutdown
-    - crates/fraktor-stream/tests/output_stream_sink_spec.rs::complete_materialized_value_with_the_error_if_close_fails
-    - crates/fraktor-stream/tests/output_stream_sink_spec.rs::close_underlying_stream_when_completion_received
+    - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_replay_resource_lifecycles
+    - crates/stream/bundle/tests/input_stream_source_spec.rs::record_number_of_bytes_read
+    - crates/stream/bundle/tests/input_stream_source_spec.rs::return_fail_if_close_fails
+    - crates/stream/bundle/tests/input_stream_source_spec.rs::close_the_input_stream_on_actor_materializer_shutdown
+    - crates/stream/bundle/tests/output_stream_sink_spec.rs::complete_materialized_value_with_the_error_if_close_fails
+    - crates/stream/bundle/tests/output_stream_sink_spec.rs::close_underlying_stream_when_completion_received
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:61-133
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:49-99
@@ -166,8 +166,8 @@ negative_control_runs:
     - mbt-replays/stream-io-stream-converters-input-negative.json
     - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
-    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
+    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
   bugAbruptStopWithoutMarkerTest:
     ears_ids:
     - EARS-SSC-003
@@ -199,8 +199,8 @@ negative_control_runs:
     - mbt-replays/stream-io-stream-converters-input-negative.json
     - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
-    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
+    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
   bugFinishChunkWithoutAckTest:
     ears_ids:
     - EARS-SSC-002
@@ -210,8 +210,8 @@ negative_control_runs:
     - mbt-replays/stream-io-stream-converters-input-negative.json
     - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
-    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
+    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
   bugEmitStrandsBlockedWriterTest:
     ears_ids:
     - EARS-SSC-005
@@ -226,7 +226,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-negative.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
+    - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
   bugPostStopOverridesFailureTest:
     ears_ids:
     - EARS-SSC-008
@@ -235,7 +235,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-negative.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
+    - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: read bytes from InputStream

@@ -17,7 +17,7 @@ fn fixture_graph(dir: &Path) -> std::path::PathBuf {
   let graph = json!({
     "fraktor-port":   { "dir": "crates/fraktor-port",   "deps": [] },
     "fraktor-kernel": { "dir": "crates/fraktor-kernel", "deps": ["fraktor-port"] },
-    "fraktor-actor":  { "dir": "crates/fraktor-actor",  "deps": ["fraktor-kernel"] },
+    "fraktor-actor":  { "dir": "crates/actor/bundle",  "deps": ["fraktor-kernel"] },
     "fraktor-typed":  { "dir": "crates/fraktor-typed",  "deps": ["fraktor-actor"] }
   });
   fs::write(&graph_path, graph.to_string()).unwrap();
@@ -45,14 +45,14 @@ fn replay(mutant: Option<(usize, &str)>) -> Result<(), Divergence> {
     ("leaf_only", Some("crates/fraktor-typed/src/lib.rs")),
     ("kernel_transitive", Some("crates/fraktor-kernel/src/lib.rs")),
     ("port_transitive", Some("crates/fraktor-port/src/lib.rs")),
-    ("global_trigger", Some("Cargo.toml,crates/fraktor-actor/src/lib.rs")),
+    ("global_trigger", Some("Cargo.toml,crates/actor/bundle/src/lib.rs")),
     ("empty_diff", Some("")),
     ("unreadable_diff", None),
   ];
 
   for (step, (expected, (action, raw_paths))) in states.iter().zip(inputs).enumerate() {
     let effective_paths = match mutant {
-      | Some((idx, "ignore_global_trigger")) if idx == step => Some("crates/fraktor-actor/src/lib.rs"),
+      | Some((idx, "ignore_global_trigger")) if idx == step => Some("crates/actor/bundle/src/lib.rs"),
       | Some((idx, "treat_empty_as_leaf")) if idx == step => Some("crates/fraktor-typed/src/lib.rs"),
       | Some((idx, "treat_unreadable_as_leaf")) if idx == step => Some("crates/fraktor-typed/src/lib.rs"),
       | _ => raw_paths,

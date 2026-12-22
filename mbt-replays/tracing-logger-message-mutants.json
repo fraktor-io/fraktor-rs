@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/tracing_logger_message.qnt",
-  "source": "crates/fraktor-actor/tests/tracing_logger_message_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/tracing_logger_message.qnt",
+  "source": "crates/actor/bundle/tests/tracing_logger_message_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -12,8 +12,8 @@
   "role": "negative",
   "test": "tracing_logger_message_rejects_each_mutant",
   "fixtures": [
-    "crates/fraktor-actor/tests/tracing_logger_message_missing_message_logged_empty_traces.json",
-    "crates/fraktor-actor/tests/tracing_logger_message_error_ignores_cause_message_traces.json",
-    "crates/fraktor-actor/tests/tracing_logger_message_warning_ignores_cause_message_traces.json"
+    "crates/actor/bundle/tests/tracing_logger_message_missing_message_logged_empty_traces.json",
+    "crates/actor/bundle/tests/tracing_logger_message_error_ignores_cause_message_traces.json",
+    "crates/actor/bundle/tests/tracing_logger_message_warning_ignores_cause_message_traces.json"
   ]
 }

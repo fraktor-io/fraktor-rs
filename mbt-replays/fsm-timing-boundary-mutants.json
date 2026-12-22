@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
-  "source": "crates/fraktor-actor/tests/fsm_timing_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/fsm_timing.qnt",
+  "source": "crates/actor/bundle/tests/fsm_timing_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "fsm_timing_rejects_timer_boundary_mutants",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/fsm_timing_traces.json",
+  "fixture": "crates/actor/bundle/tests/fsm_timing_traces.json",
   "generator": "scripts/fsm_timing_traces.py"
 }

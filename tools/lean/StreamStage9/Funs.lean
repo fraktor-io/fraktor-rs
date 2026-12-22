@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ack_gate::{fraktor_stream_kernel_domain::actor_interop::ack_gate::AckGate}::admit]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ack_gate.rs', lines 33:2-38:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ack_gate.rs', lines 33:2-38:3
     Visibility: public -/
 def actor_interop.ack_gate.AckGate.admit
   (self : actor_interop.ack_gate.AckGate) :
@@ -35,7 +35,7 @@ def actor_interop.ack_gate.AckGate.admit
     ok actor_interop.ack_gate_admission.AckGateAdmission.Overrun
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ack_gate::{fraktor_stream_kernel_domain::actor_interop::ack_gate::AckGate}::after_admission]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ack_gate.rs', lines 42:2-47:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ack_gate.rs', lines 42:2-47:3
     Visibility: public -/
 def actor_interop.ack_gate.AckGate.after_admission
   (self : actor_interop.ack_gate.AckGate)
@@ -48,7 +48,7 @@ def actor_interop.ack_gate.AckGate.after_admission
   | actor_interop.ack_gate_admission.AckGateAdmission.Overrun => ok self
 
 /-- [fraktor_stream_kernel_domain::actor_interop::draining_completion::{fraktor_stream_kernel_domain::actor_interop::draining_completion::DrainingCompletion}::completes]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/draining_completion.rs', lines 27:2-29:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/draining_completion.rs', lines 27:2-29:3
     Visibility: public -/
 def actor_interop.draining_completion.DrainingCompletion.completes
   (completing : Bool) (remaining : Std.U32) : Result Bool := do
@@ -57,7 +57,7 @@ def actor_interop.draining_completion.DrainingCompletion.completes
   else ok false
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ack_gate::{fraktor_stream_kernel_domain::actor_interop::ack_gate::AckGate}::try_push]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ack_gate.rs', lines 52:2-60:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ack_gate.rs', lines 52:2-60:3
     Visibility: public -/
 def actor_interop.ack_gate.AckGate.try_push
   (self : actor_interop.ack_gate.AckGate) (out_available : Bool)
@@ -88,7 +88,7 @@ def actor_interop.ack_gate.AckGate.try_push
   ok { gate := gate1, push_and_ack, complete := b }
 
 /-- [fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::{fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::ActorRefElementDecision}::decide]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 48:2-76:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 48:2-76:3
     Visibility: public -/
 def actor_interop.actor_ref_element_decision.ActorRefElementDecision.decide
   (max_buffer : Std.U32) (used : Std.U32) (completing : Bool)
@@ -167,7 +167,7 @@ def actor_interop.actor_ref_element_decision.ActorRefElementDecision.decide
               actor_interop.actor_ref_element_decision.ActorRefElementDecision.FailOverflow
 
 /-- [fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::{fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::ActorRefElementDecision}::buffer_len_after]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 81:2-93:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 81:2-93:3
     Visibility: public -/
 def
   actor_interop.actor_ref_element_decision.ActorRefElementDecision.buffer_len_after
@@ -211,7 +211,7 @@ def
     ok used
 
 /-- [fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::{fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::ActorRefElementDecision}::dropped_from_buffer]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 97:2-108:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 97:2-108:3
     Visibility: public -/
 def
   actor_interop.actor_ref_element_decision.ActorRefElementDecision.dropped_from_buffer
@@ -255,7 +255,7 @@ def
     ok 0#u32
 
 /-- [fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::{fraktor_stream_kernel_domain::actor_interop::actor_ref_element_decision::ActorRefElementDecision}::fails_stage]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 112:2-114:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/actor_ref_element_decision.rs', lines 112:2-114:3
     Visibility: public -/
 def
   actor_interop.actor_ref_element_decision.ActorRefElementDecision.fails_stage
@@ -298,7 +298,7 @@ def
     ok false
 
 /-- [fraktor_stream_kernel_domain::actor_interop::actor_ref_message_class::{fraktor_stream_kernel_domain::actor_interop::actor_ref_message_class::ActorRefMessageClass}::classify]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_message_class.rs', lines 39:2-49:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/actor_ref_message_class.rs', lines 39:2-49:3
     Visibility: public -/
 def actor_interop.actor_ref_message_class.ActorRefMessageClass.classify
   (failure_matched : Bool)
@@ -325,7 +325,7 @@ def actor_interop.actor_ref_message_class.ActorRefMessageClass.classify
           actor_interop.actor_ref_message_class.ActorRefMessageClass.CompleteImmediately
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::classify]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 37:2-47:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 37:2-47:3
     Visibility: public -/
 def actor_interop.ask_reply_outcome.AskReplyOutcome.classify
   (is_status_failure : Bool) (is_timeout : Bool) (type_matches : Bool) :
@@ -342,7 +342,7 @@ def actor_interop.ask_reply_outcome.AskReplyOutcome.classify
       else ok actor_interop.ask_reply_outcome.AskReplyOutcome.WrongType
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::is_failure]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 51:2-53:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 51:2-53:3
     Visibility: public -/
 def actor_interop.ask_reply_outcome.AskReplyOutcome.is_failure
   (self : actor_interop.ask_reply_outcome.AskReplyOutcome) : Result Bool := do
@@ -355,7 +355,7 @@ def actor_interop.ask_reply_outcome.AskReplyOutcome.is_failure
   ok (¬ b)
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::fails_fast]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 62:2-64:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 62:2-64:3
     Visibility: public -/
 def actor_interop.ask_reply_outcome.AskReplyOutcome.fails_fast
   (self : actor_interop.ask_reply_outcome.AskReplyOutcome)
@@ -372,7 +372,7 @@ def actor_interop.ask_reply_outcome.AskReplyOutcome.fails_fast
   else ok false
 
 /-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::skips_on_head]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 70:2-72:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 70:2-72:3
     Visibility: public -/
 def actor_interop.ask_reply_outcome.AskReplyOutcome.skips_on_head
   (self : actor_interop.ask_reply_outcome.AskReplyOutcome)
@@ -384,7 +384,7 @@ def actor_interop.ask_reply_outcome.AskReplyOutcome.skips_on_head
   else actor_interop.ask_reply_outcome.AskReplyOutcome.is_failure self
 
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::{fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer}::validate]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 30:2-36:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 30:2-36:3
     Visibility: public -/
 def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.validate
   (max : Std.U32) :
@@ -395,7 +395,7 @@ def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.validate
   else ok none
 
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::{fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer}::max]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 40:2-42:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 40:2-42:3
     Visibility: public -/
 def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.impl.max
   (self : actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer) :
@@ -404,7 +404,7 @@ def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.impl.max
   ok self.max
 
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::{fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer}::on_push]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 47:2-50:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 47:2-50:3
     Visibility: public -/
 def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.on_push
   (self : actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer)
@@ -423,7 +423,7 @@ def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.on_push
   ok { send_head := b, pull := (after_send < self.max) }
 
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::{fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer}::on_ack]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 55:2-65:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 55:2-65:3
     Visibility: public -/
 def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.on_ack
   (self : actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer)
@@ -443,7 +443,7 @@ def actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.on_ack
     else ok (actor_interop.sink_ack_step.SinkAckStep.SendHead false)
 
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::{fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer}::finishes_on_upstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 69:2-71:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 69:2-71:3
     Visibility: public -/
 def
   actor_interop.backpressure_sink_buffer.BackpressureSinkBuffer.finishes_on_upstream_finish
@@ -451,7 +451,7 @@ def
   ok (len = 0#u32)
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::defaults]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 41:2-43:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_levels_policy.rs', lines 41:2-43:3
     Visibility: public -/
 def actor_interop.log_levels_policy.LogLevelsPolicy.defaults
   : Result actor_interop.log_levels_policy.LogLevelsPolicy := do
@@ -463,7 +463,7 @@ def actor_interop.log_levels_policy.LogLevelsPolicy.defaults
     }
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::is_enabled]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 47:2-49:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_levels_policy.rs', lines 47:2-49:3
     Visibility: public -/
 def actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled
   (level : actor_interop.log_level_kind.LogLevelKind) : Result Bool := do
@@ -477,7 +477,7 @@ def actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled
   ok (¬ b)
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::level_for]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 53:2-59:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_levels_policy.rs', lines 53:2-59:3
     Visibility: public -/
 def actor_interop.log_levels_policy.LogLevelsPolicy.level_for
   (self : actor_interop.log_levels_policy.LogLevelsPolicy)
@@ -494,14 +494,14 @@ def actor_interop.log_levels_policy.LogLevelsPolicy.level_for
     ok self.on_finish
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::should_evaluate_extract]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 63:2-65:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_levels_policy.rs', lines 63:2-65:3
     Visibility: public -/
 def actor_interop.log_levels_policy.LogLevelsPolicy.should_evaluate_extract
   (self : actor_interop.log_levels_policy.LogLevelsPolicy) : Result Bool := do
   actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled self.on_element
 
 /-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::{fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy}::attaches_cause_object]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 70:2-72:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_levels_policy.rs', lines 70:2-72:3
     Visibility: public -/
 def actor_interop.log_levels_policy.LogLevelsPolicy.attaches_cause_object
   (level : actor_interop.log_level_kind.LogLevelKind) : Result Bool := do
@@ -513,7 +513,7 @@ def actor_interop.log_levels_policy.LogLevelsPolicy.attaches_cause_object
   | actor_interop.log_level_kind.LogLevelKind.Debug => ok false
 
 /-- [fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::{fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::StageActorDispatch}::tell_outcome]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 37:2-47:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 37:2-47:3
     Visibility: public -/
 def actor_interop.stage_actor_dispatch.StageActorDispatch.tell_outcome
   (self : actor_interop.stage_actor_dispatch.StageActorDispatch)
@@ -532,7 +532,7 @@ def actor_interop.stage_actor_dispatch.StageActorDispatch.tell_outcome
       ok actor_interop.tell_outcome.TellOutcome.Dropped
 
 /-- [fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::{fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::StageActorDispatch}::after_tell]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 51:2-56:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 51:2-56:3
     Visibility: public -/
 def actor_interop.stage_actor_dispatch.StageActorDispatch.after_tell
   (self : actor_interop.stage_actor_dispatch.StageActorDispatch)
@@ -546,7 +546,7 @@ def actor_interop.stage_actor_dispatch.StageActorDispatch.after_tell
     ok actor_interop.stage_actor_dispatch.StageActorDispatch.Scheduled
 
 /-- [fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::{fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::StageActorDispatch}::after_drain]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 62:2-77:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 62:2-77:3
     Visibility: public -/
 def actor_interop.stage_actor_dispatch.StageActorDispatch.after_drain
   (self : actor_interop.stage_actor_dispatch.StageActorDispatch)
@@ -569,7 +569,7 @@ def actor_interop.stage_actor_dispatch.StageActorDispatch.after_drain
       ok actor_interop.stage_actor_dispatch.StageActorDispatch.Stopped
 
 /-- [fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::{fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::StageActorDispatch}::is_stopped]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 81:2-83:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 81:2-83:3
     Visibility: public -/
 def actor_interop.stage_actor_dispatch.StageActorDispatch.is_stopped
   (self : actor_interop.stage_actor_dispatch.StageActorDispatch) :
@@ -581,14 +581,14 @@ def actor_interop.stage_actor_dispatch.StageActorDispatch.is_stopped
   | actor_interop.stage_actor_dispatch.StageActorDispatch.Stopped => ok true
 
 /-- [fraktor_stream_kernel_domain::actor_interop::terminal_signal::{fraktor_stream_kernel_domain::actor_interop::terminal_signal::TerminalSignal}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/terminal_signal.rs', lines 29:2-31:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/terminal_signal.rs', lines 29:2-31:3
     Visibility: public -/
 def actor_interop.terminal_signal.TerminalSignal.new
   : Result actor_interop.terminal_signal.TerminalSignal := do
   ok { signalled := false }
 
 /-- [fraktor_stream_kernel_domain::actor_interop::terminal_signal::{fraktor_stream_kernel_domain::actor_interop::terminal_signal::TerminalSignal}::signal]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/terminal_signal.rs', lines 34:2-36:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/terminal_signal.rs', lines 34:2-36:3
     Visibility: public -/
 def actor_interop.terminal_signal.TerminalSignal.signal
   (self : actor_interop.terminal_signal.TerminalSignal) :
@@ -597,21 +597,21 @@ def actor_interop.terminal_signal.TerminalSignal.signal
   ok { signalled := true }
 
 /-- [fraktor_stream_kernel_domain::actor_interop::terminal_signal::{fraktor_stream_kernel_domain::actor_interop::terminal_signal::TerminalSignal}::is_signalled]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/terminal_signal.rs', lines 40:2-42:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/terminal_signal.rs', lines 40:2-42:3
     Visibility: public -/
 def actor_interop.terminal_signal.TerminalSignal.is_signalled
   (self : actor_interop.terminal_signal.TerminalSignal) : Result Bool := do
   ok self.signalled
 
 /-- [fraktor_stream_kernel_domain::actor_interop::terminal_signal::{fraktor_stream_kernel_domain::actor_interop::terminal_signal::TerminalSignal}::abrupt_on_post_stop]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/terminal_signal.rs', lines 47:2-49:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/terminal_signal.rs', lines 47:2-49:3
     Visibility: public -/
 def actor_interop.terminal_signal.TerminalSignal.abrupt_on_post_stop
   (self : actor_interop.terminal_signal.TerminalSignal) : Result Bool := do
   ok (¬ self.signalled)
 
 /-- [fraktor_stream_kernel_domain::actor_interop::terminated_routing::{fraktor_stream_kernel_domain::actor_interop::terminated_routing::TerminatedRouting}::route]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/terminated_routing.rs', lines 31:2-37:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/terminated_routing.rs', lines 31:2-37:3
     Visibility: public -/
 def actor_interop.terminated_routing.TerminatedRouting.route
   (watching : Bool) :
@@ -622,7 +622,7 @@ def actor_interop.terminated_routing.TerminatedRouting.route
   else ok actor_interop.terminated_routing.TerminatedRouting.Drop
 
 /-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::{fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind}::for_ask]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 32:2-38:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 32:2-38:3
     Visibility: public -/
 def actor_interop.watched_stage_kind.WatchedStageKind.for_ask
   (is_ask : Bool) :
@@ -633,7 +633,7 @@ def actor_interop.watched_stage_kind.WatchedStageKind.for_ask
   else ok actor_interop.watched_stage_kind.WatchedStageKind.Watch
 
 /-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::{fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind}::renamed_for_ask]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 43:2-47:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 43:2-47:3
     Visibility: public -/
 def actor_interop.watched_stage_kind.WatchedStageKind.renamed_for_ask
   (self : actor_interop.watched_stage_kind.WatchedStageKind) :
@@ -646,7 +646,7 @@ def actor_interop.watched_stage_kind.WatchedStageKind.renamed_for_ask
     ok actor_interop.watched_stage_kind.WatchedStageKind.Ask
 
 /-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::{fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind}::is_ask]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 51:2-53:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 51:2-53:3
     Visibility: public -/
 def actor_interop.watched_stage_kind.WatchedStageKind.is_ask
   (self : actor_interop.watched_stage_kind.WatchedStageKind) :

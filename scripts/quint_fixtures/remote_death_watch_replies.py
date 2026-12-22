@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/remote_death_watch_replies.qnt",
-    out="crates/fraktor-remote-kernel/tests/remote_death_watch_replies_traces.json",
+    spec="crates/remote/kernel/specs/remote_death_watch_replies.qnt",
+    out="crates/remote/kernel/tests/remote_death_watch_replies_traces.json",
     runs=("identityTest", "terminationTest", "restartTest"),
     fields=("a", "b", "uid", "pendingA", "pendingB", "output"),
     project=project_stream_value,

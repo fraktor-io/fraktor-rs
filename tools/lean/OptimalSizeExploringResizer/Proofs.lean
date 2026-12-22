@@ -1,7 +1,7 @@
 /-
 Proofs about `OptimalResizerPolicy`
-(`crates/fraktor-actor-kernel-domain/src/routing/optimal_resizer_policy.rs`, #1693),
-against the Spec translated from `crates/fraktor-actor/specs/optimal_size_exploring_resizer.qnt`:
+(`crates/actor/kernel-domain/src/routing/optimal_resizer_policy.rs`, #1693),
+against the Spec translated from `crates/actor/bundle/specs/optimal_size_exploring_resizer.qnt`:
 
 | `optimal_size_exploring_resizer.qnt` | theorem                                         |
 |--------------------------------------|-------------------------------------------------|

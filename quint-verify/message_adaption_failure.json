@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/message_adaption_failure.qnt",
+  "spec": "crates/actor/typed/specs/message_adaption_failure.qnt",
   "main": "message_adaption_failure",
   "invariant": "invariant",
   "max_steps": 5,

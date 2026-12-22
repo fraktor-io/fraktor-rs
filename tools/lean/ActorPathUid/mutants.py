@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Off-by-one bound drift negative controls for ActorPathUid (#1379).
 
-Mutates an isolated copy of `crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs`
+Mutates an isolated copy of `crates/actor/kernel-domain/src/actor/actor_path_uid.rs`
 (or `ActorPathUid/Spec.lean`), re-extracts with Charon/Aeneas, and checks that
 `lake build ActorPathUid` fails in `ActorPathUid/Proofs.lean`.
 
@@ -22,7 +22,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEAN = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(LEAN))
-DOMAIN_CRATE = "crates/fraktor-actor-kernel-domain"
+DOMAIN_CRATE = "crates/actor/kernel-domain"
 UID_FILE = os.path.join(DOMAIN_CRATE, "src", "actor", "actor_path_uid.rs")
 SPEC = "Spec"
 

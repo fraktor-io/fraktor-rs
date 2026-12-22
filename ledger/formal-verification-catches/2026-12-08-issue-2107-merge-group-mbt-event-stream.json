@@ -4,7 +4,7 @@
   "summary": "event_stream_subscriptions MBT で応答ありロガーに 20ms タイムアウトを誤適用していた欠陥を merge_group の Run CI / quint (mbt) が捕捉",
   "detection_stage": "ci-merge-group",
   "detection_method": "mbt",
-  "target": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "target": "crates/actor/bundle/specs/event_stream_subscriptions.qnt",
   "prevented_before_merge": true,
   "is_negative_control": false,
   "issue": 2107,

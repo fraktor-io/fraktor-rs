@@ -2,13 +2,13 @@
 
 [English](issue-105-status-reply.md) | 日本語
 
-[GitHub #105](https://github.com/fraktor-io/fraktor-rs/issues/105) の対象は、Pekko v1.7.1 の [Scala classic StatusReplySpec](https://raw.githubusercontent.com/apache/pekko/v1.7.1/actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala) の9件。台帳ノードは `actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala`。Rust 側は `crates/fraktor-actor/tests/status_reply_spec.rs` の9件で、除外は0件。基点は `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7`。
+[GitHub #105](https://github.com/fraktor-io/fraktor-rs/issues/105) の対象は、Pekko v1.7.1 の [Scala classic StatusReplySpec](https://raw.githubusercontent.com/apache/pekko/v1.7.1/actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala) の9件。台帳ノードは `actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala`。Rust 側は `crates/actor/bundle/tests/status_reply_spec.rs` の9件で、除外は0件。基点は `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7`。
 
 ## 対象ノード
 
 | id | Rust の統合テスト | 原典のケース数 |
 | --- | --- | --- |
-| `actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala` | `crates/fraktor-actor/tests/status_reply_spec.rs` | 9 |
+| `actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala` | `crates/actor/bundle/tests/status_reply_spec.rs` | 9 |
 
 ## 原典のケース対応
 
@@ -28,7 +28,7 @@ Scala の null は Rust の `Option<&StatusReply>` の `None` に対応する。
 
 ## 本番変更前の採証
 
-基点 `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7` の本番コードを変更せず、9件のテストを追加し、追加指示2の整形を反映した状態で再実行した。`git diff HEAD -- crates/fraktor-actor/src` は空。
+基点 `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7` の本番コードを変更せず、9件のテストを追加し、追加指示2の整形を反映した状態で再実行した。`git diff HEAD -- crates/actor/bundle/src` は空。
 
 ### 実行コマンドと結果
 
@@ -52,9 +52,9 @@ Scala の null は Rust の `Option<&StatusReply>` の `None` に対応する。
 整形後の実行で取得した stdout/stderr の全文を、ローカルのワークツリーパスを `<worktree>` に置換したうえで以下へ挿入した。埋め込みブロックは 7,312 bytes・144行、SHA-256 は `ea3fdb5d6b1ee35c3265520db09a110fe6171f866c6e48866d0b52dad057df89`（末尾改行を含む）。この実行の終了コードは 101 だった。
 
 ```text
-   Compiling fraktor-actor v0.0.0 (<worktree>/crates/fraktor-actor)
+   Compiling fraktor-actor v0.0.0 (<worktree>/crates/actor/bundle)
 error[E0432]: unresolved import `fraktor_actor::adaptor::StatusReplyAck`
-  --> crates/fraktor-actor/tests/status_reply_spec.rs:18:5
+  --> crates/actor/bundle/tests/status_reply_spec.rs:18:5
    |
 18 | use fraktor_actor::adaptor::StatusReplyAck;
    |     ^^^^^^^^^^^^^^^^^^^^^^^^--------------
@@ -68,7 +68,7 @@ help: a similar name exists in the module
    |
 
 error[E0599]: no associated function or constant named `ack` found for struct `StatusReply` in the current scope
-  --> crates/fraktor-actor/tests/status_reply_spec.rs:51:28
+  --> crates/actor/bundle/tests/status_reply_spec.rs:51:28
    |
 51 |   let reply = StatusReply::ack();
    |                            ^^^ associated function or constant not found in `StatusReply`
@@ -77,7 +77,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
       StatusReply::success
       StatusReply::error_message
       StatusReply::error
-  --> crates/fraktor-actor/src/adaptor/status_reply.rs:21:3
+  --> crates/actor/bundle/src/adaptor/status_reply.rs:21:3
    |
 21 |   pub fn success(value: impl Any + Send + Sync) -> Self {
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -89,7 +89,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `flatten_status_future` found for struct `StatusReply` in the current scope
-  --> crates/fraktor-actor/tests/status_reply_spec.rs:92:39
+  --> crates/actor/bundle/tests/status_reply_spec.rs:92:39
    |
 92 |   let value = poll_ready(StatusReply::flatten_status_future(core::future::ready(StatusReply::success("woho"))))
    |                                       ^^^^^^^^^^^^^^^^^^^^^ associated function or constant not found in `StatusReply`
@@ -98,7 +98,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
       StatusReply::success
       StatusReply::error_message
       StatusReply::error
-  --> crates/fraktor-actor/src/adaptor/status_reply.rs:21:3
+  --> crates/actor/bundle/src/adaptor/status_reply.rs:21:3
    |
 21 |   pub fn success(value: impl Any + Send + Sync) -> Self {
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -110,7 +110,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `flatten_status_future` found for struct `StatusReply` in the current scope
-  --> crates/fraktor-actor/tests/status_reply_spec.rs:97:29
+  --> crates/actor/bundle/tests/status_reply_spec.rs:97:29
    |
 97 |     poll_ready(StatusReply::flatten_status_future(core::future::ready(StatusReply::ack()))).expect("flattened ack");
    |                             ^^^^^^^^^^^^^^^^^^^^^ associated function or constant not found in `StatusReply`
@@ -119,7 +119,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
       StatusReply::success
       StatusReply::error_message
       StatusReply::error
-  --> crates/fraktor-actor/src/adaptor/status_reply.rs:21:3
+  --> crates/actor/bundle/src/adaptor/status_reply.rs:21:3
    |
 21 |   pub fn success(value: impl Any + Send + Sync) -> Self {
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -131,7 +131,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `ack` found for struct `StatusReply` in the current scope
-  --> crates/fraktor-actor/tests/status_reply_spec.rs:97:84
+  --> crates/actor/bundle/tests/status_reply_spec.rs:97:84
    |
 97 |     poll_ready(StatusReply::flatten_status_future(core::future::ready(StatusReply::ack()))).expect("flattened ack");
    |                                                                                    ^^^ associated function or constant not found in `StatusReply`
@@ -140,7 +140,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
       StatusReply::success
       StatusReply::error_message
       StatusReply::error
-  --> crates/fraktor-actor/src/adaptor/status_reply.rs:21:3
+  --> crates/actor/bundle/src/adaptor/status_reply.rs:21:3
    |
 21 |   pub fn success(value: impl Any + Send + Sync) -> Self {
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -152,7 +152,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `flatten_status_future` found for struct `StatusReply` in the current scope
-   --> crates/fraktor-actor/tests/status_reply_spec.rs:101:29
+   --> crates/actor/bundle/tests/status_reply_spec.rs:101:29
     |
 101 |     poll_ready(StatusReply::flatten_status_future(core::future::ready(StatusReply::error_message("boo"))))
     |                             ^^^^^^^^^^^^^^^^^^^^^ associated function or constant not found in `StatusReply`
@@ -161,7 +161,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
       StatusReply::success
       StatusReply::error_message
       StatusReply::error
-   --> crates/fraktor-actor/src/adaptor/status_reply.rs:21:3
+   --> crates/actor/bundle/src/adaptor/status_reply.rs:21:3
     |
  21 |   pub fn success(value: impl Any + Send + Sync) -> Self {
     |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -173,7 +173,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
     |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `flatten_status_future` found for struct `StatusReply` in the current scope
-   --> crates/fraktor-actor/tests/status_reply_spec.rs:106:29
+   --> crates/actor/bundle/tests/status_reply_spec.rs:106:29
     |
 106 |     poll_ready(StatusReply::flatten_status_future(core::future::ready(StatusReply::error(TestException("boo")))))
     |                             ^^^^^^^^^^^^^^^^^^^^^ associated function or constant not found in `StatusReply`
@@ -182,7 +182,7 @@ note: if you're trying to build a new `StatusReply` consider using one of the fo
       StatusReply::success
       StatusReply::error_message
       StatusReply::error
-   --> crates/fraktor-actor/src/adaptor/status_reply.rs:21:3
+   --> crates/actor/bundle/src/adaptor/status_reply.rs:21:3
     |
  21 |   pub fn success(value: impl Any + Send + Sync) -> Self {
     |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -204,7 +204,7 @@ error: could not compile `fraktor-actor` (test "status_reply_spec") due to 7 pre
 
 通常 Future の直接 poll への修正版（整形前）の採証前に、`flatten_status_future` を ask 専用 `.try_await_result` から通常 Future の直接 poll へ変更する前の初期版の生出力も保全している。初期版も同じ本番未変更・同じ基点で、終了コード101、診断7件（`StatusReplyAck` E0432 1件、`ack` E0599 2件、`flatten_status_future` E0599 4件）だった。診断の種類と件数は修正版と同じで、位置だけが編集前の行番号（`status_reply_spec.rs:20`、`:53`、`:94`、`:99`、`:99`、`:104`、`:109`）である。整形前の修正版は同じ未変更本番で再採証し、当時の編集後の行番号（`:18`、`:51`、`:92`、`:96`、`:96`、`:100`、`:105`）で同じ7診断を得た。
 
-第1工程の整形後の再採証では、診断位置は `:18`、`:51`、`:92`、`:97`、`:97`、`:101`、`:106` となった。不足APIによる7診断・終了101・宣言9件・実行0件は変わらなかった。上記の生出力は本番変更前の最終実行を示す。当時の `rustfmt --check crates/fraktor-actor/tests/status_reply_spec.rs` と `cargo fmt --check` はともに終了0で整形差分なし（既存設定のnightly専用項目についてstableから警告あり）だった。旧ログ `status_reply_spec.v1.out`、`status_reply_spec.rev2.out`、`status_reply_spec.verify.out` は同じ保存ディレクトリで上書きせず保持した。
+第1工程の整形後の再採証では、診断位置は `:18`、`:51`、`:92`、`:97`、`:97`、`:101`、`:106` となった。不足APIによる7診断・終了101・宣言9件・実行0件は変わらなかった。上記の生出力は本番変更前の最終実行を示す。当時の `rustfmt --check crates/actor/bundle/tests/status_reply_spec.rs` と `cargo fmt --check` はともに終了0で整形差分なし（既存設定のnightly専用項目についてstableから警告あり）だった。旧ログ `status_reply_spec.v1.out`、`status_reply_spec.rev2.out`、`status_reply_spec.verify.out` は同じ保存ディレクトリで上書きせず保持した。
 
 ## 第1工程での未確認範囲
 
@@ -219,9 +219,9 @@ error: could not compile `fraktor-actor` (test "status_reply_spec") due to 7 pre
 
 ### 最小実装
 
-- `crates/fraktor-actor/src/adaptor/status_reply_ack.rs`（新規）: 公開単位構造体 `StatusReplyAck` を定義（`Clone, Copy, Debug, PartialEq, Eq`）。
-- `crates/fraktor-actor/src/adaptor.rs`: 非公開モジュール `status_reply_ack` を宣言し `pub use` で再公開。
-- `crates/fraktor-actor/src/adaptor/status_reply.rs`:
+- `crates/actor/bundle/src/adaptor/status_reply_ack.rs`（新規）: 公開単位構造体 `StatusReplyAck` を定義（`Clone, Copy, Debug, PartialEq, Eq`）。
+- `crates/actor/bundle/src/adaptor.rs`: 非公開モジュール `status_reply_ack` を宣言し `pub use` で再公開。
+- `crates/actor/bundle/src/adaptor/status_reply.rs`:
   - `StatusReply::ack()` を `Self::success(StatusReplyAck)` として追加。
   - `StatusReply::match_reply` は、返信があれば値か具象エラーへの参照を返す。空入力には `None` を返す。
   - `StatusReply::flatten_status_future` は `Result<StatusReply, Arc<dyn Error + Send + Sync>>` を出力する Future を受け取る。返信が届けば内側の結果を取り出し、Future 自体が失敗すれば元のエラーを返す。
@@ -239,7 +239,7 @@ error: could not compile `fraktor-actor` (test "status_reply_spec") due to 7 pre
 
 全体テストの件数は、各コマンドの全 `test result` 行（doc-test を含め actor 30行、testkit 7行）の passed・failed・ignored をそれぞれ合計した。対象テスト15件による代用ではない。
 
-Ack の rustdoc 英語化後に `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` を実行し、終了0、`clean: true`、109ファイル、違反0件、parse failure 0件を確認した。実行された規則には `rustdoc` が含まれる。
+Ack の rustdoc 英語化後に `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` を実行し、終了0、`clean: true`、109ファイル、違反0件、parse failure 0件を確認した。実行された規則には `rustdoc` が含まれる。
 
 台帳コマンド:
 
@@ -261,7 +261,7 @@ Ack の rustdoc 英語化後に `cargo run --quiet --release --locked --manifest
 
 発行時にゴールへ対象の Scala ノードを記録した。ゴールタグを発行時に台帳へ付ける手順は、移植対象を選ぶためのもの。今回は本番変更前の採証を独立したタスクに分け、第2工程で移植と回帰の結果を確認してからタグと実測を台帳に記録した。
 
-`ledger/nodes.yaml` の Scala `StatusReplySpec.scala` 1ノードのみを `status: green`、`cases: total/ported/passing 各9, excluded []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/status_reply_spec.rs`、`goal: G0issue105` に更新した。Java 側ノード・既存ゴール・capabilities は変更していない。除外は0件。
+`ledger/nodes.yaml` の Scala `StatusReplySpec.scala` 1ノードのみを `status: green`、`cases: total/ported/passing 各9, excluded []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/actor/bundle/tests/status_reply_spec.rs`、`goal: G0issue105` に更新した。Java 側ノード・既存ゴール・capabilities は変更していない。除外は0件。
 
 ### 変更前生出力の位置づけ
 

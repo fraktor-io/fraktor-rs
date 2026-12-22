@@ -3,11 +3,11 @@ domain: typed_lifecycle_hooks
 domain_code: TLH
 quint:
   specs:
-  - spec: crates/fraktor-actor-typed/specs/typed_actor_system_close.qnt
+  - spec: crates/actor/typed/specs/typed_actor_system_close.qnt
     model_internal:
     - step
     - init
-  - spec: crates/fraktor-actor-typed/specs/typed_stop_and_mdc.qnt
+  - spec: crates/actor/typed/specs/typed_stop_and_mdc.qnt
     model_internal:
     - step
     - init
@@ -33,7 +33,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/typed-actor-system-close.json
     rust_tests:
-    - crates/fraktor-testkit-typed/tests/typed_actor_system_close_mbt_test.rs::typed_actor_system_close_replays_the_selected_runs
+    - crates/actor/testkit-typed/tests/typed_actor_system_close_mbt_test.rs::typed_actor_system_close_replays_the_selected_runs
     pekko_sources:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/ActorSystem.scala:150-168
   SCN-TLH-002:
@@ -49,7 +49,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc.json
     rust_tests:
-    - crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
+    - crates/actor/testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
     pekko_sources:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:117-118
   SCN-TLH-003:
@@ -68,7 +68,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc.json
     rust_tests:
-    - crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
+    - crates/actor/testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
     pekko_sources:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/Behavior.scala:309-312
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:346-365
@@ -86,7 +86,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/typed-stop-and-mdc.json
     rust_tests:
-    - crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
+    - crates/actor/testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs::typed_stop_and_mdc_replays_the_selected_runs
     pekko_sources:
     - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/WithMdcBehaviorInterceptor.scala:51-105
 negative_control_runs:

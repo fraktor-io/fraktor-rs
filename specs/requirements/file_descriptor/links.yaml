@@ -3,9 +3,9 @@ domain: file_descriptor
 domain_code: FDG
 quint:
   specs:
-  - spec: crates/fraktor-testkit/specs/file_descriptor.qnt
+  - spec: crates/actor/testkit/specs/file_descriptor.qnt
     model_internal: [init, step]
-  - spec: crates/fraktor-testkit/specs/descriptor_reads.qnt
+  - spec: crates/actor/testkit/specs/descriptor_reads.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -29,12 +29,12 @@ scenarios:
     - mbt-replays/metrics-kit-file-descriptor.json
     - mbt-replays/descriptor-reads.json
     rust_tests:
-    - crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs::public_descriptor_gauges_follow_quint
-    - crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs::rejects_swapped_gauge_names
-    - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::gauges_follow_file_descriptor_samples
-    - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::rejects_premature_division
-    - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::readings_preserve_counts_and_divide_only_after_both_reads_succeed
-    - crates/fraktor-testkit/tests/file_descriptor_metric_set_spec.rs::read_file_descriptor_counts_through_the_public_management_interface
+    - crates/actor/testkit/tests/metrics_kit_file_descriptor_regression_test.rs::public_descriptor_gauges_follow_quint
+    - crates/actor/testkit/tests/metrics_kit_file_descriptor_regression_test.rs::rejects_swapped_gauge_names
+    - crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs::gauges_follow_file_descriptor_samples
+    - crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs::rejects_premature_division
+    - crates/actor/testkit/src/metrics_kit/file_descriptor_gauge_test.rs::readings_preserve_counts_and_divide_only_after_both_reads_succeed
+    - crates/actor/testkit/tests/file_descriptor_metric_set_spec.rs::read_file_descriptor_counts_through_the_public_management_interface
     pekko_sources:
     - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSet.scala:31-41
     - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala:30-40

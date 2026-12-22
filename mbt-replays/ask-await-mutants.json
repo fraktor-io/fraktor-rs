@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/ask_await.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/ask_await_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/ask_await.qnt",
+  "source": "crates/actor/kernel/src/kernel/pattern/ask_await_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "quint-connect",

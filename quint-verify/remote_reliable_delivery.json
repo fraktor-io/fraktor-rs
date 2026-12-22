@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt",
+  "spec": "crates/remote/kernel/specs/remote_reliable_delivery.qnt",
   "main": "remote_reliable_delivery",
   "invariant": "invariant",
   "max_steps": 8,

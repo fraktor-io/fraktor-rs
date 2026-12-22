@@ -26,7 +26,7 @@ noncomputable section
 namespace fraktor_actor_kernel
 
 /-- [fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::{fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::TokenBucket<C>}::current_time]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 138:2-140:3 -/
+    Source: 'crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 138:2-140:3 -/
 def kernel.timing.token_bucket.token_bucket_value.TokenBucket.current_time
   {C : Type _} (fraktor_actor_portclockClockInst : fraktor_actor_port.clock.Clock
   C) (self : kernel.timing.token_bucket.token_bucket_value.TokenBucket C) :
@@ -37,7 +37,7 @@ def kernel.timing.token_bucket.token_bucket_value.TokenBucket.current_time
   ok (UScalar.hcast .I64 i)
 
 /-- [fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::{fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::TokenBucket<C>}::offer]:
-    Source: 'crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 94:2-136:3
+    Source: 'crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 94:2-136:3
     Visibility: public -/
 def kernel.timing.token_bucket.token_bucket_value.TokenBucket.offer
   {C : Type _} (fraktor_actor_portclockClockInst : fraktor_actor_port.clock.Clock

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::lifecycle::iterator_completion::IteratorCompletion]
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/iterator_completion.rs', lines 27:0-32:1
+    Source: 'crates/stream/kernel-domain/src/lifecycle/iterator_completion.rs', lines 27:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive lifecycle.iterator_completion.IteratorCompletion where
@@ -29,7 +29,7 @@ inductive lifecycle.iterator_completion.IteratorCompletion where
 | AwaitDemand : lifecycle.iterator_completion.IteratorCompletion
 
 /-- [fraktor_stream_kernel_domain::lifecycle::iterator_completion::{fraktor_stream_kernel_domain::lifecycle::iterator_completion::IteratorCompletion}::after_push]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/lifecycle/iterator_completion.rs', lines 37:2-42:3
+    Source: 'crates/stream/kernel-domain/src/lifecycle/iterator_completion.rs', lines 37:2-42:3
     Visibility: public -/
 def lifecycle.iterator_completion.IteratorCompletion.after_push
   (upper_bound : Option Std.Usize) :

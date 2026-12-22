@@ -25,7 +25,7 @@ stage 6A Quint specifications:
 | `exponential_backoff_bounded_by_max` | `restart_retry_backoff.qnt` | `doScheduleRestart` (backoff delay) |
 | `jitter_never_shortens_backoff` | `restart_retry_backoff.qnt` | `doScheduleRestart` (jitter lower bound) |
 
-All `.qnt` files are under `crates/fraktor-stream-kernel/specs/`.
+All `.qnt` files are under `crates/stream/kernel/specs/`.
 -/
 import StreamStage6.Types
 import StreamStage6.Funs

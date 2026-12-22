@@ -1,7 +1,7 @@
 {
   "issue": 1805,
   "behavior": "unstash が buffer の先頭から取り出したメッセージは必ず振る舞いに渡し、取り出したまま失わない（Pekko v2.0.0 StashBufferImpl.scala:178-180・202-208、StashBufferSpec.scala:79-92）",
-  "spec": "crates/fraktor-actor-typed/specs/stash_buffer.qnt",
+  "spec": "crates/actor/typed/specs/stash_buffer.qnt",
   "module": "stash_buffer",
   "run": "bugUnstashLosesTakenTest",
   "replay": "stash-buffer",

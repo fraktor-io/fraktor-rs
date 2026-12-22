@@ -89,7 +89,7 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
   fs::create_dir(&scripts)?;
   fs::create_dir(&bin)?;
   fs::create_dir(&calls)?;
-  fs::create_dir_all(root.join("crates/fraktor-actor"))?;
+  fs::create_dir_all(root.join("crates/actor/bundle"))?;
   fs::copy("scripts/check_pr.sh", scripts.join("check_pr.sh"))?;
   fs::copy("scripts/syn_check.sh", scripts.join("syn_check.sh"))?;
   for file in

@@ -6,7 +6,7 @@ This design covers normal system termination and completion checks for ledger no
 
 ## 1. Before #271
 
-`ActorSystem::terminate` in `crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs:635-643` borrows the executor and calls `stop_all`. Extension initialization failure (lines 354-365) and owner `Drop` (lines 663-667) take the same path. Below, `E` refers to `executor/executor_value.rs` in the same kernel.
+`ActorSystem::terminate` in `crates/actor/bundle/src/kernel/actor_system/actor_system_value.rs:635-643` borrows the executor and calls `stop_all`. Extension initialization failure (lines 354-365) and owner `Drop` (lines 663-667) take the same path. Below, `E` refers to `executor/executor_value.rs` in the same kernel.
 
 - E3527-3570 closes the delivery boundary, closes each mailbox, extracts the cells, and drops them all at once. Dropping a cell runs only the Rust destructor. If extension A starts an actor and extension B then fails, extension A's actor misses its termination hook.
 - Individual `Executor::stop` (E2477-2492) enqueues `SystemMessage::Terminate` on the cell. `handle_terminate` (E2512-2527) stops children and waits; on the last child's notification (E2628), or immediately if there are no children, it calls `finish_terminate`. `run_post_stop` (E2540-2587) passes the context at E2695-2717, then notifies the parent and watchers and removes the actor from the table.
@@ -87,7 +87,7 @@ For the implementer: remove the pre-hook `stop_function_refs_of` at E2542 and ma
 
 ## 6. Quint scope and review
 
-`crates/fraktor-actor/specs/system_termination.qnt` models the observation trace of normal termination. Individual stop and system termination both go through `postStop`, `closeRef`, and `finish` on the leaf. The observed leaf holds one live ref and sends one message from `postStop`. Because the send is synchronous, hook entry and handler execution are recorded in one step. Other cells remain collapsed into a single completion step.
+`crates/actor/bundle/specs/system_termination.qnt` models the observation trace of normal termination. Individual stop and system termination both go through `postStop`, `closeRef`, and `finish` on the leaf. The observed leaf holds one live ref and sends one message from `postStop`. Because the send is synchronous, hook entry and handler execution are recorded in one step. Other cells remain collapsed into a single completion step.
 
 - (a) Removed each guard one at a time in a temporary copy (seed `0x1`, max 12 steps). Removing child waiting let `systemChild` complete before `user`; removing the once-only guard let `leaf` complete twice; allowing `closeRef` without waiting for the hook emitted `closeRef` right after an individual stop request. Each violated an invariant. The condition requiring handler observation before close reads the log independently of the `closeRef` guard.
 - (b) With the same seed, 12 steps, and 100 runs: `pending` hit 100, system termination `complete` hit 43, `individualComplete` hit 57, and `siblingFirst` hit 22. Both `ordinaryTest` and `individualTest` targeting the two entry points passed.

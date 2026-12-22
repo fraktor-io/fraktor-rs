@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # A Terminated for an actor other than the worker never reaches the coordinator:
 # the kernel drops a Terminated the actor did not queue by its own watch
-# (crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:6999-7008,
+# (crates/actor/kernel/src/kernel/executor/executor_value.rs:6999-7008,
 # 7265-7276; Pekko actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-92),
 # and the coordinator watches only its worker. The stop decision for another
 # target is therefore checked as the pure invariant `stopDecision`, with no
@@ -10,7 +10,7 @@ domain: classic_graceful_stop_example
 domain_code: CGS
 quint:
   specs:
-  - spec: crates/fraktor-actor/specs/classic_graceful_stop_example.qnt
+  - spec: crates/actor/bundle/specs/classic_graceful_stop_example.qnt
     model_internal:
     - step
     - handleCoordinator

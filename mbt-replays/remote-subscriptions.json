@@ -1,17 +1,17 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_subscriptions.qnt",
-  "source": "crates/fraktor-remote-kernel/src/kernel/remote_watcher/remote_death_watch_test.rs",
+  "spec": "crates/remote/kernel/specs/remote_subscriptions.qnt",
+  "source": "crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "positive",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/remote_death_watch.rs",
-    "crates/fraktor-remote-kernel/src/kernel/remote_watcher.rs",
-    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/watch_command.rs",
-    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/watcher_effect.rs"
+    "crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch.rs",
+    "crates/remote/kernel/src/kernel/remote_watcher.rs",
+    "crates/remote/kernel/src/kernel/remote_watcher/watch_command.rs",
+    "crates/remote/kernel/src/kernel/remote_watcher/watcher_effect.rs"
   ],
-  "fixture": "crates/fraktor-remote-kernel/tests/remote_subscriptions_traces.json",
+  "fixture": "crates/remote/kernel/tests/remote_subscriptions_traces.json",
   "negative_controls": [
     "remote-subscriptions-mutants"
   ],

@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-adaptor-std/src/delivery_pool_decision.rs"
+    "crates/actor/adaptor-std/src/delivery_pool_decision.rs"
   ],
   "lean_paths": [
     "tools/lean/DeliveryPoolDecision.lean",
@@ -8,7 +8,7 @@
   ],
   "axioms_file": "DeliveryPoolDecision/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-adaptor-std",
+    "crate_dir": "crates/actor/adaptor-std",
     "start_from": "crate::delivery_pool_decision::DeliveryPoolDecision::on_submit,crate::delivery_pool_decision::DeliveryPoolDecision::on_spawn_failure,crate::delivery_pool_decision::DeliveryPoolDecision::should_retire",
     "rustc_cap_lints": true,
     "cargo_args": [

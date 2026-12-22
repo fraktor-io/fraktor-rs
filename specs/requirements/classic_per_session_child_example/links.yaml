@@ -3,7 +3,7 @@ domain: classic_per_session_child_example
 domain_code: CPS
 quint:
   specs:
-  - spec: crates/fraktor-actor/specs/classic_per_session_child_example.qnt
+  - spec: crates/actor/bundle/specs/classic_per_session_child_example.qnt
     model_internal:
     - step
 pekko:

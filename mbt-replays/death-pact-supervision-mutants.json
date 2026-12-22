@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/death_pact_supervision.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/supervision/death_pact_supervision_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/death_pact_supervision.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/supervision/death_pact_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "quint-connect",

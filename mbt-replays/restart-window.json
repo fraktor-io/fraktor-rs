@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/restart_window.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/supervision/restart_window_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/restart_window.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/supervision/restart_window_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -13,7 +13,7 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "generator": "scripts/quint_run_fixtures.py",
-  "fixture": "crates/fraktor-actor/tests/restart_window_traces.json",
+  "fixture": "crates/actor/bundle/tests/restart_window_traces.json",
   "test": "kernel_crate::kernel::actor::supervision::restart_limit::tests::restart_window_mbt_test::restart_window_replays_the_runs",
   "excluded_runs": {
     "deadRevivesViolatesInvariantTest": "壊れたモードで始める負の対照の run（quint test が検査する）",

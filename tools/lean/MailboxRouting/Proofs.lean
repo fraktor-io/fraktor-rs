@@ -1,8 +1,8 @@
 /-
 Proofs about `ClosedSystemMessageRoute`, `RejectedEnvelopeRoute`, and `MailboxStatusWord`
-(`crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/`, Issue #57), against the Spec
-translated from `crates/fraktor-actor/specs/closed_mailbox_routing.qnt` and
-`crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt`:
+(`crates/actor/kernel-domain/src/dispatch/mailbox/`, Issue #57), against the Spec
+translated from `crates/actor/bundle/specs/closed_mailbox_routing.qnt` and
+`crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt`:
 
 | Quint spec | item | theorem |
 |---|---|---|

@@ -38,7 +38,7 @@ Rust の enum の variant は型ではないので、`expectEffectType[E]` は `
 
 ## BehaviorTestKitSpec
 
-`crates/fraktor-testkit-typed/tests/behavior_test_kit_spec.rs`（計画 §3.3 の置き場所）に、NoEffects の3件を書いた。命令を持たない `receive` だけの縮めた fixture で回す。原典の fixture は `withTimers` で包まれているので、タイマーがあっても効果が記録されないことは確かめていない。そこで3件は台帳の `rust.tests_not_counted`（kind deferred、#1335）に置き、`ported` は 0 にした。T3（#1335）で fixture を原典どおりに戻したら外す。`docs/pekko-differences.md` に一時的の行を置いた。
+`crates/actor/testkit-typed/tests/behavior_test_kit_spec.rs`（計画 §3.3 の置き場所）に、NoEffects の3件を書いた。命令を持たない `receive` だけの縮めた fixture で回す。原典の fixture は `withTimers` で包まれているので、タイマーがあっても効果が記録されないことは確かめていない。そこで3件は台帳の `rust.tests_not_counted`（kind deferred、#1335）に置き、`ported` は 0 にした。T3（#1335）で fixture を原典どおりに戻したら外す。`docs/pekko-differences.md` に一時的の行を置いた。
 
 | 原典の行 | ケース | この PR | 待つ束 |
 |--:|:--|:--|:--|

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::cause_name_matches]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 34:2-36:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_decision.rs', lines 34:2-36:3
     Visibility: public -/
 def event.event_filter_decision.EventFilterDecision.cause_name_matches
   (has_filter_cause : Bool) (filter_is_no_cause : Bool) (is_instance : Bool) :
@@ -35,7 +35,7 @@ def event.event_filter_decision.EventFilterDecision.cause_name_matches
   else ok true
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::is_fast_throw]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 40:2-42:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_decision.rs', lines 40:2-42:3
     Visibility: public -/
 def event.event_filter_decision.EventFilterDecision.is_fast_throw
   (message_missing : Bool) (cause_message_missing : Bool)
@@ -49,7 +49,7 @@ def event.event_filter_decision.EventFilterDecision.is_fast_throw
   else ok false
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::text_matches]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 46:2-48:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_decision.rs', lines 46:2-48:3
     Visibility: public -/
 def event.event_filter_decision.EventFilterDecision.text_matches
   (is_error_filter : Bool) (message_matches : Bool)
@@ -63,7 +63,7 @@ def event.event_filter_decision.EventFilterDecision.text_matches
        else ok false
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_decision::{fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::matches_event]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_decision.rs', lines 52:2-71:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_decision.rs', lines 52:2-71:3
     Visibility: public -/
 def event.event_filter_decision.EventFilterDecision.matches_event
   (level_matches : Bool) (is_error_filter : Bool) (cause_matches : Bool)
@@ -83,7 +83,7 @@ def event.event_filter_decision.EventFilterDecision.matches_event
   else ok false
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::for_registry]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 35:2-40:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_source.rs', lines 35:2-40:3
     Visibility: public -/
 def event.event_filter_source.EventFilterSource.for_registry
   (spec_stream : Option Std.I64) :
@@ -95,14 +95,14 @@ def event.event_filter_source.EventFilterSource.for_registry
     ok (event.event_filter_source.EventFilterSource.EventStream system_uid)
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::handles_routed_dead_letters]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 44:2-46:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_source.rs', lines 44:2-46:3
     Visibility: public -/
 def event.event_filter_source.EventFilterSource.handles_routed_dead_letters
   (spec_stream : Option Std.I64) : Result Bool := do
   ok (core.option.Option.is_none spec_stream)
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::owns_stream_dead_letter_output]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 50:2-55:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_source.rs', lines 50:2-55:3
     Visibility: public -/
 def event.event_filter_source.EventFilterSource.owns_stream_dead_letter_output
   (spec_stream : Option Std.I64) (system_uid : Std.I64) : Result Bool := do
@@ -111,7 +111,7 @@ def event.event_filter_source.EventFilterSource.owns_stream_dead_letter_output
   | some uid => ok (uid = system_uid)
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::counts_for]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 68:2-74:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_source.rs', lines 68:2-74:3
     Visibility: public -/
 def event.event_filter_source.EventFilterSource.counts_for
   (self : event.event_filter_source.EventFilterSource)
@@ -130,7 +130,7 @@ def event.event_filter_source.EventFilterSource.counts_for
       ok (incoming = expected)
 
 /-- [fraktor_actor_kernel_domain::event::event_filter_source::{fraktor_actor_kernel_domain::event::event_filter_source::EventFilterSource}::accepts_filter]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/event/event_filter_source.rs', lines 62:2-64:3
+    Source: 'crates/actor/kernel-domain/src/event/event_filter_source.rs', lines 62:2-64:3
     Visibility: public -/
 def event.event_filter_source.EventFilterSource.accepts_filter
   (self : event.event_filter_source.EventFilterSource)

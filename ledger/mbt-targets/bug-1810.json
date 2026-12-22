@@ -1,7 +1,7 @@
 {
   "issue": 1810,
   "behavior": "event stream の publish（購読と log の配送、unsubscriber の debug の記録）と ActorEventBus の publish は、原典の noSender から送る。アクターの購読者は sender() に系の dead letters を、function reference の購読者は None を受ける",
-  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "spec": "crates/actor/bundle/specs/event_stream_subscriptions.qnt",
   "module": "event_stream_subscriptions",
   "run": "publishFromNoSenderTest",
   "replay": "event-stream-subscriptions-no-sender",

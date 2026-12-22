@@ -19,7 +19,7 @@ The JSON names the --env keys, not their values.
 
 Usage:
     python3 scripts/measure_check_pr_concurrency.py --runs 10 --ref origin/main \\
-        --touch crates/fraktor-actor-typed/src/lib.rs [--env FRAKTOR_JOBS=2]
+        --touch crates/actor/typed/src/lib.rs [--env FRAKTOR_JOBS=2]
 """
 
 from __future__ import annotations

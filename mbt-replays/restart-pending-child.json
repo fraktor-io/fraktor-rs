@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/restart_pending_child.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/stage4a/restart_pending_child_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/restart_pending_child.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/stage4a/restart_pending_child_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -11,6 +11,6 @@
   "test": "kernel_crate::kernel::executor::executor_value::tests::stage4a::restart_pending_child_mbt_test::restart_pending_child_runs_replay_on_the_system",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/restart_pending_child_traces.json",
+  "fixture": "crates/actor/bundle/tests/restart_pending_child_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

@@ -1,7 +1,7 @@
 {
   "issue": 2367,
   "behavior": "型付きの親は、子を何体生成・停止・再生成しても、失敗した型付きの子を止め続け（Pekko v2.0.0 ActorAdapter.scala:244-265）、子の登録は止まった子の掃除を一覧が前回の掃除の後の 2 倍に育つまで遅らせて償却定数時間で行う",
-  "spec": "crates/fraktor-actor-typed/specs/typed_children_sweep.qnt",
+  "spec": "crates/actor/typed/specs/typed_children_sweep.qnt",
   "module": "typed_children_sweep",
   "run": "sweepsStoppedChildrenTest",
   "replay": "typed-children-sweep",

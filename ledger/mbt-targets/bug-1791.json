@@ -1,7 +1,7 @@
 {
   "issue": 1791,
   "behavior": "DWN 処理後に unwatch で terminatedQueued から消去された Terminated を receiveTerminated が無視せず捨てることを watchCycles 保存則の noTerminatedWithoutWatch で縛る",
-  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "spec": "crates/actor/bundle/specs/death_watch.qnt",
   "module": "death_watch",
   "run": "unwatchRewatchWitnessTest",
   "replay": "death-watch",

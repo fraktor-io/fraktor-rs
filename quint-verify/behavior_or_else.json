@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/behavior_or_else.qnt",
+  "spec": "crates/actor/typed/specs/behavior_or_else.qnt",
   "main": "behavior_or_else",
   "invariant": "invariant",
   "max_steps": 8,

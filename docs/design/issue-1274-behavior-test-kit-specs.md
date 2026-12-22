@@ -38,7 +38,7 @@ Because Rust enum variants are not distinct types, `expectEffectType[E]` is expr
 
 ## BehaviorTestKitSpec
 
-Added the 3 `NoEffects` cases to `crates/fraktor-testkit-typed/tests/behavior_test_kit_spec.rs` (the location from §3.3 of the plan), running against a trimmed `receive`-only fixture with no commands. Because the upstream fixture wraps with `withTimers`, these tests do not yet verify that timers record no effect. All 3 cases are therefore listed in ledger `rust.tests_not_counted` (`kind: deferred`, #1335) with `ported` at 0, to be removed once T3 (#1335) restores the full upstream fixture. A temporary entry was added to `docs/pekko-differences.md`.
+Added the 3 `NoEffects` cases to `crates/actor/testkit-typed/tests/behavior_test_kit_spec.rs` (the location from §3.3 of the plan), running against a trimmed `receive`-only fixture with no commands. Because the upstream fixture wraps with `withTimers`, these tests do not yet verify that timers record no effect. All 3 cases are therefore listed in ledger `rust.tests_not_counted` (`kind: deferred`, #1335) with `ported` at 0, to be removed once T3 (#1335) restores the full upstream fixture. A temporary entry was added to `docs/pekko-differences.md`.
 
 | Upstream line | Case | This PR | Waiting group |
 |--:|:--|:--|:--|

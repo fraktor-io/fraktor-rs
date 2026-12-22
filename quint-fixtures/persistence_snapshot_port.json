@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence-port/specs/persistence_snapshot_port.qnt",
-  "out": "crates/fraktor-persistence-kernel/tests/persistence_snapshot_port_traces.json",
+  "spec": "crates/persistence/port/specs/persistence_snapshot_port.qnt",
+  "out": "crates/persistence/kernel/tests/persistence_snapshot_port_traces.json",
   "fields": ["request", "rows", "result", "accepted"],
   "projection": {"bigint": "integer"},
   "runs": ["newestTest", "exactTest", "sequenceTest", "criteriaTest", "failureTest", "restartTest"],

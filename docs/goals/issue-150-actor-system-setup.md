@@ -10,8 +10,8 @@
 
 | id | Rust の統合テスト | 原典 | 移植 | 成功 | 除外 |
 |:---|:---|---:|---:|---:|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/setup/ActorSystemSetupSpec.scala` | `crates/fraktor-actor/tests/actor_system_setup_spec.rs` | 5 | 5 | 5 | 0 |
-| `actor-tests/src/test/java/org/apache/pekko/actor/setup/ActorSystemSetupTest.java` | `crates/fraktor-actor/tests/actor_system_setup_test.rs` | 1 | 1 | 1 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/setup/ActorSystemSetupSpec.scala` | `crates/actor/bundle/tests/actor_system_setup_spec.rs` | 5 | 5 | 5 | 0 |
+| `actor-tests/src/test/java/org/apache/pekko/actor/setup/ActorSystemSetupTest.java` | `crates/actor/bundle/tests/actor_system_setup_test.rs` | 1 | 1 | 1 | 0 |
 
 合計は原典6件・移植6件・成功6件・除外0件。Scala の原典件数は `" in {"` の数で数えた（5件。`verify_red.py` の `count_original_cases` は WordSpec の `"..." should {` を数えきれず `None` を返す）。Java は `@Test` の1件で、`verify_red.py` も1件と数えた。`ignore` と `pending` はない。`ActorSystemSetupSpec` の `needs` は `test-kit`（`TestKit.shutdownActorSystem`）で、G0b が提供済み。`ActorSystemSetupTest` の `needs` は空。台帳の件数は原典の6ケースだけを数える。後述の補足の単体テスト7件は台帳に数えない。
 
@@ -82,8 +82,8 @@ TAKT を使わず、担当（Claude Opus 5.5）が直接実装した。TAKT に�
 
 ## 実装
 
-- `kernel::setup::Setup`（`crates/fraktor-actor/src/kernel/setup/setup_trait.rs`）：印の trait。`and` を提供メソッドとして持つ。
-- `kernel::setup::ActorSystemSetup`（`crates/fraktor-actor/src/kernel/setup/actor_system_setup.rs`）：`BTreeMap<TypeId, Arc<dyn Setup>>` を持つ。`get` は `TypeId` で引き、`&dyn Any` へアップキャストして `downcast_ref` する。
+- `kernel::setup::Setup`（`crates/actor/bundle/src/kernel/setup/setup_trait.rs`）：印の trait。`and` を提供メソッドとして持つ。
+- `kernel::setup::ActorSystemSetup`（`crates/actor/bundle/src/kernel/setup/actor_system_setup.rs`）：`BTreeMap<TypeId, Arc<dyn Setup>>` を持つ。`get` は `TypeId` で引き、`&dyn Any` へアップキャストして `downcast_ref` する。
 - `ActorSystem`（既存）：`setup: ActorSystemSetup` の欄を足した。`new` は `with_setup(name, boundary, ActorSystemSetup::empty())` を呼ぶだけになり、生成の手順は変えていない。`with_failure_catcher` は `new` を通るので、空の設定を持つ。
 - kernel に std は持ち込んでいない（syn-check の違反0）。
 
@@ -134,7 +134,7 @@ already_green ではない。`kernel::setup` がなく、コンパイルに失�
 | `cargo test --workspace` | 0 | 69 スイート、696 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`、違反0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0 |
 | `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |

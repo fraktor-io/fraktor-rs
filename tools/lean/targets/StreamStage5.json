@@ -1,10 +1,10 @@
 {
   "rust_paths": [
-    "crates/fraktor-stream-kernel-domain/Cargo.toml",
-    "crates/fraktor-stream-kernel-domain/src/lib.rs",
-    "crates/fraktor-stream-kernel-domain/src/graph_ops.rs",
-    "crates/fraktor-stream-kernel-domain/src/graph_ops/*",
-    "crates/fraktor-stream-kernel-domain/src/lifecycle/stage_outcome.rs"
+    "crates/stream/kernel-domain/Cargo.toml",
+    "crates/stream/kernel-domain/src/lib.rs",
+    "crates/stream/kernel-domain/src/graph_ops.rs",
+    "crates/stream/kernel-domain/src/graph_ops/*",
+    "crates/stream/kernel-domain/src/lifecycle/stage_outcome.rs"
   ],
   "lean_paths": [
     "tools/lean/StreamStage5.lean",
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "StreamStage5/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-stream-kernel-domain",
+    "crate_dir": "crates/stream/kernel-domain",
     "start_from": "crate::graph_ops::bidi_termination::BidiTermination::opposite,crate::graph_ops::or_else_input::OrElseInput::select,crate::graph_ops::or_else_input::OrElseInput::closes_fallback,crate::graph_ops::wire_tap_branch::WireTapBranch::controls_upstream,crate::graph_ops::port_slot::PortSlot::new,crate::graph_ops::port_slot::PortSlot::wire,crate::graph_ops::port_slot::PortSlot::expose,crate::graph_ops::port_slot::PortSlot::is_settled,crate::graph_ops::port_bounds::PortBounds::check,crate::graph_ops::mat_owner_check::MatOwnerCheck::check_owner,crate::graph_ops::mat_owner_check::MatOwnerCheck::reindex,crate::graph_ops::free_port_search::FreePortSearch::new,crate::graph_ops::free_port_search::FreePortSearch::offer,crate::graph_ops::free_port_search::FreePortSearch::result,crate::graph_ops::graph_build_status::GraphBuildStatus::ensure_building,crate::graph_ops::graph_build_status::GraphBuildStatus::after_step,crate::graph_ops::graph_build_status::GraphBuildStatus::finalize,crate::graph_ops::broadcast_cancel_policy::BroadcastCancelPolicy::new,crate::graph_ops::broadcast_cancel_policy::BroadcastCancelPolicy::accepts_non_eager_index,crate::graph_ops::broadcast_cancel_policy::BroadcastCancelPolicy::cancels_stage_eagerly,crate::graph_ops::broadcast_demand::BroadcastDemand::new,crate::graph_ops::broadcast_demand::BroadcastDemand::on_push,crate::graph_ops::broadcast_demand::BroadcastDemand::on_pull,crate::graph_ops::broadcast_demand::BroadcastDemand::should_pull_upstream,crate::graph_ops::broadcast_demand::BroadcastDemand::on_downstream_finish,crate::graph_ops::balance_demand::BalanceDemand::new,crate::graph_ops::balance_demand::BalanceDemand::on_first_pull,crate::graph_ops::balance_demand::BalanceDemand::may_dispatch,crate::graph_ops::balance_demand::BalanceDemand::on_downstream_finish,crate::graph_ops::partition_target::PartitionTarget::classify,crate::graph_ops::partition_downstreams::PartitionDownstreams::new,crate::graph_ops::partition_downstreams::PartitionDownstreams::on_downstream_finish,crate::graph_ops::fan_in_upstreams::FanInUpstreams::new,crate::graph_ops::fan_in_upstreams::FanInUpstreams::on_upstream_finish,crate::graph_ops::fan_in_upstreams::FanInUpstreams::upstreams_closed,crate::graph_ops::fan_in_upstreams::FanInUpstreams::should_complete,crate::graph_ops::priority_draw::PriorityDraw::add_available,crate::graph_ops::priority_draw::PriorityDraw::start,crate::graph_ops::priority_draw::PriorityDraw::offer,crate::graph_ops::concat_cursor::ConcatCursor::new,crate::graph_ops::concat_cursor::ConcatCursor::is_active,crate::graph_ops::concat_cursor::ConcatCursor::on_upstream_finish,crate::graph_ops::concat_cursor::ConcatCursor::advance,crate::graph_ops::concat_cursor::ConcatCursor::is_exhausted,crate::graph_ops::interleave_cursor::InterleaveCursor::new,crate::graph_ops::interleave_cursor::InterleaveCursor::on_push,crate::graph_ops::interleave_cursor::InterleaveCursor::successor,crate::graph_ops::interleave_cursor::InterleaveCursor::switch_to,crate::graph_ops::interleave_cursor::InterleaveCursor::on_upstream_finish,crate::graph_ops::interleave_cursor::InterleaveCursor::upstreams_closed",
     "rustc_cap_lints": true,
     "cargo_args": [

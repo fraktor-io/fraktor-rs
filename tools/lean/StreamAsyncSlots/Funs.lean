@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::async_slots::async_callback_phase::{fraktor_stream_kernel_domain::async_slots::async_callback_phase::AsyncCallbackPhase}::on_invoke]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/async_callback_phase.rs', lines 40:2-46:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/async_callback_phase.rs', lines 40:2-46:3
     Visibility: public -/
 def async_slots.async_callback_phase.AsyncCallbackPhase.on_invoke
   (self : async_slots.async_callback_phase.AsyncCallbackPhase) :
@@ -37,7 +37,7 @@ def async_slots.async_callback_phase.AsyncCallbackPhase.on_invoke
     ok async_slots.async_invoke_decision.AsyncInvokeDecision.Reject
 
 /-- [fraktor_stream_kernel_domain::async_slots::async_callback_phase::{fraktor_stream_kernel_domain::async_slots::async_callback_phase::AsyncCallbackPhase}::on_start]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/async_callback_phase.rs', lines 50:2-55:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/async_callback_phase.rs', lines 50:2-55:3
     Visibility: public -/
 def async_slots.async_callback_phase.AsyncCallbackPhase.on_start
   (self : async_slots.async_callback_phase.AsyncCallbackPhase) :
@@ -52,7 +52,7 @@ def async_slots.async_callback_phase.AsyncCallbackPhase.on_start
     ok async_slots.async_callback_phase.AsyncCallbackPhase.Stopped
 
 /-- [fraktor_stream_kernel_domain::async_slots::async_callback_phase::{fraktor_stream_kernel_domain::async_slots::async_callback_phase::AsyncCallbackPhase}::on_stop]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/async_callback_phase.rs', lines 59:2-61:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/async_callback_phase.rs', lines 59:2-61:3
     Visibility: public -/
 def async_slots.async_callback_phase.AsyncCallbackPhase.on_stop
   (self : async_slots.async_callback_phase.AsyncCallbackPhase) :
@@ -61,7 +61,7 @@ def async_slots.async_callback_phase.AsyncCallbackPhase.on_stop
   ok async_slots.async_callback_phase.AsyncCallbackPhase.Stopped
 
 /-- [fraktor_stream_kernel_domain::async_slots::async_callback_phase::{fraktor_stream_kernel_domain::async_slots::async_callback_phase::AsyncCallbackPhase}::runs_handler]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/async_callback_phase.rs', lines 65:2-67:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/async_callback_phase.rs', lines 65:2-67:3
     Visibility: public -/
 def async_slots.async_callback_phase.AsyncCallbackPhase.runs_handler
   (self : async_slots.async_callback_phase.AsyncCallbackPhase) :
@@ -73,21 +73,21 @@ def async_slots.async_callback_phase.AsyncCallbackPhase.runs_handler
   | async_slots.async_callback_phase.AsyncCallbackPhase.Stopped => ok false
 
 /-- [fraktor_stream_kernel_domain::async_slots::directive_cache::{fraktor_stream_kernel_domain::async_slots::directive_cache::DirectiveCache}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/directive_cache.rs', lines 34:2-36:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/directive_cache.rs', lines 34:2-36:3
     Visibility: public -/
 def async_slots.directive_cache.DirectiveCache.new
   : Result async_slots.directive_cache.DirectiveCache := do
   ok { cached := none }
 
 /-- [fraktor_stream_kernel_domain::async_slots::directive_cache::{fraktor_stream_kernel_domain::async_slots::directive_cache::DirectiveCache}::needs_evaluation]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/directive_cache.rs', lines 40:2-42:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/directive_cache.rs', lines 40:2-42:3
     Visibility: public -/
 def async_slots.directive_cache.DirectiveCache.needs_evaluation
   (self : async_slots.directive_cache.DirectiveCache) : Result Bool := do
   ok (core.option.Option.is_none self.cached)
 
 /-- [fraktor_stream_kernel_domain::async_slots::directive_cache::{fraktor_stream_kernel_domain::async_slots::directive_cache::DirectiveCache}::resolve]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/directive_cache.rs', lines 47:2-52:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/directive_cache.rs', lines 47:2-52:3
     Visibility: public -/
 def async_slots.directive_cache.DirectiveCache.resolve
   (self : async_slots.directive_cache.DirectiveCache)
@@ -100,7 +100,7 @@ def async_slots.directive_cache.DirectiveCache.resolve
   | some directive => ok ({ cached := self.cached }, directive)
 
 /-- [fraktor_stream_kernel_domain::async_slots::map_async_parallelism::{fraktor_stream_kernel_domain::async_slots::map_async_parallelism::MapAsyncParallelism}::get]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/map_async_parallelism.rs', lines 43:2-45:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/map_async_parallelism.rs', lines 43:2-45:3
     Visibility: public -/
 def async_slots.map_async_parallelism.MapAsyncParallelism.get
   (self : async_slots.map_async_parallelism.MapAsyncParallelism) :
@@ -109,7 +109,7 @@ def async_slots.map_async_parallelism.MapAsyncParallelism.get
   ok self.value
 
 /-- [fraktor_stream_kernel_domain::async_slots::in_flight_budget::{fraktor_stream_kernel_domain::async_slots::in_flight_budget::InFlightBudget}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/in_flight_budget.rs', lines 36:2-38:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/in_flight_budget.rs', lines 36:2-38:3
     Visibility: public -/
 def async_slots.in_flight_budget.InFlightBudget.new
   (parallelism : async_slots.map_async_parallelism.MapAsyncParallelism) :
@@ -120,21 +120,21 @@ def async_slots.in_flight_budget.InFlightBudget.new
   ok { held := 0#u32, parallelism := i }
 
 /-- [fraktor_stream_kernel_domain::async_slots::in_flight_budget::{fraktor_stream_kernel_domain::async_slots::in_flight_budget::InFlightBudget}::held]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/in_flight_budget.rs', lines 42:2-44:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/in_flight_budget.rs', lines 42:2-44:3
     Visibility: public -/
 def async_slots.in_flight_budget.InFlightBudget.impl.held
   (self : async_slots.in_flight_budget.InFlightBudget) : Result Std.U32 := do
   ok self.held
 
 /-- [fraktor_stream_kernel_domain::async_slots::in_flight_budget::{fraktor_stream_kernel_domain::async_slots::in_flight_budget::InFlightBudget}::has_room]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/in_flight_budget.rs', lines 54:2-56:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/in_flight_budget.rs', lines 54:2-56:3
     Visibility: public -/
 def async_slots.in_flight_budget.InFlightBudget.has_room
   (self : async_slots.in_flight_budget.InFlightBudget) : Result Bool := do
   ok (self.held < self.parallelism)
 
 /-- [fraktor_stream_kernel_domain::async_slots::in_flight_budget::{fraktor_stream_kernel_domain::async_slots::in_flight_budget::InFlightBudget}::take]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/in_flight_budget.rs', lines 60:2-66:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/in_flight_budget.rs', lines 60:2-66:3
     Visibility: public -/
 def async_slots.in_flight_budget.InFlightBudget.take
   (self : async_slots.in_flight_budget.InFlightBudget) :
@@ -146,7 +146,7 @@ def async_slots.in_flight_budget.InFlightBudget.take
   else ok none
 
 /-- [fraktor_stream_kernel_domain::async_slots::in_flight_budget::{fraktor_stream_kernel_domain::async_slots::in_flight_budget::InFlightBudget}::release]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/in_flight_budget.rs', lines 70:2-76:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/in_flight_budget.rs', lines 70:2-76:3
     Visibility: public -/
 def async_slots.in_flight_budget.InFlightBudget.release
   (self : async_slots.in_flight_budget.InFlightBudget) :
@@ -158,7 +158,7 @@ def async_slots.in_flight_budget.InFlightBudget.release
        ok { self with held := i }
 
 /-- [fraktor_stream_kernel_domain::async_slots::map_async_parallelism::{fraktor_stream_kernel_domain::async_slots::map_async_parallelism::MapAsyncParallelism}::validate]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/map_async_parallelism.rs', lines 33:2-39:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/map_async_parallelism.rs', lines 33:2-39:3
     Visibility: public -/
 def async_slots.map_async_parallelism.MapAsyncParallelism.validate
   (parallelism : Std.I32) :
@@ -175,7 +175,7 @@ def async_slots.map_async_parallelism.MapAsyncParallelism.validate
       async_slots.map_async_parallelism_error.MapAsyncParallelismError.MustBeAtLeastOne)
 
 /-- [fraktor_stream_kernel_domain::async_slots::ordered_emit_decision::{fraktor_stream_kernel_domain::async_slots::ordered_emit_decision::OrderedEmitDecision}::decide]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_slots/ordered_emit_decision.rs', lines 38:2-56:3
+    Source: 'crates/stream/kernel-domain/src/async_slots/ordered_emit_decision.rs', lines 38:2-56:3
     Visibility: public -/
 def async_slots.ordered_emit_decision.OrderedEmitDecision.decide
   (head : async_slots.head_slot.HeadSlot) (out_available : Bool) :

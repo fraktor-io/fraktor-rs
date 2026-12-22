@@ -28,22 +28,22 @@ from quint_empty_shards import SHARDS  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 
 EXECUTION_PERMIT_59 = """\
-2026-12-06T03:53:54.2200888Z ==> Verifying crates/fraktor-actor/specs/execution_permit.qnt (invariant=invariant, max_steps=4, timeout=90s, port=46041)
-2026-12-06T03:55:08.6160301Z ==> Verifying crates/fraktor-actor/specs/escalate_supervision.qnt (invariant=invariant, max_steps=3, timeout=90s, port=57653)
+2026-12-06T03:53:54.2200888Z ==> Verifying crates/actor/bundle/specs/execution_permit.qnt (invariant=invariant, max_steps=4, timeout=90s, port=46041)
+2026-12-06T03:55:08.6160301Z ==> Verifying crates/actor/bundle/specs/escalate_supervision.qnt (invariant=invariant, max_steps=3, timeout=90s, port=57653)
 2026-12-06T03:56:30.6850000Z Quint Verify Summary:
-2026-12-06T03:56:30.6868317Z | crates/fraktor-actor/specs/execution_permit.qnt                   | invariant               | 4         | 60.56        | 0         | PASS   |
-2026-12-06T03:56:30.6870564Z | crates/fraktor-actor/specs/escalate_supervision.qnt               | invariant               | 3         | 30.01        | 0         | PASS   |
+2026-12-06T03:56:30.6868317Z | crates/actor/bundle/specs/execution_permit.qnt                   | invariant               | 4         | 60.56        | 0         | PASS   |
+2026-12-06T03:56:30.6870564Z | crates/actor/bundle/specs/escalate_supervision.qnt               | invariant               | 3         | 30.01        | 0         | PASS   |
 """
 
 LISTENERS_ORDER_TIMEOUT = """\
-2026-12-06T16:01:38.3613709Z ==> Verifying crates/fraktor-actor/specs/listeners_order.qnt (invariant=invariant, max_steps=8, timeout=120s, port=60589)
-2026-12-06T16:03:38.3622777Z ERROR: crates/fraktor-actor/specs/listeners_order.qnt timed out after 120s; terminating process group 269
-2026-12-06T16:03:38.3808700Z | crates/fraktor-actor/specs/listeners_order.qnt | invariant | 8         | 120.02       | 124       | TIMEOUT |
+2026-12-06T16:01:38.3613709Z ==> Verifying crates/actor/bundle/specs/listeners_order.qnt (invariant=invariant, max_steps=8, timeout=120s, port=60589)
+2026-12-06T16:03:38.3622777Z ERROR: crates/actor/bundle/specs/listeners_order.qnt timed out after 120s; terminating process group 269
+2026-12-06T16:03:38.3808700Z | crates/actor/bundle/specs/listeners_order.qnt | invariant | 8         | 120.02       | 124       | TIMEOUT |
 """
 
 LISTENERS_ORDER_REWRITTEN = """\
-2026-12-06T20:04:29.0424374Z ==> Verifying crates/fraktor-actor/specs/listeners_order.qnt (invariant=invariant, max_steps=8, timeout=120s, port=50717)
-2026-12-06T20:05:07.5364933Z | crates/fraktor-actor/specs/listeners_order.qnt       | invariant | 8         | 38.49        | 0         | PASS   |
+2026-12-06T20:04:29.0424374Z ==> Verifying crates/actor/bundle/specs/listeners_order.qnt (invariant=invariant, max_steps=8, timeout=120s, port=50717)
+2026-12-06T20:05:07.5364933Z | crates/actor/bundle/specs/listeners_order.qnt       | invariant | 8         | 38.49        | 0         | PASS   |
 """
 
 
@@ -53,17 +53,17 @@ def warned(log, guidelines=None):
 
 class PastLogTests(unittest.TestCase):
     def test_execution_permit_at_59_of_90_seconds_warns(self):
-        self.assertEqual(warned(EXECUTION_PERMIT_59), ["crates/fraktor-actor/specs/execution_permit.qnt"])
+        self.assertEqual(warned(EXECUTION_PERMIT_59), ["crates/actor/bundle/specs/execution_permit.qnt"])
 
     def test_a_spec_at_a_third_of_its_limit_does_not_warn(self):
         found = {t.spec: t for t in quint_time_margin.timings(EXECUTION_PERMIT_59)}
-        self.assertFalse(found["crates/fraktor-actor/specs/escalate_supervision.qnt"].close_to_time())
+        self.assertFalse(found["crates/actor/bundle/specs/escalate_supervision.qnt"].close_to_time())
 
     def test_listeners_order_timed_out_at_its_full_limit_warns(self):
         found = quint_time_margin.timings(LISTENERS_ORDER_TIMEOUT)
         self.assertEqual(
             [(t.spec, t.timeout_sec, t.status) for t in found],
-            [("crates/fraktor-actor/specs/listeners_order.qnt", 120, "TIMEOUT")],
+            [("crates/actor/bundle/specs/listeners_order.qnt", 120, "TIMEOUT")],
         )
         self.assertTrue(found[0].close_to_time())
 
@@ -97,14 +97,14 @@ class RuleTests(unittest.TestCase):
             "escalate_supervision.qnt (invariant=invariant, max_steps=3, timeout=90s",
             "escalate_supervision.qnt (invariant=invariant, max_steps=3, timeout=50s",
         )
-        self.assertIn("crates/fraktor-actor/specs/escalate_supervision.qnt", warned(log))
+        self.assertIn("crates/actor/bundle/specs/escalate_supervision.qnt", warned(log))
 
 
 STASH_BUFFER_CUT = """\
-2026-12-07T13:00:00.0000000Z ==> Verifying crates/fraktor-actor-typed/specs/stash_buffer.qnt (invariant=invariant, max_steps=4, timeout=120s, port=40001)
-2026-12-07T13:01:00.0400000Z | crates/fraktor-actor-typed/specs/stash_buffer.qnt | invariant | 4         | 60.04        | 0         | PASS   |
+2026-12-07T13:00:00.0000000Z ==> Verifying crates/actor/typed/specs/stash_buffer.qnt (invariant=invariant, max_steps=4, timeout=120s, port=40001)
+2026-12-07T13:01:00.0400000Z | crates/actor/typed/specs/stash_buffer.qnt | invariant | 4         | 60.04        | 0         | PASS   |
 """
-STASH = "crates/fraktor-actor-typed/specs/stash_buffer.qnt"
+STASH = "crates/actor/typed/specs/stash_buffer.qnt"
 
 
 class GuidelineTests(unittest.TestCase):
@@ -203,7 +203,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(out.getvalue().count("::warning"), 1)
             self.assertIn(
-                "| `crates/fraktor-actor/specs/execution_permit.qnt` | 4 | 60.56 | — | 90 | 67% | PASS |",
+                "| `crates/actor/bundle/specs/execution_permit.qnt` | 4 | 60.56 | — | 90 | 67% | PASS |",
                 summary.read_text(encoding="utf-8"),
             )
 
@@ -267,14 +267,14 @@ class PartialTests(unittest.TestCase):
         lines = [line for line in EXECUTION_PERMIT_59.splitlines() if "60.56" not in line]
         code, out, written = self.run_main("\n".join(lines) + "\n")
         self.assertEqual(code, 0)
-        self.assertIn("上限と対にならない仕様: crates/fraktor-actor/specs/execution_permit.qnt", out)
+        self.assertIn("上限と対にならない仕様: crates/actor/bundle/specs/execution_permit.qnt", out)
         self.assertIn("判定できなかったジョブ", written)
         self.assertNotIn("どれも目安に近くない", written)
 
     def test_a_malformed_row_is_not_parsed(self):
         code, out, written = self.run_main(EXECUTION_PERMIT_59.replace("60.56", "6.0.56"))
         self.assertEqual(code, 0)
-        self.assertIn("上限と対にならない仕様: crates/fraktor-actor/specs/execution_permit.qnt", out)
+        self.assertIn("上限と対にならない仕様: crates/actor/bundle/specs/execution_permit.qnt", out)
         self.assertNotIn("どれも目安に近くない", written)
 
 

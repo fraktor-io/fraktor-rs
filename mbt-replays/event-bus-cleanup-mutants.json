@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/event_bus_cleanup.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/event/event_bus_cleanup_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/event_bus_cleanup.qnt",
+  "source": "crates/actor/kernel/src/kernel/event/event_bus_cleanup_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "quint-connect",

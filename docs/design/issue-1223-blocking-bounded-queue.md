@@ -96,7 +96,7 @@ One interaction must be checked with 5a (and 5c) in part 2. If a thread holding 
 
 ## 5. Quint and MBT
 
-The spec is the new [`bounded_push_wait.qnt`](../../crates/fraktor-actor/specs/bounded_push_wait.qnt). `mailbox_scheduling.qnt` models reservation bits without queue contents or waiting senders, and `bounded_stash.qnt` models stash capacity, so this spec is kept separate.
+The spec is the new [`bounded_push_wait.qnt`](../../crates/actor/bundle/specs/bounded_push_wait.qnt). `mailbox_scheduling.qnt` models reservation bits without queue contents or waiting senders, and `bounded_stash.qnt` models stash capacity, so this spec is kept separate.
 
 | Item | Details |
 |:---|:---|
@@ -105,7 +105,7 @@ The spec is the new [`bounded_push_wait.qnt`](../../crates/fraktor-actor/specs/b
 | Invariants | `withinCapacity`, `noLateEnqueue` (queue is empty once closed), `noLossNoDuplication`, `closeWakesWaiters` (all sleeping senders are woken once closed), `roomWakesWaiters` (same when room exists) |
 | Negative controls | `LateEnqueue` (woken sender enqueues without checking closed state; breaks `noLateEnqueue`), `CloseNoWake` (close does not wake waiters; breaks `closeWakesWaiters`); both verified by runs |
 
-Rust replay lives in `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs`. It drives the real `Mailbox` gate (`offer`, `close`) and real `BlockingBoundedQueue` (`wait_on`, `dequeue`, `drain`), passing a recording signal instead of the host signal. Model `epoch` maps to each sleeping sender's "woken since sleeping" state. Negative controls replay mutant traces produced with `initWith(LateEnqueue)` and `initWith(CloseNoWake)` and verify that Rust replay rejects both (`bounded_push_wait_rejects_each_mutant`).
+Rust replay lives in `crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs`. It drives the real `Mailbox` gate (`offer`, `close`) and real `BlockingBoundedQueue` (`wait_on`, `dequeue`, `drain`), passing a recording signal instead of the host signal. Model `epoch` maps to each sleeping sender's "woken since sleeping" state. Negative controls replay mutant traces produced with `initWith(LateEnqueue)` and `initWith(CloseNoWake)` and verify that Rust replay rejects both (`bounded_push_wait_rejects_each_mutant`).
 
 Real waiting (using the test host's Condvar signal and clock) is verified with a sender waiting on another thread (`blocking_bounded_queue_test.rs` and mailbox tests in the replay test file).
 
@@ -113,8 +113,8 @@ Real waiting (using the test host's Condvar signal and clock) is verified with a
 
 | Command | Result |
 |:---|:---|
-| `quint test crates/fraktor-actor/specs/bounded_push_wait.qnt` | 6 passed |
-| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt` | No violations |
-| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt` (same for `--init=initCloseNoWake`) | Both find violations |
+| `quint test crates/actor/bundle/specs/bounded_push_wait.qnt` | 6 passed |
+| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt` | No violations |
+| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt` (same for `--init=initCloseNoWake`) | Both find violations |
 
 Rust tests are verified in branch CI while local Rust builds are paused, with results recorded in the PR.

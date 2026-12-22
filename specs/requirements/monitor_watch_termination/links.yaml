@@ -2,7 +2,7 @@
 domain: monitor_watch_termination
 domain_code: SMW
 quint:
-  spec: crates/fraktor-stream-kernel/specs/monitor_watch_termination.qnt
+  spec: crates/stream/kernel/specs/monitor_watch_termination.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -34,7 +34,7 @@ scenarios:
     - postStop
     mbt_replays: [mbt-replays/stream-monitor-watch-termination.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
+    - crates/stream/kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:146-149
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:199-208
@@ -52,7 +52,7 @@ scenarios:
     - postStop
     mbt_replays: [mbt-replays/stream-monitor-watch-termination.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
+    - crates/stream/kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:158-166
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:217-220
@@ -71,7 +71,7 @@ scenarios:
     - exitWatchCallback
     mbt_replays: [mbt-replays/stream-monitor-watch-termination.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
+    - crates/stream/kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:151-154
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:168-170
@@ -90,7 +90,7 @@ scenarios:
     - exitWatchCallback
     mbt_replays: [mbt-replays/stream-monitor-watch-termination.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
+    - crates/stream/kernel/tests/monitor_watch_termination_mbt_test.rs::replays_monitor_watch_termination_positive_traces
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:168-170
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:222-227

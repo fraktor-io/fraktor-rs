@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/ask_deadline_delivery.qnt (#1501).
+"""The fixture of crates/actor/bundle/specs/ask_deadline_delivery.qnt (#1501).
 
 Positive runs exercise ask deadline delivery when blocking `function_ref`
 watchers and piped recipients exceed the core pool size. The mutant takes the

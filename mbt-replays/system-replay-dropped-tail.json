@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/system_replay_tail.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/closed_mailbox_system_messages/system_replay_tail_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/system_replay_tail.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/closed_mailbox_system_messages/system_replay_tail_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "kernel_crate::kernel::executor::executor_value::tests::closed_mailbox_system_messages::system_replay_tail_mbt_test::replay_rejects_the_dropped_tail_at_resume",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/system_replay_tail_traces.json",
+  "fixture": "crates/actor/bundle/tests/system_replay_tail_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

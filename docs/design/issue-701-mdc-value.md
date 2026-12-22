@@ -14,7 +14,7 @@ English | [日本語](./issue-701-mdc-value.ja.md)
 
 ## Current fraktor
 
-`Mdc` is an alias for `BTreeMap<String, String>` (`crates/fraktor-actor/src/kernel/actor/Logging.rs:21`), restricting values to strings. Four public APIs pass this type:
+`Mdc` is an alias for `BTreeMap<String, String>` (`crates/actor/bundle/src/kernel/actor/Logging.rs:21`), restricting values to strings. Four public APIs pass this type:
 
 1. `LogEvent::mdc(&self) -> &Mdc`
 2. `Warning::with_cause(cause, log_source, log_class, message, mdc: Mdc)`

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/actor_address.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/address/address_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/actor_address.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/address/address_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
@@ -17,14 +17,14 @@
     "actor-address-port-without-user",
     "actor-address-utf8-order"
   ],
-  "fixture": "crates/fraktor-actor-kernel/src/kernel/actor/address/actor_address_traces.json",
+  "fixture": "crates/actor/kernel/src/kernel/actor/address/actor_address_traces.json",
   "target_files": [
-    "crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs",
-    "crates/fraktor-actor-kernel-domain/src/actor/address.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_impl.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/address/address_from_uri_string.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/address/address_display.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/address/uri_parts.rs"
+    "crates/actor/kernel-domain/src/actor/actor_path_uid.rs",
+    "crates/actor/kernel-domain/src/actor/address.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_path.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs",
+    "crates/actor/kernel/src/kernel/actor/address/address_from_uri_string.rs",
+    "crates/actor/kernel/src/kernel/actor/address/address_display.rs",
+    "crates/actor/kernel/src/kernel/actor/address/uri_parts.rs"
   ]
 }

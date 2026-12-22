@@ -2,7 +2,7 @@
 domain: remote_compression
 domain_code: RCP
 quint:
-  spec: crates/fraktor-remote-kernel/specs/remote_compression.qnt
+  spec: crates/remote/kernel/specs/remote_compression.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -24,10 +24,10 @@ scenarios:
     quint_actions: []
     mbt_excluded_reason: The run dictionaryRoundTripTest evaluates a stateless expression with no transitions to replay. The quint test command checks the expression. In Rust, compression_table_spec.rs tests reverse lookup (should_invert), IDs starting at 0 (enforce_to_start_allocating_from_0th_index), and gaps (should_not_allow_having_gaps_in_compression_ids). The test for unknown values in outbound_compression_spec.rs is not_compress_unknown_actor_ref.
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_invert
-    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::enforce_to_start_allocating_from_0th_index
-    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_not_allow_having_gaps_in_compression_ids
-    - crates/fraktor-remote-kernel/tests/outbound_compression_spec.rs::not_compress_unknown_actor_ref
+    - crates/remote/kernel/tests/compression_table_spec.rs::should_invert
+    - crates/remote/kernel/tests/compression_table_spec.rs::enforce_to_start_allocating_from_0th_index
+    - crates/remote/kernel/tests/compression_table_spec.rs::should_not_allow_having_gaps_in_compression_ids
+    - crates/remote/kernel/tests/outbound_compression_spec.rs::not_compress_unknown_actor_ref
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:40-80
     - remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala:22-44
@@ -43,7 +43,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-compression.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    - crates/remote/kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:429-451
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:469-487
@@ -62,7 +62,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-compression.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    - crates/remote/kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:333-374
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:434-465
@@ -78,7 +78,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-compression.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    - crates/remote/kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:392-397
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:550-573
@@ -97,8 +97,8 @@ scenarios:
     - mbt-replays/remote-compression.json
     mbt_excluded_reason: The run dictionaryRoundTripTest evaluates a stateless expression and is not replayed. The quint test command and compression_table_spec.rs::should_invert cover it. The replay includes installSnapshotTest.
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
-    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_invert
+    - crates/remote/kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    - crates/remote/kernel/tests/compression_table_spec.rs::should_invert
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:528-578
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:105-116
@@ -115,7 +115,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-compression.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    - crates/remote/kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-321
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:217-220
@@ -127,7 +127,7 @@ scenarios:
     quint_actions: []
     mbt_excluded_reason: The run bucketBoundsTest evaluates a stateless expression and is not replayed. The quint test command checks the expression. The Rust test compression_table_test.rs::indices_and_buckets_stay_in_range and the Lean proofs bucket_within_width and bucket_at_1024_is_mathematical_remainder verify the range and the computed values.
     rust_tests:
-    - crates/fraktor-remote-kernel-domain/src/compression_table_test.rs::indices_and_buckets_stay_in_range
+    - crates/remote/kernel-domain/src/compression_table_test.rs::indices_and_buckets_stay_in_range
     pekko_sources:
     - remote/src/main/java/org/apache/pekko/remote/artery/compress/CountMinSketch.java:233-243
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:399-403

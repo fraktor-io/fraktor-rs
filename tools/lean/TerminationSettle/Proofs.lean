@@ -1,7 +1,7 @@
 /-
 Proofs about `TerminationSettleDecision::decide`
-(`crates/fraktor-actor-kernel-domain/src/executor/termination_settle_decision.rs`, #1224, #2179),
-against the Spec translated from `crates/fraktor-actor/specs/parallel_executor_lifecycle.qnt`:
+(`crates/actor/kernel-domain/src/executor/termination_settle_decision.rs`, #1224, #2179),
+against the Spec translated from `crates/actor/bundle/specs/parallel_executor_lifecycle.qnt`:
 
 | `parallel_executor_lifecycle.qnt` | theorem |
 |---|---|

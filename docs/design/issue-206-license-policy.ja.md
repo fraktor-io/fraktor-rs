@@ -40,7 +40,7 @@
 
 | 項目 | 実測結果 |
 |:---|:---|
-| `crates/**/*.rs` 総数 | 350 件（`crates/fraktor-actor` 297 件、`crates/fraktor-testkit` 53 件） |
+| `crates/**/*.rs` 総数 | 350 件（`crates/actor/bundle` 297 件、`crates/actor/testkit` 53 件） |
 | うち `crates/*/src/**/*.rs`（`*_test.rs` 除く） | 207 件（`Mirrors \`org.apache.pekko...\`` あり 76 件、`Pekko` 言及 86 件） |
 | うち既存移植マーカーあり（`Ported from` / `Port of` / `Checked against Pekko`） | 52 件（すべて `crates/*/tests/`：`fraktor-actor` 44 件、`fraktor-testkit` 8 件）。大文字小文字を区別して語の境界を見る厳密な定義でも 52 件 |
 | `crates/**/*.rs` の由来（線引き一覧、§3.3） | Pekko 由来 295 件（うち要確認 116 件）、自分で書いた 55 件（`MIT OR Apache-2.0` の候補。照合前） |
@@ -70,7 +70,7 @@
 | `LICENSE-APACHE`（新規） | 純粋な Apache License 2.0 原文（201 行、SHA-256 `c71d239d...`） | A |
 | `NOTICE`（更新） | `fraktor-rs` の短い前置き＋原典 `pekko/NOTICE`（`9fbd2283b1`）74 行の一字一句同一の全文＋原典 `pekko/LICENSE` の hash-prospector の節（272〜299 行）と Caffeine の節（303〜305 行）の原文（決定 7.1、§2.4） | A |
 | `README.md`（更新） | ライセンス節を追加。段 A は `Apache-2.0` の説明だけ、段 B で二重ライセンスと貢献条項（M4）を足す（§2.5） | A、B |
-| `crates/fraktor-actor/Cargo.toml`、`crates/fraktor-testkit/Cargo.toml` | `license = "Apache-2.0"` を追加（決定 6.3） | A |
+| `crates/actor/bundle/Cargo.toml`、`crates/actor/testkit/Cargo.toml` | `license = "Apache-2.0"` を追加（決定 6.3） | A |
 | `docs/design/issue-206-file-origin.tsv`、`issue-206-origin-decisions.tsv`、`tools/license-headers/classify_file_origin.py` と `origin_*.py`（この設計のコミットで置いた） | 線引き一覧（433 行）、人の決定、それを出す判定スクリプト。ヘッダーツールの入力は、この TSV の `走査範囲`、`付けるSPDX`、`原典ファイル`、`第三者の表示` の列（§3.4.2） | 済 |
 | `tools/license-headers/license_headers.py` および `_test.py` | 既存 `apply_ported_headers.py` / `_test.py` を置き換え。種別ごとのヘッダーの書き分け（原典の表示の写し、§3.1）、構造化ブロック認識（F1）、厳密マーカー照合（F2）、マーカー非依存 `--remove`（F4）、一覧の全件と新しいファイルへの `--check`（M1）、外部のヘッダーの許可（M3）、BOM/shebang/非 UTF-8/Unicode 改行、PBT を実装する | A |
 | `crates/**/*.rs`（`付けるSPDX` が `Apache-2.0` の 295 件） | 原典の表示を写した `Apache-2.0` のヘッダーを付ける（要確認の 116 件を含む。決定 6.2） | A |
@@ -112,7 +112,7 @@ Apache-2.0 第 4 条 (c) は、写した原典にある著作権・帰属の表�
 2. **原典のファイル先頭に無い第三者の由来**も拾う。本文が `scala.util.hashing.MurmurHash3` か `MurmurHash3.<method>` を引くファイルには scala-library の表示（`Helpers.scala` 18〜25 行と同じ文面。Pekko の `LICENSE` 付録と `NOTICE` の scala-library の節に当たる）を、`hash-prospector` を引くファイルには、原典 `FrequencySketch.scala` 334〜336 行の表示（本文のコメントとして残す。ヘッダーには入れない。決定 7.1）を対応させる。
 3. **`NOTICE`（第 4 条 (d)）**：原典 `pekko/NOTICE` の全文に、scala-library と Netty の節がある。全文を写すので、ここは足りている。
 
-実測（main `f54008c` を取り込んだ作業ツリー、Pekko 由来の 295 件）では、第三者の表示を写すファイルは 39 件である（パスは `crates/fraktor-actor/` からの相対。どれも `fraktor-actor` にある）。
+実測（main `f54008c` を取り込んだ作業ツリー、Pekko 由来の 295 件）では、第三者の表示を写すファイルは 39 件である（パスは `crates/actor/bundle/` からの相対。どれも `fraktor-actor` にある）。
 
 - **Copyright 2015 Ben Manes. All Rights Reserved.（FrequencySketch.scala）** — 24 件：`src/kernel/frequency_sketch.rs`、`src/kernel/frequency_sketch/bits.rs`、`src/kernel/frequency_sketch/bits_test.rs`、`src/kernel/frequency_sketch/counter_bits.rs`、`src/kernel/frequency_sketch/counter_matrix.rs`、`src/kernel/frequency_sketch/fast_frequency_sketch.rs`、`src/kernel/frequency_sketch/fast_frequency_sketch_settings.rs`、`src/kernel/frequency_sketch/fast_frequency_sketch_test.rs`、`src/kernel/frequency_sketch/frequency_sketch_error.rs`、`src/kernel/frequency_sketch/frequency_sketch_hasher.rs`、`src/kernel/frequency_sketch/frequency_sketch_settings.rs`、`src/kernel/frequency_sketch/frequency_sketch_value.rs`、`src/kernel/frequency_sketch/frequency_sketch_value_test.rs`、`src/kernel/frequency_sketch/hasher_seal.rs`、`src/kernel/frequency_sketch/murmur3.rs`、`src/kernel/frequency_sketch/reset_size.rs`、`src/kernel/frequency_sketch/sketch_depth.rs`、`src/kernel/frequency_sketch/sketch_width.rs`、`src/kernel/frequency_sketch/string_hash_code.rs`、`src/kernel/frequency_sketch/string_hasher.rs`、`src/kernel/frequency_sketch/string_hasher_test.rs`、`tests/frequency_sketch_allocation_test.rs`、`tests/frequency_sketch_property_test.rs`、`tests/frequency_sketch_spec.rs`
 - **Copyright 2017 The Netty Project（DnsSettings.scala）** — 15 件：`src/adaptor/system_host_dns_configuration.rs`、`src/adaptor/system_host_dns_configuration_test.rs`、`src/kernel/io/dns/dns_settings.rs`、`src/kernel/io/dns/dns_settings_config.rs`、`src/kernel/io/dns/dns_settings_config_test.rs`、`src/kernel/io/dns/dns_settings_error.rs`、`src/kernel/io/dns/dns_settings_test.rs`、`src/kernel/io/dns/dns_settings_values.rs`、`src/kernel/io/dns/dns_settings_values_test.rs`、`src/kernel/io/dns/host_dns_configuration.rs`、`src/kernel/io/dns/nameserver_address_error.rs`、`src/kernel/io/dns/nameservers_setting.rs`、`src/kernel/io/dns/ndots_setting.rs`、`tests/dns_settings_spec.rs`、`tests/nameserver_address_parser_spec.rs`
@@ -292,7 +292,7 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 - **写し方**：`/* ... */` の各行から先頭の ` * ` だけを外し、行の残り（字下げを含む）は変えない。ブロックの切れ目は `//` 1 行にする。`//` の行コメント（`Helpers.scala` の `//The 'Requiring' class ...`）はそのまま写す。同じ文面のブロックは 1 つにまとめる。
 - **原典の表示の形は 2 つある**。どちらも原文どおり写す。
   - Akka 由来の形（原典 2,706 ファイル、移植の 199 件）：`Licensed to the Apache Software Foundation (ASF) under one or more` / `license agreements; and to You under the Apache License, version 2.0:` … `This file is part of the Apache Pekko project, which was derived from Akka.` と、ファイルごとの `Copyright (C) <年> Lightbend Inc.`（`2009-2022` 106 件、`2018-2022` 32 件、`2021-2022` 18 件など 11 通り）
-  - ASF 標準の形（Pekko で新しく書かれたファイル、移植の 11 件）：`... under one or more contributor license agreements. See the NOTICE file distributed with this work ...` の 14 行で、Lightbend の行は無い。前の版の一律のヘッダーは、この 11 件に「derived from Akka」と Lightbend の行を書いてしまうところだった。該当：（パスは `crates/fraktor-actor/` からの相対）`src/adaptor/random_id_generator.rs`（IdGenerator.scala）、`src/kernel/io/dns/id_generator.rs`（IdGenerator.scala）、`src/kernel/io/dns/id_generator_policy.rs`（IdGenerator.scala）、`tests/abstract_fsm_with_stash_actor_test.rs`（AbstractFSMWithStashActorTest.java）、`tests/address_spec.rs`（AddressSpec.scala）、`tests/byte_string_builder_scala213_plus_spec.rs`（ByteStringBuilderScala213PlusSpec.scala）、`tests/byte_string_builder_spec.rs`（ByteStringBuilderSpec.scala）、`tests/byte_string_input_stream_spec.rs`（ByteStringInputStreamSpec.scala）、`tests/domain_name_spec.rs`（DomainNameSpec.scala）、`tests/id_generator_spec.rs`（IdGeneratorSpec.scala）、`tests/unsynchronized_byte_array_input_stream_spec.rs`（UnsynchronizedByteArrayInputStreamSpec.scala）
+  - ASF 標準の形（Pekko で新しく書かれたファイル、移植の 11 件）：`... under one or more contributor license agreements. See the NOTICE file distributed with this work ...` の 14 行で、Lightbend の行は無い。前の版の一律のヘッダーは、この 11 件に「derived from Akka」と Lightbend の行を書いてしまうところだった。該当：（パスは `crates/actor/bundle/` からの相対）`src/adaptor/random_id_generator.rs`（IdGenerator.scala）、`src/kernel/io/dns/id_generator.rs`（IdGenerator.scala）、`src/kernel/io/dns/id_generator_policy.rs`（IdGenerator.scala）、`tests/abstract_fsm_with_stash_actor_test.rs`（AbstractFSMWithStashActorTest.java）、`tests/address_spec.rs`（AddressSpec.scala）、`tests/byte_string_builder_scala213_plus_spec.rs`（ByteStringBuilderScala213PlusSpec.scala）、`tests/byte_string_builder_spec.rs`（ByteStringBuilderSpec.scala）、`tests/byte_string_input_stream_spec.rs`（ByteStringInputStreamSpec.scala）、`tests/domain_name_spec.rs`（DomainNameSpec.scala）、`tests/id_generator_spec.rs`（IdGeneratorSpec.scala）、`tests/unsynchronized_byte_array_input_stream_spec.rs`（UnsynchronizedByteArrayInputStreamSpec.scala）
 - **原典ファイルが決まらないもの**（Pekko 由来 295 件のうち 85 件。76 件は要確認）：Akka 由来の形の ASF の表示と、原典 `NOTICE` と同じ `Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>` を使う。ツールは件数とパスを出す。あとで原典が分かったら `原典ファイル` を埋めて付け直す（ヘッダーの付け直しは §3.4.3 の認識で冪等にできる）。
   - **#218 の「既知の例外」の一覧**（決定 7.2）：この 85 件を、適用の PR（段 A）で理由つきの一覧にする。列は、パス、`根拠の種類`、原典のファイルが決まらない理由（TSV の `要確認の理由`、要確認でない 9 件は「強い根拠はあるが、原典のファイルに行き着かない」）、`年と著作権者`。85 件とも原典のファイルを確かめていないので、`年と著作権者` は「未確認」と書く。ASF の表示（Apache Pekko の派生物であること）は、85 件にも必ず付ける。
 - **行の長さ**：写す行は最長 78 文字（`// ` を含めて 81 文字）で、`rustfmt.toml` の `comment_width = 100` 以内なので、`wrap_comments` は折り返さない。100 文字を超える行が出るときは、ツールは適用を断る（折り返されると原文でなくなり、ブロックの認識も崩れる）。
@@ -460,8 +460,8 @@ TSV の列：
 
 | クレート | 全件 | Pekko 由来 | うち要確認 | 要確認でない Pekko 由来 | 自分で書いた |
 |:---|--:|--:|--:|--:|--:|
-| `crates/fraktor-actor` | 297 | 250 | 103 | 147 | 47 |
-| `crates/fraktor-testkit` | 53 | 45 | 13 | 32 | 8 |
+| `crates/actor/bundle` | 297 | 250 | 103 | 147 | 47 |
+| `crates/actor/testkit` | 53 | 45 | 13 | 32 | 8 |
 | 合計 | 350 | 295 | 116 | 179 | 55 |
 
 `crates/` の種別べつ（`tests/` は統合テスト、`*_test.rs` は `src` の下の単体テスト、`src` 実装はそれ以外）：
@@ -719,8 +719,8 @@ Pekko 由来ファイル（`Apache-2.0` のみ）と自作ファイル（`MIT OR
 | マニフェスト | 現在の `license` | 新しい `license` | 根拠 |
 |:---|:---|:---|:---|
 | `Cargo.toml`（ルート仮想ワークスペース） | なし（`[package]` なし） | なしのまま | クレートごとに構成（Pekko 混在か完全自作か）が異なるため、各パッケージの `Cargo.toml` で明示する |
-| `crates/fraktor-actor/Cargo.toml` | 未設定 | `"Apache-2.0"` | 線引き一覧（§3.3）の実測で、297 件のうち Pekko 由来 250 件（要確認 103 件を含む）と自作の候補 47 件の混在。吸収律より `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`。直上コメントで自作ファイルが `MIT OR Apache-2.0` である旨を補足 |
-| `crates/fraktor-testkit/Cargo.toml` | 未設定 | `"Apache-2.0"` | 同 53 件のうち Pekko 由来 45 件（要確認 13 件を含む）と自作の候補 8 件の混在。上と同じ理由 |
+| `crates/actor/bundle/Cargo.toml` | 未設定 | `"Apache-2.0"` | 線引き一覧（§3.3）の実測で、297 件のうち Pekko 由来 250 件（要確認 103 件を含む）と自作の候補 47 件の混在。吸収律より `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`。直上コメントで自作ファイルが `MIT OR Apache-2.0` である旨を補足 |
+| `crates/actor/testkit/Cargo.toml` | 未設定 | `"Apache-2.0"` | 同 53 件のうち Pekko 由来 45 件（要確認 13 件を含む）と自作の候補 8 件の混在。上と同じ理由 |
 | `tools/syn-check/Cargo.toml` | 未設定 | `"MIT OR Apache-2.0"` | 全 33 ファイルが完全自作（Pekko 由来 0 件を実測済み）。段 B で設定する（旧 `*-lint` が自作かを確かめてから。L1） |
 | `package.json` | `"Apache-2.0"` | `"Apache-2.0"`（維持） | `private: true`（npm 非公開、CI 用 `aislop` 実行のみ）。リポジトリ全体の有効ライセンスは同じく吸収律により `Apache-2.0` であり整合する |
 
@@ -773,7 +773,7 @@ Pekko 由来ファイル（`Apache-2.0` のみ）と自作ファイル（`MIT OR
 
 ```text
 checked: 351  apache: 295  dual: 0  held: 55  missing: 1  errors: 1
-ERROR missing-spdx crates/fraktor-actor/src/kernel/new_feature.rs
+ERROR missing-spdx crates/actor/bundle/src/kernel/new_feature.rs
 Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`
 ```
 

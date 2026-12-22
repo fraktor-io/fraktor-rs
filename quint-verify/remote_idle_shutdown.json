@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt",
+  "spec": "crates/remote/kernel/specs/remote_idle_shutdown.qnt",
   "main": "remote_idle_shutdown",
   "invariant": "invariant",
   "max_steps": 6,

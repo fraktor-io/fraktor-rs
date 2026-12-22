@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/injected_scheduler_timers.qnt",
-  "source": "crates/fraktor-testkit/src/injected_scheduler_timers_mbt_test.rs",
+  "spec": "crates/actor/testkit/specs/injected_scheduler_timers.qnt",
+  "source": "crates/actor/testkit/src/injected_scheduler_timers_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/message_buffer.qnt",
+  "spec": "crates/actor/bundle/specs/message_buffer.qnt",
   "main": "message_buffer",
   "invariant": "invariant",
   "max_steps": 4,

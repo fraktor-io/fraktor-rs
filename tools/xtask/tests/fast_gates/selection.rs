@@ -127,7 +127,7 @@ fn targeted_python_checks() {
     assert!(!log.contains("ledger/tools/verify_red_test.py"));
   });
   for adaptor in ["std", "tokio"] {
-    db.change(&format!("crates/fraktor-actor-adaptor-{adaptor}/src/lib.rs"), |db| {
+    db.change(&format!("crates/actor/adaptor-{adaptor}/src/lib.rs"), |db| {
       let log = db.expect(&[], "public-api python license hygiene aislop");
       require_call(&log, "uv run python3 scripts/check_mbt_gate.py --io-adaptor");
     });
@@ -207,15 +207,15 @@ fn ledger_inputs_with_and_without_site_packages() {
     r#"nodes:
 - id: actor-tests/Spec.scala
   rust:
-    test_file: crates/fraktor-actor/tests/registered_spec.rs
+    test_file: crates/actor/bundle/tests/registered_spec.rs
     cases_outside_test_file:
     - case: foo
-      file: crates/fraktor-actor-kernel/src/kernel/sketch_test.rs
+      file: crates/actor/kernel/src/kernel/sketch_test.rs
       test: bar
   cases:
     carried:
     - name: baz
-      rust_test: crates/fraktor-actor/tests/carried_spec.rs
+      rust_test: crates/actor/bundle/tests/carried_spec.rs
 "#,
   );
   db.base();
@@ -224,19 +224,19 @@ fn ledger_inputs_with_and_without_site_packages() {
       db.command.env("NO_SITE", "1");
     }
     for path in [
-      "crates/fraktor-actor/tests/registered_spec.rs",
-      "crates/fraktor-actor/tests/carried_spec.rs",
-      "crates/fraktor-actor-kernel/src/kernel/sketch_test.rs",
-      "crates/fraktor-actor-kernel/src/lib.rs",
+      "crates/actor/bundle/tests/registered_spec.rs",
+      "crates/actor/bundle/tests/carried_spec.rs",
+      "crates/actor/kernel/src/kernel/sketch_test.rs",
+      "crates/actor/kernel/src/lib.rs",
     ] {
       db.change(path, |db| {
         db.expect(&[], LEDGER_RUST);
       });
     }
     for path in [
-      "crates/fraktor-actor/src/lib.rs",
-      "crates/fraktor-actor/tests/unregistered_spec.rs",
-      "crates/fraktor-stream/src/lib.rs",
+      "crates/actor/bundle/src/lib.rs",
+      "crates/actor/bundle/tests/unregistered_spec.rs",
+      "crates/stream/bundle/src/lib.rs",
     ] {
       db.change(path, |db| {
         db.expect(&[], RUST);

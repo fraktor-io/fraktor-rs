@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_tcp_demand.qnt",
+  "spec": "crates/stream/kernel/specs/io_tcp_demand.qnt",
   "main": "io_tcp_demand",
   "invariant": "invariant",
   "max_steps": 10,

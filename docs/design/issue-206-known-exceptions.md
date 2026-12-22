@@ -12,32 +12,32 @@ Because the upstream files have not been verified one by one, **copyright years 
 
 | # | Path | Evidence Type | Why Upstream File Is Unresolved | Year and Copyright Holder |
 |--:|:---|:---|:---|:---|
-| 1 | `crates/fraktor-actor/tests/byte_string_input_stream_no_copy_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 2 | `crates/fraktor-actor/tests/context_stash_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 3 | `crates/fraktor-actor/tests/double_linked_list_model_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 4 | `crates/fraktor-actor/tests/event_stream_lower_restart_spec.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 5 | `crates/fraktor-actor/tests/frequency_sketch_allocation_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 6 | `crates/fraktor-actor/tests/frequency_sketch_property_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 7 | `crates/fraktor-actor/tests/fsm_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 8 | `crates/fraktor-actor/tests/g0f_review_a_no_duplicate_failure_delivery.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 9 | `crates/fraktor-actor/tests/g0f_review_a_system_failure_log.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 10 | `crates/fraktor-actor/tests/g0f_review_c1_intermediate_unsubscribe.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 11 | `crates/fraktor-actor/tests/g0f_review_c2_late_hierarchy_descendant_propagation.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 12 | `crates/fraktor-actor/tests/g0f_review_c2_late_hierarchy_reaches_an_existing_channel.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 13 | `crates/fraktor-actor/tests/g0f_review_c2_parent_first_and_removal.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 14 | `crates/fraktor-actor/tests/g0f_review_c3_other_parent_path.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 15 | `crates/fraktor-actor/tests/g0f_review_e1_level_before_loggers.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 16 | `crates/fraktor-actor/tests/g0f_review_e2_logger_set_change.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 17 | `crates/fraktor-actor/tests/g0f_review_f_terminated_subscription.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 18 | `crates/fraktor-actor/tests/glob_property_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 19 | `crates/fraktor-actor/tests/pretty_duration_format_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 20 | `crates/fraktor-actor/tests/pretty_duration_property_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 21 | `crates/fraktor-actor/tests/supervision_all_for_one_regression.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 22 | `crates/fraktor-actor/tests/switch_extra_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 23 | `crates/fraktor-actor/tests/switch_model_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
-| 24 | `crates/fraktor-testkit/src/fraktorspec/fraktor_spec_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 25 | `crates/fraktor-testkit/src/lib.rs` | Upstream path | Strong evidence exists, but no single upstream file could be resolved | Unverified |
-| 26 | `crates/fraktor-testkit/src/manual_scheduler/shared_state.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 27 | `crates/fraktor-testkit/src/manual_scheduler_test.rs` | Upstream correspondence/port wording (Pekko not named) | Contains "corresponding to", "the ported", "original `X`", or cross-line "the original" (H1 rule 3) | Unverified |
-| 28 | `crates/fraktor-testkit/src/test_kit/expected_messages/class_of.rs` | Mirrors | Strong evidence exists, but no single upstream file could be resolved | Unverified |
-| 29 | `crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 1 | `crates/actor/bundle/tests/byte_string_input_stream_no_copy_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
+| 2 | `crates/actor/bundle/tests/context_stash_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 3 | `crates/actor/bundle/tests/double_linked_list_model_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 4 | `crates/actor/bundle/tests/event_stream_lower_restart_spec.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 5 | `crates/actor/bundle/tests/frequency_sketch_allocation_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 6 | `crates/actor/bundle/tests/frequency_sketch_property_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
+| 7 | `crates/actor/bundle/tests/fsm_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 8 | `crates/actor/bundle/tests/g0f_review_a_no_duplicate_failure_delivery.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 9 | `crates/actor/bundle/tests/g0f_review_a_system_failure_log.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 10 | `crates/actor/bundle/tests/g0f_review_c1_intermediate_unsubscribe.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 11 | `crates/actor/bundle/tests/g0f_review_c2_late_hierarchy_descendant_propagation.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 12 | `crates/actor/bundle/tests/g0f_review_c2_late_hierarchy_reaches_an_existing_channel.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 13 | `crates/actor/bundle/tests/g0f_review_c2_parent_first_and_removal.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 14 | `crates/actor/bundle/tests/g0f_review_c3_other_parent_path.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 15 | `crates/actor/bundle/tests/g0f_review_e1_level_before_loggers.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 16 | `crates/actor/bundle/tests/g0f_review_e2_logger_set_change.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 17 | `crates/actor/bundle/tests/g0f_review_f_terminated_subscription.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 18 | `crates/actor/bundle/tests/glob_property_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
+| 19 | `crates/actor/bundle/tests/pretty_duration_format_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
+| 20 | `crates/actor/bundle/tests/pretty_duration_property_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
+| 21 | `crates/actor/bundle/tests/supervision_all_for_one_regression.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 22 | `crates/actor/bundle/tests/switch_extra_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
+| 23 | `crates/actor/bundle/tests/switch_model_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
+| 24 | `crates/actor/testkit/src/fraktorspec/fraktor_spec_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 25 | `crates/actor/testkit/src/lib.rs` | Upstream path | Strong evidence exists, but no single upstream file could be resolved | Unverified |
+| 26 | `crates/actor/testkit/src/manual_scheduler/shared_state.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 27 | `crates/actor/testkit/src/manual_scheduler_test.rs` | Upstream correspondence/port wording (Pekko not named) | Contains "corresponding to", "the ported", "original `X`", or cross-line "the original" (H1 rule 3) | Unverified |
+| 28 | `crates/actor/testkit/src/test_kit/expected_messages/class_of.rs` | Mirrors | Strong evidence exists, but no single upstream file could be resolved | Unverified |
+| 29 | `crates/actor/testkit/src/test_kit/test_kit_value_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |

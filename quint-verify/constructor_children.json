@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/constructor_children.qnt",
+  "spec": "crates/actor/bundle/specs/constructor_children.qnt",
   "main": "constructor_children",
   "invariant": "invariant",
   "max_steps": 5,

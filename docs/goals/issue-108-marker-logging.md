@@ -8,7 +8,7 @@ English | [日本語](issue-108-marker-logging.ja.md)
 
 | id | Rust integration test | Upstream case count |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/event/MarkerLoggingSpec.scala` | `crates/fraktor-actor/tests/marker_logging_spec.rs` | 2 |
+| `actor-tests/src/test/scala/org/apache/pekko/event/MarkerLoggingSpec.scala` | `crates/actor/bundle/tests/marker_logging_spec.rs` | 2 |
 
 The upstream case names are `add markers to logging` and `allow cause exceptions in error messages`. Exclusions: 0. In the ledger, `extends-pekko-spec`, `pekko-spec`, `implicit-sender`, and `expect-msg` are satisfied by G0b, and `event-filter` by G0d.
 
@@ -44,7 +44,7 @@ Public entry points for `LogMarker` and `LogMarkerAdapter` are grouped under exi
 |:---|---:|:---|:---|
 | `cargo test -p fraktor-actor --test marker_logging_spec -- --nocapture` | 101 | Stage 1 compile-failure log (canonical checkout, untracked in git) | 4 missing production API diagnostics only: `LogMarkerAdapter` (E0432), `property::LogMarker` (E0432), `Info::marker()` (E0599), `Error::cause_message()` (E0599) |
 
-0 tests executed: this is an intentional compile failure due to missing production APIs, not 2 runtime failures. The initial SHA-256 of the [Rust test](../../crates/fraktor-actor/tests/marker_logging_spec.rs) recorded in stage 1 was `dea9af5c63591fbdb377400be701ad32c6b0291a3d83f85b4c438b8b0be0cc23`. Changes from the initial file were adjusting imports for grouping public entry points under `Logging`, adjusting the `Info` marker comparison to observe `Option`, and adding the `Error` marker retention check to the second upstream case.
+0 tests executed: this is an intentional compile failure due to missing production APIs, not 2 runtime failures. The initial SHA-256 of the [Rust test](../../crates/actor/bundle/tests/marker_logging_spec.rs) recorded in stage 1 was `dea9af5c63591fbdb377400be701ad32c6b0291a3d83f85b4c438b8b0be0cc23`. Changes from the initial file were adjusting imports for grouping public entry points under `Logging`, adjusting the `Info` marker comparison to observe `Option`, and adding the `Error` marker retention check to the second upstream case.
 
 ## Final Execution Results and Reproduction Commands
 
@@ -58,8 +58,8 @@ Re-measured in the working tree (HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`
 | `cargo test -p fraktor-actor --test log_marker_contract_test` | 0 | 1 passed, 0 failed |
 | `cargo fmt --check` | 0 | No diff |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | No warnings |
-| syn-check (`crates/fraktor-actor`, Release/locked) | 0 | 0 violations, 0 parse failures |
-| syn-check (`crates/fraktor-testkit`, Release/locked) | 0 | 0 violations, 0 parse failures |
+| syn-check (`crates/actor/bundle`, Release/locked) | 0 | 0 violations, 0 parse failures |
+| syn-check (`crates/actor/testkit`, Release/locked) | 0 | 0 violations, 0 parse failures |
 
 | Ledger command | Exit code | Measured result |
 |:---|---:|:---|
@@ -74,11 +74,11 @@ Re-measured in the working tree (HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`
 
 `needs` and each `rollup` were executed with a temporary `UV_CACHE_DIR` in case temporary file creation in the default `uv` cache was denied. Neither the ledger nor verification logic was modified.
 
-The 2 target cases are included in the actor regression count and are not double-counted. The target ledger node was updated with `status: green`, `cases.total/ported/passing: 2`, `excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/fraktor-actor/tests/marker_logging_spec.rs`, and `goal: G0issue108`. Other nodes and capability definitions were not modified.
+The 2 target cases are included in the actor regression count and are not double-counted. The target ledger node was updated with `status: green`, `cases.total/ported/passing: 2`, `excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/actor/bundle/tests/marker_logging_spec.rs`, and `goal: G0issue108`. Other nodes and capability definitions were not modified.
 
 ## Auxiliary Compatibility Test
 
-`crates/fraktor-actor/tests/log_marker_contract_test.rs` is 1 auxiliary test, separate from the 2 upstream cases, verifying one point not covered by existing regressions. It is not added to the ledger's ported count.
+`crates/actor/bundle/tests/log_marker_contract_test.rs` is 1 auxiliary test, separate from the 2 upstream cases, verifying one point not covered by existing regressions. It is not added to the ledger's ported count.
 
 | Contract | Observed invariant |
 |:---|:---|

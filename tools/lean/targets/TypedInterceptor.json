@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-typed/src/internal/behavior/interceptor_decision.rs"
+    "crates/actor/typed/src/internal/behavior/interceptor_decision.rs"
   ],
   "lean_paths": [
     "tools/lean/TypedInterceptor.lean",
@@ -8,7 +8,7 @@
   ],
   "axioms_file": "TypedInterceptor/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-typed",
+    "crate_dir": "crates/actor/typed",
     "start_from": "crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_message_routing,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_deduplicate,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_transform_is_same,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_transform_match",
     "rustc_cap_lints": true,
     "cargo_args": [

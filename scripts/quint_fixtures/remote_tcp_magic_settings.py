@@ -6,8 +6,8 @@ from quint_fixtures import Fixture, Mutant
 BUILD = "action build = buildWith(true, true, true)"
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt",
-    out="crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_traces.json",
+    spec="crates/remote/kernel/specs/remote_tcp_magic_settings.qnt",
+    out="crates/remote/kernel/tests/remote_tcp_magic_settings_traces.json",
     runs=(
         "configurationOrderAndDuplicatesTest",
         "truncationBeforeDeduplicationTest",

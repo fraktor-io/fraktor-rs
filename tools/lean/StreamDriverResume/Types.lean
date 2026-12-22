@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::interpreter::driver_resume_decision::DriverResumeDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/interpreter/driver_resume_decision.rs', lines 23:0-25:1
+    Source: 'crates/stream/kernel-domain/src/interpreter/driver_resume_decision.rs', lines 23:0-25:1
     Visibility: public -/
 structure interpreter.driver_resume_decision.DriverResumeDecision where
   resume_pending : Bool

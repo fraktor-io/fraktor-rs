@@ -2,7 +2,7 @@
   "issue": 2279,
   "tracking_issue": 2279,
   "behavior": "同じ系の同じ ID は同じ回路遮断器を返す。ID の設定は default にフォールバックし、許可例外は既定の失敗判定で成功として数える。",
-  "spec": "crates/fraktor-actor/specs/circuit_breaker_registry.qnt",
+  "spec": "crates/actor/bundle/specs/circuit_breaker_registry.qnt",
   "module": "circuit_breaker_registry",
   "run": "sameIdSameSystemTest",
   "replay": "circuit-breaker-registry",

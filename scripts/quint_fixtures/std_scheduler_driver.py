@@ -21,8 +21,8 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-adaptor-std/specs/std_scheduler_driver.qnt",
-    out="crates/fraktor-actor-adaptor-std/tests/std_scheduler_driver_traces.json",
+    spec="crates/actor/adaptor-std/specs/std_scheduler_driver.qnt",
+    out="crates/actor/adaptor-std/tests/std_scheduler_driver_traces.json",
     runs=(
         "advancedTicksAgainTest",
         "closeWakesSleepingDriverTest",

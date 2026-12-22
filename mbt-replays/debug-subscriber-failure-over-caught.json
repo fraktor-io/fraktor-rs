@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/debug_subscriber_failure.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/debug_subscriber_failure_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/debug_subscriber_failure.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/debug_subscriber_failure_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

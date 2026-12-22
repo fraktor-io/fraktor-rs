@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_restart_counter.qnt",
+  "spec": "crates/remote/kernel/specs/remote_restart_counter.qnt",
   "main": "remote_restart_counter",
   "invariant": "invariant",
   "max_steps": 6,

@@ -12,8 +12,8 @@ TCP の状態と公開メッセージは `no_std` のアクター側に置き、
 
 | 設計の根拠 | Pekko v2.0.0 | fraktor の接続先 |
 | --- | --- | --- |
-| 拡張の取得と `/system/IO-TCP` | [`IO.scala:24–36`][io]、[`Tcp.scala:608–668`][tcp-settings] | 型で一意になる拡張登録 [`actor_system_extensions.rs:66–115`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs#L66) と [`system_actor_of`][system-actor] |
-| ソケット登録、準備完了通知、容量 | [`SelectionHandler.scala:59–81,161–197,255–279,367–384`][selection] | Port の `core::net` 利用例 [`nameserver_address_parser.rs:66`](../../crates/fraktor-actor-port/src/dns/nameserver_address_parser.rs#L66)。kernel に [`io.rs:1–3`](../../crates/fraktor-actor-kernel/src/kernel/io.rs#L1) がある |
+| 拡張の取得と `/system/IO-TCP` | [`IO.scala:24–36`][io]、[`Tcp.scala:608–668`][tcp-settings] | 型で一意になる拡張登録 [`actor_system_extensions.rs:66–115`](../../crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs#L66) と [`system_actor_of`][system-actor] |
+| ソケット登録、準備完了通知、容量 | [`SelectionHandler.scala:59–81,161–197,255–279,367–384`][selection] | Port の `core::net` 利用例 [`nameserver_address_parser.rs:66`](../../crates/actor/port/src/dns/nameserver_address_parser.rs#L66)。kernel に [`io.rs:1–3`](../../crates/actor/kernel/src/kernel/io.rs#L1) がある |
 | ローカルの子アクター、送信者、DeathWatch、タイマー | [`TcpManager.scala:57–69`][tcp-manager]、[`TcpIncomingConnection.scala:30–45`][tcp-incoming]、[`TcpOutgoingConnection.scala:52–62,108–152`][tcp-outgoing] | [`ActorContext::watch`][watch]、[`Scheduler::schedule_once_message`][scheduler]、[`ActorRef::tell`][tell] |
 | 読み書きのバイト列とメッセージ | [`TcpConnection.scala:263–306,439–504`][connection] | [`ByteString::from_array`][bytes]、[`ByteString::copy_to_buffer_from`][bytes-copy]、[`Message::new`][message] と [`Message::is_same_instance`][message-identity] |
 | ホスト実装を差し替える境界 | [`SelectionHandler.scala:151–163`][selection] | std の [`ChannelBoundary::post`][std-boundary]、Tokio の [`TokioChannel::post`][tokio-boundary] と [`TokioTaskSpawner`][tokio-spawner]。いずれも Port の契約を実装する |
@@ -192,7 +192,7 @@ kernel-domain には Rust の値と、その値を受け取って次の状態・
 
 ### Quint の action を本番の入口に 1 対 1 で接続する
 
-Pekko 相当の action はタグの実装と Spec から書き、各 action に原典の `file:line` を記す。Rust の資源寿命に固有の action はその旨と理由を .qnt と PR 本文に記す。`crates/fraktor-actor/specs/` で kernel のモデルを管理する。表の再生は対応するクレートの `tests/<名前>_mbt_test.rs` に置く。kernel の非公開型を駆動する場合は `tools/kernel-source-tests` で source test として再生する。[試験・Spec・Quint / MBT ガイド][testing-guide]、[MBT の構造基準][mbt-guide]
+Pekko 相当の action はタグの実装と Spec から書き、各 action に原典の `file:line` を記す。Rust の資源寿命に固有の action はその旨と理由を .qnt と PR 本文に記す。`crates/actor/bundle/specs/` で kernel のモデルを管理する。表の再生は対応するクレートの `tests/<名前>_mbt_test.rs` に置く。kernel の非公開型を駆動する場合は `tools/kernel-source-tests` で source test として再生する。[試験・Spec・Quint / MBT ガイド][testing-guide]、[MBT の構造基準][mbt-guide]
 
 | Wave・`.qnt` → Rust の再生 | action と本番で照合するもの | 有限モデルの初期上限と負の対照 |
 | --- | --- | --- |
@@ -414,27 +414,27 @@ done
 [connection-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala#L97-L917
 [integration-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala#L42-L227
 [listener-spec]: https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala#L38-L144
-[system-actor]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/guardians.rs#L103
-[watch]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L721
-[receive-timeout]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L875
-[scheduler]: ../../crates/fraktor-actor-kernel/src/kernel/actor/scheduler/scheduler_trait.rs#L73
-[tell]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs#L489
-[weak-actor]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs#L48
-[lock-cell]: ../../crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs#L60
-[message]: ../../crates/fraktor-actor-kernel/src/kernel/message/message_value.rs#L152-L164
-[message-identity]: ../../crates/fraktor-actor-kernel/src/kernel/message/message_value.rs#L263-L264
-[bytes]: ../../crates/fraktor-actor-kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L166
-[bytes-copy]: ../../crates/fraktor-actor-kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L764
-[dns-settings]: ../../crates/fraktor-actor-kernel/src/kernel/io/dns/settings/dns_settings_config.rs#L49
-[dispatchers]: ../../crates/fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs#L33-L43
-[domain-lib]: ../../crates/fraktor-actor-kernel-domain/src/lib.rs#L17-L26
-[kernel-manifest]: ../../crates/fraktor-actor-kernel/Cargo.toml#L26-L37
-[domain-manifest]: ../../crates/fraktor-actor-kernel-domain/Cargo.toml#L9-L13
-[std-manifest]: ../../crates/fraktor-actor-adaptor-std/Cargo.toml#L12-L28
-[tokio-manifest]: ../../crates/fraktor-actor-adaptor-tokio/Cargo.toml#L12-L21
-[std-boundary]: ../../crates/fraktor-actor-adaptor-std/src/channel_boundary.rs#L109
-[tokio-boundary]: ../../crates/fraktor-actor-adaptor-tokio/src/tokio_channel.rs#L111
-[tokio-spawner]: ../../crates/fraktor-actor-adaptor-tokio/src/tokio_spawner.rs#L30-L47
+[system-actor]: ../../crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs#L103
+[watch]: ../../crates/actor/kernel/src/kernel/actor/actor_context.rs#L721
+[receive-timeout]: ../../crates/actor/kernel/src/kernel/actor/actor_context.rs#L875
+[scheduler]: ../../crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs#L73
+[tell]: ../../crates/actor/kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs#L489
+[weak-actor]: ../../crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs#L48
+[lock-cell]: ../../crates/actor/kernel/src/kernel/sync/lock_cell.rs#L60
+[message]: ../../crates/actor/kernel/src/kernel/message/message_value.rs#L152-L164
+[message-identity]: ../../crates/actor/kernel/src/kernel/message/message_value.rs#L263-L264
+[bytes]: ../../crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L166
+[bytes-copy]: ../../crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L764
+[dns-settings]: ../../crates/actor/kernel/src/kernel/io/dns/settings/dns_settings_config.rs#L49
+[dispatchers]: ../../crates/actor/kernel/src/kernel/dispatch/dispatchers.rs#L33-L43
+[domain-lib]: ../../crates/actor/kernel-domain/src/lib.rs#L17-L26
+[kernel-manifest]: ../../crates/actor/kernel/Cargo.toml#L26-L37
+[domain-manifest]: ../../crates/actor/kernel-domain/Cargo.toml#L9-L13
+[std-manifest]: ../../crates/actor/adaptor-std/Cargo.toml#L12-L28
+[tokio-manifest]: ../../crates/actor/adaptor-tokio/Cargo.toml#L12-L21
+[std-boundary]: ../../crates/actor/adaptor-std/src/channel_boundary.rs#L109
+[tokio-boundary]: ../../crates/actor/adaptor-tokio/src/tokio_channel.rs#L111
+[tokio-spawner]: ../../crates/actor/adaptor-tokio/src/tokio_spawner.rs#L30-L47
 [lean-guide]: ../guides/lean-aeneas.ja.md
 [testing-guide]: ../guides/testing-and-verification.ja.md
 [mbt-guide]: mbt-definition-and-gate.ja.md

@@ -87,7 +87,7 @@ kernel が運び箱を複製する経路と、それぞれが見るもの：
 
 `fraktor-testkit-typed` は系を組むためにバンドル `fraktor-actor` に依存する（計画 §3.3、`issue-1200-actor-typed-t0a.md` の「T1 で要るときに、依存と2つの表を一緒に広げる」）。`scripts/check_crate_dependencies.py` の `ALLOWED` と `tools/actor-architecture` の `allowed_crates` に同じ1行を足し、負の対照は「testkit-typed が adaptor に直接触れると退ける」に替える。`fraktor-actor-typed` の依存は kernel と port のまま。`fraktor-testkit`（classic）には依存しない。
 
-kernel の `sync::Arc` は、ポインタの幅の atomic がある target では `alloc::sync::Arc` で、無い target では `portable_atomic_util::Arc` である（`crates/fraktor-actor-kernel/src/kernel/sync.rs`）。typed は `alloc::sync::Arc` で kernel の公開の口（`with_guardian` の boundary など）に渡す。CI の no_std の target の thumbv7em はポインタの幅の atomic を持つので、同じ型になる。atomic の無い thumbv6m を足すとき（#243）は、typed も kernel と同じ別名を使う必要がある。
+kernel の `sync::Arc` は、ポインタの幅の atomic がある target では `alloc::sync::Arc` で、無い target では `portable_atomic_util::Arc` である（`crates/actor/kernel/src/kernel/sync.rs`）。typed は `alloc::sync::Arc` で kernel の公開の口（`with_guardian` の boundary など）に渡す。CI の no_std の target の thumbv7em はポインタの幅の atomic を持つので、同じ型になる。atomic の無い thumbv6m を足すとき（#243）は、typed も kernel と同じ別名を使う必要がある。
 
 ## 影響範囲（同じ根・同じ形の経路）
 
@@ -102,7 +102,7 @@ kernel の `sync::Arc` は、ポインタの幅の atomic がある target で�
 
 ## 試験と MBT
 
-- S1・S2：adapter とテストキットの試験を `crates/fraktor-testkit-typed/tests/actor_test_kit_test.rs` に置く（原典の Spec ではない補助の試験）。テストキットの確かめが落ちる場面（別のメッセージ、時間切れ、届いたのに `expect_no_message`、止まらない actor、別の actor の停止）を原典の文言で確かめる。behavior が捕まえた `Arc` は、系を終えた後に `Weak::upgrade` が `None` になることを確かめる（CLAUDE.md の `Arc` の行）。
+- S1・S2：adapter とテストキットの試験を `crates/actor/testkit-typed/tests/actor_test_kit_test.rs` に置く（原典の Spec ではない補助の試験）。テストキットの確かめが落ちる場面（別のメッセージ、時間切れ、届いたのに `expect_no_message`、止まらない actor、別の actor の停止）を原典の文言で確かめる。behavior が捕まえた `Arc` は、系を終えた後に `Weak::upgrade` が `None` になることを確かめる（CLAUDE.md の `Arc` の行）。
 - S3：`tests/stash_spec.rs`。台帳の StashSpec は ported 8、残り11件は #1397（T4）・#1395（T5）・#1396（T7）を待つので red のまま。
 - MBT：adapter の生存の流れ（stopped の後の PostStop の届き先）は状態に関わる。.qnt と Rust の再生は、Spec の移植の後に足す（オーナー 2026-12-06）。
 

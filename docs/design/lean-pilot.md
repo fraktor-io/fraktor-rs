@@ -10,7 +10,7 @@ This pilot tested generating Lean 4 definitions from pure Rust computations and 
 
 ## Summary of results
 
-- Passing `Bits::ceiling_power_of_two` and `Bits::power_of_two_exponent` (`crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs`) through Charon and Aeneas produced 49 lines of Lean with no hand-written external models.
+- Passing `Bits::ceiling_power_of_two` and `Bits::power_of_two_exponent` (`crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs`) through Charon and Aeneas produced 49 lines of Lean with no hand-written external models.
 - Proved 2 properties (`Proofs.lean`, 104 lines) using only Lean's 3 standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 - Pilot CI took about 6 minutes per run. Extraction and translation of `Bits` with Charon and Aeneas finished in under 10 seconds; downloading and building Lean libraries accounted for most of the remaining time.
 - Rewriting a Rust expression into an equivalent form triggered the regeneration diff check. Updating the proof took around 10 lines on both edits.

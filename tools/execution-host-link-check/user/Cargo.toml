@@ -18,7 +18,7 @@ embedded = []
 [dependencies]
 fraktor-actor = { path = "../bundle", default-features = false }
 fraktor-actor-kernel = { path = "../kernel" }
-fraktor-actor-port = { path = "../../../crates/fraktor-actor-port", optional = true }
+fraktor-actor-port = { path = "../../../crates/actor/port", optional = true }
 
 # Example 1 of design §2.8: a system on a boundary of its own, and nothing
 # else of the bundle but the kernel's public constructor.

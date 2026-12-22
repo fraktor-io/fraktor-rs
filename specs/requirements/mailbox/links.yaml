@@ -5,29 +5,29 @@ domain: mailbox
 domain_code: MBX
 quint:
   specs:
-    - spec: crates/fraktor-actor/specs/single_consumer_mailbox.qnt
+    - spec: crates/actor/bundle/specs/single_consumer_mailbox.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/closed_mailbox_routing.qnt
+    - spec: crates/actor/bundle/specs/closed_mailbox_routing.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
+    - spec: crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/mailbox_close_drain.qnt
+    - spec: crates/actor/bundle/specs/mailbox_close_drain.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/fraktor-actor/specs/mailbox_scheduling.qnt
+    - spec: crates/actor/bundle/specs/mailbox_scheduling.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/fraktor-actor/specs/mailbox_selection.qnt
+    - spec: crates/actor/bundle/specs/mailbox_selection.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/control_aware_mailbox.qnt
+    - spec: crates/actor/bundle/specs/control_aware_mailbox.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/fraktor-actor/specs/bounded_blocking_queue.qnt
+    - spec: crates/actor/bundle/specs/bounded_blocking_queue.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/bounded_blocking_queue_iterator.qnt
+    - spec: crates/actor/bundle/specs/bounded_blocking_queue_iterator.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/bounded_push_wait.qnt
+    - spec: crates/actor/bundle/specs/bounded_push_wait.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/fraktor-actor/specs/mailbox_send_admission.qnt
+    - spec: crates/actor/bundle/specs/mailbox_send_admission.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/priority_mailbox.qnt
+    - spec: crates/actor/bundle/specs/priority_mailbox.qnt
       model_internal: [init, initWith, step]
 pekko:
   ref: v2.0.0
@@ -48,8 +48,8 @@ scenarios:
     quint_actions: [mailbox_selection::create]
     mbt_replays: [mbt-replays/mailbox-selection.json]
     rust_tests:
-      - crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_matches_quint
-      - crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples
+      - crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_matches_quint
+      - crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:105-214
       - actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala:256-461
@@ -59,7 +59,7 @@ scenarios:
     quint_actions: [closed_mailbox_routing::stopChild, closed_mailbox_routing::watchClosed, closed_mailbox_routing::stopClosed]
     mbt_replays: [mbt-replays/closed-mailbox-watch.json]
     rust_tests:
-      - crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::closed_child_matches_quint
+      - crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::closed_child_matches_quint
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-66
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-724
@@ -70,7 +70,7 @@ scenarios:
     quint_actions: [mailbox_dead_letter_routing::tellAccepted, mailbox_dead_letter_routing::tellOverflow, mailbox_dead_letter_routing::tellOverflowSuppressed, mailbox_dead_letter_routing::drain]
     mbt_replays: [mbt-replays/bounded-mailbox-overflow.json]
     rust_tests:
-      - crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::overflow_tells_match_quint
+      - crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::overflow_tells_match_quint
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
   SCN-MBX-004:
@@ -79,7 +79,7 @@ scenarios:
     quint_actions: [mailbox_dead_letter_routing::stop, mailbox_dead_letter_routing::tellStopped, mailbox_dead_letter_routing::tellStoppedSuppressed]
     mbt_replays: [mbt-replays/stopped-mailbox-tell.json]
     rust_tests:
-      - crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::stopped_tells_match_quint
+      - crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::stopped_tells_match_quint
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:55-65
   SCN-MBX-005:
@@ -89,7 +89,7 @@ scenarios:
     mbt_replays: [mbt-replays/mailbox-close-drain.json]
     mbt_excluded_reason: mailbox_close_drain::throwingSubscriberContinuesTailTest は mailbox_close_drain_mbt_test.rs の再生の一覧に無く、Rust で再生していない（run ごとの Rust の再生は #2550 で追う）
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
+      - crates/actor/kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-555
@@ -100,9 +100,9 @@ scenarios:
     mbt_replays: [mbt-replays/mailbox-close-drain.json]
     mbt_excluded_reason: mailbox_close_drain::openUnwindTest と mailbox_close_drain::closedUnwindTest は mailbox_close_drain_mbt_test.rs で再生していない（executor には開いたまま巻き戻るシステムメッセージが無い）。開いたままと閉じた後の巻き戻りの順序は、mailbox_run_test.rs の 2 つの試験がメールボックスだけで確かめる（トレースの再生ではない）
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/run_test.rs::issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/run_test.rs::issue533_closed_unwind_after_a_single_invocation_leaves_no_run_or_tail
+      - crates/actor/kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/run_test.rs::issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/run_test.rs::issue533_closed_unwind_after_a_single_invocation_leaves_no_run_or_tail
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
   SCN-MBX-007:
@@ -111,7 +111,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::act, mailbox_scheduling::take]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
   SCN-MBX-008:
@@ -120,7 +120,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke, mailbox_scheduling::decideFinish, mailbox_scheduling::finishIdle, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-009:
@@ -129,7 +129,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke, mailbox_scheduling::yieldRun, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-010:
@@ -138,7 +138,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
   SCN-MBX-011:
@@ -147,7 +147,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::startInvoke, mailbox_scheduling::failInvoke, mailbox_scheduling::decide, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::processSystem, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-012:
@@ -156,7 +156,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
   SCN-MBX-013:
@@ -165,7 +165,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::send, mailbox_scheduling::enqueueLate, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:55-65
@@ -175,7 +175,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::releaseGate, mailbox_scheduling::wake, mailbox_scheduling::dropCell, mailbox_scheduling::reenter, mailbox_scheduling::dropDone]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-015:
@@ -184,7 +184,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::panicInvoke, mailbox_scheduling::panicSystem, mailbox_scheduling::failSystem, mailbox_scheduling::decide, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
   SCN-MBX-016:
@@ -193,7 +193,7 @@ scenarios:
     quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
       - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
@@ -203,7 +203,7 @@ scenarios:
     quint_actions: [control_aware_mailbox::enqueueControl, control_aware_mailbox::enqueueNormal, control_aware_mailbox::dequeue]
     mbt_replays: [mbt-replays/control-aware-mailbox.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
+      - crates/actor/kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:897-916
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala:36-46
@@ -213,7 +213,7 @@ scenarios:
     quint_actions: [control_aware_mailbox::enqueueControl, control_aware_mailbox::enqueueNormal, control_aware_mailbox::dequeue]
     mbt_replays: [mbt-replays/control-aware-mailbox.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
+      - crates/actor/kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:946-1024
   SCN-MBX-019:
@@ -222,7 +222,7 @@ scenarios:
     quint_actions: [bounded_push_wait::offer, bounded_push_wait::enterWait, bounded_push_wait::wake, bounded_push_wait::sleepEnds, bounded_push_wait::timeOut, bounded_push_wait::dequeue]
     mbt_replays: [mbt-replays/bounded-push-wait.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
+      - crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:57-95
@@ -232,7 +232,7 @@ scenarios:
     quint_actions: [bounded_push_wait::offer, bounded_push_wait::enterWait, bounded_push_wait::wake, bounded_push_wait::close]
     mbt_replays: [mbt-replays/bounded-push-wait.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
+      - crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
@@ -243,10 +243,10 @@ scenarios:
     quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::clearOrDrainStep, bounded_blocking_queue::pollOrRemoveStep, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::put_blocks_when_the_queue_is_full
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::put_blocks_until_the_queue_has_room
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::take_wakes_a_sender_waiting_for_room
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::clear_discards_all_queued_messages
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::put_blocks_when_the_queue_is_full
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::put_blocks_until_the_queue_has_room
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::take_wakes_a_sender_waiting_for_room
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::clear_discards_all_queued_messages
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:50-85
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:132-182
@@ -257,10 +257,10 @@ scenarios:
     quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::pollOrRemoveStep, bounded_blocking_queue::readOnlyStep]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_rejects_the_message_when_full
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_accepts_messages_up_to_capacity
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::poll_returns_none_when_empty
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::poll_returns_the_first_message_inserted
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::offer_rejects_the_message_when_full
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::offer_accepts_messages_up_to_capacity
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::poll_returns_none_when_empty
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::poll_returns_the_first_message_inserted
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:86-98
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:132-143
@@ -271,8 +271,8 @@ scenarios:
     quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::signalOutsideStep, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::put_checks_the_queue_size_again_after_a_wake_up
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::take_checks_the_backing_queue_size_before_polling
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::put_checks_the_queue_size_again_after_a_wake_up
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::take_checks_the_backing_queue_size_before_polling
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:50-85
       - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:144-235
@@ -282,8 +282,8 @@ scenarios:
     quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::offerTimeoutExpires, bounded_blocking_queue::pollTimeoutExpires, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_with_timeout_returns_early_when_the_queue_gets_room
-      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_with_timeout_refuses_the_message_once_the_timeout_is_exceeded
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::offer_with_timeout_returns_early_when_the_queue_gets_room
+      - crates/actor/bundle/tests/bounded_queue_spec.rs::offer_with_timeout_refuses_the_message_once_the_timeout_is_exceeded
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:99-114
       - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:275-355
@@ -293,7 +293,7 @@ scenarios:
     quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::pollOrRemoveStep]
     mbt_replays: [mbt-replays/bounded-blocking-queue.json]
     rust_tests:
-      - crates/fraktor-actor/tests/bounded_blocking_queue_mbt_test.rs::bounded_blocking_queue_replays_the_runs
+      - crates/actor/bundle/tests/bounded_blocking_queue_mbt_test.rs::bounded_blocking_queue_replays_the_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:144-160
   SCN-MBX-026:
@@ -302,7 +302,7 @@ scenarios:
     quint_actions: [bounded_blocking_queue_iterator::putNew, bounded_blocking_queue_iterator::iterateHead, bounded_blocking_queue_iterator::pollHead, bounded_blocking_queue_iterator::reinsertTaken, bounded_blocking_queue_iterator::putEqualCopy, bounded_blocking_queue_iterator::iteratorRemove]
     mbt_replays: [mbt-replays/bounded-blocking-queue-iterator.json]
     rust_tests:
-      - crates/fraktor-actor/tests/bounded_blocking_queue_iterator_mbt_test.rs::bounded_blocking_queue_iterator_replays_the_runs
+      - crates/actor/bundle/tests/bounded_blocking_queue_iterator_mbt_test.rs::bounded_blocking_queue_iterator_replays_the_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:244-275
 
@@ -322,7 +322,7 @@ scenarios:
     quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::seal, mailbox_send_admission::drain, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage]
     mbt_replays: [mbt-replays/mailbox-send-admission.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:100-110
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-276
@@ -333,7 +333,7 @@ scenarios:
     quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage]
     mbt_replays: [mbt-replays/mailbox-send-admission.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:100-110
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
@@ -343,7 +343,7 @@ scenarios:
     quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage, mailbox_send_admission::endRun, mailbox_send_admission::rescheduleRun]
     mbt_replays: [mbt-replays/mailbox-send-admission.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-276
   SCN-MBX-031:
@@ -351,8 +351,8 @@ scenarios:
     quint_invariants: [bounded_push_wait::durationConversionPreservesValue]
     mbt_excluded_reason: 状態遷移を持たない純粋な変換。抽出した from_duration・is_immediate・ZERO・INFINITE を tools/lean/BoundedPushWait/PushTimeoutProofs.lean の7定理が全入力で縛る
     rust_tests:
-      - crates/fraktor-actor/tests/bounded_mailbox_push_timeout_test.rs::bounded_mailbox_routes_overflow_to_dead_letters_on_sender_thread_after_push_timeout
-      - crates/fraktor-actor/tests/bounded_mailbox_push_timeout_test.rs::infinite_push_timeout_waits_until_mailbox_closes_and_dead_letters
+      - crates/actor/bundle/tests/bounded_mailbox_push_timeout_test.rs::bounded_mailbox_routes_overflow_to_dead_letters_on_sender_thread_after_push_timeout
+      - crates/actor/bundle/tests/bounded_mailbox_push_timeout_test.rs::infinite_push_timeout_waits_until_mailbox_closes_and_dead_letters
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-591
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:729-735
@@ -362,11 +362,11 @@ scenarios:
     quint_actions: [priority_mailbox::enqueue, priority_mailbox::dequeue]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_fifo_instead_of_priority
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_bounded_exceeds_capacity
-      - crates/fraktor-actor/tests/priority_dispatcher_spec.rs::orders_its_messages_by_the_comparator_using_an_unbounded_mailbox
-      - crates/fraktor-actor/tests/priority_dispatcher_spec.rs::orders_its_messages_by_the_comparator_using_a_bounded_mailbox
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_fifo_instead_of_priority
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_bounded_exceeds_capacity
+      - crates/actor/bundle/tests/priority_dispatcher_spec.rs::orders_its_messages_by_the_comparator_using_an_unbounded_mailbox
+      - crates/actor/bundle/tests/priority_dispatcher_spec.rs::orders_its_messages_by_the_comparator_using_a_bounded_mailbox
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:755-805
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:1-100
@@ -376,10 +376,10 @@ scenarios:
     quint_actions: [priority_mailbox::enqueue, priority_mailbox::dequeue]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_lifo_same_priority
-      - crates/fraktor-actor/tests/stable_priority_dispatcher_spec.rs::orders_its_messages_keeping_fifo_for_equal_priority_using_an_unbounded_mailbox
-      - crates/fraktor-actor/tests/stable_priority_dispatcher_spec.rs::orders_its_messages_keeping_fifo_for_equal_priority_using_a_bounded_mailbox
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_lifo_same_priority
+      - crates/actor/bundle/tests/stable_priority_dispatcher_spec.rs::orders_its_messages_keeping_fifo_for_equal_priority_using_an_unbounded_mailbox
+      - crates/actor/bundle/tests/stable_priority_dispatcher_spec.rs::orders_its_messages_keeping_fifo_for_equal_priority_using_a_bounded_mailbox
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:806-846
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala:1-107
@@ -389,8 +389,8 @@ scenarios:
     quint_actions: [priority_mailbox::enqueue, priority_mailbox::drainTo]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_drain_to_fifo_order
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_drain_to_fifo_order
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:191-209
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:791-795
@@ -400,8 +400,8 @@ scenarios:
     quint_actions: [priority_mailbox::enqueue, priority_mailbox::closeAndCleanUp]
     mbt_replays: [mbt-replays/priority-mailbox.json]
     rust_tests:
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
-      - crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_cleanup_fifo_order
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_replays_the_runs
+      - crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_cleanup_fifo_order
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:559-562
@@ -412,10 +412,10 @@ scenarios:
     quint_actions: [single_consumer_mailbox::selectKind, single_consumer_mailbox::burst, single_consumer_mailbox::ping]
     mbt_replays: [mbt-replays/single-consumer-mailbox.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs::single_consumer_matches_quint_spec
-      - crates/fraktor-actor-kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs::single_consumer_rejects_each_mutant
-      - crates/fraktor-actor/tests/single_consumer_mailbox_spec.rs::unbounded_ping_pong
-      - crates/fraktor-actor/tests/single_consumer_mailbox_spec.rs::bounded_ping_pong
+      - crates/actor/kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs::single_consumer_matches_quint_spec
+      - crates/actor/kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs::single_consumer_rejects_each_mutant
+      - crates/actor/bundle/tests/single_consumer_mailbox_spec.rs::unbounded_ping_pong
+      - crates/actor/bundle/tests/single_consumer_mailbox_spec.rs::bounded_ping_pong
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:43-92
       - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:271-329
@@ -424,54 +424,54 @@ negative_control_runs:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutDefaultDispatcherRequirementBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutDispatcherCheckBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutBalancingControlBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutDefaultKindBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutEmptyDispatcherStashBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutDefaultStashBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withDefaultMailboxStashFirstBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutBuiltinLookupBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
   mailbox_selection::withoutBuiltinInheritanceBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
     breaks: [mailbox_selection::invariant]
     mbt_replays: [mbt-replays/mailbox-selection-mutants.json]
-    rust_tests: [crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
-  closed_mailbox_routing::droppedClosedWatchTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
-  closed_mailbox_routing::droppedResentStopTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
+    rust_tests: [crates/actor/bundle/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples]
+  closed_mailbox_routing::droppedClosedWatchTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
+  closed_mailbox_routing::droppedResentStopTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
   closed_mailbox_routing::watchClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   closed_mailbox_routing::watchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered, closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   closed_mailbox_routing::resumeClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
@@ -481,8 +481,8 @@ negative_control_runs:
   closed_mailbox_routing::unwatchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   closed_mailbox_routing::unwatchClosedNoticeBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   closed_mailbox_routing::stopClosedPlainDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
-  mailbox_dead_letter_routing::droppedOverflowTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
-  mailbox_dead_letter_routing::deferredStoppedTellTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
+  mailbox_dead_letter_routing::droppedOverflowTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
+  mailbox_dead_letter_routing::deferredStoppedTellTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/actor/bundle/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
   mailbox_dead_letter_routing::suppressedOverflowAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   mailbox_dead_letter_routing::suppressedStoppedAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
   mailbox_dead_letter_routing::plainOverflowAsSuppressedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
@@ -534,57 +534,57 @@ negative_control_runs:
     ears_ids: [EARS-MBX-011]
     breaks: [mailbox_send_admission::drainWaitsForRetirement]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
-    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
   mailbox_send_admission::skipCountTest:
     ears_ids: [EARS-MBX-011]
     breaks: [mailbox_send_admission::announcedCounted]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
-    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
   mailbox_send_admission::countRefusalTest:
     ears_ids: [EARS-MBX-011]
     breaks: [mailbox_send_admission::noAdmissionAfterSeal]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
-    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
   mailbox_send_admission::keepQueueTest:
     ears_ids: [EARS-MBX-011]
     breaks: [mailbox_send_admission::nothingQueuedAfterDrain]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
-    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
   mailbox_send_admission::skipRescheduleTest:
     ears_ids: [EARS-MBX-008]
     breaks: [mailbox_send_admission::noStrandedMessage]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
-    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
   mailbox_send_admission::doubleReserveTest:
     ears_ids: [EARS-MBX-007]
     breaks: [mailbox_send_admission::oneRunAtATime]
     mbt_replays: [mbt-replays/mailbox-send-admission-mutants.json]
-    rust_tests: [crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt_rejects_each_mutant]
   priority_mailbox::bugFifoInsteadOfPriorityTest:
     ears_ids: [EARS-MBX-029]
     breaks: [priority_mailbox::priorityRespected]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-fifo-instead-of-priority.json が変異として Rust で退ける
-    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_fifo_instead_of_priority]
+    rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_fifo_instead_of_priority]
   priority_mailbox::bugLifoSamePriorityTest:
     ears_ids: [EARS-MBX-029]
     breaks: [priority_mailbox::stabilityRespected]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-lifo-same-priority.json が変異として Rust で退ける
-    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_lifo_same_priority]
+    rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_lifo_same_priority]
   priority_mailbox::bugBoundedExceedsCapacityTest:
     ears_ids: [EARS-MBX-029]
     breaks: [priority_mailbox::withinCapacity]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-bounded-exceeds-capacity.json が変異として Rust で退ける
-    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_bounded_exceeds_capacity]
+    rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_bounded_exceeds_capacity]
   priority_mailbox::bugDrainToFifoOrderTest:
     ears_ids: [EARS-MBX-027]
     breaks: [priority_mailbox::drainToRespectsOrder]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-drain-to-fifo-order.json が変異として Rust で退ける
-    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_drain_to_fifo_order]
+    rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_drain_to_fifo_order]
   priority_mailbox::bugCleanUpFifoOrderTest:
     ears_ids: [EARS-MBX-006]
     breaks: [priority_mailbox::cleanUpRespectsOrder]
     mbt_excluded_reason: 壊れたモード。quint test が破れを見て、mbt-replays/priority-mailbox-cleanup-fifo-order.json が変異として Rust で退ける
-    rust_tests: [crates/fraktor-actor/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_cleanup_fifo_order]
+    rust_tests: [crates/actor/bundle/tests/priority_mailbox_mbt_test.rs::priority_mailbox_rejects_cleanup_fifo_order]
 
 source_cases:
   # ActorMailboxSpec.scala (33 cases)

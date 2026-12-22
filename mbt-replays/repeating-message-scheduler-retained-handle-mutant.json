@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/repeating_message_scheduler.qnt",
-  "source": "crates/fraktor-actor/tests/repeating_message_scheduler_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/repeating_message_scheduler.qnt",
+  "source": "crates/actor/bundle/tests/repeating_message_scheduler_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "repeating_message_scheduler_rejects_a_second_dead_letter",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/repeating_message_scheduler_requires_retained_handle_traces.json",
+  "fixture": "crates/actor/bundle/tests/repeating_message_scheduler_requires_retained_handle_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

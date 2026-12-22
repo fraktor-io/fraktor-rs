@@ -21,18 +21,18 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed
 
 /-- [fraktor_actor_typed::internal::timer::timer_generation::TimerGeneration]
-    Source: 'crates/fraktor-actor-typed/src/internal/timer/timer_generation.rs', lines 26:0-28:1 -/
+    Source: 'crates/actor/typed/src/internal/timer/timer_generation.rs', lines 26:0-28:1 -/
 structure internal.timer.timer_generation.TimerGeneration where
   next : Std.U64
 
 /-- [fraktor_actor_typed::internal::timer::timer_generation::{fraktor_actor_typed::internal::timer::timer_generation::TimerGeneration}::initial]:
-    Source: 'crates/fraktor-actor-typed/src/internal/timer/timer_generation.rs', lines 32:2-34:3 -/
+    Source: 'crates/actor/typed/src/internal/timer/timer_generation.rs', lines 32:2-34:3 -/
 def internal.timer.timer_generation.TimerGeneration.initial
   : Result internal.timer.timer_generation.TimerGeneration := do
   ok { next := 1#u64 }
 
 /-- [fraktor_actor_typed::internal::timer::timer_generation::{fraktor_actor_typed::internal::timer::timer_generation::TimerGeneration}::allocate]:
-    Source: 'crates/fraktor-actor-typed/src/internal/timer/timer_generation.rs', lines 39:2-48:3 -/
+    Source: 'crates/actor/typed/src/internal/timer/timer_generation.rs', lines 39:2-48:3 -/
 def internal.timer.timer_generation.TimerGeneration.allocate
   (self : internal.timer.timer_generation.TimerGeneration) :
   Result (Option (Std.U64 × internal.timer.timer_generation.TimerGeneration))
@@ -46,7 +46,7 @@ def internal.timer.timer_generation.TimerGeneration.allocate
     | some next => ok (some (self.next, { next }))
 
 /-- [fraktor_actor_typed::internal::timer::timer_intercept_decision::TimerInterceptDecision]
-    Source: 'crates/fraktor-actor-typed/src/internal/timer/timer_intercept_decision.rs', lines 25:0-32:1 -/
+    Source: 'crates/actor/typed/src/internal/timer/timer_intercept_decision.rs', lines 25:0-32:1 -/
 @[discriminant isize]
 inductive internal.timer.timer_intercept_decision.TimerInterceptDecision where
 | DeliverAndRemove :
@@ -56,7 +56,7 @@ inductive internal.timer.timer_intercept_decision.TimerInterceptDecision where
 | Drop : internal.timer.timer_intercept_decision.TimerInterceptDecision
 
 /-- [fraktor_actor_typed::internal::timer::timer_intercept_decision::{fraktor_actor_typed::internal::timer::timer_intercept_decision::TimerInterceptDecision}::decide]:
-    Source: 'crates/fraktor-actor-typed/src/internal/timer/timer_intercept_decision.rs', lines 40:2-61:3 -/
+    Source: 'crates/actor/typed/src/internal/timer/timer_intercept_decision.rs', lines 40:2-61:3 -/
 def internal.timer.timer_intercept_decision.TimerInterceptDecision.decide
   (expected_owner : Std.Usize) (msg_owner : Std.Usize)
   (active_generation : Std.U64) (msg_generation : Std.U64) («repeat» : Bool)

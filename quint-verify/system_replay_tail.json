@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/system_replay_tail.qnt",
+  "spec": "crates/actor/bundle/specs/system_replay_tail.qnt",
   "main": "system_replay_tail",
   "invariant": "invariant",
   "max_steps": 6,

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! #1759 W6: replays the runs of `crates/fraktor-actor/specs/async_serializer_sync_call.qnt`
+//! #1759 W6: replays the runs of `crates/actor/bundle/specs/async_serializer_sync_call.qnt`
 //! through `SerializationExtension` on a system whose serializer is an
 //! `AsyncDelegatingSerializer`. The default run builds the kernel without its
 //! blocking waits and replays the runs that start with `initWith(false)`;
@@ -583,7 +583,7 @@ fn runs_of_this_build(traces: Traces) -> Vec<(&'static str, Vec<Step>)> {
 #[test]
 fn async_serializer_sync_call_replays_positive_runs() {
   let fixture: Traces =
-    itf::from_str(include_str!("../../../crates/fraktor-actor/tests/async_serializer_sync_call_traces.json")).unwrap();
+    itf::from_str(include_str!("../../../crates/actor/bundle/tests/async_serializer_sync_call_traces.json")).unwrap();
   let runs = runs_of_this_build(fixture);
   assert_eq!(runs.len(), if cfg!(feature = "std") { 4 } else { 2 });
   for (run, steps) in runs {
@@ -600,16 +600,15 @@ fn assert_diverges(steps: &[Step], action: &str, rust: &str, quint: &str) {
 
 #[test]
 fn async_serializer_sync_call_rejects_mutated_runs() {
-  let no_warning: Traces = itf::from_str(include_str!(
-    "../../../crates/fraktor-actor/tests/async_serializer_sync_call_no_warning_traces.json"
-  ))
-  .unwrap();
+  let no_warning: Traces =
+    itf::from_str(include_str!("../../../crates/actor/bundle/tests/async_serializer_sync_call_no_warning_traces.json"))
+      .unwrap();
   let give_up_waiting: Traces = itf::from_str(include_str!(
-    "../../../crates/fraktor-actor/tests/async_serializer_sync_call_give_up_waiting_traces.json"
+    "../../../crates/actor/bundle/tests/async_serializer_sync_call_give_up_waiting_traces.json"
   ))
   .unwrap();
   let value_without_wait: Traces = itf::from_str(include_str!(
-    "../../../crates/fraktor-actor/tests/async_serializer_sync_call_value_without_wait_traces.json"
+    "../../../crates/actor/bundle/tests/async_serializer_sync_call_value_without_wait_traces.json"
   ))
   .unwrap();
   if cfg!(feature = "std") {

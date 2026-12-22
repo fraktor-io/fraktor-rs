@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt",
+  "spec": "crates/stream/kernel/specs/basic_sources_sinks.qnt",
   "main": "basic_sources_sinks",
   "invariant": "invariant",
   "max_steps": 6,

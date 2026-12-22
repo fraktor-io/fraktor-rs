@@ -1,11 +1,11 @@
 {
-  "spec": "crates/fraktor-actor/specs/message_buffer.qnt",
-  "source": "crates/fraktor-actor-kernel/tests/message_buffer_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/message_buffer.qnt",
+  "source": "crates/actor/kernel/tests/message_buffer_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/collections/message_buffer/message_buffer_value.rs",
-    "crates/fraktor-actor-kernel/src/kernel/collections/message_buffer/message_buffer_map_value.rs"
+    "crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_value.rs",
+    "crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_map_value.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -17,6 +17,6 @@
   "test": "message_buffer_replays_the_quint_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor-kernel/tests/message_buffer_traces.json",
+  "fixture": "crates/actor/kernel/tests/message_buffer_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

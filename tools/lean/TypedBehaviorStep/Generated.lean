@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::behavior::behavior_tag::BehaviorTag]
-    Source: 'crates/fraktor-actor-typed-domain/src/behavior/behavior_tag.rs', lines 23:0-42:1
+    Source: 'crates/actor/typed-domain/src/behavior/behavior_tag.rs', lines 23:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive behavior.behavior_tag.BehaviorTag where
@@ -36,7 +36,7 @@ inductive behavior.behavior_tag.BehaviorTag where
 | Failed : behavior.behavior_tag.BehaviorTag
 
 /-- [fraktor_actor_typed_domain::behavior::canonical_step::CanonicalStep]
-    Source: 'crates/fraktor-actor-typed-domain/src/behavior/canonical_step.rs', lines 28:0-36:1
+    Source: 'crates/actor/typed-domain/src/behavior/canonical_step.rs', lines 28:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive behavior.canonical_step.CanonicalStep where
@@ -45,7 +45,7 @@ inductive behavior.canonical_step.CanonicalStep where
 | ReturnSelf : behavior.canonical_step.CanonicalStep
 
 /-- [fraktor_actor_typed_domain::behavior::canonical_step::{fraktor_actor_typed_domain::behavior::canonical_step::CanonicalStep}::of]:
-    Source: 'crates/fraktor-actor-typed-domain/src/behavior/canonical_step.rs', lines 40:2-51:3
+    Source: 'crates/actor/typed-domain/src/behavior/canonical_step.rs', lines 40:2-51:3
     Visibility: public -/
 def behavior.canonical_step.CanonicalStep.of
   (tag : behavior.behavior_tag.BehaviorTag) :
@@ -72,7 +72,7 @@ def behavior.canonical_step.CanonicalStep.of
     ok behavior.canonical_step.CanonicalStep.ReturnSelf
 
 /-- [fraktor_actor_typed_domain::behavior::next_behavior_step::NextBehaviorStep]
-    Source: 'crates/fraktor-actor-typed-domain/src/behavior/next_behavior_step.rs', lines 30:0-43:1
+    Source: 'crates/actor/typed-domain/src/behavior/next_behavior_step.rs', lines 30:0-43:1
     Visibility: public -/
 @[discriminant isize]
 inductive behavior.next_behavior_step.NextBehaviorStep where
@@ -84,7 +84,7 @@ inductive behavior.next_behavior_step.NextBehaviorStep where
 | Replace : behavior.next_behavior_step.NextBehaviorStep
 
 /-- [fraktor_actor_typed_domain::behavior::next_behavior_step::{fraktor_actor_typed_domain::behavior::next_behavior_step::NextBehaviorStep}::of]:
-    Source: 'crates/fraktor-actor-typed-domain/src/behavior/next_behavior_step.rs', lines 47:2-56:3
+    Source: 'crates/actor/typed-domain/src/behavior/next_behavior_step.rs', lines 47:2-56:3
     Visibility: public -/
 def behavior.next_behavior_step.NextBehaviorStep.of
   (tag : behavior.behavior_tag.BehaviorTag) :

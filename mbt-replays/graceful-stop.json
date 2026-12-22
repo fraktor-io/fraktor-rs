@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/graceful_stop.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/graceful_stop_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/graceful_stop.qnt",
+  "source": "crates/actor/kernel/src/kernel/pattern/graceful_stop_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "quint-connect",

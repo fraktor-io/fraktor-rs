@@ -17,7 +17,7 @@ import pr_scope_summary  # noqa: E402
 
 
 def _init_repo(
-    root: Path, members: tuple[tuple[str, str], ...] = (("fraktor-actor-kernel", "crates/fraktor-actor-kernel"),)
+    root: Path, members: tuple[tuple[str, str], ...] = (("fraktor-actor-kernel", "crates/actor/kernel"),)
 ) -> None:
     git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
     subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
@@ -74,7 +74,7 @@ class PrScopeSummaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             _init_repo(repo)
-            target = repo / "crates/fraktor-actor-kernel/src/lib.rs"
+            target = repo / "crates/actor/kernel/src/lib.rs"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("pub fn focused() {}\n" * 15, encoding="utf-8")
             _commit(repo, "focused change")
@@ -86,7 +86,7 @@ class PrScopeSummaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             _init_repo(repo)
-            p = repo / "crates/fraktor-actor-kernel/src/caf\u00e9.rs"
+            p = repo / "crates/actor/kernel/src/caf\u00e9.rs"
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("pub fn ok() {}\n", encoding="utf-8")
             _commit(repo, "non-ascii path")
@@ -111,10 +111,7 @@ class PrScopeSummaryTest(unittest.TestCase):
     def test_scope_creep_backstop_fails_without_ack_and_passes_with_ack(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            crates = (
-                ("fraktor-stream-kernel", "crates/fraktor-stream-kernel"),
-                ("fraktor-stream-port", "crates/fraktor-stream-port"),
-            )
+            crates = (("fraktor-stream-kernel", "crates/stream/kernel"), ("fraktor-stream-port", "crates/stream/port"))
             _init_repo(repo, crates)
             for _, rel_dir in crates:
                 p = repo / rel_dir / "src/lib.rs"

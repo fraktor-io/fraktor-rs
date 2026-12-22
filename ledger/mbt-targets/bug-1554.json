@@ -1,7 +1,7 @@
 {
   "issue": 1554,
   "behavior": "ActorEventBus（ManagedActorClassification）は classifier ごとの購読者を ActorRef::compare_to（Pekko の ActorRef.compareTo）の順に持ち、publish はその順に送る。compare_to が等しい購読者は1つと数える",
-  "spec": "crates/fraktor-actor/specs/actor_event_bus_order.qnt",
+  "spec": "crates/actor/bundle/specs/actor_event_bus_order.qnt",
   "module": "actor_event_bus_order",
   "run": "publishIsInTheOrderTest",
   "replay": "actor-event-bus-order",

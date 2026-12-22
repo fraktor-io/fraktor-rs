@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/watcher_termination.qnt",
-    out="crates/fraktor-remote-kernel/tests/watcher_termination_traces.json",
+    spec="crates/remote/kernel/specs/watcher_termination.qnt",
+    out="crates/remote/kernel/tests/watcher_termination_traces.json",
     runs=("fanOutTest", "addressLossTest"),
     fields=("active", "sent", "notices"),
     mutants=(

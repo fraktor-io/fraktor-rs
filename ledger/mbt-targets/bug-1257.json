@@ -1,7 +1,7 @@
 {
   "issue": 1257,
   "behavior": "系を別のスレッドが駆動している間に、permit を持たないスレッドから test actor に Identify・Kill を送っても、送り手は失敗せず、Identify には target を名乗る ActorIdentity が返り、Kill で target が止まる。止まるときに処理中だったメッセージと、その後ろで処理を待っていたメッセージも dead letters に届く",
-  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "spec": "crates/actor/testkit/specs/test_actor_auto_receive.qnt",
   "module": "test_actor_auto_receive",
   "run": "killFromAnotherThreadStopsTheWatchedTargetTest",
   "replay": "test-actor-auto-receive",

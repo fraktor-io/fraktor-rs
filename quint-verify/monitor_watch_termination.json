@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/monitor_watch_termination.qnt",
+  "spec": "crates/stream/kernel/specs/monitor_watch_termination.qnt",
   "main": "monitor_watch_termination",
   "invariant": "invariant",
   "max_steps": 6,

@@ -2,7 +2,7 @@
 domain: fanin_merge_variants
 domain_code: FMV
 quint:
-  spec: crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt
+  spec: crates/stream/kernel/specs/fanin_merge_variants.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -47,9 +47,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanin-merge-variants.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanin_merge_variants_mbt_test.rs::fanin_merge_variants_runs_replay
-    - crates/fraktor-stream-testkit/tests/graph_merge_spec.rs::work_with_one_immediately_completed_and_one_nonempty_publisher
-    - crates/fraktor-stream-testkit/tests/graph_merge_prioritized_spec.rs::stream_data_with_priority
+    - crates/stream/kernel/tests/fanin_merge_variants_mbt_test.rs::fanin_merge_variants_runs_replay
+    - crates/stream/testkit/tests/graph_merge_spec.rs::work_with_one_immediately_completed_and_one_nonempty_publisher
+    - crates/stream/testkit/tests/graph_merge_prioritized_spec.rs::stream_data_with_priority
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:100-435
   SCN-FMV-002:

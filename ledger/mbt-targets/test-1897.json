@@ -2,7 +2,7 @@
   "issue": 1897,
   "tracking_issue": 1897,
   "behavior": "満杯メールボックスで拒否された Terminated の旧値は unwatch されるまで新値で上書きされず、unwatch 後は新値になり、CallingThread の配送順と拒否記録も invariant で縛る（Pekko v2.0.0 DeathWatch.scala:68-120・Mailbox.scala:581-595・CallingThreadDispatcher.scala:258-315）",
-  "spec": "crates/fraktor-actor/specs/bounded_death_watch.qnt",
+  "spec": "crates/actor/bundle/specs/bounded_death_watch.qnt",
   "module": "bounded_death_watch",
   "run": "retainsOldValueTest",
   "replay": "bounded-death-watch",

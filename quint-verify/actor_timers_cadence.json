@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/actor_timers_cadence.qnt",
+  "spec": "crates/actor/bundle/specs/actor_timers_cadence.qnt",
   "main": "actor_timers_cadence",
   "invariant": "invariant",
   "max_steps": 6,

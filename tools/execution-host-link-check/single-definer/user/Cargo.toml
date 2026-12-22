@@ -16,7 +16,7 @@ embedded = []
 [dependencies]
 fraktor-actor = { path = "../bundle", default-features = false }
 fraktor-actor-kernel = { path = "../../kernel" }
-fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port", optional = true }
+fraktor-actor-port = { path = "../../../../crates/actor/port", optional = true }
 
 [[bin]]
 name = "example1"

@@ -14,7 +14,7 @@ root=$(cd "$root" && pwd)
 export CARGO_TARGET_DIR="$root/target"
 out="$root/$opt"
 mkdir -p "$out"
-d=crates/fraktor-actor-kernel/tests/support/wasm_registration
+d=crates/actor/kernel/tests/support/wasm_registration
 exec > >(tee "$out/run-$opt.log") 2>&1
 git rev-parse HEAD
 rustc -Vv

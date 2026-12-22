@@ -5,7 +5,7 @@ English | [日本語](./issue-1641-actor-event-bus-unwatch-timing.ja.md)
 - Target issue: [#1641](https://github.com/fraktor-io/fraktor-rs/issues/1641)
 - Authoring system/model: `antigravity / gemini-4-neon-medium`
 - Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`)
-- RED tests: `crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs`
+- RED tests: `crates/actor/bundle/tests/actor_event_bus_unwatch_timing_test.rs`
 
 ---
 
@@ -16,7 +16,7 @@ English | [日本語](./issue-1641-actor-event-bus-unwatch-timing.ja.md)
 | `subscribe(X, A)` followed by `subscribe(X, B)` | `EventBus.scala:309-330, 419-422`: Sends `Register(X, seqNr)` on every successful CAS. `ActorClassificationUnsubscriber.scala:44-50` logs `registered watch for X in <bus>` and calls `context.watch(X)` each time. Because `watching` in `DeathWatch.scala:36-47` is a set (no reference count), the second `watch(X)` is a no-op. | `actor_event_bus.rs:140-158`: `SharedSubscriptions::watch(&X)` returns `true` only on the first unwatched subscription, so the `registered watch` debug event is emitted only once. |
 | `unsubscribe(X, A)` while subscription `B` remains | `EventBus.scala:366-383, 427-430`: Without checking for other pairs, unconditionally sends `Unregister(X, seqNr)` on every successful CAS. `ActorClassificationUnsubscriber.scala:55-61` immediately logs `unregistered watch of X in <bus>` and calls `context.unwatch(X)`. `DeathWatch.scala:68-77` removes `X` via `watching -= X`, unwatching immediately. | `actor_event_bus.rs:166-177`: Checks `!self.subscriptions.holds_subscription_of(subscriber)` and neither unwatches nor logs `unregistered watch` while any other subscription remains. |
 | `X` stops afterward and `publish(event(B))` is called | Because `ActorClassificationUnsubscriber` already unwatched `X`, it never receives `Terminated(X)` (`ActorClassificationUnsubscriber.scala:66-73` never fires). As a result, `(B, X)` remains in `mappings`, `publish(event(B))` sends `X ! event` (`EventBus.scala:398`) to the stopped `X` producing a **`DeadLetter`**, and `unsubscribe(X, B)` returns **`true`**. | Because `X` is still watched, the termination callback (`actor_event_bus.rs:104-119`) fires and removes `(B, X)`. `publish(event(B))` emits no `DeadLetter`, and `unsubscribe(X, B)` returns **`false`**. |
-| Upstream `EventBusSpec.scala` | `EventBusSpec.scala:248-280`: The test is named `"must unregister subscriber only after it unsubscribes from all of it's subscriptions"`, but it does not assert that `unregistered watch` is absent right after `unsubscribe(subs, a1)`. It only runs `fishForMessage` for `unregistered watch` after `unsubscribe(subs, a2)`, so the test passes even though the implementation emits it during `a1` unsubscription. | `crates/fraktor-actor/tests/event_bus_spec.rs:962-1002`: Implements and verifies the behavior described by the upstream spec name (unwatching only when the last pair is removed). |
+| Upstream `EventBusSpec.scala` | `EventBusSpec.scala:248-280`: The test is named `"must unregister subscriber only after it unsubscribes from all of it's subscriptions"`, but it does not assert that `unregistered watch` is absent right after `unsubscribe(subs, a1)`. It only runs `fishForMessage` for `unregistered watch` after `unsubscribe(subs, a2)`, so the test passes even though the implementation emits it during `a1` unsubscription. | `crates/actor/bundle/tests/event_bus_spec.rs:962-1002`: Implements and verifies the behavior described by the upstream spec name (unwatching only when the last pair is removed). |
 
 ---
 
@@ -31,7 +31,7 @@ Two **directly user-observable differences** (plus a debug event count differenc
 
 ## 3. RED tests demonstrating the differences
 
-`crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs` contains two RED tests, one for each observable difference (implementation unchanged):
+`crates/actor/bundle/tests/actor_event_bus_unwatch_timing_test.rs` contains two RED tests, one for each observable difference (implementation unchanged):
 
 1. `partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko`
 2. `termination_after_partial_unsubscribe_leaves_remaining_subscription_and_dead_letters_as_in_pekko`

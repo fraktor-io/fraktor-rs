@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/calling_thread_dispatch.qnt (#259).
+"""The fixture of crates/actor/bundle/specs/calling_thread_dispatch.qnt (#259).
 
 The replay takes the six positive runs. Three runs are not replayed:
 `sendWhileAnotherThreadRunsTest` and `syncSendStoppedBySuspendTest` stop a

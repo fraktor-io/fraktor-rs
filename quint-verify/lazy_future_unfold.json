@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt",
+  "spec": "crates/stream/kernel/specs/lazy_future_unfold.qnt",
   "main": "lazy_future_unfold",
   "invariant": "invariant",
   "max_steps": 6,

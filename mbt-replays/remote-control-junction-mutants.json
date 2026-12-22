@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt",
-  "source": "crates/fraktor-remote-kernel/tests/outbound_control_junction_spec.rs",
+  "spec": "crates/remote/kernel/specs/remote_control_junction.qnt",
+  "source": "crates/remote/kernel/tests/outbound_control_junction_spec.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-remote-kernel/tests/remote_control_junction_control_bypasses_cap_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_control_junction_inbound_control_consumes_demand_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_control_junction_stop_leaks_observers_traces.json"
+    "crates/remote/kernel/tests/remote_control_junction_control_bypasses_cap_traces.json",
+    "crates/remote/kernel/tests/remote_control_junction_inbound_control_consumes_demand_traces.json",
+    "crates/remote/kernel/tests/remote_control_junction_stop_leaks_observers_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

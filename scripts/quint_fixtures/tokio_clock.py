@@ -14,8 +14,8 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-adaptor-tokio/specs/tokio_clock.qnt",
-    out="crates/fraktor-actor-adaptor-tokio/tests/tokio_clock_traces.json",
+    spec="crates/actor/adaptor-tokio/specs/tokio_clock.qnt",
+    out="crates/actor/adaptor-tokio/tests/tokio_clock_traces.json",
     runs=(
         "pausedClockMovesOnlyWithAdvanceTest",
         "epochIsTheCreationInstantTest",

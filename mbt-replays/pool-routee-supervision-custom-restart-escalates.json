@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -9,7 +9,7 @@
   "test": "pool_routee_supervision_rejects_custom_restart_that_escalates",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/pool_routee_supervision_custom_restart_escalates_traces.json",
+  "fixture": "crates/actor/bundle/tests/pool_routee_supervision_custom_restart_escalates_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt"
+  "spec": "crates/actor/bundle/specs/pool_routee_supervision.qnt"
 }

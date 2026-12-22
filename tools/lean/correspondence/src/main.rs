@@ -4,7 +4,7 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
-#[path = "../../../../crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs"]
+#[path = "../../../../crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs"]
 mod round_up;
 
 const NANOS_PER_SEC: u128 = 1_000_000_000;

@@ -13,24 +13,24 @@ fn repo_rules() -> Vec<LabelRule> {
     LabelRule {
       label: "area:actor-classic".to_string(),
       globs: vec![
-        "crates/fraktor-actor/**".to_string(),
-        "crates/fraktor-actor-kernel/**".to_string(),
-        "crates/fraktor-actor-kernel-domain/**".to_string(),
-        "crates/fraktor-actor-port/**".to_string(),
-        "crates/fraktor-actor-adaptor-*/**".to_string(),
-        "crates/fraktor-testkit/**".to_string(),
+        "crates/actor/bundle/**".to_string(),
+        "crates/actor/kernel/**".to_string(),
+        "crates/actor/kernel-domain/**".to_string(),
+        "crates/actor/port/**".to_string(),
+        "crates/actor/adaptor-*/**".to_string(),
+        "crates/actor/testkit/**".to_string(),
       ],
     },
     LabelRule {
       label: "area:actor-typed".to_string(),
       globs: vec![
-        "crates/fraktor-actor-typed/**".to_string(),
-        "crates/fraktor-actor-typed-domain/**".to_string(),
-        "crates/fraktor-testkit-typed/**".to_string(),
+        "crates/actor/typed/**".to_string(),
+        "crates/actor/typed-domain/**".to_string(),
+        "crates/actor/testkit-typed/**".to_string(),
       ],
     },
-    LabelRule { label: "area:stream".to_string(), globs: vec!["crates/fraktor-stream*/**".to_string()] },
-    LabelRule { label: "area:remote".to_string(), globs: vec!["crates/fraktor-remote*/**".to_string()] },
+    LabelRule { label: "area:stream".to_string(), globs: vec!["crates/stream/**".to_string()] },
+    LabelRule { label: "area:remote".to_string(), globs: vec!["crates/remote/**".to_string()] },
     LabelRule { label: "area:examples".to_string(), globs: vec!["examples/**".to_string()] },
     LabelRule {
       label: "area:formal-verification".to_string(),
@@ -85,21 +85,21 @@ fn set(items: &[&str]) -> BTreeSet<String> {
 fn pr_fixture_parity_including_overlapping_matches() {
   let rules = repo_rules();
   let cases: &[(&str, &[&str])] = &[
-    ("crates/fraktor-actor-kernel/src/lib.rs", &["area:actor-classic"]),
-    ("crates/fraktor-actor-adaptor-tokio/src/lib.rs", &["area:actor-classic"]),
-    ("crates/fraktor-actor-typed/src/lib.rs", &["area:actor-typed"]),
-    ("crates/fraktor-stream-typed/src/lib.rs", &["area:stream"]),
-    ("crates/fraktor-remote-kernel/src/lib.rs", &["area:remote"]),
-    ("crates/fraktor-actor-kernel/specs/lifecycle.qnt", &["area:actor-classic", "area:formal-verification"]),
+    ("crates/actor/kernel/src/lib.rs", &["area:actor-classic"]),
+    ("crates/actor/adaptor-tokio/src/lib.rs", &["area:actor-classic"]),
+    ("crates/actor/typed/src/lib.rs", &["area:actor-typed"]),
+    ("crates/stream/typed/src/lib.rs", &["area:stream"]),
+    ("crates/remote/kernel/src/lib.rs", &["area:remote"]),
+    ("crates/actor/kernel/specs/lifecycle.qnt", &["area:actor-classic", "area:formal-verification"]),
     ("specs/actor/mailbox.qnt", &["area:formal-verification"]),
     (".github/release-gate.py", &["area:release", "ci"]),
     (".github/workflows/labeler.yml", &["ci"]),
     ("README.md", &["documentation"]),
-    ("crates/fraktor-remote/README.md", &["area:remote", "documentation"]),
+    ("crates/remote/bundle/README.md", &["area:remote", "documentation"]),
     (".hidden/.notes.md", &["documentation"]),
     ("tools/xtask/specs/release_path.qnt", &["area:formal-verification", "area:release", "ci"]),
-    ("crates/fraktor-actor-adaptor-a/b/src/lib.rs", &["area:actor-classic"]),
-    ("crates/fraktor-actor-typed-other/lib.rs", &[]),
+    ("crates/actor/adaptor-a/b/src/lib.rs", &["area:actor-classic"]),
+    ("crates/actor/typed-other/lib.rs", &[]),
     ("Cargo.lock", &[]),
   ];
 
@@ -165,15 +165,11 @@ fn explicit_bug_and_enhancement_only_and_never_infer_severity_points_or_queue() 
 
   // Explicit GitHub Issue Type
   assert_eq!(
-    classify_issue(
-      &rules,
-      &input("Investigate mailbox", "See crates/fraktor-actor-kernel/src/lib.rs", Some("Bug")),
-      &[]
-    ),
+    classify_issue(&rules, &input("Investigate mailbox", "See crates/actor/kernel/src/lib.rs", Some("Bug")), &[]),
     vec!["area:actor-classic", "bug"]
   );
   assert_eq!(
-    classify_issue(&rules, &input("Add helper", "See crates/fraktor-stream/src/lib.rs", Some("Enhancement")), &[]),
+    classify_issue(&rules, &input("Add helper", "See crates/stream/bundle/src/lib.rs", Some("Enhancement")), &[]),
     vec!["area:stream", "enhancement"]
   );
 
@@ -226,7 +222,7 @@ fn repository_bug_template_boilerplate_does_not_cause_false_positives() {
 (Production crate defect, Quint counterexample, upstream Pekko v2.0.0 comparison, real CI/operational failure, etc.)
 
 # Reproduction Steps
-1. Spawn a classic actor in `crates/fraktor-actor-kernel/src/lib.rs:42`
+1. Spawn a classic actor in `crates/actor/kernel/src/lib.rs:42`
 
 # Expected Behavior
 It stops cleanly.
@@ -332,7 +328,7 @@ fn reconcile_preserves_existing_excludes_prs_and_closed_and_rechecks() {
 
   assert_eq!(missing_labels(&["ci".to_string(), "bug".to_string()], &["BUG".to_string()]), vec!["ci"]);
   assert!(matches_glob("**/*.md", ".hidden/.notes.md"));
-  assert!(!matches_glob("crates/fraktor-actor-typed/**", "crates/fraktor-actor-typed-other/lib.rs"));
+  assert!(!matches_glob("crates/actor/typed/**", "crates/actor/typed-other/lib.rs"));
 }
 
 #[test]

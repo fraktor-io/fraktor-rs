@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/selection_forward_and_elements.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/forward_and_elements_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/selection_forward_and_elements.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/actor_selection/forward_and_elements_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",

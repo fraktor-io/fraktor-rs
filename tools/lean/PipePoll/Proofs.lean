@@ -1,7 +1,7 @@
 /-
 Proofs about `PipePollState::{on_wake, on_poll_start, on_poll_end, on_pending_poll_end, on_run_dropped, on_system_stop}`
-(`crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs`, #2468), against the
-Spec translated from `crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt`:
+(`crates/actor/typed-domain/src/context/pipe_poll_state.rs`, #2468), against the
+Spec translated from `crates/actor/typed/specs/typed_pipe_to_self.qnt`:
 
 | `typed_pipe_to_self.qnt`   | theorem                              |
 |----------------------------|--------------------------------------|

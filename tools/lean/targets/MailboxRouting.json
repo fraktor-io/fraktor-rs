@@ -3,11 +3,11 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs"
+    "crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs",
+    "crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs",
+    "crates/actor/kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs",
+    "crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs",
+    "crates/actor/kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs"
   ],
   "lean_paths": [
     "tools/lean/MailboxRouting.lean",

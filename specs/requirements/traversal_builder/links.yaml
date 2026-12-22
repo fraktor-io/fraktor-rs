@@ -2,7 +2,7 @@
 domain: traversal_builder
 domain_code: STB
 quint:
-  spec: crates/fraktor-stream-kernel/specs/traversal_builder.qnt
+  spec: crates/stream/kernel/specs/traversal_builder.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -38,9 +38,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-traversal-builder.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
-    - crates/fraktor-stream-testkit/tests/linear_traversal_builder_spec.rs::single_source_and_sink_linear_wiring
-    - crates/fraktor-stream-testkit/tests/traversal_builder_spec.rs::rejects_traversal_while_output_ports_remain_unwired
+    - crates/stream/kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    - crates/stream/testkit/tests/linear_traversal_builder_spec.rs::single_source_and_sink_linear_wiring
+    - crates/stream/testkit/tests/traversal_builder_spec.rs::rejects_traversal_while_output_ports_remain_unwired
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:541
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:657-676
@@ -71,9 +71,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-traversal-builder.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
-    - crates/fraktor-stream-testkit/tests/linear_traversal_builder_spec.rs::linear_keep_left_right_both_none_and_custom_compose
-    - crates/fraktor-stream-testkit/tests/graph_mat_value_spec.rs::transform_side_effect_runs_even_when_result_is_discarded
+    - crates/stream/kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    - crates/stream/testkit/tests/linear_traversal_builder_spec.rs::linear_keep_left_right_both_none_and_custom_compose
+    - crates/stream/testkit/tests/graph_mat_value_spec.rs::transform_side_effect_runs_even_when_result_is_discarded
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:153-184
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:739-748
@@ -96,8 +96,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-traversal-builder.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
-    - crates/fraktor-stream-testkit/tests/traversal_builder_spec.rs::composite_import_and_nested_async_islands
+    - crates/stream/kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    - crates/stream/testkit/tests/traversal_builder_spec.rs::composite_import_and_nested_async_islands
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:478-481
     - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:856-869
@@ -112,7 +112,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-traversal-builder.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    - crates/stream/kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-538
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:585-590

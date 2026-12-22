@@ -1,7 +1,7 @@
 /-
 The pure bound and schedule judgments of a resizable pool, translated from the Quint model
-`crates/fraktor-actor/specs/resizable_pool.qnt` (#1357, #1771), which is checked by Quint Verify
-and replayed against the Rust code by `crates/fraktor-actor/tests/resizable_pool_mbt_test.rs`.
+`crates/actor/bundle/specs/resizable_pool.qnt` (#1357, #1771), which is checked by Quint Verify
+and replayed against the Rust code by `crates/actor/bundle/tests/resizable_pool_mbt_test.rs`.
 The model names Pekko v2.0.0 `routing/Resizer.scala` and `ResizerSpec.scala:144-158`.
 
 What is translated:

@@ -166,13 +166,13 @@ class ParseLogTest(unittest.TestCase):
             log(
                 "   Doc-tests fraktor_actor",
                 "running 1 test",
-                "test crates/fraktor-actor/src/kernel/a.rs - kernel::a::A (line 64) ... ok",
+                "test crates/actor/bundle/src/kernel/a.rs - kernel::a::A (line 64) ... ok",
                 "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
             )
         )
         self.assertEqual(
             (parsed.tests[0].binary, parsed.tests[0].test),
-            ("doc [fraktor_actor]", "crates/fraktor-actor/src/kernel/a.rs - kernel::a::A"),
+            ("doc [fraktor_actor]", "crates/actor/bundle/src/kernel/a.rs - kernel::a::A"),
         )
 
     def test_a_quiet_step_is_compared_by_its_counts(self) -> None:

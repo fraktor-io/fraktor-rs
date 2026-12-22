@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/classic_stash_protocol.qnt",
-  "source": "crates/fraktor-actor/tests/classic_stash_protocol_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/classic_stash_protocol.qnt",
+  "source": "crates/actor/bundle/tests/classic_stash_protocol_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -11,7 +11,7 @@
   "generator": "scripts/quint_run_fixtures.py",
   "role": "positive",
   "test": "supports_protocols",
-  "fixture": "crates/fraktor-actor/tests/classic_stash_protocol_traces.json",
+  "fixture": "crates/actor/bundle/tests/classic_stash_protocol_traces.json",
   "negative_controls": [
     "classic-stash-protocol-append"
   ]

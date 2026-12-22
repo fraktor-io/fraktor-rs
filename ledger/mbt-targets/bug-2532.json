@@ -1,7 +1,7 @@
 {
   "issue": 2532,
   "behavior": "弱いシステム参照から同じ拡張 ID を登録すると、待機できるホストでは実行文脈 ID の有無にかかわらず、後続の呼び出しが公開済みのインスタンスか保持された失敗を受け取る。ファクトリが巻き戻っても、失敗を保持して待ち手を起こす。",
-  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "spec": "crates/actor/bundle/specs/extension_registry.qnt",
   "module": "extension_registry",
   "run": "unwoundRegistrationTest",
   "replay": "extension-registry",

@@ -1,18 +1,18 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_driver.qnt",
-  "source": "crates/fraktor-actor-adaptor-tokio/tests/tokio_tick_driver_mbt_test.rs",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_tick_driver.qnt",
+  "source": "crates/actor/adaptor-tokio/tests/tokio_tick_driver_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/tokio_tick_driver.rs"
+    "crates/actor/adaptor-tokio/src/tokio_tick_driver.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "integration",
   "test": "tokio_tick_driver_mbt_test::tokio_tick_driver_rejects_control_mutants",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_tick_driver_traces.json",
+  "fixture": "crates/actor/adaptor-tokio/tests/tokio_tick_driver_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

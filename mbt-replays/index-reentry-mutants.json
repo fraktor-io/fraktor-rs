@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/index_reentry.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/collections/index/index_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/index_reentry.qnt",
+  "source": "crates/actor/kernel/src/kernel/collections/index/index_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

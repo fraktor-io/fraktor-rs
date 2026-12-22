@@ -7,4 +7,4 @@ publish = false
 description = "Host A of the deadline link controls: define_execution_host!(Host), without a deadline timer."
 
 [dependencies]
-fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../../../crates/actor/port" }

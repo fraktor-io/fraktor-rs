@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/bounded_blocking_queue_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/bounded_blocking_queue_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "negative",
@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "spec": "crates/actor/bundle/specs/bounded_blocking_queue.qnt",
   "test": "bounded_priority_queue_rejects_each_mutant_through_the_mailbox_protocol",
-  "fixture": "crates/fraktor-actor/tests/bounded_blocking_queue_no_recheck_traces.json"
+  "fixture": "crates/actor/bundle/tests/bounded_blocking_queue_no_recheck_traces.json"
 }

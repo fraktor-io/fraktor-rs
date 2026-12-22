@@ -26,15 +26,15 @@ KERNEL_JOBS = ["kernel-no-std", "condition-one-coverage", "fsm-timer-scan-covera
 # the change to the sender of publish that moved condition 1's counts and
 # reached merge_group, where condition-one-coverage failed.
 PR_1976 = (
-    "crates/fraktor-actor-kernel/src/kernel/actor/test_support/fsm_handle.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor_ref/actor_ref_value.rs",
-    "crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs",
-    "crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus.rs",
-    "crates/fraktor-actor-kernel/src/kernel/event/event_stream_bus.rs",
-    "crates/fraktor-actor-kernel/src/kernel/executor/boundary_gate.rs",
-    "crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs",
-    "crates/fraktor-actor-kernel/src/kernel/pattern/ask_protocol.rs",
-    "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+    "crates/actor/kernel/src/kernel/actor/test_support/fsm_handle.rs",
+    "crates/actor/kernel/src/kernel/actor_ref/actor_ref_value.rs",
+    "crates/actor/kernel/src/kernel/dispatch/manual_executor.rs",
+    "crates/actor/kernel/src/kernel/event/actor_event_bus.rs",
+    "crates/actor/kernel/src/kernel/event/event_stream_bus.rs",
+    "crates/actor/kernel/src/kernel/executor/boundary_gate.rs",
+    "crates/actor/kernel/src/kernel/executor/executor_value.rs",
+    "crates/actor/kernel/src/kernel/pattern/ask_protocol.rs",
+    "crates/actor/bundle/specs/event_stream_subscriptions.qnt",
     "ledger/mbt-targets/bug-1810.json",
     "mbt-replays/event-stream-subscriptions-no-sender.json",
 )
@@ -78,14 +78,14 @@ class SelectJobsTest(unittest.TestCase):
         self.assertIn("condition-one-coverage", jobs_for(list(PR_1976)))
 
     def test_a_crate_outside_the_kernel_graph_selects_no_kernel_job(self):
-        self.assertEqual(jobs_for(["crates/fraktor-actor-typed/src/lib.rs"]), [])
+        self.assertEqual(jobs_for(["crates/actor/typed/src/lib.rs"]), [])
 
     def test_a_change_without_rust_selects_nothing(self):
         self.assertEqual(jobs_for(["docs/guides/README.md", "scripts/check_pr_entry_test.py"]), [])
 
     def test_a_port_change_selects_every_job_on_the_kernel(self):
         self.assertEqual(
-            jobs_for(["crates/fraktor-actor-port/src/lib.rs"]),
+            jobs_for(["crates/actor/port/src/lib.rs"]),
             [*KERNEL_JOBS, "execution-host-link-check", "embedded-link-check"],
         )
 
@@ -102,11 +102,11 @@ class SelectJobsTest(unittest.TestCase):
                 self.assertEqual(jobs_for([path]), expected)
 
     def test_the_counter_the_model_compiles_selects_id_allocator(self):
-        self.assertIn("id-allocator", jobs_for(["crates/fraktor-actor-kernel/src/kernel/id_allocator.rs"]))
-        self.assertNotIn("id-allocator", jobs_for(["crates/fraktor-actor-kernel/src/kernel/event/event_stream_bus.rs"]))
+        self.assertIn("id-allocator", jobs_for(["crates/actor/kernel/src/kernel/id_allocator.rs"]))
+        self.assertNotIn("id-allocator", jobs_for(["crates/actor/kernel/src/kernel/event/event_stream_bus.rs"]))
 
     def test_traces_the_kernel_reads_select_the_kernel_jobs(self):
-        self.assertEqual(jobs_for(["crates/fraktor-actor/tests/retry_traces.json"])[:3], KERNEL_JOBS)
+        self.assertEqual(jobs_for(["crates/actor/bundle/tests/retry_traces.json"])[:3], KERNEL_JOBS)
 
     def test_the_whole_workspace_selects_every_job(self):
         self.assertEqual(select_jobs([], select_rust_scope.ALL), list(JOBS))

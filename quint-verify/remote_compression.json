@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_compression.qnt",
+  "spec": "crates/remote/kernel/specs/remote_compression.qnt",
   "main": "remote_compression",
   "invariant": "invariant",
   "max_steps": 6,

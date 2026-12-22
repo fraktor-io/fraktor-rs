@@ -77,7 +77,7 @@ EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、5 つの
 | [stash-buffer-fifo](../../mbt-replays/stash-buffer-fifo.json) | `stash_buffer_replays_fifo` | `take_head` の `pop_front()` を `remove(0)` に替えた。1 件の取り出しで 1 を配送して [2, 3] が残り、続く取り出しで 2、3 の順に配送して空になった。試験は exit 0。 |
 | [stash-buffer-overflow](../../mbt-replays/stash-buffer-overflow.json) | `stash_buffer_replays_overflow_and_preservation` | `try_stash` の `len == capacity` を `capacity.saturating_sub(len) == 0` に替えた。4 の格納は拒否され、[1, 2, 3] が残り、続く取り出しで 1、2、3 の順に配送して空になった。試験は exit 0。 |
 
-対照を再現するには、別の作業ツリーの `crates/fraktor-actor-typed/src/stash/stash_buffer.rs` に表の置換を一つずつ適用する。各置換で `heavy-queue run -- cargo test -p fraktor-testkit-typed --test stash_buffer_mbt_test <再生試験> -- --exact` を実行する。
+対照を再現するには、別の作業ツリーの `crates/actor/typed/src/stash/stash_buffer.rs` に表の置換を一つずつ適用する。各置換で `heavy-queue run -- cargo test -p fraktor-testkit-typed --test stash_buffer_mbt_test <再生試験> -- --exact` を実行する。
 
 ## 4. 検証機の規則
 

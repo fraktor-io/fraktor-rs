@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/named_execution_context.qnt",
+  "spec": "crates/actor/bundle/specs/named_execution_context.qnt",
   "main": "named_execution_context",
   "invariant": "invariant",
   "max_steps": 4,

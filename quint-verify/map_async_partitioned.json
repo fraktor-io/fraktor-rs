@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/map_async_partitioned.qnt",
+  "spec": "crates/stream/kernel/specs/map_async_partitioned.qnt",
   "main": "map_async_partitioned",
   "invariant": "invariant",
   "max_steps": 4,

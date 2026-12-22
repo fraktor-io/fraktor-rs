@@ -20,15 +20,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_domain_lean_coverage  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = "crates/fraktor-actor-kernel-domain/src"
-STREAM_SRC = "crates/fraktor-stream-kernel-domain/src"
-TYPED_SRC = "crates/fraktor-actor-typed-domain/src"
-REMOTE_SRC = "crates/fraktor-remote-kernel-domain/src"
+SRC = "crates/actor/kernel-domain/src"
+STREAM_SRC = "crates/stream/kernel-domain/src"
+TYPED_SRC = "crates/actor/typed-domain/src"
+REMOTE_SRC = "crates/remote/kernel-domain/src"
 DOMAIN_CRATES = (
-    ("fraktor-actor-kernel-domain", "crates/fraktor-actor-kernel-domain"),
-    ("fraktor-stream-kernel-domain", "crates/fraktor-stream-kernel-domain"),
-    ("fraktor-actor-typed-domain", "crates/fraktor-actor-typed-domain"),
-    ("fraktor-remote-kernel-domain", "crates/fraktor-remote-kernel-domain"),
+    ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
+    ("fraktor-stream-kernel-domain", "crates/stream/kernel-domain"),
+    ("fraktor-actor-typed-domain", "crates/actor/typed-domain"),
+    ("fraktor-remote-kernel-domain", "crates/remote/kernel-domain"),
 )
 BASELINE = "scripts/domain-lean-coverage-baseline.json"
 DECISION = f"{SRC}/executor/pool_drain_decision.rs"
@@ -94,12 +94,12 @@ class DomainLeanCoverageTest(unittest.TestCase):
     def test_missing_domain_source_directory_fails(self) -> None:
         for _, rel in DOMAIN_CRATES:
             shutil.rmtree(self.root / rel)
-        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/fraktor-actor-kernel"]\nresolver = "2"\n')
+        self.write("Cargo.toml", '[workspace]\nmembers = ["crates/actor/kernel"]\nresolver = "2"\n')
         self.write(
-            "crates/fraktor-actor-kernel/Cargo.toml",
+            "crates/actor/kernel/Cargo.toml",
             '[package]\nname = "fraktor-actor-kernel"\nversion = "0.1.0"\nedition = "2021"\n',
         )
-        self.write("crates/fraktor-actor-kernel/src/lib.rs", "")
+        self.write("crates/actor/kernel/src/lib.rs", "")
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn("crates/*-domain/src: no domain source directories found", err)
@@ -143,7 +143,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertIn(f"{TARGETS_DIR}: cannot read targets", err)
 
     def test_glob_entry_does_not_count_as_registration(self) -> None:
-        self.targets["PoolDrain"]["rust_paths"] = ["crates/fraktor-actor-kernel-domain/*"]
+        self.targets["PoolDrain"]["rust_paths"] = ["crates/actor/kernel-domain/*"]
         self.save_targets()
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)

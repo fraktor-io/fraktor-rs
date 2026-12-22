@@ -1,8 +1,8 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/extension.rs",
-    "crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs",
-    "crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs"
+    "crates/actor/kernel-domain/src/extension.rs",
+    "crates/actor/kernel-domain/src/extension/extension_caller.rs",
+    "crates/actor/kernel-domain/src/extension/preparation_order.rs"
   ],
   "lean_paths": [
     "tools/lean/ExtensionRegistration.lean",
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "ExtensionRegistration/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::extension::extension_caller::ExtensionCaller::reenters,crate::extension::extension_caller::ExtensionCaller::may_wait_for_typed_owner,crate::extension::preparation_order::PreparationOrder::new,crate::extension::preparation_order::PreparationOrder::then,crate::extension::preparation_order::PreparationOrder::prepend_to,crate::extension::preparation_order::PreparationOrder::prepares,crate::extension::preparation_order::PreparationOrder::steps",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],

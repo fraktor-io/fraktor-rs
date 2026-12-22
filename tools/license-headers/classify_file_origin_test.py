@@ -593,7 +593,7 @@ class Regeneration(unittest.TestCase):
 
     def test_the_committed_manifest_has_every_column_on_every_row(self):
         manifest = Path(__file__).resolve().parents[2] / c.MANIFEST_DEFAULT
-        self.assertIn("crates/fraktor-actor/src/adaptor.rs", c.previous_rows(manifest))
+        self.assertIn("crates/actor/bundle/src/adaptor.rs", c.previous_rows(manifest))
 
     def test_differing_lines_lists_only_the_changed_rows(self):
         committed = "h\na\tx\nb\ty\n"

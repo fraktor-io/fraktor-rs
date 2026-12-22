@@ -128,12 +128,12 @@ Info を見るテストは、自分で `loglevel = INFO` を与えている（`D
 
 - 生成の口は `ActorSystem::new`・`with_setup`・`with_setup_and_failure_catcher`・`with_failure_catcher`・
   `without_failure_catcher`・`with_dead_letter_trampoline` で、どれも `with_setup` を通る
-  （`crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs:103-200`）。`with_extensions`（`:354-364`）も `new` を通る。
+  （`crates/actor/bundle/src/kernel/actor_system/actor_system_value.rs:103-200`）。`with_extensions`（`:354-364`）も `new` を通る。
 - `with_setup`（`:115-144`）は、executor を作り、`EventStream::new(system, false)` を作り（`:124`）、
   setup の `DispatchSettings`・`GuardianSupervisorStrategy`・`Dispatchers` を executor に入れ、
   dead letter の 4 つの型の親子を宣言して返す。リスナーも unsubscriber も始めない。
 - stream の debug の旗は `false` に固定されている（`:124`）。`pekko.actor.debug.event-stream` に当たる口は無い。
-- rustdoc（`crates/fraktor-actor/src/kernel/event/event_stream.rs:74-78`）は、「Pekko が起動で始めるものを、
+- rustdoc（`crates/actor/bundle/src/kernel/event/event_stream.rs:74-78`）は、「Pekko が起動で始めるものを、
   移植は求められたときに始める。ゴールが設定の文字列を読まないため」と書いている。
 
 ### 2.2 明示の開始の口
@@ -141,11 +141,11 @@ Info を見るテストは、自分で `loglevel = INFO` を与えている（`D
 | 口 | 行 | 中身 |
 |:---|:---|:---|
 | `ActorSystem::start_dead_letter_listener(&mut self, DeadLetterSettings) -> ActorRef` | `actor_system_value.rs:559-583` | executor の中でリスナー（`function_ref` の `/system/DeadLetterListener`）を作る。そのあと、executor の借りを返してから `DeadLetter`・`Dropped`・`UnhandledMessage` に購読する（`Off` なら購読しない） |
-| `Executor::start_dead_letter_listener` | `crates/fraktor-actor/src/kernel/executor/executor_value.rs:872-923` | 時計（`:875`、値として写す。時刻はイベントごとに読む）、bus、sink（`:884`、共有の欄なので後から入れた sink も届く）、dead letters の参照を捕まえる。`self.dead_letter_listener` を上書きする（`:921`） |
+| `Executor::start_dead_letter_listener` | `crates/actor/bundle/src/kernel/executor/executor_value.rs:872-923` | 時計（`:875`、値として写す。時刻はイベントごとに読む）、bus、sink（`:884`、共有の欄なので後から入れた sink も届く）、dead letters の参照を捕まえる。`self.dead_letter_listener` を上書きする（`:921`） |
 | `EventStream::start_unsubscriber(&self)` | `event_stream.rs:185-213` | `function_ref` の `eventStreamUnsubscriber-<n>`（n は 0 から）を作る。2 回目は何もしない（原典は actor を作ってから init で断る） |
 | `EventStream::init_unsubscriber(&self, ActorRef) -> bool` | `event_stream.rs:215-226` | 原典の `initUnsubscriber` と同じ答えを返す |
 | 購読者の watch | `event_stream.rs:313-346` | `register_with_unsubscriber` は `self.system.watch(...)`（`:330`）、外すときは `self.system.unwatch(...)`（`:345`）を、その場で呼ぶ。どちらも executor を `lend` する。解除の側は、残りの購読があれば呼び手の中で早く戻る（`:333-336`） |
-| `DeadLetterSettings` | `crates/fraktor-actor/src/kernel/actor/dead_letter_settings.rs:24-76` | 上限と一時停止の期間の 2 つ。`defaults()` は 10 と 5 分。`Setup` は実装していない |
+| `DeadLetterSettings` | `crates/actor/bundle/src/kernel/actor/dead_letter_settings.rs:24-76` | 上限と一時停止の期間の 2 つ。`defaults()` は 10 と 5 分。`Setup` は実装していない |
 
 `fraktor-actor/src` の本番のコードには、公開の `ActorSystem::start_dead_letter_listener` も `start_unsubscriber` も呼ぶ所が無い
 （executor の中の同じ名前の関数は、公開の口から呼ばれる。`actor_system_value.rs:576`）。
@@ -155,14 +155,14 @@ Info を見るテストは、自分で `loglevel = INFO` を与えている（`D
 
 ### 2.3 FraktorSpec の組み立て
 
-`crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs:109-139` は、`ActorSystem::with_setup_and_failure_catcher`
+`crates/actor/testkit/src/fraktorspec/fraktor_spec.rs:109-139` は、`ActorSystem::with_setup_and_failure_catcher`
 で系を作り、そのあとで dead letter の trampoline（`:130`）と event sink（`:132`）を入れる。
 setup を受け取る公開の constructor は無い。設定の文字列も持たない。
 
 ### 2.4 ロックの決まり
 
 executor は `Executor::lend`（`executor_value.rs:3597`）で借りる。中では `try_lock` を使い、もう借りられていれば
-「already borrowed: re-entrant or concurrent use」で panic する（`crates/fraktor-actor/src/kernel/sync.rs:61-63`）。
+「already borrowed: re-entrant or concurrent use」で panic する（`crates/actor/bundle/src/kernel/sync.rs:61-63`）。
 これは同じスレッドの二重の借りにも、別のスレッドとの取り合いにも当たる。
 アクターの `receive`・`pre_start` は executor を借りたまま走る。そのため、その中から `system.watch` に当たる
 呼び出しをすると panic する。別のスレッドが executor を借りている間に、系を動かすスレッドが `lend` しても panic する。
@@ -463,13 +463,13 @@ G5〜G7 は反論型の読みの `a07`・`a06`/`a06b`・`a08` で、原典（Pek
 
 ### 5.1 判断
 
-- 既存の `crates/fraktor-actor/specs/dead_letter_listener.qnt` と `docs/design/specs/dead_letter_listener_test.qnt` は**直さない**。
+- 既存の `crates/actor/bundle/specs/dead_letter_listener.qnt` と `docs/design/specs/dead_letter_listener_test.qnt` は**直さない**。
   どちらもリスナーの数え上げの状態機械だけを表している。この設計は数え上げを変えない。2 つとも、明示の開始を前提にした文を持たない
   （`start_dead_letter_listener`・`explicit`・`start-up` で grep して 0 件）。
 - 起動の順そのもの（リスナー→unsubscriber）は、`with_setup` の中の一本道で、系を渡す前に終わる。入れ替わりは無いので、
   これだけならモデルは要らない。
 - §3.3 の watch の手順は、2 つの呼び手のスレッドの「表の変更」と「post」の順が入れ替わりうる。これは状態遷移なので、
-  `crates/fraktor-actor/specs/event_stream_unsubscriber.qnt` を C2 の形に書き直した（前の版は、その場の道と post の道の 2 つを表していた）。
+  `crates/actor/bundle/specs/event_stream_unsubscriber.qnt` を C2 の形に書き直した（前の版は、その場の道と post の道の 2 つを表していた）。
 
 ### 5.2 モデルの中身
 
@@ -488,7 +488,7 @@ G5〜G7 は反論型の読みの `a07`・`a06`/`a06b`・`a08` で、原典（Pek
 
 | 確かめ | コマンド | 結果 |
 |:---|:---|:---|
-| 型 | `quint typecheck crates/fraktor-actor/specs/event_stream_unsubscriber.qnt` | 通った |
+| 型 | `quint typecheck crates/actor/bundle/specs/event_stream_unsubscriber.qnt` | 通った |
 | run | `quint test …` | 8 件すべて通った（正しい形の 5 件、壊した版の 3 件） |
 | CI と同じ模擬 | `bash scripts/quint-check-specs.sh`（全仕様） | exit 0、`::error` 0 件。この仕様は `No violation found`、トレースの長さ max=21 |
 | 長い模擬 | `quint run --invariant=invariant --max-steps=40 --max-samples=30000 --seed=1/2/3` | 3 回とも `No violation found` |

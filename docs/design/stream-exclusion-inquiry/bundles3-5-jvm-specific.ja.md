@@ -63,7 +63,7 @@
 
 | # | ファイル | ケース | 守る目的 | Rust で達成している根拠（`file:line`・未実装なら作成する段） | 穴が残るなら代わりの試験 |
 |---:|---|---|---|---|---|
-| 1 | `InstrumentationPointsSpec.scala` | The pekko-stream methods instrumented by the OpenTelemetry Java agent should :: include GraphInterpreter.processPush(Connection) | OpenTelemetry Java Agent がバイトコード計装する内部メソッド `GraphInterpreter.processPush(Connection)` の保持を守る | Rust に JVM バイトコード計装は無い。既存の `tracing` 基盤は `crates/fraktor-actor/src/adaptor/tracing_logger.rs:84`（`TracingLogger`、`#1219`・`#1354`）にあり、これとは別作業として段 2 で `GraphInterpreter` の push/pull 境界に `tracing` 計装を追加して観測を担う | `GraphInterpreter` の push/pull 境界で `tracing` span/event が出力される検証テストを段 2 に置く |
+| 1 | `InstrumentationPointsSpec.scala` | The pekko-stream methods instrumented by the OpenTelemetry Java agent should :: include GraphInterpreter.processPush(Connection) | OpenTelemetry Java Agent がバイトコード計装する内部メソッド `GraphInterpreter.processPush(Connection)` の保持を守る | Rust に JVM バイトコード計装は無い。既存の `tracing` 基盤は `crates/actor/bundle/src/adaptor/tracing_logger.rs:84`（`TracingLogger`、`#1219`・`#1354`）にあり、これとは別作業として段 2 で `GraphInterpreter` の push/pull 境界に `tracing` 計装を追加して観測を担う | `GraphInterpreter` の push/pull 境界で `tracing` span/event が出力される検証テストを段 2 に置く |
 
 ## 束 5：`TlsEngineSelectionSpec`（2 ケース）
 

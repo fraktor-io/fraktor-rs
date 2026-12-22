@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_delivery_ask.qnt",
+  "spec": "crates/actor/typed/specs/typed_delivery_ask.qnt",
   "main": "typed_delivery_ask",
   "invariant": "invariant",
   "max_steps": 10,

@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor/specs/classic_tail_chopping_example.qnt",
+    spec="crates/actor/bundle/specs/classic_tail_chopping_example.qnt",
     out="examples/tests/fixtures/classic_tail_chopping_example_traces.json",
     runs=("primaryTest", "backupTest", "primaryWinsRaceTest", "timeoutTest"),
     fields=("seen", "stopped"),

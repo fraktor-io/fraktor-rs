@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/no_logging.qnt",
+  "spec": "crates/actor/bundle/specs/no_logging.qnt",
   "main": "no_logging",
   "invariant": "invariant",
   "max_steps": 6,

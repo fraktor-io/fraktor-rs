@@ -8,7 +8,7 @@ Ports 1 classic `ActorSystem` test case from Pekko v1.7.1. Upstream verifies tha
 
 | id | Rust integration test | Actual case count |
 |:---|:---|---:|
-| `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` | `crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs` | 1 |
+| `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` | `crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs` | 1 |
 
 Ledger capabilities `extends-pekko-spec`, `pekko-spec`, and `implicit-sender` are satisfied by G0b. The upstream test body does not use the system provided by those fixtures; it creates a new system inside `Using`. The Rust test likewise creates the observed system inside a block. Exclusions: 0.
 
@@ -41,5 +41,5 @@ Run the target test with `cargo test -p fraktor-actor --test actor_system_scala2
 
 - Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) does not contain `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala`. Upstream #2486 added this `scala-2.13+` file in 1.x via `3be76d1be7` and placed the same case in `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala` lines L345–351 in 2.0 via `d5ee8a63e3`. The common ancestor `0ca804c7af` did not have this file, so this is not a deletion; the test body is identical in both.
 - In the ledger, this goal's node was moved to top-level `retired`, and its case was carried over into `cases.carried` on the `ActorSystemSpec` node. `ActorSystemSpec` remains `unported` (20/1/1) because the other 19 cases are unported, so the suite as a whole is not marked `green`. Retired nodes are excluded from totals, preventing double-counting.
-- The Rust test `crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs` was kept as-is (1 passed), with its header provenance updated to note the new upstream location.
+- The Rust test `crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs` was kept as-is (1 passed), with its header provenance updated to note the new upstream location.
 - This goal is kept as a closed v1.7.1 record. Because all of its nodes are retired, `rollup.py --goal G0issue99` does not report completion (exits 1 citing retirement). The `id` in the table above remains pointing to the retired node.

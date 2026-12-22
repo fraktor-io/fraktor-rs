@@ -3,14 +3,14 @@ domain: typed_timer_examples
 domain_code: TTE
 quint:
   specs:
-  - spec: crates/fraktor-actor-typed/specs/typed_timer_buncher_example.qnt
+  - spec: crates/actor/typed/specs/typed_timer_buncher_example.qnt
     model_internal:
     - step
     - init
-  - spec: crates/fraktor-actor-typed/specs/typed_tail_chopping_example.qnt
+  - spec: crates/actor/typed/specs/typed_tail_chopping_example.qnt
     model_internal:
     - step
-  - spec: crates/fraktor-actor-typed/specs/typed_mini_rate_limiter_example.qnt
+  - spec: crates/actor/typed/specs/typed_mini_rate_limiter_example.qnt
     model_internal:
     - step
 pekko:

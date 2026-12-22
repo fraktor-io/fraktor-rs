@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::new]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 38:2-44:3
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_tick_budget.rs', lines 38:2-44:3
     Visibility: public -/
 def actor.catch_up_tick_budget.CatchUpTickBudget.new
   (max_ticks : Std.U64) :
@@ -33,7 +33,7 @@ def actor.catch_up_tick_budget.CatchUpTickBudget.new
   else ok (some { max_ticks })
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::new]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 30:2-32:3 -/
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 30:2-32:3 -/
 def actor.catch_up_turn.CatchUpTurn.new
   (ticks : Std.U64) (more_remains : Bool) :
   Result actor.catch_up_turn.CatchUpTurn
@@ -41,7 +41,7 @@ def actor.catch_up_turn.CatchUpTurn.new
   ok { ticks, more_remains }
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::turn]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 59:2-65:3
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_tick_budget.rs', lines 59:2-65:3
     Visibility: public -/
 def actor.catch_up_tick_budget.CatchUpTickBudget.turn
   (self : actor.catch_up_tick_budget.CatchUpTickBudget) (behind : Std.U64) :
@@ -52,7 +52,7 @@ def actor.catch_up_tick_budget.CatchUpTickBudget.turn
   else actor.catch_up_turn.CatchUpTurn.new behind false
 
 /-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::plan]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 39:2-44:3
+    Source: 'crates/actor/kernel-domain/src/actor/catch_up_turn.rs', lines 39:2-44:3
     Visibility: public -/
 def actor.catch_up_turn.CatchUpTurn.plan
   (budget : Option actor.catch_up_tick_budget.CatchUpTickBudget)

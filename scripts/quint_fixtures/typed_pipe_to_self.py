@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#2468).
+"""The fixture of crates/actor/typed/specs/typed_pipe_to_self.qnt (#2468).
 
 Integers as numbers; the status and the handled messages and signals as strings.
 """
@@ -18,8 +18,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_pipe_to_self_traces.json",
+    spec="crates/actor/typed/specs/typed_pipe_to_self.qnt",
+    out="crates/actor/testkit-typed/tests/typed_pipe_to_self_traces.json",
     runs=(
         "readySuccessTest",
         "readyFailureTest",

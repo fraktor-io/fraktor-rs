@@ -1,7 +1,7 @@
 {
   "issue": 147,
   "behavior": "When RoutedActorCell.stopIfChild stops a removed direct child routee, it schedules PoisonPill after a 100 ms grace period so in-flight messages reach the routee first instead of stopping it synchronously (Pekko v2.0.0 RoutedActorCell.scala:101-112)",
-  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "spec": "crates/actor/bundle/specs/router_management.qnt",
   "module": "router_management",
   "run": "duplicateChildShrinkTest",
   "replay": "router-management",

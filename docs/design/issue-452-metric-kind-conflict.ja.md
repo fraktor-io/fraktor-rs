@@ -4,7 +4,7 @@
 
 ## 1. 今の形
 
-対象は main `e3baaaf` の `crates/fraktor-testkit/src/metrics_kit/`。二つの差は、登録済みの種類を見ただけで衝突エラーを作る同じ分岐から生じる。
+対象は main `e3baaaf` の `crates/actor/testkit/src/metrics_kit/`。二つの差は、登録済みの種類を見ただけで衝突エラーを作る同じ分岐から生じる。
 
 - **#352**　`metrics_kit_value.rs:298–306` の `MetricsKit::hdr_histogram` は、基底キーから `child("hdr-histogram")` を作り、その登録が異種なら302行で戻る。304行の `HdrHistogram::new` に届かないため、有効桁が6でも `hdr_histogram.rs:47–53` の `InvalidArgument` が隠れる。
 - **#423**　`metrics_kit_value.rs:250,270,302` はいずれも登録済みの値を `kind_conflict` に渡す。121–134行でその値の `kind_name` が `existing` に入り、`metrics_error.rs:52–53` がその名前を Was に出す。たとえばゲージの登録先でタイマーを要求すると Was は AveragingGauge になる。

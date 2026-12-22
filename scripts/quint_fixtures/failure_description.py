@@ -1,12 +1,12 @@
-"""The fixture of crates/fraktor-testkit-typed/specs/failure_description.qnt (#1796)."""
+"""The fixture of crates/actor/testkit-typed/specs/failure_description.qnt (#1796)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-testkit-typed/specs/failure_description.qnt",
-    out="crates/fraktor-testkit-typed/tests/failure_description_traces.json",
+    spec="crates/actor/testkit-typed/specs/failure_description.qnt",
+    out="crates/actor/testkit-typed/tests/failure_description_traces.json",
     runs=("testExceptionTest", "unlistedTest", "setupListsTest"),
     fields=("setupLists", "kinds", "described"),
     mutants=(

@@ -11,13 +11,13 @@
 
 `#1547` の方針に従い、状態空間を小さく保ち 1:1 MBT を組みやすくするため 2 本の新規 `.qnt` に分離した：
 
-1. **`crates/fraktor-actor/specs/control_aware_mailbox.qnt`**（`quint-verify/control_aware_mailbox.json`）
+1. **`crates/actor/bundle/specs/control_aware_mailbox.qnt`**（`quint-verify/control_aware_mailbox.json`）
    - `controlQueue` と `normalQueue` の 2 本のキューを持ち、有界モード（`CAP = 3`）では Pekko `BoundedControlAwareMailbox.MessageQueue`（L973–1040）と同じく 2 キュー合計サイズで容量制限し、満杯超過は `deadLetters` へ送る。
    - `dequeue` は `controlQueue` が空でない限り必ず `controlQueue` 先頭を取り出し、空のときのみ `normalQueue` 先頭を取り出す。
    - 不変条件：`sizeWithinCapacity`・`controlPriorityRespected`・`controlFifoPreserved`・`normalFifoPreserved`・`noMessageLostOrDuplicated`。
    - 負の対照 3 本：`bugNormalBeforeControlTest`（通常を先に取り出す）・`bugExceedsCapacityTest`（有界上限超過）・`bugControlLifoTest`（制御メッセージの LIFO 取り出し）。
 
-2. **`crates/fraktor-actor/specs/balancing_mailbox.qnt`**（`quint-verify/balancing_mailbox.json`）
+2. **`crates/actor/bundle/specs/balancing_mailbox.qnt`**（`quint-verify/balancing_mailbox.json`）
    - 複数アクター（`A1`, `A2`, `A3`）が 1 本の共有キュー `queue` を消費する。
    - `unregister(who)` は Pekko `SharingMailbox.cleanUp`（`BalancingDispatcher.scala:78-104`）どおり共有キューを破棄せず残りのチームメンバーが継続消費する。
    - 不変条件：`noDoubleConsumption`（同一メッセージの二重消費禁止）・`noLostMessages`（取りこぼし禁止・`queue ∪ consumed ∪ deadLetters == produced` かつ互いに素）・`queueWithinCapacity`・`perActorFifoOrder`。
@@ -37,7 +37,7 @@ fraktor には、共有のキューを複数のアクターが消費する実装
 ### control_aware_mailbox.qnt の見直し（quint-modeling の手順）
 
 - **恒真でないか**：不変条件ごとに、壊した版を変異として作り（下の表）、どれも `quint run --invariant=invariant`（seed 0x1547、5000 本×20 手）で違反することを確かめた。元の仕様は同じ条件で違反しない。
-- **本番の関数との対応**：fraktor の `BoundedControlAwareQueue`・`ControlAwareQueue`（`crates/fraktor-actor-kernel/src/kernel/dispatch/`）は、制御と通常の2本の `VecDeque` を持ち、`dequeue` は制御を先に取り、有界は2本の合計で容量を見て、満杯なら `Err` で返す（その上の mailbox が dead letters に送る）。原典の有界版は `pushTimeOut` だけ待ってから dead letters に送るが、モデルは待ちを持たない。
+- **本番の関数との対応**：fraktor の `BoundedControlAwareQueue`・`ControlAwareQueue`（`crates/actor/kernel/src/kernel/dispatch/`）は、制御と通常の2本の `VecDeque` を持ち、`dequeue` は制御を先に取り、有界は2本の合計で容量を見て、満杯なら `Err` で返す（その上の mailbox が dead letters に送る）。原典の有界版は `pushTimeOut` だけ待ってから dead letters に送るが、モデルは待ちを持たない。
 - **足した run**：`controlFifoTest`。既存の run は制御メッセージを1通しか積まないので、制御メッセージの中の順を配送で見分けられなかった。
 - **検査の大きさ**：元の形では、Apalache の深い検査（10 手）が約190秒かかり、上限の90秒を超えた。そこで段数を下げる前に状態の持ち方を見直した。取り出した記録と dead letters を、伸びるリストから数と最後の番号に替えた。「失わない・二重にしない」の検査を、集合ではなく添字で書いた。`MAX_ID` を 7 から 5 にした。`1.to(nextId - 1)` は Apalache が受け付けない範囲なので、定数の範囲に替えた。それでも 10 手は約84秒、9 手は約39秒なので、`full_max_steps` を 9 にした。キューをリストでない形で持って 10 手に戻す作業は #1691 で追う。
 - **番号ごとの保存（PR #1699 のレビュー）**：数の式だけでは、消えたメッセージと二重になったメッセージが打ち消し合う。たとえば、満杯で拒んだ 4 の番号で次の制御メッセージを入れると、4 はキューと dead letters の2か所にあり、5 はどこにも無いのに、数は合う。そこで、手ごとの不変条件 `enqueuedOwnNumber` を足した。受け入れた追加は、渡された番号（`nextId - 1`）をキューの末尾に置く。拒んだ追加は dead letters に数え、取り出しは先頭を取る。空のキューから始めて、どの手も番号を1か所にだけ置くので、番号ごとの保存はこれで帰納的に成り立つ。
@@ -46,7 +46,7 @@ fraktor には、共有のキューを複数のアクターが消費する実装
 
 ### Rust の再生
 
-`crates/fraktor-actor-kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs`（`message_queue` の試験の下）が、`scripts/quint_fixtures/control_aware_mailbox.py` の fixture を、`init` は容量3の `BoundedControlAwareQueue`、`initUnbounded` は `ControlAwareQueue` で再生する。`Envelope` が kernel の中の型なので、kernel の試験として置いた（CI の kernel-no-std ジョブ）。各段で、取り出したメッセージ、最後の追加が拒まれたか、キューの数を比べる。正の run 4本が通る（バグの action を使う run 3本は外し、理由は `mbt-replays/control-aware-mailbox.json`）。
+`crates/actor/kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs`（`message_queue` の試験の下）が、`scripts/quint_fixtures/control_aware_mailbox.py` の fixture を、`init` は容量3の `BoundedControlAwareQueue`、`initUnbounded` は `ControlAwareQueue` で再生する。`Envelope` が kernel の中の型なので、kernel の試験として置いた（CI の kernel-no-std ジョブ）。各段で、取り出したメッセージ、最後の追加が拒まれたか、キューの数を比べる。正の run 4本が通る（バグの action を使う run 3本は外し、理由は `mbt-replays/control-aware-mailbox.json`）。
 
 | 変異 | 当てる run | 退ける段 |
 |:---|:---|:---|

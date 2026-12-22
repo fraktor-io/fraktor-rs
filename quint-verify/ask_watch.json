@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/ask_watch.qnt",
+  "spec": "crates/stream/kernel/specs/ask_watch.qnt",
   "main": "ask_watch",
   "invariant": "invariant",
   "max_steps": 6,

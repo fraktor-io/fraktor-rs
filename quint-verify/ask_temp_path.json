@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/ask_temp_path.qnt",
+  "spec": "crates/actor/bundle/specs/ask_temp_path.qnt",
   "main": "ask_temp_path",
   "invariant": "invariant",
   "max_steps": 6,

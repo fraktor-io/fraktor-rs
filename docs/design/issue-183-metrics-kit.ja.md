@@ -4,7 +4,7 @@
 
 [Issue #183](https://github.com/fraktor-io/fraktor-rs/issues/183) の設計の記録である。対象は Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の testkit にある `MetricsKitSpec` の1ノードで、依存する issue は無い。この文書は第1段（設計だけ）であり、実装・テスト作成・台帳の更新は、設計レビューが通ってから第2段で行う。第2段では、進め方の変更（オーナーの指示、2026-11-26）により、テストは Claude Opus の担当が先に書いて red で置き、本設計に沿う実装だけがそのテストを通すために書かれる。テストの書き換え・弱め・削除はしない。
 
-結論を先に書く。**数え直したケースは5件であり、issue と台帳の目安5件と一致する。5件すべてを移す設計であり、作らない・除外の提案はケース単位では無い。** 対応する本体は fraktor-rs に存在しない（§2）ため、`crates/fraktor-testkit` に `metrics_kit` モジュールを新しく足す。`fraktor-actor` は変更しない。複数スレッドの実行器・dispatcher が前提になるケースは5件の中に無い（§8）ため、[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) の段を待たずに進められる。
+結論を先に書く。**数え直したケースは5件であり、issue と台帳の目安5件と一致する。5件すべてを移す設計であり、作らない・除外の提案はケース単位では無い。** 対応する本体は fraktor-rs に存在しない（§2）ため、`crates/actor/testkit` に `metrics_kit` モジュールを新しく足す。`fraktor-actor` は変更しない。複数スレッドの実行器・dispatcher が前提になるケースは5件の中に無い（§8）ため、[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) の段を待たずに進められる。
 
 進め方の規約は `docs/guides/porting-rules.md`、設計文書の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) と、直近の第1段の前例である [issue-193-specs.md](issue-193-specs.md) に従う。判断の原則は [porting-rules.ja.md](../guides/porting-rules.ja.md)（速さより Pekko の意味論を優先する）と [porting-and-design.ja.md](../guides/porting-and-design.ja.md)（Scala・Java の書き方と Rust の対応）を引く。設定を写す部分は HOCON の文字列ではなく型付きの入力にする（#154 の決定 D1 と、G0b の決定 E の前例）。
 
@@ -16,7 +16,7 @@
 
 - id: `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala`
 - name: `testkit:MetricsKitSpec`、status: `unported`、`test_cases_approx: 5`、`cases.total` は未記録（null）
-- 移植先の見込み: crate は `fraktor-testkit`、テストファイルは `crates/fraktor-testkit/tests/metrics_kit_spec.rs`（ノード1件＝ファイル1件、冒頭に原典のパスを残す）
+- 移植先の見込み: crate は `fraktor-testkit`、テストファイルは `crates/actor/testkit/tests/metrics_kit_spec.rs`（ノード1件＝ファイル1件、冒頭に原典のパスを残す）
 
 原典の固定具（fixture）の振る舞いも移植の対象に含める。Spec は `MetricsKit` トレイトを混ぜ、`metricsConfig` として `ConfigFactory.load()` を返し、各ケースの後に `clearMetrics()` を呼び（`after`）、全ケースの後に `shutdownMetrics()` を呼ぶ（`afterAll`）。キーの起点は `MetricKey.fromString("metrics-kit")` である。
 
@@ -48,21 +48,21 @@
 
 ### 既存の実装の調査結果
 
-この項は第1段（`b591452`）の時点の調査の記録である。いまは第2段の実装がマージ済みであり、`crates/fraktor-testkit/src/metrics_kit.rs` と `metrics_kit/` の13ファイルがあり、`crates/fraktor-testkit/Cargo.toml` 9〜15行（ed9fba5）の依存は `fraktor-actor`、`spin`、`hdrhistogram = "=7.6.0"`（`default-features = false`）、unix 限定の `libc` である。
+この項は第1段（`b591452`）の時点の調査の記録である。いまは第2段の実装がマージ済みであり、`crates/actor/testkit/src/metrics_kit.rs` と `metrics_kit/` の13ファイルがあり、`crates/actor/testkit/Cargo.toml` 9〜15行（ed9fba5）の依存は `fraktor-actor`、`spin`、`hdrhistogram = "=7.6.0"`（`default-features = false`）、unix 限定の `libc` である。
 
-- 第1段の時点では、`crates/fraktor-testkit` には計測に関わるモジュールは無かった。既存のモジュールは `coroner`、`default_timeout`、`event_filter`、`fraktorspec`、`implicit_sender`、`manual_scheduler`、`test_actors`、`test_kit`、`test_kit_extension` であり、レジストリ、ゲージ、ヒストグラム、タイマーのいずれも持たない。
-- `crates/fraktor-actor` の中を `metric`、`histogram`、`gauge` で検索しても、計測に関わる実装は無い（一致するのは `kernel/version` の文字列だけである）。
-- ワークスペースの依存にも Codahale Metrics や HdrHistogram に相当するものは無かった。`crates/fraktor-testkit/Cargo.toml` の依存は `fraktor-actor` だけだった。
+- 第1段の時点では、`crates/actor/testkit` には計測に関わるモジュールは無かった。既存のモジュールは `coroner`、`default_timeout`、`event_filter`、`fraktorspec`、`implicit_sender`、`manual_scheduler`、`test_actors`、`test_kit`、`test_kit_extension` であり、レジストリ、ゲージ、ヒストグラム、タイマーのいずれも持たない。
+- `crates/actor/bundle` の中を `metric`、`histogram`、`gauge` で検索しても、計測に関わる実装は無い（一致するのは `kernel/version` の文字列だけである）。
+- ワークスペースの依存にも Codahale Metrics や HdrHistogram に相当するものは無かった。`crates/actor/testkit/Cargo.toml` の依存は `fraktor-actor` だけだった。
 
 したがって、第1段の時点では、5件すべてについて本体の新規追加が要った。原典で対応するファイルは、testkit の本体（`src/main`）ではなく、テスト側（`src/test`）の `org.apache.pekko.testkit.metrics` パッケージに置かれた `private[pekko]` の内部ユーティリティ一式である（`MetricsKit.scala`、`MetricsKitOps.scala`、`MetricKeyDSL.scala`、`AveragingGauge.scala`、`HdrHistogram.scala`、`KnownOpsInTimespanTimer.scala`、`FileDescriptorMetricSet.scala`、`MemoryUsageSnapshotting.scala`、`reporter/PekkoConsoleReporter.scala`）。外部ライブラリへの依存は、Codahale／Dropwizard Metrics（レジストリ、カウンタ、ゲージ、レポーターの枠組み）と HdrHistogram（Java 版、値の分布の記録）である。
 
 ### 新しく足すもの（ファイルの配置）
 
-配置は `crates/fraktor-testkit` の既存の慣例（モジュール1件＝フォルダ、型1件＝ファイル1件）に従う。CI の `syn-check` の `type-per-file` 決まり（1ファイルに置く `pub` の struct / enum / trait は1つまで）にも従い、設定の3型は3ファイルに分ける。`metrics_kit.rs` は `mod` 宣言と、直属の親としての `pub use` による再エクスポートだけを行う（`module-wiring` の決まり）。新しい `.rs` ファイルには、自作のものも含めて、既存ファイルと同じ Apache-2.0 のヘッダー（SPDX 行と Pekko 由来の表記）を付ける。
+配置は `crates/actor/testkit` の既存の慣例（モジュール1件＝フォルダ、型1件＝ファイル1件）に従う。CI の `syn-check` の `type-per-file` 決まり（1ファイルに置く `pub` の struct / enum / trait は1つまで）にも従い、設定の3型は3ファイルに分ける。`metrics_kit.rs` は `mod` 宣言と、直属の親としての `pub use` による再エクスポートだけを行う（`module-wiring` の決まり）。新しい `.rs` ファイルには、自作のものも含めて、既存ファイルと同じ Apache-2.0 のヘッダー（SPDX 行と Pekko 由来の表記）を付ける。
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-testkit/src/metrics_kit.rs` | モジュールの宣言と再エクスポート |
+| `crates/actor/testkit/src/metrics_kit.rs` | モジュールの宣言と再エクスポート |
 | `.../metrics_kit/metrics_kit_value.rs` | `MetricsKit`（レジストリとレポーターを持つ本体） |
 | `.../metrics_kit/metric_key.rs` | `MetricKey`（検証ではなく整形だけをするキー） |
 | `.../metrics_kit/metric.rs` | `Metric`（登録される計測の列挙） |
@@ -77,9 +77,9 @@
 | `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind`（公開型はこの1つだけ） |
 | `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings`（公開型はこの1つだけ） |
 | `.../metrics_kit/console_reporter.rs` | `ConsoleReporter`（報告の整形と出力） |
-| `crates/fraktor-testkit/specs/console_reporter.qnt` | 定期報告スレッドのライフサイクルの Quint 仕様（§6） |
-| `crates/fraktor-testkit/tests/metrics_kit_spec.rs` | 原典5件の移植（冒頭に原典のパスを残す） |
-| `crates/fraktor-testkit/tests/metrics_kit_property_test.rs` | PBT（§5。原典外で、台帳の件数に含めない） |
+| `crates/actor/testkit/specs/console_reporter.qnt` | 定期報告スレッドのライフサイクルの Quint 仕様（§6） |
+| `crates/actor/testkit/tests/metrics_kit_spec.rs` | 原典5件の移植（冒頭に原典のパスを残す） |
+| `crates/actor/testkit/tests/metrics_kit_property_test.rs` | PBT（§5。原典外で、台帳の件数に含めない） |
 
 ### 公開 API の形
 
@@ -208,7 +208,7 @@ impl Default for MetricsKitSettings;  // 上のテスト側 reference.conf の�
 
 なお、このコード片は3型の形をまとめて示したものであり、実際の配置はファイル表のとおり3ファイルに分ける（`type-per-file`）。
 
-`reporters` の意味は原典の `settings.Reporters.contains("console")` どおりにする。`Console` が重複して入っていてもレポーターは最大で1台だけ作り、空の場合は0台であり、その場合の `report_metrics()` は何もしない。`verbose` が `true` のときは、報告に百分位の分布（原典 `PekkoConsoleReporter` の `outputPercentileDistribution` 相当）を含め、`false` のときは含めない。タイマーの報告の時間の整形には、`crates/fraktor-actor` に実装済みの `PrettyDurationInput`（`fraktor_actor::kernel::pretty_duration::PrettyDurationInput`）を再利用する。
+`reporters` の意味は原典の `settings.Reporters.contains("console")` どおりにする。`Console` が重複して入っていてもレポーターは最大で1台だけ作り、空の場合は0台であり、その場合の `report_metrics()` は何もしない。`verbose` が `true` のときは、報告に百分位の分布（原典 `PekkoConsoleReporter` の `outputPercentileDistribution` 相当）を含め、`false` のときは含めない。タイマーの報告の時間の整形には、`crates/actor/bundle` に実装済みの `PrettyDurationInput`（`fraktor_actor::kernel::pretty_duration::PrettyDurationInput`）を再利用する。
 
 この置き換えで表せなくなるのは、HOCON の文字列としての不正（型の違う値、存在しないキーへの文字列指定）であり、それらは移植では作れない入力として §4 に書く。なお、原典の設定には graphite レポーターの項目もあるが、`MetricsKit.initMetricReporters` が作るのは console だけであり、graphite は設定だけの死んだ表面であるため作らない。これはケースの除外ではなく、原典でも動かない表面を作らない判断である。
 
@@ -240,7 +240,7 @@ unix でないプラットフォーム（CI の Windows を含む）でも、3�
 
 #### 行番号の書き方
 
-本項では、原典の行は「ファイル名 N行」と書き、Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の行番号である。ファイル名を省かない。リポジトリの行は「`パス` N行（ed9fba5）」と書き、`origin/main` の `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` の行番号である。このブランチは ed9fba5 の上に、設計の文書と `docs/design/issue-299/` と `crates/fraktor-testkit/specs/console_reporter.qnt` だけを足したものなので（`git diff --name-only ed9fba5` で確かめる）、Rust のコードの行は ed9fba5 と同じである。ただし、PR #354 の枝では本番のコードも変わったので、§17 の改訂で足した文は、その枝の行を「`パス` N行（ff00fe4）」と書く。前の改訂の「（ed9fba5）」の行は書き換えない。原典のファイルは次のとおりである。
+本項では、原典の行は「ファイル名 N行」と書き、Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の行番号である。ファイル名を省かない。リポジトリの行は「`パス` N行（ed9fba5）」と書き、`origin/main` の `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` の行番号である。このブランチは ed9fba5 の上に、設計の文書と `docs/design/issue-299/` と `crates/actor/testkit/specs/console_reporter.qnt` だけを足したものなので（`git diff --name-only ed9fba5` で確かめる）、Rust のコードの行は ed9fba5 と同じである。ただし、PR #354 の枝では本番のコードも変わったので、§17 の改訂で足した文は、その枝の行を「`パス` N行（ff00fe4）」と書く。前の改訂の「（ed9fba5）」の行は書き換えない。原典のファイルは次のとおりである。
 
 | 略さない名前 | 置き場所 |
 |:---|:---|
@@ -266,7 +266,7 @@ unix でないプラットフォーム（CI の Windows を含む）でも、3�
 
 見出しは `printWithBanner`（`PekkoConsoleReporter.scala` 159〜168行）が作る。`s = "-- " + simpleName(...)` を出し、空白を1つ出し、`-` を `ConsoleWidth - s.length - 1` 個（`ConsoleWidth = 80`、36行）出して改行する。名前の長さを `n` とすると `-` は `76 - n` 個で、改行を除いた行の長さは80になる（`n` が76を超えると `-` は0個で、行は80を超える）。`simpleName`（171〜175行）は実行時クラスの完全名の最後の `.` の後ろを取る。名前は、種類ではなく、その種類の先頭の項目の実行時クラスから取る（64行の `metrics.head._2.getClass`）。
 
-Rust の `Metric`（`crates/fraktor-testkit/src/metrics_kit/metric.rs` 23〜32行（ed9fba5））は4つの列挙子だけを持つ。原典の8つの種類のうち、Rust が印字するのは次の4つであり、この順に出す。
+Rust の `Metric`（`crates/actor/testkit/src/metrics_kit/metric.rs` 23〜32行（ed9fba5））は4つの列挙子だけを持つ。原典の8つの種類のうち、Rust が印字するのは次の4つであり、この順に出す。
 
 | 順 | 原典の種類 | 入る Rust の列挙子 | 原典の行 |
 |:---|:---|:---|:---|
@@ -469,7 +469,7 @@ Rust の `hdrhistogram` 7.6.0 の `iter_quantiles(5)` は、この刻みと値�
 - **値** は `value_iterated_to()`（114行）である。`iter_recorded()` では、その添字の値の階級の上端（`highest_equivalent(value_for(index))`、226〜228行）になる。原典の `AbstractHistogramIterator` の `valueIteratedTo` と同じく上端である。百分位の9行と分布の表の値には、これをそのまま使う。`mean` と `stddev` には、この値から `median_equivalent(...)` で中点を取って使う（原典 `getMean` 1385〜1397行の `medianEquivalentValue`）。
 - **件数** は `count_at_value()`（137行）、すなわちその添字の件数である。分布の表の `TotalCount` と百分位の判定は、これを先頭から足した累積の件数を使う。`count_since_last_iteration()`（142行）は使わない。
 
-原典は `getData` でヒストグラムを複製してから読む（`HdrHistogram.scala` 58行）。Rust も同じにし、`Mutex` の中では `hdrhistogram::Histogram` を複製するだけにして、読み取りと出力は複製の上で行う。そのため `HdrHistogram` に非公開の `with_snapshot`（複製を渡して閉包を呼ぶ）を置き、いまの `report_values` と `PERCENTILES`（`crates/fraktor-testkit/src/metrics_kit/hdr_histogram.rs` 27行、165〜173行（ed9fba5））は置き換える。`min`・`max`・`unit`・`count` の公開メソッドはそのまま残す。
+原典は `getData` でヒストグラムを複製してから読む（`HdrHistogram.scala` 58行）。Rust も同じにし、`Mutex` の中では `hdrhistogram::Histogram` を複製するだけにして、読み取りと出力は複製の上で行う。そのため `HdrHistogram` に非公開の `with_snapshot`（複製を渡して閉包を呼ぶ）を置き、いまの `report_values` と `PERCENTILES`（`crates/actor/testkit/src/metrics_kit/hdr_histogram.rs` 27行、165〜173行（ed9fba5））は置き換える。`min`・`max`・`unit`・`count` の公開メソッドはそのまま残す。
 
 #### 未停止のタイマー（問い2の決定）
 
@@ -518,7 +518,7 @@ fn render(readings: &[(String, MetricReading)], verbose: bool, line_separator: &
 確かめる口は2つになる。
 
 - **単体テスト**（`console_reporter.rs` に `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;` を置く、このクレートの慣例の形）は、読みを手で作って `render` を呼ぶ。ファイルディスクリプタの値（42・1024・0.041015625、非 unix の `None`）とタイマーの経過時間（0、1,234,567、負の値）を注入でき、期待の文字列を完全一致で比べられる。区切りも `"\n"` と `"\r\n"` の両方を渡せる。
-- **結合テスト**（`crates/fraktor-testkit/tests/` の新しいファイル）は、公開の `ConsoleReporter::new(verbose)` と `report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()>`（`console_reporter.rs` 38・49行（ed9fba5））と `Vec<u8>` で動かす。値が入力で決まる `AveragingGauge` と `HdrHistogram` は完全一致で比べる。OS と時計を読む項目は、テストが同じ値を自分で読んで期待を決める。ファイルディスクリプタの上限はテストが読んだ `getrlimit` の soft と完全一致、開数と比率は形で比べる（R6w）。止めたタイマーの `time` と `avg` は公開の `elapsed()`・`avg_duration_nanos()` から `PrettyDurationInput` で作った文字列と完全一致、`ops/s` は形と差で比べる（R14）。止めていないタイマーは、構築の前後に読んだ時計から決めた範囲で比べる（R13）。
+- **結合テスト**（`crates/actor/testkit/tests/` の新しいファイル）は、公開の `ConsoleReporter::new(verbose)` と `report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()>`（`console_reporter.rs` 38・49行（ed9fba5））と `Vec<u8>` で動かす。値が入力で決まる `AveragingGauge` と `HdrHistogram` は完全一致で比べる。OS と時計を読む項目は、テストが同じ値を自分で読んで期待を決める。ファイルディスクリプタの上限はテストが読んだ `getrlimit` の soft と完全一致、開数と比率は形で比べる（R6w）。止めたタイマーの `time` と `avg` は公開の `elapsed()`・`avg_duration_nanos()` から `PrettyDurationInput` で作った文字列と完全一致、`ops/s` は形と差で比べる（R14）。止めていないタイマーは、構築の前後に読んだ時計から決めた範囲で比べる（R13）。
 
 `with_output` は `MetricsKit` 側に既にあり（`metrics_kit_value.rs` 168行（ed9fba5））、`ConsoleReporter` には足さない。
 
@@ -642,7 +642,7 @@ ff00fe4 の本番の文書（`metrics_kit_value.rs` 149〜160・173〜175行（f
 
 ## 5. PBT を足すか
 
-**足す。** 対象は `crates/fraktor-testkit/tests/metrics_kit_property_test.rs` とし、原典外のテストとして台帳の件数には含めない。ワークスペースには proptest の依存が無いため、[issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) の前例どおり、固定の種の SplitMix64 で入力を作る手製の性質テストにし、失敗時に種を出す。
+**足す。** 対象は `crates/actor/testkit/tests/metrics_kit_property_test.rs` とし、原典外のテストとして台帳の件数には含めない。ワークスペースには proptest の依存が無いため、[issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) の前例どおり、固定の種の SplitMix64 で入力を作る手製の性質テストにし、失敗時に種を出す。
 
 - **P1（キーの整形）。** 任意の文字列について、`from_string` で作った単一部品のキーのパスは `"."`、半角スペース（U+0020）、`"/"`、`[`、`]`、`(`、`)`、`<`、`>` を含まない。`child` で連結したパスには部品の区切りとして `"."` が入るため、この性質は単一部品にだけ主張し、連結したパスについては「各部品が整形済みである」ことを主張する。整形は冪等である（整形した文字列をもう一度整形しても変わらない）。
 - **P2（平均）。** 任意の値の列について、一括の加算と要素ごとの加算で `value` が一致し、参照実装（列の合計を `i64` の回り込む加算で求めて個数で割る値）と一致する。空の列では `NaN` である。
@@ -653,7 +653,7 @@ ff00fe4 の本番の文書（`metrics_kit_value.rs` 149〜160・173〜175行（f
 
 ## 6. Quint を書くかどうか
 
-**定期報告スレッドのライフサイクルについて書く。** 対象は `crates/fraktor-testkit/specs/console_reporter.qnt` である。モデルは1つの状態列挙ではなく、次の3つの状態と、報告の段階（`Print`）と、停止フラグ・停止ロック・出力の `Mutex`・書き手のロックで表す（出力のロックは 2026-11-28 に足し、同じ日の3回目の改訂で2つのロックに分けた。下の「`console_reporter.qnt` の見直し」）。
+**定期報告スレッドのライフサイクルについて書く。** 対象は `crates/actor/testkit/specs/console_reporter.qnt` である。モデルは1つの状態列挙ではなく、次の3つの状態と、報告の段階（`Print`）と、停止フラグ・停止ロック・出力の `Mutex`・書き手のロックで表す（出力のロックは 2026-11-28 に足し、同じ日の3回目の改訂で2つのロックに分けた。下の「`console_reporter.qnt` の見直し」）。
 
 - スレッドの状態 `Thread`：`NotStarted`（未起動）・`Waiting`（待機中）・`Reporting`（報告中）・`Finished`（終了）。スレッドが起動するのは、Console レポーターが有効であること（`console`）と、間隔が正であること（`positiveInterval`）の両方が成り立つときだけであり、この2つの条件は分けて持つ。
 - ハンドルの状態 `Handle`：`Running`・`Joining`・`Joined`。実装の `ReporterThreadState`（`Running`・`Joining`・`Finished`）に対応し、実装の `Finished` をモデルでは `Joined` と呼ぶ。
@@ -729,7 +729,7 @@ quint-modeling の見直しの手順で読み、次の4つを確かめた。quin
 
 **(b) 各 action が起きること。** `quint run --mbt --max-steps=20 --max-samples=1000 --n-traces=1000 --seed=0x1` の1000本の実行で、`mbt::actionTaken` を数えた。14の action すべてが1回以上起きた（括弧の中は起きた実行の本数）: `construct` 1000、`wakeToReport` 125、`takeTheOutput` 328、`finishPrinting` 326、`wakeToStop` 239、`beginShutdown` 541、`beginReport` 280、`beginDrop` 850、`setTheFlag` 999、`lookAtTheThread` 995、`joinReturn` 226、`waitReturn` 18、`holdTheWriter` 682、`releaseTheWriter` 682。§17 の改訂の後に数え直し、同じ本数だった（変えたのは run だけで、action は変えていない）。
 
-**(c) 状態と action と本番の対応。** 行は `crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs`（ed9fba5）である。
+**(c) 状態と action と本番の対応。** 行は `crates/actor/testkit/src/metrics_kit/metrics_kit_value.rs`（ed9fba5）である。
 
 | モデル | 本番 |
 |:---|:---|
@@ -779,7 +779,7 @@ quint-modeling の見直しの手順で読み、次の4つを確かめた。quin
 
 第1段では台帳（`ledger/nodes.yaml`）を触らない（第1段の前例どおり）。第2段の見込みは次のとおりである（実装はマージ済みであり、いまの台帳の状態は下の「この issue（#299）の台帳への影響」に書く）。
 
-- 対象ノード `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala` を、`cases.total: 5`、`ported: 5`、`passing: 5`、`rust.crate: fraktor-testkit`、`rust.test_file: crates/fraktor-testkit/tests/metrics_kit_spec.rs` として green にする見込みである。
+- 対象ノード `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala` を、`cases.total: 5`、`ported: 5`、`passing: 5`、`rust.crate: fraktor-testkit`、`rust.test_file: crates/actor/testkit/tests/metrics_kit_spec.rs` として green にする見込みである。
 - ノードの `goal` は、第1段の設計を書いた時点（`b591452`）では null だった。周囲の testkit のノードは `G0b` に属しているため、第2段では台帳の決まりに従って goal の帰属を確認してから書くとしていた。第2段の後の `ed9fba5` の `ledger/nodes.yaml` では、対象ノード（33460〜33486行）の33485行が `goal: G0issue183` である。
 - **ケース単位の除外（`cases.excluded`）と作らない区分（`cases.not_built`）の提案は無い。** 5件すべてを移す。区分は人間だけが決めるものであり、本設計は提案すら要らないという判断である。
 - 5件が使わない原典の表面は、この issue の範囲の外として作らない。対象は、`counter`、通常の `histogram`（Codahale の蓄積型）、`measureMemory`、`measureGc`、`gc`（`System.gc()` の委譲）、メモリと GC とファイルディスクリプタに絞った報告である。これらは JVM の管理 Bean とガベージコレクションに固有のものを含むが、ケースの除外ではないため、人間の承認を要する提案としては上げない。将来に別の Spec が必要としたときに、その issue で扱う。
@@ -799,7 +799,7 @@ quint-modeling の見直しの手順で読み、次の4つを確かめた。quin
 
 ## 9. 影響
 
-- 変更は `crates/fraktor-testkit` の追加だけであり、既存の公開 API は変えない。`fraktor-actor` は変更せず、kernel の no_std は維持される。
+- 変更は `crates/actor/testkit` の追加だけであり、既存の公開 API は変えない。`fraktor-actor` は変更せず、kernel の no_std は維持される。
 - 新しい依存は2件の提案を含む（`hdrhistogram` と、unix 限定の `libc`）。どちらも `fraktor-testkit` のみに足す。第2段では、依存を足した後の CI と同じ検査を通す。検査の列挙は、`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、台帳の Python テストに加え、新規 `.rs` ファイルのライセンスヘッダーの検査（`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`）、kernel の no_std の検査（`cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`）、`syn-check`（`type-per-file` を含む）、`npm run check:aislop`、および §6 の Quint の検査である。
 - ケース4は約1,737万回の記録を行うため、テスト全体の実行時間が延びる。第2段では所要時間を測り、CI の制限に触れる場合は回数を減らさず、テストの分割ではなく報告として上げる。
 
@@ -872,7 +872,7 @@ issue #299 の「あわせて」の2点は、PR #306（`68a48a7`、コミット 
 
 ## 14. 改訂（2026-11-28、2回目）：§2 のレビューへの対応
 
-§13 の改訂に対する別のレビューの一覧を、1件ずつ原典と実測で確かめてから直した。直した場所は §2「レポーターと報告の形」（書き直し）、§3 の I5、§6（出力の形の段落と `console_reporter.qnt` の見直し）、§7、§13 の追記、`crates/fraktor-testkit/specs/console_reporter.qnt`、新しい `docs/design/issue-299/`（出力の例を原典から導くスクリプト・駆動のプログラム・期待の出力）である。方針は `pekko-semantics-first.md` とオーナー決定（2026-11-28）による。Rust で同じ振る舞いを作れるものは原典どおりにし、直すのに公開 API の判断が要るものは §2「原典と違う点」に書いて報告に上げた。
+§13 の改訂に対する別のレビューの一覧を、1件ずつ原典と実測で確かめてから直した。直した場所は §2「レポーターと報告の形」（書き直し）、§3 の I5、§6（出力の形の段落と `console_reporter.qnt` の見直し）、§7、§13 の追記、`crates/actor/testkit/specs/console_reporter.qnt`、新しい `docs/design/issue-299/`（出力の例を原典から導くスクリプト・駆動のプログラム・期待の出力）である。方針は `pekko-semantics-first.md` とオーナー決定（2026-11-28）による。Rust で同じ振る舞いを作れるものは原典どおりにし、直すのに公開 API の判断が要るものは §2「原典と違う点」に書いて報告に上げた。
 
 | 指摘 | 対応 | 確かめたことと直した場所 |
 |:---|:---|:---|
@@ -899,7 +899,7 @@ issue #299 の「あわせて」の2点は、PR #306（`68a48a7`、コミット 
 
 ## 15. テストの担当への申し送り
 
-置き場所は2つである。単体テストは `crates/fraktor-testkit/src/metrics_kit/console_reporter_test.rs`（`console_reporter.rs` に `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;`）で、非公開の読みを手で作って `render` を呼ぶ。結合テストは `crates/fraktor-testkit/tests/console_reporter_output_test.rs` で、公開の `ConsoleReporter::new(verbose).report(&metrics, &mut Vec<u8>)` を呼ぶ。どちらも原典外のテストであり、台帳の5ケースに数えない（§7）。
+置き場所は2つである。単体テストは `crates/actor/testkit/src/metrics_kit/console_reporter_test.rs`（`console_reporter.rs` に `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;`）で、非公開の読みを手で作って `render` を呼ぶ。結合テストは `crates/actor/testkit/tests/console_reporter_output_test.rs` で、公開の `ConsoleReporter::new(verbose).report(&metrics, &mut Vec<u8>)` を呼ぶ。どちらも原典外のテストであり、台帳の5ケースに数えない（§7）。
 
 共通の約束を先に書く。
 

@@ -7,7 +7,7 @@ publish = false
 description = "Prototypes for lock re-entry: keys that make it a compile error (#1293) and an owner record that turns it into a panic (#1294)."
 
 [dependencies]
-fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../crates/actor/port" }
 portable-atomic = { version = "1", default-features = false }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex"] }
 

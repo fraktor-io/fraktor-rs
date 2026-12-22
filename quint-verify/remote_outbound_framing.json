@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_outbound_framing.qnt",
+  "spec": "crates/remote/kernel/specs/remote_outbound_framing.qnt",
   "main": "remote_outbound_framing",
   "invariant": "invariant",
   "max_steps": 6,

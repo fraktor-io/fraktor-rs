@@ -3,7 +3,7 @@ module
 
 public import Quint
 
-quint_module "../../crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt"
+quint_module "../../crates/actor/testkit/specs/dead_letter_warning_subscription.qnt"
   (main := dead_letter_warning_subscription)
   (invariants := [subscriptionInvariant])
 

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::literal::bool_word::{fraktor_config_domain::literal::bool_word::BoolWord}::parse]:
-    Source: 'crates/fraktor-config-domain/src/literal/bool_word.rs', lines 21:2-72:3
+    Source: 'crates/config/domain/src/literal/bool_word.rs', lines 21:2-72:3
     Visibility: public -/
 def literal.bool_word.BoolWord.parse
   (input : Slice Std.U8) : Result literal.bool_word.BoolWord := do
@@ -115,7 +115,7 @@ def literal.bool_word.BoolWord.parse
         else ok literal.bool_word.BoolWord.None
 
 /-- [fraktor_config_domain::literal::bool_word::{fraktor_config_domain::literal::bool_word::BoolWord}::as_bool]:
-    Source: 'crates/fraktor-config-domain/src/literal/bool_word.rs', lines 75:2-81:3
+    Source: 'crates/config/domain/src/literal/bool_word.rs', lines 75:2-81:3
     Visibility: public -/
 def literal.bool_word.BoolWord.as_bool
   (self : literal.bool_word.BoolWord) : Result (Option Bool) := do
@@ -125,7 +125,7 @@ def literal.bool_word.BoolWord.as_bool
   | literal.bool_word.BoolWord.None => ok none
 
 /-- [fraktor_config_domain::literal::escape_decoding::{fraktor_config_domain::literal::escape_decoding::EscapeDecoding}::decode_simple]:
-    Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 36:2-48:3
+    Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 36:2-48:3
     Visibility: public -/
 def literal.escape_decoding.EscapeDecoding.decode_simple
   (byte : Std.U8) : Result (Option Std.U32) := do
@@ -141,7 +141,7 @@ def literal.escape_decoding.EscapeDecoding.decode_simple
   | _ => ok none
 
 /-- [fraktor_config_domain::literal::escape_decoding::{fraktor_config_domain::literal::escape_decoding::EscapeDecoding}::is_high_surrogate]:
-    Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 50:2-52:3 -/
+    Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 50:2-52:3 -/
 def literal.escape_decoding.EscapeDecoding.is_high_surrogate
   (code_unit : Std.U16) : Result Bool := do
   if 55296#u16 <= code_unit
@@ -151,7 +151,7 @@ def literal.escape_decoding.EscapeDecoding.is_high_surrogate
   else ok false
 
 /-- [fraktor_config_domain::literal::escape_decoding::{fraktor_config_domain::literal::escape_decoding::EscapeDecoding}::is_low_surrogate]:
-    Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 54:2-56:3 -/
+    Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 54:2-56:3 -/
 def literal.escape_decoding.EscapeDecoding.is_low_surrogate
   (code_unit : Std.U16) : Result Bool := do
   if 56320#u16 <= code_unit
@@ -161,7 +161,7 @@ def literal.escape_decoding.EscapeDecoding.is_low_surrogate
   else ok false
 
 /-- [fraktor_config_domain::literal::escape_decoding::{fraktor_config_domain::literal::escape_decoding::EscapeDecoding}::combine_surrogate_pair]:
-    Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 59:2-64:3
+    Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 59:2-64:3
     Visibility: public -/
 def literal.escape_decoding.EscapeDecoding.combine_surrogate_pair
   (high : Std.U16) (low : Std.U16) : Result (Option Std.U32) := do
@@ -183,7 +183,7 @@ def literal.escape_decoding.EscapeDecoding.combine_surrogate_pair
   else ok none
 
 /-- [fraktor_config_domain::literal::escape_decoding::{fraktor_config_domain::literal::escape_decoding::EscapeDecoding}::decode_code_unit]:
-    Source: 'crates/fraktor-config-domain/src/literal/escape_decoding.rs', lines 68:2-82:3
+    Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 68:2-82:3
     Visibility: public -/
 def literal.escape_decoding.EscapeDecoding.decode_code_unit
   (first : Std.U16) (second : Option Std.U16) :
@@ -211,7 +211,7 @@ def literal.escape_decoding.EscapeDecoding.decode_code_unit
       ok (literal.escape_decoding.EscapeDecoding.Decoded i 6#usize)
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::is_newline]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 41:2-43:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 41:2-43:3
     Visibility: public -/
 def text.char_class.CharClass.is_newline
   (self : text.char_class.CharClass) : Result Bool := do
@@ -222,7 +222,7 @@ def text.char_class.CharClass.is_newline
   | text.char_class.CharClass.Ordinary => ok false
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::classify]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 23:2-33:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 23:2-33:3
     Visibility: public -/
 def text.char_class.CharClass.classify
   (code_point : Std.U32) : Result text.char_class.CharClass := do
@@ -278,7 +278,7 @@ def text.char_class.CharClass.classify
   | _ => ok text.char_class.CharClass.Ordinary
 
 /-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::classify_item_separator]:
-    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 27:2-35:3
+    Source: 'crates/config/domain/src/literal/field_separator.rs', lines 27:2-35:3
     Visibility: public -/
 def literal.field_separator.FieldSeparator.classify_item_separator
   (code_point : Std.U32) : Result literal.field_separator.FieldSeparator := do
@@ -292,7 +292,7 @@ def literal.field_separator.FieldSeparator.classify_item_separator
     else ok literal.field_separator.FieldSeparator.None
 
 /-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::separates_fields]:
-    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 38:2-40:3
+    Source: 'crates/config/domain/src/literal/field_separator.rs', lines 38:2-40:3
     Visibility: public -/
 def literal.field_separator.FieldSeparator.separates_fields
   (saw_comma : Bool) (saw_newline : Bool) : Result Bool := do
@@ -301,7 +301,7 @@ def literal.field_separator.FieldSeparator.separates_fields
   else ok saw_newline
 
 /-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::classify_key_value_separator]:
-    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 46:2-52:3
+    Source: 'crates/config/domain/src/literal/field_separator.rs', lines 46:2-52:3
     Visibility: public -/
 def literal.field_separator.FieldSeparator.classify_key_value_separator
   (byte : Std.U8) : Result literal.field_separator.FieldSeparator := do
@@ -312,7 +312,7 @@ def literal.field_separator.FieldSeparator.classify_key_value_separator
   | _ => ok literal.field_separator.FieldSeparator.None
 
 /-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::is_item_separator]:
-    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 55:2-57:3
+    Source: 'crates/config/domain/src/literal/field_separator.rs', lines 55:2-57:3
     Visibility: public -/
 def literal.field_separator.FieldSeparator.is_item_separator
   (self : literal.field_separator.FieldSeparator) : Result Bool := do
@@ -324,7 +324,7 @@ def literal.field_separator.FieldSeparator.is_item_separator
   | literal.field_separator.FieldSeparator.None => ok false
 
 /-- [fraktor_config_domain::literal::field_separator::{fraktor_config_domain::literal::field_separator::FieldSeparator}::is_key_value_separator]:
-    Source: 'crates/fraktor-config-domain/src/literal/field_separator.rs', lines 60:2-62:3
+    Source: 'crates/config/domain/src/literal/field_separator.rs', lines 60:2-62:3
     Visibility: public -/
 def literal.field_separator.FieldSeparator.is_key_value_separator
   (self : literal.field_separator.FieldSeparator) : Result Bool := do
@@ -336,7 +336,7 @@ def literal.field_separator.FieldSeparator.is_key_value_separator
   | literal.field_separator.FieldSeparator.None => ok false
 
 /-- [fraktor_config_domain::literal::keyword_prefix::{fraktor_config_domain::literal::keyword_prefix::KeywordPrefix}::matches_tail3]:
-    Source: 'crates/fraktor-config-domain/src/literal/keyword_prefix.rs', lines 19:2-24:3 -/
+    Source: 'crates/config/domain/src/literal/keyword_prefix.rs', lines 19:2-24:3 -/
 def literal.keyword_prefix.KeywordPrefix.matches_tail3
   (input : Slice Std.U8) (b1 : Std.U8) (b2 : Std.U8) (b3 : Std.U8) :
   Result Bool
@@ -356,7 +356,7 @@ def literal.keyword_prefix.KeywordPrefix.matches_tail3
       else ok false
 
 /-- [fraktor_config_domain::literal::keyword_prefix::{fraktor_config_domain::literal::keyword_prefix::KeywordPrefix}::detect]:
-    Source: 'crates/fraktor-config-domain/src/literal/keyword_prefix.rs', lines 28:2-54:3
+    Source: 'crates/config/domain/src/literal/keyword_prefix.rs', lines 28:2-54:3
     Visibility: public -/
 def literal.keyword_prefix.KeywordPrefix.detect
   (input : Slice Std.U8) : Result literal.keyword_prefix.KeywordPrefix := do
@@ -402,7 +402,7 @@ def literal.keyword_prefix.KeywordPrefix.detect
         else ok literal.keyword_prefix.KeywordPrefix.None
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::is_ascii_digit]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 23:2-25:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 23:2-25:3 -/
 def literal.number_shape.NumberShape.is_ascii_digit
   (byte : Std.U8) : Result Bool := do
   if 48#u8 <= byte
@@ -412,7 +412,7 @@ def literal.number_shape.NumberShape.is_ascii_digit
   else ok false
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::is_number_start]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 28:2-30:3
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 28:2-30:3
     Visibility: public -/
 def literal.number_shape.NumberShape.is_number_start
   (byte : Std.U8) : Result Bool := do
@@ -421,7 +421,7 @@ def literal.number_shape.NumberShape.is_number_start
   else literal.number_shape.NumberShape.is_ascii_digit byte
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_digits]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 34:4-39:5 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 34:4-39:5 -/
 @[rust_loop]
 def literal.number_shape.NumberShape.scan_digits_loop
   (input : Slice Std.U8) (idx : Std.Usize) : Result Std.Usize := do
@@ -439,14 +439,14 @@ def literal.number_shape.NumberShape.scan_digits_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_digits]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 32:2-41:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 32:2-41:3 -/
 @[reducible]
 def literal.number_shape.NumberShape.scan_digits
   (input : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
   literal.number_shape.NumberShape.scan_digits_loop input start
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_digits_nonempty]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 43:2-48:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 43:2-48:3 -/
 def literal.number_shape.NumberShape.scan_digits_nonempty
   (input : Slice Std.U8) (start : Std.Usize) : Result (Option Std.Usize) := do
   let i := Slice.len input
@@ -463,7 +463,7 @@ def literal.number_shape.NumberShape.scan_digits_nonempty
     else ok none
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_int]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 50:2-62:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 50:2-62:3 -/
 def literal.number_shape.NumberShape.scan_int
   (input : Slice Std.U8) (start : Std.Usize) : Result (Option Std.Usize) := do
   let i := Slice.len input
@@ -492,7 +492,7 @@ def literal.number_shape.NumberShape.scan_int
     else ok none
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_exp]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 64:2-72:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 64:2-72:3 -/
 def literal.number_shape.NumberShape.scan_exp
   (input : Slice Std.U8) (exp_idx : Std.Usize) :
   Result (Option Std.Usize)
@@ -512,7 +512,7 @@ def literal.number_shape.NumberShape.scan_exp
     literal.number_shape.NumberShape.scan_digits_nonempty input digit_start
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_exp_tail]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 74:2-89:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 74:2-89:3 -/
 def literal.number_shape.NumberShape.scan_exp_tail
   (input : Slice Std.U8) (idx : Std.Usize) (is_decimal : Bool) :
   Result literal.number_shape.NumberShape
@@ -544,7 +544,7 @@ def literal.number_shape.NumberShape.scan_exp_tail
     else ok (literal.number_shape.NumberShape.Integer idx)
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_tail]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 91:2-99:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 91:2-99:3 -/
 def literal.number_shape.NumberShape.scan_tail
   (input : Slice Std.U8) (after_int : Std.Usize) :
   Result literal.number_shape.NumberShape
@@ -565,7 +565,7 @@ def literal.number_shape.NumberShape.scan_tail
   else literal.number_shape.NumberShape.scan_exp_tail input after_int false
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan]:
-    Source: 'crates/fraktor-config-domain/src/literal/number_shape.rs', lines 103:2-116:3
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 103:2-116:3
     Visibility: public -/
 def literal.number_shape.NumberShape.scan
   (input : Slice Std.U8) : Result literal.number_shape.NumberShape := do
@@ -588,7 +588,7 @@ def literal.number_shape.NumberShape.scan
     else ok literal.number_shape.NumberShape.NoNumber
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_double_slash_at]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 18:2-24:3 -/
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 18:2-24:3 -/
 def literal.unquoted_rule.UnquotedRule.is_double_slash_at
   (input : Slice Std.U8) (index : Std.Usize) : Result Bool := do
   let i := Slice.len input
@@ -609,7 +609,7 @@ def literal.unquoted_rule.UnquotedRule.is_double_slash_at
     else ok false
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::decode_utf8_at]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 45:4-53:5 -/
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 45:4-53:5 -/
 @[rust_loop]
 def literal.unquoted_rule.UnquotedRule.decode_utf8_at_loop
   (input : Slice Std.U8) (index : Std.Usize) (len : Std.Usize) (cp : Std.U32)
@@ -635,7 +635,7 @@ def literal.unquoted_rule.UnquotedRule.decode_utf8_at_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::decode_utf8_at]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 26:2-58:3 -/
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 26:2-58:3 -/
 def literal.unquoted_rule.UnquotedRule.decode_utf8_at
   (input : Slice Std.U8) (index : Std.Usize) : Result (Option Std.U32) := do
   let b0 ← Slice.index_usize input index
@@ -695,7 +695,7 @@ def literal.unquoted_rule.UnquotedRule.decode_utf8_at
       else ok none
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::can_appear_in_unquoted]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 54:2-56:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 54:2-56:3
     Visibility: public -/
 def text.char_class.CharClass.can_appear_in_unquoted
   (self : text.char_class.CharClass) : Result Bool := do
@@ -706,7 +706,7 @@ def text.char_class.CharClass.can_appear_in_unquoted
   | text.char_class.CharClass.Ordinary => ok true
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_stop_at]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 60:2-68:3 -/
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 60:2-68:3 -/
 def literal.unquoted_rule.UnquotedRule.is_stop_at
   (input : Slice Std.U8) (index : Std.Usize) : Result Bool := do
   let i := Slice.len input
@@ -726,7 +726,7 @@ def literal.unquoted_rule.UnquotedRule.is_stop_at
         ok (¬ b1)
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::can_start]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 72:2-80:3
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 72:2-80:3
     Visibility: public -/
 def literal.unquoted_rule.UnquotedRule.can_start
   (input : Slice Std.U8) : Result Bool := do
@@ -753,7 +753,7 @@ def literal.unquoted_rule.UnquotedRule.can_start
       else ok false
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::scan]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 89:4-94:5
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 89:4-94:5
     Visibility: public -/
 @[rust_loop]
 def literal.unquoted_rule.UnquotedRule.scan_loop
@@ -771,7 +771,7 @@ def literal.unquoted_rule.UnquotedRule.scan_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::scan]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 84:2-96:3
+    Source: 'crates/config/domain/src/literal/unquoted_rule.rs', lines 84:2-96:3
     Visibility: public -/
 def literal.unquoted_rule.UnquotedRule.scan
   (input : Slice Std.U8) : Result Std.Usize := do

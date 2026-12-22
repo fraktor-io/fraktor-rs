@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/subgraph_attributes.qnt` (#113)."""
+"""Fixture for `crates/stream/kernel/specs/subgraph_attributes.qnt` (#113)."""
 
 from quint_fixtures import Mutant, stream_fixture
 

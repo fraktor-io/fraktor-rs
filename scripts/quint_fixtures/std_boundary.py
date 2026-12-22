@@ -31,8 +31,8 @@ def observed_state(_field: str, state: dict) -> dict:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-adaptor-std/specs/std_boundary.qnt",
-    out="crates/fraktor-actor-adaptor-std/tests/std_boundary_traces.json",
+    spec="crates/actor/adaptor-std/specs/std_boundary.qnt",
+    out="crates/actor/adaptor-std/tests/std_boundary_traces.json",
     runs=(
         "postThenPollKeepsOrderTest",
         "waitingPollerTakesPostTest",

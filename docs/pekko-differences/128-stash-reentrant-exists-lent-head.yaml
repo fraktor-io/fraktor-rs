@@ -13,7 +13,7 @@ current_behavior: >-
 issue: '#128'
 resolution_plan: >-
   オーナー承認済み（#128）。Pekko と一致するケースの件数から除外する。
-  crates/fraktor-testkit-typed/tests/stash_buffer_lending_mbt_test.rs の stash_buffer_lending_replays_the_selected_runs が、
+  crates/actor/testkit-typed/tests/stash_buffer_lending_mbt_test.rs の stash_buffer_lending_replays_the_selected_runs が、
   実 ActorSystem で lendAgainTest の各段階（位置 0 での panic、配送 0 件、復帰後の [1, 2] 保存、後続の通常の exists と unstash(1)）を照合し、
   stash_buffer_lending_rejects_a_read_that_does_not_mark_the_message が負の対照を退ける。
 status: —

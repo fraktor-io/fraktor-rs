@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt` (#266).
+"""Fixture for `crates/remote/kernel/specs/remote_failure_detector.qnt` (#266).
 
 Covers the Stage 3a failure-detector runs and their five detector-level mutants.
 RemoteWatcher-specific runs (`firstResponseGraceAndSyntheticHeartbeatTest`,
@@ -20,8 +20,8 @@ def project_detector(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt",
-    out="crates/fraktor-remote-kernel/tests/remote_failure_detector_traces.json",
+    spec="crates/remote/kernel/specs/remote_failure_detector.qnt",
+    out="crates/remote/kernel/tests/remote_failure_detector_traces.json",
     runs=(
         "bootstrappedHistoryAndBoundedFifoTest",
         "strictCutoffWithPauseAndDeviationFloorTest",

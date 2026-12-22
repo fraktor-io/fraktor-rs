@@ -1,6 +1,6 @@
 /-
 Proofs about `UtcTimeOfDay::from_epoch_millis`
-(`crates/fraktor-actor-kernel-domain/src/event/utc_time_of_day.rs`, Issue #1219):
+(`crates/actor/kernel-domain/src/event/utc_time_of_day.rs`, Issue #1219):
 - never panics or overflows for any `i64`
 - refines `UtcTimeOfDay.Spec.fromEpochMillis`
 - reconstructs `Int.tmod timestamp 86400000`

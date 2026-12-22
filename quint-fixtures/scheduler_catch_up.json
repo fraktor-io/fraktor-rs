@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/scheduler_catch_up.qnt",
-  "out": "crates/fraktor-actor/tests/scheduler_catch_up_traces.json",
+  "spec": "crates/actor/bundle/specs/scheduler_catch_up.qnt",
+  "out": "crates/actor/bundle/tests/scheduler_catch_up_traces.json",
   "fields": ["budget", "now", "wheel", "queue", "fired", "catchingUp"],
   "projection": {"bigint": "integer"},
   "runs": [

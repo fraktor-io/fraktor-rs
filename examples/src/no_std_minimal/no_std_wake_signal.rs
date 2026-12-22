@@ -39,7 +39,7 @@ impl WakeSignal for NoStdWakeSignal {
   /// never end. It is enough here only because `run_no_std_demo` drives the system with
   /// `run_until_idle`, which delivers until nothing is left instead of sleeping on the signal. A
   /// port on real hardware should sleep until an interrupt or a hardware timer raises the signal,
-  /// as `CondvarSignal` in `crates/fraktor-actor-adaptor-std/src/condvar/signal.rs` does with a
+  /// as `CondvarSignal` in `crates/actor/adaptor-std/src/condvar/signal.rs` does with a
   /// condition variable.
   fn wait(&self, _max: Duration) -> bool {
     self.raised.swap(false, Ordering::AcqRel)

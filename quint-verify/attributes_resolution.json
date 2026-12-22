@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/attributes_resolution.qnt",
+  "spec": "crates/stream/kernel/specs/attributes_resolution.qnt",
   "main": "attributes_resolution",
   "invariant": "invariant",
   "max_steps": 6,

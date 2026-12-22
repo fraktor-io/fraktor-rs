@@ -8,7 +8,7 @@ def project(_field: str, seen: list[list[dict[str, str]]]) -> list[list[int]]:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_mini_rate_limiter_example.qnt",
+    spec="crates/actor/typed/specs/typed_mini_rate_limiter_example.qnt",
     out="examples/tests/fixtures/typed_mini_rate_limiter_example_traces.json",
     runs=("refillTest",),
     fields=("seen",),

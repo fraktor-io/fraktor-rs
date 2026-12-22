@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_flush_and_large_stream.qnt",
+  "spec": "crates/remote/kernel/specs/remote_flush_and_large_stream.qnt",
   "main": "remote_flush_and_large_stream",
   "invariant": "invariant",
   "max_steps": 6,

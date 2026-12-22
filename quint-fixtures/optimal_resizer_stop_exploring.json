@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/optimal_resizer_stop_exploring.qnt",
-  "out": "crates/fraktor-actor/tests/optimal_resizer_stop_exploring_traces.json",
+  "spec": "crates/actor/bundle/specs/optimal_resizer_stop_exploring.qnt",
+  "out": "crates/actor/bundle/tests/optimal_resizer_stop_exploring_traces.json",
   "fields": ["settings", "poolSize", "stopExploring"],
   "projection": {"bigint": "integer"},
   "runs": ["defaultResizerTest", "stopAndResumeExploringTest"],

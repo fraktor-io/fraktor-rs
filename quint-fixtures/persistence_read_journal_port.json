@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence-port/specs/persistence_read_journal_port.qnt",
-  "out": "crates/fraktor-persistence-kernel/tests/persistence_read_journal_port_traces.json",
+  "spec": "crates/persistence/port/specs/persistence_read_journal_port.qnt",
+  "out": "crates/persistence/kernel/tests/persistence_read_journal_port_traces.json",
   "fields": [
     "query",
     "start",

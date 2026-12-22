@@ -2,7 +2,7 @@
 domain: stream_stage12_actor_flow
 domain_code: TAF
 quint:
-  spec: crates/fraktor-stream-kernel/specs/stream_typed_actor_flow.qnt
+  spec: crates/stream/kernel/specs/stream_typed_actor_flow.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -47,12 +47,12 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-actor-flow.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_actor_flow_mbt_test.rs::replay_actor_flow
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::produce_asked_elements
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::produce_asked_elements_with_context
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_success
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_success_with_context
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::produce_asked_elements_in_order
+    - crates/stream/typed/tests/stream_typed_actor_flow_mbt_test.rs::replay_actor_flow
+    - crates/stream/typed/tests/actor_flow_spec.rs::produce_asked_elements
+    - crates/stream/typed/tests/actor_flow_spec.rs::produce_asked_elements_with_context
+    - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_success
+    - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_success_with_context
+    - crates/stream/typed/tests/actor_flow_spec.rs::produce_asked_elements_in_order
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:35-213
     - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:72-90
@@ -83,11 +83,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-actor-flow.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_actor_flow_mbt_test.rs::replay_actor_flow
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_error
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_error_with_context
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::signal_ask_timeout_failure
-    - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::signal_failure_when_target_actor_is_terminated
+    - crates/stream/typed/tests/stream_typed_actor_flow_mbt_test.rs::replay_actor_flow
+    - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_error
+    - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_error_with_context
+    - crates/stream/typed/tests/actor_flow_spec.rs::signal_ask_timeout_failure
+    - crates/stream/typed/tests/actor_flow_spec.rs::signal_failure_when_target_actor_is_terminated
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:41-97
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:160-212
@@ -141,53 +141,53 @@ source_cases:
   scenarios:
   - SCN-TAF-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::produce_asked_elements
+  - crates/stream/typed/tests/actor_flow_spec.rs::produce_asked_elements
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: 'produce asked elements with context '
   scenarios:
   - SCN-TAF-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::produce_asked_elements_with_context
+  - crates/stream/typed/tests/actor_flow_spec.rs::produce_asked_elements_with_context
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: 'produced status success elements unwrap '
   scenarios:
   - SCN-TAF-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_success
+  - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_success
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: 'produced status success elements unwrap with context '
   scenarios:
   - SCN-TAF-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_success_with_context
+  - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_success_with_context
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: 'produce status error elements unwrap '
   scenarios:
   - SCN-TAF-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_error
+  - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_error
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: produce status error elements unwrap with context
   scenarios:
   - SCN-TAF-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::unwrap_status_error_with_context
+  - crates/stream/typed/tests/actor_flow_spec.rs::unwrap_status_error_with_context
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: produce asked elements in order
   scenarios:
   - SCN-TAF-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::produce_asked_elements_in_order
+  - crates/stream/typed/tests/actor_flow_spec.rs::produce_asked_elements_in_order
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: signal ask timeout failure
   scenarios:
   - SCN-TAF-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::signal_ask_timeout_failure
+  - crates/stream/typed/tests/actor_flow_spec.rs::signal_ask_timeout_failure
 - node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   case: signal failure when target actor is terminated
   scenarios:
   - SCN-TAF-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_flow_spec.rs::signal_failure_when_target_actor_is_terminated
+  - crates/stream/typed/tests/actor_flow_spec.rs::signal_failure_when_target_actor_is_terminated
 gaps: []

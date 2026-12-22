@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/classic_typed_watch.qnt",
-    out="crates/fraktor-testkit-typed/tests/classic_typed_watch_traces.json",
+    spec="crates/actor/typed/specs/classic_typed_watch.qnt",
+    out="crates/actor/testkit-typed/tests/classic_typed_watch_traces.json",
     runs=("watchedTest", "cancelledTest", "renewedTest"),
     fields=("stopped", "watching", "notices"),
     mutants=(

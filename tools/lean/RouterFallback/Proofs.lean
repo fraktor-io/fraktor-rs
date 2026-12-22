@@ -2,8 +2,8 @@ import RestartHistory.Funs
 import RouterFallback.Spec
 
 /-! Proofs about `RouterFallback::decide` and `RouterFamily::is_pool`
-(`crates/fraktor-actor-kernel-domain/src/routing/`, #1358), against the Spec translated from
-`crates/fraktor-actor/specs/deploy_fallback.qnt`:
+(`crates/actor/kernel-domain/src/routing/`, #1358), against the Spec translated from
+`crates/actor/bundle/specs/deploy_fallback.qnt`:
 
 | `deploy_fallback.qnt`                                   | theorem                                         |
 |---------------------------------------------------------|-------------------------------------------------|

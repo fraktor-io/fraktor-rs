@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/io_file.qnt` (#1900)."""
+"""Fixture for `crates/stream/kernel/specs/io_file.qnt` (#1900)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/io_file.qnt",
-    out="crates/fraktor-stream-kernel/tests/io_file_traces.json",
+    spec="crates/stream/kernel/specs/io_file.qnt",
+    out="crates/stream/kernel/tests/io_file_traces.json",
     runs=(
         "sinkWritesAndSucceedsTest",
         "sinkUpstreamFailureReportsBytesTest",

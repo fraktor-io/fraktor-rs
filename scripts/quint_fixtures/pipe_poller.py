@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor-typed/specs/pipe_poller.qnt.
+"""The fixture of crates/actor/typed/specs/pipe_poller.qnt.
 
 Every positive run of the spec. Each mutant starts the spec as one of the
 broken pollers its `bug*Test` runs check, and keeps the run in which the broken
@@ -31,8 +31,8 @@ def broken(bug: str, run: str, violates: tuple[str, str]) -> Mutant:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/pipe_poller.qnt",
-    out="crates/fraktor-actor-typed/tests/pipe_poller_traces.json",
+    spec="crates/actor/typed/specs/pipe_poller.qnt",
+    out="crates/actor/typed/tests/pipe_poller_traces.json",
     runs=RUNS,
     fields=("st", "runs", "polls", "released", "sent"),
     project=project,

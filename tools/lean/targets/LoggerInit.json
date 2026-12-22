@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/event/logger_init_reply.rs",
-    "crates/fraktor-actor-kernel-domain/src/event/logger_init_verdict.rs"
+    "crates/actor/kernel-domain/src/event/logger_init_reply.rs",
+    "crates/actor/kernel-domain/src/event/logger_init_verdict.rs"
   ],
   "lean_paths": [
     "tools/lean/LoggerInit.lean",

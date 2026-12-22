@@ -4,7 +4,7 @@ English | [日本語](./issue-709-child-terminated-siblings.ja.md)
 
 - Status: Option B selected (operations, 2026-12-03). Keep the second test as well. The fix is one line in `run_child_terminated_hook`; measure §6 items 1 through 3 after builds resume.
 - Base: `main` `37a7d86d0` (after merging #702). The design and RED tests were written on #702 HEAD (`76dedd452`) and rebased.
-- Tests: `crates/fraktor-actor/tests/child_terminated_siblings_test.rs` (expected RED before the fix; written while local Rust builds were paused, so verification runs on GitHub CI).
+- Tests: `crates/actor/bundle/tests/child_terminated_siblings_test.rs` (expected RED before the fix; written while local Rust builds were paused, so verification runs on GitHub CI).
 
 ## 1. Upstream behavior (Pekko v2.0.0)
 
@@ -55,7 +55,7 @@ Caveats for Option B:
 
 ## 5. RED tests
 
-Added two tests in `crates/fraktor-actor/tests/child_terminated_siblings_test.rs`. Both record the `(terminated_child_name, remaining_child_names)` tuples received by `default_strategy().with_child_terminated(...)`.
+Added two tests in `crates/actor/bundle/tests/child_terminated_siblings_test.rs`. Both record the `(terminated_child_name, remaining_child_names)` tuples received by `default_strategy().with_child_terminated(...)`.
 
 | Test | Scenario | Upstream expectation | Predicted on current code | A | B |
 |:---|:---|:---|:---|:---|:---|
@@ -66,10 +66,10 @@ Added two tests in `crates/fraktor-actor/tests/child_terminated_siblings_test.rs
 
 Existing Quint specs (`actor_termination.qnt` and others) do not model the child list passed to the hook. Added a minimal spec written solely from upstream:
 
-- Spec: `crates/fraktor-actor/specs/child_terminated_siblings.qnt`. One parent and two children (`a` and `b`). A child handles messages between `beginReceive` and `endReceive` and can stop only while idle (`stop` queues a notice for the parent). Like upstream `processAllSystemMessages`, `parentRun` processes all queued notices in order and records each hook call `(terminated_child, remaining_children_set)`.
+- Spec: `crates/actor/bundle/specs/child_terminated_siblings.qnt`. One parent and two children (`a` and `b`). A child handles messages between `beginReceive` and `endReceive` and can stop only while idle (`stop` queues a notice for the parent). Like upstream `processAllSystemMessages`, `parentRun` processes all queued notices in order and records each hook call `(terminated_child, remaining_children_set)`.
 - Invariant `invariant`: the remaining children passed to the `i`-th hook call equal all children minus those processed up through call `i`, including running children and stopped children whose notices are still queued.
 - Two `quint test` runs match the two scenarios in §5 (`runningSiblingTest` and `queuedSiblingTest`). The CI quint job (`scripts/quint-check-specs.sh`) runs typechecking, both runs, and 10,000 random 20-step runs against `invariant`.
-- Fixture: `crates/fraktor-actor/tests/child_terminated_siblings_traces.json`. `scripts/child_terminated_siblings_traces.py` extracts only `input`, `target`, and `calls` from `quint test --out-itf` with seed `0x709` into plain JSON (`--check` verifies no drift).
+- Fixture: `crates/actor/bundle/tests/child_terminated_siblings_traces.json`. `scripts/child_terminated_siblings_traces.py` extracts only `input`, `target`, and `calls` from `quint test --out-itf` with seed `0x709` into plain JSON (`--check` verifies no drift).
 - Replay: `replay_running_sibling_test` and `replay_queued_sibling_test` in `child_terminated_siblings_test.rs` read the fixture and check after each step that the implementation's hook calls match `calls`. Steps between `begin_receive` and `end_receive` run inside that child's `receive` via `context.system()`. Both are integration tests with no `#[ignore]`.
 - Negative control (spec side, measured): Modified `parentRun` to record only "open children" (removing running and stopped children from `container`, matching the old `has_cell` filter). `quint run --invariant=invariant` found a violation and both `quint test` runs failed (2026-12-04).
 - Negative control (implementation side, unmeasured): Replaying against the pre-fix `open_children_of` should fail at `parent_run` with `[{b, {}}]` in `replay_running_sibling_test` and `[{a, {}}, {b, {}}]` in `replay_queued_sibling_test`. Measure after local Rust builds resume.

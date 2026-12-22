@@ -41,7 +41,7 @@ class Inputs:
     paths: tuple[str, ...] = ()
 
 
-# tools/kernel-source-tests builds crates/fraktor-actor-kernel/src through the
+# tools/kernel-source-tests builds crates/actor/kernel/src through the
 # symbolic link src/kernel_src, so the Cargo graph shows only the crates the
 # kernel depends on.
 KERNEL_SOURCE_TESTS = Inputs(
@@ -54,7 +54,7 @@ JOBS: dict[str, Inputs] = {
     ),
     "fsm-timer-scan-coverage": KERNEL_SOURCE_TESTS,
     # The model compiles the counter's one file with #[path], not the kernel crate.
-    "id-allocator": Inputs(paths=("crates/fraktor-actor-kernel/src/kernel/id_allocator*.rs", "scripts/issue-263/*")),
+    "id-allocator": Inputs(paths=("crates/actor/kernel/src/kernel/id_allocator*.rs", "scripts/issue-263/*")),
     "execution-host-link-check": Inputs(
         frozenset({"fraktor-actor-kernel", "fraktor-actor-port"}), ("tools/execution-host-link-check/*",)
     ),

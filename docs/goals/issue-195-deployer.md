@@ -10,7 +10,7 @@ Pekko v2.0.0 の `actor-tests` の `DeployerSpec`（16件）を Rust へ移植�
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeployerSpec.scala` | `crates/fraktor-actor/tests/deployer_spec.rs` | 16 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeployerSpec.scala` | `crates/actor/bundle/tests/deployer_spec.rs` | 16 |
 
 16件すべてを移植した。除外は0件である。
 

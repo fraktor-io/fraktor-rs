@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_remote_kernel_domain
 
 /-- [fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation]
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 33:0-36:1
+    Source: 'crates/remote/kernel-domain/src/association_state/association_incarnation.rs', lines 33:0-36:1
     Visibility: public -/
 structure association_state.association_incarnation.AssociationIncarnation
   where
@@ -29,7 +29,7 @@ structure association_state.association_incarnation.AssociationIncarnation
   peer_uid : Option Std.U64
 
 /-- [fraktor_remote_kernel_domain::association_state::uid_quarantine_status::UidQuarantineStatus]
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/uid_quarantine_status.rs', lines 21:0-28:1
+    Source: 'crates/remote/kernel-domain/src/association_state/uid_quarantine_status.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive association_state.uid_quarantine_status.UidQuarantineStatus where
@@ -39,7 +39,7 @@ inductive association_state.uid_quarantine_status.UidQuarantineStatus where
 | Quarantined : association_state.uid_quarantine_status.UidQuarantineStatus
 
 /-- [fraktor_remote_kernel_domain::association_state::remote_uid_state::RemoteUidState]
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/remote_uid_state.rs', lines 22:0-29:1
+    Source: 'crates/remote/kernel-domain/src/association_state/remote_uid_state.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive association_state.remote_uid_state.RemoteUidState where
@@ -48,7 +48,7 @@ inductive association_state.remote_uid_state.RemoteUidState where
 | UidQuarantined : association_state.remote_uid_state.RemoteUidState
 
 /-- [fraktor_remote_kernel_domain::association_state::incarnation_transition::IncarnationTransition]
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/incarnation_transition.rs', lines 21:0-32:1
+    Source: 'crates/remote/kernel-domain/src/association_state/incarnation_transition.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive association_state.incarnation_transition.IncarnationTransition where
@@ -60,7 +60,7 @@ inductive association_state.incarnation_transition.IncarnationTransition where
   association_state.incarnation_transition.IncarnationTransition
 
 /-- [fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::InboundDeliveryDecision]
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 25:0-38:1
+    Source: 'crates/remote/kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 25:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive association_state.inbound_delivery_decision.InboundDeliveryDecision
@@ -76,7 +76,7 @@ inductive association_state.inbound_delivery_decision.InboundDeliveryDecision
   association_state.inbound_delivery_decision.InboundDeliveryDecision
 
 /-- [fraktor_remote_kernel_domain::association_state::uid_registration_decision::UidRegistrationDecision]
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/uid_registration_decision.rs', lines 22:0-35:1
+    Source: 'crates/remote/kernel-domain/src/association_state/uid_registration_decision.rs', lines 22:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive association_state.uid_registration_decision.UidRegistrationDecision
@@ -92,7 +92,7 @@ inductive association_state.uid_registration_decision.UidRegistrationDecision
   association_state.uid_registration_decision.UidRegistrationDecision
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 25:0-29:1
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 25:0-29:1
     Visibility: public -/
 structure compression_table.heavy_hitter_capacity.HeavyHitterCapacity where
   max : Std.U32
@@ -100,13 +100,13 @@ structure compression_table.heavy_hitter_capacity.HeavyHitterCapacity where
   table_capacity : Std.U32
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::TableVersion]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 21:0-23:1
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 21:0-23:1
     Visibility: public -/
 structure compression_table.table_version.TableVersion where
   value : Std.U8
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 26:0-32:1
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 26:0-32:1
     Visibility: public -/
 structure compression_table.inbound_table_versions.InboundTableVersions where
   active : compression_table.table_version.TableVersion
@@ -116,7 +116,7 @@ structure compression_table.inbound_table_versions.InboundTableVersions where
   resends : Std.U8
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_slot::TableSlot]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_slot.rs', lines 21:0-26:1
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_slot.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression_table.table_slot.TableSlot where
@@ -124,14 +124,14 @@ inductive compression_table.table_slot.TableSlot where
 | Old : Std.U8 → compression_table.table_slot.TableSlot
 
 /-- [fraktor_remote_kernel_domain::compression_table::sketch_dimensions::SketchDimensions]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/sketch_dimensions.rs', lines 25:0-28:1
+    Source: 'crates/remote/kernel-domain/src/compression_table/sketch_dimensions.rs', lines 25:0-28:1
     Visibility: public -/
 structure compression_table.sketch_dimensions.SketchDimensions where
   depth : Std.U32
   width : Std.U32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 24:0-39:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 24:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive envelope_header.control_manifest.ControlManifest where
@@ -144,13 +144,13 @@ inductive envelope_header.control_manifest.ControlManifest where
 | ManifestAdvertisementAck : envelope_header.control_manifest.ControlManifest
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::KeySet]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/key_set.rs', lines 23:0-25:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 23:0-25:1
     Visibility: public -/
 structure envelope_header.key_set.KeySet where
   bits : Std.U64
 
 /-- [fraktor_remote_kernel_domain::envelope_header::envelope_header_error::EnvelopeHeaderError]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/envelope_header_error.rs', lines 21:0-26:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/envelope_header_error.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive envelope_header.envelope_header_error.EnvelopeHeaderError where
@@ -159,7 +159,7 @@ inductive envelope_header.envelope_header_error.EnvelopeHeaderError where
   envelope_header.envelope_header_error.EnvelopeHeaderError
 
 /-- [fraktor_remote_kernel_domain::envelope_header::fixed_header::FixedHeader]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/fixed_header.rs', lines 26:0-45:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/fixed_header.rs', lines 26:0-45:1
     Visibility: public -/
 structure envelope_header.fixed_header.FixedHeader where
   version : Std.U8
@@ -173,7 +173,7 @@ structure envelope_header.fixed_header.FixedHeader where
   manifest_tag : Std.U32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::wire_type::WireType]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/wire_type.rs', lines 21:0-34:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/wire_type.rs', lines 21:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive envelope_header.wire_type.WireType where
@@ -185,14 +185,14 @@ inductive envelope_header.wire_type.WireType where
 | Fixed32 : envelope_header.wire_type.WireType
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_key::ProtoKey]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_key.rs', lines 23:0-26:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_key.rs', lines 23:0-26:1
     Visibility: public -/
 structure envelope_header.proto_key.ProtoKey where
   field : Std.U32
   wire_type : envelope_header.wire_type.WireType
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 28:0-37:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 28:0-37:1
     Visibility: public -/
 structure envelope_header.proto_field.ProtoField where
   key : envelope_header.proto_key.ProtoKey
@@ -201,20 +201,20 @@ structure envelope_header.proto_field.ProtoField where
   value_end : Std.Usize
 
 /-- [fraktor_remote_kernel_domain::envelope_header::varint_read::VarintRead]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/varint_read.rs', lines 21:0-26:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/varint_read.rs', lines 21:0-26:1
     Visibility: public -/
 structure envelope_header.varint_read.VarintRead where
   value : Std.U64
   next : Std.Usize
 
 /-- [fraktor_remote_kernel_domain::framing::frame_length::FrameLength]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_length.rs', lines 23:0-25:1
+    Source: 'crates/remote/kernel-domain/src/framing/frame_length.rs', lines 23:0-25:1
     Visibility: public -/
 structure framing.frame_length.FrameLength where
   value : Std.U32
 
 /-- [fraktor_remote_kernel_domain::framing::frame_length_error::FrameLengthError]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_length_error.rs', lines 21:0-26:1
+    Source: 'crates/remote/kernel-domain/src/framing/frame_length_error.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive framing.frame_length_error.FrameLengthError where
@@ -222,14 +222,14 @@ inductive framing.frame_length_error.FrameLengthError where
 | TooLarge : framing.frame_length_error.FrameLengthError
 
 /-- [fraktor_remote_kernel_domain::framing::frame_limits::FrameLimits]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_limits.rs', lines 23:0-26:1
+    Source: 'crates/remote/kernel-domain/src/framing/frame_limits.rs', lines 23:0-26:1
     Visibility: public -/
 structure framing.frame_limits.FrameLimits where
   maximum_frame_size : Std.U32
   maximum_large_frame_size : Std.U32
 
 /-- [fraktor_remote_kernel_domain::framing::stream_id::StreamId]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/stream_id.rs', lines 21:0-28:1
+    Source: 'crates/remote/kernel-domain/src/framing/stream_id.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive framing.stream_id.StreamId where
@@ -238,13 +238,13 @@ inductive framing.stream_id.StreamId where
 | Large : framing.stream_id.StreamId
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 24:0-26:1
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 24:0-26:1
     Visibility: public -/
 structure framing.tcp_magic.TcpMagic where
   word : Std.U32
 
 /-- [fraktor_remote_kernel_domain::handshake::callback_action::CallbackAction]
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/callback_action.rs', lines 21:0-28:1
+    Source: 'crates/remote/kernel-domain/src/handshake/callback_action.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive handshake.callback_action.CallbackAction where
@@ -253,7 +253,7 @@ inductive handshake.callback_action.CallbackAction where
 | Continue : handshake.callback_action.CallbackAction
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_kind::HandshakeKind]
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_kind.rs', lines 21:0-26:1
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_kind.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive handshake.handshake_kind.HandshakeKind where
@@ -261,7 +261,7 @@ inductive handshake.handshake_kind.HandshakeKind where
 | Response : handshake.handshake_kind.HandshakeKind
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase]
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 24:0-35:1
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 24:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive handshake.handshake_phase.HandshakePhase where
@@ -272,7 +272,7 @@ inductive handshake.handshake_phase.HandshakePhase where
 | Stopped : handshake.handshake_phase.HandshakePhase
 
 /-- [fraktor_remote_kernel_domain::handshake::input_disposition::InputDisposition]
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/input_disposition.rs', lines 21:0-26:1
+    Source: 'crates/remote/kernel-domain/src/handshake/input_disposition.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive handshake.input_disposition.InputDisposition where
@@ -280,7 +280,7 @@ inductive handshake.input_disposition.InputDisposition where
 | Retain : handshake.input_disposition.InputDisposition
 
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState]
-    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 22:0-29:1
+    Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive quarantine.quarantine_stream_state.QuarantineStreamState where
@@ -289,7 +289,7 @@ inductive quarantine.quarantine_stream_state.QuarantineStreamState where
 | Removed : quarantine.quarantine_stream_state.QuarantineStreamState
 
 /-- [fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::QuarantinedNoticeDecision]
-    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 22:0-29:1
+    Source: 'crates/remote/kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
@@ -298,7 +298,7 @@ inductive quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 | Ignore : quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::node_reachability::NodeReachability]
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-30:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive remote_watcher.node_reachability.NodeReachability where
@@ -307,7 +307,7 @@ inductive remote_watcher.node_reachability.NodeReachability where
 | Quarantined : remote_watcher.node_reachability.NodeReachability
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::recovery_decision::RecoveryDecision]
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/recovery_decision.rs', lines 22:0-29:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/recovery_decision.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive remote_watcher.recovery_decision.RecoveryDecision where
@@ -316,7 +316,7 @@ inductive remote_watcher.recovery_decision.RecoveryDecision where
 | BlockedByQuarantine : remote_watcher.recovery_decision.RecoveryDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision]
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 23:0-30:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive remote_watcher.reentrancy_decision.ReentrancyDecision where
@@ -326,7 +326,7 @@ inductive remote_watcher.reentrancy_decision.ReentrancyDecision where
 | RejectStopped : remote_watcher.reentrancy_decision.ReentrancyDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::unreachable_decision::UnreachableDecision]
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-35:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive remote_watcher.unreachable_decision.UnreachableDecision where
@@ -338,14 +338,14 @@ inductive remote_watcher.unreachable_decision.UnreachableDecision where
 | AlreadyQuarantined : remote_watcher.unreachable_decision.UnreachableDecision
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState]
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 33:0-36:1
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 33:0-36:1
     Visibility: public -/
 structure remote_watcher.watched_node_state.WatchedNodeState where
   watched_count : Std.U32
   reachability : remote_watcher.node_reachability.NodeReachability
 
 /-- [fraktor_remote_kernel_domain::restart_window::RestartWindow]
-    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 29:0-34:1
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 29:0-34:1
     Visibility: public -/
 structure restart_window.RestartWindow where
   max_restarts : Std.U32
@@ -354,7 +354,7 @@ structure restart_window.RestartWindow where
   deadline_nanos : Std.U64
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase]
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 22:0-29:1
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive system_message.delivery_phase.DeliveryPhase where
@@ -363,13 +363,13 @@ inductive system_message.delivery_phase.DeliveryPhase where
 | Stopped : system_message.delivery_phase.DeliveryPhase
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::SeqNo]
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 24:0-26:1
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 24:0-26:1
     Visibility: public -/
 structure system_message.seq_no.SeqNo where
   raw : Std.U64
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow]
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 27:0-31:1
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 27:0-31:1
     Visibility: public -/
 structure system_message.delivery_window.DeliveryWindow where
   acked : system_message.seq_no.SeqNo
@@ -377,7 +377,7 @@ structure system_message.delivery_window.DeliveryWindow where
   capacity : Std.U64
 
 /-- [fraktor_remote_kernel_domain::system_message::reply_kind::ReplyKind]
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/reply_kind.rs', lines 21:0-26:1
+    Source: 'crates/remote/kernel-domain/src/system_message/reply_kind.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive system_message.reply_kind.ReplyKind where
@@ -385,7 +385,7 @@ inductive system_message.reply_kind.ReplyKind where
 | Nack : system_message.reply_kind.ReplyKind
 
 /-- [fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision]
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 23:0-28:1
+    Source: 'crates/remote/kernel-domain/src/system_message/receipt_decision.rs', lines 23:0-28:1
     Visibility: public -/
 structure system_message.receipt_decision.ReceiptDecision where
   delivered : Bool

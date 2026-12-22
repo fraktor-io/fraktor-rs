@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/double_linked_list.qnt",
+  "spec": "crates/actor/bundle/specs/double_linked_list.qnt",
   "main": "double_linked_list_bounded",
   "invariant": "invariant",
   "max_steps": 2,

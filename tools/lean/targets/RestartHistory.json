@@ -1,8 +1,8 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/*",
-    "crates/fraktor-actor-kernel-domain/src/supervision/restart_history.rs",
-    "crates/fraktor-actor-kernel-domain/src/supervision/retry_limit.rs"
+    "crates/actor/kernel-domain/*",
+    "crates/actor/kernel-domain/src/supervision/restart_history.rs",
+    "crates/actor/kernel-domain/src/supervision/retry_limit.rs"
   ],
   "lean_paths": [
     "tools/lean/RestartHistory.lean",
@@ -11,7 +11,7 @@
   ],
   "axioms_file": "RestartHistory/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "crate_dir": "crates/actor/kernel-domain",
     "start_from": null,
     "rustc_cap_lints": true,
     "cargo_args": [

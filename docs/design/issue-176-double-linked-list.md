@@ -8,13 +8,13 @@ kernel に、id で引く双方向連結リスト `kernel::double_linked_list::{
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel.rs` | `pub mod double_linked_list;` の 1 行 |
-| `crates/fraktor-actor/src/kernel/double_linked_list.rs` | モジュールの宣言と再エクスポート |
-| `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>` |
-| `crates/fraktor-actor/src/kernel/double_linked_list/node_id.rs` | `NodeId` |
-| `crates/fraktor-actor/tests/double_linked_list_spec.rs` | 原典 12 ケース |
-| `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value_test.rs` | 原典外の回帰 9 件 |
-| `crates/fraktor-actor/tests/double_linked_list_model_test.rs` | PBT（§3 の P1〜P5）。原典外で、台帳の件数に含めない |
+| `crates/actor/bundle/src/kernel.rs` | `pub mod double_linked_list;` の 1 行 |
+| `crates/actor/bundle/src/kernel/double_linked_list.rs` | モジュールの宣言と再エクスポート |
+| `crates/actor/bundle/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>` |
+| `crates/actor/bundle/src/kernel/double_linked_list/node_id.rs` | `NodeId` |
+| `crates/actor/bundle/tests/double_linked_list_spec.rs` | 原典 12 ケース |
+| `crates/actor/bundle/src/kernel/double_linked_list/double_linked_list_value_test.rs` | 原典外の回帰 9 件 |
+| `crates/actor/bundle/tests/double_linked_list_model_test.rs` | PBT（§3 の P1〜P5）。原典外で、台帳の件数に含めない |
 
 ### 形
 
@@ -89,7 +89,7 @@ I8 の中身（`g` は操作の前の並び、`h` は渡した id、`v` は新�
 
 panic の前後で並びが変わらないことは、コードを読むと成り立っている。どの操作も、渡した id を最初に `node`／`node_mut`／`unlink` の頭で引き、そこで panic するので、リンクを書き換える前に止まる。`find_*` は `shift_while` で引いた後に止まった先を引くが、どれも読むだけである。利用者のクロージャも、`allocate` とリンクの書き換えより前に評価される（`allocate(new_value())` は引数の `new_value()` を先に評価する）。P5 はこれを実行で確かめる。値については、クロージャが `&A` から内部可変性で書き換えない限り変わらない（`&A` は書き換えを禁止しないので、これは呼び出し側の前提である）。`new` が panic したときに次の番号を使ってしまわないかは、公開 API から見えない（番号は `NodeId` の中で非公開）。上の評価の順で使わないうえ、番号は再利用しないので、使ったとしても飛ぶだけで、I5 と I6 は保たれる。
 
-**実装（案 1、依存なし。設計レビューの推奨に従った）。** `crates/fraktor-actor/tests/double_linked_list_model_test.rs`。
+**実装（案 1、依存なし。設計レビューの推奨に従った）。** `crates/actor/bundle/tests/double_linked_list_model_test.rs`。
 
 - 疑似乱数は固定 seed の SplitMix64。リストは 3 本。値は `(key, serial)` で、`key` は 4 通り（判定が同じ値の別ノードを見る）、`serial` は一意（値の取り違えを見分ける）。
 - `random_operations_match_the_model`：64 seed × 400 手。`long_random_operations_match_the_model`：4 seed × 3000 手で、挿入が削除より多いので、各 seed で最長のリストが 300 件以上になることも確かめる（数百件の列）。

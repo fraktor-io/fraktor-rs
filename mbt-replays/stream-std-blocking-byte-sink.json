@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_sink.qnt",
-  "source": "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_mbt_test.rs",
+  "spec": "crates/stream/adaptor-std/specs/std_blocking_byte_sink.qnt",
+  "source": "crates/stream/adaptor-std/tests/std_blocking_byte_sink_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-adaptor-std",
   "role": "positive",
@@ -13,6 +13,6 @@
   "negative_controls": [
     "stream-std-blocking-byte-sink-negative"
   ],
-  "fixture": "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_traces.json",
+  "fixture": "crates/stream/adaptor-std/tests/std_blocking_byte_sink_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

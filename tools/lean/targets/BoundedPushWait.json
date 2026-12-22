@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs"
+    "crates/actor/kernel-domain/src/dispatch/push_timeout.rs"
   ],
   "lean_paths": [
     "tools/lean/BoundedPushWait.lean",
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "BoundedPushWait/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::dispatch::push_timeout::PushTimeout::ZERO,crate::dispatch::push_timeout::PushTimeout::INFINITE,crate::dispatch::push_timeout::PushTimeout::from_duration,crate::dispatch::push_timeout::PushTimeout::from_signed_nanos,crate::dispatch::push_timeout::PushTimeout::resolve,crate::dispatch::push_timeout::PushTimeout::is_immediate",
     "rustc_cap_lints": true,
     "cargo_args": [

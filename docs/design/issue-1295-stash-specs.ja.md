@@ -19,9 +19,9 @@ stop 監督で失敗したとき、親の user guardian が `TypedActorFailedErr
 
 `StashBufferTest` は、2026-12-06 のオーナーの決定（`StashBufferSpec` に畳む）のままで、台帳の承認済みの `excluded` 2件と畳み先の2件（`stash_buffer_spec.rs` の `a_stash_buffer_must_process_elements_in_the_right_order`・`a_stash_buffer_must_answer_exists_and_contains_correctly`）を確かめた。変更はない。
 
-形式検証は `crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt` を広げた。resume（`resumeFailure`・`crashResume`・`failErrorResume`）と stash に残る数（`stashed`）を足し、不変条件 `resumeAsPekko`・`stashKeepsTheRest`・`restartEmptiesStash` を加えた。MBT（`stash_unstash_failure_mbt_test.rs`）は、restart と resume を `Behaviors::supervise` で、stash を初めの振る舞いの `Behaviors::with_stash` で作るようにし、負の対照を3つ（resume が保った振る舞いを無視する・resume が stash を捨てる・restart が古い stash を残す）足した。
+形式検証は `crates/actor/typed/specs/stash_unstash_failure.qnt` を広げた。resume（`resumeFailure`・`crashResume`・`failErrorResume`）と stash に残る数（`stashed`）を足し、不変条件 `resumeAsPekko`・`stashKeepsTheRest`・`restartEmptiesStash` を加えた。MBT（`stash_unstash_failure_mbt_test.rs`）は、restart と resume を `Behaviors::supervise` で、stash を初めの振る舞いの `Behaviors::with_stash` で作るようにし、負の対照を3つ（resume が保った振る舞いを無視する・resume が stash を捨てる・restart が古い stash を残す）足した。
 
-（追記、#1394）T1 の束（#1394）で typed の系・`ActorTestKit`・`TestProbe` を足し、下の表で T1 だけを待つ8件を `crates/fraktor-testkit-typed/tests/stash_spec.rs` に移した。残る11件の待ち先は、T4 が #1397、T5 が #1395、T7 が #1396 である。以下はこの PR の時点の記録である。
+（追記、#1394）T1 の束（#1394）で typed の系・`ActorTestKit`・`TestProbe` を足し、下の表で T1 だけを待つ8件を `crates/actor/testkit-typed/tests/stash_spec.rs` に移した。残る11件の待ち先は、T4 が #1397、T5 が #1395、T7 が #1396 である。以下はこの PR の時点の記録である。
 
 `scaladsl/StashSpec`（19件）は、この PR では1件も移さない。どのケースも系に actor を spawn し、`TestProbe` で確かめる。typed にはまだ系も `TestProbe` も `Behaviors.supervise` も無い。`BehaviorTestKit` に書き換えると、試す対象が本物の actor cell ではなく stub の context になる。そのため #1273 の `ActorContextSpec` と同じく書き換えず、待つ束と理由を台帳に残す（運用判断、2026-12-06）。
 
@@ -69,5 +69,5 @@ fraktor は Scala と Java の DSL を1つにまとめた（`issue-1200-actor-ty
 ## 確かめたこと
 
 - 原典の `StashSpec.scala` と `StashBufferTest.java`（v2.0.0）を読み、ケースの数と使うテストキットの機能を数えた。
-- typed の crate に系・`TestProbe`・`supervise`・`LoggingTestKit` が無いことを、`crates/fraktor-actor-typed/src` と `crates/fraktor-testkit-typed/src` で確かめた。
+- typed の crate に系・`TestProbe`・`supervise`・`LoggingTestKit` が無いことを、`crates/actor/typed/src` と `crates/actor/testkit-typed/src` で確かめた。
 - 受け入れ条件の `spec_port_gaps.py` は #1290 で入るので、この PR では流していない。

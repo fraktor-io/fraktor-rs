@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/bidi_coupled_flow.qnt",
+  "spec": "crates/stream/kernel/specs/bidi_coupled_flow.qnt",
   "main": "bidi_coupled_flow",
   "invariant": "invariant",
   "max_steps": 6,

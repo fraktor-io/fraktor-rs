@@ -21,27 +21,27 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::routing::round_robin_cursor::RoundRobinCursor]
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs', lines 34:0-36:1
+    Source: 'crates/actor/typed-domain/src/routing/round_robin_cursor.rs', lines 34:0-36:1
     Visibility: public -/
 structure routing.round_robin_cursor.RoundRobinCursor where
   next_index : Std.Usize
 
 /-- [fraktor_actor_typed_domain::routing::round_robin_cursor::{fraktor_actor_typed_domain::routing::round_robin_cursor::RoundRobinCursor}::new]:
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs', lines 41:2-43:3
+    Source: 'crates/actor/typed-domain/src/routing/round_robin_cursor.rs', lines 41:2-43:3
     Visibility: public -/
 def routing.round_robin_cursor.RoundRobinCursor.new
   : Result routing.round_robin_cursor.RoundRobinCursor := do
   ok { next_index := 0#usize }
 
 /-- [fraktor_actor_typed_domain::routing::round_robin_cursor::{fraktor_actor_typed_domain::routing::round_robin_cursor::RoundRobinCursor}::next_index]:
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs', lines 47:2-49:3
+    Source: 'crates/actor/typed-domain/src/routing/round_robin_cursor.rs', lines 47:2-49:3
     Visibility: public -/
 def routing.round_robin_cursor.RoundRobinCursor.impl.next_index
   (self : routing.round_robin_cursor.RoundRobinCursor) : Result Std.Usize := do
   ok self.next_index
 
 /-- [fraktor_actor_typed_domain::routing::round_robin_cursor::{fraktor_actor_typed_domain::routing::round_robin_cursor::RoundRobinCursor}::select]:
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs', lines 56:2-63:3
+    Source: 'crates/actor/typed-domain/src/routing/round_robin_cursor.rs', lines 56:2-63:3
     Visibility: public -/
 def routing.round_robin_cursor.RoundRobinCursor.select
   (self : routing.round_robin_cursor.RoundRobinCursor)
@@ -56,7 +56,7 @@ def routing.round_robin_cursor.RoundRobinCursor.select
   ok (selected, { next_index := i })
 
 /-- [fraktor_actor_typed_domain::routing::round_robin_cursor::{fraktor_actor_typed_domain::routing::round_robin_cursor::RoundRobinCursor}::first_diff_index]: loop 0:
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs', lines 80:4-82:5 -/
+    Source: 'crates/actor/typed-domain/src/routing/round_robin_cursor.rs', lines 80:4-82:5 -/
 @[rust_loop]
 def routing.round_robin_cursor.RoundRobinCursor.first_diff_index_loop
   {R : Type _} (corecmpPartialEqInst : core.cmp.PartialEq R R)
@@ -83,7 +83,7 @@ def routing.round_robin_cursor.RoundRobinCursor.first_diff_index_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::routing::round_robin_cursor::{fraktor_actor_typed_domain::routing::round_robin_cursor::RoundRobinCursor}::first_diff_index]:
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs', lines 78:2-84:3 -/
+    Source: 'crates/actor/typed-domain/src/routing/round_robin_cursor.rs', lines 78:2-84:3 -/
 @[reducible]
 def routing.round_robin_cursor.RoundRobinCursor.first_diff_index
   {R : Type _} (corecmpPartialEqInst : core.cmp.PartialEq R R)
@@ -94,7 +94,7 @@ def routing.round_robin_cursor.RoundRobinCursor.first_diff_index
     corecmpPartialEqInst current updated 0#usize
 
 /-- [fraktor_actor_typed_domain::routing::round_robin_cursor::{fraktor_actor_typed_domain::routing::round_robin_cursor::RoundRobinCursor}::routees_updated]:
-    Source: 'crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs', lines 71:2-76:3
+    Source: 'crates/actor/typed-domain/src/routing/round_robin_cursor.rs', lines 71:2-76:3
     Visibility: public -/
 def routing.round_robin_cursor.RoundRobinCursor.routees_updated
   {R : Type _} (corecmpPartialEqInst : core.cmp.PartialEq R R)

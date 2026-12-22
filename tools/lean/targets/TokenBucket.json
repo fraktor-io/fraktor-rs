@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs",
-    "crates/fraktor-actor-port/src/clock.rs"
+    "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs",
+    "crates/actor/port/src/clock.rs"
   ],
   "lean_paths": [
     "tools/lean/TokenBucket.lean",
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "TokenBucket/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel",
+    "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::timing::token_bucket::token_bucket_value::TokenBucket::offer",
     "rustc_cap_lints": true,
     "cargo_args": [

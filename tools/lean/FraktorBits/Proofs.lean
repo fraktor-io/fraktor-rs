@@ -1,6 +1,6 @@
 import FraktorBits.Generated
 
-/-! Properties of `Bits` in `crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs` (#1148). -/
+/-! Properties of `Bits` in `crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs` (#1148). -/
 
 namespace FraktorBits.Proofs
 

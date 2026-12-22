@@ -10,7 +10,7 @@
 
 移植の規約は `docs/guides/porting-rules.md` に従う。形の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の `docs/design/issue-177-frequency-sketch.md` と `docs/goals/issue-177-frequency-sketch.md`、および `docs/design/issue-195-deployer.md`（HOCON を型付きの入力に写す忠実さの判断）である。方針は `docs/guides/porting-rules.md`（速さより Pekko の意味論を優先する）に従う。Scala・Java の書き方の対応は `docs/guides/porting-and-design.md`（[PR #282](https://github.com/fraktor-io/fraktor-rs/pull/282) で main に入った）を引いた。同文書の Duration の無限の扱い（汎用の無限の代数を持つ型は作らず、使う場所ごとの型で表す）と、`docs/design/issue-185-util-specs.md` の注意（FSM と ReceiveTimeout では `Option<Duration>` を比較に使わず専用の enum にする）に従う。
 
-結論を先に書く。**受信タイムアウトの本体は fraktor-rs にまだ無い。** `crates/fraktor-actor` の中を `receive_timeout`、`ReceiveTimeout`、`NotInfluence`、`setReceiveTimeout` で探した結果は 0 件であり、`ActorContext` にも受信タイムアウトの口は無い。原典の15件のうち14件は、本書が設計する本体（セルの3状態の機械と、実行器が持つ期限の索引）を足せば移植できる。ただし期限の置き場所は、段3（#252、承認済み）の §11.11 の形（セルは `Arc<Mailbox<ActorCell>>` の中、`actors: BTreeMap<(u64, u32), ActorEntry>`、`ManualExecutor`、`AfterRun`）を前提に書き、実装の順は #252 のマージの後とする。初版が書いた「期限を実行器の運転の中で検査する形は作り直しにはならない」という見込みは、独立レビュー H1 のとおり誤りであり撤回する（§3、§14）。残る1件（ケース9、Timers で予定したメッセージ）は案Aで確定し、#234 の段6（#257）の後へ回す。台帳は red のまま 15/14/14 とし、数からは外さない（§9、§10）。§13 の3点は運用担当が決めた（2026-11-27）。ケース9は red のまま完了とし後続の issue に分けること、ケース3の中の Java API（`getTimeout`）は Rust の `timeout()` で同じ観察を確かめる形で写すこと、kernel の実行器に期限の索引を持たせることは条件つきで採ることである。
+結論を先に書く。**受信タイムアウトの本体は fraktor-rs にまだ無い。** `crates/actor/bundle` の中を `receive_timeout`、`ReceiveTimeout`、`NotInfluence`、`setReceiveTimeout` で探した結果は 0 件であり、`ActorContext` にも受信タイムアウトの口は無い。原典の15件のうち14件は、本書が設計する本体（セルの3状態の機械と、実行器が持つ期限の索引）を足せば移植できる。ただし期限の置き場所は、段3（#252、承認済み）の §11.11 の形（セルは `Arc<Mailbox<ActorCell>>` の中、`actors: BTreeMap<(u64, u32), ActorEntry>`、`ManualExecutor`、`AfterRun`）を前提に書き、実装の順は #252 のマージの後とする。初版が書いた「期限を実行器の運転の中で検査する形は作り直しにはならない」という見込みは、独立レビュー H1 のとおり誤りであり撤回する（§3、§14）。残る1件（ケース9、Timers で予定したメッセージ）は案Aで確定し、#234 の段6（#257）の後へ回す。台帳は red のまま 15/14/14 とし、数からは外さない（§9、§10）。§13 の3点は運用担当が決めた（2026-11-27）。ケース9は red のまま完了とし後続の issue に分けること、ケース3の中の Java API（`getTimeout`）は Rust の `timeout()` で同じ観察を確かめる形で写すこと、kernel の実行器に期限の索引を持たせることは条件つきで採ることである。
 
 ## 1. 何を移植するか
 
@@ -20,7 +20,7 @@
 
 ### 対応表
 
-移す先はすべて `crates/fraktor-actor/tests/receive_timeout_spec.rs`（ノード1件＝ファイル1件の規約どおり）である。原典でアクターのコンストラクタの中に書かれている `context.setReceiveTimeout(...)` は、Rust では `Actor::pre_start` の中で `ActorContext` 経由で呼ぶ形に写す（コンストラクタに当たる場所が無く、`pre_start` が原典の生成直後の実行に当たるためであり、ほかの移植の前例と同じである）。
+移す先はすべて `crates/actor/bundle/tests/receive_timeout_spec.rs`（ノード1件＝ファイル1件の規約どおり）である。原典でアクターのコンストラクタの中に書かれている `context.setReceiveTimeout(...)` は、Rust では `Actor::pre_start` の中で `ActorContext` 経由で呼ぶ形に写す（コンストラクタに当たる場所が無く、`pre_start` が原典の生成直後の実行に当たるためであり、ほかの移植の前例と同じである）。
 
 | 番号 | 原典のケース | Rust のテスト名 | 区分 |
 |:---:|:---|:---|:---|
@@ -52,16 +52,16 @@
 
 ## 2. 本体の現状（fraktor-rs にあるものと無いもの）
 
-`crates/fraktor-actor` と `crates/fraktor-testkit` を探した結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor/testkit` を探した結果は次のとおりである。
 
 | 対象 | 現状 |
 |:---|:---|
 | `ReceiveTimeout` メッセージ、`NotInfluenceReceiveTimeout`、`setReceiveTimeout`、`receiveTimeout`、`cancelReceiveTimeout` | 無い。検索は0件である |
 | `Identify` と `ActorIdentity`、自動受信（`AutoReceivedMessage`）の処理 | 無い。検索は0件である。ケース1は分類の判定だけを確かめるため、自動受信の返信までを本書の範囲には入れない（§3） |
-| `Timers` trait（`startTimerWithFixedDelay` など） | 無い。`crates/fraktor-actor/src/kernel/actor/fsm.rs` のモジュール文書が「Timers, state timeouts, and onTermination are not part of it」と明記している |
-| kernel の `Scheduler` の port | 無い。kernel が時刻に触れる port は `Clock`（`crates/fraktor-actor/src/kernel/clock.rs`。単調時計の `monotonic() -> Duration`）だけである。`Scheduler` の port の持ち主は #234 の段6（#257）である（#181 の設計の判断） |
-| セル（`crates/fraktor-actor/src/kernel/executor/actor_cell.rs` の `ActorCell`） | ある。状態は生成・再起動・停止と振る舞いのスタックを持ち、受信タイムアウトの状態は持っていない。足す場所はここである |
-| 実行器（`Executor`）の運転 | ある。1スレッドでシャードのキューを運転する。待ちの間にシャードを運転する仕組み（`crates/fraktor-actor/src/adaptor/ask_driver.rs` の wait driver）もあり、TestProbe と TestLatch の待ちが実行器を進める |
+| `Timers` trait（`startTimerWithFixedDelay` など） | 無い。`crates/actor/bundle/src/kernel/actor/fsm.rs` のモジュール文書が「Timers, state timeouts, and onTermination are not part of it」と明記している |
+| kernel の `Scheduler` の port | 無い。kernel が時刻に触れる port は `Clock`（`crates/actor/bundle/src/kernel/clock.rs`。単調時計の `monotonic() -> Duration`）だけである。`Scheduler` の port の持ち主は #234 の段6（#257）である（#181 の設計の判断） |
+| セル（`crates/actor/bundle/src/kernel/executor/actor_cell.rs` の `ActorCell`） | ある。状態は生成・再起動・停止と振る舞いのスタックを持ち、受信タイムアウトの状態は持っていない。足す場所はここである |
+| 実行器（`Executor`）の運転 | ある。1スレッドでシャードのキューを運転する。待ちの間にシャードを運転する仕組み（`crates/actor/bundle/src/adaptor/ask_driver.rs` の wait driver）もあり、TestProbe と TestLatch の待ちが実行器を進める |
 | testkit | `TestLatch`（#180 で main に入った）、`TestProbe`、`FraktorSpec`、`EventFilter`、`ManualScheduler` が既にある。台帳の対象ノードの `needs.testkit` に挙がっている `default-timeout`、`expect-msg`、`expect-no-message`、`test-probe`、`event-filter`、`test-latch` はすべて揃っている |
 
 ### 原典の本体の意味論（写す対象）
@@ -82,21 +82,21 @@ Pekko の `dungeon.ReceiveTimeout` は、セルごとに `State(timeout, task, v
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/receive_timeout.rs` | `ReceiveTimeout` メッセージ |
-| `crates/fraktor-actor/src/kernel/actor/receive_timeout_setting.rs` | `ReceiveTimeoutSetting`（設定の enum） |
-| `crates/fraktor-actor/src/kernel/actor/not_influence_receive_timeout.rs` | 印の trait と分類の関数 |
-| `crates/fraktor-actor/src/kernel/actor/receive_timeout_state.rs` | セルが持つ状態（設定、3状態、期限、版）。`pub(crate)` |
-| `crates/fraktor-actor/src/kernel/actor/identify.rs` | `Identify` メッセージ |
-| `crates/fraktor-actor/src/kernel/actor/actor_context.rs` | `set_receive_timeout` と `receive_timeout` の2つの口を足す |
-| `crates/fraktor-actor/src/kernel/executor/actor_cell.rs` | 状態を持ち、処理の前後の手順と停止時の取り消しを担う |
+| `crates/actor/bundle/src/kernel/actor/receive_timeout.rs` | `ReceiveTimeout` メッセージ |
+| `crates/actor/bundle/src/kernel/actor/receive_timeout_setting.rs` | `ReceiveTimeoutSetting`（設定の enum） |
+| `crates/actor/bundle/src/kernel/actor/not_influence_receive_timeout.rs` | 印の trait と分類の関数 |
+| `crates/actor/bundle/src/kernel/actor/receive_timeout_state.rs` | セルが持つ状態（設定、3状態、期限、版）。`pub(crate)` |
+| `crates/actor/bundle/src/kernel/actor/identify.rs` | `Identify` メッセージ |
+| `crates/actor/bundle/src/kernel/actor/actor_context.rs` | `set_receive_timeout` と `receive_timeout` の2つの口を足す |
+| `crates/actor/bundle/src/kernel/executor/actor_cell.rs` | 状態を持ち、処理の前後の手順と停止時の取り消しを担う |
 | 実行器（段3 §11.11 の形。ファイルは #252 のマージ後に確定） | 期限の索引を持ち、先頭から期限が来た行を順に取り除いて発火し、期限が来たセルへ `ReceiveTimeout` を積む |
 
-モジュールの置き方は、既存の `kernel::actor` 配下の1ファイル1型の並び（`timeout` モジュールの `Timeout` の前例を含む）に従う。新しいファイルはすべて `crates/fraktor-actor/src/kernel/actor/` 直下の平坦な末端モジュールとし、入れ子の `receive_timeout/` サブディレクトリは作らない。`kernel/actor.rs` から `pub use` して、公開パスを `fraktor_actor::kernel::actor::{Identify, NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting}` に揃える（§11）。子モジュールを持つ非末端モジュール（`Leafness::Branch`）からの `pub use` は syn-check の `module-wiring` 規則で禁止されるため、サブディレクトリの下に子モジュールを置く形では `kernel::actor::*` の公開パスと両立しない（独立再レビュー2 N1）。`dead_letter_suppression.rs` など既存の平坦な末端モジュールと同じ並びである。新しい関数や公開 API を足す前に同じ働きの既存の関数を探す決まりについては、§2 のとおり受信タイムアウトの口は存在せず、重なる口は無いことを確認した。ask の `Timeout`（`kernel::timeout::Timeout`）は ask の期限の型であり、受信タイムアウトの設定には流用しない。
+モジュールの置き方は、既存の `kernel::actor` 配下の1ファイル1型の並び（`timeout` モジュールの `Timeout` の前例を含む）に従う。新しいファイルはすべて `crates/actor/bundle/src/kernel/actor/` 直下の平坦な末端モジュールとし、入れ子の `receive_timeout/` サブディレクトリは作らない。`kernel/actor.rs` から `pub use` して、公開パスを `fraktor_actor::kernel::actor::{Identify, NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting}` に揃える（§11）。子モジュールを持つ非末端モジュール（`Leafness::Branch`）からの `pub use` は syn-check の `module-wiring` 規則で禁止されるため、サブディレクトリの下に子モジュールを置く形では `kernel::actor::*` の公開パスと両立しない（独立再レビュー2 N1）。`dead_letter_suppression.rs` など既存の平坦な末端モジュールと同じ並びである。新しい関数や公開 API を足す前に同じ働きの既存の関数を探す決まりについては、§2 のとおり受信タイムアウトの口は存在せず、重なる口は無いことを確認した。ask の `Timeout`（`kernel::timeout::Timeout`）は ask の期限の型であり、受信タイムアウトの設定には流用しない。
 
 ### 公開 API の形
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/receive_timeout_setting.rs
+// crates/actor/bundle/src/kernel/actor/receive_timeout_setting.rs
 
 /// Mirrors the `scala.concurrent.duration.Duration` values that
 /// `ActorContext.setReceiveTimeout` accepts, without a general
@@ -111,7 +111,7 @@ pub enum ReceiveTimeoutSetting {
   Finite(Duration), // core::time::Duration
 }
 
-// crates/fraktor-actor/src/kernel/actor/receive_timeout.rs
+// crates/actor/bundle/src/kernel/actor/receive_timeout.rs
 
 /// Mirrors `org.apache.pekko.actor.ReceiveTimeout`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -125,7 +125,7 @@ impl ReceiveTimeout {
   pub fn timeout(&self) -> Duration;
 }
 
-// crates/fraktor-actor/src/kernel/actor/actor_context.rs (追加分)
+// crates/actor/bundle/src/kernel/actor/actor_context.rs (追加分)
 
 /// Mirrors `ActorContext.setReceiveTimeout`. Callable from `pre_start`,
 /// `post_restart`, and `receive`, as in Pekko.
@@ -141,14 +141,14 @@ pub fn receive_timeout(&self) -> ReceiveTimeoutSetting;
 
 ### 影響しないメッセージの印と分類
 
-原典の `NotInfluenceReceiveTimeout` はマーカー trait であり、`ReceiveTimeoutCompat.isNotInfluenceReceiveTimeout` は `Identify` の具体クラスを先に見てから trait を見る。原典では分類は型だけで決まる静的な性質である。Rust の `Message` は型消去されており（`crates/fraktor-actor/src/kernel/message/message_value.rs`）、trait の実装の有無を消去の後から問う口が無い。移植は次の形に決める（独立レビュー M1、M2）。
+原典の `NotInfluenceReceiveTimeout` はマーカー trait であり、`ReceiveTimeoutCompat.isNotInfluenceReceiveTimeout` は `Identify` の具体クラスを先に見てから trait を見る。原典では分類は型だけで決まる静的な性質である。Rust の `Message` は型消去されており（`crates/actor/bundle/src/kernel/message/message_value.rs`）、trait の実装の有無を消去の後から問う口が無い。移植は次の形に決める（独立レビュー M1、M2）。
 
 - **組み込みの型を kernel に足す。** `Identify` を kernel の公開型として足し（署名は下のコードブロックで確定する）、分類は登録なしで `Identify` を「影響しない」と判定する。テストファイルの中の最小の型で写す初版の提案は採らない。その形では組み込みの判定が働かず、ケース1の1行目が登録で印を付けた2行目と同じことしか確かめなくなり、ケースが弱まるためである。自動受信（`ActorIdentity` の返信）は足さず、後追いの issue を切る（ActorRefSpec と ActorSelectionSpec 系の範囲。運用担当が切る）。原典の `Identify(None)` は、識別子が無いことを表す値として `Identify::new(Option::<()>::None)` と書く。ケース1とケース7でこの形を使う。なお自動受信は未実装であるため、ケース7のテストアクターは未知のメッセージを無視する（返信は確かめない）。
 - **利用者の型の印は登録で表し、trait は登録の境界で使う。** `ActorSystem` に `register_not_influence_receive_timeout::<T: Any + NotInfluenceReceiveTimeout>(&self)` の登録の口を置く（署名は下のコードブロック。dead letter 抑制の `DeadLetterSuppression` と `ActorSystem::register_dead_letter_suppression` の前例に揃える）。登録表はシステムごと（dead letter 抑制の `DeadLettersShared` と同じ範囲）とし、**登録はそのシステムで最初のメッセージが届くより前に済ませる**ことを制約とする。登録より前に届いたメッセージは「影響する」と分類される（この制約を破った場合の観測であり、I7 の「同じ型は常に同じ分類」は、登録を済ませたシステムの中での性質として書く。§4）。
-- **分類の関数は通常の公開 API にはしない。** 原典の `ReceiveTimeoutCompat` は `private[pekko]` であり、無条件の `pub` にすると利用者が頼れる約束を足すことになる。分類の関数本体は `pub(crate)` とし、red のテストから使う口は、段3で既に入っている cargo の feature `test-support`（`crates/fraktor-actor/Cargo.toml` の `test-support = []`。main でも確認した）の下に置く `ActorSystem::is_not_influence_receive_timeout(&self, message: &Message) -> bool` と確定する（独立再レビュー R3）。これによりケース1も含め14件すべてを `tests/receive_timeout_spec.rs` に収める。あわせて、Timers の包みの型（`NotInfluenceReceiveTimeoutTimerMsg` に当たるもの）を後から組み込みとして足せる形にしておく（ケース9、§9）。
+- **分類の関数は通常の公開 API にはしない。** 原典の `ReceiveTimeoutCompat` は `private[pekko]` であり、無条件の `pub` にすると利用者が頼れる約束を足すことになる。分類の関数本体は `pub(crate)` とし、red のテストから使う口は、段3で既に入っている cargo の feature `test-support`（`crates/actor/bundle/Cargo.toml` の `test-support = []`。main でも確認した）の下に置く `ActorSystem::is_not_influence_receive_timeout(&self, message: &Message) -> bool` と確定する（独立再レビュー R3）。これによりケース1も含め14件すべてを `tests/receive_timeout_spec.rs` に収める。あわせて、Timers の包みの型（`NotInfluenceReceiveTimeoutTimerMsg` に当たるもの）を後から組み込みとして足せる形にしておく（ケース9、§9）。
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/identify.rs（新規）
+// crates/actor/bundle/src/kernel/actor/identify.rs（新規）
 
 /// Mirrors `org.apache.pekko.actor.Identify`.
 /// `Identify(None)` in the original is written
@@ -163,12 +163,12 @@ impl Identify {
   pub fn message_id(&self) -> &Message;
 }
 
-// crates/fraktor-actor/src/kernel/actor/not_influence_receive_timeout.rs
+// crates/actor/bundle/src/kernel/actor/not_influence_receive_timeout.rs
 
 /// Mirrors `org.apache.pekko.actor.NotInfluenceReceiveTimeout`.
 pub trait NotInfluenceReceiveTimeout {}
 
-// crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs (追加分)
+// crates/actor/bundle/src/kernel/actor_system/actor_system_value.rs (追加分)
 
 /// Registers `T` as a message type that does not influence the
 /// receive timeout, mirroring the marker trait in Pekko. Call before
@@ -277,7 +277,7 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 
 判断：足す。ただし置き場所と形を独立レビュー M6 のとおりに直す。`ReceiveTimeoutState` は `pub(crate)` なので、`tests/` の統合テストからは見えない。
 
-- 状態の機械の PBT は単体テストに置く。`crates/fraktor-actor/src/kernel/actor/receive_timeout_state_test.rs`（`executor_value_test.rs` の並び）。
+- 状態の機械の PBT は単体テストに置く。`crates/actor/bundle/src/kernel/actor/receive_timeout_state_test.rs`（`executor_value_test.rs` の並び）。
 - アクターを通す PBT は `tests/` に置き、公開の `ActorSystem::set_clock` で手で進める時計を入れる。
 - 形は、性質の列挙よりも参照モデルとの完全一致を主にする。原典の `State(timeout, task, version)` と `invoke` の前後の手順をそのまま写した参照モデルを用意し、操作列（影響する／しない受信、受信中の複数回の設定、期限の到来、積んだ `ReceiveTimeout` の処理、再起動、停止）ごとに、届く `ReceiveTimeout` の列を完全一致で比べる。固定 seed の乱数で操作列を作り、外部の依存は足さない。PBT は原典外であり、台帳の件数には含めない。
 
@@ -289,20 +289,20 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 | P4 | 設定を変える操作が連続する列では、最後の設定だけが残り、期限は最大で1つである | I3 |
 | P5 | 期間0と `Duration::MAX` を含む任意の期間で、状態の操作は panic しない（時計が無い場合の panic は §3 の決められた経路だけ） | I8、§5 の境界 |
 
-テストの担当が変えた点：P1〜P5 をすべて `crates/fraktor-actor/tests/receive_timeout_property_test.rs` に置き、公開の面と `ActorSystem::set_clock` の手で進める時計を使って、原典の `State` と `invoke` の前後を写した参照モデルと、届く `ReceiveTimeout` の列（時刻と期間）を完全一致で比べる形にした。単体テストの `receive_timeout_state_test.rs` は書かない。理由：`ReceiveTimeoutState`（`pub(crate)`）の関数のシグネチャが §3 に無く、テストの側で決めると実装の形を縛るためである。性質はどれも外から観測できるので弱まらない（運用判断、2026-11-27）。
+テストの担当が変えた点：P1〜P5 をすべて `crates/actor/bundle/tests/receive_timeout_property_test.rs` に置き、公開の面と `ActorSystem::set_clock` の手で進める時計を使って、原典の `State` と `invoke` の前後を写した参照モデルと、届く `ReceiveTimeout` の列（時刻と期間）を完全一致で比べる形にした。単体テストの `receive_timeout_state_test.rs` は書かない。理由：`ReceiveTimeoutState`（`pub(crate)`）の関数のシグネチャが §3 に無く、テストの側で決めると実装の形を縛るためである。性質はどれも外から観測できるので弱まらない（運用判断、2026-11-27）。
 
 ## 7. Quint を書くか
 
 判断：書く。理由は、本件には状態遷移があり、3状態（なし／張ってある／発火済み）と、影響する／しないメッセージの処理・再設定・停止・再起動の組み合わせの中で、発火1回につき1件であることと、積んだ `ReceiveTimeout` の確実な配送（I1・I2・I4）を守ることが正しさの中心にあるためである（独立再レビュー R2。初版の「古い期限の発火を世代で抑えることが中心」という理由は H2 で原典の振る舞いと違うことが分かり、撤回した）。これは #181 の設計が FSM のタイマで Quint を書いた理由（取り消しと置き換えの誤りを固定テストが狭くしか見ない）と同じであり、#234 の設計も mailbox の予約で同じ判断をしている。逆に、状態遷移の無い移植（#185 の DurationSpec）では Quint を書かない判断が前例であり、本件はその場合に当たらない。
 
-- 置き場所は `crates/fraktor-actor/specs/receive_timeout.qnt` と `crates/fraktor-actor/specs/receive_timeout_test.qnt` とする（独立レビュー M5）。`scripts/quint-check-specs.sh` は `crates/*/specs/*.qnt` だけを読むため、`docs/design/specs/` では CI の検査の対象にならない。前例は状態遷移の `fsm_transition.qnt` と `mailbox_scheduling.qnt`（どちらも `crates/fraktor-actor/specs/`）である。
+- 置き場所は `crates/actor/bundle/specs/receive_timeout.qnt` と `crates/actor/bundle/specs/receive_timeout_test.qnt` とする（独立レビュー M5）。`scripts/quint-check-specs.sh` は `crates/*/specs/*.qnt` だけを読むため、`docs/design/specs/` では CI の検査の対象にならない。前例は状態遷移の `fsm_transition.qnt` と `mailbox_scheduling.qnt`（どちらも `crates/actor/bundle/specs/`）である。
 - 状態は、設定（`Undefined`、`Infinite`、`Finite` の区別だけを持ち、期間の値は持たない）、期限の有無、**発火済み（未処理）の印**、**キューに入った `ReceiveTimeout` の件数（整数）と配送済みの件数**、セルの生死（運転中、停止済み）、再起動の有無である（H2、独立再レビュー R2）。件数を真偽ではなく整数にするのは、二重の配送と「発火で期限を消さない場合に2件以上積まれる」負の対照を表すためである。
 - 遷移は、設定する、影響するメッセージを処理する、影響しないメッセージを処理する、期限が来る、**キューに入った `ReceiveTimeout` を処理する（影響するメッセージとして消費し、配送済みの件数に数える）**、停止する、再起動する、の7つである。期限が来る手と処理の手は分ける（割り込みを置くためであり、#181 の「発行と受信を分ける」と同じ作りである）。`ReceiveTimeout` を処理する手を独立させるのは、I1 の「積まれたものは必ず届く」と「受信時に捨てる負の対照」を表すためである。
 - 不変条件は I1（有限のときだけ積まれ、積まれたものは必ず届く）、I2（影響しない処理では期限が動かない）、I4（発火1回につき1件）に対応するものを置く。#1802 と #1803 で、I2 の残りの半分（影響する処理の後は有限なら張り直す）と I3（設定を変えた処理の後は、有限なら張り直し、それ以外なら取り消す）を足し、それぞれを破る負の対照を置いた。
 - 負の対照として、受信の時点で積んだ `ReceiveTimeout` を捨てるものと、発火で期限を消さないものと、影響しないメッセージで期限を取り消すものを置き、それぞれ狙った不変条件が落ちることを確かめる（H2）。
 - モデルにしないものは、実時間そのもの（期限は「来たかどうか」の真偽で表す）と、期間の算術（PBT と単体テストの範囲）である。
 
-テストの担当が変えた点：Quint は `crates/fraktor-actor/specs/receive_timeout.qnt` の1ファイルにし、`invariant` と、名前が Test で終わる run（負の対照を含む）を同じファイルに置いた。理由：`scripts/quint-check-specs.sh` はファイルごとに `invariant` を求め、前例の `fsm_transition.qnt` も1ファイルであるためである（運用判断、2026-11-27）。
+テストの担当が変えた点：Quint は `crates/actor/bundle/specs/receive_timeout.qnt` の1ファイルにし、`invariant` と、名前が Test で終わる run（負の対照を含む）を同じファイルに置いた。理由：`scripts/quint-check-specs.sh` はファイルごとに `invariant` を求め、前例の `fsm_transition.qnt` も1ファイルであるためである（運用判断、2026-11-27）。
 
 テストの担当が変えた点：I4 の不変条件は、発火と張り直しの累計の比較（`fires <= epoch`）をやめ、今の期限の発火の数（`firesThisEpoch`、張り直しで0に戻る）が1以下である形にし、張り直してから今の期限が二度発火する負の対照 `bugFiresTheCurrentDeadlineTwiceTest` を足した。理由：累計の比較では、一度も発火しなかった期限の分だけ、別の期限の二重発火が隠れるためである（PR #283 の Devin の指摘）。
 
@@ -334,7 +334,7 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 - 台帳の書き方は `actor-tests:ExtensionSpec` の前例（ケース5を前提の後に残し、`status: red`、`cases 8/5/5`、`triage.kind: pending`、`reason` に残りの理由）と同じ形にする。本件では `status: red`、`cases.total: 15`、`ported: 14`、`passing: 14`、`triage.reason` に「ケース9は #257 の Timers の port の後」と書く。状態遷移の規約（unported → red → green）にも合う。
 - したがって issue の文面の「台帳の対象ノードを green にする」は案Aでは満たせない。この完了の扱いは、運用担当が「対象ノードを red（15/14/14）のまま #200 を完了とする」と決めた（2026-11-27。§13-1）。
 
-あわせて第2段では、`rust.crate` に `fraktor-actor`、`rust.test_file` に `crates/fraktor-actor/tests/receive_timeout_spec.rs` を記録し、`needs.testkit` は現状のままで足りる（不足は無い）。`docs/baseline/v2.0.0-undocumented-nodes.tsv` の行の追加は、ほかの移植の前例に合わせて第2段で行う。
+あわせて第2段では、`rust.crate` に `fraktor-actor`、`rust.test_file` に `crates/actor/bundle/tests/receive_timeout_spec.rs` を記録し、`needs.testkit` は現状のままで足りる（不足は無い）。`docs/baseline/v2.0.0-undocumented-nodes.tsv` の行の追加は、ほかの移植の前例に合わせて第2段で行う。
 
 ## 11. 影響
 
@@ -348,9 +348,9 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 
 ## 12. 第2段の進め方（設計レビューが通ってから）
 
-1. 実装は #252 のマージの後とする。Claude Opus の担当が、`crates/fraktor-actor/tests/receive_timeout_spec.rs` に §1 の14件を書き、台帳の対象ノードを red（15/14/14 の見込み）にして、失敗を確認する（red）。ケース1は kernel の公開型 `Identify` と、`test-support` の下の分類の口 `ActorSystem::is_not_influence_receive_timeout` を使う（§3）。ケース7は std のスレッドで送り続ける形で書く（§1 の注2）。
+1. 実装は #252 のマージの後とする。Claude Opus の担当が、`crates/actor/bundle/tests/receive_timeout_spec.rs` に §1 の14件を書き、台帳の対象ノードを red（15/14/14 の見込み）にして、失敗を確認する（red）。ケース1は kernel の公開型 `Identify` と、`test-support` の下の分類の口 `ActorSystem::is_not_influence_receive_timeout` を使う（§3）。ケース7は std のスレッドで送り続ける形で書く（§1 の注2）。
 2. 本書の担当が、§3 の本体だけを実装してテストを通す（green）。テストが誤りだと思った場合は、テストを書き換えず、triage への差し戻しとして報告する。
-3. §6 の PBT（単体テストと、公開の時計を使う `tests/` の2か所）と、§7 の Quint（`crates/fraktor-actor/specs/receive_timeout.qnt` と `receive_timeout_test.qnt`）を足す。
+3. §6 の PBT（単体テストと、公開の時計を使う `tests/` の2か所）と、§7 の Quint（`crates/actor/bundle/specs/receive_timeout.qnt` と `receive_timeout_test.qnt`）を足す。
 4. 台帳の対象ノードを §10 の確定どおり（red、15/14/14）に更新し、`docs/baseline/v2.0.0-undocumented-nodes.tsv` を作り直す。
 5. CI と同じ検査を流す。`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、台帳の Python テスト（`ledger/tools`）、Quint の検査である。あわせて、`test-support` を無効にした状態の検査 `cargo clippy -p fraktor-actor --lib -- -D warnings` も流し、分類の口が通常のビルドに漏れていないことを確かめる（独立再レビュー R3）。必須のチェックが1つでも落ちたら、ほかの完了を待たずに直す。
 6. PR をドラフトから外し、マージできる状態にする。マージはしない。ボットの指摘とトップレベルのコメントには、それぞれ直した／別件／採らないと理由を書いて返信し、スレッドを解決する。
@@ -377,7 +377,7 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 | M2 | 中 | 直す | テストの中の最小の型では組み込みの判定が働かずケース1が弱まる。kernel の公開型 `Identify` を足し、自動受信は後追いの issue に分けることを §3 に書いた |
 | M3 | 中 | 直す | `ActorContext` はセルに触れない。状態を `stack` と同じく文脈に貸す形にし、文脈を作る4か所（deliver、create、pre_restart、restart）の表を §3 に書いた（その後、独立再レビュー R4 で段3の実装に照らして6か所へ更新した） |
 | M4 | 中 | 直す | `ManualScheduler` は実行器の `Clock` とつながっておらず、誤った実装でもケース7が通る写し方がありうる。std のスレッドで100ミリ秒ごとに送り続け、latch が開いたら止める形に §1 の注2 を書き直した |
-| M5 | 中 | 直す | `docs/design/specs/` は CI の Quint 検査の対象外である。置き場所を `crates/fraktor-actor/specs/receive_timeout.qnt` に §7 で直した |
+| M5 | 中 | 直す | `docs/design/specs/` は CI の Quint 検査の対象外である。置き場所を `crates/actor/bundle/specs/receive_timeout.qnt` に §7 で直した |
 | M6 | 中 | 直す | 状態は `pub(crate)` で `tests/` から見えない。PBT を単体テストと、公開の `set_clock` を使う `tests/` に分け、参照モデルとの完全一致の形に §6 を書き直した。P3 は H2 に合わせて置き換えた |
 | M7 | 中 | 直す | 「#181 と同じ線」は事実と違う。#181 は kernel が時間を数えず、本書は実行器が `Clock` を読む。違いと理由（本番の機能なので testkit に頼れない）を §3 と §11 に書き、問いの言い直しを §13-3 に置いた。表は重ねていない点は維持した |
 | L1 | 低 | 直す | `TimingTest` のタグは12件であり、ケース1、14、15には無い。§1 を数え直して直した |
@@ -406,6 +406,6 @@ pub fn is_not_influence_receive_timeout(&self, message: &Message) -> bool;
 
 | # | 重さ | 回答 | 理由と反映先 |
 |:--|:--|:--|:---|
-| N1 | 低 | 直す | §3 の置き場所表が `kernel/actor/receive_timeout/*.rs` の入れ子構造のままで、子モジュールを持つ非末端モジュールからの `pub use` を禁止する syn-check の `module-wiring` 規則に掛かり、§11 の公開パス（`kernel::actor::*`）とも食い違っていた。`dead_letter_suppression.rs` など既存の平坦な末端モジュールの前例に合わせ、`receive_timeout.rs`、`receive_timeout_setting.rs`、`not_influence_receive_timeout.rs`、`receive_timeout_state.rs`、`identify.rs` をすべて `crates/fraktor-actor/src/kernel/actor/` 直下の平坦な末端モジュールとして置き、`kernel/actor.rs` から `pub use` して公開パスを `fraktor_actor::kernel::actor::{Identify, NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting}` に揃える形へ §3 の表とその後の段落を直した。表に無かった `identify.rs` も足した。あわせて §3 の署名のコメントのパス（3か所）と §6 の PBT の単体テストの置き場所も平坦なパスへ直し、§3 の表の実行器の行の文言（「最も早い期限だけを検査して」）を本文のループの記述（先頭から期限が来た行を順に取り除いて発火する）に揃えた。第2段で Opus が red のテストを書く前に、テストが書く `use` パスはこの公開パスで確定する |
+| N1 | 低 | 直す | §3 の置き場所表が `kernel/actor/receive_timeout/*.rs` の入れ子構造のままで、子モジュールを持つ非末端モジュールからの `pub use` を禁止する syn-check の `module-wiring` 規則に掛かり、§11 の公開パス（`kernel::actor::*`）とも食い違っていた。`dead_letter_suppression.rs` など既存の平坦な末端モジュールの前例に合わせ、`receive_timeout.rs`、`receive_timeout_setting.rs`、`not_influence_receive_timeout.rs`、`receive_timeout_state.rs`、`identify.rs` をすべて `crates/actor/bundle/src/kernel/actor/` 直下の平坦な末端モジュールとして置き、`kernel/actor.rs` から `pub use` して公開パスを `fraktor_actor::kernel::actor::{Identify, NotInfluenceReceiveTimeout, ReceiveTimeout, ReceiveTimeoutSetting}` に揃える形へ §3 の表とその後の段落を直した。表に無かった `identify.rs` も足した。あわせて §3 の署名のコメントのパス（3か所）と §6 の PBT の単体テストの置き場所も平坦なパスへ直し、§3 の表の実行器の行の文言（「最も早い期限だけを検査して」）を本文のループの記述（先頭から期限が来た行を順に取り除いて発火する）に揃えた。第2段で Opus が red のテストを書く前に、テストが書く `use` パスはこの公開パスで確定する |
 
 テストの担当が変えた点：§6 の PBT の置き場所を `tests/receive_timeout_property_test.rs` の1か所にし、§7 の Quint を `receive_timeout.qnt` の1ファイルにした。理由：§6 と §7 の末尾に書いたとおりである（運用判断、2026-11-27）。

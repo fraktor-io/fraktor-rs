@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for crates/fraktor-actor/specs/actor_protocol_override.qnt (#2109)."""
+"""Fixture for crates/actor/bundle/specs/actor_protocol_override.qnt (#2109)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor/specs/actor_protocol_override.qnt",
-    out="crates/fraktor-remote-kernel/tests/actor_protocol_override_traces.json",
+    spec="crates/actor/bundle/specs/actor_protocol_override.qnt",
+    out="crates/remote/kernel/tests/actor_protocol_override_traces.json",
     runs=(
         "defaultAndPekkoOverrideTest",
         "emptyAcceptedRejectedTest",

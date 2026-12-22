@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/router_mailbox_selection.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/router_mailbox_selection_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/router_mailbox_selection.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/router_mailbox_selection_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -9,7 +9,7 @@
   "target": "kernel_source_tests",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/fixtures/router_mailbox_selection.json",
+  "fixture": "crates/actor/bundle/tests/fixtures/router_mailbox_selection.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "test": "kernel_crate::kernel::executor::executor_value::tests::router_mailbox_selection_mbt_test::router_mailboxes_reject_the_quint_counterexamples"
 }

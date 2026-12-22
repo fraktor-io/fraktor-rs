@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-remote-kernel/specs/remote_watcher.qnt` (#444)."""
+"""Fixture for `crates/remote/kernel/specs/remote_watcher.qnt` (#444)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/remote_watcher.qnt",
-    out="crates/fraktor-remote-kernel/tests/remote_watcher_traces.json",
+    spec="crates/remote/kernel/specs/remote_watcher.qnt",
+    out="crates/remote/kernel/tests/remote_watcher_traces.json",
     runs=(
         "zeroWatchedExcludedFromHeartbeatsTest",
         "singleAddressTerminatedAndQuarantineTriggerTest",

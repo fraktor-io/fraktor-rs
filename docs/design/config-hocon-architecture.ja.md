@@ -74,7 +74,7 @@ fraktor-config --> fraktor-config-kernel, fraktor-config-port,
 `tools/syn-check` の `package-cohesion` の上限は最初から守る。1 つのディレクトリの直下の葉は 20 以下、同じ接頭辞を持つ葉は 5 以下である。検査は新しいロックや上げたロックを拒むので、`cohesion.lock` には何も足さない。
 
 ```text
-crates/fraktor-config-domain/src/
+crates/config/domain/src/
   lib.rs
   text/        char_class.rs, path_expr.rs, path_error.rs, segment_span.rs, nesting_budget.rs
   literal/     number_shape.rs, escape_decoding.rs, keyword_prefix.rs, unquoted_rule.rs,
@@ -285,7 +285,7 @@ let config = ConfigFactory::new()
 - `.github/workflows/ci.yml` と `scripts/check_pr.sh` は、既存の Python の検査の隣でこれを呼ぶ。これは CI の変更なので、CI の変更のレビューを通す。
 - Phase 1 では Python の台本は変えない。`ALLOWED` の表に無いパッケージは `DOMAIN_USERS` に対してだけ確かめるので、config の crate はそのまま通る。
 - Phase 2 は違う。`ALLOWED` には `fraktor-actor`、`fraktor-actor-typed`、`fraktor-stream` の行があり、行に無いローカルの `fraktor-*` の依存は、省略可能なものでも違反になる。そこで Phase 2 の各ファサードのスライスは、その行に config の crate を足す（OD-17）。
-- `scripts/select_pr_ci_jobs.py` とその `xtask-domain` の影（`selection.rs`）は、変わったパスを PR の重いジョブに対応させ、知らない `crates/` のパスでは安全側に全部を選ぶ。どの重いジョブも config の crate を組み立てないので、ツールの前提のスライスで `crates/fraktor-config*/` を重いジョブなしに対応させる。これが無いと、config の PR ごとに重いジョブ 6 本がすべて流れる。
+- `scripts/select_pr_ci_jobs.py` とその `xtask-domain` の影（`selection.rs`）は、変わったパスを PR の重いジョブに対応させ、知らない `crates/` のパスでは安全側に全部を選ぶ。どの重いジョブも config の crate を組み立てないので、ツールの前提のスライスで `crates/config/*/` を重いジョブなしに対応させる。これが無いと、config の PR ごとに重いジョブ 6 本がすべて流れる。
 
 ### 9.2 crate ごとのそのほかの変更
 
@@ -301,7 +301,7 @@ let config = ConfigFactory::new()
 | `docs/verification/public-api-coverage.tsv`、`public-api-evidence.json` | 新しい公開の項目ごとに、それを足すスライスで行とプロファイルを足す。 |
 | `.github/release_workspace.py` | 変えない。`crates/` の下のライブラリをすべて選ぶので、この系は自動的に同時リリースの組に入る。切り替えまでは `publish = false` のままにする。 |
 | `deny.toml` | 変えない。この系は外部の crate を足さない。 |
-| PR のジョブの選択 | ツールの前提のスライスで、`scripts/select_pr_ci_jobs.py`、`tools/xtask/xtask-domain/src/selection.rs`、`scripts/select_fast_gates_parity_cases.json` の一致の例に、`crates/fraktor-config*/` の規則を 1 つ足す。 |
+| PR のジョブの選択 | ツールの前提のスライスで、`scripts/select_pr_ci_jobs.py`、`tools/xtask/xtask-domain/src/selection.rs`、`scripts/select_fast_gates_parity_cases.json` の一致の例に、`crates/config/*/` の規則を 1 つ足す。 |
 | `.github/workflows/codspeed.yml` | 変えない。`crates/*/src/**` と `crates/*/Cargo.toml` で動き、`benchmarks/codspeed/Cargo.toml` が宣言するすべての `[[bench]]` を `--locked` で組み立てる。 |
 | 独立したロックファイル | `fuzz/Cargo.lock` と `benchmarks/codspeed/Cargo.lock` は、届く config の crate が依存を得るたびに変わる（カーネルがポートを得るときなど）。Phase 2 では、独立したパッケージがファサードの既定の feature を使うところだけロックファイルが変わる。どの feature も有効にしない省略可能な依存は独立したロックファイルに入らないことを確かめた。そのため `fraktor-actor` では `benchmarks/actor-compare/Cargo.lock` と `benchmarks/codspeed/Cargo.lock` が、`fraktor-actor-typed` では `tools/no-std-reentry-verify/Cargo.lock` が変わる。 |
 
@@ -321,7 +321,7 @@ fuzz は #983 の共有の仕組みに従う。その仕組みは、ルートの
 
 fuzz の crate はパスで `fraktor-config-kernel` に依存する。config の fuzz の対象は、#983 がすでに認めているもの（crate を限った `NCSA` のライセンスの例外のもとの `libfuzzer-sys` を含む）を超える外部の crate を `fuzz/Cargo.lock` に足さず、`check_cargo_deny_licenses` を通したままにする。`libfuzzer-sys` と `arbitrary` は `fuzz/Cargo.lock` にだけ現れるので、製品の crate は外部の依存なしのままで、ルートの `Cargo.lock` は変わらない。`scripts/check_cargo_deny_licenses.py` は、`fuzz/` の下のものも含めて、追跡しているすべての `Cargo.lock` をすでに確かめている。
 
-**回帰への戻し。** fuzz が見つけた落ちや止まりは、`cargo fuzz tmin` で縮め、直す PR で `crates/fraktor-config-kernel/tests/fuzz_regressions/<target>-<short-hash>.bin` として入れる。安定版の Rust の `cargo test`（`fuzz_regressions_test.rs`）が、このディレクトリのファイルをすべて再生し、同じ判定を確かめる。止まりは実時間の打ち切りではなく予算の誤りとして確かめるので、試験は決定的なままである。bug の PR のシフトレフトの節には `Test Strength` と足したファイルを書く。
+**回帰への戻し。** fuzz が見つけた落ちや止まりは、`cargo fuzz tmin` で縮め、直す PR で `crates/config/kernel/tests/fuzz_regressions/<target>-<short-hash>.bin` として入れる。安定版の Rust の `cargo test`（`fuzz_regressions_test.rs`）が、このディレクトリのファイルをすべて再生し、同じ判定を確かめる。止まりは実時間の打ち切りではなく予算の誤りとして確かめるので、試験は決定的なままである。bug の PR のシフトレフトの節には `Test Strength` と足したファイルを書く。
 
 ### 9.5 ベンチマーク
 
@@ -330,7 +330,7 @@ CodSpeed のケースを #984 に従って 1 つ足す。`benchmarks/codspeed/be
 ## 10. カーネル、アダプタ、ファサードのモジュールの配置
 
 ```text
-crates/fraktor-config-kernel/src/
+crates/config/kernel/src/
   lib.rs, config.rs, config_error.rs, parse.rs, value.rs, resolve.rs, include.rs, query.rs, render.rs
   parse/     token.rs, tokenizer.rs, parser.rs, parse_error.rs, path_key.rs, unquoted.rs, multiline.rs
   value/     config_value.rs, config_object.rs, config_list.rs, config_path.rs, origin.rs,
@@ -340,12 +340,12 @@ crates/fraktor-config-kernel/src/
   include/   include_directive.rs, include_context.rs, include_options.rs, relativize.rs
   query/     conversion.rs, duration_query.rs, size_query.rs, list_query.rs
   render/    render_options.rs, renderer.rs
-crates/fraktor-config-port/src/
+crates/config/port/src/
   lib.rs, env_provider.rs, env_error.rs, include_resolver.rs, include_request.rs,
   include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
-crates/fraktor-config-adaptor-std/src/
+crates/config/adaptor-std/src/
   lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs, source_syntax_probe.rs
-crates/fraktor-config/src/
+crates/config/bundle/src/
   lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
 ```
 

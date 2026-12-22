@@ -4,7 +4,7 @@ import SupervisionDecision.Spec
 
 /-!
 Proofs for pure supervision decision logic extracted from `fraktor-actor-kernel-domain`
-(`crates/fraktor-actor-kernel-domain/src/supervision/`):
+(`crates/actor/kernel-domain/src/supervision/`):
 - `supervision_directive.rs` (`SupervisionDirective`)
 - `supervision_failure_kind.rs` (`SupervisionFailureKind`)
 - `supervision_policy.rs` (`SupervisionPolicy`)
@@ -14,15 +14,15 @@ Proofs for pure supervision decision logic extracted from `fraktor-actor-kernel-
 Source of specifications (Quint master):
 | `.qnt` file | Quint item | Lean theorem(s) |
 |---|---|---|
-| `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `invI3DefaultStopsDeathPact` | `default_directive_death_pact_is_stop`, `default_policy_stops_death_pact` |
-| `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `supervisorDecide` | `policy_decide_refines`, `resolve_with_permission_refines`, `strategy_select_refines` |
-| `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `invI5CustomRestartBudget` | `restart_consumes_budget_and_stops_when_denied` |
-| `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `invI6CustomResumePreservesBudget` | `resume_preserves_budget_and_stays_resume` |
-| `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `invI7CustomEscalatePropagatesToParent` | `escalate_preserves_budget_and_skips_local_log` |
-| `crates/fraktor-actor/specs/escalate_supervision.qnt` | `onlyLocalDecisionsPublish` | `only_local_decisions_publish`, `local_log_level_matches_directive` |
-| `crates/fraktor-actor/specs/pool_routee_supervision.qnt` | `suppliedStrategyReceivesKill` | `non_top_parent_selects_spawn_strategy_on_kill` |
-| `crates/fraktor-actor/specs/post_restart_supervision.qnt` | `decide` | `post_restart_never_uses_spawn_strategy`, `post_restart_default_stops_and_ignores_spawn_strategy` |
-| `crates/fraktor-actor/specs/post_restart_supervision.qnt` | `retryHistoryCountsRefusedAttempts` | `post_restart_retry_refusal_stops_and_counts` |
+| `crates/actor/bundle/specs/death_pact_supervision.qnt` | `invI3DefaultStopsDeathPact` | `default_directive_death_pact_is_stop`, `default_policy_stops_death_pact` |
+| `crates/actor/bundle/specs/death_pact_supervision.qnt` | `supervisorDecide` | `policy_decide_refines`, `resolve_with_permission_refines`, `strategy_select_refines` |
+| `crates/actor/bundle/specs/death_pact_supervision.qnt` | `invI5CustomRestartBudget` | `restart_consumes_budget_and_stops_when_denied` |
+| `crates/actor/bundle/specs/death_pact_supervision.qnt` | `invI6CustomResumePreservesBudget` | `resume_preserves_budget_and_stays_resume` |
+| `crates/actor/bundle/specs/death_pact_supervision.qnt` | `invI7CustomEscalatePropagatesToParent` | `escalate_preserves_budget_and_skips_local_log` |
+| `crates/actor/bundle/specs/escalate_supervision.qnt` | `onlyLocalDecisionsPublish` | `only_local_decisions_publish`, `local_log_level_matches_directive` |
+| `crates/actor/bundle/specs/pool_routee_supervision.qnt` | `suppliedStrategyReceivesKill` | `non_top_parent_selects_spawn_strategy_on_kill` |
+| `crates/actor/bundle/specs/post_restart_supervision.qnt` | `decide` | `post_restart_never_uses_spawn_strategy`, `post_restart_default_stops_and_ignores_spawn_strategy` |
+| `crates/actor/bundle/specs/post_restart_supervision.qnt` | `retryHistoryCountsRefusedAttempts` | `post_restart_retry_refusal_stops_and_counts` |
 -/
 
 namespace SupervisionDecision.Proofs

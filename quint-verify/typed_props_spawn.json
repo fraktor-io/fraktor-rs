@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_props_spawn.qnt",
+  "spec": "crates/actor/typed/specs/typed_props_spawn.qnt",
   "main": "typed_props_spawn",
   "invariant": "invariant",
   "max_steps": 6,

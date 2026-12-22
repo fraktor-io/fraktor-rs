@@ -1,7 +1,7 @@
 {
   "issue": 1601,
   "behavior": "DurableStateError::is_revision_conflict recognizes RevisionConflict for both equal and unequal diagnostic revisions and rejects all four other variants.",
-  "spec": "crates/fraktor-persistence-port/specs/persistence_state_error.qnt",
+  "spec": "crates/persistence/port/specs/persistence_state_error.qnt",
   "module": "persistence_state_error",
   "run": "conflictRevisionsTest",
   "replay": "persistence-state-error",

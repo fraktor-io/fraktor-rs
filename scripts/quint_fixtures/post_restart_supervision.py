@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/post_restart_supervision.qnt."""
+"""The fixture of crates/actor/bundle/specs/post_restart_supervision.qnt."""
 
 from __future__ import annotations
 

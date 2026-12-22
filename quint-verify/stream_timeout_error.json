@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_timeout_error.qnt",
+  "spec": "crates/stream/kernel/specs/stream_timeout_error.qnt",
   "main": "stream_timeout_error",
   "invariant": "invariant",
   "max_steps": 4,

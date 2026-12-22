@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::termination_signal::signal_kind::SignalKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/termination_signal/signal_kind.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/termination_signal/signal_kind.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive termination_signal.signal_kind.SignalKind where
@@ -29,7 +29,7 @@ inductive termination_signal.signal_kind.SignalKind where
 | Abort : termination_signal.signal_kind.SignalKind
 
 /-- [fraktor_stream_kernel_domain::termination_signal::listener_registration::ListenerRegistration]
-    Source: 'crates/fraktor-stream-kernel-domain/src/termination_signal/listener_registration.rs', lines 23:0-28:1
+    Source: 'crates/stream/kernel-domain/src/termination_signal/listener_registration.rs', lines 23:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive termination_signal.listener_registration.ListenerRegistration where
@@ -39,7 +39,7 @@ inductive termination_signal.listener_registration.ListenerRegistration where
   termination_signal.listener_registration.ListenerRegistration
 
 /-- [fraktor_stream_kernel_domain::termination_signal::termination_state::TerminationState]
-    Source: 'crates/fraktor-stream-kernel-domain/src/termination_signal/termination_state.rs', lines 28:0-33:1
+    Source: 'crates/stream/kernel-domain/src/termination_signal/termination_state.rs', lines 28:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive termination_signal.termination_state.TerminationState where

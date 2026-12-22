@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/fraktor-actor-typed/specs/behavior_or_else.qnt (#1552)."""
+"""The fixture of crates/actor/typed/specs/behavior_or_else.qnt (#1552)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/behavior_or_else.qnt",
-    out="crates/fraktor-testkit-typed/tests/behavior_or_else_traces.json",
+    spec="crates/actor/typed/specs/behavior_or_else.qnt",
+    out="crates/actor/testkit-typed/tests/behavior_or_else_traces.json",
     runs=(
         "firstMatchingSequenceTest",
         "overlappingFirstMatchPriorityTest",

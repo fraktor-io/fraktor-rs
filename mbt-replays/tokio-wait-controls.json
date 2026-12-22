@@ -1,18 +1,18 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_wait.qnt",
-  "source": "crates/fraktor-actor-adaptor-tokio/src/tokio_wait_mbt_test.rs",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_wait.qnt",
+  "source": "crates/actor/adaptor-tokio/src/tokio_wait_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/wait.rs"
+    "crates/actor/adaptor-tokio/src/wait.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "fraktor_actor_adaptor_tokio",
   "test": "wait::tests::tokio_wait_mbt_test::tokio_wait_rejects_negative_control_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_wait_traces.json",
+  "fixture": "crates/actor/adaptor-tokio/tests/tokio_wait_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

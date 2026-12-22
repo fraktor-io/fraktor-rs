@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt",
-  "source": "crates/fraktor-testkit/tests/explicitly_triggered_scheduler_mbt_test.rs",
+  "spec": "crates/actor/testkit/specs/explicitly_triggered_scheduler.qnt",
+  "source": "crates/actor/testkit/tests/explicitly_triggered_scheduler_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "role": "positive",
@@ -18,6 +18,6 @@
   "test": "explicitly_triggered_scheduler_replays_positive_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit/tests/explicitly_triggered_scheduler_traces.json",
+  "fixture": "crates/actor/testkit/tests/explicitly_triggered_scheduler_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

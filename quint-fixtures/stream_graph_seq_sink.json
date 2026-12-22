@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-testkit/specs/graph_seq_sink.qnt",
-  "out": "crates/fraktor-stream-testkit/tests/graph_seq_sink_traces.json",
+  "spec": "crates/stream/testkit/specs/graph_seq_sink.qnt",
+  "out": "crates/stream/testkit/tests/graph_seq_sink_traces.json",
   "fields": ["original", "cloned"],
   "projection": {"bigint": "integer"},
   "runs": ["interleavedTest", "emptyTest"],

@@ -14,7 +14,7 @@
 次のコマンドでは順に、監視者への二重通知、エラーログの欠落、子の閉鎖漏れによる不変条件の反例が得られる。`--init` を省くと正常な実装を検査できる。
 
 ```sh
-spec=crates/fraktor-actor/specs/actor_termination
+spec=crates/actor/bundle/specs/actor_termination
 quint verify "$spec.qnt" --main=actor_termination_check --invariant=invariant --max-steps=5 --init=duplicateInit
 quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=unloggedInit
 quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=abortedInit
@@ -96,7 +96,7 @@ R1 は 4% しか縮まず、半分には届かなかった。
 | `quint run` の正の対照 | 2 仕様をそれぞれ `--invariant=invariant --max-steps=50` で検査する。1 仕様あたり 10000 サンプルを分割間で分ける | 同じ段（`scripts/quint-check-specs.sh`） |
 | `quint run` の負の対照 | `scripts/quint_actor_termination_evidence.py` の壊した写しのうち、不変条件を破るべき 9 本。seed を固定し、それぞれ `[violation]` を求める。反例（`--mbt` の ITF）に、仕様から外れる最初の歩み、つまり写しが変えた action（`runSysMode`・`receiveMode`・`stopMode`）でその写しの差が出る歩み（例：子の終了を待ち始めた actor の suspend が増えない、閉じたメールボックスにシステムメッセージが積まれる）があることも照合し、無ければ退けたと数えない。同じ組（action と差）を、元の仕様の `quint run` 100 本が 1 歩も取らないことも確かめる | 同じジョブの mutants の段の `quint mutants of actor_termination.qnt`（`scripts/quint_actor_termination_mutants.py`） |
 | fixture と仕様の一致 | `scripts/quint_fixtures/actor_termination.py` の run と 25 個の Mutant から、正の fixture 1 本と負の fixture 25 本を作り直す | 同じジョブの fixtures の段（`scripts/quint_run_fixtures.py --check`） |
-| 1:1 の Rust の MBT | `mbt-replays/actor-termination.json`（正）、`mbt-replays/actor-termination-mutants.json` と `mbt-replays/actor-termination-release-name-after-hook.json`（負）。kernel の実系で再生し、名前をフックの後で解放する変異はフックのステップで退ける | `kernel-no-std` ジョブ。今回と同様に `crates/fraktor-actor/tests/*` の fixture を変えた PR と main への push で流れ、`MBT replays are selected` が試験の選択を確かめる |
+| 1:1 の Rust の MBT | `mbt-replays/actor-termination.json`（正）、`mbt-replays/actor-termination-mutants.json` と `mbt-replays/actor-termination-release-name-after-hook.json`（負）。kernel の実系で再生し、名前をフックの後で解放する変異はフックのステップで退ける | `kernel-no-std` ジョブ。今回と同様に `crates/actor/bundle/tests/*` の fixture を変えた PR と main への push で流れ、`MBT replays are selected` が試験の選択を確かめる |
 
 `quint` ジョブの specs・fixtures・mutants の段は、仕様の入力（`.qnt`・fixture・登録・`scripts/quint*`）を変えた PR とマージグループで流れる（`scripts/ci_quint_parts.py`）。main への push では、すべての段が流れる。mutants の段（上限 5 分）は、specs の段が上限 20 分に近いので（2026-12-11 の main への push の ubuntu-latest で 18.4 分と、20 分での時間切れ 2 回。2026-12-10 のマージグループでも時間切れ 2 回、#2333）、この検査と `quint_condition_one_mutants.py` のために分けた。
 

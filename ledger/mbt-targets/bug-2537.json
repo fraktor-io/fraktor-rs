@@ -1,7 +1,7 @@
 {
   "issue": 2537,
   "behavior": "typed の system_actor_of で作った actor は、処理に失敗すると停止監督で一度ログを出して終了し、後続のメッセージは dead letters に届く。",
-  "spec": "crates/fraktor-actor-typed/specs/system_actor_supervision.qnt",
+  "spec": "crates/actor/typed/specs/system_actor_supervision.qnt",
   "module": "system_actor_supervision",
   "run": "laterMessageBecomesDeadLetterTest",
   "replay": "system-actor-supervision",

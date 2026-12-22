@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-persistence-kernel/specs/persistence_port_future.qnt",
-    out="crates/fraktor-persistence-kernel/tests/persistence_port_future_traces.json",
+    spec="crates/persistence/kernel/specs/persistence_port_future.qnt",
+    out="crates/persistence/kernel/tests/persistence_port_future_traces.json",
     runs=("immediateTest", "wakeBeforeWaitTest", "delayedWakeTest", "shutdownTest", "timeoutTest"),
     fields=("phase", "polls", "waits", "notified", "terminalCount"),
     project=project_stream_value,

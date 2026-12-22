@@ -12,7 +12,7 @@ option (a): the deadline timer is a second symbol that
 `define_execution_host!(Host, deadlines)` defines with the host, from the real
 port, and the host and deadline symbols each return the marker of their
 invocation with the value. The scenarios under real-kernel/ build the real
-crates/fraktor-actor-kernel with blocking-api and a host of their own, with
+crates/actor/kernel with blocking-api and a host of their own, with
 and without the deadline timer.
 
 Usage: python3 tools/execution-host-link-check/check.py [--only deadline]

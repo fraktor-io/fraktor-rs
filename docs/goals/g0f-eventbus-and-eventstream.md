@@ -17,9 +17,9 @@ Builds on the G0e execution record.
   - `ActorEventBus` (`ActorClassifier` and `ManagedActorClassification`): uses `ActorRef` as the classifier and delivers via `tell`. Adds 3 cases verifying automatic unsubscription when a managed subscriber terminates, retaining subscriptions when the classifier actor terminates, and removing the watch once all subscriptions are removed, including exact `system.eventStream` `Debug` log messages (`"actor ... has terminated, unsubscribing it from ..."` and `"unregistered watch of ... in ..."`).
 - `EventStreamSpec` (17 cases) verifies `EventStream` (`LoggingBus`, layering `SubchannelClassification` on top of `EventBus`). Its core is subchannel semantics over class and trait hierarchies: subscriptions to a parent class or trait receive events of child types, and the classification index updates across `subscribe`, `unsubscribe`, and `publish`, verified against hierarchies defined in the test (`A`, `B2`, `B3`, `C` and `T`, `AT`, `ATT`, `BT`, `BTT`, `CC`, `CCATBT`). It also tests log level management (`setLogLevel` and delivery at each level), `UnhandledMessage` `Debug` logs (`"unhandled message from ..."`), `TerminatedUnsubscriber` semantics (auto-unsubscribing terminated subscribers, immediate unsubscription of an already-terminated actor, rejecting double initialization, unwatching on unsubscribe, and `Debug` log text), and rejecting a `null` subscriber.
 - The key Rust mapping point and central design question for this goal is the classifier model. Rust has no Scala runtime class hierarchy (`Class.isAssignableFrom` and trait inheritance). Model classifiers as types with explicitly registered supertype relationships. Because the test defines its own hierarchy, having test code declare supertype relationships is closest to upstream semantics. In the first phase of implementation, present a design proposal for the classifier and subchannel model before coding.
-- Ported foundation: `Logging` value types (`log_event`, `log_level`, `event_sink` under `crates/fraktor-actor/src/kernel/actor/Logging/`), `EventFilter` and `TestEventListener` (G0d, testkit side), `watch` and `Terminated` (G0c), `TestProbe` (G0c), and `fishForMessage` (G0c). `EventBus` and `EventStream` core implementations, `LoggingBus`, and the subchannel index do not yet exist on `main` (verified on 2026-11-14 against `origin/main` `4359cef`).
+- Ported foundation: `Logging` value types (`log_event`, `log_level`, `event_sink` under `crates/actor/bundle/src/kernel/actor/Logging/`), `EventFilter` and `TestEventListener` (G0d, testkit side), `watch` and `Terminated` (G0c), `TestProbe` (G0c), and `fishForMessage` (G0c). `EventBus` and `EventStream` core implementations, `LoggingBus`, and the subchannel index do not yet exist on `main` (verified on 2026-11-14 against `origin/main` `4359cef`).
 - New work in G0f: the full `EventBus` classification suite (`LookupClassification`, `ScanningClassification`, `SubchannelClassification`, `ActorEventBus`, and `ManagedActorClassification`), `EventStream` (`LoggingBus`, log level management, starting default loggers, `UnhandledMessage` handling), `TerminatedUnsubscriber` (termination monitoring, automatic unsubscription, and `Debug` logs), wiring `ActorSystem`'s `eventStream`, and testkit's `within`.
-- About `within`: `EventStreamSpec` uses testkit's `within`, which is not yet implemented (verified absent across all crates on `origin/main` on 2026-11-14). Implement it in `crates/fraktor-testkit` in this goal and set `provided_by: G0f` for `within` in `ledger/capabilities.yaml` (same pattern as `expect-no-message` in G0c and `event-filter` in G0d).
+- About `within`: `EventStreamSpec` uses testkit's `within`, which is not yet implemented (verified absent across all crates on `origin/main` on 2026-11-14). Implement it in `crates/actor/testkit` in this goal and set `provided_by: G0f` for `within` in `ledger/capabilities.yaml` (same pattern as `expect-no-message` in G0c and `event-filter` in G0d).
 - About configuration: upstream configures loggers, log levels, and debug flags via configuration text, but the reproduction scope of the configuration system (HOCON equivalent) is an undecided design question, so this goal does not parse configuration text. Even upstream toggles `EventStream` debug mode via a constructor argument, so accept it programmatically and configure default system loggers programmatically as well. Document this choice in the PR description as a porting-fidelity decision.
 - About `null` handling (decided by the owner on 2026-11-15): 2 cases in `EventStreamSpec` verify that a `null` subscriber is rejected with `IllegalArgumentException`. Map `null` to `None` in Rust. Represent the subscriber input as `Option` and reject `None` in a form equivalent to upstream's `IllegalArgumentException`. Port both cases by passing `None` to verify rejection; do not exclude them. Show the concrete `Option`-accepting API shape in the first-phase design proposal.
 - `depends_on_impl.modules` in the ledger is empty for both target nodes (not extracted by seed). Populate it during the run, as done when resuming G0e.
@@ -40,14 +40,14 @@ Only a human may add or remove nodes. Case counts are ledger approximations; the
 
 ## Placement
 
-- Place `EventBus`, `EventStream`, and `TerminatedUnsubscriber` implementations in `crates/fraktor-actor/src`.
-- Place both test nodes in `crates/fraktor-actor/tests/` (1 file per node, following the G0d rule that `actor-tests` live in the actor crate being verified).
-- Place `within` in `crates/fraktor-testkit/src`.
+- Place `EventBus`, `EventStream`, and `TerminatedUnsubscriber` implementations in `crates/actor/bundle/src`.
+- Place both test nodes in `crates/actor/bundle/tests/` (1 file per node, following the G0d rule that `actor-tests` live in the actor crate being verified).
+- Place `within` in `crates/actor/testkit/src`.
 
 ## write_scope
 
-- `crates/fraktor-actor/**`
-- `crates/fraktor-testkit/**`
+- `crates/actor/bundle/**`
+- `crates/actor/testkit/**`
 - Workspace root `Cargo.toml` and `Cargo.lock`
 - `ledger/nodes.yaml`: only the 2 target nodes
 - `ledger/capabilities.yaml`: only the `provided_by` field of `within`

@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor/specs/classic_aggregator_example.qnt",
+    spec="crates/actor/bundle/specs/classic_aggregator_example.qnt",
     out="examples/tests/fixtures/classic_aggregator_example_traces.json",
     runs=("completeTest", "partialTest", "emptyTest"),
     fields=("results",),

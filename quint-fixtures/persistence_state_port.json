@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence-port/specs/persistence_state_port.qnt",
-  "out": "crates/fraktor-persistence-kernel/tests/persistence_state_port_traces.json",
+  "spec": "crates/persistence/port/specs/persistence_state_port.qnt",
+  "out": "crates/persistence/kernel/tests/persistence_state_port_traces.json",
   "fields": ["proposed", "inputTag", "revision", "tag", "result", "expected"],
   "projection": {"bigint": "integer"},
   "runs": ["taggedTest", "staleTest", "gapTest", "checkedTest", "uncheckedTest", "recreateTest"],

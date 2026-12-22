@@ -37,7 +37,7 @@ DeployerSpec の大半は HOCON の `pekko.actor.deployment` の節を読むケ�
 
 ### 1.1 対応表
 
-置き場所は `crates/fraktor-actor/tests/deployer_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のパスをコメントで残す）。内部 API（§2 の `Deployer`）を直接呼ぶケースであるため、規約の例外（内部 API を呼ぶケースは単体テストに置き、台帳の `rust.cases_outside_test_file` に書く）に当たるかどうかは §6 に判断材料を書く。原典も `system.provider.deployer.lookup(...)` という内部 API を直接呼んでおり、アクターを1つも作らない。テストはシステムを立てず、`Deployer` の値を直接作って引く形を基本とする（§2.3）。
+置き場所は `crates/actor/bundle/tests/deployer_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のパスをコメントで残す）。内部 API（§2 の `Deployer`）を直接呼ぶケースであるため、規約の例外（内部 API を呼ぶケースは単体テストに置き、台帳の `rust.cases_outside_test_file` に書く）に当たるかどうかは §6 に判断材料を書く。原典も `system.provider.deployer.lookup(...)` という内部 API を直接呼んでおり、アクターを1つも作らない。テストはシステムを立てず、`Deployer` の値を直接作って引く形を基本とする（§2.3）。
 
 原典の設定（`DeployerSpec.deployerConf`）の節と、移植の入力値の対応は §1.2 にまとめる。各ケースが確かめる要点は次のとおりである。
 
@@ -97,7 +97,7 @@ DeployerSpec の大半は HOCON の `pekko.actor.deployment` の節を読むケ�
 
 ## 2. 本体の有無と、新しく足すもの
 
-`crates/fraktor-actor` と `crates/fraktor-testkit` を調べた結果は次のとおりである。
+`crates/actor/bundle` と `crates/actor/testkit` を調べた結果は次のとおりである。
 
 | 対象 | 既存の有無 |
 |:---|:---|
@@ -115,21 +115,21 @@ DeployerSpec の大半は HOCON の `pekko.actor.deployment` の節を読むケ�
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/deploy.rs` | モジュールの宣言と再エクスポート |
-| `crates/fraktor-actor/src/kernel/actor/deploy/deploy_value.rs` | `Deploy` |
-| `crates/fraktor-actor/src/kernel/actor/deploy/scope.rs` | `Scope` |
-| `crates/fraktor-actor/src/kernel/actor/deploy/deployment_section.rs` | `DeploymentSection`（§2.2） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/router_selection.rs` | `RouterSelection` と FQCN の定数（§2.2、§2.6） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/number_of_instances.rs` | `NumberOfInstances`（§2.2） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/resizer_section.rs` | `ResizerSection`（§2.2） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/deployed_router.rs` | `DeployedRouter`（§2.4） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/group_kind.rs` | `GroupKind`（§2.4） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/default_resizer.rs` | `DefaultResizer`（§2.4、§2.5） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/deployer_value.rs` | `Deployer` |
-| `crates/fraktor-actor/src/kernel/actor/deploy/deploy_error.rs` | `DeployError`（§2.6） |
-| `crates/fraktor-actor/src/kernel/actor/deploy/*_test.rs` | 原典外の単体テスト（境界の固定。§3） |
-| `crates/fraktor-actor/tests/deployer_spec.rs` | 原典16件のうち移す分（§6 の置き場所の判断に従う） |
-| `crates/fraktor-actor/tests/deployer_property_test.rs` | PBT（§3。原典外で、台帳の件数に含めない） |
+| `crates/actor/bundle/src/kernel/actor/deploy.rs` | モジュールの宣言と再エクスポート |
+| `crates/actor/bundle/src/kernel/actor/deploy/deploy_value.rs` | `Deploy` |
+| `crates/actor/bundle/src/kernel/actor/deploy/scope.rs` | `Scope` |
+| `crates/actor/bundle/src/kernel/actor/deploy/deployment_section.rs` | `DeploymentSection`（§2.2） |
+| `crates/actor/bundle/src/kernel/actor/deploy/router_selection.rs` | `RouterSelection` と FQCN の定数（§2.2、§2.6） |
+| `crates/actor/bundle/src/kernel/actor/deploy/number_of_instances.rs` | `NumberOfInstances`（§2.2） |
+| `crates/actor/bundle/src/kernel/actor/deploy/resizer_section.rs` | `ResizerSection`（§2.2） |
+| `crates/actor/bundle/src/kernel/actor/deploy/deployed_router.rs` | `DeployedRouter`（§2.4） |
+| `crates/actor/bundle/src/kernel/actor/deploy/group_kind.rs` | `GroupKind`（§2.4） |
+| `crates/actor/bundle/src/kernel/actor/deploy/default_resizer.rs` | `DefaultResizer`（§2.4、§2.5） |
+| `crates/actor/bundle/src/kernel/actor/deploy/deployer_value.rs` | `Deployer` |
+| `crates/actor/bundle/src/kernel/actor/deploy/deploy_error.rs` | `DeployError`（§2.6） |
+| `crates/actor/bundle/src/kernel/actor/deploy/*_test.rs` | 原典外の単体テスト（境界の固定。§3） |
+| `crates/actor/bundle/tests/deployer_spec.rs` | 原典16件のうち移す分（§6 の置き場所の判断に従う） |
+| `crates/actor/bundle/tests/deployer_property_test.rs` | PBT（§3。原典外で、台帳の件数に含めない） |
 | `ledger/nodes.yaml` | 対象ノードを green に（第2段） |
 
 既存の `RouterConfig` と `PoolKind` への変更は §2.4 に限る。新しく足す型はすべて `core` と `alloc` だけで書ける（§2.7）。
@@ -483,7 +483,7 @@ FQCN は定数として持つ（例：`ROUND_ROBIN_POOL_FQCN = "org.apache.pekko
 
 ### PBT を足すか
 
-**足す。** 置き場所は `crates/fraktor-actor/tests/deployer_property_test.rs` で、原典外の件として台帳の件数に含めない。対象は次の8性質である。
+**足す。** 置き場所は `crates/actor/bundle/tests/deployer_property_test.rs` で、原典外の件として台帳の件数に含めない。対象は次の8性質である。
 
 - **P1（差分検査）**: 任意のキーの列から作った `Deployer` について、`lookup_path(q).map(|d| &d.path)` が、同じキーを同じ分け方で入れた `WildcardIndex<String>` の `find` と常に等しい。照合の規則は #187 で `wildcard_index_model_test.rs` に固定済みであり、本件で確かめるのは「`Deployer` が索引を正しく使っていること（分け方、返す値、I3）」である。あわせて、返る `path` は登録したキーのどれかであることを確かめる。
 - **P2**: 任意の要素列について、完全一致の節だけを登録した `Deployer` では、その要素列の引き当てがその節になる。
@@ -606,7 +606,7 @@ FQCN は定数として持つ（例：`ROUND_ROBIN_POOL_FQCN = "org.apache.pekko
 
 ## 10. 実装の記録（第2段、2026-11-26）
 
-- 16件すべてを `crates/fraktor-actor/tests/deployer_spec.rs` に移し、台帳の対象ノードを green にした（16件中16件が通過、除外0件）。性質 P1〜P8 は `crates/fraktor-actor/tests/deployer_property_test.rs` に置き、境界の単体テストは `deploy/deployer_value_test.rs` に置いた。
+- 16件すべてを `crates/actor/bundle/tests/deployer_spec.rs` に移し、台帳の対象ノードを green にした（16件中16件が通過、除外0件）。性質 P1〜P8 は `crates/actor/bundle/tests/deployer_property_test.rs` に置き、境界の単体テストは `deploy/deployer_value_test.rs` に置いた。
 - 公開面は syn チェッカーの module-wiring の規則（再エクスポートは末端モジュールの直属親だけ）に従い、`kernel::actor::deploy` を公開モジュールとして出し、型はその下に置いた。`dispatch_settings` の前例と同じ形である。§2.1 の「公開面は `kernel::actor` の下に置く」は、この形で満たす。
 - 型ごとにファイルを分ける規則に従い、§2.2 の4型は別々のファイルに分けた（§2.1 の表を実装に合わせて直した）。
 - `PoolKind` に `Balancing`、`ConsistentHashing`、`TailChopping` を足し、#194 の `actor_configuration_verification_property_test.rs` の表にもこの3種を足した。規則は dispatcher の種類についてのものであり、原典の `ActorConfigurationVerificationSpec` にプールの種類ごとの期待値の違いは無い（balancing についての記述は balancing dispatcher のものである）ことを確かめたうえで、同じ期待値の行を適用した。

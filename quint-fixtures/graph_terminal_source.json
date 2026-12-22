@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt",
-  "out": "crates/fraktor-stream-testkit/tests/graph_terminal_source_traces.json",
+  "spec": "crates/stream/testkit/specs/graph_terminal_source.qnt",
+  "out": "crates/stream/testkit/tests/graph_terminal_source_traces.json",
   "fields": ["eagerEmpty", "eagerError", "lazyEmpty", "lazyError"],
   "projection": {"bigint": "integer"},
   "runs": ["demandTest", "cancellationTest"],

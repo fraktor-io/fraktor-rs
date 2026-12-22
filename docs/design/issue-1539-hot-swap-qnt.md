@@ -3,7 +3,7 @@
 - 対象 issue：[#1539](https://github.com/fraktor-io/fraktor-rs/issues/1539)（`HotSwapSpec`・`ActorLifeCycleSpec` の振る舞いスタック）
 - 作成系統・モデル：`antigravity / gemini-4-neon-medium`
 - 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`、`git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`）。fraktor 側の Rust コードは参照せず、原典のみからモデル化した。
-- Quint 仕様：`crates/fraktor-actor/specs/hot_swap.qnt`
+- Quint 仕様：`crates/actor/bundle/specs/hot_swap.qnt`
 
 ---
 
@@ -70,11 +70,11 @@
 - 最大スタック深さ：`MaxStackDepth = 6`
 - 1 受信ターン内の最大操作回数：`MaxOpsPerReceive = 4`
 - 実行検査：
-  - `bash scripts/quint-check-specs.sh crates/fraktor-actor/specs/hot_swap.qnt`（`typecheck` + `quint test` 全 17 `run` + `quint run --invariant=invariant --max-steps=20 --max-samples=10000`）
+  - `bash scripts/quint-check-specs.sh crates/actor/bundle/specs/hot_swap.qnt`（`typecheck` + `quint test` 全 17 `run` + `quint run --invariant=invariant --max-steps=20 --max-samples=10000`）
   - 追加シミュレーション：`quint run --invariant=invariant --max-steps=30 --max-samples=20000`
 - 実測結果（`heavy-queue` 経由で実行）：
-  - `bash scripts/quint-check-specs.sh crates/fraktor-actor/specs/hot_swap.qnt`：`typecheck`・`quint test`（**17 passing (293ms)**、正のシナリオ 10 本＋全 action 到達確認 1 本＋負の対照 6 本）・`quint run --invariant=invariant --max-steps=20 --max-samples=10000` すべて通過。
-  - 追加シミュレーション `./node_modules/.bin/quint run --invariant=invariant --max-steps=30 --max-samples=20000 --verbosity=2 crates/fraktor-actor/specs/hot_swap.qnt`：`[ok] No violation found (179ms at 111732 traces/second)`、`Trace length statistics: max=31, min=3, average=9.04`（再現シード：`--seed=0x402ca9ad17ad0d52 --backend=rust`）。
+  - `bash scripts/quint-check-specs.sh crates/actor/bundle/specs/hot_swap.qnt`：`typecheck`・`quint test`（**17 passing (293ms)**、正のシナリオ 10 本＋全 action 到達確認 1 本＋負の対照 6 本）・`quint run --invariant=invariant --max-steps=20 --max-samples=10000` すべて通過。
+  - 追加シミュレーション `./node_modules/.bin/quint run --invariant=invariant --max-steps=30 --max-samples=20000 --verbosity=2 crates/actor/bundle/specs/hot_swap.qnt`：`[ok] No violation found (179ms at 111732 traces/second)`、`Trace length statistics: max=31, min=3, average=9.04`（再現シード：`--seed=0x402ca9ad17ad0d52 --backend=rust`）。
 
 ### このモデルで見られないもの（抽象化境界）
 - **クロージャ捕捉状態・メッセージ値の中身**：各振る舞いは整数 ID（`0..4`）に抽象化しており、クロージャ内部の可変状態や返信メッセージの組み立て・`sender()` 解決はモデル外（Opus 側の Rust MBT 再生で実アクターに対して検証する）。
@@ -91,13 +91,13 @@
 
 - **恒真でないか**：不変条件の多く（6〜11）は、直前の手の更新式を言い直した関係の不変条件で、`bug` 引数の分岐でしか偽にならない。独立に効くのは 1〜5（生存中のスタックが空でない、停止で空、配送が先頭）である。そのため、`bug` の分岐を `"none"` の手でも取る変異を6つ作り（§6.3）、どれも `quint run --invariant=invariant`（seed 0x1539、5000 本×20 手）で違反することを確かめた。
 - **各 action が起きるか**：`allActionsReachableTest` が step の11種をすべて通る。
-- **本番の関数との対応**：fraktor の `BehaviorStack`（`crates/fraktor-actor-kernel/src/kernel/actor/behavior_stack.rs`）は初期の `receive` を暗黙の底として持たず、空のスタックで初期の `receive` を走らせる。原典の `unbecome` は深さ1で初期の `receive` に戻すので、配送の先は原典と一致する。コンストラクタの `become` は `pre_start`（再起動では `post_restart` から）が当たる。受信中に panic しても走っている振る舞いを戻す守り（`ActorContext::run_behavior` の `RunningRestore`）があり、resume でスタックが残る。
+- **本番の関数との対応**：fraktor の `BehaviorStack`（`crates/actor/kernel/src/kernel/actor/behavior_stack.rs`）は初期の `receive` を暗黙の底として持たず、空のスタックで初期の `receive` を走らせる。原典の `unbecome` は深さ1で初期の `receive` に戻すので、配送の先は原典と一致する。コンストラクタの `become` は `pre_start`（再起動では `post_restart` から）が当たる。受信中に panic しても走っている振る舞いを戻す守り（`ActorContext::run_behavior` の `RunningRestore`）があり、resume でスタックが残る。
 - **検査の大きさ**：Apalache（`quint verify`）は 6 手で約5秒、10 手で約14秒、12 手で約60秒。`quint-verify/hot_swap.json` は 6 手（深い検査は 10 手）にした。
 - **足した run**：`replaceKeepsLowerFramesTest`。`discardOld = true` が初期でない下の振る舞いを残すことを、後の `unbecome` の配送で見る。既存の run では、下の振る舞いが初期の `receive` なので、`discard_drops_all` を配送で見分けられなかった。
 
 ### Rust の再生
 
-`crates/fraktor-actor/tests/hot_swap_mbt_test.rs` が、`scripts/quint_fixtures/hot_swap.py` の fixture を、ユーザーのガーディアンの下の本物のアクターで再生する。振る舞いは spec と同じ番号（初期の `receive` が 0）で、`Turn` を受けると自分の番号を記録し、その受信の `become`/`unbecome` をして、返るか panic する。ガーディアンの decider は panic の文面で resume と restart を分ける。受信の始まりから終わりまでの手をまとめて1通の `Turn` にし、終わりの手（と run の終わり）で、最後に受けた振る舞い・再起動の数・停止を比べる。
+`crates/actor/bundle/tests/hot_swap_mbt_test.rs` が、`scripts/quint_fixtures/hot_swap.py` の fixture を、ユーザーのガーディアンの下の本物のアクターで再生する。振る舞いは spec と同じ番号（初期の `receive` が 0）で、`Turn` を受けると自分の番号を記録し、その受信の `become`/`unbecome` をして、返るか panic する。ガーディアンの decider は panic の文面で resume と restart を分ける。受信の始まりから終わりまでの手をまとめて1通の `Turn` にし、終わりの手（と run の終わり）で、最後に受けた振る舞い・再起動の数・停止を比べる。
 
 正の run 12本（`bug*Test` の6本は、壊した遷移を起こす呼び出しが再生に無いので外す。理由は `mbt-replays/hot-swap.json`）が通る。
 

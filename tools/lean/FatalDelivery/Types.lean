@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs', lines 26:0-35:1
+    Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 26:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.fatal_delivery_state.FatalDeliveryState where

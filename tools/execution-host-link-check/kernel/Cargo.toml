@@ -7,4 +7,4 @@ publish = false
 description = "The kernel of the execution host link check: refers to the host symbol through the port."
 
 [dependencies]
-fraktor-actor-port = { path = "../../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../../crates/actor/port" }

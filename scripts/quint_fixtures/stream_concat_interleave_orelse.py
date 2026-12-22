@@ -13,8 +13,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt",
-    out="crates/fraktor-stream-kernel/tests/concat_interleave_orelse_traces.json",
+    spec="crates/stream/kernel/specs/concat_interleave_orelse.qnt",
+    out="crates/stream/kernel/tests/concat_interleave_orelse_traces.json",
     runs=(
         "concatSequentialSwitchTest",
         "concatAndInterleaveUpstreamFailTest",

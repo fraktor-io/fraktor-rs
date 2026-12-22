@@ -22,4 +22,4 @@ start-reference-used-static = []
 start-reference-address = []
 
 [dependencies]
-fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }
+fraktor-actor-port = { path = "../../../../crates/actor/port" }

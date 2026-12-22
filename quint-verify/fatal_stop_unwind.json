@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/fatal_stop_unwind.qnt",
+  "spec": "crates/actor/bundle/specs/fatal_stop_unwind.qnt",
   "main": "fatal_stop_unwind",
   "invariant": "invariant",
   "max_steps": 12,

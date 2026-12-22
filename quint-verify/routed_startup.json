@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/routed_startup.qnt",
+  "spec": "crates/actor/bundle/specs/routed_startup.qnt",
   "main": "routed_startup",
   "invariant": "invariant",
   "max_steps": 5,

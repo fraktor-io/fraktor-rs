@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Checks that crates/fraktor-actor/specs/condition_one_clones.qnt rejects its mutants.
+"""Checks that crates/actor/bundle/specs/condition_one_clones.qnt rejects its mutants.
 
 Each mutant is a one-place text change applied to a copy in a temporary
 directory. `quint run --invariant=invariant` with a fixed seed must report a
@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SPEC = Path("crates/fraktor-actor/specs/condition_one_clones.qnt")
+SPEC = Path("crates/actor/bundle/specs/condition_one_clones.qnt")
 QUINT = "./node_modules/.bin/quint"
 SEED = "0x1"
 

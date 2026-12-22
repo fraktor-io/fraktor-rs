@@ -1,6 +1,6 @@
 /-
 Proofs about `fraktor-stream-kernel-domain::async_slots` (#1893, stage 6B-2) against the
-stage 6A Quint specification `crates/fraktor-stream-kernel/specs/async_callback_map.qnt`:
+stage 6A Quint specification `crates/stream/kernel/specs/async_callback_map.qnt`:
 
 | Theorem | Quint invariant / action / operator |
 |---|---|

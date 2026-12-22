@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt",
+  "spec": "crates/actor/bundle/specs/pool_routee_supervision.qnt",
   "main": "pool_routee_supervision",
   "invariant": "invariant",
   "max_steps": 5,

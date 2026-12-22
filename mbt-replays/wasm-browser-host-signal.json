@@ -1,10 +1,10 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-wasm/specs/wasm_host_signal.qnt",
-  "source": "crates/fraktor-actor-adaptor-wasm/tests/host_signal_mbt.rs",
+  "spec": "crates/actor/adaptor-wasm/specs/wasm_host_signal.qnt",
+  "source": "crates/actor/adaptor-wasm/tests/host_signal_mbt.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-wasm",
   "target_files": [
-    "crates/fraktor-actor-adaptor-wasm/src/host_wake_signal.rs"
+    "crates/actor/adaptor-wasm/src/host_wake_signal.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -20,5 +20,5 @@
   "step": "cargo test",
   "generator": "tools/wasm-browser-prototype/examples/quint_trace.rs",
   "test": "replays_every_host_signal_run",
-  "fixture": "crates/fraktor-actor-adaptor-wasm/tests/host_signal_traces.json"
+  "fixture": "crates/actor/adaptor-wasm/tests/host_signal_traces.json"
 }

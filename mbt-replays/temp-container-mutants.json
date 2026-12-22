@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/temp_container.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/temp_container_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/temp_container.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/actor_selection/temp_container_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

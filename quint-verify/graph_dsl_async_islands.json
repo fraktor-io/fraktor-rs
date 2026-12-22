@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/graph_dsl_async_islands.qnt",
+  "spec": "crates/stream/kernel/specs/graph_dsl_async_islands.qnt",
   "main": "graph_dsl_async_islands",
   "invariant": "invariant",
   "max_steps": 10,

@@ -1,9 +1,9 @@
-"""Regenerates crates/fraktor-actor/tests/boundary_close_traces.json (#635).
+"""Regenerates crates/actor/bundle/tests/boundary_close_traces.json (#635).
 
-Spec: crates/fraktor-actor/specs/boundary_close.qnt, runs every `run` whose
+Spec: crates/actor/bundle/specs/boundary_close.qnt, runs every `run` whose
 name ends in Test, with seed 0x635 and the quint pinned in package-lock.json.
 The fixture maps each run to its states, keeping only the fields its replay in
-crates/fraktor-actor/tests/boundary_close_replay_test.rs reads. Every field is
+crates/actor/bundle/tests/boundary_close_replay_test.rs reads. Every field is
 a string, a boolean or a list of strings, so the fixture is plain JSON.
 
     python3 scripts/boundary_close_traces.py          # rewrite the fixtures
@@ -24,8 +24,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/fraktor-actor/specs/boundary_close.qnt"
-FIXTURE = ROOT / "crates/fraktor-actor/tests/boundary_close_traces.json"
+SPEC = "crates/actor/bundle/specs/boundary_close.qnt"
+FIXTURE = ROOT / "crates/actor/bundle/tests/boundary_close_traces.json"
 SEED = "0x635"
 FIELDS = (
     "input",

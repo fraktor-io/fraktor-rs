@@ -29,7 +29,7 @@ import quint_full_frame  # noqa: E402
 from mbt_registry_fixture import write_registry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-AUTO_RECEIVE = "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt"
+AUTO_RECEIVE = "crates/actor/testkit/specs/test_actor_auto_receive.qnt"
 
 
 def entry(spec, **budget):
@@ -100,8 +100,8 @@ class SelectTests(unittest.TestCase):
 
     def test_the_imports_of_the_repository_specs_resolve_to_files(self):
         for spec in (
-            "crates/fraktor-actor/specs/frequency_sketch_test.qnt",
-            "crates/fraktor-actor/specs/double_linked_list_test.qnt",
+            "crates/actor/bundle/specs/frequency_sketch_test.qnt",
+            "crates/actor/bundle/specs/double_linked_list_test.qnt",
         ):
             text = (ROOT / spec).read_text(encoding="utf-8")
             with self.subTest(spec=spec):
@@ -136,7 +136,7 @@ class PastBugTests(unittest.TestCase):
             git(root, "config", "user.email", "test@example.invalid")
             git(root, "config", "user.name", "test")
             git(root, "config", "commit.gpgsign", "false")
-            other = "crates/fraktor-actor/specs/other.qnt"
+            other = "crates/actor/bundle/specs/other.qnt"
             for path, body in (
                 (AUTO_RECEIVE, "module test_actor_auto_receive {\n  val step = 1\n}\n"),
                 (other, "module other {\n  val step = 1\n}\n"),

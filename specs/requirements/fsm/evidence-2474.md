@@ -21,7 +21,7 @@ Each mutant below selects a faulty version of a transition from the correct `ste
 ```sh
 heavy-queue-quint-verify -- --main "$spec" --step "$step" \
   --invariant "$invariant" --max-steps "$full_steps" \
-  "crates/fraktor-actor/specs/$spec.qnt"
+  "crates/actor/bundle/specs/$spec.qnt"
 ```
 
 | Gap | Spec | Mutant run | Verification step | Broken invariant |

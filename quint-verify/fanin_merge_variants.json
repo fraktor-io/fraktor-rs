@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt",
+  "spec": "crates/stream/kernel/specs/fanin_merge_variants.qnt",
   "main": "fanin_merge_variants",
   "invariant": "invariant",
   "max_steps": 6,

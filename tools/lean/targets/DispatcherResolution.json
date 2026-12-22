@@ -3,17 +3,17 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/dispatch_settings/mailbox_semantics.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_kind_tag.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_ref.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_selection.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/execution_context_target.rs",
-    "crates/fraktor-actor-kernel-domain/src/dispatch/observer_lifecycle.rs"
+    "crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs",
+    "crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_semantics.rs",
+    "crates/actor/kernel-domain/src/dispatch/fifo_policy.rs",
+    "crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs",
+    "crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs",
+    "crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs",
+    "crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs",
+    "crates/actor/kernel-domain/src/dispatch/dispatcher_ref.rs",
+    "crates/actor/kernel-domain/src/dispatch/dispatcher_selection.rs",
+    "crates/actor/kernel-domain/src/dispatch/execution_context_target.rs",
+    "crates/actor/kernel-domain/src/dispatch/observer_lifecycle.rs"
   ],
   "lean_paths": [
     "tools/lean/DispatcherResolution.lean",

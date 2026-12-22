@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence-domain/specs/persistence_effector.qnt",
-  "out": "crates/fraktor-persistence-domain/tests/persistence_effector_traces.json",
+  "spec": "crates/persistence/domain/specs/persistence_effector.qnt",
+  "out": "crates/persistence/domain/tests/persistence_effector_traces.json",
   "fields": ["phase", "stopRequested", "stashed", "decision", "accepted", "writesJournal", "retainsWrites"],
   "projection": {"bigint": "integer"},
   "runs": [

@@ -1,7 +1,7 @@
 import ChildSelection.Generated
 
 /-! Properties of the selection value objects in
-`crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/`: `ActorUid`, `UidSelector`, `ParentCell` and
+`crates/actor/kernel/src/kernel/actor/actor_ref/`: `ActorUid`, `UidSelector`, `ParentCell` and
 `SingleChild` (item 2276, after #1503 and #1434).
 
 The proofs say that `SingleChild::pick` and `SingleChild::pick_from`, as Charon and Aeneas

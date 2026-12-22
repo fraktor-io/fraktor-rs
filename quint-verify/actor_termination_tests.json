@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/actor_termination_tests.qnt",
+  "spec": "crates/actor/bundle/specs/actor_termination_tests.qnt",
   "main": "actor_termination_tests_check",
   "invariant": "invariant",
   "max_steps": 5,

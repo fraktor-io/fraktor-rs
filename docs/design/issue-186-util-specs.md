@@ -21,9 +21,9 @@
 
 ## 1. 何を移植するか（ケース対応表）
 
-移植先はすべて `crates/fraktor-actor` で、統合テストはノード1件＝ファイル1件で `tests/` に置き、ファイル冒頭に原典のパスをコメントで残す。作らないケースは無い。全25件を移す。
+移植先はすべて `crates/actor/bundle` で、統合テストはノード1件＝ファイル1件で `tests/` に置き、ファイル冒頭に原典のパスをコメントで残す。作らないケースは無い。全25件を移す。
 
-### 1.1 PrettyDurationSpec → `crates/fraktor-actor/tests/pretty_duration_spec.rs`（13件）
+### 1.1 PrettyDurationSpec → `crates/actor/bundle/tests/pretty_duration_spec.rs`（13件）
 
 原典の表10件は `cases.foreach` で生成される。原典のケース名は `s"print $d nanos as $expectedValue"` という補間文字列であり、展開すると例として `print 9 nanoseconds nanos as 9.000 ns` の形になる。下の表の「原典のケース」はその言い換えである。移植では1件ずつ名前付きのテスト関数にする。
 
@@ -45,7 +45,7 @@
 
 原典の検査は、表10件が完全一致、特殊値3件が部分一致である。移植でもその強さを変えない。これに加え、§2.1 の `%g` の算法を固定するため、原典の外の固定ケース（レビューの M1 の表の値）を統合テスト `tests/pretty_duration_format_test.rs` に置く。整形の部品は `pub(crate)` なので、公開の `pretty_with` を通して確かめる。
 
-### 1.2 GlobSpec → `crates/fraktor-actor/tests/glob_spec.rs`（6件）
+### 1.2 GlobSpec → `crates/actor/bundle/tests/glob_spec.rs`（6件）
 
 | # | 原典のケース | 移植先のテスト名 | 扱い |
 |:---:|:---|:---|:---|
@@ -60,7 +60,7 @@
 
 ケース5と6の時間制限：原典は ScalaTest の `failAfter` である。移植では結果（false）の検査を本体とし、経過時間が原典の制限（3秒／5秒）未満であることも `std::time::Instant` で検査する。待ち（sleep）による検証はしない。
 
-### 1.3 SwitchSpec → `crates/fraktor-actor/tests/switch_spec.rs`（6件）
+### 1.3 SwitchSpec → `crates/actor/bundle/tests/switch_spec.rs`（6件）
 
 原典の `s.switchOn(())` と `s.switchOff(())` は、Scala の解決では1引数の action つき版（`transcend`）である。原典の全ケースは引数なし版を一度も呼ばない（レビューの L1）。そのため移植のケースでは、状態の切り替えをすべて action つきの `switch_on_with(|| Ok(()))`／`switch_off_with(|| Ok(()))` で写し、引数なしの `switch_on()`／`switch_off()` の検査は原典の外の単体テスト（`switch_value_test.rs`）に置く。
 
@@ -77,30 +77,30 @@
 
 ## 2. 本体の有無と、新しく足す公開 API
 
-3つの本体はどれも fraktor-rs に無い。レビューでも `crates/fraktor-actor/src` を再検索し、重なりが無いことを確認済みである。したがって3つとも新規に足す。公開 API は、このリポジトリの決まり（`docs/guides/coding-rules.md`：振る舞いは型の `impl` に置くこと、ドメインの値は専用の型にすること）に従い、自由関数と生の基本型で組み立てない（レビューの M3）。置き場所は既存の平らな構成に合わせて `kernel` の直下に3モジュールを作る。既存の公開 API には触れない（追加だけ）。
+3つの本体はどれも fraktor-rs に無い。レビューでも `crates/actor/bundle/src` を再検索し、重なりが無いことを確認済みである。したがって3つとも新規に足す。公開 API は、このリポジトリの決まり（`docs/guides/coding-rules.md`：振る舞いは型の `impl` に置くこと、ドメインの値は専用の型にすること）に従い、自由関数と生の基本型で組み立てない（レビューの M3）。置き場所は既存の平らな構成に合わせて `kernel` の直下に3モジュールを作る。既存の公開 API には触れない（追加だけ）。
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel.rs` | `pub mod glob;`、`pub mod pretty_duration;`、`pub mod switch;` の3行 |
-| `crates/fraktor-actor/src/kernel/glob.rs` | 宣言と再エクスポート |
-| `crates/fraktor-actor/src/kernel/glob/glob_pattern.rs` | `GlobPattern` |
-| `crates/fraktor-actor/src/kernel/pretty_duration.rs` | 宣言と再エクスポート |
-| `crates/fraktor-actor/src/kernel/pretty_duration/pretty_duration_input.rs` | `PrettyDurationInput` とその `impl` |
-| `crates/fraktor-actor/src/kernel/pretty_duration/pretty_duration_format.rs` | `%g` 形式の整形（`pub(crate)` の補助） |
-| `crates/fraktor-actor/src/kernel/switch.rs` | 宣言と再エクスポート |
-| `crates/fraktor-actor/src/kernel/switch/switch_value.rs` | `Switch` |
-| `crates/fraktor-actor/src/kernel/switch/locked_switch.rs` | `LockedSwitch`（ロック保持中の窓口） |
-| `crates/fraktor-actor/src/kernel/switch/revert_guard.rs` | 状態を戻す drop ガード（`pub(crate)`） |
-| `crates/fraktor-actor/src/kernel/switch/switch_value_test.rs` | 原典の外の単体テスト（引数なし版、panic のときの戻し以外の kernel 内で確かめる分） |
-| `crates/fraktor-actor/tests/pretty_duration_spec.rs` | 原典13件 |
-| `crates/fraktor-actor/tests/pretty_duration_format_test.rs` | 原典の外（M1 の固定ケース、i64 の範囲の外の1件） |
-| `crates/fraktor-actor/tests/pretty_duration_property_test.rs` | PBT（§3、原典外） |
-| `crates/fraktor-actor/tests/glob_spec.rs` | 原典6件 |
-| `crates/fraktor-actor/tests/glob_property_test.rs` | PBT（§3、原典外） |
-| `crates/fraktor-actor/tests/switch_spec.rs` | 原典6件 |
-| `crates/fraktor-actor/tests/switch_model_test.rs` | PBT／モデル照合（§3、原典外） |
-| `crates/fraktor-actor/tests/switch_extra_test.rs` | 原典の外（S5、panic のときの戻し） |
-| `crates/fraktor-actor/specs/switch.qnt` | Quint（§4） |
+| `crates/actor/bundle/src/kernel.rs` | `pub mod glob;`、`pub mod pretty_duration;`、`pub mod switch;` の3行 |
+| `crates/actor/bundle/src/kernel/glob.rs` | 宣言と再エクスポート |
+| `crates/actor/bundle/src/kernel/glob/glob_pattern.rs` | `GlobPattern` |
+| `crates/actor/bundle/src/kernel/pretty_duration.rs` | 宣言と再エクスポート |
+| `crates/actor/bundle/src/kernel/pretty_duration/pretty_duration_input.rs` | `PrettyDurationInput` とその `impl` |
+| `crates/actor/bundle/src/kernel/pretty_duration/pretty_duration_format.rs` | `%g` 形式の整形（`pub(crate)` の補助） |
+| `crates/actor/bundle/src/kernel/switch.rs` | 宣言と再エクスポート |
+| `crates/actor/bundle/src/kernel/switch/switch_value.rs` | `Switch` |
+| `crates/actor/bundle/src/kernel/switch/locked_switch.rs` | `LockedSwitch`（ロック保持中の窓口） |
+| `crates/actor/bundle/src/kernel/switch/revert_guard.rs` | 状態を戻す drop ガード（`pub(crate)`） |
+| `crates/actor/bundle/src/kernel/switch/switch_value_test.rs` | 原典の外の単体テスト（引数なし版、panic のときの戻し以外の kernel 内で確かめる分） |
+| `crates/actor/bundle/tests/pretty_duration_spec.rs` | 原典13件 |
+| `crates/actor/bundle/tests/pretty_duration_format_test.rs` | 原典の外（M1 の固定ケース、i64 の範囲の外の1件） |
+| `crates/actor/bundle/tests/pretty_duration_property_test.rs` | PBT（§3、原典外） |
+| `crates/actor/bundle/tests/glob_spec.rs` | 原典6件 |
+| `crates/actor/bundle/tests/glob_property_test.rs` | PBT（§3、原典外） |
+| `crates/actor/bundle/tests/switch_spec.rs` | 原典6件 |
+| `crates/actor/bundle/tests/switch_model_test.rs` | PBT／モデル照合（§3、原典外） |
+| `crates/actor/bundle/tests/switch_extra_test.rs` | 原典の外（S5、panic のときの戻し） |
+| `crates/actor/bundle/specs/switch.qnt` | Quint（§4） |
 | `ledger/nodes.yaml` | 対象3ノードを green に（第2段） |
 | `docs/goals/issue-186-util-specs.md` | ゴール文書（第2段で作る） |
 
@@ -268,7 +268,7 @@ S5 の確かめ方（原典の外のテスト、`switch_extra_test.rs`）：チ�
 
 書く。理由は、Switch がロックと CAS と失敗のときの戻しという状態遷移を持ち、S1 から S5 までは実行列の性質だからである。PrettyDuration は入力から出力への純粋な変換であり、Glob は状態を持たない照合であるため、この2つには Quint を書かない。
 
-置き場所は `crates/fraktor-actor/specs/switch.qnt` の **1ファイル** とする。CI の検査（`scripts/quint-check-specs.sh`、quint 0.32.0 固定）は `crates/*/specs/*.qnt` の直下のファイルだけを対象にし、ファイルごとに次を求めるため、モデルと `run` を同じファイルに置く（レビューの L4）。
+置き場所は `crates/actor/bundle/specs/switch.qnt` の **1ファイル** とする。CI の検査（`scripts/quint-check-specs.sh`、quint 0.32.0 固定）は `crates/*/specs/*.qnt` の直下のファイルだけを対象にし、ファイルごとに次を求めるため、モデルと `run` を同じファイルに置く（レビューの L4）。
 
 - 主のモジュールは `switch`（またはファイル内の唯一のモジュール）である
 - 名前がちょうど `invariant` の不変条件を定義する（検査は `--invariant=invariant` で呼ぶ）

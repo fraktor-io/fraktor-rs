@@ -12,9 +12,9 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/IndexSpec.scala` | `crates/fraktor-actor/tests/index_spec.rs` | 7 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/WildcardIndexSpec.scala` | `crates/fraktor-actor/tests/wildcard_index_spec.rs` | 8 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/MessageBufferSpec.scala` | `crates/fraktor-actor/tests/message_buffer_spec.rs` | 9 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/IndexSpec.scala` | `crates/actor/bundle/tests/index_spec.rs` | 7 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/WildcardIndexSpec.scala` | `crates/actor/bundle/tests/wildcard_index_spec.rs` | 8 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/MessageBufferSpec.scala` | `crates/actor/bundle/tests/message_buffer_spec.rs` | 9 |
 
 台帳は 3 ノードとも原典と同数（7、8、9）で、移植と成功も同数、除外 0 件、作らない 0 件である。ケースは全件、統合テストに 1 ケース 1 関数で置いた。補足の回帰テストと PBT は原典外で、台帳の件数には含めない。Index の `needs`（TestKit と乱数）は、移植が ActorSystem も TestKit も使わず、乱数は固定 seed の SplitMix64 に置き換えたため、そのまま残してある（前提の置き換えは設計 §1 と §3 に書いた）。
 
@@ -52,7 +52,7 @@ TAKT は使わず、担当が直接進めた。テストを先に書き、コン
 
 ## 原典との照合
 
-移植テストは原典のケースごとに 1 関数で、原典の名前をコメントに残した。WildcardIndexSpec の 8 件は、意図した差 2 つを入れた原典でも全部通ることを、設計の再レビューが sbt で確かめた。差 1 と差 2 が効く入力は原典のケースにはなく、補足の回帰テスト（`crates/fraktor-actor/src/kernel/wildcard_index/wildcard_index_value_test.rs`）が、レビューが sbt で得た原典の結果（Q1、Q2、S1、D1、D2）と移植の結果を並べて固定する。
+移植テストは原典のケースごとに 1 関数で、原典の名前をコメントに残した。WildcardIndexSpec の 8 件は、意図した差 2 つを入れた原典でも全部通ることを、設計の再レビューが sbt で確かめた。差 1 と差 2 が効く入力は原典のケースにはなく、補足の回帰テスト（`crates/actor/bundle/src/kernel/wildcard_index/wildcard_index_value_test.rs`）が、レビューが sbt で得た原典の結果（Q1、Q2、S1、D1、D2）と移植の結果を並べて固定する。
 
 PBT は 3 つとも、依存を足さないモデル比較で書いた（固定 seed の SplitMix64、400 系列）。Index は `BTreeMap<i32, BTreeSet<i32>>`、WildcardIndex は候補の経路の集合を段ごとに絞る宣言的なモデル、MessageBuffer と MessageBufferMap は `VecDeque` とその `BTreeMap` がモデルである。Index には決定的な並行テスト 2 件（重なる put の総数、スナップショットのクロージャからの再入を番人付きで確かめる）を足した。Quint は書かない。オーナー判断（2026-11-26）で、状態遷移の無い純粋なデータ構造なので Quint の対象外であり、共通の方針の Quint の節は状態遷移に関わる変更が対象である（設計 §5）。
 

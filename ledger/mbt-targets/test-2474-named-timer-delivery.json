@@ -1,7 +1,7 @@
 {
   "issue": 2474,
   "behavior": "名前付き単発は一度で表から消え、反復タイマーは取消まで残る。配信元は dead letters。",
-  "spec": "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_timer_boundaries.qnt",
   "module": "fsm_timer_boundaries",
   "run": "singleDeliveryTest",
   "replay": "fsm-timer-boundaries",

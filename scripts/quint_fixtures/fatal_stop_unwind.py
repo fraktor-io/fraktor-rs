@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/fatal_stop_unwind.qnt (#983, #1265).
+"""The fixture of crates/actor/bundle/specs/fatal_stop_unwind.qnt (#983, #1265).
 
 The two runs that keep the invariant. The mutant is the behavior before #983:
 the unwind leaves the fatal mark clear. Its run ends at the unwind, the first

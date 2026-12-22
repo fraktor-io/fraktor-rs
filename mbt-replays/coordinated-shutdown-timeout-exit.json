@@ -1,10 +1,10 @@
 {
-  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
-  "source": "crates/fraktor-actor-kernel/tests/coordinated_shutdown_timeout_exit_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/coordinated_shutdown_system.qnt",
+  "source": "crates/actor/kernel/tests/coordinated_shutdown_timeout_exit_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_value.rs"
+    "crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_value.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -16,6 +16,6 @@
   "test": "timeout_exit_replays_with_and_without_a_wait_clock",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/coordinated_shutdown_system_traces.json",
+  "fixture": "crates/actor/bundle/tests/coordinated_shutdown_system_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

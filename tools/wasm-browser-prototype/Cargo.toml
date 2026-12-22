@@ -10,10 +10,10 @@ description = "Drives a classic ActorSystem through drive_async on a single-thre
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-fraktor-actor = { path = "../../crates/fraktor-actor", default-features = false, features = ["wasm"] }
-fraktor-actor-adaptor-wasm = { path = "../../crates/fraktor-actor-adaptor-wasm" }
-fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel", default-features = false }
-fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+fraktor-actor = { path = "../../crates/actor/bundle", default-features = false, features = ["wasm"] }
+fraktor-actor-adaptor-wasm = { path = "../../crates/actor/adaptor-wasm" }
+fraktor-actor-kernel = { path = "../../crates/actor/kernel", default-features = false }
+fraktor-actor-port = { path = "../../crates/actor/port" }
 
 [dev-dependencies]
 # Reads and writes the Quint trace fixture of the instance slot replay.

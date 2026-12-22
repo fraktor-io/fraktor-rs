@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/custom_guardian.qnt",
-  "source": "crates/fraktor-actor/tests/custom_guardian_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/custom_guardian.qnt",
+  "source": "crates/actor/bundle/tests/custom_guardian_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -11,5 +11,5 @@
   "generator": "scripts/quint_run_fixtures.py",
   "role": "negative",
   "test": "custom_guardian_replay_rejects_the_guardian_end_keeps_system_mutant",
-  "fixture": "crates/fraktor-actor/tests/custom_guardian_guardian_end_keeps_system_traces.json"
+  "fixture": "crates/actor/bundle/tests/custom_guardian_guardian_end_keeps_system_traces.json"
 }

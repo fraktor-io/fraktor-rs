@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/system_termination.qnt",
+  "spec": "crates/actor/bundle/specs/system_termination.qnt",
   "main": "system_termination",
   "invariant": "receiveReentryInvariant",
   "max_steps": 6,

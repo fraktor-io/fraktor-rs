@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/window_limit_ops.qnt",
+  "spec": "crates/stream/kernel/specs/window_limit_ops.qnt",
   "main": "window_limit_ops",
   "invariant": "invariant",
   "max_steps": 6,

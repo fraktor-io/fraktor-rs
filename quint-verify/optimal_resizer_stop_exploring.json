@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/optimal_resizer_stop_exploring.qnt",
+  "spec": "crates/actor/bundle/specs/optimal_resizer_stop_exploring.qnt",
   "main": "optimal_resizer_stop_exploring",
   "invariant": "invariant",
   "max_steps": 6,

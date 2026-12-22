@@ -3,13 +3,13 @@
 """Check that every public typed ActorContext method has an ActorTestKit test (#2039).
 
 Extracts every public entry point from
-`crates/fraktor-actor-typed/src/context/actor_context.rs`:
+`crates/actor/typed/src/context/actor_context.rs`:
 - every `pub fn` in `impl ... dyn ActorContext<...>`, and
 - every `fn` in `pub trait ActorContext<...>` not delegated to by one of those
   `dyn ActorContext` methods.
 
 Then scans the registered Rust integration tests under
-`crates/fraktor-testkit-typed/tests/` that run on `ActorTestKit` (excluding
+`crates/actor/testkit-typed/tests/` that run on `ActorTestKit` (excluding
 `#[ignore]` tests and `BehaviorTestKit`-only tests) and verifies each entry
 point is called on a context receiver (`ctx`, `context`, `*_ctx`, `*_context`,
 or `ActorContext::method`). Any missing method fails with its name and where to
@@ -36,10 +36,10 @@ from typed_actor_context_scan import (  # noqa: E402
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-ACTOR_CONTEXT_REL = Path("crates/fraktor-actor-typed/src/context/actor_context.rs")
-TESTKIT_CARGO_REL = Path("crates/fraktor-testkit-typed/Cargo.toml")
-TESTKIT_TESTS_REL = Path("crates/fraktor-testkit-typed/tests")
-SUGGESTED_TEST_FILE = "crates/fraktor-testkit-typed/tests/actor_context_real_system_test.rs"
+ACTOR_CONTEXT_REL = Path("crates/actor/typed/src/context/actor_context.rs")
+TESTKIT_CARGO_REL = Path("crates/actor/testkit-typed/Cargo.toml")
+TESTKIT_TESTS_REL = Path("crates/actor/testkit-typed/tests")
+SUGGESTED_TEST_FILE = "crates/actor/testkit-typed/tests/actor_context_real_system_test.rs"
 
 TRAIT_HEADER = re.compile(r"\bpub\s+trait\s+ActorContext\b")
 DYN_IMPL_HEADER = re.compile(r"\bimpl\b[^{};]*\bdyn\s+ActorContext\b[^{};]*\{")
@@ -112,7 +112,7 @@ def extract_surface(source: str) -> ActorContextSurface:
 
 
 def registered_test_files(root: Path) -> list[Path]:
-    """Return Rust integration test files Cargo discovers under crates/fraktor-testkit-typed/tests/."""
+    """Return Rust integration test files Cargo discovers under crates/actor/testkit-typed/tests/."""
     cargo_toml = root / TESTKIT_CARGO_REL
     tests_dir = root / TESTKIT_TESTS_REL
     if not cargo_toml.is_file():

@@ -8,7 +8,7 @@ Pekko v1.7.1 の classic ActorSystem のテストを1ケース移植する。原
 
 | id | Rust の統合テスト | 実ケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` | `crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs` | 1 |
+| `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` | `crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs` | 1 |
 
 台帳の `extends-pekko-spec`、`pekko-spec`、`implicit-sender` は G0b で充足している。原典のケース本体はこれらのフィクスチャから提供されるシステムを使わず、`Using` の中で新しいシステムを作る。Rust のテストも観測対象のシステムをブロックの中で作る。除外は0件。
 
@@ -41,5 +41,5 @@ Pekko v1.7.1 の classic ActorSystem のテストを1ケース移植する。原
 
 - Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）には `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` が無い。上流の #2486 は、1.x では `3be76d1be7` でこの scala-2.13+ のファイルを足し、2.0 では `d5ee8a63e3` で同じケースを `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala` の L345–351 に入れた。共通祖先 `0ca804c7af` にこのファイルは無いので、削除ではない。ケースの本体は両方で同じである。
 - 台帳では、このゴールのノードを最上位の `retired` へ移し（退役）、ケースを `ActorSystemSpec` のノードの `cases.carried` に引き継いだ。`ActorSystemSpec` は、ほかの 19 ケースが未移植なので unported のまま（20/1/1）で、suite 全体を green にしない。退役したノードは集計の対象外なので、ケースは二重に数えない。
-- Rust のテスト `crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs` はそのまま残した（1 passed）。冒頭の出典に移動先を書いた。
+- Rust のテスト `crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs` はそのまま残した（1 passed）。冒頭の出典に移動先を書いた。
 - このゴールは v1.7.1 で閉じた記録として残す。属するノードがすべて退役したので、`rollup.py --goal G0issue99` は完了と判定しない（退役を理由に 1 を返す）。上の表の id は退役したノードを指したままである。

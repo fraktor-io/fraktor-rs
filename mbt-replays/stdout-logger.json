@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/stdout_logger.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/event/event_stream_stdout_logger_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/stdout_logger.qnt",
+  "source": "crates/actor/kernel/src/kernel/event/event_stream_stdout_logger_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -13,7 +13,7 @@
   "test": "kernel_crate::kernel::event::event_stream::tests::event_stream_stdout_logger_mbt_test::stdout_logger_replays_the_runs",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/stdout_logger_traces.json",
+  "fixture": "crates/actor/bundle/tests/stdout_logger_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "excluded_runs": {
     "bugKeepAfterStartTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として stdout-logger-mutants が退ける（quint test が検査する）",

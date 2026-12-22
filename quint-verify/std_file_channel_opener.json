@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt",
+  "spec": "crates/stream/adaptor-std/specs/std_file_channel_opener.qnt",
   "main": "std_file_channel_opener",
   "invariant": "invariant",
   "max_steps": 6,

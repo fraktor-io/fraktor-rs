@@ -4,7 +4,7 @@ English | [日本語](./issue-183-metrics-kit.ja.md)
 
 This document records the design for [Issue #183](https://github.com/fraktor-io/fraktor-rs/issues/183). The target is the single `MetricsKitSpec` node in the testkit of Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), with no dependent issues. This document covers stage 1 (design only). Implementation, test authoring, and ledger updates happen in stage 2 after design review passes. In stage 2, following the process change (owner instruction, 2026-11-26), the Claude Opus assignee writes the tests first and places them in a red state, and only the implementation matching this design is written to make those tests pass. Tests are not rewritten, weakened, or deleted.
 
-Here is the conclusion first. **The recounted test cases total 5, matching the issue and ledger estimate of 5. This design ports all 5 cases, with no per-case exclusions or not-built proposals.** No corresponding implementation exists in fraktor-rs (§2), so we add a new `metrics_kit` module to `crates/fraktor-testkit`. `fraktor-actor` is not modified. None of the 5 cases depend on a multi-threaded executor or dispatcher (§8), so this work can proceed without waiting for [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234).
+Here is the conclusion first. **The recounted test cases total 5, matching the issue and ledger estimate of 5. This design ports all 5 cases, with no per-case exclusions or not-built proposals.** No corresponding implementation exists in fraktor-rs (§2), so we add a new `metrics_kit` module to `crates/actor/testkit`. `fraktor-actor` is not modified. None of the 5 cases depend on a multi-threaded executor or dispatcher (§8), so this work can proceed without waiting for [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234).
 
 Process rules follow `docs/guides/porting-rules.md`. Design document precedents follow [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) from [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) and the most recent stage 1 precedent, [issue-193-specs.md](issue-193-specs.md). Decision principles follow [porting-rules.md](../guides/porting-rules.md) (prioritize Pekko semantics over speed) and [porting-and-design.md](../guides/porting-and-design.md) (mapping Scala and Java idioms to Rust). Configuration uses typed inputs rather than HOCON strings (following decision D1 of #154 and decision E of G0b).
 
@@ -16,7 +16,7 @@ We recounted each case in the upstream `testkit/src/test/scala/org/apache/pekko/
 
 - id: `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala`
 - name: `testkit:MetricsKitSpec`, status: `unported`, `test_cases_approx: 5`, `cases.total` unrecorded (null)
-- Planned destination: crate `fraktor-testkit`, test file `crates/fraktor-testkit/tests/metrics_kit_spec.rs` (1 node = 1 file, keeping the upstream path at the top)
+- Planned destination: crate `fraktor-testkit`, test file `crates/actor/testkit/tests/metrics_kit_spec.rs` (1 node = 1 file, keeping the upstream path at the top)
 
 Upstream fixture behavior is also in scope. The spec mixes in the `MetricsKit` trait, returns `ConfigFactory.load()` as `metricsConfig`, calls `clearMetrics()` after each case (`after`), and calls `shutdownMetrics()` after all cases (`afterAll`). The root key is `MetricKey.fromString("metrics-kit")`.
 
@@ -48,21 +48,21 @@ Test names convert the upstream description to snake_case, and the upstream name
 
 ### Investigation of existing code
 
-This section records the investigation at stage 1 (`b591452`). The stage 2 implementation is now merged: `crates/fraktor-testkit/src/metrics_kit.rs` and 13 files under `metrics_kit/` exist, and `crates/fraktor-testkit/Cargo.toml` lines 9 to 15 (ed9fba5) depend on `fraktor-actor`, `spin`, `hdrhistogram = "=7.6.0"` (`default-features = false`), and unix-only `libc`.
+This section records the investigation at stage 1 (`b591452`). The stage 2 implementation is now merged: `crates/actor/testkit/src/metrics_kit.rs` and 13 files under `metrics_kit/` exist, and `crates/actor/testkit/Cargo.toml` lines 9 to 15 (ed9fba5) depend on `fraktor-actor`, `spin`, `hdrhistogram = "=7.6.0"` (`default-features = false`), and unix-only `libc`.
 
-- At stage 1, `crates/fraktor-testkit` had no metrics modules. Existing modules were `coroner`, `default_timeout`, `event_filter`, `fraktorspec`, `implicit_sender`, `manual_scheduler`, `test_actors`, `test_kit`, and `test_kit_extension`, with no registry, gauge, histogram, or timer.
-- Searching `crates/fraktor-actor` for `metric`, `histogram`, and `gauge` returned no metrics implementation (only a string in `kernel/version`).
-- Workspace dependencies included nothing equivalent to Codahale Metrics or HdrHistogram. `crates/fraktor-testkit/Cargo.toml` depended only on `fraktor-actor`.
+- At stage 1, `crates/actor/testkit` had no metrics modules. Existing modules were `coroner`, `default_timeout`, `event_filter`, `fraktorspec`, `implicit_sender`, `manual_scheduler`, `test_actors`, `test_kit`, and `test_kit_extension`, with no registry, gauge, histogram, or timer.
+- Searching `crates/actor/bundle` for `metric`, `histogram`, and `gauge` returned no metrics implementation (only a string in `kernel/version`).
+- Workspace dependencies included nothing equivalent to Codahale Metrics or HdrHistogram. `crates/actor/testkit/Cargo.toml` depended only on `fraktor-actor`.
 
 Therefore, at stage 1, all 5 cases required adding new implementation code. The corresponding upstream files live not in testkit main (`src/main`) but in test sources (`src/test`) as a suite of `private[pekko]` internal utilities in package `org.apache.pekko.testkit.metrics` (`MetricsKit.scala`, `MetricsKitOps.scala`, `MetricKeyDSL.scala`, `AveragingGauge.scala`, `HdrHistogram.scala`, `KnownOpsInTimespanTimer.scala`, `FileDescriptorMetricSet.scala`, `MemoryUsageSnapshotting.scala`, `reporter/PekkoConsoleReporter.scala`). External dependencies were Codahale/Dropwizard Metrics (registry, counter, gauge, and reporter framework) and HdrHistogram (Java edition, value distribution recording).
 
 ### Additions (file layout)
 
-The layout follows existing `crates/fraktor-testkit` conventions (1 module = 1 folder, 1 type = 1 file). To comply with the CI `syn-check` `type-per-file` rule (at most one `pub` struct, enum, or trait per file), the 3 configuration types are split into 3 files. `metrics_kit.rs` contains only `mod` declarations and direct-parent `pub use` re-exports (the `module-wiring` rule). All new `.rs` files, including newly written ones, carry the same Apache-2.0 header (SPDX line and Pekko origin notice) as existing files.
+The layout follows existing `crates/actor/testkit` conventions (1 module = 1 folder, 1 type = 1 file). To comply with the CI `syn-check` `type-per-file` rule (at most one `pub` struct, enum, or trait per file), the 3 configuration types are split into 3 files. `metrics_kit.rs` contains only `mod` declarations and direct-parent `pub use` re-exports (the `module-wiring` rule). All new `.rs` files, including newly written ones, carry the same Apache-2.0 header (SPDX line and Pekko origin notice) as existing files.
 
 | File | Contents |
 |:---|:---|
-| `crates/fraktor-testkit/src/metrics_kit.rs` | Module declarations and re-exports |
+| `crates/actor/testkit/src/metrics_kit.rs` | Module declarations and re-exports |
 | `.../metrics_kit/metrics_kit_value.rs` | `MetricsKit` (core struct holding registry and reporter) |
 | `.../metrics_kit/metric_key.rs` | `MetricKey` (sanitizing key without validation errors) |
 | `.../metrics_kit/metric.rs` | `Metric` (enum of registered metrics) |
@@ -77,9 +77,9 @@ The layout follows existing `crates/fraktor-testkit` conventions (1 module = 1 f
 | `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind` (sole public type) |
 | `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings` (sole public type) |
 | `.../metrics_kit/console_reporter.rs` | `ConsoleReporter` (report formatting and output) |
-| `crates/fraktor-testkit/specs/console_reporter.qnt` | Quint specification for the periodic reporter thread lifecycle (§6) |
-| `crates/fraktor-testkit/tests/metrics_kit_spec.rs` | Port of the 5 upstream cases (retains upstream path at the top) |
-| `crates/fraktor-testkit/tests/metrics_kit_property_test.rs` | PBT (§5; non-upstream, excluded from ledger counts) |
+| `crates/actor/testkit/specs/console_reporter.qnt` | Quint specification for the periodic reporter thread lifecycle (§6) |
+| `crates/actor/testkit/tests/metrics_kit_spec.rs` | Port of the 5 upstream cases (retains upstream path at the top) |
+| `crates/actor/testkit/tests/metrics_kit_property_test.rs` | PBT (§5; non-upstream, excluded from ledger counts) |
 
 ### Public API shape
 
@@ -209,7 +209,7 @@ impl Default for MetricsKitSettings;  // mirrors test-side reference.conf defaul
 
 This snippet shows all 3 types together for illustration; actual placement splits them across 3 files as listed in the file table (`type-per-file`).
 
-`reporters` follows upstream `settings.Reporters.contains("console")`. Duplicate `Console` entries still create at most 1 reporter, and an empty list creates 0 reporters so `report_metrics()` does nothing. When `verbose` is `true`, reports include the percentile distribution (corresponding to upstream `PekkoConsoleReporter`'s `outputPercentileDistribution`); when `false`, they omit it. Timer report duration formatting reuses `PrettyDurationInput` (`fraktor_actor::kernel::pretty_duration::PrettyDurationInput`) already implemented in `crates/fraktor-actor`.
+`reporters` follows upstream `settings.Reporters.contains("console")`. Duplicate `Console` entries still create at most 1 reporter, and an empty list creates 0 reporters so `report_metrics()` does nothing. When `verbose` is `true`, reports include the percentile distribution (corresponding to upstream `PekkoConsoleReporter`'s `outputPercentileDistribution`); when `false`, they omit it. Timer report duration formatting reuses `PrettyDurationInput` (`fraktor_actor::kernel::pretty_duration::PrettyDurationInput`) already implemented in `crates/actor/bundle`.
 
 What this replacement cannot represent is malformed HOCON text (wrong value types or string values for nonexistent keys); those are documented in §4 as unrepresentable inputs. Upstream configuration also contains graphite reporter keys, but `MetricsKit.initMetricReporters` only instantiates the console reporter, making graphite dead configuration. We do not implement it. This is not a case exclusion, only a decision not to add dead API that does not run upstream either.
 
@@ -241,7 +241,7 @@ On non-unix platforms (including Windows CI), the 3 gauges are still registered 
 
 #### Line number notation
 
-In this section, upstream lines are written as "filename line N" and refer to Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), always including the filename. Repository lines are written as "`path` line N (ed9fba5)" and refer to `origin/main` commit `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d`. Because that branch only added design docs, `docs/design/issue-299/`, and `crates/fraktor-testkit/specs/console_reporter.qnt` on top of ed9fba5 (verifiable with `git diff --name-only ed9fba5`), Rust line numbers matched ed9fba5. On the PR #354 branch, production code changed too, so additions in the §17 revision cite "`path` line N (ff00fe4)" without rewriting earlier `(ed9fba5)` citations. Upstream files are:
+In this section, upstream lines are written as "filename line N" and refer to Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), always including the filename. Repository lines are written as "`path` line N (ed9fba5)" and refer to `origin/main` commit `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d`. Because that branch only added design docs, `docs/design/issue-299/`, and `crates/actor/testkit/specs/console_reporter.qnt` on top of ed9fba5 (verifiable with `git diff --name-only ed9fba5`), Rust line numbers matched ed9fba5. On the PR #354 branch, production code changed too, so additions in the §17 revision cite "`path` line N (ff00fe4)" without rewriting earlier `(ed9fba5)` citations. Upstream files are:
 
 | Full name | Location |
 |:---|:---|
@@ -267,7 +267,7 @@ Upstream `report` (`PekkoConsoleReporter.scala` lines 38 to 60) prints 8 categor
 
 Banners are produced by `printWithBanner` (`PekkoConsoleReporter.scala` lines 159 to 168). It writes `s = "-- " + simpleName(...)`, a space, `ConsoleWidth - s.length - 1` hyphens (`ConsoleWidth = 80`, line 36), and a newline. For a name of length `n`, there are `76 - n` hyphens, making the line 80 characters excluding the newline (if `n > 76`, 0 hyphens are written and the line exceeds 80). `simpleName` (lines 171 to 175) takes the substring after the last `.` of the runtime class's full name. The name comes from the runtime class of the first entry in that category, not the category itself (line 64 `metrics.head._2.getClass`).
 
-Rust's `Metric` (`crates/fraktor-testkit/src/metrics_kit/metric.rs` lines 23 to 32 (ed9fba5)) has only 4 variants. Of the 8 upstream categories, Rust prints the following 4 in this order:
+Rust's `Metric` (`crates/actor/testkit/src/metrics_kit/metric.rs` lines 23 to 32 (ed9fba5)) has only 4 variants. Of the 8 upstream categories, Rust prints the following 4 in this order:
 
 | Order | Upstream category | Included Rust variants | Upstream lines |
 |:---|:---|:---|:---|
@@ -470,7 +470,7 @@ Each step of `iter_recorded()` visits one non-zero index. We use only two method
 - **Value:** `value_iterated_to()` (line 114), which returns the bucket upper equivalent value (`highest_equivalent(value_for(index))`, lines 226 to 228), matching upstream `AbstractHistogramIterator`'s `valueIteratedTo`. Use this directly for the 9 percentile lines and distribution rows. For `mean` and `stddev`, take `median_equivalent(...)` from this value (matching upstream `getMean` lines 1385 to 1397 `medianEquivalentValue`).
 - **Count:** `count_at_value()` (line 137), the count at that index. Distribution `TotalCount` and percentile checks accumulate this from the start. Do not use `count_since_last_iteration()` (line 142).
 
-Upstream clones the histogram in `getData` before reading (`HdrHistogram.scala` line 58). Rust does the same: clone `hdrhistogram::Histogram` inside the `Mutex` and perform all reading and formatting on the clone. We add a private `with_snapshot` helper on `HdrHistogram` (passing the clone to a closure) and replace the existing `report_values` and `PERCENTILES` (`crates/fraktor-testkit/src/metrics_kit/hdr_histogram.rs` line 27, lines 165 to 173 (ed9fba5)). Public methods `min`, `max`, `unit`, and `count` stay unchanged.
+Upstream clones the histogram in `getData` before reading (`HdrHistogram.scala` line 58). Rust does the same: clone `hdrhistogram::Histogram` inside the `Mutex` and perform all reading and formatting on the clone. We add a private `with_snapshot` helper on `HdrHistogram` (passing the clone to a closure) and replace the existing `report_values` and `PERCENTILES` (`crates/actor/testkit/src/metrics_kit/hdr_histogram.rs` line 27, lines 165 to 173 (ed9fba5)). Public methods `min`, `max`, `unit`, and `count` stay unchanged.
 
 #### Unstopped timers (decision on question 2)
 
@@ -519,7 +519,7 @@ Accordingly, `FileDescriptorGauge` gains a private method returning its kind and
 There are two test seams:
 
 - **Unit tests** (`#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;` in `console_reporter.rs`, following crate convention) construct readings directly and call `render`. This injects file descriptor values (42, 1024, 0.041015625, non-unix `None`), timer elapsed values (0, 1,234,567, negatives), and both `"\n"` and `"\r\n"` separators for exact string comparison.
-- **Integration tests** (a new file under `crates/fraktor-testkit/tests/`) run public `ConsoleReporter::new(verbose)` and `report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()>` (`console_reporter.rs` lines 38 and 49 (ed9fba5)) into a `Vec<u8>`. Deterministic `AveragingGauge` and `HdrHistogram` outputs are compared for exact equality. OS- and clock-dependent entries compute expectations from the test's own readings: file descriptor max matches `getrlimit` soft exactly while open and ratio match format patterns (R6w); stopped timer `time` and `avg` match `PrettyDurationInput` strings built from public `elapsed()` and `avg_duration_nanos()` while `ops/s` checks format and tolerance (R14); unstopped timers check ranges from clocks read before and after construction (R13).
+- **Integration tests** (a new file under `crates/actor/testkit/tests/`) run public `ConsoleReporter::new(verbose)` and `report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()>` (`console_reporter.rs` lines 38 and 49 (ed9fba5)) into a `Vec<u8>`. Deterministic `AveragingGauge` and `HdrHistogram` outputs are compared for exact equality. OS- and clock-dependent entries compute expectations from the test's own readings: file descriptor max matches `getrlimit` soft exactly while open and ratio match format patterns (R6w); stopped timer `time` and `avg` match `PrettyDurationInput` strings built from public `elapsed()` and `avg_duration_nanos()` while `ops/s` checks format and tolerance (R14); unstopped timers check ranges from clocks read before and after construction (R13).
 
 `with_output` already exists on `MetricsKit` (`metrics_kit_value.rs` line 168 (ed9fba5)) and is not added to `ConsoleReporter`.
 
@@ -643,7 +643,7 @@ If reporting fails on acquisition, write, flush, or formatting, any drained metr
 
 ## 5. Whether to add PBT
 
-**Yes.** Target file is `crates/fraktor-testkit/tests/metrics_kit_property_test.rs`, excluded from ledger counts as non-upstream tests. Because the workspace has no `proptest` dependency, we write deterministic hand-rolled property tests driven by a fixed-seed SplitMix64 generator that prints its seed on failure, following [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md).
+**Yes.** Target file is `crates/actor/testkit/tests/metrics_kit_property_test.rs`, excluded from ledger counts as non-upstream tests. Because the workspace has no `proptest` dependency, we write deterministic hand-rolled property tests driven by a fixed-seed SplitMix64 generator that prints its seed on failure, following [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md).
 
 - **P1 (key sanitization).** For any string, a single-part key from `from_string` contains no `"."`, ASCII space (U+0020), `"/"`, `[`, `]`, `(`, `)`, `<`, or `>`. Because `child` inserts `"."` as a separator, this property applies to single parts, and joined paths assert that each part is sanitized. Sanitization is idempotent.
 - **P2 (average).** For any slice of values, bulk addition matches element-wise addition and matches a reference implementation (wrapping `i64` sum divided by length). Empty slices yield `NaN`.
@@ -654,7 +654,7 @@ If reporting fails on acquisition, write, flush, or formatting, any drained metr
 
 ## 6. Whether to write Quint
 
-**Yes, for the periodic reporter thread lifecycle.** Target file is `crates/fraktor-testkit/specs/console_reporter.qnt`. Rather than a single state enum, the model tracks 3 state variables, a report phase (`Print`), a stop flag, a stop lock, the output `Mutex`, and the writer's lock (the output lock was added on 2026-11-28 and split into two locks in the 3rd revision on the same day; see "Revising `console_reporter.qnt`" below).
+**Yes, for the periodic reporter thread lifecycle.** Target file is `crates/actor/testkit/specs/console_reporter.qnt`. Rather than a single state enum, the model tracks 3 state variables, a report phase (`Print`), a stop flag, a stop lock, the output `Mutex`, and the writer's lock (the output lock was added on 2026-11-28 and split into two locks in the 3rd revision on the same day; see "Revising `console_reporter.qnt`" below).
 
 - Thread state `Thread`: `NotStarted`, `Waiting`, `Reporting`, `Finished`. The thread starts only when both `console` (Console reporter enabled) and `positiveInterval` hold; these two flags are tracked separately.
 - Handle state `Handle`: `Running`, `Joining`, `Joined`. Maps to implementation `ReporterThreadState` (`Running`, `Joining`, `Finished`), naming `Finished` as `Joined` in the model.
@@ -730,7 +730,7 @@ The new run has A set the flag and release the stop lock, then B acquire the sto
 
 **(b) Action coverage.** Across 1,000 traces of `quint run --mbt --max-steps=20 --max-samples=1000 --n-traces=1000 --seed=0x1`, counting `mbt::actionTaken` showed all 14 actions fired at least once (trace counts in parentheses): `construct` (1000), `wakeToReport` (125), `takeTheOutput` (328), `finishPrinting` (326), `wakeToStop` (239), `beginShutdown` (541), `beginReport` (280), `beginDrop` (850), `setTheFlag` (999), `lookAtTheThread` (995), `joinReturn` (226), `waitReturn` (18), `holdTheWriter` (682), `releaseTheWriter` (682). Recounting after §17 produced identical counts (only runs changed, not actions).
 
-**(c) Correspondence between model and production code.** Lines refer to `crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs` (ed9fba5).
+**(c) Correspondence between model and production code.** Lines refer to `crates/actor/testkit/src/metrics_kit/metrics_kit_value.rs` (ed9fba5).
 
 | Model | Production |
 |:---|:---|
@@ -780,7 +780,7 @@ What the model cannot see:
 
 Stage 1 does not touch the ledger (`ledger/nodes.yaml`), following stage 1 precedents. Stage 2 expectations were as follows (implementation is now merged; current ledger state is recorded under "Ledger impact of this issue (#299)" below).
 
-- Target node `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala` was expected to become green with `cases.total: 5`, `ported: 5`, `passing: 5`, `rust.crate: fraktor-testkit`, and `rust.test_file: crates/fraktor-testkit/tests/metrics_kit_spec.rs`.
+- Target node `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala` was expected to become green with `cases.total: 5`, `ported: 5`, `passing: 5`, `rust.crate: fraktor-testkit`, and `rust.test_file: crates/actor/testkit/tests/metrics_kit_spec.rs`.
 - The node's `goal` was null at stage 1 (`b591452`). Because neighboring testkit nodes belong to `G0b`, stage 2 planned to confirm goal assignment per ledger rules. After stage 2, in `ed9fba5` `ledger/nodes.yaml` (lines 33460 to 33486), line 33485 is `goal: G0issue183`.
 - **No per-case exclusions (`cases.excluded`) or not-built proposals (`cases.not_built`).** All 5 cases are ported. Dispositions are human decisions only, and this design does not even need a proposal.
 - Upstream APIs unused by the 5 cases are out of scope for this issue: `counter`, standard `histogram` (Codahale accumulating histogram), `measureMemory`, `measureGc`, `gc` (delegating to `System.gc()`), and filtered reporting for memory, GC, and file descriptors. While some of these involve JVM management beans and garbage collection, omitting unused APIs is not a case exclusion and needs no approval; future specs requiring them will address them in their own issues.
@@ -800,7 +800,7 @@ Checking all 5 cases individually confirmed **none depend on [Issue #234](https:
 
 ## 9. Impact
 
-- Changes only add code to `crates/fraktor-testkit` without altering existing public APIs. `fraktor-actor` is untouched and kernel `no_std` is preserved.
+- Changes only add code to `crates/actor/testkit` without altering existing public APIs. `fraktor-actor` is untouched and kernel `no_std` is preserved.
 - Two new dependencies are proposed (`hdrhistogram` and unix-only `libc`), both confined to `fraktor-testkit`. Stage 2 runs all CI checks after adding them: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, ledger Python tests, license header checks on new `.rs` files (`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`), kernel `no_std` check (`cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`), `syn-check` (including `type-per-file`), `npm run check:aislop`, and §6 Quint checks.
 - Case 4 performs roughly 17.37 million recordings, increasing test suite runtime. Stage 2 measures runtime and reports it if it approaches CI limits, without reducing counts or splitting the test.
 
@@ -872,7 +872,7 @@ The two "also" items from issue #299 were already merged in PR #306 (`68a48a7`, 
 
 ## 14. Revision (2026-11-28, round 2): addressing §2 review
 
-Verified every item from a separate review of §13 against upstream sources and measurements, then updated §2 "Reporter and report format" (rewritten), §3 I5, §6 (output format paragraph and `console_reporter.qnt` review), §7, §13 addendum, `crates/fraktor-testkit/specs/console_reporter.qnt`, and new `docs/design/issue-299/` (derivation script, driver, expected output). Policy followed `pekko-semantics-first.md` and owner decision (2026-11-28): match upstream wherever Rust can, and report public-API-gated differences in §2 "Differences from upstream".
+Verified every item from a separate review of §13 against upstream sources and measurements, then updated §2 "Reporter and report format" (rewritten), §3 I5, §6 (output format paragraph and `console_reporter.qnt` review), §7, §13 addendum, `crates/actor/testkit/specs/console_reporter.qnt`, and new `docs/design/issue-299/` (derivation script, driver, expected output). Policy followed `pekko-semantics-first.md` and owner decision (2026-11-28): match upstream wherever Rust can, and report public-API-gated differences in §2 "Differences from upstream".
 
 | Finding | Action | Verification and updated section |
 |:---|:---|:---|
@@ -899,7 +899,7 @@ Zero findings were declined. On 1-4, we accepted the conclusion (non-unix return
 
 ## 15. Handoff to the test assignee
 
-Tests live in two places: unit tests in `crates/fraktor-testkit/src/metrics_kit/console_reporter_test.rs` (wired via `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;` in `console_reporter.rs`) calling `render` with constructed readings, and integration tests in `crates/fraktor-testkit/tests/console_reporter_output_test.rs` calling public `ConsoleReporter::new(verbose).report(&metrics, &mut Vec<u8>)`. Both are non-upstream tests and excluded from the 5 ledger cases (§7).
+Tests live in two places: unit tests in `crates/actor/testkit/src/metrics_kit/console_reporter_test.rs` (wired via `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;` in `console_reporter.rs`) calling `render` with constructed readings, and integration tests in `crates/actor/testkit/tests/console_reporter_output_test.rs` calling public `ConsoleReporter::new(verbose).report(&metrics, &mut Vec<u8>)`. Both are non-upstream tests and excluded from the 5 ledger cases (§7).
 
 Common conventions:
 

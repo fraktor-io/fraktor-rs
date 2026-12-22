@@ -2,7 +2,7 @@
 
 English | [日本語](./issue-1278-actor-termination-assert-unwind.ja.md)
 
-This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/fraktor-actor/specs/actor_termination.qnt`.
+This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/actor/bundle/specs/actor_termination.qnt`.
 
 ## Target bug
 
@@ -63,7 +63,7 @@ Running `quint verify` would require rewriting the spec for Apalache, and reachi
 
 ## Replay and negative controls
 
-Replay lives in `crates/fraktor-actor-kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs`. In Rust, the assertion failure and its unwind run within a single `fault_recreate` call (one mailbox run). Replay treats `unwind` and the two bug actions as internal system work without driving anything, comparing only at settled points (before the next input and at the end).
+Replay lives in `crates/actor/kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs`. In Rust, the assertion failure and its unwind run within a single `fault_recreate` call (one mailbox run). Replay treats `unwind` and the two bug actions as internal system work without driving anything, comparing only at settled points (before the next input and at the end).
 
 Negative controls replay the two bug-action runs as mutant fixtures (`actor_termination_assert_bug_goes_on_restarting_traces.json` and `actor_termination_unwind_bug_ends_the_process_traces.json`, with no spec edits). Both diverge from the implementation at the bug-action step (state 19) on `c1` (the mutant is neither stopped nor failed) and on the subsequent escalation to `p`, the guardian, and notifications.
 

@@ -1,7 +1,7 @@
 {
   "issue": 677,
   "behavior": "Consume one unit of outstanding demand per delivery.",
-  "spec": "crates/fraktor-stream-testkit/specs/script_runner.qnt",
+  "spec": "crates/stream/testkit/specs/script_runner.qnt",
   "module": "script_runner",
   "run": "requestFirstTest",
   "replay": "stream-script-runner",

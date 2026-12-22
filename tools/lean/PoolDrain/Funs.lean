@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::executor::pool_drain_decision::{fraktor_actor_kernel_domain::executor::pool_drain_decision::PoolDrainDecision}::decide]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/pool_drain_decision.rs', lines 60:2-76:3
+    Source: 'crates/actor/kernel-domain/src/executor/pool_drain_decision.rs', lines 60:2-76:3
     Visibility: public -/
 def executor.pool_drain_decision.PoolDrainDecision.decide
   (queue_empty : Bool) (in_flight_workers : Std.Usize)

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt",
+  "spec": "crates/actor/testkit/specs/dead_letter_warning_subscription.qnt",
   "main": "dead_letter_warning_subscription",
   "invariant": "invariant",
   "max_steps": 5,

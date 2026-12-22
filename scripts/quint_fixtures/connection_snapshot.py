@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/fraktor-stream-kernel/specs/connection_snapshot.qnt.
+"""The fixture of crates/stream/kernel/specs/connection_snapshot.qnt.
 
 Every positive run of the spec. Each mutant starts the spec as one of the
 broken snapshots its `bug*Test` runs check, and keeps the run in which the

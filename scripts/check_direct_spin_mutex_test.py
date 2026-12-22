@@ -19,7 +19,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import check_direct_spin_mutex as checker  # noqa: E402
 
-KERNEL = "crates/fraktor-actor-kernel/src"
+KERNEL = "crates/actor/kernel/src"
 
 
 class DirectSpinMutexScannerTest(unittest.TestCase):

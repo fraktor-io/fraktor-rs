@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_remote_kernel_domain
 
 /-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::INITIAL_INCARNATION]
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 40:2-40:41
+    Source: 'crates/remote/kernel-domain/src/association_state/association_incarnation.rs', lines 40:2-40:41
     Visibility: public -/
 @[global_simps, irreducible]
 def
@@ -31,7 +31,7 @@ def
   1#u32
 
 /-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 44:2-46:3
+    Source: 'crates/remote/kernel-domain/src/association_state/association_incarnation.rs', lines 44:2-46:3
     Visibility: public -/
 def association_state.association_incarnation.AssociationIncarnation.new
   :
@@ -45,7 +45,7 @@ def association_state.association_incarnation.AssociationIncarnation.new
     }
 
 /-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::uid_state]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 63:2-71:3
+    Source: 'crates/remote/kernel-domain/src/association_state/association_incarnation.rs', lines 63:2-71:3
     Visibility: public -/
 def association_state.association_incarnation.AssociationIncarnation.uid_state
   (self : association_state.association_incarnation.AssociationIncarnation)
@@ -70,7 +70,7 @@ def association_state.association_incarnation.AssociationIncarnation.uid_state
       ok association_state.remote_uid_state.RemoteUidState.UidQuarantined
 
 /-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::complete_handshake]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/association_incarnation.rs', lines 75:2-86:3
+    Source: 'crates/remote/kernel-domain/src/association_state/association_incarnation.rs', lines 75:2-86:3
     Visibility: public -/
 def
   association_state.association_incarnation.AssociationIncarnation.complete_handshake
@@ -95,7 +95,7 @@ def
         current)
 
 /-- [fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::{fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::InboundDeliveryDecision}::evaluate]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 44:2-63:3
+    Source: 'crates/remote/kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 44:2-63:3
     Visibility: public -/
 def
   association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
@@ -142,7 +142,7 @@ def
           association_state.inbound_delivery_decision.InboundDeliveryDecision.DropQuarantined
 
 /-- [fraktor_remote_kernel_domain::association_state::uid_registration_decision::{fraktor_remote_kernel_domain::association_state::uid_registration_decision::UidRegistrationDecision}::evaluate]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/association_state/uid_registration_decision.rs', lines 45:2-54:3
+    Source: 'crates/remote/kernel-domain/src/association_state/uid_registration_decision.rs', lines 45:2-54:3
     Visibility: public -/
 def
   association_state.uid_registration_decision.UidRegistrationDecision.evaluate
@@ -170,7 +170,7 @@ def
           owner)
 
 /-- [fraktor_remote_kernel_domain::compression_table::compression_index::{fraktor_remote_kernel_domain::compression_table::compression_index::CompressionIndex}::lookup]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/compression_index.rs', lines 27:2-33:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/compression_index.rs', lines 27:2-33:3
     Visibility: public -/
 def compression_table.compression_index.CompressionIndex.lookup
   (index : Std.U16) (len : Std.Usize) : Result (Option Std.Usize) := do
@@ -181,7 +181,7 @@ def compression_table.compression_index.CompressionIndex.lookup
   else ok none
 
 /-- [fraktor_remote_kernel_domain::compression_table::compression_index::{fraktor_remote_kernel_domain::compression_table::compression_index::CompressionIndex}::is_gapless]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/compression_index.rs', lines 40:4-47:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/compression_index.rs', lines 40:4-47:3
     Visibility: public -/
 @[rust_loop]
 def compression_table.compression_index.CompressionIndex.is_gapless_loop
@@ -201,7 +201,7 @@ def compression_table.compression_index.CompressionIndex.is_gapless_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::compression_table::compression_index::{fraktor_remote_kernel_domain::compression_table::compression_index::CompressionIndex}::is_gapless]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/compression_index.rs', lines 38:2-47:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/compression_index.rs', lines 38:2-47:3
     Visibility: public -/
 @[reducible]
 def compression_table.compression_index.CompressionIndex.is_gapless
@@ -210,7 +210,7 @@ def compression_table.compression_index.CompressionIndex.is_gapless
     0#usize
 
 /-- [fraktor_remote_kernel_domain::compression_table::count_min_bucket::{fraktor_remote_kernel_domain::compression_table::count_min_bucket::CountMinBucket}::index]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/count_min_bucket.rs', lines 27:2-30:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/count_min_bucket.rs', lines 27:2-30:3
     Visibility: public -/
 def compression_table.count_min_bucket.CountMinBucket.index
   (hash1 : Std.I32) (hash2 : Std.I32) (row : Std.I32) (width : Std.U32) :
@@ -222,7 +222,7 @@ def compression_table.count_min_bucket.CountMinBucket.index
   i1 % width
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::MAX_SUPPORTED]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 33:2-33:41
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 33:2-33:41
     Visibility: public -/
 @[global_simps, irreducible]
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.MAX_SUPPORTED
@@ -230,7 +230,7 @@ def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.MAX_SUPPORTED
   1#u32 <<< 30#i32
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 37:2-46:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 37:2-46:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new
   (max : Std.U32) :
@@ -253,14 +253,14 @@ def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new
       ok (some { max, adjusted_max, table_capacity := i3 })
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::qualifies_new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 74:2-76:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 74:2-76:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.qualifies_new
   (count : Std.I64) (lowest_hitter_weight : Std.I64) : Result Bool := do
   ok (count > lowest_hitter_weight)
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::hash_slot]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 80:2-82:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 80:2-82:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.hash_slot
   (self : compression_table.heavy_hitter_capacity.HeavyHitterCapacity)
@@ -271,7 +271,7 @@ def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.hash_slot
   i % self.table_capacity
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::next_slot]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 86:2-88:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 86:2-88:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot
   (self : compression_table.heavy_hitter_capacity.HeavyHitterCapacity)
@@ -282,7 +282,7 @@ def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot
   i % self.table_capacity
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::KEEP_OLD_TABLES]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 36:2-36:36
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 36:2-36:36
     Visibility: public -/
 @[global_simps, irreducible]
 def
@@ -291,7 +291,7 @@ def
   3#u8
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::MAX_RESENDS]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 38:2-38:32
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 38:2-38:32
     Visibility: public -/
 @[global_simps, irreducible]
 def compression_table.inbound_table_versions.InboundTableVersions.MAX_RESENDS
@@ -299,7 +299,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.MAX_RESENDS
   3#u8
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::FIRST]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 27:2-27:44
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 27:2-27:44
     Visibility: public -/
 @[global_simps, irreducible]
 def compression_table.table_version.TableVersion.FIRST
@@ -307,7 +307,7 @@ def compression_table.table_version.TableVersion.FIRST
   { value := 0#u8 }
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{impl core::clone::Clone for fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::clone]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 20:16-20:21
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 20:16-20:21
     Visibility: public -/
 def compression_table.table_version.TableVersion.Insts.CoreCloneClone.clone
   (self : compression_table.table_version.TableVersion) :
@@ -316,7 +316,7 @@ def compression_table.table_version.TableVersion.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_remote_kernel_domain::compression_table::table_version::{impl core::clone::Clone for fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 20:16-20:21 -/
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 20:16-20:21 -/
 @[reducible]
 def compression_table.table_version.TableVersion.Insts.CoreCloneClone :
   core.clone.Clone compression_table.table_version.TableVersion := {
@@ -325,7 +325,7 @@ def compression_table.table_version.TableVersion.Insts.CoreCloneClone :
 }
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 42:2-44:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 42:2-44:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.new
   : Result compression_table.inbound_table_versions.InboundTableVersions := do
@@ -341,7 +341,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.new
     }
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::active]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 48:2-50:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 48:2-50:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.impl.active
   (self : compression_table.inbound_table_versions.InboundTableVersions) :
@@ -350,13 +350,13 @@ def compression_table.inbound_table_versions.InboundTableVersions.impl.active
   ok self.active
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::MAX]
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 29:2-29:26
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 29:2-29:26
     Visibility: public -/
 @[global_simps, irreducible]
 def compression_table.table_version.TableVersion.MAX : Std.U8 := 127#u8
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::next]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 51:2-57:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 51:2-57:3
     Visibility: public -/
 def compression_table.table_version.TableVersion.next
   (self : compression_table.table_version.TableVersion) :
@@ -368,7 +368,7 @@ def compression_table.table_version.TableVersion.next
        ok { value := i }
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::next_version]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 54:2-56:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 54:2-56:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.next_version
   (self : compression_table.inbound_table_versions.InboundTableVersions) :
@@ -377,7 +377,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.next_version
   compression_table.table_version.TableVersion.next self.active
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::old_versions]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 60:2-62:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 60:2-62:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.old_versions
   (self : compression_table.inbound_table_versions.InboundTableVersions) :
@@ -389,7 +389,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.old_versions
     compression_table.table_version.TableVersion)) self.old { «end» := i }
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::is_advertising]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 66:2-68:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 66:2-68:3
     Visibility: public -/
 def
   compression_table.inbound_table_versions.InboundTableVersions.is_advertising
@@ -399,7 +399,7 @@ def
   ok self.advertising
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::resends]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 72:2-74:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 72:2-74:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.impl.resends
   (self : compression_table.inbound_table_versions.InboundTableVersions) :
@@ -408,7 +408,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.impl.resends
   ok self.resends
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::start_advertisement]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 78:2-83:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 78:2-83:3
     Visibility: public -/
 def
   compression_table.inbound_table_versions.InboundTableVersions.start_advertisement
@@ -420,7 +420,7 @@ def
   else ok (some { self with advertising := true, resends := 0#u8 })
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::promote]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 87:2-96:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 87:2-96:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.promote
   (self : compression_table.inbound_table_versions.InboundTableVersions) :
@@ -446,7 +446,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.promote
     }
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{impl core::cmp::PartialEq<fraktor_remote_kernel_domain::compression_table::table_version::TableVersion> for fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::eq]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 20:29-20:38
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 20:29-20:38
     Visibility: public -/
 def
   compression_table.table_version.TableVersion.Insts.CoreCmpPartialEqTableVersion.eq
@@ -457,7 +457,7 @@ def
   ok (self.value = other.value)
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::confirm]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 101:2-107:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 101:2-107:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.confirm
   (self : compression_table.inbound_table_versions.InboundTableVersions)
@@ -480,7 +480,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.confirm
   else ok self
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::on_resend_tick]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 112:2-121:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 112:2-121:3
     Visibility: public -/
 def
   compression_table.inbound_table_versions.InboundTableVersions.on_resend_tick
@@ -499,7 +499,7 @@ def
   else ok self
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::select]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 130:4-137:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 130:4-137:3
     Visibility: public -/
 @[rust_loop]
 def compression_table.inbound_table_versions.InboundTableVersions.select_loop
@@ -524,7 +524,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.select_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::select]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 125:2-137:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 125:2-137:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.select
   (self : compression_table.inbound_table_versions.InboundTableVersions)
@@ -541,7 +541,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.select
       self.old self.old_count version 0#u8
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::resolve]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/inbound_table_versions.rs', lines 142:2-153:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 142:2-153:3
     Visibility: public -/
 def compression_table.inbound_table_versions.InboundTableVersions.resolve
   (self : compression_table.inbound_table_versions.InboundTableVersions)
@@ -573,7 +573,7 @@ def compression_table.inbound_table_versions.InboundTableVersions.resolve
   | some _ => ok (self, o)
 
 /-- [fraktor_remote_kernel_domain::compression_table::sketch_dimensions::{fraktor_remote_kernel_domain::compression_table::sketch_dimensions::SketchDimensions}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/sketch_dimensions.rs', lines 33:2-38:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/sketch_dimensions.rs', lines 33:2-38:3
     Visibility: public -/
 def compression_table.sketch_dimensions.SketchDimensions.new
   (depth : Std.U32) (width : Std.U32) :
@@ -592,7 +592,7 @@ def compression_table.sketch_dimensions.SketchDimensions.new
       else ok (some { depth, width })
 
 /-- [fraktor_remote_kernel_domain::compression_table::sketch_dimensions::{fraktor_remote_kernel_domain::compression_table::sketch_dimensions::SketchDimensions}::bucket_index]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/sketch_dimensions.rs', lines 54:2-56:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/sketch_dimensions.rs', lines 54:2-56:3
     Visibility: public -/
 def compression_table.sketch_dimensions.SketchDimensions.bucket_index
   (self : compression_table.sketch_dimensions.SketchDimensions)
@@ -603,7 +603,7 @@ def compression_table.sketch_dimensions.SketchDimensions.bucket_index
     self.width
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 35:2-41:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 35:2-41:3
     Visibility: public -/
 def compression_table.table_version.TableVersion.new
   (value : Std.U8) :
@@ -614,7 +614,7 @@ def compression_table.table_version.TableVersion.new
   else ok none
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::from_wire]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 45:2-47:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 45:2-47:3
     Visibility: public -/
 def compression_table.table_version.TableVersion.from_wire
   (byte : Std.U8) :
@@ -623,14 +623,14 @@ def compression_table.table_version.TableVersion.from_wire
   compression_table.table_version.TableVersion.new byte
 
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::{fraktor_remote_kernel_domain::compression_table::table_version::TableVersion}::value]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/compression_table/table_version.rs', lines 61:2-63:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 61:2-63:3
     Visibility: public -/
 def compression_table.table_version.TableVersion.impl.value
   (self : compression_table.table_version.TableVersion) : Result Std.U8 := do
   ok self.value
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::from_byte]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 47:2-58:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 47:2-58:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.from_byte
   (byte : Std.U8) :
@@ -658,7 +658,7 @@ def envelope_header.control_manifest.ControlManifest.from_byte
   | _ => ok none
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::to_byte]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 62:2-72:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 62:2-72:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.to_byte
   (self : envelope_header.control_manifest.ControlManifest) :
@@ -680,14 +680,14 @@ def envelope_header.control_manifest.ControlManifest.to_byte
     ok 105#u8
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::{fraktor_remote_kernel_domain::envelope_header::key_set::KeySet}::from_bits]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/key_set.rs', lines 53:2-55:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 53:2-55:3
     Visibility: public -/
 def envelope_header.key_set.KeySet.from_bits
   (bits : Std.U64) : Result envelope_header.key_set.KeySet := do
   ok { bits }
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::required_outer]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 76:2-85:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 76:2-85:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.required_outer
   (self : envelope_header.control_manifest.ControlManifest) :
@@ -735,7 +735,7 @@ def envelope_header.control_manifest.ControlManifest.required_outer
     envelope_header.key_set.KeySet.from_bits i2
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::has_destination]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 89:2-91:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 89:2-91:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.has_destination
   (self : envelope_header.control_manifest.ControlManifest) : Result Bool := do
@@ -755,7 +755,7 @@ def envelope_header.control_manifest.ControlManifest.has_destination
     ok false
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::has_unique_destination]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 95:2-97:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 95:2-97:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.has_unique_destination
   (self : envelope_header.control_manifest.ControlManifest) : Result Bool := do
@@ -775,19 +775,19 @@ def envelope_header.control_manifest.ControlManifest.has_unique_destination
     ok false
 
 /-- [fraktor_remote_kernel_domain::envelope_header::fixed_header::{fraktor_remote_kernel_domain::envelope_header::fixed_header::FixedHeader}::WIDTH]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/fixed_header.rs', lines 50:2-50:30
+    Source: 'crates/remote/kernel-domain/src/envelope_header/fixed_header.rs', lines 50:2-50:30
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.fixed_header.FixedHeader.WIDTH : Std.Usize := 28#usize
 
 /-- [fraktor_remote_kernel_domain::envelope_header::fixed_header::{fraktor_remote_kernel_domain::envelope_header::fixed_header::FixedHeader}::HIGHEST_VERSION]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/fixed_header.rs', lines 52:2-52:36
+    Source: 'crates/remote/kernel-domain/src/envelope_header/fixed_header.rs', lines 52:2-52:36
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.fixed_header.FixedHeader.HIGHEST_VERSION : Std.U8 := 0#u8
 
 /-- [fraktor_remote_kernel_domain::envelope_header::le_word::{fraktor_remote_kernel_domain::envelope_header::le_word::LeWord}::encode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/le_word.rs', lines 26:2-28:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/le_word.rs', lines 26:2-28:3
     Visibility: public -/
 def envelope_header.le_word.LeWord.encode
   (value : Std.U32) : Result (Array Std.U8 4#usize) := do
@@ -801,7 +801,7 @@ def envelope_header.le_word.LeWord.encode
   ok (Array.make 4#usize [ i, i2, i4, i6 ])
 
 /-- [fraktor_remote_kernel_domain::envelope_header::fixed_header::{fraktor_remote_kernel_domain::envelope_header::fixed_header::FixedHeader}::encode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/fixed_header.rs', lines 58:2-95:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/fixed_header.rs', lines 58:2-95:3
     Visibility: public -/
 def envelope_header.fixed_header.FixedHeader.encode
   (self : envelope_header.fixed_header.FixedHeader) :
@@ -848,7 +848,7 @@ def envelope_header.fixed_header.FixedHeader.encode
       ])
 
 /-- [fraktor_remote_kernel_domain::envelope_header::le_word::{fraktor_remote_kernel_domain::envelope_header::le_word::LeWord}::decode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/le_word.rs', lines 32:2-34:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/le_word.rs', lines 32:2-34:3
     Visibility: public -/
 def envelope_header.le_word.LeWord.decode
   (bytes : Array Std.U8 4#usize) : Result Std.U32 := do
@@ -868,7 +868,7 @@ def envelope_header.le_word.LeWord.decode
   i9 + i12
 
 /-- [fraktor_remote_kernel_domain::envelope_header::fixed_header::{fraktor_remote_kernel_domain::envelope_header::fixed_header::FixedHeader}::read_word]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/fixed_header.rs', lines 128:2-130:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/fixed_header.rs', lines 128:2-130:3 -/
 def envelope_header.fixed_header.FixedHeader.read_word
   (bytes : Slice Std.U8) (offset : Std.Usize) : Result Std.U32 := do
   let i ← Slice.index_usize bytes offset
@@ -881,7 +881,7 @@ def envelope_header.fixed_header.FixedHeader.read_word
   envelope_header.le_word.LeWord.decode (Array.make 4#usize [ i, i2, i4, i6 ])
 
 /-- [fraktor_remote_kernel_domain::envelope_header::fixed_header::{fraktor_remote_kernel_domain::envelope_header::fixed_header::FixedHeader}::decode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/fixed_header.rs', lines 104:2-125:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/fixed_header.rs', lines 104:2-125:3
     Visibility: public -/
 def envelope_header.fixed_header.FixedHeader.decode
   (bytes : Slice Std.U8) :
@@ -967,7 +967,7 @@ def envelope_header.fixed_header.FixedHeader.decode
         })
 
 /-- [fraktor_remote_kernel_domain::envelope_header::fixed_header::{fraktor_remote_kernel_domain::envelope_header::fixed_header::FixedHeader}::has_metadata]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/fixed_header.rs', lines 134:2-136:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/fixed_header.rs', lines 134:2-136:3
     Visibility: public -/
 def envelope_header.fixed_header.FixedHeader.has_metadata
   (self : envelope_header.fixed_header.FixedHeader) : Result Bool := do
@@ -975,13 +975,13 @@ def envelope_header.fixed_header.FixedHeader.has_metadata
   ok (i = 1#u8)
 
 /-- [fraktor_remote_kernel_domain::envelope_header::header_tag::{fraktor_remote_kernel_domain::envelope_header::header_tag::HeaderTag}::TYPE_MASK]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/header_tag.rs', lines 25:2-25:41
+    Source: 'crates/remote/kernel-domain/src/envelope_header/header_tag.rs', lines 25:2-25:41
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.header_tag.HeaderTag.TYPE_MASK : Std.U32 := 4278190080#u32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::header_tag::{fraktor_remote_kernel_domain::envelope_header::header_tag::HeaderTag}::compressed]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/header_tag.rs', lines 29:2-31:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/header_tag.rs', lines 29:2-31:3
     Visibility: public -/
 def envelope_header.header_tag.HeaderTag.compressed
   (index : Std.U16) : Result Std.U32 := do
@@ -989,14 +989,14 @@ def envelope_header.header_tag.HeaderTag.compressed
   envelope_header.header_tag.HeaderTag.TYPE_MASK + i
 
 /-- [fraktor_remote_kernel_domain::envelope_header::header_tag::{fraktor_remote_kernel_domain::envelope_header::header_tag::HeaderTag}::is_compressed]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/header_tag.rs', lines 35:2-37:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/header_tag.rs', lines 35:2-37:3
     Visibility: public -/
 def envelope_header.header_tag.HeaderTag.is_compressed
   (tag : Std.U32) : Result Bool := do
   ok (tag >= 16777216#u32)
 
 /-- [fraktor_remote_kernel_domain::envelope_header::header_tag::{fraktor_remote_kernel_domain::envelope_header::header_tag::HeaderTag}::compressed_index]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/header_tag.rs', lines 41:2-43:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/header_tag.rs', lines 41:2-43:3
     Visibility: public -/
 def envelope_header.header_tag.HeaderTag.compressed_index
   (tag : Std.U32) : Result Std.U16 := do
@@ -1004,14 +1004,14 @@ def envelope_header.header_tag.HeaderTag.compressed_index
   ok (UScalar.cast .U16 i)
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::{fraktor_remote_kernel_domain::envelope_header::key_set::KeySet}::EMPTY]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/key_set.rs', lines 29:2-29:43
+    Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 29:2-29:43
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.key_set.KeySet.EMPTY : envelope_header.key_set.KeySet :=
   { bits := 0#u64 }
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::{fraktor_remote_kernel_domain::envelope_header::key_set::KeySet}::UNIQUE_ADDRESS]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/key_set.rs', lines 31:2-31:72
+    Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 31:2-31:72
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.key_set.KeySet.UNIQUE_ADDRESS
@@ -1022,7 +1022,7 @@ def envelope_header.key_set.KeySet.UNIQUE_ADDRESS
   ok { bits := i2 }
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::{fraktor_remote_kernel_domain::envelope_header::key_set::KeySet}::ADDRESS]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/key_set.rs', lines 33:2-33:89
+    Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 33:2-33:89
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.key_set.KeySet.ADDRESS
@@ -1037,7 +1037,7 @@ def envelope_header.key_set.KeySet.ADDRESS
   ok { bits := i6 }
 
 /-- [fraktor_remote_kernel_domain::envelope_header::wire_type::{fraktor_remote_kernel_domain::envelope_header::wire_type::WireType}::bits]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/wire_type.rs', lines 53:2-62:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/wire_type.rs', lines 53:2-62:3
     Visibility: public -/
 def envelope_header.wire_type.WireType.bits
   (self : envelope_header.wire_type.WireType) : Result Std.U64 := do
@@ -1050,7 +1050,7 @@ def envelope_header.wire_type.WireType.bits
   | envelope_header.wire_type.WireType.Fixed32 => ok 5#u64
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_key::{fraktor_remote_kernel_domain::envelope_header::proto_key::ProtoKey}::raw]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_key.rs', lines 56:2-58:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_key.rs', lines 56:2-58:3
     Visibility: public -/
 def envelope_header.proto_key.ProtoKey.raw
   (self : envelope_header.proto_key.ProtoKey) : Result Std.U64 := do
@@ -1060,7 +1060,7 @@ def envelope_header.proto_key.ProtoKey.raw
   i1 + i2
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::{fraktor_remote_kernel_domain::envelope_header::key_set::KeySet}::with]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/key_set.rs', lines 37:2-43:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 37:2-43:3
     Visibility: public -/
 def envelope_header.key_set.KeySet.with
   (self : envelope_header.key_set.KeySet)
@@ -1076,7 +1076,7 @@ def envelope_header.key_set.KeySet.with
     ok { bits := i1 }
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::{fraktor_remote_kernel_domain::envelope_header::key_set::KeySet}::contains_all]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/key_set.rs', lines 47:2-49:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 47:2-49:3
     Visibility: public -/
 def envelope_header.key_set.KeySet.contains_all
   (self : envelope_header.key_set.KeySet)
@@ -1087,20 +1087,20 @@ def envelope_header.key_set.KeySet.contains_all
   ok (i = required.bits)
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::MAX_GROUP_DEPTH]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 42:2-42:41
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 42:2-42:41
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.proto_field.ProtoField.MAX_GROUP_DEPTH : Std.Usize :=
   100#usize
 
 /-- [fraktor_remote_kernel_domain::envelope_header::varint::{fraktor_remote_kernel_domain::envelope_header::varint::Varint}::MAX_WIDTH]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/varint.rs', lines 27:2-27:34
+    Source: 'crates/remote/kernel-domain/src/envelope_header/varint.rs', lines 27:2-27:34
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.varint.Varint.MAX_WIDTH : Std.Usize := 10#usize
 
 /-- [fraktor_remote_kernel_domain::envelope_header::varint::{fraktor_remote_kernel_domain::envelope_header::varint::Varint}::decode]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/varint.rs', lines 38:4-52:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/varint.rs', lines 38:4-52:3
     Visibility: public -/
 @[rust_loop]
 def envelope_header.varint.Varint.decode_loop
@@ -1131,7 +1131,7 @@ def envelope_header.varint.Varint.decode_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::envelope_header::varint::{fraktor_remote_kernel_domain::envelope_header::varint::Varint}::decode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/varint.rs', lines 33:2-52:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/varint.rs', lines 33:2-52:3
     Visibility: public -/
 @[reducible]
 def envelope_header.varint.Varint.decode
@@ -1141,7 +1141,7 @@ def envelope_header.varint.Varint.decode
   envelope_header.varint.Varint.decode_loop bytes 0#u64 0#u32 start 0#usize
 
 /-- [fraktor_remote_kernel_domain::envelope_header::wire_type::{fraktor_remote_kernel_domain::envelope_header::wire_type::WireType}::from_bits]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/wire_type.rs', lines 39:2-49:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/wire_type.rs', lines 39:2-49:3
     Visibility: public -/
 def envelope_header.wire_type.WireType.from_bits
   (bits : Std.U64) : Result (Option envelope_header.wire_type.WireType) := do
@@ -1155,7 +1155,7 @@ def envelope_header.wire_type.WireType.from_bits
   | _ => ok none
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_key::{fraktor_remote_kernel_domain::envelope_header::proto_key::ProtoKey}::decode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_key.rs', lines 43:2-52:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_key.rs', lines 43:2-52:3
     Visibility: public -/
 def envelope_header.proto_key.ProtoKey.decode
   (raw : Std.U64) : Result (Option envelope_header.proto_key.ProtoKey) := do
@@ -1171,7 +1171,7 @@ def envelope_header.proto_key.ProtoKey.decode
     | some wire_type => ok (some { field, wire_type })
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_key::{fraktor_remote_kernel_domain::envelope_header::proto_key::ProtoKey}::wire_type]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_key.rs', lines 68:2-70:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_key.rs', lines 68:2-70:3
     Visibility: public -/
 def envelope_header.proto_key.ProtoKey.impl.wire_type
   (self : envelope_header.proto_key.ProtoKey) :
@@ -1180,7 +1180,7 @@ def envelope_header.proto_key.ProtoKey.impl.wire_type
   ok self.wire_type
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::fixed]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 156:2-161:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 156:2-161:3 -/
 def envelope_header.proto_field.ProtoField.fixed
   (bytes : Slice Std.U8) (key : envelope_header.proto_key.ProtoKey)
   (start : Std.Usize) (width : Std.Usize) :
@@ -1196,7 +1196,7 @@ def envelope_header.proto_field.ProtoField.fixed
     ok (some { key, value := i2, value_start := start, value_end := i3 })
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::delimited]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 146:2-154:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 146:2-154:3 -/
 def envelope_header.proto_field.ProtoField.delimited
   (bytes : Slice Std.U8) (key : envelope_header.proto_key.ProtoKey)
   (length : Std.U64) (start : Std.Usize) :
@@ -1220,7 +1220,7 @@ def envelope_header.proto_field.ProtoField.delimited
         { key, value := length1, value_start := start, value_end := «end» })
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::scalar]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 130:2-144:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 130:2-144:3 -/
 def envelope_header.proto_field.ProtoField.scalar
   (bytes : Slice Std.U8) (key : envelope_header.proto_key.ProtoKey)
   (after_key : Std.Usize) :
@@ -1255,14 +1255,14 @@ def envelope_header.proto_field.ProtoField.scalar
     envelope_header.proto_field.ProtoField.fixed bytes key after_key 4#usize
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_key::{fraktor_remote_kernel_domain::envelope_header::proto_key::ProtoKey}::field]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_key.rs', lines 62:2-64:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_key.rs', lines 62:2-64:3
     Visibility: public -/
 def envelope_header.proto_key.ProtoKey.impl.field
   (self : envelope_header.proto_key.ProtoKey) : Result Std.U32 := do
   ok self.field
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::group_key]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 100:2-128:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 100:2-128:3 -/
 def envelope_header.proto_field.ProtoField.group_key
   (bytes : Slice Std.U8) («open» : Array Std.U32 100#usize)
   (depth : Std.Usize) (inner : envelope_header.proto_key.ProtoKey)
@@ -1312,7 +1312,7 @@ def envelope_header.proto_field.ProtoField.group_key
     | some field => ok (some (depth, field.value_end), «open»)
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::group_step]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 85:2-98:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 85:2-98:3 -/
 def envelope_header.proto_field.ProtoField.group_step
   (bytes : Slice Std.U8) («open» : Array Std.U32 100#usize)
   (depth : Std.Usize) (position : Std.Usize) :
@@ -1330,7 +1330,7 @@ def envelope_header.proto_field.ProtoField.group_step
         inner read.next
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::group]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 72:4-77:5 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 72:4-77:5 -/
 @[rust_loop]
 def envelope_header.proto_field.ProtoField.group_loop
   (state : Option (Std.Usize × Std.Usize)) (bytes : Slice Std.U8)
@@ -1351,7 +1351,7 @@ def envelope_header.proto_field.ProtoField.group_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::group]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 68:2-82:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 68:2-82:3 -/
 def envelope_header.proto_field.ProtoField.group
   (bytes : Slice Std.U8) (key : envelope_header.proto_key.ProtoKey)
   (start : Std.Usize) :
@@ -1371,7 +1371,7 @@ def envelope_header.proto_field.ProtoField.group
       { key, value := 0#u64, value_start := start, value_end := «end» })
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::value]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 58:2-64:3 -/
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 58:2-64:3 -/
 def envelope_header.proto_field.ProtoField.impl.value
   (bytes : Slice Std.U8) (key : envelope_header.proto_key.ProtoKey)
   (after_key : Std.Usize) :
@@ -1392,7 +1392,7 @@ def envelope_header.proto_field.ProtoField.impl.value
     envelope_header.proto_field.ProtoField.scalar bytes key after_key
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_field::{fraktor_remote_kernel_domain::envelope_header::proto_field::ProtoField}::read]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_field.rs', lines 48:2-56:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_field.rs', lines 48:2-56:3
     Visibility: public -/
 def envelope_header.proto_field.ProtoField.read
   (bytes : Slice Std.U8) (start : Std.Usize) :
@@ -1409,13 +1409,13 @@ def envelope_header.proto_field.ProtoField.read
       envelope_header.proto_field.ProtoField.impl.value bytes key key_read.next
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_key::{fraktor_remote_kernel_domain::envelope_header::proto_key::ProtoKey}::MAX_FIELD]
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_key.rs', lines 30:2-30:41
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_key.rs', lines 30:2-30:41
     Visibility: public -/
 @[global_simps, irreducible]
 def envelope_header.proto_key.ProtoKey.MAX_FIELD : Std.U32 := 536870911#u32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::proto_key::{fraktor_remote_kernel_domain::envelope_header::proto_key::ProtoKey}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/proto_key.rs', lines 34:2-39:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/proto_key.rs', lines 34:2-39:3
     Visibility: public -/
 def envelope_header.proto_key.ProtoKey.new
   (field : Std.U32) (wire_type : envelope_header.wire_type.WireType) :
@@ -1429,7 +1429,7 @@ def envelope_header.proto_key.ProtoKey.new
     else ok (some { field, wire_type })
 
 /-- [fraktor_remote_kernel_domain::envelope_header::varint::{fraktor_remote_kernel_domain::envelope_header::varint::Varint}::encode]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/varint.rs', lines 59:4-63:5
+    Source: 'crates/remote/kernel-domain/src/envelope_header/varint.rs', lines 59:4-63:5
     Visibility: public -/
 @[rust_loop]
 def envelope_header.varint.Varint.encode_loop
@@ -1453,7 +1453,7 @@ def envelope_header.varint.Varint.encode_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::envelope_header::varint::{fraktor_remote_kernel_domain::envelope_header::varint::Varint}::encode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/varint.rs', lines 56:2-66:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/varint.rs', lines 56:2-66:3
     Visibility: public -/
 def envelope_header.varint.Varint.encode
   (value : Std.U64) (out : Array Std.U8 10#usize) :
@@ -1467,7 +1467,7 @@ def envelope_header.varint.Varint.encode
   ok (i1, out2)
 
 /-- [fraktor_remote_kernel_domain::framing::frame_length::{fraktor_remote_kernel_domain::framing::frame_length::FrameLength}::decode]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_length.rs', lines 38:2-47:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_length.rs', lines 38:2-47:3
     Visibility: public -/
 def framing.frame_length.FrameLength.decode
   (bytes : Array Std.U8 4#usize) (limit : Std.U32) :
@@ -1500,7 +1500,7 @@ def framing.frame_length.FrameLength.decode
     else ok (core.result.Result.Ok { value })
 
 /-- [fraktor_remote_kernel_domain::framing::frame_length::{fraktor_remote_kernel_domain::framing::frame_length::FrameLength}::encode_header]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_length.rs', lines 52:2-54:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_length.rs', lines 52:2-54:3
     Visibility: public -/
 def framing.frame_length.FrameLength.encode_header
   (length : Std.U32) : Result (Array Std.U8 4#usize) := do
@@ -1514,14 +1514,14 @@ def framing.frame_length.FrameLength.encode_header
   ok (Array.make 4#usize [ i, i2, i4, i6 ])
 
 /-- [fraktor_remote_kernel_domain::framing::frame_length::{fraktor_remote_kernel_domain::framing::frame_length::FrameLength}::value]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_length.rs', lines 58:2-60:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_length.rs', lines 58:2-60:3
     Visibility: public -/
 def framing.frame_length.FrameLength.impl.value
   (self : framing.frame_length.FrameLength) : Result Std.U32 := do
   ok self.value
 
 /-- [fraktor_remote_kernel_domain::framing::frame_limits::{fraktor_remote_kernel_domain::framing::frame_limits::FrameLimits}::DEFAULT]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_limits.rs', lines 30:2-30:102
+    Source: 'crates/remote/kernel-domain/src/framing/frame_limits.rs', lines 30:2-30:102
     Visibility: public -/
 @[global_simps, irreducible]
 def framing.frame_limits.FrameLimits.DEFAULT
@@ -1529,7 +1529,7 @@ def framing.frame_limits.FrameLimits.DEFAULT
   { maximum_frame_size := 262144#u32, maximum_large_frame_size := 2097152#u32 }
 
 /-- [fraktor_remote_kernel_domain::framing::frame_limits::{fraktor_remote_kernel_domain::framing::frame_limits::FrameLimits}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_limits.rs', lines 34:2-36:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_limits.rs', lines 34:2-36:3
     Visibility: public -/
 def framing.frame_limits.FrameLimits.new
   (maximum_frame_size : Std.U32) (maximum_large_frame_size : Std.U32) :
@@ -1538,7 +1538,7 @@ def framing.frame_limits.FrameLimits.new
   ok { maximum_frame_size, maximum_large_frame_size }
 
 /-- [fraktor_remote_kernel_domain::framing::frame_limits::{fraktor_remote_kernel_domain::framing::frame_limits::FrameLimits}::limit_for]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_limits.rs', lines 40:2-45:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_limits.rs', lines 40:2-45:3
     Visibility: public -/
 def framing.frame_limits.FrameLimits.limit_for
   (self : framing.frame_limits.FrameLimits)
@@ -1551,7 +1551,7 @@ def framing.frame_limits.FrameLimits.limit_for
   | framing.stream_id.StreamId.Large => ok self.maximum_large_frame_size
 
 /-- [fraktor_remote_kernel_domain::framing::frame_limits::{fraktor_remote_kernel_domain::framing::frame_limits::FrameLimits}::remaining_after]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_limits.rs', lines 50:2-55:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_limits.rs', lines 50:2-55:3
     Visibility: public -/
 def framing.frame_limits.FrameLimits.remaining_after
   (remaining : Option Std.Usize) (bytes : Std.Usize) :
@@ -1566,7 +1566,7 @@ def framing.frame_limits.FrameLimits.remaining_after
     else ok none
 
 /-- [fraktor_remote_kernel_domain::framing::stream_id::{fraktor_remote_kernel_domain::framing::stream_id::StreamId}::from_byte]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/stream_id.rs', lines 34:2-41:3
+    Source: 'crates/remote/kernel-domain/src/framing/stream_id.rs', lines 34:2-41:3
     Visibility: public -/
 def framing.stream_id.StreamId.from_byte
   (byte : Std.U8) : Result (Option framing.stream_id.StreamId) := do
@@ -1577,7 +1577,7 @@ def framing.stream_id.StreamId.from_byte
   | _ => ok none
 
 /-- [fraktor_remote_kernel_domain::framing::stream_id::{fraktor_remote_kernel_domain::framing::stream_id::StreamId}::to_byte]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/stream_id.rs', lines 45:2-51:3
+    Source: 'crates/remote/kernel-domain/src/framing/stream_id.rs', lines 45:2-51:3
     Visibility: public -/
 def framing.stream_id.StreamId.to_byte
   (self : framing.stream_id.StreamId) : Result Std.U8 := do
@@ -1587,7 +1587,7 @@ def framing.stream_id.StreamId.to_byte
   | framing.stream_id.StreamId.Large => ok 3#u8
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 38:2-40:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 38:2-40:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.new
   (bytes : Array Std.U8 4#usize) : Result framing.tcp_magic.TcpMagic := do
@@ -1608,7 +1608,7 @@ def framing.tcp_magic.TcpMagic.new
   ok { word := i13 }
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::DEFAULT]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 30:2-30:48
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 30:2-30:48
     Visibility: public -/
 @[global_simps, irreducible]
 def framing.tcp_magic.TcpMagic.DEFAULT : Result framing.tcp_magic.TcpMagic :=
@@ -1616,7 +1616,7 @@ def framing.tcp_magic.TcpMagic.DEFAULT : Result framing.tcp_magic.TcpMagic :=
     (Array.make 4#usize [ 80#u8, 69#u8, 75#u8, 75#u8 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::LEGACY]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 32:2-32:47
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 32:2-32:47
     Visibility: public -/
 @[global_simps, irreducible]
 def framing.tcp_magic.TcpMagic.LEGACY : Result framing.tcp_magic.TcpMagic :=
@@ -1624,13 +1624,13 @@ def framing.tcp_magic.TcpMagic.LEGACY : Result framing.tcp_magic.TcpMagic :=
     (Array.make 4#usize [ 65#u8, 75#u8, 75#u8, 65#u8 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::LENGTH]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 34:2-34:30
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 34:2-34:30
     Visibility: public -/
 @[global_simps, irreducible]
 def framing.tcp_magic.TcpMagic.LENGTH : Std.Usize := 4#usize
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::from_setting]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 45:2-50:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 45:2-50:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.from_setting
   (bytes : Slice Std.U8) : Result (Option framing.tcp_magic.TcpMagic) := do
@@ -1647,7 +1647,7 @@ def framing.tcp_magic.TcpMagic.from_setting
     ok (some tm)
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_first_occurrence]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 62:4-69:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 62:4-69:3
     Visibility: public -/
 @[rust_loop]
 def framing.tcp_magic.TcpMagic.is_first_occurrence_loop
@@ -1668,7 +1668,7 @@ def framing.tcp_magic.TcpMagic.is_first_occurrence_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_first_occurrence]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 56:2-69:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 56:2-69:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.is_first_occurrence
   (values : Slice framing.tcp_magic.TcpMagic) (index : Std.Usize) :
@@ -1683,7 +1683,7 @@ def framing.tcp_magic.TcpMagic.is_first_occurrence
       tm.word 0#usize
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::bytes]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 73:2-76:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 73:2-76:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.bytes
   (self : framing.tcp_magic.TcpMagic) : Result (Array Std.U8 4#usize) := do
@@ -1697,7 +1697,7 @@ def framing.tcp_magic.TcpMagic.bytes
   ok (Array.make 4#usize [ i, i2, i4, i6 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::connection_header]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 81:2-84:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 81:2-84:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.connection_header
   (self : framing.tcp_magic.TcpMagic) (stream : framing.stream_id.StreamId) :
@@ -1712,7 +1712,7 @@ def framing.tcp_magic.TcpMagic.connection_header
   ok (Array.make 5#usize [ i, i1, i2, i3, i4 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_accepted_by]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 90:4-97:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 90:4-97:3
     Visibility: public -/
 @[rust_loop]
 def framing.tcp_magic.TcpMagic.is_accepted_by_loop
@@ -1733,7 +1733,7 @@ def framing.tcp_magic.TcpMagic.is_accepted_by_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_accepted_by]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 88:2-97:3
+    Source: 'crates/remote/kernel-domain/src/framing/tcp_magic.rs', lines 88:2-97:3
     Visibility: public -/
 @[reducible]
 def framing.tcp_magic.TcpMagic.is_accepted_by
@@ -1744,7 +1744,7 @@ def framing.tcp_magic.TcpMagic.is_accepted_by
   framing.tcp_magic.TcpMagic.is_accepted_by_loop self accepted 0#usize
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::completes]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 31:2-42:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_acceptance.rs', lines 31:2-42:3
     Visibility: public -/
 def handshake.handshake_acceptance.HandshakeAcceptance.completes
   (kind : handshake.handshake_kind.HandshakeKind) (control_stream : Bool)
@@ -1761,7 +1761,7 @@ def handshake.handshake_acceptance.HandshakeAcceptance.completes
   else ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::records_use]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 48:2-50:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_acceptance.rs', lines 48:2-50:3
     Visibility: public -/
 def handshake.handshake_acceptance.HandshakeAcceptance.records_use
   (kind : handshake.handshake_kind.HandshakeKind) (control_stream : Bool)
@@ -1779,7 +1779,7 @@ def handshake.handshake_acceptance.HandshakeAcceptance.records_use
   else ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::renews]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 56:2-61:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_acceptance.rs', lines 56:2-61:3
     Visibility: public -/
 def handshake.handshake_acceptance.HandshakeAcceptance.renews
   (registered_uid : Option Std.U64) (uid : Std.U64) : Result Bool := do
@@ -1788,7 +1788,7 @@ def handshake.handshake_acceptance.HandshakeAcceptance.renews
   | some registered => ok (registered != uid)
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::delivers]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_acceptance.rs', lines 66:2-71:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_acceptance.rs', lines 66:2-71:3
     Visibility: public -/
 def handshake.handshake_acceptance.HandshakeAcceptance.delivers
   (origin_uid : Std.U64) (peer_uid : Option Std.U64) (origin_retired : Bool) :
@@ -1801,7 +1801,7 @@ def handshake.handshake_acceptance.HandshakeAcceptance.delivers
                  else ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::deadline_armed]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 40:2-42:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 40:2-42:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.deadline_armed
   (self : handshake.handshake_phase.HandshakePhase) : Result Bool := do
@@ -1813,7 +1813,7 @@ def handshake.handshake_phase.HandshakePhase.deadline_armed
   | handshake.handshake_phase.HandshakePhase.Stopped => ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::retry_armed]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 46:2-48:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 46:2-48:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.retry_armed
   (self : handshake.handshake_phase.HandshakePhase) : Result Bool := do
@@ -1825,7 +1825,7 @@ def handshake.handshake_phase.HandshakePhase.retry_armed
   | handshake.handshake_phase.HandshakePhase.Stopped => ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::is_running]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 52:2-54:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 52:2-54:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.is_running
   (self : handshake.handshake_phase.HandshakePhase) : Result Bool := do
@@ -1839,7 +1839,7 @@ def handshake.handshake_phase.HandshakePhase.is_running
   ok (¬ b)
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::passes_user_messages]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 58:2-60:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 58:2-60:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.passes_user_messages
   (self : handshake.handshake_phase.HandshakePhase) : Result Bool := do
@@ -1851,7 +1851,7 @@ def handshake.handshake_phase.HandshakePhase.passes_user_messages
   | handshake.handshake_phase.HandshakePhase.Stopped => ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::callback_deadline]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 65:2-67:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 65:2-67:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.callback_deadline
   (self : handshake.handshake_phase.HandshakePhase) (demand : Bool)
@@ -1867,7 +1867,7 @@ def handshake.handshake_phase.HandshakePhase.callback_deadline
     else ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::callback_action]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 71:2-79:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 71:2-79:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.callback_action
   (self : handshake.handshake_phase.HandshakePhase) (demand : Bool)
@@ -1892,7 +1892,7 @@ def handshake.handshake_phase.HandshakePhase.callback_action
     else ok handshake.callback_action.CallbackAction.Continue
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::input_disposition]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 83:2-97:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 83:2-97:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.input_disposition
   (self : handshake.handshake_phase.HandshakePhase) (in_callback : Bool)
@@ -1927,7 +1927,7 @@ def handshake.handshake_phase.HandshakePhase.input_disposition
     else ok none
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::on_first_pull]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 102:2-107:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 102:2-107:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.on_first_pull
   (self : handshake.handshake_phase.HandshakePhase) (peer_known : Bool) :
@@ -1944,7 +1944,7 @@ def handshake.handshake_phase.HandshakePhase.on_first_pull
   | handshake.handshake_phase.HandshakePhase.Stopped => ok none
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::on_peer_known]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 112:2-117:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 112:2-117:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.on_peer_known
   (self : handshake.handshake_phase.HandshakePhase) :
@@ -1963,7 +1963,7 @@ def handshake.handshake_phase.HandshakePhase.on_peer_known
     ok handshake.handshake_phase.HandshakePhase.Stopped
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::on_deadline]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 121:2-127:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 121:2-127:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.on_deadline
   (self : handshake.handshake_phase.HandshakePhase) :
@@ -1975,7 +1975,7 @@ def handshake.handshake_phase.HandshakePhase.on_deadline
   else ok none
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::on_stop]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 131:2-137:3
+    Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 131:2-137:3
     Visibility: public -/
 def handshake.handshake_phase.HandshakePhase.on_stop
   (self : handshake.handshake_phase.HandshakePhase) :
@@ -1987,7 +1987,7 @@ def handshake.handshake_phase.HandshakePhase.on_stop
   else ok none
 
 /-- [fraktor_remote_kernel_domain::handshake::liveness_probe_interval::{fraktor_remote_kernel_domain::handshake::liveness_probe_interval::LivenessProbeInterval}::is_enabled]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/liveness_probe_interval.rs', lines 28:2-30:3
+    Source: 'crates/remote/kernel-domain/src/handshake/liveness_probe_interval.rs', lines 28:2-30:3
     Visibility: public -/
 def handshake.liveness_probe_interval.LivenessProbeInterval.is_enabled
   (stream : framing.stream_id.StreamId) : Result Bool := do
@@ -1997,7 +1997,7 @@ def handshake.liveness_probe_interval.LivenessProbeInterval.is_enabled
   | framing.stream_id.StreamId.Large => ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::liveness_probe_interval::{fraktor_remote_kernel_domain::handshake::liveness_probe_interval::LivenessProbeInterval}::nanos]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/liveness_probe_interval.rs', lines 34:2-41:3
+    Source: 'crates/remote/kernel-domain/src/handshake/liveness_probe_interval.rs', lines 34:2-41:3
     Visibility: public -/
 def handshake.liveness_probe_interval.LivenessProbeInterval.nanos
   (quarantine_idle : Std.U128) (retry : Std.U128) : Result Std.U128 := do
@@ -2007,7 +2007,7 @@ def handshake.liveness_probe_interval.LivenessProbeInterval.nanos
   else ok retry
 
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::{fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState}::admits_inbound]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 36:2-41:3
+    Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 36:2-41:3
     Visibility: public -/
 def quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound
   (self : quarantine.quarantine_stream_state.QuarantineStreamState)
@@ -2023,7 +2023,7 @@ def quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound
     ok false
 
 /-- [fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::{fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::QuarantinedNoticeDecision}::evaluate]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 36:2-42:3
+    Source: 'crates/remote/kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 36:2-42:3
     Visibility: public -/
 def quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate
   (address_matches : Bool) (local_uid : Std.U64) (target_uid : Std.U64) :
@@ -2042,7 +2042,7 @@ def quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate
     ok quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Ignore
 
 /-- [fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::{fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::QuarantinedNoticeDecision}::should_publish]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 46:2-48:3
+    Source: 'crates/remote/kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 46:2-48:3
     Visibility: public -/
 def
   quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.should_publish
@@ -2056,7 +2056,7 @@ def
     ok false
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::{fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision}::evaluate]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 38:2-46:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 38:2-46:3
     Visibility: public -/
 def remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate
   (watcher_stopped : Bool) (publishing_address_terminated : Bool) :
@@ -2073,7 +2073,7 @@ def remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate
       ok remote_watcher.reentrancy_decision.ReentrancyDecision.ApplyImmediately
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 41:2-43:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 41:2-43:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.new
   : Result remote_watcher.watched_node_state.WatchedNodeState := do
@@ -2085,7 +2085,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.new
     }
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::should_send_heartbeat]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 62:2-67:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 62:2-67:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
   (self : remote_watcher.watched_node_state.WatchedNodeState)
@@ -2110,7 +2110,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
       else ok false
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::register_watch]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 71:2-73:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 71:2-73:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.register_watch
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
@@ -2120,7 +2120,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.register_watch
   ok { self with watched_count := i }
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::unregister_watch]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 80:2-92:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 80:2-92:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
@@ -2158,7 +2158,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
       ok ({ self with watched_count := i }, false)
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::mark_unreachable]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 98:2-110:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 98:2-110:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable
   (self : remote_watcher.watched_node_state.WatchedNodeState)
@@ -2190,7 +2190,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable
         remote_watcher.unreachable_decision.UnreachableDecision.AlreadyQuarantined)
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::mark_quarantined]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 114:2-116:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 114:2-116:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.mark_quarantined
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
@@ -2205,7 +2205,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.mark_quarantined
     }
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::mark_reachable]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 122:2-131:3
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 122:2-131:3
     Visibility: public -/
 def remote_watcher.watched_node_state.WatchedNodeState.mark_reachable
   (self : remote_watcher.watched_node_state.WatchedNodeState) :
@@ -2229,7 +2229,7 @@ def remote_watcher.watched_node_state.WatchedNodeState.mark_reachable
       remote_watcher.recovery_decision.RecoveryDecision.BlockedByQuarantine)
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 40:2-42:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 40:2-42:3
     Visibility: public -/
 def restart_window.RestartWindow.new
   (max_restarts : Std.U32) (timeout_nanos : Std.U64) (now_nanos : Std.U64) :
@@ -2239,35 +2239,35 @@ def restart_window.RestartWindow.new
   ok { max_restarts, timeout_nanos, count := 0#u32, deadline_nanos := i }
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::max_restarts]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 46:2-48:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 46:2-48:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.max_restarts
   (self : restart_window.RestartWindow) : Result Std.U32 := do
   ok self.max_restarts
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::timeout_nanos]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 52:2-54:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 52:2-54:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.timeout_nanos
   (self : restart_window.RestartWindow) : Result Std.U64 := do
   ok self.timeout_nanos
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::count]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 58:2-60:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 58:2-60:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.count
   (self : restart_window.RestartWindow) : Result Std.U32 := do
   ok self.count
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::deadline_nanos]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 64:2-66:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 64:2-66:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.deadline_nanos
   (self : restart_window.RestartWindow) : Result Std.U64 := do
   ok self.deadline_nanos
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::record_restart]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 71:2-80:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 71:2-80:3
     Visibility: public -/
 def restart_window.RestartWindow.record_restart
   (self : restart_window.RestartWindow) (now_nanos : Std.U64) :
@@ -2286,7 +2286,7 @@ def restart_window.RestartWindow.record_restart
   ok ({ self with count, deadline_nanos }, count <= self.max_restarts)
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::is_running]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 34:2-36:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 34:2-36:3
     Visibility: public -/
 def system_message.delivery_phase.DeliveryPhase.is_running
   (self : system_message.delivery_phase.DeliveryPhase) : Result Bool := do
@@ -2296,7 +2296,7 @@ def system_message.delivery_phase.DeliveryPhase.is_running
   | system_message.delivery_phase.DeliveryPhase.Stopped => ok false
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::accepts_offers]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 40:2-42:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 40:2-42:3
     Visibility: public -/
 def system_message.delivery_phase.DeliveryPhase.accepts_offers
   (self : system_message.delivery_phase.DeliveryPhase) : Result Bool := do
@@ -2306,7 +2306,7 @@ def system_message.delivery_phase.DeliveryPhase.accepts_offers
   | system_message.delivery_phase.DeliveryPhase.Stopped => ok false
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::is_stopped]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 46:2-48:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 46:2-48:3
     Visibility: public -/
 def system_message.delivery_phase.DeliveryPhase.is_stopped
   (self : system_message.delivery_phase.DeliveryPhase) : Result Bool := do
@@ -2316,7 +2316,7 @@ def system_message.delivery_phase.DeliveryPhase.is_stopped
   | system_message.delivery_phase.DeliveryPhase.Stopped => ok true
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::on_upstream_finished]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 52:2-57:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 52:2-57:3
     Visibility: public -/
 def system_message.delivery_phase.DeliveryPhase.on_upstream_finished
   (self : system_message.delivery_phase.DeliveryPhase) (has_pending : Bool) :
@@ -2331,7 +2331,7 @@ def system_message.delivery_phase.DeliveryPhase.on_upstream_finished
   | system_message.delivery_phase.DeliveryPhase.Stopped => ok none
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::on_reply_drained]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 63:2-69:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 63:2-69:3
     Visibility: public -/
 def system_message.delivery_phase.DeliveryPhase.on_reply_drained
   (self : system_message.delivery_phase.DeliveryPhase) (advanced : Bool)
@@ -2354,14 +2354,14 @@ def system_message.delivery_phase.DeliveryPhase.on_reply_drained
   else ok self
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::ZERO]
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 32:2-32:41
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 32:2-32:41
     Visibility: public -/
 @[global_simps, irreducible]
 def system_message.seq_no.SeqNo.ZERO : system_message.seq_no.SeqNo :=
   { raw := 0#u64 }
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 36:2-38:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 36:2-38:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.new
   (capacity : Std.U64) :
@@ -2375,7 +2375,7 @@ def system_message.delivery_window.DeliveryWindow.new
     }
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::acked]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 42:2-44:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 42:2-44:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.impl.acked
   (self : system_message.delivery_window.DeliveryWindow) :
@@ -2384,7 +2384,7 @@ def system_message.delivery_window.DeliveryWindow.impl.acked
   ok self.acked
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::highest]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 48:2-50:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 48:2-50:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.impl.highest
   (self : system_message.delivery_window.DeliveryWindow) :
@@ -2393,14 +2393,14 @@ def system_message.delivery_window.DeliveryWindow.impl.highest
   ok self.highest
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::capacity]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 54:2-56:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 54:2-56:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.impl.capacity
   (self : system_message.delivery_window.DeliveryWindow) : Result Std.U64 := do
   ok self.capacity
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::distance_from]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 69:2-71:3
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 69:2-71:3
     Visibility: public -/
 def system_message.seq_no.SeqNo.distance_from
   (self : system_message.seq_no.SeqNo) (earlier : system_message.seq_no.SeqNo)
@@ -2410,14 +2410,14 @@ def system_message.seq_no.SeqNo.distance_from
   ok (core.num.U64.saturating_sub self.raw earlier.raw)
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::unacknowledged_count]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 60:2-62:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 60:2-62:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.unacknowledged_count
   (self : system_message.delivery_window.DeliveryWindow) : Result Std.U64 := do
   system_message.seq_no.SeqNo.distance_from self.highest self.acked
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::is_at_most]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 63:2-65:3
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 63:2-65:3
     Visibility: public -/
 def system_message.seq_no.SeqNo.is_at_most
   (self : system_message.seq_no.SeqNo) (other : system_message.seq_no.SeqNo) :
@@ -2426,14 +2426,14 @@ def system_message.seq_no.SeqNo.is_at_most
   ok (self.raw <= other.raw)
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::is_empty]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 66:2-68:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 66:2-68:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.is_empty
   (self : system_message.delivery_window.DeliveryWindow) : Result Bool := do
   system_message.seq_no.SeqNo.is_at_most self.highest self.acked
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::is_full]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 75:2-77:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 75:2-77:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.is_full
   (self : system_message.delivery_window.DeliveryWindow) : Result Bool := do
@@ -2442,7 +2442,7 @@ def system_message.delivery_window.DeliveryWindow.is_full
   ok (i >= self.capacity)
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::next]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 48:2-53:3
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 48:2-53:3
     Visibility: public -/
 def system_message.seq_no.SeqNo.next
   (self : system_message.seq_no.SeqNo) :
@@ -2454,7 +2454,7 @@ def system_message.seq_no.SeqNo.next
   | some next_raw => ok (some { raw := next_raw })
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::try_allocate]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 84:2-92:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 84:2-92:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.try_allocate
   (self : system_message.delivery_window.DeliveryWindow) :
@@ -2471,7 +2471,7 @@ def system_message.delivery_window.DeliveryWindow.try_allocate
     | some next => ok (some ({ self with highest := next }, next))
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::is_after]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 57:2-59:3
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 57:2-59:3
     Visibility: public -/
 def system_message.seq_no.SeqNo.is_after
   (self : system_message.seq_no.SeqNo) (other : system_message.seq_no.SeqNo) :
@@ -2480,7 +2480,7 @@ def system_message.seq_no.SeqNo.is_after
   ok (self.raw > other.raw)
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::apply_reply]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 100:2-106:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 100:2-106:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.apply_reply
   (self : system_message.delivery_window.DeliveryWindow)
@@ -2497,7 +2497,7 @@ def system_message.delivery_window.DeliveryWindow.apply_reply
   else ok (self, false)
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::clear]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 111:2-114:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 111:2-114:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.clear
   (self : system_message.delivery_window.DeliveryWindow) :
@@ -2509,7 +2509,7 @@ def system_message.delivery_window.DeliveryWindow.clear
   ok (dw, discarded)
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::should_clear_for_incarnation]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 119:2-121:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 119:2-121:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.should_clear_for_incarnation
   (observed_incarnation : Std.U64) (announced_incarnation : Std.U64) :
@@ -2518,21 +2518,21 @@ def system_message.delivery_window.DeliveryWindow.should_clear_for_incarnation
   ok (announced_incarnation <= observed_incarnation)
 
 /-- [fraktor_remote_kernel_domain::system_message::delivery_window::{fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow}::is_reply_uid_valid]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 125:2-127:3
+    Source: 'crates/remote/kernel-domain/src/system_message/delivery_window.rs', lines 125:2-127:3
     Visibility: public -/
 def system_message.delivery_window.DeliveryWindow.is_reply_uid_valid
   (peer_uid : Std.U64) (reply_uid : Std.U64) : Result Bool := do
   ok (reply_uid = peer_uid)
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::raw]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 42:2-44:3
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 42:2-44:3
     Visibility: public -/
 def system_message.seq_no.SeqNo.impl.raw
   (self : system_message.seq_no.SeqNo) : Result Std.U64 := do
   ok self.raw
 
 /-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::evaluate]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 42:2-63:3
+    Source: 'crates/remote/kernel-domain/src/system_message/receipt_decision.rs', lines 42:2-63:3
     Visibility: public -/
 def system_message.receipt_decision.ReceiptDecision.evaluate
   (last_received : system_message.seq_no.SeqNo)
@@ -2574,14 +2574,14 @@ def system_message.receipt_decision.ReceiptDecision.evaluate
           })
 
 /-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::delivered]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 67:2-69:3
+    Source: 'crates/remote/kernel-domain/src/system_message/receipt_decision.rs', lines 67:2-69:3
     Visibility: public -/
 def system_message.receipt_decision.ReceiptDecision.impl.delivered
   (self : system_message.receipt_decision.ReceiptDecision) : Result Bool := do
   ok self.delivered
 
 /-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::reply_kind]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 73:2-75:3
+    Source: 'crates/remote/kernel-domain/src/system_message/receipt_decision.rs', lines 73:2-75:3
     Visibility: public -/
 def system_message.receipt_decision.ReceiptDecision.impl.reply_kind
   (self : system_message.receipt_decision.ReceiptDecision) :
@@ -2590,7 +2590,7 @@ def system_message.receipt_decision.ReceiptDecision.impl.reply_kind
   ok self.reply_kind
 
 /-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::reply_seq]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 79:2-81:3
+    Source: 'crates/remote/kernel-domain/src/system_message/receipt_decision.rs', lines 79:2-81:3
     Visibility: public -/
 def system_message.receipt_decision.ReceiptDecision.impl.reply_seq
   (self : system_message.receipt_decision.ReceiptDecision) :
@@ -2599,7 +2599,7 @@ def system_message.receipt_decision.ReceiptDecision.impl.reply_seq
   ok self.reply_seq
 
 /-- [fraktor_remote_kernel_domain::system_message::receipt_decision::{fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision}::next_last_received]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 85:2-87:3
+    Source: 'crates/remote/kernel-domain/src/system_message/receipt_decision.rs', lines 85:2-87:3
     Visibility: public -/
 def system_message.receipt_decision.ReceiptDecision.impl.next_last_received
   (self : system_message.receipt_decision.ReceiptDecision) :
@@ -2608,14 +2608,14 @@ def system_message.receipt_decision.ReceiptDecision.impl.next_last_received
   ok self.next_last_received
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::FIRST]
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 30:2-30:42
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 30:2-30:42
     Visibility: public -/
 @[global_simps, irreducible]
 def system_message.seq_no.SeqNo.FIRST : system_message.seq_no.SeqNo :=
   { raw := 1#u64 }
 
 /-- [fraktor_remote_kernel_domain::system_message::seq_no::{fraktor_remote_kernel_domain::system_message::seq_no::SeqNo}::new]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 36:2-38:3
+    Source: 'crates/remote/kernel-domain/src/system_message/seq_no.rs', lines 36:2-38:3
     Visibility: public -/
 def system_message.seq_no.SeqNo.new
   (raw : Std.U64) : Result system_message.seq_no.SeqNo := do

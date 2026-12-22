@@ -42,8 +42,8 @@
 
 ```json
 {
-  "spec": "crates/fraktor-actor/specs/bounded_stash.qnt",
-  "source": "crates/fraktor-actor/tests/bounded_stash_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/bounded_stash.qnt",
+  "source": "crates/actor/bundle/tests/bounded_stash_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -54,7 +54,7 @@
   "test": "bounded_stash_replays_selected_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/bounded_stash_traces.json",
+  "fixture": "crates/actor/bundle/tests/bounded_stash_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }
 ```
@@ -88,7 +88,7 @@
 
 ### 4.1 `io-adaptor` 層の構造検証（自由記述の除外表を禁止）
 
-`crates/fraktor-actor-adaptor-std/src/` および `crates/fraktor-actor-adaptor-tokio/src/` 配下の非テスト本番 `.rs` ファイルについて、自由記述の除外リストは設けない。ゲートはコメントおよび `#[cfg(test)]` ブロックを除いたコード本体を走査し、以下の状態・並行プリミティブのいずれかを含むファイルを **MBT 必須ファイル** として機械判定する。
+`crates/actor/adaptor-std/src/` および `crates/actor/adaptor-tokio/src/` 配下の非テスト本番 `.rs` ファイルについて、自由記述の除外リストは設けない。ゲートはコメントおよび `#[cfg(test)]` ブロックを除いたコード本体を走査し、以下の状態・並行プリミティブのいずれかを含むファイルを **MBT 必須ファイル** として機械判定する。
 
 - 同期・待機・通知: `Mutex`, `Condvar`, `Notify`, `Waker`, `thread::park`, `park_timeout`
 - アトミック操作: `Atomic*`（`AtomicBool`, `AtomicU8`, `AtomicU64`, `AtomicUsize` 等）
@@ -116,7 +116,7 @@
     2. 自身のファイル内に `run` 定義も `action` 定義も持たない（純粋な型・関数・定数ライブラリである）。
   - 逆に、他から `import` されていても自身に `action` や `run` を持つ `.qnt`（例: `mailbox_selection.qnt`）は実行可能仕様として扱い、登録を必須とする。
 - **ツール入力の除外は無い**:
-  - `scripts/` の専用スクリプトが読む `.qnt` も、`mbt-replays` と `quint-verify` への登録が要る。`scripts/condition_one_clones_sections.py` と `scripts/condition_one_coverage.py` が読む `crates/fraktor-actor/specs/condition_one_clones.qnt` には、呼び出し単位の再生がある（#1158）。手順ごとの複製数の比較は #1291 で扱う。
+  - `scripts/` の専用スクリプトが読む `.qnt` も、`mbt-replays` と `quint-verify` への登録が要る。`scripts/condition_one_clones_sections.py` と `scripts/condition_one_coverage.py` が読む `crates/actor/bundle/specs/condition_one_clones.qnt` には、呼び出し単位の再生がある（#1158）。手順ごとの複製数の比較は #1291 で扱う。
 
 ## 5. 厳守ゲート `scripts/check_mbt_gate.py` と違反コード一覧
 
@@ -154,7 +154,7 @@
 - **段 3**: `adaptor-tokio` / `adaptor-std` の状態・並行プリミティブを持つ全ファイルに `layer: "io-adaptor"` の Quint 仕様・MBT・負の対照を整備する。`scripts/check_fast_gates.sh` で `scripts/check_mbt_gate.py --io-adaptor` を常時実行し、`io-adaptor` 層の違反を 0 件にする。
 - **#1225**　CI は通常の差分でも文書だけの差分（`--docs-only`）でも `scripts/check_fast_gates.sh` を実行する。どちらでも `scripts/check_mbt_gate.py` を全層で実行し、さらに `--io-adaptor` 付きで実行する。xtask への移行（#1226）まで io-adaptor 固有の規則を維持するためである。`xtask check-workflows` は `workflows_domain::runs_both_modes` で各インタプリタの 2 行を検査する。モデルは `tools/xtask/specs/mbt_gate_layers.qnt`、証明は `tools/lean/WorkflowsPolicy.lean`、再生試験は `tools/xtask/tests/mbt_gate_layers_mbt.rs` にある。
 
-`--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。legacy-2574 で移設予定の `crates/fraktor-actor/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
+`--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。legacy-2574 で移設予定の `crates/actor/bundle/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
 
 登録 3 ディレクトリの JSON 構文と、各ファイルの最上位がオブジェクトであることは両モードで調べる。台帳の参照先の実在と、対象層の再生が使う試験の重複は、全再生登録に照らして確認する。共有仕様に対する runtime の再生も、台帳が指定した仕様を再生するなら有効とする。
 

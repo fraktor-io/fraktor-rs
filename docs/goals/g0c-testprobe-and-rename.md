@@ -45,7 +45,7 @@ Only a human may add or remove nodes.
 
 ### Included
 
-- **Fixture types and derived names** (`crates/fraktor-testkit`):
+- **Fixture types and derived names** (`crates/actor/testkit`):
   - Types `PekkoSpec` to `FraktorSpec`, `PekkoSpecHooks` to `FraktorSpecHooks`
   - Module `pekkospec` to `fraktorspec`
   - Files `pekko_spec.rs`, `pekko_spec_hooks.rs`, and `pekko_spec_test.rs` to `fraktor_spec*.rs`
@@ -66,16 +66,16 @@ Only a human may add or remove nodes.
 
 ## Placement
 
-- Place `TestProbe` and other TestKit capabilities in `crates/fraktor-testkit/src`.
-- Place `TestProbeSpec` tests in `crates/fraktor-testkit/tests/` (1 file per node).
-- Place `ForwardActorSpec` tests in `crates/fraktor-actor/tests/` (Plan C rule 3: `actor-tests` belong in the actor crate being verified, with `fraktor-testkit` as a `dev-dependency`).
-- Place implementations of `ask`, `pipeTo`, child actors, supervision, and `watch` in `crates/fraktor-actor`.
+- Place `TestProbe` and other TestKit capabilities in `crates/actor/testkit/src`.
+- Place `TestProbeSpec` tests in `crates/actor/testkit/tests/` (1 file per node).
+- Place `ForwardActorSpec` tests in `crates/actor/bundle/tests/` (Plan C rule 3: `actor-tests` belong in the actor crate being verified, with `fraktor-testkit` as a `dev-dependency`).
+- Place implementations of `ask`, `pipeTo`, child actors, supervision, and `watch` in `crates/actor/bundle`.
 
 ## write_scope
 
 - Porting stage:
-  - `crates/fraktor-testkit/**`
-  - `crates/fraktor-actor/**`
+  - `crates/actor/testkit/**`
+  - `crates/actor/bundle/**`
   - Workspace root `Cargo.toml` and `Cargo.lock`
   - `ledger/nodes.yaml`: only the 2 target nodes and the `rust.test_file` field of the `PekkoSpec` node (Decision B exception)
 - Renaming stage (in addition to the above):

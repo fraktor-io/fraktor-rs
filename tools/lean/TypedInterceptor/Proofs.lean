@@ -2,11 +2,11 @@ import TypedInterceptor.Generated
 
 /-! Proofs of pure typed interceptor routing, deduplication, and
 `transform_messages` stacking decisions in
-`crates/fraktor-actor-typed/src/internal/behavior/interceptor_decision.rs`
+`crates/actor/typed/src/internal/behavior/interceptor_decision.rs`
 (#1822, #1311).
 
 Source of specification (Pekko v2.0.0 `InterceptorImpl.scala:90-130, 210-246`
-and `crates/fraktor-actor-typed/specs/typed_behavior_interceptor.qnt`):
+and `crates/actor/typed/specs/typed_behavior_interceptor.qnt`):
 * `decide_message_routing` (Quint `decideMessageRouting`, action `receiveMessage`,
   invariant `bypassNeverIntercepted`):
   - Returns `Intercept` iff `accepts_any = true` or `type_matches = true`.

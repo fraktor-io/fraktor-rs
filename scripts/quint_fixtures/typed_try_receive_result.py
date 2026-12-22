@@ -1,12 +1,12 @@
-"""The fixture of crates/fraktor-actor-typed/specs/typed_try_receive_result.qnt (#2195)."""
+"""The fixture of crates/actor/typed/specs/typed_try_receive_result.qnt (#2195)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_try_receive_result.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_try_receive_result_traces.json",
+    spec="crates/actor/typed/specs/typed_try_receive_result.qnt",
+    out="crates/actor/testkit-typed/tests/typed_try_receive_result_traces.json",
     runs=(
         "deferredErrTest",
         "receiveErrThenPostStopOkTest",

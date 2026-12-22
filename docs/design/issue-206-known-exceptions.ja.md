@@ -12,32 +12,32 @@
 
 | # | パス | 根拠の種類 | 原典のファイルが決まらない理由 | 年と著作権者 |
 |--:|:---|:---|:---|:---|
-| 1 | `crates/fraktor-actor/tests/byte_string_input_stream_no_copy_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
-| 2 | `crates/fraktor-actor/tests/context_stash_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 3 | `crates/fraktor-actor/tests/double_linked_list_model_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 4 | `crates/fraktor-actor/tests/event_stream_lower_restart_spec.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 5 | `crates/fraktor-actor/tests/frequency_sketch_allocation_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 6 | `crates/fraktor-actor/tests/frequency_sketch_property_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
-| 7 | `crates/fraktor-actor/tests/fsm_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 8 | `crates/fraktor-actor/tests/g0f_review_a_no_duplicate_failure_delivery.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 9 | `crates/fraktor-actor/tests/g0f_review_a_system_failure_log.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 10 | `crates/fraktor-actor/tests/g0f_review_c1_intermediate_unsubscribe.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 11 | `crates/fraktor-actor/tests/g0f_review_c2_late_hierarchy_descendant_propagation.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 12 | `crates/fraktor-actor/tests/g0f_review_c2_late_hierarchy_reaches_an_existing_channel.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 13 | `crates/fraktor-actor/tests/g0f_review_c2_parent_first_and_removal.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 14 | `crates/fraktor-actor/tests/g0f_review_c3_other_parent_path.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 15 | `crates/fraktor-actor/tests/g0f_review_e1_level_before_loggers.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 16 | `crates/fraktor-actor/tests/g0f_review_e2_logger_set_change.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 17 | `crates/fraktor-actor/tests/g0f_review_f_terminated_subscription.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 18 | `crates/fraktor-actor/tests/glob_property_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
-| 19 | `crates/fraktor-actor/tests/pretty_duration_format_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
-| 20 | `crates/fraktor-actor/tests/pretty_duration_property_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
-| 21 | `crates/fraktor-actor/tests/supervision_all_for_one_regression.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 22 | `crates/fraktor-actor/tests/switch_extra_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
-| 23 | `crates/fraktor-actor/tests/switch_model_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
-| 24 | `crates/fraktor-testkit/src/fraktorspec/fraktor_spec_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 25 | `crates/fraktor-testkit/src/lib.rs` | 原典パス | 強い根拠はあるが、原典のファイルに行き着かない | 未確認 |
-| 26 | `crates/fraktor-testkit/src/manual_scheduler/shared_state.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 27 | `crates/fraktor-testkit/src/manual_scheduler_test.rs` | 原典への対応・移植の語（Pekko の明記なし） | 「corresponding to」「the ported」「original `X`」、または行をまたいだ「the original」がある（H1 の規則 3） | 未確認 |
-| 28 | `crates/fraktor-testkit/src/test_kit/expected_messages/class_of.rs` | Mirrors | 強い根拠はあるが、原典のファイルに行き着かない | 未確認 |
-| 29 | `crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 1 | `crates/actor/bundle/tests/byte_string_input_stream_no_copy_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
+| 2 | `crates/actor/bundle/tests/context_stash_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 3 | `crates/actor/bundle/tests/double_linked_list_model_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 4 | `crates/actor/bundle/tests/event_stream_lower_restart_spec.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 5 | `crates/actor/bundle/tests/frequency_sketch_allocation_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 6 | `crates/actor/bundle/tests/frequency_sketch_property_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
+| 7 | `crates/actor/bundle/tests/fsm_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 8 | `crates/actor/bundle/tests/g0f_review_a_no_duplicate_failure_delivery.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 9 | `crates/actor/bundle/tests/g0f_review_a_system_failure_log.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 10 | `crates/actor/bundle/tests/g0f_review_c1_intermediate_unsubscribe.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 11 | `crates/actor/bundle/tests/g0f_review_c2_late_hierarchy_descendant_propagation.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 12 | `crates/actor/bundle/tests/g0f_review_c2_late_hierarchy_reaches_an_existing_channel.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 13 | `crates/actor/bundle/tests/g0f_review_c2_parent_first_and_removal.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 14 | `crates/actor/bundle/tests/g0f_review_c3_other_parent_path.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 15 | `crates/actor/bundle/tests/g0f_review_e1_level_before_loggers.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 16 | `crates/actor/bundle/tests/g0f_review_e2_logger_set_change.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 17 | `crates/actor/bundle/tests/g0f_review_f_terminated_subscription.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 18 | `crates/actor/bundle/tests/glob_property_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
+| 19 | `crates/actor/bundle/tests/pretty_duration_format_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
+| 20 | `crates/actor/bundle/tests/pretty_duration_property_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
+| 21 | `crates/actor/bundle/tests/supervision_all_for_one_regression.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 22 | `crates/actor/bundle/tests/switch_extra_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
+| 23 | `crates/actor/bundle/tests/switch_model_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
+| 24 | `crates/actor/testkit/src/fraktorspec/fraktor_spec_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 25 | `crates/actor/testkit/src/lib.rs` | 原典パス | 強い根拠はあるが、原典のファイルに行き着かない | 未確認 |
+| 26 | `crates/actor/testkit/src/manual_scheduler/shared_state.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 27 | `crates/actor/testkit/src/manual_scheduler_test.rs` | 原典への対応・移植の語（Pekko の明記なし） | 「corresponding to」「the ported」「original `X`」、または行をまたいだ「the original」がある（H1 の規則 3） | 未確認 |
+| 28 | `crates/actor/testkit/src/test_kit/expected_messages/class_of.rs` | Mirrors | 強い根拠はあるが、原典のファイルに行き着かない | 未確認 |
+| 29 | `crates/actor/testkit/src/test_kit/test_kit_value_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |

@@ -347,7 +347,7 @@ fn aggregate_rejects_shards_whose_every_mutant_was_unviable() {
 /// The longest `dilated(Duration::from_secs(N))` in the actor-kernel sources, split into the MBT
 /// replay files and the rest.
 fn longest_dilated_waits() -> (u64, u64) {
-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/fraktor-actor-kernel/src");
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/actor/kernel/src");
   let mut pending = vec![root];
   let (mut plain, mut mbt) = (0, 0);
   while let Some(dir) = pending.pop() {

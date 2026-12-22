@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/stream_typed_actor_flow.qnt",
-    out="crates/fraktor-stream-typed/tests/stream_typed_actor_flow_traces.json",
+    spec="crates/stream/kernel/specs/stream_typed_actor_flow.qnt",
+    out="crates/stream/typed/tests/stream_typed_actor_flow_traces.json",
     runs=(
         "askOrderedAndCompleteTest",
         "slot2FirstCallbackExitNoDeadlockTest",

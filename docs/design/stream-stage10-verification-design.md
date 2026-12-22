@@ -13,7 +13,7 @@ English | [日本語](stream-stage10-verification-design.ja.md)
 
 ## 1. 6-domain split and 27 specs (100% assigned)
 
-| # | Domain (`specs/requirements/`) | `domain_code` | `.qnt` (`crates/fraktor-stream-kernel/specs/`) | Replay registrations (`mbt-replays/`) | Specs | Static cases |
+| # | Domain (`specs/requirements/`) | `domain_code` | `.qnt` (`crates/stream/kernel/specs/`) | Replay registrations (`mbt-replays/`) | Specs | Static cases |
 |---:|---|---|---|---|---:|---:|
 | 1 | `stream_stage10_framing` | `SFR` | `io_framing.qnt` | `stream-io-framing.json`, `-negative.json` | 3 | 58 |
 | 2 | `stream_stage10_compression` | `SCO` | `io_compression.qnt`, `io_inflate.qnt`, `io_zstd_decompression.qnt` | `stream-io-compression*.json`, `stream-io-inflate*.json`, `stream-io-zstd-decompression*.json` | 10 | 56 |
@@ -104,7 +104,7 @@ Every source is a `pure def` in a `.qnt` spec whose values are checked in Quint.
 
 ## 5. MBT replay structure
 
-- Each `.qnt` has two replay registrations: positive (`stream-io-<x>.json`, `role: positive`) and negative control (`stream-io-<x>-negative.json`, `role: negative`). They use `layer: runtime`, `mode: quint-connect`, `job: check`, `step: cargo test` (because the CI `quint-connect MBT` step does not run `fraktor-stream-kernel` tests, these run under `cargo test` like stage 2B `stream-graph-interpreter.json`; stage 10B-1 aligned the 4 `io_framing` and `io_file` registrations to this form), `package` and `target_crate` set to `fraktor-stream-kernel` (Option A in §3), and test functions `io_<x>_runs_replay_on_interpreter` and `io_<x>_rejects_negative_controls` in `crates/fraktor-stream-kernel/tests/io_<x>_mbt_test.rs`.
+- Each `.qnt` has two replay registrations: positive (`stream-io-<x>.json`, `role: positive`) and negative control (`stream-io-<x>-negative.json`, `role: negative`). They use `layer: runtime`, `mode: quint-connect`, `job: check`, `step: cargo test` (because the CI `quint-connect MBT` step does not run `fraktor-stream-kernel` tests, these run under `cargo test` like stage 2B `stream-graph-interpreter.json`; stage 10B-1 aligned the 4 `io_framing` and `io_file` registrations to this form), `package` and `target_crate` set to `fraktor-stream-kernel` (Option A in §3), and test functions `io_<x>_runs_replay_on_interpreter` and `io_<x>_rejects_negative_controls` in `crates/stream/kernel/tests/io_<x>_mbt_test.rs`.
 - Per Option A in §3, stage state machines live in the kernel and tests replay `.qnt` runs with fake ports. Real adaptor I/O is verified by adaptor integration tests and ported upstream specs.
 - Every registration carries `selection_tracking_issue: 1900`. Each implementation PR removes `selection_tracking_issue` from its corresponding registrations in the same PR where its MBT replay becomes selected by CI (`docs/design/stream-port-plan.md` §4.6).
 - `scripts/check_mbt_gate.py` (structural check not yet in CI) initially reported 12 `DEAD_REGISTRATION` findings for the 12 stage 10A registrations (test files not yet created). Stage 10B-1 reduced this to 8 by adding `io_framing` and `io_file` tests, and stage 10B-2 reduced it to 6 by adding `io_compression` tests. The remaining 6 are `io_stream_converters`, `io_tcp`, and `io_tls`, whose test files land in later implementation PRs. All other checks (`INVALID_SCHEMA`, `LAYER_CRATE_MISMATCH`, `MISSING_NEGATIVE_CONTROL`, and similar) report 0 findings.

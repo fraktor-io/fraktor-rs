@@ -86,7 +86,7 @@ top-level の Pool では、`prepare_pool_routees`（routee の path の deploym
   - 回帰：SupervisorSpec のケース 19・21 に当たる試験（top-level のアクターと top-level の Pool の head のキューが投げると、ref が返り、`ActorInitializationException` が1回 log され、ref が終わる）。`actor_creation_configuration_test.rs` の top-level のキューの試験は期待を逆にする。ref を返してから guardian の番までに送ったメッセージが `Create` のあとに届くこと、guardian が先に止まったら子が始まらないことも見る。
   - MBT：新しい `top_level_attach.qnt`。状態は子の段（予約済み・開始待ち・開始・初期化の失敗・片付け）と guardian の段と作業の列。不変条件は「`Create` の前に通常のメッセージを処理しない」「guardian の番より前に開始しない」「止まった guardian の下で開始しない」「キューの失敗は初期化の失敗にだけなる」。Rust の再生と、修正前の振る舞い（同期に開始する）を表す壊した版を退ける負の対照を入れる。`ledger/mbt-targets.json` と `mbt-replays.json` に登録する。
 - 段2：§4.4。
-  - トップレベルのプールでルーティーのデプロイが拒否された時点で、呼び出し元はすでにアクター参照を受け取っている。ガーディアンの失敗でシステムが終了し、ヘッドも作成途中のルーティーも残らない。[`a_top_level_pool_whose_routee_is_refused_fails_the_user_guardian`](../../crates/fraktor-actor/tests/deployment_wiring_test.rs) を参照。
+  - トップレベルのプールでルーティーのデプロイが拒否された時点で、呼び出し元はすでにアクター参照を受け取っている。ガーディアンの失敗でシステムが終了し、ヘッドも作成途中のルーティーも残らない。[`a_top_level_pool_whose_routee_is_refused_fails_the_user_guardian`](../../crates/actor/bundle/tests/deployment_wiring_test.rs) を参照。
   - MBT：段1の `.qnt` に routee の用意と guardian の失敗を足す。
 - `Closes #1205` と差異表の行の更新は段2の PR に付け、段1は `Refs #1205` にする。
 

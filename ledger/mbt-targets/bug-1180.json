@@ -1,7 +1,7 @@
 {
   "issue": 1180,
   "behavior": "debug.lifecycle が有効なとき、監視者の追加と削除につき監視対象が Debug を1件ずつ出す",
-  "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
+  "spec": "crates/actor/bundle/specs/death_watch_debug.qnt",
   "module": "death_watch_debug",
   "run": "registrationChangesTest",
   "replay": "death-watch-debug",

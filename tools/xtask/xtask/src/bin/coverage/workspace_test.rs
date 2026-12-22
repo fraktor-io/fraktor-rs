@@ -188,10 +188,10 @@ fn plan_still_requires_every_measured_test_target() {
 fn scope_metadata(root: &Path) -> Value {
   serde_json::json!({
     "packages": [
-      { "name": "fraktor-actor", "manifest_path": root.join("crates/fraktor-actor/Cargo.toml") },
+      { "name": "fraktor-actor", "manifest_path": root.join("crates/actor/bundle/Cargo.toml") },
       { "name": "fraktor-testkit-pbt", "manifest_path": root.join("tools/fraktor-testkit-pbt/Cargo.toml") },
       { "name": "fraktor-examples", "manifest_path": root.join("examples/Cargo.toml") },
-      { "name": "fraktor-remote-port", "manifest_path": root.join("crates/fraktor-remote-port/Cargo.toml") },
+      { "name": "fraktor-remote-port", "manifest_path": root.join("crates/remote/port/Cargo.toml") },
     ]
   })
 }
@@ -201,7 +201,7 @@ fn verify_scope_accepts_tools_member_and_preserves_omitted_exclusions() {
   let root = Path::new("/workspace");
   let metadata = scope_metadata(root);
   let mut lines = super::super::report::Coverage::new();
-  lines.insert("/workspace/crates/fraktor-actor/src/lib.rs".into(), BTreeMap::from([(1, true)]));
+  lines.insert("/workspace/crates/actor/bundle/src/lib.rs".into(), BTreeMap::from([(1, true)]));
   lines.insert("/workspace/tools/fraktor-testkit-pbt/src/lib.rs".into(), BTreeMap::from([(1, true)]));
 
   verify_scope(&lines, &metadata).expect("crates/ and tools/ members should satisfy workspace scope");
@@ -213,7 +213,7 @@ fn verify_scope_rejects_missing_tools_member_and_out_of_scope_sources() {
   let metadata = scope_metadata(root);
 
   let missing_pbt = super::super::report::Coverage::from([(
-    "/workspace/crates/fraktor-actor/src/lib.rs".into(),
+    "/workspace/crates/actor/bundle/src/lib.rs".into(),
     BTreeMap::from([(1, true)]),
   )]);
   let missing_err = verify_scope(&missing_pbt, &metadata).unwrap_err();
@@ -222,11 +222,11 @@ fn verify_scope_rejects_missing_tools_member_and_out_of_scope_sources() {
   for bad in [
     "/workspace/tools/fraktor-testkit-pbt/tests/negative_control_test.rs",
     "/workspace/examples/src/main.rs",
-    "/workspace/crates/fraktor-remote-port/src/lib.rs",
+    "/workspace/crates/remote/port/src/lib.rs",
     "/outside/tools/fraktor-testkit-pbt/src/lib.rs",
   ] {
     let mut lines = super::super::report::Coverage::from([
-      ("/workspace/crates/fraktor-actor/src/lib.rs".into(), BTreeMap::from([(1, true)])),
+      ("/workspace/crates/actor/bundle/src/lib.rs".into(), BTreeMap::from([(1, true)])),
       ("/workspace/tools/fraktor-testkit-pbt/src/lib.rs".into(), BTreeMap::from([(1, true)])),
     ]);
     lines.insert(bad.into(), BTreeMap::from([(1, true)]));

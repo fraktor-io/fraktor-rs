@@ -2,7 +2,7 @@
 domain: throttle_token_bucket
 domain_code: STH
 quint:
-  spec: crates/fraktor-stream-kernel/specs/throttle_token_bucket.qnt
+  spec: crates/stream/kernel/specs/throttle_token_bucket.qnt
   invariant_root: invariant
   step_action: step
   model_internal:

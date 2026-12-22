@@ -10,13 +10,13 @@ autobenches = false
 
 [dev-dependencies]
 codspeed-criterion-compat = { version = "6.1.0", default-features = false }
-fraktor-actor = { path = "../../crates/fraktor-actor" }
-fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
-fraktor-actor-typed = { path = "../../crates/fraktor-actor-typed" }
-fraktor-remote-kernel = { path = "../../crates/fraktor-remote-kernel" }
-fraktor-remote-kernel-domain = { path = "../../crates/fraktor-remote-kernel-domain" }
-fraktor-remote-port = { path = "../../crates/fraktor-remote-port" }
-fraktor-stream-kernel = { path = "../../crates/fraktor-stream-kernel" }
+fraktor-actor = { path = "../../crates/actor/bundle" }
+fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
+fraktor-actor-typed = { path = "../../crates/actor/typed" }
+fraktor-remote-kernel = { path = "../../crates/remote/kernel" }
+fraktor-remote-kernel-domain = { path = "../../crates/remote/kernel-domain" }
+fraktor-remote-port = { path = "../../crates/remote/port" }
+fraktor-stream-kernel = { path = "../../crates/stream/kernel" }
 
 [[bench]]
 name = "classic_actor"

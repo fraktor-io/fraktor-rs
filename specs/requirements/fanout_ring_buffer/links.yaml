@@ -2,7 +2,7 @@
 domain: fanout_ring_buffer
 domain_code: SFB
 quint:
-  spec: crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt
+  spec: crates/stream/kernel/specs/fanout_ring_buffer.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -39,9 +39,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
-    - crates/fraktor-stream-testkit/tests/fixed_buffer_spec.rs::produce_bounded_buffers_when_capacity_exceeds_max_fixed_buffer_size
-    - crates/fraktor-stream-testkit/tests/resizable_multi_reader_ring_buffer_spec.rs::multi_reader_oldest_cursor_tracking_growth_and_removal
+    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/testkit/tests/fixed_buffer_spec.rs::produce_bounded_buffers_when_capacity_exceeds_max_fixed_buffer_size
+    - crates/stream/testkit/tests/resizable_multi_reader_ring_buffer_spec.rs::multi_reader_oldest_cursor_tracking_growth_and_removal
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:42-70
     - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:129-143
@@ -62,8 +62,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
-    - crates/fraktor-stream-testkit/tests/fanout_publisher_behavior_spec.rs::keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
+    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/testkit/tests/fanout_publisher_behavior_spec.rs::keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:59-81
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
@@ -84,8 +84,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
-    - crates/fraktor-stream-testkit/tests/fanout_publisher_behavior_spec.rs::fail_with_subscription_timeout_exception_on_subscriber_timeout
+    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/testkit/tests/fanout_publisher_behavior_spec.rs::fail_with_subscription_timeout_exception_on_subscriber_timeout
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-113
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
@@ -99,7 +99,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:72-76
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:85-88
@@ -118,7 +118,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:148-155
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:205-220
@@ -132,7 +132,7 @@ negative_control_runs:
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer-mutants.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_broken_modes
+    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_broken_modes
   bugBufferSelectionWrongKindTest:
     ears_ids:
     - EARS-SFB-001

@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/dispatcher_execution_context.qnt (#1913)."""
+"""The fixture of crates/actor/bundle/specs/dispatcher_execution_context.qnt (#1913)."""
 
 from __future__ import annotations
 

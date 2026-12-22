@@ -96,7 +96,7 @@ kernel はスレッドを止めません。止まるのは host の signal で�
 
 ## 5. Quint と MBT
 
-仕様は新しい [`bounded_push_wait.qnt`](../../crates/fraktor-actor/specs/bounded_push_wait.qnt) です。`mailbox_scheduling.qnt` は予約の bit の仕様で、列の中身と送り手の待ちを持たないので、足さずに分けました。`bounded_stash.qnt` は stash の容量の仕様です。
+仕様は新しい [`bounded_push_wait.qnt`](../../crates/actor/bundle/specs/bounded_push_wait.qnt) です。`mailbox_scheduling.qnt` は予約の bit の仕様で、列の中身と送り手の待ちを持たないので、足さずに分けました。`bounded_stash.qnt` は stash の容量の仕様です。
 
 | 項目 | 中身 |
 |:---|:---|
@@ -105,7 +105,7 @@ kernel はスレッドを止めません。止まるのは host の signal で�
 | 不変条件 | `withinCapacity`、`noLateEnqueue`（閉じたら列は空）、`noLossNoDuplication`、`closeWakesWaiters`（閉じたら眠っている送り手は全員起こされている）、`roomWakesWaiters`（空きがあれば同じ） |
 | 負の対照 | `LateEnqueue`（起きた送り手が閉じたかを見ずに積む。`noLateEnqueue` が破れる）、`CloseNoWake`（閉じても起こさない。`closeWakesWaiters` が破れる）。どちらも `run` で破れを確かめる |
 
-Rust の再生は `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs` です。本物の `Mailbox` の門（`offer`、`close`）と本物の `BlockingBoundedQueue`（`wait_on`、`dequeue`、`drain`）を使います。host の signal の代わりに、鳴ったかを記録する signal を渡します。模型の `epoch` は、眠っている送り手ごとの「眠ってから起こされたか」に直して比べます。負の対照は、仕様の `init` を `initWith(LateEnqueue)` と `initWith(CloseNoWake)` に替えた変異の跡を、Rust の再生が退けることで確かめます（`bounded_push_wait_rejects_each_mutant`）。
+Rust の再生は `crates/actor/kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs` です。本物の `Mailbox` の門（`offer`、`close`）と本物の `BlockingBoundedQueue`（`wait_on`、`dequeue`、`drain`）を使います。host の signal の代わりに、鳴ったかを記録する signal を渡します。模型の `epoch` は、眠っている送り手ごとの「眠ってから起こされたか」に直して比べます。負の対照は、仕様の `init` を `initWith(LateEnqueue)` と `initWith(CloseNoWake)` に替えた変異の跡を、Rust の再生が退けることで確かめます（`bounded_push_wait_rejects_each_mutant`）。
 
 本物の待ち（試験の host の Condvar の signal と時計）は、別のスレッドで送り手を待たせて確かめます（`blocking_bounded_queue_test.rs` と、再生の試験のファイルの mailbox の試験）。
 
@@ -113,8 +113,8 @@ Rust の再生は `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_
 
 | コマンド | 結果 |
 |:---|:---|
-| `quint test crates/fraktor-actor/specs/bounded_push_wait.qnt` | 6 件通る |
-| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt` | 違反なし |
-| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt`（`--init=initCloseNoWake` も同じ） | どちらも違反を見つける |
+| `quint test crates/actor/bundle/specs/bounded_push_wait.qnt` | 6 件通る |
+| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt` | 違反なし |
+| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/actor/bundle/specs/bounded_push_wait.qnt`（`--init=initCloseNoWake` も同じ） | どちらも違反を見つける |
 
 Rust の試験は、ローカルの Rust のビルドが止まっている間はブランチの CI で確かめます。結果は PR に書きます。

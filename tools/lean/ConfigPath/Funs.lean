@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::classify]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 23:2-33:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 23:2-33:3
     Visibility: public -/
 def text.char_class.CharClass.classify
   (code_point : Std.U32) : Result text.char_class.CharClass := do
@@ -78,7 +78,7 @@ def text.char_class.CharClass.classify
   | _ => ok text.char_class.CharClass.Ordinary
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::is_hocon_whitespace]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 36:2-38:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 36:2-38:3
     Visibility: public -/
 def text.char_class.CharClass.is_hocon_whitespace
   (self : text.char_class.CharClass) : Result Bool := do
@@ -89,7 +89,7 @@ def text.char_class.CharClass.is_hocon_whitespace
   | text.char_class.CharClass.Ordinary => ok false
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::is_newline]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 41:2-43:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 41:2-43:3
     Visibility: public -/
 def text.char_class.CharClass.is_newline
   (self : text.char_class.CharClass) : Result Bool := do
@@ -100,7 +100,7 @@ def text.char_class.CharClass.is_newline
   | text.char_class.CharClass.Ordinary => ok false
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::is_forbidden_in_unquoted]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 46:2-48:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 46:2-48:3
     Visibility: public -/
 def text.char_class.CharClass.is_forbidden_in_unquoted
   (self : text.char_class.CharClass) : Result Bool := do
@@ -111,7 +111,7 @@ def text.char_class.CharClass.is_forbidden_in_unquoted
   | text.char_class.CharClass.Ordinary => ok false
 
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::can_appear_in_unquoted]:
-    Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 54:2-56:3
+    Source: 'crates/config/domain/src/text/char_class.rs', lines 54:2-56:3
     Visibility: public -/
 def text.char_class.CharClass.can_appear_in_unquoted
   (self : text.char_class.CharClass) : Result Bool := do
@@ -122,7 +122,7 @@ def text.char_class.CharClass.can_appear_in_unquoted
   | text.char_class.CharClass.Ordinary => ok true
 
 /-- [fraktor_config_domain::text::nesting_budget::{fraktor_config_domain::text::nesting_budget::NestingBudget}::new]:
-    Source: 'crates/fraktor-config-domain/src/text/nesting_budget.rs', lines 24:2-26:3
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 24:2-26:3
     Visibility: public -/
 def text.nesting_budget.NestingBudget.new
   (max_depth : Std.U32) (max_bytes : Std.U64) (max_tokens : Std.U64) :
@@ -139,7 +139,7 @@ def text.nesting_budget.NestingBudget.new
     }
 
 /-- [fraktor_config_domain::text::nesting_budget::{fraktor_config_domain::text::nesting_budget::NestingBudget}::enter]:
-    Source: 'crates/fraktor-config-domain/src/text/nesting_budget.rs', lines 59:2-71:3
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 59:2-71:3
     Visibility: public -/
 def text.nesting_budget.NestingBudget.enter
   (self : text.nesting_budget.NestingBudget) :
@@ -153,7 +153,7 @@ def text.nesting_budget.NestingBudget.enter
     ok (core.result.Result.Ok { self with depth := i })
 
 /-- [fraktor_config_domain::text::nesting_budget::{fraktor_config_domain::text::nesting_budget::NestingBudget}::leave]:
-    Source: 'crates/fraktor-config-domain/src/text/nesting_budget.rs', lines 74:2-86:3
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 74:2-86:3
     Visibility: public -/
 def text.nesting_budget.NestingBudget.leave
   (self : text.nesting_budget.NestingBudget) :
@@ -167,7 +167,7 @@ def text.nesting_budget.NestingBudget.leave
     ok (core.result.Result.Ok { self with depth := i })
 
 /-- [fraktor_config_domain::text::nesting_budget::{fraktor_config_domain::text::nesting_budget::NestingBudget}::consume]:
-    Source: 'crates/fraktor-config-domain/src/text/nesting_budget.rs', lines 90:2-105:3
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 90:2-105:3
     Visibility: public -/
 def text.nesting_budget.NestingBudget.consume
   (self : text.nesting_budget.NestingBudget) (added_bytes : Std.U64)
@@ -199,58 +199,58 @@ def text.nesting_budget.NestingBudget.consume
           ok (core.result.Result.Ok { self with bytes := i2, tokens := i3 })
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MAX_DEPTH]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 19:2-19:34
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 19:2-19:34
     Visibility: public -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MAX_DEPTH : Std.Usize := 64#usize
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_UNQUOTED]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 21:2-21:30 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 21:2-21:30 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_UNQUOTED : Std.U8 := 0#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_DOUBLE]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 22:2-22:28 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 22:2-22:28 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_DOUBLE : Std.U8 := 1#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_DOUBLE_ESCAPE]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 23:2-23:35 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 23:2-23:35 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_DOUBLE_ESCAPE : Std.U8 := 2#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_OPEN_ONE]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 24:2-24:30 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 24:2-24:30 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_OPEN_ONE : Std.U8 := 3#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_OPEN_TWO]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 25:2-25:30 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 25:2-25:30 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_OPEN_TWO : Std.U8 := 4#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_ZERO]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 26:2-26:33 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 26:2-26:33 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_TRIPLE_ZERO : Std.U8 := 5#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_ONE]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 27:2-27:32 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 27:2-27:32 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_TRIPLE_ONE : Std.U8 := 6#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_TWO]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 28:2-28:32 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 28:2-28:32 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_TRIPLE_TWO : Std.U8 := 7#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::MODE_TRIPLE_CLOSING]
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 29:2-29:36 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 29:2-29:36 -/
 @[global_simps, irreducible]
 def text.path_expr.PathExpr.MODE_TRIPLE_CLOSING : Std.U8 := 8#u8
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::is_closed_mode]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 31:2-33:3 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 31:2-33:3 -/
 def text.path_expr.PathExpr.is_closed_mode (mode : Std.U8) : Result Bool := do
   if mode = text.path_expr.PathExpr.MODE_UNQUOTED
   then ok true
@@ -260,7 +260,7 @@ def text.path_expr.PathExpr.is_closed_mode (mode : Std.U8) : Result Bool := do
     else ok (mode = text.path_expr.PathExpr.MODE_TRIPLE_CLOSING)
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::step_quote]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 35:2-47:3 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 35:2-47:3 -/
 def text.path_expr.PathExpr.step_quote (mode : Std.U8) : Result Std.U8 := do
   match mode with
   | 0#uscalar => ok text.path_expr.PathExpr.MODE_OPEN_ONE
@@ -275,7 +275,7 @@ def text.path_expr.PathExpr.step_quote (mode : Std.U8) : Result Std.U8 := do
   | _ => ok text.path_expr.PathExpr.MODE_UNQUOTED
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::step_non_quote]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 49:2-62:3 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 49:2-62:3 -/
 def text.path_expr.PathExpr.step_non_quote
   (mode : Std.U8) (b : Std.U8) : Result Std.U8 := do
   match mode with
@@ -294,7 +294,7 @@ def text.path_expr.PathExpr.step_non_quote
   | _ => ok text.path_expr.PathExpr.MODE_UNQUOTED
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::step_mode]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 64:2-70:3 -/
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 64:2-70:3 -/
 def text.path_expr.PathExpr.step_mode
   (mode : Std.U8) (b : Std.U8) : Result Std.U8 := do
   if b = 34#u8
@@ -302,7 +302,7 @@ def text.path_expr.PathExpr.step_mode
   else text.path_expr.PathExpr.step_non_quote mode b
 
 /-- [fraktor_config_domain::text::segment_span::{fraktor_config_domain::text::segment_span::SegmentSpan}::new]:
-    Source: 'crates/fraktor-config-domain/src/text/segment_span.rs', lines 14:2-16:3
+    Source: 'crates/config/domain/src/text/segment_span.rs', lines 14:2-16:3
     Visibility: public -/
 def text.segment_span.SegmentSpan.new
   (start : Std.Usize) («end» : Std.Usize) :
@@ -311,7 +311,7 @@ def text.segment_span.SegmentSpan.new
   ok { start, «end» }
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::next_segment]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 81:4-88:5
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 81:4-88:5
     Visibility: public -/
 @[rust_loop]
 def text.path_expr.PathExpr.next_segment_loop
@@ -339,7 +339,7 @@ def text.path_expr.PathExpr.next_segment_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::next_segment]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 73:2-97:3
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 73:2-97:3
     Visibility: public -/
 def text.path_expr.PathExpr.next_segment
   (input : Slice Std.U8) (start : Std.Usize) :
@@ -364,14 +364,14 @@ def text.path_expr.PathExpr.next_segment
     else ok (core.result.Result.Err text.path_error.PathError.UnclosedQuote)
 
 /-- [fraktor_config_domain::text::segment_span::{fraktor_config_domain::text::segment_span::SegmentSpan}::end]:
-    Source: 'crates/fraktor-config-domain/src/text/segment_span.rs', lines 24:2-26:3
+    Source: 'crates/config/domain/src/text/segment_span.rs', lines 24:2-26:3
     Visibility: public -/
 def text.segment_span.SegmentSpan.impl.end
   (self : text.segment_span.SegmentSpan) : Result Std.Usize := do
   ok self.end
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::scan]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 116:4-134:5
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 116:4-134:5
     Visibility: public -/
 @[rust_loop]
 def text.path_expr.PathExpr.scan_loop
@@ -409,7 +409,7 @@ def text.path_expr.PathExpr.scan_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::scan]:
-    Source: 'crates/fraktor-config-domain/src/text/path_expr.rs', lines 106:2-135:3
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 106:2-135:3
     Visibility: public -/
 def text.path_expr.PathExpr.scan
   (input : Slice Std.U8) (out : Slice text.segment_span.SegmentSpan) :
@@ -428,7 +428,7 @@ def text.path_expr.PathExpr.scan
     text.path_expr.PathExpr.scan_loop 0#usize input out limit 0#usize
 
 /-- [fraktor_config_domain::text::segment_span::{fraktor_config_domain::text::segment_span::SegmentSpan}::start]:
-    Source: 'crates/fraktor-config-domain/src/text/segment_span.rs', lines 19:2-21:3
+    Source: 'crates/config/domain/src/text/segment_span.rs', lines 19:2-21:3
     Visibility: public -/
 def text.segment_span.SegmentSpan.impl.start
   (self : text.segment_span.SegmentSpan) : Result Std.Usize := do

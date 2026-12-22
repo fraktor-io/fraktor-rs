@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::{fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller}::reenters]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 35:2-44:3
+    Source: 'crates/actor/kernel-domain/src/extension/extension_caller.rs', lines 35:2-44:3
     Visibility: public -/
 def extension.extension_caller.ExtensionCaller.reenters
   (self : extension.extension_caller.ExtensionCaller)
@@ -63,7 +63,7 @@ def extension.extension_caller.ExtensionCaller.reenters
         | some owner1 => ok (caller = owner1)
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::{fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller}::may_wait_for_typed_owner]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 49:2-54:3
+    Source: 'crates/actor/kernel-domain/src/extension/extension_caller.rs', lines 49:2-54:3
     Visibility: public -/
 def extension.extension_caller.ExtensionCaller.may_wait_for_typed_owner
   (self : extension.extension_caller.ExtensionCaller)
@@ -87,7 +87,7 @@ def extension.extension_caller.ExtensionCaller.may_wait_for_typed_owner
         | some owner1 => ok (caller != owner1)
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::new]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 32:2-36:3
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 32:2-36:3
     Visibility: public -/
 def extension.preparation_order.PreparationOrder.new
   {K : Type _} {S : Type _} (coremarkerCopyInst : core.marker.Copy K)
@@ -100,7 +100,7 @@ def extension.preparation_order.PreparationOrder.new
   ok { steps := v }
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::prepares]: loop body 0:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 66:4-73:3
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 66:4-73:3
     Visibility: public -/
 @[rust_loop_body]
 def extension.preparation_order.PreparationOrder.prepares_loop.body
@@ -123,7 +123,7 @@ def extension.preparation_order.PreparationOrder.prepares_loop.body
   else ok (done false)
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::prepares]: loop 0:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 66:4-73:3
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 66:4-73:3
     Visibility: public -/
 @[rust_loop]
 def extension.preparation_order.PreparationOrder.prepares_loop
@@ -139,7 +139,7 @@ def extension.preparation_order.PreparationOrder.prepares_loop
     index
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::prepares]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 64:2-73:3
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 64:2-73:3
     Visibility: public -/
 @[reducible]
 def extension.preparation_order.PreparationOrder.prepares
@@ -153,7 +153,7 @@ def extension.preparation_order.PreparationOrder.prepares
     corecmpPartialEqInst self extension_id 0#usize
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::then]: loop body 0:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 43:4-49:5
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 43:4-49:5
     Visibility: public -/
 @[rust_loop_body]
 def extension.preparation_order.PreparationOrder.then_loop.body
@@ -187,7 +187,7 @@ def extension.preparation_order.PreparationOrder.then_loop.body
   else ok (done self)
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::then]: loop 0:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 43:4-49:5
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 43:4-49:5
     Visibility: public -/
 @[rust_loop]
 def extension.preparation_order.PreparationOrder.then_loop
@@ -206,7 +206,7 @@ def extension.preparation_order.PreparationOrder.then_loop
     (self, index)
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::then]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 41:2-51:3
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 41:2-51:3
     Visibility: public -/
 @[reducible]
 def extension.preparation_order.PreparationOrder.then
@@ -220,7 +220,7 @@ def extension.preparation_order.PreparationOrder.then
     corecmpPartialEqInst coremarkerCopyInst1 self later 0#usize
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::prepend_to]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 55:2-60:3
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 55:2-60:3
     Visibility: public -/
 def extension.preparation_order.PreparationOrder.prepend_to
   {K : Type _} {S : Type _} (coremarkerCopyInst : core.marker.Copy K)
@@ -236,7 +236,7 @@ def extension.preparation_order.PreparationOrder.prepend_to
       corecmpPartialEqInst coremarkerCopyInst1 self selected1
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::{fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder<K, S>}::steps]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 77:2-79:3
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 77:2-79:3
     Visibility: public -/
 def extension.preparation_order.PreparationOrder.impl.steps
   {K : Type _} {S : Type _} (coremarkerCopyInst : core.marker.Copy K)

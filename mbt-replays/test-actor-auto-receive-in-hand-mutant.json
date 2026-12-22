@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
-  "source": "crates/fraktor-testkit/tests/test_actor_auto_receive_mbt_test.rs",
+  "spec": "crates/actor/testkit/specs/test_actor_auto_receive.qnt",
+  "source": "crates/actor/testkit/tests/test_actor_auto_receive_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "test_actor_auto_receive_rejects_the_kept_message_in_hand",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit/tests/test_actor_auto_receive_in_hand_is_kept_traces.json",
+  "fixture": "crates/actor/testkit/tests/test_actor_auto_receive_in_hand_is_kept_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

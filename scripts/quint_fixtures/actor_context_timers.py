@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor-typed/specs/actor_context_timers.qnt (#1335, #1989)."""
+"""The fixture of crates/actor/typed/specs/actor_context_timers.qnt (#1335, #1989)."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ def project(_field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/actor_context_timers.qnt",
-    out="crates/fraktor-testkit-typed/tests/actor_context_timers_traces.json",
+    spec="crates/actor/typed/specs/actor_context_timers.qnt",
+    out="crates/actor/testkit-typed/tests/actor_context_timers_traces.json",
     runs=(
         "singleTimerDeactivatesOnSendTest",
         "periodicTimerStaysActiveAndOverridesTest",

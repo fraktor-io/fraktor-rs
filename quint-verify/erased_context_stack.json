@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/erased_context_stack.qnt",
+  "spec": "crates/actor/typed/specs/erased_context_stack.qnt",
   "main": "erased_context_stack",
   "invariant": "invariant",
   "max_steps": 5,

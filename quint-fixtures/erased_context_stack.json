@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/erased_context_stack.qnt",
-  "out": "crates/fraktor-testkit-typed/tests/erased_context_stack_traces.json",
+  "spec": "crates/actor/typed/specs/erased_context_stack.qnt",
+  "out": "crates/actor/testkit-typed/tests/erased_context_stack_traces.json",
   "fields": ["depth", "current"],
   "projection": {"bigint": "integer"},
   "runs": ["nestedDeliveryTest"],

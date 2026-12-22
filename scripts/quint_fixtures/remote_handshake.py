@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-remote-kernel/specs/remote_handshake.qnt` (#2404)."""
+"""Fixture for `crates/remote/kernel/specs/remote_handshake.qnt` (#2404)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-remote-kernel/specs/remote_handshake.qnt",
-    out="crates/fraktor-remote-kernel/tests/remote_handshake_traces.json",
+    spec="crates/remote/kernel/specs/remote_handshake.qnt",
+    out="crates/remote/kernel/tests/remote_handshake_traces.json",
     runs=(
         "firstPullSendsRequestTest",
         "waitAndRetryTest",

@@ -236,9 +236,9 @@ class DeclaredInputsTest(unittest.TestCase):
         for path in (
             "LICENSE-APACHE",
             "NOTICE",
-            "crates/fraktor-actor-port/LICENSE-APACHE",
-            "crates/fraktor-actor-port/NOTICE",
-            "crates/fraktor-actor-port/Cargo.toml",
+            "crates/actor/port/LICENSE-APACHE",
+            "crates/actor/port/NOTICE",
+            "crates/actor/port/Cargo.toml",
         ):
             with self.subTest(path=path):
                 self.assertTrue(

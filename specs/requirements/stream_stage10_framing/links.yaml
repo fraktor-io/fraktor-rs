@@ -3,12 +3,12 @@ domain: stream_stage10_framing
 domain_code: SFR
 quint:
   specs:
-  - spec: crates/fraktor-stream-kernel/specs/io_framing.qnt
+  - spec: crates/stream/kernel/specs/io_framing.qnt
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/fraktor-stream-kernel/specs/io_byte_cursor.qnt
+  - spec: crates/stream/kernel/specs/io_byte_cursor.qnt
     model_internal:
     - init
     - step
@@ -40,12 +40,12 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
-    - crates/fraktor-stream/tests/framing_spec.rs::work_with_various_delimiters_and_test_sequences
-    - crates/fraktor-stream/tests/framing_spec.rs::respect_maximum_line_settings
-    - crates/fraktor-stream/tests/framing_spec.rs::delimiter_report_truncated_frames
-    - crates/fraktor-stream/tests/framing_spec.rs::allow_truncated_frames_if_configured_so
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
+    - crates/stream/bundle/tests/framing_spec.rs::work_with_various_delimiters_and_test_sequences
+    - crates/stream/bundle/tests/framing_spec.rs::respect_maximum_line_settings
+    - crates/stream/bundle/tests/framing_spec.rs::delimiter_report_truncated_frames
+    - crates/stream/bundle/tests/framing_spec.rs::allow_truncated_frames_if_configured_so
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:235-335
   SCN-SFR-002:
@@ -58,13 +58,13 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
-    - crates/fraktor-stream/tests/framing_spec.rs::work_with_various_byte_orders_frame_lengths_and_offsets
-    - crates/fraktor-stream/tests/framing_spec.rs::report_oversized_frames
-    - crates/fraktor-stream/tests/framing_spec.rs::support_simple_framing_adapter
-    - crates/fraktor-stream/tests/framing_spec.rs::fail_the_stage_on_negative_length_field_values
-    - crates/fraktor-stream/tests/framing_spec.rs::fail_the_stage_on_compute_frame_size_values_less_than_minimum_chunk_size
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
+    - crates/stream/bundle/tests/framing_spec.rs::work_with_various_byte_orders_frame_lengths_and_offsets
+    - crates/stream/bundle/tests/framing_spec.rs::report_oversized_frames
+    - crates/stream/bundle/tests/framing_spec.rs::support_simple_framing_adapter
+    - crates/stream/bundle/tests/framing_spec.rs::fail_the_stage_on_negative_length_field_values
+    - crates/stream/bundle/tests/framing_spec.rs::fail_the_stage_on_compute_frame_size_values_less_than_minimum_chunk_size
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:407-449
   SCN-SFR-003:
@@ -84,11 +84,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
-    - crates/fraktor-stream/tests/json_framing_spec.rs::parse_json_array
-    - crates/fraktor-stream/tests/json_framing_spec.rs::fail_when_completing_inside_an_object
-    - crates/fraktor-stream/tests/json_framing_spec.rs::fail_if_it_is_broken_from_the_start
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
+    - crates/stream/bundle/tests/json_framing_spec.rs::parse_json_array
+    - crates/stream/bundle/tests/json_framing_spec.rs::fail_when_completing_inside_an_object
+    - crates/stream/bundle/tests/json_framing_spec.rs::fail_if_it_is_broken_from_the_start
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/JsonFraming.scala:79-106
     - stream/src/main/scala/org/apache/pekko/stream/impl/JsonObjectParser.scala:96-168
@@ -111,10 +111,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
-    - crates/fraktor-stream/tests/byte_string_parser_spec.rs::do_not_spin_when_logic_is_flawed
-    - crates/fraktor-stream/tests/byte_string_parser_spec.rs::continue_parsing_with_multistep_parsing_logic_if_step_does_not_produce_element
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
+    - crates/stream/bundle/tests/byte_string_parser_spec.rs::do_not_spin_when_logic_is_flawed
+    - crates/stream/bundle/tests/byte_string_parser_spec.rs::continue_parsing_with_multistep_parsing_logic_if_step_does_not_produce_element
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:61-122
   SCN-SFR-005:
@@ -129,9 +129,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-io-framing.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
-    - crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
-    - crates/fraktor-stream/tests/json_framing_spec.rs::emit_single_json_element_from_string
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_runs_replay_on_interpreter
+    - crates/stream/kernel/tests/io_framing_mbt_test.rs::io_framing_rejects_negative_controls
+    - crates/stream/bundle/tests/json_framing_spec.rs::emit_single_json_element_from_string
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:309-335
   SCN-SFR-006:
@@ -148,8 +148,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-io-byte-cursor.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/io_byte_cursor_mbt_test.rs::byte_cursor_replays_skip
-    - crates/fraktor-stream-kernel/tests/io_byte_cursor_mbt_test.rs::byte_cursor_rejects_mutants
+    - crates/stream/kernel/tests/io_byte_cursor_mbt_test.rs::byte_cursor_replays_skip
+    - crates/stream/kernel/tests/io_byte_cursor_mbt_test.rs::byte_cursor_rejects_mutants
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264
 negative_control_runs:
@@ -167,7 +167,7 @@ negative_control_runs:
     - EARS-SFR-003
     breaks:
     - io_framing::frameWithinMaximum
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
   io_framing::bugCompleteWithTruncatedFrameTest:
@@ -176,7 +176,7 @@ negative_control_runs:
     - EARS-SFR-010
     breaks:
     - io_framing::completionLeavesNoTruncatedFrame
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
   io_framing::bugCompleteBeforeEmitCallbackTest:
@@ -184,7 +184,7 @@ negative_control_runs:
     - EARS-SFR-004
     breaks:
     - io_framing::noCompletionWhileEmitting
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
   io_framing::bugEmitQueuedAfterCancelTest:
@@ -192,7 +192,7 @@ negative_control_runs:
     - EARS-SFR-005
     breaks:
     - io_framing::cancelDropsQueuedFrames
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
   io_framing::bugUnboundedParseLoopTest:
@@ -200,7 +200,7 @@ negative_control_runs:
     - EARS-SFR-006
     breaks:
     - io_framing::parseLoopBounded
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
   io_framing::bugNestedParseOnPullTest:
@@ -208,7 +208,7 @@ negative_control_runs:
     - EARS-SFR-007
     breaks:
     - io_framing::noNestedParse
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
   io_framing::bugCompleteInsideJsonObjectTest:
@@ -216,7 +216,7 @@ negative_control_runs:
     - EARS-SFR-008
     breaks:
     - io_framing::completionLeavesNoTruncatedFrame
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
   io_framing::bugCloseWithoutOpenTest:
@@ -224,7 +224,7 @@ negative_control_runs:
     - EARS-SFR-009
     breaks:
     - io_framing::jsonDepthNonNegative
-    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/fraktor-stream-kernel/tests/io_framing_mbt_test.rs
+    mbt_excluded_reason: 壊れたモード。quint test の負の run が不変条件の破綻を示す。Rust 側は crates/stream/kernel/tests/io_framing_mbt_test.rs
       が Quint の run のトレース（io_framing_traces.json、scripts/quint_fixtures/stream_io_framing.py）を実物の段へ再生し、io_framing_rejects_negative_controls
       が変異仕様のトレース（io_framing_double_count_emit_traces.json・io_framing_fail_allowed_truncation_traces.json）を退ける（#1900 段 10B-1）
 source_cases:

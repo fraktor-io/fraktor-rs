@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_typed_actor_flow.qnt",
+  "spec": "crates/stream/kernel/specs/stream_typed_actor_flow.qnt",
   "main": "stream_typed_actor_flow",
   "invariant": "invariant",
   "max_steps": 6,

@@ -22,20 +22,20 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::async_time::backoff_delay::{fraktor_stream_kernel_domain::async_time::backoff_delay::BackoffDelay}::PPM]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backoff_delay.rs', lines 31:2-31:33
+    Source: 'crates/stream/kernel-domain/src/async_time/backoff_delay.rs', lines 31:2-31:33
     Visibility: public -/
 @[global_simps, irreducible]
 def async_time.backoff_delay.BackoffDelay.PPM : Std.U64 := 1000000#u64
 
 /-- [fraktor_stream_kernel_domain::async_time::backoff_delay::{fraktor_stream_kernel_domain::async_time::backoff_delay::BackoffDelay}::MAX_FACTOR_PPM]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backoff_delay.rs', lines 34:2-34:52
+    Source: 'crates/stream/kernel-domain/src/async_time/backoff_delay.rs', lines 34:2-34:52
     Visibility: public -/
 @[global_simps, irreducible]
 def async_time.backoff_delay.BackoffDelay.MAX_FACTOR_PPM : Std.U64 :=
   1000000000000#u64
 
 /-- [fraktor_stream_kernel_domain::async_time::backoff_delay::{fraktor_stream_kernel_domain::async_time::backoff_delay::BackoffDelay}::exponential]: loop 0:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backoff_delay.rs', lines 41:4-44:5
+    Source: 'crates/stream/kernel-domain/src/async_time/backoff_delay.rs', lines 41:4-44:5
     Visibility: public -/
 @[rust_loop]
 def async_time.backoff_delay.BackoffDelay.exponential_loop
@@ -59,7 +59,7 @@ def async_time.backoff_delay.BackoffDelay.exponential_loop
 partial_fixpoint
 
 /-- [fraktor_stream_kernel_domain::async_time::backoff_delay::{fraktor_stream_kernel_domain::async_time::backoff_delay::BackoffDelay}::exponential]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backoff_delay.rs', lines 38:2-46:3
+    Source: 'crates/stream/kernel-domain/src/async_time/backoff_delay.rs', lines 38:2-46:3
     Visibility: public -/
 def async_time.backoff_delay.BackoffDelay.exponential
   (min_nanos : Std.U64) (max_nanos : Std.U64) (restart_count : Std.U32) :
@@ -72,7 +72,7 @@ def async_time.backoff_delay.BackoffDelay.exponential
     restart_count base 0#u32
 
 /-- [fraktor_stream_kernel_domain::async_time::backoff_delay::{fraktor_stream_kernel_domain::async_time::backoff_delay::BackoffDelay}::with_jitter]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backoff_delay.rs', lines 54:2-65:3
+    Source: 'crates/stream/kernel-domain/src/async_time/backoff_delay.rs', lines 54:2-65:3
     Visibility: public -/
 def async_time.backoff_delay.BackoffDelay.with_jitter
   (base_nanos : Std.U64) (max_nanos : Std.U64) (factor_ppm : Std.U64)
@@ -106,7 +106,7 @@ def async_time.backoff_delay.BackoffDelay.with_jitter
   else ok (UScalar.cast .U64 total)
 
 /-- [fraktor_stream_kernel_domain::async_time::backoff_delay::{fraktor_stream_kernel_domain::async_time::backoff_delay::BackoffDelay}::calculate]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backoff_delay.rs', lines 69:2-71:3
+    Source: 'crates/stream/kernel-domain/src/async_time/backoff_delay.rs', lines 69:2-71:3
     Visibility: public -/
 def async_time.backoff_delay.BackoffDelay.calculate
   (restart_count : Std.U32) (min_nanos : Std.U64) (max_nanos : Std.U64)
@@ -120,7 +120,7 @@ def async_time.backoff_delay.BackoffDelay.calculate
     draw_ppm
 
 /-- [fraktor_stream_kernel_domain::async_time::backpressure_deadline::{fraktor_stream_kernel_domain::async_time::backpressure_deadline::BackpressureDeadline}::start]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backpressure_deadline.rs', lines 29:2-31:3
+    Source: 'crates/stream/kernel-domain/src/async_time/backpressure_deadline.rs', lines 29:2-31:3
     Visibility: public -/
 def async_time.backpressure_deadline.BackpressureDeadline.start
   (now : Std.I64) (timeout_nanos : Std.I64) :
@@ -130,7 +130,7 @@ def async_time.backpressure_deadline.BackpressureDeadline.start
   ok { next_deadline := i, waiting_demand := true }
 
 /-- [fraktor_stream_kernel_domain::async_time::backpressure_deadline::{fraktor_stream_kernel_domain::async_time::backpressure_deadline::BackpressureDeadline}::on_push]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backpressure_deadline.rs', lines 35:2-37:3
+    Source: 'crates/stream/kernel-domain/src/async_time/backpressure_deadline.rs', lines 35:2-37:3
     Visibility: public -/
 def async_time.backpressure_deadline.BackpressureDeadline.on_push
   (self : async_time.backpressure_deadline.BackpressureDeadline)
@@ -140,7 +140,7 @@ def async_time.backpressure_deadline.BackpressureDeadline.on_push
   async_time.backpressure_deadline.BackpressureDeadline.start now timeout_nanos
 
 /-- [fraktor_stream_kernel_domain::async_time::backpressure_deadline::{fraktor_stream_kernel_domain::async_time::backpressure_deadline::BackpressureDeadline}::on_pull]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backpressure_deadline.rs', lines 41:2-43:3
+    Source: 'crates/stream/kernel-domain/src/async_time/backpressure_deadline.rs', lines 41:2-43:3
     Visibility: public -/
 def async_time.backpressure_deadline.BackpressureDeadline.on_pull
   (self : async_time.backpressure_deadline.BackpressureDeadline) :
@@ -149,7 +149,7 @@ def async_time.backpressure_deadline.BackpressureDeadline.on_pull
   ok { self with waiting_demand := false }
 
 /-- [fraktor_stream_kernel_domain::async_time::backpressure_deadline::{fraktor_stream_kernel_domain::async_time::backpressure_deadline::BackpressureDeadline}::is_expired]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backpressure_deadline.rs', lines 47:2-49:3
+    Source: 'crates/stream/kernel-domain/src/async_time/backpressure_deadline.rs', lines 47:2-49:3
     Visibility: public -/
 def async_time.backpressure_deadline.BackpressureDeadline.is_expired
   (self : async_time.backpressure_deadline.BackpressureDeadline)
@@ -163,7 +163,7 @@ def async_time.backpressure_deadline.BackpressureDeadline.is_expired
   else ok false
 
 /-- [fraktor_stream_kernel_domain::async_time::idle_deadline::{fraktor_stream_kernel_domain::async_time::idle_deadline::IdleDeadline}::start]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/idle_deadline.rs', lines 31:2-33:3
+    Source: 'crates/stream/kernel-domain/src/async_time/idle_deadline.rs', lines 31:2-33:3
     Visibility: public -/
 def async_time.idle_deadline.IdleDeadline.start
   (now : Std.I64) (timeout_nanos : Std.I64) :
@@ -173,7 +173,7 @@ def async_time.idle_deadline.IdleDeadline.start
   ok { next_deadline := i }
 
 /-- [fraktor_stream_kernel_domain::async_time::idle_deadline::{fraktor_stream_kernel_domain::async_time::idle_deadline::IdleDeadline}::on_activity]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/idle_deadline.rs', lines 37:2-39:3
+    Source: 'crates/stream/kernel-domain/src/async_time/idle_deadline.rs', lines 37:2-39:3
     Visibility: public -/
 def async_time.idle_deadline.IdleDeadline.on_activity
   (self : async_time.idle_deadline.IdleDeadline) (now : Std.I64)
@@ -183,7 +183,7 @@ def async_time.idle_deadline.IdleDeadline.on_activity
   async_time.idle_deadline.IdleDeadline.start now timeout_nanos
 
 /-- [fraktor_stream_kernel_domain::async_time::idle_deadline::{fraktor_stream_kernel_domain::async_time::idle_deadline::IdleDeadline}::is_expired]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/idle_deadline.rs', lines 43:2-45:3
+    Source: 'crates/stream/kernel-domain/src/async_time/idle_deadline.rs', lines 43:2-45:3
     Visibility: public -/
 def async_time.idle_deadline.IdleDeadline.is_expired
   (self : async_time.idle_deadline.IdleDeadline) (now : Std.I64) :
@@ -193,14 +193,14 @@ def async_time.idle_deadline.IdleDeadline.is_expired
   ok (i < 0#i64)
 
 /-- [fraktor_stream_kernel_domain::async_time::idle_deadline::{fraktor_stream_kernel_domain::async_time::idle_deadline::IdleDeadline}::next_deadline]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/idle_deadline.rs', lines 49:2-51:3
+    Source: 'crates/stream/kernel-domain/src/async_time/idle_deadline.rs', lines 49:2-51:3
     Visibility: public -/
 def async_time.idle_deadline.IdleDeadline.impl.next_deadline
   (self : async_time.idle_deadline.IdleDeadline) : Result Std.I64 := do
   ok self.next_deadline
 
 /-- [fraktor_stream_kernel_domain::async_time::keep_alive_decision::{fraktor_stream_kernel_domain::async_time::keep_alive_decision::KeepAliveDecision}::decide]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/keep_alive_decision.rs', lines 37:2-44:3
+    Source: 'crates/stream/kernel-domain/src/async_time/keep_alive_decision.rs', lines 37:2-44:3
     Visibility: public -/
 def async_time.keep_alive_decision.KeepAliveDecision.decide
   (deadline : async_time.idle_deadline.IdleDeadline) (now : Std.I64) :
@@ -215,7 +215,7 @@ def async_time.keep_alive_decision.KeepAliveDecision.decide
   else ok async_time.keep_alive_decision.KeepAliveDecision.Inject
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/restart_window.rs', lines 33:2-35:3
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 33:2-35:3
     Visibility: public -/
 def async_time.restart_window.RestartWindow.new
   (now : Std.I64) (within_nanos : Std.I64) :
@@ -225,7 +225,7 @@ def async_time.restart_window.RestartWindow.new
   ok { restart_count := 0#i32, reset_deadline := i }
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::max_restarts_reached]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/restart_window.rs', lines 40:2-43:3
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 40:2-43:3
     Visibility: public -/
 def async_time.restart_window.RestartWindow.max_restarts_reached
   (self : async_time.restart_window.RestartWindow) (now : Std.I64)
@@ -239,7 +239,7 @@ def async_time.restart_window.RestartWindow.max_restarts_reached
   ok ({ self with restart_count := count }, count = max_restarts)
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::schedule_restart]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/restart_window.rs', lines 47:2-50:3
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 47:2-50:3
     Visibility: public -/
 def async_time.restart_window.RestartWindow.schedule_restart
   (self : async_time.restart_window.RestartWindow) :
@@ -252,7 +252,7 @@ def async_time.restart_window.RestartWindow.schedule_restart
     ok { self with restart_count := count }
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::on_restart]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/restart_window.rs', lines 54:2-56:3
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 54:2-56:3
     Visibility: public -/
 def async_time.restart_window.RestartWindow.on_restart
   (self : async_time.restart_window.RestartWindow) (now : Std.I64)
@@ -263,14 +263,14 @@ def async_time.restart_window.RestartWindow.on_restart
   ok { self with reset_deadline := i }
 
 /-- [fraktor_stream_kernel_domain::async_time::retry_budget::{fraktor_stream_kernel_domain::async_time::retry_budget::RetryBudget}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/retry_budget.rs', lines 28:2-30:3
+    Source: 'crates/stream/kernel-domain/src/async_time/retry_budget.rs', lines 28:2-30:3
     Visibility: public -/
 def async_time.retry_budget.RetryBudget.new
   : Result async_time.retry_budget.RetryBudget := do
   ok { retry_no := 0#i32 }
 
 /-- [fraktor_stream_kernel_domain::async_time::retry_budget::{fraktor_stream_kernel_domain::async_time::retry_budget::RetryBudget}::is_exhausted]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/retry_budget.rs', lines 35:2-37:3
+    Source: 'crates/stream/kernel-domain/src/async_time/retry_budget.rs', lines 35:2-37:3
     Visibility: public -/
 def async_time.retry_budget.RetryBudget.is_exhausted
   (self : async_time.retry_budget.RetryBudget) (max_retries : Std.I32) :
@@ -279,7 +279,7 @@ def async_time.retry_budget.RetryBudget.is_exhausted
   ok (self.retry_no = max_retries)
 
 /-- [fraktor_stream_kernel_domain::async_time::retry_budget::{fraktor_stream_kernel_domain::async_time::retry_budget::RetryBudget}::plan_retry]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/retry_budget.rs', lines 41:2-44:3
+    Source: 'crates/stream/kernel-domain/src/async_time/retry_budget.rs', lines 41:2-44:3
     Visibility: public -/
 def async_time.retry_budget.RetryBudget.plan_retry
   (self : async_time.retry_budget.RetryBudget) :
@@ -291,7 +291,7 @@ def async_time.retry_budget.RetryBudget.plan_retry
        ok { retry_no := next }
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_decision::{fraktor_stream_kernel_domain::async_time::throttle_decision::ThrottleDecision}::decide]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_decision.rs', lines 38:2-47:3
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_decision.rs', lines 38:2-47:3
     Visibility: public -/
 def async_time.throttle_decision.ThrottleDecision.decide
   (mode : async_time.throttle_mode.ThrottleMode) (delay_nanos : Std.I64) :
@@ -307,7 +307,7 @@ def async_time.throttle_decision.ThrottleDecision.decide
       ok async_time.throttle_decision.ThrottleDecision.Fail
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_decision::{fraktor_stream_kernel_domain::async_time::throttle_decision::ThrottleDecision}::completes_on_upstream_finish]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_decision.rs', lines 54:2-56:3
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_decision.rs', lines 54:2-56:3
     Visibility: public -/
 def async_time.throttle_decision.ThrottleDecision.completes_on_upstream_finish
   (out_available : Bool) (timer_active : Bool) : Result Bool := do
@@ -317,14 +317,14 @@ def async_time.throttle_decision.ThrottleDecision.completes_on_upstream_finish
   ok (¬ timer_active1)
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_rate::{fraktor_stream_kernel_domain::async_time::throttle_rate::ThrottleRate}::AUTOMATIC_MAXIMUM_BURST]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_rate.rs', lines 37:2-37:46
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_rate.rs', lines 37:2-37:46
     Visibility: public -/
 @[global_simps, irreducible]
 def async_time.throttle_rate.ThrottleRate.AUTOMATIC_MAXIMUM_BURST : Std.I32 :=
   (-1)#i32
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_rate::{fraktor_stream_kernel_domain::async_time::throttle_rate::ThrottleRate}::nanos_between_tokens]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_rate.rs', lines 70:2-72:3
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_rate.rs', lines 70:2-72:3
     Visibility: public -/
 def async_time.throttle_rate.ThrottleRate.nanos_between_tokens
   (self : async_time.throttle_rate.ThrottleRate) : Result Std.I64 := do
@@ -332,7 +332,7 @@ def async_time.throttle_rate.ThrottleRate.nanos_between_tokens
   self.per_nanos / i
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_rate::{fraktor_stream_kernel_domain::async_time::throttle_rate::ThrottleRate}::effective_maximum_burst]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_rate.rs', lines 76:2-87:3
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_rate.rs', lines 76:2-87:3
     Visibility: public -/
 def async_time.throttle_rate.ThrottleRate.effective_maximum_burst
   (self : async_time.throttle_rate.ThrottleRate) : Result Std.I64 := do
@@ -347,7 +347,7 @@ def async_time.throttle_rate.ThrottleRate.effective_maximum_burst
   else ok (IScalar.cast .I64 self.maximum_burst)
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_rate::{fraktor_stream_kernel_domain::async_time::throttle_rate::ThrottleRate}::validate]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_rate.rs', lines 46:2-66:3
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_rate.rs', lines 46:2-66:3
     Visibility: public -/
 def async_time.throttle_rate.ThrottleRate.validate
   (cost : Std.I32) (per_nanos : Std.I64) (maximum_burst : Std.I32)
@@ -390,21 +390,21 @@ def async_time.throttle_rate.ThrottleRate.validate
           ok (core.result.Result.Ok { cost, per_nanos, maximum_burst, mode })
 
 /-- [fraktor_stream_kernel_domain::async_time::timeout_check_interval::{fraktor_stream_kernel_domain::async_time::timeout_check_interval::TimeoutCheckInterval}::ONE_SECOND_NANOS]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timeout_check_interval.rs', lines 24:2-24:46 -/
+    Source: 'crates/stream/kernel-domain/src/async_time/timeout_check_interval.rs', lines 24:2-24:46 -/
 @[global_simps, irreducible]
 def async_time.timeout_check_interval.TimeoutCheckInterval.ONE_SECOND_NANOS
   : Std.I64 :=
   1000000000#i64
 
 /-- [fraktor_stream_kernel_domain::async_time::timeout_check_interval::{fraktor_stream_kernel_domain::async_time::timeout_check_interval::TimeoutCheckInterval}::MIN_NANOS]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timeout_check_interval.rs', lines 25:2-25:37 -/
+    Source: 'crates/stream/kernel-domain/src/async_time/timeout_check_interval.rs', lines 25:2-25:37 -/
 @[global_simps, irreducible]
 def async_time.timeout_check_interval.TimeoutCheckInterval.MIN_NANOS
   : Std.I64 :=
   100000000#i64
 
 /-- [fraktor_stream_kernel_domain::async_time::timeout_check_interval::{fraktor_stream_kernel_domain::async_time::timeout_check_interval::TimeoutCheckInterval}::of]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timeout_check_interval.rs', lines 30:2-43:3
+    Source: 'crates/stream/kernel-domain/src/async_time/timeout_check_interval.rs', lines 30:2-43:3
     Visibility: public -/
 def async_time.timeout_check_interval.TimeoutCheckInterval.of
   (timeout_nanos : Std.I64) : Result Std.I64 := do
@@ -425,14 +425,14 @@ def async_time.timeout_check_interval.TimeoutCheckInterval.of
     else ok half
 
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::{fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timer_slot.rs', lines 36:2-38:3
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 36:2-38:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.new
   : Result async_time.timer_slot.TimerSlot := do
   ok { generation := 0#u64, active := 0#u64, repeating := false }
 
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::{fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot}::schedule]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timer_slot.rs', lines 43:2-46:3
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 43:2-46:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.schedule
   (self : async_time.timer_slot.TimerSlot) (repeating : Bool) :
@@ -445,7 +445,7 @@ def async_time.timer_slot.TimerSlot.schedule
     ok ({ generation := next, active := next, repeating }, next)
 
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::{fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot}::cancel]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timer_slot.rs', lines 50:2-52:3
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 50:2-52:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.cancel
   (self : async_time.timer_slot.TimerSlot) :
@@ -454,14 +454,14 @@ def async_time.timer_slot.TimerSlot.cancel
   ok { self with active := 0#u64, repeating := false }
 
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::{fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot}::is_active]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timer_slot.rs', lines 56:2-58:3
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 56:2-58:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.is_active
   (self : async_time.timer_slot.TimerSlot) : Result Bool := do
   ok (self.active != 0#u64)
 
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::{fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot}::deliver]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timer_slot.rs', lines 77:2-87:3
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 77:2-87:3
     Visibility: public -/
 def async_time.timer_slot.TimerSlot.deliver
   (self : async_time.timer_slot.TimerSlot) (generation : Std.U64) :

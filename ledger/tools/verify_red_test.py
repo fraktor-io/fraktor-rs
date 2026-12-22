@@ -77,7 +77,7 @@ REPO = Path(__file__).resolve().parents[2]
 NODE_ID = "actor-tests/src/test/java/org/apache/pekko/actor/AddressTest.java"
 SCALA_NODE_ID = "actor-tests/src/test/scala/org/apache/pekko/actor/AddressSpec.scala"
 CRATE = "fraktor-actor"
-TEST_FILE = "crates/fraktor-actor/tests/address_test.rs"
+TEST_FILE = "crates/actor/bundle/tests/address_test.rs"
 
 
 def write(path: Path, text: str) -> None:

@@ -4,7 +4,7 @@
 
 ## 構成
 
-port は本物の `crates/fraktor-actor-port` を使う。記号の宣言（`execution_host()` の中の `extern "Rust"`）と、定義のマクロ（`define_execution_host!`）は、出荷するものと同じである。ほかの crate は、依存の向きだけを本物に合わせた小さなものである。
+port は本物の `crates/actor/port` を使う。記号の宣言（`execution_host()` の中の `extern "Rust"`）と、定義のマクロ（`define_execution_host!`）は、出荷するものと同じである。ほかの crate は、依存の向きだけを本物に合わせた小さなものである。
 
 | ディレクトリ | crate | 依存 | 役目 |
 |:--|:--|:--|:--|
@@ -36,7 +36,7 @@ port は本物の `crates/fraktor-actor-port` を使う。記号の宣言（`exe
 - 対照 (ii)（マクロどうしの混在）は、B が選ばれて期限が来るか、A が選ばれて印の比べで panic するか、重複のリンクの誤りの3つを期待どおりとし、それ以外（A が選ばれたのに panic しないなど）を失敗にする。
 - `user's own host with deadlines in the binary`（記録だけ、#953）：利用側のバイナリが `define_execution_host!(Own, deadlines)` で自前の host と期限の時計を定め、バンドルに当たる `host-with-deadlines` と並べる。2つの記号に同じ呼び出しの印が付くので、印の比べだけでは提供元の違いが見えない。期待は重複のリンクの誤りとし、実際にどうなったかを記録する。
 - `marker_probe` は、`marker-probe-a` と `marker-probe-b` が `define_execution_host!` の印と同じ形で宣言した `static PROVIDER: u8 = 0;` の番地を比べ、リンカが2つを1つにまとめたか（`markers folded`）を出す。記録だけ。
-- `real-kernel/` は、fixture の kernel でなく、本物の `crates/fraktor-actor-kernel` を `blocking-api` つきで組む。バイナリ `start` は自分で host を定め、系を1つ開始し、ask を呼ばない。feature `deadlines` が無いと `define_execution_host!(Host)` だけで登録し、系の開始が期限の時計を読むので、期限の記号（`…deadline_timer_v0_2_0`）の名前つきのリンクの誤りになることを確かめる（host の記号の名前が誤りに出たら失敗）。`deadlines` があると `define_execution_host!(Host, deadlines)` で登録し、リンクして系が動くことを確かめる。どちらも `--only deadline` で流れる。
+- `real-kernel/` は、fixture の kernel でなく、本物の `crates/actor/kernel` を `blocking-api` つきで組む。バイナリ `start` は自分で host を定め、系を1つ開始し、ask を呼ばない。feature `deadlines` が無いと `define_execution_host!(Host)` だけで登録し、系の開始が期限の時計を読むので、期限の記号（`…deadline_timer_v0_2_0`）の名前つきのリンクの誤りになることを確かめる（host の記号の名前が誤りに出たら失敗）。`deadlines` があると `define_execution_host!(Host, deadlines)` で登録し、リンクして系が動くことを確かめる。どちらも `--only deadline` で流れる。
 - Windows（MSVC）は、main の CI には無く、ブランチの run だけの一時のジョブ `execution-host-link-check-windows` で、`check.py --only deadline` を debug と release で、さらに両方を `RUSTFLAGS=-C link-arg=/OPT:ICF` で流した（A2 の試作の結果は設計の §28）。Windows では `nm` を使わないので、記号の数と目的のファイルの検査は飛ばし、行にそう書く。
 
 ## 流し方

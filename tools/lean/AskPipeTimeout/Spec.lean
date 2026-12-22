@@ -1,8 +1,8 @@
 /-
 The ask pipe-and-timeout state machine, translated from the Quint model
-`crates/fraktor-actor/specs/ask_pipe_timeout.qnt` (#1703, #164), which is checked by
+`crates/actor/bundle/specs/ask_pipe_timeout.qnt` (#1703, #164), which is checked by
 Quint Verify and replayed against the Rust code by
-`crates/fraktor-actor-kernel/src/kernel/pattern/ask_pipe_timeout_mbt_test.rs`.
+`crates/actor/kernel/src/kernel/pattern/ask_pipe_timeout_mbt_test.rs`.
 
 The Quint model follows Pekko v2.0.0:
 * `PipeToSupport.scala` L31-36 (a successful result is sent as it is and a

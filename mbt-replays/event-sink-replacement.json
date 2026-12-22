@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/event_sink_replacement.qnt",
-  "source": "crates/fraktor-actor/tests/event_sink_replacement_replay_test.rs",
+  "spec": "crates/actor/bundle/specs/event_sink_replacement.qnt",
+  "source": "crates/actor/bundle/tests/event_sink_replacement_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -14,5 +14,5 @@
     "event-sink-replacement-mutants"
   ],
   "test": "event_sink_replacement_replay",
-  "fixture": "crates/fraktor-actor/tests/event_sink_replacement_traces.json"
+  "fixture": "crates/actor/bundle/tests/event_sink_replacement_traces.json"
 }

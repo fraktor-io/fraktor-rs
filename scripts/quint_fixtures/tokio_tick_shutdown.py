@@ -12,8 +12,8 @@ def observed_state(_field, state):
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt",
-    out="crates/fraktor-actor/tests/tokio_tick_shutdown_traces.json",
+    spec="crates/actor/adaptor-tokio/specs/tokio_tick_shutdown.qnt",
+    out="crates/actor/bundle/tests/tokio_tick_shutdown_traces.json",
     runs=(
         "shutdownDuringStepTest",
         "shutdownDuringSleepTest",

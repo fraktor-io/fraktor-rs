@@ -27,7 +27,7 @@
 
 ### 対応表：IndexSpec（7 件）
 
-移す先は `crates/fraktor-actor/tests/index_spec.rs`。原典は `PekkoSpec`（ActorSystem と dispatcher）を使うが、ケースが使うのは `Index` 本体と、並行ケースの `Future`／`Await` だけである。移植は ActorSystem を立てず、並行ケースは `std::thread` で書く。台帳の `needs.testkit`（`extends-pekko-spec`、`pekko-spec`、`default-timeout`）と `premise_flags: ['random']` は原典側の都合の記録であり、移植は TestKit を使わず、乱数も決定的なものに置き換える（§5）。この置き換えはケースの意味を変えない。
+移す先は `crates/actor/bundle/tests/index_spec.rs`。原典は `PekkoSpec`（ActorSystem と dispatcher）を使うが、ケースが使うのは `Index` 本体と、並行ケースの `Future`／`Await` だけである。移植は ActorSystem を立てず、並行ケースは `std::thread` で書く。台帳の `needs.testkit`（`extends-pekko-spec`、`pekko-spec`、`default-timeout`）と `premise_flags: ['random']` は原典側の都合の記録であり、移植は TestKit を使わず、乱数も決定的なものに置き換える（§5）。この置き換えはケースの意味を変えない。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -43,7 +43,7 @@
 
 ### 対応表：WildcardIndexSpec（8 件）
 
-移す先は `crates/fraktor-actor/tests/wildcard_index_spec.rs`。原典は `AnyWordSpec` だけで、TestKit は使わない。
+移す先は `crates/actor/bundle/tests/wildcard_index_spec.rs`。原典は `AnyWordSpec` だけで、TestKit は使わない。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -60,7 +60,7 @@
 
 ### 対応表：MessageBufferSpec（9 件）
 
-移す先は `crates/fraktor-actor/tests/message_buffer_spec.rs`。原典は `AnyWordSpec` だけで、TestKit は使わない。原典の送信者は、文字列から暗黙変換で作る `DummyActorRef`（`toString` が id）である。移植はバッファをメッセージ型と送信者型のジェネリクスにし、テストではどちらも `&str` を使う（§2.3）。
+移す先は `crates/actor/bundle/tests/message_buffer_spec.rs`。原典は `AnyWordSpec` だけで、TestKit は使わない。原典の送信者は、文字列から暗黙変換で作る `DummyActorRef`（`toString` が id）である。移植はバッファをメッセージ型と送信者型のジェネリクスにし、テストではどちらも `&str` を使う（§2.3）。
 
 | # | 原典のケース | Rust のテスト名 | 移す／作らない |
 |:---:|:---|:---|:---|
@@ -80,19 +80,19 @@
 
 ### 2.0 既存実装の有無
 
-`crates/` の全体を `Index`、`WildcardIndex`、`ConcurrentMultiMap`、`MessageBuffer`、`MessageBufferMap` で検索した。対応する本体は**どれも存在しない**（引っかかるのは台帳と `docs/baseline/pekko-v1.7.1/ledger.yaml` の記録だけである）。`crates/fraktor-actor/src/kernel/byte_string/index_out_of_bounds_error.rs` の `IndexOutOfBoundsError` は無関係である。なお、原典の `LookupClassification`（イベントバスの分類）は内部で `Index` を使うが、fraktor の `kernel/event/lookup_event_bus.rs` は `Vec<(C, S)>` と `PartialEq` で書いてあり、この `Index` は使っていない。重なりは無い。この `Index` を `LookupEventBus` へ使わせるかどうかは別件とし、この issue では触れない（設計レビュー L4）。したがって 3 つとも新規に足す。既存の公開 API、型、モジュールには触れず、追加は `kernel` の下の 3 モジュールだけである。
+`crates/` の全体を `Index`、`WildcardIndex`、`ConcurrentMultiMap`、`MessageBuffer`、`MessageBufferMap` で検索した。対応する本体は**どれも存在しない**（引っかかるのは台帳と `docs/baseline/pekko-v1.7.1/ledger.yaml` の記録だけである）。`crates/actor/bundle/src/kernel/byte_string/index_out_of_bounds_error.rs` の `IndexOutOfBoundsError` は無関係である。なお、原典の `LookupClassification`（イベントバスの分類）は内部で `Index` を使うが、fraktor の `kernel/event/lookup_event_bus.rs` は `Vec<(C, S)>` と `PartialEq` で書いてあり、この `Index` は使っていない。重なりは無い。この `Index` を `LookupEventBus` へ使わせるかどうかは別件とし、この issue では触れない（設計レビュー L4）。したがって 3 つとも新規に足す。既存の公開 API、型、モジュールには触れず、追加は `kernel` の下の 3 モジュールだけである。
 
 配置は前例（`frequency_sketch`、`double_linked_list`）と同じ形にする。
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel.rs` | `pub mod index;`、`pub mod message_buffer;`、`pub mod wildcard_index;` の 3 行 |
-| `crates/fraktor-actor/src/kernel/index.rs` ＋ `index/index_value.rs` | `Index<K, V>` |
-| `crates/fraktor-actor/src/kernel/wildcard_index.rs` ＋ `wildcard_index/wildcard_index_value.rs`、`wildcard_index_error.rs` | `WildcardIndex<T>`、`WildcardIndexError`（木は非公開） |
-| `crates/fraktor-actor/src/kernel/message_buffer.rs` ＋ `message_buffer/message_buffer_value.rs`、`message_buffer_map_value.rs` | `MessageBuffer<M, S>`、`MessageBufferMap<I, M, S>` |
-| `crates/fraktor-actor/tests/index_spec.rs`、`wildcard_index_spec.rs`、`message_buffer_spec.rs` | 原典 7 件、8 件、9 件 |
-| `crates/fraktor-actor/src/kernel/wildcard_index/wildcard_index_value_test.rs` | 補足の回帰テスト。意図した差 1 と差 2 の振る舞いを固定する。原典外で、台帳の件数に含めない |
-| `crates/fraktor-actor/tests/index_model_test.rs`、`wildcard_index_model_test.rs`、`message_buffer_model_test.rs` | PBT（§4）。原典外で、台帳の件数に含めない |
+| `crates/actor/bundle/src/kernel.rs` | `pub mod index;`、`pub mod message_buffer;`、`pub mod wildcard_index;` の 3 行 |
+| `crates/actor/bundle/src/kernel/index.rs` ＋ `index/index_value.rs` | `Index<K, V>` |
+| `crates/actor/bundle/src/kernel/wildcard_index.rs` ＋ `wildcard_index/wildcard_index_value.rs`、`wildcard_index_error.rs` | `WildcardIndex<T>`、`WildcardIndexError`（木は非公開） |
+| `crates/actor/bundle/src/kernel/message_buffer.rs` ＋ `message_buffer/message_buffer_value.rs`、`message_buffer_map_value.rs` | `MessageBuffer<M, S>`、`MessageBufferMap<I, M, S>` |
+| `crates/actor/bundle/tests/index_spec.rs`、`wildcard_index_spec.rs`、`message_buffer_spec.rs` | 原典 7 件、8 件、9 件 |
+| `crates/actor/bundle/src/kernel/wildcard_index/wildcard_index_value_test.rs` | 補足の回帰テスト。意図した差 1 と差 2 の振る舞いを固定する。原典外で、台帳の件数に含めない |
+| `crates/actor/bundle/tests/index_model_test.rs`、`wildcard_index_model_test.rs`、`message_buffer_model_test.rs` | PBT（§4）。原典外で、台帳の件数に含めない |
 
 ### 2.1 Index
 
@@ -154,7 +154,7 @@ pub enum WildcardIndexError { DoubleWildcardAsSuffix /* 問題の要素を保持
 - **不変のままにする。** `insert` は `&self` から新しい木を返す（共有ポインタは使わない。複製と書き換えの進め方は下の M3 の項のとおり）。原典の `find(elems: Iterable[String])` は `&[&str]` で受ける。
 - **例外は `Err` にする。** `"**"` で終わるが `"**"` 自体ではない要素（例：`"a**"`、`"***"`）は、原典では挿入の走査がその要素へ着いたときに `IllegalArgumentException` を投げる。移植は `FrequencySketch` の前例（原典の `require` の例外をエラーの値にした）に従い、`Result` で返す。ケース 5 はこの `Err` を検査する形に変わる。
 - **要素の判定順は原典のままにする。** `"**"` の接尾辞検査 → `"*"` でも `"**"` でもなく `"*"` で終わる要素は接頭辞（接尾辞 `"*"` を除いた文字列）をキーにする接頭辞子へ → それ以外は通常の子へ。`"**"` は通常の子のキーとして入りうる（末尾でない二重ワイルドカードと、末尾の二重ワイルドカードを持つ木の中段）。
-- **接頭辞子まわりには、原典の不具合として直す点が 2 つある（オーナー決定）。** 詳しくは §2.2 の「原典との意図した差」に書く。(1) 接頭辞子を引くキーの取り違え（原典 `WildcardIndex.scala` の 72 行目）。(2) 接頭辞子しか持たない根が「空」と判定されること（原典の 29〜43 行目の根の判定と 45 行目の `WildcardIndex.isEmpty`）。オーナー決定で、直すのは根の判定だけで、節一般の判定（原典の 59 行目）は直さない。どちらも直す。直した振る舞いは補足の回帰テスト（`crates/fraktor-actor/src/kernel/wildcard_index/wildcard_index_value_test.rs`。台帳の件数に含めない）で固定する。
+- **接頭辞子まわりには、原典の不具合として直す点が 2 つある（オーナー決定）。** 詳しくは §2.2 の「原典との意図した差」に書く。(1) 接頭辞子を引くキーの取り違え（原典 `WildcardIndex.scala` の 72 行目）。(2) 接頭辞子しか持たない根が「空」と判定されること（原典の 29〜43 行目の根の判定と 45 行目の `WildcardIndex.isEmpty`）。オーナー決定で、直すのは根の判定だけで、節一般の判定（原典の 59 行目）は直さない。どちらも直す。直した振る舞いは補足の回帰テスト（`crates/actor/bundle/src/kernel/wildcard_index/wildcard_index_value_test.rs`。台帳の件数に含めない）で固定する。
 - **照合の手順そのものは原典どおりに写す（オーナー決定）。** 照合が貪欲で後戻りしないこと（§3 の W1）と、要素が尽きたときに `"**"` の代替を捨てること（W3）は、直さずに仕様として書く。
 - **接頭辞の複数一致の順序は決定的にする。** 原典の `find` は接頭辞子を `HashMap` の走査順（不定）で最初に一致したものを取る。移植は `BTreeMap` のキー順（決定的）で取る。複数の接頭辞が同時に一致する入力では結果が原典と変わりうる。原典のケースには現れない。決定的であることを優先し、違える点としてここに明記する。
 - 木（`WildcardTree`）は原典どおり非公開にする。

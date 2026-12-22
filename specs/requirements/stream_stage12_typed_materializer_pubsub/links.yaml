@@ -2,7 +2,7 @@
 domain: stream_stage12_typed_materializer_pubsub
 domain_code: TMP
 quint:
-  spec: crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt
+  spec: crates/stream/kernel/specs/stream_typed_materializer_pubsub.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -31,11 +31,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-materializer.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
-    - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::use_system_materializer_by_default
-    - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::allow_for_custom_instances_for_special_cases
-    - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::allow_for_actor_context_bound_instances
-    - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::should_kill_streams_with_bound_actor_context
+    - crates/stream/typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
+    - crates/stream/typed/tests/materializer_for_typed_spec.rs::use_system_materializer_by_default
+    - crates/stream/typed/tests/materializer_for_typed_spec.rs::allow_for_custom_instances_for_special_cases
+    - crates/stream/typed/tests/materializer_for_typed_spec.rs::allow_for_actor_context_bound_instances
+    - crates/stream/typed/tests/materializer_for_typed_spec.rs::should_kill_streams_with_bound_actor_context
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:200-290
   SCN-TMP-003:
@@ -50,9 +50,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-materializer.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
-    - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::shutdown_stops_lifecycle_child_while_owning_actor_stays_alive
-    - crates/fraktor-stream-typed/tests/custom_guardian_and_materializer_test.rs::shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics
+    - crates/stream/typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
+    - crates/stream/typed/tests/materializer_for_typed_spec.rs::shutdown_stops_lifecycle_child_while_owning_actor_stays_alive
+    - crates/stream/typed/tests/custom_guardian_and_materializer_test.rs::shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:147-152
     - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-448
@@ -67,9 +67,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-materializer.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
-    - crates/fraktor-stream-kernel/src/kernel/materializer/retained_registry_test.rs::shutdown_all_aborts_every_boundary_and_returns_when_hooks_panic
-    - crates/fraktor-stream-typed/tests/custom_guardian_and_materializer_test.rs::shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics
+    - crates/stream/typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
+    - crates/stream/kernel/src/kernel/materializer/retained_registry_test.rs::shutdown_all_aborts_every_boundary_and_returns_when_hooks_panic
+    - crates/stream/typed/tests/custom_guardian_and_materializer_test.rs::shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:887-912
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1080
@@ -94,9 +94,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-pub-sub.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_pub_sub_mbt_test.rs::replays_pub_sub_runs
-    - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::emit_messages_from_the_topic
-    - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::publish_messages
+    - crates/stream/typed/tests/stream_typed_pub_sub_mbt_test.rs::replays_pub_sub_runs
+    - crates/stream/typed/tests/pub_sub_spec.rs::emit_messages_from_the_topic
+    - crates/stream/typed/tests/pub_sub_spec.rs::publish_messages
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:29-74
 negative_control_runs:
@@ -162,35 +162,35 @@ source_cases:
   scenarios:
   - SCN-TMP-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::use_system_materializer_by_default
+  - crates/stream/typed/tests/materializer_for_typed_spec.rs::use_system_materializer_by_default
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
   case: allow for custom instances for special cases
   scenarios:
   - SCN-TMP-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::allow_for_custom_instances_for_special_cases
+  - crates/stream/typed/tests/materializer_for_typed_spec.rs::allow_for_custom_instances_for_special_cases
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
   case: allow for actor context bound instances
   scenarios:
   - SCN-TMP-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::allow_for_actor_context_bound_instances
+  - crates/stream/typed/tests/materializer_for_typed_spec.rs::allow_for_actor_context_bound_instances
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
   case: should kill streams with bound actor context
   scenarios:
   - SCN-TMP-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::should_kill_streams_with_bound_actor_context
+  - crates/stream/typed/tests/materializer_for_typed_spec.rs::should_kill_streams_with_bound_actor_context
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
   case: emit messages from the topic
   scenarios:
   - SCN-TMP-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::emit_messages_from_the_topic
+  - crates/stream/typed/tests/pub_sub_spec.rs::emit_messages_from_the_topic
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
   case: publish messages
   scenarios:
   - SCN-TMP-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::publish_messages
+  - crates/stream/typed/tests/pub_sub_spec.rs::publish_messages
 gaps: []

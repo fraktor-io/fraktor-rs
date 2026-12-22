@@ -1,7 +1,7 @@
 {
   "issue": 1186,
   "behavior": "Pool の routee が deployment の節や queue factory の失敗で拒まれたら、head も routee も登録せずに生成を拒み、実行時に足す routee が拒まれたら head が失敗する",
-  "spec": "crates/fraktor-actor/specs/router_mailbox_selection.qnt",
+  "spec": "crates/actor/bundle/specs/router_mailbox_selection.qnt",
   "module": "router_mailbox_selection",
   "run": "refusedRouteeLeavesNoPoolTest",
   "replay": "router-mailbox-selection",

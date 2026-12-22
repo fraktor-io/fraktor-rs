@@ -1,8 +1,8 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-typed-domain/src/delivery_window.rs",
-    "crates/fraktor-actor-typed/src/delivery/producer.rs",
-    "crates/fraktor-actor-typed/src/delivery/consumer.rs"
+    "crates/actor/typed-domain/src/delivery_window.rs",
+    "crates/actor/typed/src/delivery/producer.rs",
+    "crates/actor/typed/src/delivery/consumer.rs"
   ],
   "lean_paths": [
     "tools/lean/TypedDelivery.lean",
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "TypedDelivery/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-typed-domain",
+    "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::next,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::apply_request,crate::delivery_window::DeliveryWindow::acknowledge",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],

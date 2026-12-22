@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/test_fsm_ref.qnt",
+  "spec": "crates/actor/bundle/specs/test_fsm_ref.qnt",
   "main": "test_fsm_ref",
   "invariant": "invariant",
   "max_steps": 3,

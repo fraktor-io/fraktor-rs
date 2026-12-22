@@ -8,11 +8,11 @@
   - `actor/src/main/scala/org/apache/pekko/actor/FSM.scala:171, 596-617, 733, 963-1026`
   - `actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:263-313, 315-333`
 - 対象既存実装：
-  - `crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/actor/fsm_view.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:3140`（`publish_debug`）
+  - `crates/actor/kernel/src/kernel/actor/fsm.rs`
+  - `crates/actor/kernel/src/kernel/actor/fsm_view.rs`
+  - `crates/actor/kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs`
+  - `crates/actor/kernel/src/kernel/actor/actor_context.rs`
+  - `crates/actor/kernel/src/kernel/executor/executor_value.rs:3140`（`publish_debug`）
 
 ---
 
@@ -64,8 +64,8 @@ Scala の `trait LoggingFSM[S, D] extends FSM[S, D]` は stackable trait だが�
 
 ## 5. 試験
 
-- `crates/fraktor-actor/tests/fsm_actor_spec.rs`：原典の2件（`#[ignore]` なし）。原典の `LoggingFSM[Int, Null]` のデータは、`null` と表示する試験内の型 `Null` にした。
-- `crates/fraktor-actor/tests/fsm_logging_test.rs`：負の対照（素の `Fsm` は `debug.fsm` が on でも出さない、`LoggingFSM` は `debug.fsm` が off なら出さない、ログレベルが INFO なら出さない）と、繰り返しタイマーの行・状態タイムアウトの `from state timeout`。
+- `crates/actor/bundle/tests/fsm_actor_spec.rs`：原典の2件（`#[ignore]` なし）。原典の `LoggingFSM[Int, Null]` のデータは、`null` と表示する試験内の型 `Null` にした。
+- `crates/actor/bundle/tests/fsm_logging_test.rs`：負の対照（素の `Fsm` は `debug.fsm` が on でも出さない、`LoggingFSM` は `debug.fsm` が off なら出さない、ログレベルが INFO なら出さない）と、繰り返しタイマーの行・状態タイムアウトの `from state timeout`。
 - `fsm_view_test.rs`（遅延の文字）、`fsm_log_reader_test.rs`（順・上限・深さ0・解放・押し出しの drop）。
 
 ## 6. MBT

@@ -1,8 +1,8 @@
 /-
 Pure specification of closed-mailbox system message routing and rejected-envelope
 dead-letter routing, translated from:
-- `crates/fraktor-actor/specs/closed_mailbox_routing.qnt`
-- `crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt`
+- `crates/actor/bundle/specs/closed_mailbox_routing.qnt`
+- `crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt`
 
 What is translated:
 

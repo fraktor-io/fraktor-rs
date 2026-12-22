@@ -2,7 +2,7 @@
 domain: window_limit_ops
 domain_code: SWL
 quint:
-  spec: crates/fraktor-stream-kernel/specs/window_limit_ops.qnt
+  spec: crates/stream/kernel/specs/window_limit_ops.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -43,7 +43,7 @@ scenarios:
     - gaComplete
     mbt_replays: [mbt-replays/stream-window-limit-ops.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
+    - crates/stream/kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:798-854
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:35-191
@@ -57,7 +57,7 @@ scenarios:
     - slidingComplete
     mbt_replays: [mbt-replays/stream-window-limit-ops.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
+    - crates/stream/kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946
   SCN-SWL-003:
@@ -78,7 +78,7 @@ scenarios:
     - intersperseComplete
     mbt_replays: [mbt-replays/stream-window-limit-ops.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
+    - crates/stream/kernel/tests/window_limit_ops_mbt_test.rs::window_limit_ops_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-406
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-797

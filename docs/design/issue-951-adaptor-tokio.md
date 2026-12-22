@@ -5,7 +5,7 @@
 
 ## 入れるもの
 
-`crates/fraktor-actor-adaptor-tokio` は、fraktor の crate では `fraktor-actor-port` だけに依存する。外部の依存は tokio（`rt`、`sync`、`time`）だけである。kernel を知らず、kernel を駆動しない。
+`crates/actor/adaptor-tokio` は、fraktor の crate では `fraktor-actor-port` だけに依存する。外部の依存は tokio（`rt`、`sync`、`time`）だけである。kernel を知らず、kernel を駆動しない。
 
 | モジュール | 型 | 実装する port |
 |:---|:---|:---|

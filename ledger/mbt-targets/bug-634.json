@@ -2,7 +2,7 @@
   "issue": 634,
   "tracking_issue": 882,
   "behavior": "/system が終了フックを待つ間も StopChild を処理する",
-  "spec": "crates/fraktor-actor/specs/system_termination.qnt",
+  "spec": "crates/actor/bundle/specs/system_termination.qnt",
   "module": "system_termination",
   "run": "stopChildWhileWaitingTest",
   "replay": "system-termination"

@@ -1,8 +1,8 @@
 /-
 The permit acquisition decision for pooled tickets, translated from the Quint model
-`crates/fraktor-actor/specs/inline_ticket_permit.qnt` (#1630), which is checked by Quint Verify
+`crates/actor/bundle/specs/inline_ticket_permit.qnt` (#1630), which is checked by Quint Verify
 and replayed against the Rust implementation by
-`crates/fraktor-actor/tests/inline_ticket_permit_mbt_test.rs`.
+`crates/actor/bundle/tests/inline_ticket_permit_mbt_test.rs`.
 
 What is translated:
 
@@ -26,7 +26,7 @@ inductive Decision where
   | refuse
   deriving DecidableEq, Repr
 
-/-- `decidePermitAcquire` from `crates/fraktor-actor/specs/inline_ticket_permit.qnt`. -/
+/-- `decidePermitAcquire` from `crates/actor/bundle/specs/inline_ticket_permit.qnt`. -/
 def decidePermitAcquire
     (sameContextHolds permitFree systemWaits callerCanWait mayDefer : Bool) : Decision :=
   if sameContextHolds then .reuse

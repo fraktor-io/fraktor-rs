@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/nested_failure.qnt",
+  "spec": "crates/actor/typed/specs/nested_failure.qnt",
   "main": "nested_failure",
   "invariant": "invariant",
   "max_steps": 6,

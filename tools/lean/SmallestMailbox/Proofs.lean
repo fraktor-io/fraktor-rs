@@ -1,9 +1,9 @@
 /-
 Proofs about the score and the scan step of a smallest-mailbox router
-(`crates/fraktor-actor-kernel-domain/src/routing/mailbox_depth.rs`,
-`crates/fraktor-actor-kernel-domain/src/routing/routee_mailbox_load.rs` and
-`crates/fraktor-actor-kernel-domain/src/routing/smallest_mailbox_scan.rs`, #2671), against the
-Spec translated from `crates/fraktor-actor/specs/smallest_mailbox_routing.qnt`:
+(`crates/actor/kernel-domain/src/routing/mailbox_depth.rs`,
+`crates/actor/kernel-domain/src/routing/routee_mailbox_load.rs` and
+`crates/actor/kernel-domain/src/routing/smallest_mailbox_scan.rs`, #2671), against the
+Spec translated from `crates/actor/bundle/specs/smallest_mailbox_routing.qnt`:
 
 | `smallest_mailbox_routing.qnt`           | theorem             |
 |------------------------------------------|---------------------|

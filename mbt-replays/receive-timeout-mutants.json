@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/receive_timeout.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/receive_timeout_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/receive_timeout.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/receive_timeout_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

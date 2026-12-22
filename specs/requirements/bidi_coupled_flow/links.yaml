@@ -2,7 +2,7 @@
 domain: bidi_coupled_flow
 domain_code: BCF
 quint:
-  spec: crates/fraktor-stream-kernel/specs/bidi_coupled_flow.qnt
+  spec: crates/stream/kernel/specs/bidi_coupled_flow.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -34,14 +34,14 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-bidi-coupled-flow.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
-    - crates/fraktor-stream-kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_rejects_broken_modes
-    - crates/fraktor-stream-testkit/tests/bidi_flow_spec.rs::work_top_bottom_in_isolation
-    - crates/fraktor-stream-testkit/tests/bidi_flow_spec.rs::materialize_to_its_value
-    - crates/fraktor-stream-testkit/tests/bidi_flow_spec.rs::combine_materialization_values
-    - crates/fraktor-stream-testkit/tests/flow_join_spec.rs::allow_for_merge_cycle
-    - crates/fraktor-stream-testkit/tests/flow_join_spec.rs::allow_for_concat_cycle
-    - crates/fraktor-stream-testkit/tests/flow_join_spec.rs::allow_for_interleave_cycle
+    - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
+    - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_rejects_broken_modes
+    - crates/stream/testkit/tests/bidi_flow_spec.rs::work_top_bottom_in_isolation
+    - crates/stream/testkit/tests/bidi_flow_spec.rs::materialize_to_its_value
+    - crates/stream/testkit/tests/bidi_flow_spec.rs::combine_materialization_values
+    - crates/stream/testkit/tests/flow_join_spec.rs::allow_for_merge_cycle
+    - crates/stream/testkit/tests/flow_join_spec.rs::allow_for_concat_cycle
+    - crates/stream/testkit/tests/flow_join_spec.rs::allow_for_interleave_cycle
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/BidiFlow.scala:23-325
   SCN-BCF-002:
@@ -59,9 +59,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-bidi-coupled-flow.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
-    - crates/fraktor-stream-kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_rejects_broken_modes
-    - crates/fraktor-stream-testkit/tests/coupled_termination_flow_spec.rs::test_interpreter_effects_table
+    - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
+    - crates/stream/kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_rejects_broken_modes
+    - crates/stream/testkit/tests/coupled_termination_flow_spec.rs::test_interpreter_effects_table
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:21-51
 negative_control_runs:

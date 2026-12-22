@@ -23,34 +23,34 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
 
 ### 2.1 Host Boundary
 
-- **Process-wide `ExecutionHost` link contract**: `fraktor-actor-port` defines `ExecutionHost` (`crates/fraktor-actor-port/src/host.rs:49-133`) and `define_execution_host!` (`crates/fraktor-actor-port/src/host.rs:335-364`). A final binary links exactly one host.
-  - `define_execution_host!(Host)` is valid when `fraktor-actor-kernel` is built without `blocking-api` (`crates/fraktor-actor-port/src/host.rs:200-202`).
-  - `define_execution_host!(Host, deadlines)` is required when `blocking-api` is enabled because `ActorSystem::try_start` unconditionally calls `deadline_timer()` under `#[cfg(feature = "blocking-api")]` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:181-182`).
-  - Every `ActorSystem` startup draws a random UID via `execution_host::random_u64()` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/system_uid.rs:38`, `crates/fraktor-actor-kernel/src/kernel/execution_host.rs:75-77`).
-  - Reentrancy from inside `receive` resolves the caller context via `execution_host::context_id().or_else(|| self.boundary_reentry_context_id())` (`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:6130`, `crates/fraktor-actor-kernel/src/kernel/event/event_stream.rs:861`).
-- **Existing `fraktor-actor` `no_std` host is unusable for Wasm**: `fraktor-actor` without `std` links `NoopExecutionHost` (`crates/fraktor-actor/src/lib.rs:43-84`), which:
-  - Panics unconditionally in `random_u64()` (`crates/fraktor-actor/src/lib.rs:75-80`).
-  - Returns `None` in `context_id()` (`crates/fraktor-actor/src/lib.rs:68-70`), refusing reentrant calls unless `ShardBoundary::reentry_context_id()` returns `Some(...)`.
-  - Declares `links = "fraktor_actor_execution_host"` (`crates/fraktor-actor/Cargo.toml:22`), so a Wasm binary assembling its own host must depend on `fraktor-actor-kernel` (with `default-features = false`) and `fraktor-actor-port`, not the `fraktor-actor` bundle.
-- **Per-system `ShardBoundary`**: `ShardBoundary` (`crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228`) already defaults all threaded/OS hooks to `None`:
-  - `thread_factory` (`shard_boundary.rs:86-88`) -> `None` prevents `LightArrayRevolverScheduler::start_background` from spawning any thread (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:309-312`).
+- **Process-wide `ExecutionHost` link contract**: `fraktor-actor-port` defines `ExecutionHost` (`crates/actor/port/src/host.rs:49-133`) and `define_execution_host!` (`crates/actor/port/src/host.rs:335-364`). A final binary links exactly one host.
+  - `define_execution_host!(Host)` is valid when `fraktor-actor-kernel` is built without `blocking-api` (`crates/actor/port/src/host.rs:200-202`).
+  - `define_execution_host!(Host, deadlines)` is required when `blocking-api` is enabled because `ActorSystem::try_start` unconditionally calls `deadline_timer()` under `#[cfg(feature = "blocking-api")]` (`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:181-182`).
+  - Every `ActorSystem` startup draws a random UID via `execution_host::random_u64()` (`crates/actor/kernel/src/kernel/actor/actor_system/system_uid.rs:38`, `crates/actor/kernel/src/kernel/execution_host.rs:75-77`).
+  - Reentrancy from inside `receive` resolves the caller context via `execution_host::context_id().or_else(|| self.boundary_reentry_context_id())` (`crates/actor/kernel/src/kernel/executor/executor_value.rs:6130`, `crates/actor/kernel/src/kernel/event/event_stream.rs:861`).
+- **Existing `fraktor-actor` `no_std` host is unusable for Wasm**: `fraktor-actor` without `std` links `NoopExecutionHost` (`crates/actor/bundle/src/lib.rs:43-84`), which:
+  - Panics unconditionally in `random_u64()` (`crates/actor/bundle/src/lib.rs:75-80`).
+  - Returns `None` in `context_id()` (`crates/actor/bundle/src/lib.rs:68-70`), refusing reentrant calls unless `ShardBoundary::reentry_context_id()` returns `Some(...)`.
+  - Declares `links = "fraktor_actor_execution_host"` (`crates/actor/bundle/Cargo.toml:22`), so a Wasm binary assembling its own host must depend on `fraktor-actor-kernel` (with `default-features = false`) and `fraktor-actor-port`, not the `fraktor-actor` bundle.
+- **Per-system `ShardBoundary`**: `ShardBoundary` (`crates/actor/kernel/src/kernel/executor/shard_boundary.rs:36-228`) already defaults all threaded/OS hooks to `None`:
+  - `thread_factory` (`shard_boundary.rs:86-88`) -> `None` prevents `LightArrayRevolverScheduler::start_background` from spawning any thread (`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:309-312`).
   - `default_dispatcher_executor_factory`, `internal_dispatcher_executor_factory`, `blocking_io_dispatcher_executor_factory` (`shard_boundary.rs:98-112`) -> `None` keeps all mailbox execution on the manual single-threaded dispatcher (`ManualExecutor`).
   - `reentry_context_id` (`shard_boundary.rs:188-190`) -> returning `Some(1)` on a single-threaded host permits actor `receive` callbacks to re-enter the same `ActorSystem`.
-  - `wake_signal` (`shard_boundary.rs:208-210`) -> notified whenever `ManualExecutor` transitions from non-drivable to drivable (`crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`) and whenever a timer is scheduled (`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`).
+  - `wake_signal` (`shard_boundary.rs:208-210`) -> notified whenever `ManualExecutor` transitions from non-drivable to drivable (`crates/actor/kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`) and whenever a timer is scheduled (`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`).
 
 ### 2.2 Elapsed-Time Source
 
 - **Production monotonic clock path already exists without `test-support`**:
-  - `ShardBoundary::monotonic_time(&self) -> Option<Duration>` (`crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:49-51`) is the production platform monotonic clock port.
-  - `LightArrayRevolverScheduler::new_with_catcher` constructs `SchedulerClock::new(ClockBase::System(boundary))` (`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:656`), which reads `boundary.monotonic_time().unwrap_or(Duration::ZERO)` (`light_array_revolver_scheduler.rs:112`).
-  - `Executor::clock_now` reads the installed clock or falls back to `self.boundary.monotonic_time()` (`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:2549-2551`).
-  - `ActorSystem::uptime()` reads `boundary.monotonic_time()` directly (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/platform.rs:37-40`).
+  - `ShardBoundary::monotonic_time(&self) -> Option<Duration>` (`crates/actor/kernel/src/kernel/executor/shard_boundary.rs:49-51`) is the production platform monotonic clock port.
+  - `LightArrayRevolverScheduler::new_with_catcher` constructs `SchedulerClock::new(ClockBase::System(boundary))` (`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:656`), which reads `boundary.monotonic_time().unwrap_or(Duration::ZERO)` (`light_array_revolver_scheduler.rs:112`).
+  - `Executor::clock_now` reads the installed clock or falls back to `self.boundary.monotonic_time()` (`crates/actor/kernel/src/kernel/executor/executor_value.rs:2549-2551`).
+  - `ActorSystem::uptime()` reads `boundary.monotonic_time()` directly (`crates/actor/kernel/src/kernel/actor/actor_system/platform.rs:37-40`).
 - **Scheduler advancement without `test-support`**:
-  - `ActorSystem::advance_scheduler_tick(&self) -> TickOutcome` is gated behind `#[cfg(feature = "test-support")]` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410`).
+  - `ActorSystem::advance_scheduler_tick(&self) -> TickOutcome` is gated behind `#[cfg(feature = "test-support")]` (`crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410`).
   - However, production `ActorSystem::run_one()` (`actor_system_value.rs:524-528`) and `ActorSystem::run_until_idle()` (`actor_system_value.rs:513-516`) already call `self.scheduler.fire_due_tasks()` (`light_array_revolver_scheduler.rs:783-789`) unconditionally without `test-support`.
-  - When a task is scheduled with a positive delay, its delay begins when `ingest_queue` places it on the wheel (`light_array_revolver_scheduler.rs:617-621`, `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/wheel_state.rs:89-114`), which happens during `fire_due_tasks()` / `next_tick()`.
+  - When a task is scheduled with a positive delay, its delay begins when `ingest_queue` places it on the wheel (`light_array_revolver_scheduler.rs:617-621`, `crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs:89-114`), which happens during `fire_due_tasks()` / `next_tick()`.
 - **Next-timer query is currently crate-private**:
-  - `ActorSystem::next_async_wait(&self) -> Option<Duration>` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`) combines `Executor::time_until_next_timer()` (`executor_value.rs:2562-2565`) and `LightArrayRevolverScheduler::time_until_next_tick()` (`light_array_revolver_scheduler.rs:791-805`).
+  - `ActorSystem::next_async_wait(&self) -> Option<Duration>` (`crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`) combines `Executor::time_until_next_timer()` (`executor_value.rs:2562-2565`) and `LightArrayRevolverScheduler::time_until_next_tick()` (`light_array_revolver_scheduler.rs:791-805`).
   - It is `pub(super)` (only callable by `ActorSystem::drive_async` in `async_drive.rs:84, 113`), so an external Wasm host driver cannot ask the system when to arm `setTimeout` without either polling at fixed intervals or exposing a public query.
   - Note also that `time_until_next_tick()` reports the sleep until the *next wheel tick* (at most one `tick_duration`), not the exact deadline of the earliest scheduled task in a future wheel bucket (`light_array_revolver_scheduler.rs:798-803`, `wheel_state.rs:82-85`).
 
@@ -64,14 +64,14 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
   - When the wheel is empty, `skip_idle_ticks()` jumps directly to `now` in O(1) (`light_array_revolver_scheduler.rs:318-333, 787`).
   - When at least one task is already on the wheel and the browser tab is background-throttled for many seconds, `fire_due_tasks()` will step through every elapsed wheel tick synchronously inside a single `run_one()` call before returning control to the browser.
 - **Work-pending probe**:
-  - `ManualExecutor::has_runnable(&self) -> bool` (`crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:447-449`) is `pub(crate)`. Outside the kernel, the host can infer remaining work from whether the bounded loop exhausted its step budget (`steps == max_steps`) or from a `WakeSignal::notify()` edge recorded by the host boundary.
+  - `ManualExecutor::has_runnable(&self) -> bool` (`crates/actor/kernel/src/kernel/dispatch/manual_executor.rs:447-449`) is `pub(crate)`. Outside the kernel, the host can infer remaining work from whether the bounded loop exhausted its step budget (`steps == max_steps`) or from a `WakeSignal::notify()` edge recorded by the host boundary.
 
 ### 2.4 Cleanup and Generation Isolation
 
 - **Graceful non-blocking termination**:
   - `ActorSystem::terminate(&self) -> TerminationFuture` (`actor_system_value.rs:587-605`) requests shutdown without blocking.
   - On a single-threaded manual dispatcher, termination progresses as the host drives `run_one()` until `when_terminated().is_completed()` becomes `true` (`termination_future.rs:118-120`).
-  - **Hazard in `ActorSystem::terminate_and_run()`**: `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` calls `drain_end_until_idle()` (unbounded) and spins with `while ... { hint::spin_loop(); }` (`terminate_and_run.rs:35-37`). Browser hosts must use `terminate()` + bounded `run_one()` steps rather than `terminate_and_run()`.
+  - **Hazard in `ActorSystem::terminate_and_run()`**: `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` calls `drain_end_until_idle()` (unbounded) and spins with `while ... { hint::spin_loop(); }` (`terminate_and_run.rs:35-37`). Browser hosts must use `terminate()` + bounded `run_one()` steps rather than `terminate_and_run()`.
 - **What kernel termination closes**:
   - At final close (`executor_value.rs:7930-7961`), the executor closes `custom_scheduler` and `self.scheduler` (`LightArrayRevolverScheduler::close()` discards non-`runs_on_close` tasks, `light_array_revolver_scheduler.rs:418-444`), closes function-ref boundaries, closes all actor mailboxes, closes `ManualExecutor` (`manual.close()` refuses subsequent submissions, `manual_executor.rs:616-618`), and clears internal tables.
   - Note: `Executor::close` closes function-ref boundaries (`executor_value.rs:7934-7938`), while the system's own `ShardBoundary` is owned by the host/caller and should also be explicitly closed and detached when the generation ends so no stale external post can accumulate.
@@ -85,24 +85,24 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
 
 | # | Area | Missing Capability / Hazard | Code Reference (`b4b54800`) | Category |
 |---|---|---|---|---|
-| G1 | Registration | Named Wasm extension registration (`wasm_library_extensions!`, `fraktor.extensions.v1`, approved loader path) was missing at `b4b54800`. Resolved on `main` by `#751` (PR #815, `339beefb`). | `crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs`, `crates/fraktor-actor-kernel/src/kernel/actor/extension/wasm_manifest.rs` | Resolved by `#751` |
-| G2 | Host Boundary | No `wasm32-unknown-unknown` `ExecutionHost` implementation; `fraktor-actor` `NoopExecutionHost::random_u64()` panics and `context_id()` returns `None`. | `crates/fraktor-actor/src/lib.rs:43-84`, `crates/fraktor-actor-port/src/host.rs:49-133` | Host / Prototype |
-| G3 | Host Boundary | No non-blocking single-threaded `ShardBoundary` implementation wired to browser monotonic time and host wakeup notification. | `crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228` | Host / Prototype |
-| G4 | Elapsed Time | `ActorSystem::next_async_wait(&self) -> Option<Duration>` is `pub(super)`; external host drivers cannot query whether a timer/scheduler tick is pending or when to schedule the next browser timer without polling. | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`, `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:791-805` | Kernel Public API (review needed) |
-| G5 | Bounded Pump | `LightArrayRevolverScheduler::fire_due_tasks()` loops unboundedly over all elapsed ticks inside `run_one()`; after long tab throttling, one `run_one()` can monopolize the browser main thread. | `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:783-789` | Kernel Behavior (review needed) |
-| G6 | Bounded Pump | `ActorSystem::advance_scheduler_tick()` is `#[cfg(feature = "test-support")]`; production code must advance timers via `ShardBoundary::monotonic_time()` + `run_one()` (which works, but must be documented so prototype code never enables `test-support`). | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410, 524-528` | Design / Documentation |
-| G7 | Cleanup | `ActorSystem::terminate_and_run()` uses an unbounded drain and `hint::spin_loop()`; single-threaded browser hosts must drive `terminate()` incrementally with `run_one()` and `when_terminated().is_completed()`. | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` | Host / Prototype |
+| G1 | Registration | Named Wasm extension registration (`wasm_library_extensions!`, `fraktor.extensions.v1`, approved loader path) was missing at `b4b54800`. Resolved on `main` by `#751` (PR #815, `339beefb`). | `crates/actor/kernel/src/kernel/actor/extension/library_extension.rs`, `crates/actor/kernel/src/kernel/actor/extension/wasm_manifest.rs` | Resolved by `#751` |
+| G2 | Host Boundary | No `wasm32-unknown-unknown` `ExecutionHost` implementation; `fraktor-actor` `NoopExecutionHost::random_u64()` panics and `context_id()` returns `None`. | `crates/actor/bundle/src/lib.rs:43-84`, `crates/actor/port/src/host.rs:49-133` | Host / Prototype |
+| G3 | Host Boundary | No non-blocking single-threaded `ShardBoundary` implementation wired to browser monotonic time and host wakeup notification. | `crates/actor/kernel/src/kernel/executor/shard_boundary.rs:36-228` | Host / Prototype |
+| G4 | Elapsed Time | `ActorSystem::next_async_wait(&self) -> Option<Duration>` is `pub(super)`; external host drivers cannot query whether a timer/scheduler tick is pending or when to schedule the next browser timer without polling. | `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`, `crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:791-805` | Kernel Public API (review needed) |
+| G5 | Bounded Pump | `LightArrayRevolverScheduler::fire_due_tasks()` loops unboundedly over all elapsed ticks inside `run_one()`; after long tab throttling, one `run_one()` can monopolize the browser main thread. | `crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:783-789` | Kernel Behavior (review needed) |
+| G6 | Bounded Pump | `ActorSystem::advance_scheduler_tick()` is `#[cfg(feature = "test-support")]`; production code must advance timers via `ShardBoundary::monotonic_time()` + `run_one()` (which works, but must be documented so prototype code never enables `test-support`). | `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410, 524-528` | Design / Documentation |
+| G7 | Cleanup | `ActorSystem::terminate_and_run()` uses an unbounded drain and `hint::spin_loop()`; single-threaded browser hosts must drive `terminate()` incrementally with `run_one()` and `when_terminated().is_completed()`. | `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` | Host / Prototype |
 | G8 | Generation Isolation | No Wasm-instance generation slot or stale-callback gate exists to release host callbacks on termination and prove stale callbacks/references/timers from generation `G` cannot affect generation `G+1`. | N/A (new prototype/host layer) | Host / Prototype |
 | G9 | Verification | No separate browser + Node execution report harness for the same Wasm artifact, and no Rust `xtask` / `xtask-domain` report verifier. | N/A (new prototype + `xtask` layer) | Verification / Glue |
 
 ## 4. `#751` Dependency Boundary (Zero Conflict Verification)
 
 `#751` is closed. Its fix merged to `main` as `339beefb` (PR #815) and touches only:
-- `crates/fraktor-actor-kernel/src/kernel/actor/extension.rs`
-- `crates/fraktor-actor-kernel/src/kernel/actor/extension/{library_extension.rs,wasm_manifest.rs}`
-- `crates/fraktor-actor-kernel/tests/{extension_registry_mbt_test.rs,extension_registry*_traces.json}` and `crates/fraktor-actor-kernel/tests/support/wasm_registration/*`
-- `crates/fraktor-actor/specs/extension_registry.qnt`, `mbt-replays/extension-registry*.json`, `scripts/quint_fixtures/extension_registry.py`
-- `crates/fraktor-testkit/tests/library_extension_from_another_crate_test.rs`
+- `crates/actor/kernel/src/kernel/actor/extension.rs`
+- `crates/actor/kernel/src/kernel/actor/extension/{library_extension.rs,wasm_manifest.rs}`
+- `crates/actor/kernel/tests/{extension_registry_mbt_test.rs,extension_registry*_traces.json}` and `crates/actor/kernel/tests/support/wasm_registration/*`
+- `crates/actor/bundle/specs/extension_registry.qnt`, `mbt-replays/extension-registry*.json`, `scripts/quint_fixtures/extension_registry.py`
+- `crates/actor/testkit/tests/library_extension_from_another_crate_test.rs`
 - `tools/wasm-registration/{README.md,loader.cjs,replay.sh}`
 - `docs/design/original-apache.tsv`, `docs/verification/public-api-coverage.tsv`, `docs/verification/public-api-evidence.json`
 
@@ -182,7 +182,7 @@ On each host turn (scheduled via `MessageChannel` / `setTimeout`), the host call
 |---|---|---|
 | **D1: Querying next timer delay (Gap G4)** | (A) Add `pub fn next_timer_delay(&self) -> Option<Duration>` on `ActorSystem` delegating to existing `next_async_wait()` (`actor_system_value.rs:547-552`). (B) Keep kernel API unchanged and have browser glue poll at a fixed `tick_duration` interval while a timer is known to be armed. | **(A)** exposes a single read-only method already implemented internally, avoiding wasted browser timer wakeups. Requires public API review before editing `fraktor-actor-kernel`. |
 | **D2: Bounded scheduler catch-up (Gap G5)** | (A) Add a bounded tick budget option or `fire_due_tasks_bounded(max_ticks)` in `LightArrayRevolverScheduler` so tab-throttled catch-up can yield across browser turns. (B) Keep `fire_due_tasks()` unchanged for the `#765` prototype and track bounded catch-up as a follow-up issue. | **(B)** for `#765` minimal scope (5pt) to keep kernel diff near zero; open a tracked follow-up issue if tab-throttle catch-up is required beyond the prototype. |
-| **D3: Prototype crate location** | (A) Standalone fixture/crate under `tools/wasm-browser-prototype/` (not a workspace member by default, mirroring `tools/wasm-registration/`). (B) Workspace crate under `crates/fraktor-actor-adaptor-wasm/`. | **(A)** for `#765` (Out of Scope lists production packaging); promote to a workspace adaptor crate only after browser semantics stabilize. |
+| **D3: Prototype crate location** | (A) Standalone fixture/crate under `tools/wasm-browser-prototype/` (not a workspace member by default, mirroring `tools/wasm-registration/`). (B) Workspace crate under `crates/actor/adaptor-wasm/`. | **(A)** for `#765` (Out of Scope lists production packaging); promote to a workspace adaptor crate only after browser semantics stabilize. |
 
 ## 7. Decisions Taken and Implementation
 

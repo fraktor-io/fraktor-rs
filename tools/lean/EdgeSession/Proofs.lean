@@ -2,10 +2,10 @@ import EdgeSession.Types
 import EdgeSession.Funs
 import EdgeSession.Spec
 
-/-! Proofs of `fraktor-edge-domain` (`crates/fraktor-edge-domain/src/`, #2065), extracted by
+/-! Proofs of `fraktor-edge-domain` (`crates/edge/domain/src/`, #2065), extracted by
 Aeneas into `EdgeSession.Funs`, against `EdgeSession.Spec` translated from
-`crates/fraktor-edge-kernel/specs/edge_session.qnt` and
-`crates/fraktor-edge-kernel/specs/edge_gateway_proxy.qnt`, which shares the credit, queue, and
+`crates/edge/kernel/specs/edge_session.qnt` and
+`crates/edge/kernel/specs/edge_gateway_proxy.qnt`, which shares the credit, queue, and
 deduplication rules:
 
 | `.qnt` | theorem |

@@ -5,7 +5,7 @@ current_behavior: >-
   原典の have Java API for async serializers that delegate to the CS methods は、Java の CompletionStage を返す操作を
   Scala の Future に変えて委ねる Java 向けの型を確かめる。Rust の future の型は core::future::Future の 1 つなので、
   AsyncSerializerWithStringManifestCS に当たる型を作らない（ledger/nodes.yaml の not_built）。同じ振る舞い（同期の serialize と
-  deserialize の往復で警告が 2 回出て、等しいメッセージが返る）は、crates/fraktor-actor/tests/async_serialize_spec.rs の
+  deserialize の往復で警告が 2 回出て、等しいメッセージが返る）は、crates/actor/bundle/tests/async_serialize_spec.rs の
   sync_round_trip_through_the_async_operations_warns_once_per_call で確かめる。
   承認はオーナー承認（J1 E14）、設計はオーナー裁定。
 issue: '#1759'

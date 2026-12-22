@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_death_watch_replies.qnt",
+  "spec": "crates/remote/kernel/specs/remote_death_watch_replies.qnt",
   "main": "remote_death_watch_replies",
   "invariant": "invariant",
   "max_steps": 6,

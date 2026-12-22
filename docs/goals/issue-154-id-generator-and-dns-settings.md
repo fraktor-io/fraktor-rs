@@ -12,8 +12,8 @@
 
 | id | Rust の統合テスト | 原典 | 移植 | 成功 | 除外 |
 |:---|:---|---:|---:|---:|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/io/dns/IdGeneratorSpec.scala` | `crates/fraktor-actor/tests/id_generator_spec.rs` | 2 | 2 | 2 | 0 |
-| `actor-tests/src/test/scala/org/apache/pekko/io/dns/DnsSettingsSpec.scala` | `crates/fraktor-actor/tests/dns_settings_spec.rs` | 10 | 10 | 10 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/io/dns/IdGeneratorSpec.scala` | `crates/actor/bundle/tests/id_generator_spec.rs` | 2 | 2 | 2 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/io/dns/DnsSettingsSpec.scala` | `crates/actor/bundle/tests/dns_settings_spec.rs` | 10 | 10 | 10 | 0 |
 
 合計は原典12件・移植12件・成功12件・除外0件。原典件数は `" in {"` の数で数えた。`ignore` と `pending` はない。台帳の `needs.testkit`（`extends-pekko-spec`、`pekko-spec`）は変えていない。`check_needs.py` は G0b が提供元として閉性 OK を返す。
 
@@ -190,7 +190,7 @@ already_green ではない。製品に ID 生成と設定値の型がなく、2�
 | `cargo test --workspace` | 0 | 71 スイート、772 passed / 0 failed / 0 ignored（PR の指摘への対応前は 768、独立レビューの対応前は 769） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`、違反0、抑制0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
@@ -233,7 +233,7 @@ JVM の Unix 既定設定読み取りは、`/etc/resolv.conf` を1行ずつ読�
 
 ### 実装
 
-adaptor に `SystemHostDnsConfiguration`（`crates/fraktor-actor/src/adaptor/system_host_dns_configuration.rs`）とエラー型 `UnsupportedHostDnsPlatformError` を足した。公開するのは、`/etc/resolv.conf` を読む `new() -> Result<Self, UnsupportedHostDnsPlatformError>` だけである。対象は `/etc/resolv.conf` に resolver の設定を置く OS（Linux、macOS、BSD など）に限る。Windows では `new()` が `UnsupportedHostDnsPlatformError` を返し、既定の name server を自動では取得しない（#160 で追跡）。Windows では、`nameservers` を `NameserversSetting::Single`・`List` で明示するか、独自の `HostDnsConfiguration` を `DnsSettingsValues::new` に渡す。この使い方は、公開 API の説明（型とエラー型の doc コメント）にも書いた。既存の `RandomIdGenerator::new` が未対応のポリシーを `UnsupportedIdGeneratorPolicyError` で返すのと同じ形で、既存の公開 API と port の契約は変えていない。テストで別のパスを読む `reading(path)` と、Windows かどうかを引数で受ける `for_platform(windows)` は `pub(crate)` にした。kernel の変更は、`HostDnsConfiguration` の doc コメント1行だけで（「実機を読む実装は範囲外」を「kernel の外に置く」に直した）、kernel は std を使わないまま。新しい依存はない。
+adaptor に `SystemHostDnsConfiguration`（`crates/actor/bundle/src/adaptor/system_host_dns_configuration.rs`）とエラー型 `UnsupportedHostDnsPlatformError` を足した。公開するのは、`/etc/resolv.conf` を読む `new() -> Result<Self, UnsupportedHostDnsPlatformError>` だけである。対象は `/etc/resolv.conf` に resolver の設定を置く OS（Linux、macOS、BSD など）に限る。Windows では `new()` が `UnsupportedHostDnsPlatformError` を返し、既定の name server を自動では取得しない（#160 で追跡）。Windows では、`nameservers` を `NameserversSetting::Single`・`List` で明示するか、独自の `HostDnsConfiguration` を `DnsSettingsValues::new` に渡す。この使い方は、公開 API の説明（型とエラー型の doc コメント）にも書いた。既存の `RandomIdGenerator::new` が未対応のポリシーを `UnsupportedIdGeneratorPolicyError` で返すのと同じ形で、既存の公開 API と port の契約は変えていない。テストで別のパスを読む `reading(path)` と、Windows かどうかを引数で受ける `for_platform(windows)` は `pub(crate)` にした。kernel の変更は、`HostDnsConfiguration` の doc コメント1行だけで（「実機を読む実装は範囲外」を「kernel の外に置く」に直した）、kernel は std を使わないまま。新しい依存はない。
 
 | メソッド | 振る舞い |
 |:---|:---|
@@ -316,7 +316,7 @@ CodeRabbit は当初は利用上限でレビューせず、`7849874` で上の2�
 | `cargo test --workspace` | 0 | 失敗0（lib の単体テストは 400 → 440） |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`、違反0、抑制0。`cfg-std-forbid`（kernel の std）と `port-adaptor-boundary` を含む |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0。`cfg-std-forbid`（kernel の std）と `port-adaptor-boundary` を含む |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 
@@ -413,6 +413,6 @@ CI に Windows のジョブ（`windows-latest`）を足し、`cargo test -p frak
 | `cargo test -p fraktor-actor --lib adaptor::windows_ip_helper` | 0 | macOS では 0 件（5件とも `#[cfg(windows)]`。CI の Windows ジョブで実行する） |
 | `cargo clippy -p fraktor-actor --all-targets -- -D warnings`（macOS） | 0 | 警告なし |
 | `cargo clippy --target x86_64-pc-windows-msvc -p fraktor-actor --all-targets -- -D warnings`（macOS からの検査） | 0 | 警告なし。`windows-sys` の型とフィールドの名前がコンパイルで合うことも確かめた |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`、違反0、抑制0。新しいモジュールは `adaptor` の直下に置いた（`system_host_dns_configuration` の子にすると、`module-wiring` が葉でないモジュールからの再エクスポートとして拒む） |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0、抑制0。新しいモジュールは `adaptor` の直下に置いた（`system_host_dns_configuration` の子にすると、`module-wiring` が葉でないモジュールからの再エクスポートとして拒む） |
 
 Windows の実機での実行は、CI の Windows ジョブで確かめる。手元の macOS では、OS の呼び出しの部分（`windows_ip_helper::read_adapters` の Windows 版）は検査だけで、実行していない。

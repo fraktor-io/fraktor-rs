@@ -13,8 +13,8 @@
 | 対象 | 成果物 | 検出力の証拠 |
 |---|---|---|
 | MBT ゲート | `scripts/check_mbt_gate_traces.py`（`TRACE_NOT_LOADED`・`MBT_FILE_WITHOUT_TRACE`・`SPEC_WITHOUT_NEGATIVE_CONTROL`・`INVALID_TRACE_BASELINE`）、`scripts/mbt-trace-gate-baseline.json`（151 行、全行に issue。`dec18a4b4` への載せ直しで、`#2385`・`#2399` が解消した 6 行を外し、`#2383` の旧スキーマ 1 行を `#2175` で、段 8A・9A・11A の事前登録 30 行を `#1896`・`#1898`・`#1901` で足した）、`python3 scripts/check_mbt_gate.py --trace-rules` | `scripts/check_mbt_gate_traces_test.py` の 17 試験。規則の呼び出しを 1 つずつ外す・fixture 名の照合を外す・コメントを除かない・ベースラインの issue 固定を外す、の 6 つの壊し方でそれぞれ 1〜5 件の試験が落ちることを手元で確認した（`#2371` の負の対照の検査 `check_mbt_gate_negative.py` と併存） |
-| ルータ（`actor-kernel`） | `crates/fraktor-actor/tests/consistent_hash_property_test.rs`（seed 固定、160 ケース） | 試験内の壊したリング 4 種が、それぞれ名指しした性質の集合を正確に破る。加えて本番の `consistent_hash.rs:168` の並びを逆にすると正の試験が落ちる |
-| stream 背圧（`stream-kernel`） | `crates/fraktor-stream-kernel/tests/input_boundary_backpressure_property_test.rs`（seed 固定、400 ケース × 64 段） | 試験内の壊した予算 7 種（入力 5・需要 2）が名指しした性質の集合を正確に破る。加えて本番の `input_buffer_budget.rs:72` の閾値を `<= 2` にする、`boundary_demand.rs:49` を `wrapping_add` にする、のどちらでも正の試験が落ちる |
+| ルータ（`actor-kernel`） | `crates/actor/bundle/tests/consistent_hash_property_test.rs`（seed 固定、160 ケース） | 試験内の壊したリング 4 種が、それぞれ名指しした性質の集合を正確に破る。加えて本番の `consistent_hash.rs:168` の並びを逆にすると正の試験が落ちる |
+| stream 背圧（`stream-kernel`） | `crates/stream/kernel/tests/input_boundary_backpressure_property_test.rs`（seed 固定、400 ケース × 64 段） | 試験内の壊した予算 7 種（入力 5・需要 2）が名指しした性質の集合を正確に破る。加えて本番の `input_buffer_budget.rs:72` の閾値を `<= 2` にする、`boundary_demand.rs:49` を `wrapping_add` にする、のどちらでも正の試験が落ちる |
 
 実測（debug ビルドの試験バイナリ単体、3 回連続、失敗 0）: `consistent_hash_property_test` は 0.12〜0.38 秒（`--test-threads=1` で 0.49 秒）、`input_boundary_backpressure_property_test` は 0.00〜0.21 秒。目標の 3 秒を下回る。
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/supervisor_interpreter_abort.qnt` (#1898)."""
+"""Fixture for `crates/stream/kernel/specs/supervisor_interpreter_abort.qnt` (#1898)."""
 
 from __future__ import annotations
 

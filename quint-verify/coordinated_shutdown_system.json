@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
+  "spec": "crates/actor/bundle/specs/coordinated_shutdown_system.qnt",
   "main": "coordinated_shutdown_system",
   "invariant": "invariant",
   "max_steps": 5,

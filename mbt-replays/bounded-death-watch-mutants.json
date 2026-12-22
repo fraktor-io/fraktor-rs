@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/bounded_death_watch.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/bounded_death_watch_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/bounded_death_watch.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/bounded_death_watch_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -11,10 +11,10 @@
   "target": "kernel_source_tests",
   "test": "kernel_crate::kernel::executor::executor_value::tests::bounded_death_watch_mbt_test::rejects_each_bounded_death_watch_mutant",
   "fixtures": [
-    "crates/fraktor-actor/tests/bounded_death_watch_refusal_unreported_traces.json",
-    "crates/fraktor-actor/tests/bounded_death_watch_new_value_replaces_old_traces.json",
-    "crates/fraktor-actor/tests/bounded_death_watch_unwatch_keeps_old_traces.json",
-    "crates/fraktor-actor/tests/bounded_death_watch_notice_before_direct_traces.json"
+    "crates/actor/bundle/tests/bounded_death_watch_refusal_unreported_traces.json",
+    "crates/actor/bundle/tests/bounded_death_watch_new_value_replaces_old_traces.json",
+    "crates/actor/bundle/tests/bounded_death_watch_unwatch_keeps_old_traces.json",
+    "crates/actor/bundle/tests/bounded_death_watch_notice_before_direct_traces.json"
   ],
   "generator": "scripts/bounded_death_watch_traces.py"
 }

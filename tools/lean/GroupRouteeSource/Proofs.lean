@@ -1,7 +1,7 @@
 /-
-Proofs about `GroupRouteeSource` (`crates/fraktor-actor-typed-domain/src/routing/group_routee_source.rs`,
+Proofs about `GroupRouteeSource` (`crates/actor/typed-domain/src/routing/group_routee_source.rs`,
 #134) against `GroupRouteeSource.Spec`, translated from
-`crates/fraktor-actor-typed/specs/typed_group_router.qnt`.
+`crates/actor/typed/specs/typed_group_router.qnt`.
 -/
 import GroupRouteeSource.Generated
 import GroupRouteeSource.Spec

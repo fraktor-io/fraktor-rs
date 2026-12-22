@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_heavy_hitters.qnt",
+  "spec": "crates/remote/kernel/specs/remote_heavy_hitters.qnt",
   "main": "remote_heavy_hitters",
   "invariant": "invariant",
   "max_steps": 6,

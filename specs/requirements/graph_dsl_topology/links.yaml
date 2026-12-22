@@ -2,7 +2,7 @@
 domain: graph_dsl_topology
 domain_code: GDT
 quint:
-  spec: crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt
+  spec: crates/stream/kernel/specs/graph_dsl_topology.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -37,8 +37,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-graph-dsl-topology.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/graph_dsl_topology_mbt_test.rs::graph_dsl_topology_runs_replay
-    - crates/fraktor-stream-testkit/tests/graph_broadcast_spec.rs::pass_along_early_cancellation
+    - crates/stream/kernel/tests/graph_dsl_topology_mbt_test.rs::graph_dsl_topology_runs_replay
+    - crates/stream/testkit/tests/graph_broadcast_spec.rs::pass_along_early_cancellation
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1703-1745
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1944-1951
@@ -53,9 +53,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-graph-dsl-topology.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/graph_dsl_topology_mbt_test.rs::graph_dsl_topology_runs_replay
-    - crates/fraktor-stream-testkit/tests/reverse_arrow_spec.rs::work_across_a_flow_shape
-    - crates/fraktor-stream-testkit/tests/reverse_arrow_spec.rs::work_towards_uniform_fan_out_shape
+    - crates/stream/kernel/tests/graph_dsl_topology_mbt_test.rs::graph_dsl_topology_runs_replay
+    - crates/stream/testkit/tests/reverse_arrow_spec.rs::work_across_a_flow_shape
+    - crates/stream/testkit/tests/reverse_arrow_spec.rs::work_towards_uniform_fan_out_shape
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1865-1920
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1962-1975

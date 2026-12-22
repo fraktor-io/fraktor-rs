@@ -1,7 +1,7 @@
 {
   "issue": 2474,
   "behavior": "LoggingFSM は処理前の状態・データ・イベントを記録し、直近 logDepth 件を古い順に返す。",
-  "spec": "crates/fraktor-actor/specs/fsm_logging.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_logging.qnt",
   "module": "fsm_logging",
   "run": "rollingLogHandsOutLatestEventsTest",
   "replay": "fsm-logging",

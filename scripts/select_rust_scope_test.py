@@ -21,19 +21,19 @@ import select_rust_scope  # noqa: E402
 from select_rust_scope import SYN_CHECK, replay_sources, scope_for_paths  # noqa: E402
 
 GRAPH = {
-    "fraktor-actor-port": ("crates/fraktor-actor-port", set()),
-    "fraktor-actor-kernel": ("crates/fraktor-actor-kernel", {"fraktor-actor-port"}),
-    "fraktor-actor-typed": ("crates/fraktor-actor-typed", {"fraktor-actor-kernel"}),
-    "fraktor-actor": ("crates/fraktor-actor", {"fraktor-actor-kernel", "fraktor-actor-port", "fraktor-testkit"}),
-    "fraktor-testkit": ("crates/fraktor-testkit", {"fraktor-actor", "fraktor-actor-kernel"}),
-    "fraktor-testkit-typed": ("crates/fraktor-testkit-typed", {"fraktor-actor-kernel", "fraktor-actor-typed"}),
+    "fraktor-actor-port": ("crates/actor/port", set()),
+    "fraktor-actor-kernel": ("crates/actor/kernel", {"fraktor-actor-port"}),
+    "fraktor-actor-typed": ("crates/actor/typed", {"fraktor-actor-kernel"}),
+    "fraktor-actor": ("crates/actor/bundle", {"fraktor-actor-kernel", "fraktor-actor-port", "fraktor-testkit"}),
+    "fraktor-testkit": ("crates/actor/testkit", {"fraktor-actor", "fraktor-actor-kernel"}),
+    "fraktor-testkit-typed": ("crates/actor/testkit-typed", {"fraktor-actor-kernel", "fraktor-actor-typed"}),
 }
 
 
 class SelectRustScopeTest(unittest.TestCase):
     def test_changed_crate_pulls_in_its_dependents_transitively(self) -> None:
         self.assertEqual(
-            scope_for_paths(["crates/fraktor-actor-kernel/src/lib.rs"], GRAPH),
+            scope_for_paths(["crates/actor/kernel/src/lib.rs"], GRAPH),
             {
                 "fraktor-actor-kernel",
                 "fraktor-actor-typed",
@@ -45,13 +45,12 @@ class SelectRustScopeTest(unittest.TestCase):
 
     def test_dev_dependency_cycle_selects_both_crates_only(self) -> None:
         self.assertEqual(
-            scope_for_paths(["crates/fraktor-testkit/src/lib.rs"], GRAPH), {"fraktor-testkit", "fraktor-actor"}
+            scope_for_paths(["crates/actor/testkit/src/lib.rs"], GRAPH), {"fraktor-testkit", "fraktor-actor"}
         )
 
     def test_crate_name_prefix_is_not_ownership(self) -> None:
         self.assertEqual(
-            scope_for_paths(["crates/fraktor-actor-typed/tests/a.rs"], GRAPH),
-            {"fraktor-actor-typed", "fraktor-testkit-typed"},
+            scope_for_paths(["crates/actor/typed/tests/a.rs"], GRAPH), {"fraktor-actor-typed", "fraktor-testkit-typed"}
         )
 
     def test_non_rust_changes_select_nothing(self) -> None:
@@ -94,7 +93,7 @@ class SelectRustScopeTest(unittest.TestCase):
             "tools/xtask/observe.py",
         ):
             with self.subTest(path=path):
-                self.assertIsNone(scope_for_paths(["crates/fraktor-actor-port/src/lib.rs", path], GRAPH))
+                self.assertIsNone(scope_for_paths(["crates/actor/port/src/lib.rs", path], GRAPH))
 
     def test_the_quint_shards_model_and_its_python_select_the_whole_workspace(self) -> None:
         # check_pr.sh replays quint_shards.qnt and compares the model with the planners only in a non-empty scope.
@@ -120,7 +119,7 @@ class SelectRustScopeTest(unittest.TestCase):
         lock = "tools/syn-check/cohesion.lock"
         self.assertEqual(scope_for_paths([lock], GRAPH), SYN_CHECK)
         self.assertEqual(scope_for_paths([lock, "docs/a.md"], GRAPH), SYN_CHECK)
-        self.assertIsNone(scope_for_paths([lock, "crates/fraktor-actor-port/src/lib.rs"], GRAPH))
+        self.assertIsNone(scope_for_paths([lock, "crates/actor/port/src/lib.rs"], GRAPH))
 
     def test_api_coverage_ledger_does_not_expand_rust_scope(self) -> None:
         ledger = [
@@ -133,7 +132,7 @@ class SelectRustScopeTest(unittest.TestCase):
 
     def test_syn_check_with_anything_rust_selects_the_whole_workspace(self) -> None:
         for path in (
-            "crates/fraktor-actor-port/src/lib.rs",
+            "crates/actor/port/src/lib.rs",
             "Cargo.lock",
             "tools/actor-architecture/src/lib.rs",
             "scripts/check_crate_dependencies.py",
@@ -145,25 +144,23 @@ class SelectRustScopeTest(unittest.TestCase):
 
     def test_a_qnt_spec_is_a_rust_input_of_its_crate(self) -> None:
         self.assertEqual(
-            scope_for_paths(["crates/fraktor-actor-typed/specs/x.qnt"], GRAPH),
-            {"fraktor-actor-typed", "fraktor-testkit-typed"},
+            scope_for_paths(["crates/actor/typed/specs/x.qnt"], GRAPH), {"fraktor-actor-typed", "fraktor-testkit-typed"}
         )
 
     def test_traces_the_kernel_reads_select_the_kernel(self) -> None:
         self.assertEqual(
-            scope_for_paths(["crates/fraktor-actor/tests/retry_traces.json"], GRAPH),
-            set(GRAPH) - {"fraktor-actor-port"},
+            scope_for_paths(["crates/actor/bundle/tests/retry_traces.json"], GRAPH), set(GRAPH) - {"fraktor-actor-port"}
         )
-        self.assertNotIn("fraktor-actor-kernel", scope_for_paths(["crates/fraktor-actor/tests/retry_test.rs"], GRAPH))
+        self.assertNotIn("fraktor-actor-kernel", scope_for_paths(["crates/actor/bundle/tests/retry_test.rs"], GRAPH))
 
     def test_a_replay_registration_names_the_test_it_checks(self) -> None:
         rows = {
-            "mbt-replays/a.json": '{"source": "crates/fraktor-actor-kernel/src/kernel/a_mbt_test.rs", "job": "kernel-no-std"}',
+            "mbt-replays/a.json": '{"source": "crates/actor/kernel/src/kernel/a_mbt_test.rs", "job": "kernel-no-std"}',
             "mbt-replays/broken.json": "{",
             "mbt-replays/gone.json": None,
-            "ledger/mbt-targets/a.json": '{"source": "crates/fraktor-actor-typed/src/lib.rs"}',
+            "ledger/mbt-targets/a.json": '{"source": "crates/actor/typed/src/lib.rs"}',
         }
-        self.assertEqual(replay_sources(rows, rows.get), {"crates/fraktor-actor-kernel/src/kernel/a_mbt_test.rs"})
+        self.assertEqual(replay_sources(rows, rows.get), {"crates/actor/kernel/src/kernel/a_mbt_test.rs"})
 
     def test_workspace_member_outside_crates_selects_the_whole_workspace(self) -> None:
         graph = {**GRAPH, "fraktor-examples": ("examples", {"fraktor-actor", "fraktor-actor-kernel"})}
@@ -180,7 +177,7 @@ class SelectRustScopeTest(unittest.TestCase):
             select_rust_scope.syn_check_dirs_for_packages(
                 ["fraktor-actor-kernel", "fraktor-examples", "fraktor-renamed", "fraktor-tool"], graph
             ),
-            ["crates/fraktor-actor-kernel", "crates/renamed-dir", "examples"],
+            ["crates/actor/kernel", "crates/renamed-dir", "examples"],
         )
         with self.assertRaises(ValueError):
             select_rust_scope.syn_check_dirs_for_packages(["no-such-crate"], graph)
@@ -215,7 +212,7 @@ class SelectRustScopeTest(unittest.TestCase):
             repo = root / "repo"
             scripts_dir = repo / "scripts"
             scripts_dir.mkdir(parents=True)
-            (repo / "crates" / "fraktor-actor-kernel").mkdir(parents=True)
+            (repo / "crates" / "actor" / "kernel").mkdir(parents=True)
             (repo / "examples").mkdir(parents=True)
             shutil.copy(SCRIPTS / "check_pr.sh", scripts_dir / "check_pr.sh")
             shutil.copy(SCRIPTS / "syn_check.sh", scripts_dir / "syn_check.sh")
@@ -274,7 +271,7 @@ class SelectRustScopeTest(unittest.TestCase):
             scripts_dir / "select_rust_scope.py",
             f"import sys\nsys.path.insert(0, {str(SCRIPTS)!r})\nimport select_rust_scope\n"
             "GRAPH = {\n"
-            "    'fraktor-actor-kernel': ('crates/fraktor-actor-kernel', set()),\n"
+            "    'fraktor-actor-kernel': ('crates/actor/kernel', set()),\n"
             "    'fraktor-examples': ('examples', {'fraktor-actor-kernel'}),\n"
             "}\n"
             "if '--syn-check-dirs' in sys.argv:\n"

@@ -2,7 +2,7 @@
 domain: stage_lifecycle
 domain_code: SSL
 quint:
-  spec: crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt
+  spec: crates/stream/kernel/specs/stage_lifecycle.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step, idle]
@@ -20,7 +20,7 @@ scenarios:
     quint_actions: [preStartStage, closeInPort, closeOutPort, finalizeStageAction]
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
+      - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1684-1690
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-781
@@ -31,7 +31,7 @@ scenarios:
     quint_actions: [preStartStage, enableKeepGoing, closeInPort, closeOutPort, disableKeepGoing, finalizeStageAction]
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
+      - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:904-905
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:845-857
@@ -41,7 +41,7 @@ scenarios:
     quint_actions: [preStartStage, enableKeepGoing, completeStageAction, finalizeStageAction]
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
+      - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:925-926
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:963-975
@@ -51,7 +51,7 @@ scenarios:
     quint_actions: [preStartStage, failStageAction, finalizeStageAction]
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
+      - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_runs_replay_on_interpreter
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:957-975
   SCN-SSL-005:
@@ -60,8 +60,8 @@ scenarios:
     quint_actions: [preStartStage, startEmitting, completeStageAction, flushPendingEmit, finalizeStageAction]
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_rejects_broken_modes
-      - crates/fraktor-stream-testkit/tests/graph_stage_logic_spec.rs::emit_all_things_before_completing
+      - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_rejects_broken_modes
+      - crates/stream/testkit/tests/graph_stage_logic_spec.rs::emit_all_things_before_completing
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:910-914
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:970-974
@@ -73,8 +73,8 @@ scenarios:
     quint_actions: [preStartStage, startEmitting, failStageAction, finalizeStageAction]
     mbt_replays: [mbt-replays/stream-stage-lifecycle.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_rejects_broken_modes
-      - crates/fraktor-stream-testkit/tests/keep_going_stage_spec.rs::still_be_alive_after_all_ports_have_been_closed_until_implicitly_failed_via_exception
+      - crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs::stage_lifecycle_rejects_broken_modes
+      - crates/stream/testkit/tests/keep_going_stage_spec.rs::still_be_alive_after_all_ports_have_been_closed_until_implicitly_failed_via_exception
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:957-979
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala:137-197

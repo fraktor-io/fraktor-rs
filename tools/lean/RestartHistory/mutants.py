@@ -22,7 +22,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEAN = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(LEAN))
-SUPERVISION = os.path.join(REPO, "crates/fraktor-actor-kernel-domain/src/supervision")
+SUPERVISION = os.path.join(REPO, "crates/actor/kernel-domain/src/supervision")
 HISTORY = os.path.join(SUPERVISION, "restart_history.rs")
 LIMIT = os.path.join(SUPERVISION, "retry_limit.rs")
 SPEC = "Spec"

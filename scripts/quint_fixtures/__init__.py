@@ -65,16 +65,16 @@ class Fixture:
 
 
 def actor_fixture(name: str, **fixture) -> Fixture:
-    """The fixture of `crates/fraktor-actor/specs/<name>.qnt`, written next to the actor's tests."""
-    spec, out = f"crates/fraktor-actor/specs/{name}.qnt", f"crates/fraktor-actor/tests/{name}_traces.json"
+    """The fixture of `crates/actor/bundle/specs/<name>.qnt`, written next to the actor's tests."""
+    spec, out = f"crates/actor/bundle/specs/{name}.qnt", f"crates/actor/bundle/tests/{name}_traces.json"
     return Fixture(spec=spec, out=out, **fixture)
 
 
 def stream_fixture(name: str, **fixture) -> Fixture:
     """The stream kernel fixture, with ITF integers decoded for Rust."""
     return Fixture(
-        spec=f"crates/fraktor-stream-kernel/specs/{name}.qnt",
-        out=f"crates/fraktor-stream-kernel/tests/{name}_traces.json",
+        spec=f"crates/stream/kernel/specs/{name}.qnt",
+        out=f"crates/stream/kernel/tests/{name}_traces.json",
         project=project_stream_value,
         **fixture,
     )

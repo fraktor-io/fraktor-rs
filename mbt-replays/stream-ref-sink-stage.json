@@ -1,11 +1,11 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_ref_sink_stage.qnt",
-  "source": "crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs",
+  "spec": "crates/stream/kernel/specs/stream_ref_sink_stage.qnt",
+  "source": "crates/stream/kernel/src/kernel/stream_ref/sink_ref_stage_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "positive",
   "mode": "fixture",
-  "fixture": "crates/fraktor-stream-kernel/tests/stream_ref_sink_stage_traces.json",
+  "fixture": "crates/stream/kernel/tests/stream_ref_sink_stage_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
     "stream-ref-sink-stage-mutants"

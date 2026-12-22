@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::interpreter::driver_resume_decision::{fraktor_stream_kernel_domain::interpreter::driver_resume_decision::DriverResumeDecision}::evaluate]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/interpreter/driver_resume_decision.rs', lines 36:2-50:3
+    Source: 'crates/stream/kernel-domain/src/interpreter/driver_resume_decision.rs', lines 36:2-50:3
     Visibility: public -/
 def interpreter.driver_resume_decision.DriverResumeDecision.evaluate
   (actor_stopped : Bool) (current_limit : Std.U32) (has_pending_work : Bool)
@@ -40,7 +40,7 @@ def interpreter.driver_resume_decision.DriverResumeDecision.evaluate
     else ok { resume_pending := was_resume_pending }
 
 /-- [fraktor_stream_kernel_domain::interpreter::driver_resume_decision::{fraktor_stream_kernel_domain::interpreter::driver_resume_decision::DriverResumeDecision}::is_resume_pending]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/interpreter/driver_resume_decision.rs', lines 54:2-56:3
+    Source: 'crates/stream/kernel-domain/src/interpreter/driver_resume_decision.rs', lines 54:2-56:3
     Visibility: public -/
 def interpreter.driver_resume_decision.DriverResumeDecision.is_resume_pending
   (self : interpreter.driver_resume_decision.DriverResumeDecision) :

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/condition_one_clones.qnt",
+  "spec": "crates/actor/bundle/specs/condition_one_clones.qnt",
   "main": "condition_one_clones",
   "invariant": "invariant",
   "max_steps": 8,

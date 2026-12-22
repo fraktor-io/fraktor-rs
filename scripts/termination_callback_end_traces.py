@@ -1,11 +1,11 @@
-"""Regenerates crates/fraktor-actor/tests/termination_callback_end_traces.json (#707, #836, #578).
+"""Regenerates crates/actor/bundle/tests/termination_callback_end_traces.json (#707, #836, #578).
 
-Spec: crates/fraktor-actor/specs/termination_callback_end.qnt, the runs in
+Spec: crates/actor/bundle/specs/termination_callback_end.qnt, the runs in
 RUNS (every run except the ones that show a defect) and the defect runs in
 BUG_RUNS, which the replay must reject (the negative control), with seed 0x707 and
 the quint pinned in package-lock.json. The fixture maps each run to its
 states, keeping only the fields its replay in
-crates/fraktor-actor/tests/termination_callback_end_replay_test.rs reads.
+crates/actor/bundle/tests/termination_callback_end_replay_test.rs reads.
 Every field is a string, a boolean, a list of strings, or the report count
 (an ITF integer), so the fixture stays plain JSON.
 
@@ -22,8 +22,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/fraktor-actor/specs/termination_callback_end.qnt"
-FIXTURE = ROOT / "crates/fraktor-actor/tests/termination_callback_end_traces.json"
+SPEC = "crates/actor/bundle/specs/termination_callback_end.qnt"
+FIXTURE = ROOT / "crates/actor/bundle/tests/termination_callback_end_traces.json"
 SEED = "0x707"
 FIELDS = ("input", "notified", "completed", "wakes", "registered", "ranCallbacks", "reports", "escaped")
 RUNS = (

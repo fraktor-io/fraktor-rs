@@ -10,8 +10,8 @@ Pekko v2.0.0 の `actor-tests` の FSMTimingSpec と ActorRefSpec を Rust へ�
 
 | id | Rust の統合テスト | 原典のケース数 | 移植 | status |
 |:---|:---|---:|---:|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala` | `crates/fraktor-actor/tests/fsm_timing_spec.rs` | 10 | 8 | red |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorRefSpec.scala` | `crates/fraktor-actor/tests/actor_ref_spec.rs` | 12 | 10 | red |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala` | `crates/actor/bundle/tests/fsm_timing_spec.rs` | 10 | 8 | red |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorRefSpec.scala` | `crates/actor/bundle/tests/actor_ref_spec.rs` | 12 | 10 | red |
 
 原典の件数は `" in {"` で数えた。`ignore` と `pending` はどちらの Spec にも無い。
 
@@ -57,7 +57,7 @@ Pekko v2.0.0 の `actor-tests` の FSMTimingSpec と ActorRefSpec を Rust へ�
 
 ## 原典と違う振る舞い
 
-今回の照合では、新しいずれは見つからなかった。移植の後に見つかったずれは、それぞれの issue（#313、#356、#357、#361、#362、#369 など）で原典どおりに直してあり、MBT は `crates/fraktor-actor/specs/fsm_timing.qnt` と `crates/fraktor-actor/tests/fsm_timing_mbt_test.rs` にある。
+今回の照合では、新しいずれは見つからなかった。移植の後に見つかったずれは、それぞれの issue（#313、#356、#357、#361、#362、#369 など）で原典どおりに直してあり、MBT は `crates/actor/bundle/specs/fsm_timing.qnt` と `crates/actor/bundle/tests/fsm_timing_mbt_test.rs` にある。
 
 ## 時間の扱い
 

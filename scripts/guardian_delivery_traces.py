@@ -1,7 +1,7 @@
 """Regenerates the guardian delivery and supervision fixtures (#681, #488).
 
-Each fixture maps named runs in crates/fraktor-actor/specs to their states,
-keeping the fields that the replay in crates/fraktor-actor/tests reads.
+Each fixture maps named runs in crates/actor/bundle/specs to their states,
+keeping the fields that the replay in crates/actor/bundle/tests reads.
 Generation uses seed 0x417 and the Quint version pinned in package-lock.json.
 
     python3 scripts/guardian_delivery_traces.py          # rewrite the fixtures
@@ -149,14 +149,14 @@ def main() -> int:
         print("usage: python3 scripts/guardian_delivery_traces.py [--check]", file=sys.stderr)
         return 2
     for name, runs in RUNS_BY_SPEC.items():
-        spec = f"crates/fraktor-actor/specs/{name}.qnt"
-        outputs = {ROOT / f"crates/fraktor-actor/tests/{name}_traces.json": generate(spec, runs)}
+        spec = f"crates/actor/bundle/specs/{name}.qnt"
+        outputs = {ROOT / f"crates/actor/bundle/tests/{name}_traces.json": generate(spec, runs)}
         source = (ROOT / spec).read_text()
         for mutant, (before, after) in MUTANTS_BY_SPEC.get(name, {}).items():
             if source.count(before) != 1:
                 print(f"mutant {mutant} must match {spec} exactly once", file=sys.stderr)
                 return 1
-            fixture = ROOT / f"crates/fraktor-actor/tests/{name}_{mutant}_traces.json"
+            fixture = ROOT / f"crates/actor/bundle/tests/{name}_{mutant}_traces.json"
             outputs[fixture] = generate(spec, runs, source.replace(before, after, 1))
         for fixture, generated in outputs.items():
             if args:

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::{fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision}::decide]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/termination_settle_decision.rs', lines 40:2-58:3
+    Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 40:2-58:3
     Visibility: public -/
 def executor.termination_settle_decision.TerminationSettleDecision.decide
   (input : executor.termination_settle_input.TerminationSettleInput) :

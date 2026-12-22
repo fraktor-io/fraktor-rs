@@ -3,7 +3,7 @@ domain: classic_pipe_to_example
 domain_code: CPT
 quint:
   specs:
-  - spec: crates/fraktor-actor/specs/classic_pipe_to_example.qnt
+  - spec: crates/actor/bundle/specs/classic_pipe_to_example.qnt
     model_internal:
     - step
 pekko:

@@ -320,7 +320,7 @@ FIXTURE_TARGETS = ProtectedTargets(
     internal_crates=tuple(
         Target("cargo", crate, manifest)
         for crate in ("fraktor-actor", "fraktor-actor-port")
-        for manifest in ("Cargo.toml", "crates/fraktor-actor/Cargo.toml")
+        for manifest in ("Cargo.toml", "crates/actor/bundle/Cargo.toml")
     ),
     actions=tuple(
         Target("github-actions", action, workflow)

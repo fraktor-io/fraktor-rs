@@ -2,7 +2,7 @@
 domain: port_protocol
 domain_code: SPP
 quint:
-  spec: crates/fraktor-stream-kernel/specs/port_protocol.qnt
+  spec: crates/stream/kernel/specs/port_protocol.qnt
   invariant_root: invariant
   step_action: step
   model_internal: [init, step, idle]
@@ -19,8 +19,8 @@ scenarios:
     quint_actions: [pullIn, deliverPull, pushOut, completeOut, deliverPush, deliverCompleteOrFail]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_produce_element
+      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:655-694
@@ -33,8 +33,8 @@ scenarios:
     quint_actions: [pullIn, deliverPull, pushOut, failOut, deliverPush, deliverCompleteOrFail]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_produce_element
+      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-694
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-917
@@ -44,8 +44,8 @@ scenarios:
     quint_actions: [cancelIn, deliverCancel, dropStaleClosedEvent]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
-      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_produce_element
+      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/stream/testkit/tests/source_spec.rs::single_source_must_produce_element
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:663-673
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
@@ -55,8 +55,8 @@ scenarios:
     quint_actions: [pullInChased, deliverChasedPull, pushOutChased, deliverChasedPush, completeOut, failOut, deliverPush, deliverCompleteOrFail]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
-      - crates/fraktor-stream-testkit/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
+      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
+      - crates/stream/testkit/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-917
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:111-129
@@ -66,8 +66,8 @@ scenarios:
     quint_actions: [pullInChased, cancelIn, deliverCancel]
     mbt_replays: [mbt-replays/stream-port-protocol.json]
     rust_tests:
-      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
-      - crates/fraktor-stream-testkit/tests/chasing_events_spec.rs::propagate_cancel_if_enqueued_immediately_after_pull
+      - crates/stream/kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
+      - crates/stream/testkit/tests/chasing_events_spec.rs::propagate_cancel_if_enqueued_immediately_after_pull
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:877-882
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935

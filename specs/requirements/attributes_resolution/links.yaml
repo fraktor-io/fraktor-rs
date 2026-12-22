@@ -2,7 +2,7 @@
 domain: attributes_resolution
 domain_code: SAR
 quint:
-  spec: crates/fraktor-stream-kernel/specs/attributes_resolution.qnt
+  spec: crates/stream/kernel/specs/attributes_resolution.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -38,11 +38,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-attributes-resolution.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/attributes_resolution_mbt_test.rs::attributes_resolution_runs_replay
-    - crates/fraktor-stream-testkit/tests/attributes_spec.rs::most_specific_and_least_specific_lookup_order
-    - crates/fraktor-stream-testkit/tests/from_materialization_spec.rs::flow_from_materializer_inner_attributes_override_outer_and_propagates_failure
-    - crates/fraktor-stream-testkit/tests/materializer_with_attributes_spec.rs::materializer_with_attributes_applies_default_attributes_to_streams
-    - crates/fraktor-stream-testkit/tests/flow_section_spec.rs::nested_sections_isolate_dispatcher_and_name_scopes
+    - crates/stream/kernel/tests/attributes_resolution_mbt_test.rs::attributes_resolution_runs_replay
+    - crates/stream/testkit/tests/attributes_spec.rs::most_specific_and_least_specific_lookup_order
+    - crates/stream/testkit/tests/from_materialization_spec.rs::flow_from_materializer_inner_attributes_override_outer_and_propagates_failure
+    - crates/stream/testkit/tests/materializer_with_attributes_spec.rs::materializer_with_attributes_applies_default_attributes_to_streams
+    - crates/stream/testkit/tests/flow_section_spec.rs::nested_sections_isolate_dispatcher_and_name_scopes
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:55
     - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:126-226
@@ -61,10 +61,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-attributes-resolution.json
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/attributes_resolution_mbt_test.rs::attributes_resolution_runs_replay
-    - crates/fraktor-stream-testkit/tests/attributes_spec.rs::is_async_detects_async_boundary_or_dispatcher_only
-    - crates/fraktor-stream-testkit/tests/attributes_spec.rs::mandatory_attribute_lookup_and_missing_error
-    - crates/fraktor-stream-testkit/tests/runnable_graph_spec.rs::runnable_graph_attribute_operations_preserve_type_and_mat_value
+    - crates/stream/kernel/tests/attributes_resolution_mbt_test.rs::attributes_resolution_runs_replay
+    - crates/stream/testkit/tests/attributes_spec.rs::is_async_detects_async_boundary_or_dispatcher_only
+    - crates/stream/testkit/tests/attributes_spec.rs::mandatory_attribute_lookup_and_missing_error
+    - crates/stream/testkit/tests/runnable_graph_spec.rs::runnable_graph_attribute_operations_preserve_type_and_mat_value
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:81-92
     - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:153-163

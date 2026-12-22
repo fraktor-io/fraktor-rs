@@ -102,7 +102,7 @@ bash docs/design/issue-323/reproduction/reproduce.sh
 
 スクリプトは Rust の固定基点を一時ディレクトリへ展開し、その中だけに試験差分を適用する。Pekko 側は SHA-256 を照合した Maven JAR を使い、実際のメールボックスを一回ずつ動かす。両方の実行ログは、コマンドが表示する一時ディレクトリに残る。
 
-`crates/fraktor-actor/specs` で `quint typecheck mailbox_close_drain.qnt` と `quint test mailbox_close_drain.qnt` を実行する。混在の実行は次のとおり。
+`crates/actor/bundle/specs` で `quint typecheck mailbox_close_drain.qnt` と `quint test mailbox_close_drain.qnt` を実行する。混在の実行は次のとおり。
 
 ```sh
 quint run mailbox_close_drain.qnt --backend=typescript --seed=0x323 \

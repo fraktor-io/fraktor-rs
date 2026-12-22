@@ -132,7 +132,7 @@ ci.yml の `push: main` が13ジョブ、Security が2ジョブ走る。merge_gr
 
 - PR の run の失敗 71本のうち、61本は check が落ちていた。windows の `cargo clippy` の失敗 9本は、どれも check の失敗と同じ run だった。check が通って quint だけが落ちたのは 6本で、どれも 12-03 の分割前の `quint-connect MBT`（今の mbt の部）だった。link-check だけが落ちたのは2本（macos 1本、ubuntu の checkout 1本）。macos の link-check が取り消されて Gate が落ちたのが2本。
 - merge_group の run の失敗 47本のうち、check を含むのが21本（うち5本は 12-05 19:32Z ごろに全ジョブが落ちた束）、quint だけが9本、macos の link-check の取り消し（5分の時間切れ、当時は `macos-latest`）だけが16本（12-04 15:03Z〜20:30Z）だった。
-- quint の9本（12-03 18:55Z〜19:24Z）は、`crates/fraktor-actor/specs/function_ref.qnt` の型検査の失敗（`QNT000`、`QNT200`、run 47179290179 のログ）だった。9本続けて落ちているので、キューに並んだ PR の組み合わせで壊れたとみている（推測）。組み合わせの失敗は PR の段ではもともと見つけられない。
+- quint の9本（12-03 18:55Z〜19:24Z）は、`crates/actor/bundle/specs/function_ref.qnt` の型検査の失敗（`QNT000`、`QNT200`、run 47179290179 のログ）だった。9本続けて落ちているので、キューに並んだ PR の組み合わせで壊れたとみている（推測）。組み合わせの失敗は PR の段ではもともと見つけられない。
 - 直近4.2時間の merge_group の失敗7本は、base と head をたどると3つの根（pr-1368 からの2本、pr-1329 からの4本、pr-1316 の1本）に分かれる。根1つあたり、外れた PR のほかに後ろの組が平均約1.3本作り直された。上の quint の9本のように、1つの根で8本ほど作り直されることもある。
 
 ## 必須の3件が何に依っているか

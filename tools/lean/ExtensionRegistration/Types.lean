@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller]
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 21:0-26:1
+    Source: 'crates/actor/kernel-domain/src/extension/extension_caller.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive extension.extension_caller.ExtensionCaller where
@@ -29,7 +29,7 @@ inductive extension.extension_caller.ExtensionCaller where
 | Weak : Option Std.Usize → extension.extension_caller.ExtensionCaller
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder]
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs', lines 25:0-27:1
+    Source: 'crates/actor/kernel-domain/src/extension/preparation_order.rs', lines 25:0-27:1
     Visibility: public -/
 structure extension.preparation_order.PreparationOrder (K : Type _) (S :
   Type _) where

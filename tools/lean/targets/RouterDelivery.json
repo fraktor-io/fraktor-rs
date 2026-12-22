@@ -3,9 +3,9 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/routing/consistent_hash_ring.rs",
-    "crates/fraktor-actor-kernel-domain/src/routing/tail_chopping_schedule.rs",
-    "crates/fraktor-actor-kernel-domain/src/routing/tail_chopping_step.rs"
+    "crates/actor/kernel-domain/src/routing/consistent_hash_ring.rs",
+    "crates/actor/kernel-domain/src/routing/tail_chopping_schedule.rs",
+    "crates/actor/kernel-domain/src/routing/tail_chopping_step.rs"
   ],
   "lean_paths": [
     "tools/lean/RouterDelivery.lean",

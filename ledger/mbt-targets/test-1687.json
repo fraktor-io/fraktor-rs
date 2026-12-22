@@ -2,7 +2,7 @@
   "issue": 1687,
   "tracking_issue": 1687,
   "behavior": "子の再起動の許可は原典 ChildRestartStats.requestRestartPermission どおり：上限が1未満なら拒んで何も変えず、上限も窓も無ければ許して何も変えず、窓が無い上限は拒んだ要求も数え、窓の中（境界を含む）は数えて上限（省けば1）まで許し、窓を過ぎた要求は許して数を1に戻し、窓を今に開き直す",
-  "spec": "crates/fraktor-actor/specs/restart_permission.qnt",
+  "spec": "crates/actor/bundle/specs/restart_permission.qnt",
   "module": "restart_permission",
   "run": "boundaryIsInsideTest",
   "replay": "restart-permission",

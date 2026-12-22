@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/hub.qnt",
+  "spec": "crates/stream/kernel/specs/hub.qnt",
   "main": "hub",
   "invariant": "invariant",
   "max_steps": 6,

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/typed_actor_adapter_receive.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/typed_actor_adapter_receive_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/typed_actor_adapter_receive.qnt",
+  "source": "crates/actor/testkit-typed/tests/typed_actor_adapter_receive_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "positive",
@@ -18,6 +18,6 @@
   "test": "typed_actor_adapter_receive_replays_the_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit-typed/tests/typed_actor_adapter_receive_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/typed_actor_adapter_receive_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

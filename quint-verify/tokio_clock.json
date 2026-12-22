@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_clock.qnt",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_clock.qnt",
   "main": "tokio_clock",
   "invariant": "invariant",
   "max_steps": 6,

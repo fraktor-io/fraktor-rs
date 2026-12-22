@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-typed-domain/src/routing.rs",
-    "crates/fraktor-actor-typed-domain/src/routing/round_robin_cursor.rs"
+    "crates/actor/typed-domain/src/routing.rs",
+    "crates/actor/typed-domain/src/routing/round_robin_cursor.rs"
   ],
   "lean_paths": [
     "tools/lean/RoundRobinCursor.lean",
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "RoundRobinCursor/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-typed-domain",
+    "crate_dir": "crates/actor/typed-domain",
     "start_from": "crate::routing::round_robin_cursor::RoundRobinCursor::new,crate::routing::round_robin_cursor::RoundRobinCursor::next_index,crate::routing::round_robin_cursor::RoundRobinCursor::select,crate::routing::round_robin_cursor::RoundRobinCursor::routees_updated",
     "rustc_cap_lints": true,
     "cargo_args": [

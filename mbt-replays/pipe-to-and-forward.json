@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/pipe_to_and_forward_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/pipe_to_and_forward_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "positive",
@@ -12,9 +12,9 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/pipe_to_and_forward.qnt",
+  "spec": "crates/actor/bundle/specs/pipe_to_and_forward.qnt",
   "test": "pipe_to_and_forward_replays_the_runs",
-  "fixture": "crates/fraktor-actor/tests/pipe_to_and_forward_traces.json",
+  "fixture": "crates/actor/bundle/tests/pipe_to_and_forward_traces.json",
   "excluded_runs": {
     "bugForwardOverwritesSenderTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として pipe-to-and-forward-mutants が退ける（quint test が検査する）",
     "bugPipeDropsFailureTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として pipe-to-and-forward-mutants が退ける（quint test が検査する）",

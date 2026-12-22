@@ -1,7 +1,7 @@
 /-
 Proofs about `AskAwaiter::poll`, `settle` and `release`
-(`crates/fraktor-actor-kernel-domain/src/pattern/ask_awaiter.rs`, #2449), against the Spec
-translated from `crates/fraktor-actor/specs/ask_await.qnt`:
+(`crates/actor/kernel-domain/src/pattern/ask_awaiter.rs`, #2449), against the Spec
+translated from `crates/actor/bundle/specs/ask_await.qnt`:
 
 | `ask_await.qnt`   | theorem                        |
 |-------------------|--------------------------------|

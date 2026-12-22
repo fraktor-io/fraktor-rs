@@ -1,10 +1,10 @@
 import Aeneas
 /-
 ActorSystem name validation predicate translated from the Quint model
-`crates/fraktor-actor/specs/actor_system_name.qnt` (GAP-LC-003, #132),
+`crates/actor/bundle/specs/actor_system_name.qnt` (GAP-LC-003, #132),
 which is checked by Quint Verify and replayed against `ActorSystem::try_new`
-(`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs`)
-by `crates/fraktor-actor/tests/actor_system_name_mbt_test.rs`.
+(`crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs`)
+by `crates/actor/bundle/tests/actor_system_name_mbt_test.rs`.
 
 Upstream reference: Pekko v2.0.0
 `actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:837-840` and
@@ -59,7 +59,7 @@ def classifyChar (c : Char) : CharClass :=
   else .other
 
 /-- Mirrors `InvalidActorSystemNameException::check` in
-`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs`. -/
+`crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs`. -/
 def rustCheckChars : List Char → Bool
   | [] => false
   | first :: rest =>

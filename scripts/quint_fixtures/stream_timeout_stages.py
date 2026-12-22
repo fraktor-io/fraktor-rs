@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/stream_timeout_stages.qnt` (#1272).
+"""Fixture for `crates/stream/kernel/specs/stream_timeout_stages.qnt` (#1272).
 
 Every positive run of the spec. Each mutant breaks one stage's timer decision and keeps the
 run of that stage, where the break changes what the replay sees.

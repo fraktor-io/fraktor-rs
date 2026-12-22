@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/executor.rs",
-    "crates/fraktor-actor-kernel-domain/src/executor/pool_drain_decision.rs"
+    "crates/actor/kernel-domain/src/executor.rs",
+    "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
   ],
   "lean_paths": [
     "tools/lean/PoolDrain.lean",
@@ -14,7 +14,7 @@
   ],
   "axioms_file": "PoolDrain/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "crate_dir": "crates/actor/kernel-domain",
     "start_from": "crate::executor::pool_drain_decision::PoolDrainDecision::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

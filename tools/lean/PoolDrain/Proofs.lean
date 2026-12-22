@@ -1,7 +1,7 @@
 /-
 Proofs about `PoolDrainDecision::decide`
-(`crates/fraktor-actor-kernel-domain/src/executor/pool_drain_decision.rs`, #2242, #2486),
-against the Spec translated from `crates/fraktor-actor/specs/pool_drain_idle.qnt`:
+(`crates/actor/kernel-domain/src/executor/pool_drain_decision.rs`, #2242, #2486),
+against the Spec translated from `crates/actor/bundle/specs/pool_drain_idle.qnt`:
 
 | `pool_drain_idle.qnt` | theorem |
 |---|---|

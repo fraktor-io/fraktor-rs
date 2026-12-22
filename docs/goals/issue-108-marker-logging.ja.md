@@ -8,7 +8,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/event/MarkerLoggingSpec.scala` | `crates/fraktor-actor/tests/marker_logging_spec.rs` | 2 |
+| `actor-tests/src/test/scala/org/apache/pekko/event/MarkerLoggingSpec.scala` | `crates/actor/bundle/tests/marker_logging_spec.rs` | 2 |
 
 原典のケース名は `add markers to logging` と `allow cause exceptions in error messages`。除外は 0 件。台帳の `extends-pekko-spec` と `pekko-spec` は G0b、`event-filter` は G0d、`implicit-sender` は G0b、`expect-msg` は G0b で充足している。
 
@@ -44,7 +44,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `MarkerLoggin
 |:---|---:|:---|:---|
 | `cargo test -p fraktor-actor --test marker_logging_spec -- --nocapture` | 101 | 第 1 工程のコンパイル失敗ログ（正規 checkout、git 管理外） | 製品 API 不足のみ 4 件。`LogMarkerAdapter`（E0432）、`property::LogMarker`（E0432）、`Info::marker()`（E0599）、`Error::cause_message()`（E0599） |
 
-実テストの実行数は 0 である。実行時に 2 件が失敗したという意味ではなく、製品 API 不足による意図したコンパイル失敗である。[Rust テスト](../../crates/fraktor-actor/tests/marker_logging_spec.rs) の初回 SHA-256 は第 1 工程の記録では `dea9af5c63591fbdb377400be701ad32c6b0291a3d83f85b4c438b8b0be0cc23`。初回ファイルからの変更は、公開入口を `Logging` 配下に集約する import の調整、Info のマーカーを `Option` として観測する比較への調整、原典第2ケースへの Error のマーカー保持チェックの追加である。
+実テストの実行数は 0 である。実行時に 2 件が失敗したという意味ではなく、製品 API 不足による意図したコンパイル失敗である。[Rust テスト](../../crates/actor/bundle/tests/marker_logging_spec.rs) の初回 SHA-256 は第 1 工程の記録では `dea9af5c63591fbdb377400be701ad32c6b0291a3d83f85b4c438b8b0be0cc23`。初回ファイルからの変更は、公開入口を `Logging` 配下に集約する import の調整、Info のマーカーを `Option` として観測する比較への調整、原典第2ケースへの Error のマーカー保持チェックの追加である。
 
 ## 最終の実行結果と再現コマンド
 
@@ -58,8 +58,8 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `MarkerLoggin
 | `cargo test -p fraktor-actor --test log_marker_contract_test` | 0 | 1 passed、0 failed |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、Release/locked） | 0 | violations 0、parse_failures 0 |
-| syn-check（`crates/fraktor-testkit`、Release/locked） | 0 | violations 0、parse_failures 0 |
+| syn-check（`crates/actor/bundle`、Release/locked） | 0 | violations 0、parse_failures 0 |
+| syn-check（`crates/actor/testkit`、Release/locked） | 0 | violations 0、parse_failures 0 |
 
 | 台帳コマンド | 終了値 | 実測 |
 |:---|---:|:---|
@@ -74,11 +74,11 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `MarkerLoggin
 
 needs と各 rollup は、既定 uv キャッシュへの一時ファイル作成が拒否される場合に備え一時的な `UV_CACHE_DIR` を設定して実行した。台帳・検証ロジックは変更していない。
 
-対象 2 件は actor 回帰に含まれるため重複加算しない。対象台帳 1 ノードの `status: green`、`cases.total/ported/passing: 2`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/marker_logging_spec.rs`、`goal: G0issue108` を記録した。対象外ノードと能力定義も変更していない。
+対象 2 件は actor 回帰に含まれるため重複加算しない。対象台帳 1 ノードの `status: green`、`cases.total/ported/passing: 2`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/actor/bundle/tests/marker_logging_spec.rs`、`goal: G0issue108` を記録した。対象外ノードと能力定義も変更していない。
 
 ## 補助の互換テスト
 
-`crates/fraktor-actor/tests/log_marker_contract_test.rs` は原典 2 ケースとは別に、既存回帰では漏れる 1 点だけを確かめる補助テスト 1 件である。台帳の移植件数には加算しない。
+`crates/actor/bundle/tests/log_marker_contract_test.rs` は原典 2 ケースとは別に、既存回帰では漏れる 1 点だけを確かめる補助テスト 1 件である。台帳の移植件数には加算しない。
 
 | 契約 | 観測する不変条件 |
 |:---|:---|

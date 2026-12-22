@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/death_watch_debug.qnt."""
+"""The fixture of crates/actor/bundle/specs/death_watch_debug.qnt."""
 
 from quint_fixtures import Mutant, actor_fixture
 

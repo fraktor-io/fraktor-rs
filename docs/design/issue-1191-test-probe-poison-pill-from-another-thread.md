@@ -36,7 +36,7 @@ There is no upstream equivalent. Pekko relies on GC for `ActorRef`, so a functio
 
 ## Fix
 
-In `spawn_function_ref` (`crates/fraktor-testkit/src/test_kit/test_kit_base.rs`), we make the following changes.
+In `spawn_function_ref` (`crates/actor/testkit/src/test_kit/test_kit_base.rs`), we make the following changes.
 
 - The handler holds its own ref as a `WeakActorRef`.
 - On the first `PoisonPill`, the handler only asks the system guardian to stop the probe via `stop_through_guardian`, acquiring no permit on the sender thread.
@@ -46,7 +46,7 @@ Stop timing shifts from inline on the sender thread (#1166) to the next system d
 
 ## Verification
 
-- Added `sendPoisonPillFromAnotherThread` and `senderFailed` to `crates/fraktor-testkit/specs/test_probe_poison_pill.qnt`. Upstream senders never fail, and this step stops the probe the same way `sendPoisonPill` does. The run is `poisonPillFromAnotherThreadStopsTheWatchedProbeTest`.
+- Added `sendPoisonPillFromAnotherThread` and `senderFailed` to `crates/actor/testkit/specs/test_probe_poison_pill.qnt`. Upstream senders never fail, and this step stops the probe the same way `sendPoisonPill` does. The run is `poisonPillFromAnotherThreadStopsTheWatchedProbeTest`.
 - In `tests/test_probe_poison_pill_mbt_test.rs`, a relay actor spawns a new thread inside its `receive`, sends `PoisonPill` from that thread, and joins it. Because the driving thread holds the permit throughout the send, the scenario triggers deterministically without relying on timing races.
 - The negative control is the mutant `sender_enters_the_system`, representing the pre-fix behavior where the sender enters the system, fails, and leaves the probe running. Replay rejects it at `sendPoisonPillFromAnotherThread`. The #1166 mutant `pill_is_a_message` applies only to the original two runs. Following #1190, the spec also keeps the pre-fix action `sendPoisonPillFromAnotherThreadBugSenderFails` (excluded from `step`). The run `bugSenderEntersTheSystemTest` proves under `quint test` that `senderNeverFails`, `stoppedByTheFirstPill`, and `invariant` fail.
 - Messages sent between `PoisonPill` and the next drive are verified by `a_message_sent_after_the_poison_pill_goes_to_dead_letters` in `test_probe_test.rs`. Avoiding self-delivery when subscribed to dead letters is verified by `a_probe_that_subscribes_to_dead_letters_does_not_receive_its_own_after_the_poison_pill`.

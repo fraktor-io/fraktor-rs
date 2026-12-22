@@ -19,8 +19,8 @@ Usage:
 Each test runs with FRAKTOR_CONDITION_ONE_MESSAGES set to 1000 and to 2000. The
 llvm tools come from the active toolchain's `llvm-tools` component.
 
-The bounds come from crates/fraktor-actor/specs/condition_one_clones.qnt
-(#1158): crates/fraktor-actor/tests/condition_one_clones_sections.json, written
+The bounds come from crates/actor/bundle/specs/condition_one_clones.qnt
+(#1158): crates/actor/bundle/tests/condition_one_clones_sections.json, written
 by scripts/condition_one_clones_sections.py from the spec's sections, holds the
 clones and walks back of one message of each path (Queued, Wins, Refused). A
 test of a path must measure the spec's clones (`arc_clones`), walks back
@@ -42,7 +42,7 @@ from fractions import Fraction
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-KERNEL = REPO / "crates/fraktor-actor-kernel/src/kernel"
+KERNEL = REPO / "crates/actor/kernel/src/kernel"
 LOW, HIGH = 1000, 2000
 
 
@@ -104,7 +104,7 @@ SITES = [
 KINDS = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "upgrades", "locks"]
 CLONES = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs"]
 
-SECTIONS = REPO / "crates/fraktor-actor/tests/condition_one_clones_sections.json"
+SECTIONS = REPO / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 
 # The path of the spec that each test takes. `arc_clones` counts the clones of
 # every kind and `atomic_ops` adds the walks back. Locks are reported only, as

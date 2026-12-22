@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/materialized_future_wake.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/materialized_future_wake_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/materialized_future_wake.qnt",
+  "source": "crates/stream/kernel/tests/materialized_future_wake_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "positive",
@@ -13,6 +13,6 @@
   "negative_controls": [
     "stream-materialized-future-wake-negative"
   ],
-  "fixture": "crates/fraktor-stream-kernel/tests/materialized_future_wake_traces.json",
+  "fixture": "crates/stream/kernel/tests/materialized_future_wake_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

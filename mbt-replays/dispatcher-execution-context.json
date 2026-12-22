@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/dispatcher_execution_context.qnt",
-  "source": "crates/fraktor-actor/tests/dispatcher_execution_context_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/dispatcher_execution_context.qnt",
+  "source": "crates/actor/bundle/tests/dispatcher_execution_context_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "fixture",
@@ -14,5 +14,5 @@
     "dispatcher-execution-context-mutants"
   ],
   "test": "dispatcher_execution_context_replays_every_run_of_the_spec",
-  "fixture": "crates/fraktor-actor/tests/dispatcher_execution_context_traces.json"
+  "fixture": "crates/actor/bundle/tests/dispatcher_execution_context_traces.json"
 }

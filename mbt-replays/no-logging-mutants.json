@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/no_logging.qnt",
-  "source": "crates/fraktor-actor/tests/no_logging_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/no_logging.qnt",
+  "source": "crates/actor/bundle/tests/no_logging_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "no_logging_rejects_each_mutant",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/no_logging_enables_error_traces.json",
+  "fixture": "crates/actor/bundle/tests/no_logging_enables_error_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

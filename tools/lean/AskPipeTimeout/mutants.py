@@ -14,7 +14,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEAN = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(LEAN))
-DOMAIN_CRATE = "crates/fraktor-actor-kernel-domain"
+DOMAIN_CRATE = "crates/actor/kernel-domain"
 LIFECYCLE = "src/pattern/ask_lifecycle.rs"
 SPEC = "Spec"
 

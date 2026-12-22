@@ -36,7 +36,7 @@
 
 ### 3.1 今の数え
 
-数え方：`cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory` で数えます。`crates/fraktor-actor-kernel/src` の非試験のファイル（`*_test.rs` と `kernel/tests/` を除く）から `//` のコメントを除いて数えます。`test_support/` は `test-support` の機能で製品に入るので、別の行にします。全ファイルの表は付録 A にあります。
+数え方：`cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory` で数えます。`crates/actor/kernel/src` の非試験のファイル（`*_test.rs` と `kernel/tests/` を除く）から `//` のコメントを除いて数えます。`test_support/` は `test-support` の機能で製品に入るので、別の行にします。全ファイルの表は付録 A にあります。
 
 | 区分 | ファイル | `spin::Mutex` の記述 | spin の Mutex の生成 | `spin::Once` の生成 | `LockCell`（factory を受け取る） | `LockCell`（`SpinLockFactory` を直に使う） | spin の取得 | `LockCell` の取得 |
 |:---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -156,7 +156,7 @@ pub unsafe trait RawLock: Send + Sync {
 
 - buffer は各メッセージを key 付きの `Option<T>` で持ちます。読むときは、buffer のロックの中でその1件を `take` して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼びます。貸し出しは `Drop` で戻ります。panic の巻き戻しでも戻り、戻す先が `clear` などで消えていれば、ロックの外で drop します。
 - 貸し出し中の1件をもう一度読むと、止まる代わりに `StashBuffer: the message at position N is lent out ...` で panic します。同じスレッドの再入でも、別スレッドでも同じです。
-- 原典は単一スレッドで値を共有して読めるので、`docs/pekko-differences.md` に「環境の違い」として載っています。回帰は `crates/fraktor-testkit-typed/tests/stash_buffer_lock_test.rs` です。
+- 原典は単一スレッドで値を共有して読めるので、`docs/pekko-differences.md` に「環境の違い」として載っています。回帰は `crates/actor/testkit-typed/tests/stash_buffer_lock_test.rs` です。
 
 これは「利用者のコードをロックの外で呼ぶ」構造の直し（#1266 の規則が求める形）と、「止まる代わりに理由つきで落とす」#1294 の方針を、値の単位で組み合わせた例です。ロックの単位の検知（§4.1）が届かない所、つまり値を取り出してロックを外した後の再入でも、同じ方針で失敗を説明できます。逆に、この形はロックの中身ごとに貸し出しの状態を設計する必要があり、kernel のロック全体に一律にかぶせる仕組みにはなりません。#1294 の検知は、こうした個別の直しが漏れた所を受け止める網として置きます。
 
@@ -166,7 +166,7 @@ pub unsafe trait RawLock: Send + Sync {
 
 ### 4.7 製品に入れた形（#1294）
 
-§4.2 の勧めどおり、検知は `LockCell` の中に入れました（`crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs`）。
+§4.2 の勧めどおり、検知は `LockCell` の中に入れました（`crates/actor/kernel/src/kernel/sync/lock_cell.rs`）。
 
 - 持ち主の記録は `OwnerRecord`（`kernel/sync/owner_record.rs`）です。#1282 の `ReentrantMonitor` が持っていた番号の記録を取り出し、`LockCell` と `ReentrantMonitor` の両方が使います（§4.4）。番号は `ExecutionHost::context_id` から読み、`None` の host では何も記録しません。
 - `LockCell::new(lock, name, value)` で名前を受け取ります。今の14か所は `型::欄`（`Mailbox::gate`、`SharedTables::inner` など）で名付けました。
@@ -174,7 +174,7 @@ pub unsafe trait RawLock: Send + Sync {
 - 取得は、まず `RawLock::try_lock`（#1286 段 1）を試します。取れなかったときだけ記録と自分の番号を比べ、一致すれば、ロックの名前、取り直した場所、持った場所を添えた `re-entrant lock` の文で panic し、一致しなければ `lock` で待ちます。§6 の推定どおり、取り合いのときに待つ側が毎回記録を読むことはなくなりました。
 - release でも有効です（§4.6）。
 
-回帰は `lock_cell_test.rs`（同じ文脈の取り直しが名前と両方の場所つきで panic する、別のスレッドは待つ、unwind の後は記録が消える、負の対照として同じ取り直しを検知の無い std のロックで行うと止まったままになる）と、`crates/fraktor-actor/specs/lock_owner.qnt` の再生 `lock_owner_mbt_test.rs` です。再生は文脈2つで、セルの取得・取り直し・戻り・unwind、モニタの入れ子の取得と解放を、本物の `LockCell` と `ReentrantMonitor` に当てます。負の対照の変異は、unwind で記録を消さない版、待つ側が記録を上書きする版、モニタが深さを数えない版の3つです。
+回帰は `lock_cell_test.rs`（同じ文脈の取り直しが名前と両方の場所つきで panic する、別のスレッドは待つ、unwind の後は記録が消える、負の対照として同じ取り直しを検知の無い std のロックで行うと止まったままになる）と、`crates/actor/bundle/specs/lock_owner.qnt` の再生 `lock_owner_mbt_test.rs` です。再生は文脈2つで、セルの取得・取り直し・戻り・unwind、モニタの入れ子の取得と解放を、本物の `LockCell` と `ReentrantMonitor` に当てます。負の対照の変異は、unwind で記録を消さない版、待つ側が記録を上書きする版、モニタが深さを数えない版の3つです。
 
 製品の `LockCell` での再計測（Apple M4 Pro、14 コア、1分の load average 5.6〜7.7、5回、各回は 200 万回の取得を 15 回の中央値。比べる相手は同じ `RawLock` を検知なしで閉区間で取る形）：
 

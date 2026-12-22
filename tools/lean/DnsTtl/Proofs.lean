@@ -4,7 +4,7 @@ open Aeneas Aeneas.Std Result fraktor_actor_kernel
 open fraktor_actor_kernel.kernel.io.dns.settings
 
 /-! `Ttl::from_positive` and `TtlSetting::cache_policy` in
-`crates/fraktor-actor-kernel/src/kernel/io/dns/settings/` (#1127), proved for the extracted Rust
+`crates/actor/kernel/src/kernel/io/dns/settings/` (#1127), proved for the extracted Rust
 methods.
 
 Apache Pekko v2.0.0 `Ttl.fromPositive` (`io/dns/CachePolicy.scala:47-52`) rejects a value that is

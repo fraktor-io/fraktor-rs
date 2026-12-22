@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/logging_filter_marker.qnt",
-  "out": "crates/fraktor-actor/tests/logging_filter_marker_traces.json",
+  "spec": "crates/actor/bundle/specs/logging_filter_marker.qnt",
+  "out": "crates/actor/bundle/tests/logging_filter_marker_traces.json",
   "fields": ["created", "accepts", "acceptsWithMarker", "published"],
   "projection": {"bigint": "integer"},
   "runs": ["levelSweepTest", "markedAtInfoTest", "markedBelowInfoTest"],

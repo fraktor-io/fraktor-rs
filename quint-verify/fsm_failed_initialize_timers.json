@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/fsm_failed_initialize_timers.qnt",
+  "spec": "crates/actor/bundle/specs/fsm_failed_initialize_timers.qnt",
   "main": "fsm_failed_initialize_timers",
   "invariant": "invariant",
   "max_steps": 8,

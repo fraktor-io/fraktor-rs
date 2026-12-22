@@ -21,14 +21,14 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::receptionist::membership::Membership]
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/membership.rs', lines 26:0-31:1
+    Source: 'crates/actor/typed-domain/src/receptionist/membership.rs', lines 26:0-31:1
     Visibility: public -/
 structure receptionist.membership.Membership where
   registered : Bool
   subscribed : Bool
 
 /-- [fraktor_actor_typed_domain::receptionist::membership::{fraktor_actor_typed_domain::receptionist::membership::Membership}::holds_a_role]:
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/membership.rs', lines 36:2-38:3
+    Source: 'crates/actor/typed-domain/src/receptionist/membership.rs', lines 36:2-38:3
     Visibility: public -/
 def receptionist.membership.Membership.holds_a_role
   (self : receptionist.membership.Membership) : Result Bool := do
@@ -37,7 +37,7 @@ def receptionist.membership.Membership.holds_a_role
   else ok self.subscribed
 
 /-- [fraktor_actor_typed_domain::receptionist::membership::{fraktor_actor_typed_domain::receptionist::membership::Membership}::merge]:
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/membership.rs', lines 44:2-46:3
+    Source: 'crates/actor/typed-domain/src/receptionist/membership.rs', lines 44:2-46:3
     Visibility: public -/
 def receptionist.membership.Membership.merge
   (self : receptionist.membership.Membership)
@@ -53,7 +53,7 @@ def receptionist.membership.Membership.merge
   else ok { other1 with registered := b }
 
 /-- [fraktor_actor_typed_domain::receptionist::receptionist_action::ReceptionistAction]
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/receptionist_action.rs', lines 21:0-37:1
+    Source: 'crates/actor/typed-domain/src/receptionist/receptionist_action.rs', lines 21:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive receptionist.receptionist_action.ReceptionistAction where
@@ -64,7 +64,7 @@ inductive receptionist.receptionist_action.ReceptionistAction where
 | SubscriberTerminated : receptionist.receptionist_action.ReceptionistAction
 
 /-- [fraktor_actor_typed_domain::receptionist::membership::{fraktor_actor_typed_domain::receptionist::membership::Membership}::needs_watch]:
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/membership.rs', lines 54:2-62:3
+    Source: 'crates/actor/typed-domain/src/receptionist/membership.rs', lines 54:2-62:3
     Visibility: public -/
 def receptionist.membership.Membership.needs_watch
   (self : receptionist.membership.Membership)
@@ -84,21 +84,21 @@ def receptionist.membership.Membership.needs_watch
     ok false
 
 /-- [fraktor_actor_typed_domain::receptionist::membership::{fraktor_actor_typed_domain::receptionist::membership::Membership}::ends_service_watch]:
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/membership.rs', lines 67:2-69:3
+    Source: 'crates/actor/typed-domain/src/receptionist/membership.rs', lines 67:2-69:3
     Visibility: public -/
 def receptionist.membership.Membership.ends_service_watch
   (self : receptionist.membership.Membership) : Result Bool := do
   ok (¬ self.registered)
 
 /-- [fraktor_actor_typed_domain::receptionist::receptionist_transition::ReceptionistTransition]
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/receptionist_transition.rs', lines 23:0-31:1
+    Source: 'crates/actor/typed-domain/src/receptionist/receptionist_transition.rs', lines 23:0-31:1
     Visibility: public -/
 structure receptionist.receptionist_transition.ReceptionistTransition where
   membership : receptionist.membership.Membership
   publish : Bool
 
 /-- [fraktor_actor_typed_domain::receptionist::membership::{fraktor_actor_typed_domain::receptionist::membership::Membership}::apply]:
-    Source: 'crates/fraktor-actor-typed-domain/src/receptionist/membership.rs', lines 79:2-89:3
+    Source: 'crates/actor/typed-domain/src/receptionist/membership.rs', lines 79:2-89:3
     Visibility: public -/
 def receptionist.membership.Membership.apply
   (self : receptionist.membership.Membership)

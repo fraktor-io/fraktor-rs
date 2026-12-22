@@ -10,7 +10,7 @@
 
 | id | Rust の統合テスト | 原典 | 移植 | 成功 | 除外 |
 |:---|:---|---:|---:|---:|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/io/UnsynchronizedByteArrayInputStreamSpec.scala` | `crates/fraktor-actor/tests/unsynchronized_byte_array_input_stream_spec.rs` | 3 | 3 | 3 | 0 |
+| `actor-tests/src/test/scala/org/apache/pekko/io/UnsynchronizedByteArrayInputStreamSpec.scala` | `crates/actor/bundle/tests/unsynchronized_byte_array_input_stream_spec.rs` | 3 | 3 | 3 | 0 |
 
 原典のケース数は、原典ファイルの `" in {"` の数で数えた（3件）。`ignore` と `pending` はない。`needs` は空で、TestKit の機能は使わない。台帳の件数は原典の3ケースだけを数える。後述の補足の単体テスト12件と、#148 の補足回帰1件は台帳に数えない。
 
@@ -145,7 +145,7 @@ already_green ではない。既存の入力ストリームに mark・reset・sk
 | `cargo test --workspace` | 0 | 67 スイート、683 passed / 0 failed / 0 ignored |
 | `cargo fmt --check` | 0 | 差分なし |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`、違反0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0 |
 | `npm ci` → `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
@@ -218,7 +218,7 @@ uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml -
 | `cargo test -p fraktor-actor --test unsynchronized_byte_array_input_stream_spec --test byte_string_builder_spec --test byte_string_builder_scala213_plus_spec --test byte_string_test --test byte_string_input_stream_spec` | 0 | 3、3、3、2、3 passed |
 | `cargo test --workspace` | 0 | 69 スイート、697 passed / 0 failed / 0 ignored |
 | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings` | 0 | 差分なし、警告なし |
-| syn-check（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 0 | 両方 `clean: true`、違反0 |
+| syn-check（`crates/actor/bundle`、`crates/actor/testkit`） | 0 | 両方 `clean: true`、違反0 |
 | `npm run check:aislop` | 0 | warn 以上の指摘は受理済み一覧と一致 |
 | `goal_complete_gate_test.py`、`verify_red_test.py`、`verify_green_test.py`、`verify_green_test_aislop.py`、`verify_green_test_crate.py` | 0 | 成功 |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |

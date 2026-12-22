@@ -1,7 +1,7 @@
 {
   "issue": 886,
   "behavior": "A wake requests another poll. Only a ready result or a host interruption completes a synchronous persistence operation.",
-  "spec": "crates/fraktor-persistence-kernel/specs/persistence_port_future.qnt",
+  "spec": "crates/persistence/kernel/specs/persistence_port_future.qnt",
   "module": "persistence_port_future",
   "run": "wakeBeforeWaitTest",
   "replay": "persistence-port-future",

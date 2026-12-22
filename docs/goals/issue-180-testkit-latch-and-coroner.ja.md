@@ -12,7 +12,7 @@
 
 | id | Rust | 原典のケース数 | 状態 |
 |:---|:---|---:|:---|
-| `testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala` | `crates/fraktor-testkit/tests/coroner_spec.rs` | 4 | green（4/2/2、除外 2） |
+| `testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala` | `crates/actor/testkit/tests/coroner_spec.rs` | 4 | green（4/2/2、除外 2） |
 | `testkit/src/test/scala/org/apache/pekko/testkit/AbstractSpec.scala` | なし | 0 | green（fixture、0/0/0） |
 
 ケースの数は v2.0.0 の原典で数えた。台帳の近似値は使っていない。
@@ -29,7 +29,7 @@
 
 ## 何を変えるか、何を変えないか
 
-変えるもの（すべて `crates/fraktor-testkit`。std を使う test 用クレートで、kernel ではない）：
+変えるもの（すべて `crates/actor/testkit`。std を使う test 用クレートで、kernel ではない）：
 
 - `test_kit::TestLatch`（新規）：数え下げのラッチ。`new(count, settings)`、`count_down`、`is_open`、`open`、`reset`、`ready(&ActorSystem, max)`、`DEFAULT_TIMEOUT`。複製は、数と「数が 0 になった時刻」を共有する（同じロックの下に置く）。`Send + Sync` なので、`Props::new` の工場に渡せる。
 - `test_kit::ReceiveWhile`（新規）：`receive_while` の上限（`max`、`idle`、`messages`）。既定値は Pekko と同じ（`max` なし＝within の残り時間か、伸ばした single-expect の既定値。`idle` なし＝無制限。`messages` なし＝無制限）。
@@ -71,8 +71,8 @@ spec.await_cond(|| refs.iter().all(|r| system.is_actor_terminated(r)), Duration:
 
 G0issue180 のノード（CoronerSpec、AbstractSpec）は、この 2 つの能力を使っていない。このため、`check_needs.py --goal G0issue180` は 2 つの能力を検査しない。能力があるという根拠は、次の単体テストである。
 
-- `test-latch`：`crates/fraktor-testkit/src/test_kit/test_latch_test.rs` の全件（性質 P1、アクターやほかのスレッドが開く場合、期限、time factor、期限の後に開く場合、終了したシステム）
-- `receive-while`：`crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` の `receive_while_*`（性質 P2 を含む）、`test_probe_test.rs` の `receive_while_takes_the_messages_of_the_probe`、`fraktor_spec_test.rs` の `receive_while_reads_the_test_actor_of_the_spec`
+- `test-latch`：`crates/actor/testkit/src/test_kit/test_latch_test.rs` の全件（性質 P1、アクターやほかのスレッドが開く場合、期限、time factor、期限の後に開く場合、終了したシステム）
+- `receive-while`：`crates/actor/testkit/src/test_kit/test_kit_value_test.rs` の `receive_while_*`（性質 P2 を含む）、`test_probe_test.rs` の `receive_while_takes_the_messages_of_the_probe`、`fraktor_spec_test.rs` の `receive_while_reads_the_test_actor_of_the_spec`
 
 能力の範囲には制約が 2 つある。どちらも、後続の issue（#197・#200・#201）で扱う。
 
@@ -106,7 +106,7 @@ Coroner の WatchHandle：
 
 ## 状態遷移と Quint
 
-TestLatch、receive_while、WatchHandle は、どれも状態遷移を持つ。WatchHandle には、2 本のスレッドの競合もある。そこで、それぞれを Quint で書き、上の不変条件を検査した。仕様は `crates/fraktor-testkit/specs/` にある。
+TestLatch、receive_while、WatchHandle は、どれも状態遷移を持つ。WatchHandle には、2 本のスレッドの競合もある。そこで、それぞれを Quint で書き、上の不変条件を検査した。仕様は `crates/actor/testkit/specs/` にある。
 
 | 仕様 | モデルにしたもの | 不変条件（`invariant` にまとめた） |
 |:---|:---|:---|
@@ -205,7 +205,7 @@ P3 は時刻の競合なので、どちらが先になるかは実行ごとに�
 | `cargo test -p fraktor-testkit --lib` | 84 passed（修正 1 の後） |
 | `cargo test --workspace` | 77 スイート、941 passed / 0 failed（修正 1 の後） |
 | `cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --check` | 成功 |
-| syn-check（`crates/fraktor-testkit`） | 違反 0、抑制 0 |
+| syn-check（`crates/actor/testkit`） | 違反 0、抑制 0 |
 | `npm run check:aislop` | 既知の指摘と一致 |
 | `verify_green.py --crate fraktor-testkit` | `all_pass: true` |
 | `pekko_baseline.py check-ledger`、`check-refs`、`relocate_nodes.py check` | 成功 |

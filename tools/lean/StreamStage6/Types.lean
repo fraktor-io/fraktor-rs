@@ -21,20 +21,20 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::async_time::backpressure_deadline::BackpressureDeadline]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/backpressure_deadline.rs', lines 21:0-24:1
+    Source: 'crates/stream/kernel-domain/src/async_time/backpressure_deadline.rs', lines 21:0-24:1
     Visibility: public -/
 structure async_time.backpressure_deadline.BackpressureDeadline where
   next_deadline : Std.I64
   waiting_demand : Bool
 
 /-- [fraktor_stream_kernel_domain::async_time::idle_deadline::IdleDeadline]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/idle_deadline.rs', lines 24:0-26:1
+    Source: 'crates/stream/kernel-domain/src/async_time/idle_deadline.rs', lines 24:0-26:1
     Visibility: public -/
 structure async_time.idle_deadline.IdleDeadline where
   next_deadline : Std.I64
 
 /-- [fraktor_stream_kernel_domain::async_time::keep_alive_decision::KeepAliveDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/keep_alive_decision.rs', lines 24:0-32:1
+    Source: 'crates/stream/kernel-domain/src/async_time/keep_alive_decision.rs', lines 24:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_time.keep_alive_decision.KeepAliveDecision where
@@ -42,20 +42,20 @@ inductive async_time.keep_alive_decision.KeepAliveDecision where
 | Reschedule : Std.I64 → async_time.keep_alive_decision.KeepAliveDecision
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/restart_window.rs', lines 25:0-28:1
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 25:0-28:1
     Visibility: public -/
 structure async_time.restart_window.RestartWindow where
   restart_count : Std.I32
   reset_deadline : Std.I64
 
 /-- [fraktor_stream_kernel_domain::async_time::retry_budget::RetryBudget]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/retry_budget.rs', lines 21:0-23:1
+    Source: 'crates/stream/kernel-domain/src/async_time/retry_budget.rs', lines 21:0-23:1
     Visibility: public -/
 structure async_time.retry_budget.RetryBudget where
   retry_no : Std.I32
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_decision::ThrottleDecision]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_decision.rs', lines 23:0-33:1
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_decision.rs', lines 23:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_time.throttle_decision.ThrottleDecision where
@@ -64,7 +64,7 @@ inductive async_time.throttle_decision.ThrottleDecision where
 | Fail : async_time.throttle_decision.ThrottleDecision
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_mode::ThrottleMode]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_mode.rs', lines 21:0-26:1
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_mode.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_time.throttle_mode.ThrottleMode where
@@ -72,7 +72,7 @@ inductive async_time.throttle_mode.ThrottleMode where
 | Enforcing : async_time.throttle_mode.ThrottleMode
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_rate::ThrottleRate]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_rate.rs', lines 28:0-33:1
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_rate.rs', lines 28:0-33:1
     Visibility: public -/
 structure async_time.throttle_rate.ThrottleRate where
   cost : Std.I32
@@ -81,7 +81,7 @@ structure async_time.throttle_rate.ThrottleRate where
   mode : async_time.throttle_mode.ThrottleMode
 
 /-- [fraktor_stream_kernel_domain::async_time::throttle_rate_error::ThrottleRateError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/throttle_rate_error.rs', lines 21:0-32:1
+    Source: 'crates/stream/kernel-domain/src/async_time/throttle_rate_error.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_time.throttle_rate_error.ThrottleRateError where
@@ -92,7 +92,7 @@ inductive async_time.throttle_rate_error.ThrottleRateError where
   async_time.throttle_rate_error.ThrottleRateError
 
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot]
-    Source: 'crates/fraktor-stream-kernel-domain/src/async_time/timer_slot.rs', lines 27:0-31:1
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 27:0-31:1
     Visibility: public -/
 structure async_time.timer_slot.TimerSlot where
   generation : Std.U64

@@ -2,7 +2,7 @@
 domain: substream_groupby_split
 domain_code: SGS
 quint:
-  spec: crates/fraktor-stream-kernel/specs/substream_groupby_split.qnt
+  spec: crates/stream/kernel/specs/substream_groupby_split.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -35,7 +35,7 @@ scenarios:
     - substreamPullDeliversPending
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-566
   SCN-SGS-002:
@@ -51,7 +51,7 @@ scenarios:
     - onMasterDownstreamCancel
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:466-566
   SCN-SGS-003:
@@ -65,7 +65,7 @@ scenarios:
     - substreamCancelOrTimeout
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:623-728
   SCN-SGS-004:
@@ -79,7 +79,7 @@ scenarios:
     - rejectOverMaxSubstreamsStop
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:484-494
   SCN-SGS-005:
@@ -92,7 +92,7 @@ scenarios:
     - onUpstreamFailureAbort
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462-463
   SCN-SGS-006:
@@ -110,7 +110,7 @@ scenarios:
     - onUpstreamFinish
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
+    - crates/stream/kernel/src/kernel/substream/substream_groupby_split_test.rs::replays_substream_groupby_split
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:642-675
 negative_control_runs:

@@ -2,7 +2,7 @@
 domain: stream_stage10_tls
 domain_code: STL
 quint:
-  spec: crates/fraktor-stream-kernel/specs/io_tls.qnt
+  spec: crates/stream/kernel/specs/io_tls.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -41,7 +41,7 @@ scenarios:
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-379
   SCN-STL-002:
@@ -70,7 +70,7 @@ scenarios:
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
   SCN-STL-003:
@@ -95,7 +95,7 @@ scenarios:
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:235-240
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:758-789
@@ -128,7 +128,7 @@ scenarios:
     - failTls
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-525
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:679-680
@@ -141,7 +141,7 @@ scenarios:
     - failTls
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-107
 negative_control_runs:

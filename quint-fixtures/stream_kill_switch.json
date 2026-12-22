@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/kill_switch.qnt",
-  "out": "crates/fraktor-stream-kernel/tests/kill_switch_traces.json",
+  "spec": "crates/stream/kernel/specs/kill_switch.qnt",
+  "out": "crates/stream/kernel/tests/kill_switch_traces.json",
   "fields": [
     "st"
   ],

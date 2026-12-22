@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence-adaptor-tokio/specs/persistence_tokio_driver.qnt",
-  "source": "crates/fraktor-persistence-adaptor-tokio/tests/persistence_tokio_driver_mbt_test.rs",
+  "spec": "crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt",
+  "source": "crates/persistence/adaptor-tokio/tests/persistence_tokio_driver_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-persistence-adaptor-tokio",
   "role": "positive",

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The deferred-pipe fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#150, #378, #420).
+"""The deferred-pipe fixture of crates/actor/typed/specs/typed_pipe_to_self.qnt (#150, #378, #420).
 
 Replays the deferred-poller-creation runs on the no-wait host in
 `tools/no-std-reentry-verify` and rejects mutants that drop the deferred
@@ -13,7 +13,7 @@ from quint_fixtures import Fixture, Mutant
 from quint_fixtures.typed_pipe_to_self import project
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
+    spec="crates/actor/typed/specs/typed_pipe_to_self.qnt",
     out="tools/no-std-reentry-verify/tests/typed_pipe_to_self_deferred_traces.json",
     runs=(
         "deferredPipeDeliversWithoutUnrelatedMessagesTest",

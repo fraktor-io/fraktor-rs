@@ -1,18 +1,18 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-std/specs/unix_shutdown_installer.qnt",
-  "source": "crates/fraktor-actor-adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs",
+  "spec": "crates/actor/adaptor-std/specs/unix_shutdown_installer.qnt",
+  "source": "crates/actor/adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-std",
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/shutdown_hooks/unix_signal_handler.rs"
+    "crates/actor/adaptor-std/src/shutdown_hooks/unix_signal_handler.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "fraktor_actor_adaptor_std",
   "test": "shutdown_hooks::unix_signal_handler::tests::unix_shutdown_installer_mbt_test::installer_rejects_negative_controls",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor-adaptor-std/tests/unix_shutdown_installer_traces.json",
+  "fixture": "crates/actor/adaptor-std/tests/unix_shutdown_installer_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

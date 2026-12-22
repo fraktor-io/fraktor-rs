@@ -87,7 +87,7 @@ Lives in the `actor_test_kit` and `test_probe` modules of `fraktor-testkit-typed
 
 `fraktor-testkit-typed` depends on the `fraktor-actor` bundle to assemble a system (§3.3 of the plan, and `issue-1200-actor-typed-t0a.md`: expand the dependency and both tables together when T1 needs them). Add the same line to `ALLOWED` in `scripts/check_crate_dependencies.py` and `allowed_crates` in `tools/actor-architecture`, and update the negative control to reject `testkit-typed` touching an adaptor directly. `fraktor-actor-typed` still depends only on kernel and port. Neither depends on classic `fraktor-testkit`.
 
-Kernel `sync::Arc` aliases `alloc::sync::Arc` on targets with pointer-width atomics and `portable_atomic_util::Arc` otherwise (`crates/fraktor-actor-kernel/src/kernel/sync.rs`). Typed passes `alloc::sync::Arc` into public kernel entry points such as `with_guardian`'s boundary. The CI `no_std` target `thumbv7em` has pointer-width atomics, so both types match. When adding `thumbv6m` without atomics (#243), typed will need to adopt the same alias as kernel.
+Kernel `sync::Arc` aliases `alloc::sync::Arc` on targets with pointer-width atomics and `portable_atomic_util::Arc` otherwise (`crates/actor/kernel/src/kernel/sync.rs`). Typed passes `alloc::sync::Arc` into public kernel entry points such as `with_guardian`'s boundary. The CI `no_std` target `thumbv7em` has pointer-width atomics, so both types match. When adding `thumbv6m` without atomics (#243), typed will need to adopt the same alias as kernel.
 
 ## Blast radius (shared roots and similar paths)
 
@@ -102,7 +102,7 @@ Kernel `sync::Arc` aliases `alloc::sync::Arc` on targets with pointer-width atom
 
 ## Tests and MBT
 
-- S1 and S2: place adapter and test kit tests in `crates/fraktor-testkit-typed/tests/actor_test_kit_test.rs` (auxiliary tests, not upstream specs). Verify test kit failure cases (wrong message, timeout, message arrived on `expect_no_message`, actor did not stop, different actor stopped) against upstream error messages. Verify that an `Arc` captured by a behavior yields `Weak::upgrade().is_none()` after system shutdown (per the `Arc` rule in `CLAUDE.md`).
+- S1 and S2: place adapter and test kit tests in `crates/actor/testkit-typed/tests/actor_test_kit_test.rs` (auxiliary tests, not upstream specs). Verify test kit failure cases (wrong message, timeout, message arrived on `expect_no_message`, actor did not stop, different actor stopped) against upstream error messages. Verify that an `Arc` captured by a behavior yields `Weak::upgrade().is_none()` after system shutdown (per the `Arc` rule in `CLAUDE.md`).
 - S3: `tests/stash_spec.rs`. Ledger `StashSpec` records 8 ported cases; the remaining 11 wait on #1397 (T4), #1395 (T5), and #1396 (T7) and stay red.
 - MBT: the adapter lifecycle flow (which behavior receives `PostStop` after returning `stopped`) is stateful. The `.qnt` spec and Rust replay will be added after spec porting (owner decision, 2026-12-06).
 

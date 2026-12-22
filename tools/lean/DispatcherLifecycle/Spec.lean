@@ -1,6 +1,6 @@
 /-
 The lifecycle of a thread pool dispatcher's executor, translated from the Quint model
-`crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` (#1513). Only the fixed mode is
+`crates/actor/bundle/specs/dispatcher_lifecycle.qnt` (#1513). Only the fixed mode is
 translated; the broken modes are refuted in `Proofs.lean`.
 
 What is translated:
@@ -16,7 +16,7 @@ What is translated:
 | `invariant` (`timersMatchSchedule`, `closedIsUnscheduled`, `noShutdownWithInhabitants`, `noCreateWithoutInhabitant`, `noStranded`, `idleExecutorIsScheduled`) | `Invariant` |
 | `joinCreation` of the fixed mode of `dispatcher_creation.qnt` | `joinCreation` |
 
-`crates/fraktor-actor/specs/dispatcher_creation.qnt` opens the creation that `ensureExecutor` takes
+`crates/actor/bundle/specs/dispatcher_creation.qnt` opens the creation that `ensureExecutor` takes
 as one step into the steps of two callers. Its interleavings of threads around the lock are checked
 by Quint and replayed by the MBT (`dispatcher_creation_mbt_test.rs`,
 `tools/no-std-reentry-verify/tests/dispatcher_creation_racing_mbt.rs`); the one pure decision in

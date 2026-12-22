@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/supervision_recovery.qnt",
+  "spec": "crates/stream/kernel/specs/supervision_recovery.qnt",
   "main": "supervision_recovery",
   "invariant": "invariant",
   "max_steps": 6,

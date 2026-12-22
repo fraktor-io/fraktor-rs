@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/deploy_fallback.qnt",
+  "spec": "crates/actor/bundle/specs/deploy_fallback.qnt",
   "main": "deploy_fallback",
   "invariant": "invariant",
   "max_steps": 5,

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::dispatch::creation_join::{fraktor_actor_kernel_domain::dispatch::creation_join::CreationJoin}::of]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/creation_join.rs', lines 44:2-51:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/creation_join.rs', lines 44:2-51:3
     Visibility: public -/
 def dispatch.creation_join.CreationJoin.of
   (owner : Option Std.Usize) (caller : Option Std.Usize) (can_block : Bool) :
@@ -45,7 +45,7 @@ def dispatch.creation_join.CreationJoin.of
         else ok dispatch.creation_join.CreationJoin.Race
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::new]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 49:2-51:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 49:2-51:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.new
   : Result dispatch.dispatcher_lifecycle.DispatcherLifecycle := do
@@ -57,7 +57,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.new
     }
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::inhabitants]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 55:2-57:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 55:2-57:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.impl.inhabitants
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -66,7 +66,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.impl.inhabitants
   ok self.inhabitants
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::schedule]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 61:2-63:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 61:2-63:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.impl.schedule
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -75,7 +75,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.impl.schedule
   ok self.schedule
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::is_live]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 67:2-69:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 67:2-69:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.is_live
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -84,7 +84,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.is_live
   ok self.live
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::attach]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 72:2-74:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 72:2-74:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.attach
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -94,7 +94,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.attach
   ok { self with inhabitants := i }
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::on_idle]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 91:2-103:3 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 91:2-103:3 -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.on_idle
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
   Result (dispatch.lifecycle_step.LifecycleStep ×
@@ -119,7 +119,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.on_idle
     ok (dispatch.lifecycle_step.LifecycleStep.Nothing, self)
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::detach]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 79:2-89:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 79:2-89:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.detach
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -139,7 +139,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.detach
         { self with inhabitants := i })
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::shut_if_idle]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 105:2-112:3 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 105:2-112:3 -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.shut_if_idle
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
   Result (dispatch.lifecycle_step.LifecycleStep ×
@@ -155,7 +155,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.shut_if_idle
   else ok (dispatch.lifecycle_step.LifecycleStep.Nothing, self)
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::shutdown_timer_fired]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 116:2-128:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 116:2-128:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.shutdown_timer_fired
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -181,7 +181,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.shutdown_timer_fired
       })
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::schedule_refused]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 136:2-139:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 136:2-139:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.schedule_refused
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -196,7 +196,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.schedule_refused
     }
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::ensure_executor]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 145:2-152:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 145:2-152:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.ensure_executor
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :
@@ -213,7 +213,7 @@ def dispatch.dispatcher_lifecycle.DispatcherLifecycle.ensure_executor
         { self with live := true })
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::{fraktor_actor_kernel_domain::dispatch::dispatcher_lifecycle::DispatcherLifecycle}::terminate]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 156:2-163:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs', lines 156:2-163:3
     Visibility: public -/
 def dispatch.dispatcher_lifecycle.DispatcherLifecycle.terminate
   (self : dispatch.dispatcher_lifecycle.DispatcherLifecycle) :

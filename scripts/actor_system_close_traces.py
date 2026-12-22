@@ -1,10 +1,10 @@
-"""Regenerates crates/fraktor-actor/tests/actor_system_close_traces.json (#849).
+"""Regenerates crates/actor/bundle/tests/actor_system_close_traces.json (#849).
 
-Spec: crates/fraktor-actor/specs/actor_system_close.qnt, runs
+Spec: crates/actor/bundle/specs/actor_system_close.qnt, runs
 closeDrivesToTheEndTest and closeTimesOutTest, with seed 0x849 and the quint
 pinned in package-lock.json. The fixture maps each run to the `log` of each
 of its states, which its replay in
-crates/fraktor-actor/tests/actor_system_close_replay_test.rs reads.
+crates/actor/bundle/tests/actor_system_close_replay_test.rs reads.
 
     python3 scripts/actor_system_close_traces.py          # rewrite the fixtures
     python3 scripts/actor_system_close_traces.py --check  # fail if one differs
@@ -24,8 +24,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/fraktor-actor/specs/actor_system_close.qnt"
-FIXTURE = ROOT / "crates/fraktor-actor/tests/actor_system_close_traces.json"
+SPEC = "crates/actor/bundle/specs/actor_system_close.qnt"
+FIXTURE = ROOT / "crates/actor/bundle/tests/actor_system_close_traces.json"
 SEED = "0x849"
 RUNS = ("closeDrivesToTheEndTest", "closeTimesOutTest")
 MUTANTS = {

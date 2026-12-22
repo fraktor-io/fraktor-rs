@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/terminate_from_receive.qnt",
-  "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+  "spec": "crates/actor/bundle/specs/terminate_from_receive.qnt",
+  "source": "crates/actor/bundle/tests/terminate_from_receive_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -12,8 +12,8 @@
   "step": "cargo test",
   "generator": "scripts/terminate_from_receive_traces.py",
   "fixtures": [
-    "crates/fraktor-actor/tests/terminate_from_receive_terminate_completes_at_once_traces.json",
-    "crates/fraktor-actor/tests/terminate_from_receive_no_post_stop_traces.json",
-    "crates/fraktor-actor/tests/terminate_from_receive_completes_twice_traces.json"
+    "crates/actor/bundle/tests/terminate_from_receive_terminate_completes_at_once_traces.json",
+    "crates/actor/bundle/tests/terminate_from_receive_no_post_stop_traces.json",
+    "crates/actor/bundle/tests/terminate_from_receive_completes_twice_traces.json"
   ]
 }

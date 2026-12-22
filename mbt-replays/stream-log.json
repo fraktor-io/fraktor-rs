@@ -1,17 +1,17 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/stream_log.qnt",
+  "spec": "crates/stream/kernel/specs/stream_log.qnt",
   "package": "fraktor-stream-kernel",
   "target": "stream_log_mbt_test",
   "job": "check",
   "step": "cargo test",
   "test": "stream_log_runs_replay_on_interpreter",
-  "source": "crates/fraktor-stream-kernel/tests/stream_log_mbt_test.rs",
+  "source": "crates/stream/kernel/tests/stream_log_mbt_test.rs",
   "target_crate": "fraktor-stream-kernel",
   "layer": "runtime",
   "role": "positive",
   "mode": "fixture",
   "generator": "scripts/quint_run_fixtures.py",
-  "fixture": "crates/fraktor-stream-kernel/tests/stream_log_traces.json",
+  "fixture": "crates/stream/kernel/tests/stream_log_traces.json",
   "negative_controls": [
     "stream-log-extract-when-off",
     "stream-log-marker-on-finish"

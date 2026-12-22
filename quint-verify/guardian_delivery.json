@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/guardian_delivery.qnt",
+  "spec": "crates/actor/bundle/specs/guardian_delivery.qnt",
   "main": "guardian_delivery",
   "invariant": "invariant",
   "max_steps": 4,

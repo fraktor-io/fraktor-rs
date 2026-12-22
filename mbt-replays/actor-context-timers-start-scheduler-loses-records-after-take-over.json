@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/actor_context_timers.qnt",
-  "source": "crates/fraktor-testkit-typed/tests/actor_context_timers_mbt_test.rs",
+  "spec": "crates/actor/typed/specs/actor_context_timers.qnt",
+  "source": "crates/actor/testkit-typed/tests/actor_context_timers_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "actor_context_timers_rejects_losing_the_records_of_the_start_scheduler",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit-typed/tests/actor_context_timers_start_scheduler_loses_records_after_take_over_traces.json",
+  "fixture": "crates/actor/testkit-typed/tests/actor_context_timers_start_scheduler_loses_records_after_take_over_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

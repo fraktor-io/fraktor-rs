@@ -12,7 +12,7 @@ Pekko v2.0.0 の `actor-tests/src/test/scala/org/apache/pekko/actor/TimerSpec.sc
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/TimerSpec.scala` | `crates/fraktor-actor/tests/timer_spec.rs` | 22 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/TimerSpec.scala` | `crates/actor/bundle/tests/timer_spec.rs` | 22 |
 
 除くケースは無い。
 

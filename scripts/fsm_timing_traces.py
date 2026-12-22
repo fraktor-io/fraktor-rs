@@ -1,6 +1,6 @@
-"""Plans the replay of crates/fraktor-actor/specs/fsm_timing.qnt on the real Fsm (#739, item 9).
+"""Plans the replay of crates/actor/bundle/specs/fsm_timing.qnt on the real Fsm (#739, item 9).
 
-The Rust replay is crates/fraktor-actor/tests/fsm_timing_mbt_test.rs.
+The Rust replay is crates/actor/bundle/tests/fsm_timing_mbt_test.rs.
 
     python3 scripts/fsm_timing_traces.py             # print the selection
     python3 scripts/fsm_timing_traces.py --write     # rewrite the fixture
@@ -76,8 +76,8 @@ from quint_fsm_timing_cases import MUTANTS
 from quint_fsm_timing_mutants import apply_edits
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/fraktor-actor/specs/fsm_timing.qnt"
-FIXTURE = ROOT / "crates/fraktor-actor/tests/fsm_timing_traces.json"
+SPEC = "crates/actor/bundle/specs/fsm_timing.qnt"
+FIXTURE = ROOT / "crates/actor/bundle/tests/fsm_timing_traces.json"
 SEED = "0x198"
 SAMPLES = 80
 STEPS = 20

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/actor_ref_materializer_supervisor.qnt` (stage references on the stream supervisor, #1898)."""
+"""Fixture for `crates/stream/kernel/specs/actor_ref_materializer_supervisor.qnt` (stage references on the stream supervisor, #1898)."""
 
 from __future__ import annotations
 

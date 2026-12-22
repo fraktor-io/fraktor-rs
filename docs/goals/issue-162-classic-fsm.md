@@ -10,8 +10,8 @@ Status: **green**. Candidate A was approved in the design review on 2026-11-25. 
 
 | id | Rust integration test | Upstream cases | Status |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMActorTest.java` | `crates/fraktor-actor/tests/abstract_fsm_actor_test.rs` | 1 | green (1/1/1) |
-| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMWithStashActorTest.java` | `crates/fraktor-actor/tests/abstract_fsm_with_stash_actor_test.rs` | 1 | green (1/1/1) |
+| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMActorTest.java` | `crates/actor/bundle/tests/abstract_fsm_actor_test.rs` | 1 | green (1/1/1) |
+| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMWithStashActorTest.java` | `crates/actor/bundle/tests/abstract_fsm_with_stash_actor_test.rs` | 1 | green (1/1/1) |
 
 The two upstream cases are `canCreateFSM` and `canCreateFSMWithStash`, with 0 exclusions. All `needs` (`pekko-spec`, `expect-msg`, `test-probe`) are satisfied by G0b and G0c (`check_needs.py --goal G0issue162` reports needs closure OK).
 
@@ -110,11 +110,11 @@ Publishing `DeadLetter` is missing across all dead letters, not only stashes on 
 
 | File | Description |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/fsm.rs` | `Fsm<S, D>`. Implements `Actor`, sends the initial transition in `pre_start`, and tries state functions for the current state in registration order in `receive` |
-| `crates/fraktor-actor/src/kernel/actor/fsm_state.rs` | `FsmState<S, D>` (`goto`, `stay`, `using`) |
-| `crates/fraktor-actor/src/kernel/actor/actor_context.rs` | Holds the current message being processed and exposes `stash` and `unstash_all` |
-| `crates/fraktor-actor/src/kernel/executor/executor_value.rs` | Per-actor stash table and delivery sequence number. Returns the stash before restart and re-queues `Terminated` as per-target notification records. On stop, drains the stash and remaining local-queue entries to dead letters; clears stashes on system termination |
-| `crates/fraktor-actor/src/kernel/executor/shard_queue.rs` | `prepend_locally` (prepends to the local queue while preserving order) and `take_addressed_to` (drains envelopes addressed to a stopped actor in order) |
+| `crates/actor/bundle/src/kernel/actor/fsm.rs` | `Fsm<S, D>`. Implements `Actor`, sends the initial transition in `pre_start`, and tries state functions for the current state in registration order in `receive` |
+| `crates/actor/bundle/src/kernel/actor/fsm_state.rs` | `FsmState<S, D>` (`goto`, `stay`, `using`) |
+| `crates/actor/bundle/src/kernel/actor/actor_context.rs` | Holds the current message being processed and exposes `stash` and `unstash_all` |
+| `crates/actor/bundle/src/kernel/executor/executor_value.rs` | Per-actor stash table and delivery sequence number. Returns the stash before restart and re-queues `Terminated` as per-target notification records. On stop, drains the stash and remaining local-queue entries to dead letters; clears stashes on system termination |
+| `crates/actor/bundle/src/kernel/executor/shard_queue.rs` | `prepend_locally` (prepends to the local queue while preserving order) and `take_addressed_to` (drains envelopes addressed to a stopped actor in order) |
 
 ## Regression tests (non-upstream, excluded from ledger counts)
 

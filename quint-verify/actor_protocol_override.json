@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/actor_protocol_override.qnt",
+  "spec": "crates/actor/bundle/specs/actor_protocol_override.qnt",
   "main": "actor_protocol_override",
   "invariant": "invariant",
   "max_steps": 6,

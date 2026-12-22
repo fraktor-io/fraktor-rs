@@ -125,27 +125,27 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#emittedNeverExceedsDemand
-    rust_test: crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_publisher_rules_test.rs
   - rule: spec102
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#emittedNeverExceedsDemand
-    rust_test: crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_publisher_rules_test.rs
   - rule: spec103
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#signalsAreSequential
-    rust_test: crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_publisher_rules_test.rs
   - rule: spec104
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 2 }
     weighted_total: 23
     quint: boundary_demand.qnt#failureSignalsOnError
-    rust_test: crates/fraktor-stream-testkit/tests/rs_processor_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_processor_rules_test.rs
   - rule: spec105
     counts_by_class: { PublisherVerification: 2, IdentityProcessorVerification: 2 }
     weighted_total: 38
     quint: boundary_demand.qnt#finiteStreamTerminates
-    rust_test: crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_publisher_rules_test.rs
   - rule: spec106
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
@@ -155,7 +155,7 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 2, IdentityProcessorVerification: 2 }
     weighted_total: 38
     quint: boundary_demand.qnt#noSignalAfterTerminal
-    rust_test: crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_publisher_rules_test.rs
   - rule: spec108
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
@@ -165,7 +165,7 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 4, IdentityProcessorVerification: 4 }
     weighted_total: 76
     quint: boundary_demand.qnt#subscribeIssuesOnSubscribe
-    rust_test: crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_publisher_rules_test.rs
   - rule: spec110
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
@@ -175,14 +175,14 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 5, IdentityProcessorVerification: 5 }
     weighted_total: 95
     quint: boundary_demand.qnt#multicastSubscribersIndependent
-    rust_test: crates/fraktor-stream-testkit/tests/rs_publisher_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_publisher_rules_test.rs
 
   # --- Rule 2.x (SubBB: 4 x 19 = 76, SubWB: 1 x 19 = 19, IdProc: 4 x 19 = 76) ---
   - rule: spec201
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
     quint: boundary_demand.qnt#subscriberRequestsDemand
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscriber_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscriber_rules_test.rs
   - rule: spec202
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
@@ -192,7 +192,7 @@ tck_rule_alternatives:
     counts_by_class: { SubscriberBlackboxVerification: 2, SubscriberWhiteboxVerification: 2, IdentityProcessorVerification: 2 }
     weighted_total: 18
     quint: boundary_demand.qnt#noCallbackInTerminal
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscriber_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscriber_rules_test.rs
   - rule: spec204
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
@@ -202,7 +202,7 @@ tck_rule_alternatives:
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
     quint: boundary_demand.qnt#duplicateSubscribeCancels
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscriber_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscriber_rules_test.rs
   - rule: spec206
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
@@ -217,17 +217,17 @@ tck_rule_alternatives:
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
     quint: boundary_demand.qnt#cancelToleratesInFlightNext
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscriber_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscriber_rules_test.rs
   - rule: spec209
     counts_by_class: { SubscriberBlackboxVerification: 2, SubscriberWhiteboxVerification: 2, IdentityProcessorVerification: 2 }
     weighted_total: 18
     quint: boundary_demand.qnt#acceptOnCompleteWithOrWithoutDemand
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscriber_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscriber_rules_test.rs
   - rule: spec210
     counts_by_class: { SubscriberBlackboxVerification: 2, SubscriberWhiteboxVerification: 2, IdentityProcessorVerification: 2 }
     weighted_total: 18
     quint: boundary_demand.qnt#acceptOnErrorWithOrWithoutDemand
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscriber_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscriber_rules_test.rs
   - rule: spec211
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
@@ -242,7 +242,7 @@ tck_rule_alternatives:
     counts_by_class: { SubscriberBlackboxVerification: 4, SubscriberWhiteboxVerification: 4, IdentityProcessorVerification: 4 }
     weighted_total: 36
     quint: boundary_demand.qnt#signalHandlersDoNotPanic
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscriber_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscriber_rules_test.rs
 
   # --- Rule 3.x (Pub: 15 x 14 = 210, SubBB: 4 x 7 = 28, SubWB: 1 x 7 = 7, IdProc: 4 x 21 = 84) ---
   - rule: spec301
@@ -254,12 +254,12 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#syncRequestAllowed
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec303
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#boundedSyncRecursion
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec304
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
@@ -274,22 +274,22 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#requestAfterCancelIsNoop
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec307
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#cancelIsIdempotent
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec308
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
     quint: boundary_demand.qnt#positiveDemandAccumulates
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec309
     counts_by_class: { PublisherVerification: 3, IdentityProcessorVerification: 3 }
     weighted_total: 57
     quint: boundary_demand.qnt#nonPositiveDemandErrors
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec310
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
@@ -304,12 +304,12 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#cancelledStopsSignals
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec313
     counts_by_class: { PublisherVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 19
     quint: boundary_demand.qnt#cancelReleasesSubscriber
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
   - rule: spec314
     counts_by_class: { SubscriberBlackboxVerification: 1, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 1 }
     weighted_total: 9
@@ -329,12 +329,12 @@ tck_rule_alternatives:
     counts_by_class: { PublisherVerification: 3, IdentityProcessorVerification: 3 }
     weighted_total: 57
     quint: boundary_demand.qnt#demandSaturatesAtMax
-    rust_test: crates/fraktor-stream-testkit/tests/rs_subscription_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_subscription_rules_test.rs
 
   # --- Other (harness validation & IdentityProcessor-specific: Pub 4*15=60, SubWB 1*1=1, IdProc 7*4=28) ---
   - rule: other_harness_and_processor
     counts_by_class: { PublisherVerification: 4, SubscriberWhiteboxVerification: 1, IdentityProcessorVerification: 7 }
     weighted_total: 89
     quint: graph_interpreter.qnt#upstreamErrorPropagatesDownstream
-    rust_test: crates/fraktor-stream-testkit/tests/rs_processor_rules_test.rs
+    rust_test: crates/stream/testkit/tests/rs_processor_rules_test.rs
 ```

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_control_junction.qnt",
+  "spec": "crates/remote/kernel/specs/remote_control_junction.qnt",
   "main": "remote_control_junction",
   "invariant": "invariant",
   "max_steps": 6,

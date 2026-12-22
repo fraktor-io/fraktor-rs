@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-testkit/specs/graph_interpreter_spec_kit.qnt",
-  "out": "crates/fraktor-stream-testkit/tests/graph_interpreter_spec_kit_traces.json",
+  "spec": "crates/stream/testkit/specs/graph_interpreter_spec_kit.qnt",
+  "out": "crates/stream/testkit/tests/graph_interpreter_spec_kit_traces.json",
   "fields": ["events", "pulled", "upstream", "downstream"],
   "projection": {"bigint": "integer"},
   "runs": ["pushThenCompleteTest", "completeWithoutDemandTest", "failWhilePulledTest", "cancelWhilePulledTest"],

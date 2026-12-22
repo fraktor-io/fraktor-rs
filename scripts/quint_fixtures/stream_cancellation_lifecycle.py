@@ -4,8 +4,8 @@
 from quint_fixtures import Fixture, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt",
-    out="crates/fraktor-stream-kernel/tests/cancellation_lifecycle_traces.json",
+    spec="crates/stream/kernel/specs/cancellation_lifecycle.qnt",
+    out="crates/stream/kernel/tests/cancellation_lifecycle_traces.json",
     project=project_stream_value,
     runs=(
         "immediatePropagateFailureTest",

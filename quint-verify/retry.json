@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/retry.qnt",
+  "spec": "crates/actor/bundle/specs/retry.qnt",
   "main": "retry",
   "invariant": "invariant",
   "max_steps": 5,

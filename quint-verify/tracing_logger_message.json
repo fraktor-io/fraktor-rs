@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/tracing_logger_message.qnt",
+  "spec": "crates/actor/bundle/specs/tracing_logger_message.qnt",
   "main": "tracing_logger_message",
   "invariant": "invariant",
   "max_steps": 3,

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_inbound_deserialization.qnt",
+  "spec": "crates/remote/kernel/specs/remote_inbound_deserialization.qnt",
   "main": "remote_inbound_deserialization",
   "invariant": "invariant",
   "max_steps": 7,

@@ -10,8 +10,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_ask_pattern.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_ask_pattern_traces.json",
+    spec="crates/actor/typed/specs/typed_ask_pattern.qnt",
+    out="crates/actor/testkit-typed/tests/typed_ask_pattern_traces.json",
     fields=("targetAlive", "askState", "tempAlive", "deadLetters", "sentRequests"),
     project=project,
     runs=(

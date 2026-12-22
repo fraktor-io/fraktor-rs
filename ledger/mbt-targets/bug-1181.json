@@ -1,7 +1,7 @@
 {
   "issue": 1181,
   "behavior": "debug.lifecycle が有効なとき、親は子の Supervise を処理する番に now supervising を出す。pre_start で作った子なら親の started のあとに出し、親が止まりかけていれば出さない",
-  "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
+  "spec": "crates/actor/bundle/specs/death_watch_debug.qnt",
   "module": "death_watch_debug",
   "run": "supervisionOrderTest",
   "replay": "death-watch-debug-supervision",

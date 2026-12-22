@@ -12,9 +12,9 @@ English | [日本語](issue-187-util-specs.ja.md)
 
 | id | Rust integration test | Upstream cases |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/util/IndexSpec.scala` | `crates/fraktor-actor/tests/index_spec.rs` | 7 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/WildcardIndexSpec.scala` | `crates/fraktor-actor/tests/wildcard_index_spec.rs` | 8 |
-| `actor-tests/src/test/scala/org/apache/pekko/util/MessageBufferSpec.scala` | `crates/fraktor-actor/tests/message_buffer_spec.rs` | 9 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/IndexSpec.scala` | `crates/actor/bundle/tests/index_spec.rs` | 7 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/WildcardIndexSpec.scala` | `crates/actor/bundle/tests/wildcard_index_spec.rs` | 8 |
+| `actor-tests/src/test/scala/org/apache/pekko/util/MessageBufferSpec.scala` | `crates/actor/bundle/tests/message_buffer_spec.rs` | 9 |
 
 In the ledger, all 3 nodes have matching upstream, ported, and passing counts (7, 8, 9), with 0 excluded and 0 `do_not_port`. Every case is placed 1:1 as a function in the integration tests. Supplemental regression tests and PBT are non-upstream and excluded from ledger counts. `Index`'s `needs` (TestKit and RNG) were left as-is because the port uses neither `ActorSystem` nor `TestKit` and replaces RNG with a fixed-seed SplitMix64 (documented in design sections 1 and 3).
 
@@ -52,7 +52,7 @@ All three live in new modules under `fraktor_actor::kernel`. Upstream marks them
 
 ## Verification against upstream
 
-Each upstream case maps to one test function with the upstream name in a comment. During design re-review, `sbt` confirmed all 8 `WildcardIndexSpec` cases still pass against upstream with both intentional differences applied. Inputs exercising differences 1 and 2 are not in upstream cases, so supplemental regression tests (`crates/fraktor-actor/src/kernel/wildcard_index/wildcard_index_value_test.rs`) pin both the upstream `sbt` results (Q1, Q2, S1, D1, D2) and the ported behavior side by side.
+Each upstream case maps to one test function with the upstream name in a comment. During design re-review, `sbt` confirmed all 8 `WildcardIndexSpec` cases still pass against upstream with both intentional differences applied. Inputs exercising differences 1 and 2 are not in upstream cases, so supplemental regression tests (`crates/actor/bundle/src/kernel/wildcard_index/wildcard_index_value_test.rs`) pin both the upstream `sbt` results (Q1, Q2, S1, D1, D2) and the ported behavior side by side.
 
 All three types have dependency-free model-comparison PBT (fixed-seed SplitMix64, 400 sequences): `BTreeMap<i32, BTreeSet<i32>>` for `Index`, a declarative candidate-path filter model for `WildcardIndex`, and `VecDeque` / `BTreeMap` for `MessageBuffer` and `MessageBufferMap`. Two deterministic concurrency tests were added for `Index` (total count under overlapping `put` calls, and re-entrancy from a snapshot closure guarded by a sentinel). No Quint spec was written: per the owner decision (2026-11-26), pure data structures without state transitions are outside Quint scope, which targets state-transition changes (design section 5).
 

@@ -65,15 +65,15 @@ Only humans may add or remove nodes. The case count is an approximate ledger fig
 
 ## Placement
 
-- Production actor logic goes under `crates/fraktor-actor/src` (only if a gap is proven by red).
-- The integration test goes in `crates/fraktor-actor/tests/supervisor_tree_spec.rs` (1 file per node, following the existing convention of placing actor verification tests in the actor crate's `tests/`; the same crate already contains supervision examples `crates/fraktor-actor/tests/supervisor_misc_spec.rs` and `crates/fraktor-actor/tests/actor_life_cycle_spec.rs`).
-- Any required testkit helpers go under `crates/fraktor-testkit/src`. However, all 9 capabilities required by this goal are already implemented, so no testkit additions are assumed.
+- Production actor logic goes under `crates/actor/bundle/src` (only if a gap is proven by red).
+- The integration test goes in `crates/actor/bundle/tests/supervisor_tree_spec.rs` (1 file per node, following the existing convention of placing actor verification tests in the actor crate's `tests/`; the same crate already contains supervision examples `crates/actor/bundle/tests/supervisor_misc_spec.rs` and `crates/actor/bundle/tests/actor_life_cycle_spec.rs`).
+- Any required testkit helpers go under `crates/actor/testkit/src`. However, all 9 capabilities required by this goal are already implemented, so no testkit additions are assumed.
 
 ## write_scope
 
-- `crates/fraktor-actor/tests/supervisor_tree_spec.rs` (new integration test)
-- `crates/fraktor-actor/src/**` (only if a production gap is proven by the red run described below)
-- `crates/fraktor-testkit/**` (only if needed, strictly when red proves that existing implementations of the 9 capabilities above are insufficient)
+- `crates/actor/bundle/tests/supervisor_tree_spec.rs` (new integration test)
+- `crates/actor/bundle/src/**` (only if a production gap is proven by the red run described below)
+- `crates/actor/testkit/**` (only if needed, strictly when red proves that existing implementations of the 9 capabilities above are insufficient)
 - Workspace root `Cargo.toml` and `Cargo.lock`
 - `ledger/nodes.yaml`: only the `cases`, `status`, `rust.crate`, and `rust.test_file` fields of the target node
 
@@ -81,10 +81,10 @@ If changes outside this scope are required, stop and report.
 
 ## Fill Production Code Gaps Only on Proven Red
 
-This goal ports 1 test verifying actor behavior from `actor-tests`. Production failure paths depend on the existing G0a–G0f foundation. Pre-check on 2026-11-22 showed from existing tests in `crates/fraktor-actor/src` (`crates/fraktor-actor/src/kernel/actor_system/actor_system_value_test.rs:1912`, confirming that default `pre_restart` stops children before calling the parent's `post_stop`, and `:1935`, showing `Kill` triggering restart) that default `pre_restart` stopping children, `Kill` leading to restart as `ActorKilledException`, and overriding `Actor::pre_restart` are already implemented. However, whether the target file's primary path (3-level tree where `middle`'s `preRestart` override keeps the child alive + notification order + 2-second silence + stop) passes cannot be confirmed until the actual integration test is written and red is tested.
+This goal ports 1 test verifying actor behavior from `actor-tests`. Production failure paths depend on the existing G0a–G0f foundation. Pre-check on 2026-11-22 showed from existing tests in `crates/actor/bundle/src` (`crates/actor/bundle/src/kernel/actor_system/actor_system_value_test.rs:1912`, confirming that default `pre_restart` stops children before calling the parent's `post_stop`, and `:1935`, showing `Kill` triggering restart) that default `pre_restart` stopping children, `Kill` leading to restart as `ActorKilledException`, and overriding `Actor::pre_restart` are already implemented. However, whether the target file's primary path (3-level tree where `middle`'s `preRestart` override keeps the child alive + notification order + 2-second silence + stop) passes cannot be confirmed until the actual integration test is written and red is tested.
 
-- In the porting run for completing this goal, first port the upstream case faithfully into `crates/fraktor-actor/tests/supervisor_tree_spec.rs` and run `cargo test -p fraktor-actor --test supervisor_tree_spec`.
-- Only if red (compile error or assertion failure) occurs, add the production actor logic in `crates/fraktor-actor/src` directly tied to the upstream contract that failed. Do not make unproven production changes.
+- In the porting run for completing this goal, first port the upstream case faithfully into `crates/actor/bundle/tests/supervisor_tree_spec.rs` and run `cargo test -p fraktor-actor --test supervisor_tree_spec`.
+- Only if red (compile error or assertion failure) occurs, add the production actor logic in `crates/actor/bundle/src` directly tied to the upstream contract that failed. Do not make unproven production changes.
 - If it passes on the first run (`already_green`), follow "Handling `already_green`" below. If it is classified as `unexpected_pass` and cannot be proven `already_green`, do not fabricate a red; stop and report (do not transition this goal to `green` or close it).
 
 ## Handling `already_green` (Committed `origin/main` Path)
@@ -113,7 +113,7 @@ Do not rely on the TAKT runtime overlay visible in the working tree under `legac
 - AC4: `cargo clippy --workspace --all-targets -- -D warnings` passes.
 - AC5: `cargo fmt --check` passes.
 - AC6: `node scripts/aislop-check-bootstrap.mjs check` (same as `npm run check:aislop`) passes.
-- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` finishes with 0 violations.
+- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle` finishes with 0 violations.
 - AC8: `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue96` exits 0 (target node is green).
 - AC9: Running the same rollup for `--goal G0a` through `--goal G0f` exits 0 for all 6 (no G0a–G0f regressions).
 - AC10: `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue96` exits 0.
@@ -132,7 +132,7 @@ cargo test -p fraktor-testkit
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 node scripts/aislop-check-bootstrap.mjs check
-cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor
+cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/actor/bundle
 uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue96
 for g in G0a G0b G0c G0d G0e G0f; do uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal $g; done
 uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue96

@@ -17,48 +17,48 @@
 
 | ノード（`.../org/apache/pekko/` 以下） | ゴール | ケース | v2.0.0 系統でテストファイルに入ったコミット | Rust |
 |:---|:---|---:|:---|:---|
-| `actor/ActorLifeCycleSpec.scala` | G0d | 7 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/actor_life_cycle_spec.rs` |
-| `actor/setup/ActorSystemSetupSpec.scala` | G0issue150 | 5 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/actor_system_setup_spec.rs` |
-| `actor/setup/ActorSystemSetupTest.java` | G0issue150 | 1 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/fraktor-actor/tests/actor_system_setup_test.rs` |
-| `actor/ActorTimeoutSpec.scala` | G0issue101 | 2 | 同じ blob | `crates/fraktor-actor/tests/actor_timeout_spec.rs` |
-| `actor/AddressSpec.scala` | AddressSpec | 1 | `9dfca01566` #3348 | `crates/fraktor-actor/tests/address_spec.rs` |
-| `actor/AddressTest.java` | None | 1 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/fraktor-actor/tests/address_test.rs` |
-| `util/ByteStringBuilderSpec.scala` | G0issue133 | 3 | 同じ blob | `crates/fraktor-actor/tests/byte_string_builder_spec.rs` |
-| `util/ByteStringInputStreamSpec.scala` | G0issue130 | 3 | 同じ blob | `crates/fraktor-actor/tests/byte_string_input_stream_spec.rs` |
-| `util/ByteStringTest.java` | G0issue133 | 2 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/fraktor-actor/tests/byte_string_test.rs` |
-| `io/dns/DnsSettingsSpec.scala` | G0issue154 | 10 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/dns_settings_spec.rs` |
-| `io/dns/internal/DomainNameSpec.scala` | G0issue142 | 6 | 同じ blob | `crates/fraktor-actor/tests/domain_name_spec.rs` |
-| `event/EventBusSpec.scala` | G0f | 42 | `870d4499cc` #2235、`08ea94bb4b` #2001 | `crates/fraktor-actor/tests/event_bus_spec.rs` |
-| `actor/ForwardActorSpec.scala` | G0c | 2 | 同じ blob | `crates/fraktor-actor/tests/forward_actor_spec.rs` |
-| `util/FrequencyListSpec.scala` | G0issue128 | 3 | `ab12a8f5ec` #2766、`870d4499cc` #2235 | `crates/fraktor-actor/tests/frequency_list_spec.rs` |
-| `actor/HotSwapSpec.scala` | G0e | 7 | `9dfca01566` #3348 | `crates/fraktor-actor/tests/hot_swap_spec.rs` |
-| `io/dns/IdGeneratorSpec.scala` | G0issue154 | 2 | `9dfca01566` #3348 | `crates/fraktor-actor/tests/id_generator_spec.rs` |
-| `actor/routing/ListenerSpec.scala` | G0issue113 | 1 | 同じ blob | `crates/fraktor-actor/tests/listener_spec.rs` |
-| `event/LoggingAdapterTest.java` | G0issue110 | 4 | `4d942a0ca7` #3088、`ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/fraktor-actor/tests/logging_adapter_test.rs` |
-| `io/dns/internal/MessageSpec.scala` | G0issue142 | 1 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/message_spec.rs` |
-| `io/dns/NameserverAddressParserSpec.scala` | G0issue136 | 4 | 同じ blob | `crates/fraktor-actor/tests/nameserver_address_parser_spec.rs` |
-| `PekkoVersionSpec.scala` | G0issue139 | 13 | 同じ blob | `crates/fraktor-actor/tests/fraktor_version_spec.rs` |
-| `util/RecencyListSpec.scala` | G0issue124 | 1 | `ab12a8f5ec` #2766、`870d4499cc` #2235 | `crates/fraktor-actor/tests/recency_list_spec.rs` |
-| `actor/RelativeActorPathSpec.scala` | G0a | 4 | `fef71efd85` #3539、`8353a4f16c` #3301 | `crates/fraktor-actor/tests/relative_actor_path_spec.rs` |
-| `io/dns/internal/ResolvConfParserSpec.scala` | G0issue136 | 9 | 同じ blob | `crates/fraktor-actor/tests/resolv_conf_parser_spec.rs` |
-| `actor/RestartStrategySpec.scala` | G0issue117 | 5 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/restart_strategy_spec.rs` |
-| `util/SegmentedRecencyListSpec.scala` | G0issue126 | 4 | `ab12a8f5ec` #2766、`870d4499cc` #2235 | `crates/fraktor-actor/tests/segmented_recency_list_spec.rs` |
-| `pattern/StatusReplyTest.java` | G0issue103 | 6 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/fraktor-actor/tests/status_reply_test.rs` |
-| `actor/SupervisorMiscSpec.scala` | G0e | 6 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/supervisor_misc_spec.rs` |
-| `actor/SupervisorTreeSpec.scala` | G0issue96 | 1 | 同じ blob | `crates/fraktor-actor/tests/supervisor_tree_spec.rs` |
-| `actor/Ticket669Spec.scala` | G0issue98 | 2 | `870d4499cc` #2235 | `crates/fraktor-actor/tests/ticket669_spec.rs` |
-| `actor/UidClashTest.scala` | G0issue115 | 1 | 同じ blob | `crates/fraktor-actor/tests/uid_clash_test.rs` |
-| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/fraktor-testkit/tests/default_timeout_spec.rs` |
-| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | 同じ blob | `crates/fraktor-testkit/tests/explicitly_triggered_scheduler_spec.rs` |
-| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/fraktor-testkit/tests/implicit_sender_spec.rs` |
-| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048、`870d4499cc` #2235、`8254acc0e8` #2234 | `crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs` |
-| `testkit/TestActorsSpec.scala` | G0b | 2 | 同じ blob | `crates/fraktor-testkit/tests/test_actors_spec.rs` |
-| `testkit/TestEventListenerSpec.scala` | G0d | 9 | 同じ blob | `crates/fraktor-testkit/tests/test_event_listener_spec.rs` |
-| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/fraktor-testkit/tests/test_probe_spec.rs` |
-| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | 同じ blob | `crates/fraktor-testkit/tests/test_time_spec.rs` |
+| `actor/ActorLifeCycleSpec.scala` | G0d | 7 | `870d4499cc` #2235 | `crates/actor/bundle/tests/actor_life_cycle_spec.rs` |
+| `actor/setup/ActorSystemSetupSpec.scala` | G0issue150 | 5 | `870d4499cc` #2235 | `crates/actor/bundle/tests/actor_system_setup_spec.rs` |
+| `actor/setup/ActorSystemSetupTest.java` | G0issue150 | 1 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/actor/bundle/tests/actor_system_setup_test.rs` |
+| `actor/ActorTimeoutSpec.scala` | G0issue101 | 2 | 同じ blob | `crates/actor/bundle/tests/actor_timeout_spec.rs` |
+| `actor/AddressSpec.scala` | AddressSpec | 1 | `9dfca01566` #3348 | `crates/actor/bundle/tests/address_spec.rs` |
+| `actor/AddressTest.java` | None | 1 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/actor/bundle/tests/address_test.rs` |
+| `util/ByteStringBuilderSpec.scala` | G0issue133 | 3 | 同じ blob | `crates/actor/bundle/tests/byte_string_builder_spec.rs` |
+| `util/ByteStringInputStreamSpec.scala` | G0issue130 | 3 | 同じ blob | `crates/actor/bundle/tests/byte_string_input_stream_spec.rs` |
+| `util/ByteStringTest.java` | G0issue133 | 2 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/actor/bundle/tests/byte_string_test.rs` |
+| `io/dns/DnsSettingsSpec.scala` | G0issue154 | 10 | `870d4499cc` #2235 | `crates/actor/bundle/tests/dns_settings_spec.rs` |
+| `io/dns/internal/DomainNameSpec.scala` | G0issue142 | 6 | 同じ blob | `crates/actor/bundle/tests/domain_name_spec.rs` |
+| `event/EventBusSpec.scala` | G0f | 42 | `870d4499cc` #2235、`08ea94bb4b` #2001 | `crates/actor/bundle/tests/event_bus_spec.rs` |
+| `actor/ForwardActorSpec.scala` | G0c | 2 | 同じ blob | `crates/actor/bundle/tests/forward_actor_spec.rs` |
+| `util/FrequencyListSpec.scala` | G0issue128 | 3 | `ab12a8f5ec` #2766、`870d4499cc` #2235 | `crates/actor/bundle/tests/frequency_list_spec.rs` |
+| `actor/HotSwapSpec.scala` | G0e | 7 | `9dfca01566` #3348 | `crates/actor/bundle/tests/hot_swap_spec.rs` |
+| `io/dns/IdGeneratorSpec.scala` | G0issue154 | 2 | `9dfca01566` #3348 | `crates/actor/bundle/tests/id_generator_spec.rs` |
+| `actor/routing/ListenerSpec.scala` | G0issue113 | 1 | 同じ blob | `crates/actor/bundle/tests/listener_spec.rs` |
+| `event/LoggingAdapterTest.java` | G0issue110 | 4 | `4d942a0ca7` #3088、`ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/actor/bundle/tests/logging_adapter_test.rs` |
+| `io/dns/internal/MessageSpec.scala` | G0issue142 | 1 | `870d4499cc` #2235 | `crates/actor/bundle/tests/message_spec.rs` |
+| `io/dns/NameserverAddressParserSpec.scala` | G0issue136 | 4 | 同じ blob | `crates/actor/bundle/tests/nameserver_address_parser_spec.rs` |
+| `PekkoVersionSpec.scala` | G0issue139 | 13 | 同じ blob | `crates/actor/bundle/tests/fraktor_version_spec.rs` |
+| `util/RecencyListSpec.scala` | G0issue124 | 1 | `ab12a8f5ec` #2766、`870d4499cc` #2235 | `crates/actor/bundle/tests/recency_list_spec.rs` |
+| `actor/RelativeActorPathSpec.scala` | G0a | 4 | `fef71efd85` #3539、`8353a4f16c` #3301 | `crates/actor/bundle/tests/relative_actor_path_spec.rs` |
+| `io/dns/internal/ResolvConfParserSpec.scala` | G0issue136 | 9 | 同じ blob | `crates/actor/bundle/tests/resolv_conf_parser_spec.rs` |
+| `actor/RestartStrategySpec.scala` | G0issue117 | 5 | `870d4499cc` #2235 | `crates/actor/bundle/tests/restart_strategy_spec.rs` |
+| `util/SegmentedRecencyListSpec.scala` | G0issue126 | 4 | `ab12a8f5ec` #2766、`870d4499cc` #2235 | `crates/actor/bundle/tests/segmented_recency_list_spec.rs` |
+| `pattern/StatusReplyTest.java` | G0issue103 | 6 | `ec27d6dd8c` #2724、`00b0a99278` #2081 | `crates/actor/bundle/tests/status_reply_test.rs` |
+| `actor/SupervisorMiscSpec.scala` | G0e | 6 | `870d4499cc` #2235 | `crates/actor/bundle/tests/supervisor_misc_spec.rs` |
+| `actor/SupervisorTreeSpec.scala` | G0issue96 | 1 | 同じ blob | `crates/actor/bundle/tests/supervisor_tree_spec.rs` |
+| `actor/Ticket669Spec.scala` | G0issue98 | 2 | `870d4499cc` #2235 | `crates/actor/bundle/tests/ticket669_spec.rs` |
+| `actor/UidClashTest.scala` | G0issue115 | 1 | 同じ blob | `crates/actor/bundle/tests/uid_clash_test.rs` |
+| `testkit/DefaultTimeoutSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/actor/testkit/tests/default_timeout_spec.rs` |
+| `testkit/ExplicitlyTriggeredSchedulerSpec.scala` | G0issue119 | 8 | 同じ blob | `crates/actor/testkit/tests/explicitly_triggered_scheduler_spec.rs` |
+| `testkit/ImplicitSenderSpec.scala` | G0b | 1 | `9dfca01566` #3348、`870d4499cc` #2235 | `crates/actor/testkit/tests/implicit_sender_spec.rs` |
+| `testkit/PekkoSpec.scala` | G0b | 0 | `29dc5e8df3` #3048、`870d4499cc` #2235、`8254acc0e8` #2234 | `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` |
+| `testkit/TestActorsSpec.scala` | G0b | 2 | 同じ blob | `crates/actor/testkit/tests/test_actors_spec.rs` |
+| `testkit/TestEventListenerSpec.scala` | G0d | 9 | 同じ blob | `crates/actor/testkit/tests/test_event_listener_spec.rs` |
+| `testkit/TestProbeSpec.scala` | G0c | 16 | `870d4499cc` #2235 | `crates/actor/testkit/tests/test_probe_spec.rs` |
+| `testkit/TestTimeSpec.scala` | G0issue121 | 3 | 同じ blob | `crates/actor/testkit/tests/test_time_spec.rs` |
 
 - 各 Rust テストの冒頭に、v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）と照合したことと上のコミットを書いた。v1.7.1 の出典の行は履歴として残した。
-- `testkit/.../PekkoSpec.scala` は fixture（ケース 0）で、Rust 側の `crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs` の冒頭には原典の版の記載がない。そのため、冒頭には何も足していない。差分は Scala 3 のワイルドカードと JavaConverters の置き換えだけである。
+- `testkit/.../PekkoSpec.scala` は fixture（ケース 0）で、Rust 側の `crates/actor/testkit/src/fraktorspec/fraktor_spec.rs` の冒頭には原典の版の記載がない。そのため、冒頭には何も足していない。差分は Scala 3 のワイルドカードと JavaConverters の置き換えだけである。
 - 台帳は 39 ノードを `verified_against: v2.0.0` にした。#168 の `UnsynchronizedByteArrayInputStreamSpec` と合わせて、green のノードで v1.7.1 のまま残るのは `ActorSystemScala213PlusSpec` の 1 件だけになる（下の「保留：ActorSystemScala213PlusSpec」）。
 
 ## ゴール文書の出典の更新（補足 13 件）
@@ -81,7 +81,7 @@
 
 #169 では保留にしたこの 1 ケースを、別の PRで台帳に記録する。
 
-- 事実：v2.0.0 に `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` はない。上流 #2486 は、1.x では `3be76d1be7` でこの scala-2.13+ のファイルを足し、2.0 では `d5ee8a63e3` で同じケース「Scala's Using automatically terminates ActorSystem」を `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala` の L345–351 に入れた。Rust のテスト `crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs` は 1 passed である。
+- 事実：v2.0.0 に `actor-tests/src/test/scala-2.13+/org/apache/pekko/actor/ActorSystemScala213PlusSpec.scala` はない。上流 #2486 は、1.x では `3be76d1be7` でこの scala-2.13+ のファイルを足し、2.0 では `d5ee8a63e3` で同じケース「Scala's Using automatically terminates ActorSystem」を `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala` の L345–351 に入れた。Rust のテスト `crates/actor/bundle/tests/actor_system_scala213_plus_spec.rs` は 1 passed である。
 - 台帳：旧 id のノードは、台帳の最上位の `retired` へ移した。欄は v1.7.1 で照合した当時のまま残し、`retired.at`、`reason`、`successor` を足した。凍結スナップショット `docs/baseline/pekko-v1.7.1/ledger.yaml` と Rust の回帰テストは、そのまま残した。
 - 後継の `ActorSystemSpec` には、引き継いだ 1 件を `cases.carried` に記録した（ケース名、退役元の id、v2.0.0 の原典の位置、Rust テスト、照合したタグ v2.0.0、実行の結果）。`cases` は 20/1/1 で、status は unported のままにした。suite 全体は green にしない。ノード最上位の `verified_against` は、unported には書けないので書いていない。
 - 検査：規則は `docs/decisions/ledger-schema-draft.md` の「退役と引き継ぎ」にある。`ledger/tools/lineage.py` が、rollup、`check_needs`、ゴールの関門、CI の `check-ledger` から同じ規則で使われる。不正な承継は、全体の検査を 0 以外にし、後継が属するゴールを完了にせず、能力の供給元にもしない。回帰テストは `goal_complete_gate_test.py` と `ledger/tools/retired_lineage_test.py`（CI に追加）にある。

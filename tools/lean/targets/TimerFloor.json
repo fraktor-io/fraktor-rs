@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel/src/kernel/executor/timer_floor.rs"
+    "crates/actor/kernel/src/kernel/executor/timer_floor.rs"
   ],
   "lean_paths": [
     "tools/lean/TimerFloor.lean",
@@ -8,7 +8,7 @@
   ],
   "axioms_file": "TimerFloor/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/fraktor-actor-kernel",
+    "crate_dir": "crates/actor/kernel",
     "start_from": "crate::kernel::executor::timer_floor::TimerFloor::bound,crate::kernel::executor::timer_floor::TimerFloor::reaches",
     "rustc_cap_lints": true,
     "cargo_args": [

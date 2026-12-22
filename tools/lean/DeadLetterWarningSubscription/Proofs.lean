@@ -2,9 +2,9 @@ import DeadLetterWarningSubscription.Funs
 import DeadLetterWarningSubscription.Spec
 
 /-! Proofs of `EventFilterDecision` and `EventFilterSource`
-(`crates/fraktor-actor-kernel-domain/src/event/`, #1399), extracted by Aeneas into
+(`crates/actor/kernel-domain/src/event/`, #1399), extracted by Aeneas into
 `DeadLetterWarningSubscription.Funs`, against the Spec translated from
-`crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt`:
+`crates/actor/testkit/specs/dead_letter_warning_subscription.qnt`:
 
 | `dead_letter_warning_subscription.qnt` | theorem |
 |---|---|

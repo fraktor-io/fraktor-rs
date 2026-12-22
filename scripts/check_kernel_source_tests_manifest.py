@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that tools/kernel-source-tests builds the kernel crate as the workspace does.
 
-`tools/kernel-source-tests` builds the kernel crate's source (crates/fraktor-actor-kernel/src/kernel)
+`tools/kernel-source-tests` builds the kernel crate's source (crates/actor/kernel/src/kernel)
 as a library of its own, in a workspace of its own, so its unit tests link the test
 host (#1021, #964, #931 S10). Its manifest copies the kernel crate's dependencies and
 features; if the two drift, the tests build the kernel with other dependencies than
@@ -25,7 +25,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-KERNEL = Path("crates/fraktor-actor-kernel/Cargo.toml")
+KERNEL = Path("crates/actor/kernel/Cargo.toml")
 COPY = Path("tools/kernel-source-tests/Cargo.toml")
 
 KERNEL_ONLY_DEPENDENCIES: set[str] = set()

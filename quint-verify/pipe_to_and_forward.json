@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/pipe_to_and_forward.qnt",
+  "spec": "crates/actor/bundle/specs/pipe_to_and_forward.qnt",
   "main": "pipe_to_and_forward",
   "invariant": "invariant",
   "max_steps": 6,

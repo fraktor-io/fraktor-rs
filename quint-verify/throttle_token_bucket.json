@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/throttle_token_bucket.qnt",
+  "spec": "crates/stream/kernel/specs/throttle_token_bucket.qnt",
   "main": "throttle_token_bucket",
   "invariant": "invariant",
   "max_steps": 6,

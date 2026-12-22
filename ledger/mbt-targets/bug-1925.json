@@ -1,7 +1,7 @@
 {
   "issue": 1925,
   "behavior": "start_default_loggers は、原典の addLogger と同じくロガーごとに InitializeLogger を ask して logger-startup-timeout まで返事を待つ。返事が無ければ原典の文面の Warning を publish し、返事が LoggerInitialized でなければ LoggerInitializationException を原因に持つ ConfigurationException を返し、loggers とログの水準を更新しない",
-  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "spec": "crates/actor/bundle/specs/event_stream_subscriptions.qnt",
   "module": "event_stream_subscriptions",
   "run": "silentLoggerIsNotStartedTest",
   "replay": "event-stream-subscriptions-silent-logger",

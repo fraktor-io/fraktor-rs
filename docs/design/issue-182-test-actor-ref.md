@@ -2,7 +2,7 @@
 
 状態：**未承認（設計の独立レビュー第1回の指摘と、第2回の敵対的読みの指摘を反映した改訂版。伺うことは §8 に3件ある）**。
 
-[Issue #182](https://github.com/fraktor-io/fraktor-rs/issues/182) の第1段（設計だけ）の記録である。実装は、この設計が通ってから行う。この文書は実装を含まない。第2段では、テストを Claude Opus の担当が先に red で書き、実装の担当はそのテストを書き換えずに通す実装だけを書く。設計に付く Quint の仕様（`crates/fraktor-actor/specs/test_actor_ref.qnt`）は、この段で置く（§6）。
+[Issue #182](https://github.com/fraktor-io/fraktor-rs/issues/182) の第1段（設計だけ）の記録である。実装は、この設計が通ってから行う。この文書は実装を含まない。第2段では、テストを Claude Opus の担当が先に red で書き、実装の担当はそのテストを書き換えずに通す実装だけを書く。設計に付く Quint の仕様（`crates/actor/bundle/specs/test_actor_ref.qnt`）は、この段で置く（§6）。
 
 対象は Pekko v2.0.0 の `testkit/src/test/scala/org/apache/pekko/testkit/TestActorRefSpec.scala` である。原典の本体は `testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala`（`LocalActorRef` を継承し、Props に dispatcher の指定が無ければ `CallingThreadDispatcher` へ差し替え、`underlyingActor` と `receive` の直接呼び出しと `watch`／`unwatch` を足したもの。API 文書 `TestActorRef.scala:27-31` は「`receiveTimeout` を `None` にする」と書くが、v2.0.0 の本体にはその処理が無い。移植も触らない（§1 の注4、I3））と、`testkit/src/main/scala/org/apache/pekko/testkit/CallingThreadDispatcher.scala`、testkit の `reference.conf`（`pekko.test.calling-thread-dispatcher` の定義）である。
 
@@ -25,7 +25,7 @@
 7. **dispatcher の取り違え**：`DispatchSettings` ではなく `Dispatchers`／`DispatcherConfig` を使う。`FraktorSpec` が作るシステムは、原典の testkit の `reference.conf` と同じく `pekko.test.calling-thread-dispatcher`（種類 `CallingThread`）を既定で知る。ケース11のために `FraktorSpec::with_dispatchers` を足す（§3.3）。
 8. **EventFilter**：初版の提案2（例外の型での絞り込みを外す）は取り下げた。既存の `EventFilter::typed` で写せる。原典の `occurrences` の既定（`Int.MaxValue`＝数を見ずに黙らせるだけ）を写す `EventFilter::intercept_any` を足す（ケース4）。
 9. **公開 API の整理**：生成の口は、factory を受ける4つと `Props` を受ける4つに分けた（同じ形の口の重複をやめた）。`watch`／`unwatch` は、包んだアクター自身を監視者にし、`subject` を返す。`Display` は原典の `toString` と同じ `TestActor[<path>]`。番兵の番号を公開 API に出すのはやめた。
-10. **Quint の仕様を置いた**：`crates/fraktor-actor/specs/test_actor_ref.qnt`。プローブが配送中の停止、再起動の失敗による停止、直接の受信での自分の停止、を遷移に入れた（§6）。
+10. **Quint の仕様を置いた**：`crates/actor/bundle/specs/test_actor_ref.qnt`。プローブが配送中の停止、再起動の失敗による停止、直接の受信での自分の停止、を遷移に入れた（§6）。
 11. **`TestFsmRef` は変えない**：初版の「生成の補助を `TestFsmRef` と共有する」はやめた。`TestFsmRef` にも同じ監督戦略と dispatcher のずれがあることを見つけたので、別件として報告する（§9）。
 
 ### 0.2 初版（2026-11-27、`e74d123`）
@@ -61,7 +61,7 @@
 - 「A TestActorRef Companion Object」の下に8件
 - 合計23件。台帳の目安23件と一致する
 
-移す先は `crates/fraktor-testkit/tests/test_actor_ref_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のパスを残す）である。unported のまま残す3件は、テストファイルに書かず、冒頭の注釈に「段7b（#259）の後に移す」とケース名つきで書く（#200 の `receive_timeout_spec.rs` の冒頭と同じ形）。`#[ignore]` の付いた red のテストは置かない。
+移す先は `crates/actor/testkit/tests/test_actor_ref_spec.rs`（ノード1件＝ファイル1件、冒頭に出典のパスを残す）である。unported のまま残す3件は、テストファイルに書かず、冒頭の注釈に「段7b（#259）の後に移す」とケース名つきで書く（#200 の `receive_timeout_spec.rs` の冒頭と同じ形）。`#[ignore]` の付いた red のテストは置かない。
 
 | 番号 | 原典のケース | Rust のテスト名 | 区分 |
 |:---:|:---|:---|:---|
@@ -124,7 +124,7 @@
 | 原典の本体 | fraktor-rs の現状 |
 |:---|:---|
 | `TestActorRef`（本体） | 無い。本件で用意する |
-| `CallingThreadDispatcher` の実行 | 無い。`DispatcherKind::CallingThread` の列挙子だけがある（`crates/fraktor-actor/src/kernel/dispatch/dispatcher_kind.rs`）。実行は #234 の段7b（#259）の担当であり、本件では作らない。台帳の `ledger/capabilities.yaml` は `calling-thread-dispatcher` の `provided_by` を `G0c` としているが、実行は入っていない（§9 で報告する） |
+| `CallingThreadDispatcher` の実行 | 無い。`DispatcherKind::CallingThread` の列挙子だけがある（`crates/actor/bundle/src/kernel/dispatch/dispatcher_kind.rs`）。実行は #234 の段7b（#259）の担当であり、本件では作らない。台帳の `ledger/capabilities.yaml` は `calling-thread-dispatcher` の `provided_by` を `G0c` としているが、実行は入っていない（§9 で報告する） |
 | testkit の `reference.conf` の `pekko.test.calling-thread-dispatcher` | 無い。`FraktorSpec` のシステムは既定の dispatcher（`pekko.actor.default-dispatcher`）しか知らない。本件で `FraktorSpec` に足す（§3.3） |
 | dispatcher の表 | ある。`kernel::dispatch::Dispatchers`（`DispatcherConfig { id, kind }` の列、`has_dispatcher`、`kind_of`）が `ActorSystemSetup` の `Setup` としてシステムへ入る（`actor_system_value.rs` の `with_setup`）。`DispatchSettings` はメールボックスと stash の容量（`MailboxDefinition`）だけを持ち、種類を持たない。初版はこの2つを取り違えていた |
 | 生成時の設定の検証 | ある。`Executor::verify_configuration` が、Props の dispatcher 名（指定が無ければ既定の名前）が `Dispatchers` か `DispatchSettings` に定義されているかを見て、無ければ `ActorCreationError::Configuration` で拒否する。`try_spawn_user`（`ActorSystem::try_actor_of`／`actor_of_named` の経路）と `try_spawn_child_from_weak`（`WeakActorSystem::try_spawn_child`）が通る。`ActorContext::actor_of` は通らない（既知のずれ、[Issue #247](https://github.com/fraktor-io/fraktor-rs/issues/247)、open） |
@@ -144,14 +144,14 @@
 
 ## 3. 新しく足すものと、公開 API の形
 
-置き場所の決め方を先に書く。`TestActorRef` は testkit の型なので `crates/fraktor-testkit` に置く。本体側（`crates/fraktor-actor` の kernel）に足すのは、feature `test-support` の下でだけ見える testkit 向けの面だけであり、既定の公開 API には出さない（#181 と同じ。約束を足さないため）。新しい `pub` の型は1型1ファイルで置く。新しいファイルには Apache-2.0 のヘッダーを付ける。シグネチャは設計の形であり、名前の細部は実装のときに既存の命名へ合わせる。ただし、§3.6 の一覧に無い `pub` を足すときは、既存の `pub` と同じ働きのものが無いかを先に探す。
+置き場所の決め方を先に書く。`TestActorRef` は testkit の型なので `crates/actor/testkit` に置く。本体側（`crates/actor/bundle` の kernel）に足すのは、feature `test-support` の下でだけ見える testkit 向けの面だけであり、既定の公開 API には出さない（#181 と同じ。約束を足さないため）。新しい `pub` の型は1型1ファイルで置く。新しいファイルには Apache-2.0 のヘッダーを付ける。シグネチャは設計の形であり、名前の細部は実装のときに既存の命名へ合わせる。ただし、§3.6 の一覧に無い `pub` を足すときは、既存の `pub` と同じ働きのものが無いかを先に探す。
 
 ### 3.1 fraktor-actor（kernel、`test-support` の下）に足すもの
 
 #### `ActorHandle`（共有のハンドル）
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/test_support/actor_handle.rs
+// crates/actor/bundle/src/kernel/actor/test_support/actor_handle.rs
 /// The handle a test shares with one actor it started through a
 /// `TestActorRef`. The executor writes it; the test reads it.
 #[derive(Clone)]
@@ -186,7 +186,7 @@ impl ActorHandle {
 #### `ActorControl`（プローブ、`pub(crate)`）
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/test_support/actor_control.rs
+// crates/actor/bundle/src/kernel/actor/test_support/actor_control.rs
 /// The numbered probe a read of the underlying actor sends.
 pub(crate) struct ActorControl { sequence: u64 }
 ```
@@ -201,7 +201,7 @@ pub(crate) struct ActorControl { sequence: u64 }
 #### `Actor` trait の既定メソッド
 
 ```rust
-// crates/fraktor-actor/src/kernel/actor/actor_trait.rs（既存の trait に足す）
+// crates/actor/bundle/src/kernel/actor/actor_trait.rs（既存の trait に足す）
 pub trait Actor: Send {
   // ...既存のメソッド...
 
@@ -291,13 +291,13 @@ impl WeakActorSystem {
 
 | ファイル | 中身 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/test_support/actor_handle.rs` | `pub struct ActorHandle` と、その `impl` |
-| `crates/fraktor-actor/src/kernel/actor/test_support/actor_control.rs` | `pub(crate) struct ActorControl` |
-| `crates/fraktor-actor/src/kernel/actor/test_support.rs` | 既存の `mod` の並びに `mod actor_control;` と `mod actor_handle;` を足し、`pub use actor_handle::ActorHandle;` と `pub(crate) use actor_control::ActorControl;` を足す。このファイル自身には型を置かない |
-| `crates/fraktor-actor/src/kernel/actor/actor_trait.rs` | 既存の `Actor` trait に `underlying_snapshot` を足す |
-| `crates/fraktor-actor/src/kernel/actor/actor_context.rs` | `try_spawn_test_actor` と `system` を足す |
-| `crates/fraktor-actor/src/kernel/actor_system/weak_actor_system.rs` | `try_spawn_test_actor`、`receive_directly`、`register_supervisor_strategy` を足す |
-| `crates/fraktor-actor/src/kernel/executor/actor_cell.rs`、`executor_value.rs` | `pub(crate)` の変更だけ（ハンドルの保持、プローブの横取り、停止の印、直接の受信、生成の関数） |
+| `crates/actor/bundle/src/kernel/actor/test_support/actor_handle.rs` | `pub struct ActorHandle` と、その `impl` |
+| `crates/actor/bundle/src/kernel/actor/test_support/actor_control.rs` | `pub(crate) struct ActorControl` |
+| `crates/actor/bundle/src/kernel/actor/test_support.rs` | 既存の `mod` の並びに `mod actor_control;` と `mod actor_handle;` を足し、`pub use actor_handle::ActorHandle;` と `pub(crate) use actor_control::ActorControl;` を足す。このファイル自身には型を置かない |
+| `crates/actor/bundle/src/kernel/actor/actor_trait.rs` | 既存の `Actor` trait に `underlying_snapshot` を足す |
+| `crates/actor/bundle/src/kernel/actor/actor_context.rs` | `try_spawn_test_actor` と `system` を足す |
+| `crates/actor/bundle/src/kernel/actor_system/weak_actor_system.rs` | `try_spawn_test_actor`、`receive_directly`、`register_supervisor_strategy` を足す |
+| `crates/actor/bundle/src/kernel/executor/actor_cell.rs`、`executor_value.rs` | `pub(crate)` の変更だけ（ハンドルの保持、プローブの横取り、停止の印、直接の受信、生成の関数） |
 
 ### 3.2 underlying の面：本体を返さず、プローブの時点のスナップショットで表す
 
@@ -326,8 +326,8 @@ impl WeakActorSystem {
 #### `TestActorRef`
 
 ```rust
-// crates/fraktor-testkit/src/test_actor_ref.rs（mod と pub use だけ）
-// crates/fraktor-testkit/src/test_actor_ref/test_actor_ref_value.rs
+// crates/actor/testkit/src/test_actor_ref.rs（mod と pub use だけ）
+// crates/actor/testkit/src/test_actor_ref/test_actor_ref_value.rs
 pub struct TestActorRef {
   actor_ref: ActorRef,
   handle: ActorHandle,
@@ -404,7 +404,7 @@ impl core::fmt::Display for TestActorRef { /* ... */ }
 #### `CALLING_THREAD_DISPATCHER_ID`
 
 ```rust
-// crates/fraktor-testkit/src/test_actor_ref/calling_thread_dispatcher_id.rs
+// crates/actor/testkit/src/test_actor_ref/calling_thread_dispatcher_id.rs
 /// Mirrors `CallingThreadDispatcher.Id`.
 pub const CALLING_THREAD_DISPATCHER_ID: &str = "pekko.test.calling-thread-dispatcher";
 ```
@@ -420,7 +420,7 @@ pub const CALLING_THREAD_DISPATCHER_ID: &str = "pekko.test.calling-thread-dispat
 #### `EventFilter::intercept_any`
 
 ```rust
-// crates/fraktor-testkit/src/event_filter.rs（既存の impl に足す）
+// crates/actor/testkit/src/event_filter.rs（既存の impl に足す）
 impl EventFilter {
   /// Runs `body` while muting the events this filter matches, without
   /// checking how many there were.
@@ -583,7 +583,7 @@ I7 の3列（(a) 止まった後に読み始めた、(b) 送った直後に止�
 
 ### PBT は足す
 
-原典外の性質テストを `crates/fraktor-testkit/tests/test_actor_ref_property_test.rs` に足す。依存は足さず、既存の移植（#177、#181）と同じく固定 seed の SplitMix64 で抽選する（`proptest` の採否は [Issue #212](https://github.com/fraktor-io/fraktor-rs/issues/212) の判断に従う）。
+原典外の性質テストを `crates/actor/testkit/tests/test_actor_ref_property_test.rs` に足す。依存は足さず、既存の移植（#177、#181）と同じく固定 seed の SplitMix64 で抽選する（`proptest` の採否は [Issue #212](https://github.com/fraktor-io/fraktor-rs/issues/212) の判断に従う）。
 
 | 番号 | 性質 | 確かめる不変条件 |
 |:---:|:---|:---|
@@ -596,9 +596,9 @@ I7 の3列（(a) 止まった後に読み始めた、(b) 送った直後に止�
 
 ### Quint は書いた
 
-判断：書く。`TestActorRef` の中核は状態遷移である。個体は「開始前→稼働→（再起動で世代が変わる）→停止」と移り、プローブの処理済み番号、読み取りの結果、停止の印は、その遷移と送信と読み取りが交差する列の全体で成り立つ必要がある。既存の仕様（`crates/fraktor-actor/specs/test_fsm_ref.qnt` は FSM のタイマと状態、`crates/fraktor-testkit/specs/watch_handle.qnt` は watch のハンドル）は、汎用のアクターの個体とプローブを捉えていない。
+判断：書く。`TestActorRef` の中核は状態遷移である。個体は「開始前→稼働→（再起動で世代が変わる）→停止」と移り、プローブの処理済み番号、読み取りの結果、停止の印は、その遷移と送信と読み取りが交差する列の全体で成り立つ必要がある。既存の仕様（`crates/actor/bundle/specs/test_fsm_ref.qnt` は FSM のタイマと状態、`crates/actor/testkit/specs/watch_handle.qnt` は watch のハンドル）は、汎用のアクターの個体とプローブを捉えていない。
 
-置き場所は、状態の実体（`ActorHandle`、`ActorCell`）がある fraktor-actor の `crates/fraktor-actor/specs/test_actor_ref.qnt` にした（`test_fsm_ref.qnt` と並べる）。CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` にまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する。
+置き場所は、状態の実体（`ActorHandle`、`ActorCell`）がある fraktor-actor の `crates/actor/bundle/specs/test_actor_ref.qnt` にした（`test_fsm_ref.qnt` と並べる）。CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` にまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する。
 
 **流し方（Quint と `jq` が要る）**：リポジトリの根で次を流す。`package.json` は `@informalsystems/quint` を `0.32.0` に固定しており、`scripts/quint-check-specs.sh` は `./node_modules/.bin/quint` を使う。`quint` と `jq` が入った環境（CI の `quint` ジョブと同じ）では `npm ci` の後に流せばそのまま通る。`node_modules` が無い環境では、先に `npm ci` を流す（`npm ci --ignore-scripts` でも足りる）。`jq` が無いと `main_module` が空になるので、`jq` も要る。
 
@@ -606,9 +606,9 @@ I7 の3列（(a) 止まった後に読み始めた、(b) 送った直後に止�
 npm ci                    # ./node_modules/.bin/quint (0.32.0) と jq が要る
 bash scripts/quint-check-specs.sh
 # 1本だけ流すなら
-./node_modules/.bin/quint typecheck crates/fraktor-actor/specs/test_actor_ref.qnt
-./node_modules/.bin/quint test crates/fraktor-actor/specs/test_actor_ref.qnt
-./node_modules/.bin/quint run --invariant=invariant --max-steps=20 --max-samples=10000 --verbosity=2 crates/fraktor-actor/specs/test_actor_ref.qnt
+./node_modules/.bin/quint typecheck crates/actor/bundle/specs/test_actor_ref.qnt
+./node_modules/.bin/quint test crates/actor/bundle/specs/test_actor_ref.qnt
+./node_modules/.bin/quint run --invariant=invariant --max-steps=20 --max-samples=10000 --verbosity=2 crates/actor/bundle/specs/test_actor_ref.qnt
 ```
 
 2026-11-27 にこの手順で流し、`quint test` が13件の `run` を全部通し（`13 passing`）、`quint run --invariant=invariant --max-steps=20 --max-samples=10000` が `Trace length statistics: max=21` で通り、スクリプト全体（`crates/*/specs/*.qnt` の15本）が exit 0 になった。前の版の「13件が通る」は、`node_modules` が無い環境で流せていなかった（Quint 不在で exit 2）ので、上の手順を書いた。
@@ -641,7 +641,7 @@ bash scripts/quint-check-specs.sh
 
 - `status: red`、`cases.total: 23`、`ported: 20`、`passing: 20`、`excluded: []`
 - `triage.kind: pending`、`triage.reason` に「ケース3、5、6（送ったその場で処理が終わることそのものを見る）は #234 の段7b（#259）の CallingThreadDispatcher に依存するため後続の issue へ分け、数からは外さない。弱めた版は書かない」と、決めた人と日付を書く（決めた人は §8 の伺いの答えによる）。後続の issue を作る条件（段7b に依存させる）は `triage.reason` に書かず、この節の最後の項にだけ書く
-- `rust.crate: fraktor-testkit`、`rust.test_file: crates/fraktor-testkit/tests/test_actor_ref_spec.rs`
+- `rust.crate: fraktor-testkit`、`rust.test_file: crates/actor/testkit/tests/test_actor_ref_spec.rs`
 - `needs.testkit` は今のままで足りる。`calling-thread-dispatcher` は、本件では名前と種類の登録だけを用意し、実行は段7b である（§9）
 - `ledger/capabilities.yaml` の `test-actor-ref` の `provided_by` は、#181 の `test-fsm-ref`（`null` のまま）の扱いにそろえる。本件で新しい決め方は作らない
 - 状態遷移の規約（unported → red → green）に合う。ケース3、5、6 を移す後続の issue は、段7b（#259）に依存させて作る（作るのは上司）
@@ -700,12 +700,12 @@ issue の文面の「台帳の対象ノードを green にする」は、この�
 - **`TestFsmRef`**：変えない。§8 の伺い3。
 - **新しいコードファイルのヘッダー**：第2段で足す `crates/**/*.rs` の新しいファイルには Apache-2.0 のヘッダーを付け、Pekko の移植であるファイルには原典の指定を入れる。設計の Markdown には付けない（既存の設計文書の形）。
 - **保存済みのデータ**：影響は無い（保存するデータの形を変えない。`ActorHandle` はテストの間だけのメモリ上の値である）。
-- **守りの仕組み**：CI の必須チェックは変えない。新しい Quint の仕様は既存の `quint` ジョブが拾う（`scripts/quint-check-specs.sh` の `crates/*/specs/*.qnt` の glob に当たる。この仕様の検査は `quint typecheck`、`quint test`、`quint run --invariant=invariant --max-steps=20 --max-samples=10000` の3つで、§6 の流し方のとおり流せる）。`docs/design/quint-in-ci.md:135-140` の「負の対照（`buggy` で違反が出ること）も要る」は `docs/design/specs/` の範囲外の話として書かれており、本件の `crates/fraktor-actor/specs/` の負の対照は `docs/design/specs/` の形（`fixed`／`buggy` の2モジュール）を使っておらず、1モジュールの `run` で書いた7つはこの範囲の外である。ただし、`crates/*/specs/*.qnt` に負の対照を置くこと自体は `docs/design/quint-in-ci.md` が要求していない。本件が7つ置くのは、設計の穴（停止でプローブが漏れる、番号が戻る、追い越す）を先に落としておくためであり、スクリプトは負の対照の有無を見ない（`scripts/quint-check-specs.sh:43-60` は `run` の名前と件数だけを見る）。
+- **守りの仕組み**：CI の必須チェックは変えない。新しい Quint の仕様は既存の `quint` ジョブが拾う（`scripts/quint-check-specs.sh` の `crates/*/specs/*.qnt` の glob に当たる。この仕様の検査は `quint typecheck`、`quint test`、`quint run --invariant=invariant --max-steps=20 --max-samples=10000` の3つで、§6 の流し方のとおり流せる）。`docs/design/quint-in-ci.md:135-140` の「負の対照（`buggy` で違反が出ること）も要る」は `docs/design/specs/` の範囲外の話として書かれており、本件の `crates/actor/bundle/specs/` の負の対照は `docs/design/specs/` の形（`fixed`／`buggy` の2モジュール）を使っておらず、1モジュールの `run` で書いた7つはこの範囲の外である。ただし、`crates/*/specs/*.qnt` に負の対照を置くこと自体は `docs/design/quint-in-ci.md` が要求していない。本件が7つ置くのは、設計の穴（停止でプローブが漏れる、番号が戻る、追い越す）を先に落としておくためであり、スクリプトは負の対照の有無を見ない（`scripts/quint-check-specs.sh:43-60` は `run` の名前と件数だけを見る）。
 - **秘密**：この設計は秘密の値・鍵・資格情報に触れない。影響は無い。
 
 ## 10. 第2段の進め方（この設計が通ってから）
 
-1. red：テストの担当が `crates/fraktor-testkit/tests/test_actor_ref_spec.rs` に20件（23件から段7b のケース3、5、6を除いた残り）を書く。ケース3、5、6 は書かず、冒頭の注釈に段7b の後に移すことをケース名つきで書く。`#[ignore]` の red のテストは置かない。台帳の対象ノードを red にする。失敗が「型や口が無い」ことによることを確かめる。
+1. red：テストの担当が `crates/actor/testkit/tests/test_actor_ref_spec.rs` に20件（23件から段7b のケース3、5、6を除いた残り）を書く。ケース3、5、6 は書かず、冒頭の注釈に段7b の後に移すことをケース名つきで書く。`#[ignore]` の red のテストは置かない。台帳の対象ノードを red にする。失敗が「型や口が無い」ことによることを確かめる。
 2. 本体：§3 の順に、fraktor-actor の `test-support` の面（`ActorHandle`、`ActorControl` の横取りと捨て方、`underlying_snapshot`、セルの側、`try_spawn_test_actor`、`ActorContext::system`、`receive_directly`、`register_supervisor_strategy`）、fraktor-testkit の `TestActorRef`、`CALLING_THREAD_DISPATCHER_ID`、`FraktorSpec` の変更、`EventFilter::intercept_any`、`TestKitBase` の登録を足す。§3.6 の一覧に無い `pub` を足す前に、同じ働きの既存の関数を探し、並行の別の PR と同じ口を足していないかも確かめる。レビューの経過をコードのコメントに書かない。理由は設計の文書と PR に書く。
 3. green：20件を通し、§6 の PBT を足す。Quint の仕様が実装と食い違ったら、仕様か実装のどちらを直すかを設計へ戻して決める。
 4. 台帳：§7.2 のとおり記録し、`docs/baseline/v2.0.0-undocumented-nodes.tsv` をほかの移植の前例に合わせて作り直す。

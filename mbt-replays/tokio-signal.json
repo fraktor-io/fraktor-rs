@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal.qnt",
-  "source": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_mbt_test.rs",
+  "spec": "crates/actor/adaptor-tokio/specs/tokio_signal.qnt",
+  "source": "crates/actor/adaptor-tokio/tests/tokio_signal_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",
   "role": "positive",
@@ -9,14 +9,14 @@
     "tokio-signal-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/tokio_signal.rs",
-    "crates/fraktor-actor-adaptor-tokio/src/wait.rs"
+    "crates/actor/adaptor-tokio/src/tokio_signal.rs",
+    "crates/actor/adaptor-tokio/src/wait.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "integration",
   "test": "tokio_signal_mbt_test::tokio_signal_replays_positive_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_traces.json",
+  "fixture": "crates/actor/adaptor-tokio/tests/tokio_signal_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

@@ -2,7 +2,7 @@
 domain: graph_terminal_source
 domain_code: GTS
 quint:
-  spec: crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt
+  spec: crates/stream/testkit/specs/graph_terminal_source.qnt
   invariant_root: invariant
   step_action: step
 pekko:
@@ -16,7 +16,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-graph-terminal-source.json
     rust_tests:
-    - crates/fraktor-stream-testkit/tests/graph_terminal_source_mbt_test.rs::terminal_sources_replay
+    - crates/stream/testkit/tests/graph_terminal_source_mbt_test.rs::terminal_sources_replay
     pekko_sources:
     - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:56-80
   SCN-GTS-002:
@@ -26,7 +26,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-graph-terminal-source.json
     rust_tests:
-    - crates/fraktor-stream-testkit/tests/graph_terminal_source_mbt_test.rs::terminal_sources_replay
+    - crates/stream/testkit/tests/graph_terminal_source_mbt_test.rs::terminal_sources_replay
     pekko_sources:
     - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:61-67
     - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:74-80
@@ -35,19 +35,19 @@ negative_control_runs:
     ears_ids: [EARS-GTS-001]
     breaks: [eagerSignals]
     mbt_replays: [mbt-replays/stream-graph-terminal-source-duplicate.json]
-    rust_tests: [crates/fraktor-stream-testkit/tests/graph_terminal_source_mbt_test.rs::rejects_duplicate]
+    rust_tests: [crates/stream/testkit/tests/graph_terminal_source_mbt_test.rs::rejects_duplicate]
   prematureTest:
     ears_ids: [EARS-GTS-002]
     breaks: [lazySignals]
     mbt_replays: [mbt-replays/stream-graph-terminal-source-premature.json]
-    rust_tests: [crates/fraktor-stream-testkit/tests/graph_terminal_source_mbt_test.rs::rejects_premature]
+    rust_tests: [crates/stream/testkit/tests/graph_terminal_source_mbt_test.rs::rejects_premature]
   wrongErrorTest:
     ears_ids: [EARS-GTS-002]
     breaks: [lazySignals]
     mbt_replays: [mbt-replays/stream-graph-terminal-source-wrong-error.json]
-    rust_tests: [crates/fraktor-stream-testkit/tests/graph_terminal_source_mbt_test.rs::rejects_wrong_error]
+    rust_tests: [crates/stream/testkit/tests/graph_terminal_source_mbt_test.rs::rejects_wrong_error]
   noisyCancelTest:
     ears_ids: [EARS-GTS-003]
     breaks: [lazySignals]
     mbt_replays: [mbt-replays/stream-graph-terminal-source-noisy-cancel.json]
-    rust_tests: [crates/fraktor-stream-testkit/tests/graph_terminal_source_mbt_test.rs::rejects_noisy_cancel]
+    rust_tests: [crates/stream/testkit/tests/graph_terminal_source_mbt_test.rs::rejects_noisy_cancel]

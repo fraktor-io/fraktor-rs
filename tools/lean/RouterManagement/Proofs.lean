@@ -1,7 +1,7 @@
 /-
 Proofs about `effective_pool_size_change`
-(`crates/fraktor-actor-kernel-domain/src/routing/effective_pool_size_change.rs`, #145), against
-the Spec translated from `crates/fraktor-actor/specs/router_management.qnt`:
+(`crates/actor/kernel-domain/src/routing/effective_pool_size_change.rs`, #145), against
+the Spec translated from `crates/actor/bundle/specs/router_management.qnt`:
 
 | `router_management.qnt`                          | theorem                                         |
 |--------------------------------------------------|-------------------------------------------------|

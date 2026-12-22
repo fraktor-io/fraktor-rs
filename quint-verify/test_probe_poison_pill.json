@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-testkit/specs/test_probe_poison_pill.qnt",
+  "spec": "crates/actor/testkit/specs/test_probe_poison_pill.qnt",
   "main": "test_probe_poison_pill",
   "invariant": "invariant",
   "max_steps": 5,

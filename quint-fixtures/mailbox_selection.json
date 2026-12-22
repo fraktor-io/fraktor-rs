@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/mailbox_selection.qnt",
-  "out": "crates/fraktor-actor/tests/fixtures/mailbox_selection.json",
+  "spec": "crates/actor/bundle/specs/mailbox_selection.qnt",
+  "out": "crates/actor/bundle/tests/fixtures/mailbox_selection.json",
   "simulation": {
     "seed": "0x696",
     "keys": [

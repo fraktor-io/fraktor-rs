@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/console_reporter.qnt",
-  "source": "crates/fraktor-testkit/tests/console_reporter_mbt_test.rs",
+  "spec": "crates/actor/testkit/specs/console_reporter.qnt",
+  "source": "crates/actor/testkit/tests/console_reporter_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "role": "positive",
@@ -13,7 +13,7 @@
   "test": "console_reporter_replays_the_selected_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-testkit/tests/console_reporter_traces.json",
+  "fixture": "crates/actor/testkit/tests/console_reporter_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "excluded_runs": {
     "aJoinerCannotReleaseTest": ".fail() の run。モデルが取らないステップを示すので、再生する状態が無い（quint test が検査する）",

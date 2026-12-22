@@ -1,6 +1,6 @@
 /-
 Proofs that `declare` keeps the invariants of
-`crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` (#431).
+`crates/actor/typed/specs/typed_event_subclass_links.qnt` (#431).
 
 | `typed_event_subclass_links.qnt` | theorem                  |
 |----------------------------------|--------------------------|

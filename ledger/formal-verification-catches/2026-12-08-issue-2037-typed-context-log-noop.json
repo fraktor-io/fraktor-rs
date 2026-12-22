@@ -4,7 +4,7 @@
   "summary": "実系の typed ActorContextAdapter::log が NoopActorLogger を返しログが黙って失われる欠陥がマージ後の原典 Spec 移植で発覚",
   "detection_stage": "post-merge",
   "detection_method": "other",
-  "target": "crates/fraktor-actor-typed/src/adapter/actor_context_adapter.rs",
+  "target": "crates/actor/typed/src/adapter/actor_context_adapter.rs",
   "prevented_before_merge": false,
   "is_negative_control": false,
   "issue": 2037,

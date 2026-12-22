@@ -2,7 +2,7 @@
   "issue": 1357,
   "tracking_issue": 1357,
   "behavior": "resizer を持つ Pool は原典 ResizablePoolCell どおり：初期の resize を counter 0 で最初のメッセージより前に行い、管理メッセージでない送信ごとに counter を1つ取り、resizer が時と言い resize が進行中でないときだけ Resize を head へ送る。head は進行中のときだけ resize してフラグを戻し、AdjustPoolSize を resizer の clamp で丸め、routee が尽きても止まらない",
-  "spec": "crates/fraktor-actor/specs/resizable_pool.qnt",
+  "spec": "crates/actor/bundle/specs/resizable_pool.qnt",
   "module": "resizable_pool",
   "run": "coalescedResizesTest",
   "replay": "resizable-pool",

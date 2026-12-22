@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt",
-  "source": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_mbt_test.rs",
+  "spec": "crates/stream/adaptor-std/specs/std_file_channel_opener.qnt",
+  "source": "crates/stream/adaptor-std/tests/std_file_channel_opener_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-adaptor-std",
   "role": "positive",
@@ -13,6 +13,6 @@
   "negative_controls": [
     "stream-std-file-channel-opener-negative"
   ],
-  "fixture": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_traces.json",
+  "fixture": "crates/stream/adaptor-std/tests/std_file_channel_opener_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

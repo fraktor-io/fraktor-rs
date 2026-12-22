@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/mailbox_close_drain.qnt."""
+"""The fixture of crates/actor/bundle/specs/mailbox_close_drain.qnt."""
 
 from __future__ import annotations
 

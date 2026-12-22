@@ -1,7 +1,7 @@
 {
   "issue": 983,
   "behavior": "致命的な失敗のあとの stop で、閉じた mailbox が返すセルの drop が panic しても、系に致命の印が残り、次の駆動で boundary を閉じて終了を完了させる",
-  "spec": "crates/fraktor-actor/specs/fatal_stop_unwind.qnt",
+  "spec": "crates/actor/bundle/specs/fatal_stop_unwind.qnt",
   "module": "fatal_stop_unwind",
   "run": "dropPanicEndsAtTheNextDriveTest",
   "replay": "fatal-stop-unwind-runs",

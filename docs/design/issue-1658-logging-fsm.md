@@ -8,11 +8,11 @@ English | [日本語](./issue-1658-logging-fsm.ja.md)
   - `actor/src/main/scala/org/apache/pekko/actor/FSM.scala:171, 596-617, 733, 963-1026`
   - `actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:263-313, 315-333`
 - Existing target files:
-  - `crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/actor/fsm_view.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs`
-  - `crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:3140` (`publish_debug`)
+  - `crates/actor/kernel/src/kernel/actor/fsm.rs`
+  - `crates/actor/kernel/src/kernel/actor/fsm_view.rs`
+  - `crates/actor/kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs`
+  - `crates/actor/kernel/src/kernel/actor/actor_context.rs`
+  - `crates/actor/kernel/src/kernel/executor/executor_value.rs:3140` (`publish_debug`)
 
 ---
 
@@ -64,8 +64,8 @@ Scala's `trait LoggingFSM[S, D] extends FSM[S, D]` is a stackable trait, whereas
 
 ## 5. Tests
 
-- `crates/fraktor-actor/tests/fsm_actor_spec.rs`: Both upstream cases with zero `#[ignore]`. Upstream `LoggingFSM[Int, Null]` data is represented by a test-local `Null` type displaying `null`.
-- `crates/fraktor-actor/tests/fsm_logging_test.rs`: Negative controls (plain `Fsm` emits nothing even with `debug.fsm` on; `LoggingFSM` emits nothing with `debug.fsm` off; nothing emitted at INFO log level), plus repeating timer lines and `from state timeout` on state timeouts.
+- `crates/actor/bundle/tests/fsm_actor_spec.rs`: Both upstream cases with zero `#[ignore]`. Upstream `LoggingFSM[Int, Null]` data is represented by a test-local `Null` type displaying `null`.
+- `crates/actor/bundle/tests/fsm_logging_test.rs`: Negative controls (plain `Fsm` emits nothing even with `debug.fsm` on; `LoggingFSM` emits nothing with `debug.fsm` off; nothing emitted at INFO log level), plus repeating timer lines and `from state timeout` on state timeouts.
 - `fsm_view_test.rs` (delay formatting) and `fsm_log_reader_test.rs` (ordering, capacity limit, depth 0, release, evicted entry drop).
 
 ## 6. MBT

@@ -14,13 +14,13 @@ This document records the fix for [#1166](https://github.com/fraktor-io/fraktor-
 
 ## Fix
 
-Change only `spawn_function_ref` in `crates/fraktor-testkit/src/test_kit/test_kit_base.rs`. The handler does not pass `PoisonPill` to `TestActor`; instead it stops its own ref with `WeakActorSystem::stop`. Do not change the kernel's `function_ref`. Upstream `FunctionRef` also passes `PoisonPill` to its function, so the kernel behavior already matches upstream.
+Change only `spawn_function_ref` in `crates/actor/testkit/src/test_kit/test_kit_base.rs`. The handler does not pass `PoisonPill` to `TestActor`; instead it stops its own ref with `WeakActorSystem::stop`. Do not change the kernel's `function_ref`. Upstream `FunctionRef` also passes `PoisonPill` to its function, so the kernel behavior already matches upstream.
 
 The handler looks up its own ref by path before stopping it. Holding the ref directly would create a reference cycle across ref, boundary, handler, and ref, preventing the probe from being freed.
 
 ## Verification
 
-`crates/fraktor-testkit/specs/test_probe_poison_pill.qnt` is a minimal specification written solely from upstream behavior. `tests/test_probe_poison_pill_mbt_test.rs` replays its run using two real probes. The negative control mutates behavior to enqueue `PoisonPill` and leave the probe running (the pre-fix behavior), and the replay rejects it on the first `PoisonPill` step.
+`crates/actor/testkit/specs/test_probe_poison_pill.qnt` is a minimal specification written solely from upstream behavior. `tests/test_probe_poison_pill_mbt_test.rs` replays its run using two real probes. The negative control mutates behavior to enqueue `PoisonPill` and leave the probe running (the pre-fix behavior), and the replay rejects it on the first `PoisonPill` step.
 
 In the specification, `sendPoisonPillBugQueuesPill` captures the pre-fix behavior and is excluded from `step`. The run `bugPillIsAMessageTest` uses it to enqueue `PoisonPill` and demonstrates with `quint test` that `pillNeverQueued` and `stoppedByTheFirstPill` fail, breaking `invariant` (#1190).
 

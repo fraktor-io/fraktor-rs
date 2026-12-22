@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-testkit/specs/test_actor_auto_receive.qnt."""
+"""The fixture of crates/actor/testkit/specs/test_actor_auto_receive.qnt."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ def with_mutation(name: str, variant: str, runs: tuple[str, ...]) -> Mutant:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
-    out="crates/fraktor-testkit/tests/test_actor_auto_receive_traces.json",
+    spec="crates/actor/testkit/specs/test_actor_auto_receive.qnt",
+    out="crates/actor/testkit/tests/test_actor_auto_receive_traces.json",
     runs=(
         "identifyIsAnsweredByTheTargetTest",
         "killStopsTheWatchedTargetTest",

@@ -58,7 +58,7 @@
 
 ### 改めた推奨（T1'）
 
-- 試験の側の解決を独立させる。`tools/kernel-source-tests`（独自の workspace、`publish = false`）が、S10 の kernel の crate のソース（`crates/fraktor-actor-kernel/src/lib.rs`）を `[lib] path` で自分の lib として組み、kernel の crate と同じ依存と feature を持ち、`tools/kernel-test-host`（links あり）を dev 依存に置く。
+- 試験の側の解決を独立させる。`tools/kernel-source-tests`（独自の workspace、`publish = false`）が、S10 の kernel の crate のソース（`crates/actor/kernel/src/lib.rs`）を `[lib] path` で自分の lib として組み、kernel の crate と同じ依存と feature を持ち、`tools/kernel-test-host`（links あり）を dev 依存に置く。
 - kernel の単体試験は `cargo test --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support` で流す（#964 のジョブ）。同じ kernel のソースを試験する。
 - root の workspace の kernel の crate は、試験用の host を知らない（dev 依存にも置かない）。root の workspace の解決に、試験用の host は入らない。
 - 試験用の host は links を保つので、製品の host と同じグラフに入ったら Cargo が拒否する。

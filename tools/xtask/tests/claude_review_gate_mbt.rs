@@ -65,8 +65,8 @@ fn world(dir: &Path, r: &Value, mutant: Option<Mutant>) -> (String, Value) {
     .unwrap();
   let scoped = flag("inScope") || mutant == Some(Mutant::TouchScope);
   let file = match (scoped, mutant) {
-    | (true, Some(Mutant::RenameOut)) => json!({"filename": "docs/moved.rs", "previous_filename": "crates/fraktor-actor/src/lib.rs"}),
-    | (true, _) => json!({"filename": "crates/fraktor-actor/src/lib.rs"}),
+    | (true, Some(Mutant::RenameOut)) => json!({"filename": "docs/moved.rs", "previous_filename": "crates/actor/bundle/src/lib.rs"}),
+    | (true, _) => json!({"filename": "crates/actor/bundle/src/lib.rs"}),
     | (false, _) => json!({"filename": "docs/guides/a.md"}),
   };
   // Two pages, as `gh api --paginate` prints them.
@@ -375,7 +375,7 @@ fn post_publishes_only_sanitized_marked_summaries() {
 fn scope_follows_github_path_filters() {
   for path in [
     "crates/a.rs",
-    "crates/fraktor-actor/src/kernel/x.rs",
+    "crates/actor/bundle/src/kernel/x.rs",
     "specs/quint/a/b.qnt",
     "tools/lean/X.lean",
     "tools/xtask/xtask/src/main.rs",
@@ -392,7 +392,7 @@ fn scope_follows_github_path_filters() {
     ".github/workflows/sub/ci.yml",
     ".github/workflows/README.md",
     "tools/xtask/Cargo.toml",
-    "crates/fraktor-actor/Cargo.toml",
+    "crates/actor/bundle/Cargo.toml",
     "website/x.rs",
   ] {
     assert!(!in_scope(path), "{path}");

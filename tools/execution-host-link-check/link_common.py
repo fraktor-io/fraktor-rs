@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-PORT_MANIFEST = HERE.parents[1] / "crates" / "fraktor-actor-port" / "Cargo.toml"
+PORT_MANIFEST = HERE.parents[1] / "crates" / "actor" / "port" / "Cargo.toml"
 
 
 # Another version of the port, for the version mismatch.

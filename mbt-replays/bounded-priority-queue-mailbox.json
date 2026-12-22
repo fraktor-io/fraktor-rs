@@ -1,5 +1,5 @@
 {
-  "source": "crates/fraktor-actor/tests/bounded_blocking_queue_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/bounded_blocking_queue_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "role": "positive",
@@ -14,9 +14,9 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "spec": "crates/actor/bundle/specs/bounded_blocking_queue.qnt",
   "test": "bounded_priority_queue_replays_the_runs_through_the_mailbox_protocol",
-  "fixture": "crates/fraktor-actor/tests/bounded_blocking_queue_traces.json",
+  "fixture": "crates/actor/bundle/tests/bounded_blocking_queue_traces.json",
   "excluded_runs": {
     "takeBlocksUntilPutTest": "taker が待つ run。メールボックスの受け手はメッセージを待たない（dequeue は空なら None を返す）ので、メールボックスの手順では再生できない。同じ待ちは bounded-blocking-queue がキューの take で再生する",
     "wokenTakerChecksAgainTest": "taker が待つ run。理由は takeBlocksUntilPutTest と同じ",

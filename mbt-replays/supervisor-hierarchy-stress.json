@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/supervisor_hierarchy_stress.qnt",
-  "source": "crates/fraktor-actor/tests/support/supervisor_hierarchy_stress_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/supervisor_hierarchy_stress.qnt",
+  "source": "crates/actor/bundle/tests/support/supervisor_hierarchy_stress_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "mode": "fixture",
@@ -14,5 +14,5 @@
     "supervisor-hierarchy-stress-mutant"
   ],
   "test": "support::supervisor_hierarchy_stress_mbt_test::supervisor_hierarchy_stress_replays_the_quint_runs",
-  "fixture": "crates/fraktor-actor/tests/supervisor_hierarchy_stress_traces.json"
+  "fixture": "crates/actor/bundle/tests/supervisor_hierarchy_stress_traces.json"
 }

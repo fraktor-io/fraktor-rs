@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-persistence-kernel/specs/persistence_state_and_delivery.qnt",
-  "out": "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_traces.json",
+  "spec": "crates/persistence/kernel/specs/persistence_state_and_delivery.qnt",
+  "out": "crates/persistence/kernel/tests/persistence_state_and_delivery_traces.json",
   "fields": [
     "viaRegistry",
     "incarnation",

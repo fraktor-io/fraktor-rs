@@ -90,7 +90,7 @@ mailbox のアドレスは、キューにある run がその `Arc` を持って
 
 ## ケース 11 と時間
 
-ケース 11（`reliably_creates_waves_of_actors`）は、`crates/fraktor-actor/tests/actor_system_spec.rs` に原典どおりの数と待ちで戻した（3 × 50000、ask は 20 秒、全体は 25 秒）。待ちが切れたときは、どの波がどれだけの時間で切れたかを出す。
+ケース 11（`reliably_creates_waves_of_actors`）は、`crates/actor/bundle/tests/actor_system_spec.rs` に原典どおりの数と待ちで戻した（3 × 50000、ask は 20 秒、全体は 25 秒）。待ちが切れたときは、どの波がどれだけの時間で切れたかを出す。
 
 時間は GitHub の CI（debug ビルド、系は単一スレッドで駆動）で測る。比べるのは、どちらも試験のバイナリ `actor_system_spec` 全体の時間である。
 

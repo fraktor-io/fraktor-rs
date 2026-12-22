@@ -31,7 +31,7 @@ For an application with no external extensions, replace the declaration with
 The embedder must ensure constructors run before the first actor system starts.
 When automatic initialization is enabled, leave it in charge. For manual
 initialization, expose a wrapper in the final crate as in
-[the fixture](../../crates/fraktor-actor-kernel/tests/support/wasm_registration/module.rs)
+[the fixture](../../crates/actor/kernel/tests/support/wasm_registration/module.rs)
 and call its `initialize` export once before starting the system. It calls
 `__wasm_call_ctors`. The loader does not call application exports. Repeated
 registration constructors are idempotent, but unrelated constructors may have

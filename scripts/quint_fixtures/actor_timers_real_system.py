@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor-typed/specs/actor_timers_real_system.qnt (#1967).
+"""The fixture of crates/actor/typed/specs/actor_timers_real_system.qnt (#1967).
 
 Integers as numbers, a map of key to value as its `[key, value]` pairs in key
 order, and each delivered entry as its `[key, generation]` pair.
@@ -22,8 +22,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/actor_timers_real_system.qnt",
-    out="crates/fraktor-testkit-typed/tests/actor_timers_real_system_traces.json",
+    spec="crates/actor/typed/specs/actor_timers_real_system.qnt",
+    out="crates/actor/testkit-typed/tests/actor_timers_real_system_traces.json",
     runs=(
         "singleFiresOnceTest",
         "replaceDiscardsStaleTest",

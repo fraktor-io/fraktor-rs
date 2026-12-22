@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_reliable_delivery.qnt",
-  "source": "crates/fraktor-remote-kernel/tests/remote_reliable_delivery_mbt_test.rs",
+  "spec": "crates/remote/kernel/specs/remote_reliable_delivery.qnt",
+  "source": "crates/remote/kernel/tests/remote_reliable_delivery_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-remote-kernel/tests/remote_reliable_delivery_stale_ack_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_reliable_delivery_drop_buffer_on_reconnect_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_reliable_delivery_skip_bailout_traces.json"
+    "crates/remote/kernel/tests/remote_reliable_delivery_stale_ack_traces.json",
+    "crates/remote/kernel/tests/remote_reliable_delivery_drop_buffer_on_reconnect_traces.json",
+    "crates/remote/kernel/tests/remote_reliable_delivery_skip_bailout_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

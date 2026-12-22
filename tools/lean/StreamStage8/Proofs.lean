@@ -9,7 +9,7 @@ stage 8A Quint specification:
 | `listener_after_signal_receives_it` | `kill_switch.qnt` | `materialize0` / `materialize1` (signal set: terminate at once) |
 | `listener_before_signal_is_registered` | `kill_switch.qnt` | `materialize0` / `materialize1` (no signal: register) |
 
-The `.qnt` file is under `crates/fraktor-stream-kernel/specs/`.
+The `.qnt` file is under `crates/stream/kernel/specs/`.
 -/
 import StreamStage8.Types
 import StreamStage8.Funs

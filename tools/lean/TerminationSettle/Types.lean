@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1
+    Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive executor.termination_settle_decision.TerminationSettleDecision where
@@ -32,7 +32,7 @@ inductive executor.termination_settle_decision.TerminationSettleDecision where
 | AdvanceEnd : executor.termination_settle_decision.TerminationSettleDecision
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_input::TerminationSettleInput]
-    Source: 'crates/fraktor-actor-kernel-domain/src/executor/termination_settle_input.rs', lines 21:0-38:1
+    Source: 'crates/actor/kernel-domain/src/executor/termination_settle_input.rs', lines 21:0-38:1
     Visibility: public -/
 structure executor.termination_settle_input.TerminationSettleInput where
   active_runs : Std.Usize

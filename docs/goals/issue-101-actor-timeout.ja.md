@@ -8,7 +8,7 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorTimeoutSpec.scala` | `crates/fraktor-actor/tests/actor_timeout_spec.rs` | 2 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorTimeoutSpec.scala` | `crates/actor/bundle/tests/actor_timeout_spec.rs` | 2 |
 
 原典のケース名は `use implicitly supplied timeout` と `use explicitly supplied timeout`。前者はフィクスチャ側の既定値を受け取る経路、後者は呼び出し側が期限を明示する経路に対応する。除外は0件。台帳の `extends-pekko-spec` と `pekko-spec` は G0b、`event-filter` は G0d で充足している。
 
@@ -28,13 +28,13 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `ActorTimeout
 | L34–39 `use implicitly supplied timeout` | `TimeoutFixture::ask` → `ActorRef::ask_with_timeout` | fixture が保持する期限を使い、実配送・無返信・ask 固有期限を確認 |
 | L41–45 `use explicitly supplied timeout` | caller が `explicit_timeout` を生成 → `ActorRef::ask_with_timeout` | caller の明示期限を使い、同じ契約を確認 |
 
-対応する [Rust テスト](../../crates/fraktor-actor/tests/actor_timeout_spec.rs) は2件、除外なし。`NonReplyingActor::receive` は `hallo` の受信だけを `AtomicBool` に記録し、返信を送らない。受信フラグの assertion により、未配送のまま期限切れを返す経路を成功として扱わない。
+対応する [Rust テスト](../../crates/actor/bundle/tests/actor_timeout_spec.rs) は2件、除外なし。`NonReplyingActor::receive` は `hallo` の受信だけを `AtomicBool` に記録し、返信を送らない。受信フラグの assertion により、未配送のまま期限切れを返す経路を成功として扱わない。
 
-fixture は `FraktorSpec::test_kit_settings()` の `dilated` を通して200 msと500 msを個別に生成する。[TestKitSettings](../../crates/fraktor-testkit/src/test_kit_extension/test_kit_settings.rs) の現在の time factor は1.0なので、ask の期限は200 ms、呼び出し側の待機上限は200 + 500 = 700 msとなる。500 msは待機余裕であり、ask の期限へ足さない。fixture 所有の200 msは、このテストの既定値であり、TestKitSettings の汎用 default timeout（5秒）とは別である。
+fixture は `FraktorSpec::test_kit_settings()` の `dilated` を通して200 msと500 msを個別に生成する。[TestKitSettings](../../crates/actor/testkit/src/test_kit_extension/test_kit_settings.rs) の現在の time factor は1.0なので、ask の期限は200 ms、呼び出し側の待機上限は200 + 500 = 700 msとなる。500 msは待機余裕であり、ask の期限へ足さない。fixture 所有の200 msは、このテストの既定値であり、TestKitSettings の汎用 default timeout（5秒）とは別である。
 
-[ask の実装](../../crates/fraktor-actor-kernel/src/kernel/pattern/ask_future.rs) は `ask_with_timeout` の送信時点で期限を生成し、`start_ask` が共有 `AskState` に保持して `tell` で配送する。`try_await_result` は別の待機上限を生成する。`AskState::outcome_at` は期限に達した未完了の ask を失敗として確定する。`result_for_wait` は単一の driver ステップが両期限を過ぎても、先に達した期限を `AskError::AskTimedOut` または `AskError::WaitTimedOut` として返す。
+[ask の実装](../../crates/actor/kernel/src/kernel/pattern/ask_future.rs) は `ask_with_timeout` の送信時点で期限を生成し、`start_ask` が共有 `AskState` に保持して `tell` で配送する。`try_await_result` は別の待機上限を生成する。`AskState::outcome_at` は期限に達した未完了の ask を失敗として確定する。`result_for_wait` は単一の driver ステップが両期限を過ぎても、先に達した期限を `AskError::AskTimedOut` または `AskError::WaitTimedOut` として返す。
 
-[FraktorSpec](../../crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs) は system 作成時に `attach_wait_driver` を呼ぶ。[待機 driver](../../crates/fraktor-actor/src/adaptor/wait_driver.rs) は宛先と同じ shard のキーを使い、`try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor の `deliver` を通じてアクターを実行する。原典の background dispatcher に対し、この移植では待機スレッドが system を駆動する。単に待機して配送を省略するテストではない。
+[FraktorSpec](../../crates/actor/testkit/src/fraktorspec/fraktor_spec.rs) は system 作成時に `attach_wait_driver` を呼ぶ。[待機 driver](../../crates/actor/bundle/src/adaptor/wait_driver.rs) は宛先と同じ shard のキーを使い、`try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor の `deliver` を通じてアクターを実行する。原典の background dispatcher に対し、この移植では待機スレッドが system を駆動する。単に待機して配送を省略するテストではない。
 
 両テストの結果型 assertion は `Err(AskError::AskTimedOut)` だけを受け入れ、返信成功や `WaitTimedOut` を拒否する。経過時間が設定した ask 期限以上であることも assertion で確認する。個別の経過時間は未記録であり、下記の実行時間は対象テスト全体の表示値であって、実行環境による遅延の上限保証ではない。
 
@@ -86,7 +86,7 @@ fixture は `FraktorSpec::test_kit_settings()` の `dilated` を通して200 ms�
 
 needs と各 rollup は、既定 uv キャッシュへの一時ファイル作成が拒否されて各 exit 2となった後、一時的な `UV_CACHE_DIR` を設定して再実行した。上表は再実行の結果であり、台帳・検証ロジックは変更していない。
 
-対象2件は actor 回帰に含まれるため重複加算しない。補助プローブ、needs、rollup も原典件数に加算しない。対象台帳1ノードの `status: green`、`cases.total/ported/passing: 2`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/actor_timeout_spec.rs`、`goal: G0issue101` は実測と一致したため保持した。対象外ノードと能力定義も変更していない。
+対象2件は actor 回帰に含まれるため重複加算しない。補助プローブ、needs、rollup も原典件数に加算しない。対象台帳1ノードの `status: green`、`cases.total/ported/passing: 2`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/actor/bundle/tests/actor_timeout_spec.rs`、`goal: G0issue101` は実測と一致したため保持した。対象外ノードと能力定義も変更していない。
 
 ## 採証の出典と確認限界
 

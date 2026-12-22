@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-adaptor-std/specs/std_shutdown_hooks.qnt",
+  "spec": "crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt",
   "main": "std_shutdown_hooks",
   "invariant": "invariant",
   "max_steps": 6,

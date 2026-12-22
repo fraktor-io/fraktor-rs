@@ -9,7 +9,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 git -C "$repo_dir" archive "$revision" Cargo.toml Cargo.lock rust-toolchain.toml crates | tar -xf - -C "$scratch"
-actor_dir="$scratch/crates/fraktor-actor"
+actor_dir="$scratch/crates/actor/bundle"
 cp "$fixture_dir/public.rs" "$actor_dir/tests/issue_263_public.rs"
 cp "$fixture_dir/irq-model/checks.rs" "$actor_dir/src/issue_263_checks.rs"
 printf '\n#[cfg(test)]\nmod issue_263_checks;\n' >> "$actor_dir/src/lib.rs"

@@ -1,7 +1,7 @@
 {
   "issue": 1803,
   "behavior": "ハンドラが受信タイムアウトを有限に設定すると、版が変わるので処理の後の検査が期限をスケジュールし、無限か未設定にするとタスクを取り消す（原典 ReceiveTimeout.scala:39-78、ReceiveTimeoutSpec.scala:90-103・244-258）",
-  "spec": "crates/fraktor-actor/specs/receive_timeout.qnt",
+  "spec": "crates/actor/bundle/specs/receive_timeout.qnt",
   "module": "receive_timeout",
   "run": "setTimeoutMatchesTheSettingTest",
   "replay": "receive-timeout-schedule",

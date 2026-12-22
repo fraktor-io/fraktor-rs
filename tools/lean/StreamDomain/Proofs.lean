@@ -3,88 +3,88 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 
 | Theorem | Quint spec | Quint invariant / action / operator |
 |---|---|---|
-| `pull_in_requires_open_in_ready` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `pullIn` precondition, `atMostOneActivePhase` |
-| `push_requires_out_ready` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `pushOut` precondition, `noPushWithoutPull` |
-| `decode_never_push_after_cancel` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCancel`, `noPushDeliveredAfterCancel` |
-| `decode_push_before_close` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCompleteOrFail`, `pendingPushDeliveredBeforeClose` |
-| `fail_sets_out_closed` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `failOut`, `failedFlagRequiresOutClosed` |
-| `non_positive_request_rejected` | `crates/fraktor-stream-kernel/specs/boundary_demand.qnt` | `outRequestNonPositive`, `outputNonPositiveRequestFailsAndCancels` |
-| `saturating_demand_bounds` | `crates/fraktor-stream-kernel/specs/boundary_demand.qnt` | `outRequestAny`, `outputDemandWithinBounds` |
-| `consume_demand_decrements_positive` | `crates/fraktor-stream-kernel/specs/boundary_demand.qnt` | `outDeliverNext`, `outputNoDeliveryWithoutDemand` |
-| `consume_demand_zero_is_none` | `crates/fraktor-stream-kernel/specs/boundary_demand.qnt` | `outDeliverNext`, `outputNoDeliveryWithoutDemand` |
-| `batch_size_bounds` | `crates/fraktor-stream-kernel/specs/boundary_demand.qnt` | `BATCH_SIZE` / `inDequeueToStage`, `inputRequestedMatchesBufferBudget` |
-| `on_next_preserves_budget` | `crates/fraktor-stream-kernel/specs/boundary_demand.qnt` | `inReceiveNext`, `inputBufferNeverOverruns` |
-| `not_completed_while_keep_going` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `finalizeStageAction`, `noFinalizationWhilePortsOpenOrKeepGoing` |
-| `disable_keep_going_triggers_only_when_was_set` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `disableKeepGoing`, `noFinalizationWhilePortsOpenOrKeepGoing` |
-| `complete_strategy_never_fails` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `resolveCancellationStrategy`, `cancellationStrategyMatchesPekko` |
-| `fail_strategy_always_fails` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `resolveCancellationStrategy`, `cancellationStrategyMatchesPekko` |
-| `propagate_failure_distinguishes_normal_cancel` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `resolveCancellationStrategy`, `cancellationStrategyMatchesPekko` |
-| `complete_aborts_chased_push` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `completeOutWithChase`, `chasedTerminalAlwaysReenqueued` |
-| `fail_aborts_chased_push` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `failOutWithChase`, `chasedTerminalAlwaysReenqueued` |
-| `cancel_aborts_chased_pull` | `crates/fraktor-stream-kernel/specs/port_protocol.qnt` | `cancelInWithChase`, `chasedTerminalAlwaysReenqueued` |
-| `consume_never_exceeds_limit` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `executeOneQueued`, `boundedEventExecution` |
-| `chase_budget_bounded_by_both` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `executeOneQueued`, `boundedChasing` |
-| `fuzzing_zero_chase_never_consumes` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `chasePushStep` / `chasePullStep`, `boundedChasing` |
-| `complete_defers_while_emitting` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `completeStageWhileEmitting`, `emittingDefersCompletion` |
-| `flush_closes_when_deferred` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `flushPendingEmit`, `emittingDefersCompletion` |
-| `fail_aborts_emitting` | `crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt` | `failStageWhileEmitting`, `emittingAbortedOnFail` |
-| `resume_keeps_stage_open` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `superviseResume`, `supervisionDirectiveConsistent` |
-| `restart_resets_and_keeps_open` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `superviseRestart`, `supervisionDirectiveConsistent` |
-| `stop_fails_stage` | `crates/fraktor-stream-kernel/specs/graph_interpreter.qnt` | `superviseStop`, `supervisionDirectiveConsistent` |
-| `most_specific_picks_head_match` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `pushGraphAttributes` / `pushStageAttributes`, `mostSpecificWinsOverDefault` |
-| `most_specific_concat_prefers_front` | `crates/fraktor-stream-kernel/specs/subgraph_attributes.qnt` | `mostSpecific`, `concatLookupPrefersFront`, `mostSpecificDispWins` |
-| `least_specific_picks_tail_match` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `pushGraphAttributes`, `leastSpecificMatchesTail` |
-| `is_async_iff_boundary_or_dispatcher` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `pushGraphAsyncBoundaryOnly` / `pushGraphAttributes`, `isAsyncMatchesBoundaryOrDispatcher` |
-| `empty_attributes_not_async` | `crates/fraktor-stream-kernel/specs/attributes_resolution.qnt` | `init`, `isAsyncMatchesBoundaryOrDispatcher` |
-| `keep_plans_reduce_two_values_to_one` | `crates/fraktor-stream-kernel/specs/traversal_builder.qnt` | `applyKeepLeft/Right/Both/None`, `matStackNonNegativeAndFinalOne` |
-| `transform_preserves_stack_depth` | `crates/fraktor-stream-kernel/specs/traversal_builder.qnt` | `applyTransformMat`, `matStackNonNegativeAndFinalOne` |
-| `pop_on_empty_stack_rejected` | `crates/fraktor-stream-kernel/specs/traversal_builder.qnt` | `matStackNonNegativeAndFinalOne` |
-| `local_in_slot_monotonic_after_step` | `crates/fraktor-stream-kernel/specs/async_island_boundary.qnt` | `wireInSlot`, `localSlotMonotonicPerIsland` |
-| `exit_island_preserves_parent_next_local_slot` | `crates/fraktor-stream-kernel/specs/async_island_boundary.qnt` | `enterIsland` / `exitIsland`, `localSlotMonotonicPerIsland` |
-| `wire_locality_iff_same_island` | `crates/fraktor-stream-kernel/specs/async_island_boundary.qnt` | `wireOutSameIsland` / `wireOutCrossIsland`, `crossIslandAlwaysUsesBoundary` |
-| `buffer_selection_rejects_zero` | `crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt` | `selectZeroSizeBuffer`, `bufferSelectionMatchesPekko` |
-| `buffer_selection_small_uses_fixed` | `crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt` | `selectBufferKind`, `bufferSelectionMatchesPekko` |
-| `modulo_rebase_preserves_used_and_residue` | `crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt` | `bufModuloRebase`, `ringGrowthPreservesCount` |
-| `ring_bounds_valid_implies_power_of_two_and_ordered` | `crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt` | `bufWrite` / `bufWriteRejectedFull`, `ringSizeWithinMaxAndCursorOrder` |
-| `recover_budget_negative_unlimited` | `crates/fraktor-stream-kernel/specs/supervision_recovery.qnt` | `recoverWithSwitch` (`maxRetries < 0`), `recoverWithRespectsMaxRetries` |
-| `recover_budget_bounded_stops_at_max` | `crates/fraktor-stream-kernel/specs/supervision_recovery.qnt` | `recoverWithExhausted`, `recoverWithRespectsMaxRetries` |
-| `recover_budget_within_bound_increments` | `crates/fraktor-stream-kernel/specs/supervision_recovery.qnt` | `recoverWithSwitch`, `recoverWithRespectsMaxRetries` |
-| `cancel_cause_normal_iff_not_failure` | `crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt` | `doOnCancelTrigger`, `doOnCancelClassifiesNormalCause` |
-| `delayed_cancel_suppressed_after_terminal` | `crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt` | `upstreamComplete` / `delayTimerExpire`, `alternateTerminalSuppressesDelay` |
-| `first_element_gate_fires_once` | `crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt` | `doOnFirstElem`, `doOnFirstBoundedByRestarts` |
-| `buffer_fail_strategy_fails_when_full` | `crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt` | `bufEnqueue` (`overflow == 4`, `bufLen == 2` → `phase' = 2`), `bufferSizeNeverExceedsCap` |
-| `buffer_backpressure_stops_pull_when_reaching_cap` | `crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt` | `bufEnqueue` (`overflow == 3`, `bufLen + 1 >= 2` → `inPulled' = false`), `backpressureStopsPullWhenFull` |
-| `buffer_drop_strategies_never_fail` | `crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt` | `bufEnqueue` (`overflow ∈ {0, 1, 2}` → `phase' = 0`), `bufferSizeNeverExceedsCap` |
-| `batch_budget_defers_when_cost_exceeds_left` | `crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt` | `batchPushDeferPending` (`hasAgg`, `cost > batchLeft`), `batchPendingBackpressures` |
-| `batch_flush_restores_budget_after_emit` | `crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt` | `batchPullFlush` (`not(hasPending)` → `batchLeft' = 2`, `hasAgg' = false`), `batchPreservesPendingOnFlush` |
-| `length_field_too_large_precedes_negative` | `crates/fraktor-stream-kernel/specs/io_framing.qnt` | `lengthFieldDecision`, `frameWithinMaximum` |
-| `length_field_negative_ignored_when_computed` | `crates/fraktor-stream-kernel/specs/io_framing.qnt` | `lengthFieldDecision` (`custom`) |
-| `length_field_below_minimum_rejected` | `crates/fraktor-stream-kernel/specs/io_framing.qnt` | `lengthFieldDecision` |
-| `length_field_accept_iff` | `crates/fraktor-stream-kernel/specs/io_framing.qnt` | `lengthFieldDecision` |
-| `delimiter_overflow_monotonic` | `crates/fraktor-stream-kernel/specs/io_framing.qnt` | `delimiterOverflow` / `pushByte`, `frameWithinMaximum` |
-| `outer_byte_class_closed` | `crates/fraktor-stream-kernel/specs/io_framing.qnt` | `outerByteClass` / `jsonOpen`, `jsonDepthNonNegative` |
-| `parse_loop_fails_after_limit` | `crates/fraktor-stream-kernel/specs/io_framing.qnt` | `parseNoProgress` (`RECURSION_LIMIT`), `parseLoopBounded` |
-| `chunk_read_short_or_empty_is_eof` | `crates/fraktor-stream-kernel/specs/io_file.qnt` | `isEndOfFile`, `sourceCompletesAfterAllChunks` |
-| `dispatcher_override_wins` | `crates/fraktor-stream-kernel/specs/io_file.qnt` | `selectDispatcher` |
-| `sink_pull_gate_needs_two_free_slots` | `crates/fraktor-stream-kernel/specs/io_stream_converters.qnt` | `mayPull`, `atMostOnePullOutstanding` |
-| `sink_pull_gate_no_double_pull` | `crates/fraktor-stream-kernel/specs/io_stream_converters.qnt` | `mayPull`, `atMostOnePullOutstanding` |
-| `read_request_valid_iff` | `crates/fraktor-stream-kernel/specs/io_stream_converters.qnt` | `readArgsValid` |
-| `crc32_update_append` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `crc32Update` (`crc32KnownAnswerTest`), `corruptTrailerFails` |
-| `gzip_header_magic_checked_first` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `gzipHeaderDecision`, `corruptHeaderFailsEarly` |
-| `gzip_header_accept_iff` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `gzipHeaderAccepted` / `decHeaderOk`, `corruptHeaderFailsEarly` |
-| `gzip_first_magic_matches_iff` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `gzipFirstMagicMatches` / `decHeaderCorrupt(1)` |
-| `gzip_second_magic_matches_iff` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `gzipSecondMagicMatches` / `decHeaderCorrupt(2)` |
-| `gzip_flag_set_iff` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `gzipFlagSet` |
-| `gzip_trailer_accept_iff` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `gzipTrailerDecision` / `decTrailerOk`, `corruptTrailerFails` |
-| `gzip_checksum_matches_iff` | `crates/fraktor-stream-kernel/specs/io_inflate.qnt` | `gzipChecksumMatches` / `decTrailerCorrupt` |
-| `dictionary_slice_within_iff` | `crates/fraktor-stream-kernel/specs/io_compression.qnt` | `dictionarySliceValid` |
-| `dictionary_shape_unpaired_iff` | `crates/fraktor-stream-kernel/specs/io_compression.qnt` | `dictionaryShape` / `configure`, `settingsWithinRange` |
-| `zstd_window_log_zero_valid` | `crates/fraktor-stream-kernel/specs/io_compression.qnt` | `zstdSettingsValid`, `settingsWithinRange` |
-| `zstd_decompression_needs_positive_chunk` | `crates/fraktor-stream-kernel/specs/io_compression.qnt` | `zstdDecompressionSettingsValid`, `settingsWithinRange` |
-| `zstd_finish_completes_iff` | `crates/fraktor-stream-kernel/specs/io_zstd_decompression.qnt` | `zstdFinishDecision` / `zUpstreamFinish`, `zstdCompletesOnFrameBoundary` |
-| `zstd_finish_truncated_iff` | `crates/fraktor-stream-kernel/specs/io_zstd_decompression.qnt` | `zstdFinishDecision` / `zUpstreamFinish`, `zstdTruncationOnlyInsideFrame` |
-| `zstd_output_pending_iff` | `crates/fraktor-stream-kernel/specs/io_zstd_decompression.qnt` | `zstdOutputPending` / `zDecompressStep`, `zstdCompletesOnFrameBoundary` |
-| `compressed_output_push_iff` | `crates/fraktor-stream-kernel/specs/io_compression.qnt` | `compressedOutputPushes` / `encPush`・`encPushEmpty`, `emptyOutputPullsUpstream` |
+| `pull_in_requires_open_in_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pullIn` precondition, `atMostOneActivePhase` |
+| `push_requires_out_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pushOut` precondition, `noPushWithoutPull` |
+| `decode_never_push_after_cancel` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCancel`, `noPushDeliveredAfterCancel` |
+| `decode_push_before_close` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCompleteOrFail`, `pendingPushDeliveredBeforeClose` |
+| `fail_sets_out_closed` | `crates/stream/kernel/specs/port_protocol.qnt` | `failOut`, `failedFlagRequiresOutClosed` |
+| `non_positive_request_rejected` | `crates/stream/kernel/specs/boundary_demand.qnt` | `outRequestNonPositive`, `outputNonPositiveRequestFailsAndCancels` |
+| `saturating_demand_bounds` | `crates/stream/kernel/specs/boundary_demand.qnt` | `outRequestAny`, `outputDemandWithinBounds` |
+| `consume_demand_decrements_positive` | `crates/stream/kernel/specs/boundary_demand.qnt` | `outDeliverNext`, `outputNoDeliveryWithoutDemand` |
+| `consume_demand_zero_is_none` | `crates/stream/kernel/specs/boundary_demand.qnt` | `outDeliverNext`, `outputNoDeliveryWithoutDemand` |
+| `batch_size_bounds` | `crates/stream/kernel/specs/boundary_demand.qnt` | `BATCH_SIZE` / `inDequeueToStage`, `inputRequestedMatchesBufferBudget` |
+| `on_next_preserves_budget` | `crates/stream/kernel/specs/boundary_demand.qnt` | `inReceiveNext`, `inputBufferNeverOverruns` |
+| `not_completed_while_keep_going` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `finalizeStageAction`, `noFinalizationWhilePortsOpenOrKeepGoing` |
+| `disable_keep_going_triggers_only_when_was_set` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `disableKeepGoing`, `noFinalizationWhilePortsOpenOrKeepGoing` |
+| `complete_strategy_never_fails` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `resolveCancellationStrategy`, `cancellationStrategyMatchesPekko` |
+| `fail_strategy_always_fails` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `resolveCancellationStrategy`, `cancellationStrategyMatchesPekko` |
+| `propagate_failure_distinguishes_normal_cancel` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `resolveCancellationStrategy`, `cancellationStrategyMatchesPekko` |
+| `complete_aborts_chased_push` | `crates/stream/kernel/specs/port_protocol.qnt` | `completeOutWithChase`, `chasedTerminalAlwaysReenqueued` |
+| `fail_aborts_chased_push` | `crates/stream/kernel/specs/port_protocol.qnt` | `failOutWithChase`, `chasedTerminalAlwaysReenqueued` |
+| `cancel_aborts_chased_pull` | `crates/stream/kernel/specs/port_protocol.qnt` | `cancelInWithChase`, `chasedTerminalAlwaysReenqueued` |
+| `consume_never_exceeds_limit` | `crates/stream/kernel/specs/graph_interpreter.qnt` | `executeOneQueued`, `boundedEventExecution` |
+| `chase_budget_bounded_by_both` | `crates/stream/kernel/specs/graph_interpreter.qnt` | `executeOneQueued`, `boundedChasing` |
+| `fuzzing_zero_chase_never_consumes` | `crates/stream/kernel/specs/graph_interpreter.qnt` | `chasePushStep` / `chasePullStep`, `boundedChasing` |
+| `complete_defers_while_emitting` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `completeStageWhileEmitting`, `emittingDefersCompletion` |
+| `flush_closes_when_deferred` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `flushPendingEmit`, `emittingDefersCompletion` |
+| `fail_aborts_emitting` | `crates/stream/kernel/specs/stage_lifecycle.qnt` | `failStageWhileEmitting`, `emittingAbortedOnFail` |
+| `resume_keeps_stage_open` | `crates/stream/kernel/specs/graph_interpreter.qnt` | `superviseResume`, `supervisionDirectiveConsistent` |
+| `restart_resets_and_keeps_open` | `crates/stream/kernel/specs/graph_interpreter.qnt` | `superviseRestart`, `supervisionDirectiveConsistent` |
+| `stop_fails_stage` | `crates/stream/kernel/specs/graph_interpreter.qnt` | `superviseStop`, `supervisionDirectiveConsistent` |
+| `most_specific_picks_head_match` | `crates/stream/kernel/specs/attributes_resolution.qnt` | `pushGraphAttributes` / `pushStageAttributes`, `mostSpecificWinsOverDefault` |
+| `most_specific_concat_prefers_front` | `crates/stream/kernel/specs/subgraph_attributes.qnt` | `mostSpecific`, `concatLookupPrefersFront`, `mostSpecificDispWins` |
+| `least_specific_picks_tail_match` | `crates/stream/kernel/specs/attributes_resolution.qnt` | `pushGraphAttributes`, `leastSpecificMatchesTail` |
+| `is_async_iff_boundary_or_dispatcher` | `crates/stream/kernel/specs/attributes_resolution.qnt` | `pushGraphAsyncBoundaryOnly` / `pushGraphAttributes`, `isAsyncMatchesBoundaryOrDispatcher` |
+| `empty_attributes_not_async` | `crates/stream/kernel/specs/attributes_resolution.qnt` | `init`, `isAsyncMatchesBoundaryOrDispatcher` |
+| `keep_plans_reduce_two_values_to_one` | `crates/stream/kernel/specs/traversal_builder.qnt` | `applyKeepLeft/Right/Both/None`, `matStackNonNegativeAndFinalOne` |
+| `transform_preserves_stack_depth` | `crates/stream/kernel/specs/traversal_builder.qnt` | `applyTransformMat`, `matStackNonNegativeAndFinalOne` |
+| `pop_on_empty_stack_rejected` | `crates/stream/kernel/specs/traversal_builder.qnt` | `matStackNonNegativeAndFinalOne` |
+| `local_in_slot_monotonic_after_step` | `crates/stream/kernel/specs/async_island_boundary.qnt` | `wireInSlot`, `localSlotMonotonicPerIsland` |
+| `exit_island_preserves_parent_next_local_slot` | `crates/stream/kernel/specs/async_island_boundary.qnt` | `enterIsland` / `exitIsland`, `localSlotMonotonicPerIsland` |
+| `wire_locality_iff_same_island` | `crates/stream/kernel/specs/async_island_boundary.qnt` | `wireOutSameIsland` / `wireOutCrossIsland`, `crossIslandAlwaysUsesBoundary` |
+| `buffer_selection_rejects_zero` | `crates/stream/kernel/specs/fanout_ring_buffer.qnt` | `selectZeroSizeBuffer`, `bufferSelectionMatchesPekko` |
+| `buffer_selection_small_uses_fixed` | `crates/stream/kernel/specs/fanout_ring_buffer.qnt` | `selectBufferKind`, `bufferSelectionMatchesPekko` |
+| `modulo_rebase_preserves_used_and_residue` | `crates/stream/kernel/specs/fanout_ring_buffer.qnt` | `bufModuloRebase`, `ringGrowthPreservesCount` |
+| `ring_bounds_valid_implies_power_of_two_and_ordered` | `crates/stream/kernel/specs/fanout_ring_buffer.qnt` | `bufWrite` / `bufWriteRejectedFull`, `ringSizeWithinMaxAndCursorOrder` |
+| `recover_budget_negative_unlimited` | `crates/stream/kernel/specs/supervision_recovery.qnt` | `recoverWithSwitch` (`maxRetries < 0`), `recoverWithRespectsMaxRetries` |
+| `recover_budget_bounded_stops_at_max` | `crates/stream/kernel/specs/supervision_recovery.qnt` | `recoverWithExhausted`, `recoverWithRespectsMaxRetries` |
+| `recover_budget_within_bound_increments` | `crates/stream/kernel/specs/supervision_recovery.qnt` | `recoverWithSwitch`, `recoverWithRespectsMaxRetries` |
+| `cancel_cause_normal_iff_not_failure` | `crates/stream/kernel/specs/cancellation_lifecycle.qnt` | `doOnCancelTrigger`, `doOnCancelClassifiesNormalCause` |
+| `delayed_cancel_suppressed_after_terminal` | `crates/stream/kernel/specs/cancellation_lifecycle.qnt` | `upstreamComplete` / `delayTimerExpire`, `alternateTerminalSuppressesDelay` |
+| `first_element_gate_fires_once` | `crates/stream/kernel/specs/cancellation_lifecycle.qnt` | `doOnFirstElem`, `doOnFirstBoundedByRestarts` |
+| `buffer_fail_strategy_fails_when_full` | `crates/stream/kernel/specs/rate_buffer_ops.qnt` | `bufEnqueue` (`overflow == 4`, `bufLen == 2` → `phase' = 2`), `bufferSizeNeverExceedsCap` |
+| `buffer_backpressure_stops_pull_when_reaching_cap` | `crates/stream/kernel/specs/rate_buffer_ops.qnt` | `bufEnqueue` (`overflow == 3`, `bufLen + 1 >= 2` → `inPulled' = false`), `backpressureStopsPullWhenFull` |
+| `buffer_drop_strategies_never_fail` | `crates/stream/kernel/specs/rate_buffer_ops.qnt` | `bufEnqueue` (`overflow ∈ {0, 1, 2}` → `phase' = 0`), `bufferSizeNeverExceedsCap` |
+| `batch_budget_defers_when_cost_exceeds_left` | `crates/stream/kernel/specs/rate_buffer_ops.qnt` | `batchPushDeferPending` (`hasAgg`, `cost > batchLeft`), `batchPendingBackpressures` |
+| `batch_flush_restores_budget_after_emit` | `crates/stream/kernel/specs/rate_buffer_ops.qnt` | `batchPullFlush` (`not(hasPending)` → `batchLeft' = 2`, `hasAgg' = false`), `batchPreservesPendingOnFlush` |
+| `length_field_too_large_precedes_negative` | `crates/stream/kernel/specs/io_framing.qnt` | `lengthFieldDecision`, `frameWithinMaximum` |
+| `length_field_negative_ignored_when_computed` | `crates/stream/kernel/specs/io_framing.qnt` | `lengthFieldDecision` (`custom`) |
+| `length_field_below_minimum_rejected` | `crates/stream/kernel/specs/io_framing.qnt` | `lengthFieldDecision` |
+| `length_field_accept_iff` | `crates/stream/kernel/specs/io_framing.qnt` | `lengthFieldDecision` |
+| `delimiter_overflow_monotonic` | `crates/stream/kernel/specs/io_framing.qnt` | `delimiterOverflow` / `pushByte`, `frameWithinMaximum` |
+| `outer_byte_class_closed` | `crates/stream/kernel/specs/io_framing.qnt` | `outerByteClass` / `jsonOpen`, `jsonDepthNonNegative` |
+| `parse_loop_fails_after_limit` | `crates/stream/kernel/specs/io_framing.qnt` | `parseNoProgress` (`RECURSION_LIMIT`), `parseLoopBounded` |
+| `chunk_read_short_or_empty_is_eof` | `crates/stream/kernel/specs/io_file.qnt` | `isEndOfFile`, `sourceCompletesAfterAllChunks` |
+| `dispatcher_override_wins` | `crates/stream/kernel/specs/io_file.qnt` | `selectDispatcher` |
+| `sink_pull_gate_needs_two_free_slots` | `crates/stream/kernel/specs/io_stream_converters.qnt` | `mayPull`, `atMostOnePullOutstanding` |
+| `sink_pull_gate_no_double_pull` | `crates/stream/kernel/specs/io_stream_converters.qnt` | `mayPull`, `atMostOnePullOutstanding` |
+| `read_request_valid_iff` | `crates/stream/kernel/specs/io_stream_converters.qnt` | `readArgsValid` |
+| `crc32_update_append` | `crates/stream/kernel/specs/io_inflate.qnt` | `crc32Update` (`crc32KnownAnswerTest`), `corruptTrailerFails` |
+| `gzip_header_magic_checked_first` | `crates/stream/kernel/specs/io_inflate.qnt` | `gzipHeaderDecision`, `corruptHeaderFailsEarly` |
+| `gzip_header_accept_iff` | `crates/stream/kernel/specs/io_inflate.qnt` | `gzipHeaderAccepted` / `decHeaderOk`, `corruptHeaderFailsEarly` |
+| `gzip_first_magic_matches_iff` | `crates/stream/kernel/specs/io_inflate.qnt` | `gzipFirstMagicMatches` / `decHeaderCorrupt(1)` |
+| `gzip_second_magic_matches_iff` | `crates/stream/kernel/specs/io_inflate.qnt` | `gzipSecondMagicMatches` / `decHeaderCorrupt(2)` |
+| `gzip_flag_set_iff` | `crates/stream/kernel/specs/io_inflate.qnt` | `gzipFlagSet` |
+| `gzip_trailer_accept_iff` | `crates/stream/kernel/specs/io_inflate.qnt` | `gzipTrailerDecision` / `decTrailerOk`, `corruptTrailerFails` |
+| `gzip_checksum_matches_iff` | `crates/stream/kernel/specs/io_inflate.qnt` | `gzipChecksumMatches` / `decTrailerCorrupt` |
+| `dictionary_slice_within_iff` | `crates/stream/kernel/specs/io_compression.qnt` | `dictionarySliceValid` |
+| `dictionary_shape_unpaired_iff` | `crates/stream/kernel/specs/io_compression.qnt` | `dictionaryShape` / `configure`, `settingsWithinRange` |
+| `zstd_window_log_zero_valid` | `crates/stream/kernel/specs/io_compression.qnt` | `zstdSettingsValid`, `settingsWithinRange` |
+| `zstd_decompression_needs_positive_chunk` | `crates/stream/kernel/specs/io_compression.qnt` | `zstdDecompressionSettingsValid`, `settingsWithinRange` |
+| `zstd_finish_completes_iff` | `crates/stream/kernel/specs/io_zstd_decompression.qnt` | `zstdFinishDecision` / `zUpstreamFinish`, `zstdCompletesOnFrameBoundary` |
+| `zstd_finish_truncated_iff` | `crates/stream/kernel/specs/io_zstd_decompression.qnt` | `zstdFinishDecision` / `zUpstreamFinish`, `zstdTruncationOnlyInsideFrame` |
+| `zstd_output_pending_iff` | `crates/stream/kernel/specs/io_zstd_decompression.qnt` | `zstdOutputPending` / `zDecompressStep`, `zstdCompletesOnFrameBoundary` |
+| `compressed_output_push_iff` | `crates/stream/kernel/specs/io_compression.qnt` | `compressedOutputPushes` / `encPush`・`encPushEmpty`, `emptyOutputPullsUpstream` |
 -/
 import StreamDomain.Types
 import StreamDomain.Funs

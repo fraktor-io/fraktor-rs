@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/event_stream_subchannel.qnt",
-  "source": "crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/event_stream_subchannel.qnt",
+  "source": "crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "event_stream_subchannel_rejects_unsubscribe_keeps_target",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor/tests/event_stream_subchannel_unsubscribe_keeps_target_traces.json",
+  "fixture": "crates/actor/bundle/tests/event_stream_subchannel_unsubscribe_keeps_target_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

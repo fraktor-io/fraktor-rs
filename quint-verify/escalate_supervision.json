@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
+  "spec": "crates/actor/bundle/specs/escalate_supervision.qnt",
   "main": "escalate_supervision",
   "invariant": "invariant",
   "max_steps": 3,

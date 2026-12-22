@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs"
+    "crates/actor/kernel-domain/src/actor/selection_anchor.rs"
   ],
   "lean_paths": [
     "tools/lean/SelectionAnchor.lean",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-remote-kernel/specs/remote_subscriptions.qnt",
+  "spec": "crates/remote/kernel/specs/remote_subscriptions.qnt",
   "main": "remote_subscriptions",
   "invariant": "invariant",
   "max_steps": 6,

@@ -1,7 +1,7 @@
 {
   "issue": 1927,
   "behavior": "stop_and_reply_after_termination の返事は、原典の pipeTo の暗黙の self どおり宛先自身ではなく止まったアクター自身を送り手にする",
-  "spec": "crates/fraktor-actor/specs/system_termination.qnt",
+  "spec": "crates/actor/bundle/specs/system_termination.qnt",
   "module": "system_termination",
   "run": "deferredReplySenderTest",
   "replay": "system-termination",

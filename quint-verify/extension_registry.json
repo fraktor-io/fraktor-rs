@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "spec": "crates/actor/bundle/specs/extension_registry.qnt",
   "main": "extension_registry",
   "invariant": "invariant",
   "max_steps": 8,

@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/dispatcher_pool_slots.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/pool/dispatcher_pool_slots_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/dispatcher_pool_slots.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/pool/dispatcher_pool_slots_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -13,6 +13,6 @@
   "test": "kernel_crate::kernel::dispatch::pool::dispatcher_pool::tests::dispatcher_pool_slots_mbt_test::dispatcher_pool_slots_replay",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/dispatcher_pool_slots_traces.json",
+  "fixture": "crates/actor/bundle/tests/dispatcher_pool_slots_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

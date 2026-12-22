@@ -4,7 +4,7 @@ English | [日本語](./issue-452-metric-kind-conflict.ja.md)
 
 ## 1. Current state
 
-The target is `crates/fraktor-testkit/src/metrics_kit/` at main commit `e3baaaf`. Two divergences come from the same branch that builds a conflict error after checking only the registered kind.
+The target is `crates/actor/testkit/src/metrics_kit/` at main commit `e3baaaf`. Two divergences come from the same branch that builds a conflict error after checking only the registered kind.
 
 - **#352**: `MetricsKit::hdr_histogram` (`metrics_kit_value.rs:298-306`) derives `child("hdr-histogram")` from the base key and returns at line 302 when the registered entry has a different kind. Execution never reaches `HdrHistogram::new` at line 304, so `InvalidArgument` from `hdr_histogram.rs:47-53` is hidden even when significant digits is 6.
 - **#423**: `metrics_kit_value.rs:250,270,302` all pass the registered value to `kind_conflict`. Lines 121-134 put that value's `kind_name` into `existing`, and `metrics_error.rs:52-53` formats `existing` as `Was`. For example, requesting a timer on a key registered as a gauge reports `Was [AveragingGauge]`.

@@ -2,7 +2,7 @@
 domain: stream_stage12_actor_source_sink
 domain_code: TAS
 quint:
-  spec: crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt
+  spec: crates/stream/kernel/specs/stream_typed_actor_source_sink.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -42,10 +42,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_actor_source_sink_mbt_test.rs::stream_typed_actor_source_sink_replays_all_positive_traces
-    - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_source_sends_messages_and_completes
-    - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_source_fails_the_stream
-    - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_source_sends_message_and_ack
+    - crates/stream/typed/tests/stream_typed_actor_source_sink_mbt_test.rs::stream_typed_actor_source_sink_replays_all_positive_traces
+    - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_source_sends_messages_and_completes
+    - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_source_fails_the_stream
+    - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_source_sends_message_and_ack
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:28-107
   SCN-TAS-002:
@@ -77,10 +77,10 @@ scenarios:
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink.json
     rust_tests:
-    - crates/fraktor-stream-typed/tests/stream_typed_actor_source_sink_mbt_test.rs::stream_typed_actor_source_sink_replays_all_positive_traces
-    - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_sink_accepts_messages
-    - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol
-    - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol_without_specific_ack_message
+    - crates/stream/typed/tests/stream_typed_actor_source_sink_mbt_test.rs::stream_typed_actor_source_sink_replays_all_positive_traces
+    - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_sink_accepts_messages
+    - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol
+    - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol_without_specific_ack_message
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113
 negative_control_runs:
@@ -140,35 +140,35 @@ source_cases:
   scenarios:
   - SCN-TAS-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_sink_accepts_messages
+  - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_sink_accepts_messages
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
   case: obey protocol
   scenarios:
   - SCN-TAS-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol
+  - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
   case: obey protocol without specific ack message
   scenarios:
   - SCN-TAS-002
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol_without_specific_ack_message
+  - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_sink_obeys_protocol_without_specific_ack_message
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
   case: send messages and complete
   scenarios:
   - SCN-TAS-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_source_sends_messages_and_completes
+  - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_source_sends_messages_and_completes
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
   case: fail the stream
   scenarios:
   - SCN-TAS-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_source_fails_the_stream
+  - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_source_fails_the_stream
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
   case: send message and ack
   scenarios:
   - SCN-TAS-001
   rust_tests:
-  - crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs::actor_source_sends_message_and_ack
+  - crates/stream/typed/tests/actor_source_sink_spec.rs::actor_source_sends_message_and_ack
 gaps: []

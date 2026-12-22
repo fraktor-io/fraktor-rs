@@ -1,8 +1,8 @@
 import TypedBehaviorStep.Generated
 /-
 Specification of how a typed actor moves on to the behavior an input returned
-(`crates/fraktor-actor-typed-domain/src/behavior/`, Issue #2321), translated from the pure
-definitions of `crates/fraktor-actor-typed/specs/typed_actor_adapter_receive.qnt`, which
+(`crates/actor/typed-domain/src/behavior/`, Issue #2321), translated from the pure
+definitions of `crates/actor/typed/specs/typed_actor_adapter_receive.qnt`, which
 Quint Verify checks with the invariant `nextStepAgreesWithCanonicalize`:
 - `canonicalStep` (the `.qnt` `canonicalStep`): `same` and `unhandled` return the current
   behavior, `deferred` expands, and any other kind returns itself.

@@ -1,13 +1,13 @@
 {
-  "spec": "crates/fraktor-actor/specs/dispatcher_interceptor.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/message_dispatcher_interceptor_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/dispatcher_interceptor.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/message_dispatcher_interceptor_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs",
-    "crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/dispatcher_observer.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs"
+    "crates/actor/kernel/src/kernel/dispatch/mailbox.rs",
+    "crates/actor/kernel/src/kernel/dispatch/mailbox/dispatcher_observer.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_ref.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -19,6 +19,6 @@
   "test": "kernel_crate::kernel::dispatch::message_dispatcher_interceptor::tests::message_dispatcher_interceptor_mbt_test::dispatcher_interceptor_replays_on_the_system",
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
-  "fixture": "crates/fraktor-actor/tests/dispatcher_interceptor_traces.json",
+  "fixture": "crates/actor/bundle/tests/dispatcher_interceptor_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::actor_interop::numeric_ack::NumericAck]
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs', lines 19:0-26:1
+    Source: 'crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs', lines 19:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor_interop.numeric_ack.NumericAck where
@@ -30,7 +30,7 @@ inductive actor_interop.numeric_ack.NumericAck where
 | Double : Std.U64 → actor_interop.numeric_ack.NumericAck
 
 /-- [fraktor_stream_kernel_domain::actor_interop::numeric_ack::round_units]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs', lines 28:0-37:1 -/
+    Source: 'crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs', lines 28:0-37:1 -/
 def actor_interop.numeric_ack.round_units
   (magnitude : Std.U64) (unit : Std.U64) : Result Std.U64 := do
   let q ← magnitude / unit
@@ -47,7 +47,7 @@ def actor_interop.numeric_ack.round_units
     else ok q
 
 /-- [fraktor_stream_kernel_domain::actor_interop::numeric_ack::integer_bits]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs', lines 39:0-54:1 -/
+    Source: 'crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs', lines 39:0-54:1 -/
 def actor_interop.numeric_ack.integer_bits
   (integer : Std.I64) (fraction : Std.U32) (exp_width : Std.U32)
   (bias : Std.U64) :
@@ -89,7 +89,7 @@ def actor_interop.numeric_ack.integer_bits
     ok (i8 ||| i11)
 
 /-- [fraktor_stream_kernel_domain::actor_interop::numeric_ack::widen]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs', lines 56:0-71:1 -/
+    Source: 'crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs', lines 56:0-71:1 -/
 def actor_interop.numeric_ack.widen (bits : Std.U32) : Result Std.U64 := do
   let i ← bits >>> 31#i32
   let i1 ← lift (core.convert.num.FromU64U32.from i)
@@ -128,7 +128,7 @@ def actor_interop.numeric_ack.widen (bits : Std.U32) : Result Std.U64 := do
         ok (i8 ||| i11)
 
 /-- [fraktor_stream_kernel_domain::actor_interop::numeric_ack::equal_bits]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs', lines 73:0-79:1 -/
+    Source: 'crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs', lines 73:0-79:1 -/
 def actor_interop.numeric_ack.equal_bits
   (left : Std.U64) (right : Std.U64) (sign_mask : Std.U64) (infinity : Std.U64)
   :
@@ -151,7 +151,7 @@ def actor_interop.numeric_ack.equal_bits
   else ok false
 
 /-- [fraktor_stream_kernel_domain::actor_interop::numeric_ack::{fraktor_stream_kernel_domain::actor_interop::numeric_ack::NumericAck}::matches]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs', lines 84:2-99:3
+    Source: 'crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs', lines 84:2-99:3
     Visibility: public -/
 def actor_interop.numeric_ack.NumericAck.matches
   (self : actor_interop.numeric_ack.NumericAck)

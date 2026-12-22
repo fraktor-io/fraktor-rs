@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/serialization_extension_creation.qnt",
+  "spec": "crates/actor/bundle/specs/serialization_extension_creation.qnt",
   "main": "serialization_extension_creation",
   "invariant": "invariant",
   "max_steps": 5,

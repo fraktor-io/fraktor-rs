@@ -5,27 +5,27 @@ domain: event_stream
 domain_code: ES
 quint:
   specs:
-    - spec: crates/fraktor-actor/specs/event_stream_init.qnt
+    - spec: crates/actor/bundle/specs/event_stream_init.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/fraktor-actor/specs/event_stream_subscriptions.qnt
+    - spec: crates/actor/bundle/specs/event_stream_subscriptions.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/event_stream_subchannel.qnt
+    - spec: crates/actor/bundle/specs/event_stream_subchannel.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/event_stream_logging.qnt
+    - spec: crates/actor/bundle/specs/event_stream_logging.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/fraktor-actor/specs/event_stream_unsubscribe_order.qnt
+    - spec: crates/actor/bundle/specs/event_stream_unsubscribe_order.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/fraktor-actor/specs/event_stream_unsubscriber.qnt
+    - spec: crates/actor/bundle/specs/event_stream_unsubscriber.qnt
       model_internal: [init, step, lockToWatchBug, watchAndUnlockBug, deliverNoticeOwnedOnlyBug]
-    - spec: crates/fraktor-actor/specs/actor_event_bus_order.qnt
+    - spec: crates/actor/bundle/specs/actor_event_bus_order.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/event_bus_classification.qnt
+    - spec: crates/actor/bundle/specs/event_bus_classification.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/event_bus_cleanup.qnt
+    - spec: crates/actor/bundle/specs/event_bus_cleanup.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-actor/specs/dead_letter_listener.qnt
+    - spec: crates/actor/bundle/specs/dead_letter_listener.qnt
       model_internal: [init, step]
-    - spec: crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt
+    - spec: crates/actor/testkit/specs/dead_letter_warning_subscription.qnt
       model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -47,10 +47,10 @@ scenarios:
     quint_actions: [event_stream_subscriptions::subscribe, event_stream_subscriptions::declare, event_stream_subscriptions::publish]
     mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_subscribe
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_publish
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_subscribe_after_publish
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_subscribe
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_publish
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_subscribe_after_publish
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:172-219
@@ -60,7 +60,7 @@ scenarios:
     quint_actions: [event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
     mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:155-170
@@ -70,7 +70,7 @@ scenarios:
     quint_actions: [event_stream_subscriptions::subscribe, event_stream_subscriptions::publish, event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
     mbt_replays: [mbt-replays/event-stream-subscriptions-no-sender.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
   SCN-ES-004:
@@ -87,7 +87,7 @@ scenarios:
     quint_actions: [event_stream_logging::setEnter, event_stream_logging::setApply, event_stream_logging::setStore]
     mbt_replays: [mbt-replays/event-stream-logging.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
   SCN-ES-006:
@@ -104,7 +104,7 @@ scenarios:
     quint_actions: [event_stream_logging::fwdStart]
     mbt_replays: [mbt-replays/event-stream-logging.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_be_able_to_log_unhandled_messages
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_be_able_to_log_unhandled_messages
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:137-153
@@ -114,7 +114,7 @@ scenarios:
     quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::initReject, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
     mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_not_allow_initializing_a_terminated_unsubscriber_twice
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_not_allow_initializing_a_terminated_unsubscriber_twice
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:380-395
@@ -140,9 +140,9 @@ scenarios:
     quint_actions: [event_stream_unsubscribe_order::subscribe, event_stream_unsubscribe_order::unsubscribeOne, event_stream_unsubscribe_order::unsubscribeAll]
     mbt_replays: [mbt-replays/event-stream-unsubscribe-order.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_remove_one_unrelated_subscription_or_all_subscriptions_for_the_same_actor
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsubscribes_from_the_stream
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsubscribes_from_channels_it_subscribed
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_remove_one_unrelated_subscription_or_all_subscriptions_for_the_same_actor
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsubscribes_from_the_stream
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsubscribes_from_channels_it_subscribed
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:71-90
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:49-55
@@ -153,7 +153,7 @@ scenarios:
     quint_actions: [event_stream_unsubscriber::listenerSubscribesBeforeStart, event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
     mbt_excluded_reason: The start and watch witnesses of event_stream_unsubscriber.qnt are checked by quint test and quint run
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
   SCN-ES-013:
@@ -162,8 +162,8 @@ scenarios:
     quint_actions: [event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::subscribe, event_stream_unsubscriber::post, event_stream_unsubscriber::deliverNoticeWith, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
     mbt_excluded_reason: quint test and quint run check the witnesses for automatic unsubscription on termination in event_stream_unsubscriber.qnt
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_an_actor_on_its_termination
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_the_actor_when_it_subscribes_already_in_terminated_state
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_an_actor_on_its_termination
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_the_actor_when_it_subscribes_already_in_terminated_state
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:320-378
@@ -198,10 +198,10 @@ scenarios:
     quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::stop, event_bus_classification::stopSubscriber, event_bus_classification::stopClassifier]
     mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_unsubscribe_subscriber_when_it_terminates
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::classifier_termination_stashes_unregister_and_later_registrations
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::termination_without_a_classifier_key_processes_unregister
-      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_keep_subscriber_even_if_its_subscription_actors_have_died
+      - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_unsubscribe_subscriber_when_it_terminates
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::classifier_termination_stashes_unregister_and_later_registrations
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::termination_without_a_classifier_key_processes_unregister
+      - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_keep_subscriber_even_if_its_subscription_actors_have_died
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
@@ -213,9 +213,9 @@ scenarios:
     quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::stop, actor_event_bus_order::publish, event_bus_classification::unsubscribe, event_bus_classification::publish]
     mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_unregister_subscriber_only_after_it_unsubscribes_from_all_of_its_subscriptions
-      - crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs::partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::partial_unsubscribe_emits_unregister_debug_and_keeps_remaining_delivery
+      - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_unregister_subscriber_only_after_it_unsubscribes_from_all_of_its_subscriptions
+      - crates/actor/bundle/tests/actor_event_bus_unwatch_timing_test.rs::partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::partial_unsubscribe_emits_unregister_debug_and_keeps_remaining_delivery
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:44-61
@@ -240,11 +240,11 @@ scenarios:
     quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
     mbt_replays: [mbt-replays/actor-event-bus-order.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_removes_every_subscription_and_keeps_other_deliveries
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_of_an_actor_on_both_sides_drops_both_and_stalls_the_sequence
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_of_an_absent_actor_or_a_repeated_call_changes_nothing
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::removing_only_a_classifier_emits_no_unregister_log
-      - crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::removing_a_self_subscription_keeps_the_existing_watch
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_removes_every_subscription_and_keeps_other_deliveries
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_of_an_actor_on_both_sides_drops_both_and_stalls_the_sequence
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::unsubscribe_all_of_an_absent_actor_or_a_repeated_call_changes_nothing
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::removing_only_a_classifier_emits_no_unregister_log
+      - crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs::removing_a_self_subscription_keeps_the_existing_watch
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:412-414
@@ -266,7 +266,7 @@ scenarios:
     quint_actions: [dead_letter_listener::receiveDeadLetter, dead_letter_listener::receiveDropped, dead_letter_listener::receiveUnhandled, dead_letter_listener::receiveSuppressed, dead_letter_listener::tick]
     mbt_replays: [mbt-replays/dead-letter-listener.json]
     rust_tests:
-      - crates/fraktor-actor/tests/dead_letter_suspension_spec.rs::suspend_dead_letters_logging_at_the_limit_and_re_enable
+      - crates/actor/bundle/tests/dead_letter_suspension_spec.rs::suspend_dead_letters_logging_at_the_limit_and_re_enable
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-168
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala:70-105
@@ -349,8 +349,8 @@ scenarios:
     quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_subscriber
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_subscriber
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:56-103
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:124-128
@@ -360,8 +360,8 @@ scenarios:
     quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::unsubscribeAll, event_stream_subchannel::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_unsubscriber
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_unsubscriber
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:56-103
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:130-135
@@ -371,8 +371,8 @@ scenarios:
     quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:221-241
@@ -382,8 +382,8 @@ scenarios:
     quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::unsubscribeAll, event_stream_subchannel::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe_all
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe_all
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:243-263
@@ -393,12 +393,12 @@ scenarios:
     quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::publish]
     mbt_replays: [mbt-replays/event-stream-subchannel.json]
     rust_tests:
-      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_unsubscribe_classes_used_with_trait
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_unsubscribe_any_clears_child_after_late_parent_declaration
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_diamond_confluence_preserves_descendant_via_remaining_branch
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_self_subclass_declaration_preserves_any_delivery
-      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_late_parent_declaration_propagates_removed_any_branch_to_descendants
+      - crates/actor/bundle/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_unsubscribe_classes_used_with_trait
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_unsubscribe_any_clears_child_after_late_parent_declaration
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_diamond_confluence_preserves_descendant_via_remaining_branch
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_self_subclass_declaration_preserves_any_delivery
+      - crates/actor/bundle/tests/event_stream_subchannel_mbt_test.rs::event_stream_late_parent_declaration_propagates_removed_any_branch_to_descendants
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:281-301
@@ -408,24 +408,24 @@ scenarios:
     quint_actions: [event_bus_classification::subscribe, event_bus_classification::unsubscribe]
     mbt_replays: [mbt-replays/event-bus-classification.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
-      - crates/fraktor-actor-kernel/src/kernel/event/event_bus_classification_pbt_test.rs::event_bus_classification_pbt_matches_the_reference
-      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_allow_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_allow_to_unsubscribe_already_existing_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_for_the_same_subscriber_to_subscribe_to_the_same_channel_twice
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_allow_to_add_multiple_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_cleanup_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_allow_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_allow_to_unsubscribe_already_existing_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_for_the_same_subscriber_to_subscribe_to_the_same_channel_twice
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_allow_to_add_multiple_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_cleanup_subscriber
+      - crates/actor/kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
+      - crates/actor/kernel/src/kernel/event/event_bus_classification_pbt_test.rs::event_bus_classification_pbt_matches_the_reference
+      - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::actor_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_allow_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_allow_to_unsubscribe_already_existing_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_for_the_same_subscriber_to_subscribe_to_the_same_channel_twice
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_allow_to_add_multiple_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_cleanup_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_allow_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_allow_to_unsubscribe_already_existing_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_for_the_same_subscriber_to_subscribe_to_the_same_channel_twice
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_allow_to_add_multiple_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_cleanup_subscriber
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:117-119
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:244-246
@@ -441,19 +441,19 @@ scenarios:
     quint_actions: [event_bus_classification::publish]
     mbt_replays: [mbt-replays/event-bus-classification.json]
     rust_tests:
-      - crates/fraktor-actor-kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_have_a_problem_publishing_events_without_any_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_publish_the_given_event_to_the_only_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_publish_to_the_only_subscriber_multiple_times
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_publish_the_given_event_to_all_intended_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_publish_the_given_event_to_any_other_subscribers_than_the_intended_ones
-      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_publish_the_given_event_to_a_former_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_have_a_problem_publishing_events_without_any_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_publish_the_given_event_to_the_only_subscriber
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_publish_to_the_only_subscriber_multiple_times
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_publish_the_given_event_to_all_intended_subscribers
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_publish_the_given_event_to_any_other_subscribers_than_the_intended_ones
-      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_publish_the_given_event_to_a_former_subscriber
+      - crates/actor/kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_not_have_a_problem_publishing_events_without_any_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_publish_the_given_event_to_the_only_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_publish_to_the_only_subscriber_multiple_times
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_publish_the_given_event_to_all_intended_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_not_publish_the_given_event_to_any_other_subscribers_than_the_intended_ones
+      - crates/actor/bundle/tests/event_bus_spec.rs::scanning_event_bus_must_not_publish_the_given_event_to_a_former_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_not_have_a_problem_publishing_events_without_any_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_publish_the_given_event_to_the_only_subscriber
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_publish_to_the_only_subscriber_multiple_times
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_publish_the_given_event_to_all_intended_subscribers
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_not_publish_the_given_event_to_any_other_subscribers_than_the_intended_ones
+      - crates/actor/bundle/tests/event_bus_spec.rs::lookup_event_bus_must_not_publish_the_given_event_to_a_former_subscriber
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:123-126
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:256-263
@@ -953,13 +953,13 @@ source_cases:
     case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(deadActor)})"
     other_domain:
       domain: mailbox_dead_letter_routing
-      spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
+      spec: crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
       reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
     case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(system.deadLetters)})"
     other_domain:
       domain: mailbox_dead_letter_routing
-      spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
+      spec: crates/actor/bundle/specs/mailbox_dead_letter_routing.qnt
       reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
 
   # TestEventListenerSpec.scala (9 cases)

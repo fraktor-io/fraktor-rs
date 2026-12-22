@@ -1,6 +1,6 @@
 import ClassicAggregatorExample.Spec
 
-/-! Source: `crates/fraktor-actor/specs/classic_aggregator_example.qnt`.
+/-! Source: `crates/actor/bundle/specs/classic_aggregator_example.qnt`.
 Project `quote` and the timeout branch of `tick` onto the count checked by
 `Aggregator::receive` in `examples/src/classic_aggregator/aggregator.rs`.
 For `completeOrIdle`, compare the count after appending. Both completion paths

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-persistence-kernel/specs/persistence_state_and_delivery.qnt",
+  "spec": "crates/persistence/kernel/specs/persistence_state_and_delivery.qnt",
   "main": "persistence_state_and_delivery",
   "invariant": "invariant",
   "max_steps": 7,

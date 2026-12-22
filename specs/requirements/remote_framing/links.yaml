@@ -3,11 +3,11 @@ domain: remote_framing
 domain_code: RFR
 quint:
   specs:
-  - spec: crates/fraktor-remote-kernel/specs/remote_framing.qnt
+  - spec: crates/remote/kernel/specs/remote_framing.qnt
     model_internal: [init, step, reopen]
-  - spec: crates/fraktor-remote-kernel/specs/remote_outbound_framing.qnt
+  - spec: crates/remote/kernel/specs/remote_outbound_framing.qnt
     model_internal: [init, step]
-  - spec: crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt
+  - spec: crates/remote/kernel/specs/remote_tcp_magic_settings.qnt
     model_internal: [init, step]
 pekko:
   ref: v2.0.0
@@ -27,7 +27,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:164-188
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-142
@@ -44,7 +44,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-140
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:69-95
@@ -64,8 +64,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::inbound_connection_reports_eof_and_routing_failures_separately
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::inbound_connection_reports_eof_and_routing_failures_separately
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
     pekko_sources:
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:83-87
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:176-181
@@ -81,7 +81,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-131
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:113-152
@@ -98,7 +98,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:118-140
     - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:89-110
@@ -114,7 +114,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-111
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:114-131
@@ -140,9 +140,9 @@ scenarios:
     - mbt-replays/remote-framing.json
     - mbt-replays/remote-framing-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::complete_frames_are_delivered_in_order_when_input_ends_before_delivery
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_rejects_each_mutant
+    - crates/remote/kernel/tests/artery_minimal_connection_test.rs::complete_frames_are_delivered_in_order_when_input_ends_before_delivery
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_rejects_each_mutant
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-105
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:114-116
@@ -157,7 +157,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-framing.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/remote/kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:120-138
@@ -180,10 +180,10 @@ scenarios:
     - mbt-replays/remote-outbound-framing.json
     - mbt-replays/remote-outbound-framing-mutants.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_outbound_framing_mbt_test.rs::outbound_limits_replay
-    - crates/fraktor-remote-kernel/tests/remote_outbound_framing_mbt_test.rs::outbound_limits_reject_mutants
-    - crates/fraktor-remote-kernel-domain/src/framing_test.rs::envelope_capacity_includes_the_boundary_and_stays_rejected
-    - crates/fraktor-remote-kernel/src/kernel/connection/outbound_connection_test.rs::chunks_after_overflow_do_not_grow_the_frame
+    - crates/remote/kernel/tests/remote_outbound_framing_mbt_test.rs::outbound_limits_replay
+    - crates/remote/kernel/tests/remote_outbound_framing_mbt_test.rs::outbound_limits_reject_mutants
+    - crates/remote/kernel-domain/src/framing_test.rs::envelope_capacity_includes_the_boundary_and_stays_rejected
+    - crates/remote/kernel/src/kernel/connection/outbound_connection_test.rs::chunks_after_overflow_do_not_grow_the_frame
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:366-370
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:153-157
@@ -207,11 +207,11 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-tcp-magic-settings.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
-    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::drop_duplicates_keeping_the_first_occurrence
-    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::truncate_each_value_to_4_bytes_and_deduplicate_after_truncating
-    - crates/fraktor-remote-kernel-domain/src/framing_test.rs::a_setting_takes_its_first_four_bytes_and_shorter_settings_are_rejected
-    - crates/fraktor-remote-kernel-domain/src/framing_test.rs::only_the_first_occurrence_of_a_magic_is_kept
+    - crates/remote/kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
+    - crates/remote/kernel/tests/artery_settings_spec.rs::drop_duplicates_keeping_the_first_occurrence
+    - crates/remote/kernel/tests/artery_settings_spec.rs::truncate_each_value_to_4_bytes_and_deduplicate_after_truncating
+    - crates/remote/kernel-domain/src/framing_test.rs::a_setting_takes_its_first_four_bytes_and_shorter_settings_are_rejected
+    - crates/remote/kernel-domain/src/framing_test.rs::only_the_first_occurrence_of_a_magic_is_kept
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
@@ -227,9 +227,9 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-tcp-magic-settings.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
-    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::reject_a_value_shorter_than_4_utf8_bytes
-    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::reject_an_empty_list
+    - crates/remote/kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
+    - crates/remote/kernel/tests/artery_settings_spec.rs::reject_a_value_shorter_than_4_utf8_bytes
+    - crates/remote/kernel/tests/artery_settings_spec.rs::reject_an_empty_list
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-126
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:129-131
@@ -246,8 +246,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-tcp-magic-settings.json
     rust_tests:
-    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::default_to_pekk_then_akka_in_configuration_order
-    - crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
+    - crates/remote/kernel/tests/artery_settings_spec.rs::default_to_pekk_then_akka_in_configuration_order
+    - crates/remote/kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
     pekko_sources:
     - remote/src/main/resources/reference.conf:921
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132

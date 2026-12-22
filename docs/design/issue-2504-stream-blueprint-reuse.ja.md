@@ -9,7 +9,7 @@
 - 書いた時点の main：`71ce8cb85`（stream の crate は第 1 版の `0502caf7c` から変わっていない）
 - レビュー：第 1 版へのレビューは独立設計レビュー記録（`2504-design-review/review.md`）、第 2 版への再レビューは同じ場所の `review-2.md`、第 3 版と試作の突き合わせは `check-v3.md`。指摘ごとの扱いは 12 節。
 - 試作の報告：同じ場所の `proto.md`（試作の源と差分は `proto-src/`）。この文書で「試作：`<試験名>`」と書くのは、その報告の使い捨ての crate `proto-2504` の試験で、`cargo test` で通ったもの。試作は kernel の段そのものは書き換えておらず、線形の段は今の kernel の段を実体化ごとに作り直す包みで代えた。
-- 原典：Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）。本番コードの `stream/src/main/scala/org/apache/pekko/stream/` を `P:`、試験の `stream-tests/src/test/scala/org/apache/pekko/stream/` を `T:` と略す。fraktor の `crates/fraktor-stream-kernel/src/` を `K:`、`crates/fraktor-stream-testkit/` を `TK:`、`crates/fraktor-stream/src/` を `S:` と略す。未マージのコードは SHA を添える。
+- 原典：Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）。本番コードの `stream/src/main/scala/org/apache/pekko/stream/` を `P:`、試験の `stream-tests/src/test/scala/org/apache/pekko/stream/` を `T:` と略す。fraktor の `crates/stream/kernel/src/` を `K:`、`crates/stream/testkit/` を `TK:`、`crates/stream/bundle/src/` を `S:` と略す。未マージのコードは SHA を添える。
 
 第 4 版で変えたこと（`check-v3.md` の設計の指摘 4 件。どれも第 3 版の形で原典と違う観察になることを試作の試験で確かめてから直した）：
 
@@ -297,7 +297,7 @@ main（`71ce8cb85`）での数：
 
 ### 5.1 `FnOnce` を受ける公開の口（main の全件）
 
-main の `crates/fraktor-stream*/src` の `FnOnce`（`git grep` で 58 行。型の別名と crate の中の呼び出しを含む）のうち、公開の口を全部分けた。設計図の口は 15、実体化の中の口は 18。#2500 の報告の「16」は内訳が書かれておらず、どの口を数えたかは分からない。この表の 15 は「設計図を作る公開の口で、閉包を設計図に保存するもの」を数えた。
+main の `crates/stream/*/src` の `FnOnce`（`git grep` で 58 行。型の別名と crate の中の呼び出しを含む）のうち、公開の口を全部分けた。設計図の口は 15、実体化の中の口は 18。#2500 の報告の「16」は内訳が書かれておらず、どの口を数えたかは分からない。この表の 15 は「設計図を作る公開の口で、閉包を設計図に保存するもの」を数えた。
 
 **設計図の口（直す。15）**
 
@@ -410,7 +410,7 @@ main の `crates/fraktor-stream*/src` の `FnOnce`（`git grep` で 58 行。型
 
 | 行 | 読んだ SHA | 設計図に残すもの | 実体化ごとに作るもの（直し） | 原典 |
 |---|---|---|---|---|
-| TCP の発信（thornyhead-2） | `d2342ce30` | `TcpOutgoingConnection`（宛先と設定、`S:dsl/tcp_outgoing_connection.rs:22-44`） | 接続の試み・結果の future・停止の guard。今は `materialize(&self)` が、guard と結果を持つ `TcpConnectionStage`（`K:kernel/io/tcp_connection_stage.rs:31-80`、`tcp_stage_guard.rs:19-26`）を返し、その段の `create_logic` が guard を `post_stop` へ移す。発信の設計図そのものを `FlowStage`（`type Mat` は結果の future と I/O の操作の持ち手）にし、`create_logic_and_materialized_value(&self, …)` で試みと future と guard を作る。接続の開始は `pre_start`（原典の `preStart` が `Connect` を送る、`P:impl/io/TcpStages.scala:291-305`）で、段を作るときや起動しないまま捨てたときには接続しない（試作：`v3_outgoing_connection_connects_only_when_started`）。今の `driver()` で受け取っていた I/O の操作（`K:kernel/io/tcp_connection_stage.rs:52-80`、試験の `crates/fraktor-stream/tests/support/flow_probe.rs:89-128`）は値に入れる。`TcpConnectionStage` は公開の段から外す | `P:impl/io/TcpStages.scala:564,579-583`、`T:io/TcpSpec.scala:431-468,677-690` |
+| TCP の発信（thornyhead-2） | `d2342ce30` | `TcpOutgoingConnection`（宛先と設定、`S:dsl/tcp_outgoing_connection.rs:22-44`） | 接続の試み・結果の future・停止の guard。今は `materialize(&self)` が、guard と結果を持つ `TcpConnectionStage`（`K:kernel/io/tcp_connection_stage.rs:31-80`、`tcp_stage_guard.rs:19-26`）を返し、その段の `create_logic` が guard を `post_stop` へ移す。発信の設計図そのものを `FlowStage`（`type Mat` は結果の future と I/O の操作の持ち手）にし、`create_logic_and_materialized_value(&self, …)` で試みと future と guard を作る。接続の開始は `pre_start`（原典の `preStart` が `Connect` を送る、`P:impl/io/TcpStages.scala:291-305`）で、段を作るときや起動しないまま捨てたときには接続しない（試作：`v3_outgoing_connection_connects_only_when_started`）。今の `driver()` で受け取っていた I/O の操作（`K:kernel/io/tcp_connection_stage.rs:52-80`、試験の `crates/stream/bundle/tests/support/flow_probe.rs:89-128`）は値に入れる。`TcpConnectionStage` は公開の段から外す | `P:impl/io/TcpStages.scala:564,579-583`、`T:io/TcpSpec.scala:431-468,677-690` |
 | TCP の受信 | `d2342ce30` | 受け入れた接続（`S:dsl/tcp_incoming_connection.rs:23-47`） | 1 回しか実体化できない。所有の印を段を作るときに原子的に取り、取れなければ `create_logic_and_materialized_value` が `Err` を返す。実体化そのものが失敗し、2 本目の論理も値も呼び出し元に渡らない（原典と同じ）。1 本目の流れはその後も使える。途中で失敗した実体化が作った論理と値は `materialize` の中で捨てる（試作：`v3_incoming_connection_second_materialization_fails_at_once`、`v3_failed_materialization_releases_what_it_made`） | `P:impl/io/TcpStages.scala:526,544-545` |
 | KillSwitch（turbot-2、8B） | `25cee69c6` | single：なし。shared：`SharedKillSwitch` | single：今は `KillSwitches::single()` が設計図と switch を対で作る（`K:kernel/flow_control/kill_switches.rs:29-41`）。switch を値（`type Mat = UniqueKillSwitch`）として実体化ごとに作る。shared：値は持ち主の switch そのもの（`type Mat = SharedKillSwitch`。今の候補は shared からも値の無い `KillSwitchFlow` を返す、`shared_kill_switch.rs:44-49`）。switch は共有し、listener だけを実体化ごとに登録・解除する。登録は `pre_start` で行い、解除は論理が持つ guard の `Drop` で行う（今の候補は論理を作るときに登録し `post_stop` で解除する、`kill_switch_flow.rs:37-40,56-78`。起動しないまま捨てた interpreter では `post_stop` が呼ばれず、登録が残る）。起動前に止まっていれば起動で終わる（試作：`v3_shared_switch_is_the_value_of_every_materialization_and_stops_all`、`v3_unstarted_or_unfinished_interpreter_leaves_no_listener`、`v3_switch_stopped_before_start_completes_at_start`、`v2_listener_registered_at_creation_leaks_when_never_started`） | `P:KillSwitch.scala:53-54,89`（single）、`:257,290-299`（shared）、`T:scaladsl/FlowKillSwitchSpec.scala:57-75,132-171` |
 | ActorRef の source 2 つ（pearlfish-2、9B-1） | `29b539890` | matcher・宛先の設定 | 関数の ref か eager の stage actor、バッファー、callback、返す `ActorRef`。登録は段を作る口で `cx.env` の supervisor に行い、登録した `ActorRef` を値として返す（原典も実体化のときに eager の materializer で登録する）。設計図に supervisor を持たせない。今の組み立てのエラー（`K:kernel/actor_interop/actor_ref_backpressure_source.rs:82-110`）は、段を作る口の `Err` で返す（`actor_ref_source.rs:33-41,81-122`）。試作：`v4_source_registers_in_the_supervisor_of_each_materialization`、`v4_registration_failure_fails_the_materialization_itself` | `P:impl/ActorRefSource.scala:47`、`P:impl/ActorRefBackpressureSource.scala:44` |
@@ -433,7 +433,7 @@ main の `crates/fraktor-stream*/src` の `FnOnce`（`git grep` で 58 行。型
 | 2 | 同 `:382-391`（`-10`） | 同 `:304-310` | 同上 | 同上 |
 | 3 | `T:scaladsl/FlowSupervisionSpec.scala:32,40-52`（`failingMap`） | `TK:tests/flow_supervision_spec.rs:35-37,46,51,57` | 1 つの `MapStage` を 3 本の試験で `failing_map.clone().with_attributes(…)` として使う。3 本の試験で 1 つの値を共有するため、試験のファイルに `static` の `LazyLock` を置く（U7 への反論は 12 節） | `MapStage: Clone`、`&self` の段を作る口。試作：`reuse_stop_and_complete_stream_with_failure_by_default`・`reuse_support_resume`・`reuse_support_restart` |
 | 4 | `T:scaladsl/FlowThrottleSpec.scala:73-79`（`sharedThrottle`） | `TK:tests/flow_throttle_spec.rs:148-156` | 1 つの `ThrottleStage` を、2 本の流れのそれぞれで 2 回使う | `ThrottleStage: Clone`、`build_stage_logic(&self)`。試作：`reuse_throttle_must_work_if_there_are_two_throttles_in_different_streams` |
-| 5 | `T:scaladsl/FramingSpec.scala:84,109,221,266,346`（`rechunk`） | `crates/fraktor-stream/tests/framing_spec.rs:67,170,244,291,350` | 1 つの `Arc<dyn FlowStage>` を各試験で使う。`:366` の `BidiFlow.fromFlowsMat(rechunk, rechunk)` は #2499 の後に同じ値で書ける | `FlowStage` の `&self`、共有の持ち手。試作：`work_with_various_delimiters_and_test_sequences` ほか 4 本 |
+| 5 | `T:scaladsl/FramingSpec.scala:84,109,221,266,346`（`rechunk`） | `crates/stream/bundle/tests/framing_spec.rs:67,170,244,291,350` | 1 つの `Arc<dyn FlowStage>` を各試験で使う。`:366` の `BidiFlow.fromFlowsMat(rechunk, rechunk)` は #2499 の後に同じ値で書ける | `FlowStage` の `&self`、共有の持ち手。試作：`work_with_various_delimiters_and_test_sequences` ほか 4 本 |
 | 6 | `T:scaladsl/GraphBalanceSpec.scala:144-160`（`sink` を 5 回） | `TK:tests/graph_balance_spec.rs:136-157` | 1 つの `StageRef<GraphSeqSink<_>>` を `add_mat` で 5 回組み込み、5 つの値を `combine` して `ClosedGraph::materialize` の値で受け取る | 4.2 節（`add_mat`・`Mat`・`ClosedGraph`）、`GraphSeqSink` の値。試作：`reuse_work_with_5_way_balance` |
 | 7 | 同 `:164-180`（`outputs` を 3 回） | 同 `:136-149,160-166` | 同上（3 回） | 同上。試作：`reuse_balance_between_all_three_outputs` |
 | 8 | `T:scaladsl/GraphBroadcastSpec.scala:81-100`（`headSink` を 5 回） | `TK:tests/graph_broadcast_spec.rs:104-127` | 同上（5 回） | 同上。試作：`reuse_work_with_n_way_broadcast` |
@@ -485,27 +485,27 @@ main の `crates/fraktor-stream*/src` の `FnOnce`（`git grep` で 58 行。型
 
 ```sh
 # FnOnce（本番の src。設計図の口と実体化の中の口を 5.1 節で分ける。main では 58 行）
-git grep -nE "impl FnOnce|dyn FnOnce" -- 'crates/fraktor-stream*/src/**' ':!*_test.rs'
+git grep -nE "impl FnOnce|dyn FnOnce" -- 'crates/stream/*/src/**' ':!*_test.rs'
 # ステージの 4 トレイトの実装（main では本番 35、試験 14）
-git grep -cE "impl(<[^>]*>)? +(GraphStage|FlowStage|SinkStage|SourceStage) +for" -- 'crates/fraktor-stream*/src/**' ':!*_test.rs'
-git grep -cE "impl(<[^>]*>)? +(GraphStage|FlowStage|SinkStage|SourceStage) +for" -- 'crates/fraktor-stream*/tests/**' 'crates/fraktor-stream*/src/**/*_test.rs'
+git grep -cE "impl(<[^>]*>)? +(GraphStage|FlowStage|SinkStage|SourceStage) +for" -- 'crates/stream/*/src/**' ':!*_test.rs'
+git grep -cE "impl(<[^>]*>)? +(GraphStage|FlowStage|SinkStage|SourceStage) +for" -- 'crates/stream/*/tests/**' 'crates/stream/*/src/**/*_test.rs'
 # self を消費する組み立て役。複数行（main では 9）と 1 行（main では 40。トレイトの実装 35、トレイトの宣言 4、flow_with_context.rs:631 の 1）
-git grep -nE -A1 "fn (build_stage_logic|build_segment|create_logic)\($" -- 'crates/fraktor-stream*/src/**' ':!*_test.rs' | grep -E -- "-[0-9]+-\s+(mut )?self,"
-git grep -nE "fn (build_stage_logic|build_segment|create_logic)\((mut )?self[,:]" -- 'crates/fraktor-stream*/src/**' ':!*_test.rs'
+git grep -nE -A1 "fn (build_stage_logic|build_segment|create_logic)\($" -- 'crates/stream/*/src/**' ':!*_test.rs' | grep -E -- "-[0-9]+-\s+(mut )?self,"
+git grep -nE "fn (build_stage_logic|build_segment|create_logic)\((mut )?self[,:]" -- 'crates/stream/*/src/**' ':!*_test.rs'
 # 値や観察を設計図の中で作っている段（main では io_result 4 と ForeachSink・OnCompleteSink の callback）
-git grep -nE "IoResultFuture::new\(\)|CompletionCallback::new|Status::new\(\)|Snapshot::default\(\)|TerminationSignal::new\(\)" -- 'crates/fraktor-stream*/src/**' ':!*_test.rs'
+git grep -nE "IoResultFuture::new\(\)|CompletionCallback::new|Status::new\(\)|Snapshot::default\(\)|TerminationSignal::new\(\)" -- 'crates/stream/*/src/**' ':!*_test.rs'
 # 段が持つ利用者の FnMut（main では 86 行）
-git grep -nE "impl FnMut|dyn FnMut" -- 'crates/fraktor-stream*/src/**' ':!*_test.rs'
+git grep -nE "impl FnMut|dyn FnMut" -- 'crates/stream/*/src/**' ':!*_test.rs'
 # 設計図が値で持つ状態（Box<dyn …> の欄を目で確かめる）
-git grep -nE "^  [a-z_]+: Box<dyn " -- 'crates/fraktor-stream*/src/**' ':!*_test.rs'
+git grep -nE "^  [a-z_]+: Box<dyn " -- 'crates/stream/*/src/**' ':!*_test.rs'
 # 組み込みの時点で値を作る形（FnOnce の combine・map）
-git grep -nE "combine: impl FnOnce|map: impl FnOnce" -- 'crates/fraktor-stream*/src/**'
+git grep -nE "combine: impl FnOnce|map: impl FnOnce" -- 'crates/stream/*/src/**'
 # 段を作る口の別の名前（7B-1 の create_logic<T> と create_logics）
-git grep -nE "fn create_logics?(<[^>]*>)?\(" -- 'crates/fraktor-stream*/src/**' ':!*_test.rs'
+git grep -nE "fn create_logics?(<[^>]*>)?\(" -- 'crates/stream/*/src/**' ':!*_test.rs'
 # Quint の代入の右辺の or（9.2 節の 1）
-git grep -nE "' = [^(]* or " -- 'crates/fraktor-stream*/specs/*.qnt'
+git grep -nE "' = [^(]* or " -- 'crates/stream/*/specs/*.qnt'
 # examples と doctest の呼び出し
-git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- examples 'crates/fraktor-stream*/src/**'
+git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- examples 'crates/stream/*/src/**'
 ```
 
 ### 8.4 触るファイルの見積もり
@@ -545,7 +545,7 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 | `runIsolationSharedSlots` | `invariant` | `[violation]`、3 段目 | 3.7 秒（13 秒） |
 | `runIsolationFixedEnv` | `registeredInOwnEnv` | `[violation]`、1 段目（`noCrossRun` だけなら `quint run` で `[ok]`。狙った不変条件だけで破れる） | 3.5 秒（18 秒） |
 
-どれも 48 秒の目安に収まる。段 2 では、この 3 つを `crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt` に置き、`quint-verify/` の段数を full の段数のまま測り直す。
+どれも 48 秒の目安に収まる。段 2 では、この 3 つを `crates/stream/kernel/specs/blueprint_reuse_values.qnt` に置き、`quint-verify/` の段数を full の段数のまま測り直す。
 
 値の手順のほかの観察は、同じ分け方で仕様を足す。どれも 1 仕様 48 秒に収める。収まらなければ、さらに観察の組で分ける。
 
@@ -575,7 +575,7 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 | `blueprint_reuse_runs` | 同じ `ThrottleStage` を 2 回使う流れを `AsyncTimeChain`（`StageTimerRegistry` つき）で 2 本、1 つの `MapStage` を 2 本、shared の switch の流れを 2 本 | 各流れの出力と、同じ時刻の需要、数の列、`listener_count` | `reuse_throttle_must_work_if_there_are_two_throttles_in_different_streams`、`v3_shared_user_function_counts_across_runs`、`v3_shared_switch_is_the_value_of_every_materialization_and_stops_all`、`v3_unstarted_or_unfinished_interpreter_leaves_no_listener` |
 | `blueprint_reuse_factories` | `InputStreamSourceStage`・`RecoverWithStage` と `RecoverSource`・受信と発信の TCP | ファクトリの呼び出し数、`IoResultFuture::value()`、2 回目の `materialize` の `Err` | `v3_outgoing_connection_connects_only_when_started`、`v3_incoming_connection_second_materialization_fails_at_once` |
 
-`AsyncTimeChain` は testkit にあり、今の kernel の dev-dependency に無い（`crates/fraktor-stream-kernel/Cargo.toml:23-27`）。タイマーの要る再生は `crates/fraktor-stream-testkit/tests/` に置き、`mbt-replays` の登録の `package`・`target` をそこに合わせる。監督の `Restart` でファクトリを作り直す経路は、一般の `Source.fromIterator` が main に無いので今は再生しない。回復の切り替えと初回の起動だけを再生する。
+`AsyncTimeChain` は testkit にあり、今の kernel の dev-dependency に無い（`crates/stream/kernel/Cargo.toml:23-27`）。タイマーの要る再生は `crates/stream/testkit/tests/` に置き、`mbt-replays` の登録の `package`・`target` をそこに合わせる。監督の `Restart` でファクトリを作り直す経路は、一般の `Source.fromIterator` が main に無いので今は再生しない。回復の切り替えと初回の起動だけを再生する。
 
 ### 9.4 負の対照
 
@@ -607,8 +607,8 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 
 | 点 | 確かめること | 確かめる試験と段 |
 |---|---|---|
-| 実の TCP の受信 | 1 回限りの印と、受け入れた socket の取り出しを同じ操作にする。2 回目の実体化はその場で `Err`、1 回目の流れはその後も使える。後の段が失敗した実体化では、引き取った socket を閉じる。一度作った受信の段の印は戻らない（`P:impl/io/TcpStages.scala:534-555`） | 8.2 節の 4-1 のコミット（段のトレイトの移行）で、thornyhead の `crates/fraktor-stream/tests/tcp_spec.rs` に「同じ受信の流れを 2 回実体化する」「後の段が失敗した実体化で socket が閉じる」の 2 本を足す。`blueprint_reuse_factories` の MBT の `incomingTwice` の再生も同じ経路を通す |
-| 実の TCP の発信 | `StdTcpConnect::start`（`crates/fraktor-stream-adaptor-std/src/std_tcp_connect.rs:38-48`）を `pre_start` まで遅らせる。起動しないまま捨てた実体化は接続せず、future と guard を解放する。2 回の実体化の結果と driver が別 | 同じコミットで、`tcp_spec.rs` に「起動せずに捨てる」「同じ発信の設計図を 2 回実体化する」の 2 本を足す。`T:io/TcpSpec.scala:431-468,677-690` の再利用の形のケースを移す |
+| 実の TCP の受信 | 1 回限りの印と、受け入れた socket の取り出しを同じ操作にする。2 回目の実体化はその場で `Err`、1 回目の流れはその後も使える。後の段が失敗した実体化では、引き取った socket を閉じる。一度作った受信の段の印は戻らない（`P:impl/io/TcpStages.scala:534-555`） | 8.2 節の 4-1 のコミット（段のトレイトの移行）で、thornyhead の `crates/stream/bundle/tests/tcp_spec.rs` に「同じ受信の流れを 2 回実体化する」「後の段が失敗した実体化で socket が閉じる」の 2 本を足す。`blueprint_reuse_factories` の MBT の `incomingTwice` の再生も同じ経路を通す |
+| 実の TCP の発信 | `StdTcpConnect::start`（`crates/stream/adaptor-std/src/std_tcp_connect.rs:38-48`）を `pre_start` まで遅らせる。起動しないまま捨てた実体化は接続せず、future と guard を解放する。2 回の実体化の結果と driver が別 | 同じコミットで、`tcp_spec.rs` に「起動せずに捨てる」「同じ発信の設計図を 2 回実体化する」の 2 本を足す。`T:io/TcpSpec.scala:431-468,677-690` の再利用の形のケースを移す |
 | 待っている shared の KillSwitch | 試作の switch は `on_push` で印を読むだけで、要素の来ない流れは止まらなかった（`check-v3.md`）。8B の `AsyncCallback` の通知で止める。要素を出さない上流で 2 本を待たせ、`shutdown` と `abort` で上流の取り消しと下流の完了・失敗を見る。登録と停止が重なったときは、登録済みの callback か確定済みの結果のどちらかを受ける。実体化と起動の間に止めた場合と、起動していない interpreter が生きている間の登録数 0 も見る（作るときに登録して guard で解除する変異を退けるため、捨てた後だけでなく生きている間も見る） | 8.2 節の 4-1 のコミットで、turbot の `TK:tests/flow_kill_switch_spec.rs` に `T:scaladsl/FlowKillSwitchSpec.scala:132-171` の再利用の形のケースを移し、上の 4 本を足す。`blueprint_reuse_runs` の MBT で `listener_count` を再生する |
 | Quint の跡の再生 | 仕様の正の跡と変異の跡を、同じ Rust の再生器で読み、最初に食い違った段を名指しして落ちる（#2290 の検査の前提）。`runIsolation` の交互は、`ClosedGraph::materialize` を 2 回順に呼ぶだけでは作れないので、A の値を持ったまま B を実体化する（利用者が渡せる値の変換の中で B を実体化する）か、2 スレッドを止め合わせて交互に進める公開の経路で再生する。別の builder の値を断ることは Quint の遷移に持たせず、Rust の型とエラーの試験（`v3_value_from_another_builder_is_rejected`）で受け持つ | 8.2 節の 4-6 のコミットで、`blueprint_reuse_values_mbt_test.rs`・`blueprint_reuse_runs_mbt_test.rs`・`blueprint_reuse_factories_mbt_test.rs` と `mbt-replays` の正・負の登録を足す |
 | callback の取り出しと実行の分かれ目（観点①③） | 6B-2 の `AsyncCallback` の統一の後、公開の経路で作れる止め方（取り出した後に止める、待ちを残して止める）を選び、止めた後の feedback が 1 度だけ失敗すること、未実行の破棄が資源を 1 度だけ放すこと、別の実体化へ届かないことを見る。今の interpreter の公開の呼び出しは取り出しと実行が 1 続きで、`pop` は crate の中にある（`766c4fe012 K:kernel/interpreter/graph_interpreter.rs:128-160`、`K:kernel/stage/async_input_queue.rs:35-46`） | U11。6B-2 が main に入った後、この PR の 4-6 のコミットで `blueprint_reuse_callbacks.qnt` と MBT を足す。6B-2 が凍結の始めまでに入らなければ、この点だけを別の issue に切り出す（運用担当に伺う） |

@@ -23,7 +23,7 @@ Rust の再生は、仕様が分けた手を1回の呼び出しの中で走ら�
 
 | .qnt | 今あるもの | 足す action | bug | 進め方 |
 |---|---|---|---|---|
-| `crates/fraktor-actor/specs/fatal_stop_unwind.qnt`（新規） | — | stop を、ロックの中で取る手、解放、セルの drop（panic の分かれ）、巻き戻し、boundary の close、完了に分けた | #983（#971 の兄弟） | この PR |
+| `crates/actor/bundle/specs/fatal_stop_unwind.qnt`（新規） | — | stop を、ロックの中で取る手、解放、セルの drop（panic の分かれ）、巻き戻し、boundary の close、完了に分けた | #983（#971 の兄弟） | この PR |
 | `coordinated_shutdown_tasks.qnt` | 登録・取り消し・phase の開閉 | 通知（`wake`）と poll を分け、通知元が future の読む lock を持つ手を足す | #1229 | #1229（系と結線する子 C で直すときに、同じ PR で足す） |
 | `execution_permit.qnt` | 同じスレッドの再入、`unwindAll` | permit を持たない別のスレッドからの `lend` | #1191・#1257 | #1277 |
 | `actor_termination.qnt` | system message の処理の成否（`ok`） | `faultRecreate` の assert の失敗と、その巻き戻し | #1150（issue と当初の表は #1142 と書いた） | #1278（`docs/design/issue-1278-actor-termination-assert-unwind.md`） |
@@ -58,7 +58,7 @@ fraktor は、セルの drop を `finally` で囲めない。stop は、actor �
 
 ### 再生と負の対照
 
-- 再生：`crates/fraktor-actor-kernel/src/kernel/executor/fatal_stop_unwind_mbt_test.rs`。`failFatally` は `mark_fatal`、`drive` は `Executor::with_permit` を `catch_unwind` で囲んで1回呼ぶ。`Idle` の段で、`fatal`、`is_terminated`、セルの drop と boundary の close の記録、終了の Future の完了を比べる。
+- 再生：`crates/actor/kernel/src/kernel/executor/fatal_stop_unwind_mbt_test.rs`。`failFatally` は `mark_fatal`、`drive` は `Executor::with_permit` を `catch_unwind` で囲んで1回呼ぶ。`Idle` の段で、`fatal`、`is_terminated`、セルの drop と boundary の close の記録、終了の Future の完了を比べる。
 - 負の対照：fixture の変異 `unwind_leaves_fatal_clear`（`unwind` が印を付けない）。`dropPanicEndsAtTheNextDriveTest` を `unwind` で切った run を再生し、`unwind` の段で実装（`fatal=true`）が変異（`fatal=false`）と違うことを確かめる。
 - 修正前：`with_permit` を guard なしの `stop_all` に戻すと、正の再生は `unwind` の段で `fatal=false` になって落ち、負の対照は「実装が変異に従う」で落ちる（手元で確かめた）。
 - 回帰：`executor_value_test.rs` の `a_panic_in_the_drop_of_a_cell_on_the_fatal_path_is_marked_fatal_and_the_next_drive_ends_the_system`（`with_permit` の経路）と `a_panic_in_the_drop_of_a_cell_when_the_fatal_delivery_ends_the_system_is_marked_fatal`（`finish_fatal_termination` の経路）。どちらも修正前に落ちることを手元で確かめた。
@@ -78,6 +78,6 @@ Pekko の mailbox はこの種のロックを持たない。状態語は compare
 
 ### 再生と負の対照
 
-- 再生：`crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs`。状態語に加えて、actor の置き場を本物の `Mailbox` で再生する。`take` は `acquire_cell_for_run`、`finishIdle` と巻き戻しは `release_cell`、close は `Mailbox::close` を呼び、返ってきた actor を `dropCell` で預かり `dropDone` で drop する。actor の `Drop` は自分の mailbox へ送り、閉じていると断られて戻ることを確かめる。`Mailbox::close` は gate の解放と wake を1回の呼び出しの中で済ませるので、`releaseGate`・`wake`・`reenter` は再生では何もしない。gate を持つかどうかは仕様の不変条件だけで守る。gate の中で drop すると再生は戻らないので、`finishes_within` で囲んで時間切れで落とす。
+- 再生：`crates/actor/kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs`。状態語に加えて、actor の置き場を本物の `Mailbox` で再生する。`take` は `acquire_cell_for_run`、`finishIdle` と巻き戻しは `release_cell`、close は `Mailbox::close` を呼び、返ってきた actor を `dropCell` で預かり `dropDone` で drop する。actor の `Drop` は自分の mailbox へ送り、閉じていると断られて戻ることを確かめる。`Mailbox::close` は gate の解放と wake を1回の呼び出しの中で済ませるので、`releaseGate`・`wake`・`reenter` は再生では何もしない。gate を持つかどうかは仕様の不変条件だけで守る。gate の中で drop すると再生は戻らないので、`finishes_within` で囲んで時間切れで落とす。
 - 負の対照：仕様の変異 `close-drops-the-actor`（close が actor を取り出さずに drop する）と `closed-slot-keeps-the-actor`（閉じた置き場へ actor を戻す）。どちらも、実装の actor の置き場（`Owed`）が変異と違う段で退ける。
 - 修正前に当たる実装：`release_cell` が閉じた置き場で actor をその場で drop するように壊すと、正の再生は gate の中の drop で戻らず、期限の時間切れ（`the replay of mailbox_scheduling did not return within ...`）で落ちる（手元で、期限を 120 秒にして確かめた）。

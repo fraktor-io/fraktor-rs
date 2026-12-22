@@ -1,9 +1,9 @@
 /-
 The pure schedule, underutilization, performance-recording, downsize, optimization,
 exploration, and clamping judgments of `DefaultOptimalSizeExploringResizer`,
-translated from the Quint model `crates/fraktor-actor/specs/optimal_size_exploring_resizer.qnt`
+translated from the Quint model `crates/actor/bundle/specs/optimal_size_exploring_resizer.qnt`
 (#1693), which is checked by Quint Verify and replayed against Rust by
-`crates/fraktor-actor/tests/optimal_size_exploring_resizer_mbt_test.rs`.
+`crates/actor/bundle/tests/optimal_size_exploring_resizer_mbt_test.rs`.
 The model names Pekko v2.0.0 `routing/OptimalSizeExploringResizer.scala` and
 `routing/Resizer.scala:311-335`.
 

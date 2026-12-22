@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/stdout_logger.qnt (#1187).
+"""The fixture of crates/actor/bundle/specs/stdout_logger.qnt (#1187).
 
 The runs the replay takes are the positive runs: the `bug*Test` runs show a
 defect through a `bug` argument the replay has no call for. Each mutant takes

@@ -8,8 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-SPEC = "crates/fraktor-actor/specs/test_fsm_ref_decision.qnt"
-FIXTURE = Path("crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt")
+SPEC = "crates/actor/bundle/specs/test_fsm_ref_decision.qnt"
+FIXTURE = Path("crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/0x1756.txt")
 QUINT = "node_modules/.bin/quint"
 SAMPLES = 24
 MAX_STEPS = 10

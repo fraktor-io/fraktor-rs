@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-testkit/specs/test_latch.qnt",
+  "spec": "crates/actor/testkit/specs/test_latch.qnt",
   "main": "test_latch",
   "invariant": "invariant",
   "max_steps": 5,

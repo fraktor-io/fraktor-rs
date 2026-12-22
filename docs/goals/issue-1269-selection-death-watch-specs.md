@@ -4,8 +4,8 @@
 
 | id | Rust の統合テスト | 原典のケース数 |
 |:---|:---|---:|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSelectionSpec.scala` | `crates/fraktor-actor/tests/actor_selection_spec.rs` | 28 |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala` | `crates/fraktor-actor/tests/death_watch_spec.rs` | 11 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/ActorSelectionSpec.scala` | `crates/actor/bundle/tests/actor_selection_spec.rs` | 28 |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala` | `crates/actor/bundle/tests/death_watch_spec.rs` | 11 |
 
 台帳は ActorSelectionSpec が原典28件、移植28件、成功28件です（残りの6件は #1306 で任意の anchor の `ActorSelection::from_path` / `from_elements` を入れて移した）。DeathWatchSpec は原典11件、移植11件、成功11件です（only notify when watching は #1309 で移した）。 [Issue #1269](https://github.com/fraktor-io/fraktor-rs/issues/1269)
 

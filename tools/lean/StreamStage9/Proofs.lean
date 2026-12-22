@@ -29,7 +29,7 @@ stage 9A Quint specifications:
 | `ask_reply_stop_never_skips` | `ask_watch.qnt` | pushHeadOnce, stopDeciderNeverSkips |
 | `watched_stage_renamed_for_ask_is_ask` | `ask_watch.qnt` | handleTermination, terminationFailureNamesOperator |
 
-All `.qnt` files are under `crates/fraktor-stream-kernel/specs/`.
+All `.qnt` files are under `crates/stream/kernel/specs/`.
 -/
 import StreamStage9.Types
 import StreamStage9.Funs

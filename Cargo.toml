@@ -1,46 +1,46 @@
 [workspace]
 members = [
-    "crates/fraktor-actor",
-    "crates/fraktor-actor-adaptor-embassy",
-    "crates/fraktor-actor-adaptor-std",
-    "crates/fraktor-actor-adaptor-tokio",
-    "crates/fraktor-actor-adaptor-wasm",
-    "crates/fraktor-actor-kernel",
-    "crates/fraktor-actor-kernel-domain",
-    "crates/fraktor-actor-port",
-    "crates/fraktor-actor-typed",
-    "crates/fraktor-actor-typed-domain",
-    "crates/fraktor-config-domain",
-    "crates/fraktor-config-kernel",
-    "crates/fraktor-edge",
-    "crates/fraktor-edge-domain",
-    "crates/fraktor-edge-kernel",
-    "crates/fraktor-edge-port",
-    "crates/fraktor-persistence",
-    "crates/fraktor-persistence-adaptor-std",
-    "crates/fraktor-persistence-adaptor-tokio",
-    "crates/fraktor-persistence-domain",
-    "crates/fraktor-persistence-kernel",
-    "crates/fraktor-persistence-port",
-    "crates/fraktor-persistence-testkit",
-    "crates/fraktor-remote",
-    "crates/fraktor-remote-adaptor-std",
-    "crates/fraktor-remote-adaptor-tokio",
-    "crates/fraktor-remote-kernel",
-    "crates/fraktor-remote-kernel-domain",
-    "crates/fraktor-remote-port",
-    "crates/fraktor-remote-testkit",
-    "crates/fraktor-stream",
-    "crates/fraktor-stream-adaptor-deflate",
-    "crates/fraktor-stream-adaptor-std",
-    "crates/fraktor-stream-adaptor-zstd",
-    "crates/fraktor-stream-kernel",
-    "crates/fraktor-stream-kernel-domain",
-    "crates/fraktor-stream-port",
-    "crates/fraktor-stream-testkit",
-    "crates/fraktor-stream-typed",
-    "crates/fraktor-testkit",
-    "crates/fraktor-testkit-typed",
+    "crates/actor/bundle",
+    "crates/actor/adaptor-embassy",
+    "crates/actor/adaptor-std",
+    "crates/actor/adaptor-tokio",
+    "crates/actor/adaptor-wasm",
+    "crates/actor/kernel",
+    "crates/actor/kernel-domain",
+    "crates/actor/port",
+    "crates/actor/typed",
+    "crates/actor/typed-domain",
+    "crates/config/domain",
+    "crates/config/kernel",
+    "crates/edge/bundle",
+    "crates/edge/domain",
+    "crates/edge/kernel",
+    "crates/edge/port",
+    "crates/persistence/bundle",
+    "crates/persistence/adaptor-std",
+    "crates/persistence/adaptor-tokio",
+    "crates/persistence/domain",
+    "crates/persistence/kernel",
+    "crates/persistence/port",
+    "crates/persistence/testkit",
+    "crates/remote/bundle",
+    "crates/remote/adaptor-std",
+    "crates/remote/adaptor-tokio",
+    "crates/remote/kernel",
+    "crates/remote/kernel-domain",
+    "crates/remote/port",
+    "crates/remote/testkit",
+    "crates/stream/bundle",
+    "crates/stream/adaptor-deflate",
+    "crates/stream/adaptor-std",
+    "crates/stream/adaptor-zstd",
+    "crates/stream/kernel",
+    "crates/stream/kernel-domain",
+    "crates/stream/port",
+    "crates/stream/testkit",
+    "crates/stream/typed",
+    "crates/actor/testkit",
+    "crates/actor/testkit-typed",
     "examples",
     "tools/fraktor-testkit-pbt",
 ]
@@ -55,48 +55,48 @@ repository = "https://github.com/fraktor-io/fraktor-rs"
 homepage = "https://github.com/fraktor-io/fraktor-rs"
 
 [workspace.dependencies]
-fraktor-actor = { version = "0.0.0", path = "crates/fraktor-actor" }
-fraktor-actor-adaptor-embassy = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-embassy" }
-fraktor-actor-adaptor-std = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-std" }
-fraktor-actor-adaptor-tokio = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-tokio" }
-fraktor-actor-adaptor-wasm = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-wasm" }
-fraktor-actor-kernel = { version = "0.0.0", path = "crates/fraktor-actor-kernel" }
-fraktor-actor-kernel-domain = { version = "0.0.0", path = "crates/fraktor-actor-kernel-domain" }
-fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-port" }
-fraktor-actor-typed = { version = "0.0.0", path = "crates/fraktor-actor-typed" }
-fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/fraktor-actor-typed-domain" }
-fraktor-config-domain = { version = "0.0.0", path = "crates/fraktor-config-domain" }
-fraktor-config-kernel = { version = "0.0.0", path = "crates/fraktor-config-kernel" }
-fraktor-edge = { version = "0.0.0", path = "crates/fraktor-edge" }
-fraktor-edge-domain = { version = "0.0.0", path = "crates/fraktor-edge-domain" }
-fraktor-edge-kernel = { version = "0.0.0", path = "crates/fraktor-edge-kernel" }
-fraktor-edge-port = { version = "0.0.0", path = "crates/fraktor-edge-port" }
-fraktor-persistence = { version = "0.0.0", path = "crates/fraktor-persistence" }
-fraktor-persistence-adaptor-std = { version = "0.0.0", path = "crates/fraktor-persistence-adaptor-std" }
-fraktor-persistence-adaptor-tokio = { version = "0.0.0", path = "crates/fraktor-persistence-adaptor-tokio" }
-fraktor-persistence-domain = { version = "0.0.0", path = "crates/fraktor-persistence-domain" }
-fraktor-persistence-kernel = { version = "0.0.0", path = "crates/fraktor-persistence-kernel" }
-fraktor-persistence-port = { version = "0.0.0", path = "crates/fraktor-persistence-port" }
-fraktor-persistence-testkit = { version = "0.0.0", path = "crates/fraktor-persistence-testkit" }
-fraktor-remote = { version = "0.0.0", path = "crates/fraktor-remote" }
-fraktor-remote-adaptor-std = { version = "0.0.0", path = "crates/fraktor-remote-adaptor-std" }
-fraktor-remote-adaptor-tokio = { version = "0.0.0", path = "crates/fraktor-remote-adaptor-tokio" }
-fraktor-remote-kernel = { version = "0.0.0", path = "crates/fraktor-remote-kernel" }
-fraktor-remote-kernel-domain = { version = "0.0.0", path = "crates/fraktor-remote-kernel-domain" }
-fraktor-remote-port = { version = "0.0.0", path = "crates/fraktor-remote-port" }
-fraktor-remote-testkit = { version = "0.0.0", path = "crates/fraktor-remote-testkit" }
-fraktor-stream = { version = "0.0.0", path = "crates/fraktor-stream" }
-fraktor-stream-adaptor-deflate = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-deflate" }
-fraktor-stream-adaptor-std = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-std" }
-fraktor-stream-adaptor-zstd = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-zstd" }
-fraktor-stream-kernel = { version = "0.0.0", path = "crates/fraktor-stream-kernel" }
-fraktor-stream-kernel-domain = { version = "0.0.0", path = "crates/fraktor-stream-kernel-domain" }
-fraktor-stream-port = { version = "0.0.0", path = "crates/fraktor-stream-port" }
-fraktor-stream-testkit = { version = "0.0.0", path = "crates/fraktor-stream-testkit" }
-fraktor-stream-typed = { version = "0.0.0", path = "crates/fraktor-stream-typed" }
-fraktor-testkit = { version = "0.0.0", path = "crates/fraktor-testkit" }
+fraktor-actor = { version = "0.0.0", path = "crates/actor/bundle" }
+fraktor-actor-adaptor-embassy = { version = "0.0.0", path = "crates/actor/adaptor-embassy" }
+fraktor-actor-adaptor-std = { version = "0.0.0", path = "crates/actor/adaptor-std" }
+fraktor-actor-adaptor-tokio = { version = "0.0.0", path = "crates/actor/adaptor-tokio" }
+fraktor-actor-adaptor-wasm = { version = "0.0.0", path = "crates/actor/adaptor-wasm" }
+fraktor-actor-kernel = { version = "0.0.0", path = "crates/actor/kernel" }
+fraktor-actor-kernel-domain = { version = "0.0.0", path = "crates/actor/kernel-domain" }
+fraktor-actor-port = { version = "0.2.0", path = "crates/actor/port" }
+fraktor-actor-typed = { version = "0.0.0", path = "crates/actor/typed" }
+fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/actor/typed-domain" }
+fraktor-config-domain = { version = "0.0.0", path = "crates/config/domain" }
+fraktor-config-kernel = { version = "0.0.0", path = "crates/config/kernel" }
+fraktor-edge = { version = "0.0.0", path = "crates/edge/bundle" }
+fraktor-edge-domain = { version = "0.0.0", path = "crates/edge/domain" }
+fraktor-edge-kernel = { version = "0.0.0", path = "crates/edge/kernel" }
+fraktor-edge-port = { version = "0.0.0", path = "crates/edge/port" }
+fraktor-persistence = { version = "0.0.0", path = "crates/persistence/bundle" }
+fraktor-persistence-adaptor-std = { version = "0.0.0", path = "crates/persistence/adaptor-std" }
+fraktor-persistence-adaptor-tokio = { version = "0.0.0", path = "crates/persistence/adaptor-tokio" }
+fraktor-persistence-domain = { version = "0.0.0", path = "crates/persistence/domain" }
+fraktor-persistence-kernel = { version = "0.0.0", path = "crates/persistence/kernel" }
+fraktor-persistence-port = { version = "0.0.0", path = "crates/persistence/port" }
+fraktor-persistence-testkit = { version = "0.0.0", path = "crates/persistence/testkit" }
+fraktor-remote = { version = "0.0.0", path = "crates/remote/bundle" }
+fraktor-remote-adaptor-std = { version = "0.0.0", path = "crates/remote/adaptor-std" }
+fraktor-remote-adaptor-tokio = { version = "0.0.0", path = "crates/remote/adaptor-tokio" }
+fraktor-remote-kernel = { version = "0.0.0", path = "crates/remote/kernel" }
+fraktor-remote-kernel-domain = { version = "0.0.0", path = "crates/remote/kernel-domain" }
+fraktor-remote-port = { version = "0.0.0", path = "crates/remote/port" }
+fraktor-remote-testkit = { version = "0.0.0", path = "crates/remote/testkit" }
+fraktor-stream = { version = "0.0.0", path = "crates/stream/bundle" }
+fraktor-stream-adaptor-deflate = { version = "0.0.0", path = "crates/stream/adaptor-deflate" }
+fraktor-stream-adaptor-std = { version = "0.0.0", path = "crates/stream/adaptor-std" }
+fraktor-stream-adaptor-zstd = { version = "0.0.0", path = "crates/stream/adaptor-zstd" }
+fraktor-stream-kernel = { version = "0.0.0", path = "crates/stream/kernel" }
+fraktor-stream-kernel-domain = { version = "0.0.0", path = "crates/stream/kernel-domain" }
+fraktor-stream-port = { version = "0.0.0", path = "crates/stream/port" }
+fraktor-stream-testkit = { version = "0.0.0", path = "crates/stream/testkit" }
+fraktor-stream-typed = { version = "0.0.0", path = "crates/stream/typed" }
+fraktor-testkit = { version = "0.0.0", path = "crates/actor/testkit" }
 fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }
-fraktor-testkit-typed = { version = "0.0.0", path = "crates/fraktor-testkit-typed" }
+fraktor-testkit-typed = { version = "0.0.0", path = "crates/actor/testkit-typed" }
 
 [workspace.lints.rust]
 dropping_copy_types = "deny"

@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs"
+    "crates/actor/kernel-domain/src/actor/system_terminate_decision.rs"
   ],
   "lean_paths": [
     "tools/lean/SystemTerminateDecision.lean",

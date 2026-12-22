@@ -10,8 +10,8 @@
 
 | id | Rust の統合テスト | 原典のケース数 | 状態 |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMActorTest.java` | `crates/fraktor-actor/tests/abstract_fsm_actor_test.rs` | 1 | green（1/1/1） |
-| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMWithStashActorTest.java` | `crates/fraktor-actor/tests/abstract_fsm_with_stash_actor_test.rs` | 1 | green（1/1/1） |
+| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMActorTest.java` | `crates/actor/bundle/tests/abstract_fsm_actor_test.rs` | 1 | green（1/1/1） |
+| `actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMWithStashActorTest.java` | `crates/actor/bundle/tests/abstract_fsm_with_stash_actor_test.rs` | 1 | green（1/1/1） |
 
 原典のケースは `canCreateFSM` と `canCreateFSMWithStash` の 2 件で、除外は 0 件。needs（`pekko-spec`、`expect-msg`、`test-probe`）は G0b と G0c で充足している（`check_needs.py --goal G0issue162` は「needs 閉性 OK」）。
 
@@ -110,11 +110,11 @@ executor を変えずに済む。ただし送り直したメッセージは受�
 
 | ファイル | 内容 |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/actor/fsm.rs` | `Fsm<S, D>`。`Actor` を実装し、`pre_start` で初期遷移を通知し、`receive` で現在の状態の状態関数を登録順に試す |
-| `crates/fraktor-actor/src/kernel/actor/fsm_state.rs` | `FsmState<S, D>`（`goto`、`stay`、`using`） |
-| `crates/fraktor-actor/src/kernel/actor/actor_context.rs` | 処理中のメッセージを保持し、`stash` と `unstash_all` を公開する |
-| `crates/fraktor-actor/src/kernel/executor/executor_value.rs` | アクターごとの stash 表と配送番号。再起動の前に戻し、`Terminated` は対象ごとの通知記録として積み直す。停止時は stash と局所キューの残りを dead letters へ送り、system の終了で空にする |
-| `crates/fraktor-actor/src/kernel/executor/shard_queue.rs` | `prepend_locally`（局所キューの先頭へ順序を保って戻す）、`take_addressed_to`（停止したアクター宛ての封筒を順に取り出す） |
+| `crates/actor/bundle/src/kernel/actor/fsm.rs` | `Fsm<S, D>`。`Actor` を実装し、`pre_start` で初期遷移を通知し、`receive` で現在の状態の状態関数を登録順に試す |
+| `crates/actor/bundle/src/kernel/actor/fsm_state.rs` | `FsmState<S, D>`（`goto`、`stay`、`using`） |
+| `crates/actor/bundle/src/kernel/actor/actor_context.rs` | 処理中のメッセージを保持し、`stash` と `unstash_all` を公開する |
+| `crates/actor/bundle/src/kernel/executor/executor_value.rs` | アクターごとの stash 表と配送番号。再起動の前に戻し、`Terminated` は対象ごとの通知記録として積み直す。停止時は stash と局所キューの残りを dead letters へ送り、system の終了で空にする |
+| `crates/actor/bundle/src/kernel/executor/shard_queue.rs` | `prepend_locally`（局所キューの先頭へ順序を保って戻す）、`take_addressed_to`（停止したアクター宛ての封筒を順に取り出す） |
 
 ## 回帰のテスト（原典外、台帳の件数に含めない）
 

@@ -68,7 +68,7 @@ class LocateAndSetVersionTest(unittest.TestCase):
             gate.set_version(workspace_cargo_toml("0.1.0"), "0.2.0-rc.1")
 
     def test_set_version_rewrites_path_before_version_and_rejects_stale_pin(self):
-        for dep_path in ("crates/fraktor-actor-port", "./crates/fraktor-actor-port", "crates/./fraktor-actor-port"):
+        for dep_path in ("crates/actor/port", "./crates/actor/port", "crates/./actor/port"):
             with self.subTest(dep_path):
                 manifest = (
                     '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n\n'
@@ -169,7 +169,7 @@ class CheckCandidateTest(unittest.TestCase):
 
     def test_refusals(self):
         cases = {
-            "unexpected diff file": make_candidate(changed=(VERSION_FILE, "crates/fraktor-actor/src/lib.rs")),
+            "unexpected diff file": make_candidate(changed=(VERSION_FILE, "crates/actor/bundle/src/lib.rs")),
             "edition change": make_candidate(
                 current=workspace_cargo_toml("0.1.1").replace('edition = "2021"', 'edition = "2024"')
             ),
@@ -191,7 +191,7 @@ class CheckCandidateTest(unittest.TestCase):
                     pull(
                         SHA,
                         whole_diff={
-                            "files": [VERSION_FILE, "crates/fraktor-actor/src/lib.rs"],
+                            "files": [VERSION_FILE, "crates/actor/bundle/src/lib.rs"],
                             "before": workspace_cargo_toml("0.1.0"),
                             "after": workspace_cargo_toml("0.1.1"),
                         },

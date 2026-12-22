@@ -21,21 +21,21 @@ fn sample_metadata() -> Metadata {
       PackageMetadata {
         id:            "id-kernel".into(),
         name:          "fraktor-actor-kernel".into(),
-        manifest_path: PathBuf::from("/repo/crates/fraktor-actor-kernel/Cargo.toml"),
+        manifest_path: PathBuf::from("/repo/crates/actor/kernel/Cargo.toml"),
         targets:       vec![TargetMetadata { kind: vec!["lib".into()] }],
         dependencies:  vec![],
       },
       PackageMetadata {
         id:            "id-stream".into(),
         name:          "fraktor-stream-kernel".into(),
-        manifest_path: PathBuf::from("/repo/crates/fraktor-stream-kernel/Cargo.toml"),
+        manifest_path: PathBuf::from("/repo/crates/stream/kernel/Cargo.toml"),
         targets:       vec![TargetMetadata { kind: vec!["lib".into()] }],
         dependencies:  vec![DependencyMetadata { name: "fraktor-actor-kernel".into(), kind: None }],
       },
       PackageMetadata {
         id:            "id-typed".into(),
         name:          "fraktor-stream-typed".into(),
-        manifest_path: PathBuf::from("/repo/crates/fraktor-stream-typed/Cargo.toml"),
+        manifest_path: PathBuf::from("/repo/crates/stream/typed/Cargo.toml"),
         targets:       vec![TargetMetadata { kind: vec!["lib".into()] }],
         dependencies:  vec![
           DependencyMetadata { name: "fraktor-actor-kernel".into(), kind: None },
@@ -63,11 +63,11 @@ fn workspace_library_crates_skips_binary_only_members() {
 #[test]
 fn changed_selection_propagates_to_transitive_library_dependents() {
   let metadata = sample_metadata();
-  let changed = vec!["crates/fraktor-actor-kernel/src/lib.rs".into()];
+  let changed = vec!["crates/actor/kernel/src/lib.rs".into()];
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
   assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
 
-  let leaf_changed = vec!["crates/fraktor-stream-typed/src/lib.rs".into()];
+  let leaf_changed = vec!["crates/stream/typed/src/lib.rs".into()];
   assert_eq!(select_changed_and_dependents(&metadata, &leaf_changed).unwrap(), vec!["fraktor-stream-typed"]);
 
   let docs_only = vec!["README.md".into()];
@@ -137,20 +137,20 @@ fn run_git(dir: &Path, args: &[&str]) {
 fn git_changed_files_reports_both_source_and_destination_on_rename() {
   let dir = TempDir::new().unwrap();
   run_git(dir.path(), &["init"]);
-  let src_file = dir.path().join("crates/fraktor-actor-kernel/src/moved.rs");
+  let src_file = dir.path().join("crates/actor/kernel/src/moved.rs");
   fs::create_dir_all(src_file.parent().unwrap()).unwrap();
   fs::write(&src_file, "pub fn answer() -> u32 { 42 }\n").unwrap();
   run_git(dir.path(), &["add", "."]);
   run_git(dir.path(), &["commit", "-m", "initial"]);
 
-  let dst_file = dir.path().join("crates/fraktor-stream-typed/src/moved.rs");
+  let dst_file = dir.path().join("crates/stream/typed/src/moved.rs");
   fs::create_dir_all(dst_file.parent().unwrap()).unwrap();
-  run_git(dir.path(), &["mv", "crates/fraktor-actor-kernel/src/moved.rs", "crates/fraktor-stream-typed/src/moved.rs"]);
+  run_git(dir.path(), &["mv", "crates/actor/kernel/src/moved.rs", "crates/stream/typed/src/moved.rs"]);
   run_git(dir.path(), &["commit", "-m", "move file across crates"]);
 
   let changed = git_changed_files(dir.path(), "HEAD~1").unwrap();
-  assert!(changed.contains(&"crates/fraktor-actor-kernel/src/moved.rs".to_string()), "got: {changed:?}");
-  assert!(changed.contains(&"crates/fraktor-stream-typed/src/moved.rs".to_string()), "got: {changed:?}");
+  assert!(changed.contains(&"crates/actor/kernel/src/moved.rs".to_string()), "got: {changed:?}");
+  assert!(changed.contains(&"crates/stream/typed/src/moved.rs".to_string()), "got: {changed:?}");
 
   let metadata = sample_metadata();
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
@@ -162,20 +162,20 @@ fn git_changed_files_includes_untracked_files_and_skips_ignored() {
   let dir = TempDir::new().unwrap();
   run_git(dir.path(), &["init"]);
   fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
-  let base_file = dir.path().join("crates/fraktor-actor-kernel/src/lib.rs");
+  let base_file = dir.path().join("crates/actor/kernel/src/lib.rs");
   fs::create_dir_all(base_file.parent().unwrap()).unwrap();
   fs::write(&base_file, "pub fn base() {}\n").unwrap();
   run_git(dir.path(), &["add", "."]);
   run_git(dir.path(), &["commit", "-m", "initial"]);
 
-  let build_rs = dir.path().join("crates/fraktor-actor-kernel/build.rs");
+  let build_rs = dir.path().join("crates/actor/kernel/build.rs");
   fs::write(&build_rs, "fn main() {}\n").unwrap();
   let ignored = dir.path().join("target/generated.rs");
   fs::create_dir_all(ignored.parent().unwrap()).unwrap();
   fs::write(&ignored, "// ignored\n").unwrap();
 
   let changed = git_changed_files(dir.path(), "HEAD").unwrap();
-  assert_eq!(changed, vec!["crates/fraktor-actor-kernel/build.rs"]);
+  assert_eq!(changed, vec!["crates/actor/kernel/build.rs"]);
 
   let metadata = sample_metadata();
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
@@ -269,9 +269,9 @@ fn normalize_repo_path_handles_nested_and_ancestor_rules() {
 #[test]
 fn extract_error_lines_prefers_specific_compiler_errors() {
   let stderr = "\
-   Compiling fraktor-stream-typed v0.0.0 (/repo/crates/fraktor-stream-typed)
+   Compiling fraktor-stream-typed v0.0.0 (/repo/crates/stream/typed)
 error[E0432]: unresolved import `fraktor_actor_kernel::AskError`
- --> crates/fraktor-stream-typed/src/actor_flow.rs:5:5
+ --> crates/stream/typed/src/actor_flow.rs:5:5
 error: could not compile `fraktor-stream-typed` (lib) due to 1 previous error
 ";
   assert_eq!(extract_error_lines(stderr), vec!["error[E0432]: unresolved import `fraktor_actor_kernel::AskError`"]);

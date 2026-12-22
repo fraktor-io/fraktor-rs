@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/fraktor-actor/specs/coordinated_shutdown_duplicate_drop.qnt (#867)."""
+"""The fixture of crates/actor/bundle/specs/coordinated_shutdown_duplicate_drop.qnt (#867)."""
 
 from __future__ import annotations
 

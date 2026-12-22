@@ -45,7 +45,7 @@ fn a_build_with_the_atomics_feature_stops_at_the_single_thread_gate() {
   assert_eq!(output.status.code(), Some(101), "{stderr}");
   assert!(
     stderr.contains(
-      "error: fraktor-actor-adaptor-wasm requires a single-threaded Wasm build: build without the `atomics` target feature\n  --> crates/fraktor-actor-adaptor-wasm/src/lib.rs:"
+      "error: fraktor-actor-adaptor-wasm requires a single-threaded Wasm build: build without the `atomics` target feature\n  --> crates/actor/adaptor-wasm/src/lib.rs:"
     ),
     "{stderr}"
   );

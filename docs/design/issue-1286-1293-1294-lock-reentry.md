@@ -36,7 +36,7 @@ Keeping user closures out of locks is the job of the #1266 syntax rule and struc
 
 ### 3.1 Current inventory
 
-Counting method: `cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory`. Scans non-test files under `crates/fraktor-actor-kernel/src` (excluding `*_test.rs` and `kernel/tests/`) after stripping `//` comments. `test_support/` ships when the `test-support` feature is enabled, so it is counted in a separate row. The full per-file table is in Appendix A.
+Counting method: `cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --example lock_inventory`. Scans non-test files under `crates/actor/kernel/src` (excluding `*_test.rs` and `kernel/tests/`) after stripping `//` comments. `test_support/` ships when the `test-support` feature is enabled, so it is counted in a separate row. The full per-file table is in Appendix A.
 
 | Category | Files | `spin::Mutex` mentions | `spin::Mutex` constructions | `spin::Once` constructions | `LockCell` (factory passed) | `LockCell` (direct `SpinLockFactory`) | `spin` acquisitions | `LockCell` acquisitions |
 |:---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -156,7 +156,7 @@ On single-context hosts (such as interrupt-disabling critical-section locks), an
 
 - The buffer stores each message as a keyed `Option<T>`. Reading takes the entry out under the buffer lock and lends it out, running `Clone`, `PartialEq`, and user closures unlocked. `Drop` returns the entry (including during panic unwinding) and drops it outside the lock if the slot was cleared.
 - Reading a lent-out entry again panics with `StashBuffer: the message at position N is lent out ...` instead of hanging, for both same-thread re-entry and cross-thread access.
-- Because upstream reads shared values single-threaded, this is listed as an environment difference in `docs/pekko-differences.md`, with regression tests in `crates/fraktor-testkit-typed/tests/stash_buffer_lock_test.rs`.
+- Because upstream reads shared values single-threaded, this is listed as an environment difference in `docs/pekko-differences.md`, with regression tests in `crates/actor/testkit-typed/tests/stash_buffer_lock_test.rs`.
 
 This combines the #1266 structural rule (run user code outside locks) with #1294's diagnostic-panic policy at value granularity, explaining re-entry even after releasing the lock. Because lending requires per-value design, it cannot be applied uniformly to all kernel locks; #1294 detection acts as the net catching anything missed by individual fixes.
 
@@ -166,7 +166,7 @@ Yes. Cost is a few to ~10 ns per acquisition (§6), turning opaque hangs into im
 
 ### 4.7 Production implementation (#1294)
 
-As recommended in §4.2, detection was placed inside `LockCell` (`crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs`).
+As recommended in §4.2, detection was placed inside `LockCell` (`crates/actor/kernel/src/kernel/sync/lock_cell.rs`).
 
 - Owner tracking is `OwnerRecord` (`kernel/sync/owner_record.rs`), extracted from #1282's `ReentrantMonitor` and shared by `LockCell` and `ReentrantMonitor` (§4.4). IDs come from `ExecutionHost::context_id`, recording nothing when `None`.
 - `LockCell::new(lock, name, value)` accepts a name; the existing 14 sites use `Type::field` (such as `Mailbox::gate` and `SharedTables::inner`).
@@ -174,7 +174,7 @@ As recommended in §4.2, detection was placed inside `LockCell` (`crates/fraktor
 - Acquisition tries `RawLock::try_lock` (#1286 Stage 1) first. Only on failure does it compare the record against the caller's ID: a match panics with `re-entrant lock` naming the lock and both sites, while a mismatch falls back to blocking `lock`. As predicted in §6, waiters no longer read the owner record on every contended lock.
 - Enabled in release builds (§4.6).
 
-Regression tests live in `lock_cell_test.rs` (same-context re-entry panics with name and both sites, another thread waits, unwind clears the record, and a negative control showing an unchecked `std` lock hangs on the same re-entry) and MBT replay `lock_owner_mbt_test.rs` for `crates/fraktor-actor/specs/lock_owner.qnt`. Replay exercises two contexts across cell acquire, re-entry, return, unwind, and nested monitor acquire/release against real `LockCell` and `ReentrantMonitor`. Three negative-control mutants cover skipping record cleanup on unwind, waiter overwriting the record, and monitor not counting depth.
+Regression tests live in `lock_cell_test.rs` (same-context re-entry panics with name and both sites, another thread waits, unwind clears the record, and a negative control showing an unchecked `std` lock hangs on the same re-entry) and MBT replay `lock_owner_mbt_test.rs` for `crates/actor/bundle/specs/lock_owner.qnt`. Replay exercises two contexts across cell acquire, re-entry, return, unwind, and nested monitor acquire/release against real `LockCell` and `ReentrantMonitor`. Three negative-control mutants cover skipping record cleanup on unwind, waiter overwriting the record, and monitor not counting depth.
 
 Re-measurement on production `LockCell` (Apple M4 Pro, 14 cores, 1-minute load average 5.6 to 7.7, 5 runs, median of 15 batches of 2M acquisitions each; baseline is the same `RawLock` closed interval without detection):
 

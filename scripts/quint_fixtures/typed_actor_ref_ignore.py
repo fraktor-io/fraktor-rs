@@ -10,8 +10,8 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor-typed/specs/typed_actor_ref_ignore.qnt",
-    out="crates/fraktor-testkit-typed/tests/typed_actor_ref_ignore_traces.json",
+    spec="crates/actor/typed/specs/typed_actor_ref_ignore.qnt",
+    out="crates/actor/testkit-typed/tests/typed_actor_ref_ignore_traces.json",
     fields=(
         "singletonCount",
         "counter",

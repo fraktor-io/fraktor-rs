@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/executor/death_watch_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/death_watch.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/death_watch_mbt_test.rs",
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",
   "layer": "runtime",
@@ -22,7 +22,7 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "generator": "scripts/quint_run_fixtures.py",
-  "fixture": "crates/fraktor-actor/tests/death_watch_traces.json",
+  "fixture": "crates/actor/bundle/tests/death_watch_traces.json",
   "test": "kernel_crate::kernel::executor::executor_value::tests::death_watch_mbt_test::death_watch_runs_replay_on_the_executor",
   "excluded_runs": {
     "allActionsWitnessTest": "入力を、配送とその処理のあいだに挟む run。executor は一度に処理するので、この順を作れない（quint test が検査する）",

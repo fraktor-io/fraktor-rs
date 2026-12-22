@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-testkit/specs/file_descriptor.qnt",
-  "source": "crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs",
+  "spec": "crates/actor/testkit/specs/file_descriptor.qnt",
+  "source": "crates/actor/testkit/tests/metrics_kit_file_descriptor_regression_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "fixture",
@@ -13,6 +13,6 @@
     "metrics-kit-file-descriptor-mutants"
   ],
   "test": "public_descriptor_gauges_follow_quint",
-  "fixture": "crates/fraktor-testkit/tests/file_descriptor_traces.json",
+  "fixture": "crates/actor/testkit/tests/file_descriptor_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

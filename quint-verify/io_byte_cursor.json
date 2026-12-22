@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/io_byte_cursor.qnt",
+  "spec": "crates/stream/kernel/specs/io_byte_cursor.qnt",
   "main": "io_byte_cursor",
   "invariant": "invariant",
   "max_steps": 6,

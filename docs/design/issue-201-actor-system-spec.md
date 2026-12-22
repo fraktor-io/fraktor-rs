@@ -22,7 +22,7 @@
 ## 結論
 
 - 原典は 20 件である。台帳の `cases.total: 20` と一致する（`test_cases_approx: 18` は変換時の概数）。
-- **すでに 8 件が移されている。** 7 件は `crates/fraktor-actor/tests/actor_system_spec.rs`、1 件は `actor_system_scala213_plus_spec.rs` にある。台帳は部分引き継ぎの規則で、Using の 1 件だけを数えている（`ledger/nodes.yaml:1144-1198`）。移した 8 件のうち 4 件は、今の main で見直すと原典との差が残る（§3-2）。
+- **すでに 8 件が移されている。** 7 件は `crates/actor/bundle/tests/actor_system_spec.rs`、1 件は `actor_system_scala213_plus_spec.rs` にある。台帳は部分引き継ぎの規則で、Using の 1 件だけを数えている（`ledger/nodes.yaml:1144-1198`）。移した 8 件のうち 4 件は、今の main で見直すと原典との差が残る（§3-2）。
 - 残る 12 件の内訳は次のとおり。
   - 今の公開面で移せるもの：2 件（8、11）。ケース 11 は #688 の再入が入って書けるようになった。
   - 公開面を足せば移せるもの：6 件（1、2、3、4、5、15）。
@@ -61,7 +61,7 @@
 
 ## 3. 対応表
 
-移す先はすべて `crates/fraktor-actor/tests/actor_system_spec.rs` とする（ノード 1 件＝ファイル 1 件）。ケース 16 だけは、台帳の `carried` で `actor_system_scala213_plus_spec.rs` に置くと決まっている。まとまりは §4 の A〜E である。
+移す先はすべて `crates/actor/bundle/tests/actor_system_spec.rs` とする（ノード 1 件＝ファイル 1 件）。ケース 16 だけは、台帳の `carried` で `actor_system_scala213_plus_spec.rs` に置くと決まっている。まとまりは §4 の A〜E である。
 
 ### 3-1. 一覧
 
@@ -208,7 +208,7 @@ issue の本文は、#211 の独立レビューの指摘 1・2 をこの issue �
 
 ## 8. Quint で確かめたい不変条件
 
-既存の仕様は `crates/fraktor-actor/specs/` の `system_termination.qnt`（終了の順序）と `execution_permit.qnt`（実行の許可）である。この issue で新しい仕様が要りそうなのは、ケース 13 を (i) で移す場合だけである。
+既存の仕様は `crates/actor/bundle/specs/` の `system_termination.qnt`（終了の順序）と `execution_permit.qnt`（実行の許可）である。この issue で新しい仕様が要りそうなのは、ケース 13 を (i) で移す場合だけである。
 
 - 生成の拒否の単調性：系が生成を一度拒んだら、その後の生成もすべて拒む
 - 取り残しが無いこと：系の終了が完了したとき、作れたアクターはどれも止まっている（始まっていないものを除く）
@@ -330,7 +330,7 @@ PR #741 の CI（debug ビルド、単一スレッド）で、ケース 11 を�
 
 ## 13. 子 C（#731）の実装：dead letter の警告
 
-原典の `TestEventListener` が dead letter を見て出す警告（`TestEventListener.scala:570-580`）を、testkit の `EventSinkRegistry` に足した。ケース 4・5 は `crates/fraktor-actor/tests/actor_system_spec.rs` に移した。どちらも未コンパイルで、試験は CI で確かめる（ビルドの停止中）。
+原典の `TestEventListener` が dead letter を見て出す警告（`TestEventListener.scala:570-580`）を、testkit の `EventSinkRegistry` に足した。ケース 4・5 は `crates/actor/bundle/tests/actor_system_spec.rs` に移した。どちらも未コンパイルで、試験は CI で確かめる（ビルドの停止中）。
 
 カーネルとの接続の形は、設計裁定（案 A）に従う。分類はカーネルの中に置き、crate をまたぐ口は既存の `test-support` の feature の下だけに置く。
 
@@ -361,7 +361,7 @@ testkit は `DeadLetterKind` を `match` して前置きを選ぶ。カーネル
 
 ### feature なしの公開面と、既存の EventSink の実装
 
-`pub_api_diff` はビルドの停止中は流せないので、`git diff` で `crates/fraktor-actor/src` の `pub` の増減を読んだ。
+`pub_api_diff` はビルドの停止中は流せないので、`git diff` で `crates/actor/bundle/src` の `pub` の増減を読んだ。
 
 - feature なしの公開面は変わらない。`actor_ref_value.rs` と `actor_system_value.rs` は、このブランチの元（`2e1786860`）と差分が無い。足した `pub` は `DeadLetterKind` と、その `pub use` の 2 つだけで、どちらも `#[cfg(feature = "test-support")] #[doc(hidden)] pub mod test_support` の中にある。`EventSink::publish_dead_letter` も `test-support` と `#[doc(hidden)]` の下にある
 - feature なしの dead letter の経路は、元のコードと同じである。`DeadLettersShared::publish` は元のまま。feature なしの `publish_dead_letter` は `publish` を呼ぶだけである

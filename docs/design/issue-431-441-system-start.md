@@ -84,31 +84,31 @@ Because every watch goes through a message, subscribing from any thread never ex
 
 ### 2.1 Startup path
 
-- System constructors (`ActorSystem::new`, `with_setup`, `with_setup_and_failure_catcher`, `with_failure_catcher`, `without_failure_catcher`, `with_dead_letter_trampoline`) all go through `with_setup` (`crates/fraktor-actor/src/kernel/actor_system/actor_system_value.rs:103-200`). `with_extensions` (`:354-364`) also calls `new`.
+- System constructors (`ActorSystem::new`, `with_setup`, `with_setup_and_failure_catcher`, `with_failure_catcher`, `without_failure_catcher`, `with_dead_letter_trampoline`) all go through `with_setup` (`crates/actor/bundle/src/kernel/actor_system/actor_system_value.rs:103-200`). `with_extensions` (`:354-364`) also calls `new`.
 - `with_setup` (`:115-144`) builds the executor, creates `EventStream::new(system, false)` (`:124`), applies `DispatchSettings`, `GuardianSupervisorStrategy`, and `Dispatchers` from `setup`, declares the four dead-letter subclass relationships, and returns. It starts neither the listener nor the unsubscriber.
 - The stream debug flag is hardcoded to `false` (`:124`). There is no entry point equivalent to `pekko.actor.debug.event-stream`.
-- Rustdoc (`crates/fraktor-actor/src/kernel/event/event_stream.rs:74-78`) states that what Pekko starts at startup, the port starts on demand because the goal does not parse config strings.
+- Rustdoc (`crates/actor/bundle/src/kernel/event/event_stream.rs:74-78`) states that what Pekko starts at startup, the port starts on demand because the goal does not parse config strings.
 
 ### 2.2 Explicit start entry points
 
 | Entry point | Lines | Behavior |
 |:---|:---|:---|
 | `ActorSystem::start_dead_letter_listener(&mut self, DeadLetterSettings) -> ActorRef` | `actor_system_value.rs:559-583` | Creates the listener (`function_ref` at `/system/DeadLetterListener`) inside the executor, releases the executor borrow, then subscribes to `DeadLetter`, `Dropped`, and `UnhandledMessage` (does not subscribe if `Off`) |
-| `Executor::start_dead_letter_listener` | `crates/fraktor-actor/src/kernel/executor/executor_value.rs:872-923` | Captures the clock (`:875`, copied by value; time is read per event), bus, sink (`:884`, shared slot so sinks installed later also receive events), and dead-letter ref. Overwrites `self.dead_letter_listener` (`:921`) |
+| `Executor::start_dead_letter_listener` | `crates/actor/bundle/src/kernel/executor/executor_value.rs:872-923` | Captures the clock (`:875`, copied by value; time is read per event), bus, sink (`:884`, shared slot so sinks installed later also receive events), and dead-letter ref. Overwrites `self.dead_letter_listener` (`:921`) |
 | `EventStream::start_unsubscriber(&self)` | `event_stream.rs:185-213` | Creates a `function_ref` named `eventStreamUnsubscriber-<n>` (`n` starts at 0). Subsequent calls are no-ops (upstream creates an actor and rejects it in `init`) |
 | `EventStream::init_unsubscriber(&self, ActorRef) -> bool` | `event_stream.rs:215-226` | Returns the same boolean result as upstream `initUnsubscriber` |
 | Subscriber watch | `event_stream.rs:313-346` | `register_with_unsubscriber` calls `self.system.watch(...)` (`:330`) inline, and unsubscribing calls `self.system.unwatch(...)` (`:345`) inline. Both `lend` the executor. The unsubscribe path returns early in the caller if subscriptions remain (`:333-336`) |
-| `DeadLetterSettings` | `crates/fraktor-actor/src/kernel/actor/dead_letter_settings.rs:24-76` | Holds limit and suspension duration. `defaults()` is 10 and 5 minutes. Does not implement `Setup` |
+| `DeadLetterSettings` | `crates/actor/bundle/src/kernel/actor/dead_letter_settings.rs:24-76` | Holds limit and suspension duration. `defaults()` is 10 and 5 minutes. Does not implement `Setup` |
 
 Production code under `fraktor-actor/src` has zero calls to public `ActorSystem::start_dead_letter_listener` or `start_unsubscriber` (the executor's identically named method is called from the public wrapper at `actor_system_value.rs:576`). Only tests call them (`actor_system_value_test.rs:104`, `:109`, `:1330`; `tests/dead_letter_suspension_spec.rs:108`; `tests/dead_letter_routing_property_test.rs:411`, `:436`, `:460`, `:501`; `tests/event_stream_spec.rs:309`, `:647`, `:675`, `:706`, `:719`, `:738`).
 
 ### 2.3 `FraktorSpec` assembly
 
-`crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs:109-139` creates the system with `ActorSystem::with_setup_and_failure_catcher`, then installs the dead-letter trampoline (`:130`) and event sink (`:132`). There is no public constructor taking `Setup`, and no config string.
+`crates/actor/testkit/src/fraktorspec/fraktor_spec.rs:109-139` creates the system with `ActorSystem::with_setup_and_failure_catcher`, then installs the dead-letter trampoline (`:130`) and event sink (`:132`). There is no public constructor taking `Setup`, and no config string.
 
 ### 2.4 Locking discipline
 
-The executor is borrowed via `Executor::lend` (`executor_value.rs:3597`), which uses `try_lock` and panics with `"already borrowed: re-entrant or concurrent use"` if already borrowed (`crates/fraktor-actor/src/kernel/sync.rs:61-63`). This triggers on both same-thread re-entrant borrows and cross-thread contention. Actor `receive` and `pre_start` run while the executor is borrowed, so calling anything that reaches `system.watch` from inside them panics. Similarly, if another thread borrows the executor while the system-driving thread calls `lend`, it panics. Currently, because no unsubscriber is installed, `register_with_unsubscriber` returns without touching the executor, so neither panic occurs.
+The executor is borrowed via `Executor::lend` (`executor_value.rs:3597`), which uses `try_lock` and panics with `"already borrowed: re-entrant or concurrent use"` if already borrowed (`crates/actor/bundle/src/kernel/sync.rs:61-63`). This triggers on both same-thread re-entrant borrows and cross-thread contention. Actor `receive` and `pre_start` run while the executor is borrowed, so calling anything that reaches `system.watch` from inside them panics. Similarly, if another thread borrows the executor while the system-driving thread calls `lend`, it panics. Currently, because no unsubscriber is installed, `register_with_unsubscriber` returns without touching the executor, so neither panic occurs.
 
 ### 2.5 Scope of `watch`
 
@@ -315,9 +315,9 @@ All other tests in `fraktor-actor` and `fraktor-testkit` passed on prototype C2.
 
 ### 5.1 Decision
 
-- Do **not** modify existing `crates/fraktor-actor/specs/dead_letter_listener.qnt` or `docs/design/specs/dead_letter_listener_test.qnt`. Both model only the listener's counting state machine, which this design does not change, and neither mentions explicit startup (0 grep matches for `start_dead_letter_listener`, `explicit`, or `start-up`).
+- Do **not** modify existing `crates/actor/bundle/specs/dead_letter_listener.qnt` or `docs/design/specs/dead_letter_listener_test.qnt`. Both model only the listener's counting state machine, which this design does not change, and neither mentions explicit startup (0 grep matches for `start_dead_letter_listener`, `explicit`, or `start-up`).
 - The startup sequence itself (`listener -> unsubscriber`) is a single sequential path inside `with_setup` before the system is returned, with no interleaving, so it needs no model on its own.
-- Because §3.3's watch protocol allows two caller threads to interleave table mutations and posts, `crates/fraktor-actor/specs/event_stream_unsubscriber.qnt` was rewritten for shape C2 (the prior version modeled both inline and posted paths).
+- Because §3.3's watch protocol allows two caller threads to interleave table mutations and posts, `crates/actor/bundle/specs/event_stream_unsubscriber.qnt` was rewritten for shape C2 (the prior version modeled both inline and posted paths).
 
 ### 5.2 Model contents
 
@@ -329,7 +329,7 @@ All other tests in `fraktor-actor` and `fraktor-testkit` passed on prototype C2.
 
 | Check | Command | Result |
 |:---|:---|:---|
-| Typecheck | `quint typecheck crates/fraktor-actor/specs/event_stream_unsubscriber.qnt` | Passed |
+| Typecheck | `quint typecheck crates/actor/bundle/specs/event_stream_unsubscriber.qnt` | Passed |
 | Run tests | `quint test ...` | All 8 passed (5 valid, 3 broken-variant) |
 | CI simulation | `bash scripts/quint-check-specs.sh` (all specs) | Exit 0, 0 `::error`; this spec: `No violation found`, max trace length 21 |
 | Long simulation | `quint run --invariant=invariant --max-steps=40 --max-samples=30000 --seed=1/2/3` | `No violation found` on all 3 seeds |

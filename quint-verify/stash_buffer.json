@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor-typed/specs/stash_buffer.qnt",
+  "spec": "crates/actor/typed/specs/stash_buffer.qnt",
   "main": "stash_buffer",
   "invariant": "invariant",
   "max_steps": 5,

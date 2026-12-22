@@ -32,14 +32,14 @@ def _base_record(**overrides: Any) -> dict[str, Any]:
         "summary": "sample formal verification catch",
         "detection_stage": "dev",
         "detection_method": "quint-verify",
-        "target": "crates/fraktor-actor/specs/sample.qnt",
+        "target": "crates/actor/bundle/specs/sample.qnt",
         "prevented_before_merge": True,
         "is_negative_control": False,
         "issue": 2155,
         "pr": None,
         "evidence": {
             "detail": "quint verify caught an invariant violation",
-            "command": "quint verify crates/fraktor-actor/specs/sample.qnt",
+            "command": "quint verify crates/actor/bundle/specs/sample.qnt",
         },
     }
     record.update(overrides)

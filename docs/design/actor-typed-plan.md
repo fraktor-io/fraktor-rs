@@ -2,7 +2,7 @@
 
 English | [日本語](./actor-typed-plan.ja.md)
 
-Status: Option B (standalone crates `crates/fraktor-actor-typed` and `crates/fraktor-testkit-typed`) is adopted, and implementation and spec porting are in progress. The parent issue is #1177. The rest of this document records the boundary survey and the porting plan for groups T0 through T9 and H as of the start baseline (`20fd58ffd545`).
+Status: Option B (standalone crates `crates/actor/typed` and `crates/actor/testkit-typed`) is adopted, and implementation and spec porting are in progress. The parent issue is #1177. The rest of this document records the boundary survey and the porting plan for groups T0 through T9 and H as of the start baseline (`20fd58ffd545`).
 
 Pinned revisions: fraktor-rs main `20fd58ffd545`, Pekko v2.0.0 `9fbd2283b1cf`, and the legacy implementation `j5ik2o/fraktor-rs` main `e4c0651b0e9b`.
 
@@ -23,7 +23,7 @@ One constraint applies throughout. Neither the typed crates nor their tests use 
 - **Work can start immediately on the Behavior core and the synchronous test kit.** Pekko's `BehaviorTestKit`, `TestInbox`, and `StubbedActorContext` do not use a classic system (`ActorSystemStub` holds no classic system and throws from `classicSystem`). In fraktor, this group can be ported without touching any moving kernel surface (§4.2).
 - **Most tests that run on a live system wait on three kernel surfaces.** Those surfaces are creating a system with a user-supplied guardian (#267, #734), an entry point equivalent to `systemActorOf` (missing; used by `TestProbe` and receptionist), and passing a child's failure cause to its parent (#714). None of them has started yet.
 - **We recommend a new standalone `fraktor-actor-typed` crate (`no_std`, depending only on kernel and port)** (§3, Option B). Because typed has no external I/O output, splitting it into port and adaptor crates has no reason.
-- **Restart, Resume, and Stop supervision can be caught inside the child in typed by using `execution_host().catch` from port.** This part does not depend on moving kernel surfaces (§2, row 5). However, only the std host catches panics. In the `no_std` bundle, `NoopExecutionHost::catch` calls `body()` without catching panics (`crates/fraktor-actor/src/lib.rs`). Under `no_std`, panics unwind or abort according to the target, so `Behaviors::supervise` does not run (§5.2, Decision 3).
+- **Restart, Resume, and Stop supervision can be caught inside the child in typed by using `execution_host().catch` from port.** This part does not depend on moving kernel surfaces (§2, row 5). However, only the std host catches panics. In the `no_std` bundle, `NoopExecutionHost::catch` calls `body()` without catching panics (`crates/actor/bundle/src/lib.rs`). Under `no_std`, panics unwind or abort according to the target, so `Behaviors::supervise` does not run (§5.2, Decision 3).
 
 ## 1. Classic surfaces that typed depends on (Pekko v2.0.0)
 
@@ -64,7 +64,7 @@ The stability labels mean the following.
 - **Moving**: open issues or PRs are changing this surface. It stabilizes when those issues or PRs close.
 - **Missing**: no public entry point exists.
 
-Paths are relative to `crates/fraktor-actor-kernel/src/kernel/`, and line numbers come from main `20fd58ffd545`.
+Paths are relative to `crates/actor/kernel/src/kernel/`, and line numbers come from main `20fd58ffd545`.
 
 | # | Surface | fraktor API | Status | Moving or missing items |
 |--:|:--|:--|:--|:--|
@@ -72,7 +72,7 @@ Paths are relative to `crates/fraktor-actor-kernel/src/kernel/`, and line number
 | 2 | System creation and guardian | `ActorSystem::new(name, boundary)` (`actor_system_value.rs:143`) does not accept a guardian. No public entry point exists for system actors | Missing | #267 (constructor taking a guardian, accessor for guardian), #734 (system with custom guardian). No issue exists for `systemActorOf` |
 | 3 | ActorRef | `ActorRef::tell` (`actor_ref/actor_ref_value.rs:330`), `path` (:257). All constructors are `pub(crate)` (:108-231) | `tell` and `path` are stable | Callers outside kernel cannot construct `ActorRef`. Typed `ActorRef<T>` uses a typed-side trait just like Pekko, separating the kernel-wrapping implementation from the test implementation (Pekko's `DebugRef`, §3.3) |
 | 4 | ActorContext | `self_ref`, `child` (`actor_context.rs:476`), `stop` (:727), `system` (:159) | Stable. `children` (name-ordered) was also made public in #715 | None |
-| 5 | Supervision | Parent side uses `SupervisorStrategy::with_decider` (`supervision/supervisor_strategy.rs:335`). `Decider` is `Fn(&ActorRef, FailureKind) -> Directive` (:40) and does not receive the cause. Child side catches via `fraktor_actor_port::execution_host().catch` (`crates/fraktor-actor-port/src/host.rs:99`) | Child-side Restart, Resume, and Stop are stable. Parent-side decisions are moving | #714 (pass cause to decider and `post_restart`). #1150 and PR #1173 (adding `FailureKind::NonException`, which breaks exhaustive matches on `FailureKind`) |
+| 5 | Supervision | Parent side uses `SupervisorStrategy::with_decider` (`supervision/supervisor_strategy.rs:335`). `Decider` is `Fn(&ActorRef, FailureKind) -> Directive` (:40) and does not receive the cause. Child side catches via `fraktor_actor_port::execution_host().catch` (`crates/actor/port/src/host.rs:99`) | Child-side Restart, Resume, and Stop are stable. Parent-side decisions are moving | #714 (pass cause to decider and `post_restart`). #1150 and PR #1173 (adding `FailureKind::NonException`, which breaks exhaustive matches on `FailureKind`) |
 | 6 | Lifecycle hooks | `Actor::pre_start`, `post_stop`, `pre_restart`, `post_restart` (`actor/actor_trait.rs:100`, `106`, `133`, `145`) | Moving | #714 ports `postRestart(reason)` and is expected to change the `post_restart` signature |
 | 7 | Watch and Terminated | `watch` (`actor_context.rs:577`), `watch_with` (:600), `unwatch` (:648), `is_watching` (:634), `Terminated` (`actor/terminated.rs:35`), `DeathPactException`, `FailureKind::DeathPact` | Stable, except the `ChildFailed` cause is moving | `ChildFailed(ref, cause)` requires the parent to know the cause and waits on #714 |
 | 8 | Receive timeout | `set_receive_timeout` (`actor_context.rs:735`) | Stable | #293 (timer-tagged messages do not reset receive timeout) is a test port and does not change signatures |
@@ -89,10 +89,10 @@ Paths are relative to `crates/fraktor-actor-kernel/src/kernel/`, and line number
 | 19 | Mailbox | `Props::with_mailbox` (`actor/props.rs:178`), bounded queue (`dispatch/bounded_queue`) | Moving | #1167, #722 (mailbox creation failure) |
 | 20 | Receptionist | No entry point to spawn system actors | Missing | Same as Surface 2. No issue exists |
 | 21 | Routers and pubsub | Built inside typed as Behaviors. Does not use kernel `routing` | Stable (does not depend on kernel) | Group router and pubsub wait on Surface 20 |
-| 22 | Logging | `kernel::actor::logging` (`LogEvent`, `LogLevel`, MDC values). Classic test kit `event_filter` (`crates/fraktor-testkit/src/event_filter/`) | Stable | Typed `LoggingTestKit` does not exist yet (new implementation). Upstream `LogCapturing` is a mixin that prints logs only on test failure and has no behavior to verify |
+| 22 | Logging | `kernel::actor::logging` (`LogEvent`, `LogLevel`, MDC values). Classic test kit `event_filter` (`crates/actor/testkit/src/event_filter/`) | Stable | Typed `LoggingTestKit` does not exist yet (new implementation). Upstream `LogCapturing` is a mixin that prints logs only on test failure and has no behavior to verify |
 | 23 | Serialization | None | Missing | Serialization does not exist in fraktor. `ActorRefSerializationSpec` and `ServiceKeySerializationSpec` wait on it |
-| 24 | Test kit | `ActorSystem::advance_scheduler_tick` (`actor_system_value.rs:715`), `fraktor-testkit` `ManualScheduler` (`crates/fraktor-testkit/src/manual_scheduler.rs:113`) | Moving | #257. `ActorTestKit` waits on Surface 2 |
-| 25 | Execution host | `define_execution_host!` in port (`crates/fraktor-actor-port/src/host.rs:251`). Only the bundle (`crates/fraktor-actor/src/lib.rs`) defines the symbols | Stable | Need to decide which host runs unit tests in the typed crate (§5, Decision 1) |
+| 24 | Test kit | `ActorSystem::advance_scheduler_tick` (`actor_system_value.rs:715`), `fraktor-testkit` `ManualScheduler` (`crates/actor/testkit/src/manual_scheduler.rs:113`) | Moving | #257. `ActorTestKit` waits on Surface 2 |
+| 25 | Execution host | `define_execution_host!` in port (`crates/actor/port/src/host.rs:251`). Only the bundle (`crates/actor/bundle/src/lib.rs`) defines the symbols | Stable | Need to decide which host runs unit tests in the typed crate (§5, Decision 1) |
 
 Among the items raised by operations, #1166 (PR #1170, stopping `TestProbe`) is a fix in the classic test kit. Because typed `TestProbe` is implemented fresh, #1166 does not directly move the typed boundary. When porting the stop behavior of typed `TestProbe`, we follow the same upstream behavior and align with the conclusion of #1166.
 
@@ -108,7 +108,7 @@ Among the items raised by operations, #1166 (PR #1170, stopping `TestProbe`) is 
 
 | | Option A: module inside kernel | Option B: standalone crate (recommended) | Option C: split typed into 4 crates |
 |:--|:--|:--|:--|
-| Shape | Add `kernel::typed` to `fraktor-actor-kernel` | `crates/fraktor-actor-typed` (`no_std`). Depends only on `fraktor-actor-kernel` and `fraktor-actor-port` | `fraktor-actor-typed-port`, `-kernel`, `-adaptor-*`, bundle |
+| Shape | Add `kernel::typed` to `fraktor-actor-kernel` | `crates/actor/typed` (`no_std`). Depends only on `fraktor-actor-kernel` and `fraktor-actor-port` | `fraktor-actor-typed-port`, `-kernel`, `-adaptor-*`, bundle |
 | Upstream alignment | Upstream actor-typed is a separate module from classic and uses only classic's public and internal entry points. Option A erases that boundary | Matches upstream as a separate layer on top of kernel | Split does not exist upstream |
 | Missing entry points | Can call kernel `pub(crate)` items directly (such as `children_snapshot`) without adding public APIs | Add missing entry points as public kernel APIs. Every one of them mirrors an upstream classic public surface and overlaps with classic porting work (#714, #715, #267, #734) | Same as Option B |
 | Dependency direction checks | Unchanged | Add `fraktor-actor-typed: {kernel, port}` to `ALLOWED` in `scripts/check_crate_dependencies.py`, and add the same rule to `tools/actor-architecture` added in #930 | Typed port and adaptor crates would be empty |
@@ -121,7 +121,7 @@ Reference value (Jev `jev-latest`, advisory): Option A 0.00, Option B 0.96, Opti
 
 ### 3.3 Contents of Option B
 
-**`crates/fraktor-actor-typed` (`no_std`).** Proposed responsibility modules:
+**`crates/actor/typed` (`no_std`).** Proposed responsibility modules:
 
 | Module | Contents (upstream counterparts) |
 |:--|:--|
@@ -143,9 +143,9 @@ Reference value (Jev `jev-latest`, advisory): Option A 0.00, Option B 0.96, Opti
 
 We do not split `scaladsl` and `javadsl`. Rust provides one DSL.
 
-**`crates/fraktor-testkit-typed` (`std`).** Corresponds to upstream `actor-testkit-typed`. Dependencies are `fraktor-actor-typed`, `fraktor-actor-kernel`, `fraktor-actor-port`, the `fraktor-actor` bundle to assemble a `std` system (using the `adaptor` module defined by the bundle, not a re-export), and `fraktor-testkit`. Modules are `behavior_test_kit` (`BehaviorTestKit`, `TestInbox`, `Effect`, stub context and system), `actor_test_kit`, `test_probe`, `manual_time`, and `logging_test_kit`.
+**`crates/actor/testkit-typed` (`std`).** Corresponds to upstream `actor-testkit-typed`. Dependencies are `fraktor-actor-typed`, `fraktor-actor-kernel`, `fraktor-actor-port`, the `fraktor-actor` bundle to assemble a `std` system (using the `adaptor` module defined by the bundle, not a re-export), and `fraktor-testkit`. Modules are `behavior_test_kit` (`BehaviorTestKit`, `TestInbox`, `Effect`, stub context and system), `actor_test_kit`, `test_probe`, `manual_time`, and `logging_test_kit`.
 
-**Test location.** All 120 nodes from upstream `actor-typed-tests` and 26 nodes from `actor-testkit-typed` live directly under `crates/fraktor-testkit-typed/tests/`, where Cargo discovers them automatically (flattened in #1830 to avoid manual `[[test]]` conflicts in `Cargo.toml`). `fraktor-actor-typed` does not add dev-dependencies back on testkit or the bundle (the same rule as kernel in #931).
+**Test location.** All 120 nodes from upstream `actor-typed-tests` and 26 nodes from `actor-testkit-typed` live directly under `crates/actor/testkit-typed/tests/`, where Cargo discovers them automatically (flattened in #1830 to avoid manual `[[test]]` conflicts in `Cargo.toml`). `fraktor-actor-typed` does not add dev-dependencies back on testkit or the bundle (the same rule as kernel in #931).
 
 **Lessons from the legacy implementation (`modules/actor-core-typed` in `j5ik2o/fraktor-rs`).** Files reviewed: `Cargo.toml`, `src/` layout, `src/actor/typed_actor.rs`, `src/dsl/supervise.rs`, and `docs/rfc/0008-actor-typed-layer.md`.
 

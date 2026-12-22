@@ -41,7 +41,7 @@ Option (b) reproduces the merge-queue failure whenever full coverage is enforced
 
 ## Measurements (2026-12-06, Working Branch)
 
-- Two parallel branches: branched twice from this branch and added one new `.rs` file each under `crates/fraktor-actor-kernel/src/kernel/` (with `Apache-2.0` header, manifest untouched). `git merge-tree` succeeded without conflicts in either order. On the merged result, `check_changed_origins.py --base <main>` reported 12 changed `.rs` files (2 new) with zero discrepancies, and `license_headers.py --check --manifest` reported 0 errors.
+- Two parallel branches: branched twice from this branch and added one new `.rs` file each under `crates/actor/kernel/src/kernel/` (with `Apache-2.0` header, manifest untouched). `git merge-tree` succeeded without conflicts in either order. On the merged result, `check_changed_origins.py --base <main>` reported 12 changed `.rs` files (2 new) with zero discrepancies, and `license_headers.py --check --manifest` reported 0 errors.
 - Merge-queue failure reproduction: placed a commit unaware of this check (adding one `.rs` file without touching the manifest) on `main`, then merged this branch on top (mirroring a merge group). `check_changed_origins.py --base <main>` reported 0 discrepancies and `license_headers.py --check --manifest` reported 0 errors, whereas `classify_file_origin.py --check` failed.
 - Negative controls (`check_changed_origins.py`):
   - Changing the Lightbend copyright year in `kernel/extension.rs` → exit 1 (`notice-lost`).

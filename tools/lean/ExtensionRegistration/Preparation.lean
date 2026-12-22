@@ -3,8 +3,8 @@ import ExtensionRegistration.Spec
 
 /-!
 Refinement of `prepares`, `keepFirst` and `joinPreparations` in
-`crates/fraktor-actor/specs/extension_registry.qnt` by the preparation order of
-`crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs`, which
+`crates/actor/bundle/specs/extension_registry.qnt` by the preparation order of
+`crates/actor/kernel-domain/src/extension/preparation_order.rs`, which
 `bootJoined` joins with `then` and `prepend_to`, and the properties
 `joinedRunsFirstPreparations` relies on: the left order stays in front, each
 extension keeps its first preparation itself, the selection order is kept, and

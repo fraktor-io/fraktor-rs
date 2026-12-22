@@ -3,17 +3,17 @@ domain: stream_stage11_stream_refs
 domain_code: SRF
 quint:
   specs:
-  - spec: crates/fraktor-stream-kernel/specs/stream_ref_source_stage.qnt
+  - spec: crates/stream/kernel/specs/stream_ref_source_stage.qnt
     model_internal:
     - init
     - initWith
     - step
-  - spec: crates/fraktor-stream-kernel/specs/stream_ref_sink_stage.qnt
+  - spec: crates/stream/kernel/specs/stream_ref_sink_stage.qnt
     model_internal:
     - init
     - initWith
     - step
-  - spec: crates/fraktor-stream-kernel/specs/stream_ref_pairing.qnt
+  - spec: crates/stream/kernel/specs/stream_ref_pairing.qnt
     model_internal:
     - init
     - step
@@ -48,7 +48,7 @@ scenarios:
     - stream_ref_source_stage::deliverSequenceGap
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
+    - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:212-259
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:284-302
@@ -68,7 +68,7 @@ scenarios:
     - stream_ref_source_stage::termTimerFires
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
+    - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:264-270
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302
@@ -91,7 +91,7 @@ scenarios:
     - stream_ref_source_stage::lateMessageDropped
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
+    - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:277-282
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:333-395
@@ -107,7 +107,7 @@ scenarios:
     - stream_ref_source_stage::deliverImpostor
     mbt_replays: [mbt-replays/stream-ref-source-stage.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
+    - crates/stream/kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:309-321
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:540-547
@@ -133,8 +133,8 @@ scenarios:
     - mbt-replays/stream-ref-sink-stage.json
     - mbt-replays/stream-ref-pairing-mutants.json
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::rejects_stream_ref_pairing_defects
+    - crates/stream/kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
+    - crates/stream/kernel/src/kernel/stream_ref/pairing_test.rs::rejects_stream_ref_pairing_defects
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:165-207
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:233-303
@@ -155,7 +155,7 @@ scenarios:
     - stream_ref_sink_stage::lateMessageDropped
     mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
+    - crates/stream/kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:138-161
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:245-253
@@ -175,7 +175,7 @@ scenarios:
     - stream_ref_sink_stage::termTimerFires
     mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
+    - crates/stream/kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:179-227
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:255-264
@@ -188,7 +188,7 @@ scenarios:
     - stream_ref_pairing::materialize
     mbt_replays: [mbt-replays/stream-ref-pairing.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
+    - crates/stream/kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:33-42
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:136-142
@@ -204,7 +204,7 @@ scenarios:
     - stream_ref_pairing::resolveRef
     mbt_replays: [mbt-replays/stream-ref-pairing.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
+    - crates/stream/kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala:28-44
   SCN-SRF-010:
@@ -227,7 +227,7 @@ scenarios:
     - stream_ref_pairing::deliverSnkTerminated
     mbt_replays: [mbt-replays/stream-ref-pairing.json]
     rust_tests:
-    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
+    - crates/stream/kernel/src/kernel/stream_ref/pairing_test.rs::replays_stream_ref_pairing
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:404-411

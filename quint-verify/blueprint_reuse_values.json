@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt",
+  "spec": "crates/stream/kernel/specs/blueprint_reuse_values.qnt",
   "main": "blueprint_reuse_values",
   "invariant": "invariant",
   "max_steps": 6,

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/child_name_reservation.qnt",
+  "spec": "crates/actor/bundle/specs/child_name_reservation.qnt",
   "main": "child_name_reservation",
   "invariant": "invariant",
   "max_steps": 6,

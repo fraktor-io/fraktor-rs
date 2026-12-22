@@ -1,6 +1,6 @@
 {
-  "spec": "crates/fraktor-actor/specs/event_stream_logging.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/event/event_stream_logging_mbt_test.rs",
+  "spec": "crates/actor/bundle/specs/event_stream_logging.qnt",
+  "source": "crates/actor/kernel/src/kernel/event/event_stream_logging_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

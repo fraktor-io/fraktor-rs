@@ -2,7 +2,7 @@
 
 ## 1. 今の形
 
-対象は #390 取込み後の main `6f2a72a`。以下の Rust の本番ファイルは `crates/fraktor-actor/src/kernel` 以下にある。
+対象は #390 取込み後の main `6f2a72a`。以下の Rust の本番ファイルは `crates/actor/bundle/src/kernel` 以下にある。
 
 1. `actor/fsm_timer_flush.rs:86–96` が予約を反映する。`actor/actor_context.rs:444–457` の `schedule_fsm_named_timer` は、予約の原因になったイベントの `self.sender()` を `FsmTimerRequest.sender` に入れる。
 2. `executor/executor_value.rs:1234–1239` は遅延ゼロなら直ちに、その送り手で FSM へ印を送る。正の遅延では期限行に送り手を保存し（1253行）、繰り返すたびに引き継ぎ（1410行）、発火時に使う（1421–1422行）。
@@ -35,7 +35,7 @@ Apache Pekko v2.0.0 の `FSM.scala:141–151` で、`Timer.schedule` は通常�
 1. 開始の1通を処理した直後に、時計を固定したまま次の `run_one()` が真になることを確かめる。この時点で処理できるのは旧印だけなので、これがキューに入ったことの検査になる。残りを処理し、A と B とも0通を確認する。世代照合を外すと、旧印が現行登録から新しい内容を取り出し、この時点で B に届く。
 2. 40ms進めてからキューを処理する。B の報告は新しい内容の1通だけ、A は0通。原典のケース7は取消前に `mailbox.hasMessages` を待つ（FSMTimingSpec.scala:237–251）。この補助検査は遅延ゼロの経路と手動時計で旧印を確実に残す。
 
-`crates/fraktor-actor/tests/fsm_timing_spec.rs:175,214–253,287–316` の `start_fsm → machine_props → state_machine` に tester を渡す。Props が再生成できるよう factory 内で参照を複製し、各ハンドラは `context.tell(&tester, Tick)` 等を返値の構築前に実行する。230–231行の送り手の説明も直す。購読時の CurrentState(Initial) を受け取り、Initial から出る遷移の通知を除いた後の期待順は次のとおり。
+`crates/actor/bundle/tests/fsm_timing_spec.rs:175,214–253,287–316` の `start_fsm → machine_props → state_machine` に tester を渡す。Props が再生成できるよう factory 内で参照を複製し、各ハンドラは `context.tell(&tester, Tick)` 等を返値の構築前に実行する。230–231行の送り手の説明も直す。購読時の CurrentState(Initial) を受け取り、Initial から出る遷移の通知を除いた後の期待順は次のとおり。
 
 | 入力 | tester の受信順 | 原典 FSMTimingSpec.scala |
 |---|---|---|
@@ -49,7 +49,7 @@ Rust の444–499行の受信期待はこの順を検査する。現在の245–
 
 ## 5. Quint の見直し
 
-既存の `crates/fraktor-actor/specs/fsm_timing.qnt` の NamedMark に送り手を加えた。`namedDispatch` はその一手で核が内容を渡した（宛先、送り手）の列である。`namedDispatchMatches` は受理した手で [(Machine, DeadLetters)]、それ以外で空列を要求する。
+既存の `crates/actor/bundle/specs/fsm_timing.qnt` の NamedMark に送り手を加えた。`namedDispatch` はその一手で核が内容を渡した（宛先、送り手）の列である。`namedDispatchMatches` は受理した手で [(Machine, DeadLetters)]、それ以外で空列を要求する。
 
 - (a) `scripts/quint_fsm_timing_mutants.py` に namedDispatchMatches を登録した。M31 は発火時の送り手を Starter に変え、M32 は受理時に (Starter, Machine) への余分な配送を加える。どちらも型検査を通り、同じ不変条件の反例と namedPayloadOnlyAtMachineTest の失敗の両方で検出した。32変異全てが期待した結果になった。
 - (b) 同テストで予約・発火・受理に到達する。cancelledTimerQueuedMarkDroppedTest は取消・再予約後の旧世代の棄却、repeatedTimerKeepsFiringUntilCancelledTest は反復の2回の受理を通り、各分岐で不変条件を検査する。既存の29個の witness（scripts/quint_fsm_timing_mutants.py）も全て到達した。単発受理1,534列、反復受理1,525列、世代違いの棄却1,052列だった。

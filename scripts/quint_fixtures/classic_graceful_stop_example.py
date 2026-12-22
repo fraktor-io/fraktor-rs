@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor/specs/classic_graceful_stop_example.qnt",
+    spec="crates/actor/bundle/specs/classic_graceful_stop_example.qnt",
     out="examples/tests/fixtures/classic_graceful_stop_example_traces.json",
     runs=("runningJobTest", "shutdownHandledTest", "gracefulStopTest"),
     fields=("seen", "deliveries"),

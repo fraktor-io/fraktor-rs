@@ -1045,7 +1045,7 @@ fn workflow_and_local_drift_are_rejected() {
     (
       ci,
       "        run: bash scripts/quint-check-specs.sh\n",
-      "        run: bash scripts/quint-check-specs.sh crates/fraktor-actor/specs/child_order.qnt\n",
+      "        run: bash scripts/quint-check-specs.sh crates/actor/bundle/specs/child_order.qnt\n",
       QUINT_CADENCE,
     ),
     (
@@ -1167,7 +1167,7 @@ fn workflow_and_local_drift_are_rejected() {
     (
       syn,
       "--workspace",
-      "crates/fraktor-actor crates/fraktor-stream examples",
+      "crates/actor/bundle crates/stream/bundle examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing",
     ),
     (
@@ -1191,9 +1191,9 @@ fn workflow_and_local_drift_are_rejected() {
     (
       syn,
       "--workspace",
-      "$(for c in crates/*; do [[ $c == crates/fraktor-testkit-typed ]] || echo \"$c\"; done) examples",
+      "$(for c in crates/*/*; do [[ $c == crates/actor/testkit-typed ]] || echo \"$c\"; done) examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
-       crates/fraktor-testkit-typed, unexpected none",
+       crates/actor/testkit-typed, unexpected none",
     ),
     (
       syn,
@@ -1204,9 +1204,9 @@ fn workflow_and_local_drift_are_rejected() {
     (
       syn,
       "--workspace",
-      "crates/fraktor-actor* crates/fraktor-stream* examples",
+      "crates/actor/* crates/stream/* examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
-       crates/fraktor-config-domain",
+       crates/config/domain",
     ),
     (syn, "--workspace\n", "--workspace\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
     (ci, RECEIPT, &*format!("{RECEIPT}      - run: \"true\"\n"), "layout=false"),

@@ -1,14 +1,14 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/connection_snapshot.qnt",
-  "source": "crates/fraktor-stream-kernel/tests/connection_snapshot_mbt_test.rs",
+  "spec": "crates/stream/kernel/specs/connection_snapshot.qnt",
+  "source": "crates/stream/kernel/tests/connection_snapshot_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-stream-kernel/tests/connection_snapshot_BugClosedShowsPhase_traces.json",
-    "crates/fraktor-stream-kernel/tests/connection_snapshot_BugPullingShouldPull_traces.json",
-    "crates/fraktor-stream-kernel/tests/connection_snapshot_BugPushingShouldPush_traces.json"
+    "crates/stream/kernel/tests/connection_snapshot_BugClosedShowsPhase_traces.json",
+    "crates/stream/kernel/tests/connection_snapshot_BugPullingShouldPull_traces.json",
+    "crates/stream/kernel/tests/connection_snapshot_BugPushingShouldPush_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-stream-kernel",

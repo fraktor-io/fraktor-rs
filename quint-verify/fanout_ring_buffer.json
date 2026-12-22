@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt",
+  "spec": "crates/stream/kernel/specs/fanout_ring_buffer.qnt",
   "main": "fanout_ring_buffer",
   "invariant": "invariant",
   "max_steps": 6,

@@ -1,7 +1,7 @@
 # Issue #1540: `actor_timers.qnt` 設計メモ（Pekko v2.0.0 クリーンルームモデル）
 
 - 対象 issue：`#1540`（通常アクターの `Timers`・監督・Stash 連動）
-- モデル：`crates/fraktor-actor/specs/actor_timers.qnt`（module `actor_timers`）
+- モデル：`crates/actor/bundle/specs/actor_timers.qnt`（module `actor_timers`）
 - 登録：`quint-verify/actor_timers.json`
 - 作成方針：Pekko v2.0.0 の原典ソースおよび試験のみから作成（fraktor 側のコードは参照していない）。後続の Opus 担当が 1:1 の Rust MBT（`actor_timers_mbt_test.rs`）および `ledger/mbt-targets/`・`mbt-replays/` へ接続する前提の仕様モデル。
 
@@ -129,7 +129,7 @@ Apalache の検査の重さを抑えるため、状態を次の形で持つ。�
 
 ## 6. Rust の再生（MBT）
 
-- 試験：`crates/fraktor-actor/tests/actor_timers_mbt_test.rs`。fixture は `scripts/quint_fixtures/actor_timers.py` から `scripts/quint_run_fixtures.py actor_timers` で書き出す（`crates/fraktor-actor/tests/actor_timers_traces.json` と、壊した版ごとの `actor_timers_<Mode>_traces.json`）。
+- 試験：`crates/actor/bundle/tests/actor_timers_mbt_test.rs`。fixture は `scripts/quint_fixtures/actor_timers.py` から `scripts/quint_run_fixtures.py actor_timers` で書き出す（`crates/actor/bundle/tests/actor_timers_traces.json` と、壊した版ごとの `actor_timers_<Mode>_traces.json`）。
 - 再生は本物の `ActorSystem` と、試験が動かす時計で行う。`fireTimer` と `deliverNext` 以外の action は、アクターがメッセージを処理する間に起きる。そこで命令を制御メッセージにし、制御を先に渡すメールボックスで、すでに積まれたタイマーのメッセージより先に処理させる。再起動は、もう1つの制御メッセージで、積まれたタイマーのメッセージより先に終わらせる。Stash を使う run は、Pekko の `Stash` と同じく deque のメールボックスを使う（この run の命令は、積まれたメッセージを追い越す必要がない）。
 - 毎手のあとに、受け取ったペイロード、生きているか、有効なタイマーのキー、`preRestart` と `postStop` が見た値を比べる。受け取ったペイロードと `preRestart`・`postStop` の記録は、仕様と同じく件数と最新の記録で比べる。毎手比べるので、記録の列全体を比べたことになる。
 - 9 種の負の対照では `MODE` を `<Mode>` に替えた .qnt の `run` を再生し、振る舞いが変わる手で実際の系と食い違うことを確かめる。
@@ -149,7 +149,7 @@ Apalache の検査の重さを抑えるため、状態を次の形で持つ。�
 
 ## 8. 時刻・初期遅延・`cancelAll`（`actor_timers_cadence.qnt`, #1115）
 
-- モデル：`crates/fraktor-actor/specs/actor_timers_cadence.qnt`（module `actor_timers_cadence`）。登録：`quint-verify/actor_timers_cadence.json`、`mbt-replays/actor-timers-cadence.json`・`mbt-replays/actor-timers-cadence-mutants.json`。fixture は `scripts/quint_fixtures/actor_timers_cadence.py`。
+- モデル：`crates/actor/bundle/specs/actor_timers_cadence.qnt`（module `actor_timers_cadence`）。登録：`quint-verify/actor_timers_cadence.json`、`mbt-replays/actor-timers-cadence.json`・`mbt-replays/actor-timers-cadence-mutants.json`。fixture は `scripts/quint_fixtures/actor_timers_cadence.py`。
 - `actor_timers.qnt` に時刻を足すと、10 手の Apalache が 35 秒台から 85 秒を超えた。キー・世代・インカーネーション・再起動・Stash は `actor_timers.qnt` に任せ、時刻を持つ部分だけを別の仕様にした。
 - 原典：`Timers.scala:162-180, 224-276, 377-380`、`dungeon/TimerSchedulerImpl.scala:70-109, 126-138`、`Scheduler.scala:81-91, 223-225`、`LightArrayRevolverScheduler.scala:143-157, 288-300`。固定遅延の次の実行はこの実行から `delay` 後、固定レートの次の実行はドリフトを引いて前の期限から間隔 1 つ後になる。LARS は遅れて置かれたタスクを実時計から数える（`checkQueue`）。
 - 状態：`now`、キーごとの期限 `due`、`fixedRate`、約束の記録（`firstDue`・`fired`・`lastDue`・`lastRun`）、投入済みの包み（キーと世代）、受け取った件数と最新の値、破棄した件数。遅延・間隔は `DELAY = 2`、反復の初期遅延は `Set(1, 3)` か `DELAY`、遅れは `LAG = 1`。再生では 1 単位を 100 ms とする。

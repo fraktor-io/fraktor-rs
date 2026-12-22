@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/selection_forward_and_elements.qnt",
+  "spec": "crates/actor/bundle/specs/selection_forward_and_elements.qnt",
   "main": "selection_forward_and_elements",
   "invariant": "invariant",
   "max_steps": 6,
