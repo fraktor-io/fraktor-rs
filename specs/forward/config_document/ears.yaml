@@ -128,3 +128,27 @@ requirements:
     text: If arbitrary or malformed bytes are fed to the HOCON parser under NestingBudget, then config_parse and fuzz_regressions_test shall end in Ok or ConfigError::Parse without panicking.
     status: forward-draft
     sources: []
+  - id: EARS-CDOC-022
+    parent: SRS-CDOC-005
+    pattern: event_driven
+    text: "When tokenizing or parsing unquoted HOCON text, the tokenizer shall split leading true, false, and null keywords via KeywordPrefix, preserve internal horizontal whitespace while stripping leading and trailing horizontal whitespace, and stop at any forbidden character or // under NestingBudget."
+    status: forward-draft
+    sources: [HOCON.md#unquoted-strings@v1.4.9, TokenizerTest.scala::tokenizeTrueAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeFalseAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeNullAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingRoundBrace@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingTrue@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSpaceTrue@v1.4.9, TokenizerTest.scala::tokenizeTrueAndSpaceAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSlash@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsSpaces@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsInternalSpaces@v1.4.9, TokenizerTest.scala::tokenizeMixedUnquotedQuoted@v1.4.9]
+  - id: EARS-CDOC-023
+    parent: SRS-CDOC-005
+    pattern: event_driven
+    text: "When tokenizing or parsing a triple-quoted string literal, the tokenizer shall take content literally across lines without escape decoding, fold extra trailing quotes into the string content, report parse errors on invalid or unclosed strings, and update line tracking so subsequent values carry exact 1-based origin lines."
+    status: forward-draft
+    sources: [HOCON.md#multi-line-strings@v1.4.9, ConfParserTest.scala::valuesAfterMultilineStringHaveCorrectOriginLine@v1.4.9, TokenizerTest.scala::tokenizerReturnsProblemOnInvalidStrings@v1.4.9, TokenizerTest.scala::tokenizerEmptyTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrivialTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNoEscapesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrailingQuotesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNewlineInTripleQuoted@v1.4.9]
+  - id: EARS-CDOC-024
+    parent: SRS-CDOC-010
+    pattern: event_driven
+    text: "When converting strings, numbers, and booleans through typed getters, BoolWord and Config shall accept strictly lowercase true, yes, on, false, no, and off strings in get_bool and apply HOCON automatic type conversions while rejecting disallowed conversions with WrongType."
+    status: forward-draft
+    sources: [HOCON.md#automatic-type-conversions@v1.4.9, ConfigValueTest.scala::automaticBooleanConversions@v1.4.9, ConfigTest.scala::test01Conversions@v1.4.9]
+  - id: EARS-CDOC-025
+    parent: SRS-CDOC-014
+    pattern: ubiquitous
+    text: "Config::get_object shall return nested ConfigObject values and Config::entries shall enumerate non-null leaf path-value pairs (including empty nested objects) in deterministic order with quoted path expressions that resolve back via get_value."
+    status: forward-draft
+    sources: [ConfigTest.scala::test01EntrySet@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9]

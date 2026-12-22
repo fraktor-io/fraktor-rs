@@ -98,3 +98,23 @@ scenarios:
     fuzz_targets: [config_parse]
     fuzz_regressions: [crates/fraktor-config-kernel/tests/fuzz_regressions/config_parse-bom-comments-path.bin]
     upstream_sources: []
+  SCN-CDOC-019:
+    quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-kernel/src/parse/tokenizer_test.rs::tokenize_keywords_unquoted_text_spaces_and_mixed_strings, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_unquoted_strings_keep_internal_whitespace_and_stop_at_forbidden_or_comment]
+    lean_theorems: [fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.unquoted_never_starts_with_digit_or_minus, fraktor_config_domain.double_slash_stops_unquoted]
+    upstream_sources: [HOCON.md#unquoted-strings@v1.4.9, TokenizerTest.scala::tokenizeTrueAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeFalseAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeNullAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingRoundBrace@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingTrue@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSpaceTrue@v1.4.9, TokenizerTest.scala::tokenizeTrueAndSpaceAndUnquotedText@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextContainingSlash@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsSpaces@v1.4.9, TokenizerTest.scala::tokenizeUnquotedTextKeepsInternalSpaces@v1.4.9, TokenizerTest.scala::tokenizeMixedUnquotedQuoted@v1.4.9]
+  SCN-CDOC-020:
+    quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-kernel/src/parse/tokenizer_test.rs::tokenize_triple_quoted_strings_invalid_strings_and_budgets, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_multiline_triple_quoted_strings_and_following_origin_lines]
+    lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.scan_triple_quoted_closing_run, fraktor_config_domain.nesting_consume_monotone]
+    upstream_sources: [HOCON.md#multi-line-strings@v1.4.9, ConfParserTest.scala::valuesAfterMultilineStringHaveCorrectOriginLine@v1.4.9, TokenizerTest.scala::tokenizerReturnsProblemOnInvalidStrings@v1.4.9, TokenizerTest.scala::tokenizerEmptyTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrivialTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNoEscapesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerTrailingQuotesInTripleQuoted@v1.4.9, TokenizerTest.scala::tokenizerNewlineInTripleQuoted@v1.4.9]
+  SCN-CDOC-021:
+    quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::bool_word_accepts_only_the_six_documented_lowercase_spellings, crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_automatic_type_conversions_and_boolean_words]
+    lean_theorems: [fraktor_config_domain.bool_word_documented, fraktor_config_domain.number_shape_accepts_json_int]
+    upstream_sources: [HOCON.md#automatic-type-conversions@v1.4.9, ConfigValueTest.scala::automaticBooleanConversions@v1.4.9, ConfigTest.scala::test01Conversions@v1.4.9]
+  SCN-CDOC-022:
+    quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
+    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls]
+    lean_theorems: [fraktor_config_domain.scan_spans_ordered, fraktor_config_domain.char_class_total]
+    upstream_sources: [ConfigTest.scala::test01EntrySet@v1.4.9, PublicApiTest.scala::splitAndJoinPath@v1.4.9]

@@ -84,18 +84,7 @@ impl ConfigPath {
 
   /// Renders this path into a canonical expression that parses back identically.
   pub fn render(&self) -> String {
-    let mut out = String::new();
-    for (idx, seg) in self.segments.iter().enumerate() {
-      if idx > 0 {
-        out.push('.');
-      }
-      if needs_quotes(seg) {
-        write_json_string(seg, &mut out);
-      } else {
-        out.push_str(seg);
-      }
-    }
-    out
+    render_path_segments(&self.segments)
   }
 
   /// Quotes and escapes `text` as a double-quoted JSON/HOCON string literal.
@@ -123,6 +112,21 @@ fn path_error(text: &str, err: PathError) -> ConfigError {
     | PathError::DepthExceeded => "path depth exceeds maximum",
   };
   bad_path(text, msg)
+}
+
+pub(crate) fn render_path_segments(segments: &[String]) -> String {
+  let mut out = String::new();
+  for (idx, seg) in segments.iter().enumerate() {
+    if idx > 0 {
+      out.push('.');
+    }
+    if needs_quotes(seg) {
+      write_json_string(seg, &mut out);
+    } else {
+      out.push_str(seg);
+    }
+  }
+  out
 }
 
 fn needs_quotes(seg: &str) -> bool {

@@ -3,9 +3,10 @@
 //! HOCON/JSON tokenizer delegating lexical decisions to `fraktor-config-domain`.
 
 use alloc::string::{String, ToString};
+use core::iter::repeat_n;
 
 use fraktor_config_domain::{
-  literal::{FieldSeparator, KeywordPrefix, NumberShape},
+  literal::{FieldSeparator, KeywordPrefix, NumberShape, UnquotedRule},
   text::{BudgetError, CharClass, NestingBudget},
 };
 
@@ -28,6 +29,7 @@ pub(crate) enum TokenKind {
   Int(i64),
   Double(FiniteF64),
   String(String),
+  Unquoted(String),
   Eof,
 }
 
@@ -145,9 +147,10 @@ impl<'a> Tokenizer<'a> {
         self.pos += 1;
         TokenKind::Punct(b)
       },
+      | b'"' if self.input[self.pos..].starts_with("\"\"\"") => self.scan_triple_quoted_string(line)?,
       | b'"' => self.scan_string(line)?,
       | _ if NumberShape::is_number_start(b) => self.scan_number(line)?,
-      | _ => self.scan_keyword(line)?,
+      | _ => self.scan_keyword_or_unquoted(line)?,
     };
     Ok(Token { kind, line })
   }
@@ -180,12 +183,7 @@ impl<'a> Tokenizer<'a> {
         saw_newline = true;
         continue;
       }
-      let (cp, len) = if b < 0x80 {
-        (b as u32, 1)
-      } else {
-        let ch = self.input[self.pos..].chars().next().unwrap_or('\0');
-        (ch as u32, ch.len_utf8())
-      };
+      let (cp, len) = decode_char_at(self.input, self.pos);
       if !matches!(CharClass::classify(cp), CharClass::Whitespace) {
         break;
       }
@@ -237,6 +235,43 @@ impl<'a> Tokenizer<'a> {
     Err(self.err(line, "unclosed JSON string literal"))
   }
 
+  fn scan_triple_quoted_string(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
+    let (bytes, mut out) = (self.input.as_bytes(), String::new());
+    self.consume_budget(3, 0, line)?;
+    self.pos += 3;
+    while self.pos < bytes.len() {
+      if bytes[self.pos] == b'"' {
+        let run = self.consume_quote_run(line)?;
+        let emit = if run >= 3 { run - 3 } else { run };
+        out.extend(repeat_n('"', emit));
+        if run >= 3 {
+          return Ok(TokenKind::String(out));
+        }
+        continue;
+      }
+      let ch = self.input[self.pos..].chars().next().unwrap_or('\0');
+      let len = ch.len_utf8();
+      self.consume_budget(len as u64, 0, line)?;
+      if ch == '\n' {
+        self.line += 1;
+      }
+      out.push(ch);
+      self.pos += len;
+    }
+    Err(self.err(line, "unclosed triple-quoted string literal"))
+  }
+
+  fn consume_quote_run(&mut self, line: usize) -> Result<usize, ConfigError> {
+    let bytes = self.input.as_bytes();
+    let mut run = 0usize;
+    while self.pos < bytes.len() && bytes[self.pos] == b'"' {
+      self.consume_budget(1, 0, line)?;
+      self.pos += 1;
+      run += 1;
+    }
+    Ok(run)
+  }
+
   fn scan_number(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
     let (rest_str, remaining) = (&self.input[self.pos..], self.remaining_bytes());
     let mut delim_pos = 0;
@@ -267,32 +302,85 @@ impl<'a> Tokenizer<'a> {
     FiniteF64::new(v).map(TokenKind::Double).ok_or_else(|| self.err(line, "number out of finite f64 range"))
   }
 
-  fn scan_keyword(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
-    if self.remaining_bytes() == 0 {
+  fn scan_keyword_or_unquoted(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
+    let remaining = self.remaining_bytes();
+    if remaining == 0 {
       return Err(self.budget_err(line, BudgetError::BytesExceeded));
     }
     let rest_str = &self.input[self.pos..];
-    let (kw, kind) = match KeywordPrefix::detect(rest_str.as_bytes()) {
-      | KeywordPrefix::True => (KeywordPrefix::True, TokenKind::Bool(true)),
-      | KeywordPrefix::False => (KeywordPrefix::False, TokenKind::Bool(false)),
-      | KeywordPrefix::Null => (KeywordPrefix::Null, TokenKind::Null),
-      | KeywordPrefix::None => {
-        let ch = rest_str.chars().next().unwrap_or('\0');
-        let msg = if CharClass::classify(ch as u32).is_forbidden_in_unquoted() {
-          "unexpected reserved character in HOCON document"
-        } else {
-          "unexpected token in HOCON document"
-        };
-        return Err(self.err(line, msg));
-      },
+    let kw_kind = match KeywordPrefix::detect(rest_str.as_bytes()) {
+      | KeywordPrefix::True => Some((KeywordPrefix::True, TokenKind::Bool(true))),
+      | KeywordPrefix::False => Some((KeywordPrefix::False, TokenKind::Bool(false))),
+      | KeywordPrefix::Null => Some((KeywordPrefix::Null, TokenKind::Null)),
+      | KeywordPrefix::None => None,
     };
-    let len = kw.consumed_len();
-    if !is_value_delim(&rest_str[len..]) {
-      return Err(self.err(line, "unexpected token in HOCON document"));
+    if let Some((kw, kind)) = kw_kind {
+      let len = kw.consumed_len();
+      self.consume_budget(len as u64, 0, line)?;
+      self.pos += len;
+      return Ok(kind);
     }
-    self.consume_budget(len as u64, 0, line)?;
-    self.pos += len;
-    Ok(kind)
+    let bounded = bounded_utf8_prefix(rest_str, remaining);
+    if !UnquotedRule::can_start(bounded.as_bytes()) {
+      return Err(self.err(line, "unexpected reserved character in HOCON document"));
+    }
+    self.scan_unquoted(line, bounded)
+  }
+
+  fn scan_unquoted(&mut self, line: usize, first_bounded: &str) -> Result<TokenKind, ConfigError> {
+    let start = self.pos;
+    let first_len = UnquotedRule::scan(first_bounded.as_bytes());
+    if first_len > self.remaining_bytes() {
+      return Err(self.budget_err(line, BudgetError::BytesExceeded));
+    }
+    self.consume_budget(first_len as u64, 0, line)?;
+    self.pos += first_len;
+    while let Some(next_end) = self.probe_unquoted_continuation(line)? {
+      let delta = next_end - self.pos;
+      self.consume_budget(delta as u64, 0, line)?;
+      self.pos = next_end;
+    }
+    Ok(TokenKind::Unquoted(self.input[start..self.pos].to_string()))
+  }
+
+  fn probe_unquoted_continuation(&self, line: usize) -> Result<Option<usize>, ConfigError> {
+    let (bytes, remaining) = (self.input.as_bytes(), self.remaining_bytes());
+    let ws_end = self.probe_horizontal_ws(line, remaining)?;
+    if ws_end == self.pos || ws_end >= bytes.len() || self.input[ws_end..].starts_with("//") {
+      return Ok(None);
+    }
+    let (next_cp, _) = decode_char_at(self.input, ws_end);
+    if !UnquotedRule::can_continue_code_point(next_cp) {
+      return Ok(None);
+    }
+    let mut probe = ws_end;
+    while probe < bytes.len() && !self.input[probe..].starts_with("//") {
+      let (cp, len) = decode_char_at(self.input, probe);
+      if !UnquotedRule::can_continue_code_point(cp) {
+        break;
+      }
+      probe += len;
+      if probe - self.pos > remaining {
+        return Err(self.budget_err(line, BudgetError::BytesExceeded));
+      }
+    }
+    Ok(Some(probe))
+  }
+
+  fn probe_horizontal_ws(&self, line: usize, remaining: usize) -> Result<usize, ConfigError> {
+    let bytes = self.input.as_bytes();
+    let mut probe = self.pos;
+    while probe < bytes.len() {
+      let (cp, len) = decode_char_at(self.input, probe);
+      if !matches!(CharClass::classify(cp), CharClass::Whitespace) {
+        break;
+      }
+      probe += len;
+      if probe - self.pos > remaining {
+        return Err(self.budget_err(line, BudgetError::BytesExceeded));
+      }
+    }
+    Ok(probe)
   }
 
   fn err(&self, line: usize, reason: &str) -> ConfigError {
@@ -335,6 +423,24 @@ fn step_key_quote_mode(mode: u8, b: u8) -> u8 {
     | (false, 3) => 2,
     | (false, 5..=7) => 5,
     | _ => 0,
+  }
+}
+
+fn bounded_utf8_prefix(rest: &str, remaining: usize) -> &str {
+  let mut limit = remaining.saturating_add(4).min(rest.len());
+  while limit < rest.len() && !rest.is_char_boundary(limit) {
+    limit += 1;
+  }
+  &rest[..limit]
+}
+
+fn decode_char_at(input: &str, pos: usize) -> (u32, usize) {
+  let b = input.as_bytes()[pos];
+  if b < 0x80 {
+    (b as u32, 1)
+  } else {
+    let ch = input[pos..].chars().next().unwrap_or('\0');
+    (ch as u32, ch.len_utf8())
   }
 }
 

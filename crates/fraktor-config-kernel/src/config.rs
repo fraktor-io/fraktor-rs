@@ -5,15 +5,20 @@
 use alloc::{
   collections::BTreeMap,
   string::{String, ToString},
+  vec,
+  vec::Vec,
 };
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-use fraktor_config_domain::{literal::NumberShape, text::NestingBudget};
+use fraktor_config_domain::{
+  literal::{BoolWord, NumberShape},
+  text::NestingBudget,
+};
 
 use crate::{
   config_error::ConfigError,
   parse::parse_hocon_object,
-  value::{ConfigObject, ConfigPath, ConfigValue, Origin},
+  value::{render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin},
 };
 
 /// Parsed configuration tree exposing typed path-based reads (HOCON analogue: `Config`).
@@ -46,6 +51,37 @@ impl Config {
   /// Returns a reference to the root [`ConfigObject`].
   pub fn root(&self) -> &ConfigObject {
     &self.root
+  }
+
+  /// Returns all leaf path-value pairs in deterministic key order, excluding `null` values.
+  ///
+  /// Non-empty nested objects are traversed recursively so each returned key is a rendered path
+  /// expression (quoted where required) that resolves back via [`Self::get_value`]. Empty nested
+  /// objects are included as leaf entries, while an empty root produces an empty list.
+  pub fn entries(&self) -> Vec<(String, &ConfigValue)> {
+    let mut out = Vec::new();
+    let mut prefix: Vec<String> = Vec::new();
+    let mut stack = vec![self.root.entries().iter()];
+    while let Some(iter) = stack.last_mut() {
+      let Some((key, value)) = iter.next() else {
+        stack.pop();
+        prefix.pop();
+        continue;
+      };
+      match value {
+        | ConfigValue::Null(_) => {},
+        | ConfigValue::Object(child) if !child.is_empty() => {
+          prefix.push(key.clone());
+          stack.push(child.entries().iter());
+        },
+        | _ => {
+          prefix.push(key.clone());
+          out.push((render_path_segments(&prefix), value));
+          prefix.pop();
+        },
+      }
+    }
+    out
   }
 
   /// Returns `true` when `path` exists and its value is not `null`.
@@ -83,10 +119,8 @@ impl Config {
   pub fn get_bool(&self, path: &str) -> Result<bool, ConfigError> {
     match self.lookup_non_null(path)? {
       | ConfigValue::Bool(b, _) => Ok(*b),
-      | ConfigValue::String(s, _) => match s.as_str() {
-        | "true" | "yes" | "on" => Ok(true),
-        | "false" | "no" | "off" => Ok(false),
-        | _ => Err(wrong_type(path, "boolean", "string")),
+      | ConfigValue::String(s, _) => {
+        BoolWord::parse(s.as_bytes()).as_bool().ok_or_else(|| wrong_type(path, "boolean", "string"))
       },
       | other => Err(wrong_type(path, "boolean", other.type_name())),
     }
@@ -131,6 +165,14 @@ impl Config {
   pub fn get_config(&self, path: &str) -> Result<Self, ConfigError> {
     match self.lookup_non_null(path)? {
       | ConfigValue::Object(obj) => Ok(Self::from_object(obj.clone())),
+      | other => Err(wrong_type(path, "object", other.type_name())),
+    }
+  }
+
+  /// Reads `path` as a nested [`ConfigObject`].
+  pub fn get_object(&self, path: &str) -> Result<ConfigObject, ConfigError> {
+    match self.lookup_non_null(path)? {
+      | ConfigValue::Object(obj) => Ok(obj.clone()),
       | other => Err(wrong_type(path, "object", other.type_name())),
     }
   }

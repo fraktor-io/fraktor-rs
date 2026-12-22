@@ -110,3 +110,27 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Given arbitrary byte sequences and committed files under tests/fuzz_regressions/
     When config_parse and fuzz_regressions_test parse each input under NestingBudget
     Then every parse finishes in Ok or ConfigError::Parse without panicking
+
+  @SCN-CDOC-019 @EARS-CDOC-022 @status:forward-draft
+  Scenario: Tokenize and parse unquoted strings with internal whitespace and keyword boundaries
+    Given HOCON inputs containing unquoted strings with spaces, slashes, round braces, embedded keywords, and forbidden boundaries
+    When the tokenizer and parser scan the inputs under NestingBudget
+    Then leading keywords split at token start, internal horizontal whitespace is preserved, trailing whitespace is trimmed, and forbidden characters or // stop unquoted text
+
+  @SCN-CDOC-020 @EARS-CDOC-023 @status:forward-draft
+  Scenario: Tokenize and parse triple-quoted multi-line strings with accurate following origin lines
+    Given HOCON inputs containing empty, single-line, multi-line, extra-quote, and unclosed triple-quoted strings followed by other fields
+    When the tokenizer and parser parse each document
+    Then triple-quoted content is taken literally across lines, extra trailing quotes stay in content, and values on subsequent lines receive exact 1-based origin lines
+
+  @SCN-CDOC-021 @EARS-CDOC-024 @status:forward-draft
+  Scenario: Apply HOCON automatic type conversions and lowercase BoolWord recognition
+    Given configurations with quoted and unquoted boolean words, numeric strings, numbers, booleans, nulls, lists, and objects
+    When BoolWord::parse and Config typed getters evaluate each path
+    Then lowercase true/yes/on/false/no/off convert in get_bool, valid string-number-boolean conversions succeed, and disallowed or case-mismatched conversions return WrongType
+
+  @SCN-CDOC-022 @EARS-CDOC-025 @status:forward-draft
+  Scenario: Read nested objects and enumerate non-null leaf entries with canonical path quoting
+    Given empty and populated configurations with nested objects, empty objects, null fields, and special-character keys
+    When Config::get_object and Config::entries inspect the configuration
+    Then get_object returns nested objects and entries enumerates all non-null leaves in deterministic order whose rendered paths resolve back via get_value
