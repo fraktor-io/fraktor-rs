@@ -28,7 +28,7 @@
 //!   that every thread that ran a task has ended after the shutdown.
 //! - Observed together at the end of a step: `signal`, `wake`, and `claim`. A
 //!   lost signal or a claim out of order shows in the tasks that run.
-//! - Not observable: a second signal before the first is answered
+//! - Not observable: a signal for a task that has one already
 //!   (`DuplicateWake`). It wakes a worker for nothing and changes no result, so
 //!   `quint test`, Apalache, and the Lean proof of `wakesPeer` cover it.
 
@@ -493,7 +493,7 @@ const SUBMISSIONS: &[&str] = &["replaySubmit", "replayBurst", "fork1", "fork2", 
 const MUTANTS: &[Mutant] = &[
   Mutant { init: "startLifo", step: "replayStep", actions: CLAIMS, differs: runs_a_younger_task },
   Mutant { init: "startMissLocalWake", step: "replayStep", actions: &["fork1", "fork2"], differs: strands_a_task },
-  Mutant { init: "startNoHandOn", step: "replayStep", actions: &["replayBurst"], differs: strands_a_task },
+  Mutant { init: "startOneSignal", step: "replayStep", actions: &["replayBurst"], differs: strands_a_task },
   Mutant {
     init: "startIgnoreCap",
     step: "replayBusyStep",

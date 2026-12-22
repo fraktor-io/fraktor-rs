@@ -12,7 +12,7 @@ requirements:
 - id: EARS-FJE-002
   parent: SRS-FJE-000
   pattern: event_driven
-  text: When a task starts to wait while a worker sleeps, the executor shall keep exactly one wakeup under way until no task waits or no worker sleeps.
+  text: When a task is submitted while a worker sleeps and fewer wakeups are under way than tasks wait, the executor shall wake one sleeping worker.
   status: reverse-draft
 - id: EARS-FJE-003
   parent: SRS-FJE-000

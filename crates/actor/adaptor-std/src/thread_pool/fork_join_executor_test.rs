@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use crate::tests::dilated;
+use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::panic;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -84,6 +85,33 @@ fn a_callback_that_waits_for_its_own_submission_is_served_by_a_sleeping_worker()
 
   let (parent, child) = next(&received);
   assert_ne!(parent, child);
+}
+
+/// A worker that gets no signal is left behind, and its task waits for the gate
+/// of another. This does not tell whether the workers wake together:
+/// `fork_join_state_test.rs` does.
+#[test]
+fn a_burst_reaches_every_sleeping_worker() {
+  let pool = pool(4);
+  let (sent, received) = channel();
+  for _ in 0..50 {
+    let gates: Vec<_> = (0..4)
+      .map(|_| {
+        let (go, gate) = channel::<()>();
+        let sent = sent.clone();
+        submit(&pool, move || {
+          sent.send(thread_name()).unwrap();
+          next(&gate);
+        });
+        go
+      })
+      .collect();
+
+    let running: BTreeSet<_> = gates.iter().map(|_| next(&received)).collect();
+
+    assert_eq!(running.len(), 4, "{running:?}");
+    gates.iter().for_each(|go| go.send(()).unwrap());
+  }
 }
 
 #[test]
