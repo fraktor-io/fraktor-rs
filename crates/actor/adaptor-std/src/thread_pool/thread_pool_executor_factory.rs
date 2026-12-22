@@ -21,7 +21,6 @@ use core::num::NonZeroUsize;
 
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 
-use super::config::{available_processors, scaled};
 use super::scaled_pool_size;
 use super::ThreadPoolExecutor;
 
@@ -47,22 +46,6 @@ impl ThreadPoolExecutorFactory {
     Self { threads }
   }
 
-  /// A factory sized by Pekko v2.0.0's `default-dispatcher`
-  /// `fork-join-executor` defaults (`reference.conf`: `parallelism-min = 8`,
-  /// `parallelism-factor = 1.0`, `parallelism-max = 64`).
-  #[must_use]
-  pub fn default_dispatcher() -> Self {
-    Self::default_dispatcher_for(available_processors())
-  }
-
-  /// A factory sized by Pekko v2.0.0's `internal-dispatcher`
-  /// `fork-join-executor` defaults (`reference.conf:643-653`:
-  /// `parallelism-min = 4`, `parallelism-factor = 1.0`, `parallelism-max = 64`).
-  #[must_use]
-  pub fn internal_dispatcher() -> Self {
-    Self::internal_dispatcher_for(available_processors())
-  }
-
   /// A factory sized by Pekko v2.0.0's `default-blocking-io-dispatcher`
   /// `thread-pool-executor` defaults (`reference.conf:655-676`:
   /// `fixed-pool-size = 16`).
@@ -75,18 +58,6 @@ impl ThreadPoolExecutorFactory {
   #[must_use]
   pub const fn threads(&self) -> NonZeroUsize {
     self.threads
-  }
-
-  fn default_dispatcher_for(processors: usize) -> Self {
-    Self::sized(scaled(processors, 8, 1.0, 64))
-  }
-
-  fn internal_dispatcher_for(processors: usize) -> Self {
-    Self::sized(scaled(processors, 4, 1.0, 64))
-  }
-
-  fn sized(size: usize) -> Self {
-    Self::new(NonZeroUsize::new(size).unwrap_or(NonZeroUsize::MIN))
   }
 }
 

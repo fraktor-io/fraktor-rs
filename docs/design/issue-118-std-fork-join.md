@@ -1,8 +1,8 @@
 # The fork-join executor of the standard adaptor
 
-[#118](https://github.com/fraktor-io/fraktor-rs/issues/118) plans to
-replace the single-queue pool under the default and internal dispatchers of the
-`std` adaptor. This page covers the executor. The dispatchers do not use it yet. A worker that goes on with the work it submitted itself does not have to
+[#118](https://github.com/fraktor-io/fraktor-rs/issues/118) replaces the
+single-queue pool under the default and internal dispatchers of the `std`
+adaptor. A worker that goes on with the work it submitted itself does not have to
 wait for another thread. The new [`ForkJoinExecutor`](../../crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs)
 does that and still serves work that arrives from elsewhere.
 
@@ -29,7 +29,7 @@ rows are Rust design decisions.
 
 No difference that a user of Pekko can observe was found. Upstream leaves the
 starvation case pending on Java 17 and later because of the pool of that
-runtime (issue 31117). It is a full target here.
+runtime (issue 31117). Here the case runs in full.
 
 ## Scheduling
 
@@ -99,6 +99,7 @@ its worker.
 | [Quint model](../../crates/actor/adaptor-std/specs/std_fork_join_executor.qnt) | Two workers. A step is a submission, a claim with the sleep that follows when no task waits, a wakeup, or the shutdown. No task is lost, claims take the oldest task, no task waits beside a sleeping worker without a signal, and the cap holds. Ten broken models each violate the invariant that names their fault. |
 | Lean proofs in `tools/lean/ForkJoinDecision` | The three Rust functions equal the Quint ones for all inputs. `bounded_wait` holds for a Lean model of how one worker counts its claims, not for the queues of the executor. `a_signal_has_a_sleeper_and_a_task`: a submission sends no spare signal. `waiting_work_has_a_worker` and `each_waiting_task_has_a_notification` hold in every state that a Lean model of the counters and the condition variable reaches, for any number of workers. They say that the pool is never all asleep beside work. They do not say that a task runs in the end, because a callback may never return. Both models are written by hand after `fork_join_state.rs` and `fork_join_executor.rs`. |
 | [Replay test](../../crates/actor/adaptor-std/tests/std_fork_join_executor_mbt_test.rs) | A real pool of two threads runs the traces of the model and agrees after each input. The traces of nine broken models disagree at the step that carries the fault. |
+| [`ForkJoinPoolStarvationSpec`](../../crates/actor/bundle/tests/fork_join_pool_starvation_spec.rs) | Two actors that keep sending to themselves on two threads do not hold up 1,000 pings from outside. |
 
 The replay leaves out the model that sends a spare signal. A spare wakeup finds
 nothing to do, and the executor does not report it.
@@ -122,3 +123,13 @@ one wakes and sleeps again, which ends in the same counts. The Lean model of the
 counters has that step, the condition variable, and any number of workers. It
 leaves out the contents of the queues, and the shutdown, which wakes every
 thread.
+
+## Measurement
+
+`fraktor_classic_std` and `fraktor_classic_thread_pool` in
+[`benchmarks/actor-compare`](../../benchmarks/actor-compare/README.md) run the
+same scenarios on the new and the former executor in one process:
+
+```sh
+ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threads/fraktor_classic_(std|thread_pool)/'
+```

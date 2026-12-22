@@ -57,7 +57,8 @@ Derived backwards from the features actually used by the Specs above. The mappin
   until the configuration layer is built (§8)
 - Deployment configuration and routers (4 deployment cases in `DispatchersSpec`; router work from item 47 onward in #179)
 - Work stealing. For fork-join equivalence, only the parallelism sizing formula (`parallelism-min`, `factor`, `max`) is ported;
-  the executor starts with N threads competing for a single shared queue (§3.5). Work stealing waits until measurements show it is needed
+  the executor starts with N threads competing for a single shared queue (§3.5). Work stealing waits until measurements show it is needed.
+  [#118](issue-118-std-fork-join.md) has since given the default and internal dispatchers an executor with a queue per worker
 - Virtual threads, affinity, and temporary thread creation via `blocking {}` (JVM and Scala features; §8)
 - Thread `interrupt` (JVM feature with no Rust equivalent; §8)
 - Remote and cluster dispatchers
@@ -376,7 +377,7 @@ table generation check to detect stopped actors.
 | Type | Structure | Upstream |
 |:---|:---|:---|
 | Dispatcher (default) | `MessageDispatcher` and `ThreadPoolExecutor`. `throughput` (default 5) and deadline (default 0ms, i.e., none; `reference.conf:622-625`). Processes up to `throughput` messages per run and yields without taking the next message if the deadline has passed | `Dispatcher.scala`, `processMailbox` in `Mailbox.scala:277` |
-| Fork-join equivalent | Same executor above with thread count chosen by `scaled_pool_size`. No work stealing (§1.3) | `ForkJoinExecutorConfigurator.scala` |
+| Fork-join equivalent | Same executor above with thread count chosen by `scaled_pool_size`. No work stealing (§1.3); superseded by [#118](issue-118-std-fork-join.md) | `ForkJoinExecutorConfigurator.scala` |
 | Pinned | One dispatcher per actor. `throughput = u32::MAX`, no deadline, 1 thread | `PinnedDispatcher.scala` |
 | Balancing | All team members share one `MessageQueue`. `dispatch` enqueues into the shared queue, tries to schedule the target mailbox, and if that fails schedules another team member (`teamWork`) | `BalancingDispatcher.scala:106-125` |
 | CallingThread | Processes directly on the sender's thread. If that thread is already processing that actor, runs after the current call finishes. Delivery lands before Stage 6 in #259 (§11.15) | testkit `CallingThreadDispatcher.scala` |

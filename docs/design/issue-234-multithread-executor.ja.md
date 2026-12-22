@@ -68,6 +68,7 @@ D2 は承認済み（オーナー、2026-11-26、オーナー承認）で、
 - work stealing。fork-join 相当は、並列度の決め方（`parallelism-min`、`factor`、`max`）だけを写し、
   実行器は 1 本の共有キューを N 本のスレッドで取り合う形から始める（§3.5）。work stealing は計測で要ると
   分かってから
+  その後 [#118](issue-118-std-fork-join.md) で、既定と内部のディスパッチャはワーカーごとに列を持つ実行器に替わった
 - 仮想スレッド、affinity、`blocking {}` による一時的なスレッドの追加（JVM と Scala の機能。§8）
 - Thread の interrupt（JVM の機能。Rust に同じものは無い。§8）
 - 遠隔（remote）と cluster の dispatcher
@@ -374,7 +375,7 @@ ref と配送の経路に Arc が入る。所有権モデルのスパイクで�
 | 種類 | 作り | 原典 |
 |:---|:---|:---|
 | Dispatcher（既定） | `MessageDispatcher` と `ThreadPoolExecutor`。throughput（既定 5）と期限（既定 0ms、つまりなし。`reference.conf:622-625`）。1 回の実行で最大 throughput 件を処理し、期限を過ぎたら次のメッセージを取らずに手放す | `Dispatcher.scala`、`Mailbox.scala:277` の `processMailbox` |
-| fork-join 相当 | 上と同じ実行器で、スレッドの数を `scaled_pool_size` で決める。work stealing はしない（§1.3） | `ForkJoinExecutorConfigurator.scala` |
+| fork-join 相当 | 上と同じ実行器で、スレッドの数を `scaled_pool_size` で決める。work stealing はしない（§1.3）。[#118](issue-118-std-fork-join.md) で置き換えた | `ForkJoinExecutorConfigurator.scala` |
 | Pinned | アクターごとに dispatcher を 1 つ作る。throughput は `u32::MAX`、期限なし、スレッドは 1 本 | `PinnedDispatcher.scala` |
 | Balancing | team の全員が 1 本の `MessageQueue` を共有する。`dispatch` は共有のキューに積み、宛先のメールボックスを予約し、だめなら team のほかの 1 人を予約する（teamWork） | `BalancingDispatcher.scala:106-125` |
 | CallingThread | 送った側のスレッドで、そのまま処理する。そのスレッドがすでにそのアクターを処理中なら、終わってから処理する。配送は段 6 より先に #259 で入れる（§11.15） | testkit の `CallingThreadDispatcher.scala` |

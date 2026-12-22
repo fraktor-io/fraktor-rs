@@ -64,7 +64,8 @@ ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threa
 
 | Implementation | Configuration for `N` Threads | Rationale |
 | --- | --- | --- |
-| `fraktor_classic_std`, `fraktor_typed_std` | Default dispatcher `ThreadPoolExecutorFactory::new(N)` | Directly sets the dispatcher thread-pool size. |
+| `fraktor_classic_std`, `fraktor_typed_std` | Default dispatcher `ForkJoinExecutorFactory::new(N)` | Directly sets the number of threads of the executor the std default dispatcher uses. |
+| `fraktor_classic_thread_pool` | Default dispatcher `ThreadPoolExecutorFactory::new(N)` | The single-queue pool that ran the default dispatcher before [#118](https://github.com/fraktor-io/fraktor-rs/issues/118), for a comparison in one run. |
 | `fraktor_classic_tokio` | `TokioSpawner` connected to an `N`-worker Tokio runtime | Runs the same `fraktor` kernel on Tokio's scheduler; `spawn` from a worker thread uses that worker's LIFO slot. |
 | `actix` | `N` Arbiters (first is the system arbiter), assigning actors round-robin in creation order | An Arbiter is a single-threaded event loop and actors stay pinned to their Arbiter. For `N >= 2`, the two `ping_pong` actors run on separate threads; `mpsc_contention` has one receiver and stays on one thread. |
 | `ractor` | `N`-worker Tokio runtime | Ractor actors are Tokio tasks scheduled on runtime workers. |

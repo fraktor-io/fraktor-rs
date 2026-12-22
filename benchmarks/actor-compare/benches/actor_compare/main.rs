@@ -31,8 +31,8 @@ type ThreadedBackendFactory = fn(&Runtime, NonZeroUsize) -> Box<dyn Backend>;
 type Scenario = fn(&mut Bencher<'_>, &mut dyn Backend);
 
 const BACKENDS: [(&str, BackendFactory); 8] = [
-  ("fraktor_classic_std", |_| Box::new(FraktorClassic::new(Executor::Pool(NonZeroUsize::MIN)))),
-  ("fraktor_typed_std", |_| Box::new(FraktorTyped::new(Executor::Pool(NonZeroUsize::MIN)))),
+  ("fraktor_classic_std", |_| Box::new(FraktorClassic::new(Executor::ForkJoin(NonZeroUsize::MIN)))),
+  ("fraktor_typed_std", |_| Box::new(FraktorTyped::new(Executor::ForkJoin(NonZeroUsize::MIN)))),
   ("fraktor_classic_tokio", |rt| Box::new(FraktorClassic::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
   ("fraktor_typed_tokio", |rt| Box::new(FraktorTyped::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
   ("actix", |_| Box::new(Actix::new(NonZeroUsize::MIN))),
@@ -50,9 +50,10 @@ const SCENARIOS: [(&str, usize, Scenario); 4] = [
 
 /// The backends that `ACTOR_COMPARE_THREADS` runs on `n` threads: the
 /// dispatcher's pool, the Tokio runtime's workers, or Actix's arbiters.
-const THREADED_BACKENDS: [(&str, ThreadedBackendFactory); 5] = [
-  ("fraktor_classic_std", |_, threads| Box::new(FraktorClassic::new(Executor::Pool(threads)))),
-  ("fraktor_typed_std", |_, threads| Box::new(FraktorTyped::new(Executor::Pool(threads)))),
+const THREADED_BACKENDS: [(&str, ThreadedBackendFactory); 6] = [
+  ("fraktor_classic_thread_pool", |_, threads| Box::new(FraktorClassic::new(Executor::ThreadPool(threads)))),
+  ("fraktor_classic_std", |_, threads| Box::new(FraktorClassic::new(Executor::ForkJoin(threads)))),
+  ("fraktor_typed_std", |_, threads| Box::new(FraktorTyped::new(Executor::ForkJoin(threads)))),
   ("fraktor_classic_tokio", |rt, _| Box::new(FraktorClassic::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
   ("actix", |_, threads| Box::new(Actix::new(threads))),
   ("ractor", |rt, _| Box::new(Ractor(rt.handle().clone()))),

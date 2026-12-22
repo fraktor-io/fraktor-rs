@@ -29,7 +29,7 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{
   condvar::CondvarSignalFactory,
-  thread_pool::{scaled_pool_size, ThreadPoolExecutorFactory},
+  thread_pool::{scaled_pool_size, ForkJoinExecutorFactory},
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -93,7 +93,7 @@ fn consistency_checking_actor() -> Props {
 }
 
 fn spec_system() -> ActorSystem {
-  let pool = ThreadPoolExecutorFactory::new(NonZeroUsize::new(threads()).expect("at least one thread"));
+  let pool = ForkJoinExecutorFactory::new(NonZeroUsize::new(threads()).expect("at least one thread"));
   let dispatchers =
     Dispatchers::with_defaults().with_executor("consistency-dispatcher", Arc::new(pool), Throughput::new(1));
   let setup = ActorSystemSetup::empty()

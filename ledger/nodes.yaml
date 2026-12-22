@@ -3782,7 +3782,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "let the built-in internal dispatcher use its own auto policy"
-      reason: "原典 L158-169。組み込み internal-dispatcher の設定と JDK の版から minimumRunnable を解決する機構を除外する。#2273 の crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_factory.rs:62-64,84-86 は scaled(プロセッサ数, 4, 1.0, 64) でネイティブプールの並列度を算出する。CPU 数の利用は crates/actor/adaptor-std/src/thread_pool/config_test.rs:41 the_size_reads_the_processors_of_this_machine、組み込み設定と配線は crates/actor/adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs:68 internal_dispatcher_uses_pekko_reference_conf_bounds と crates/actor/bundle/tests/dispatcher_builtin_inheritance_test.rs:105 builtin_internal_and_blocking_io_dispatchers_work_without_configuration で確認する。"
+      reason: "原典 L158-169。組み込み internal-dispatcher の設定と JDK の版から minimumRunnable を解決する機構を除外する。#2273 の crates/actor/adaptor-std/src/thread_pool/fork_join_executor_factory.rs:66-69,81-83 は scaled(プロセッサ数, 4, 1.0, 64) でネイティブプールの並列度を算出する。CPU 数の利用は crates/actor/adaptor-std/src/thread_pool/config_test.rs:41 the_size_reads_the_processors_of_this_machine、組み込み設定と配線は crates/actor/adaptor-std/src/thread_pool/fork_join_executor_factory_test.rs:41 internal_dispatcher_uses_pekko_reference_conf_bounds と crates/actor/bundle/tests/dispatcher_builtin_inheritance_test.rs:105 builtin_internal_and_blocking_io_dispatchers_work_without_configuration で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "auto-scale the default (minimum-runnable not set) on JDK 25+"
@@ -3809,10 +3809,10 @@ nodes:
     module: actor-tests
     class: ForkJoinPoolStarvationSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: '原典1件を #118 の fork-join-executor で移植・通過済み。原典は JDK 17 以降で pending（#31117、JDK 自身のプールの飢餓）だが、対象はディスパッチャの executor なので Rust では除外せずに走らせる。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg']
     premise_flags: []
@@ -3820,14 +3820,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
-  goal: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/fork_join_pool_starvation_spec.rs
+  goal: G0issue118
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala-jdk21-only/org/apache/pekko/dispatch/ForkJoinPoolVirtualThreadSpec.scala
   name: actor-tests:ForkJoinPoolVirtualThreadSpec
   kind: test
