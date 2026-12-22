@@ -432,7 +432,7 @@ impl SharedTables {
     // child runs on this thread at once, and must not take a message
     // before it is suspended (#259).
     mailbox.system_enqueue(SystemMessage::Create).ok();
-    let parent_has_cell = parent_mailbox.is_some();
+    let parent = parent.filter(|_| parent_mailbox.is_some());
     if let Some(parent_mailbox) = parent_mailbox {
       let inherited = parent_mailbox.suspend_count();
       for _ in 0..inherited {
@@ -442,24 +442,23 @@ impl SharedTables {
     // Release the per-actor spawn ctdLock guard only after `ActorHandle`
     // attachment and `Create` + inherited `Suspend` enqueues have completed.
     drop(spawn_ctd_guard);
+    // Pekko's `ActorCell.init` queues `Supervise` at the parent before the
+    // child starts, so an open parent takes it ahead of the child's end. The
+    // child is pointed and in the table already, so all the parent does is to
+    // log it, and one that logs nothing is not told. A closed parent is, which
+    // makes `Supervise` the dead letter it is upstream.
+    if let Some(parent) = &parent {
+      if self.is_debug_lifecycle() || parent.mailbox_is_closed() {
+        self.send_system(parent, SystemMessage::Supervise { child: self_ref.clone() });
+      }
+    }
     mailbox.observer.notify_registered();
     Mailbox::schedule(mailbox);
-    // Pekko's `ActorCell.init` sends the parent `Supervise` after `Create`.
-    // The child's mailbox is already pointed, so the parent's turn has nothing
-    // to do but to log the child, and a parent that logs nothing is not told.
-    // One that has stopped since is told, which makes `Supervise` the dead
-    // letter it is upstream. A guardian has no turn and logs here.
-    match parent {
-      | Some(parent) if parent_has_cell => {
-        if self.is_debug_lifecycle() || parent.mailbox_is_closed() {
-          self.send_system(&parent, SystemMessage::Supervise { child: self_ref.clone() });
-        }
-      },
-      | _ => {
-        if let Some(guardian) = self.guardian_at(parent_path) {
-          self.publish_now_supervising(&guardian, self_ref);
-        }
-      },
+    // A guardian has no turn and logs here.
+    if parent.is_none() {
+      if let Some(guardian) = self.guardian_at(parent_path) {
+        self.publish_now_supervising(&guardian, self_ref);
+      }
     }
   }
 

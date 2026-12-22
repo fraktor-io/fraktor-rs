@@ -291,7 +291,7 @@ The creation also sends `Supervise` to the parent, which wakes it, takes the cen
 - The name of an unnamed child is written into one buffer, and the path takes that buffer over.
 - The queue of system messages keeps its first message in place and allocates only for a second one.
 - A handle holds its path directly.
-- `Supervise` is sent to the parent of a started child only when lifecycle events are logged or the parent has stopped. A child that waits for its start is announced as before.
+- The parent of a started child gets `Supervise` only when lifecycle events are logged or the parent has closed, and it gets it before the child starts. A child that waits for its start is announced as before.
 
 ### Why nobody can see a difference
 
@@ -308,7 +308,11 @@ The creation also sends `Supervise` to the parent, which wakes it, takes the cen
 
 Upstream sends `Supervise` with `async = false` for a started child (`dungeon/Dispatch.scala:110-113`). Its parent then only logs the child, because `handleSupervise` does nothing unless `async` is true (`ActorCell.scala:712-733`).
 
-No Quint model changes. The queue, the routes, the names and the lookups give the same answers in the same order. The models that contain `Supervise` cover the children that wait for their start (`top_level_attach.qnt`) and the log of the parent (`death_watch_debug.qnt`), and both are replayed against the changed code.
+One difference can be seen, and it removes a deviation from upstream. Upstream queues `Supervise` while it builds the child (`ActorRef.scala:343`) and starts the child afterwards (`dungeon/Dispatch.scala:130-134`). The kernel did this the other way around. A child on the calling thread runs inside its own start. When it ended there, or stopped its parent there, the parent could close before `Supervise` came, and `Supervise` was a dead letter that upstream never has. The kernel now looks at the parent and sends before the start. A parent that is open at that moment waits for the child before it closes, so nothing can overtake the look.
+
+`child_announcement.qnt` is a new Quint model of this rule. It follows each creation twice, with the rule of the kernel and with every parent told as upstream does, and its invariant states that the two never differ. The replay runs it against a real system, with three negative controls: the announcement after the start, a parent that logs and is not told, and a closed parent that is not told.
+
+No other model changes. The queue, the routes, the names and the lookups give the same answers in the same order. The other models that contain `Supervise` cover the children that wait for their start (`top_level_attach.qnt`) and the log of the parent (`death_watch_debug.qnt`), and both are replayed against the changed code.
 
 ### Result
 
