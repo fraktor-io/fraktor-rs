@@ -16,13 +16,13 @@ pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::read_frames_
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
-pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::mailbox_capacity(&self) -> usize	embassy-host-adapter
-pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2040() -> Self	embassy-host-adapter
-pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2350() -> Self	embassy-host-adapter
-pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::shutdown_timeout(&self) -> Duration	embassy-host-adapter
-pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::tick_duration(&self) -> Duration	embassy-host-adapter
-pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&self) -> u32	embassy-host-adapter
-pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-host-adapter
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::mailbox_capacity(&self) -> usize	embassy-profile
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2040() -> Self	embassy-profile
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2350() -> Self	embassy-profile
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::shutdown_timeout(&self) -> Duration	embassy-profile
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::tick_duration(&self) -> Duration	embassy-profile
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&self) -> u32	embassy-profile
+pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-time-clock
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
@@ -1723,7 +1723,7 @@ pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	ga
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
 pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCCURRENCES: usize	gap-testkit-state
-pub enum fraktor_actor_adaptor_embassy::EmbassyTaskJoin<T>	embassy-host-adapter
+pub enum fraktor_actor_adaptor_embassy::EmbassyTaskJoin<T>	embassy-task-spawner
 pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
 pub enum fraktor_actor_kernel::kernel::actor::ActorCreationError	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::PoolKind	gap-actor-executor
@@ -2081,25 +2081,25 @@ pub fn fraktor_actor::adaptor::spawn_system<T>(handle: &Handle, name: &str, setu
 pub fn fraktor_actor::adaptor::std_dispatcher_prerequisites() -> DispatcherPrerequisites	data-value
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::capacity(&self) -> usize	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::dropped_envelopes(&self) -> u64	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::from_profile(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, profile: EmbassyProfile) -> Self	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::new(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>) -> Self	embassy-host-adapter
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::from_profile(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, profile: EmbassyProfile) -> Self	embassy-profile
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::new(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::try_post(&self, envelope: Envelope) -> Result<(), Envelope>	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::with_capacity(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, capacity: usize) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyClock::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Outcome>	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::install_embassy_time_clock()	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::monotonic_now() -> Option<Duration>	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_context_id_provider(provider: Option<fn () -> Option<usize>>)	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_monotonic_clock(provider: Option<fn () -> Duration>)	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_random_provider(provider: Option<fn () -> u64>)	embassy-host-adapter
+pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Outcome>	embassy-driver
+pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self	embassy-driver
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::install_embassy_time_clock()	embassy-time-clock
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::monotonic_now() -> Option<Duration>	embassy-execution-host
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_context_id_provider(provider: Option<fn () -> Option<usize>>)	embassy-execution-host
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_monotonic_clock(provider: Option<fn () -> Duration>)	embassy-execution-host
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_random_provider(provider: Option<fn () -> u64>)	embassy-execution-host
 pub fn fraktor_actor_adaptor_embassy::EmbassyHost::clear_timer(&self, token: u32)	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyHost::now(&self) -> Duration	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyHost::request_pump(&self)	embassy-host-signal
+pub fn fraktor_actor_adaptor_embassy::EmbassyHost::request_pump(&self)	embassy-driver
 pub fn fraktor_actor_adaptor_embassy::EmbassyHost::set_timer(&self, token: u32, after: Duration)	embassy-host-signal
-pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::actor_system_setup(&self) -> ActorSystemSetup	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::dispatch_settings(&self) -> DispatchSettings	embassy-host-adapter
-pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::scheduler_settings(&self) -> SchedulerSettings	embassy-host-adapter
+pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::actor_system_setup(&self) -> ActorSystemSetup	embassy-profile
+pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::dispatch_settings(&self) -> DispatchSettings	embassy-profile
+pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::scheduler_settings(&self) -> SchedulerSettings	embassy-profile
 pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-host-signal
 pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::on_timer(&self, token: u32) -> bool	embassy-host-signal
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::exit_on_fatal_error(&self) -> !	gap-host-sync
@@ -6677,8 +6677,8 @@ pub fn fraktor_testkit_typed::test_probe::TestProbe::stop(&self)	gap-testkit-sta
 pub fn fraktor_testkit_typed::test_probe::TestProbe::with_settings<S: Send + 'static>(system: &ActorSystem<S>, name: &str, settings: TestKitSettings) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::within<T>(&self, min: Duration, max: Duration, f: impl FnOnce() -> T) -> T	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::within_max<T>(&self, max: Duration, f: impl FnOnce() -> T) -> T	gap-testkit-state
-pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Done { output: Option<T>, yielded: bool }	embassy-host-adapter
-pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	embassy-host-adapter
+pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Done { output: Option<T>, yielded: bool }	embassy-task-spawner
+pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	embassy-task-spawner
 pub fraktor_actor_adaptor_wasm::HostTaskJoin::Done { output: Option<T>, yielded: bool }	wasm-browser-host-adapter
 pub fraktor_actor_adaptor_wasm::HostTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	wasm-browser-host-adapter
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::Configuration(ConfigurationException)	gap-actor-executor
@@ -8773,11 +8773,11 @@ pub struct fraktor_actor::adaptor::SpawnedActorSystem	gap-host-sync
 pub struct fraktor_actor::adaptor::TracingLogger	gap-host-sync
 pub struct fraktor_actor_adaptor_embassy::EmbassyBoundary	embassy-host-signal
 pub struct fraktor_actor_adaptor_embassy::EmbassyClock	embassy-host-signal
-pub struct fraktor_actor_adaptor_embassy::EmbassyDriver	embassy-host-adapter
-pub struct fraktor_actor_adaptor_embassy::EmbassyExecutionHost	embassy-host-adapter
-pub struct fraktor_actor_adaptor_embassy::EmbassyProfile	embassy-host-adapter
-pub struct fraktor_actor_adaptor_embassy::EmbassyTaskSpawner	embassy-host-adapter
-pub struct fraktor_actor_adaptor_embassy::EmbassyTimeClock	embassy-host-adapter
+pub struct fraktor_actor_adaptor_embassy::EmbassyDriver	embassy-driver
+pub struct fraktor_actor_adaptor_embassy::EmbassyExecutionHost	embassy-execution-host
+pub struct fraktor_actor_adaptor_embassy::EmbassyProfile	embassy-profile
+pub struct fraktor_actor_adaptor_embassy::EmbassyTaskSpawner	embassy-task-spawner
+pub struct fraktor_actor_adaptor_embassy::EmbassyTimeClock	embassy-time-clock
 pub struct fraktor_actor_adaptor_embassy::EmbassyWakeSignal	embassy-host-signal
 pub struct fraktor_actor_adaptor_std::ChannelBoundary<E>	gap-host-sync
 pub struct fraktor_actor_adaptor_std::RevolverSchedulerDriver	gap-host-sync

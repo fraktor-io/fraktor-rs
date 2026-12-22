@@ -319,6 +319,7 @@ impl EmbassySignalDriver {
       .map(|token| *self.host_to_model_token.get(&token).expect("every armed host token has a model token"))
       .collect();
     let monotonic = self.clock.monotonic();
+    assert_eq!(self.boundary.capacity(), BOUNDARY_CAP, "boundary capacity must stay invariant");
     assert_eq!(self.boundary.monotonic_time(), Some(monotonic), "boundary clock must match EmbassyClock");
     assert_eq!(self.boundary.has_pending(), self.queue_len > 0, "has_pending must match queue length");
     EmbassySignalState {

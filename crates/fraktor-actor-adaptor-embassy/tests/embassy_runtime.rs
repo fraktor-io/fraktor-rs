@@ -28,13 +28,14 @@ use embassy_time::{Duration as EmbassyDuration, MockDriver};
 #[cfg(feature = "embassy-time")]
 use fraktor_actor_adaptor_embassy::EmbassyTimeClock;
 use fraktor_actor_adaptor_embassy::{
-  EmbassyBoundary, EmbassyClock, EmbassyDriver, EmbassyExecutionHost, EmbassyHost, EmbassyProfile, EmbassyTaskSpawner,
-  EmbassyWakeSignal,
+  EmbassyBoundary, EmbassyClock, EmbassyDriver, EmbassyExecutionHost, EmbassyHost, EmbassyProfile, EmbassyTaskJoin,
+  EmbassyTaskSpawner, EmbassyWakeSignal,
 };
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, DriveControl},
+    dispatch_settings::PushTimeout,
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
@@ -248,13 +249,34 @@ fn embassy_time_clock_and_execution_host_read_embassy_time_instant() {
   EmbassyExecutionHost::install_embassy_time_clock();
   let clock = EmbassyTimeClock::new();
 
-  assert_eq!(clock.monotonic(), Duration::ZERO);
-  assert_eq!(EmbassyExecutionHost.wait_time(), Some(Duration::ZERO));
+  let mut expected_us = 0_u64;
+  for delta_us in [0_u64, 1, 500, 25_000, 1_000_000] {
+    driver.advance(EmbassyDuration::from_micros(delta_us));
+    expected_us += delta_us;
+    let expected = Duration::from_micros(expected_us);
+    assert_eq!(clock.monotonic(), expected);
+    assert_eq!(EmbassyExecutionHost.wait_time(), Some(expected));
+    assert_eq!(EmbassyExecutionHost::monotonic_now(), Some(expected));
+  }
+}
 
-  driver.advance(EmbassyDuration::from_millis(25));
-  assert_eq!(clock.monotonic(), Duration::from_millis(25));
-  assert_eq!(EmbassyExecutionHost.wait_time(), Some(Duration::from_millis(25)));
-  assert_eq!(EmbassyExecutionHost::monotonic_now(), Some(Duration::from_millis(25)));
+struct YieldOnceFuture<T> {
+  yielded: bool,
+  output: Option<T>,
+}
+
+impl<T: Unpin> Future for YieldOnceFuture<T> {
+  type Output = T;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let this = self.get_mut();
+    if !this.yielded {
+      this.yielded = true;
+      cx.waker().wake_by_ref();
+      return Poll::Pending;
+    }
+    Poll::Ready(this.output.take().expect("YieldOnceFuture polled after completion"))
+  }
 }
 
 #[test]
@@ -263,24 +285,39 @@ fn embassy_task_spawner_yields_once_for_blocking_and_runs_async_inline() {
   let waker = Waker::from(Arc::clone(&waker_state));
   let mut cx = Context::from_waker(&waker);
 
-  let mut blocking_join = EmbassyTaskSpawner.spawn_blocking(|| 42_u32);
-  assert_eq!(Pin::new(&mut blocking_join).poll(&mut cx), Poll::Pending);
-  assert_eq!(waker_state.count(), 1, "first poll must yield once and wake the executor");
-  assert_eq!(Pin::new(&mut blocking_join).poll(&mut cx), Poll::Ready(Ok(42_u32)));
-
-  let mut async_join = EmbassyTaskSpawner.spawn(async { 99_u32 });
-  assert_eq!(Pin::new(&mut async_join).poll(&mut cx), Poll::Ready(Ok(99_u32)));
-
-  let dropped = Arc::new(AtomicBool::new(false));
   struct DropFlag(Arc<AtomicBool>);
   impl Drop for DropFlag {
     fn drop(&mut self) {
       self.0.store(true, Ordering::Release);
     }
   }
-  let dropper = EmbassyTaskSpawner.detached_dropper::<DropFlag>();
-  dropper(DropFlag(Arc::clone(&dropped)));
-  assert!(dropped.load(Ordering::Acquire));
+
+  let mut expected_wakes = 0_usize;
+  for value in [0_u32, 1, 42, 99, u32::MAX] {
+    let mut blocking_join = EmbassyTaskSpawner.spawn_blocking(move || value);
+    assert!(matches!(blocking_join, EmbassyTaskJoin::Done { output: Some(v), yielded: false } if v == value));
+    assert_eq!(Pin::new(&mut blocking_join).poll(&mut cx), Poll::Pending);
+    expected_wakes += 1;
+    assert_eq!(waker_state.count(), expected_wakes, "first poll must yield once and wake the executor");
+    assert!(matches!(blocking_join, EmbassyTaskJoin::Done { yielded: true, .. }));
+    assert_eq!(Pin::new(&mut blocking_join).poll(&mut cx), Poll::Ready(Ok(value)));
+
+    let mut ready_async = EmbassyTaskSpawner.spawn(async move { value.wrapping_add(1) });
+    assert!(matches!(ready_async, EmbassyTaskJoin::Task(_)));
+    assert_eq!(Pin::new(&mut ready_async).poll(&mut cx), Poll::Ready(Ok(value.wrapping_add(1))));
+
+    let mut staged_async = EmbassyTaskSpawner.spawn(YieldOnceFuture { yielded: false, output: Some(value) });
+    assert!(matches!(staged_async, EmbassyTaskJoin::Task(_)));
+    assert_eq!(Pin::new(&mut staged_async).poll(&mut cx), Poll::Pending);
+    expected_wakes += 1;
+    assert_eq!(waker_state.count(), expected_wakes);
+    assert_eq!(Pin::new(&mut staged_async).poll(&mut cx), Poll::Ready(Ok(value)));
+
+    let dropped = Arc::new(AtomicBool::new(false));
+    let dropper = EmbassyTaskSpawner.detached_dropper::<DropFlag>();
+    dropper(DropFlag(Arc::clone(&dropped)));
+    assert!(dropped.load(Ordering::Acquire));
+  }
 }
 
 struct CounterActor {
@@ -378,13 +415,32 @@ impl Actor for TickerActor {
 #[test]
 fn embassy_profile_rp2350_and_reduced_scheduler_wheel_fire_timers() {
   let _guard = HookGuard::acquire();
-  let rp2350 = EmbassyProfile::rp2350();
-  assert_eq!(rp2350.mailbox_capacity(), 32);
-  assert_eq!(rp2350.tick_duration(), Duration::from_millis(10));
-  assert_eq!(rp2350.ticks_per_wheel(), 128);
-  assert_eq!(rp2350.shutdown_timeout(), Duration::from_secs(3));
   assert_eq!(EmbassyProfile::default(), EmbassyProfile::rp2040());
+  for (profile, cap, tick_ms, wheel, timeout_secs) in
+    [(EmbassyProfile::rp2040(), 16_usize, 10_u64, 64_u32, 2_u64), (EmbassyProfile::rp2350(), 32, 10, 128, 3)]
+  {
+    assert_eq!(profile.mailbox_capacity(), cap);
+    assert_eq!(profile.tick_duration(), Duration::from_millis(tick_ms));
+    assert_eq!(profile.ticks_per_wheel(), wheel);
+    assert_eq!(profile.shutdown_timeout(), Duration::from_secs(timeout_secs));
+    let sched = profile.scheduler_settings();
+    assert_eq!(sched.tick_duration(), Duration::from_millis(tick_ms));
+    assert_eq!(sched.ticks_per_wheel(), wheel);
+    assert_eq!(sched.shutdown_timeout(), Duration::from_secs(timeout_secs));
+    let dispatch = profile.dispatch_settings();
+    let mailbox = dispatch
+      .resolve_mailbox("pekko.actor.default-mailbox")
+      .expect("resolve default mailbox")
+      .expect("default mailbox defined");
+    assert_eq!(mailbox.mailbox_capacity.and_then(|limit| limit.bound()), Some(cap));
+    assert_eq!(mailbox.stash_capacity.and_then(|limit| limit.bound()), Some(cap));
+    assert!(mailbox.push_timeout.is_some_and(PushTimeout::is_immediate));
+    let probe_host = Arc::new(FakeEmbassyHost::default());
+    let probe_signal = Arc::new(EmbassyWakeSignal::new(probe_host.clone()));
+    assert_eq!(EmbassyBoundary::from_profile(probe_host, probe_signal, profile).capacity(), cap);
+  }
 
+  let rp2350 = EmbassyProfile::rp2350();
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
   let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), rp2350));
