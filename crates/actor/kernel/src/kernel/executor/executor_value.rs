@@ -6587,8 +6587,7 @@ impl SharedTables {
     // A recipient whose cell is out, because it is running a message on
     // this call stack, still takes the envelope into its open mailbox, as
     // Pekko's `Dispatcher.dispatch` enqueues without asking whether the
-    // actor runs (`Dispatcher.scala:80-84`). A closed mailbox refuses it
-    // under the same gate that closes it.
+    // actor runs (`Dispatcher.scala:80-84`). A closed mailbox hands it back.
     if let Some(mailbox) = self.mailbox_of(&recipient) {
       mailbox.observer.dispatch(&recipient);
       match mailbox.enqueue(Envelope::without_recipient(message, sender)) {

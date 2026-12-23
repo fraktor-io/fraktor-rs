@@ -48,15 +48,24 @@ use fraktor_actor_kernel_domain::actor::Address;
 // specs/bounded_push_wait.qnt (#1223).
 mod bounded_push_wait_mbt_test;
 
-// A normal send without the gate and the close that waits for it, and the
-// replay of specs/mailbox_send_admission.qnt (#2325).
+// A normal send without the gate to a queue that closes on its drain, and the
+// replay of specs/mailbox_closing_queue.qnt (#95).
+mod mailbox_closing_queue_mbt_test;
+
+// A normal send without the gate to any other queue and the close that waits
+// for it, and the replay of specs/mailbox_send_admission.qnt (#2325).
 mod mailbox_send_admission_mbt_test;
+
+// The move of what an attached actor's mailbox kept to the queue its guardian
+// built, and the replay of specs/unstarted_queue.qnt (#95).
+mod unstarted_queue_mbt_test;
 
 // A cell that keeps the numbers of the messages it handled.
 use crate::kernel::dispatch::message_queue::BoundedQueue;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessagePriority;
 use crate::kernel::dispatch::message_queue::PriorityQueue;
+use crate::kernel::dispatch::message_queue::UnstartedQueue;
 use crate::kernel::sync::Weak;
 use core::mem;
 use core::result;
@@ -315,10 +324,11 @@ fn dilated(duration: Duration) -> Duration {
   Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
 
-// A queue whose `enqueue_classified` holds its sender until the test lets
-// it go, so the sender stays between its admission and its retirement.
+// A queue whose `enqueue_classified` holds its sender on its way to the queue
+// until the test lets it go.
 struct HeldQueue {
   inner: UnboundedQueue,
+  closes_on_drain: bool,
   entered: Mutex<mpsc::Sender<()>>,
   release: Mutex<mpsc::Receiver<()>>,
 }
@@ -345,6 +355,15 @@ impl MessageQueue for HeldQueue {
   fn drain(&self) -> Vec<Envelope> {
     self.inner.drain()
   }
+
+  fn closes_on_drain(&self) -> bool {
+    self.closes_on_drain
+  }
+
+  // A drained queue has room, so a sender that asked would offer again for good.
+  fn wait_for_room(&self, _spent: &mut Duration) -> bool {
+    panic!("a sender waits for room in a closed mailbox")
+  }
 }
 
 // `Mailbox::close` waits for a sender that was admitted before it and has not
@@ -357,6 +376,7 @@ fn close_waits_for_an_admitted_sender_and_drains_its_envelope() {
   let (release, release_rx) = mpsc::channel();
   let queue = Arc::new(HeldQueue {
     inner: UnboundedQueue::new(&SpinLockFactory),
+    closes_on_drain: false,
     entered: Mutex::new(entered_tx),
     release: Mutex::new(release_rx),
   });
@@ -400,6 +420,60 @@ fn close_waits_for_an_admitted_sender_and_drains_its_envelope() {
   closer.join().expect("the closer");
   assert_eq!(drained, [1], "the drain holds the admitted sender's envelope");
   assert_eq!(mailbox.number_of_messages(), 0);
+}
+
+// A sender that stops on its way to a queue that closes on its drain does not
+// hold the close up. Once it goes on, it gets its envelope back and does not
+// wait for room (#95).
+#[test]
+fn close_passes_a_sender_on_its_way_to_a_queue_that_closes_on_its_drain() {
+  let (entered_tx, entered) = mpsc::channel();
+  let (release, release_rx) = mpsc::channel();
+  let queue = Arc::new(HeldQueue {
+    inner: UnboundedQueue::new(&SpinLockFactory),
+    closes_on_drain: true,
+    entered: Mutex::new(entered_tx),
+    release: Mutex::new(release_rx),
+  });
+  let mailbox = Arc::new(mailbox(queue, false));
+  release.send(()).expect("the queue lets the first sender pass");
+  assert!(mailbox.enqueue(envelope(1)).is_ok());
+  let held = {
+    let mailbox = Arc::clone(&mailbox);
+    thread::spawn(move || mailbox.enqueue(envelope(2)).map_err(|refused| number(&refused)))
+  };
+  for _ in 0..2 {
+    entered.recv_timeout(dilated(Duration::from_secs(5))).expect("a sender reaches the queue");
+  }
+
+  let (closed_tx, closed) = mpsc::channel();
+  let closer = {
+    let mailbox = Arc::clone(&mailbox);
+    thread::spawn(move || closed_tx.send(mailbox.close().messages.iter().map(number).collect::<Vec<_>>()).ok())
+  };
+  let drained = closed.recv_timeout(dilated(Duration::from_secs(5))).expect("the close waits for no sender");
+  closer.join().expect("the closer");
+  assert_eq!(drained, [1]);
+
+  release.send(()).expect("the held sender waits");
+  assert_eq!(held.join().expect("the held sender"), Err(2), "the sender gets its envelope back");
+  assert_eq!(mailbox.number_of_messages(), 0, "an envelope reached the queue after its drain");
+}
+
+// A mailbox may close before its guardian builds its queue. Nobody drains that
+// queue afterwards, so it must take nothing (#95).
+#[test]
+fn a_queue_built_after_the_close_hands_every_envelope_back() {
+  let unstarted = Arc::new(UnstartedQueue::new(Box::new(unbounded)));
+  let queue = Arc::from(Box::new(Arc::clone(&unstarted)) as Box<dyn MessageQueue>);
+  let mailbox = mailbox(queue, false).with_unstarted_queue(unstarted);
+  assert!(mailbox.enqueue(envelope(1)).is_ok());
+  assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [1]);
+
+  assert!(mailbox.build_unstarted_queue(|_| panic!("the close took what was kept")).is_none());
+  let refused = mailbox.enqueue(envelope(2)).map_err(|refused| number(&refused));
+  assert_eq!(refused, Err(2), "the sender gets its envelope back");
+  assert_eq!(mailbox.number_of_messages(), 0, "an envelope reached the queue of a closed mailbox");
 }
 
 #[test]

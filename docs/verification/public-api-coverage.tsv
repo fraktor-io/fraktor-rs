@@ -3303,6 +3303,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::ControlAwareQueue:
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::clean_up(&self, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>)	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::LoggerQueue::new(locks: &dyn LockFactory) -> Self	logger-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::classify(&self, envelope: Envelope) -> ClassifiedEnvelope	message-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::closes_on_drain(&self) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::dequeue(&self) -> Option<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::drain(&self) -> Vec<Envelope>	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::enqueue(&self, envelope: Envelope) -> Result<(), Envelope>	message-queue
