@@ -109,7 +109,7 @@ Feature: HOCON character classification, path expression scanning, and nesting b
   Scenario: Fuzz the HOCON parser and replay minimized regressions on stable Rust
     Given arbitrary byte sequences and committed files under tests/fuzz_regressions/
     When config_parse and fuzz_regressions_test parse each input under NestingBudget
-    Then every parse finishes in Ok or ConfigError::Parse without panicking
+    Then every parse finishes in Ok, ConfigError::Parse, or ConfigError::WrongType without panicking
 
   @SCN-CDOC-019 @EARS-CDOC-022 @status:forward-draft
   Scenario: Tokenize and parse unquoted strings with internal whitespace and keyword boundaries
@@ -134,3 +134,21 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Given empty and populated configurations with nested objects, empty objects, null fields, and special-character keys
     When Config::get_object and Config::entries inspect the configuration
     Then get_object returns nested objects and entries enumerates all non-null leaves in deterministic order whose rendered paths resolve back via get_value
+
+  @SCN-CDOC-023 @EARS-CDOC-026 @status:forward-draft
+  Scenario: Join simple values on one line into a string
+    Given fields, list elements, and keys holding several strings, numbers, booleans, and nulls on one line
+    When the parser reads each document
+    Then the values join with the whitespace between them, numbers stay as written, and a single value keeps its type
+
+  @SCN-CDOC-024 @EARS-CDOC-027 @status:forward-draft
+  Scenario: Append lists and merge objects on one line
+    Given adjacent lists and adjacent objects separated by spaces or by newlines
+    When the parser reads each document
+    Then values on one line append or merge with the right side winning, and a newline between them ends the value
+
+  @SCN-CDOC-025 @EARS-CDOC-028 @status:forward-draft
+  Scenario: Reject concatenations that mix kinds
+    Given fields that place a simple value, a list, or an object next to a value of another kind
+    When the parser reads each document
+    Then the parse fails with WrongType naming the path and both kinds, and list or object keys fail with a parse error
