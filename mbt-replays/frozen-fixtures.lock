@@ -1027,13 +1027,6 @@ mbt-replays/type-file-name-missing-count.json
 mbt-replays/type-file-name-parent-prefix.json
 mbt-replays/type-file-name-promoted-warning.json
 mbt-replays/type-file-name.json
-mbt-replays/typed-actor-adapter-receive-child-reference-loses-messages.json
-mbt-replays/typed-actor-adapter-receive-empty-decline.json
-mbt-replays/typed-actor-adapter-receive-logger-drops-name.json
-mbt-replays/typed-actor-adapter-receive-message-before-pending-signals.json
-mbt-replays/typed-actor-adapter-receive-same-replaces-the-behavior.json
-mbt-replays/typed-actor-adapter-receive-unhandled-replaces-the-behavior.json
-mbt-replays/typed-actor-adapter-receive.json
 mbt-replays/typed-actor-ref-ignore-fresh-instance-per-call.json
 mbt-replays/typed-actor-ref-ignore-tell-to-dead-letters.json
 mbt-replays/typed-actor-ref-ignore-watch-emits-terminated.json

@@ -1,0 +1,18 @@
+{
+  "issue": 2492,
+  "behavior": "An actor takes the signals of its supervisor's timers from its mailbox in the order in which they came, and no signal is cancelled (Pekko v2.0.0 Supervision.scala:386,403, ActorAdapter.scala:117-118).",
+  "spec": "crates/actor/typed/specs/supervisor_signal_order.qnt",
+  "module": "supervisor_signal_order",
+  "run": "aFullStashDropsTheMessageAheadOfTheRestartTest",
+  "replay": "typed-supervisor-signal-order",
+  "evidence": {
+    "operation": "Send messages to a supervised actor, let messages wait while its timers end, and stop it during a backoff.",
+    "observation": "The handled, dropped and dead messages, the suppressed signals, the starts and the stop agree with 400 random walks of the spec.",
+    "pending": {
+      "reach": "@@",
+      "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
+      "rust": "The run of the quint job is pending.",
+      "before_fix": "@@"
+    }
+  }
+}
