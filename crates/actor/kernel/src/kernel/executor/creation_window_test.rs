@@ -16,14 +16,17 @@
 
 //! What reaches an actor around its creation: a message from another thread
 //! that finds the actor by its name before its creator is done, the end of its
-//! parent, and what comes when its dispatcher fails to register it.
+//! parent, what comes when its dispatcher fails to register it, and what comes
+//! before its parent starts it or throws it away.
 
 use super::pooled_ticket_test::{executor_with, pooled_executor, Counter, Handling, HeldPool};
 use super::*;
+use crate::kernel::actor::dead_letter::{AnyDeadLetter, SuppressedDeadLetter};
 use crate::kernel::actor::logging::{EventSink, LogEvent};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID};
+use crate::kernel::event::{EventClass, EventStreamBus};
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
 use crate::kernel::tests::{Rival, RivalLocks, StdLockFactory};
 use alloc::boxed::Box;
@@ -287,4 +290,60 @@ fn a_parent_that_stops_does_not_wait_for_a_reserved_name() {
 fn a_parent_that_stops_takes_a_child_with_it_that_has_not_started_yet() {
   let is_found = |system: &SharedTables, user: &ActorPath| system.actor_tree().child_of(user, "latecomer").is_some();
   assert_eq!(create_while_user_stops(is_found), [true; 4]);
+}
+
+/// Pekko makes the cell with its `Create` when the parent starts the child, and
+/// then replays what has waited (`RepointableActorRef.scala:112-142`, `:224-250`).
+#[test]
+fn a_parent_puts_create_ahead_of_what_its_child_has_got() {
+  let pool = HeldPool::default();
+  let locks = Arc::new(StdLockFactory);
+  let executor = pooled_executor("WaitingChild", &Arc::new(ChannelBoundary::new()), &pool, locks);
+  let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+  while pool.run_next() {}
+  let strategy = SupervisorStrategy::default_strategy();
+  let child = executor.try_spawn_child_from_weak(&parent, Props::new(|| Guardian), Some("child"), strategy).unwrap();
+  executor.send_system(&child, SystemMessage::Suspend);
+  let mailbox = executor.mailbox_of(&child).unwrap();
+  assert!(matches!(mailbox.queued_system_messages().as_slice(), [SystemMessage::Suspend]), "no `Create` yet");
+
+  assert!(pool.run_next(), "the parent takes `Supervise`");
+
+  assert!(matches!(mailbox.queued_system_messages().as_slice(), [SystemMessage::Create, SystemMessage::Suspend]));
+}
+
+/// The parent has not made a `Create` for a child that it throws away, so only
+/// what others have sent becomes a dead letter.
+#[test]
+fn an_actor_thrown_away_unstarted_sends_no_create_to_dead_letters() {
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "ThrownAway")));
+  let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
+  let bus = EventStreamBus::new();
+  executor.set_dead_letter_bus(bus.downgrade());
+  let letters = Arc::new(Mutex::new(Vec::new()));
+  let seen = Arc::clone(&letters);
+  let collector = executor.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
+    let letter = AnyDeadLetter::from_message(&message).expect("a dead letter");
+    let text = match letter.message().downcast_ref::<SystemMessage>() {
+      | Some(system) => format!("{system:?}"),
+      | None => String::from("a normal message"),
+    };
+    seen.lock().unwrap().push((letter.recipient().clone(), text));
+  });
+  bus.subscribe(Some(collector.clone()), EventClass::of::<DeadLetter>());
+  bus.subscribe(Some(collector), EventClass::of::<SuppressedDeadLetter>());
+  let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+  executor.run_until_idle();
+
+  executor.stop(&parent);
+  let strategy = SupervisorStrategy::default_strategy();
+  let child = executor.try_spawn_child_from_weak(&parent, Props::new(|| Guardian), Some("child"), strategy).unwrap();
+  executor.send_system(&child, SystemMessage::Suspend);
+  child.tell("message", executor.dead_letters());
+  executor.run_until_idle();
+
+  assert!(!executor.has_entry(&child), "the stopping parent throws the child away");
+  let letters = letters.lock().unwrap();
+  let of_the_child: Vec<&str> = letters.iter().filter(|(to, _)| *to == child).map(|(_, text)| text.as_str()).collect();
+  assert_eq!(of_the_child, ["Suspend", "a normal message"], "of all letters {letters:?}");
 }

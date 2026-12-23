@@ -69,6 +69,8 @@ fraktor は、セルの drop を `finally` で囲めない。stop は、actor �
 
 Pekko の mailbox はこの種のロックを持たない。状態語は compare-and-set で変わり、閉じた mailbox が残した物は `Mailbox.cleanUp` がロックを持たずに dead letters へ渡す（`dispatch/Mailbox.scala:354-368`）。fraktor の mailbox は、閉じたかどうか、system message の列、actor の置き場を1つのロック（`Mailbox` の gate）で守る。close は gate の中で閉じて中身を取り出し、gate を外してから、待っている送り手を起こし（`wake_waiting_senders`）、取り出した actor は呼び出し側が gate の外で drop する（`Mailbox::close`、`release_cell`）。drop と wake は mailbox の持たないコードで、そこから同じ mailbox を呼ぶと gate を取る。kernel のロックは再入できないので、gate を持ったままの drop や wake は戻らない。
 
+（追記、#2439）system message の列は gate から外れ、ロックの無い列に替わった。仕様の `control`・`decide` と system の列の手は、gate を待たない。gate が守るのは、閉じたかどうかと actor の置き場である。
+
 ### 仕様
 
 - 状態：`st.gateHeld`、`st.cell`（`InSlot`・`WithRun`・`Owed`・`Dropping`・`Dropped`）、`st.wakeOwed`、ghost の `st.foreignCallUnderLock`・`st.reentryUnderLock`。

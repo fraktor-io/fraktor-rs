@@ -31,6 +31,8 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/unbounded_queue.qnt
       model_internal: [init, step]
+    - spec: crates/actor/bundle/specs/system_message_list.qnt
+      model_internal: [init, step, twoAreTakenTest, theFactsHoldAtTheStartTest, anyState]
     - spec: crates/actor/bundle/specs/unstarted_queue.qnt
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/priority_mailbox.qnt
@@ -147,7 +149,7 @@ scenarios:
   SCN-MBX-010:
     quint_runs: [mailbox_scheduling::suspendWaitsForTheRunnerTest, mailbox_scheduling::suspendedActorHandlesNoMessageTest, mailbox_scheduling::externalSuspendThenResumeHandlesTheMessageTest]
     quint_invariants: [mailbox_scheduling::noInvokeWhileSuspended, mailbox_scheduling::atMostOneRunner, mailbox_scheduling::settledMeansIdle]
-    quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
+    quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
@@ -164,17 +166,17 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-012:
     quint_runs: [mailbox_scheduling::systemMessageGoesBeforeTheNextMessageTest, mailbox_scheduling::systemMessageDuringTheDrainIsHandledTest, mailbox_scheduling::startedDrainIsFinishedBeforeTheNextMessageTest]
-    quint_invariants: [mailbox_scheduling::systemBeforeNormal, mailbox_scheduling::noHiddenSystemMessage, mailbox_scheduling::noSystemSinceDrain, mailbox_scheduling::systemMessagesConserved]
-    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
+    quint_invariants: [mailbox_scheduling::systemBeforeNormal, mailbox_scheduling::noSystemSinceDrain, mailbox_scheduling::systemMessagesConserved]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
   SCN-MBX-013:
-    quint_runs: [mailbox_scheduling::sendAfterCloseIsADeadLetterTest, mailbox_scheduling::remainingSystemMessagesAreDeadLettersTest, mailbox_scheduling::systemMessageAfterCloseIsADeadLetterTest]
+    quint_runs: [mailbox_scheduling::sendAfterCloseIsADeadLetterTest, mailbox_scheduling::remainingSystemMessagesAreDeadLettersTest, mailbox_scheduling::systemMessageAfterCloseIsADeadLetterTest, mailbox_scheduling::systemMessageDoesNotWaitForTheGateTest]
     quint_invariants: [mailbox_scheduling::noInvokeAfterClose, mailbox_scheduling::closedHoldsNothing, mailbox_scheduling::systemMessagesConserved, mailbox_scheduling::messagesConserved]
-    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::enqueueLate, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::enqueueLate, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs::mailbox_scheduling_mbt
@@ -191,8 +193,8 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
   SCN-MBX-015:
-    quint_runs: [mailbox_scheduling::panicInReceiveReschedulesTheRestTest, mailbox_scheduling::panicInTheDrainRaisesTheFlagAgainTest, mailbox_scheduling::fatalPanicOwesTheTerminationTest, mailbox_scheduling::failedSystemMessageAsksTheParentTest]
-    quint_invariants: [mailbox_scheduling::lossOnlyWhenFatal, mailbox_scheduling::settledMeansIdle, mailbox_scheduling::noHiddenSystemMessage, mailbox_scheduling::scheduledMatchesTheRun]
+    quint_runs: [mailbox_scheduling::panicInReceiveReschedulesTheRestTest, mailbox_scheduling::panicInTheDrainLeavesTheRestToTheNextRunTest, mailbox_scheduling::fatalPanicOwesTheTerminationTest, mailbox_scheduling::failedSystemMessageAsksTheParentTest]
+    quint_invariants: [mailbox_scheduling::lossOnlyWhenFatal, mailbox_scheduling::settledMeansIdle, mailbox_scheduling::systemMessagesConserved, mailbox_scheduling::scheduledMatchesTheRun]
     quint_actions: [mailbox_scheduling::panicInvoke, mailbox_scheduling::panicSystem, mailbox_scheduling::failSystem, mailbox_scheduling::decide, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
     mbt_replays: [mbt-replays/mailbox-scheduling.json]
     rust_tests:
@@ -637,6 +639,56 @@ scenarios:
       - docs/src/main/paradox/routing.md:341-353
       - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:73-93
       - actor/src/main/scala/org/apache/pekko/dispatch/BalancingDispatcher.scala:100-124
+  SCN-MBX-053:
+    quint_runs: [system_message_list::aStoppedSenderHoldsUpNobodyTest]
+    quint_invariants: [system_message_list::firstInFirstHandled, system_message_list::theFrontLeadsToAll]
+    quint_actions: [system_message_list::link, system_message_list::publish, system_message_list::look, system_message_list::take, system_message_list::handle]
+    mbt_replays: [mbt-replays/system-message-list.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt
+      - crates/actor/kernel/src/kernel/sync/atomic_list_test.rs::a_sender_stopped_on_its_way_holds_up_neither_senders_nor_a_taker
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-347
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:487-527
+      - actor/src/main/scala/org/apache/pekko/dispatch/sysmsg/SystemMessage.scala:61-185
+  SCN-MBX-054:
+    quint_runs: [system_message_list::aMessageAtTheEndOfARunGetsARunTest]
+    quint_invariants: [system_message_list::nothingIsStranded]
+    quint_actions: [system_message_list::publish, system_message_list::look, system_message_list::take, system_message_list::handle, system_message_list::clearBit]
+    mbt_replays: [mbt-replays/system-message-list.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt
+      - tools/kernel-loom-tests/tests/unlocked_send_loom.rs::no_system_message_is_stranded_when_it_comes_while_a_run_ends
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-272
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:94-98
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
+  SCN-MBX-055:
+    quint_runs: [system_message_list::aMessageThatClosesTheMailboxTest, system_message_list::aStoppedSenderIsRefusedAfterTheCloseTest, system_message_list::aCloseFromOutsideLeavesTheRestToTheRunTest, system_message_list::theMarkStaysWhenTheListIsTakenTest, system_message_list::aRunTakesTheListBeforeTheMarkTest]
+    quint_invariants: [system_message_list::closedForGood, system_message_list::firstInFirstHandled]
+    quint_actions: [system_message_list::publish, system_message_list::take, system_message_list::handle, system_message_list::routeRest, system_message_list::setClosedBit, system_message_list::putMark]
+    mbt_replays: [mbt-replays/system-message-list.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt
+      - crates/actor/kernel/src/kernel/sync/atomic_list_test.rs::a_close_passes_a_stopped_sender_and_hands_its_value_back
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:199-211
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-347
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:487-527
+  SCN-MBX-056:
+    quint_runs: [system_message_list::theRestGoesBackAheadOfNewerOnesTest, system_message_list::aMessagePutBackIsTheFrontAgainTest, system_message_list::anUnwindingRunDropsTheRestOnceClosedTest]
+    quint_invariants: [system_message_list::firstInFirstHandled, system_message_list::closedForGood, system_message_list::nothingIsStranded]
+    quint_actions: [system_message_list::handle, system_message_list::publish, system_message_list::gather, system_message_list::putBack]
+    mbt_replays: [mbt-replays/system-message-list.json]
+    rust_tests:
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/system_batch_guard_test.rs::an_unwinding_run_leaves_the_rest_ahead_of_what_has_come_since
+      - crates/actor/kernel/src/kernel/dispatch/mailbox/system_batch_guard_test.rs::an_unwinding_run_drops_the_rest_once_the_mailbox_is_closed
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-272
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-347
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:487-527
 negative_control_runs:
   mailbox_selection::withoutFallbackBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
@@ -709,22 +761,20 @@ negative_control_runs:
   mailbox_close_drain::closedUnwindRestoresQueueBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::closedUnwindDiscipline], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
   mailbox_close_drain::throwingSubscriberAbortsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
   mailbox_close_drain::throwingSubscriberDropsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::systemMessagesExactlyOnce, mailbox_close_drain::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::wakeUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling::noForeignCallUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::dropUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling::noForeignCallUnderLock, mailbox_scheduling::noReentryUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::closeDuringRunInvokesAClosedActorTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::noInvokeAfterClose], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::keepQueuedRunSubmitsAClosedMailboxTest: {ears_ids: [EARS-MBX-008], breaks: [mailbox_scheduling::submittedWithWorkOrStaleRead], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::panicKeepsTheBitAndStrandsTheMailboxTest: {ears_ids: [EARS-MBX-007, EARS-MBX-012], breaks: [mailbox_scheduling::scheduledMatchesTheRun], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::panicDropsTheFlagAndHidesASystemMessageTest: {ears_ids: [EARS-MBX-025], breaks: [mailbox_scheduling::noHiddenSystemMessage], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::panicAsRecoverableLosesAResumeTest: {ears_ids: [EARS-MBX-025], breaks: [mailbox_scheduling::settledMeansIdle, mailbox_scheduling::lossOnlyWhenFatal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::silentSystemFailureLeavesTheActorSuspendedTest: {ears_ids: [EARS-MBX-009, EARS-MBX-012], breaks: [mailbox_scheduling::settledMeansIdle], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::clearFlagAfterDrainHidesASystemMessageTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::noHiddenSystemMessage, mailbox_scheduling::systemBeforeNormal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::partialDrainLetsAMessageOvertakeTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::noSystemSinceDrain], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::messagesBeforeSystemOvertakesTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::systemBeforeNormal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::dropSystemOnCloseLosesAWatchTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::systemMessagesConserved], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::lostWakeupStrandsAMessageTest: {ears_ids: [EARS-MBX-008], breaks: [mailbox_scheduling::noStrandedMessage], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::checkThenActRunsTheActorTwiceTest: {ears_ids: [EARS-MBX-007], breaks: [mailbox_scheduling::atMostOneRunner, mailbox_scheduling::scheduledMatchesTheRun], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::externalSuspendInterruptsReceiveTest: {ears_ids: [EARS-MBX-009], breaks: [mailbox_scheduling::noInvokeWhileSuspended], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
-  mailbox_scheduling::lateEnqueueLeavesAMessageInAClosedMailboxTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::closedHoldsNothing], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::wakeUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling::noForeignCallUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::dropUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling::noForeignCallUnderLock, mailbox_scheduling::noReentryUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::closeDuringRunInvokesAClosedActorTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::noInvokeAfterClose], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::keepQueuedRunSubmitsAClosedMailboxTest: {ears_ids: [EARS-MBX-008], breaks: [mailbox_scheduling::submittedWithWorkOrStaleRead], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::panicKeepsTheBitAndStrandsTheMailboxTest: {ears_ids: [EARS-MBX-007, EARS-MBX-012], breaks: [mailbox_scheduling::scheduledMatchesTheRun], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::panicAsRecoverableLosesAResumeTest: {ears_ids: [EARS-MBX-025], breaks: [mailbox_scheduling::settledMeansIdle, mailbox_scheduling::lossOnlyWhenFatal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::silentSystemFailureLeavesTheActorSuspendedTest: {ears_ids: [EARS-MBX-009, EARS-MBX-012], breaks: [mailbox_scheduling::settledMeansIdle], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::partialDrainLetsAMessageOvertakeTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::noSystemSinceDrain], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::messagesBeforeSystemOvertakesTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::systemBeforeNormal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::dropSystemOnCloseLosesAWatchTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::systemMessagesConserved], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::lostWakeupStrandsAMessageTest: {ears_ids: [EARS-MBX-008], breaks: [mailbox_scheduling::noStrandedMessage], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::checkThenActRunsTheActorTwiceTest: {ears_ids: [EARS-MBX-007], breaks: [mailbox_scheduling::atMostOneRunner, mailbox_scheduling::scheduledMatchesTheRun], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::externalSuspendInterruptsReceiveTest: {ears_ids: [EARS-MBX-009], breaks: [mailbox_scheduling::noInvokeWhileSuspended], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::lateEnqueueLeavesAMessageInAClosedMailboxTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::closedHoldsNothing], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 8 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
   mailbox_scheduling::rejectKeepsScheduledStrandsTheMailboxTest: {ears_ids: [EARS-MBX-014], breaks: [mailbox_scheduling::scheduledMatchesTheRun, mailbox_scheduling::refusedLeavesTheBitDown], mbt_excluded_reason: 壊れたモード。mbt-replays/mailbox-scheduling-mutants.json が変異として退ける}
   control_aware_mailbox::bugNormalBeforeControlTest: {ears_ids: [EARS-MBX-015], breaks: [control_aware_mailbox::controlPriorityRespected], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
   control_aware_mailbox::bugExceedsCapacityTest: {ears_ids: [EARS-MBX-017], breaks: [control_aware_mailbox::sizeWithinCapacity], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
@@ -883,6 +933,59 @@ negative_control_runs:
     breaks: [unbounded_queue::closedForGood]
     mbt_replays: [mbt-replays/unbounded-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue_mbt_test.rs::unbounded_queue_mbt_rejects_each_mutant]
+  system_message_list::enterAfterTheMarkTest:
+    ears_ids: [EARS-MBX-011, EARS-MBX-038]
+    breaks: [system_message_list::closedForGood]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::ignoreAChangedFrontTest:
+    ears_ids: [EARS-MBX-038]
+    breaks: [system_message_list::firstInFirstHandled]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::noLookAfterThePushTest:
+    ears_ids: [EARS-MBX-038]
+    breaks: [system_message_list::nothingIsStranded]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る。再生は Mailbox::system_send と MailboxRun::run を段に分けて自分で見直しを呼ぶので、見直しを忘れた版を見分けられない。見直しを含めた全体は run_test.rs と tools/kernel-loom-tests の system_list.rs が見る
+  system_message_list::lookPastTheListTest:
+    ears_ids: [EARS-MBX-038]
+    breaks: [system_message_list::nothingIsStranded]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::eraseTheMarkTest:
+    ears_ids: [EARS-MBX-011, EARS-MBX-038]
+    breaks: [system_message_list::closedForGood]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::latestFirstTest:
+    ears_ids: [EARS-MBX-038]
+    breaks: [system_message_list::firstInFirstHandled]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::loseTheRestOnCloseTest:
+    ears_ids: [EARS-MBX-006, EARS-MBX-011]
+    breaks: [system_message_list::firstInFirstHandled]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::loseTheRestOnUnwindTest:
+    ears_ids: [EARS-MBX-025]
+    breaks: [system_message_list::firstInFirstHandled]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::restBehindNewerOnesTest:
+    ears_ids: [EARS-MBX-025]
+    breaks: [system_message_list::firstInFirstHandled]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::overwriteNewerOnesTest:
+    ears_ids: [EARS-MBX-025, EARS-MBX-038]
+    breaks: [system_message_list::firstInFirstHandled]
+    mbt_replays: [mbt-replays/system-message-list-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/mailbox/system_message_list_mbt_test.rs::system_message_list_mbt_rejects_each_mutant]
+  system_message_list::noLookAfterTheRunTest:
+    ears_ids: [EARS-MBX-007, EARS-MBX-038]
+    breaks: [system_message_list::nothingIsStranded]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る。再生は Mailbox::system_send と MailboxRun::run を段に分けて自分で見直しを呼ぶので、見直しを忘れた版を見分けられない。見直しを含めた全体は run_test.rs と tools/kernel-loom-tests の system_list.rs が見る
   priority_mailbox::bugFifoInsteadOfPriorityTest:
     ears_ids: [EARS-MBX-029]
     breaks: [priority_mailbox::priorityRespected]
@@ -1199,7 +1302,7 @@ gaps:
     ears_ids: [EARS-MBX-014]
     kind: missing-in-quint
     issue: "#119"
-    note: Dispatcher.scala:161-166 は、実行の登録を 2 回続けて拒まれると予約を外し、拒否を Error として報告したうえで、拒否の例外（RejectedExecutionException）を呼び出し側へ投げる。予約を外すことと報告の件数は mailbox_scheduling.qnt（ghost の rejected、:233-235・:274-276、run aRefusedReservationClearsTheBitTest・theRunsOwnReservationIsRefusedTest）と Rust の再生が見る。例外を呼び出し側へ投げることはどの .qnt にも無い
+    note: Dispatcher.scala:161-166 は、実行の登録を 2 回続けて拒まれると予約を外し、拒否を Error として報告したうえで、拒否の例外（RejectedExecutionException）を呼び出し側へ投げる。予約を外すことと報告の件数は mailbox_scheduling.qnt（ghost の rejected、:222-224・:262-264、run aRefusedReservationClearsTheBitTest・theRunsOwnReservationIsRefusedTest）と Rust の再生が見る。例外を呼び出し側へ投げることはどの .qnt にも無い
   - id: GAP-MBX-010
     ears_ids: [EARS-MBX-005]
     kind: missing-in-quint

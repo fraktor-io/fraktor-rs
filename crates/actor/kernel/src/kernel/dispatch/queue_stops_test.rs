@@ -180,15 +180,20 @@ impl WayBack {
   /// Stops a thread of a replay inside the queue, and then sends a system
   /// message to the queue's own mailbox. An open mailbox takes it; it is
   /// taken off again, so that the run has only normal messages to look at.
+  ///
+  /// The message takes no gate, but a run that it starts on the same thread
+  /// does, as on the calling-thread dispatcher. So the queue enters the gate
+  /// first, and gets no answer from a mailbox that holds it around the call.
   pub(super) fn call_back(&self, at: At) {
     if !stop(at) {
       return;
     }
     let mailbox = self.mailbox.get().and_then(Weak::upgrade).expect("the mailbox of the queue");
     let stops = STOPS.take();
+    mailbox.gate.with(|_| {});
     let answer = match mailbox.system_enqueue(SystemMessage::Suspend) {
       | Ok(()) => {
-        drop(mailbox.take_system_batch());
+        drop(mailbox.system.take());
         Answer::Taken
       },
       | Err(_) => Answer::TurnedAway,

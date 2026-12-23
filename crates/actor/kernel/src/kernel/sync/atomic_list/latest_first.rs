@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 
 use super::chain::Chain;
-use super::ListNode;
+use super::{EarliestFirst, ListNode};
 
 /// Values taken off a list, in the order the list links them: the latest
 /// first. It hands out nodes, so that whoever takes them under a lock can free
@@ -28,6 +28,13 @@ use super::ListNode;
 /// Mirrors Pekko's `LatestFirstSystemMessageList`
 /// (`SystemMessage.scala:61-105`).
 pub(crate) struct LatestFirst<T>(pub(super) Chain<T>);
+
+impl<T> LatestFirst<T> {
+  /// Turns the order round (Pekko's `reverse`).
+  pub(crate) fn reversed(self) -> EarliestFirst<T> {
+    EarliestFirst(self.0.reversed_onto(Chain::empty()))
+  }
+}
 
 impl<T> Iterator for LatestFirst<T> {
   type Item = Box<ListNode<T>>;

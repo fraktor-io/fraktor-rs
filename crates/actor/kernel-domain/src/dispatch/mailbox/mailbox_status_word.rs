@@ -20,9 +20,10 @@
 ///
 /// Mirrors the `status` word of `org.apache.pekko.dispatch.Mailbox`
 /// (`Mailbox.scala:47-55`, `:160-230`): bit 0 is closed, bit 1 is scheduled,
-/// bit 2 is the "has system messages" flag, and the 29-bit suspend count lives
-/// from bit 3 up. The atomic shell in `fraktor-actor-kernel` owns the CAS loops
-/// and delegates all bit-level queries and next-word computations here.
+/// and the 29-bit suspend count lives from bit 3 up. Bit 2, where Pekko's count
+/// starts, is unused and stays clear. The atomic shell in
+/// `fraktor-actor-kernel` owns the CAS loops and delegates all bit-level
+/// queries and next-word computations here.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub struct MailboxStatusWord(u32);
@@ -32,14 +33,13 @@ impl MailboxStatusWord {
   pub const CLOSED: u32 = 1;
   /// Bit 1: mailbox is scheduled for execution.
   pub const SCHEDULED: u32 = 2;
-  /// Bit 2: mailbox has queued system messages.
-  pub const HAS_SYSTEM_MESSAGES: u32 = 4;
   /// Bit 3+: unit increment for the 29-bit suspend count.
   pub const SUSPEND_UNIT: u32 = 8;
-  /// Mask of bits that prevent normal message processing (closed or suspended).
-  pub const SHOULD_NOT_PROCESS: u32 = !(Self::SCHEDULED | Self::HAS_SYSTEM_MESSAGES);
+  /// Mask of bits that prevent normal message processing: everything but the
+  /// scheduled bit (`Mailbox.shouldNotProcessMask`).
+  pub const SHOULD_NOT_PROCESS: u32 = !Self::SCHEDULED;
 
-  /// Creates an open, idle, unsuspended status word with no system messages.
+  /// Creates an open, idle, unsuspended status word.
   #[must_use]
   pub const fn new() -> Self {
     Self(0)
@@ -67,12 +67,6 @@ impl MailboxStatusWord {
   #[must_use]
   pub const fn is_scheduled(self) -> bool {
     (self.0 & Self::SCHEDULED) != 0
-  }
-
-  /// Returns whether the "has system messages" flag is set.
-  #[must_use]
-  pub const fn has_system_messages(self) -> bool {
-    (self.0 & Self::HAS_SYSTEM_MESSAGES) != 0
   }
 
   /// Returns whether the suspend count is above zero (`Mailbox.isSuspended`).
@@ -125,18 +119,6 @@ impl MailboxStatusWord {
   #[must_use]
   pub const fn without_scheduled(self) -> Self {
     Self(self.0 & !Self::SCHEDULED)
-  }
-
-  /// Returns the word with the "has system messages" flag raised.
-  #[must_use]
-  pub const fn with_system_flag(self) -> Self {
-    Self(self.0 | Self::HAS_SYSTEM_MESSAGES)
-  }
-
-  /// Returns the word with the "has system messages" flag cleared.
-  #[must_use]
-  pub const fn without_system_flag(self) -> Self {
-    Self(self.0 & !Self::HAS_SYSTEM_MESSAGES)
   }
 
   /// Returns whether a `fetch_or(CLOSED)` that observed `self` as the previous

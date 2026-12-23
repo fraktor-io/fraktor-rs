@@ -2,6 +2,42 @@
 // The mailbox of one actor and the dispatcher that schedules it on a pool of
 // worker threads (docs/design/issue-234-multithread-executor.md, section 5).
 //
+// Pekko v2.0.0, actor/src/main/scala/org/apache/pekko:
+// - The status word (dispatch/Mailbox.scala:47-55 and :160-230).
+// - `dispatch`, `systemDispatch` and `registerForExecution`
+//   (dispatch/Dispatcher.scala:80-84, :94-98 and :146-171), with
+//   `canBeScheduledForExecution` (dispatch/Mailbox.scala:255-260).
+// - `run`, `processMailbox` and `processAllSystemMessages`
+//   (dispatch/Mailbox.scala:262-272, :277-294 and :303-347).
+// - `becomeClosed` and `cleanUp` (dispatch/Mailbox.scala:199-211 and
+//   :354-368), which `unregister` calls once the actor has stopped
+//   (dispatch/AbstractDispatcher.scala:279-285).
+// - `systemInvoke` and `invoke`, which catch every error that is not fatal
+//   (actor/ActorCell.scala:490-555 and :568-585).
+//
+// Changed on purpose:
+// - The mailbox has a lock, the gate. Pekko's has none
+//   (docs/pekko-differences/2439-mailbox-gate.yaml).
+// - A reservation reads the queues. In Pekko a sender passes a hint that its
+//   message waits. A run may have handled the message by then, so that hint
+//   asks for more runs that find nothing to do (design section 3.10).
+// - One fetch_or sets the scheduled bit, also in a mailbox that has just
+//   closed, where the bit means nothing. Pekko's compare-and-set leaves a
+//   closed status alone.
+// - A run that unwinds puts the system messages that it has not handled back on
+//   their list
+//   (docs/pekko-differences/2440-system-messages-kept-on-unwind.yaml).
+// - After a fatal failure, the end of the system closes the mailboxes that are
+//   still open (closeOutside). A mailbox and its actor refer to each other, and
+//   only a close frees them. In Pekko the garbage collector does that, and only
+//   the actor's own run closes its mailbox.
+// - A run may end early after a message (yieldRun), which Pekko does not have.
+//   The step is left from an earlier stage. No actor of the kernel asks for it
+//   any more.
+//
+// Left out: the deadline of a run (`throughput-deadline-time`), and the
+// exception that Pekko throws on to the caller when the pool has refused twice.
+//
 // It mirrors Pekko's Mailbox status (dispatch/Mailbox.scala: a closed bit, a
 // scheduled bit and a suspend count) and the run loop of Mailbox.run with
 // Dispatcher.registerForExecution. A sender enqueues and then asks the
@@ -23,16 +59,12 @@
 // asks to be scheduled again in case a message arrived while the bit was
 // still set.
 //
-// The status word also holds a "has system messages" flag (design section
-// 3.8, idea 5), so that a run looks at one bit, not at the system queue,
-// before each normal message. The sender of a system message enqueues it and
-// raises the flag inside the gate's lock, so nobody that looks at the queue
-// sees the message before the flag. The run lowers the flag first and then
-// empties the queue; the other order leaves a message that arrives in
-// between in the queue with the flag down (ClearFlagAfterDrain below).
-// Reservations read the queues themselves, not the flag: the flag may stay up
-// after its message has been handled, and reading it would submit runs that
-// have nothing to do.
+// System messages lie on a list of their own, whose front tells the run and
+// every reservation whether one waits (Mailbox.hasSystemMessages). Here a
+// send to that list, a look at it, and the close that takes what it holds are
+// one action each. system_message_list.qnt takes them apart: a sender takes no
+// lock, the run takes the whole list at once, and a mark at the front turns
+// senders away after a close.
 //
 // Terminate stands for the whole stop of an actor that has no children: the
 // run that handles it reaches finishTerminate, detaches the actor, and closes
@@ -46,8 +78,8 @@
 // from dead letters with a DeathWatchNotification.
 //
 // The gate is the one lock of the kernel's mailbox (Mailbox.gate, #1281). A
-// send, a system send, and each step a run takes on the system queue or on
-// the actor's slot take it and let it go within one action. Since #2325 a
+// send, and each step a run takes on the actor's slot, take it and let it go
+// within one action. A system send never takes it. Since #2325 a
 // normal send to a mailbox with a settled queue of its own takes no gate: it
 // is admitted, and the close waits for every admitted sender before it
 // drains (mailbox_send_admission.qnt), so a send is still one action against
@@ -83,16 +115,12 @@
 //   PartialDrain    : after a drain, the run starts on system messages that
 //                     arrived later but takes a normal message before it has
 //                     handled all of them (Devin's review on PR #236).
-//   ClearFlagAfterDrain : the run empties the system queue first and lowers
-//                     the flag afterwards (design section 3.8, idea 5).
 //   CloseDuringRun  : the executor closes the mailbox from outside while a run
 //                     still holds the actor (stage 3, design section 11.11).
 //   KeepQueuedRun   : closing from outside leaves the run that was already
 //                     submitted in the pool (stage 3).
 //   PanicKeepsScheduled : a run that unwinds puts the actor back but leaves
 //                     the scheduled bit set (design 11.6 L5).
-//   PanicDropsSysFlag : a run that unwinds in the middle of the system
-//                     messages does not raise the flag again (design 11.6 L5).
 //   PanicAsRecoverable : a panic with no catcher is treated as if the system
 //                     could go on: nothing owes the system's termination, so
 //                     a Resume lost to the panic leaves the actor suspended for
@@ -120,9 +148,9 @@
 //   panicInvoke, panicSystem : `receive` or a system message panics with no
 //                  catcher. This is Pekko's fatal error, which escapes
 //                  ActorCell.invoke: the guard does what the `finally` of
-//                  Mailbox.run does (puts the actor back, raises the flag again
-//                  when system messages wait, clears the scheduled bit and
-//                  reserves the mailbox again), the message is lost, and the
+//                  Mailbox.run does (puts the actor back, clears the scheduled
+//                  bit and reserves the mailbox again), the message is lost,
+//                  the system messages behind it stay queued, and the
 //                  system owes its termination (Pekko's uncaught exception
 //                  handler terminates the system). closeOutside stands for that
 //                  termination too.
@@ -159,8 +187,8 @@ module mailbox_scheduling {
   pure val CONTROL_BUDGET = 2
 
   type Mode = Fixed | LostWakeup | CheckThenAct | ExternalSuspend | LateEnqueue | DropSystemOnClose
-    | MessagesBeforeSystem | PartialDrain | ClearFlagAfterDrain | CloseDuringRun | KeepQueuedRun
-    | PanicKeepsScheduled | PanicDropsSysFlag | PanicAsRecoverable | SilentSystemFailure | RejectKeepsScheduled
+    | MessagesBeforeSystem | PartialDrain | CloseDuringRun | KeepQueuedRun
+    | PanicKeepsScheduled | PanicAsRecoverable | SilentSystemFailure | RejectKeepsScheduled
   type SysMsg = Suspend | Resume | Terminate
   // What an outside caller asks for: a system message, or the termination of
   // the system, closeOutside (in stage 3 also the executor's synchronous stop).
@@ -178,10 +206,8 @@ module mailbox_scheduling {
   // cleared it and is about to read whether to ask again; Refetching read
   // that it should and is about to fetch_or.
   type WorkerPhase = Free | Running | Invoking | Finishing | Rescheduling | Refetching
-  // DDraining: the run lowered the flag and is emptying the system queue.
-  // DEmptied: under ClearFlagAfterDrain, the run saw the queue empty and has
-  // not lowered the flag yet.
-  type DrainStep = DNone | DDraining | DEmptied
+  // DDraining: the run found a system message and is emptying the list.
+  type DrainStep = DNone | DDraining
   // Where the actor is. WithRun: a run took it from its slot. Owed: a close
   // moved it out of its slot, or the run handed it back to a closed slot, and
   // nobody has dropped it yet. Dropping: its Drop is running.
@@ -191,8 +217,6 @@ module mailbox_scheduling {
     closed: bool,
     scheduled: bool,
     suspendCount: int,
-    // The "has system messages" bit of the status word.
-    sysFlag: bool,
     queue: int,
     sys: List[SysEntry],
     submitted: int,
@@ -251,8 +275,7 @@ module mailbox_scheduling {
   var regs: str -> Registrant
 
   // Mailbox.canBeScheduledForExecution: an open mailbox runs for any message,
-  // a suspended one only for a system message, a closed one never. It reads
-  // the queues, not the flag.
+  // a suspended one only for a system message, a closed one never.
   pure def canBeScheduled(s: State): bool =
     not(s.closed) and (if (s.suspendCount == 0) s.queue > 0 or s.sys.length() > 0 else s.sys.length() > 0)
 
@@ -367,10 +390,6 @@ module mailbox_scheduling {
   // to drain them all before the next normal message.
   val noSystemSinceDrain =
     WORKERS.forall(w => phaseOf(w) == Invoking implies st.sysProcessed == workers.get(w).drainMark)
-  // A system message in an open mailbox is never hidden from the run: the
-  // flag is up, or a run lowered it and is still emptying the queue.
-  val noHiddenSystemMessage =
-    (not(st.closed) and st.sys.length() > 0) implies (st.sysFlag or WORKERS.exists(w => workers.get(w).drain == DDraining))
 
   // A wake and a drop run outside the gate. The replay cannot see the gate,
   // so only the spec keeps these two (wakeUnderTheLockTest, dropUnderTheLockTest).
@@ -383,7 +402,7 @@ module mailbox_scheduling {
   val invariant = atMostOneRunner and scheduledMatchesTheRun and noStrandedMessage and noInvokeWhileSuspended
     and noInvokeAfterClose and closedHoldsNothing and throughputRespected and messagesConserved
     and systemMessagesConserved and submittedWithWorkOrStaleRead and settledMeansIdle and systemBeforeNormal
-    and noSystemSinceDrain and noHiddenSystemMessage and lossOnlyWhenFatal
+    and noSystemSinceDrain and lossOnlyWhenFatal
     and noForeignCallUnderLock and noReentryUnderLock and openMailboxKeepsTheActor and refusedLeavesTheBitDown
 
   // ---- initial states ----------------------------------------------------
@@ -391,7 +410,7 @@ module mailbox_scheduling {
   action initWith(md: Mode): bool = all {
     mode' = md,
     st' = {
-      closed: false, scheduled: false, suspendCount: 0, sysFlag: false, queue: 0, sys: [], submitted: 0,
+      closed: false, scheduled: false, suspendCount: 0, queue: 0, sys: [], submitted: 0,
       controlLeft: CONTROL_BUDGET, pendingDecision: 0, sent: 0, processed: 0, deadLettered: 0,
       sysSent: 0, sysProcessed: 0, sysDeadLettered: 0, started: 0, externalSuspendsPending: 0,
       staleSubmission: false, fatal: false, lostToFatal: 0, sysLostToFatal: 0,
@@ -475,7 +494,7 @@ module mailbox_scheduling {
     mode' = mode,
   }
 
-  // systemEnqueue: in the gate's lock, enqueue and raise the flag; then
+  // systemEnqueue, which does not wait for a close that holds the gate; then
   // registerForExecution in two steps (regRead, regFetchOr). A system message
   // to a closed mailbox is a dead letter (Mailbox.systemEnqueue hands it to the
   // dead-letter mailbox). Under ExternalSuspend a suspend changes the count
@@ -483,7 +502,6 @@ module mailbox_scheduling {
   action control(c: str, k: SysMsg): bool = all {
     regs.get(c).phase == RIdle,
     st.controlLeft > 0,
-    gateFree,
     val spent = {
       ...st,
       controlLeft: st.controlLeft - 1,
@@ -497,20 +515,18 @@ module mailbox_scheduling {
       setState(if (mode == DropSystemOnClose) spent else { ...spent, sysDeadLettered: spent.sysDeadLettered + 1 })
     else if (mode == ExternalSuspend and k == Suspend)
       setState({ ...spent, suspendCount: spent.suspendCount + 1, sysProcessed: spent.sysProcessed + 1 })
-    else setReg(c, RReading, false, { ...spent, sys: spent.sys.append({ kind: k, mark: st.started }), sysFlag: true }),
+    else setReg(c, RReading, false, { ...spent, sys: spent.sys.append({ kind: k, mark: st.started }) }),
   }
 
   // The parent's supervisor decides to resume the failed child.
   action decide: bool = all {
     st.pendingDecision > 0,
     not(st.closed),
-    gateFree,
     regs.get(PARENT).phase == RIdle,
     setReg(PARENT, RReading, false, {
       ...st,
       pendingDecision: st.pendingDecision - 1,
       sys: st.sys.append({ kind: Resume, mark: st.started }),
-      sysFlag: true,
       sysSent: st.sysSent + 1,
     }),
   }
@@ -550,36 +566,18 @@ module mailbox_scheduling {
     ),
   }
 
-  // The flag is up: lower it, then empty the queue (processSystem, drainDone).
-  // Starting on the system messages cancels the earlier drain: the run has to
-  // see the queue empty once more before it takes a normal message. Under
-  // ClearFlagAfterDrain the flag comes down only after the queue was seen empty.
-  action clearSysFlag(w: str): bool = {
+  // A system message waits: start emptying the list (processSystem,
+  // drainDone). Starting on the system messages cancels the earlier drain: the
+  // run has to see the list empty once more before it takes a normal message.
+  action beginDrain(w: str): bool = {
     val wk = workers.get(w)
     all {
       phaseOf(w) == Running,
       not(st.closed),
-      gateFree,
-      if (mode == ClearFlagAfterDrain) all {
-        wk.drain == DEmptied,
-        setWorkerTo(w, { ...wk, drain: DNone }, { ...st, sysFlag: false }),
-      } else all {
-        st.sysFlag,
-        wk.drain == DNone,
-        setWorkerTo(w, { ...wk, drain: DDraining, drained: mode == PartialDrain and wk.drained }, { ...st, sysFlag: false }),
-      },
+      st.sys.length() > 0,
+      wk.drain == DNone,
+      setWorkerTo(w, { ...wk, drain: DDraining, drained: mode == PartialDrain and wk.drained }, st),
     }
-  }
-
-  // ClearFlagAfterDrain only: start emptying the queue with the flag still up.
-  action beginDrain(w: str): bool = all {
-    mode == ClearFlagAfterDrain,
-    phaseOf(w) == Running,
-    not(st.closed),
-    gateFree,
-    st.sysFlag,
-    workers.get(w).drain == DNone,
-    setWorkerTo(w, { ...workers.get(w), drain: DDraining, drained: false }, st),
   }
 
   // processAllSystemMessages, one message at a time. Terminate closes the
@@ -588,7 +586,6 @@ module mailbox_scheduling {
   action processSystem(w: str): bool = all {
     phaseOf(w) == Running,
     not(st.closed),
-    gateFree,
     workers.get(w).drain == DDraining,
     st.sys.length() > 0,
     val rest = { ...st, sys: st.sys.tail(), sysProcessed: st.sysProcessed + 1 }
@@ -611,24 +608,15 @@ module mailbox_scheduling {
     setWorker(w, Running, workers.get(w).batch, after),
   }
 
-  // The run has handled every waiting system message, so it may take a normal
-  // message: either it emptied the queue, or the flag was down and it did not
-  // look at the queue at all.
+  // The run finds no system message, so it may take a normal message.
   action drainDone(w: str): bool = {
     val wk = workers.get(w)
     all {
       phaseOf(w) == Running,
       not(st.closed),
       not(wk.drained),
-      if (wk.drain == DDraining) all {
-        st.sys.length() == 0,
-        if (mode == ClearFlagAfterDrain) setWorkerTo(w, { ...wk, drain: DEmptied }, st)
-        else setWorkerTo(w, { ...wk, drain: DNone, drained: true, drainMark: st.sysProcessed }, st),
-      } else all {
-        wk.drain == DNone,
-        not(st.sysFlag),
-        setWorkerTo(w, { ...wk, drained: true, drainMark: st.sysProcessed }, st),
-      },
+      st.sys.length() == 0,
+      setWorkerTo(w, { ...wk, drain: DNone, drained: true, drainMark: st.sysProcessed }, st),
     }
   }
 
@@ -658,13 +646,13 @@ module mailbox_scheduling {
     }),
   }
 
-  // The run has nothing more it may do: the flag is down and no drain is under
-  // way, and no message can be handled (none queued, suspended, or the budget
-  // is spent).
+  // The run has nothing more it may do: no system message waits and no drain
+  // is under way, and no message can be handled (none queued, suspended, or
+  // the budget is spent).
   action decideFinish(w: str): bool = all {
     phaseOf(w) == Running,
     gateFree,
-    st.closed or (not(canInvoke(w)) and not(st.sysFlag) and workers.get(w).drain == DNone),
+    st.closed or (not(canInvoke(w)) and st.sys.length() == 0 and workers.get(w).drain == DNone),
     setWorker(w, Finishing, workers.get(w).batch, st),
   }
 
@@ -723,24 +711,23 @@ module mailbox_scheduling {
 
   // The run ends early after a message whose handling left work for the
   // executor that needs the actor back in its slot. It ends the way a run that
-  // spent its throughput does: with the flag down and no drain under way.
+  // spent its throughput does: with no system message waiting and no drain
+  // under way.
   action yieldRun(w: str): bool = all {
     phaseOf(w) == Running,
     not(st.closed),
     workers.get(w).batch > 0,
-    not(st.sysFlag),
+    st.sys.length() == 0,
     workers.get(w).drain == DNone,
     setWorker(w, Finishing, workers.get(w).batch, st),
   }
 
   // The guard of MailboxRun::run when the run unwinds, which is the `finally`
-  // of Pekko's Mailbox.run: the actor goes back, the flag goes up again when
-  // system messages are still queued, and the scheduled bit comes down before
-  // the mailbox is reserved again (finishRegister). The panic had no catcher,
-  // so it is fatal and the system owes its termination (design 11.11.2).
-  // PanicKeepsScheduled leaves the bit set and the thread gone;
-  // PanicDropsSysFlag leaves the flag as the drain left it; PanicAsRecoverable
-  // goes on as if nothing had happened.
+  // of Pekko's Mailbox.run: the actor goes back, and the scheduled bit comes
+  // down before the mailbox is reserved again (finishRegister). The panic had
+  // no catcher, so it is fatal and the system owes its termination (design
+  // 11.11.2). PanicKeepsScheduled leaves the bit set and the thread gone;
+  // PanicAsRecoverable goes on as if nothing had happened.
   action unwind(w: str, after: State): bool = setWorkerTo(
     w,
     {
@@ -754,7 +741,6 @@ module mailbox_scheduling {
       ...after,
       cell: cellBack(after),
       scheduled: if (mode == PanicKeepsScheduled) after.scheduled else false,
-      sysFlag: if (mode == PanicDropsSysFlag) after.sysFlag else after.sysFlag or after.sys.length() > 0,
       fatal: after.fatal or mode != PanicAsRecoverable,
     },
   )
@@ -771,7 +757,6 @@ module mailbox_scheduling {
   action panicSystem(w: str): bool = all {
     phaseOf(w) == Running,
     not(st.closed),
-    gateFree,
     workers.get(w).drain == DDraining,
     st.sys.length() > 0,
     unwind(w, { ...st, sys: st.sys.tail(), sysLostToFatal: st.sysLostToFatal + 1 }),
@@ -785,7 +770,6 @@ module mailbox_scheduling {
   action failSystem(w: str): bool = all {
     phaseOf(w) == Running,
     not(st.closed),
-    gateFree,
     workers.get(w).drain == DDraining,
     st.sys.length() > 0,
     st.sys.head().kind != Terminate,
@@ -887,7 +871,7 @@ module mailbox_scheduling {
     any {
       send(s), enqueueLate(s), register(s), fetchOr(s), act(s),
       outside(c, op), decide, regRead(r), regFetchOr(r),
-      take(w), clearSysFlag(w), beginDrain(w), processSystem(w), drainDone(w), startInvoke(w), endInvoke(w),
+      take(w), beginDrain(w), processSystem(w), drainDone(w), startInvoke(w), endInvoke(w),
       failInvoke(w), decideFinish(w), finishIdle(w), finishRegister(w), finishFetchOr(w),
       yieldRun(w), panicInvoke(w), panicSystem(w), failSystem(w),
       releaseGate, wake, dropCell, reenter, dropDone,
@@ -955,7 +939,7 @@ module mailbox_scheduling {
 
   run suspendedActorHandlesNoMessageTest =
     initWith(Fixed).then(control("c1", Suspend)).then(regRead("c1")).then(regFetchOr("c1")).then(take("w1"))
-      .then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(beginDrain("w1")).then(processSystem("w1"))
       .then(send("s1")).then(register("s1")).then(drainDone("w1")).then(startInvoke("w1")).fail()
 
   // A failure suspends the actor until the parent's Resume arrives.
@@ -972,14 +956,14 @@ module mailbox_scheduling {
       .then(take("w1")).then(drainDone("w1")).then(startInvoke("w1")).then(failInvoke("w1"))
       .then(decideFinish("w1")).then(finishIdle("w1")).then(finishRegister("w1"))
       .then(decide).then(regRead(PARENT)).then(regFetchOr(PARENT))
-      .then(take("w2")).then(clearSysFlag("w2")).then(processSystem("w2")).then(drainDone("w2"))
+      .then(take("w2")).then(beginDrain("w2")).then(processSystem("w2")).then(drainDone("w2"))
       .then(startInvoke("w2")).then(endInvoke("w2"))
       .expect(st.processed == 2 and st.queue == 0 and st.suspendCount == 0)
 
   // A message to a closed mailbox is a dead letter.
   run sendAfterCloseIsADeadLetterTest =
     initWith(Fixed).then(send("s1")).then(register("s1")).then(fetchOr("s1")).then(take("w1"))
-      .then(control("c1", Terminate)).then(clearSysFlag("w1")).then(processSystem("w1")).then(releaseGate)
+      .then(control("c1", Terminate)).then(beginDrain("w1")).then(processSystem("w1")).then(releaseGate)
       .then(send("s2"))
       .expect(st.closed and st.deadLettered == 2 and closedHoldsNothing and messagesConserved)
 
@@ -987,43 +971,49 @@ module mailbox_scheduling {
   // with the rest, so the watcher still hears that the actor is gone.
   run remainingSystemMessagesAreDeadLettersTest =
     initWith(Fixed).then(control("c1", Terminate)).then(control("c2", Resume))
-      .then(regRead("c1")).then(regFetchOr("c1")).then(take("w1")).then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(regRead("c1")).then(regFetchOr("c1")).then(take("w1")).then(beginDrain("w1")).then(processSystem("w1"))
       .expect(st.closed and st.sysDeadLettered == 1 and systemMessagesConserved)
 
   run systemMessageAfterCloseIsADeadLetterTest =
     initWith(Fixed).then(control("c1", Terminate)).then(regRead("c1")).then(regFetchOr("c1")).then(take("w1"))
-      .then(clearSysFlag("w1")).then(processSystem("w1")).then(releaseGate).then(control("c2", Suspend))
+      .then(beginDrain("w1")).then(processSystem("w1")).then(releaseGate).then(control("c2", Suspend))
       .expect(st.sysDeadLettered == 1 and systemMessagesConserved and closedHoldsNothing)
 
   // An outside suspend followed by an outside resume lets the actor go on.
   run externalSuspendThenResumeHandlesTheMessageTest =
     initWith(Fixed).then(control("c1", Suspend)).then(regRead("c1")).then(regFetchOr("c1")).then(take("w1"))
-      .then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(beginDrain("w1")).then(processSystem("w1"))
       .then(send("s1")).then(register("s1")).then(control("c2", Resume)).then(processSystem("w1"))
       .then(drainDone("w1")).then(startInvoke("w1")).then(endInvoke("w1"))
       .expect(st.processed == 1 and st.suspendCount == 0 and st.externalSuspendsPending == 0)
 
   // A system message that arrives during a run is handled before the next
-  // normal message: its flag stops the run from taking one.
+  // normal message.
   run systemMessageGoesBeforeTheNextMessageTest =
     initWith(Fixed).then(send("s1")).then(register("s1")).then(fetchOr("s1"))
       .then(send("s1")).then(register("s1"))
       .then(take("w1")).then(control("c1", Resume)).then(drainDone("w1")).fail()
 
-  // A system message that arrives while the run empties the queue, after the
-  // flag came down, is still handled in the same drain, and nothing is hidden.
+  // A system message that arrives while the run empties the list is still
+  // handled in the same drain.
   run systemMessageDuringTheDrainIsHandledTest =
     initWith(Fixed).then(send("s1")).then(register("s1")).then(fetchOr("s1")).then(take("w1"))
-      .then(control("c1", Resume)).then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(control("c1", Resume)).then(beginDrain("w1")).then(processSystem("w1"))
       .then(control("c2", Resume)).then(processSystem("w1")).then(drainDone("w1"))
-      .expect(st.sys.length() == 0 and st.sysProcessed == 2 and noHiddenSystemMessage and invariant)
+      .expect(st.sys.length() == 0 and st.sysProcessed == 2 and invariant)
+
+  // A system message to a mailbox whose close still holds the gate is a dead
+  // letter at once.
+  run systemMessageDoesNotWaitForTheGateTest =
+    initWith(Fixed).then(closeOutside).then(control("c1", Suspend))
+      .expect(st.gateHeld and st.sysDeadLettered == 1 and invariant)
 
   // A system message that arrives after the drain may be overtaken by one
   // normal message, but once the run starts on it, the run drains the whole
   // queue before the next normal message (Devin's review on PR #236).
   run startedDrainIsFinishedBeforeTheNextMessageTest =
     initWith(Fixed).then(send("s1")).then(register("s1")).then(fetchOr("s1")).then(take("w1")).then(drainDone("w1"))
-      .then(control("c1", Resume)).then(control("c2", Suspend)).then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(control("c1", Resume)).then(control("c2", Suspend)).then(beginDrain("w1")).then(processSystem("w1"))
       .then(startInvoke("w1")).fail()
 
   // ---- runs: stage 3 ------------------------------------------------------
@@ -1057,13 +1047,14 @@ module mailbox_scheduling {
       .then(finishRegister("w1")).then(finishFetchOr("w1"))
       .expect(st.submitted == 1 and st.scheduled and st.lostToFatal == 1 and st.queue == 1 and st.fatal and invariant)
 
-  // A panic in the middle of the system messages raises the flag again, so
-  // the next run handles the rest before any normal message.
-  run panicInTheDrainRaisesTheFlagAgainTest =
+  // A panic in the middle of the system messages leaves the rest to the next
+  // run, which handles them before any normal message.
+  run panicInTheDrainLeavesTheRestToTheNextRunTest =
     initWith(Fixed).then(control("c1", Resume)).then(control("c2", Suspend)).then(regRead("c1")).then(regFetchOr("c1"))
-      .then(take("w1")).then(clearSysFlag("w1")).then(panicSystem("w1"))
+      .then(take("w1")).then(beginDrain("w1")).then(panicSystem("w1"))
       .then(finishRegister("w1")).then(finishFetchOr("w1"))
-      .expect(st.sysFlag and st.sys.length() == 1 and st.submitted == 1 and invariant)
+      .expect(st.sys.length() == 1 and st.submitted == 1 and invariant)
+      .then(take("w2")).then(drainDone("w2")).fail()
 
   // A Resume lost to a panic with no catcher leaves the actor suspended, but
   // the mailbox is not settled: the system owes its termination, which closes
@@ -1071,7 +1062,7 @@ module mailbox_scheduling {
   run fatalPanicOwesTheTerminationTest =
     initWith(Fixed).then(control("c1", Suspend)).then(control("c2", Resume))
       .then(regRead("c1")).then(regFetchOr("c1")).then(regRead("c2"))
-      .then(take("w1")).then(clearSysFlag("w1")).then(processSystem("w1")).then(panicSystem("w1"))
+      .then(take("w1")).then(beginDrain("w1")).then(processSystem("w1")).then(panicSystem("w1"))
       .then(finishRegister("w1"))
       .expect(st.fatal and st.suspendCount == 1 and st.sysLostToFatal == 1 and not(settled) and invariant)
       .then(closeOutside)
@@ -1082,11 +1073,11 @@ module mailbox_scheduling {
   run failedSystemMessageAsksTheParentTest =
     initWith(Fixed).then(control("c1", Suspend)).then(control("c2", Resume))
       .then(regRead("c1")).then(regFetchOr("c1")).then(regRead("c2"))
-      .then(take("w1")).then(clearSysFlag("w1")).then(processSystem("w1")).then(failSystem("w1"))
+      .then(take("w1")).then(beginDrain("w1")).then(processSystem("w1")).then(failSystem("w1"))
       .then(drainDone("w1")).then(decideFinish("w1")).then(finishIdle("w1")).then(finishRegister("w1"))
       .expect(st.suspendCount == 1 and st.pendingDecision == 1 and not(settled) and invariant)
       .then(decide).then(regRead(PARENT)).then(regFetchOr(PARENT))
-      .then(take("w2")).then(clearSysFlag("w2")).then(processSystem("w2")).then(drainDone("w2"))
+      .then(take("w2")).then(beginDrain("w2")).then(processSystem("w2")).then(drainDone("w2"))
       .then(decideFinish("w2")).then(finishIdle("w2")).then(finishRegister("w2"))
       .expect(st.suspendCount == 0 and settled and invariant)
 
@@ -1111,7 +1102,7 @@ module mailbox_scheduling {
   // and gets it back to drop.
   run terminateInTheRunDropsTheActorAtTheEndTest =
     initWith(Fixed).then(control("c1", Terminate)).then(regRead("c1")).then(regFetchOr("c1")).then(take("w1"))
-      .then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(beginDrain("w1")).then(processSystem("w1"))
       .expect(st.gateHeld and st.cell == WithRun and invariant)
       .then(releaseGate).then(decideFinish("w1")).then(finishIdle("w1"))
       .expect(st.cell == Owed and invariant)
@@ -1121,7 +1112,7 @@ module mailbox_scheduling {
   // The run does not go on while the close it made still holds the gate.
   run theRunWaitsForTheGateTest =
     initWith(Fixed).then(control("c1", Terminate)).then(regRead("c1")).then(regFetchOr("c1")).then(take("w1"))
-      .then(clearSysFlag("w1")).then(processSystem("w1")).then(decideFinish("w1")).fail()
+      .then(beginDrain("w1")).then(processSystem("w1")).then(decideFinish("w1")).fail()
 
   // The mistakes: a wake or a drop under the gate, and a Drop that calls the
   // mailbox again while the gate is held, which never returns in the kernel.
@@ -1152,37 +1143,23 @@ module mailbox_scheduling {
       .then(take("w1")).then(drainDone("w1")).then(startInvoke("w1")).then(panicInvoke("w1"))
       .expect(not(scheduledMatchesTheRun))
 
-  run panicDropsTheFlagAndHidesASystemMessageTest =
-    initWith(PanicDropsSysFlag).then(control("c1", Resume)).then(control("c2", Suspend))
-      .then(regRead("c1")).then(regFetchOr("c1")).then(take("w1")).then(clearSysFlag("w1")).then(panicSystem("w1"))
-      .expect(not(noHiddenSystemMessage))
-
   run panicAsRecoverableLosesAResumeTest =
     initWith(PanicAsRecoverable).then(control("c1", Suspend)).then(control("c2", Resume))
       .then(regRead("c1")).then(regFetchOr("c1")).then(regRead("c2"))
-      .then(take("w1")).then(clearSysFlag("w1")).then(processSystem("w1")).then(panicSystem("w1"))
+      .then(take("w1")).then(beginDrain("w1")).then(processSystem("w1")).then(panicSystem("w1"))
       .then(finishRegister("w1"))
       .expect(settled and st.suspendCount == 1 and not(settledMeansIdle) and not(lossOnlyWhenFatal))
 
   run silentSystemFailureLeavesTheActorSuspendedTest =
     initWith(SilentSystemFailure).then(control("c1", Suspend)).then(control("c2", Resume))
       .then(regRead("c1")).then(regFetchOr("c1")).then(regRead("c2"))
-      .then(take("w1")).then(clearSysFlag("w1")).then(processSystem("w1")).then(failSystem("w1"))
+      .then(take("w1")).then(beginDrain("w1")).then(processSystem("w1")).then(failSystem("w1"))
       .then(drainDone("w1")).then(decideFinish("w1")).then(finishIdle("w1")).then(finishRegister("w1"))
       .expect(settled and st.suspendCount == 1 and not(settledMeansIdle))
 
-  run clearFlagAfterDrainHidesASystemMessageTest =
-    initWith(ClearFlagAfterDrain).then(send("s1")).then(register("s1")).then(fetchOr("s1"))
-      .then(send("s1")).then(register("s1")).then(take("w1"))
-      .then(control("c1", Resume)).then(beginDrain("w1")).then(processSystem("w1")).then(drainDone("w1"))
-      .then(control("c2", Resume)).then(clearSysFlag("w1"))
-      .then(drainDone("w1")).then(startInvoke("w1")).then(endInvoke("w1"))
-      .then(drainDone("w1")).then(startInvoke("w1"))
-      .expect(st.sys.length() == 1 and not(noHiddenSystemMessage) and not(systemBeforeNormal))
-
   run partialDrainLetsAMessageOvertakeTest =
     initWith(PartialDrain).then(send("s1")).then(register("s1")).then(fetchOr("s1")).then(take("w1")).then(drainDone("w1"))
-      .then(control("c1", Resume)).then(control("c2", Suspend)).then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(control("c1", Resume)).then(control("c2", Suspend)).then(beginDrain("w1")).then(processSystem("w1"))
       .then(startInvoke("w1"))
       .expect(st.sys.length() == 1 and not(noSystemSinceDrain))
 
@@ -1195,7 +1172,7 @@ module mailbox_scheduling {
 
   run dropSystemOnCloseLosesAWatchTest =
     initWith(DropSystemOnClose).then(control("c1", Terminate)).then(control("c2", Resume))
-      .then(regRead("c1")).then(regFetchOr("c1")).then(take("w1")).then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(regRead("c1")).then(regFetchOr("c1")).then(take("w1")).then(beginDrain("w1")).then(processSystem("w1"))
       .expect(not(systemMessagesConserved))
 
   run lostWakeupStrandsAMessageTest =
@@ -1216,7 +1193,7 @@ module mailbox_scheduling {
 
   run lateEnqueueLeavesAMessageInAClosedMailboxTest =
     initWith(LateEnqueue).then(send("s1")).then(enqueueLate("s1")).then(register("s1")).then(fetchOr("s1")).then(take("w1"))
-      .then(control("c1", Terminate)).then(send("s2")).then(clearSysFlag("w1")).then(processSystem("w1"))
+      .then(control("c1", Terminate)).then(send("s2")).then(beginDrain("w1")).then(processSystem("w1"))
       .then(enqueueLate("s2"))
       .expect(not(closedHoldsNothing))
 

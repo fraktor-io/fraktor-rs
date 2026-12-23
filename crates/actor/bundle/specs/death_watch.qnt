@@ -55,7 +55,7 @@
 // | deliverAsked(s)      | dungeon/DeathWatch.scala:192-193, 210-211 (the second        | Executor::handle_system -> add_watcher / rem_watcher    |
 // |                      | branches of addWatcher and remWatcher)                       | -> cell_watch / cell_unwatch                            |
 // | askStop(t)           | dungeon/Dispatch.scala:168-170 (stop)                        | Executor::stop -> SystemMessage::Terminate              |
-// | deliverStop(t)       | dispatch/Mailbox.scala:303-347 (processAllSystemMessages;    | Mailbox::take_system_batch; the messages behind the     |
+// | deliverStop(t)       | dispatch/Mailbox.scala:303-347 (processAllSystemMessages;    | Mailbox::process_all_system_messages; those behind the  |
 // |                      | 318-341: what is left behind a Terminate goes to the dead    | Terminate go through route_closed_system_message        |
 // |                      | letters), 354-368 (cleanUp)                                  |                                                         |
 // | unconfirmed          | ActorRef.scala:665-671, 717-724 (existenceConfirmed = false) | Executor::route_closed_system_message                   |

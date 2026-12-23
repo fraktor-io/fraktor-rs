@@ -24,7 +24,6 @@ fn mailbox_status_word_initial_and_flags() {
   assert_eq!(open.raw(), 0);
   assert!(!open.is_closed());
   assert!(!open.is_scheduled());
-  assert!(!open.has_system_messages());
   assert!(!open.is_suspended());
   assert_eq!(open.suspend_count(), 0);
   assert!(open.should_process_message());
@@ -36,11 +35,6 @@ fn mailbox_status_word_initial_and_flags() {
   assert!(!scheduled.set_as_scheduled_won());
   assert!(scheduled.should_process_message());
   assert_eq!(scheduled.without_scheduled(), open);
-
-  let sys = open.with_system_flag();
-  assert!(sys.has_system_messages());
-  assert!(sys.should_process_message());
-  assert_eq!(sys.without_system_flag(), open);
 
   let closed = open.with_closed();
   assert!(closed.is_closed());

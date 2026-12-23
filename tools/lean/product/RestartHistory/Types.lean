@@ -287,7 +287,7 @@ inductive dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass where
 | Plain : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 28:0-28:34
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 29:0-29:34
     Visibility: public -/
 @[reducible]
 def dispatch.mailbox.mailbox_status_word.MailboxStatusWord := Std.U32

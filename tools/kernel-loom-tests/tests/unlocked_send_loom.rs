@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! loom over every order of a send that takes no lock against the consumer
-//! of the queue, its close, and the end of a run (#95), and over the orders
-//! that the kernel's source would allow without one of its memory orders. Run
-//! with
+//! of the queue, its close, and the end of a run (#95), of a system message
+//! that takes none against the same (#2439), and over the orders that the
+//! kernel's source would allow without one of its memory orders. Run with
 //! `RUSTFLAGS="--cfg loom" cargo test --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --nocapture`.
 
 #![cfg(loom)]
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
 use kernel_loom_tests::atomics::{LeftOut, Watching};
 use kernel_loom_tests::explore::explore_within;
-use kernel_loom_tests::{default_queue, team_wake_up, wake_up};
+use kernel_loom_tests::{default_queue, system_list, team_wake_up, wake_up};
 
 /// The host of the models. Nothing in them waits on a signal or reads the
 /// clock, and the host names no context.
@@ -66,7 +66,11 @@ fn explore(name: &str, files: &'static [&'static str], left_out: LeftOut, model:
     });
   }));
   drop(watching);
-  println!("{name} without {left_out:?}: {} interleavings, {:?}", iterations.load(Ordering::Relaxed), started.elapsed());
+  println!(
+    "{name} without {left_out:?}: {} interleavings, {:?}",
+    iterations.load(Ordering::Relaxed),
+    started.elapsed()
+  );
   outcome.err().map(|payload| {
     payload
       .downcast_ref::<String>()
@@ -213,5 +217,127 @@ fn loom_finds_the_idle_member_beside_a_message_without_the_fence() {
     let message = explore(name, team_wake_up::WATCHED, LeftOut::Fences, model)
       .expect("loom finds the order in which neither side sees the other");
     assert!(message.contains("an idle member stands beside 1 message(s) on the shared queue"), "{name}: {message}");
+  }
+}
+
+#[test]
+fn every_system_message_of_two_senders_ends_once() {
+  let failure = explore(
+    "two_senders_meet_a_run_and_a_close",
+    system_list::LIST,
+    LeftOut::Nothing,
+    system_list::two_senders_meet_a_run_and_a_close,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn a_rest_that_goes_back_is_whole_for_the_next_run() {
+  let failure = explore(
+    "the_next_run_takes_a_rest_on_another_thread",
+    system_list::LIST,
+    LeftOut::Nothing,
+    system_list::the_next_run_takes_a_rest_on_another_thread,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn loom_finds_the_system_message_read_before_it_is_written_without_acquire_or_release() {
+  let models: [(&str, fn()); 2] = [
+    ("two_senders_meet_a_run_and_a_close", system_list::two_senders_meet_a_run_and_a_close),
+    ("the_next_run_takes_a_rest_on_another_thread", system_list::the_next_run_takes_a_rest_on_another_thread),
+  ];
+  for (name, model) in models {
+    for left_out in [LeftOut::Release, LeftOut::Acquire] {
+      let failure = explore(name, system_list::LIST, left_out, model);
+
+      let message = failure.expect("loom finds a take that is not ordered after what it takes was written");
+      assert!(message.contains("Causality violation"), "{name} without {left_out:?}: {message}");
+    }
+  }
+}
+
+#[test]
+fn the_rest_that_goes_back_stays_ahead_of_what_comes_meanwhile() {
+  let failure = explore(
+    "a_rest_goes_back_while_a_sender_and_a_close_come",
+    system_list::LIST,
+    LeftOut::Nothing,
+    system_list::a_rest_goes_back_while_a_sender_and_a_close_come,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn no_system_message_is_stranded_when_it_comes_while_a_run_ends() {
+  let failure = explore(
+    "a_system_message_comes_while_a_run_ends",
+    system_list::MAILBOX,
+    LeftOut::Nothing,
+    system_list::a_system_message_comes_while_a_run_ends,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn no_system_message_is_stranded_when_it_comes_while_the_actor_starts() {
+  let failure = explore(
+    "a_system_message_comes_while_the_actor_starts",
+    system_list::MAILBOX,
+    LeftOut::Nothing,
+    system_list::a_system_message_comes_while_the_actor_starts,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn loom_finds_the_system_message_stranded_without_the_fences() {
+  let models: [(&str, fn(), &str); 2] = [
+    ("a_system_message_comes_while_a_run_ends", system_list::a_system_message_comes_while_a_run_ends, "Suspend"),
+    (
+      "a_system_message_comes_while_the_actor_starts",
+      system_list::a_system_message_comes_while_the_actor_starts,
+      "Suspend",
+    ),
+  ];
+  for (name, model, stranded) in models {
+    let failure = explore(name, system_list::MAILBOX, LeftOut::Fences, model);
+
+    let message = failure.expect("loom finds the order in which neither side sees the other");
+    let expected = format!("nobody runs the mailbox, and its list still holds [{stranded}]");
+    assert!(message.contains(&expected), "{name}: {message}");
+  }
+}
+
+#[test]
+fn a_system_message_that_is_turned_away_finds_its_mailbox_closed() {
+  let failure = explore(
+    "a_system_message_meets_the_close_of_its_mailbox",
+    system_list::MAILBOX,
+    LeftOut::Nothing,
+    system_list::a_system_message_meets_the_close_of_its_mailbox,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
+fn loom_finds_the_mailbox_that_turns_away_and_looks_open_without_acquire_or_release() {
+  for left_out in [LeftOut::Release, LeftOut::Acquire] {
+    let failure = explore(
+      "a_system_message_meets_the_close_of_its_mailbox",
+      system_list::MAILBOX,
+      left_out,
+      system_list::a_system_message_meets_the_close_of_its_mailbox,
+    );
+
+    let message = failure.expect("loom finds the refusal that is not ordered after the close");
+    assert!(message.contains("a mailbox that looks open turns a message away"), "without {left_out:?}: {message}");
   }
 }

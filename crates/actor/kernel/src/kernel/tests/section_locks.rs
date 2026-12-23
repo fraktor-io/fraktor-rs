@@ -12,9 +12,10 @@
 
 //! Locks whose sections a test counts, or lets a thread take one by one.
 //!
-//! Other threads can come in between any two sections of an operation. With
-//! [`step_by_step`] a test decides what happens there, on the real code and
-//! without waiting for a rare moment.
+//! Other threads can come in between any two sections of an operation, before
+//! and after what it does there without a lock. With [`step_by_step`] a test
+//! decides what happens there, on the real code and without waiting for a rare
+//! moment.
 
 extern crate std;
 
@@ -46,6 +47,11 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub(crate) struct SectionLocks(Mutex<Vec<Arc<Sections>>>);
 
 impl SectionLocks {
+  /// Returns how many sections there were on all the locks together.
+  pub(crate) fn count(&self) -> usize {
+    self.0.lock().unwrap().iter().map(|sections| sections.count()).sum()
+  }
+
   /// Returns the sections of the one lock that `probe` takes.
   pub(crate) fn taken_by(&self, probe: impl FnOnce()) -> Arc<Sections> {
     let locks = self.0.lock().unwrap().clone();
@@ -101,9 +107,9 @@ impl Sections {
   }
 }
 
-/// Starts `work` on a thread of its own, which waits before each section of a
-/// lock from a [`SectionLocks`] until the test lets it go on. It does not wait
-/// inside another section.
+/// Starts `work` on a thread of its own, which waits before and after each
+/// section of a lock from a [`SectionLocks`] until the test lets it go on. It does
+/// not wait inside another section.
 pub(crate) fn step_by_step(work: impl FnOnce() + Send + 'static) -> Steps {
   let (arrive, arrived) = channel();
   let (go_on, turn) = channel();
@@ -150,21 +156,27 @@ struct Inside;
 
 impl Inside {
   fn enter() -> Self {
+    Self::wait_outside();
+    DEPTH.set(DEPTH.get() + 1);
+    Self
+  }
+
+  /// Waits for the turn of this thread, unless it is in a section.
+  fn wait_outside() {
     if DEPTH.get() == 0 {
       GATE.with_borrow(|gate| gate.iter().for_each(Gate::await_turn));
     }
-    DEPTH.set(DEPTH.get() + 1);
-    Self
   }
 }
 
 impl Drop for Inside {
   fn drop(&mut self) {
     DEPTH.set(DEPTH.get() - 1);
+    Self::wait_outside();
   }
 }
 
-/// Work that waits before its next section of a lock.
+/// Work that waits before or after a section of a lock.
 pub(crate) struct Steps {
   worker: Option<JoinHandle<()>>,
   arrived: Receiver<()>,
@@ -172,7 +184,7 @@ pub(crate) struct Steps {
 }
 
 impl Steps {
-  /// Lets the work go on until it is about to take its next section. Returns
+  /// Lets the work go on to its next place, before or after a section. Returns
   /// `false` once the work is over.
   pub(crate) fn next(&mut self) -> bool {
     self.go_on.send(()).is_ok() && self.await_worker()
@@ -183,8 +195,8 @@ impl Steps {
     while self.next() {}
   }
 
-  /// Runs all of `other` before the section with the number `place` of the work.
-  /// Returns whether there is such a section.
+  /// Runs all of `other` while the work waits at the place with the number
+  /// `place`. Returns whether there is such a place.
   pub(crate) fn run_around(mut self, place: usize, other: impl FnOnce()) -> bool {
     let is_inside = (0..place).all(|_| self.next());
     other();

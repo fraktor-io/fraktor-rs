@@ -14,8 +14,8 @@
 //!
 //! Pekko's stage actor sends its target a `Watch` in any case, and a target that has ended answers
 //! it (`GraphStage.scala:264-269`, `ActorRef.scala:1038-1046`, `:717-724`). So the stage hears of
-//! the end wherever in its start it comes. Another thread can come in before any section of a lock
-//! of the system, so the locks of this test let it end the target there.
+//! the end wherever in its start it comes. Another thread can come in before and after any section
+//! of a lock of the system, so the locks of this test let it end the target there.
 
 extern crate fraktor_actor;
 
@@ -72,9 +72,9 @@ impl DispatcherExecutorFactory for InlineExecutor {
   }
 }
 
-/// What another thread does before a section of this one.
+/// What another thread does before or after a section of this one.
 struct Visit {
-  sections_before: usize,
+  places_before: usize,
   visitor: Box<dyn FnOnce() + Send>,
 }
 
@@ -83,19 +83,20 @@ thread_local! {
   static IS_INSIDE: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Runs `work`, and all of `visitor` on another thread before the section with the number `place`
-/// that `work` takes. Returns what `work` returns, and whether there is such a section.
+/// Runs `work`, and all of `visitor` on another thread at the place with the number `place`.
+/// `work` comes to a place before and after each section that it takes. Returns what `work` returns,
+/// and whether there is such a place.
 fn visited_at<R>(place: usize, visitor: impl FnOnce() + Send + 'static, work: impl FnOnce() -> R) -> (R, bool) {
-  VISIT.set(Some(Visit { sections_before: place, visitor: Box::new(visitor) }));
+  VISIT.set(Some(Visit { places_before: place, visitor: Box::new(visitor) }));
   let result = work();
   (result, VISIT.take().is_none())
 }
 
 fn let_visitor_in() {
   let visit = VISIT.with_borrow_mut(|visit| match visit {
-    | Some(Visit { sections_before: 0, .. }) => visit.take(),
+    | Some(Visit { places_before: 0, .. }) => visit.take(),
     | Some(visit) => {
-      visit.sections_before -= 1;
+      visit.places_before -= 1;
       None
     },
     | None => None,
@@ -105,7 +106,8 @@ fn let_visitor_in() {
   }
 }
 
-/// Makes locks that let the visitor of a thread in before a section that is not inside another one.
+/// Makes locks that let the visitor of a thread in before and after a section that is not inside
+/// another one.
 struct VisitedLocks;
 
 impl LockFactory for VisitedLocks {
@@ -127,7 +129,7 @@ unsafe impl RawLock for VisitedLock {
     if !is_inside {
       let_visitor_in();
     }
-    let _guard = match self.0.try_lock() {
+    let guard = match self.0.try_lock() {
       | Ok(guard) => guard,
       | Err(TryLockError::Poisoned(error)) => error.into_inner(),
       | Err(TryLockError::WouldBlock) => return false,
@@ -135,6 +137,10 @@ unsafe impl RawLock for VisitedLock {
     IS_INSIDE.set(true);
     section();
     IS_INSIDE.set(is_inside);
+    drop(guard);
+    if !is_inside {
+      let_visitor_in();
+    }
     true
   }
 }

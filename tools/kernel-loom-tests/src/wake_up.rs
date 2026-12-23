@@ -14,7 +14,7 @@
 //! that count from before its bit is up (#2532).
 //!
 //! The mailbox and the count are the kernel's own. loom sees the status word
-//! of the mailbox, the front of the list its senders push onto, its gate, the
+//! of the mailbox, the fronts of the lists its senders push onto, its gate, the
 //! queue's lock, and the count.
 
 use alloc::boxed::Box;
@@ -154,7 +154,8 @@ fn mailbox() -> Arc<Mailbox<Recorder>> {
 }
 
 /// A mailbox that hands one message to its actor per run, so that a run ends
-/// after each.
+/// after each. Its watched atomics have all been looked at, as loom wants it
+/// before a model starts its threads.
 fn new_mailbox() -> Mailbox<Recorder> {
   let mailbox = Mailbox::for_actor(
     Arc::new(UnboundedQueue::new(&LoomLockFactory)),
@@ -164,11 +165,17 @@ fn new_mailbox() -> Mailbox<Recorder> {
     Arc::new(|_refused: Envelope| {}),
   );
   mailbox.put_back_cell(Box::new(Recorder::default()));
-  assert!(!mailbox.has_messages() && !mailbox.is_closed());
+  assert!(!mailbox.is_closed());
+  assert!(!mailbox.has_messages() && !mailbox.has_system_messages(), "nothing waits yet");
   mailbox
 }
 
-fn run_until_idle(mut next: Option<MailboxRun<Recorder>>) {
+/// Runs a mailbox while its runs ask to run again, as a thread of its
+/// dispatcher does.
+pub(crate) fn run_until_idle<C>(mut next: Option<MailboxRun<C>>)
+where
+  C: for<'a> MailboxCell<Env<'a> = ()>,
+{
   while let Some(run) = next {
     next = match run.run(&mut (), None).outcome {
       | RunOutcome::Again(again) => Some(again),

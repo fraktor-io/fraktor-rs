@@ -81,9 +81,11 @@ mod tests;
 ///
 /// The mailbox holds no lock of its own around any other call (#2528), so a
 /// queue may send any message to its own actor from there, a stop or a watch
-/// included. From `enqueue_classified` it may do so once the actor has started
-/// and, for a router, routes. On a calling-thread dispatcher a stop from there
-/// does not return yet (#2439).
+/// included. From `enqueue_classified` it may stop or watch its actor too, and
+/// it may send a normal message once the actor has started and, for a router,
+/// routes. On a calling-thread dispatcher a stop from there does not return
+/// yet, and the queue of a router may send nothing from there until the router
+/// routes (#2439).
 pub trait MessageQueue: Send + Sync {
   /// Gives `envelope` its place before it is queued. The default gives every
   /// envelope the same priority, for a queue that keeps arrival order.

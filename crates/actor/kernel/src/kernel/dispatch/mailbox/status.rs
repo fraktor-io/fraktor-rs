@@ -26,9 +26,10 @@ mod tests;
 /// The status of a mailbox in one atomic word.
 ///
 /// Mirrors the `status` of `org.apache.pekko.dispatch.Mailbox`
-/// (`Mailbox.scala:47-55`, `:160-230`): bit 0 is closed and bit 1 is scheduled.
-/// Bit 2 is the "has system messages" flag, which Pekko does not have, and the
-/// suspend count lives from bit 3 up.
+/// (`Mailbox.scala:47-55`, `:160-230`): bit 0 is closed, bit 1 is scheduled,
+/// and the suspend count lives from bit 3 up. Bit 2, where Pekko's count
+/// starts, is unused. Whether a system message waits is not here but at the
+/// front of the mailbox's list, as in Pekko.
 /// Closed never clears; once it is set, the other bits mean nothing.
 ///
 /// The operations are the status part of `specs/mailbox_scheduling.qnt`.
@@ -75,11 +76,6 @@ impl MailboxStatus {
     MailboxStatusWord::from_raw(status).is_scheduled()
   }
 
-  /// Returns whether the "has system messages" flag is up.
-  pub(crate) fn has_system_messages(&self) -> bool {
-    self.load().has_system_messages()
-  }
-
   /// Returns whether the suspend count is above zero (Pekko's
   /// `isSuspended`).
   pub(crate) fn is_suspended(&self) -> bool {
@@ -101,7 +97,7 @@ impl MailboxStatus {
   /// (Pekko's `canBeScheduledForExecution` without the hints): an open
   /// mailbox runs for any message, a suspended one for a system message only,
   /// a closed one never. The status is read once, and each queue is asked
-  /// only when the answer depends on it.
+  /// only when the answer depends on it, the system messages first.
   pub(crate) fn can_be_scheduled(
     &self,
     has_messages: impl FnOnce() -> bool,
@@ -113,7 +109,7 @@ impl MailboxStatus {
     } else if status.is_suspended() {
       has_system_messages()
     } else {
-      has_messages() || has_system_messages()
+      has_system_messages() || has_messages()
     }
   }
 
@@ -127,19 +123,6 @@ impl MailboxStatus {
   /// Clears the scheduled bit at the end of a run (Pekko's `setAsIdle`).
   pub(crate) fn set_as_idle(&self) {
     self.0.fetch_and(!MailboxStatusWord::SCHEDULED, Ordering::AcqRel);
-  }
-
-  /// Raises the "has system messages" flag. A sender of a system message
-  /// raises it after the enqueue, inside the gate's lock.
-  pub(crate) fn raise_system_flag(&self) {
-    self.0.fetch_or(MailboxStatusWord::HAS_SYSTEM_MESSAGES, Ordering::AcqRel);
-  }
-
-  /// Lowers the flag. A run lowers it before
-  /// it empties the system queue; the other order would leave a message that
-  /// arrives in between in the queue with the flag down.
-  pub(crate) fn clear_system_flag(&self) {
-    self.0.fetch_and(!MailboxStatusWord::HAS_SYSTEM_MESSAGES, Ordering::AcqRel);
   }
 
   /// Adds one to the suspend count and returns whether the mailbox was not

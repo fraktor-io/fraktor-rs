@@ -19,9 +19,10 @@
 //
 // The queue here sends a system message to its own mailbox whenever a message
 // is put on it and whenever it is drained. The mailbox takes the message, or
-// turns it away once closed, inside its gate. So the queue gets an answer only
-// if nobody holds the gate around the call, and if a close does not hold it
-// while it waits for the sender that is inside the queue (#2528).
+// turns it away once closed. That takes no gate since #2439, but a run that the
+// message starts on the same thread does. So the queue is sure of an answer
+// only if nobody holds the gate around the call, and if a close does not hold
+// it while it waits for the sender that is inside the queue (#2528).
 //
 // Pekko v2.0.0 calls the queue outside every lock:
 // - `Mailbox.enqueue` (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106)

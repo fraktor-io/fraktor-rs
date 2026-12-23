@@ -150,8 +150,7 @@ impl<C: MailboxCell> MailboxRun<C> {
   /// do, or another caller won it and submits the mailbox itself.
   ///
   /// When the actor panics out of the run, steps 3 to 5 still happen, as
-  /// they do in the `finally` of Pekko's `Mailbox.run`: the system message
-  /// flag is raised again while a message is left, and a run won in step 5
+  /// they do in the `finally` of Pekko's `Mailbox.run`, and a run won in step 5
   /// goes to the dispatcher. The panic goes on to the caller.
   pub(crate) fn run(mut self, env: &mut C::Env<'_>, budget: Option<Throughput>) -> RunReport<C> {
     let mailbox = &*self.mailbox;
@@ -271,8 +270,7 @@ impl<C> Drop for MailboxRun<C> {
 
 // Ends the run when the actor panics out of it, as the `finally` of Pekko's
 // `Mailbox.run` does, so that the next run does not find the slot empty and
-// panic with I1, the bit does not stay set, and no system message is hidden
-// behind a lowered flag.
+// panic with I1, and the bit does not stay set.
 struct RunGuard<'a, C: MailboxCell> {
   mailbox: &'a Arc<Mailbox<C>>,
   cell: ManuallyDrop<Box<C>>,
@@ -285,7 +283,6 @@ impl<C: MailboxCell> Drop for RunGuard<'_, C> {
     let cell = unsafe { ManuallyDrop::take(&mut self.cell) };
     drop(self.mailbox.release_cell(cell));
     if !self.finished {
-      self.mailbox.raise_system_flag_if_queued();
       self.mailbox.set_as_idle();
       // Queued, not run here: a calling-thread mailbox would otherwise run
       // again inside the unwind of the run that failed (#259).

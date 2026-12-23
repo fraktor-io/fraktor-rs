@@ -29,16 +29,16 @@ use super::MailboxStatus;
 // Replays specs/mailbox_scheduling.qnt traces on the status word (#739).
 mod scheduling_mbt_test;
 
-/// The status part of the Quint state (`closed`, `scheduled`, `suspendCount`,
-/// `sysFlag`), changed as the actions of the spec change it.
 use core::cell::Cell;
 use std::vec;
+
+/// The status part of the Quint state (`closed`, `scheduled`,
+/// `suspendCount`), changed as the actions of the spec change it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Model {
   closed: bool,
   scheduled: bool,
   suspend_count: u32,
-  sys_flag: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,14 +53,9 @@ enum Op {
   Resume,
   // processSystem of Terminate.
   BecomeClosed,
-  // control and decide: the enqueue raises the flag.
-  RaiseFlag,
-  // clearSysFlag.
-  ClearFlag,
 }
 
-const OPS: [Op; 7] =
-  [Op::SetAsScheduled, Op::SetAsIdle, Op::Suspend, Op::Resume, Op::BecomeClosed, Op::RaiseFlag, Op::ClearFlag];
+const OPS: [Op; 5] = [Op::SetAsScheduled, Op::SetAsIdle, Op::Suspend, Op::Resume, Op::BecomeClosed];
 
 impl Model {
   /// Applies `op` and returns what the operation returns.
@@ -95,14 +90,6 @@ impl Model {
         self.closed = true;
         Some(was_open)
       },
-      | Op::RaiseFlag => {
-        self.sys_flag = true;
-        None
-      },
-      | Op::ClearFlag => {
-        self.sys_flag = false;
-        None
-      },
     }
   }
 
@@ -122,14 +109,6 @@ fn apply(status: &MailboxStatus, op: Op) -> Option<bool> {
     | Op::Suspend => Some(status.suspend()),
     | Op::Resume => Some(status.resume()),
     | Op::BecomeClosed => Some(status.become_closed()),
-    | Op::RaiseFlag => {
-      status.raise_system_flag();
-      None
-    },
-    | Op::ClearFlag => {
-      status.clear_system_flag();
-      None
-    },
   }
 }
 
@@ -141,7 +120,8 @@ fn observed(status: &MailboxStatus, model: Model) -> Model {
   if closed && model.closed {
     return model;
   }
-  Model { closed, scheduled: bits & 2 != 0, suspend_count: bits >> 3, sys_flag: bits & 4 != 0 }
+  assert_eq!(bits & 4, 0, "no operation sets the bit that nobody uses");
+  Model { closed, scheduled: bits & 2 != 0, suspend_count: bits >> 3 }
 }
 
 fn check_queries(status: &MailboxStatus, model: Model, context: &dyn Fn() -> String) {
@@ -159,7 +139,6 @@ fn check_queries(status: &MailboxStatus, model: Model, context: &dyn Fn() -> Str
     return;
   }
   assert_eq!(status.is_suspended(), model.suspend_count > 0, "is_suspended after {}", context());
-  assert_eq!(status.has_system_messages(), model.sys_flag, "has_system_messages after {}", context());
   // canInvoke of the spec, without the queue and the batch.
   assert_eq!(status.should_process_message(), model.suspend_count == 0, "should_process_message after {}", context());
   for (m, s) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -170,8 +149,10 @@ fn check_queries(status: &MailboxStatus, model: Model, context: &dyn Fn() -> Str
       context()
     );
   }
+  // A system message settles it, as in Pekko, and a suspended mailbox never
+  // asks the normal queue.
+  assert!(status.can_be_scheduled(|| panic!("asked the normal queue"), || true), "after {}", context());
   if model.suspend_count > 0 {
-    // A suspended mailbox asks only the system queue.
     assert!(!status.can_be_scheduled(|| panic!("asked the normal queue"), || false), "after {}", context());
   }
 }
@@ -194,7 +175,7 @@ fn check_sequence(ops: &[Op]) -> BTreeSet<u32> {
   counts
 }
 
-// Every sequence of the seven operations up to length 6, so every suspend
+// Every sequence of the five operations up to length 6, so every suspend
 // count from 0 to 6 is reached with every other bit set and clear.
 #[test]
 fn every_short_sequence_matches_the_spec() {
@@ -246,14 +227,12 @@ fn random_long_sequences_match_the_spec() {
   for _ in 0..5_000 {
     let length = rng.below(65) as usize;
     let ops: Vec<Op> = (0..length)
-      .map(|_| match rng.below(40) {
+      .map(|_| match rng.below(29) {
         | 0 => Op::BecomeClosed,
         | 1..=8 => Op::Suspend,
         | 9..=14 => Op::Resume,
         | 15..=21 => Op::SetAsScheduled,
-        | 22..=28 => Op::SetAsIdle,
-        | 29..=34 => Op::RaiseFlag,
-        | _ => Op::ClearFlag,
+        | _ => Op::SetAsIdle,
       })
       .collect();
     counts.extend(check_sequence(&ops));
@@ -263,7 +242,7 @@ fn random_long_sequences_match_the_spec() {
 
 #[test]
 fn suspend_saturates_at_max_count_without_corrupting_flags() {
-  for flags in [0_u32, 2, 4, 6] {
+  for flags in [0_u32, 2] {
     let max_word = !7_u32 | flags;
     let status = MailboxStatus(portable_atomic::AtomicU32::new(max_word));
     assert!(!status.suspend());
@@ -271,6 +250,5 @@ fn suspend_saturates_at_max_count_without_corrupting_flags() {
     assert!(!status.is_closed());
     assert!(status.is_suspended());
     assert_eq!(status.is_scheduled(), flags & 2 != 0);
-    assert_eq!(status.has_system_messages(), flags & 4 != 0);
   }
 }

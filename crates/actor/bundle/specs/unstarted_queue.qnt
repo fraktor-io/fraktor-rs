@@ -25,9 +25,9 @@
 //
 // The real queue may be the user's, and it may send a system message to its own
 // mailbox from any call. The queue here does so whenever the guardian puts a
-// message on it and whenever it is drained. The mailbox takes a system message
-// inside its gate, so the queue gets an answer only if nobody holds the gate
-// around the call (#2528).
+// message on it and whenever it is drained. That takes no gate since #2439, but
+// a normal message does until the move has ended. So the queue is sure of an
+// answer only if nobody holds the gate around the call (#2528).
 //
 // Pekko v2.0.0:
 // - `UnstartedCell.replaceWith` moves the kept messages in one step
@@ -44,7 +44,7 @@
 // admissions, which the close waits for, have no counterpart in Pekko.
 //
 // Not as in Pekko yet: endMove calls the real queue inside the gate, so a queue
-// that sends a system message to its own mailbox there gets no answer. The queue
+// that sends a normal message to its own mailbox there gets no answer. The queue
 // here stays silent in that step. #2439 removes the gate.
 //
 // The messages are sent in the order of their numbers: the gate puts the sends

@@ -34,6 +34,8 @@
 
 ここのキューは、システムメッセージの形を、両方の既定の通常のメッセージに使う。Pekko の 2 つの形のどちらでもない理由は 8 節に書く。違いは `docs/pekko-differences/` にある。[classic のキュー](../pekko-differences/2412-classic-default-queue-shape.yaml)、[typed のキュー](../pekko-differences/2412-typed-default-queue-shape.yaml)、[取り出す側のロック](../pekko-differences/2416-default-queue-consumer-lock.yaml)、[閉じる処理とぶつかった送信](../pekko-differences/2412-late-send-to-closing-mailbox.yaml)、[`closes_on_drain`](../pekko-differences/2412-message-queue-closes-on-drain.yaml) の 5 つである。
 
+#2439 からは、メールボックスのシステムメッセージも、Pekko と同じく、この形のリスト（`sync/atomic_list.rs`）に載る。モデルは `system_message_list.qnt` である。
+
 ## 3. キュー
 
 `UnboundedQueue` は 2 つの部分からなる。
@@ -65,7 +67,7 @@
 | `true`：`UnboundedQueue` と、上限の無い `SingleConsumerQueue` | 状態が何であっても、封筒をキューに渡す。キューが受け取るか、返す | 門の中で状態を閉じ、門を出てからドレインする。送信者を待たない |
 | `false`（既定）：ほかのすべてのキューと、利用者が作ったキュー | これまでどおり、先に数に加わる | 門の中で数を封じる。門を出てから、通した送信者を待ち、ドレインする |
 
-待つこととドレインを門の外で行うのは、キューが利用者のものかもしれないからである。キューは、ドレインの中や、送信者が呼んだ処理の中から、自分のアクターへシステムメッセージを送ることがあり、その送信は門を通る（[Issue #2528](https://github.com/fraktor-io/fraktor-rs/issues/2528)）。Pekko は、どのロックの中でもキューを呼ばない。
+待つこととドレインを門の外で行うのは、キューが利用者のものかもしれないからである。キューは、ドレインの中や、送信者が呼んだ処理の中から、自分のメールボックスをもう一度呼ぶことがある（[Issue #2528](https://github.com/fraktor-io/fraktor-rs/issues/2528)）。#2439 から、システムメッセージの送信は門を通らない。しかし、それが同じスレッドで始める実行は門を通る。Pekko は、どのロックの中でもキューを呼ばない。
 
 ドレインの前にキューへ届いた封筒は、ドレインが返すものに入っている。ドレインの後に来た送信者には、封筒が返る。どちらも dead letters へ行くので、メッセージが失われることも、2 回届くこともない。閉じたメールボックスから封筒を返された送信者は、空きを待たない。ドレインしたキューには空きがあるので、空きを待つと、いつまでも送り直すことになる。
 

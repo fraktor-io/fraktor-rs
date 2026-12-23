@@ -289,7 +289,7 @@ The creation also sends `Supervise` to the parent, which wakes it, takes the cen
 - The lookup of a deployment borrows the names of the path, and a system without deployments answers at once.
 - A system builds the two routes once, and its mailboxes share them.
 - The name of an unnamed child is written into one buffer, and the path takes that buffer over.
-- The queue of system messages keeps its first message in place and allocates only for a second one.
+- The queue of system messages keeps its first message in place and allocates only for a second one. (Since #2439 there is no such queue. Each system message has one allocation of its own, as in Pekko, where the message is its own list node.)
 - A handle holds its path directly.
 - The parent of a started child gets `Supervise` only when lifecycle events are logged or the parent has closed, and it gets it before the child starts. A child that waits for its start is announced as before.
 
