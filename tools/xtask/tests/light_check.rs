@@ -16,6 +16,7 @@ const CARGO: &str = r#"#!/bin/sh
 echo "cargo $*" >> "$CALLS"
 case " $* " in
   *" light-check "*)
+    echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS" >> "$CALLS"
     for last; do :; done
     echo 'doctests: ci.yml check-lints (ready PR)' >> "$last"
     exit "${LIGHT_EXIT:-0}" ;;
@@ -78,10 +79,19 @@ fn the_default_run_is_light_and_lists_what_ci_runs() {
   let (output, calls) = check_pr(&repository(), &[], &[]);
   let text = text(&output);
   assert_eq!(output.status.code(), Some(0), "{text}");
-  assert_eq!(calls.lines().count(), 1, "{calls}");
+  assert_eq!(calls.lines().count(), 2, "{calls}");
   assert!(calls.contains("-- light-check --skipped "), "{calls}");
   let (_, list) = text.split_once("check_pr: left to CI").expect(&text);
   assert!(list.contains("doctests: ci.yml check-lints (ready PR)"), "{text}");
+}
+
+#[test]
+fn the_cargo_commands_of_a_light_run_keep_the_job_limit() {
+  for (envs, jobs) in [(&[][..], "2"), (&[("FRAKTOR_JOBS", "3")], "3")] {
+    let (output, calls) = check_pr(&repository(), &[], envs);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(calls.contains(&format!("\nCARGO_BUILD_JOBS={jobs}\n")), "{calls}");
+  }
 }
 
 #[test]

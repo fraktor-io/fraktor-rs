@@ -393,7 +393,7 @@ report_stages() {
 
 if $light; then
   stage "light check"
-  cargo run -j "$jobs" --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- \
+  CARGO_BUILD_JOBS="$jobs" cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- \
     light-check --skipped "$skipped_report"
   stage "formal checks of the changed specs and targets"
   run_formal_phases
