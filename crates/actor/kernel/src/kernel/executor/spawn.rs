@@ -76,17 +76,17 @@ pub(super) enum SpawnOrigin {
 }
 
 /// An actor about to be created: its path, its recipe after the deployment for
-/// that path, and the mailbox the verification of the recipe chose.
+/// that path, and the mailbox the verification of the recipe chose for it.
 pub(super) struct Draft {
   pub(super) path: ActorPath,
   pub(super) props: Props,
-  pub(super) mailbox: Option<MailboxPlan>,
+  pub(super) mailbox: MailboxPlan,
 }
 
 /// What one look at the tables says about a recipe for a path.
 enum Verdict {
   /// Nothing overrides the recipe, and its configuration was verified.
-  Unchanged(Result<Option<MailboxPlan>, ConfigurationException>),
+  Unchanged(Result<MailboxPlan, ConfigurationException>),
   /// The recipe takes this deployment, or the dispatcher of its parent, first.
   Overridden(Option<Box<Deploy>>, Option<String>),
 }
@@ -377,7 +377,6 @@ impl SharedTables {
     require_unique_name: bool,
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { path, props, mailbox: plan } = draft;
-    let plan = plan.unwrap_or_else(|| self.plan_mailbox_of(&props));
     let (capacities, mailbox) = match self.build_spawn_mailbox(plan, origin) {
       | Ok(built) => built,
       | Err(payload) => return Err(Self::refuse_queue(Self::queue_problem(&path, &props), payload).into()),
@@ -700,6 +699,19 @@ impl SharedTables {
     Ok(self_ref)
   }
 
+  /// Gives `actor` a parent table entry before its first start, so that its
+  /// constructor can create children. Returns whether the entry is new, or
+  /// `None` while the actor waits for its children and must not start.
+  pub(super) fn open_parent_entry(&self, actor: ActorRef) -> Option<bool> {
+    self.inner.with(|s| match s.parent_entry(&actor) {
+      | Some(entry) => (!entry.is_waiting()).then_some(false),
+      | None => {
+        s.insert_parent_entry(ParentEntry::new(actor, SupervisorStrategy::default_strategy()));
+        Some(true)
+      },
+    })
+  }
+
   /// Ensures `parent` has a parent table entry before its constructor runs so
   /// `ActorContext::actor_of` can create children during construction.
   pub(crate) fn ensure_parent_entry(&self, parent: ActorRef) {
@@ -802,37 +814,12 @@ impl SharedTables {
         self.require_restart_clock(&guardian_strategy);
       }
     }
-    let parent_check = self.inner.with(|s| match s.parent_entry(parent) {
-      | Some(entry) => {
-        if entry.is_terminating() {
-          Some(Err(IllegalStateException::terminating().into()))
-        } else if let Some(name) = name {
-          if entry.children.has_name(name) {
-            Some(Err(InvalidActorNameException::name_taken(name).into()))
-          } else {
-            Some(Ok(()))
-          }
-        } else {
-          Some(Ok(()))
-        }
-      },
-      | None => None,
-    });
-    match parent_check {
-      | Some(Err(error)) => return Err(error),
-      | Some(Ok(())) => {},
-      | None => {
-        if !self.is_live(parent) && !self.is_guardian(parent) {
-          return Err(IllegalStateException::terminating().into());
-        }
-      },
-    }
-    if parent == self.user_guardian() || parent == &self.system_guardian {
-      if let Some(name) = name {
-        if self.tree.has_child_name(&parent.path(), name) {
-          return Err(InvalidActorNameException::name_taken(name).into());
-        }
-      }
+    let refuses = match self.inner.with(|s| s.parent_entry(parent).map(ParentEntry::is_terminating)) {
+      | Some(terminating) => terminating,
+      | None => !self.is_live(parent) && !self.is_guardian(parent),
+    };
+    if refuses {
+      return Err(IllegalStateException::terminating().into());
     }
     // A guardian without a cell attaches the child as `attachChild` does
     // (`async = true`, `dungeon/Children.scala:63-66`): the handle returns at
@@ -844,13 +831,13 @@ impl SharedTables {
     };
     let origin = if attached_to.is_some() { SpawnOrigin::Attach } else { SpawnOrigin::External };
     let path = match name {
-      | Some(name) => parent.path().with_child(name),
+      | Some(name) => {
+        self.check_named_child(parent, name, true)?;
+        parent.path().with_child(name)
+      },
       | None => self.next_child_path(parent),
     };
     let draft = self.draft(path, props, Some(parent))?;
-    if let Some(name) = name {
-      self.check_named_child(parent, name, true)?;
-    }
     let child = self.spawn_child_at(parent, draft, strategy, origin, name.is_some())?;
     if let Some(guardian) = attached_to {
       if guardian == self.system_guardian {

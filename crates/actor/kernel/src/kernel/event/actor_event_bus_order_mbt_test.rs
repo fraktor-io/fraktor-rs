@@ -259,12 +259,12 @@ impl World {
   /// recipients.
   fn tables(&mut self) -> Result<BTreeMap<i64, Vec<i64>>> {
     let walks = self.walks();
+    let mappings = self.bus.mappings.get();
     let mut tables = BTreeMap::new();
     for (index, c) in CLASSIFIERS.iter().enumerate() {
-      let held = self.bus.subscriptions.subscribers_of(&self.classifiers[index]);
       let mut ranks = Vec::new();
       let mut running = Vec::new();
-      for subscriber in &held {
+      for subscriber in mappings.subscribers_of(&self.classifiers[index]) {
         let rank = self
           .subscribers
           .iter()

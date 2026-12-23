@@ -1,0 +1,18 @@
+{
+  "issue": 2461,
+  "behavior": "A child that its supervisor stops after a failed start signals Terminated to its parent, and every failure past a supervisor signals ChildFailed (Pekko v2.0.0 ActorAdapter.scala:303-311).",
+  "spec": "crates/actor/typed/specs/child_end_signal.qnt",
+  "module": "child_end_signal",
+  "run": "handledStartFailureTerminatesTest",
+  "replay": "typed-child-end-signal",
+  "evidence": {
+    "operation": "Spawn and watch a child under each strategy, and let its start, a message, or its restart stop it or fail.",
+    "observation": "The signals that the watching parent gets agree with 400 random walks of the spec per strategy, once with a manual clock and once on the threads of a dispatcher that nothing drives by hand (typed-child-end-signal-threads).",
+    "pending": {
+      "reach": "Both positive replays assert that the walks take every action. Their CI run is pending.",
+      "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
+      "rust": "The negative replay names every divergence of each mutant, on both systems. The run of the quint job (shard 1) is pending.",
+      "before_fix": "A local run of the tests of start_failure_signal_test on main at 3a75c2129, before the fix, failed in a_child_that_its_supervisor_stops_after_a_failed_start_has_terminated; its two neighbours, the controls, passed. There is no CI record."
+    }
+  }
+}

@@ -1,0 +1,11 @@
+category: 一時的（原典どおりに戻す）
+topic: stream：段の失敗を記録する既定の段階を設定から読まない
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:283,457-460、stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:719-732、stream/src/main/resources/reference.conf:57-60'
+current_behavior: >-
+  crates/stream/kernel/src/kernel/stage/stage_logic.rs の StageLogic::error_log_level は、LogLevels 属性の無い段の
+  失敗を常に Error で記録する。原典は pekko.stream.materializer.stage-errors-default-log-level を読む。
+  その既定値は error なので、設定を変えた利用者だけが違いを見る。fraktor-stream-kernel は設定を読む口を
+  まだ持たない。
+issue: '#2577'
+resolution_plan: '#2577 で stream の設定を読む口を作り、この設定を段の既定の段階に使う。'
+status: open

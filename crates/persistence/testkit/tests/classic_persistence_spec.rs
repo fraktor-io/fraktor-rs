@@ -311,30 +311,32 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   assert_eq!(actor.on_write_result(session_id, batch_id, ok).0.len(), 2);
   assert!(actor.snapshot_recommended());
 
-  snaps.inject_fault(SnapshotFault::SaveFail(SnapshotError::IoFailure("io".into())));
-  let sf = sync_run(snaps.save_snapshot(s_rec("ret", 2, b"s2")));
-  assert!(matches!(
-    actor.on_snapshot_saved(session_id, 2, sf, true).0.as_slice(),
-    [PersistenceOutcome::SnapshotSaveFailed(_)]
-  ));
-  let sok = sync_run(snaps.save_snapshot(s_rec("ret", 2, b"s2")));
-  let (out, rcmds) = actor.on_snapshot_saved(session_id, 2, sok, true);
-  assert_eq!(out, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  // The rejected event keeps the number 1, so that the write ends at 3.
+  let sok = sync_run(snaps.save_snapshot(s_rec("ret", 3, b"s3")));
+  let (out, rcmds) = actor.on_snapshot_saved(session_id, 3, sok, true);
+  assert_eq!(out, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 3 }]);
   for cmd in rcmds {
     if let PersistenceCommand::DeleteMessages { persistence_id, to_sequence_nr, .. } = cmd {
       assert!(sync_run(journal.delete_messages_to(&persistence_id, to_sequence_nr)).is_ok());
     }
   }
+  snaps.inject_fault(SnapshotFault::SaveFail(SnapshotError::IoFailure("io".into())));
+  let sf = sync_run(snaps.save_snapshot(s_rec("ret", 3, b"s3")));
+  assert!(matches!(
+    actor.on_snapshot_saved(session_id, 3, sf, true).0.as_slice(),
+    [PersistenceOutcome::SnapshotSaveFailed(_)]
+  ));
   let read = ReplayRead {
     persistence_id: "ret",
     session_id: 1,
     batch_id: 1,
     from_sequence_nr: 1,
-    to_sequence_nr: 2,
+    to_sequence_nr: 3,
     raw_offset: 0,
     max: 10,
   };
   let replayed = dispatch_replay_messages(&journal, read, Waker::noop(), || Ok::<(), ()>(())).unwrap().unwrap();
+  assert_eq!(replayed.len(), 2);
   assert!(replayed.iter().all(|r| r.deleted));
   assert_eq!(
     adapter.adapt_from_journal(String::from_utf8(replayed[0].payload.clone()).unwrap(), &replayed[0].adapter_manifest),

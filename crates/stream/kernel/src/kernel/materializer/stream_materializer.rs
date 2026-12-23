@@ -250,11 +250,11 @@ impl StreamMaterializer {
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
     let topology = hosted_topology(&interpreter);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
-    let mut shell = GraphInterpreterShell::with_interpreter(
-      shell_id,
-      stream_name.clone(),
-      interpreter.with_supervisor(supervisor.clone()),
-    );
+    let actor_name = StreamSupervisor::next_interpreter_name();
+    let interpreter = interpreter
+      .with_supervisor(supervisor.clone())
+      .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
+    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name.clone(), interpreter);
     let rollback_timers = timers.clone();
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
@@ -269,7 +269,7 @@ impl StreamMaterializer {
         release();
       }
     }));
-    let (actor_ref, abort_id) = match supervisor.spawn_interpreter(actor) {
+    let (actor_ref, abort_id) = match supervisor.spawn_interpreter(&actor_name, actor) {
       | Ok(spawned) => spawned,
       | Err(err) => {
         if let Some(timers) = rollback_timers.as_ref() {

@@ -38,6 +38,9 @@ pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&sel
 pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-time-clock
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::new(threads: NonZeroUsize) -> Self	std-fork-join-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::threads(&self) -> NonZeroUsize	std-fork-join-factory
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::new(core: usize) -> Self	std-thread-pool-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::with_allow_core_timeout(mut self, allow_core_timeout: bool) -> Self	std-thread-pool-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig::with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self	std-thread-pool-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
@@ -269,6 +272,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::is_immediate(se
 pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::decide(kind: ClosedSystemMessageKind, watch_involves_dead_letters: bool) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::decide(in_dead_letter: bool, carriage: SelectionCarriage, payload: EnvelopePayloadClass) -> Self	empty-reference-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing
@@ -1253,8 +1257,6 @@ pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::index(&
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::is_stopped(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::concat(parallelism: NonZeroUsize) -> Self	stream-substream-flatten-concat
-pub const fn fraktor_stream_kernel::kernel::operators::FlattenStage::merge(breadth: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(self) -> OverflowStrategyKind	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadSink::new() -> Self	stream-basic-sources-sinks
@@ -1262,6 +1264,8 @@ pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::Mayb
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink::new() -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::limit(&self) -> usize	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::new(limit: usize) -> Self	stream-basic-sources-sinks
+pub const fn fraktor_stream_kernel::kernel::operators::flatten::FlattenStage::concat(parallelism: NonZeroUsize) -> Self	stream-substream-flatten-concat
+pub const fn fraktor_stream_kernel::kernel::operators::flatten::FlattenStage::merge(breadth: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::empty() -> Self	stream-operator-builders-pending
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failed(error: StreamError) -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failing_materialization(error: StreamError) -> Self	stream-operator-builders-pending
@@ -1877,8 +1881,10 @@ pub enum fraktor_actor_kernel_domain::dispatch::PushTimeout	push-timeout
 pub enum fraktor_actor_kernel_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute	empty-reference-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
 pub enum fraktor_actor_kernel_domain::event::EventFilterSource	dead-letter-warning-subscription
 pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
@@ -2073,6 +2079,7 @@ pub enum fraktor_stream_kernel::kernel::io::tls::TlsClosing	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::io::tls::TlsInbound	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::operators::flatten::SourceDemand	stream-substream-flatten-concat
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish	stream-ref-source-stage
 pub enum fraktor_stream_kernel::kernel::stream_ref::SinkRefState	stream-ref-pairing
@@ -2216,7 +2223,7 @@ pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> 
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-fork-join-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::default_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::internal_dispatcher() -> Self	std-scaled-dispatcher-factories
-pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, threads: NonZeroUsize) -> Self	std-thread-pool-executor
+pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, config: ThreadPoolConfig) -> Self	std-thread-pool-executor
 pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-scaled-pool-size
 pub fn fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite::dispatch(&'static self, values: &[& str])	std-runtime-callsites
 pub fn fraktor_actor_adaptor_std::tracing_callsites::callsite(level: Level, target: &str, fields: &[& str]) -> Option<&'static RuntimeCallsite>	std-runtime-callsites
@@ -2795,6 +2802,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_warning_en
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_mdc(&mut self, mdc: Option<&Mdc>)	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	stream-stage-error-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::message(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::new(message: String) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::default_logger() -> Self	gap-actor-event
@@ -3822,7 +3830,7 @@ pub fn fraktor_actor_port::CompletionSignal::wait(&self)	typed-extension-initial
 pub fn fraktor_actor_port::DeadLetterTrampoline::run(&self, job: DeadLetterJob)	gap-ports
 pub fn fraktor_actor_port::DeadlineTimer::schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution>	gap-ports
-pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-fork-join-throttle
+pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-executor-throttle
 pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
@@ -3847,8 +3855,10 @@ pub fn fraktor_actor_port::QueueCondition::enroll(&self) -> ConditionTicket	gap-
 pub fn fraktor_actor_port::QueueCondition::signal(&self)	gap-ports
 pub fn fraktor_actor_port::QueueCondition::signal_all(&self)	gap-ports
 pub fn fraktor_actor_port::QueueConditionFactory::new_condition(&self) -> Box<dyn QueueCondition>	gap-ports
+pub fn fraktor_actor_port::RejectedExecution::cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	data-value
 pub fn fraktor_actor_port::RejectedExecution::into_task(self) -> Box<dyn FnOnce() + Send>	gap-ports
 pub fn fraktor_actor_port::RejectedExecution::new(task: Box<dyn FnOnce() + Send>) -> Self	gap-ports
+pub fn fraktor_actor_port::RejectedExecution::with_cause(self, cause: Box<dyn Error + Send + Sync>) -> Self	data-value
 pub fn fraktor_actor_port::TaskSpawner::detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<Self, T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> Self::Join<T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T>	gap-ports
@@ -4666,10 +4676,11 @@ pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::new(config: Persi
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_backoff_elapsed(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_command(&mut self, command: M) -> PersistenceOutcome<M>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_highest_sequence_nr(&mut self, session_id: u64, result: Result<u64, JournalError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_messages_deleted(&self, session_id: u64, to_sequence_nr: u64, result: &Result<(), JournalError>, only_one_snapshot: bool) -> Option<PersistenceCommand>	persistence-retention-deletions
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_messages_deleted(&mut self, session_id: u64, to_sequence_nr: u64, result: &Result<(), JournalError>, only_one_snapshot: bool) -> Option<PersistenceCommand>	persistence-retention-deletions
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_replay_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshot_loaded(&mut self, session_id: u64, result: Result<Option<SnapshotRecord>, SnapshotError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshot_saved(&mut self, session_id: u64, sequence_nr: u64, result: Result<(), SnapshotError>, only_one_snapshot: bool) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-retention-deletions
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshots_deleted(&mut self, session_id: u64)	persistence-retention-deletions
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_timeout(&mut self, session_id: u64, batch_id: u64) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_write_result(&mut self, session_id: u64, batch_id: u64, result: WriteResult) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::persist(&mut self, mut events: Vec<JournalRecord>) -> Result<PersistenceCommand, JournalError>	persistence-recovery-and-journal
@@ -6065,8 +6076,8 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::label(&self) -> &str	ga
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::own_actor(&mut self, actor: ActorRef)	stream-typed-actor-source-sink
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pending_cancellation_inlets(&self) -> Vec<InletId>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_attributes(&mut self, effective: &Attributes)	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static)	stream-stage-actor
-pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_cancellation_strategy(&mut self, strategy: CancellationStrategy)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_label(&mut self, label: impl Into<String>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_out_handler(&mut self, index: usize, handler: Box<dyn OutHandler>)	gap-stream-runtime
@@ -7285,6 +7296,10 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::Ig
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishPlainDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishSuppressedDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::ReplyDeathWatchNotification { existence_confirmed: bool, address_terminated: bool }	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::Ignore	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishPlainDeadLetter	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishSuppressedDeadLetter	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::ReplyEmptyIdentity	empty-reference-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::DeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Identify	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Plain	mailbox-routing
@@ -7295,6 +7310,9 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::Publi
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishSuppressedDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::ReplyEmptyIdentity	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapInPlainDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Direct	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::FannedOut	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-reference-routing
 pub fraktor_actor_kernel_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::AskFailed	gap-actor-domain
@@ -8307,6 +8325,8 @@ pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropBuffer	gap-s
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropHead	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropTail	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::Fail	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::operators::flatten::SourceDemand::Asked	stream-substream-flatten-concat
+pub fraktor_stream_kernel::kernel::operators::flatten::SourceDemand::Idle	stream-substream-flatten-concat
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { delay: Duration, and_then: CancellationStrategyKind }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
@@ -9012,6 +9032,7 @@ pub mod fraktor_stream_kernel::kernel::materializer	namespace
 pub mod fraktor_stream_kernel::kernel::operators	namespace
 pub mod fraktor_stream_kernel::kernel::operators::basic_sources_sinks	namespace
 pub mod fraktor_stream_kernel::kernel::operators::expand	namespace
+pub mod fraktor_stream_kernel::kernel::operators::flatten	stream-substream-flatten-concat
 pub mod fraktor_stream_kernel::kernel::operators::lazy_future_unfold	stream-lazy-future-unfold
 pub mod fraktor_stream_kernel::kernel::operators::recover	namespace
 pub mod fraktor_stream_kernel::kernel::operators::sink	namespace
@@ -9113,6 +9134,7 @@ pub struct fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError	gap-
 pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor	std-fork-join-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory	std-fork-join-factory
+pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolConfig	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor	std-thread-pool-executor
 pub struct fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory	std-thread-pool-factory
 pub struct fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite	std-runtime-callsites
@@ -9949,7 +9971,6 @@ pub struct fraktor_stream_kernel::kernel::operators::BatchStage<In, Out>	gap-str
 pub struct fraktor_stream_kernel::kernel::operators::BufferStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnCancelStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::DoOnFirstStage<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::operators::FlattenStage<T>	stream-substream-flatten-concat
 pub struct fraktor_stream_kernel::kernel::operators::LogStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::LogWithMarkerStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::MapErrorStage<T>	gap-stream-runtime
@@ -9964,6 +9985,7 @@ pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverS
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::expand::ExpandStage<In, Out>	stream-rate-buffer-ops
+pub struct fraktor_stream_kernel::kernel::operators::flatten::FlattenStage<T>	stream-substream-flatten-concat
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage<In, Agg, Out>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink<T, M>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::FutureSource<T>	stream-future-source
@@ -10379,6 +10401,7 @@ pub type fraktor_stream_kernel::kernel::operators::SinkStage::Mat	stream-map-asy
 pub type fraktor_stream_kernel::kernel::operators::SourceStage::Mat	stream-map-async
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::In	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::Out	stream-bidi-identity
+pub type fraktor_stream_kernel::kernel::operators::flatten::FlattenSource<T> = Box<dyn FnMut(&mut Context<'_>, SourceDemand) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-substream-flatten-concat
 pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerInnerSink<T, M> = Box<dyn FnOnce(SubstreamHandle<T>) -> M + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazyInnerSource<T> = Box<dyn FnMut(&mut Context<'_>) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	gap-stream-runtime

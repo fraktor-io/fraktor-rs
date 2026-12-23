@@ -55,8 +55,8 @@ impl Drop for TrackedActor {
 fn leaving_scope_terminates_the_actor_system() {
   let boundary = Arc::new(ChannelBoundary::new());
   let released = Arc::new(AtomicBool::new(false));
-  // A tell to the actor goes onto its mailbox; the handle of a path that no
-  // actor has (Pekko's `EmptyLocalActorRef`) posts to the boundary, so the
+  // A tell to the actor goes onto its mailbox; the user guardian of a
+  // system driven by hand has no mailbox and posts to the boundary, so the
   // boundary's state is read through it.
   let (actor, without_mailbox) = {
     let mut system = ActorSystem::new("ActorSystemScala213PlusSpec", Arc::clone(&boundary) as Arc<_>);
@@ -64,7 +64,7 @@ fn leaving_scope_terminates_the_actor_system() {
     let actor = system.actor_of(Props::new(move || TrackedActor { released: Arc::clone(&released_by_actor) }));
     // The actor is built in its own run (Pekko's `Create`).
     system.run_until_idle();
-    let without_mailbox = system.resolve_actor_ref(&actor.path().parent().with_child("no-actor-here"));
+    let without_mailbox = system.guardian();
     actor.tell((), actor.clone());
     without_mailbox.tell((), actor.clone());
     assert!(boundary.has_pending(), "the running system accepts messages");

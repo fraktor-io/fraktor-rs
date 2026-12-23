@@ -153,6 +153,20 @@ theorem for_task_offset {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize
     (Int.le_of_lt h.delay_pos) h.ahead
   rw [hs, h.counter, wrapped_difference _ _ h.pause (by scalar_tac)]
 
+/- Informal: a task with a due time of its own (`WheelDue`) is filed with that time in place of the
+time read, and without a delay. `WheelDue::after` keeps its tick below `W + 2 ^ 31`, so the wrapped
+difference is the true one, and the wheel steps the task at the tick of its due time. -/
+theorem due_time_keeps_its_tick {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize)
+    (ht : 0 < t.val) (hw : w.val = Int.bmod W (2 ^ 32)) (hlo : 0 ≤ dueTick e t d - W)
+    (hhi : dueTick e t d - W < 2 ^ 31) :
+    actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
+      W + s.offset.val = dueTick e t d ∧ e.val + d.val * t.val ≤ (W + s.offset.val) * t.val ⦄ := by
+  apply WP.spec_mono (for_task_spec e t d w m ht)
+  rintro s ⟨hs, -⟩
+  rw [hw, wrapped_difference _ _ (by scalar_tac) hhi, Int.max_eq_right hlo] at hs
+  have htick : W + s.offset.val = dueTick e t d := by scalar_tac
+  exact ⟨htick, htick ▸ due_tick_covers e t d ht⟩
+
 /- Informal: the wheel steps the task at tick `W + offset`, which is the due tick or later, so not
 before the time read plus the delay. -/
 theorem never_early {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize)

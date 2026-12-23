@@ -279,7 +279,7 @@ impl<T: Send + 'static> FlowStage for SplitStage<T> {
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(label);
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     let cb_core = shared.clone();
     let cb = logic.async_callback(move |cx, cmd: SubstreamControl| cb_core.run(|c| c.on_control(cx, cmd)));
     shared.run(|c| {

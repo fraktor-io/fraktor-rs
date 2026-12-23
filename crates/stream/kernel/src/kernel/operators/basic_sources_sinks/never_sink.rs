@@ -87,7 +87,7 @@ impl<T: Send + 'static> SinkStage for NeverSink<T> {
     let stop_completion = completion.clone();
     let mut logic = StageLogic::new(vec![in_conn], Vec::new());
     logic.set_label("neverSink");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_post_stop(move || {
       stop_completion.complete(Err(StreamError::from_error(AbruptStageTerminationError::new("neverSink"))));
     });

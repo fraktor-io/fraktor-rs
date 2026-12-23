@@ -319,28 +319,78 @@ fn late_request_from_replaced_consumer_keeps_delivery_in_order() {
   kit.shutdown_test_kit();
 }
 
-// ProducerControllerImpl.scala L499-512: the first Request of a window of two raises the
-// limit to the next sequence, which does not ask the producer again. The confirmation does not
-// raise it (ConsumerControllerImpl.scala L564-584), so Pekko stops after one message.
-#[test]
-fn window_of_two_asks_for_one_message_as_in_pekko() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryWindowOfTwo");
+fn with_window(name: &str, size: u32, check: impl FnOnce(&TestProbe<RequestNext<u64>>, &TestProbe<Delivery<u64>>)) {
+  let mut kit = ActorTestKit::new(name);
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let deliveries = kit.create_test_probe::<Delivery<u64>>();
   let producer = kit.spawn(ProducerController::create("p-1"));
-  let consumer = kit.spawn(ConsumerController::with_window(2));
+  let consumer = kit.spawn(ConsumerController::with_window(size));
   consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
   consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
   producer.tell(ProducerController::start(requests.actor_ref().clone()));
-  requests.receive_message().send_next_to.tell(1);
-  requests.expect_no_message();
-  let delivery = deliveries.receive_message();
-  assert_eq!(delivery.seq_nr, 1);
-  delivery.confirm_to.tell(Confirmed);
-  requests.expect_no_message();
+  check(&requests, &deliveries);
   kit.stop(&producer);
   kit.stop(&consumer);
   kit.shutdown_test_kit();
+}
+
+fn send_next(requests: &TestProbe<RequestNext<u64>>, seq_nr: u64) {
+  let request = requests.receive_message();
+  assert_eq!(request.current_seq_nr, seq_nr, "the next request");
+  request.send_next_to.tell(seq_nr);
+}
+
+fn confirm_next(deliveries: &TestProbe<Delivery<u64>>, seq_nr: u64) {
+  let delivery = deliveries.receive_message();
+  assert_eq!(delivery.seq_nr, seq_nr, "the next delivery");
+  delivery.confirm_to.tell(Confirmed);
+}
+
+// ProducerControllerImpl.scala L499-512: the first Request of a window of one or two raises the
+// limit to the next sequence at most, which does not ask the producer again. The confirmation
+// does not raise it (ConsumerControllerImpl.scala L564-584), so Pekko stops after one message.
+#[test]
+fn a_window_of_one_or_two_stops_after_one_message_as_in_pekko() {
+  for size in [1, 2] {
+    with_window("ReliableDeliverySmallWindow", size, |requests, deliveries| {
+      send_next(requests, 1);
+      requests.expect_no_message();
+      confirm_next(deliveries, 1);
+      requests.expect_no_message();
+    });
+  }
+}
+
+#[test]
+fn a_window_of_three_keeps_delivering_one_message_at_a_time() {
+  with_window("ReliableDeliveryWindowOfThree", 3, |requests, deliveries| {
+    for seq_nr in 1..=9 {
+      send_next(requests, seq_nr);
+      confirm_next(deliveries, seq_nr);
+    }
+  });
+}
+
+// ConsumerControllerImpl.scala L575-576: the consumer requests `flowControlWindow / 2` more, and
+// half of five is two.
+#[test]
+fn an_odd_window_requests_half_of_it_rounded_down() {
+  with_window("ReliableDeliveryOddWindow", 5, |requests, deliveries| {
+    (1..=5).for_each(|seq_nr| send_next(requests, seq_nr));
+    confirm_next(deliveries, 1);
+    confirm_next(deliveries, 2);
+    requests.expect_no_message();
+    confirm_next(deliveries, 3);
+    send_next(requests, 6);
+    send_next(requests, 7);
+    requests.expect_no_message();
+    confirm_next(deliveries, 4);
+    requests.expect_no_message();
+    confirm_next(deliveries, 5);
+    send_next(requests, 8);
+    send_next(requests, 9);
+    requests.expect_no_message();
+  });
 }
 
 const PRODUCER_DELAY: Duration = Duration::from_millis(20);

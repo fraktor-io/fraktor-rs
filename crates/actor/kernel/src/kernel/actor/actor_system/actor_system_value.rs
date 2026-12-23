@@ -275,11 +275,12 @@ impl ActorSystem {
   /// Mirrors `org.apache.pekko.actor.ActorSystem.stop`. An actor with a mailbox
   /// stops in its own run. A top-level child (`/user/*` or
   /// `/system/*`) is stopped by its guardian, which takes a `StopChild` as an
-  /// ordinary message (`ActorSystem.scala:970-979`), so the message the child
-  /// already holds runs first and a guardian that has stopped reports the
-  /// stop as a `DeadLetter`. The system guardian leaves `StopChild` unhandled
-  /// while it waits for termination hooks. Every other target gets `Terminate`
-  /// directly. A temporary ask or scatter-gather reply address and a
+  /// ordinary message (`ActorSystem.scala:970-979`) and then sends the child
+  /// `Terminate`. A mailbox handles a system message before the next ordinary
+  /// one, so the messages the child still holds then become dead letters. A
+  /// guardian that has stopped reports the stop as a `DeadLetter`. The system
+  /// guardian leaves `StopChild` unhandled while it waits for termination
+  /// hooks. Every other target gets `Terminate` directly. A temporary ask or scatter-gather reply address and a
   /// `/system/<name>` function reference stop immediately.
   pub fn stop(&mut self, target: &ActorRef) {
     Executor::lend(&self.executor, |executor| executor.stop_from_system(target));
@@ -399,6 +400,15 @@ impl ActorSystem {
   }
 
   /// Returns the default task executor used for scheduled tasks on this system.
+  ///
+  /// It is the default dispatcher when that has threads. Otherwise a task that
+  /// the thread of the system's own scheduler takes out runs on threads that the
+  /// boundary provides, as a task of the [execution context] does. A task runs
+  /// in place when somebody drives the system and so takes it out, when the user
+  /// supplied the scheduler, and when the boundary provides no threads or the
+  /// platform cannot tell them apart.
+  ///
+  /// [execution context]: Self::execution_context
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     Arc::clone(&self.default_task_executor)
   }

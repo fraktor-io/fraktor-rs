@@ -48,6 +48,7 @@ use crate::kernel::tests::ChannelBoundary;
 mod anchor_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod cellless_anchor_mbt_test;
+mod empty_ref_routing_mbt_test;
 mod forward_and_elements_mbt_test;
 #[cfg(feature = "test-support")]
 mod incarnation_mbt_test;

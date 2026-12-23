@@ -1,0 +1,18 @@
+{
+  "issue": 2423,
+  "behavior": "A snapshot that retention did not ask for deletes no event and no snapshot. That includes one that the application saves after a failed save for retention, and only one retention process runs at a time.",
+  "spec": "crates/persistence/kernel/specs/persistence_retention.qnt",
+  "module": "persistence_retention",
+  "run": "ownSnapshotTest",
+  "replay": "persistence-retention",
+  "evidence": {
+    "operation": "Save a snapshot that retention asked for at 2, one that the application chose at 3, and one that retention asked for at 4.",
+    "observation": "PersistentActor returns no deletion after the save at 3, and deletes the events up to 2 after the save at 4.",
+    "pending": {
+      "reach": "The CI job for retention_replays_all_runs is known once the pull request is open.",
+      "quint": "The CI job for the invariant onlyAskedSnapshotsDelete is known once the pull request is open.",
+      "rust": "The CI job for retention_rejects_broken_traces is known once the pull request is open. BugOwnSnapshotDeletes is the behavior before the fix.",
+      "before_fix": "Without the change to PersistentActor, failed_snapshot_save_ends_retention_until_the_next_period, snapshot_older_than_the_due_one_deletes_nothing, and the two tests of overlapping retention fail."
+    }
+  }
+}

@@ -21,11 +21,11 @@ use core::any::Any;
 
 use spin::Mutex;
 
-use super::DispatcherTaskExecutor;
+use super::{DispatcherExecutionContext, DispatcherTaskExecutor};
 use crate::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
-use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::actor::scheduler::{TaskExecutor, WeakScheduler};
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 
 use core::any;
@@ -64,7 +64,14 @@ fn executor_with_sink() -> (DispatcherTaskExecutor, Arc<RecordingSink>) {
   let sink = Arc::new(RecordingSink::default());
   let slot: Arc<LockCell<Option<Arc<dyn EventSink>>>> =
     Arc::new(LockCell::new(SpinLockFactory.new_lock(), "test::event_sink", Some(sink.clone() as Arc<dyn EventSink>)));
-  (DispatcherTaskExecutor::new(slot), sink)
+  let dispatcher = DispatcherExecutionContext::new(
+    String::from("sys-default"),
+    Weak::new(),
+    Arc::clone(&slot),
+    None,
+    WeakScheduler::wheel(Weak::new()),
+  );
+  (DispatcherTaskExecutor::new(Arc::new(dispatcher), slot), sink)
 }
 
 #[test]
@@ -98,7 +105,7 @@ fn reports_a_failure_without_a_cause_as_an_error_without_a_cause() {
 }
 
 #[test]
-fn runs_submitted_work_inline() {
+fn runs_submitted_work_inline_without_threads() {
   let (executor, _sink) = executor_with_sink();
   let ran = Arc::new(Mutex::new(false));
   let flag = Arc::clone(&ran);

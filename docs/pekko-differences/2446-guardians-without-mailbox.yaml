@@ -1,0 +1,24 @@
+category: 一時的（原典どおりに戻す）
+topic: 組み込みのガーディアン（`/`・`/user`・`/system`）と event stream の unsubscriber が、自分のメールボックスを持つアクターではない
+pekko_source: '`ActorRefProvider.scala:320-378`・`:545-606`、`EventStreamUnsubscriber.scala:35-95`、`Mailbox.scala:226-295`'
+current_behavior: >-
+  原典では root・`/system`・`/user` も unsubscriber も、それぞれが自分のメールボックスを持つふつうのアクターで、
+  利用者がガーディアンを渡さなければ `pekko.actor.internal-dispatcher` で動く（利用者が渡した `/user` は既定の
+  dispatcher か、`Props` で指定した dispatcher で動く）。fraktor の組み込みのガーディアンと unsubscriber は
+  メールボックスを持たない。既定の dispatcher にプールの executor がある系では、これらに送ったメッセージは
+  系で 1 つの仕事のリストに入り、既定の dispatcher のスレッドが、宛先ごとに 1 件ずつ、送った順に届ける（#2395、
+  `pooled_boundary_delivery.qnt`）。そのため、既定の dispatcher のスレッドがすべて塞がると、監督・
+  `ActorSystem::stop`・系の終了も待つ。原典のメールボックスは system メッセージをふつうの
+  メッセージより先に処理する。fraktor のガーディアンでは、先に回るのは子を加える `Supervise` だけで、子の失敗
+  （`Failed`）は先に届いたふつうのメッセージを追い越さない。`Watch`・`Unwatch` とガーディアン自身の停止は、
+  ガーディアンの順番を待たずに、呼んだ側のスレッドで処理する。原典のメールボックスは 1 回の実行で
+  throughput の数までメッセージを処理するが（`Mailbox.scala:277-294`）、fraktor は 1 件ごとにプールへ 1 枚の
+  切符を渡し直すので、throughput の設定は効かない。系が閉じたあとに event stream が unsubscriber へ送る知らせは、
+  原典では `DeadLetter` になるが、fraktor は捨てる。終わりまで自分で回す呼び出し（`run_end_until_idle`）も、このリストから
+  メッセージを取り出して届ける。手で回す系では、メッセージは shard boundary で次の駆動を待つ。利用者が渡した
+  `/user` のガーディアンは、メールボックスを持つアクターである。
+issue: '#2446'
+resolution_plan: >-
+  ガーディアンと unsubscriber を、自分のメールボックスを持つアクターにして internal dispatcher で動かし、
+  系の終了をガーディアンの停止から決める。設計文書で 8 ポイント以下の作業に分け、終わったらこの項目を消す。
+status: open

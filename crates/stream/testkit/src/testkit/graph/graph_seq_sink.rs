@@ -105,7 +105,7 @@ impl<T: Send + 'static> GraphStage for GraphSeqSink<T> {
     let result = GraphSeqResult::new();
     let mut logic = StageLogic::new(in_connections, Vec::new());
     logic.set_label("SeqSink");
-    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    logic.set_attributes(cx.inherited());
     logic.set_pre_start(|cx| {
       cx.pull(InletId::new(0)).map_err(|error| StreamError::from_message(format!("seq sink pull: {error:?}")))
     });

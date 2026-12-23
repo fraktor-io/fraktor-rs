@@ -1,0 +1,11 @@
+category: 一時的（原典どおりに戻す）
+topic: stream：Source::via_stage で付けた段の失敗ログの出し手が supervisor になる
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:691'
+current_behavior: >-
+  crates/stream/kernel/src/kernel/dsl/source.rs の StagePublisher::subscribe は、段を動かす actor を作らず、
+  GraphInterpreter を直接動かす。そのため失敗ログの出し手は stream supervisor のパスになる。原典では、段の島を
+  動かす actor が出し手になる。記録の段階、本文、原因は同じ。StreamMaterializer が島の actor で動かす段には、
+  この違いは無い。
+issue: '#2605'
+resolution_plan: '#2605 で via_stage の段も actor の上で動かし、その actor をログの出し手にする。'
+status: open

@@ -23,8 +23,9 @@
 //!
 //! - `startRun(t)`: thread `t` enters a run frame with
 //!   [`InRunGuard::try_enter`], nested in its own frame at depth 2.
-//! - `postEnvelope(t)`: thread `t` tells `/system`, which takes the message in
-//!   through the boundary, as it takes in the answer of a hook.
+//! - `postEnvelope(t)`: thread `t` puts an envelope on the system's boundary
+//!   itself, as a caller's own transport does. A tell never does so on a
+//!   system with a pool (#2395, `pooled_boundary_delivery.qnt`).
 //! - `leaveRun(t)`: thread `t` leaves its innermost frame with
 //!   `InRunGuard::finish`, as `run_task` and a ticket do.
 //! - `settleAfterRun(t)`: thread `t` settles as `run_task` and a ticket do
@@ -97,8 +98,9 @@ use quint_connect::{
 use serde::Deserialize;
 
 use super::pooled_ticket_test::{pooled_executor, HeldPool};
-use crate::kernel::executor::executor_value::{Executor, InRunGuard};
+use crate::kernel::executor::executor_value::{Executor, InRunGuard, Message};
 use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
   assert_all_rejected, assert_rejects_mutants, pick_i64, rejected_as_named, run_mbt, ChannelBoundary, StdLockFactory,
@@ -162,7 +164,11 @@ impl ModelThread {
       for command in inbox {
         match command {
           | Command::Start => frames.push(InRunGuard::try_enter(&executor).expect("the executor takes runs")),
-          | Command::Post => executor.system_guardian.tell("answer", executor.system_guardian.no_sender()),
+          | Command::Post => {
+            let recipient = executor.system_guardian.clone();
+            let sender = recipient.no_sender();
+            executor.boundary.post(Envelope::new(recipient, Message::new("answer"), sender));
+          },
           | Command::Leave => {
             let frame = frames.pop().expect("a run frame to leave");
             let _released = frame.finish();

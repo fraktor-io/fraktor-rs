@@ -105,7 +105,7 @@ impl<T: Send + 'static> FlowStage for DoOnCancelStage<T> {
     let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("doOnCancel");
-    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_attributes(&effective);
     logic.set_in_handler(0, Box::new(PassThroughInHandler::<T> { _element: PhantomData }));
     logic.set_out_handler(0, Box::new(DoOnCancelOutHandler { f: self.f.clone() }));
     Ok((logic, NotUsed))

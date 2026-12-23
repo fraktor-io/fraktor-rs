@@ -145,8 +145,7 @@ impl Harness {
           })
           .expect("running system accepts termination callback");
         let when_terminated = system.when_terminated();
-        let without_mailbox =
-          system.resolve_actor_ref(&system.dead_letters().path().parent().with_child("no-actor-here"));
+        let without_mailbox = system.guardian();
         self.when_terminated = Some(when_terminated);
         self.without_mailbox = Some(without_mailbox);
         self.system = Some(system);
@@ -160,7 +159,7 @@ impl Harness {
       },
       | "sendInScope" => {
         let actor = self.actor.as_ref().expect("actor must be spawned");
-        let without_mailbox = self.without_mailbox.as_ref().expect("empty ref must exist");
+        let without_mailbox = self.without_mailbox.as_ref().expect("the user guardian must exist");
         actor.tell((), actor.no_sender());
         without_mailbox.tell((), without_mailbox.no_sender());
       },

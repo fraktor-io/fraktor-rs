@@ -115,7 +115,7 @@ pub(crate) fn draining_logic<T: Send + 'static>(
   let mut logic = StageLogic::new(vec![in_conn], Vec::new());
   logic.set_label(label);
   logic.set_supervision_decider(decider.clone());
-  logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
+  logic.set_attributes(inherited);
   logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
   let on_stop = callback.clone();
   logic.set_post_stop(move || on_stop.abort());

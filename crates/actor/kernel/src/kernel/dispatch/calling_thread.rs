@@ -23,6 +23,6 @@ mod manual_task;
 mod runner;
 
 pub(crate) use lock::CallingThreadLock;
-pub(crate) use manual_executor::{ManualExecutor, ReadyTask, TicketMaker, UserTurn};
+pub(crate) use manual_executor::{ManualExecutor, ReadyTask, TicketMaker, Turn};
 pub(crate) use manual_task::ManualTask;
 pub(crate) use runner::CallingThreadRunner;

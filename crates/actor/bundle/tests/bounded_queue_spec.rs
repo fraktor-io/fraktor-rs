@@ -25,10 +25,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::UnhandledMessage;
 use fraktor_actor_kernel::kernel::dispatch::message_queue::{BlockingBoundedQueue, BoundedQueue, MessageQueue};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
@@ -46,8 +45,9 @@ const SETTLE: Duration = Duration::from_millis(50);
 // (`LONGEST_SLEEP` of `BlockingBoundedQueue`), and comes back after it.
 const WOKEN: Duration = Duration::from_millis(900);
 
-// Sending to an unresolved path creates an envelope on the boundary. Posting
-// it back lets the dead-letter subscriber read its message.
+// Telling a guardian creates an envelope on the boundary of a system driven
+// by hand. Posting it back lets the subscriber read its message, which the
+// guardian does not handle.
 struct EnvelopeProbe {
   system: ActorSystem,
   boundary: Arc<ChannelBoundary>,
@@ -59,15 +59,14 @@ impl EnvelopeProbe {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let mut system = ActorSystem::new(SYSTEM_NAME, boundary.clone());
-    let path = ActorPath::from_string(&format!("fraktor://{SYSTEM_NAME}/user/missing")).expect("a local path");
-    let recipient = system.resolve_actor_ref(&path);
+    let recipient = system.guardian();
     let (observed, messages) = mpsc::channel();
     let subscriber = system.function_ref("envelope-probe", move |_: Option<&ActorRef>, message: Message| {
-      let letter = message.downcast_ref::<DeadLetter>().expect("a dead letter");
-      let payload = letter.message().downcast_ref::<&'static str>().expect("a string payload");
+      let unhandled = message.downcast_ref::<UnhandledMessage>().expect("an unhandled message");
+      let payload = unhandled.message().downcast_ref::<&'static str>().expect("a string payload");
       observed.send(*payload).expect("the probe is listening");
     });
-    system.event_stream().subscribe(Some(subscriber), EventClass::of::<DeadLetter>());
+    system.event_stream().subscribe(Some(subscriber), EventClass::of::<UnhandledMessage>());
     system.run_until_idle();
     Self { system, boundary, recipient, messages }
   }
@@ -80,7 +79,7 @@ impl EnvelopeProbe {
   fn payload(&mut self, envelope: Envelope) -> &'static str {
     self.boundary.post(envelope);
     self.system.run_until_idle();
-    self.messages.try_recv().expect("the undeliverable envelope reached the subscriber")
+    self.messages.try_recv().expect("the unhandled message reached the subscriber")
   }
 }
 

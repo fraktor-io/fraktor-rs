@@ -1638,6 +1638,71 @@ fn a_retried_start_does_not_keep_the_children_of_the_failed_attempt() {
   assert!(!system.is_actor_terminated(&workers[1]), "the worker of the retried attempt is not alive");
 }
 
+/// Fails its first start under a strategy that stops its children. Later starts
+/// come with the default strategy and a child that fails once.
+struct ChangesStrategyAfterFailedStart {
+  is_first: bool,
+  child_starts: Arc<AtomicUsize>,
+}
+
+impl Actor for ChangesStrategyAfterFailedStart {
+  fn supervisor_strategy(&self) -> supervision::SupervisorStrategy {
+    if self.is_first {
+      supervision::SupervisorStrategy::stopping_strategy()
+    } else {
+      supervision::SupervisorStrategy::default_strategy()
+    }
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    assert!(!self.is_first, "simulated initialization failure");
+    let starts = Arc::clone(&self.child_starts);
+    let child = context.actor_of(
+      Props::new(move || {
+        starts.fetch_add(1, Ordering::SeqCst);
+        FailsOnMessage
+      }),
+      "child",
+    )?;
+    child.tell("boom", context.self_ref());
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+struct FailsOnMessage;
+
+impl Actor for FailsOnMessage {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    panic!("simulated failure");
+  }
+}
+
+#[test]
+fn a_retried_start_replaces_the_strategy_of_the_failed_attempt() {
+  let attempts = Arc::new(AtomicUsize::new(0));
+  let child_starts = Arc::new(AtomicUsize::new(0));
+  let mut system = with_catcher("RetriedStrategy");
+  let parent = system.actor_of(Props::new(|| NoOp));
+  let props = Props::new({
+    let (attempts, child_starts) = (Arc::clone(&attempts), Arc::clone(&child_starts));
+    move || ChangesStrategyAfterFailedStart {
+      is_first: attempts.fetch_add(1, Ordering::SeqCst) == 0,
+      child_starts: Arc::clone(&child_starts),
+    }
+  });
+  let retrying = supervision::SupervisorStrategy::one_for_one_restarting_initialization_failures(1);
+
+  system.downgrade().spawn_child(&parent, props, Some("retried"), retrying);
+  system.run_until_idle();
+
+  assert_eq!(attempts.load(Ordering::SeqCst), 2, "the failed start was not retried exactly once");
+  assert_eq!(child_starts.load(Ordering::SeqCst), 2, "the strategy of the failed attempt stopped the child");
+}
+
 /// Checks its own liveness from every hook it runs.
 struct ReportsItsOwnLiveness {
   seen: Arc<Mutex<Vec<(&'static str, bool)>>>,

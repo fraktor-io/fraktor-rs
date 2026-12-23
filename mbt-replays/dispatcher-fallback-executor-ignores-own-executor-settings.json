@@ -4,7 +4,8 @@
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
-    "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs"
+    "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs",
+    "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox/plan.rs"
   ],
   "role": "negative",
   "mode": "fixture",

@@ -17,6 +17,7 @@
 //! Typed adapter embedding a [`TypedFlowStage`] into [`GraphDsl`](super::GraphDsl).
 
 use alloc::vec::Vec;
+use core::any::type_name;
 
 use super::{GraphStage, StageRef};
 use crate::kernel::{
@@ -79,6 +80,9 @@ impl<S: TypedFlowStage> GraphStage for TypedFlow<S> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let effective = cx.inherited().and(&self.attributes);
     let inner_cx = cx.with_inherited(&effective);
-    self.stage.create_logic_and_materialized_value(in_connections[0], out_connections[0], &inner_cx)
+    let (mut logic, mat) =
+      self.stage.create_logic_and_materialized_value(in_connections[0], out_connections[0], &inner_cx)?;
+    logic.complete_with(type_name::<S>(), &effective);
+    Ok((logic, mat))
   }
 }

@@ -33,6 +33,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   error::StreamError,
   interpreter::Connection,
   shape::{InletId, OutletId},
@@ -94,7 +95,7 @@ fn setup(strategy: CancellationStrategy) -> GraphInterpreterSpecKit {
   let mut out1 = GraphInterpreterSpecKit::downstream_probe::<i32>("out1", 1, events.clone());
   let mut out2 = GraphInterpreterSpecKit::downstream_probe::<i32>("out2", 2, events.clone());
   for stage in [&mut upstream, &mut fan_out, &mut out1, &mut out2] {
-    stage.set_cancellation_strategy(strategy);
+    stage.set_attributes(&Attributes::cancellation_strategy(strategy));
   }
   let connections = vec![
     Connection::new(Some((0, 0)), Some((1, 0))),
@@ -242,7 +243,7 @@ fn element_arrives_during_the_delay(element: &Arc<i32>) -> (GraphInterpreterSpec
   let upstream = GraphInterpreterSpecKit::upstream_probe("in", 0, events.clone());
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(CountPushes(pushes.clone())));
-  sink.set_cancellation_strategy(after_delay_fail_stage());
+  sink.set_attributes(&Attributes::cancellation_strategy(after_delay_fail_stage()));
   sink.set_pre_start(|cx| {
     cx.set_keep_going(true);
     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)

@@ -163,27 +163,18 @@ impl SharedTables {
     }))
   }
 
-  /// Chooses the mailbox of an actor on the dispatcher `dispatcher` names.
+  /// Chooses the mailbox `props` name, for an actor that no verification chose
+  /// one for.
   ///
   /// # Panics
   ///
   /// Panics when the settings refuse the choice.
-  pub(in super::super) fn plan_mailbox(
-    &self,
-    dispatcher: Option<&str>,
-    mailbox: Option<&str>,
-    requirement: Option<&MailboxRequirement>,
-  ) -> MailboxPlan {
-    self
-      .inner
-      .with(|s| Self::plan_mailbox_in(s, &Self::lookup_dispatcher_in(s, dispatcher), mailbox, requirement))
-      .unwrap_or_else(|error| panic!("{error}"))
-  }
-
-  /// Chooses the mailbox `props` name, for an actor that no verification chose
-  /// one for.
   pub(in super::super) fn plan_mailbox_of(&self, props: &Props) -> MailboxPlan {
-    self.plan_mailbox(props.dispatcher(), props.mailbox(), props.mailbox_requirement())
+    let planned = self.inner.with(|s| {
+      let found = Self::lookup_dispatcher_in(s, props.dispatcher());
+      Self::plan_mailbox_in(s, &found, props.mailbox(), props.mailbox_requirement())
+    });
+    planned.unwrap_or_else(|error| panic!("{error}"))
   }
 
   /// Builds the mailbox `plan` chose, on the executor of its dispatcher when

@@ -39,7 +39,6 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
-  actor::actor_path::ActorPath,
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
   collections::bounded_blocking_queue::{BackingQueue, BoundedBlockingQueue, PriorityBackingQueue, Tagged},
@@ -602,8 +601,8 @@ fn value_of(queue: &BoundedPriorityQueue, envelope: Envelope) -> (i64, Envelope)
   (i64::from(classified.priority().rank()), classified.into_envelope())
 }
 
-// Envelopes to an actor that does not exist, from a system whose boundary
-// hands them back.
+// Envelopes to the user guardian of a system driven by hand, which has no
+// mailbox, so the boundary hands them back.
 struct Envelopes {
   system: ActorSystem,
   boundary: Arc<ChannelBoundary>,
@@ -614,8 +613,7 @@ impl Envelopes {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let system = ActorSystem::new("BoundedPriorityQueueMbt", boundary.clone());
-    let path = ActorPath::from_string("fraktor://BoundedPriorityQueueMbt/user/missing").expect("a local path");
-    let recipient = system.resolve_actor_ref(&path);
+    let recipient = system.guardian();
     Self { system, boundary, recipient }
   }
 
