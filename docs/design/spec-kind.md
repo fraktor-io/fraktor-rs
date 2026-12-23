@@ -43,13 +43,19 @@ The statement is prose. It has no fixed format or tag. This example is modelled 
 
 // How one turn of the system's driver catches the scheduler up after a clock jump.
 //
-// Pekko v2.0.0: `nextTick`,
-// actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-369.
-// It steps one bucket per pass, with no limit, on a thread of its own.
+// Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:
+// - `schedule` (:223-240) puts a task with a positive delay into a queue.
+// - `checkQueue` (:284-305) moves the queued tasks into the wheel.
+// - `nextTick` (:331-369) steps one bucket per pass, with no limit, on a thread of its own.
 //
 // Changed on purpose: a tick budget can limit the ticks of one turn. fraktor runs the
 // scheduler inside the system's driver, and a host such as a browser main thread cannot
 // preempt a long turn. Without a budget the turn steps every due tick, as Pekko does.
+//
+// Also changed on purpose: a turn moves an empty wheel to the clock in one step, where Pekko
+// steps every empty bucket. Pekko's thread steps the wheel even when no task is scheduled.
+// A turn with nothing scheduled does nothing here, so the wheel can fall far behind the
+// clock, and stepping the empty buckets would run no task.
 //
 // The budget itself has no counterpart in Pekko.
 module scheduler_catch_up { ... }
