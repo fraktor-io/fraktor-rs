@@ -40,6 +40,8 @@ pub(super) struct Consumer<T> {
   destination: Option<ActorRef<Delivery<T>>>,
   window: DeliveryWindow,
   received: u64,
+  /// Highest confirmed sequence of the associated producer, or 0.
+  confirmed: u64,
   in_flight: Option<Arc<SequencedMessage<T>>>,
   /// Messages that arrived before `Start` or while a delivery is in flight.
   stash: VecDeque<Arc<SequencedMessage<T>>>,
@@ -55,6 +57,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       destination: None,
       window: DeliveryWindow::open(size),
       received: 0,
+      confirmed: 0,
       in_flight: None,
       stash: VecDeque::new(),
     }
@@ -62,6 +65,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
 
   pub(super) fn behavior(self) -> Behavior<ConsumerController<T>> {
     let watched_destination = self.destination.clone();
+    let (producer, confirmed) = (self.producer.clone(), self.confirmed);
     Behaviors::receive_with_signal(
       move |ctx, command: ConsumerController<T>| {
         let mut state = self.clone();
@@ -75,19 +79,28 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
             state.stash.push_back(Arc::new(sequenced));
             state.deliver();
           },
+          | ConsumerCommand::Confirm if state.in_flight.is_none() => {
+            ctx.log().warn("Received unexpected Confirmed from consumer.");
+            return Behaviors::unhandled();
+          },
           | ConsumerCommand::Confirm => state.confirm(),
           | _ => return Behaviors::same(),
         }
         state.behavior()
       },
-      move |_, signal| {
-        if let Signal::Terminated(terminated) = signal {
-          if watched_destination.as_ref().is_some_and(|destination| terminated.actor_ref() == &destination.to_nothing())
-          {
-            return Behaviors::stopped();
-          }
-        }
-        Behaviors::unhandled()
+      move |_, signal| match signal {
+        | Signal::Terminated(terminated)
+          if watched_destination
+            .as_ref()
+            .is_some_and(|destination| terminated.actor_ref() == &destination.to_nothing()) =>
+        {
+          Behaviors::stopped()
+        },
+        | Signal::PostStop => {
+          acknowledge(producer.as_ref(), confirmed);
+          Behaviors::same()
+        },
+        | _ => Behaviors::unhandled(),
       },
     )
   }
@@ -159,25 +172,30 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
     self.producer = Some(sequenced.producer_controller.clone());
     self.window = DeliveryWindow::open_at(sequenced.seq_nr, self.size);
+    self.confirmed = 0;
     self.advertise();
   }
 
   fn confirm(&mut self) {
     if let Some(sequenced) = self.in_flight.take() {
+      self.confirmed = sequenced.seq_nr;
       let window = self.window.confirm(sequenced.seq_nr, self.size);
       if window != self.window {
         self.window = window;
         self.advertise();
       } else if sequenced.ack {
-        self.acknowledge(sequenced.seq_nr);
+        acknowledge(self.producer.as_ref(), sequenced.seq_nr);
       }
       self.deliver();
     }
   }
+}
 
-  fn acknowledge(&self, seq_nr: u64) {
-    if let Some(producer) = &self.producer {
-      producer.tell(ProducerController(ProducerCommand::Ack(seq_nr)));
-    }
+fn acknowledge<T>(producer: Option<&ActorRef<ProducerController<T>>>, seq_nr: u64)
+where
+  T: Clone + Send + Sync + 'static,
+{
+  if let Some(producer) = producer {
+    producer.tell(ProducerController(ProducerCommand::Ack(seq_nr)));
   }
 }

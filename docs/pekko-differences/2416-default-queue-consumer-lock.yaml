@@ -1,0 +1,18 @@
+category: Temporary (returns to a consumer without a lock)
+topic: The lock of the default queue's consumer
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:416` and `:561`,
+  `actor/src/main/java/org/apache/pekko/dispatch/AbstractNodeQueue.java:142-188`
+current_behavior: >-
+  Users cannot see this difference. In Pekko, the consumer takes an envelope
+  from either default queue without a lock. fraktor's `UnboundedQueue` keeps the
+  envelopes that its consumer has taken from the senders in a buffer behind a
+  lock, because the members of a balancing team take envelopes from one queue
+  together. The run of a mailbox with a queue of its own takes this lock too,
+  once per message.
+issue: '#2416'
+resolution_plan: >-
+  #2416 takes the lock away from the run of a mailbox with a queue of its own.
+  If the queue of a balancing team keeps its lock then, that change replaces
+  this entry with one for the team.
+status: open

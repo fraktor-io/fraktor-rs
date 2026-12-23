@@ -1,0 +1,20 @@
+category: Temporary
+topic: A separate stream for large messages
+pekko_source: >-
+  remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:479-508,
+  remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:349-351,
+  remote/src/main/resources/reference.conf:850,901
+current_behavior: >-
+  Pekko sends a message to a path in large-message-destinations over its own
+  stream with its own frame limit, so it neither blocks regular messages nor is
+  dropped for its size. In fraktor, only LargeMessageRouter chooses a stream
+  from the path of the recipient, and no production code constructs it.
+  AssociationRegistry and ArteryAssociation do not choose a stream. The caller
+  names the stream when it opens a connection. LargeMessagesStreamSpec runs
+  against LargeMessageRouter, so its cases are not counted as ported. See
+  "Component or system" in docs/guides/testing-and-verification.md.
+issue: '#453'
+resolution_plan: >-
+  Choose the stream in the one outbound path of #453, and run the spec through
+  it.
+status: open

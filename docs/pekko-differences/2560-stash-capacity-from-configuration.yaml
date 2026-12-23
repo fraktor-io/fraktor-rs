@@ -1,0 +1,7 @@
+category: Temporary (to follow Pekko)
+topic: Stash capacity of zero or less for a typed persistent actor
+pekko_source: '`EventSourcedSettings.scala:64-65`; `DurableStateSettings.scala:67-68`; `reference.conf:23-29` of `persistence-typed`'
+current_behavior: In Pekko v2.0.0, a stash capacity of zero or less, from the configuration or from the behavior, throws `IllegalArgumentException` when the actor starts. In fraktor, the type of `PersistenceConfig::stash_capacity` has no such value. Nothing reads the capacity from a configuration text, so no start fails.
+issue: '#2560'
+resolution_plan: When the capacity is read from a configuration text, fail the start of the actor for zero or less, with the message of Pekko (#2560).
+status: open

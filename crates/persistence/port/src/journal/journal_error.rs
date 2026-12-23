@@ -22,7 +22,7 @@ use core::{error::Error, fmt};
 /// Structured error returned by [`crate::journal::JournalPort`] operations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JournalError {
-  /// The journal rejected a write batch without failing the underlying store.
+  /// The journal refused an operation without failing the underlying store.
   Rejected(Box<str>),
   /// A storage I/O or backend communication error occurred.
   IoFailure(Box<str>),
@@ -37,14 +37,6 @@ pub enum JournalError {
   Serialization(Box<str>),
   /// The journal backend is unavailable.
   Unavailable(Box<str>),
-}
-
-impl JournalError {
-  /// Returns `true` if this error represents a per-batch write rejection.
-  #[must_use]
-  pub const fn is_rejected(&self) -> bool {
-    matches!(self, Self::Rejected(_))
-  }
 }
 
 impl fmt::Display for JournalError {

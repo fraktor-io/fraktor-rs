@@ -11,7 +11,7 @@ use alloc::{
 use core::ops::Range;
 
 use fraktor_config_domain::{
-  concat::{ConcatDecision, ConcatKind},
+  concat::{ConcatDecision, ConcatKind, IndexKey},
   literal::FieldSeparator,
   text::NestingBudget,
 };
@@ -19,7 +19,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::tokenizer::{Token, TokenKind, Tokenizer},
-  value::{render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin},
+  value::{indexed_values, render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin},
 };
 
 struct ParsedObject {
@@ -35,12 +35,21 @@ enum ParsedValue {
 }
 
 impl ParsedValue {
-  fn concat_kind(&self) -> ConcatKind {
+  /// Kind of this value in a concatenation with `other`. Keys are scanned only next to a list, the
+  /// one place where an indexed object differs from other objects.
+  fn concat_kind(&self, other: &Self) -> ConcatKind {
     match self {
       | Self::Scalar(_) => ConcatKind::Simple,
       | Self::List(..) => ConcatKind::List,
+      | Self::Object(object) if matches!(other, Self::List(..)) && object.has_index_key() => ConcatKind::IndexedObject,
       | Self::Object(_) => ConcatKind::Object,
     }
+  }
+}
+
+impl ParsedObject {
+  fn has_index_key(&self) -> bool {
+    self.entries.keys().any(|key| IndexKey::parse(key.as_bytes()).is_some())
   }
 }
 
@@ -317,7 +326,8 @@ impl HoconParser<'_> {
   }
 
   fn concat(&self, left: OpenValue, right: ParsedValue, span: &Range<usize>) -> Result<ParsedValue, ConfigError> {
-    let decision = ConcatDecision::decide(left.value.concat_kind(), right.concat_kind());
+    let (left_kind, right_kind) = (left.value.concat_kind(&right), right.concat_kind(&left.value));
+    let decision = ConcatDecision::decide(left_kind, right_kind);
     let gap = if decision.keeps_whitespace() { self.tokenizer.source(left.span.end..span.start) } else { "" };
     match (decision, left.value, right) {
       | (ConcatDecision::JoinStrings, ParsedValue::Scalar(first), ParsedValue::Scalar(second)) => {
@@ -331,13 +341,22 @@ impl HoconParser<'_> {
         items.extend(more);
         Ok(ParsedValue::List(items, origin))
       },
+      | (ConcatDecision::AppendLists, ParsedValue::List(mut items, origin), ParsedValue::Object(more)) => {
+        items.extend(indexed_values(more.entries));
+        Ok(ParsedValue::List(items, origin))
+      },
+      | (ConcatDecision::AppendLists, ParsedValue::Object(first), ParsedValue::List(more, _)) => {
+        let mut items = indexed_values(first.entries);
+        items.extend(more);
+        Ok(ParsedValue::List(items, first.origin))
+      },
       | (ConcatDecision::MergeObjects, ParsedValue::Object(first), ParsedValue::Object(second)) => {
         Ok(ParsedValue::Object(merge_objects_iter(first, second)))
       },
-      | (_, first, second) => Err(ConfigError::WrongType {
+      | _ => Err(ConfigError::WrongType {
         path: self.current_path(),
-        expected: concat_kind_name(first.concat_kind()),
-        actual: concat_kind_name(second.concat_kind()),
+        expected: concat_kind_name(left_kind),
+        actual: concat_kind_name(right_kind),
       }),
     }
   }
@@ -412,7 +431,7 @@ fn concat_kind_name(kind: ConcatKind) -> &'static str {
   match kind {
     | ConcatKind::Simple => "string",
     | ConcatKind::List => "list",
-    | ConcatKind::Object => "object",
+    | ConcatKind::Object | ConcatKind::IndexedObject => "object",
   }
 }
 

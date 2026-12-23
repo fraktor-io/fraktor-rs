@@ -39,13 +39,13 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 
-use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::sync::{LockFactory, RawLock};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use super::super::LockCell;
 use crate::kernel::{
-  sync::{Arc, OwnerRecord, ReentrantMonitor},
+  sync::{Arc, OwnerRecord, ReentrantMonitor, SpinLockFactory},
   tests::{assert_rejects_mutants, pick_value, run_mbt, StdLockFactory, TraceMutant},
 };
 
@@ -82,6 +82,12 @@ struct LockOwnerState {
   #[serde(rename = "reentryPanics")]
   reentry_panics: i64,
 }
+
+type NewLock = fn() -> Box<dyn RawLock>;
+
+/// The cell's lock: one that is taken and released in two calls, and one that
+/// only runs closed sections (#2379).
+const EACH_LOCK: [NewLock; 2] = [|| SpinLockFactory.new_lock(), || StdLockFactory.new_lock()];
 
 struct Locks {
   cell: LockCell<()>,
@@ -210,6 +216,7 @@ struct Reached {
 }
 
 struct LockOwnerDriver {
+  new_lock: NewLock,
   reached: Arc<Reached>,
   locks: Arc<Locks>,
   workers: BTreeMap<String, Worker>,
@@ -218,20 +225,15 @@ struct LockOwnerDriver {
   reentry_panics: i64,
 }
 
-impl Default for LockOwnerDriver {
-  fn default() -> Self {
-    let locks = Arc::new(Locks {
-      cell: LockCell::new(StdLockFactory.new_lock(), CELL_NAME, ()),
-      monitor: ReentrantMonitor::new(),
-    });
+impl LockOwnerDriver {
+  fn new(new_lock: NewLock) -> Self {
+    let locks = Arc::new(Locks { cell: LockCell::new(new_lock(), CELL_NAME, ()), monitor: ReentrantMonitor::new() });
     let workers = CONTEXTS.iter().map(|t| ((*t).to_string(), Worker::spawn(Arc::clone(&locks)))).collect();
     let stacks = CONTEXTS.iter().map(|t| ((*t).to_string(), Vec::new())).collect();
     let waits = CONTEXTS.iter().map(|t| ((*t).to_string(), String::new())).collect();
-    Self { reached: Arc::new(Reached::default()), locks, workers, stacks, waits, reentry_panics: 0 }
+    Self { new_lock, reached: Arc::new(Reached::default()), locks, workers, stacks, waits, reentry_panics: 0 }
   }
-}
 
-impl LockOwnerDriver {
   fn other(t: &str) -> String {
     if t == CONTEXTS[0] { CONTEXTS[1] } else { CONTEXTS[0] }.to_string()
   }
@@ -347,7 +349,7 @@ impl State<LockOwnerDriver> for LockOwnerState {
       stacks: driver.stacks.clone(),
       waits: driver.waits.clone(),
       cell_holder: driver.holder(CELL),
-      cell_record: driver.recorded(&driver.locks.cell.owner),
+      cell_record: driver.recorded(&driver.locks.cell.lock.owner),
       monitor_record: driver.recorded(&driver.locks.monitor.owner),
       monitor_holder,
       monitor_depth,
@@ -364,7 +366,7 @@ impl Driver for LockOwnerDriver {
     match step.action_taken.as_str() {
       | "init" => {
         let reached = Arc::clone(&self.reached);
-        *self = Self { reached, ..Self::default() };
+        *self = Self { reached, ..Self::new(self.new_lock) };
       },
       | "enterCell" => self.enter(&t()?, CELL, Cmd::EnterCell)?,
       | "reenterCell" => self.reenter(&t()?)?,
@@ -378,17 +380,30 @@ impl Driver for LockOwnerDriver {
   }
 }
 
+// Replays on both locks side by side, because most of a replay's time is spent
+// watching takes that must wait.
+fn on_each_lock(replay: impl Fn(NewLock) + Sync) {
+  thread::scope(|scope| {
+    for new_lock in EACH_LOCK {
+      let replay = &replay;
+      scope.spawn(move || replay(new_lock));
+    }
+  });
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn lock_owner_mbt() {
-  let driver = LockOwnerDriver::default();
-  let reached = Arc::clone(&driver.reached);
-  run_mbt("lock_owner_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
-  // The traces are random; the replay counts only when it took the steps
-  // the record decides.
-  assert!(reached.reentries.load(Ordering::Relaxed) > 0, "no trace took the cell again");
-  assert!(reached.waits.load(Ordering::Relaxed) > 0, "no trace made a context wait");
-  assert!(reached.nested_monitor.load(Ordering::Relaxed) > 0, "no trace entered the monitor again");
+  on_each_lock(|new_lock| {
+    let driver = LockOwnerDriver::new(new_lock);
+    let reached = Arc::clone(&driver.reached);
+    run_mbt("lock_owner_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
+    // The traces are random; the replay counts only when it took the steps
+    // the record decides.
+    assert!(reached.reentries.load(Ordering::Relaxed) > 0, "no trace took the cell again");
+    assert!(reached.waits.load(Ordering::Relaxed) > 0, "no trace made a context wait");
+    assert!(reached.nested_monitor.load(Ordering::Relaxed) > 0, "no trace entered the monitor again");
+  });
 }
 
 type Mutant = TraceMutant<'static, LockOwnerState>;
@@ -399,53 +414,50 @@ type Mutant = TraceMutant<'static, LockOwnerState>;
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn lock_owner_mbt_rejects_each_mutant() {
-  assert_rejects_mutants(
-    "lock_owner_mbt",
-    SPEC,
-    None,
-    (SEED, SAMPLES, STEPS),
-    &[
-      // A section that unwinds leaves its context in the record, so the
-      // next take by that context would panic as a false re-entry.
-      Mutant {
-        name: "unwind-keeps-the-record",
-        from: "action unwindFromCell(t: Tid): bool = leaveCell(t, NoOne)",
-        to: "action unwindFromCell(t: Tid): bool = leaveCell(t, t)",
-        differs: |model, rust| model.cell_record != rust.cell_record,
-      },
-      // A take of the free cell leaves the record alone (#2324): the holder's
-      // next take would find no holder and wait for itself instead of
-      // panicking.
-      Mutant {
-        name: "take-skips-the-record",
-        from: "      cellHolder' = t,\n      cellRecord' = t,",
-        to: "      cellHolder' = t,\n      cellRecord' = cellRecord,",
-        differs: |model, rust| model.cell_record != rust.cell_record,
-      },
-      // A context that waits for the cell writes its name over the holder's.
-      Mutant {
-        name: "waiter-overwrites-the-record",
-        from: "      waits' = waits.set(t, Cell),\n      stacks' = stacks,\n      cellHolder' = cellHolder,\n      cellRecord' = cellRecord,",
-        to: "      waits' = waits.set(t, Cell),\n      stacks' = stacks,\n      cellHolder' = cellHolder,\n      cellRecord' = t,",
-        differs: |model, rust| model.cell_record != rust.cell_record,
-      },
-      // The holder's last exit frees the monitor but leaves its name in the
-      // record.
-      Mutant {
-        name: "monitor-exit-keeps-the-record",
-        from: "      monitorDepth' = 0,\n      monitorRecord' = NoOne,",
-        to: "      monitorDepth' = 0,\n      monitorRecord' = t,",
-        differs: |model, rust| model.monitor_record != rust.monitor_record,
-      },
-      // The monitor does not count the holder's depth: an inner section that
-      // ends frees the monitor the outer one still holds.
-      Mutant {
-        name: "monitor-without-depth",
-        from: "val depth = monitorDepth - 1",
-        to: "val depth = 0",
-        differs: |model, rust| model.monitor_holder != rust.monitor_holder || model.stacks != rust.stacks,
-      },
-    ],
-    LockOwnerDriver::default,
-  );
+  let mutants = [
+    // A section that unwinds leaves its context in the record, so the
+    // next take by that context would panic as a false re-entry.
+    Mutant {
+      name: "unwind-keeps-the-record",
+      from: "action unwindFromCell(t: Tid): bool = leaveCell(t, NoOne)",
+      to: "action unwindFromCell(t: Tid): bool = leaveCell(t, t)",
+      differs: |model, rust| model.cell_record != rust.cell_record,
+    },
+    // A take of the free cell leaves the record alone (#2324): the holder's
+    // next take would find no holder and wait for itself instead of
+    // panicking.
+    Mutant {
+      name: "take-skips-the-record",
+      from: "      cellHolder' = t,\n      cellRecord' = t,",
+      to: "      cellHolder' = t,\n      cellRecord' = cellRecord,",
+      differs: |model, rust| model.cell_record != rust.cell_record,
+    },
+    // A context that waits for the cell writes its name over the holder's.
+    Mutant {
+      name: "waiter-overwrites-the-record",
+      from: "      waits' = waits.set(t, Cell),\n      stacks' = stacks,\n      cellHolder' = cellHolder,\n      cellRecord' = cellRecord,",
+      to: "      waits' = waits.set(t, Cell),\n      stacks' = stacks,\n      cellHolder' = cellHolder,\n      cellRecord' = t,",
+      differs: |model, rust| model.cell_record != rust.cell_record,
+    },
+    // The holder's last exit frees the monitor but leaves its name in the
+    // record.
+    Mutant {
+      name: "monitor-exit-keeps-the-record",
+      from: "      monitorDepth' = 0,\n      monitorRecord' = NoOne,",
+      to: "      monitorDepth' = 0,\n      monitorRecord' = t,",
+      differs: |model, rust| model.monitor_record != rust.monitor_record,
+    },
+    // The monitor does not count the holder's depth: an inner section that
+    // ends frees the monitor the outer one still holds.
+    Mutant {
+      name: "monitor-without-depth",
+      from: "val depth = monitorDepth - 1",
+      to: "val depth = 0",
+      differs: |model, rust| model.monitor_holder != rust.monitor_holder || model.stacks != rust.stacks,
+    },
+  ];
+  on_each_lock(|new_lock| {
+    let driver = || LockOwnerDriver::new(new_lock);
+    assert_rejects_mutants("lock_owner_mbt", SPEC, None, (SEED, SAMPLES, STEPS), &mutants, driver);
+  });
 }

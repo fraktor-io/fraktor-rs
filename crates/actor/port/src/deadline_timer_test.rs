@@ -15,15 +15,15 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Tests for the link name of the deadline timer,
-//! and for the timer a binary links with `define_execution_host!(Host,
-//! deadlines)`.
+//! and for the timer and the context a binary links with
+//! `define_execution_host!(Host, deadlines)`.
 
 use alloc::boxed::Box;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 
 use super::{deadline_timer, DeadlineDecision, DeadlineJob, DeadlineTimer};
-use crate::{ExecutionHost, PanicPayload};
+use crate::{execution_context_id, ExecutionHost, PanicPayload};
 
 use crate::define_execution_host;
 use alloc::format;
@@ -39,6 +39,12 @@ fn the_deadline_link_name_carries_the_crate_version() {
 /// How many times the test host's timer ran a decision.
 static DECIDED: AtomicUsize = AtomicUsize::new(0);
 
+/// The contexts the test host names, one for each call, `None` after the last.
+const CONTEXTS: [Option<usize>; 5] = [Some(0), Some(7), None, Some(usize::MAX), Some(usize::MAX - 1)];
+
+/// How many times the test host named a context.
+static NAMED: AtomicUsize = AtomicUsize::new(0);
+
 /// A host whose timer runs the decision at once, on the caller.
 struct TestHost;
 
@@ -53,7 +59,7 @@ impl ExecutionHost for TestHost {
   }
 
   fn context_id(&self) -> Option<usize> {
-    None
+    CONTEXTS.get(NAMED.fetch_add(1, Ordering::SeqCst)).copied().flatten()
   }
 
   fn random_u64(&self) -> u64 {
@@ -94,4 +100,13 @@ fn one_invocation_links_a_timer_whose_marker_matches_the_host() {
 
   assert_eq!(DECIDED.load(Ordering::SeqCst), before + 1, "the linked timer is the test host's");
   assert_eq!(delivered.load(Ordering::SeqCst), 1, "the delivery the decision handed back ran");
+}
+
+// The linked question answers with one number (#2379): every context the host
+// names comes through, and `usize::MAX` names none, as the port says.
+#[test]
+fn the_linked_context_is_the_hosts_and_usize_max_names_none() {
+  let linked = CONTEXTS.map(|_| execution_context_id());
+
+  assert_eq!(linked, [Some(0), Some(7), None, None, Some(usize::MAX - 1)]);
 }

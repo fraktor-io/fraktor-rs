@@ -9,7 +9,7 @@ use crate::concat::ConcatKind;
 pub enum ConcatDecision {
   /// Both values are simple: join their text and the whitespace between them into a string.
   JoinStrings,
-  /// Both values are lists: append the right elements to the left list.
+  /// Both values are lists, or one is a list and the other converts to one: append the right elements to the left list.
   AppendLists,
   /// Both values are objects: merge them, with the right object overriding the left.
   MergeObjects,
@@ -26,12 +26,17 @@ impl ConcatDecision {
         | _ => Self::Reject,
       },
       | ConcatKind::List => match right {
-        | ConcatKind::List => Self::AppendLists,
+        | ConcatKind::List | ConcatKind::IndexedObject => Self::AppendLists,
         | _ => Self::Reject,
       },
       | ConcatKind::Object => match right {
-        | ConcatKind::Object => Self::MergeObjects,
+        | ConcatKind::Object | ConcatKind::IndexedObject => Self::MergeObjects,
         | _ => Self::Reject,
+      },
+      | ConcatKind::IndexedObject => match right {
+        | ConcatKind::Object | ConcatKind::IndexedObject => Self::MergeObjects,
+        | ConcatKind::List => Self::AppendLists,
+        | ConcatKind::Simple => Self::Reject,
       },
     }
   }

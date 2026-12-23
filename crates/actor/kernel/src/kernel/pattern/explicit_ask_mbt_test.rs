@@ -68,7 +68,7 @@ const RUNS: [&str; 22] = [
   "selectionZeroBuildsForDeadLettersTest",
   "expiryNamesTheBuiltQuestionTest",
   "reentrantReplyCompletesBeforeTheQuestionTest",
-  "reentrantReplyAfterTheDeadlineCompletesBeforeTimerTest",
+  "reentrantReplyAfterTheDeadlineIsADeadLetterTest",
   "slowFactoryTimesOutUnnamedTest",
   "panickingFactoryClosesTheAddressTest",
   "selectionAfterTerminationSkipsTheFactoryTest",
@@ -152,7 +152,8 @@ impl Fixture {
     let counted = dead_letters.clone();
     let listener = system.function_ref("dead-letters", move |_: Option<&ActorRef>, message: Message| {
       if let Some(letter) = message.downcast_ref::<DeadLetter>() {
-        if letter.message().downcast_ref::<Request>().is_some() || letter.message().downcast_ref() == Some(&REPLY) {
+        let text = letter.message().downcast_ref::<&str>();
+        if letter.message().downcast_ref::<Request>().is_some() || text == Some(&REPLY) || text == Some(&EARLY) {
           *counted.lock() += 1;
         }
       }
@@ -595,13 +596,13 @@ fn an_explicit_ask_rejects_each_mutant_of_its_spec() {
       at: "AskReentrant",
       differs: delivered,
     },
-    // Pre-#140 behavior: a reply the factory sends after the deadline clock
-    // instant before any timer runs times out instead of completing the ask.
+    // #2408: the deadline is reserved only by a look at the ask, so a reply the
+    // factory sends long after the deadline completes the ask.
     RunMutant {
-      name: "late-reply-in-the-factory-times-out",
-      from: "pure def askReentrantLate(r: AskState): AskState =\n    { ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }",
-      to: "pure def askReentrantLate(r: AskState): AskState =\n    { ...started(r), outcome: TimedOutUnnamed, tempOpen: false, delivered: r.delivered + 1, expiredInFactory: true }",
-      run: "reentrantReplyAfterTheDeadlineCompletesBeforeTimerTest",
+      name: "late-reply-in-the-factory-wins",
+      from: "{ ...askSlowFactory(r), deadLetters: r.deadLetters + 1 }",
+      to: "{ ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }",
+      run: "reentrantReplyAfterTheDeadlineIsADeadLetterTest",
       at: "AskReentrantLate",
       differs: outcome,
     },

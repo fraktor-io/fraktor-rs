@@ -419,3 +419,36 @@ fn dropping_interpreter_releases_every_source_before_queued_wakes_run() {
     assert!(probe.signals.lock().unwrap().values.is_empty());
   }
 }
+
+/// An outlet spends its demand on a push that the cancelled sink ignores (`GraphStage.scala:892-893`),
+/// so a source that is always ready cannot keep the stage in its loop.
+///
+/// Two polls are what Pekko does only for the unordered stage. `FlattenConcat` does not pull again
+/// after a push (`FlattenConcat.scala:229-233`), so the ordered stage should poll once (#2542).
+#[test]
+fn an_always_ready_source_is_polled_once_more_after_the_sink_cancelled() {
+  const GIVE_UP: usize = 1000;
+  for ordered in [false, true] {
+    let mut p = Probe::new(ordered, 1);
+    p.request();
+    let polls = Arc::new(Mutex::new(0));
+    let seen = polls.clone();
+    let endless: Substream<Option<usize>> = Box::new(move |_| {
+      let mut polls = seen.lock().unwrap();
+      *polls += 1;
+      if *polls < GIVE_UP {
+        Poll::Ready(Ok(Some(Some(*polls))))
+      } else {
+        Poll::Ready(Ok(None))
+      }
+    });
+    // The source reaches the stage before the cancellation of the sink does.
+    p.graph.with_stage_context(0, |cx| cx.push(OUT, endless).unwrap()).unwrap();
+    p.graph.with_stage_context(2, |cx| cx.cancel(IN, None)).unwrap();
+    p.graph.execute(100);
+
+    assert_eq!(*polls.lock().unwrap(), 2, "ordered = {ordered}");
+    assert!(p.signals.lock().unwrap().values.is_empty());
+    assert!(p.graph.is_completed());
+  }
+}

@@ -3852,8 +3852,9 @@ impl SharedTables {
       }
       return;
     };
-    if let Err(message) = Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
-      self.route_closed_system_message(message, target.clone());
+    match Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
+      | Ok(dispatched) => target.report_unless(dispatched, &mailbox),
+      | Err(message) => self.route_closed_system_message(message, target.clone()),
     }
   }
 
@@ -6627,7 +6628,7 @@ impl SharedTables {
           if let Some(run) = Mailbox::try_schedule(&mailbox) {
             if mailbox.pool_slot().is_some() {
               // Its dispatcher runs it on a thread of its own (#256).
-              mailbox.hand_over(ManualTask::Run(run));
+              recipient.report_unless(mailbox.hand_over(ManualTask::Run(run)), &mailbox);
             } else {
               self.run_mailbox(run, budget);
             }

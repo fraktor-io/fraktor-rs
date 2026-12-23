@@ -8,6 +8,6 @@
   "package": "fraktor-actor-adaptor-std",
   "target": "std_fork_join_executor_mbt_test",
   "job": "quint",
-  "step": "Fork-join executor MBT",
+  "step": "Std adaptor MBT",
   "test": "std_fork_join_executor_rejects_each_mutant"
 }

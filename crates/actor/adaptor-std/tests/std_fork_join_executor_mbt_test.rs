@@ -26,13 +26,17 @@
 //! waits or both workers are held, which is where the model's `settle` stops.
 //!
 //! - Observed after every step: the task each worker runs, whether its thread
-//!   replaced a panicked one, the tasks that wait, the refused submissions, and
-//!   that every thread that ran a task has ended after the shutdown.
+//!   replaced a panicked one, the tasks that wait, the refused submissions,
+//!   that every thread that ran a task has ended after the shutdown, and
+//!   whether the pool says that it is at full throttle until it is dropped.
 //! - Observed together at the end of a step: `signal`, `wake`, and `claim`. A
 //!   lost signal or a claim out of order shows in the tasks that run.
 //! - Not observable: a signal for a task that has one already
 //!   (`DuplicateWake`). It wakes a worker for nothing and changes no result, so
 //!   `quint test`, Apalache, and the Lean proof of `wakesPeer` cover it.
+//! - Not observable: that a signalled worker counts as active before it takes
+//!   its task, because each step ends once the signals are answered. The unit
+//!   test `a_pool_is_full_only_while_no_worker_is_free` covers it.
 
 use std::{
   cell::RefCell,
@@ -47,7 +51,7 @@ use std::{
     Arc,
   },
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
@@ -79,6 +83,8 @@ struct Observed {
   waiting: i64,
   rejected: i64,
   ended: bool,
+  /// The answer of `is_at_full_throttle`, or `None` once the pool is dropped.
+  full: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +100,8 @@ struct ModelState {
   outside: Vec<i64>,
   rejected: i64,
   closed: bool,
+  dropped: bool,
+  full: bool,
 }
 
 impl From<ModelState> for Observed {
@@ -106,6 +114,7 @@ impl From<ModelState> for Observed {
       waiting: i64::try_from(waiting).expect("the tasks that wait fit i64"),
       rejected: model.rejected,
       ended: model.closed && busy().next().is_none(),
+      full: (!model.dropped).then_some(model.full),
     }
   }
 }
@@ -285,6 +294,17 @@ impl Replay {
     self.bind(started);
   }
 
+  /// Asks the pool whether it is full. A worker whose task has ended counts as
+  /// active until it sleeps, so the pool gets the time to settle.
+  fn is_full(&self) -> Option<bool> {
+    let pool = self.pool.as_ref()?;
+    let deadline = Instant::now() + dilated(SETTLE_LIMIT);
+    while self.held.len() < WORKERS && pool.is_at_full_throttle() && Instant::now() < deadline {
+      thread::yield_now();
+    }
+    Some(pool.is_at_full_throttle())
+  }
+
   fn close(&mut self) -> Result {
     self.pool()?.shutdown();
     self.closed = true;
@@ -345,6 +365,7 @@ impl Replay {
       waiting: self.waiting(),
       rejected: self.rejected,
       ended: self.closed && self.held.is_empty() && self.ended_threads == self.threads.len(),
+      full: self.is_full(),
     }
   }
 }
@@ -498,6 +519,11 @@ fn takes_a_late_task(model: &Observed, real: &Observed) -> bool {
   model.rejected < real.rejected
 }
 
+/// The model says that the pool is full, and a worker of the pool is free.
+fn is_full_beside_a_free_worker(model: &Observed, real: &Observed) -> bool {
+  model.full == Some(true) && real.full == Some(false) && model.running == real.running
+}
+
 /// A way in which a walk of a broken model may first leave the executor.
 struct Way {
   actions: &'static [&'static str],
@@ -625,6 +651,24 @@ const MUTANTS: &[Mutant] = &[
               whichever thread runs it.",
       },
     ],
+  },
+  Mutant {
+    init: "startCountEnded",
+    step: "replayStep",
+    ways: &[Way {
+      actions: &["replayClose", "repeat1", "repeat2", "finish1", "finish2", "panic1", "panic2"],
+      differs: is_full_beside_a_free_worker,
+      why: "A worker that ended after the shutdown counts as active.",
+    }],
+  },
+  Mutant {
+    init: "startOneBusyIsFull",
+    step: "replayStep",
+    ways: &[Way {
+      actions: &["hold1", "replaySubmit", "repeat1", "repeat2", "finish1", "finish2", "panic1", "panic2"],
+      differs: is_full_beside_a_free_worker,
+      why: "One busy worker makes the pool full.",
+    }],
   },
 ];
 

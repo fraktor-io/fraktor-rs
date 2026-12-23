@@ -790,7 +790,7 @@ mod routed_startup_mbt_test {
         self.buffering.store(false, Ordering::Release);
         Ok(Some(envelope))
       } else {
-        Mailbox::send_for_routing(&self.head, &self.buffering, envelope)
+        Mailbox::send_for_routing(&self.head, &self.buffering, envelope).map(|(to_route, _)| to_route)
       };
       self.record(outcome)
     }
@@ -807,9 +807,9 @@ mod routed_startup_mbt_test {
     fn finish_send(&mut self) -> Result<()> {
       let envelope = self.pending.take().expect("a sender has reached the buffering path");
       let outcome = if self.mode == Mode::StaleBufferChoice {
-        Mailbox::send(&self.head, envelope).map(|()| None)
+        Mailbox::send(&self.head, envelope).map(|_| None)
       } else {
-        Mailbox::send_after_routing_check(&self.head, &self.buffering, envelope)
+        Mailbox::send_after_routing_check(&self.head, &self.buffering, envelope).map(|(to_route, _)| to_route)
       };
       self.record(outcome)
     }

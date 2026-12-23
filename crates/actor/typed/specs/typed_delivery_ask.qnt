@@ -1,12 +1,28 @@
 // spec-kind: impl
-// Pekko v2.0.0 ReliableDeliverySpec "illustrate point-to-point usage with ask",
-// ProducerControllerImpl and ConsumerControllerImpl.
-// A message sent through askNextTo carries the ack flag. Confirming it without a Request
-// sends Ack (ConsumerControllerImpl L564-592), and the producer replies to every asked
-// sequence up to the highest confirmation it received (ProducerControllerImpl L535-559).
-// One consumer replacement resends the unconfirmed messages with their flags, so an asked
-// message confirmed by the replacement is still replied to.
-// A four-message window. Only one delivery can be outstanding.
+// Messages sent through askNextTo, their replies, and a message sent without demand.
+//
+// Pekko v2.0.0 source, in actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal:
+// - ConsumerControllerImpl.scala L555-605 (`waitingForConfirmation`: Request or Ack).
+// - ProducerControllerImpl.scala L405-447 and L449-455 (`onMsg`, `checkOnMsgRequestedState`),
+//   L463-559 (`receiveRequest`, `receiveAck`, `onAck`), L696-711 (`receiveRegisterConsumer`).
+//
+// A message sent through askNextTo carries the ack flag. Confirming it without a Request sends
+// Ack, and the producer replies to every asked sequence up to the highest confirmation it
+// received. One consumer replacement resends the unconfirmed messages with their flags, so an
+// asked message confirmed by the replacement is still replied to. A message without demand fails
+// the producer controller. The consumer still confirms what it holds, and nobody is replied to.
+//
+// Deliberate differences of the model, and why:
+// - No message is lost and no timer runs. The controllers have no recovery from losses and no
+//   timers yet (#433, #2394).
+// - A replacement receives every unconfirmed message at once. Pekko sends the first one and
+//   waits for its confirmation (#2394). The consumer receives the same sequence.
+// - The mailboxes are not in the state. A step runs until the controllers are idle, which is
+//   what the replay observes.
+// - A failed producer controller only stops. Supervision is not modeled, nor two producers that
+//   answer the same RequestNext (L686-694). `reliable_delivery_producer_test.rs` covers both.
+// - `restarted` has no counterpart in Pekko. It limits a trace to one replacement.
+// - A four-message window.
 module typed_delivery_ask {
   var sent: int
   // Sequence held by the destination; 0 when none.
@@ -25,6 +41,8 @@ module typed_delivery_ask {
   // Sequences the producer replied to.
   var replied: Set[int]
   var restarted: bool
+  // The producer controller failed, because a message arrived without demand.
+  var failed: bool
 
   pure def max(a: int, b: int): int = if (a > b) a else b
   pure def repliesUpTo(a: Set[int], adv: int): Set[int] = a.filter(s => s <= adv)
@@ -32,6 +50,7 @@ module typed_delivery_ask {
   action init = all {
     sent' = 0, delivered' = 0, window' = 0, limit' = 1, advertised' = 0, requested' = 1,
     acknowledged' = 0, first' = 1, asked' = Set(), replied' = Set(), restarted' = false,
+    failed' = false,
   }
 
   action sendWith(ack: bool): bool = all {
@@ -45,7 +64,7 @@ module typed_delivery_ask {
       acknowledged' = if (seq < end) advertised else acknowledged,
       delivered' = if (delivered == 0) seq else delivered,
       first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = replied,
-      restarted' = restarted,
+      restarted' = restarted, failed' = failed,
     },
   }
 
@@ -58,23 +77,24 @@ module typed_delivery_ask {
     val n = delivered
     val extend = window - n == 2
     val w = if (extend) window + 2 else window
-    val end = max(limit, w)
+    val end = if (failed) limit else max(limit, w)
     val acked = asked.contains(n)
-    val adv = if (n == first or extend or acked) max(advertised, n) else advertised
-    val renewed = requested == 0 and sent < end
+    val adv = if (not(failed) and (n == first or extend or acked)) max(advertised, n) else advertised
+    val renewed = not(failed) and requested == 0 and sent < end
     all {
       sent' = sent, window' = w, limit' = end, advertised' = adv,
       requested' = if (renewed) sent + 1 else requested,
       acknowledged' = if (renewed) adv else acknowledged,
       delivered' = if (n < sent) n + 1 else 0,
       first' = first, asked' = asked, replied' = repliesUpTo(asked, adv), restarted' = restarted,
+      failed' = failed,
     },
   }
 
   // The replaced consumer holds its delivery unconfirmed; the replacement receives the
   // unconfirmed messages again from the first one, which opens its window.
   action restart = all {
-    not(restarted), sent > advertised,
+    not(failed), not(restarted), sent > advertised,
     val w = advertised + 4
     val end = max(limit, w)
     val renewed = requested == 0 and sent < end
@@ -83,13 +103,23 @@ module typed_delivery_ask {
       requested' = if (renewed) sent + 1 else requested,
       acknowledged' = if (renewed) advertised else acknowledged,
       delivered' = advertised + 1, first' = advertised + 1,
-      asked' = asked, replied' = replied, restarted' = true,
+      asked' = asked, replied' = replied, restarted' = true, failed' = failed,
     },
+  }
+
+  // ProducerControllerImpl L449-455: one message for each RequestNext. Another one fails the
+  // producer controller instead of being dropped.
+  action overrun = all {
+    requested == 0, not(failed),
+    failed' = true,
+    sent' = sent, delivered' = delivered, window' = window, limit' = limit, advertised' = advertised,
+    requested' = requested, acknowledged' = acknowledged, first' = first, asked' = asked, replied' = replied,
+    restarted' = restarted,
   }
 
   val windowBounds = and {
     delivered <= sent, delivered == 0 or delivered > advertised,
-    sent <= limit, window <= limit, limit <= advertised + 4,
+    sent <= limit, failed or window <= limit, limit <= advertised + 4,
     requested == (if (sent < limit) sent + 1 else 0),
     acknowledged <= advertised,
     first <= advertised + 1,
@@ -101,6 +131,12 @@ module typed_delivery_ask {
   // Check these bounds at init and after every action, then reuse them at the
   // next step so the solver need not derive them from the full send history.
   action step = all {
+    assert(windowBounds),
+    any { send, ask, confirm, restart, overrun },
+  }
+
+  // Without `overrun`, so that a replay follows the replies for longer.
+  action demandStep = all {
     assert(windowBounds),
     any { send, ask, confirm, restart },
   }
@@ -122,4 +158,10 @@ module typed_delivery_ask {
     .then(confirm).expect(advertised == 2 and replied == Set(1, 2))
     .then(confirm).expect(advertised == 3 and window == 7)
     .then(confirm).expect(advertised == 4 and replied == Set(1, 2, 3, 4) and delivered == 0)
+
+  // Four messages use up the demand, so another one fails the producer controller. The consumer
+  // still receives what was sent, and no confirmation is replied to.
+  run overrunTest = init.then(ask).then(ask).then(ask).then(ask).expect(requested == 0)
+    .then(overrun).expect(failed and delivered == 1 and sent == 4)
+    .then(confirm).then(confirm).expect(delivered == 3 and requested == 0 and replied == Set())
 }

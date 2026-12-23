@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The port for a timer that keeps real-time deadlines, which an `ask`
-//! notifies the watchers of its temporary reply handle with (#931 S10, A2).
+//! The port for a timer that keeps real-time deadlines, on which every `ask`
+//! with a timeout reserves its end when it starts (#931 S10, A2, #2408).
 //!
 //! Pekko keeps an ask's deadline on a scheduler that runs on its own thread
-//! in real time (`AskSupport.scala:725-742`), so a watcher gets its notice at
-//! the deadline whether or not anyone drives the system. The kernel cannot
+//! in real time (`AskSupport.scala:725-742`), so the ask ends at its deadline
+//! whether or not anyone looks at it or drives the system. The kernel cannot
 //! reach a thread or a clock, so it asks this port. As with the execution
 //! host, the final binary links the timer as a symbol: the invocation
 //! `define_execution_host!(Host, deadlines)` defines it together with the
@@ -62,6 +62,16 @@ pub trait DeadlineTimer: Send + Sync {
   /// Stopping and running exclude each other: a stop that comes first means
   /// neither `decide` nor a delivery runs, and a stop after `decide` ran does
   /// nothing. A delay too long for the timer's clock never comes.
+  ///
+  /// The timer drops `decide` as soon as it cannot run any more: a stop that
+  /// comes first drops it before it returns, and a delay that never comes
+  /// drops it at once. `decide` keeps an ask alive, and an ask that got its
+  /// reply is released by the stop and not at its deadline. The drop runs
+  /// outside the timer's own lock, since it may release what an ask holds.
+  /// The returned job should name the decision and not hold it: an ask keeps
+  /// the job, so a job that holds the decision keeps a dropped ask alive until
+  /// its deadline is run or stopped.
+  /// Dropping the returned job stops nothing.
   fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob;
 }
 

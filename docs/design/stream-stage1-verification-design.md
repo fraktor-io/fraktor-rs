@@ -30,9 +30,9 @@ Following the one-domain-per-`.qnt` rule in `tools/requirements-trace/requiremen
 
 In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` specs connects 1:1 to a Rust MBT replay test, `mbt-replays/<id>.json`, and `scripts/quint_fixtures/<name>.py`. Replay tests live in `crates/stream/kernel/tests/<qnt>_mbt_test.rs`. In-island replays step `GraphInterpreter::execute(event_limit)` directly without an actor runtime (`stream-port-plan.md` §4.3).
 
-### 2.1 `port_protocol.qnt` -> `crates/stream/kernel/tests/port_protocol_mbt_test.rs`
+### 2.1 `port_protocol.qnt` -> `crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs`
 
-- Planned replay registration: `mbt-replays/stream-port-protocol.json` (plus negative controls)
+- Replay registrations: `mbt-replays/stream-port-protocol.json` (named runs), `mbt-replays/stream-port-protocol-walks.json` (random walks), and `mbt-replays/stream-port-protocol-mutants.json` (negative controls)
 - Target Rust implementation: `fraktor-stream-kernel-domain::port_state` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
 | Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
@@ -40,12 +40,18 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 | `singleElementPullPushCompleteTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | State transition match for `pull` -> `deliverPull` -> `push` -> `complete` -> `deliverPush` -> `deliverComplete` |
 | `failAfterPendingPushDeliversElementFirstTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | Ordering where `fail` with a pending `push` delivers the element before the failure signal |
 | `cancelBeforePushDeliversCancelOnlyTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | After `cancel`, only `onDownstreamFinish` is delivered and `onPush` is not |
+| `ignoredPushUsesUpDemandTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | A `push` to a cancelled inlet is not delivered but uses up the demand of the outlet |
+| `cancelDiscardsElementOfOpenUpstreamTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | `cancel` while the upstream is open discards the ungrabbed element |
+| `cancelKeepsElementOfEndedUpstreamTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | `cancel` after the upstream ended keeps the delivered element for `grab` |
 | `bugDoublePullTest` | Negative control | `port_protocol_rejects_broken_modes` (`double_pull`) | Replay rejects a broken transition that sets `Pulling` without clearing `InReady` |
 | `bugPushWithoutPullTest` | Negative control | `port_protocol_rejects_broken_modes` (`push_without_pull`) | Replay rejects a broken transition that skips the `OutReady` check |
 | `bugDeliverPushAfterCancelTest` | Negative control | `port_protocol_rejects_broken_modes` (`push_after_cancel`) | Replay rejects a broken delivery that skips the `InClosed` check |
 | `bugDeliverCloseBeforePendingPushTest` | Negative control | `port_protocol_rejects_broken_modes` (`close_before_push`) | Replay rejects a broken event decode that drops `Pushing` priority |
 | `bugDoubleCompleteTest` | Negative control | `port_protocol_rejects_broken_modes` (`double_complete`) | Replay rejects a broken delivery that allows re-notification after terminal close |
 | `bugFailWithoutOutClosedTest` | Negative control | `port_protocol_rejects_broken_modes` (`fail_without_out_closed`) | Replay rejects a broken transition that sets `InFailed` without setting `OutClosed` |
+| `bugIgnoredPushKeepsDemandTest` | Negative control | `port_protocol_rejects_broken_modes` | Replay rejects a broken transition that leaves the outlet available after a `push` to a cancelled inlet |
+| `bugCancelDropsElementOfEndedUpstreamTest` | Negative control | `port_protocol_rejects_broken_modes` | Replay rejects a broken `cancel` that drops the element after the upstream ended |
+| `bugCancelKeepsElementOfOpenUpstreamTest` | Negative control | `port_protocol_rejects_broken_modes` | Replay rejects a broken `cancel` that keeps the element while the upstream is open |
 
 ### 2.2 `stage_lifecycle.qnt` -> `crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs`
 

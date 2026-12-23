@@ -258,3 +258,22 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
   }
   assert!(!shared.needs_a_worker());
 }
+
+#[test]
+fn a_pool_with_a_free_thread_is_not_at_full_throttle() {
+  let pool = pool(2);
+  let (sent, _received) = channel();
+  assert!(!pool.is_at_full_throttle(), "a new pool has no task");
+
+  let (one, _one_reports) = hold_worker(&pool, &sent);
+  let (two, _two_reports) = hold_worker(&pool, &sent);
+  assert!(pool.is_at_full_throttle(), "both threads run a task");
+
+  drop(one);
+  let deadline = Instant::now() + dilated(WAIT);
+  while pool.is_at_full_throttle() {
+    assert!(Instant::now() < deadline, "the thread without a task still counts as active");
+    thread::yield_now();
+  }
+  drop(two);
+}

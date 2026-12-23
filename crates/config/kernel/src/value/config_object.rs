@@ -2,8 +2,10 @@
 
 //! Ordered map of configuration key-value entries with an attached source origin.
 
-use alloc::{collections::BTreeMap, string::String};
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use core::fmt::{Display, Formatter, Result as FmtResult};
+
+use fraktor_config_domain::concat::IndexKey;
 
 use crate::value::{config_value::write_json_string, ConfigValue, Origin};
 
@@ -71,4 +73,14 @@ impl Display for ConfigObject {
     self.write_json(&mut out);
     f.write_str(&out)
   }
+}
+
+/// Returns the values whose keys are list indexes, in numeric order, and drops the other entries.
+pub(crate) fn indexed_values<K: AsRef<str>, V>(entries: impl IntoIterator<Item = (K, V)>) -> Vec<V> {
+  let mut indexed: Vec<(u64, V)> = entries
+    .into_iter()
+    .filter_map(|(key, value)| IndexKey::parse(key.as_ref().as_bytes()).map(|index| (index.value(), value)))
+    .collect();
+  indexed.sort_by_key(|(index, _)| *index);
+  indexed.into_iter().map(|(_, value)| value).collect()
 }

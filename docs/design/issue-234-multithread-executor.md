@@ -194,7 +194,7 @@ Atomics, `Arc`, and locks used by the kernel follow 3 rules (decided by owner, 2
 | ID | Rule | Details |
 |:---|:---|:---|
 | C1 | Route atomics through `portable-atomic` | The API matches `core`, compiling down to `core` instructions on targets that support atomics of that width. On `thumbv7em` in Stage 0, reentering the spinlock used for 64-bit updates from an interrupt could deadlock (§3.7, [Issue #263](https://github.com/fraktor-io/fraktor-rs/issues/263)). On targets without 64-bit atomics, `ActorRef` IDs (`NEXT_ID`), anonymous child names (`NEXT_SPAWN`), and `DoubleLinkedList` IDs (`NEXT_LIST`) are allocated inside a critical section provided by the execution environment (interrupt masking and restoration on single-core targets is described in §3.7). Targets with 64-bit atomics use `portable-atomic` for these 3 counters as well. `MailboxStatus` uses `portable-atomic`; on targets without CAS, `critical-section` backs it with an implementation provided by the adaptor (`embassy` or HAL). Each file imports `portable_atomic` directly and does not re-export it from `kernel::sync` (post-Stage-0 fix, §11.9). The switch's `AtomicBool` stays on `core` in Stage 0 and is replaced for non-CAS targets in Stage 0b ([Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)) |
-| C2 | Route locks through a kernel-owned port | Uses a closed-interval callback shape ("Lock port" below). Matches `embassy-sync` locks (`CriticalSectionRawMutex`, `ThreadModeRawMutex`) and can also be implemented with `std::sync::Mutex`, `parking_lot`, or `spin`. Because `embassy-sync` locks allow same-thread reentrancy, implementations built on them add a reentrancy-rejection flag (`RawLock` in §11.10). System-wide tables also use this port (re-review L6's "keep on `spin`" was withdrawn) |
+| C2 | Route locks through a kernel-owned port | Uses a closed-interval callback shape, with two optional calls for a lock that can be taken and released apart ("Lock port" below, #2379). Matches `embassy-sync` locks (`CriticalSectionRawMutex`, `ThreadModeRawMutex`) and can also be implemented with `std::sync::Mutex`, `parking_lot`, or `spin`. Because `embassy-sync` locks allow same-thread reentrancy, implementations built on them add a reentrancy-rejection flag (`RawLock` in §11.10). System-wide tables also use this port (re-review L6's "keep on `spin`" was withdrawn) |
 | C3 | Use the kernel alias `kernel::sync::Arc` for `Arc` | `alloc::sync::Arc` when `cfg(target_has_atomic = "ptr")`, otherwise `portable_atomic_util::Arc`. Because selection uses a target `cfg`, it does not violate the rule forbidding `feature = "std"` in the kernel (`syn-check` `cfg-std-forbid`). References to "Arc" in the ownership model decision document include this alias. Non-CAS targets (`thumbv6m`, RP2040) are in scope, though making them build happens in Stage 0b (#243) and includes how `Arc<dyn …>` is constructed and changes to public APIs using `self: Arc<Self>` |
 
 | Location | Type (Tentative Name) | Details |
@@ -262,6 +262,17 @@ single-core embedded target, if a thread holds a lock when an interrupt fires an
 `std::sync::Mutex` ignore poisoning and extract the inner value, matching `ChannelBoundary`'s
 `unwrap_or_else(|poisoned| poisoned.into_inner())`. Because closures only move values (per the `Drop` rule below), unwinding
 cannot leave the inner value half-updated.
+
+A closed section goes through `dyn`, so everything a closure captures and returns passes through memory on every acquisition.
+`RawLock` therefore also has `try_acquire` and `release` (#2379). When a lock writes them, `LockCell::with` takes a free lock with
+`try_acquire`, runs the closure in the caller's frame, and releases from a guard, also on unwind. A held lock is waited for in
+`lock`, as before. Both calls have defaults: `try_acquire` takes nothing, and `release` panics, because there is nothing to
+release. A lock that can only run closed sections, such as one on `critical_section::with`, keeps them. `lock` may put its
+caller to sleep, so the kernel calls it only for a lock that was found held, and `try_acquire` says why it took nothing. After
+`Held` the kernel waits in `lock` at once. After `SectionsOnly`, the answer of the default, it asks `try_lock` first, as it did
+for every lock before the two calls existed. A take of such a lock costs a little more than it did then, by the call of
+`try_acquire`. What a lock that masks interrupts must keep when it writes the two calls is in the documentation of `RawLock`. The
+kernel's side is specified in `crates/actor/bundle/specs/lock_take_release.qnt`.
 
 **Never run user code while holding a lock (§4.1 I16)**: Closures passed to `LockCell::with` touch nothing except the
 `&mut T` they receive. They never call `receive`, lifecycle hooks such as `pre_start`, function ref handlers, or `tell`.
@@ -5588,7 +5599,10 @@ Rules added during 5a-2b review (PR #1508):
 - Addressed envelopes arriving from a boundary dispatch their run to the recipient mailbox's executor if it has one, rather than running on the caller's thread
 - Capacity-configured internal actors (the default dead letter listener) also run on the default dispatcher's executor
 - When `BootstrapSetup`'s execution context runs tasks synchronously on the caller's thread, a run submitting the next run from inside would deepen the call stack, so submissions are drained iteratively in a single loop (corresponding to upstream's `ExecutionContexts.parasitic` batching)
-- If the same rejection occurs while reporting a rejection, report it only once (reentrancy guard in `DispatcherPool::report_rejection`)
+- A rejection met while another one is being reported on the same context goes to the standard output instead of the event stream (reentrancy guard in `DispatcherPool::publish_once`, corresponding to upstream's `DispatchFailureReporting`, #2398)
+- When the rejected ticket was for a message or a system message sent to an actor, a second `Error` (`"swallowing exception during message send"`) names the receiving actor, as upstream's `Dispatch.handleException` does. (#2398)
+- When the rejected ticket was for the run reserved at the end of another run, the second `Error` is `"Uncaught error from thread [<thread name>]"` from the log source of the system. No sender waits there, so in upstream the rejection leaves `Mailbox.run` (`Mailbox.scala:262-272`) and reaches the uncaught exception handler of the thread (`ForkJoinExecutorConfigurator.scala:82-96`, `ActorSystem.scala:875-880`). The brackets are empty on a host that cannot name its threads (#2398)
+- When the rejected ticket was for the start of an actor, only the first `Error` is published. Upstream also fails the code that starts the actor: the caller of `context.actorOf`, or the guardian after `system.actorOf`. This is not done yet (#2483)
 - Pinned executors are created with 1 thread (`DispatcherExecutorFactory::create_pinned`, corresponding to upstream's `PinnedDispatcher` setting `corePoolSize` and `maxPoolSize` to 1). Also stop the executor on failure before mailbox creation and for discarded routee mailboxes that are never registered in the table
 
 #### 11.14.9 Shutdown Scheduling and Executor Recreation ([Issue #1513](https://github.com/fraktor-io/fraktor-rs/issues/1513), 2026-12-10)

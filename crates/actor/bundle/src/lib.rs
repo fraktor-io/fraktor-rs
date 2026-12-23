@@ -87,9 +87,8 @@ mod no_std_host {
 // (`fraktor_actor_port::ExecutionHost`), and this crate alone defines it, with
 // the host of the build its features select (design §2.8, #999). A build on
 // the standard library links the adaptor's host, and its deadline timer from
-// the same value, which an ask keeps its watchers' deadline with (#931 S10,
-// A2). `links` in Cargo.toml makes Cargo refuse a second crate that would
-// define them too.
+// the same value, on which an ask reserves its deadline (#931 S10, A2). `links`
+// in Cargo.toml makes Cargo refuse a second crate that would define them too.
 #[cfg(feature = "std")]
 extern crate fraktor_actor_adaptor_std as _;
 

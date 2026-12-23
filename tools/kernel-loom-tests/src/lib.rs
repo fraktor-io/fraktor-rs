@@ -36,9 +36,15 @@ pub mod bounded_wait;
 #[cfg(loom)]
 pub mod default_queue;
 #[cfg(loom)]
+pub mod explore;
+#[cfg(loom)]
 pub mod loom_lock_factory;
 #[cfg(loom)]
 mod numbered_envelope;
+#[cfg(loom)]
+pub mod quiet_host;
+#[cfg(loom)]
+pub mod set_once;
 #[cfg(loom)]
 pub mod shutdown_wake;
 #[cfg(loom)]

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::concat::concat_decision::{fraktor_config_domain::concat::concat_decision::ConcatDecision}::decide]:
-    Source: 'crates/config/domain/src/concat/concat_decision.rs', lines 22:2-37:3
+    Source: 'crates/config/domain/src/concat/concat_decision.rs', lines 22:2-42:3
     Visibility: public -/
 def concat.concat_decision.ConcatDecision.decide
   (left : concat.concat_kind.ConcatKind)
@@ -38,6 +38,8 @@ def concat.concat_decision.ConcatDecision.decide
       ok concat.concat_decision.ConcatDecision.Reject
     | concat.concat_kind.ConcatKind.Object =>
       ok concat.concat_decision.ConcatDecision.Reject
+    | concat.concat_kind.ConcatKind.IndexedObject =>
+      ok concat.concat_decision.ConcatDecision.Reject
   | concat.concat_kind.ConcatKind.List =>
     match right with
     | concat.concat_kind.ConcatKind.Simple =>
@@ -46,6 +48,8 @@ def concat.concat_decision.ConcatDecision.decide
       ok concat.concat_decision.ConcatDecision.AppendLists
     | concat.concat_kind.ConcatKind.Object =>
       ok concat.concat_decision.ConcatDecision.Reject
+    | concat.concat_kind.ConcatKind.IndexedObject =>
+      ok concat.concat_decision.ConcatDecision.AppendLists
   | concat.concat_kind.ConcatKind.Object =>
     match right with
     | concat.concat_kind.ConcatKind.Simple =>
@@ -54,9 +58,21 @@ def concat.concat_decision.ConcatDecision.decide
       ok concat.concat_decision.ConcatDecision.Reject
     | concat.concat_kind.ConcatKind.Object =>
       ok concat.concat_decision.ConcatDecision.MergeObjects
+    | concat.concat_kind.ConcatKind.IndexedObject =>
+      ok concat.concat_decision.ConcatDecision.MergeObjects
+  | concat.concat_kind.ConcatKind.IndexedObject =>
+    match right with
+    | concat.concat_kind.ConcatKind.Simple =>
+      ok concat.concat_decision.ConcatDecision.Reject
+    | concat.concat_kind.ConcatKind.List =>
+      ok concat.concat_decision.ConcatDecision.AppendLists
+    | concat.concat_kind.ConcatKind.Object =>
+      ok concat.concat_decision.ConcatDecision.MergeObjects
+    | concat.concat_kind.ConcatKind.IndexedObject =>
+      ok concat.concat_decision.ConcatDecision.MergeObjects
 
 /-- [fraktor_config_domain::concat::concat_decision::{fraktor_config_domain::concat::concat_decision::ConcatDecision}::keeps_whitespace]:
-    Source: 'crates/config/domain/src/concat/concat_decision.rs', lines 40:2-42:3
+    Source: 'crates/config/domain/src/concat/concat_decision.rs', lines 45:2-47:3
     Visibility: public -/
 def concat.concat_decision.ConcatDecision.keeps_whitespace
   (self : concat.concat_decision.ConcatDecision) : Result Bool := do
@@ -65,5 +81,59 @@ def concat.concat_decision.ConcatDecision.keeps_whitespace
   | concat.concat_decision.ConcatDecision.AppendLists => ok false
   | concat.concat_decision.ConcatDecision.MergeObjects => ok false
   | concat.concat_decision.ConcatDecision.Reject => ok false
+
+/-- [fraktor_config_domain::concat::index_key::{fraktor_config_domain::concat::index_key::IndexKey}::parse]: loop 0:
+    Source: 'crates/config/domain/src/concat/index_key.rs', lines 19:4-32:5
+    Visibility: public -/
+@[rust_loop]
+def concat.index_key.IndexKey.parse_loop
+  (key : Slice Std.U8) (valid : Bool) (value : Std.U64) (idx : Std.Usize) :
+  Result (Bool × Std.U64)
+  := do
+  if valid
+  then
+    let i := Slice.len key
+    if idx < i
+    then
+      let byte ← Slice.index_usize key idx
+      if byte < 48#u8
+      then concat.index_key.IndexKey.parse_loop key false value idx
+      else
+        let i1 ← byte - 48#u8
+        let digit ← lift (UScalar.cast .U64 i1)
+        if digit > 9#u64
+        then concat.index_key.IndexKey.parse_loop key false value idx
+        else
+          let i2 ← core.num.U64.MAX - digit
+          let i3 ← i2 / 10#u64
+          if value > i3
+          then concat.index_key.IndexKey.parse_loop key false value idx
+          else
+            let i4 ← value * 10#u64
+            let value1 ← i4 + digit
+            let idx1 ← idx + 1#usize
+            concat.index_key.IndexKey.parse_loop key valid value1 idx1
+    else ok (valid, value)
+  else ok (valid, value)
+partial_fixpoint
+
+/-- [fraktor_config_domain::concat::index_key::{fraktor_config_domain::concat::index_key::IndexKey}::parse]:
+    Source: 'crates/config/domain/src/concat/index_key.rs', lines 15:2-38:3
+    Visibility: public -/
+def concat.index_key.IndexKey.parse
+  (key : Slice Std.U8) : Result (Option concat.index_key.IndexKey) := do
+  let i := Slice.len key
+  let (valid, value) ←
+    concat.index_key.IndexKey.parse_loop key (i != 0#usize) 0#u64 0#usize
+  if valid
+  then ok (some { value })
+  else ok none
+
+/-- [fraktor_config_domain::concat::index_key::{fraktor_config_domain::concat::index_key::IndexKey}::value]:
+    Source: 'crates/config/domain/src/concat/index_key.rs', lines 41:2-43:3
+    Visibility: public -/
+def concat.index_key.IndexKey.impl.value
+  (self : concat.index_key.IndexKey) : Result Std.U64 := do
+  ok self.value
 
 end fraktor_config_domain

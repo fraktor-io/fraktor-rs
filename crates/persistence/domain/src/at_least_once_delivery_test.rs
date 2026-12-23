@@ -48,20 +48,30 @@ fn confirm_counts_only_the_first_confirm_of_an_issued_id() {
 #[test]
 fn redelivery_waits_the_interval_and_respects_burst_and_warning() {
   let policy = RedeliveryPolicy::new(5, 2, 3);
-  assert!(policy.is_overdue(10, 15) && policy.is_overdue(0, 15));
-  assert!(!policy.is_overdue(11, 15));
-  assert!(!policy.is_overdue(0, 4));
+  assert!(policy.is_overdue(Some(10), 15) && policy.is_overdue(Some(0), 15));
+  assert!(!policy.is_overdue(Some(11), 15));
+  assert!(!policy.is_overdue(Some(0), 4));
+  assert!(policy.is_overdue(None, 0) && policy.is_overdue(None, 4));
   assert!(policy.within_burst(1) && !policy.within_burst(2));
   assert!(policy.warns_at(3) && !policy.warns_at(2) && !policy.warns_at(4));
 }
 
 #[test]
-fn restore_enforces_window_invariant_and_continues_delivery_ids() {
+fn restore_continues_delivery_ids_and_refuses_more_unconfirmed_than_issued() {
   let restored = DeliveryWindow::restore(5, 2, 3).expect("valid snapshot");
   assert_eq!((restored.last_delivery_id(), restored.unconfirmed(), restored.max_unconfirmed()), (5, 2, 3));
   let next = restored.deliver().expect("below cap");
   assert_eq!((next.last_delivery_id(), next.unconfirmed()), (6, 3));
   assert_eq!(next.deliver(), None);
-  assert_eq!(DeliveryWindow::restore(5, 4, 3), None);
   assert_eq!(DeliveryWindow::restore(1, 2, 3), None);
+}
+
+#[test]
+fn a_window_restored_above_a_lowered_cap_delivers_after_enough_confirms() {
+  let over = DeliveryWindow::restore(5, 3, 2).expect("snapshot above the cap");
+  assert_eq!(over.deliver(), None);
+  let full = over.confirm(4, true).expect("first confirm");
+  assert_eq!(full.deliver(), None);
+  let below = full.confirm(5, true).expect("second confirm");
+  assert_eq!(below.deliver().map(DeliveryWindow::last_delivery_id), Some(6));
 }

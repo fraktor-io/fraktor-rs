@@ -152,3 +152,21 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Given fields that place a simple value, a list, or an object next to a value of another kind
     When the parser reads each document
     Then the parse fails with WrongType naming the path and both kinds, and list or object keys fail with a parse error
+
+  @SCN-CDOC-026 @EARS-CDOC-029 @status:forward-draft
+  Scenario: Read lists and numerically indexed objects
+    Given lists, and objects whose integer keys are out of order, have gaps, or sit beside other keys
+    When an application calls the list getters
+    Then the elements return in order, integer keys sort by number, and other keys are ignored
+
+  @SCN-CDOC-027 @EARS-CDOC-030 @status:forward-draft
+  Scenario: Reject values that do not convert to a list
+    Given scalars, empty objects, objects without an integer key, and lists with elements of another type
+    When an application calls the list getters
+    Then the getter returns WrongType naming the expected and the actual kind
+
+  @SCN-CDOC-028 @EARS-CDOC-031 @status:forward-draft
+  Scenario: Parse equivalent spellings to equal trees
+    Given groups of documents that spell the same data in JSON and in several HOCON forms
+    When the parser reads each document
+    Then every tree in a group is equal

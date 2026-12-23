@@ -18,19 +18,17 @@
 
 use crate::delivery_pool_decision::DeliveryPoolDecision;
 use crate::tests::dilated;
-use core::cmp::{Ordering as CmpOrdering, Reverse};
-use core::iter;
 use core::time::Duration;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{
-  atomic::{AtomicU8, AtomicUsize, Ordering},
+  atomic::{AtomicUsize, Ordering},
   mpsc, Arc, Mutex,
 };
 
 use fraktor_actor_port::{DeadlineJob, DeadlineTimer};
 use serde::Deserialize;
 
-use super::{lock, run_isolated, schedule_cancellable, DeliveryPool, Entry, CANCELLED, PENDING, RAN};
+use super::{cancel, lock, run_isolated, schedule, DeliveryPool};
 use crate::StdExecutionHost;
 
 use std::env;
@@ -42,7 +40,7 @@ use std::time::Instant;
 fn a_cancel_before_the_deadline_stops_the_job() {
   let runs = Arc::new(AtomicUsize::new(0));
   let counted = Arc::clone(&runs);
-  let cancel = schedule_cancellable(
+  let key = schedule(
     Duration::from_millis(50),
     Box::new(move || {
       counted.fetch_add(1, Ordering::SeqCst);
@@ -50,7 +48,7 @@ fn a_cancel_before_the_deadline_stops_the_job() {
     }),
   );
 
-  assert!(cancel.cancel(), "the job had not run");
+  assert!(cancel(key), "the job had not run");
   thread::sleep(dilated(Duration::from_millis(150)));
   assert_eq!(runs.load(Ordering::SeqCst), 0);
 }
@@ -58,7 +56,7 @@ fn a_cancel_before_the_deadline_stops_the_job() {
 #[test]
 fn a_job_that_ran_cannot_be_cancelled_afterwards() {
   let (ran, done) = mpsc::channel();
-  let cancel = schedule_cancellable(
+  let key = schedule(
     Duration::ZERO,
     Box::new(move || {
       ran.send(()).expect("the test waits for the job");
@@ -67,7 +65,7 @@ fn a_job_that_ran_cannot_be_cancelled_afterwards() {
   );
 
   done.recv_timeout(dilated(Duration::from_secs(2))).expect("the job ran");
-  assert!(!cancel.cancel(), "a cancel after the job ran does not report success");
+  assert!(!cancel(key), "a cancel after the job ran does not report success");
 }
 
 #[test]
@@ -414,182 +412,50 @@ fn an_isolated_run_drops_the_payload_once_and_leaks_what_its_drop_throws() {
   assert_eq!(Arc::strong_count(&drops), 2, "the payload its drop threw is leaked, not dropped");
 }
 
-fn assert_ord_eq_laws<T: Ord>(samples: &[T]) {
-  for (i, a) in samples.iter().enumerate() {
-    assert!(PartialEq::eq(a, a), "PartialEq reflexivity violated at index {i}");
-    assert_eq!(a.cmp(a), CmpOrdering::Equal, "Ord reflexivity violated at index {i}");
-    assert_eq!(a.partial_cmp(a), Some(CmpOrdering::Equal), "PartialOrd reflexivity violated at index {i}");
-    for (j, b) in samples.iter().enumerate() {
-      let ab_eq = a == b;
-      let ba_eq = b == a;
-      assert_eq!(ab_eq, ba_eq, "PartialEq symmetry violated at ({i}, {j})");
-      let ab_cmp = a.cmp(b);
-      let ba_cmp = b.cmp(a);
-      assert_eq!(a.partial_cmp(b), Some(ab_cmp), "PartialOrd/Ord coherence violated at ({i}, {j})");
-      assert_eq!(ab_cmp == CmpOrdering::Equal, ab_eq, "Ord/Eq coherence violated at ({i}, {j})");
-      assert_eq!(ba_cmp, ab_cmp.reverse(), "Ord antisymmetry violated at ({i}, {j})");
-      assert!(ab_cmp != CmpOrdering::Greater || ba_cmp != CmpOrdering::Greater, "Ord totality violated at ({i}, {j})");
-      if ab_cmp != CmpOrdering::Greater && ba_cmp != CmpOrdering::Greater {
-        assert!(ab_eq, "Ord <= antisymmetry violated at ({i}, {j})");
-      }
-      for (k, c) in samples.iter().enumerate() {
-        let bc_cmp = b.cmp(c);
-        let ac_cmp = a.cmp(c);
-        if ab_eq && b == c {
-          assert!(a == c, "PartialEq transitivity violated at ({i}, {j}, {k})");
-        }
-        if ab_cmp == CmpOrdering::Less && bc_cmp == CmpOrdering::Less {
-          assert_eq!(ac_cmp, CmpOrdering::Less, "Ord strict transitivity violated at ({i}, {j}, {k})");
-        }
-        if ab_cmp != CmpOrdering::Greater && bc_cmp != CmpOrdering::Greater {
-          assert_ne!(ac_cmp, CmpOrdering::Greater, "Ord non-strict transitivity violated at ({i}, {j}, {k})");
-        }
-      }
-    }
-  }
-}
-
-fn entry(at: Instant, order: u64, state_value: u8) -> Entry {
-  Entry { at, order, state: Arc::new(AtomicU8::new(state_value)), decide: Box::new(|| None) }
-}
-
-fn panic_message<F: FnOnce() + panic::UnwindSafe>(f: F) -> String {
-  let payload = panic::catch_unwind(f).expect_err("broken implementation must fail trait law helper");
-  if let Some(msg) = payload.downcast_ref::<String>() {
-    msg.clone()
-  } else if let Some(msg) = payload.downcast_ref::<&'static str>() {
-    String::from(*msg)
-  } else {
-    String::from("<non-string panic>")
-  }
+#[test]
+fn a_cancel_drops_the_decision_at_once() {
+  let held = Arc::new(());
+  let kept = Arc::clone(&held);
+  let stop = StdExecutionHost.schedule_after(
+    dilated(Duration::from_secs(600)),
+    Box::new(move || {
+      drop(kept);
+      None
+    }),
+  );
+  assert_eq!(Arc::strong_count(&held), 2, "the reservation keeps its decision");
+  stop();
+  assert_eq!(Arc::strong_count(&held), 1, "the cancelled reservation is gone long before its time");
 }
 
 #[test]
-fn deadline_entry_satisfies_ord_and_eq_trait_laws() {
-  let base = Instant::now();
-  let later = base + Duration::from_millis(1);
-  let much_later = base + Duration::from_millis(10);
-
-  let samples = vec![
-    entry(base, 0, PENDING),
-    entry(base, 0, RAN),
-    entry(base, 0, CANCELLED),
-    entry(base, 1, PENDING),
-    entry(base, 2, RAN),
-    entry(base, u64::MAX, PENDING),
-    entry(later, 0, PENDING),
-    entry(later, 0, CANCELLED),
-    entry(later, 1, PENDING),
-    entry(much_later, 0, PENDING),
-    entry(much_later, u64::MAX, RAN),
-  ];
-
-  assert_ord_eq_laws(&samples);
-
-  let mut heap = BinaryHeap::new();
-  heap.push(Reverse(entry(later, 0, PENDING)));
-  heap.push(Reverse(entry(base, 2, PENDING)));
-  heap.push(Reverse(entry(base, 0, PENDING)));
-  heap.push(Reverse(entry(base, 1, PENDING)));
-  let popped: Vec<(Instant, u64)> = iter::from_fn(|| heap.pop().map(|Reverse(item)| (item.at, item.order))).collect();
-  assert_eq!(popped, vec![(base, 0), (base, 1), (base, 2), (later, 0)]);
+fn a_delay_the_clock_cannot_reach_drops_the_decision_at_once() {
+  let held = Arc::new(());
+  let kept = Arc::clone(&held);
+  let stop = StdExecutionHost.schedule_after(
+    Duration::MAX,
+    Box::new(move || {
+      drop(kept);
+      None
+    }),
+  );
+  assert_eq!(Arc::strong_count(&held), 1, "nothing is reserved for a time that never comes");
+  stop();
 }
 
 #[test]
-fn ord_eq_law_helper_rejects_broken_implementations() {
-  struct IncoherentOrdEq(u8);
-  impl PartialEq for IncoherentOrdEq {
-    fn eq(&self, other: &Self) -> bool {
-      self.0 == other.0
-    }
-  }
-  impl Eq for IncoherentOrdEq {}
-  impl PartialOrd for IncoherentOrdEq {
-    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
-      Some(self.cmp(other))
-    }
-  }
-  impl Ord for IncoherentOrdEq {
-    fn cmp(&self, _other: &Self) -> CmpOrdering {
-      CmpOrdering::Equal
-    }
-  }
-
-  struct MismatchedPartialOrd(u8);
-  impl PartialEq for MismatchedPartialOrd {
-    fn eq(&self, other: &Self) -> bool {
-      self.0 == other.0
-    }
-  }
-  impl Eq for MismatchedPartialOrd {}
-  #[expect(
-    clippy::non_canonical_partial_ord_impl,
-    reason = "negative control intentionally violates PartialOrd/Ord coherence"
-  )]
-  impl PartialOrd for MismatchedPartialOrd {
-    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
-      Some(other.0.cmp(&self.0))
-    }
-  }
-  impl Ord for MismatchedPartialOrd {
-    fn cmp(&self, other: &Self) -> CmpOrdering {
-      self.0.cmp(&other.0)
-    }
-  }
-
-  struct NonAntisymmetricOrd(u8);
-  impl PartialEq for NonAntisymmetricOrd {
-    fn eq(&self, other: &Self) -> bool {
-      self.0 == other.0
-    }
-  }
-  impl Eq for NonAntisymmetricOrd {}
-  impl PartialOrd for NonAntisymmetricOrd {
-    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
-      Some(self.cmp(other))
-    }
-  }
-  impl Ord for NonAntisymmetricOrd {
-    fn cmp(&self, other: &Self) -> CmpOrdering {
-      if self.0 == other.0 {
-        CmpOrdering::Equal
-      } else {
-        CmpOrdering::Less
-      }
-    }
-  }
-
-  struct NonTransitiveOrd(u8);
-  impl PartialEq for NonTransitiveOrd {
-    fn eq(&self, other: &Self) -> bool {
-      self.0 == other.0
-    }
-  }
-  impl Eq for NonTransitiveOrd {}
-  impl PartialOrd for NonTransitiveOrd {
-    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
-      Some(self.cmp(other))
-    }
-  }
-  impl Ord for NonTransitiveOrd {
-    fn cmp(&self, other: &Self) -> CmpOrdering {
-      match (self.0, other.0) {
-        | (a, b) if a == b => CmpOrdering::Equal,
-        | (0, 1) | (1, 2) | (2, 0) => CmpOrdering::Less,
-        | _ => CmpOrdering::Greater,
-      }
-    }
-  }
-
-  let msg = panic_message(|| assert_ord_eq_laws(&[IncoherentOrdEq(0), IncoherentOrdEq(1)]));
-  assert!(msg.contains("Ord/Eq coherence"), "unexpected message: {msg}");
-
-  let msg = panic_message(|| assert_ord_eq_laws(&[MismatchedPartialOrd(0), MismatchedPartialOrd(1)]));
-  assert!(msg.contains("PartialOrd/Ord coherence"), "unexpected message: {msg}");
-
-  let msg = panic_message(|| assert_ord_eq_laws(&[NonAntisymmetricOrd(0), NonAntisymmetricOrd(1)]));
-  assert!(msg.contains("Ord antisymmetry"), "unexpected message: {msg}");
-
-  let msg = panic_message(|| assert_ord_eq_laws(&[NonTransitiveOrd(0), NonTransitiveOrd(1), NonTransitiveOrd(2)]));
-  assert!(msg.contains("Ord strict transitivity"), "unexpected message: {msg}");
+fn a_nearer_deadline_wakes_the_timer_that_sleeps_for_a_farther_one() {
+  let far = StdExecutionHost.schedule_after(dilated(Duration::from_secs(600)), Box::new(|| None));
+  // The timer thread sleeps for the far deadline by now.
+  thread::sleep(dilated(Duration::from_millis(50)));
+  let (ran, done) = mpsc::channel();
+  let _near = StdExecutionHost.schedule_after(
+    Duration::from_millis(10),
+    Box::new(move || {
+      ran.send(()).expect("the test waits for the decision");
+      None
+    }),
+  );
+  done.recv_timeout(dilated(Duration::from_secs(5))).expect("the nearer deadline comes first");
+  far();
 }
