@@ -20,6 +20,7 @@
 
 use std::{
   future::{ready, Ready},
+  num::NonZeroU64,
   sync::Arc,
   task::Waker,
 };
@@ -367,7 +368,7 @@ fn stash_unstash_retention_and_event_adapter_work_end_to_end() {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.recovery = Recovery::None;
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
-  config.stash_capacity = 1;
+  config.stash_capacity = NonZeroU64::MIN;
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
   assert_eq!(actor.on_command("c1".into()), PersistenceOutcome::CommandStashed);
   assert_eq!(actor.on_command("c2".into()), PersistenceOutcome::StashOverflow("c2".into()));
@@ -984,7 +985,7 @@ fn recovery_none_reads_highest_sequence_nr_including_after_backoff() {
 fn write_failure_backoff_preserves_stashed_commands_in_fifo_order() {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.recovery = Recovery::None;
-  config.stash_capacity = 3;
+  config.stash_capacity = NonZeroU64::new(3).unwrap();
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
   let (_, start_cmds) = actor.start();
   let [PersistenceCommand::ReadHighestSequenceNr { session_id: s1, .. }] = start_cmds.as_slice() else {

@@ -28,6 +28,7 @@ mod persistence_recovery_and_journal_mbt_test;
 mod persistence_replay_filter_mbt_test;
 mod persistence_retention_mbt_test;
 mod persistence_snapshot_port_mbt_test;
+mod persistence_stash_capacity_mbt_test;
 mod persistence_state_and_delivery_mbt_test;
 mod persistence_state_error_mbt_test;
 mod persistence_state_port_mbt_test;

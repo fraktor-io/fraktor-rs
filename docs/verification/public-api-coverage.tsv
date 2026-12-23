@@ -7784,7 +7784,7 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_page_size: 
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_window_size: usize	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::retention: RetentionCriteria	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_capacity: u64	data-value
+pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_capacity: NonZeroU64	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::writer_uuid: String	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandDiscarded(M)	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::CommandReady(M)	data-value
