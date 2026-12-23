@@ -80,8 +80,7 @@ enum Supervisor {
   Nested,
 }
 
-const SUPERVISORS: [Supervisor; 4] =
-  [Supervisor::Resume, Supervisor::Restart, Supervisor::Stop, Supervisor::Nested];
+const SUPERVISORS: [Supervisor; 4] = [Supervisor::Resume, Supervisor::Restart, Supervisor::Stop, Supervisor::Nested];
 
 /// The text and the name of the type of a failure.
 type Description = (Option<String>, Option<String>);
@@ -125,7 +124,7 @@ fn failing(hook: Hook, raise: fn()) -> Behavior<()> {
     }),
     | Hook::Unstash => Behaviors::with_stash(1, move |stash| {
       Behaviors::receive(move |ctx, ()| {
-        stash.stash(ctx, ()).expect("the stash has room");
+        stash.stash(());
         stash.unstash_all(
           ctx,
           Behaviors::receive_message(move |()| {
@@ -139,15 +138,15 @@ fn failing(hook: Hook, raise: fn()) -> Behavior<()> {
 }
 
 fn supervised(behavior: Behavior<()>, supervisor: Supervisor) -> Behavior<()> {
-  let strategy = match supervisor {
-    | Supervisor::Resume => SupervisorStrategy::resume(),
-    | Supervisor::Restart => SupervisorStrategy::restart(),
-    | Supervisor::Stop => SupervisorStrategy::stop(),
+  let supervise = Behaviors::supervise(behavior);
+  match supervisor {
+    | Supervisor::Resume => supervise.on_failure::<Handled>(SupervisorStrategy::resume()),
+    | Supervisor::Restart => supervise.on_failure::<Handled>(SupervisorStrategy::restart()),
+    | Supervisor::Stop => supervise.on_failure::<Handled>(SupervisorStrategy::stop()),
     | Supervisor::Nested => {
-      return supervised(supervised(behavior, Supervisor::Resume), Supervisor::Restart);
+      supervised(supervise.on_failure::<Handled>(SupervisorStrategy::resume()), Supervisor::Restart)
     },
-  };
-  Behaviors::supervise(behavior).on_failure::<Handled>(strategy)
+  }
 }
 
 /// Fails a child of a watching parent in `hook`, and returns how the failure

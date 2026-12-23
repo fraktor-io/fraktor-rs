@@ -100,7 +100,7 @@ fn failing(route: &str, raise: fn()) -> io::Result<Behavior<()>> {
     | "supervised" => Ok(Behaviors::supervise(fails()).on_failure::<Handled>(SupervisorStrategy::restart())),
     | "unstashed" => Ok(Behaviors::with_stash(1, move |stash| {
       Behaviors::receive(move |ctx, ()| {
-        stash.stash(ctx, ()).expect("the stash has room");
+        stash.stash(());
         stash.unstash_all(ctx, fails())
       })
     })),
