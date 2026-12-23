@@ -29,6 +29,7 @@ use std::{
   any::Any,
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{Arc, Mutex},
+  thread,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -144,8 +145,9 @@ fn receive_between(timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>)
 fn an_envelope_that_panics_for_the_receive_timeout_is_lost_and_its_actor_goes_on() {
   let (record, errors) = receive_between(ReceiveTimeoutSetting::Finite(Duration::from_secs(3600)));
   assert_eq!(record, ["started", "before", "after"]);
-  let thread = std::thread::current().name().unwrap_or_default().to_owned();
-  let error = format!("ActorSystem(EnvelopePanicTest): Uncaught error from thread [{thread}]: no receive timeout type");
+  let thread_name = thread::current().name().unwrap_or_default().to_owned();
+  let error =
+    format!("ActorSystem(EnvelopePanicTest): Uncaught error from thread [{thread_name}]: no receive timeout type");
   assert_eq!(errors, [error]);
 }
 
