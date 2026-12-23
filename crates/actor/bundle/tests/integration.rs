@@ -288,6 +288,7 @@ mod scatter_gather_routing_logic_test;
 mod scatter_gather_termination_test;
 mod scheduler_close_wait_test;
 mod scheduler_hand_over_test;
+mod scheduler_in_termination_callback_test;
 mod scheduler_settings_max_delay_test;
 mod scheduler_spec;
 mod segmented_recency_list_spec;
