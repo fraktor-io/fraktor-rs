@@ -47,7 +47,7 @@ use spin::Mutex;
 
 use crate::{
   actor_ref::ActorRef,
-  actor_system::ActorSystemView,
+  actor_system::{ActorSystemView, RestartStashCapacity},
   behavior::Behavior,
   context::{
     ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest, PipedRun,
@@ -591,6 +591,11 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     self.classic.publish_event(Dropped::new(message, reason, None, recipient));
   }
 
+  fn restart_stash_capacity(&self) -> usize {
+    let setup = self.classic.system().setup().unwrap_or_default();
+    setup.get::<RestartStashCapacity>().copied().unwrap_or_default().get()
+  }
+
   fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable> {
     let self_classic = self.classic.self_ref();
     let no_sender = self.classic.dead_letters();
@@ -861,27 +866,26 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let target_terminated = target.classic_ref().is_some_and(|c| c.is_terminated());
     let timeout = request.response_timeout();
     let no_sender = self.classic.dead_letters();
-    let (msg, mapper) = match AskStart::decide(target_terminated, timeout.is_zero()) {
-      | AskStart::RecipientTerminated => {
-        (format!("Recipient[{target:?}] had already been terminated."), request.into_map_response())
-      },
+    let msg = match AskStart::decide(target_terminated, timeout.is_zero()) {
+      | AskStart::RecipientTerminated => format!("Recipient[{target:?}] had already been terminated."),
       | AskStart::NonPositiveTimeout => {
-        let msg = format!("Timeout length must be positive, question not sent to [{target:?}]");
-        // AskPattern.scala:144-183 sends even when the future has already failed.
-        // Function references can supply a no-sender placeholder instead of dead letters.
-        let dead = target
-          .classic_ref()
-          .map(|recipient| recipient.no_sender())
-          .filter(ClassicActorRef::is_terminated)
-          .unwrap_or_else(|| no_sender.clone());
-        let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
-        (msg, Arc::clone(request.send(reply_to).map_response()))
+        format!("Timeout length must be positive, question not sent to [{target:?}]")
       },
       | AskStart::Send => {
         self.ask_and_pipe_reply(request, timeout);
         return;
       },
     };
+    // AskPattern.scala:144-183 builds and sends the request even when the
+    // future has already failed, with dead letters in the place of the asker.
+    // Function references can supply a no-sender placeholder instead of dead letters.
+    let dead = target
+      .classic_ref()
+      .map(|recipient| recipient.no_sender())
+      .filter(ClassicActorRef::is_terminated)
+      .unwrap_or_else(|| no_sender.clone());
+    let reply_to = ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)));
+    let mapper = Arc::clone(request.send(reply_to).map_response());
     self.classic.self_ref().tell(AdaptMessage::new(move || mapper(Err(TimeoutException::new(msg)))), no_sender);
   }
 

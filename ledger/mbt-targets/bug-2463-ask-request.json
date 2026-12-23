@@ -1,0 +1,18 @@
+{
+  "issue": 2463,
+  "behavior": "An ask to a recipient that has ended fails at once and still sends its request, whose reply goes to dead letters (Pekko v2.0.0 AskPattern.scala:144-183).",
+  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "module": "context_ask_start",
+  "run": "anEndedRecipientStillGetsTheRequestTest",
+  "replay": "typed-context-ask-start",
+  "evidence": {
+    "operation": "Ask a running or stopped recipient with and without a timeout, and let it reply or let the manual clock pass.",
+    "observation": "The outcomes, the requests that the recipient got, and the requests among the dead letters agree with 400 random walks of the spec.",
+    "pending": {
+      "reach": "The positive replay asserts that the walks take every action. Its first run is pending.",
+      "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
+      "rust": "The negative replay names every divergence of each mutant. The run of the quint job (shard 1) is pending.",
+      "before_fix": "The run of the tests on main before the fix is queued locally. There is no CI record."
+    }
+  }
+}
