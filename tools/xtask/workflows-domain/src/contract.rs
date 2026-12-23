@@ -63,7 +63,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("check-inventory", "b72574950bb387d4fd82f63905340c2950fe335bcea132a9b82585a0660af1d3"),
   ("check-run", "27e54e5946e2f88346c5a07da6135143a1aab0dc07ccfcf6d911487d00a83823"),
   ("cargo test (port contracts with tokio)", "4094b01a09e6942550aa4b3a2a8a271a9894b42c6a44c058e4c5274de917e60a"),
-  ("cargo test (tracing logger)", "e7cef846be1f886095de5ea461cc24d69ed61957c86edc5ebfb04f1ec4a0efdd"),
+  ("cargo test (tracing logger)", "4866934572b859ec695d46d3cbc3824dc96dab7ac593100069312db4e7e92c4a"),
   ("kernel loom tests (#1915)", "52630391e8bc64440af31e3c05fda9f6fb2d46066efc4b114f69c86cdcfbf521"),
   ("MBT replays are selected", "a940d8f24e4ac038480cf6afc3a3049df2b390d5230c5bbf28f07b1963ce8278"),
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),

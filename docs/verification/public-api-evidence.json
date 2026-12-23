@@ -3139,6 +3139,23 @@
     ],
     "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error a cause in the NoStackTrace form that docs/pekko-differences/304-stdout-logger-cause.yaml records. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
   },
+  "std-retry-jitter-seed": {
+    "pbt": [
+      "crates/actor/bundle/tests/retry_jitter_seed_test.rs#only_the_first_boundary_of_a_process_seeds_the_jitter"
+    ],
+    "scope": "seed_retry_jitter calls the given function with a random seed once per process. The kernel's retry delays show that the first ChannelBoundary of a process replaces the seed and that later ones keep each of four seeds. A version that seeds on every call and one that never seeds both fail. The unit test retry_jitter_test.rs also checks that eight threads that call it at once all return after one seed."
+  },
+  "std-runtime-callsites": {
+    "mbt": [
+      "tracing-logger-marker",
+      "tracing-logger-message"
+    ],
+    "pbt": [
+      "crates/actor/adaptor-std/src/tracing_callsites/runtime_callsite_test.rs#threads_asking_for_one_shape_at_once_share_one_callsite",
+      "crates/actor/bundle/tests/tracing_logger_callsite_limit_test.rs#events_past_the_callsite_limit_carry_the_logger_name_and_the_fields_as_text"
+    ],
+    "scope": "callsite returns one leaked callsite per level, target, and field list, also to eight threads that ask at once, and None past the limit; fallback gives the callsite of that level for the events past it; dispatch hands the values to the subscriber. The tracing-logger MBTs replay kernel log events through TracingLogger, which reaches a subscriber only through callsite and dispatch, and the 1,100-event test goes past the limit of 1,024 callsites."
+  },
   "std-scaled-dispatcher-factories": {
     "pbt": [
       "crates/actor/adaptor-std/src/thread_pool/fork_join_executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",

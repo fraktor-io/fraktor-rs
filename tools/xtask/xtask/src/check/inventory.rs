@@ -588,6 +588,8 @@ pub(super) fn run_merge_group_shard(part: &str, scope_mode: &str, packages: &str
         "--locked",
         "-p",
         "fraktor-actor",
+        "-p",
+        "fraktor-actor-adaptor-std",
         "--features",
         "tracing",
         "--lib",

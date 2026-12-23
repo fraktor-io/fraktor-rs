@@ -32,7 +32,7 @@ wasm = ["dep:fraktor-actor-adaptor-wasm"]
 embassy = ["dep:fraktor-actor-adaptor-embassy"]
 # The logger that hands the event stream's log events to `tracing`, the
 # counterpart of Pekko's pekko-slf4j module (#1219).
-tracing = ["std", "dep:tracing-core"]
+tracing = ["std", "dep:tracing-core", "fraktor-actor-adaptor-std/tracing"]
 test-support = ["fraktor-actor-kernel/test-support"]
 
 [dependencies]
@@ -43,8 +43,6 @@ fraktor-actor-adaptor-wasm = { workspace = true, optional = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
-# 0.1.36 is the first release with `FieldSet::value_set_all`, which takes the
-# values of a field set whose length is known only at run time (#1219).
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"], optional = true }
 
 # The kernel's identifier counters update inside a critical section on
@@ -87,6 +85,12 @@ required-features = ["tracing"]
 name = "tracing_logger_message_mbt_test"
 path = "tests/tracing_logger_message_mbt_test.rs"
 required-features = ["tracing"]
+
+# Seeds the process-wide jitter, so it needs a process of its own.
+[[test]]
+name = "retry_jitter_seed_test"
+path = "tests/retry_jitter_seed_test.rs"
+required-features = ["std"]
 
 [[test]]
 name = "port_contract"

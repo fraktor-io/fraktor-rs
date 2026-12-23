@@ -16,6 +16,7 @@
 
 //! The logger that hands the event stream's log events to `tracing`.
 
+use fraktor_actor_adaptor_std::tracing_callsites;
 use fraktor_actor_kernel::kernel::actor::address::AddressDisplay;
 use std::{any::type_name, collections::BTreeMap};
 
@@ -30,8 +31,6 @@ use fraktor_actor_kernel::kernel::{
   text::helpers::current_time_millis_to_utc_string,
 };
 use tracing_core::metadata::Level;
-
-use crate::adaptor::tracing_callsites;
 
 /// The field that carries the source of the event.
 const SOURCE_FIELD: &str = "pekkoSource";

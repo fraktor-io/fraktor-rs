@@ -7,7 +7,7 @@ Pekko v2.0.0 の `pekko-slf4j`（`Slf4jLogger`・`Slf4jLoggingFilter`）に当�
 ## 決めたこと
 
 - kernel は `LogEvent` を出すだけで、`tracing` にも `log` にも依存しない。port も依存しない。
-- 事象を受けて `tracing` に渡す logger `TracingLogger` は、バンドル `fraktor-actor` の `src/adaptor/tracing_logger.rs` に置き、任意の feature `tracing` で組む。adaptor の crate は port しか使えず（#930）、logger は kernel のアクターと `LogEvent` を使うので、#304 の `StandardOutLogger` と同じくバンドルの adaptor に置く。新しい crate は作らない。
+- 事象を受けて `tracing` に渡す logger `TracingLogger` は、バンドル `fraktor-actor` の `src/adaptor/tracing_logger.rs` に置き、任意の feature `tracing` で組む。adaptor の crate は port しか使えず（#930）、logger は kernel のアクターと `LogEvent` を使うので、#304 の `StandardOutLogger` と同じくバンドルの adaptor に置く。実行中に作る `tracing` の callsite は、標準ライブラリの錠を使い、kernel の型を使わないので、`crates/actor/adaptor-std/src/tracing_callsites.rs` に置き、その crate の feature `tracing` で組む（#2535）。新しい crate は作らない。
 - 依存は `tracing-core` 0.1.36（MIT）だけ。`tracing` の本体ではなく core を使うのは、実行時に作るメタデータを `tracing_core::callsite` で登録し、`Event::dispatch` に渡すため。どちらも同じ dispatcher を使うので、`tracing-subscriber` などの利用者側の subscriber にそのまま届く。0.1.36 は、長さが実行時に決まるフィールドの値を渡す `FieldSet::value_set_all` が入った最初の版。
 
 ## 写し方
@@ -47,7 +47,7 @@ MDC の項目が `message`・`marker`・`cause` という名前のときは、�
 - `crates/actor/bundle/tests/slf4j_logger_spec.rs`：`TracingLogger` を系の logger として起動し、プロセスの大域の subscriber が受けた事象のレベル・target・フィールドを照合する。原典の logback の `logger=`、`%X{...}`、`msg=`、`marker=` に当たる。
 - `crates/actor/bundle/tests/tracing_logger_callsite_limit_test.rs`：MDC の鍵の違う 1100 件を出し、leak が 1024 組で止まり、残りが予備の形（`logger` と `attributes`）で届くことを照合する。表を埋めるとほかの試験の事象の形が変わるので、別のバイナリにした。
 - `crates/actor/bundle/tests/tracing_logger_test.rs`：原典の試験に無い2つ。ログの事象でないメッセージと、ほかの送り手からの `LoggerInitialized` が `UnhandledMessage` になり、自分の `LoggerInitialized` はならないこと。`&'static str` の MDC の値が引用符なしの文字列になること。
-- `crates/actor/bundle/src/adaptor/tracing_callsites_test.rs`：8つのスレッドが同時に同じ形の callsite を求めても、callsite は1つで表は1組だけ増えること。レベルかフィールドの並びが違えば別の組になること。名前が 1024 バイトを超える組は表に入らないこと。
+- `crates/actor/adaptor-std/src/tracing_callsites/runtime_callsite_test.rs`：8つのスレッドが同時に同じ形の callsite を求めても、callsite は1つで表は1組だけ増えること。レベルかフィールドの並びが違えば別の組になること。名前が 1024 バイトを超える組は表に入らないこと。
 - 統合試験はどれも `required-features = ["tracing"]`。CI の `check` に `--features tracing` の test と clippy の手順を足した。
 - 負の対照（手元）：MDC を入れないように壊すと「put custom MDC values when specified」が落ち、上限を外すと上限の試験が `1100 shapes were leaked` で落ちる。`unhandled` に渡さないと未処理の試験が待ちの期限で落ち、自分の `LoggerInitialized` も `unhandled` に渡すと同じ試験が件数 2 で落ち、`&'static str` を扱わないと MDC の試験が `"alice"` で落ちる。
 

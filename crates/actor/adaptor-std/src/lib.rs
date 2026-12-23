@@ -35,6 +35,7 @@ mod delivery_pool_decision;
 pub mod dns;
 pub mod id;
 mod process_user;
+mod retry_jitter;
 mod revolver_scheduler_driver;
 mod sender_thread_trampoline;
 pub mod shutdown_hooks;
@@ -46,10 +47,13 @@ mod system_clock;
 #[cfg(test)]
 mod tests;
 pub mod thread_pool;
+#[cfg(feature = "tracing")]
+pub mod tracing_callsites;
 mod unwind_catcher;
 
 pub use channel_boundary::ChannelBoundary;
 pub use process_user::user_name;
+pub use retry_jitter::seed_retry_jitter;
 pub use revolver_scheduler_driver::RevolverSchedulerDriver;
 pub use sender_thread_trampoline::SenderThreadTrampoline;
 pub use std_execution_host::StdExecutionHost;

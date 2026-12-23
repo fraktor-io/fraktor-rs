@@ -14,15 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The `tracing` callsites that the logger makes while it runs.
-//!
-//! A `tracing` event needs metadata that lives for the whole program: its
-//! target and the names of its fields are `&'static str`. The macros make that
-//! metadata at compile time, but the logger learns the logger name and the
-//! names of the diagnostic context only from each event. This module makes the
-//! metadata the first time a level, target and field names come together,
-//! leaks it, registers its callsite with `tracing`, and hands the same callsite
-//! out for every later event of that shape.
+//! A callsite made while the program runs, and the table of those made.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -37,7 +29,7 @@ use tracing_core::metadata::{Kind, Level, LevelFilter, Metadata};
 use tracing_core::subscriber::Interest;
 
 #[cfg(test)]
-#[path = "tracing_callsites_test.rs"]
+#[path = "runtime_callsite_test.rs"]
 mod tests;
 
 /// The number of callsites the logger leaks at most.
@@ -51,26 +43,27 @@ mod tests;
 /// [`MAX_SHAPE_BYTES`] that bounds the leaked names to 1 MiB, plus the
 /// callsites and their name lists. An event of a new shape after that goes out
 /// through the [`fallback`] callsite of its level.
-pub(super) const MAX_CALLSITES: usize = 1024;
+const MAX_CALLSITES: usize = 1024;
 
 /// The bytes of target and field names one leaked shape may hold at most.
 ///
 /// A shape with longer names, a long log source or many context keys, is not
 /// leaked; its events go out through the [`fallback`] callsite of their level.
-pub(super) const MAX_SHAPE_BYTES: usize = 1024;
+const MAX_SHAPE_BYTES: usize = 1024;
 
-/// The target of the fallback callsites.
+/// The target of the fallback callsites: the module of the logger in
+/// `fraktor-actor`, which subscribers name in their filters.
 const FALLBACK_TARGET: &str = "fraktor_actor::adaptor::tracing_logger";
 
 /// The fields of the fallback callsites, in the order of their values.
-pub(super) const FALLBACK_FIELDS: [&str; 3] = ["message", "logger", "attributes"];
+pub const FALLBACK_FIELDS: [&str; 3] = ["message", "logger", "attributes"];
 
 const NEVER: u8 = 0;
 const SOMETIMES: u8 = 1;
 const ALWAYS: u8 = 2;
 
 /// A callsite whose metadata is made while the program runs.
-pub(super) struct RuntimeCallsite {
+pub struct RuntimeCallsite {
   interest: AtomicU8,
   metadata: OnceLock<Metadata<'static>>,
 }
@@ -95,7 +88,7 @@ impl Callsite for RuntimeCallsite {
 impl RuntimeCallsite {
   /// Sends one event with `values`, one for each field of the callsite, to
   /// the current subscriber, when the subscriber wants events of this callsite.
-  pub(super) fn dispatch(&'static self, values: &[&str]) {
+  pub fn dispatch(&'static self, values: &[&str]) {
     let metadata: &'static Metadata<'static> =
       self.metadata.get().expect("a runtime callsite is published only after its metadata is set");
     if *metadata.level() > LevelFilter::current() {
@@ -128,9 +121,9 @@ fn table() -> &'static Mutex<HashMap<Shape, &'static RuntimeCallsite>> {
 }
 
 /// Returns the callsite for events of `level` with `target` and `fields`, or
-/// `None` when their names exceed [`MAX_SHAPE_BYTES`] or the table already
-/// holds [`MAX_CALLSITES`] other shapes.
-pub(super) fn callsite(level: Level, target: &str, fields: &[&str]) -> Option<&'static RuntimeCallsite> {
+/// `None` when their names exceed `MAX_SHAPE_BYTES` or the table already
+/// holds `MAX_CALLSITES` other shapes.
+pub fn callsite(level: Level, target: &str, fields: &[&str]) -> Option<&'static RuntimeCallsite> {
   if target.len() + fields.iter().map(|name| name.len()).sum::<usize>() > MAX_SHAPE_BYTES {
     return None;
   }
@@ -152,8 +145,8 @@ pub(super) fn callsite(level: Level, target: &str, fields: &[&str]) -> Option<&'
 }
 
 /// Returns the callsite of `level` that carries the logger name and the other
-/// attributes as text, for events past [`MAX_CALLSITES`].
-pub(super) fn fallback(level: Level) -> &'static RuntimeCallsite {
+/// attributes as text, for events past `MAX_CALLSITES`.
+pub fn fallback(level: Level) -> &'static RuntimeCallsite {
   static FALLBACKS: OnceLock<[&'static RuntimeCallsite; 5]> = OnceLock::new();
   let fallbacks = FALLBACKS.get_or_init(|| {
     let made = [Level::ERROR, Level::WARN, Level::INFO, Level::DEBUG, Level::TRACE]
