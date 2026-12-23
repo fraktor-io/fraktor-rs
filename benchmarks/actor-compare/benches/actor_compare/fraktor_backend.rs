@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, TaskSpawner};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, TaskSpawner};
 use fraktor_actor_typed::{
   actor_system::ActorSystem as TypedActorSystem,
   behavior::{Behavior, Behaviors},
@@ -38,11 +38,11 @@ struct TokioDispatcher {
 }
 
 impl DispatcherExecutor for TokioDispatcher {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.closed.load(Ordering::Acquire) {
       return Err(RejectedExecution::new(task));
     }
-    drop(self.tasks.spawn(async move { task() }));
+    drop(self.tasks.spawn(async move { task.run() }));
     Ok(())
   }
 

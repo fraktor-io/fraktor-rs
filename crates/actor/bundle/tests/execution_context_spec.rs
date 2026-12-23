@@ -31,7 +31,7 @@ use fraktor_actor_adaptor_std::thread_pool::{ThreadPoolConfig, ThreadPoolExecuto
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
 };
-use fraktor_actor_port::DispatcherExecutor;
+use fraktor_actor_port::{DispatcherExecutor, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 /// Plays `ExecutionContext.global`, counting the tasks given to it as the
@@ -44,7 +44,7 @@ struct PoolContext {
 impl TaskExecutor for PoolContext {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
     self.submissions.fetch_add(1, Ordering::SeqCst);
-    assert!(self.pool.execute(task).is_ok(), "the pool refused a task");
+    assert!(self.pool.execute(Runnable::from_boxed(task)).is_ok(), "the pool refused a task");
   }
 }
 

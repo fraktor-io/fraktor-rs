@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings},
-  DispatcherExecutor, DispatcherExecutorFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 
 use super::ForkJoinExecutorFactory;
@@ -86,7 +86,7 @@ fn observe_concurrent_worker_names(executor: &dyn DispatcherExecutor, count: usi
     let barrier = Arc::clone(&barrier);
     let tx = tx.clone();
     executor
-      .execute(Box::new(move || {
+      .execute(Runnable::new(move || {
         barrier.wait();
         tx.send(thread::current().name().unwrap_or("").to_owned()).unwrap();
       }))
@@ -109,10 +109,14 @@ fn runs_its_own_submissions_first(executor: Box<dyn DispatcherExecutor>) -> bool
   let (inner, nested) = (Arc::clone(&executor), sent.clone());
   let submit = move || {
     gate.recv_timeout(dilated(Duration::from_secs(5))).unwrap();
-    inner.execute(Box::new(move || nested.send("own").unwrap())).unwrap_or_else(|_| panic!("the pool takes tasks"));
+    inner
+      .execute(Runnable::new(move || nested.send("own").unwrap()))
+      .unwrap_or_else(|_| panic!("the pool takes tasks"));
   };
-  executor.execute(Box::new(submit)).unwrap_or_else(|_| panic!("the pool takes tasks"));
-  executor.execute(Box::new(move || sent.send("outside").unwrap())).unwrap_or_else(|_| panic!("the pool takes tasks"));
+  executor.execute(Runnable::new(submit)).unwrap_or_else(|_| panic!("the pool takes tasks"));
+  executor
+    .execute(Runnable::new(move || sent.send("outside").unwrap()))
+    .unwrap_or_else(|_| panic!("the pool takes tasks"));
   go.send(()).unwrap();
   received.recv_timeout(dilated(Duration::from_secs(5))).unwrap() == "own"
 }

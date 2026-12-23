@@ -29,7 +29,7 @@ use std::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::{
   sync::{LockFactory, RawLock},
-  DispatcherExecutor, RejectedExecution, WakeSignal,
+  DispatcherExecutor, RejectedExecution, Runnable, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -80,7 +80,7 @@ struct Threads {
 }
 
 impl DispatcherExecutor for Threads {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     drop(task);
     Ok(())
   }
@@ -109,7 +109,7 @@ impl Bench {
       Some(Arc::new(Threads { full: Arc::clone(&full) })),
       Box::new(|_| {}),
     );
-    executor.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+    executor.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
     Self { executor, team: Arc::new(BalancingTeam::new(queue, attempt_teamwork, &SpinLockFactory)), full }
   }
 

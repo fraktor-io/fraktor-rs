@@ -3881,9 +3881,10 @@ pub fn fraktor_actor_port::CompletionSignal::notify(&self)	typed-extension-initi
 pub fn fraktor_actor_port::CompletionSignal::wait(&self)	typed-extension-initialization
 pub fn fraktor_actor_port::DeadLetterTrampoline::run(&self, job: DeadLetterJob)	gap-ports
 pub fn fraktor_actor_port::DeadlineTimer::schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob	gap-ports
-pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution>	gap-ports
+pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Runnable) -> Result<(), RejectedExecution>	runnable
 pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-executor-throttle
-pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	gap-ports
+pub fn fraktor_actor_port::DispatcherExecutor::offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution>	runnable
+pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	runnable
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor>	dispatcher-fallback-executor
@@ -3908,9 +3909,15 @@ pub fn fraktor_actor_port::QueueCondition::signal(&self)	gap-ports
 pub fn fraktor_actor_port::QueueCondition::signal_all(&self)	gap-ports
 pub fn fraktor_actor_port::QueueConditionFactory::new_condition(&self) -> Box<dyn QueueCondition>	gap-ports
 pub fn fraktor_actor_port::RejectedExecution::cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	data-value
-pub fn fraktor_actor_port::RejectedExecution::into_task(self) -> Box<dyn FnOnce() + Send>	gap-ports
-pub fn fraktor_actor_port::RejectedExecution::new(task: Box<dyn FnOnce() + Send>) -> Self	gap-ports
+pub fn fraktor_actor_port::RejectedExecution::into_task(self) -> Runnable	runnable
+pub fn fraktor_actor_port::RejectedExecution::new(task: Runnable) -> Self	runnable
 pub fn fraktor_actor_port::RejectedExecution::with_cause(self, cause: Box<dyn Error + Send + Sync>) -> Self	data-value
+pub fn fraktor_actor_port::Runnable::data(&self) -> * const ()	runnable
+pub fn fraktor_actor_port::Runnable::from_boxed(task: Box<dyn FnOnce() + Send>) -> Self	runnable
+pub fn fraktor_actor_port::Runnable::into_raw(self) -> (* const (), &'static RunnableVTable)	runnable
+pub fn fraktor_actor_port::Runnable::new<F: FnOnce() + Send + 'static>(task: F) -> Self	runnable
+pub fn fraktor_actor_port::Runnable::run(self)	runnable
+pub fn fraktor_actor_port::Runnable::vtable(&self) -> &'static RunnableVTable	runnable
 pub fn fraktor_actor_port::TaskSpawner::detached_dropper<T: Send + 'static>(&self) -> impl FnOnce(T) + Send + 'static + use<Self, T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> Self::Join<T>	gap-ports
 pub fn fraktor_actor_port::TaskSpawner::spawn_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Self::Join<T>	gap-ports
@@ -7574,6 +7581,8 @@ pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::AllForOne	super
 pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::Default	supervision-decision
 pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::OneForOne { restart_initialization_failures: bool }	supervision-decision
 pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::StopAlways	supervision-decision
+pub fraktor_actor_port::RunnableVTable::drop: unsafe fn (* const ())	runnable
+pub fraktor_actor_port::RunnableVTable::run: unsafe fn (* const ())	runnable
 pub fraktor_actor_port::dns::NameserverAddressError::InvalidPort	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::Unparseable	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::UnsupportedHost	gap-ports
@@ -9609,7 +9618,9 @@ pub struct fraktor_actor_kernel_domain::supervision::RestartHistory	gap-actor-do
 pub struct fraktor_actor_kernel_domain::supervision::RetryLimit	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::supervision::StrategySelectionInput	supervision-decision
 pub struct fraktor_actor_port::ConditionTicket	gap-ports
-pub struct fraktor_actor_port::RejectedExecution	gap-ports
+pub struct fraktor_actor_port::RejectedExecution	runnable
+pub struct fraktor_actor_port::Runnable	runnable
+pub struct fraktor_actor_port::RunnableVTable	runnable
 pub struct fraktor_actor_port::dns::resolv_conf::ResolvConf	data-value
 pub struct fraktor_actor_port::dns::resolv_conf::ResolvConfParser	data-value
 pub struct fraktor_actor_port::executor::ExecutorSettings	data-value
@@ -10413,7 +10424,7 @@ pub trait fraktor_actor_port::Clock: Send + Sync	gap-ports
 pub trait fraktor_actor_port::CompletionSignal: Send + Sync	typed-extension-initialization
 pub trait fraktor_actor_port::DeadLetterTrampoline: Send + Sync	gap-ports
 pub trait fraktor_actor_port::DeadlineTimer: Send + Sync	gap-ports
-pub trait fraktor_actor_port::DispatcherExecutor: Send + Sync	gap-ports
+pub trait fraktor_actor_port::DispatcherExecutor: Send + Sync	runnable
 pub trait fraktor_actor_port::DispatcherExecutorFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::ExecutionHost: Send + Sync	gap-ports
 pub trait fraktor_actor_port::ProcessExit: Send + Sync	coordinated-shutdown-process-exit-port
@@ -10576,6 +10587,7 @@ pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = sync::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = portable_atomic_util::Weak<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = sync::Weak<T>	gap-stream-runtime
+pub unsafe fn fraktor_actor_port::Runnable::from_raw(data: * const (), vtable: &'static RunnableVTable) -> Self	runnable
 pub unsafe fn fraktor_actor_port::sync::RawLock::release(&self)	raw-lock-take-release
 pub unsafe trait fraktor_actor_port::sync::RawLock: Send + Sync	gap-ports
 pub use fraktor_actor_kernel::kernel::actor::extension::LIBRARY_EXTENSIONS = library_extension::LIBRARY_EXTENSIONS	namespace

@@ -56,7 +56,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 use std::env;
 const CHILD_ENV: &str = "FRAKTOR_DISPATCH_FAILURE_REPORTING_SPEC_CHILD";
@@ -288,15 +288,15 @@ struct RejectingExecutor {
 }
 
 impl DispatcherExecutor for RejectingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.switch.rejecting.load(Ordering::SeqCst) {
       return Err(RejectedExecution::new(task));
     }
     self.switch.pending_tasks.fetch_add(1, Ordering::SeqCst);
     let pending = PendingTask(Arc::clone(&self.switch.pending_tasks));
-    self.underlying.execute(Box::new(move || {
+    self.underlying.execute(Runnable::new(move || {
       let _pending = pending;
-      task();
+      task.run();
     }))
   }
 

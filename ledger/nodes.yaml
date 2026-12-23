@@ -3564,11 +3564,11 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with tasks that use blocking{} multiple times"
-      reason: "原典 L149-173。同一 OnCompleteRunnable 内で blocking を繰り返し、resubmitUnbatched と blockOn を通る試験。crates/actor/port/src/dispatcher_executor.rs:31-38 が受け取るのは FnOnce + Send のタスクで、Scala の BlockContext とバッチ再投入の状態遷移が存在しないため代替試験は不要。"
+      reason: "原典 L149-173。同一 OnCompleteRunnable 内で blocking を繰り返し、resubmitUnbatched と blockOn を通る試験。crates/actor/port/src/dispatcher_executor.rs:47-60 が受け取るのは多くとも 1 回だけ走る Runnable で、Scala の BlockContext とバッチ再投入の状態遷移が存在しないため代替試験は不要。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with tasks that block inside blocking"
-      reason: "原典 L175-188。入れ子の scala.concurrent.blocking が完了するかを調べる試験。crates/actor/adaptor-std/src/thread_pool/worker_loop.rs:33-46 はタスクを関数として実行する。BlockContext の入れ子と復帰を管理する機構が存在しないため代替試験は不要。"
+      reason: "原典 L175-188。入れ子の scala.concurrent.blocking が完了するかを調べる試験。crates/actor/adaptor-std/src/thread_pool/worker_loop.rs:35-48 はタスクを関数として実行する。BlockContext の入れ子と復帰を管理する機構が存在しないため代替試験は不要。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "run parasitic future callbacks on the dispatcher thread completing the promise"

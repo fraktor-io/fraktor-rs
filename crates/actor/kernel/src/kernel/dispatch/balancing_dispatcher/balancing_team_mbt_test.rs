@@ -52,7 +52,7 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},
   Config, Driver, Result, State, Step,
@@ -225,7 +225,7 @@ impl ExecutorKind {
 }
 
 impl DispatcherExecutor for CountedThreads {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     drop(task);
     Ok(())
   }
@@ -296,7 +296,7 @@ impl TeamDriver {
       Some(Arc::new(counted)),
       Box::new(|_| panic!("the executor refuses nothing")),
     );
-    executor.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+    executor.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
     let team =
       Arc::new(BalancingTeam::new(Arc::new(UnboundedQueue::new(&SpinLockFactory)), teamwork, &SpinLockFactory));
     let members = MEMBERS.iter().map(|&number| (number, Self::member(&team, &executor))).collect();

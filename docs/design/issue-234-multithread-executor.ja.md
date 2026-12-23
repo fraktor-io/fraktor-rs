@@ -6881,7 +6881,7 @@ D1・D4、反論型の 2・5）に合わせて、閉じる文を実装済みの�
 
 | 置き場所 | 型 | 中身 |
 |:---|:---|:---|
-| port（crate の根） | trait `DispatcherExecutor` と `RejectedExecution` | `execute`、`shutdown`。Java の `ExecutorService` と `RejectedExecutionException` の役 |
+| port（crate の根） | trait `DispatcherExecutor` と `Runnable` と `RejectedExecution` | `execute`、`offer`、`shutdown`。Java の `ExecutorService`、`Runnable`、`RejectedExecutionException` の役。断るときは仕事を返し、理由を添えられる（#2480） |
 | kernel `dispatch` | `MessageDispatcher` の `register_for_execution` | `canBeScheduledForExecution` と `setAsScheduled` のあと `execute`。断られたら 1 回だけ試し直し、それも断られたら `set_as_idle`、event stream に `Error`（`"registerForExecution was rejected twice!"`）、呼び手にエラー。§3.5 と I15 |
 | kernel `dispatch` | `Dispatchers` | 今の引くだけの表に、id から dispatcher（実行器と throughput と期限）への登録を足す。§3.2 の表の行 |
 | adaptor-std | `ThreadPoolExecutor` | N 本まで。仕事が来ると起こし、暇なら終わらせる（[#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)）。1 本の列と `Mutex` と `Condvar`。スレッドの名前は `<システム名>-<dispatcher id>-<番号>` |

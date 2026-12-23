@@ -5510,7 +5510,7 @@ Do not add "maximum concurrently executing mailboxes" (11.14.2). Mark §7.5 S1�
 
 | Location | Type | Contents |
 |:---|:---|:---|
-| port (crate root) | trait `DispatcherExecutor` and `RejectedExecution` | `execute`, `shutdown`. Plays the role of Java's `ExecutorService` and `RejectedExecutionException` |
+| port (crate root) | trait `DispatcherExecutor`, `Runnable`, and `RejectedExecution` | `execute`, `offer`, `shutdown`. Plays the role of Java's `ExecutorService`, `Runnable`, and `RejectedExecutionException`. A refusal returns the task and may say why (#2480) |
 | kernel `dispatch` | `MessageDispatcher`'s `register_for_execution` | After `canBeScheduledForExecution` and `setAsScheduled`, calls `execute`. On rejection, retries once; if rejected again, calls `set_as_idle`, publishes `Error` (`"registerForExecution was rejected twice!"`) to the event stream, and returns an error to the caller. §3.5 and I15 |
 | kernel `dispatch` | `Dispatchers` | Add registration from id to dispatcher (executor, throughput, and deadline) to the existing lookup-only table. Row in §3.2 table |
 | adaptor-std | `ThreadPoolExecutor` | Up to N threads, which start with the tasks and end while they are idle ([#2399](https://github.com/fraktor-io/fraktor-rs/issues/2399)). One queue, a `Mutex`, and a `Condvar`. Thread names are `<system-name>-<dispatcher-id>-<number>` |

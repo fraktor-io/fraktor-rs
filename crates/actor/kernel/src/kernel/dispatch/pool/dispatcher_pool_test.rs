@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use portable_atomic::{AtomicUsize, Ordering};
 
 use super::{DispatcherPool, PoolSlot};
@@ -58,7 +58,7 @@ struct Counting {
 }
 
 impl DispatcherExecutor for Counting {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.shut_down.load(Ordering::Acquire) > 0 {
       return Err(RejectedExecution::new(task));
     }
@@ -100,9 +100,9 @@ fn a_slot_is_never_given_to_a_second_executor() {
   let second: Arc<Counting> = Arc::new(Counting::default());
   let next = pool.add(second.clone());
   assert_ne!(next, slot, "a new pinned actor gets a new slot");
-  assert!(!pool.dispatch(slot, Box::new(|| {})), "a ticket for the removed slot reaches no executor");
+  assert!(!pool.dispatch(slot, Runnable::new(|| {})), "a ticket for the removed slot reaches no executor");
   assert_eq!(second.executed.load(Ordering::Acquire), 0, "nor the executor added after it");
-  assert!(pool.dispatch(next, Box::new(|| {})));
+  assert!(pool.dispatch(next, Runnable::new(|| {})));
   assert_eq!(second.executed.load(Ordering::Acquire), 1);
 }
 

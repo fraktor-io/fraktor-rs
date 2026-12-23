@@ -62,7 +62,7 @@ mod tests;
 /// tells the panic hook the reason, as if a second task had panicked, and goes on with
 /// one thread less. A task that waits then runs on another thread, or once the next
 /// task has brought one. After a shutdown no task comes, so without a thread it does
-/// not run.
+/// not run. It stays in the queue until the pool is dropped, later than the port asks.
 pub struct ThreadPoolExecutor {
   shared: Arc<Shared>,
 }

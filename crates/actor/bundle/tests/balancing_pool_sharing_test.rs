@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatcher
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_port::executor::ExecutorSettings;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 /// How long a test waits before it gives a hung system up. No test decides
@@ -140,7 +140,7 @@ fn balancing_pool_with(
   (system, pool, taken, OpenOnDrop(gate))
 }
 
-type Tasks = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
+type Tasks = Arc<Mutex<VecDeque<Runnable>>>;
 
 /// An executor without threads, which keeps every task until the test runs it,
 /// and says that it is full when told so.
@@ -148,19 +148,19 @@ type Tasks = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
 struct StepExecutor(Tasks, Arc<AtomicBool>);
 
 impl StepExecutor {
-  fn next(&self) -> Option<Box<dyn FnOnce() + Send>> {
+  fn next(&self) -> Option<Runnable> {
     self.0.lock().unwrap().pop_front()
   }
 
   fn run_all(&self) {
     while let Some(task) = self.next() {
-      task();
+      task.run();
     }
   }
 }
 
 impl DispatcherExecutor for StepExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }
@@ -192,7 +192,7 @@ fn an_idle_routee_is_scheduled_for_a_message_that_arrives_while_the_first_one_is
 
   pool.tell(Hold, pool.no_sender());
   let run = executor.next().expect("the message schedules a routee");
-  let busy = thread::spawn(run);
+  let busy = thread::spawn(|| run.run());
   let hung = TestTimeFactor::from_env().dilated(HUNG);
   let (_, first) = taken.recv_timeout(hung).expect("a routee takes the first message");
   pool.tell(Work, pool.no_sender());
@@ -212,7 +212,8 @@ fn taken_beside_a_busy_routee(executor: &StepExecutor, settings: ExecutorSetting
   let (_system, pool, taken, gate) = balancing_pool_with(Arc::new(executor.clone()), 2, settings);
   executor.run_all();
   pool.tell(Hold, pool.no_sender());
-  let busy = thread::spawn(executor.next().expect("the message schedules a routee"));
+  let run = executor.next().expect("the message schedules a routee");
+  let busy = thread::spawn(|| run.run());
   let hung = TestTimeFactor::from_env().dilated(HUNG);
   let mut messages = vec![taken.recv_timeout(hung).expect("a routee takes the first message").0];
   executor.1.store(full, Ordering::SeqCst);
@@ -281,7 +282,7 @@ impl ObservedFactory {
 }
 
 impl DispatcherExecutor for ObservedExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     self.0.execute(task)
   }
 

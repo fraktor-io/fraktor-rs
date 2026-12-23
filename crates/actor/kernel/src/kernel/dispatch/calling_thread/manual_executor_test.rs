@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec, vec::Vec};
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
 use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, RunRef};
@@ -107,7 +107,7 @@ impl Bench {
       pool,
       Box::new(move |_, run| {
         tickets.lock().extend(run);
-        Box::new(|| {})
+        Runnable::new(|| {})
       }),
     );
     Self { manual, named }

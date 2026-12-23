@@ -2990,6 +2990,15 @@
     ],
     "scope": "For a pool without a resizer, computes the AdjustPoolSize delta as max(1, current_size + change) - current_size, ensuring at least one routee remains for every change including 32-bit signed integer wraparound."
   },
+  "runnable": {
+    "mbt": [
+      "runnable"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/runnable.qnt#invariant"
+    ],
+    "scope": "A task runs at most once and is released exactly once, on a ThreadPoolExecutor and on a ForkJoinExecutor of one thread. The replay makes tasks with Runnable::new, from_boxed and from_raw, hands them over with execute and offer, takes a refused one back with the address and the functions it was handed over with, runs one on the thread that holds it, drops one that never ran, takes one apart and puts it together again, and shuts the pool down while tasks wait in its queue. A task may panic. No executor of the workspace has a bounded queue, so offer never returns a task here."
+  },
   "scatter-gather-routing-logic": {
     "mbt": [
       "selection-cellless-anchor",

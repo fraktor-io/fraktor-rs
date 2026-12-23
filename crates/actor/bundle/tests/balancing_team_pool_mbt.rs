@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{
-  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution,
+  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use quint_connect::{
@@ -130,10 +130,10 @@ struct CountedExecutor {
 }
 
 impl DispatcherExecutor for CountedExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     let count = TaskCount::new(&self.shared);
-    self.pool.execute(Box::new(move || {
-      task();
+    self.pool.execute(Runnable::new(move || {
+      task.run();
       drop(count);
     }))
   }

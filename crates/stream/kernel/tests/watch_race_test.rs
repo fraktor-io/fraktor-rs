@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::{
   sync::{LockFactory, RawLock},
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
 };
 use fraktor_stream_kernel::kernel::{
   actor_interop::WatchStage, attributes::Attributes, error::WatchedActorTerminatedError, stage_actor::StreamSupervisor,
@@ -54,8 +54,8 @@ const INLINE: &str = "stream-test.inline-dispatcher";
 struct InlineExecutor;
 
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
-    task();
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    task.run();
     Ok(())
   }
 

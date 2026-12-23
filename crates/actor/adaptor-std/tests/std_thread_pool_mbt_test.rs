@@ -49,7 +49,7 @@ use fraktor_actor_adaptor_std::{
   thread_pool::{ThreadPoolConfig, ThreadPoolExecutor},
   StdThreadFactory,
 };
-use fraktor_actor_port::{DispatcherExecutor, ThreadFactory};
+use fraktor_actor_port::{DispatcherExecutor, Runnable, ThreadFactory};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -145,8 +145,8 @@ fn thread_number() -> i64 {
 
 /// A task that follows the orders at its gate. A closed gate ends it, because the
 /// walk is over.
-fn gated(task: i64, pool: Weak<ThreadPoolExecutor>, events: Sender<Event>) -> Box<dyn FnOnce() + Send> {
-  Box::new(move || {
+fn gated(task: i64, pool: Weak<ThreadPoolExecutor>, events: Sender<Event>) -> Runnable {
+  Runnable::new(move || {
     END_NOTICE.with(|notice| {
       notice.borrow_mut().get_or_insert_with(|| EndNotice(events.clone()));
     });

@@ -157,7 +157,7 @@ impl World {
       },
       | "RunJob" => {
         let job = self.stage.with(|state| state.tasks.entry(POOL).or_default().remove(0));
-        self.stage.run_on(POOL, true, job);
+        self.stage.run_on(POOL, true, move || job.run());
         self.stage.take_in();
       },
       | "OtherRun" => {

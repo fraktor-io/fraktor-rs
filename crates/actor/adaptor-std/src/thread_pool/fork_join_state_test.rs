@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_port::Runnable;
+
 use super::ForkJoinState;
 
 #[test]
@@ -21,7 +23,7 @@ fn each_submission_of_a_burst_signals_a_sleeping_worker_of_its_own() {
   let mut state = ForkJoinState::new(4);
   (0..4).for_each(|slot| state.fall_asleep(slot));
 
-  let signals: Vec<_> = (0..5).map(|_| state.enqueue(None, Box::new(|| {}))).collect();
+  let signals: Vec<_> = (0..5).map(|_| state.enqueue(None, Runnable::new(|| {}))).collect();
 
   assert_eq!(signals, [true, true, true, true, false]);
 }
@@ -30,13 +32,13 @@ fn each_submission_of_a_burst_signals_a_sleeping_worker_of_its_own() {
 fn a_left_over_signal_under_way_serves_the_next_submission() {
   let mut state = ForkJoinState::new(3);
   (0..3).for_each(|slot| state.fall_asleep(slot));
-  assert!(state.enqueue(None, Box::new(|| {})));
+  assert!(state.enqueue(None, Runnable::new(|| {})));
   state.wake_up();
-  assert!(state.enqueue(Some(0), Box::new(|| {})));
+  assert!(state.enqueue(Some(0), Runnable::new(|| {})));
   assert!(state.claim(0).is_some());
   assert!(state.claim(0).is_some());
 
-  assert!(!state.enqueue(None, Box::new(|| {})));
+  assert!(!state.enqueue(None, Runnable::new(|| {})));
 }
 
 #[test]
@@ -51,7 +53,7 @@ fn a_pool_is_full_only_while_no_worker_is_free() {
 
   state.fall_asleep(1);
   assert!(!state.is_at_full_throttle(), "a worker sleeps");
-  assert!(state.enqueue(None, Box::new(|| {})));
+  assert!(state.enqueue(None, Runnable::new(|| {})));
   assert!(state.is_at_full_throttle(), "the signalled worker is on its way to the task");
   state.wake_up();
   assert!(state.is_at_full_throttle());

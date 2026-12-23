@@ -46,7 +46,9 @@ use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, ThreadFactory, WakeSignal};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, ThreadFactory, WakeSignal,
+};
 
 use std::thread;
 const SYSTEM_NAME: &str = "BuiltinDispatcherSpec";
@@ -260,11 +262,11 @@ fn builtin_dispatchers_use_boundary_executors_without_explicit_executor_registra
 
 #[test]
 fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_five() {
-  type TaskQueue = Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>;
+  type TaskQueue = Arc<Mutex<VecDeque<Runnable>>>;
 
   struct StepExecutor(TaskQueue);
   impl DispatcherExecutor for StepExecutor {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
       self.0.lock().unwrap().push_back(task);
       Ok(())
     }
@@ -364,10 +366,10 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
   // Point both actors and drain their `Create` tasks.
   system.run_until_idle();
   while let Some(task) = blocking_queue.lock().unwrap().pop_front() {
-    task();
+    task.run();
   }
   while let Some(task) = internal_queue.lock().unwrap().pop_front() {
-    task();
+    task.run();
   }
 
   // Enqueue 6 messages to each actor, then run exactly ONE executor ticket
@@ -378,10 +380,10 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
   }
 
   let blocking_ticket = blocking_queue.lock().unwrap().pop_front().expect("blocking ticket scheduled");
-  blocking_ticket();
+  blocking_ticket.run();
   assert_eq!(*blocking_count.lock().unwrap(), 1, "default-blocking-io-dispatcher must process 1 message per run");
 
   let internal_ticket = internal_queue.lock().unwrap().pop_front().expect("internal ticket scheduled");
-  internal_ticket();
+  internal_ticket.run();
   assert_eq!(*internal_count.lock().unwrap(), 5, "internal-dispatcher must process 5 messages per run");
 }

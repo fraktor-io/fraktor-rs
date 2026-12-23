@@ -25,7 +25,7 @@ use crate::kernel::executor::settle_attention::SettleAttention;
 use crate::kernel::sync::SpinLockFactory;
 use crate::kernel::tests::{SectionLocks, StdLockFactory};
 use core::iter;
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use std::sync::Barrier;
 
 /// A system whose actors run on a pool that keeps each ticket until the test
@@ -356,7 +356,7 @@ impl MailboxCell for NeverRun {
 struct Answering(bool);
 
 impl DispatcherExecutor for Answering {
-  fn execute(&self, ticket: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
     if self.0 {
       Ok(())
     } else {
@@ -386,7 +386,7 @@ impl HandOver {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory).with_attention(Arc::clone(&attention)));
     let pool = DispatcherPool::new(vec![executor], None, rejected);
-    manual.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
+    manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
     let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory));
     let mailbox = Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),
@@ -447,7 +447,7 @@ impl HandOver {
 struct RefusesAfter(Mutex<Option<Box<dyn FnOnce() + Send>>>);
 
 impl DispatcherExecutor for RefusesAfter {
-  fn execute(&self, ticket: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
     let first = self.0.lock().unwrap().take();
     if let Some(first) = first {
       first();

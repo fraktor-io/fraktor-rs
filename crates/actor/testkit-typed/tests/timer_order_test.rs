@@ -31,7 +31,7 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_actor_typed::behavior::{Behavior, Behaviors};
 use fraktor_actor_typed::timer::TimerScheduler;
@@ -55,14 +55,14 @@ struct LateFirst {
 }
 
 impl DispatcherExecutor for LateFirst {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     let by_timer = self.timer_thread.get() == Some(&thread::current().id());
     let late = by_timer && !self.handed.swap(true, Ordering::SeqCst);
     drop(thread::spawn(move || {
       if late {
         thread::sleep(dilated(DELAY));
       }
-      task();
+      task.run();
     }));
     Ok(())
   }
