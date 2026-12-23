@@ -3,14 +3,15 @@
 //
 // Pekko v2.0.0 source, in actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal:
 // - ConsumerControllerImpl.scala L299-322, L373-392 (delivery and the first message), L555-629
-//   (`waitingForConfirmation`), L635-637 and L668-681 (`Start` again).
-// - ProducerControllerImpl.scala L463-519 (`receiveRequest`), L696-711
+//   (`waitingForConfirmation`), L635-637 and L668-681 (`Start` again), L737-741 (`postStop`).
+// - ProducerControllerImpl.scala L463-533 (`receiveRequest`, `receiveAck`), L696-711
 //   (`receiveRegisterConsumer`).
 //
 // A replacement consumer resumes at the first unconfirmed sequence, or at the next sequence when
 // every message was confirmed. The producer keeps the highest requested sequence and the highest
 // confirmation from any consumer, and the consumer accepts the next expected sequence even past
-// its own window. A replaced consumer stays alive (`restart`) and may confirm late (`replaced`).
+// its own window. A replaced consumer either stays alive (`restart`) and may confirm late
+// (`replaced`), or stops first (`stop`) and acknowledges its last confirmation.
 //
 // Deliberate differences of the model, and why:
 // - No message is lost and no timer runs. The controllers have no recovery
@@ -19,10 +20,14 @@
 //   waits for its confirmation (#2394). The consumer receives the same sequence.
 // - The mailboxes are not in the state. A step runs until the controllers are idle, which is
 //   what the replay observes.
-// - A replaced consumer never stops, so its `Ack` on `PostStop` is not modeled. The controllers do
-//   not send it yet (#433).
+// - Which destination is watched is not modeled, nor that the controller stops with it
+//   (ConsumerControllerImpl.scala L677-678, L711-714). `a_replaced_destination_may_stop` covers it.
+// - Each delivery is confirmed once. In Pekko and here `Confirmed` carries no sequence, so a late one
+//   from the previous destination confirms the message then in flight (L556-605), and one with
+//   nothing in flight is unhandled (L716-719). `reliable_delivery_consumer_test.rs` covers both.
 // - `staleSeq` and `staleThrough` have no counterpart in Pekko. They hold the Request that a
-//   replaced consumer sends later, which in Pekko is a message not sent yet.
+//   replaced consumer sends later, which in Pekko is a message not sent yet. Only the consumer
+//   replaced last is followed.
 // - A four-message window.
 module typed_delivery {
   var sent: int
@@ -87,24 +92,38 @@ module typed_delivery {
     },
   }
 
-  action restart = all {
-    sent > 0,
-    val resend = sent > advertised
-    val w = if (resend) advertised + 4 else window
+  // `reported` is the highest confirmation the producer knows when the replacement registers.
+  action replace(reported: int, lateSeq: int, lateThrough: int): bool = {
+    val resend = sent > reported
+    val w = if (resend) reported + 4 else window
     val end = max(limit, w)
     val renewed = requested == 0 and sent < end
-    val held = delivered > 0
     all {
-      sent' = sent, confirmed' = advertised, advertised' = advertised, limit' = end, window' = w,
+      sent' = sent, confirmed' = reported, advertised' = reported, limit' = end, window' = w,
       requested' = if (renewed) sent + 1 else requested,
-      acknowledged' = if (renewed) advertised else acknowledged,
-      delivered' = if (resend) advertised + 1 else 0, received' = sent,
-      first' = if (resend) advertised + 1 else sent + 1,
+      acknowledged' = if (renewed) reported else acknowledged,
+      delivered' = if (resend) reported + 1 else 0, received' = sent,
+      first' = if (resend) reported + 1 else sent + 1,
       fresh' = not(resend),
-      staleSeq' = if (held and (delivered == first or window - delivered == 2)) delivered else 0,
-      staleThrough' = if (held and delivered == first) window
-        else if (held and window - delivered == 2) window + 2 else 0,
-    },
+      staleSeq' = lateSeq, staleThrough' = lateThrough,
+    }
+  }
+
+  action restart = all {
+    sent > 0,
+    val held = delivered > 0
+    replace(
+      advertised,
+      if (held and (delivered == first or window - delivered == 2)) delivered else 0,
+      if (held and delivered == first) window else if (held and window - delivered == 2) window + 2 else 0,
+    ),
+  }
+
+  // ConsumerControllerImpl L737-741: a consumer that stops acknowledges its last confirmation,
+  // so its replacement does not receive a confirmed message again.
+  action stop = all {
+    sent > 0,
+    replace(max(advertised, confirmed), 0, 0),
   }
 
   // ConsumerControllerImpl L635-637: a destination that starts again receives the delivery in
@@ -156,10 +175,10 @@ module typed_delivery {
   // of restarts and late requests. The invariant checks init and every successor.
   action step = all {
     assert(windowBounds),
-    any { send, confirm, restart, start, replaced },
+    any { send, confirm, restart, stop, start, replaced },
   }
 
-  // Without `start`, a late Request that grants demand past the window is common enough for
+  // Without `start` and `stop`, a late Request that grants demand past the window is common enough for
   // a replay of 20 steps to reach it.
   action replacementStep = all {
     assert(windowBounds),
@@ -200,8 +219,15 @@ module typed_delivery {
     .then(send).expect(delivered == 2 and limit == 5 and requested == 3 and acknowledged == 1 and not(fresh))
     .then(confirm).expect(advertised == 2 and delivered == 0)
 
-  // The delivery in flight comes again, and the confirmation counts once.
+  // The delivery in flight comes again, and one confirmation of it is enough.
   run startTest = init.then(send).then(send).then(confirm).expect(delivered == 2)
     .then(start).expect(delivered == 2 and confirmed == 1 and requested == 3)
     .then(confirm).expect(delivered == 0 and confirmed == 2)
+
+  // Only the consumer knows that 3 is confirmed until it stops. 4 is in flight and comes again.
+  run stopTest = init.then(send).then(send).then(send).then(send).then(confirm).then(confirm)
+    .then(confirm).expect(confirmed == 3 and advertised == 2 and delivered == 4)
+    .then(start).expect(delivered == 4 and confirmed == 3)
+    .then(stop).expect(advertised == 3 and first == 4 and delivered == 4 and staleSeq == 0)
+    .then(confirm).then(stop).expect(advertised == 4 and delivered == 0 and fresh and first == 5)
 }
