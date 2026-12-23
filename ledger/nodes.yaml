@@ -27190,9 +27190,9 @@ nodes:
     module: remote
     class: RemoteInstrumentsSerializationSpec
     test_cases_approx: 8
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'expect-msg', 'expect-no-message', 'test-probe', 'event-filter']
@@ -27201,14 +27201,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/remote_instruments_serialization_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteInstrumentsSpec.scala
   name: remote:RemoteInstrumentsSpec
   kind: test
@@ -27216,9 +27217,9 @@ nodes:
     module: remote
     class: RemoteInstrumentsSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: []
@@ -27227,14 +27228,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/remote_instruments_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteMessageSerializationSpec.scala
   name: remote:RemoteMessageSerializationSpec
   kind: test

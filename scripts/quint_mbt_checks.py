@@ -95,6 +95,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "--test",
             "remote_compression_wire_mbt_test",
             "--test",
+            "remote_instruments_mbt_test",
+            "--test",
             "remote_quarantine_notice_mbt_test",
             "--test",
             "remote_subscriptions_mbt_test",
