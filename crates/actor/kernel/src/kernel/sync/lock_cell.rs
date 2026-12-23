@@ -33,27 +33,141 @@ mod tests;
 
 /// Storage for the underlying [`RawLock`] of a [`LockCell`].
 pub(crate) trait LockStorage: Send + Sync {
-  fn lock(&self, section: &mut dyn FnMut());
-  fn try_lock(&self, section: &mut dyn FnMut()) -> bool;
+  /// The lock as the cell calls it: through `dyn`, or directly where the
+  /// kernel knows its type.
+  type Raw: RawLock + ?Sized;
+
+  /// Returns the stored lock.
+  fn raw(&self) -> &Self::Raw;
 }
 
 impl LockStorage for Box<dyn RawLock> {
-  fn lock(&self, section: &mut dyn FnMut()) {
-    (**self).lock(section);
-  }
+  type Raw = dyn RawLock;
 
-  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    (**self).try_lock(section)
+  #[inline]
+  fn raw(&self) -> &Self::Raw {
+    &**self
   }
 }
 
 impl LockStorage for SpinRawLock {
-  fn lock(&self, section: &mut dyn FnMut()) {
-    RawLock::lock(self, section);
+  type Raw = Self;
+
+  #[inline]
+  fn raw(&self) -> &Self {
+    self
+  }
+}
+
+/// Who takes a lock, and where in the code.
+#[derive(Clone, Copy)]
+struct Taker {
+  context: Option<usize>,
+  place: &'static Location<'static>,
+}
+
+impl Taker {
+  /// Names the caller's execution context and the place of its call.
+  #[inline]
+  #[track_caller]
+  fn here() -> Self {
+    Self { context: OwnerRecord::caller(), place: Location::caller() }
+  }
+}
+
+/// A lock with the record of who holds it and where that context took it.
+///
+/// It does not know the value that the lock guards, so the code that waits is
+/// compiled once for each kind of lock, and not once for each value (#2379).
+struct RecordedLock<L> {
+  storage: L,
+  owner: OwnerRecord,
+  held_at: AtomicPtr<Location<'static>>,
+  name: &'static str,
+}
+
+/// A [`RecordedLock`] taken without a closed section. Dropping it lets the
+/// lock go, when the code that holds it returns and when it unwinds.
+struct Acquired<'a, L: LockStorage>(&'a RecordedLock<L>);
+
+impl<L: LockStorage> Drop for Acquired<'_, L> {
+  #[inline]
+  fn drop(&mut self) {
+    // The record goes first: once the lock is free the next holder may have
+    // written its own name, and clearing the record then would erase it.
+    self.0.owner.clear();
+    // SAFETY: only `RecordedLock::try_acquire` makes this value, right after
+    // the raw lock's `try_acquire` took the lock, and only this drop lets it
+    // go. The value stays inside the call of `LockCell` that made it, so it
+    // drops in the context that took the lock.
+    unsafe { self.0.storage.raw().release() };
+  }
+}
+
+impl<L> RecordedLock<L> {
+  /// Returns a lock that no one holds, under `name`, which a re-entry panic
+  /// shows.
+  const fn new(storage: L, name: &'static str) -> Self {
+    Self { storage, owner: OwnerRecord::new(), held_at: AtomicPtr::new(ptr::null_mut()), name }
+  }
+}
+
+impl<L: LockStorage> RecordedLock<L> {
+  /// Takes the lock when it is free now and records `taker`. Returns `None`
+  /// when the lock is held, and always for a lock that only runs closed
+  /// sections.
+  #[inline]
+  fn try_acquire(&self, taker: Taker) -> Option<Acquired<'_, L>> {
+    if !self.storage.raw().try_acquire() {
+      return None;
+    }
+    let acquired = Acquired(self);
+    self.owner.record(taker.context);
+    self.record_place(taker);
+    Some(acquired)
   }
 
-  fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    RawLock::try_lock(self, section)
+  /// Runs `section` once in a closed section of the lock, for which it waits,
+  /// or panics when `taker` holds the lock further out on its call stack.
+  #[cold]
+  #[inline(never)]
+  fn wait(&self, taker: Taker, section: &mut dyn FnMut()) {
+    if self.owner.is_held_by(taker.context) {
+      self.reentered(taker);
+    }
+    self.storage.raw().lock(&mut || self.run_recorded(taker, section));
+  }
+
+  /// Runs `section` once in a closed section of the lock and returns `true`
+  /// when the lock is free now, and returns `false` at once otherwise.
+  fn try_section(&self, taker: Taker, section: &mut dyn FnMut()) -> bool {
+    self.storage.raw().try_lock(&mut || self.run_recorded(taker, section))
+  }
+
+  /// Runs `section` with `taker` recorded. The raw lock is held.
+  fn run_recorded(&self, taker: Taker, section: &mut dyn FnMut()) {
+    let _mark = self.owner.mark(taker.context);
+    self.record_place(taker);
+    section();
+  }
+
+  #[inline]
+  fn record_place(&self, taker: Taker) {
+    self.held_at.store(ptr::from_ref(taker.place).cast_mut(), Ordering::Relaxed);
+  }
+
+  #[cold]
+  #[inline(never)]
+  fn reentered(&self, taker: Taker) -> ! {
+    let place = taker.place;
+    // SAFETY: `held_at` holds null or a `&'static Location`, and only the
+    // holder, which is the caller here, stores into it.
+    match unsafe { self.held_at.load(Ordering::Relaxed).as_ref() } {
+      | Some(held_at) => {
+        panic!("lock `{}` taken again at {place} by the context that took it at {held_at} (re-entrant lock)", self.name)
+      },
+      | None => panic!("lock `{}` taken again at {place} by the context that holds it (re-entrant lock)", self.name),
+    }
   }
 }
 
@@ -69,11 +183,13 @@ impl LockStorage for SpinRawLock {
 /// it (#1294). A context that takes it again further in on its call stack
 /// panics with the cell's name and both places, instead of waiting for
 /// itself forever.
+///
+/// A lock that offers `RawLock::try_acquire` is taken with it while it is
+/// free, and the closure runs without a `dyn` call around it (#2379). A lock
+/// that is held, or that only runs closed sections, runs the closure in one.
+/// The record and the panic are the same either way.
 pub(crate) struct LockCell<T, L = Box<dyn RawLock>> {
-  lock: L,
-  owner: OwnerRecord,
-  held_at: AtomicPtr<Location<'static>>,
-  name: &'static str,
+  lock: RecordedLock<L>,
   value: UnsafeCell<T>,
 }
 
@@ -83,21 +199,16 @@ pub(crate) type StaticLockCell<T> = LockCell<T, SpinRawLock>;
 // SAFETY: the value moves with the cell, so the cell is `Send` when `T` and
 // the lock storage are.
 unsafe impl<T: Send, L: Send> Send for LockCell<T, L> {}
-// SAFETY: every access to the value goes through `with`, which holds the lock;
-// the `RawLock` contract lets one section run at a time. As with a mutex, only
-// `T: Send` is needed, because the value is handed to one thread at a time.
+// SAFETY: every access to the value goes through `with` or `try_with`, which
+// hold the lock; the `RawLock` contract lets one context at a time hold it. As
+// with a mutex, only `T: Send` is needed, because the value is handed to one
+// thread at a time.
 unsafe impl<T: Send, L: Sync> Sync for LockCell<T, L> {}
 
 impl<T> LockCell<T> {
   /// Puts `value` behind `lock`, under `name`, which a re-entry panic shows.
   pub(crate) fn new(lock: Box<dyn RawLock>, name: &'static str, value: T) -> Self {
-    Self {
-      lock,
-      owner: OwnerRecord::new(),
-      held_at: AtomicPtr::new(ptr::null_mut()),
-      name,
-      value: UnsafeCell::new(value),
-    }
+    Self { lock: RecordedLock::new(lock, name), value: UnsafeCell::new(value) }
   }
 }
 
@@ -105,13 +216,7 @@ impl<T> StaticLockCell<T> {
   /// Puts `value` behind a spin lock in a `static`, under `name`, which a
   /// re-entry panic shows.
   pub(crate) const fn new_static(name: &'static str, value: T) -> Self {
-    Self {
-      lock: SpinRawLock::new(),
-      owner: OwnerRecord::new(),
-      held_at: AtomicPtr::new(ptr::null_mut()),
-      name,
-      value: UnsafeCell::new(value),
-    }
+    Self { lock: RecordedLock::new(SpinRawLock::new(), name), value: UnsafeCell::new(value) }
   }
 }
 
@@ -124,25 +229,29 @@ impl<T, L: LockStorage> LockCell<T, L> {
   /// section ends.
   #[track_caller]
   pub(crate) fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-    let caller = Location::caller();
-    let context = OwnerRecord::caller();
+    let taker = Taker::here();
+    if let Some(_acquired) = self.lock.try_acquire(taker) {
+      // SAFETY: `_acquired` holds the lock, so no other context reaches the
+      // value and no other reference to it exists until `f` has ended.
+      return f(unsafe { &mut *self.value.get() });
+    }
+    self.with_section(taker, f)
+  }
+
+  /// Runs `f` on the value in a closed section of the lock, for which it
+  /// waits.
+  #[cold]
+  #[inline(never)]
+  fn with_section<R>(&self, taker: Taker, f: impl FnOnce(&mut T) -> R) -> R {
     let mut f = Some(f);
     let mut result = None;
     let value = self.value.get();
-    let mut section = || {
-      let _mark = self.owner.mark(context);
-      self.held_at.store(ptr::from_ref(caller).cast_mut(), Ordering::Relaxed);
+    self.lock.wait(taker, &mut || {
       let f = f.take().expect("RawLock::lock runs the section only once");
       // SAFETY: the lock is held, so no other section of this cell runs and
       // no other reference to the value exists until the section ends.
       result = Some(f(unsafe { &mut *value }));
-    };
-    if !self.lock.try_lock(&mut section) {
-      if self.owner.is_held_by(context) {
-        self.reentered(caller);
-      }
-      self.lock.lock(&mut section);
-    }
+    });
     result.expect("RawLock::lock runs the section")
   }
 
@@ -151,35 +260,21 @@ impl<T, L: LockStorage> LockCell<T, L> {
   /// context holds it, the caller's own included.
   #[track_caller]
   pub(crate) fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-    let caller = Location::caller();
-    let context = OwnerRecord::caller();
+    let taker = Taker::here();
+    if let Some(_acquired) = self.lock.try_acquire(taker) {
+      // SAFETY: `_acquired` holds the lock, so no other context reaches the
+      // value and no other reference to it exists until `f` has ended.
+      return Some(f(unsafe { &mut *self.value.get() }));
+    }
     let mut f = Some(f);
     let mut result = None;
     let value = self.value.get();
-    self.lock.try_lock(&mut || {
-      let _mark = self.owner.mark(context);
-      self.held_at.store(ptr::from_ref(caller).cast_mut(), Ordering::Relaxed);
+    self.lock.try_section(taker, &mut || {
       let f = f.take().expect("RawLock::try_lock runs the section at most once");
       // SAFETY: the lock is held, so no other section of this cell runs and
       // no other reference to the value exists until the section ends.
       result = Some(f(unsafe { &mut *value }));
     });
     result
-  }
-
-  #[cold]
-  #[inline(never)]
-  fn reentered(&self, caller: &Location<'_>) -> ! {
-    // SAFETY: `held_at` holds null or a `&'static Location`, and only the
-    // holder, which is the caller here, stores into it.
-    match unsafe { self.held_at.load(Ordering::Relaxed).as_ref() } {
-      | Some(held_at) => {
-        panic!(
-          "lock `{}` taken again at {caller} by the context that took it at {held_at} (re-entrant lock)",
-          self.name
-        )
-      },
-      | None => panic!("lock `{}` taken again at {caller} by the context that holds it (re-entrant lock)", self.name),
-    }
   }
 }

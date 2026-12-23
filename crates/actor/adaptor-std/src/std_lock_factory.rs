@@ -79,19 +79,28 @@ impl StdRawLock {
       }
     }
     // A waiter marks the lock contended while it holds `sleepers`, and keeps
-    // holding it until `wait` lets it go; `release` takes `sleepers` before it
-    // wakes anyone, so it never wakes before the waiter sleeps.
+    // holding it until `wait` lets it go; `wake_sleeper` takes `sleepers`
+    // before it wakes anyone, so it never wakes before the waiter sleeps.
     let mut sleepers = self.sleepers.lock().unwrap_or_else(PoisonError::into_inner);
     while self.state.swap(CONTENDED, Ordering::Acquire) != FREE {
       sleepers = self.wake.wait(sleepers).unwrap_or_else(PoisonError::into_inner);
     }
   }
 
-  fn release(&self) {
+  #[inline]
+  fn let_go(&self) {
     if self.state.swap(FREE, Ordering::Release) == CONTENDED {
-      drop(self.sleepers.lock().unwrap_or_else(PoisonError::into_inner));
-      self.wake.notify_one();
+      self.wake_sleeper();
     }
+  }
+
+  // Out of line, so that a release that no one waits for does not pay for
+  // the calls in here (#2379).
+  #[cold]
+  #[inline(never)]
+  fn wake_sleeper(&self) {
+    drop(self.sleepers.lock().unwrap_or_else(PoisonError::into_inner));
+    self.wake.notify_one();
   }
 }
 
@@ -100,7 +109,7 @@ struct Held<'a>(&'a StdRawLock);
 
 impl Drop for Held<'_> {
   fn drop(&mut self) {
-    self.0.release();
+    self.0.let_go();
   }
 }
 
@@ -109,7 +118,9 @@ impl Drop for Held<'_> {
 // under it. Taking it is an acquire and letting it go a release. Taking it
 // again on the same thread sleeps forever and never enters, and trying it
 // there fails. `Held` lets it go when `section` unwinds. `sleepers` guards no
-// value, so its poison is ignored.
+// value, so its poison is ignored. `try_acquire` takes the lock with the same
+// compare-and-set and `release` lets it go with the same swap, so the lock is
+// held in between as it is in a section.
 unsafe impl RawLock for StdRawLock {
   fn lock(&self, section: &mut dyn FnMut()) {
     self.take();
@@ -124,5 +135,13 @@ unsafe impl RawLock for StdRawLock {
     let _held = Held(self);
     section();
     true
+  }
+
+  fn try_acquire(&self) -> bool {
+    self.try_take()
+  }
+
+  unsafe fn release(&self) {
+    self.let_go();
   }
 }

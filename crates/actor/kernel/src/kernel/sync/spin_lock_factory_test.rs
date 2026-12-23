@@ -95,3 +95,29 @@ fn try_lock_succeeds_after_a_section_unwinds() {
   assert!(tried_unwound.is_err());
   assert!(lock.try_lock(&mut || {}));
 }
+
+// Taken without a section, the lock is held as if one ran, for the thread that
+// took it too, until `release`.
+#[test]
+fn a_lock_taken_with_try_acquire_is_held_until_release() {
+  let lock = SpinLockFactory.new_lock();
+
+  assert!(lock.try_acquire());
+  assert!(!lock.try_acquire());
+  assert!(!lock.try_lock(&mut || panic!("a section ran in a held lock")));
+  // SAFETY: the first `try_acquire` took the lock on this thread.
+  unsafe { lock.release() };
+
+  assert!(lock.try_lock(&mut || {}), "the lock is free again");
+}
+
+#[test]
+fn try_acquire_takes_nothing_while_a_section_runs() {
+  let lock = SpinLockFactory.new_lock();
+  let mut taken = None;
+
+  lock.lock(&mut || taken = Some(lock.try_acquire()));
+
+  assert_eq!(taken, Some(false));
+  assert!(lock.try_lock(&mut || {}), "the section let the lock go");
+}
