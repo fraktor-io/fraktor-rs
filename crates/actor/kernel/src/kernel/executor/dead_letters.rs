@@ -135,10 +135,6 @@ impl SharedTables {
   /// Routes `message`, told to `empty`, a reference whose path named no actor,
   /// through the shared rules.
   pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef) {
-    #[cfg(feature = "test-support")]
-    if message.is::<ActorControl>() {
-      return;
-    }
     self.dead_letters_shared.route_at_empty(message, sender, empty, &self.dead_letters);
   }
 

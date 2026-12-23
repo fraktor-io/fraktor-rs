@@ -269,6 +269,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::is_immediate(se
 pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::decide(kind: ClosedSystemMessageKind, watch_involves_dead_letters: bool) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::decide(in_dead_letter: bool, carriage: SelectionCarriage, payload: EnvelopePayloadClass) -> Self	empty-reference-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing
@@ -1875,8 +1876,10 @@ pub enum fraktor_actor_kernel_domain::dispatch::PushTimeout	push-timeout
 pub enum fraktor_actor_kernel_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute	empty-reference-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
 pub enum fraktor_actor_kernel_domain::event::EventFilterSource	dead-letter-warning-subscription
 pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
@@ -7277,6 +7280,10 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::Ig
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishPlainDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishSuppressedDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::ReplyDeathWatchNotification { existence_confirmed: bool, address_terminated: bool }	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::Ignore	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishPlainDeadLetter	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishSuppressedDeadLetter	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::ReplyEmptyIdentity	empty-reference-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::DeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Identify	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Plain	mailbox-routing
@@ -7287,6 +7294,9 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::Publi
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishSuppressedDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::ReplyEmptyIdentity	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapInPlainDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Direct	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::FannedOut	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-reference-routing
 pub fraktor_actor_kernel_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::AskFailed	gap-actor-domain

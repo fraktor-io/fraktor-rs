@@ -128,6 +128,7 @@ crates/actor/bundle/specs/dispatcher_pool_slots.qnt 6000
 crates/actor/bundle/specs/dispatcher_tickets.qnt 16000
 crates/actor/bundle/specs/double_linked_list_test.qnt 38000
 crates/actor/bundle/specs/double_linked_list.qnt 36000
+crates/actor/bundle/specs/empty_ref_routing.qnt 8000
 crates/actor/bundle/specs/escalate_supervision.qnt 8000
 crates/actor/bundle/specs/event_bus_classification.qnt 13000
 crates/actor/bundle/specs/event_bus_cleanup.qnt 6000

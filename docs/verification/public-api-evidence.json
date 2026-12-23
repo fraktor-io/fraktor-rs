@@ -1044,6 +1044,26 @@
     ],
     "scope": "Verify EmbassyTimeClock::new and EmbassyExecutionHost::install_embassy_time_clock read monotonic embassy_time::Instant ticks across MockDriver advances."
   },
+  "empty-reference-routing": {
+    "lean": [
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_tell_refines",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_select_nobody_refines",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_route_keeps_invariant",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_invariant",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_identify_answered",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_dead_letter_not_published_again",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_suppressed_published",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_others_published",
+      "tools/lean/product/MailboxRouting/EmptyReference.lean#empty_reference_at_most_one"
+    ],
+    "mbt": [
+      "empty-ref-routing"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/empty_ref_routing.qnt#invariant"
+    ],
+    "scope": "What a reference that names no actor does with a message (#2395): it answers an Identify unless a selection that spread carries it, never publishes a DeadLetter again, and publishes every other message once. Lean proves the decision for every case, and the empty-ref-routing MBT replays it on a real system."
+  },
   "erased-actor-context-effects": {
     "mbt": [
       "erased-context-effects"

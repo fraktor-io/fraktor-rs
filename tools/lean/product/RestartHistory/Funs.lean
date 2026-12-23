@@ -3897,6 +3897,154 @@ def
     =>
     ok true
 
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:9-25:14
+    Visibility: public -/
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.empty_reference_route.EmptyReferenceRoute) :
+  Result dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:9-25:14 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone
+  : core.clone.Clone dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := {
+  clone :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:16-25:20 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreMarkerCopy
+  : core.marker.Copy dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := {
+  cloneInst :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:22-25:31
+    Visibility: public -/
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute.eq
+  (self : dispatch.mailbox.empty_reference_route.EmptyReferenceRoute)
+  (other : dispatch.mailbox.empty_reference_route.EmptyReferenceRoute) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:22-25:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute
+  : core.cmp.PartialEq
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute := {
+  eq :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:22-25:31 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 25:33-25:35 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpEq :
+  core.cmp.Eq dispatch.mailbox.empty_reference_route.EmptyReferenceRoute := {
+  partialEqInst :=
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpPartialEqEmptyReferenceRoute
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::{fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_route::EmptyReferenceRoute}::decide]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs', lines 47:2-61:3
+    Visibility: public -/
+def dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.decide
+  (in_dead_letter : Bool)
+  (carriage : dispatch.mailbox.selection_carriage.SelectionCarriage)
+  (payload : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
+  Result dispatch.mailbox.empty_reference_route.EmptyReferenceRoute
+  := do
+  match payload with
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.DeadLetter =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      if in_dead_letter
+      then ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+      else
+        ok
+          dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+  |
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.SuppressedDeadLetter
+    =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      if in_dead_letter
+      then ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+      else
+        ok
+          dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Identify =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.ReplyEmptyIdentity
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.ReplyEmptyIdentity
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Suppressed =>
+    ok
+      dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishSuppressedDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Plain =>
+    match carriage with
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Direct =>
+      if in_dead_letter
+      then ok dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.Ignore
+      else
+        ok
+          dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.Selected =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+    | dispatch.mailbox.selection_carriage.SelectionCarriage.FannedOut =>
+      ok
+        dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
+
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:9-23:14
     Visibility: public -/
@@ -4605,6 +4753,80 @@ def dispatch.mailbox.run_number.RunNumber.new
 def dispatch.mailbox.run_number.RunNumber.get
   (self : dispatch.mailbox.run_number.RunNumber) : Result Std.U64 := do
   ok self
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:9-23:14
+    Visibility: public -/
+def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.selection_carriage.SelectionCarriage) :
+  Result dispatch.mailbox.selection_carriage.SelectionCarriage
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:9-23:14 -/
+@[reducible]
+def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone
+  : core.clone.Clone dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  clone :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:16-23:20 -/
+@[reducible]
+def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreMarkerCopy
+  : core.marker.Copy dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  cloneInst :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage> for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:22-23:31
+    Visibility: public -/
+def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage.eq
+  (self : dispatch.mailbox.selection_carriage.SelectionCarriage)
+  (other : dispatch.mailbox.selection_carriage.SelectionCarriage) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage> for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage
+  : core.cmp.PartialEq dispatch.mailbox.selection_carriage.SelectionCarriage
+  dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  eq :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:22-23:31 -/
+@[reducible]
+def
+  dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.selection_carriage.SelectionCarriage := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:33-23:35 -/
+@[reducible]
+impl_def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpEq
+  : core.cmp.Eq dispatch.mailbox.selection_carriage.SelectionCarriage := {
+  partialEqInst :=
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpPartialEqSelectionCarriage
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpEq
+}
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:9-33:14
