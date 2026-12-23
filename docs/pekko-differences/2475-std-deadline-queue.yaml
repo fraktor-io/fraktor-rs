@@ -1,7 +1,7 @@
-category: 意図した違い（観測できる結果は同じ。タイマの作り）
+category: 一時的（原典どおりに戻す）
 topic: 標準の期限タイマが、取り消した期限を手放す時点と、スレッドを起こす時点
 pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-364`（tick ごとにスレッドが起き、取り消した処理は自分の tick が来るまで wheel に残る）、`:392-422`（取り消した処理は中身だけを手放す）'
 current_behavior: '標準のアダプタの `DeadlineQueue` は、取り消した期限をその場で取り除く。スレッドはいちばん早い期限まで眠り、それより早い期限が来たときだけ起こされる。返事の済んだ ask を期限まで残さず、期限が無い間はスレッドを起こさないためである。期限の順と、1 回だけ走ることは同じである（`std_deadline_queue.qnt`）'
-issue: '#2408'
-resolution_plan: 意図した違いとして残す
-status: —
+issue: '#2475'
+resolution_plan: '#2475 で ask の期限が system の scheduler に乗ると、この標準の期限タイマは要らなくなる。そのときタイマとこの項目を消す'
+status: open

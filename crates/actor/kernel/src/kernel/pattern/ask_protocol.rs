@@ -180,8 +180,8 @@ pub(crate) enum AskDeadline {
   After {
     timeout: Duration,
     /// The deadline on the wait clock, by which a look at the ask can end it
-    /// before the timer does. None on a host without that clock until the
-    /// timer decides, as only the scheduler ends the ask in Pekko
+    /// before the timer does. None on a host without that clock, where only
+    /// the timer ends the ask, as only the scheduler does in Pekko
     /// (`AskSupport.scala` L728).
     at: Option<Duration>,
     cause: AskTimeoutException,
@@ -326,31 +326,20 @@ impl AskState {
     if !self.lifecycle.can_expire() {
       return None;
     }
-    match &self.deadline {
-      | AskDeadline::After { at: Some(at), cause, .. } if self.now() >= *at => Some(cause.clone()),
-      | _ => None,
+    let deadline = self.deadline.instant()?;
+    if self.now() < deadline {
+      return None;
     }
+    self.expiry()
   }
 
-  /// Records that the timer decided that the deadline came, whatever the wait
-  /// clock says, and returns whether the ask can still expire. The run of the
-  /// timer is the deadline, as Pekko's scheduled timeout reads no clock
-  /// (`AskSupport.scala` L728-741).
-  ///
-  /// From here on [`Self::due`] is true until the ask ends, so a look, the end
-  /// of the asked system and the delivery of the timeout judge alike, on a
-  /// host without a wait clock too.
-  fn reach_deadline(&mut self) -> bool {
-    if !self.lifecycle.can_expire() {
-      return false;
-    }
-    let now = self.now();
-    match &mut self.deadline {
-      | AskDeadline::After { at, .. } => {
-        *at = Some(at.map_or(now, |at| at.min(now)));
-        true
-      },
-      | AskDeadline::Unspecified | AskDeadline::BeyondClockRange | AskDeadline::Discarded => false,
+  /// The failure the ask expires with when its timer runs, if it can still
+  /// expire. The timer's run is the deadline, so no clock is read, as Pekko's
+  /// scheduled timeout reads none (`AskSupport.scala` L728-741).
+  fn expiry(&self) -> Option<AskTimeoutException> {
+    match &self.deadline {
+      | AskDeadline::After { cause, .. } if self.lifecycle.can_expire() => Some(cause.clone()),
+      | _ => None,
     }
   }
 
@@ -559,8 +548,8 @@ impl ReplySink for AskSink {
 
 /// Ends the ask as timed out once its deadline has passed on the wait clock.
 /// Called by callers inspecting or awaiting the ask, who may come before the
-/// timer runs, and by the delivery of the timer's decision; replies themselves
-/// do not call it, matching `PromiseActorRef.!`.
+/// timer runs; replies themselves do not call it, matching
+/// `PromiseActorRef.!`.
 fn expire_if_due(reply: &AskReply) {
   let due = reply.sink().slot.with(|state| state.due());
   if let Some(cause) = due {
@@ -653,20 +642,22 @@ fn wake_all(wakers: Vec<Waker>) {
 /// dropped still ends at its deadline. It keeps the reply address too, as the
 /// `/temp` container keeps the registered `PromiseActorRef` until the ask ends
 /// (`ActorRef.scala:740`), so that a recipient that kept only the address's
-/// path can still reply through a selection of it. The timer drops the
-/// decision once it runs or is cancelled, which every end of the ask does. A
-/// timer whose cancel holds the decision strongly, unlike the std adaptor's,
-/// which holds its key, keeps a cycle with the ask until then.
+/// path can still reply through a selection of it. The timer owns the
+/// decision, and drops it once it runs or is cancelled, so the ask's own state
+/// holds no way back to the ask.
 fn reserve_expiry(reply: Arc<AskReply>, address: ActorRef, timeout: Duration, timer: AskTimer) -> TimerCancel {
   // The decision runs in the timer's context and calls no user code: the
   // expiry, which tells the watchers and the piped recipients, goes back to
   // the timer as the delivery.
   let decide: TimerDecision = Box::new(move || {
-    if !reply.sink().slot.with(AskState::reach_deadline) {
+    if !reply.sink().slot.with(|state| state.lifecycle.can_expire()) {
       return None;
     }
     let delivery: TimerJob = Box::new(move || {
-      expire_if_due(&reply);
+      let expiry = reply.sink().slot.with(|state| state.expiry());
+      if let Some(cause) = expiry {
+        reply.finish(ReplyOutcome::TimedOut(cause));
+      }
       drop(address);
     });
     Some(delivery)

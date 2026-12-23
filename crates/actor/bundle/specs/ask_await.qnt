@@ -19,7 +19,7 @@
 // ask that is pending then never expires, and a later reply still completes
 // it. fraktor keeps the deadline on the host's real-time timer and not on
 // that scheduler, and the end of the system cancels it there
-// (docs/pekko-differences/2408-ask-real-time-timer.yaml). A callback on the
+// (#2475 moves it to that scheduler). A callback on the
 // Future (onComplete) runs once, after the result is
 // set, and sees it.
 //
@@ -27,9 +27,9 @@
 // polled, keeps the waker of its last pending poll, and wakes it once when
 // the ask settles. A poll looks at the ask, so a deadline that passed with
 // the timer not yet run settles the ask as timed out at that poll. That is
-// the one deliberate change to when an ask ends: Pekko ends it only from the
-// scheduler, while a look here ends it as soon as the clock says so, so that
-// a late timer does not hold up the caller. A poll never touches the
+// a temporary difference in when an ask ends, which #2475 removes: Pekko ends
+// it only from the scheduler, while a look here, and the end of the asked
+// system, end it as soon as the clock says so. A poll never touches the
 // reservation of a pending ask (#2408). The waker is woken after the result
 // is recorded and the ask's lock is released: a waker that polls the future
 // again from inside its wake (re-entry) finds it ready. Dropping the future
