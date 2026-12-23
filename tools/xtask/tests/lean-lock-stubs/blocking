@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Runs until $MOCK/release exists, for tests/lean_lock.rs (#2337).
+echo "start $1" >> "$MOCK/calls.log"
+while [ ! -e "$MOCK/release" ]; do sleep 0.05; done
+echo "end $1" >> "$MOCK/calls.log"

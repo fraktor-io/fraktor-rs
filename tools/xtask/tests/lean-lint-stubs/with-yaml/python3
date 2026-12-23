@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in python3 that has yaml, for tests/lean_lint.rs (#2337).
+if [ "${1:-}" = "-c" ] && [ "${2:-}" = "import yaml" ]; then
+  exit 0
+fi
+printf '%s\n' "$*" >> "$MOCK/python-direct.log"
+exit 0

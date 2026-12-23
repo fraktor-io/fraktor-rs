@@ -5,7 +5,7 @@
 
 use std::{
   fs,
-  os::unix::fs::PermissionsExt,
+  os::unix::fs::{symlink, PermissionsExt},
   path::{Path, PathBuf},
   process::{Command, Output},
 };
@@ -13,7 +13,13 @@ use std::{
 use tempfile::TempDir;
 use workflow_verify::xtask_cli;
 
-const BUILD_SH: &str = include_str!("../../lean/scripts/build.sh");
+/// The committed `build.sh`. It runs its own path again under the lock, so a scratch repository
+/// links to it instead of holding a copy.
+/// A test must not run a file it has just written: a child that another test forks at that moment
+/// still holds it open for writing (`ETXTBSY`, #2337).
+const BUILD_SH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../lean/scripts/build.sh");
+/// The committed stand-ins, which keep the files of one test in `$MOCK`.
+const STUBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lean-lint-stubs");
 
 fn repo_root() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
@@ -46,9 +52,8 @@ impl MockRepo {
     ] {
       write_file(&root.join(rel), &fs::read_to_string(real_repo.join(rel)).unwrap());
     }
-    let script = root.join("tools/lean/scripts/build.sh");
-    write_file(&script, BUILD_SH);
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(root.join("tools/lean/scripts")).unwrap();
+    symlink(BUILD_SH, root.join("tools/lean/scripts/build.sh")).unwrap();
 
     write_file(
       &root.join("tools/lean/targets/Demo.json"),
@@ -92,13 +97,18 @@ impl MockRepo {
     Self { _dir: dir, root, store, lock, log, xtask }
   }
 
-  fn seed_mock_store(&self, fake_lean_body: &str) -> (String, String, PathBuf) {
+  /// Seals a store whose `lean` records its calls in `log` and prints `axioms` for `Axioms.lean`.
+  fn seed_mock_store(&self, axioms: &str) -> (String, String, PathBuf) {
     let staging = self.root.join("staging-layer1");
     write_file(&staging.join("aeneas/backends/lean/.lake/build/lib/lean/Aeneas.olean"), "aeneas");
     write_file(&staging.join("packages/mathlib/.lake/build/lib/lean/Mathlib.olean"), "mathlib");
-    let fake_lean = staging.join("toolchain/bin/lean");
-    write_file(&fake_lean, fake_lean_body);
-    fs::set_permissions(&fake_lean, fs::Permissions::from_mode(0o755)).unwrap();
+    write_file(&self.root.join("axioms"), &format!("{axioms}\n"));
+    let bin = staging.join("toolchain/bin");
+    fs::create_dir_all(&bin).unwrap();
+    // The store holds a regular file, as a seeded one does. `cp` writes it, so no child that this
+    // process forks can hold it open for writing.
+    let copied = Command::new("cp").arg(Path::new(STUBS).join("layer1/lean")).arg(&bin).status().unwrap();
+    assert!(copied.success());
     let (key, digest) = lean_layer1::seal(&self.root, &self.store, &staging).unwrap();
     let sealed_dir = self.store.join(&key);
     (key, digest, sealed_dir)
@@ -110,26 +120,12 @@ impl MockRepo {
       .args(args)
       .env_remove("GITHUB_ACTIONS")
       .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+      .env("MOCK", &self.root)
       .env("FRAKTOR_LEAN_LOCK_FILE", &self.lock)
       .env("FRAKTOR_LEAN_XTASK_BIN", &self.xtask)
       .env("FRAKTOR_LEAN_LAYER1_STORE", &self.store)
       .output()
       .unwrap()
-  }
-
-  fn recorder_lean(&self, extra_on_axioms: &str) -> String {
-    format!(
-      "#!/bin/sh\n\
-       printf 'LEAN_PATH=%s ARGS=%s\\n' \"$LEAN_PATH\" \"$*\" >> \"{}\"\n\
-       case \"$*\" in\n\
-         *Axioms.lean*)\n\
-           printf '%s\\n' \"{}\"\n\
-           ;;\n\
-       esac\n\
-       exit 0\n",
-      self.log.display(),
-      extra_on_axioms
-    )
   }
 }
 
@@ -189,7 +185,7 @@ fn check_fails_closed_when_layer1_store_is_missing_or_tampered() {
   assert!(stderr.contains("build.sh seed-layer1"), "stderr: {stderr}");
 
   // Now seed and tamper with the sealed store -> must reject with digest-mismatch.
-  let (_, _, sealed_dir) = repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' does not depend on any axioms"));
+  let (_, _, sealed_dir) = repo.seed_mock_store("'demo.ok_thm' does not depend on any axioms");
   fs::write(sealed_dir.join("packages/mathlib/.lake/build/lib/lean/Mathlib.olean"), "tampered").unwrap();
   let tampered_out = repo.build(&["check", "Demo"]);
   assert_eq!(tampered_out.status.code(), Some(1));
@@ -201,7 +197,7 @@ fn check_fails_closed_when_layer1_store_is_missing_or_tampered() {
 fn check_compiles_single_target_dag_into_scratch_without_mutating_shared_store() {
   let repo = MockRepo::new(CLEAN_PROOF);
   let (key, digest_before, sealed_dir) =
-    repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' depends on axioms: [propext, Classical.choice]"));
+    repo.seed_mock_store("'demo.ok_thm' depends on axioms: [propext, Classical.choice]");
 
   let out = repo.build(&["check", "Demo"]);
   assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
@@ -229,7 +225,7 @@ fn check_compiles_single_target_dag_into_scratch_without_mutating_shared_store()
 #[test]
 fn check_rejects_sorry_ax_in_axioms_output() {
   let repo = MockRepo::new(CLEAN_PROOF);
-  repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' depends on axioms: [propext, sorryAx]"));
+  repo.seed_mock_store("'demo.ok_thm' depends on axioms: [propext, sorryAx]");
   let out = repo.build(&["check", "Demo"]);
   assert_eq!(out.status.code(), Some(1));
   let stderr = String::from_utf8_lossy(&out.stderr);
@@ -245,7 +241,7 @@ fn seed_layer1_dry_run_and_idempotent_already_seeded() {
   assert!(dry_out.contains("lean-seed-layer1 (dry-run)"), "stdout: {dry_out}");
   assert!(dry_out.contains("current status:   missing"), "stdout: {dry_out}");
 
-  repo.seed_mock_store(&repo.recorder_lean("'demo.ok_thm' does not depend on any axioms"));
+  repo.seed_mock_store("'demo.ok_thm' does not depend on any axioms");
   let idempotent = repo.build(&["seed-layer1"]);
   assert_eq!(idempotent.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&idempotent.stderr));
   assert!(String::from_utf8_lossy(&idempotent.stdout).contains("already seeded"));
@@ -277,30 +273,8 @@ fn lint_checks_declared_external_lean_paths_outside_target_dir() {
 #[test]
 fn seed_layer1_probes_lean_prefix_from_tools_lean_dir() {
   let repo = MockRepo::new(CLEAN_PROOF);
-  let fake_bin = repo.root.join("fake-bin");
-  let fake_lean = fake_bin.join("lean");
-  let expected_lean_dir = repo.root.join("tools/lean");
-  write_file(
-    &fake_lean,
-    &format!(
-      "#!/bin/sh\n\
-       cwd=\"$(pwd -P)\"\n\
-       if [ \"$cwd\" != \"{}\" ]; then\n\
-         echo \"unexpected cwd: $cwd\" >&2\n\
-         exit 1\n\
-       fi\n\
-       if [ ! -f lean-toolchain ]; then\n\
-         echo \"missing lean-toolchain in $cwd\" >&2\n\
-         exit 1\n\
-       fi\n\
-       echo \"/fake/pinned/toolchain\"\n",
-      expected_lean_dir.display()
-    ),
-  );
-  fs::set_permissions(&fake_lean, fs::Permissions::from_mode(0o755)).unwrap();
-
   let caller_dir = TempDir::new().unwrap();
-  let path_env = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap_or_default());
+  let path_env = format!("{STUBS}/prefix:{}", std::env::var("PATH").unwrap_or_default());
   let out = Command::new("bash")
     .arg(repo.root.join("tools/lean/scripts/build.sh"))
     .args(["seed-layer1", "--dry-run"])
@@ -308,6 +282,7 @@ fn seed_layer1_probes_lean_prefix_from_tools_lean_dir() {
     .env_remove("GITHUB_ACTIONS")
     .env_remove("FRAKTOR_LEAN_LOCK_HELD")
     .env("PATH", path_env)
+    .env("MOCK", &repo.root)
     .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
     .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
     .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
@@ -381,49 +356,18 @@ fn lint_hygiene_uses_uv_pyyaml_when_system_python_lacks_yaml() {
   for offline_cached in [true, false] {
     let repo = MockRepo::new(CLEAN_PROOF);
     write_file(&repo.root.join("scripts/check_lean_targets.py"), "# dummy\n");
-    let fake_bin = repo.root.join("fake-bin");
     let call_log = repo.root.join("python-hygiene.log");
 
-    let fake_python = fake_bin.join("python3");
-    write_file(
-      &fake_python,
-      "#!/bin/sh\n\
-       if [ \"${1:-}\" = \"-c\" ] && [ \"${2:-}\" = \"import yaml\" ]; then\n\
-         echo \"ModuleNotFoundError: No module named 'yaml'\" >&2\n\
-         exit 1\n\
-       fi\n\
-       echo \"unexpected bare python3 invocation: $*\" >&2\n\
-       exit 1\n",
-    );
-    fs::set_permissions(&fake_python, fs::Permissions::from_mode(0o755)).unwrap();
+    write_file(&repo.root.join("uv-offline-exit"), if offline_cached { "0" } else { "1" });
 
-    let offline_exit = if offline_cached { 0 } else { 1 };
-    let fake_uv = fake_bin.join("uv");
-    write_file(
-      &fake_uv,
-      &format!(
-        "#!/bin/sh\n\
-         if [ \"${{1:-}}\" = \"--version\" ]; then\n\
-           echo \"uv 0.9.0\"\n\
-           exit 0\n\
-         fi\n\
-         if [ \"${{1:-}}\" = \"run\" ] && [ \"${{2:-}}\" = \"--offline\" ] && [ \"${{6:-}}\" = \"-c\" ]; then\n\
-           exit {offline_exit}\n\
-         fi\n\
-         printf '%s\\n' \"$*\" >> \"{}\"\n\
-         exit 0\n",
-        call_log.display()
-      ),
-    );
-    fs::set_permissions(&fake_uv, fs::Permissions::from_mode(0o755)).unwrap();
-
-    let path_env = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap_or_default());
+    let path_env = format!("{STUBS}/without-yaml:{}", std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
       .arg(repo.root.join("tools/lean/scripts/build.sh"))
       .args(["lint", "--no-layer1", "Demo"])
       .env_remove("GITHUB_ACTIONS")
       .env_remove("FRAKTOR_LEAN_LOCK_HELD")
       .env("PATH", path_env)
+      .env("MOCK", &repo.root)
       .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
       .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
       .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
@@ -448,35 +392,16 @@ fn lint_hygiene_uses_uv_pyyaml_when_system_python_lacks_yaml() {
 fn lint_hygiene_uses_system_python_when_yaml_is_available() {
   let repo = MockRepo::new(CLEAN_PROOF);
   write_file(&repo.root.join("scripts/check_lean_targets.py"), "# dummy\n");
-  let fake_bin = repo.root.join("fake-bin");
   let call_log = repo.root.join("python-direct.log");
 
-  let fake_python = fake_bin.join("python3");
-  write_file(
-    &fake_python,
-    &format!(
-      "#!/bin/sh\n\
-       if [ \"${{1:-}}\" = \"-c\" ] && [ \"${{2:-}}\" = \"import yaml\" ]; then\n\
-         exit 0\n\
-       fi\n\
-       printf '%s\\n' \"$*\" >> \"{}\"\n\
-       exit 0\n",
-      call_log.display()
-    ),
-  );
-  fs::set_permissions(&fake_python, fs::Permissions::from_mode(0o755)).unwrap();
-
-  let fake_uv = fake_bin.join("uv");
-  write_file(&fake_uv, "#!/bin/sh\necho \"uv should not be invoked\" >&2\nexit 99\n");
-  fs::set_permissions(&fake_uv, fs::Permissions::from_mode(0o755)).unwrap();
-
-  let path_env = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap_or_default());
+  let path_env = format!("{STUBS}/with-yaml:{}", std::env::var("PATH").unwrap_or_default());
   let out = Command::new("bash")
     .arg(repo.root.join("tools/lean/scripts/build.sh"))
     .args(["lint", "--no-layer1", "Demo"])
     .env_remove("GITHUB_ACTIONS")
     .env_remove("FRAKTOR_LEAN_LOCK_HELD")
     .env("PATH", path_env)
+    .env("MOCK", &repo.root)
     .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
     .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
     .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)

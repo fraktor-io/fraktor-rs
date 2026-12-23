@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in uv that must not run, for tests/lean_lint.rs (#2337).
+echo "uv should not be invoked" >&2
+exit 99
