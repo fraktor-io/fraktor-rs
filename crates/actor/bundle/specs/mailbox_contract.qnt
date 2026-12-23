@@ -76,6 +76,12 @@
 // - A system without a pool handles a message only when its caller drives it, so the promise of
 //   handling without a driver does not hold there (caller_driven_system.rs beside the replay, #1229,
 //   docs/pekko-differences/item-2226-terminate-progress.yaml). Every Pekko dispatcher has threads.
+// - A watcher can hear of a stop before the dead letters of the actor. In Pekko a dead letter is
+//   published on the thread that raises it (actor/ActorRef.scala:705-715). fraktor publishes through
+//   one queue for all threads, so a letter waits while another thread is publishing
+//   (crates/actor/kernel/src/kernel/actor/shared_trampoline.rs). This is a defect:
+//   dead_letter_order.rs beside the replay shows it. The systems of the replay install
+//   `SenderThreadTrampoline`, which publishes as Pekko does and which a user has to ask for.
 // - The built-in guardians have no mailbox or cell of their own; the executor does their work
 //   (crates/actor/kernel/src/kernel/executor/executor_value.rs). A guardian that the user supplies is
 //   an ordinary actor. So this contract is not claimed for the built-in guardians. This describes

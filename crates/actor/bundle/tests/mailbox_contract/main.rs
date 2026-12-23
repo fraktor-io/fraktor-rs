@@ -22,6 +22,7 @@
 mod balancing_team;
 mod caller_driven_system;
 mod cast;
+mod dead_letter_order;
 mod one_actor;
 mod replay;
 mod separate_mailboxes;
