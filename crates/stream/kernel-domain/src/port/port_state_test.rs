@@ -170,11 +170,16 @@ fn cancelling_with_a_queued_push_discards_the_element_without_duplicate_enqueue(
 }
 
 #[test]
-fn pushing_to_a_cancelled_inlet_leaves_the_pending_cancel_for_delivery() {
+fn pushing_to_a_cancelled_inlet_uses_up_the_demand_and_leaves_the_pending_cancel_for_delivery() {
   let cancelled = outlet_with_demand().cancel_in().state;
+  let ignored = cancelled.push_out().unwrap();
 
-  assert_eq!(cancelled.push_out(), Ok(PortTransition { state: cancelled, enqueue: false, closed_port: false }));
-  assert_eq!(cancelled.decode_event(), PortEvent::Cancel);
+  let state = PortState { phase: PortPhase::Pushing, ..cancelled };
+  assert_eq!(ignored, PortTransition { state, enqueue: false, closed_port: false });
+  assert_eq!(state.push_out(), Err(PortProtocolError::CannotPushWithoutPull));
+  assert_eq!(state.decode_event(), PortEvent::Cancel);
+  assert_eq!(state.deliver_push(), None);
+  assert!(state.deliver_cancel().unwrap().closed_port);
 }
 
 #[test]

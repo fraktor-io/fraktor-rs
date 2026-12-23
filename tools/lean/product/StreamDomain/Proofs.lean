@@ -5,6 +5,8 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 |---|---|---|
 | `pull_in_requires_open_in_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pullIn` precondition, `atMostOneActivePhase` |
 | `push_requires_out_ready` | `crates/stream/kernel/specs/port_protocol.qnt` | `pushOut` precondition, `noPushWithoutPull` |
+| `push_uses_demand_and_enqueues_iff_open` | `crates/stream/kernel/specs/port_protocol.qnt` | `pushOut` / `pushOutIgnored`, `noPushWithoutPull` |
+| `cancel_closes_inlet_and_preserves_out_closed` | `crates/stream/kernel/specs/port_protocol.qnt` | `cancelIn`, `cancelKeepsElementOfEndedUpstream` / `cancelDiscardsElementOfOpenUpstream` |
 | `decode_never_push_after_cancel` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCancel`, `noPushDeliveredAfterCancel` |
 | `decode_push_before_close` | `crates/stream/kernel/specs/port_protocol.qnt` | `deliverPush` / `deliverCompleteOrFail`, `pendingPushDeliveredBeforeClose` |
 | `fail_sets_out_closed` | `crates/stream/kernel/specs/port_protocol.qnt` | `failOut`, `failedFlagRequiresOutClosed` |
@@ -160,6 +162,32 @@ theorem push_requires_out_ready (s : PortState) (tr : PortTransition)
       port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
       port.port_phase.PortPhase.read_discriminant] at h
   all_goals exact ⟨rfl, rfl⟩
+
+/- Informal: case split on all 32 combinations of `PortState`; every successful `push_out`
+uses up the demand (`phase = Pushing`), whether or not the inlet is cancelled, and only the
+event for an open inlet is enqueued (`GraphStage.scala:872-893`). -/
+theorem push_uses_demand_and_enqueues_iff_open (s : PortState) (tr : PortTransition)
+    (h : port.port_state.PortState.push_out s = ok (.Ok tr)) :
+    tr.state = { s with phase := .Pushing } ∧ tr.enqueue = !s.in_closed ∧
+      tr.closed_port = false := by
+  cases s with | mk ph ic oc inf =>
+  cases ph <;> cases ic <;> cases oc <;> cases inf <;>
+    simp [port.port_state.PortState.push_out,
+      core.cmp.PartialEq.ne.trait_default,
+      core.cmp.PartialEq.ne.default,
+      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq,
+      port.port_phase.PortPhase.read_discriminant] at h
+  all_goals (subst h; exact ⟨rfl, rfl, rfl⟩)
+
+/- Informal: `cancel_in` closes the inlet and leaves `out_closed` as it was on all 32 states, so
+the state after the cancel still says whether the upstream had ended before it. The interpreter
+keeps the ungrabbed element exactly in that case (`GraphInterpreter.scala:920-935`). -/
+theorem cancel_closes_inlet_and_preserves_out_closed (s : PortState) :
+    port.port_state.PortState.cancel_in s ⦃ tr =>
+      tr.state.in_closed = true ∧ tr.state.out_closed = s.out_closed ⦄ := by
+  cases s with | mk ph ic oc inf =>
+  cases ph <;> cases ic <;> cases oc <;> cases inf <;>
+    simp [port.port_state.PortState.cancel_in]
 
 /- Informal: case split on `PortState` with `in_closed = true`; `decode_event`
 returns only `Cancel` or `NoEvent`, never `Push` or `PushThenClose`. -/

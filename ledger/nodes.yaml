@@ -34036,7 +34036,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で chasing=false/true 双方の基本遷移・未取得要素破棄・終端優先順の 3 群を移植。残余ポートエッジケースは後続で拡充する。"
+    reason: "Stage 2B (#1886) で chasing=false/true 双方の基本遷移・未取得要素破棄・終端優先順の 3 群を移植。#2418 と #2419 で取り消し中の push、取り消しによる未取得要素の破棄、配送前に取り消した push の終端の 3 群を追加。残余ポートエッジケースは後続で拡充する。"
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34045,12 +34045,16 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 3
-    passing: 3
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/graph_interpreter_ports_spec.rs
+    tests_not_counted:
+    - test: keep_ungrabbed_element_when_cancelled_after_the_upstream_ended_both_chasing_modes
+      kind: auxiliary
+      reason: "#2419 で足した、上流が終わった後の取り消しが届いた要素を残すこと（GraphInterpreter.scala:920-935、GraphStage.scala:839-860）を確かめる自前の試験。原典のケースではない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
   name: stream-tests:GraphInterpreterSpec
@@ -34313,6 +34317,9 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/graph_merge_spec.rs
     tests_not_counted:
+    - test: emit_the_element_of_a_completed_input_after_an_eager_completion
+      kind: auxiliary
+      reason: "#2419 で足した、eagerComplete の Merge が完了した入力の最後の要素を出してから完了すること（GraphInterpreter.scala:920-935）を確かめる自前の試験。pekko-stream 2.0.0 の jar でも同じ結果になる。原典のケースではない。"
     - test: one_immediately_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix
       kind: auxiliary
       reason: "#1234 で足した、原典 v2.0.0 が pending（非決定）のケースの代わり。失敗した入力があるときの外枠（空でない入力の要素を順に出してからエラーで終わる）を確かめる自前の試験で、件数に含めない。"

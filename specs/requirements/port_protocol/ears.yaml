@@ -67,3 +67,20 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:877-882
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
       - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-109
+  - id: EARS-SPP-009
+    parent: SRS-SPP-001
+    pattern: state_driven
+    text: 下流のキャンセルが上流へ届く前の間、上流の push は要素を捨て、OutReady を下ろして、次の push を拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:662-683
+  - id: EARS-SPP-010
+    parent: SRS-SPP-002
+    pattern: event_driven
+    text: 下流が cancel を呼んだとき、GraphInterpreter は、上流が開いていれば届いていた未取得の要素を捨て、上流が既に閉じていればその要素を取得できるまま残さなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:799-852
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:685-715

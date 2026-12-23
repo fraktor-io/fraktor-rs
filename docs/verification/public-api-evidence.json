@@ -4045,7 +4045,8 @@
   },
   "stream-port-protocol": {
     "mbt": [
-      "stream-port-protocol"
+      "stream-port-protocol",
+      "stream-port-protocol-walks"
     ],
     "quint": [
       "crates/stream/kernel/specs/port_protocol.qnt#invariant"
@@ -4060,7 +4061,8 @@
   },
   "stream-port-push-out": {
     "lean": [
-      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready"
+      "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready",
+      "tools/lean/product/StreamDomain/Proofs.lean#push_uses_demand_and_enqueues_iff_open"
     ],
     "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
   },

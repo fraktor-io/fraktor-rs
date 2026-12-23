@@ -5780,7 +5780,6 @@ pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::queued(&self) -
 pub fn fraktor_stream_kernel::kernel::hub::PartitionHubConsumer::status(&self) -> HubPeerStatus	stream-hub
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_all(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_delivered_slot(&mut self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_slot(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::deliver_slot(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::new(out_owner: Option<(usize, usize)>, in_owner: Option<(usize, usize)>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::release_stage_owner(&mut self, stage_id: usize)	gap-stream-runtime

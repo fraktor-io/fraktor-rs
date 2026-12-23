@@ -55,6 +55,9 @@ impl PortState {
   }
 
   /// Upstream calls `push(out, elem)` (`GraphStage.scala:872-893`).
+  ///
+  /// A push to a cancelled inlet is not enqueued, but it uses up the demand like any other push,
+  /// so the outlet is no longer available.
   pub fn push_out(self) -> Result<PortTransition, PortProtocolError> {
     if self.out_closed {
       return Err(PortProtocolError::CannotPushClosedPort);
@@ -62,11 +65,8 @@ impl PortState {
     if self.phase != PortPhase::OutReady {
       return Err(PortProtocolError::CannotPushWithoutPull);
     }
-    if self.in_closed {
-      return Ok(PortTransition { state: self, enqueue: false, closed_port: false });
-    }
     let next = Self { phase: PortPhase::Pushing, ..self };
-    Ok(PortTransition { state: next, enqueue: true, closed_port: false })
+    Ok(PortTransition { state: next, enqueue: !self.in_closed, closed_port: false })
   }
 
   /// Upstream calls `complete(out)` (`GraphInterpreter.scala:884-897`).

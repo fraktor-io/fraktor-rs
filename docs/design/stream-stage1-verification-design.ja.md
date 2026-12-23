@@ -30,9 +30,9 @@
 
 Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 1:1 で Rust MBT 再生テストと `mbt-replays/<id>.json`・`scripts/quint_fixtures/<name>.py` を接続する。再生は `crates/stream/kernel/tests/<qnt>_mbt_test.rs` に置き、島内部の再生は actor 系を使わず `GraphInterpreter` の `execute(event_limit)` を 1 歩ずつ駆動する（`stream-port-plan.md` §4.3）。
 
-### 2.1 `port_protocol.qnt` → `crates/stream/kernel/tests/port_protocol_mbt_test.rs`
+### 2.1 `port_protocol.qnt` → `crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs`
 
-- 再生登録予定：`mbt-replays/stream-port-protocol.json`（および負の対照ごと）
+- 再生登録：`mbt-replays/stream-port-protocol.json`（名前付きの run）、`mbt-replays/stream-port-protocol-walks.json`（乱数の経路）、`mbt-replays/stream-port-protocol-mutants.json`（負の対照）
 - 対象 Rust 実装：`fraktor-stream-kernel-domain::port_state`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
 | Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
@@ -40,12 +40,18 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 | `singleElementPullPushCompleteTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | `pull`→`deliverPull`→`push`→`complete`→`deliverPush`→`deliverComplete` の状態遷移一致 |
 | `failAfterPendingPushDeliversElementFirstTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | 保留 `push` ありの `fail` で要素配送が失敗通知より先になる順 |
 | `cancelBeforePushDeliversCancelOnlyTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | `cancel` 後に `onDownstreamFinish` のみ届き `onPush` が届かないこと |
+| `ignoredPushUsesUpDemandTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | 取り消し済みの入口への `push` は配送されず、出口の需要だけを使うこと |
+| `cancelDiscardsElementOfOpenUpstreamTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | 上流が開いている間の `cancel` が未取得の要素を捨てること |
+| `cancelKeepsElementOfEndedUpstreamTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | 上流が終わった後の `cancel` が届いた要素を残し、`grab` できること |
 | `bugDoublePullTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`double_pull`） | `InReady` を落とさず `Pulling` を立てる壊した遷移を再生が退ける |
 | `bugPushWithoutPullTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`push_without_pull`） | `OutReady` 検査を省く壊した遷移を再生が退ける |
 | `bugDeliverPushAfterCancelTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`push_after_cancel`） | `InClosed` 検査を省く壊した配送を再生が退ける |
 | `bugDeliverCloseBeforePendingPushTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`close_before_push`） | `Pushing` 優先を省く壊した事象判定を再生が退ける |
 | `bugDoubleCompleteTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`double_complete`） | 終端閉鎖後の再通知を許す壊した配送を再生が退ける |
 | `bugFailWithoutOutClosedTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`fail_without_out_closed`） | `OutClosed` を立てずに `InFailed` のみ立てる壊した遷移を再生が退ける |
+| `bugIgnoredPushKeepsDemandTest` | 負の対照 | `port_protocol_rejects_broken_modes` | 取り消し済みの入口への `push` の後も出口を押せるままにする壊した遷移を再生が退ける |
+| `bugCancelDropsElementOfEndedUpstreamTest` | 負の対照 | `port_protocol_rejects_broken_modes` | 上流が終わった後の `cancel` で要素を捨てる壊した遷移を再生が退ける |
+| `bugCancelKeepsElementOfOpenUpstreamTest` | 負の対照 | `port_protocol_rejects_broken_modes` | 上流が開いている間の `cancel` で要素を残す壊した遷移を再生が退ける |
 
 ### 2.2 `stage_lifecycle.qnt` → `crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs`
 
