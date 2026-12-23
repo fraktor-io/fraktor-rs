@@ -48,6 +48,7 @@ if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
@@ -156,6 +157,8 @@ queue_task "veil" "xtask veil check" cargo run --locked --manifest-path tools/xt
 queue_task "domain-primitives" "xtask domain-primitives check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
 # A deleted target file or a moved proof can leave a Lean file that no change selects, in any diff (#2224).
 queue_task "lean-layout" "xtask lean-layout" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout
+# A new crate, test or feature can make the two halves of merge-group-tests differ from the workspace build, in any diff (#2177).
+queue_task "merge-group-split" "xtask merge-group-split" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split
 # Enforce quint-connect standardization, non-increasing frozen fixtures, migrate-on-touch, and exception inventory (#2158).
 queue_task "mbt" "xtask mbt-replay-policy" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
 queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed

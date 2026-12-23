@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::oid;
+use crate::{merge_group_split, oid};
 use check_domain::{
   advance, bind, cache_write_allowed, evidence_verdict, release, Attempt, CheckPlan, CommitSha, EventKind,
   EvidenceVerdict, LaneAssignment, NextestReleaseAsset, Notification, Phase, Platform, Run, Status,
@@ -54,7 +54,7 @@ pub(super) fn execute(args: &[String]) -> Result<()> {
     | ("check-run", [flag1, part, flag2, scope_mode, flag3, packages])
       if flag1 == "--merge-group-shard" && flag2 == "--scope-mode" && flag3 == "--packages" =>
     {
-      inventory::run_merge_group_shard(part, scope_mode, packages)
+      Ok(merge_group_split::run_shard(part, scope_mode, packages)?)
     },
     | ("check-inventory", [cargo, nextest]) => inventory::compare_files(cargo, nextest),
     | ("check-verify", [mode, events @ ..]) if mode == "--progress" => {
