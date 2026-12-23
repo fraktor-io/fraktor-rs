@@ -256,6 +256,25 @@ fn an_advertised_table_shortens_the_frames_after_it() {
   assert_eq!(receiver.receive(StreamId::Ordinary, &unknown), Received::Delivered("not-in-the-table".to_owned()));
 }
 
+// `TopHeavyHitters(settings.Manifests.Max)`: a table never has more entries than the peer accepts.
+#[test]
+fn manifests_above_the_entry_limit_are_left_out_of_the_table() {
+  let (mut sender, mut receiver) = connected();
+  let manifests: Vec<String> = (0..257).map(|id| format!("m{id}")).collect();
+  let ad = receiver.advertise(&manifests.iter().map(String::as_str).collect::<Vec<_>>());
+  assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing, "the peer accepts the table");
+  let ack = sender.control_frames();
+  assert_eq!(receiver.receive(StreamId::Control, &ack), Received::Nothing);
+  assert_eq!(receiver.manifests().expect("a peer").inbound().versions().active(), version(1));
+
+  for (manifest, header) in [("m255", HeaderRef::Compressed(255)), ("m256", HeaderRef::Literal("m256".to_owned()))] {
+    let frame = sender.send(manifest);
+    assert_eq!(header_of(&frame).manifest, header);
+    assert_eq!(receiver.receive(StreamId::Ordinary, &frame), Received::Delivered(manifest.to_owned()));
+  }
+  assert!(receiver.association.advertise_manifests(Vec::new()).is_some(), "the next table can be offered");
+}
+
 #[test]
 fn a_table_is_offered_only_to_a_live_peer_and_one_at_a_time() {
   let mut receiver = System::receiver();

@@ -29,6 +29,7 @@ use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply,
 use crate::kernel::{
   compression::{AssociationCompression, CompressionMessage, CompressionTable, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+  serialization::CompressionLimits,
 };
 
 /// The sans-IO association between the local system and one remote address.
@@ -331,11 +332,16 @@ where
   /// Offers the peer a table of `manifests`, which it may use for the messages it sends here
   /// (`runNextTableAdvertisement`, `InboundCompressions.scala:499-560`). The caller sends the returned
   /// message on the control stream. `None` without a live peer or while another table is offered.
+  ///
+  /// The peer refuses a table above [`CompressionLimits::DEFAULT_MAX_ENTRIES`], so only the first
+  /// ones enter it and the others are sent uncompressed. Pekko collects no more than that
+  /// (`TopHeavyHitters(settings.Manifests.Max)`, `InboundCompressions.scala:137`).
   #[must_use]
-  pub fn advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage> {
+  pub fn advertise_manifests(&mut self, mut manifests: Vec<String>) -> Option<CompressionMessage> {
     let peer = self.state.peer_uid()?;
     let from = self.local.clone();
     let tables = self.admitted_compression(peer)?.manifests_mut();
+    manifests.truncate(CompressionLimits::DEFAULT_MAX_ENTRIES);
     let dictionary = (0..).zip(&manifests).map(|(id, manifest)| (manifest.clone(), id)).collect();
     let version = tables.inbound_mut().advertise(manifests)?;
     let table = CompressionTable::new(peer, version, dictionary);
