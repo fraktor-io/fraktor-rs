@@ -62,13 +62,13 @@ impl JournalPort for ThirdPartyJournal {
   type ReplayFuture<'a> = PendingPortFuture<'a, ReplayResult>;
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     self.0.write_messages(batches)
   }
   fn replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
     self.0.replay_messages(read)
   }
-  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
     self.0.delete_messages_to(pid, to)
   }
   fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, from: u64) -> Self::HighestSeqNrFuture<'a> {
@@ -133,7 +133,7 @@ fn in_memory_plugins_pass_full_tck_across_immediate_deferred_and_short_reads() {
 #[test]
 fn replay_failure_prefix_precedes_cause_and_respects_max_bound_across_all_modes() {
   for mode in TckMode::all() {
-    let mut journal = InMemoryJournal::new().with_pending_polls(1);
+    let journal = InMemoryJournal::new().with_pending_polls(1);
     let rows = vec![record("p1", 1), record("p1", 2), record("p1", 3)];
     let batch = JournalWriteBatch::new("p1".into(), rows.clone()).unwrap();
     let waker = Waker::from(Arc::new(WakeCount::default()));
@@ -190,7 +190,7 @@ fn registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically
   );
   assert!(reg.read_journal(&rid).is_some());
 
-  let mut snaps = InMemorySnapshotStore::new();
+  let snaps = InMemorySnapshotStore::new();
   snaps.set_pending_polls(0);
   let gate = WakeGate::new();
   snaps.arm_gate(gate.clone());
@@ -225,7 +225,7 @@ fn registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically
     Err(SnapshotError::IoFailure("d2".into()))
   );
 
-  let mut ds = InMemoryDurableStateStore::new();
+  let ds = InMemoryDurableStateStore::new();
   ds.set_pending_polls(0);
   ds.inject_fault(DurableStateFault::GetFail(DurableStateError::Unavailable("g".into())));
   assert_eq!(sync_run(ds.get_object("s1")), Err(DurableStateError::Unavailable("g".into())));
@@ -244,7 +244,7 @@ fn registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically
   assert_eq!(sync_run(ds.delete_object("s1", None)), Err(DurableStateError::IoFailure("d".into())));
   assert_eq!(ds.stored_revision("s1"), 0);
 
-  let mut j = InMemoryJournal::new();
+  let j = InMemoryJournal::new();
   j.set_pending_polls(0);
   j.inject_fault(JournalFault::ReadHighestFail(JournalError::Unavailable("h".into())));
   assert_eq!(sync_run(j.read_highest_sequence_nr("p1", 0)), Err(JournalError::Unavailable("h".into())));
@@ -325,7 +325,7 @@ impl JournalPort for AsyncWakeJournal {
   type DeleteFuture<'a> = AsyncWakeFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = AsyncWakeFuture<'a, Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let tx = self.tx.as_ref().expect("worker active").clone();
     AsyncWakeFuture {
       inner: self.inner.write_messages(batches),
@@ -339,7 +339,7 @@ impl JournalPort for AsyncWakeJournal {
     self.wrap(self.inner.replay_messages(read))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
     let tx = self.tx.as_ref().expect("worker active").clone();
     AsyncWakeFuture {
       inner: self.inner.delete_messages_to(pid, to),
@@ -375,7 +375,7 @@ impl JournalPort for ExtraWakeJournal {
   type DeleteFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, Result<(), JournalError>>>;
   type HighestSeqNrFuture<'a> = ExtraWakeFuture<PendingPortFuture<'a, Result<u64, JournalError>>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     ExtraWakeFuture(self.0.write_messages(batches))
   }
 
@@ -383,7 +383,7 @@ impl JournalPort for ExtraWakeJournal {
     ExtraWakeFuture(self.0.replay_messages(read))
   }
 
-  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
     ExtraWakeFuture(self.0.delete_messages_to(pid, to))
   }
 
@@ -400,7 +400,7 @@ impl JournalPort for IgnoringOffsetJournal {
   type DeleteFuture<'a> = PendingPortFuture<'a, Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = PendingPortFuture<'a, Result<u64, JournalError>>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     self.0.write_messages(batches)
   }
 
@@ -411,7 +411,7 @@ impl JournalPort for IgnoringOffsetJournal {
     self.0.replay_messages(read)
   }
 
-  fn delete_messages_to<'a>(&'a mut self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, pid: &'a str, to: u64) -> Self::DeleteFuture<'a> {
     self.0.delete_messages_to(pid, to)
   }
 
@@ -448,7 +448,7 @@ fn journal_tck_fails_fast_when_replay_ignores_raw_offset() {
 
 #[test]
 fn in_memory_journal_short_read_limit_prevents_zero_cap_early_termination() {
-  let mut journal = InMemoryJournal::new();
+  let journal = InMemoryJournal::new();
   let rows = vec![record("sr", 1), record("sr", 2), record("sr", 3)];
   let batch = JournalWriteBatch::new("sr".into(), rows).unwrap();
   assert_eq!(sync_run(journal.write_messages(vec![batch])), Ok(vec![Ok(())]));

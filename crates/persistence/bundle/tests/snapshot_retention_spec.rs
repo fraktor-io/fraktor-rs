@@ -109,9 +109,8 @@ impl Entity {
   }
 
   fn save_snapshot(&mut self, sequence_nr: u64) {
-    let saved = self
-      .driver
-      .drive_snapshot_store(&mut self.plugins, None, |store| store.save_snapshot_erased(snapshot(sequence_nr)));
+    let saved =
+      self.driver.drive_snapshot_store(&self.plugins, None, |store| store.save_snapshot_erased(snapshot(sequence_nr)));
     let session = self.actor.session_id();
     let (_, mut commands) = self.actor.on_snapshot_saved(session, sequence_nr, saved.expect("driver"), false);
     while let Some(command) = commands.pop() {
@@ -124,13 +123,12 @@ impl Entity {
       | PersistenceCommand::DeleteMessages { session_id, to_sequence_nr, .. } => {
         let deleted = self
           .driver
-          .drive_journal(&mut self.plugins, None, |journal| journal.delete_messages_to_erased(PID, to_sequence_nr));
+          .drive_journal(&self.plugins, None, |journal| journal.delete_messages_to_erased(PID, to_sequence_nr));
         self.actor.on_messages_deleted(session_id, to_sequence_nr, &deleted.expect("driver"), false)
       },
       | PersistenceCommand::DeleteSnapshots { session_id, selection, .. } => {
-        let deleted = self
-          .driver
-          .drive_snapshot_store(&mut self.plugins, None, |store| store.delete_snapshots_erased(PID, selection));
+        let deleted =
+          self.driver.drive_snapshot_store(&self.plugins, None, |store| store.delete_snapshots_erased(PID, selection));
         deleted.expect("driver").expect("deleted");
         self.actor.on_snapshots_deleted(session_id);
         None

@@ -110,7 +110,7 @@ fn ds_rec(pid: &str, rev: u64, tag: &str) -> DurableStateRecord {
 }
 
 fn run_snapshot_case(
-  journal: &mut InMemoryJournal,
+  journal: &InMemoryJournal,
   snaps: &InMemorySnapshotStore,
   pid: &str,
   accept: bool,
@@ -192,21 +192,21 @@ fn snapshot_handled_ignored_and_ahead_of_journal_compare_first_replay_and_first_
     ("o2", 5, 3, false, Some((1, 5, 0)), vec![1, 2, 3, 4, 5], 6),
     ("o3", 0, 4711, true, None, Vec::new(), 4712),
   ] {
-    let mut journal = InMemoryJournal::new();
-    let mut snaps = InMemorySnapshotStore::new();
+    let journal = InMemoryJournal::new();
+    let snaps = InMemorySnapshotStore::new();
     if seeded > 0 {
       let rows: Vec<_> = (1..=seeded).map(|s| j_rec(pid, s, "w0", &[s as u8])).collect();
       let batch = JournalWriteBatch::new(pid.into(), rows).unwrap();
-      assert!(dispatch_write_messages(&mut journal, vec![batch], Waker::noop(), || Ok::<(), ()>(())).unwrap().is_ok());
+      assert!(dispatch_write_messages(&journal, vec![batch], Waker::noop(), || Ok::<(), ()>(())).unwrap().is_ok());
     }
     assert!(sync_run(snaps.save_snapshot(s_rec(pid, snap_seq, b"snap"))).is_ok());
-    assert_eq!(run_snapshot_case(&mut journal, &snaps, pid, accept), (expected_replay, expected_seqs, expected_write));
+    assert_eq!(run_snapshot_case(&journal, &snaps, pid, accept), (expected_replay, expected_seqs, expected_write));
   }
 }
 
 #[test]
 fn stale_and_duplicate_attempts_use_deterministic_pending_futures_and_explicit_wakes() {
-  let mut journal = InMemoryJournal::new();
+  let journal = InMemoryJournal::new();
   let mut cfg = PersistenceConfig::new("stale".into(), "w1".into());
   cfg.recovery = Recovery::None;
   cfg.max_write_retries = 1;
@@ -265,7 +265,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
     }
   }
   let adapter = DoublingAdapter;
-  let (mut journal, mut snaps) = (InMemoryJournal::new(), InMemorySnapshotStore::new());
+  let (journal, snaps) = (InMemoryJournal::new(), InMemorySnapshotStore::new());
   let mut cfg = PersistenceConfig::new("ret".into(), "w1".into());
   cfg.recovery = Recovery::None;
   cfg.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
@@ -286,7 +286,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   else {
     panic!("expected WriteBatch");
   };
-  let rej = dispatch_write_messages(&mut journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+  let rej = dispatch_write_messages(&journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
   assert!(matches!(
     actor.on_write_result(session_id, batch_id, rej).0.as_slice(),
     [PersistenceOutcome::PersistRejected { .. }]
@@ -307,7 +307,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   let PersistenceCommand::WriteBatch { session_id, batch_id, batches } = actor.persist(rows).unwrap() else {
     panic!("expected WriteBatch");
   };
-  let ok = dispatch_write_messages(&mut journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+  let ok = dispatch_write_messages(&journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
   assert_eq!(actor.on_write_result(session_id, batch_id, ok).0.len(), 2);
   assert!(actor.snapshot_recommended());
 
@@ -349,7 +349,7 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
   else {
     panic!("expected WriteBatch");
   };
-  let fres = dispatch_write_messages(&mut journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
+  let fres = dispatch_write_messages(&journal, batches, Waker::noop(), || Ok::<(), ()>(())).unwrap();
   let (fo, fc) = actor.on_write_result(session_id, batch_id, fres);
   assert!(matches!(fo.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]));
   assert!(matches!(fc.as_slice(), [PersistenceCommand::ScheduleBackoff { attempt: 1, .. }]));
@@ -369,15 +369,15 @@ fn durable_state_coordinator_and_at_least_once_delivery_work_with_in_memory_stor
     Ok::<(), ()>(())
   };
   assert_eq!(
-    coord.execute_get_via_registry(&mut reg, None, &waker, wait),
+    coord.execute_get_via_registry(&reg, None, &waker, wait),
     DurableStateOutcome::Loaded { record: None, revision: 0 }
   );
   assert!(matches!(
-    coord.execute_upsert_via_registry(&mut reg, None, ds_rec("cart-1", 1, "checkout"), &waker, wait),
+    coord.execute_upsert_via_registry(&reg, None, ds_rec("cart-1", 1, "checkout"), &waker, wait),
     DurableStateOutcome::Upserted { revision: 1, .. }
   ));
 
-  let mut store = InMemoryDurableStateStore::new();
+  let store = InMemoryDurableStateStore::new();
   let mut c2 = DurableStateCoordinator::new("cart-2".into());
   let (inc, req, rec) = c2.prepare_upsert(ds_rec("cart-2", 1, "t")).unwrap();
   let gate = WakeGate::new();
@@ -422,7 +422,7 @@ fn durable_state_coordinator_and_at_least_once_delivery_work_with_in_memory_stor
 
   let snap = delivery.get_delivery_snapshot();
   let enc = format!("{};{}", snap.current_delivery_id, snap.unconfirmed_deliveries[0].delivery_id);
-  let mut snap_store = InMemorySnapshotStore::new();
+  let snap_store = InMemorySnapshotStore::new();
   assert!(sync_run(snap_store.save_snapshot(s_rec("alod", 1, enc.as_bytes()))).is_ok());
   let loaded = sync_run(snap_store.load_snapshot("alod", SnapshotSelection::latest())).unwrap().unwrap();
   let (cur, unc) = from_utf8(&loaded.payload).unwrap().split_once(';').unwrap();
