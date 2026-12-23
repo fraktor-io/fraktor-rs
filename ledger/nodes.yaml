@@ -28604,10 +28604,10 @@ nodes:
     module: remote-tests
     class: ArteryFailedToBindSpec
     test_cases_approx: 1
-  status: green
+  status: red
   triage:
-    kind: ported
-    reason: null
+    kind: pending
+    reason: "The case checks that the start of a second system fails when the port is taken; the port checks the error of the listener. Not counted as ported until the start of a system binds the transport (#453)."
   needs:
     testkit: ['test-kit']
     premise_flags: []
@@ -28616,14 +28616,17 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 1
-    passing: 1
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: fraktor-remote-adaptor-std
     test_file: crates/remote/adaptor-std/tests/artery_failed_to_bind_spec.rs
+    tests_not_counted:
+    - test: does_not_start_if_port_is_taken
+      kind: deferred
+      reason: "#453: ArteryFailedToBindSpec.scala:31-69 checks that the start of a second system fails when the port is taken; this test checks the error of StdTcpListener::bind."
   goal: null
-  verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/testconductor/BarrierSpec.scala
   name: remote-tests:BarrierSpec
   kind: test
