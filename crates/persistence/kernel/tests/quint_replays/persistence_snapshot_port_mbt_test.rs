@@ -19,7 +19,7 @@
 use std::{
   future::Future,
   pin::{pin, Pin},
-  sync::{atomic::Ordering, Arc},
+  sync::{atomic::Ordering, Arc, Mutex},
   task::{Context, Poll, Waker},
 };
 
@@ -56,14 +56,15 @@ fn record(id: &str, seq: u64, time: u64) -> SnapshotRecord {
 }
 
 struct Store {
-  rows: Vec<SnapshotRecord>,
+  rows: Mutex<Vec<SnapshotRecord>>,
   deferred: bool,
   fault: bool,
 }
 
 impl Store {
   fn new(deferred: bool) -> Self {
-    Self { rows: vec![record(ID, 2, 20), record("other", 9, 90), record(ID, 2, 10)], deferred, fault: false }
+    let rows = Mutex::new(vec![record(ID, 2, 20), record("other", 9, 90), record(ID, 2, 10)]);
+    Self { rows, deferred, fault: false }
   }
 }
 
@@ -89,9 +90,8 @@ impl Future for Load<'_> {
     if self.store.fault {
       return Poll::Ready(Err(SnapshotError::IoFailure("disk".into())));
     }
-    let selected = self
-      .store
-      .rows
+    let rows = self.store.rows.lock().unwrap();
+    let selected = rows
       .iter()
       .filter(|r| r.persistence_id == self.id && self.criteria.matches(r.sequence_nr, r.timestamp_millis))
       .max_by_key(|r| (r.sequence_nr, r.timestamp_millis));
@@ -106,7 +106,7 @@ enum Change<'a> {
 }
 
 struct Write<'a> {
-  store: &'a mut Store,
+  store: &'a Store,
   change: Option<Change<'a>>,
   pending: bool,
 }
@@ -120,16 +120,16 @@ impl Future for Write<'_> {
       cx.waker().wake_by_ref();
       return Poll::Pending;
     }
-    match self.change.take().expect("write polled after completion") {
-      | Change::Save(row) => self.store.rows.push(row),
+    let change = self.change.take().expect("write polled after completion");
+    let mut rows = self.store.rows.lock().unwrap();
+    match change {
+      | Change::Save(row) => rows.push(row),
       | Change::Delete(id, seq, time) => {
-        self
-          .store
-          .rows
+        rows
           .retain(|r| r.persistence_id != id || r.sequence_nr != seq || time.is_some_and(|t| t != r.timestamp_millis));
       },
       | Change::DeleteMany(id, criteria) => {
-        self.store.rows.retain(|r| r.persistence_id != id || !criteria.matches(r.sequence_nr, r.timestamp_millis));
+        rows.retain(|r| r.persistence_id != id || !criteria.matches(r.sequence_nr, r.timestamp_millis));
       },
     }
     Poll::Ready(Ok(()))
@@ -145,25 +145,25 @@ impl SnapshotStorePort for Store {
   fn load_snapshot<'a>(&'a self, id: &'a str, criteria: SnapshotSelection) -> Load<'a> {
     Load { store: self, id, criteria, pending: self.deferred }
   }
-  fn save_snapshot(&mut self, row: SnapshotRecord) -> Write<'_> {
+  fn save_snapshot(&self, row: SnapshotRecord) -> Write<'_> {
     Write { pending: self.deferred, store: self, change: Some(Change::Save(row)) }
   }
-  fn delete_snapshot<'a>(&'a mut self, id: &'a str, seq: u64, time: Option<u64>) -> Write<'a> {
+  fn delete_snapshot<'a>(&'a self, id: &'a str, seq: u64, time: Option<u64>) -> Write<'a> {
     Write { pending: self.deferred, store: self, change: Some(Change::Delete(id, seq, time)) }
   }
-  fn delete_snapshots<'a>(&'a mut self, id: &'a str, criteria: SnapshotSelection) -> Write<'a> {
+  fn delete_snapshots<'a>(&'a self, id: &'a str, criteria: SnapshotSelection) -> Write<'a> {
     Write { pending: self.deferred, store: self, change: Some(Change::DeleteMany(id, criteria)) }
   }
 }
 
 impl PersistencePluginRegistry for Store {
-  fn snapshot_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+  fn snapshot_store(&self, id: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
     (id.as_str() == "snapshots").then_some(self)
   }
-  fn journal(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+  fn journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
     None
   }
-  fn durable_state_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+  fn durable_state_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
     None
   }
   fn read_journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
@@ -171,7 +171,7 @@ impl PersistencePluginRegistry for Store {
   }
 }
 
-fn lookup(registry: &mut dyn PersistencePluginRegistry) -> &mut dyn ErasedSnapshotStore {
+fn lookup(registry: &dyn PersistencePluginRegistry) -> &dyn ErasedSnapshotStore {
   registry.snapshot_store(&PersistencePluginId::new("snapshots").unwrap()).unwrap()
 }
 
@@ -191,14 +191,15 @@ struct Rows {
 
 impl Store {
   fn observed_rows(&self) -> Rows {
+    let stored = self.rows.lock().unwrap();
     let rows = Rows {
-      early: self.rows.contains(&record(ID, 2, 10)),
-      late: self.rows.contains(&record(ID, 2, 20)),
-      saved: self.rows.contains(&record(ID, 3, 30)),
+      early: stored.contains(&record(ID, 2, 10)),
+      late: stored.contains(&record(ID, 2, 20)),
+      saved: stored.contains(&record(ID, 3, 30)),
     };
-    assert!(self.rows.contains(&record("other", 9, 90)), "unrelated snapshot");
+    assert!(stored.contains(&record("other", 9, 90)), "unrelated snapshot");
     let count = [rows.early, rows.late, rows.saved].into_iter().filter(|present| *present).count();
-    assert_eq!(self.rows.len(), count + 1, "unexpected snapshot");
+    assert_eq!(stored.len(), count + 1, "unexpected snapshot");
     rows
   }
 }
@@ -232,7 +233,7 @@ impl Route {
     describe(result)
   }
 
-  fn change(self, store: &mut Store, id: &str, action: &str) -> String {
+  fn change(self, store: &Store, id: &str, action: &str) -> String {
     let result = match action {
       | "save" => {
         let row = record(id, 3, 30);
@@ -384,10 +385,10 @@ fn snapshot_rejects_broken_traces() {
 
 #[test]
 fn unpolled_registry_operations_leave_snapshots_untouched() {
-  let mut store = Store::new(true);
-  let original = store.rows.clone();
-  drop(lookup(&mut store).save_snapshot_erased(record(ID, 3, 30)));
-  drop(lookup(&mut store).delete_snapshot_erased(ID, 2, Some(20)));
-  drop(lookup(&mut store).delete_snapshots_erased(ID, SnapshotSelection::latest()));
-  assert_eq!(store.rows, original);
+  let store = Store::new(true);
+  let original = store.rows.lock().unwrap().clone();
+  drop(lookup(&store).save_snapshot_erased(record(ID, 3, 30)));
+  drop(lookup(&store).delete_snapshot_erased(ID, 2, Some(20)));
+  drop(lookup(&store).delete_snapshots_erased(ID, SnapshotSelection::latest()));
+  assert_eq!(*store.rows.lock().unwrap(), original);
 }

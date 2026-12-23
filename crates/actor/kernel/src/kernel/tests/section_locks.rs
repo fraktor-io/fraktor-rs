@@ -13,15 +13,14 @@
 //! Locks whose sections a test counts, or lets a thread take one by one.
 //!
 //! Other threads can come in between any two sections of an operation. With
-//! [`Sections::step_by_step`] a test decides what happens there, on the real
-//! code and without waiting for a rare moment.
+//! [`step_by_step`] a test decides what happens there, on the real code and
+//! without waiting for a rare moment.
 
 extern crate std;
 
 use alloc::{boxed::Box, vec::Vec};
 use core::{
-  cell::RefCell,
-  ptr,
+  cell::{Cell, RefCell},
   sync::atomic::{AtomicUsize, Ordering},
   time::Duration,
 };
@@ -76,13 +75,13 @@ struct SectionLock {
 // before the lock is taken or after it is left.
 unsafe impl RawLock for SectionLock {
   fn lock(&self, section: &mut dyn FnMut()) {
-    self.sections.await_turn();
+    let _inside = Inside::enter();
     self.lock.lock(section);
     self.sections.0.fetch_add(1, Ordering::SeqCst);
   }
 
   fn try_lock(&self, section: &mut dyn FnMut()) -> bool {
-    self.sections.await_turn();
+    let _inside = Inside::enter();
     let ran = self.lock.try_lock(section);
     if ran {
       self.sections.0.fetch_add(1, Ordering::SeqCst);
@@ -100,44 +99,69 @@ impl Sections {
   pub(crate) fn count(&self) -> usize {
     self.0.load(Ordering::SeqCst)
   }
+}
 
-  /// Starts `work` on a thread of its own, which waits before each section of
-  /// this lock until the test lets it go on.
-  pub(crate) fn step_by_step(self: &Arc<Self>, work: impl FnOnce() + Send + 'static) -> Steps {
-    let (arrive, arrived) = channel();
-    let (go_on, turn) = channel();
-    let gate = Gate { sections: Arc::clone(self), arrive, turn };
-    let worker = thread::spawn(move || {
-      GATE.set(Some(gate));
-      work();
-      drop(GATE.take());
-    });
-    let mut steps = Steps { worker: Some(worker), arrived, go_on };
-    steps.await_worker();
-    steps
-  }
+/// Starts `work` on a thread of its own, which waits before each section of a
+/// lock from a [`SectionLocks`] until the test lets it go on. It does not wait
+/// inside another section.
+pub(crate) fn step_by_step(work: impl FnOnce() + Send + 'static) -> Steps {
+  let (arrive, arrived) = channel();
+  let (go_on, turn) = channel();
+  let worker = thread::spawn(move || {
+    GATE.set(Some(Gate { arrive, turn }));
+    work();
+    drop(GATE.take());
+  });
+  let mut steps = Steps { worker: Some(worker), arrived, go_on };
+  steps.await_worker();
+  steps
+}
 
-  fn await_turn(&self) {
-    GATE.with_borrow(|gate| {
-      if let Some(gate) = gate.as_ref().filter(|gate| ptr::eq(&*gate.sections, self)) {
-        // A test that has let go of the steps lets the work run on.
-        if gate.arrive.send(()).is_ok() {
-          gate.turn.recv().ok();
-        }
-      }
-    });
-  }
+/// Runs `test` for every place inside a work, and once for a place after it.
+pub(crate) fn at_every_place(test: impl Fn(usize) -> bool) {
+  let places = (0..).take_while(|&place| test(place)).count();
+  assert!(places > 0, "the work takes the lock");
 }
 
 thread_local! {
   /// Where the work of this thread waits, if a test takes it step by step.
   static GATE: RefCell<Option<Gate>> = const { RefCell::new(None) };
+  /// How many sections this thread is in.
+  static DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
 struct Gate {
-  sections: Arc<Sections>,
   arrive: Sender<()>,
   turn: Receiver<()>,
+}
+
+impl Gate {
+  /// Waits until the test lets the work go on. The work runs on by itself once
+  /// the test has let go of the steps.
+  fn await_turn(&self) {
+    if self.arrive.send(()).is_ok() {
+      self.turn.recv().ok();
+    }
+  }
+}
+
+/// Counts a section of this thread while it lives.
+struct Inside;
+
+impl Inside {
+  fn enter() -> Self {
+    if DEPTH.get() == 0 {
+      GATE.with_borrow(|gate| gate.iter().for_each(Gate::await_turn));
+    }
+    DEPTH.set(DEPTH.get() + 1);
+    Self
+  }
+}
+
+impl Drop for Inside {
+  fn drop(&mut self) {
+    DEPTH.set(DEPTH.get() - 1);
+  }
 }
 
 /// Work that waits before its next section of a lock.
@@ -157,6 +181,15 @@ impl Steps {
   /// Lets the work come to its end.
   pub(crate) fn finish(mut self) {
     while self.next() {}
+  }
+
+  /// Runs all of `other` before the section with the number `place` of the work.
+  /// Returns whether there is such a section.
+  pub(crate) fn run_around(mut self, place: usize, other: impl FnOnce()) -> bool {
+    let is_inside = (0..place).all(|_| self.next());
+    other();
+    self.finish();
+    is_inside
   }
 
   fn await_worker(&mut self) -> bool {

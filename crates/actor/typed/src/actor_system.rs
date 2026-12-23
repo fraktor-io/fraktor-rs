@@ -17,9 +17,11 @@
 //! The actor system of typed actors.
 
 mod actor_system_view;
+mod restart_stash_capacity;
 mod settings;
 
 pub use actor_system_view::ActorSystemView;
+pub use restart_stash_capacity::RestartStashCapacity;
 pub use settings::Settings;
 
 use alloc::{boxed::Box, sync::Arc, vec};

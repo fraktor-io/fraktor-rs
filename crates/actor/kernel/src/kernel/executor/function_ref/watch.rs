@@ -23,13 +23,11 @@
 //! The watches a function reference keeps itself for [`SharedTables`].
 
 use alloc::vec::Vec;
-use core::mem;
 
 use super::super::executor_value::{Executor, ExecutorState, SharedTables};
 use crate::kernel::{
-  actor::{actor_ref::ActorRef, FunctionRef, Terminated},
+  actor::{actor_ref::ActorRef, FunctionRef},
   dispatch::SystemMessage,
-  message::Message,
 };
 
 impl SharedTables {
@@ -59,14 +57,18 @@ impl SharedTables {
 
   /// Registers the function reference `watcher` to receive the
   /// `Terminated` of `target` as a message.
+  ///
+  /// As in Pekko's `FunctionRef.watch` (`ActorRef.scala:1038-1046`), `watcher`
+  /// notes `target` and then sends it a `Watch`, whether `target` is alive or
+  /// not. So `target` alone decides who hears of its end: it answers a `Watch`
+  /// that finds it ended (#2520).
   pub(crate) fn function_ref_watch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     self.on_watcher_owner(watcher, target.clone(), |owner| owner.function_ref_watch_here(watcher, target))
   }
 
   fn function_ref_watch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     let watcher = watcher.as_actor_ref();
-    let await_termination = target.is_detached() || self.is_live(target) || self.is_untold_guardian(target);
-    let watching = self.inner.with(|s| {
+    let is_watching = self.inner.with(|s| {
       if self.is_stopped_own_function(s, &watcher) {
         return false;
       }
@@ -76,50 +78,33 @@ impl SharedTables {
       }
       true
     });
-    // A watch of an ended target gets its own notice even if the pair is already registered.
-    if watching && !await_termination {
-      if self.owns(target) {
-        let notice = Terminated::new(target.clone(), false, false);
-        watcher.send_message(Message::new(notice), target.clone());
-      } else {
-        self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
-      }
+    if is_watching {
+      self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
     }
     target.clone()
   }
 
-  /// Stops the function reference `watcher` from watching `target`.
+  /// Stops the function reference `watcher` from watching `target`, which gets
+  /// an `Unwatch` in any case (`ActorRef.scala:1054-1062`), unless
+  /// `ActorSystem::watch` still watches it for `watcher`.
   pub(crate) fn function_ref_unwatch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    self.on_watcher_owner(watcher, target.clone(), |owner| owner.remove_function_watch(watcher, target, false))
+    self.on_watcher_owner(watcher, target.clone(), |owner| owner.function_ref_unwatch_here(watcher, target))
   }
 
-  /// Resends an explicit function-ref unwatch to a foreign target.
-  pub(crate) fn repeatable_function_ref_unwatch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    self.on_watcher_owner(watcher, target.clone(), |owner| owner.remove_function_watch(watcher, target, true))
-  }
-
-  fn remove_function_watch(&self, watcher: &FunctionRef, target: &ActorRef, resend: bool) -> ActorRef {
+  fn function_ref_unwatch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     let watcher = watcher.as_actor_ref();
     let (dropped, still_watched) = self.inner.with(|s| {
-      let mut kept = Vec::with_capacity(s.function_watching.len());
-      let mut dropped = Vec::new();
-      for pair in mem::take(&mut s.function_watching) {
-        if pair.0 == watcher && Self::same_watch_target(&pair.1, target) {
-          dropped.push(pair);
-        } else {
-          kept.push(pair);
-        }
-      }
-      s.function_watching = kept;
+      let is_pair =
+        |(held, watched): &mut (ActorRef, ActorRef)| held == &watcher && Self::same_watch_target(watched, target);
+      let dropped: Vec<_> = s.function_watching.extract_if(.., is_pair).collect();
       let still_watched = s
         .non_cell_watching
         .iter()
         .any(|entry| entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target));
       (dropped, still_watched)
     });
-    let removed = !dropped.is_empty();
     drop(dropped);
-    if (removed || resend) && !still_watched && !self.owns(target) && !target.is_detached() {
+    if !still_watched {
       self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher });
     }
     target.clone()
@@ -135,27 +120,5 @@ impl SharedTables {
     self.inner.with(|s| {
       s.function_watching.iter().any(|(held, watched)| held == &watcher && Self::same_watch_target(watched, target))
     })
-  }
-
-  /// Tells the function references registered through the dedicated table
-  /// that `target` has ended.
-  pub(in super::super) fn notify_function_watchers(
-    &self,
-    target: &ActorRef,
-    existence_confirmed: bool,
-    address_terminated: bool,
-  ) -> Vec<ActorRef> {
-    let watchers: Vec<ActorRef> = self.inner.with(|s| {
-      s.function_watching
-        .iter()
-        .filter(|(_, watched)| Self::same_watch_target(watched, target))
-        .map(|(watcher, _)| watcher.clone())
-        .collect()
-    });
-    for watcher in &watchers {
-      let notice = Terminated::new(target.clone(), existence_confirmed, address_terminated);
-      self.send_terminated_to_non_cell(watcher, Message::new(notice), target.clone());
-    }
-    watchers
   }
 }

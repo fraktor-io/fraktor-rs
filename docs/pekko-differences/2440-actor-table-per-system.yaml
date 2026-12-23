@@ -1,7 +1,8 @@
 category: Temporary
 topic: Children and supervision records of all actors in one table per system
 pekko_source: >-
-  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:37-46,156-179
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:37-46,156-179,
+  actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:885-890
 current_behavior: >-
   In Pekko each ActorCell holds its own ChildrenContainer and replaces it with
   compare-and-set. No table covers all actors of a system. In fraktor, one table
@@ -10,14 +11,18 @@ current_behavior: >-
   ParentEntry and ExecutorState in executor_value.rs). A second table per system
   answers children() and path lookups (ActorTree in live_actors.rs). Actors that
   have nothing to do with each other therefore meet at the same lock when they
-  start and stop. No user code runs inside either lock, and children are listed
-  by name as in Pekko, so only the time an operation takes differs. No counted
-  case observes this difference, because none measures that time and the tables
-  are private to the kernel. This entry does not cover timers or deadlines held
-  per system, nor watches registered from outside an actor (#2410).
+  start and stop. The watches of the function references are behind the same lock.
+  In Pekko each FunctionRef holds whom it watches and who watches it, and guards
+  both with a lock of its own. In fraktor two tables per system hold them for all
+  references (function_watching and non_cell_watched_by in ExecutorState). No user
+  code runs inside either lock, and children are listed by name as in Pekko, so
+  only the time an operation takes differs. No counted case observes this
+  difference, because none measures that time and the tables are private to the
+  kernel. This entry does not cover timers or deadlines held per system, nor
+  watches registered from outside an actor (#2410).
 issue: '#2440'
 resolution_plan: >-
   Keep the children, the strategy and the children a parent waits for in that
-  parent, as described in #2440, after a reviewed design. #102 only makes the
-  table cheaper.
+  parent, as described in #2440, and the watches of a function reference in that
+  reference, after a reviewed design. #102 only makes the table cheaper.
 status: open

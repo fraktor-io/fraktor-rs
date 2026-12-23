@@ -17,6 +17,7 @@
 //! Replays of the typed actor specs through `quint-connect`.
 
 mod child_end_signal_mbt_test;
+mod context_ask_start_mbt_test;
 mod pipe_to_self_panic_mbt_test;
 mod restart_stash_mbt_test;
 mod walks;

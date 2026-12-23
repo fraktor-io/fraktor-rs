@@ -120,7 +120,7 @@ where
 
   fn step(&mut self, step: &Step) -> QuintResult {
     self.progress.steps.set(self.progress.steps.get() + 1);
-    self.progress.action.replace(step.action_taken.clone());
+    self.progress.action.replace(action_name(step));
     self.driver.step(step)
   }
 
@@ -133,6 +133,15 @@ where
 pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
   let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} records {name}", step.action_taken));
   T::deserialize(value.clone()).unwrap_or_else(|error| panic!("{}.{name}: {error}", step.action_taken))
+}
+
+/// The name of the action of `step`: the `name` that the spec recorded, or else the variant.
+pub(crate) fn action_name(step: &Step) -> String {
+  if step.nondet_picks.get("name").is_some() {
+    pick(step, "name")
+  } else {
+    step.action_taken.clone()
+  }
 }
 
 /// Replays `run` of `spec` over `driver`; a rejection names the step, action, field and values.
@@ -165,6 +174,18 @@ where
   for (run, states) in runs {
     assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
   }
+}
+
+/// Asserts that the production code leaves each run, given with its first divergence.
+pub(crate) fn assert_rejects_run_mutants<D>(spec: &str, mutants: &[(&str, &str)], driver: impl Fn() -> D)
+where
+  D: Driver,
+  D::State: Serialize + DeserializeOwned,
+{
+  assert!(!mutants.is_empty(), "no mutant to reject");
+  let actual: Vec<_> = mutants.iter().map(|(run, _)| replay(spec, run, driver())).collect();
+  let expected: Vec<_> = mutants.iter().map(|(run, divergence)| Err(format!("{run} {divergence}"))).collect();
+  assert_eq!(actual, expected);
 }
 
 /// Asserts that each mutant breaks its invariant term and that the production code rejects its run.

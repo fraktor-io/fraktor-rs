@@ -47,51 +47,51 @@ impl<J: JournalPort> JournalTarget<J> {
     Self::Registry { registry, id }
   }
 
-  fn write(&mut self, mode: TckMode, batches: Vec<JournalWriteBatch>) -> WriteResult {
+  fn write(&self, mode: TckMode, batches: Vec<JournalWriteBatch>) -> WriteResult {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.write_messages(batches)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_mut(), Some(id)).expect("registered journal");
+        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
         drive_mode(mode, erased.write_messages_erased(batches))
       },
     }
   }
 
-  fn replay(&mut self, mode: TckMode, read: ReplayRead<'_>) -> ReplayResult {
+  fn replay(&self, mode: TckMode, read: ReplayRead<'_>) -> ReplayResult {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.replay_messages(read)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_mut(), Some(id)).expect("registered journal");
+        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
         drive_mode(mode, erased.replay_messages_erased(read))
       },
     }
   }
 
-  fn delete_to(&mut self, mode: TckMode, pid: &str, to_seq: u64) -> Result<(), JournalError> {
+  fn delete_to(&self, mode: TckMode, pid: &str, to_seq: u64) -> Result<(), JournalError> {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.delete_messages_to(pid, to_seq)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_mut(), Some(id)).expect("registered journal");
+        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
         drive_mode(mode, erased.delete_messages_to_erased(pid, to_seq))
       },
     }
   }
 
-  fn read_highest(&mut self, mode: TckMode, pid: &str, from_seq: u64) -> Result<u64, JournalError> {
+  fn read_highest(&self, mode: TckMode, pid: &str, from_seq: u64) -> Result<u64, JournalError> {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.read_highest_sequence_nr(pid, from_seq)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_mut(), Some(id)).expect("registered journal");
+        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
         drive_mode(mode, erased.read_highest_sequence_nr_erased(pid, from_seq))
       },
     }
   }
 
-  fn drop_unpolled_write(&mut self, batches: Vec<JournalWriteBatch>) {
+  fn drop_unpolled_write(&self, batches: Vec<JournalWriteBatch>) {
     match self {
       | Self::Direct(j) => drop(j.write_messages(batches)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_mut(), Some(id)).expect("registered journal");
+        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
         drop(erased.write_messages_erased(batches));
       },
     }
@@ -136,7 +136,7 @@ impl JournalTck {
     read: ReplayRead<'_>,
     expected_prefix: &[JournalRecord],
   ) -> JournalError {
-    let mut target = JournalTarget::new(mode, journal);
+    let target = JournalTarget::new(mode, journal);
     let failure = target.replay(mode, read).expect_err("expected ReplayFailure");
     assert!((failure.prefix.len() as u64) <= read.max, "ReplayFailure prefix exceeded read.max");
     assert_eq!(failure.prefix, expected_prefix, "same-read prefix must precede failure");
@@ -144,7 +144,7 @@ impl JournalTck {
   }
 
   fn check_lazy_and_writes<J: JournalPort>(mode: TckMode, journal: J) {
-    let mut target = JournalTarget::new(mode, journal);
+    let target = JournalTarget::new(mode, journal);
     target.drop_unpolled_write(vec![batch("lazy", vec![rec("lazy", 1, "w1", false)])]);
     assert_eq!(target.read_highest(mode, "lazy", 0).expect("read highest"), 0);
     assert_eq!(target.read_highest(mode, "lazy", 50).expect("read highest with hint"), 0);
@@ -166,14 +166,14 @@ impl JournalTck {
     assert!(target.replay(mode, read_req("a", 1, 3, 0, 0)).expect("zero max replay").is_empty());
     assert!(target.replay(mode, read_req("a", 3, 1, 0, 5)).expect("inverted range replay").is_empty());
     assert!(target.replay(mode, read_req("a", 1, 3, 10, 5)).expect("past end replay").is_empty());
-    let replayed_a = collect_pages(&mut target, mode, read_req("a", 1, 3, 0, 1), 3);
+    let replayed_a = collect_pages(&target, mode, read_req("a", 1, 3, 0, 1), 3);
     assert_eq!(replayed_a, rows_a);
-    let replayed_b = collect_pages(&mut target, mode, read_req("b", 1, 1, 0, 1), 1);
+    let replayed_b = collect_pages(&target, mode, read_req("b", 1, 1, 0, 1), 1);
     assert_eq!(replayed_b, rows_b);
   }
 
   fn check_overlap_markers_and_delete<J: JournalPort>(mode: TckMode, journal: J) {
-    let mut target = JournalTarget::new(mode, journal);
+    let target = JournalTarget::new(mode, journal);
     let rows = vec![
       rec("ov", 1, "a", false),
       rec("ov", 2, "a", false),
@@ -185,25 +185,25 @@ impl JournalTck {
     let keep = batch("keep", keep_rows.clone());
     assert_eq!(target.write(mode, vec![batch("ov", rows.clone()), keep]).expect("write overlap"), vec![Ok(()), Ok(())]);
 
-    let all = collect_pages(&mut target, mode, read_req("ov", 1, 4, 0, 2), 5);
+    let all = collect_pages(&target, mode, read_req("ov", 1, 4, 0, 2), 5);
     assert_eq!(all, rows);
-    let cap_rows = collect_pages(&mut target, mode, read_req("ov", 1, 2, 0, 1), 3);
+    let cap_rows = collect_pages(&target, mode, read_req("ov", 1, 2, 0, 1), 3);
     assert_eq!(cap_rows, rows[..3]);
 
     target.delete_to(mode, "ov", 2).expect("delete to 2");
     assert!(target.read_highest(mode, "ov", 0).expect("highest after delete") >= 4);
     let live: Vec<JournalRecord> =
-      collect_pages(&mut target, mode, read_req("ov", 1, 4, 0, 2), 5).into_iter().filter(|r| !r.deleted).collect();
+      collect_pages(&target, mode, read_req("ov", 1, 4, 0, 2), 5).into_iter().filter(|r| !r.deleted).collect();
     assert_eq!(live, vec![rows[4].clone()]);
     target.delete_to(mode, "ov", 4).expect("delete all");
     assert!(target.read_highest(mode, "ov", 0).expect("highest after delete all") >= 4);
     assert_eq!(target.read_highest(mode, "keep", 0).expect("highest keep"), 1);
-    assert_eq!(collect_pages(&mut target, mode, read_req("keep", 1, 1, 0, 1), 1), keep_rows);
+    assert_eq!(collect_pages(&target, mode, read_req("keep", 1, 1, 0, 1), 1), keep_rows);
   }
 }
 
 fn collect_pages<J: JournalPort>(
-  target: &mut JournalTarget<J>,
+  target: &JournalTarget<J>,
   mode: TckMode,
   base: ReplayRead<'_>,
   max_records: usize,

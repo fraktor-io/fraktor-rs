@@ -50,7 +50,8 @@ use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::tests::{
-  assert_rejects_mutants, pick_bool, pick_value, run_mbt, SectionLocks, Sections, StdLockFactory, Steps, TraceMutant,
+  assert_rejects_mutants_at, at_every_place, pick_bool, pick_value, run_mbt, step_by_step, SectionLocks, Steps,
+  TraceMutant,
 };
 
 const SPEC: &str = "../../crates/actor/bundle/specs/function_ref_end.qnt";
@@ -138,10 +139,10 @@ impl Watcher {
   }
 
   /// A watcher in a system of its own.
-  fn elsewhere() -> Self {
-    let pool = HeldPool::default();
+  fn elsewhere(locks: &Arc<SectionLocks>) -> Self {
+    let (pool, factory) = (HeldPool::default(), Arc::clone(locks) as Arc<dyn LockFactory>);
     let boundary = Arc::new(ChannelBoundary::new());
-    Self::new(pooled_executor("Elsewhere", &boundary, &pool, Arc::new(StdLockFactory)), pool)
+    Self::new(pooled_executor("Elsewhere", &boundary, &pool, factory), pool)
   }
 
   fn obey(&self, order: Order) {
@@ -176,8 +177,7 @@ fn start(executor: &Arc<Executor>, parent: &ActorRef, name: &str) -> Result<Acto
 /// reference `inner` that it owns.
 struct Family {
   executor: Arc<Executor>,
-  /// The sections of the lock of the executor's tables.
-  tables: Arc<Sections>,
+  locks: Arc<SectionLocks>,
   references: BTreeMap<String, ActorRef>,
   /// The actors, each with a pool that runs nobody else.
   actors: BTreeMap<String, (ActorRef, HeldPool)>,
@@ -220,17 +220,16 @@ impl Family {
       actors.insert(name.to_owned(), (actor, pool));
     }
 
-    let watcher = Self::watcher_of(&executor, &pool, elsewhere);
+    let watcher = Self::watcher_of(&executor, &pool, &locks, elsewhere);
     for reference in references.values() {
       watcher.watch(reference);
     }
-    let tables = locks.taken_by(|| executor.inner.with(|_| ()));
-    Self { executor, tables, references, actors, late_pool: late.1, pool, watcher }
+    Self { executor, locks, references, actors, late_pool: late.1, pool, watcher }
   }
 
-  fn watcher_of(executor: &Arc<Executor>, pool: &HeldPool, elsewhere: bool) -> Watcher {
+  fn watcher_of(executor: &Arc<Executor>, pool: &HeldPool, locks: &Arc<SectionLocks>, elsewhere: bool) -> Watcher {
     if elsewhere {
-      Watcher::elsewhere()
+      Watcher::elsewhere(locks)
     } else {
       Watcher::new(Arc::clone(executor), pool.clone())
     }
@@ -238,7 +237,7 @@ impl Family {
 
   /// One more watcher, in this system or in one of its own.
   fn another_watcher(&self, elsewhere: bool) -> Watcher {
-    Self::watcher_of(&self.executor, &self.pool, elsewhere)
+    Self::watcher_of(&self.executor, &self.pool, &self.locks, elsewhere)
   }
 
   /// The end of `name`: a reference is stopped, an actor is stopped and runs.
@@ -332,29 +331,13 @@ impl Family {
   }
 }
 
-/// Starts `work` and runs all of `other` before the section with the number
-/// `place` of it. Returns whether there is such a section.
-fn run_inside(family: &Family, work: impl FnOnce() + Send + 'static, other: impl FnOnce(), place: usize) -> bool {
-  let mut work = family.tables.step_by_step(work);
-  let is_inside = (0..place).all(|_| work.next());
-  other();
-  work.finish();
-  is_inside
-}
-
-/// Runs `test` for every place inside a work, and once for a place after it.
-fn at_every_place(test: impl Fn(usize) -> bool) {
-  let places = (0..).take_while(|&place| test(place)).count();
-  assert!(places > 0, "the work takes the lock");
-}
-
 #[test]
 fn a_reference_ends_wherever_in_its_stop_the_last_part_ends() {
   for parts in [&["a"][..], &["inner"], &["inner", "b"]] {
     let last = parts[parts.len() - 1];
     at_every_place(|place| {
       let family = Family::new(parts.iter().copied());
-      let is_inside = run_inside(&family, family.end("outer"), family.end(last), place);
+      let is_inside = step_by_step(family.end("outer")).run_around(place, family.end(last));
       family.assert_ended_once(&format!("{last} ends before section {place} of the stop"));
       is_inside
     });
@@ -367,7 +350,7 @@ fn a_reference_ends_wherever_in_the_end_of_its_last_part_it_is_stopped() {
     let last = parts[parts.len() - 1];
     at_every_place(|place| {
       let family = Family::new(parts.iter().copied());
-      let is_inside = run_inside(&family, family.end(last), family.end("outer"), place);
+      let is_inside = step_by_step(family.end(last)).run_around(place, family.end("outer"));
       family.assert_ended_once(&format!("the stop comes before section {place} of the end of {last}"));
       is_inside
     });
@@ -379,7 +362,7 @@ fn a_reference_waits_for_the_second_part_wherever_in_its_stop_the_first_one_ends
   for (first, parts) in [("a", &["a", "c"][..]), ("a", &["a", "inner", "b"]), ("b", &["a", "inner", "b"])] {
     at_every_place(|place| {
       let family = Family::new(parts.iter().copied());
-      let is_inside = run_inside(&family, family.end("outer"), family.end(first), place);
+      let is_inside = step_by_step(family.end("outer")).run_around(place, family.end(first));
       let when = format!("{first} of {parts:?} ends before section {place} of the stop");
       assert!(!family.executor.is_actor_terminated(&family.references["outer"]), "a part is left: {when}");
       assert_eq!(family.told("outer"), 0, "a part is left: {when}");
@@ -395,7 +378,7 @@ fn a_reference_waits_for_a_child_wherever_in_its_stop_it_is_started() {
     let (taken, refused) = (Cell::new(0), Cell::new(0));
     at_every_place(|place| {
       let (family, started) = (Family::new(parts.iter().copied()), Arc::default());
-      let is_inside = run_inside(&family, family.end("outer"), family.start_late(&started), place);
+      let is_inside = step_by_step(family.end("outer")).run_around(place, family.start_late(&started));
       let when = format!("a child is started before section {place} of the stop, beside {parts:?}");
       family.run_actors();
       if let Some(child) = started.lock().unwrap().take() {
@@ -420,7 +403,7 @@ fn a_reference_ends_wherever_in_the_start_of_a_child_it_is_stopped() {
   for parts in [&[][..], &["a"]] {
     at_every_place(|place| {
       let (family, started) = (Family::new(parts.iter().copied()), Arc::default());
-      let is_inside = run_inside(&family, family.start_late(&started), family.end("outer"), place);
+      let is_inside = step_by_step(family.start_late(&started)).run_around(place, family.end("outer"));
       let when = format!("the stop comes before section {place} of the start of a child, beside {parts:?}");
       while family.late_pool.run_next() {}
       if let Some(child) = started.lock().unwrap().take() {
@@ -457,7 +440,7 @@ fn a_reference_tells_who_comes_inside_its_stop_and_not_who_goes() {
         comes.watch(outer);
         goes.unwatch(outer);
       };
-      let is_inside = run_inside(&family, family.end("outer"), visit, place);
+      let is_inside = step_by_step(family.end("outer")).run_around(place, visit);
       let when = format!("they come and go before section {place} of the stop, elsewhere {is_elsewhere}");
       assert_eq!(comes.told(outer), 0, "a part is left: {when}");
       assert!(family.is_to_tell(&comes), "who comes is on the list: {when}");
@@ -494,14 +477,14 @@ fn a_reference_tells_its_end_wherever_in_its_stop_the_system_is_asked_to_end() {
       family.run_actors();
       family.has_shut_down();
     };
-    run_inside(family, family.end("outer"), end_system, place)
+    step_by_step(family.end("outer")).run_around(place, end_system)
   });
 }
 
 #[test]
 fn a_reference_tells_its_end_wherever_in_the_end_of_the_system_it_is_stopped() {
   assert_told_before_the_system_ends(|family, place| {
-    run_inside(family, family.end_system(), family.end("outer"), place)
+    step_by_step(family.end_system()).run_around(place, family.end("outer"))
   });
 }
 
@@ -538,7 +521,7 @@ impl Replay {
     let family = &self.family;
     self.threads.entry(name.to_owned()).or_insert_with(|| {
       let ends: Vec<_> = parts.iter().map(|part| family.end(part)).collect();
-      family.tables.step_by_step(move || ends.into_iter().for_each(|end| end()))
+      step_by_step(move || ends.into_iter().for_each(|end| end()))
     })
   }
 
@@ -599,7 +582,9 @@ fn is_left_behind(model: &ModelState, rust: &ModelState) -> bool {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn function_ref_end_rejects_each_mutant() {
-  assert_rejects_mutants(
+  // `shutDown` only starts the end of the system, so each of them shows after a
+  // `goOn`.
+  assert_rejects_mutants_at(
     "function_ref_end_matches_quint_spec",
     SPEC,
     None,
@@ -657,7 +642,8 @@ fn function_ref_end_rejects_each_mutant() {
         to: "| EndSystem => phase != Ended or",
         differs: |model, rust| model.down && !rust.down,
       },
-    ],
+    ]
+    .map(|mutant| (mutant, "goOn")),
     nobody,
   );
 }

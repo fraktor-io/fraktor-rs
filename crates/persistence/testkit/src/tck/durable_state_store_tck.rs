@@ -47,41 +47,41 @@ impl<S: DurableStateStorePort> DurableStateTarget<S> {
     Self::Registry { registry, id }
   }
 
-  fn get(&mut self, mode: TckMode, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
+  fn get(&self, mode: TckMode, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.get_object(pid)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_mut(), Some(id)).expect("registered durable state store");
+        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
         drive_mode(mode, erased.get_object_erased(pid))
       },
     }
   }
 
-  fn upsert(&mut self, mode: TckMode, rec: DurableStateRecord) -> Result<(), DurableStateError> {
+  fn upsert(&self, mode: TckMode, rec: DurableStateRecord) -> Result<(), DurableStateError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.upsert_object(rec)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_mut(), Some(id)).expect("registered durable state store");
+        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
         drive_mode(mode, erased.upsert_object_erased(rec))
       },
     }
   }
 
-  fn delete(&mut self, mode: TckMode, pid: &str, rev: Option<u64>) -> Result<(), DurableStateError> {
+  fn delete(&self, mode: TckMode, pid: &str, rev: Option<u64>) -> Result<(), DurableStateError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.delete_object(pid, rev)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_mut(), Some(id)).expect("registered durable state store");
+        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
         drive_mode(mode, erased.delete_object_erased(pid, rev))
       },
     }
   }
 
-  fn drop_unpolled_upsert(&mut self, rec: DurableStateRecord) {
+  fn drop_unpolled_upsert(&self, rec: DurableStateRecord) {
     match self {
       | Self::Direct(s) => drop(s.upsert_object(rec)),
       | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_mut(), Some(id)).expect("registered durable state store");
+        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
         drop(erased.upsert_object_erased(rec));
       },
     }
@@ -110,7 +110,7 @@ impl DurableStateStoreTck {
   ///
   /// Panics if the supplied [`DurableStateStorePort`] violates any conformance invariant.
   pub fn run_mode<S: DurableStateStorePort>(mode: TckMode, mut factory: impl FnMut() -> S) {
-    let mut target = DurableStateTarget::new(mode, factory());
+    let target = DurableStateTarget::new(mode, factory());
     target.drop_unpolled_upsert(state_rec("lazy", 1, "t1"));
     assert_eq!(target.get(mode, "lazy").expect("get missing"), (None, 0));
 

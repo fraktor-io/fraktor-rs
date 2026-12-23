@@ -55,6 +55,9 @@ specifications under `crates/remote/kernel/specs/`:
 | `restart_window_expired_resets_to_one` | `remote_restart_counter.qnt` | `decideWith` (expired), `restartedCountPositive`, `deadlineAtLeastTimeout`, `deadlineCoversWindow`, `allowedMatchesLimit` |
 | `restart_window_allowed_matches_limit` | `remote_restart_counter.qnt` | `restartedCountPositive`, `allowedMatchesLimit` |
 | `restart_window_saturating_overflow_stays_denied` | `remote_restart_counter.qnt` | `decideWith` (Rust `u32` saturation at `u32::MAX`, #550) |
+| `instrument_id_new_spec` | `remote_instruments.qnt` | `IDS` (identifiers `0` to `31`) |
+| `metadata_entry_from_word_spec`, `metadata_entry_round_trip`, `metadata_entry_data_end_spec` | `remote_instruments.qnt` | `send`, `receive` (`intact`), `metadataReachesItsReader` |
+| `entry_match_decide_spec` | `remote_instruments.qnt` | `receive`, `metadataReachesItsReader` |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -1890,5 +1893,110 @@ theorem watched_node_unregister_keeps_reachability (s : WatchedNodeState) :
     refine ⟨by scalar_tac, ?_⟩
     rw [decide_eq_true_iff]
     constructor <;> intro h <;> scalar_tac
+
+/- Informal: an instrument has an identifier exactly when the five-bit key holds it. -/
+theorem instrument_id_new_spec (v : U8) :
+    instrument_metadata.instrument_id.InstrumentId.new v ⦃ o =>
+      (v.val ≤ 31 → o = some v) ∧ (31 < v.val → o = none) ⦄ := by
+  unfold instrument_metadata.instrument_id.InstrumentId.new
+  split <;> simp_all [instrument_metadata.instrument_id.InstrumentId.MAX]
+
+theorem metadata_length_limit :
+    instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT.val = 67108864 := by
+  simp [instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT]
+
+/- Informal: a word below `2^31` splits into one identifier and one length, and no other word is an
+entry. -/
+theorem metadata_entry_from_word_spec (word : U32) :
+    instrument_metadata.metadata_entry.MetadataEntry.from_word word ⦃ o =>
+      (∀ e, o = some e → e.id.val ≤ 31 ∧ e.length.val < 67108864 ∧
+        word.val = e.id.val * 67108864 + e.length.val) ∧
+      (o = none → 2147483648 ≤ word.val) ⦄ := by
+  unfold instrument_metadata.metadata_entry.MetadataEntry.from_word
+  have hlim := metadata_length_limit
+  step as ⟨ key, hkey ⟩
+  have hsmall : key.val < 256 := by scalar_tac
+  have hcast : (UScalar.cast .U8 key).val = key.val := by
+    simp [UScalar.cast_val_eq, Nat.mod_eq_of_lt hsmall]
+  simp only [lift, bind_ok]
+  step with instrument_id_new_spec as ⟨ o, hsome, hnone ⟩
+  by_cases h : key.val ≤ 31
+  · rw [hsome (by scalar_tac)]
+    simp only
+    step as ⟨ rest, hrest ⟩
+    rw [hlim] at hkey hrest
+    constructor
+    · intro e he
+      simp only [Option.some.injEq] at he
+      subst he
+      simp only [hcast]
+      scalar_tac
+    · simp
+  · rw [hnone (by scalar_tac)]
+    simp
+    scalar_tac
+
+/- Informal: an entry survives the wire: its word is read back as the same entry. -/
+theorem metadata_entry_round_trip (e : instrument_metadata.metadata_entry.MetadataEntry)
+    (hid : e.id.val ≤ 31) (hlen : e.length.val < 67108864) :
+    instrument_metadata.metadata_entry.MetadataEntry.word e ⦃ w =>
+      instrument_metadata.metadata_entry.MetadataEntry.from_word w ⦃ o => o = some e ⦄ ⦄ := by
+  unfold instrument_metadata.metadata_entry.MetadataEntry.word
+  have hlim := metadata_length_limit
+  simp only [instrument_metadata.instrument_id.InstrumentId.value, lift, bind_ok]
+  have hcast : (UScalar.cast .U32 e.id).val = e.id.val := by
+    simp [UScalar.cast_val_eq]
+    scalar_tac
+  step as ⟨ high, hhigh ⟩
+  rw [hlim, hcast] at hhigh
+  step as ⟨ w, hw ⟩
+  step with metadata_entry_from_word_spec as ⟨ o, hsome, hnone ⟩
+  cases o with
+  | none => exact absurd (hnone rfl) (by scalar_tac)
+  | some back =>
+    obtain ⟨ _, _, hword ⟩ := hsome back rfl
+    have hkey : back.id = e.id := UScalar.val_eq_imp _ _ (by scalar_tac)
+    have hlength : back.length = e.length := UScalar.val_eq_imp _ _ (by scalar_tac)
+    cases back
+    cases e
+    simp_all
+
+/- Informal: the data of an entry never leaves the container, and only an entry that would leave it
+has no end. -/
+theorem metadata_entry_data_end_spec (e : instrument_metadata.metadata_entry.MetadataEntry)
+    (start limit : Usize) :
+    instrument_metadata.metadata_entry.MetadataEntry.data_end e start limit ⦃ o =>
+      (∀ n, o = some n → n.val = start.val + e.length.val ∧ n.val ≤ limit.val) ∧
+      (o = none → limit.val < start.val + e.length.val) ⦄ := by
+  unfold instrument_metadata.metadata_entry.MetadataEntry.data_end
+  have hcast : (UScalar.cast .Usize e.length).val = e.length.val := by
+    have hbound : e.length.val ≤ Usize.max := by scalar_tac
+    simp only [UScalar.cast_val_eq]
+    exact Nat.mod_eq_of_lt (by scalar_tac)
+  simp only [lift, bind_ok]
+  split
+  · step as ⟨ room, hroom ⟩
+    split
+    · step as ⟨ n, hn ⟩
+      constructor
+      · intro back hback
+        simp only [Option.some.injEq] at hback
+        subst hback
+        scalar_tac
+      · simp
+    · simp
+      scalar_tac
+  · simp
+    scalar_tac
+
+/- Informal: equal identifiers are paired, and otherwise the smaller one is skipped, so neither
+sorted list is passed over before its partner had a chance. -/
+theorem entry_match_decide_spec (l e : U8) :
+    instrument_metadata.entry_match.EntryMatch.decide l e ⦃ o =>
+      (o = .Read ↔ l.val = e.val) ∧ (o = .SkipLocal ↔ l.val < e.val) ∧
+      (o = .SkipEntry ↔ e.val < l.val) ⦄ := by
+  unfold instrument_metadata.entry_match.EntryMatch.decide
+  simp only [instrument_metadata.instrument_id.InstrumentId.value, bind_ok]
+  split <;> [skip; split] <;> simp <;> scalar_tac
 
 end RemoteDomain.Proofs

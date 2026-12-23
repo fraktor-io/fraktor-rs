@@ -26,6 +26,7 @@ pub mod compression_table;
 pub mod envelope_header;
 pub mod framing;
 pub mod handshake;
+pub mod instrument_metadata;
 pub mod quarantine;
 pub mod remote_watcher;
 mod restart_window;

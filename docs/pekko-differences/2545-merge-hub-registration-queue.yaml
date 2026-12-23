@@ -1,0 +1,12 @@
+category: 一時的（原典どおりに戻す）
+topic: A new MergeHub producer cannot push until the hub has processed its registration
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:229-335,377-399'
+current_behavior: >-
+  In Pekko, Register and the elements of a producer share one queue, so an admitted producer sends up to
+  perProducerBufferSize elements before the hub has read anything. The fraktor hub keeps registrations
+  apart, and push returns the element until process_registration has attached the producer.
+issue: '#2545'
+resolution_plan: >-
+  Put registrations and elements into one queue, let the hub handle registrations while it reads, and
+  remove process_registration.
+status: open

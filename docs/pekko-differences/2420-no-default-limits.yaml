@@ -1,0 +1,16 @@
+category: Temporary
+topic: Default time limits of storage calls
+pekko_source: 'persistence/src/main/resources/reference.conf:127,131,192,232 and persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:44-50,82-99,257-258,355-358 and persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:242-249,756-763,810-818'
+current_behavior: >-
+  Pekko limits a journal call to 10 s, a snapshot call to 20 s, and the recovery of events and of a durable
+  state to 30 s. TokioTaskSupervisor has a time limit only when its driver or the request sets one, so a store that never
+  answers leaves the actor waiting. It also holds back the replies to all later writes of the same journal,
+  because these keep the order of the requests. In Pekko the journal has no limit for a replay. The recovering actor
+  has one, recovery-event-timeout, which counts from its request, so the time that a replay waits behind other calls
+  also counts. fraktor does not have that limit of the actor yet. A limit that is set for a replay counts only from the
+  moment when the store receives it.
+issue: '#2420'
+resolution_plan: >-
+  Give TokioTaskSupervisor the default limits of Pekko, and count the limit of a replay from its request as the
+  recovering actor of Pekko does (#2420), then delete this entry.
+status: open

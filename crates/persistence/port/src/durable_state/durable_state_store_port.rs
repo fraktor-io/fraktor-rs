@@ -21,8 +21,8 @@ use crate::{
   PortFuture,
 };
 
-/// Durable state with optimistic revision checks. Reads may overlap. Each mutation
-/// borrows the store exclusively until the caller finishes or drops the future.
+/// Durable state with optimistic revision checks. Calls may overlap, so a store guards its own
+/// state and checks a revision in the same step as the change.
 /// Begin work on the first poll. Dropping a polled write does not imply rollback.
 pub trait DurableStateStorePort: Send + Sync + 'static {
   /// Reads a record and its stored revision.
@@ -44,43 +44,10 @@ pub trait DurableStateStorePort: Send + Sync + 'static {
 
   /// Stores the record and its tag if `record.revision` is the stored revision plus one.
   /// Reject conflicting revisions with [`DurableStateError::RevisionConflict`].
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::durable_state::{DurableStateRecord, DurableStateStorePort};
-  /// fn shared<S: DurableStateStorePort>(store: &S, record: DurableStateRecord) {
-  ///   drop(store.upsert_object(record));
-  /// }
-  /// ```
-  ///
-  /// ```compile_fail,E0502
-  /// use fraktor_persistence_port::durable_state::{DurableStateRecord, DurableStateStorePort};
-  /// fn overlap<S: DurableStateStorePort>(store: &mut S, record: DurableStateRecord) {
-  ///   let write = store.upsert_object(record);
-  ///   drop(store.get_object("orders"));
-  ///   drop(write);
-  /// }
-  /// ```
-  fn upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_>;
+  fn upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_>;
 
   /// Deletes the record for `persistence_id`. A supplied revision must equal the stored
   /// revision plus one. Return [`DurableStateError::RevisionConflict`] on mismatch.
   /// `None` deletes without a revision check.
-  ///
-  /// ```compile_fail,E0596
-  /// use fraktor_persistence_port::durable_state::DurableStateStorePort;
-  /// fn shared<S: DurableStateStorePort>(store: &S) {
-  ///   drop(store.delete_object("orders", None));
-  /// }
-  /// ```
-  ///
-  /// ```compile_fail,E0502
-  /// use fraktor_persistence_port::durable_state::DurableStateStorePort;
-  /// fn overlap<S: DurableStateStorePort>(store: &mut S) {
-  ///   let delete = store.delete_object("orders", Some(2));
-  ///   drop(store.get_object("orders"));
-  ///   drop(delete);
-  /// }
-  /// ```
-  fn delete_object<'a>(&'a mut self, persistence_id: &'a str, expected_revision: Option<u64>)
-    -> Self::DeleteFuture<'a>;
+  fn delete_object<'a>(&'a self, persistence_id: &'a str, expected_revision: Option<u64>) -> Self::DeleteFuture<'a>;
 }

@@ -105,7 +105,7 @@ fn record(seq: u64, writer: &str) -> JournalRecord {
 }
 
 fn seed_journal(dir: &Path, driver: &SyncDriver) -> FileJournal {
-  let mut journal = FileJournal::open(dir).expect("open file journal");
+  let journal = FileJournal::open(dir).expect("open file journal");
   let rows = vec![record(1, "A"), record(2, "A"), record(2, "B"), record(3, "B")];
   let batch = JournalWriteBatch::new("orders".into(), rows).expect("batch");
   assert_eq!(driver.drive(journal.write_messages(vec![batch])).expect("driver").expect("write"), vec![Ok(())]);
@@ -255,7 +255,7 @@ fn observe(route: Route, actions: &[String]) -> Frame {
           .expect("driver")
           .expect("page"),
         | Route::Registry => page_driver
-          .drive_journal_replay(&mut registry, Some(&plugin_id), |j| j.replay_messages_erased(req))
+          .drive_journal_replay(&registry, Some(&plugin_id), |j| j.replay_messages_erased(req))
           .expect("driver")
           .expect("page"),
       };

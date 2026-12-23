@@ -177,7 +177,7 @@ impl JournalPort for MbtJournal {
   type ReplayFuture<'a> = GatedFuture<ReplayResult>;
   type WriteFuture<'a> = GatedFuture<WriteResult>;
 
-  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let (gate, panic_flag) = Self::take_control(&self.write_control);
     if gate.is_some() {
       self.write_control_taken.notify_one();
@@ -219,7 +219,7 @@ impl JournalPort for MbtJournal {
     }
   }
 
-  fn delete_messages_to<'a>(&'a mut self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
+  fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
     ready(Ok(()))
   }
 
@@ -544,7 +544,7 @@ impl TokioDriverMbt {
         .block_on(
           self
             .direct_driver
-            .drive_journal_replay(&mut self.registry, Some(&self.plugin_id), |j| j.replay_messages_erased(req)),
+            .drive_journal_replay(&self.registry, Some(&self.plugin_id), |j| j.replay_messages_erased(req)),
         )
         .expect("registry drive")
         .expect("registry page"),

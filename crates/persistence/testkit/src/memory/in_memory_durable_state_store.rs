@@ -145,12 +145,12 @@ impl DurableStateStorePort for InMemoryDurableStateStore {
     PendingPortFuture::new(polls, gate, move || self.exec_get(persistence_id))
   }
 
-  fn upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
+  fn upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
     let (polls, gate) = self.lock_state().control.take_schedule();
     PendingPortFuture::new(polls, gate, move || self.exec_upsert(record))
   }
 
-  fn delete_object<'a>(&'a mut self, pid: &'a str, expected_rev: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_object<'a>(&'a self, pid: &'a str, expected_rev: Option<u64>) -> Self::DeleteFuture<'a> {
     let (polls, gate) = self.lock_state().control.take_schedule();
     PendingPortFuture::new(polls, gate, move || self.exec_delete(pid, expected_rev))
   }

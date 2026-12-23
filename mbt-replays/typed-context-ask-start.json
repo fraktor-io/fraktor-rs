@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/typed/specs/context_ask_start.qnt",
+  "source": "crates/actor/testkit-typed/tests/quint_replays/context_ask_start_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "typed-context-ask-start-mutants"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "context_ask_start_mbt_test::context_ask_start_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

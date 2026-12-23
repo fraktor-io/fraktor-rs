@@ -144,17 +144,17 @@ impl SnapshotStorePort for InMemorySnapshotStore {
     PendingPortFuture::new(polls, gate, move || self.exec_load(persistence_id, criteria))
   }
 
-  fn save_snapshot(&mut self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let (polls, gate) = self.lock_state().control.take_schedule();
     PendingPortFuture::new(polls, gate, move || self.exec_save(snapshot))
   }
 
-  fn delete_snapshot<'a>(&'a mut self, pid: &'a str, seq: u64, ts: Option<u64>) -> Self::DeleteFuture<'a> {
+  fn delete_snapshot<'a>(&'a self, pid: &'a str, seq: u64, ts: Option<u64>) -> Self::DeleteFuture<'a> {
     let (polls, gate) = self.lock_state().control.take_schedule();
     PendingPortFuture::new(polls, gate, move || self.exec_delete(pid, seq, ts))
   }
 
-  fn delete_snapshots<'a>(&'a mut self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+  fn delete_snapshots<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
     let (polls, gate) = self.lock_state().control.take_schedule();
     PendingPortFuture::new(polls, gate, move || self.exec_delete_many(pid, criteria))
   }

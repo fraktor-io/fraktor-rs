@@ -1,6 +1,6 @@
 category: 一時的（原典どおりに戻す）
 topic: 関数の参照（`FunctionRef`）の下にアクターや別の関数の参照を置け、置いた参照は下のものが終わるまで終わらない
-pekko_source: '`ActorRef.scala:841-862`・`:899-927`・`:958-999`、`dungeon/Children.scala:59-66`・`:81-95`、`dungeon/FaultHandling.scala:247-276`'
+pekko_source: '`ActorRef.scala:841-862`・`:899-927`・`:958-999`・`:1038-1046`、`dungeon/Children.scala:59-66`・`:81-95`、`dungeon/FaultHandling.scala:247-276`'
 current_behavior: >-
   原典の `FunctionRef` は `MinimalActorRef` で、下に何も置けない。子と関数の参照を持てるのは `ActorCell` だけである。
   `FunctionRef.stop` はその場で終わる。1 回のロックの中で監視者をすべて取り出し、ロックの外で知らせる。
@@ -10,9 +10,13 @@ current_behavior: >-
   持ち主のアクターはその終わりを待たない。原典の `finishTerminate` は、関数の参照の終わりを先に、持ち主の終わりを後に
   知らせる。fraktor では、下にアクターを置いた参照だけ、その終わりが持ち主の終わりより後に知らされる。
   このリポジトリの製品コードは、関数の参照の下に何も置かない。
-  また、終わった参照を後から監視すると、原典は `existenceConfirmed = true` で知らせ、fraktor は `false` で知らせる。
+  また、終わった参照をアクターが後から監視すると、原典は `existenceConfirmed = true` で知らせ、fraktor は `false` で
+  知らせる。
+  止めた参照が監視を始めようとすると、fraktor は断る。原典は相手に `Watch` を送り、相手が終わった知らせは dead letters へ行く。
+  fraktor の `ActorSystem::watch` は、外から関数の参照に相手を監視させられる。原典は警告を出すだけである。
 issue: '#2508'
 resolution_plan: >-
   関数の参照を親にした作成を断り、関数の参照を登録できる相手をアクターのセルに限る。`stop` を原典と同じ 1 回の取り出しにし、
-  待つ一覧とそれを読む枝を消す。終わった参照への監視には `true` で答える。終わったら、この項目を消す。
+  待つ一覧とそれを読む枝を消す。終わった参照への監視には `true` で答える。止めた参照に来たものは dead letters へ送り、
+  外から参照に監視させる呼び出しには警告だけを出す。終わったら、この項目を消す。
 status: open

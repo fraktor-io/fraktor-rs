@@ -6,7 +6,7 @@
   "run": "stopTest",
   "replay": "persistence-supervised-runtime-stop",
   "evidence": {
-    "operation": "Submit a call and cancel it, submit a second call that waits for the store, submit a third call that the runtime never polls, and stop the runtime.",
+    "operation": "Without an order of the replies, submit a call and cancel it, submit a second call that waits for the store, submit a third call that the runtime never polls, and stop the runtime.",
     "observation": "The first call keeps its one reply, and the other two end with RuntimeStopped. Each call has one reply.",
     "pending": {
       "reach": "The CI job for runtime_stop_replays_all_runs is known once the pull request is open.",
