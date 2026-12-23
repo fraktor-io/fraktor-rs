@@ -23,6 +23,7 @@
 use std::{
   collections::BTreeSet,
   io,
+  result::Result as StdResult,
   sync::{Arc, Mutex, MutexGuard},
   time::Duration,
 };
@@ -63,7 +64,7 @@ enum Outcome {
 }
 
 impl Outcome {
-  fn answer(self, works: impl FnOnce() -> Behavior<Self>) -> std::result::Result<Behavior<Self>, ActorError> {
+  fn answer(self, works: impl FnOnce() -> Behavior<Self>) -> StdResult<Behavior<Self>, ActorError> {
     match self {
       | Self::Work => Ok(works()),
       | Self::Stop => Ok(Behaviors::stopped()),

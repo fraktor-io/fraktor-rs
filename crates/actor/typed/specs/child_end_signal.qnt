@@ -9,7 +9,7 @@
 //   started only stops the actor, also when it is a failed one.
 // - `adapter/ActorAdapter.scala:172-176`: a failed behavior that answers a later
 //   input is thrown to the parent.
-// - `Supervision.scala:148-155`: `stop` answers a failure it handles, also of the
+// - `Supervision.scala:148-155, 162-171`: `stop` answers a failure it handles, also of the
 //   start, with a failed behavior.
 // - `Supervision.scala:298-315`: at the start, `restart` throws a failure at its
 //   limit, and `restartWithBackoff` always prepares a restart.

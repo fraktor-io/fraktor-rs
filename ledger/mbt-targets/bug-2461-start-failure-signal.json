@@ -12,7 +12,7 @@
       "reach": "The positive replay asserts that the walks take every action. Its first run is pending.",
       "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
       "rust": "The negative replay names every divergence of each mutant. The run of the quint job (shard 1) is pending.",
-      "before_fix": "The run of the tests on main before the fix is queued locally. There is no CI record."
+      "before_fix": "A local run of the tests of start_failure_signal_test on main at 3a75c2129, before the fix, failed in a_child_that_its_supervisor_stops_after_a_failed_start_has_terminated; its two neighbours, the controls, passed. There is no CI record."
     }
   }
 }
