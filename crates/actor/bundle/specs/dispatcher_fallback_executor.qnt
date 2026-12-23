@@ -14,6 +14,14 @@
 // deployment section with `pool_dispatcher_given = true` or `pool_dispatcher`
 // settings also configures `pekko.actor.deployment.<path>.pool-dispatcher`.
 //
+// Changed on purpose: the slots have no original in Pekko. There every
+// dispatcher keeps its own executor service and makes it on first use
+// (`LazyExecutorServiceDelegate`, `Dispatcher.scala:52-63`). Here one pool
+// holds the executors of all dispatchers of a system by number, and a mailbox
+// keeps the number of its executor. The model gives the numbers in the order
+// in which the executors are made. 0 stands for a dispatcher that has none
+// yet.
+//
 // Before #1753, a config-only dispatcher (such as `myapp.balancing-dispatcher`)
 // received no slot (`balancingSlot = 0`) and fell back to the manual queue.
 // Before #1754, a deployment `pool-dispatcher` failed lookup (`lastLookupOk = false`).
