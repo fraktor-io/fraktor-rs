@@ -126,3 +126,79 @@ fn root_values_do_not_concatenate() {
     assert!(matches!(ConfigValue::parse_str(bad), Err(ConfigError::Parse { .. })), "{bad:?}");
   }
 }
+
+#[test]
+fn any_simple_values_join_to_their_texts_and_gaps() {
+  let values = [("word", "word"), ("\"q s\"", "q s"), ("1E2", "1E2"), ("-7", "-7"), ("true", "true"), ("null", "null")];
+  let gaps = [" ", "   ", "\t", "\u{00A0} "];
+  for (first, first_text) in values {
+    for (second, second_text) in values {
+      for (third, third_text) in values {
+        for left in gaps {
+          for right in gaps {
+            let input = format!("k = {first}{left}{second}{right}{third} ");
+            let expected = format!("{first_text}{left}{second_text}{right}{third_text}");
+            assert_eq!(Config::parse_str(&input).and_then(|cfg| cfg.get_string("k")), Ok(expected), "{input:?}");
+          }
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn any_split_of_a_list_appends_back_to_the_whole_list() {
+  for len in 0..=6_usize {
+    let whole: Vec<String> = (0..len).map(|n| n.to_string()).collect();
+    for cuts in 0..1_u32 << len {
+      let mut parts = vec![Vec::new()];
+      for (n, item) in whole.iter().enumerate() {
+        if cuts >> n & 1 == 1 {
+          parts.push(Vec::new());
+        }
+        parts.last_mut().expect("part").push(item.as_str());
+      }
+      let input: String = parts.iter().map(|part| format!("[{}] ", part.join(", "))).collect();
+      assert_eq!(json(&format!("k = {input}")), format!(r#"{{"k":[{}]}}"#, whole.join(",")), "{input:?}");
+    }
+  }
+}
+
+#[test]
+fn any_objects_merge_to_the_last_value_of_each_leaf() {
+  let leaves = ["p.x", "p.y", "q"];
+  let object = |mask: usize, value: usize| -> String {
+    let fields = leaves.iter().enumerate().filter(|(n, _)| mask >> n & 1 == 1);
+    format!("{{ {} }} ", fields.map(|(_, leaf)| format!("{leaf} = {value}, ")).collect::<String>())
+  };
+  for masks in 0..1_usize << 9 {
+    let parts = [masks & 7, masks >> 3 & 7, masks >> 6];
+    let input: String = parts.iter().enumerate().map(|(n, mask)| object(*mask, n)).collect();
+    let cfg = Config::parse_str(&format!("k = {input}")).expect(&input);
+    for (n, leaf) in leaves.iter().enumerate() {
+      let last = parts.iter().rposition(|mask| mask >> n & 1 == 1).map(|part| part as i32);
+      assert_eq!(cfg.get_int(&format!("k.{leaf}")).ok(), last, "{leaf} in {input:?}");
+    }
+  }
+}
+
+#[test]
+fn any_two_values_concatenate_only_when_their_kinds_match() {
+  let kinds: [(&str, &[&str]); 3] = [
+    ("string", &["word", "\"[1]\"", "12", "false", "null"]),
+    ("list", &["[]", "[1]", "[{}]"]),
+    ("object", &["{}", "{ p = 1 }", "{ p { q = [1] } }"]),
+  ];
+  for (left_kind, lefts) in kinds {
+    for (right_kind, rights) in kinds {
+      for (left, right) in lefts.iter().flat_map(|left| rights.iter().map(move |right| (left, right))) {
+        let input = format!("a.k = {left} {right}");
+        if left_kind == right_kind {
+          assert!(Config::parse_str(&input).is_ok(), "{input:?}");
+        } else {
+          assert_eq!(mixed(&input), ("a.k".to_string(), left_kind, right_kind), "{input:?}");
+        }
+      }
+    }
+  }
+}

@@ -503,10 +503,10 @@
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_multiline_triple_quoted_strings_and_following_origin_lines",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_automatic_type_conversions_and_boolean_words",
       "crates/config/kernel/tests/config_kernel_test.rs#hocon_entries_flattens_leaves_quotes_paths_and_excludes_nulls",
-      "crates/config/kernel/tests/config_concat_test.rs#simple_values_join_with_the_whitespace_between_them",
-      "crates/config/kernel/tests/config_concat_test.rs#lists_append_on_one_line",
-      "crates/config/kernel/tests/config_concat_test.rs#objects_merge_on_one_line_with_the_right_side_winning",
-      "crates/config/kernel/tests/config_concat_test.rs#mixed_kinds_are_rejected_with_the_path_of_the_value",
+      "crates/config/kernel/tests/config_concat_test.rs#any_simple_values_join_to_their_texts_and_gaps",
+      "crates/config/kernel/tests/config_concat_test.rs#any_split_of_a_list_appends_back_to_the_whole_list",
+      "crates/config/kernel/tests/config_concat_test.rs#any_objects_merge_to_the_last_value_of_each_leaf",
+      "crates/config/kernel/tests/config_concat_test.rs#any_two_values_concatenate_only_when_their_kinds_match",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
     "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path reads with automatic conversions reusing ConfigPath, ConfigLiteral, and ConfigConcat (#1006, #1007, #1008, #1009)."
