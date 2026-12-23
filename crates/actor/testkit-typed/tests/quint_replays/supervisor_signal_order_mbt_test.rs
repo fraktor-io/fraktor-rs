@@ -22,6 +22,7 @@
 
 use std::{
   any::Any,
+  collections::BTreeSet,
   io,
   sync::{Arc, Mutex, MutexGuard},
   time::Duration,
@@ -61,9 +62,9 @@ const MAX_RESTARTS: u32 = 2;
 /// Fields of the spec's `actor` that the actor and its system show.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 struct Observed {
-  handled: Vec<i64>,
-  dropped: Vec<i64>,
-  dead: Vec<i64>,
+  handled: BTreeSet<i64>,
+  dropped: BTreeSet<i64>,
+  dead: BTreeSet<i64>,
   suppressed: i64,
   starts: i64,
   stopped: bool,
@@ -73,6 +74,15 @@ struct Observed {
 struct Input {
   id: i64,
   fails: bool,
+}
+
+impl Observed {
+  /// Adds `id` to `seen`. No message overtakes another one, so the ids grow in
+  /// each set, which the spec keeps without an order.
+  fn note(seen: &mut BTreeSet<i64>, id: i64) {
+    assert!(seen.last().is_none_or(|last| *last < id), "message {id} came after {seen:?}");
+    seen.insert(id);
+  }
 }
 
 #[derive(Clone, Default)]
@@ -93,7 +103,7 @@ impl Record {
       record.lock().starts += 1;
       let record = record.clone();
       Behaviors::try_receive_message(move |input: Input| {
-        record.lock().handled.push(input.id);
+        Observed::note(&mut record.lock().handled, input.id);
         if input.fails {
           Err(ActorError::from(TestException::new("fail")))
         } else {
@@ -111,9 +121,13 @@ impl Record {
       let id = |input: &Input| input.id;
       let mut record = record.lock();
       if let Some(letter) = event.downcast_ref::<DeadLetter>() {
-        record.dead.extend(TypedDeadLetter::from_classic(letter.clone()).with_message(id));
+        if let Some(id) = TypedDeadLetter::from_classic(letter.clone()).with_message(id) {
+          Observed::note(&mut record.dead, id);
+        }
       } else if let Some(dropped) = event.downcast_ref::<Dropped>() {
-        record.dropped.extend(TypedDropped::from_classic(dropped.clone()).with_message(id));
+        if let Some(id) = TypedDropped::from_classic(dropped.clone()).with_message(id) {
+          Observed::note(&mut record.dropped, id);
+        }
       } else {
         record.suppressed += 1;
       }
@@ -262,7 +276,26 @@ fn supervisor_signal_order_matches_quint_spec() {
 fn supervisor_signal_order_rejects_each_mutant() {
   // The action, and the fields that differ after it.
   type Way = (&'static str, &'static [&'static str]);
-  let expected: [(&str, &[Way]); 2] = [("initSignalsFirst", &[]), ("initCancelsReset", &[])];
+  // A signal that overtakes the messages in the mailbox shows when both wait:
+  // - A restart empties the stash first, so a message that the full stash would
+  //   drop is handled, stashed for the next restart, or, when the stashed one
+  //   ends the restarts, a dead letter. It may itself end the restarts.
+  // - A reset forgives the failures before the one that waits, so the actor
+  //   goes on where that failure ends the restarts, in this step or a later
+  //   one, and takes the signals and messages that a stopped actor does not.
+  let signals_first: &[Way] = &[
+    ("tick", &["dropped"]),
+    ("tick", &["dropped", "handled"]),
+    ("tick", &["dropped", "handled", "stopped"]),
+    ("tick", &["dead", "dropped"]),
+    ("tick", &["stopped", "suppressed"]),
+    ("tellFail", &["dead", "stopped"]),
+  ];
+  // A cancelled reset shows when the actor has stopped before it would end: its
+  // signal is then missing among the suppressed dead letters. While the actor
+  // runs, the reset that a later failure outdates changes nothing.
+  let cancels_reset: &[Way] = &[("tick", &["suppressed"])];
+  let expected = [("initSignalsFirst", signals_first), ("initCancelsReset", cancels_reset)];
   for (mutant, ways) in expected {
     let found = replay(mutant).divergences;
     let listed = |(action, fields): &Divergence| ways.iter().any(|way| way.0 == action && way.1 == fields);
