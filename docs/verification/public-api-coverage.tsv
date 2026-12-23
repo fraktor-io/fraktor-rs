@@ -5065,10 +5065,8 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::terminat
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::unwatch(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> Vec<WatcherEffect>	remote-subscriptions
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::watch(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> Vec<WatcherEffect>	remote-subscriptions
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::emitted_address_terminated_count(&self, address: &Address) -> u32	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::node_state(&self, address: &Address) -> WatchedNodeState	remote-watcher-runtime
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_node_unreachable(&mut self, address: &Address, known_uid: Option<u64>) -> (UnreachableDecision, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_unreachable(&mut self) -> Vec<WatcherEffect>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stats(&self) -> WatcherStats	remote-death-watch

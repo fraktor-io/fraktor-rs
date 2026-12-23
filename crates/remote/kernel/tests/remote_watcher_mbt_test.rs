@@ -22,23 +22,30 @@ mod support {
   pub(super) use quint_replay::{drive, Picks, Replayed};
 }
 
-use std::collections::BTreeSet;
+use std::{
+  cell::{Cell, RefCell},
+  collections::BTreeSet,
+  rc::Rc,
+};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   failure_detector::{FailureDetector, FailureDetectorRegistry},
   remote_watcher::{RemoteActorRefId, RemoteWatcher, WatcherEffect},
 };
-use fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision;
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
 use support::{drive, Picks, Replayed};
 
-struct StubDetector;
+/// Available until its node goes silent.
+struct NodeDetector {
+  node: usize,
+  silent: Rc<RefCell<BTreeSet<usize>>>,
+}
 
-impl FailureDetector for StubDetector {
+impl FailureDetector for NodeDetector {
   fn is_available(&self) -> bool {
-    true
+    !self.silent.borrow().contains(&self.node)
   }
 
   fn is_monitoring(&self) -> bool {
@@ -47,6 +54,8 @@ impl FailureDetector for StubDetector {
 
   fn heartbeat(&mut self) {}
 }
+
+type Factory = Box<dyn FnMut() -> NodeDetector>;
 
 const NODES: [usize; 2] = [1, 2];
 
@@ -67,27 +76,32 @@ fn nodes_of(effects: &[WatcherEffect], select: impl Fn(&WatcherEffect) -> Option
 /// What the last action led to.
 #[derive(Default)]
 struct Outcome {
-  heartbeats: BTreeSet<usize>,
-  decision: Option<&'static str>,
-  quarantines: BTreeSet<usize>,
+  effects: Vec<WatcherEffect>,
   removed_last: bool,
 }
 
 struct Harness {
-  watcher: RemoteWatcher<fn() -> StubDetector, StubDetector>,
+  watcher: RemoteWatcher<Factory, NodeDetector>,
   /// The watchees of each node, in the order of their watches.
   watchees: [Vec<RemoteActorRefId>; 2],
   next_uid: u64,
+  /// The node whose failure detector the watcher creates next.
+  heard: Rc<Cell<usize>>,
+  silent: Rc<RefCell<BTreeSet<usize>>>,
   outcome: Outcome,
 }
 
 impl Harness {
   fn new() -> Self {
-    let factory: fn() -> StubDetector = || StubDetector;
+    let (heard, silent) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(BTreeSet::new())));
+    let (node, all_silent) = (heard.clone(), silent.clone());
+    let factory: Factory = Box::new(move || NodeDetector { node: node.get(), silent: all_silent.clone() });
     Self {
       watcher: RemoteWatcher::new(FailureDetectorRegistry::new(factory)),
       watchees: [Vec::new(), Vec::new()],
       next_uid: 1,
+      heard,
+      silent,
       outcome: Outcome::default(),
     }
   }
@@ -105,17 +119,25 @@ impl Harness {
     self.outcome.removed_last = self.watcher.unwatch_remote(&watchee, &local_watcher()).0;
   }
 
-  fn reap(&mut self, number: usize, uid: Option<u64>) {
-    let (decision, effects) = self.watcher.reap_node_unreachable(&node(number), uid);
-    self.outcome.decision = Some(match decision {
-      | UnreachableDecision::IgnoredUnwatched => "unwatched",
-      | UnreachableDecision::EmitAddressTerminated { .. } => "report",
-      | UnreachableDecision::AlreadyUnreachable => "alreadyUnreachable",
-    });
-    self.outcome.quarantines = nodes_of(&effects, |effect| match effect {
-      | WatcherEffect::Quarantine { address, uid: Some(_), .. } => Some(address),
-      | _ => None,
-    });
+  fn answer(&mut self, number: usize) {
+    self.heard.set(number);
+    self.outcome.effects = self.watcher.receive_heartbeat_rsp(&node(number), 7);
+    let again = self.outcome.effects.len();
+    assert!(again == 0 || again == self.watchees[number - 1].len(), "each watchee is watched again once");
+  }
+
+  fn reap(&mut self, silent: BTreeSet<usize>) {
+    self.silent.replace(silent);
+    self.outcome.effects = self.watcher.reap_unreachable();
+    self.silent.take();
+    for pair in self.outcome.effects.chunks(2) {
+      let [WatcherEffect::Quarantine { address, harmless: false, .. }, WatcherEffect::PublishAddressTerminated { address: published }] =
+        pair
+      else {
+        panic!("a node is quarantined and then reported, not {pair:?}")
+      };
+      assert_eq!(address, published);
+    }
   }
 }
 
@@ -126,14 +148,14 @@ impl Replayed for Harness {
       | init if init.starts_with("init") => *self = Self::new(),
       | "watch" => self.watch(picks.get("watchedNode")),
       | "unwatch" => self.unwatch(picks.get("unwatchedNode")),
-      | "heartbeatTick" => {
-        let effects = self.watcher.heartbeat_tick();
-        self.outcome.heartbeats = nodes_of(&effects, |effect| match effect {
-          | WatcherEffect::SendHeartbeat { address } => Some(address),
-          | _ => None,
-        });
+      | "heartbeatTick" => self.outcome.effects = self.watcher.heartbeat_tick(),
+      | "answer" => self.answer(picks.get("answeringNode")),
+      | "expectFirstAnswer" => {
+        let number = picks.get("expectedNode");
+        self.heard.set(number);
+        self.watcher.trigger_first_heartbeat(&node(number));
       },
-      | "reap" => self.reap(picks.get("reapedNode"), picks.get::<bool>("knownUid").then_some(7)),
+      | "reap" => self.reap(picks.get("silentNodes")),
       | other => panic!("the driver does not know the action `{other}`"),
     }
   }
@@ -143,13 +165,26 @@ impl Replayed for Harness {
       NODES.into_iter().map(|number| (number.to_string(), json!(value(&node(number))))).collect::<Value>()
     };
     let unreachable = |number: &usize| self.watcher.node_state(&node(*number)).reachability().is_unreachable();
+    let effects = &self.outcome.effects;
     json!({
       "watched": per_node(&|address| self.watcher.node_state(address).watched_count()),
       "unreachable": NODES.into_iter().filter(unreachable).collect::<BTreeSet<_>>(),
-      "emitted": per_node(&|address| self.watcher.emitted_address_terminated_count(address)),
-      "heartbeats": self.outcome.heartbeats,
-      "decision": self.outcome.decision.unwrap_or("none"),
-      "quarantines": self.outcome.quarantines,
+      "heartbeats": nodes_of(effects, |effect| match effect {
+        | WatcherEffect::SendHeartbeat { address } => Some(address),
+        | _ => None,
+      }),
+      "rewatched": nodes_of(effects, |effect| match effect {
+        | WatcherEffect::ReWatch { watchee } => Some(watchee.address()),
+        | _ => None,
+      }),
+      "reported": nodes_of(effects, |effect| match effect {
+        | WatcherEffect::PublishAddressTerminated { address } => Some(address),
+        | _ => None,
+      }),
+      "quarantines": nodes_of(effects, |effect| match effect {
+        | WatcherEffect::Quarantine { address, uid: Some(7), .. } => Some(address),
+        | _ => None,
+      }),
       "removedLast": self.outcome.removed_last,
     })
   }
@@ -173,7 +208,7 @@ fn config(init: &str) -> Config<RunConfig> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_watcher_matches_quint_spec() {
-  let expected = ["heartbeatTick", "init", "reap", "unwatch", "watch"];
+  let expected = ["answer", "expectFirstAnswer", "heartbeatTick", "init", "reap", "unwatch", "watch"];
   let (driver, log) = drive("init", Harness::new());
   assert_eq!(log.assert_followed(run_test(driver, config("init"))), expected.map(str::to_owned).into());
 }
@@ -184,12 +219,13 @@ fn remote_watcher_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_watcher_rejects_each_mutant() {
   for (init, action, governed) in [
-    ("initNeverForgetsUnreachable", "watch", ["emitted", "unreachable"].as_slice()),
+    ("initNeverForgetsUnreachable", "watch", ["unreachable"].as_slice()),
     ("initForgetsOnLastUnwatch", "unwatch", &["unreachable"]),
-    ("initForgetsOnAnyWatch", "watch", &["emitted", "unreachable"]),
+    ("initForgetsOnAnyWatch", "watch", &["unreachable"]),
     ("initHeartbeatsUnwatched", "heartbeatTick", &["heartbeats"]),
     ("initHeartbeatsUnreachable", "heartbeatTick", &["heartbeats"]),
-    ("initReportsTwice", "reap", &["decision", "emitted", "quarantines"]),
+    ("initReportsTwice", "reap", &["quarantines", "reported"]),
+    ("initTakesLateAnswers", "answer", &["rewatched"]),
   ] {
     let (driver, log) = drive(init, Harness::new());
     log.assert_rejected(run_test(driver, config(init)), &[action], governed);

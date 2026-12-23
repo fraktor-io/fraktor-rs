@@ -27,7 +27,8 @@
 //   here the UID of the peer is known from the start.
 // - Pekko starts a new stage by itself when the association gets the next message after the stream has
 //   ended (Association.scala:965-1000). Here the caller does that with `restart`.
-// - Time is counted in ticks (`ackAge`), not nanoseconds.
+// - Time is counted in ticks (`ackAge`), not nanoseconds. Pekko starts its resend timer again with every
+//   message (261); here the caller has the timer and calls `resend_tick`, and a tick may come at any time.
 // - `decision`, `reception`, `deadLetters`, `lastClear`, and the retry head in `callback` exist only to
 //   observe the walk. Pekko has no such state.
 //
@@ -616,7 +617,8 @@ module remote_system_message {
       .then(applyReply).expect(delivery.pending == Set(2) and delivery.waitingReplies.length() == 1)
       .then(applyReply).expect(delivery.pending == Set() and delivery.acked == 2)
 
-  // The restarted peer takes the old number 1 for the first message of the new incarnation.
+  // The restarted peer takes the old number 1 for the first message of the new incarnation. As in Pekko,
+  // the first message that is really from the new incarnation is then acknowledged but not delivered.
   run resendAfterNewIncarnationTest =
     offerTwo.then(resendTick).then(newIncarnation).expect(wire == Set())
       .then(resend).expect(wire == Set(1) and delivery.deadLetters == 2 and delivery.incarnation == 2)

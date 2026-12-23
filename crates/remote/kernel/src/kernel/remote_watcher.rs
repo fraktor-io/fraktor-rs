@@ -35,13 +35,17 @@ pub use remote_death_watch::RemoteDeathWatch;
 pub use watcher_effect::WatcherEffect;
 pub use watcher_stats::WatcherStats;
 
+#[cfg(test)]
+#[path = "remote_watcher_test.rs"]
+mod tests;
+
 use alloc::{
   collections::{BTreeMap, BTreeSet},
   vec::Vec,
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::remote_watcher::{UnreachableDecision, WatchedNodeState};
+use fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState;
 
 use crate::kernel::failure_detector::{FailureDetector, FailureDetectorRegistry};
 
@@ -57,7 +61,6 @@ pub struct RemoteWatcher<F, D> {
   watchee_by_nodes: BTreeMap<Address, BTreeSet<RemoteActorRefId>>,
   node_states: BTreeMap<Address, WatchedNodeState>,
   address_uids: BTreeMap<Address, u64>,
-  emitted_address_terminated: BTreeMap<Address, u32>,
 }
 
 impl<F, D> RemoteWatcher<F, D>
@@ -74,7 +77,6 @@ where
       watchee_by_nodes: BTreeMap::new(),
       node_states: BTreeMap::new(),
       address_uids: BTreeMap::new(),
-      emitted_address_terminated: BTreeMap::new(),
     }
   }
 
@@ -84,7 +86,6 @@ where
     if !self.watchee_by_nodes.contains_key(&addr) && self.node_state(&addr).reachability().is_unreachable() {
       // The first watch after the node was unreachable: `register_watch` below makes it reachable.
       self.failure_detector.remove(&addr);
-      self.emitted_address_terminated.remove(&addr);
     }
 
     let first_watcher_for_watchee = !self.watching.contains_key(&watchee);
@@ -93,7 +94,7 @@ where
     if inserted {
       self.watchee_by_nodes.entry(addr.clone()).or_default().insert(watchee.clone());
       let next_state = self.node_state(&addr).register_watch();
-      self.node_states.insert(addr, next_state);
+      self.set_node_state(&addr, next_state);
       if first_watcher_for_watchee {
         effects.push(WatcherEffect::SendWatch { watchee });
       }
@@ -130,7 +131,7 @@ where
     }
 
     let (next_state, removed_last) = self.node_state(&addr).unregister_watch();
-    self.node_states.insert(addr.clone(), next_state);
+    self.set_node_state(&addr, next_state);
     if removed_last {
       self.cleanup_unwatched_node(&addr);
     }
@@ -186,35 +187,22 @@ where
   /// Scans all watched nodes against the failure detector and reaps unreachable nodes
   /// (`RemoteWatcher.scala:195-203`).
   ///
-  /// Like Pekko, one sweep reaps every unavailable node.
+  /// Like Pekko, one sweep reaps every unavailable node, and reports each at most once until a first
+  /// watch makes it reachable again.
   pub fn reap_unreachable(&mut self) -> Vec<WatcherEffect> {
     let unavailable: Vec<Address> =
       self.watchee_by_nodes.keys().filter(|addr| !self.failure_detector.is_available(addr)).cloned().collect();
     let mut effects = Vec::new();
-    for addr in unavailable {
-      let known_uid = self.address_uids.get(&addr).copied();
-      effects.extend(self.reap_node_unreachable(&addr, known_uid).1);
+    for address in unavailable {
+      let uid = self.address_uids.get(&address).copied();
+      let (next_state, decision) = self.node_state(&address).mark_unreachable(uid.is_some());
+      if decision.emits_address_terminated() {
+        self.set_node_state(&address, next_state);
+        effects.push(WatcherEffect::Quarantine { address: address.clone(), uid, harmless: false });
+        effects.push(WatcherEffect::PublishAddressTerminated { address });
+      }
     }
     effects
-  }
-
-  /// Marks `address` unreachable via the domain state machine, emitting `Quarantine`
-  /// and `PublishAddressTerminated` at most once per unreachable transition.
-  pub fn reap_node_unreachable(
-    &mut self,
-    address: &Address,
-    known_uid: Option<u64>,
-  ) -> (UnreachableDecision, Vec<WatcherEffect>) {
-    let (next_state, decision) = self.node_state(address).mark_unreachable(known_uid.is_some());
-    self.node_states.insert(address.clone(), next_state);
-    let mut effects = Vec::new();
-    if decision.emits_address_terminated() {
-      let count = self.emitted_address_terminated.entry(address.clone()).or_insert(0);
-      *count = count.saturating_add(1);
-      effects.push(WatcherEffect::Quarantine { address: address.clone(), uid: known_uid, harmless: false });
-      effects.push(WatcherEffect::PublishAddressTerminated { address: address.clone() });
-    }
-    (decision, effects)
   }
 
   /// Handles `Terminated(watchee)` (`RemoteWatcher.scala:290-303`).
@@ -252,7 +240,7 @@ where
       state = next;
       removed_last_any |= removed_last;
     }
-    self.node_states.insert(addr.clone(), state);
+    self.set_node_state(&addr, state);
     if removed_last_any {
       self.cleanup_unwatched_node(&addr);
     }
@@ -272,10 +260,14 @@ where
     self.node_states.get(address).copied().unwrap_or_default()
   }
 
-  /// Number of `AddressTerminated` events recorded for `address` since it was last made reachable.
-  #[must_use]
-  pub fn emitted_address_terminated_count(&self, address: &Address) -> u32 {
-    self.emitted_address_terminated.get(address).copied().unwrap_or(0)
+  /// Keeps the state of a node only while it is watched or unreachable, as `watcheeByNodes` and
+  /// `unreachable` do (`RemoteWatcher.scala:130-137`).
+  fn set_node_state(&mut self, address: &Address, state: WatchedNodeState) {
+    if state == WatchedNodeState::new() {
+      self.node_states.remove(address);
+    } else {
+      self.node_states.insert(address.clone(), state);
+    }
   }
 
   fn cleanup_unwatched_node(&mut self, addr: &Address) {

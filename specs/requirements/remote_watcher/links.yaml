@@ -21,6 +21,7 @@ scenarios:
     - unwatchedNodeGetsNoHeartbeatTest
     quint_invariants:
     - monitorsOnlyLiveNodes
+    - keepsNothingOfUnwatched
     quint_actions:
     - heartbeatTick
     - watch
@@ -30,16 +31,20 @@ scenarios:
     rust_tests:
     - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
     - crates/remote/kernel/tests/remote_watcher_spec.rs::have_correct_interaction_when_watching
+    - crates/remote/kernel/src/kernel/remote_watcher_test.rs::a_node_without_a_watch_is_kept_only_while_unreachable
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:284-318
     - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:111-168
   SCN-RWT-002:
     quint_runs:
     - nodeIsReportedOnceTest
+    - oneReapReportsEverySilentNodeTest
     quint_invariants:
     - reportsOnce
     quint_actions:
     - watch
+    - answer
+    - expectFirstAnswer
     - reap
     mbt_replays:
     - mbt-replays/remote-watcher.json
@@ -58,6 +63,8 @@ scenarios:
     quint_actions:
     - watch
     - unwatch
+    - answer
+    - expectFirstAnswer
     - reap
     - heartbeatTick
     mbt_replays:
@@ -71,21 +78,27 @@ scenarios:
   SCN-RWT-004:
     quint_runs:
     - firstWatchAfterTheLastUnwatchStartsOverTest
+    - lateAnswerDoesNothingTest
     quint_invariants:
     - onlyFirstWatchForgets
     - monitorsOnlyLiveNodes
+    - ignoresLateAnswers
     quint_actions:
     - watch
     - unwatch
     - heartbeatTick
+    - answer
+    - expectFirstAnswer
     - reap
     mbt_replays:
     - mbt-replays/remote-watcher.json
     rust_tests:
     - crates/remote/kernel/tests/remote_watcher_mbt_test.rs::remote_watcher_matches_quint_spec
-    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::a_node_that_was_quarantined_is_monitored_again_after_a_new_watch
+    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::an_unreachable_node_is_monitored_again_after_a_new_watch
+    - crates/remote/kernel/tests/remote_watcher_runtime_test.rs::a_late_answer_of_an_unreachable_node_does_nothing
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-288
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-193
   SCN-RWT-006:
     quint_excluded_reason: remote_watcher.qnt models one watcher and its nodes, not the fan-out to local watchers. GAP-RWT-001 tracks the end-to-end check.
     rust_tests:
@@ -157,6 +170,15 @@ negative_control_runs:
     - mbt-replays/remote-watcher-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-318
+  bugTakesLateAnswersTest:
+    ears_ids:
+    - EARS-RWT-003
+    breaks:
+    - ignoresLateAnswers
+    mbt_replays:
+    - mbt-replays/remote-watcher-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-193
 source_cases:
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
   case: have correct interaction when watching

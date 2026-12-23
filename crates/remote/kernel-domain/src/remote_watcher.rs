@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure remote watcher node-tracking, unreachability, and quarantine judgments
+//! Pure remote watcher node-tracking and unreachability judgments
 //! (`RemoteWatcher.scala:60-61,152-288`).
 
 mod node_reachability;

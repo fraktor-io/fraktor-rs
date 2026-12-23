@@ -467,6 +467,7 @@ impl<T> SystemMessageDelivery<T> {
     if uid == self.peer {
       self.quarantine_peer()
     } else {
+      // The count starts at 1 and only grows.
       self.queue_clear(self.peer_incarnation - 1)
     }
   }

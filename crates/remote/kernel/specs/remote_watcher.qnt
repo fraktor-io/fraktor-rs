@@ -5,16 +5,21 @@
 //
 // A node with watched actors gets heartbeats until its failure detector gives up. The watcher then
 // reports the node once and leaves it alone. Only the first watch after all watches of the node were
-// removed starts over; neither a quarantine nor a late heartbeat does anything to it.
+// removed starts over; neither a quarantine nor a late answer to a heartbeat does anything to it.
 //
 // Pekko v2.0.0 sources (remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala):
 // - 227-247         -> `watch`
 // - 249-288         -> `unwatch`
 // - 305-318         -> `heartbeatTick`
-// - 195-202         -> `reap`
+// - 179-193         -> `answer`
+// - 320-324         -> `expectFirstAnswer`
+// - 195-203         -> `reap`
+//
+// Not here: a new UID in an answer (`remote_death_watch_replies.qnt`), when the first answer is expected
+// (`death_watch_heartbeat.qnt`), and `Terminated` (290-303, `watcher_termination.qnt`).
 //
 // Deliberate differences from Pekko:
-// - `reap` looks at one node. Pekko goes through all of them on each tick.
+// - `reap` picks the nodes that went silent. Pekko asks the failure detector of each node.
 // - The watcher returns the quarantine and the `AddressTerminated` to its caller, who runs them before the
 //   next command. In Pekko they are calls inside one message of the actor. Either way nothing comes in
 //   between, so they are one step here.
@@ -22,14 +27,16 @@
 // - Pekko ignores watches and unwatches unless a cluster or a setting enables them (221-237, 249-265).
 //   Here they always count (docs/pekko-differences/453-remote-watch-setting.yaml).
 // - The stop of the actor (146-150) has no action here. The caller drops the watcher.
-// - `mutant`, `emitted`, `heartbeats`, `decision`, `quarantines`, `removedLast`, `firstWatchOf`,
-//   and `forgot` exist only to observe the walk. Pekko has no such state.
+// - `mutant`, `emitted`, `heartbeats`, `rewatched`, `reported`, `quarantines`, `removedLast`,
+//   `firstWatchOf`, and `forgot` exist only to observe the walk. Pekko has no such state.
 //
 // Actions and the production code they replay on:
 // - `watch`             -> `RemoteWatcher::watch_remote`
 // - `unwatch`           -> `RemoteWatcher::unwatch_remote`
 // - `heartbeatTick`     -> `RemoteWatcher::heartbeat_tick`
-// - `reap`              -> `RemoteWatcher::reap_node_unreachable`
+// - `answer`            -> `RemoteWatcher::receive_heartbeat_rsp`
+// - `expectFirstAnswer` -> `RemoteWatcher::trigger_first_heartbeat`
+// - `reap`              -> `RemoteWatcher::reap_unreachable`
 //
 // Model bounds: two nodes with at most two watches each.
 module remote_watcher {
@@ -39,11 +46,16 @@ module remote_watcher {
   var mutant: str
   var watched: int -> int
   var unreachable: Set[int]
+  // Nodes that have a failure detector, and nodes whose UID an answer told.
+  var monitored: Set[int]
+  var known: Set[int]
   // Reports of each node since it was last reachable.
   var emitted: int -> int
   // What the last action led to.
   var heartbeats: Set[int]
-  var decision: str
+  var rewatched: Set[int]
+  var reported: Set[int]
+  // The reported nodes that were quarantined by their UID.
   var quarantines: Set[int]
   var removedLast: bool
   // The node that the last action watched for the first time, or 0, and whether it forgot a node.
@@ -54,9 +66,12 @@ module remote_watcher {
     mutant' = broken,
     watched' = NODES.mapBy(_ => 0),
     unreachable' = Set(),
+    monitored' = Set(),
+    known' = Set(),
     emitted' = NODES.mapBy(_ => 0),
     heartbeats' = Set(),
-    decision' = "none",
+    rewatched' = Set(),
+    reported' = Set(),
     quarantines' = Set(),
     removedLast' = false,
     firstWatchOf' = 0,
@@ -70,14 +85,21 @@ module remote_watcher {
   action initHeartbeatsUnwatched = initWith("heartbeatsUnwatched")
   action initHeartbeatsUnreachable = initWith("heartbeatsUnreachable")
   action initReportsTwice = initWith("reportsTwice")
+  action initTakesLateAnswers = initWith("takesLateAnswers")
 
-  action observe(what: str, beats: Set[int], reported: Set[int], last: bool): bool = all {
+  type Seen = { beats: Set[int], again: Set[int], gone: Set[int], last: bool }
+  pure val nothing: Seen = { beats: Set(), again: Set(), gone: Set(), last: false }
+
+  action observe(seen: Seen): bool = all {
     mutant' = mutant,
-    decision' = what,
-    heartbeats' = beats,
-    quarantines' = reported,
-    removedLast' = last,
+    heartbeats' = seen.beats,
+    rewatched' = seen.again,
+    reported' = seen.gone,
+    quarantines' = seen.gone.intersect(known),
+    removedLast' = seen.last,
   }
+
+  action setAnswers(detectors: Set[int], uids: Set[int]): bool = all { monitored' = detectors, known' = uids }
 
   action noteWatch(node: int, forgets: bool): bool = all { firstWatchOf' = node, forgot' = forgets }
 
@@ -88,6 +110,7 @@ module remote_watcher {
   }
 
   action keepNodes = setNodes(watched, unreachable, emitted)
+  action keepAnswers = setAnswers(monitored, known)
 
   action watchNode(node: int): bool = {
     val forgets = or {
@@ -100,7 +123,8 @@ module remote_watcher {
         if (forgets) unreachable.exclude(Set(node)) else unreachable,
         if (forgets and unreachable.contains(node)) emitted.set(node, 0) else emitted,
       ),
-      observe("none", Set(), Set(), false),
+      if (forgets and unreachable.contains(node)) setAnswers(monitored.exclude(Set(node)), known) else keepAnswers,
+      observe(nothing),
       noteWatch(if (watched.get(node) == 0) node else 0, forgets and unreachable.contains(node)),
     }
   }
@@ -114,31 +138,50 @@ module remote_watcher {
         if (last and mutant == "forgetsOnLastUnwatch") unreachable.exclude(Set(node)) else unreachable,
         emitted,
       ),
-      observe("none", Set(), Set(), last),
+      if (last) setAnswers(monitored.exclude(Set(node)), known.exclude(Set(node))) else keepAnswers,
+      observe({ ...nothing, last: last }),
       noteWatch(0, last and mutant == "forgetsOnLastUnwatch" and unreachable.contains(node)),
     }
   }
 
   action heartbeatTick = all {
     keepNodes,
-    observe("none", NODES.filter(node => and {
+    keepAnswers,
+    observe({ ...nothing, beats: NODES.filter(node => and {
       watched.get(node) > 0 or mutant == "heartbeatsUnwatched",
       not(unreachable.contains(node)) or mutant == "heartbeatsUnreachable",
-    }), Set(), false),
+    }) }),
     noteWatch(0, false),
   }
 
-  action reapNode(node: int, hasUid: bool): bool = {
-    val reports = watched.get(node) > 0 and (not(unreachable.contains(node)) or mutant == "reportsTwice")
+  action answerOf(node: int): bool = {
+    val taken = watched.get(node) > 0 and (not(unreachable.contains(node)) or mutant == "takesLateAnswers")
     all {
-      if (reports) setNodes(watched, unreachable.union(Set(node)), emitted.setBy(node, count => count + 1))
-      else keepNodes,
-      observe(
-        if (watched.get(node) == 0) "unwatched" else if (reports) "report" else "alreadyUnreachable",
-        Set(),
-        if (reports and hasUid) Set(node) else Set(),
-        false,
+      keepNodes,
+      if (taken) setAnswers(monitored.union(Set(node)), known.union(Set(node))) else keepAnswers,
+      observe({ ...nothing, again: if (taken) Set(node).exclude(known) else Set() }),
+      noteWatch(0, false),
+    }
+  }
+
+  action expectFirstAnswerOf(node: int): bool = all {
+    keepNodes,
+    if (watched.get(node) > 0) setAnswers(monitored.union(Set(node)), known) else keepAnswers,
+    observe(nothing),
+    noteWatch(0, false),
+  }
+
+  action reapSilent(silent: Set[int]): bool = {
+    val gone = silent.intersect(monitored).filter(node =>
+      watched.get(node) > 0 and (not(unreachable.contains(node)) or mutant == "reportsTwice"))
+    all {
+      setNodes(
+        watched,
+        unreachable.union(gone),
+        NODES.mapBy(node => emitted.get(node) + (if (gone.contains(node)) 1 else 0)),
       ),
+      keepAnswers,
+      observe({ ...nothing, gone: gone }),
       noteWatch(0, false),
     }
   }
@@ -153,13 +196,22 @@ module remote_watcher {
     unwatchNode(unwatchedNode)
   }
 
-  action reap = {
-    nondet reapedNode = NODES.oneOf()
-    nondet knownUid = Set(false, true).oneOf()
-    reapNode(reapedNode, knownUid)
+  action answer = {
+    nondet answeringNode = NODES.oneOf()
+    answerOf(answeringNode)
   }
 
-  action step = any { watch, unwatch, heartbeatTick, reap }
+  action expectFirstAnswer = {
+    nondet expectedNode = NODES.oneOf()
+    expectFirstAnswerOf(expectedNode)
+  }
+
+  action reap = {
+    nondet silentNodes = NODES.powerset().oneOf()
+    reapSilent(silentNodes)
+  }
+
+  action step = any { watch, unwatch, heartbeatTick, answer, expectFirstAnswer, reap }
 
   val monitorsOnlyLiveNodes = heartbeats.forall(node =>
     watched.get(node) > 0 and not(unreachable.contains(node)))
@@ -171,8 +223,14 @@ module remote_watcher {
     not(unreachable.contains(firstWatchOf)),
     forgot implies firstWatchOf != 0,
   }
+  // Nothing about a node outlives its last watch, except that it is unreachable.
+  val keepsNothingOfUnwatched = NODES.forall(node =>
+    watched.get(node) == 0 implies not(monitored.union(known).contains(node)))
+  val ignoresLateAnswers = rewatched.intersect(unreachable) == Set()
   val invariant = and {
     monitorsOnlyLiveNodes,
+    keepsNothingOfUnwatched,
+    ignoresLateAnswers,
     reportsOnce,
     givesUpWhatItReported,
     onlyFirstWatchForgets,
@@ -180,7 +238,7 @@ module remote_watcher {
 
   // Node 1 was watched and given up, with its UID known.
   action givenUp(broken: str): bool = initWith(broken)
-    .then(watchNode(1)).then(reapNode(1, true))
+    .then(watchNode(1)).then(answerOf(1)).then(reapSilent(Set(1)))
 
   run unwatchedNodeGetsNoHeartbeatTest = init
     .then(heartbeatTick).expect(heartbeats == Set())
@@ -189,18 +247,26 @@ module remote_watcher {
     .then(heartbeatTick).expect(heartbeats == Set())
 
   run nodeIsReportedOnceTest = init
-    .then(reapNode(1, true)).expect(decision == "unwatched")
-    .then(watchNode(1)).then(reapNode(1, true))
-    .expect(decision == "report" and quarantines == Set(1))
-    .then(reapNode(1, true)).expect(decision == "alreadyUnreachable" and quarantines == Set())
+    .then(watchNode(1)).then(reapSilent(NODES)).expect(reported == Set())
+    .then(answerOf(1)).expect(rewatched == Set(1))
+    .then(reapSilent(NODES)).expect(reported == Set(1) and quarantines == Set(1))
+    .then(reapSilent(NODES)).expect(reported == Set())
     .then(heartbeatTick).expect(heartbeats == Set())
+
+  run oneReapReportsEverySilentNodeTest = init
+    .then(watchNode(1)).then(watchNode(2)).then(answerOf(1)).then(expectFirstAnswerOf(2))
+    .then(reapSilent(NODES)).expect(reported == NODES and quarantines == Set(1))
+
+  run lateAnswerDoesNothingTest = init
+    .then(watchNode(1)).then(expectFirstAnswerOf(1)).then(reapSilent(Set(1)))
+    .then(answerOf(1)).expect(rewatched == Set() and known == Set() and unreachable == Set(1))
 
   run firstWatchAfterTheLastUnwatchStartsOverTest = givenUp("none")
     .then(watchNode(1)).expect(unreachable == Set(1))
     .then(unwatchNode(1)).then(unwatchNode(1)).expect(removedLast and unreachable == Set(1))
     .then(watchNode(1)).expect(unreachable == Set() and emitted.get(1) == 0)
     .then(heartbeatTick).expect(heartbeats == Set(1))
-    .then(reapNode(1, false)).expect(decision == "report" and quarantines == Set())
+    .then(expectFirstAnswerOf(1)).then(reapSilent(Set(1))).expect(reported == Set(1) and quarantines == Set())
 
   run bugNeverForgetsUnreachableTest = givenUp("neverForgetsUnreachable")
     .then(unwatchNode(1)).then(watchNode(1)).expect(not(onlyFirstWatchForgets))
@@ -212,5 +278,8 @@ module remote_watcher {
     initHeartbeatsUnwatched.then(heartbeatTick).expect(not(monitorsOnlyLiveNodes))
   run bugHeartbeatsUnreachableTest =
     givenUp("heartbeatsUnreachable").then(heartbeatTick).expect(not(monitorsOnlyLiveNodes))
-  run bugReportsTwiceTest = givenUp("reportsTwice").then(reapNode(1, true)).expect(not(reportsOnce))
+  run bugReportsTwiceTest = givenUp("reportsTwice").then(reapSilent(Set(1))).expect(not(reportsOnce))
+  run bugTakesLateAnswersTest = initTakesLateAnswers
+    .then(watchNode(1)).then(expectFirstAnswerOf(1)).then(reapSilent(Set(1)))
+    .then(answerOf(1)).expect(not(ignoresLateAnswers))
 }

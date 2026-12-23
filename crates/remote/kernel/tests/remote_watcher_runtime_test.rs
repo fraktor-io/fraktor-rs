@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Live-node `RemoteDeathWatch` paths and stopped / publishing guards of `RemoteWatcher` (#444).
+//! Live-node `RemoteDeathWatch` paths and the reap of `RemoteWatcher` (#444).
 
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -157,17 +157,20 @@ fn the_watcher_takes_every_command_right_after_a_reap() {
   );
   watcher.watch_remote(node1.clone(), local("w", 1));
   watcher.watch_remote(node2.clone(), local("w", 1));
-  for (node, uid) in [(&node1, 5), (&node2, 6)] {
-    let (_, effects) = watcher.reap_node_unreachable(node.address(), Some(uid));
-    let address = node.address().clone();
-    assert_eq!(
-      effects,
+  watcher.receive_heartbeat_rsp(node1.address(), 5);
+  watcher.receive_heartbeat_rsp(node2.address(), 6);
+  clock.advance_ms(15_000);
+  let expected: BTreeMap<Address, u64> = [(node1.address().clone(), 5), (node2.address().clone(), 6)].into();
+  let expected: Vec<WatcherEffect> = expected
+    .into_iter()
+    .flat_map(|(address, uid)| {
       [
         WatcherEffect::Quarantine { address: address.clone(), uid: Some(uid), harmless: false },
         WatcherEffect::PublishAddressTerminated { address },
       ]
-    );
-  }
+    })
+    .collect();
+  assert_eq!(watcher.reap_unreachable(), expected);
   assert_eq!(
     watcher.unwatch_remote(&node2, &local("w", 1)),
     (true, vec![WatcherEffect::SendUnwatch { watchee: node2.clone() }])
@@ -269,13 +272,15 @@ fn death_watch_heartbeat_rejects_mutants() {
 
 // `RemoteWatcher.scala:239-247`: the first watch of a node forgets that it was unreachable.
 #[test]
-fn a_node_that_was_quarantined_is_monitored_again_after_a_new_watch() {
+fn an_unreachable_node_is_monitored_again_after_a_new_watch() {
   let clock = ManualClock(Rc::new(Cell::new(1_000_000)));
   let mut watcher = RemoteWatcher::new(registry(&clock));
   let node = remote_addr();
   let heartbeat = WatcherEffect::SendHeartbeat { address: node.clone() };
   watcher.watch_remote(remote("b", 11), local("w", 1));
-  let (_, effects) = watcher.reap_node_unreachable(&node, Some(5));
+  watcher.receive_heartbeat_rsp(&node, 5);
+  clock.advance_ms(15_000);
+  let effects = watcher.reap_unreachable();
   assert!(effects.contains(&WatcherEffect::Quarantine { address: node.clone(), uid: Some(5), harmless: false }));
   watcher.watch_remote(remote("c", 12), local("w", 1));
   assert!(!watcher.heartbeat_tick().contains(&heartbeat), "another watch while the node is watched changes nothing");
@@ -285,4 +290,20 @@ fn a_node_that_was_quarantined_is_monitored_again_after_a_new_watch() {
 
   watcher.watch_remote(remote("d", 13), local("w", 1));
   assert!(watcher.heartbeat_tick().contains(&heartbeat));
+}
+
+// `RemoteWatcher.scala:179-193`: an answer counts only while the node is watched and not unreachable.
+#[test]
+fn a_late_answer_of_an_unreachable_node_does_nothing() {
+  let clock = ManualClock(Rc::new(Cell::new(1_000_000)));
+  let mut watcher = RemoteWatcher::new(registry(&clock));
+  let node = remote_addr();
+  watcher.watch_remote(remote("b", 11), local("w", 1));
+  assert!(watcher.trigger_first_heartbeat(&node));
+  clock.advance_ms(15_000);
+  assert_eq!(watcher.reap_unreachable().len(), 2);
+
+  assert_eq!(watcher.receive_heartbeat_rsp(&node, 5), []);
+  assert!(watcher.node_state(&node).reachability().is_unreachable());
+  assert_eq!(watcher.heartbeat_tick(), []);
 }

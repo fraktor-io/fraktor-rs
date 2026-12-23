@@ -15,16 +15,16 @@ Feature: Remote watching of nodes with watched actors
     Then the first reap requests quarantine and publishes AddressTerminated, and the second reap publishes nothing
 
   @SCN-RWT-003 @EARS-RWT-002 @status:reverse-draft
-  Scenario: A recovered node can be announced again
-    Given a watched node that was announced as AddressTerminated and is not quarantined
-    When the node becomes reachable again
-    Then heartbeats resume and a later outage is announced again
+  Scenario: A node can be announced again after a new first watch
+    Given a watched node that was announced as AddressTerminated
+    When its last watch is removed, an actor on the node is watched again, and the node stops answering
+    Then AddressTerminated is published again
 
   @SCN-RWT-004 @EARS-RWT-003 @status:reverse-draft
-  Scenario: Quarantine blocks recovery
-    Given a watched node that was announced as AddressTerminated and then quarantined
-    When the node is reported reachable again
-    Then the node stays quarantined, receives no heartbeat, and is not announced again
+  Scenario: Only a new first watch makes a node reachable again
+    Given a watched node that was announced as AddressTerminated
+    When the node answers late, is watched once more, and loses its last watch
+    Then it stays unreachable without heartbeats until an actor on the node is watched again
 
   @SCN-RWT-006 @EARS-RWT-006 @status:reverse-draft
   Scenario: Local watchers learn that an unreachable or unknown node terminated
