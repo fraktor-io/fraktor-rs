@@ -20,6 +20,40 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_typed_domain
 
+/-- [fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival]
+    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 21:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive delivery_arrival.DeliveryArrival where
+| Associate : delivery_arrival.DeliveryArrival
+| Next : delivery_arrival.DeliveryArrival
+| Discard : delivery_arrival.DeliveryArrival
+
+/-- [fraktor_actor_typed_domain::delivery_arrival::{fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival}::decide]:
+    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 39:2-53:3
+    Visibility: public -/
+def delivery_arrival.DeliveryArrival.decide
+  (received : Std.U64) (seq : Std.U64) (first : Bool) (associated : Bool)
+  (registering : Bool) :
+  Result delivery_arrival.DeliveryArrival
+  := do
+  if associated
+  then
+    if registering
+    then ok delivery_arrival.DeliveryArrival.Discard
+    else
+      if seq > received
+      then
+        let i ← seq - received
+        if i = 1#u64
+        then ok delivery_arrival.DeliveryArrival.Next
+        else ok delivery_arrival.DeliveryArrival.Discard
+      else ok delivery_arrival.DeliveryArrival.Discard
+  else
+    if first
+    then ok delivery_arrival.DeliveryArrival.Associate
+    else ok delivery_arrival.DeliveryArrival.Discard
+
 /-- [fraktor_actor_typed_domain::delivery_window::DeliveryWindow]
     Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 22:0-30:1
     Visibility: public -/

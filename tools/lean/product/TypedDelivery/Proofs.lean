@@ -8,10 +8,15 @@ examples cover the window used by ReliableDeliverySpec. A replacement
 consumer opens its window at the first unconfirmed sequence, and the
 producer keeps the highest requested limit from any consumer. An Ack
 (`confirm` in `crates/actor/typed/specs/typed_delivery_ask.qnt`)
-raises the confirmation and never changes the demand. -/
+raises the confirmation and never changes the demand.
+
+`DeliveryArrival.decide` is the choice of `arrive` in
+`crates/actor/typed/specs/typed_delivery_producer_change.qnt` for one message
+while no delivery is in flight. -/
 namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery_window
+open fraktor_actor_typed_domain.delivery_arrival
 
 private theorem cast_u64_2 : UScalar.cast .U64 2#u32 = 2#u64 := by
   apply UScalar.eq_of_val_eq
@@ -219,5 +224,63 @@ theorem acknowledgement_keeps_demand (w : DeliveryWindow) (seq : U64) :
     ∃ w', w.acknowledge seq = ok w' ∧ w'.through = w.through ∧ w'.first = w.first := by
   unfold DeliveryWindow.acknowledge
   by_cases h : w.confirmed < seq <;> simp [h]
+
+private theorem sub_of_lt (received seq : U64) (h : received.val < seq.val) :
+    ∃ d, (seq - received : Result U64) = ok d ∧ d.val = seq.val - received.val := by
+  have hnot : ¬ seq.val < received.val := by scalar_tac
+  refine ⟨⟨BitVec.ofNat _ (seq.val - received.val)⟩, ?_, ?_⟩
+  · change UScalar.sub seq received = _
+    unfold UScalar.sub
+    simp only [hnot, ↓reduceIte]
+  · have hb : seq.val < 2 ^ UScalarTy.U64.numBits := seq.bv.isLt
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)
+
+/-- The consumer switches producers on a first message of another producer, and only then. -/
+theorem arrival_associates_iff (received seq : U64) (first associated registering : Bool) :
+    DeliveryArrival.decide received seq first associated registering = ok .Associate ↔
+      associated = false ∧ first = true := by
+  unfold DeliveryArrival.decide
+  cases associated <;> cases first <;> cases registering <;> simp
+  all_goals
+    by_cases h : received.val < seq.val
+    · obtain ⟨d, hd, hv⟩ := sub_of_lt received seq h
+      by_cases h1 : d = 1#u64 <;> simp [h, hd, h1]
+    · simp [h]
+
+/-- The next message in sequence is delivered only from the associated producer, and only
+while the consumer does not register to another one. -/
+theorem arrival_is_next_iff (received seq : U64) (first associated registering : Bool) :
+    DeliveryArrival.decide received seq first associated registering = ok .Next ↔
+      associated = true ∧ registering = false ∧ seq.val = received.val + 1 := by
+  unfold DeliveryArrival.decide
+  cases associated <;> cases first <;> cases registering <;> simp
+  all_goals
+    by_cases h : received.val < seq.val
+    · obtain ⟨d, hd, hv⟩ := sub_of_lt received seq h
+      by_cases h1 : d = 1#u64
+      · subst h1
+        simp [h, hd]
+        scalar_tac
+      · have hne : d.val ≠ 1 := fun he => h1 (UScalar.eq_of_val_eq (by simpa using he))
+        simp [h, hd, h1]
+        scalar_tac
+    · simp [h]
+      scalar_tac
+
+/-- Every other message is discarded, so the decision never fails. -/
+theorem arrival_discards_otherwise (received seq : U64) (first associated registering : Bool)
+    (hAssociate : ¬ (associated = false ∧ first = true))
+    (hNext : ¬ (associated = true ∧ registering = false ∧ seq.val = received.val + 1)) :
+    DeliveryArrival.decide received seq first associated registering = ok .Discard := by
+  rw [← arrival_associates_iff received seq first associated registering] at hAssociate
+  rw [← arrival_is_next_iff received seq first associated registering] at hNext
+  revert hAssociate hNext
+  unfold DeliveryArrival.decide
+  cases associated <;> cases first <;> cases registering <;> simp
+  all_goals
+    by_cases h : received.val < seq.val
+    · obtain ⟨d, hd, hv⟩ := sub_of_lt received seq h
+      by_cases h1 : d = 1#u64 <;> simp [h, hd, h1]
+    · simp [h]
 
 end TypedDelivery.Proofs
