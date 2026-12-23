@@ -100,7 +100,9 @@ fn should_store_what_the_configuration_and_the_adapter_name() {
 /// As `PersistenceId.scala:159-160`.
 #[test]
 fn should_refuse_a_blank_persistence_id() {
-  for (id, is_valid) in [("", false), (" \t\n", false), (" orders ", true)] {
+  // Java's `trim` removes the characters up to U+0020, and no other white space.
+  let ids = [("", false), (" \t\n", false), ("\u{1}", false), ("\u{3000}", true), (" orders ", true)];
+  for (id, is_valid) in ids {
     let created = panic::catch_unwind(|| {
       EventSourcedEffectorConfig::new(id, || (), |(), _: &Event| (), IdAdapter, InMemoryPluginRegistry::new)
     });

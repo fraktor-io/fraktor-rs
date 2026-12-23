@@ -51,7 +51,7 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
   ///
   /// # Panics
   ///
-  /// Panics when `persistence_id` is empty or only white space, as Pekko does
+  /// Panics when `persistence_id` is empty or has only characters up to U+0020, as in Pekko
   /// (`PersistenceId.scala:159-160`).
   pub fn new<R: PersistencePluginRegistry>(
     persistence_id: impl Into<String>,
@@ -61,7 +61,7 @@ impl<S, E> EventSourcedEffectorConfig<S, E> {
     plugins: impl Fn() -> R + Send + Sync + 'static,
   ) -> Self {
     let persistence_id = persistence_id.into();
-    assert!(!persistence_id.trim().is_empty(), "persistenceId must not be empty");
+    assert!(persistence_id.chars().any(|c| c > ' '), "persistenceId must not be empty");
     let mut persistence = PersistenceConfig::new(persistence_id.clone());
     persistence.recovery = Recovery::Custom {
       from_snapshot: SnapshotSelectionCriteria::NONE,

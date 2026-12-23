@@ -61,8 +61,14 @@ where
     Self { cell, effector, on_recovered }
   }
 
+  /// Handles `input` now, or lets it wait.
+  ///
+  /// Once a stop was requested, commands are refused only during the recovery and a write
+  /// (`ReplayingEvents.scala:226-236`, `Running.scala:757-765`). Afterwards commands can still wait when one
+  /// of them failed and a supervisor around this host resumed. The next command goes on with them
+  /// (`Running.scala:268-277, 1020-1023`).
   fn admit(&self, ctx: &mut dyn ActorContext<M>, input: Input<M>) -> Result<Behavior<M>, ActorError> {
-    if self.cell.awaits_stop() {
+    if self.cell.refuses_commands() {
       match input {
         | Input::Command(command) => ctx.on_unhandled(command),
         | Input::Erased(_) => ctx.on_unhandled_empty(),
@@ -292,8 +298,11 @@ where
   fn on_signal(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     match (signal, self.cell.current()) {
       | (Signal::PreRestart | Signal::PostStop, _) => self.end(ctx, signal),
-      | (Signal::PoisonPill, Some(current)) if self.cell.has_unfinished() && !self.cell.awaits_stop() => {
-        self.cell.stop_after_waiting(Input::Stop(Behaviors::stopped()));
+      | (Signal::PoisonPill, _) if self.cell.has_failed() => Ok(Behaviors::stopped()),
+      | (Signal::PoisonPill, Some(current)) if self.cell.has_unfinished() => {
+        if !self.cell.awaits_stop() {
+          self.cell.stop_after_waiting(Input::Stop(Behaviors::stopped()));
+        }
         self.advance(ctx, current)
       },
       | (Signal::PoisonPill, _) => self.admit(ctx, Input::Stop(Behaviors::stopped())),

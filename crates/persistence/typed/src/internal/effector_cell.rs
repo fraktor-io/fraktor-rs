@@ -117,6 +117,19 @@ impl<E, M: 'static> EffectorCell<E, M> {
     self.state.lock().waiting.iter().any(Input::requests_stop)
   }
 
+  /// Returns whether a command that arrives now is refused, because the aggregate stops after the
+  /// recovery or the write in flight.
+  pub(crate) fn refuses_commands(&self) -> bool {
+    let is_busy =
+      matches!(self.state.lock().phase, EffectorPhase::Recovering { .. } | EffectorPhase::Persisting { .. });
+    is_busy && self.awaits_stop()
+  }
+
+  /// Returns whether the aggregate has failed, and stays alive only because a supervisor resumed it.
+  pub(crate) fn has_failed(&self) -> bool {
+    self.state.lock().phase == EffectorPhase::Stopped
+  }
+
   /// Stops the aggregate with `request` after the write and the commands that wait now.
   pub(crate) fn stop_after_waiting(&self, request: Input<M>) {
     self.state.lock().waiting.push_back(request);

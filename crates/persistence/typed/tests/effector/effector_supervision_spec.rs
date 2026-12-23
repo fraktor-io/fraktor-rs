@@ -25,14 +25,14 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
-  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
+  behavior::{poison_pill::PoisonPill, Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
 
 use crate::aggregate_fixture::{
-  note, plain, recovering_in, restarting, resuming, run_until_idle, stopping, supervised, Answer, Command, Fixture,
-  Kind, Reaction, Restartable, Wrap,
+  lost_commands, note, plain, recovering_in, restarting, resuming, run_until_idle, stopping, supervised, Answer,
+  Command, Fixture, Kind, Reaction, Restartable, Wrap,
 };
 
 const BACKOFF: Duration = Duration::from_secs(1);
@@ -232,4 +232,69 @@ fn should_give_the_failure_of_a_callback_to_the_supervisor_inside_the_effector()
   fixture.send(&aggregate, Kind::PersistThenFail, 1);
   fixture.answer(Answer::Accept);
   assert_eq!(*ends.lock().expect("ends"), ["failed: a resumable failure"]);
+}
+
+/// After a write, Pekko handles a command also when a `PoisonPill` waits, then one waiting command after
+/// the other, and stops after the last (`Running.scala:268-277, 1020-1023`).
+#[test]
+fn should_stop_after_a_waiting_command_failed_and_a_supervisor_around_the_effector_resumed() {
+  // The command that comes after the resume, or another `PoisonPill`.
+  for next in [Some(Kind::Read), Some(Kind::Persist), None] {
+    let fixture = Fixture::new("ResumeBeforeStop");
+    let lost = lost_commands(&fixture.kit);
+    let (aggregate, _) = fixture.spawn_child(plain, resuming);
+    let stop = || {
+      aggregate.clone().unsafe_upcast::<PoisonPill>().tell(PoisonPill);
+      run_until_idle(&fixture.kit);
+    };
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, Kind::Persist, 1);
+    fixture.send(&aggregate, Kind::FailResume, 2);
+    fixture.send(&aggregate, Kind::Read, 3);
+    stop();
+    fixture.send(&aggregate, Kind::Read, 4);
+    fixture.answer(Answer::Accept);
+    assert_eq!(fixture.take_log(), ["handled 1", "fired 1", "handled 2"], "{next:?}");
+    assert!(!fixture.has_stopped(&aggregate), "{next:?}");
+    match next {
+      | Some(kind) => fixture.send(&aggregate, kind, 5),
+      | None => stop(),
+    }
+    let mut rest = Vec::new();
+    if next == Some(Kind::Persist) {
+      fixture.answer(Answer::Accept);
+      rest.push("fired 5");
+    }
+    rest.push("handled 3");
+    if next.is_some() {
+      rest.insert(0, "handled 5");
+    }
+    assert_eq!(fixture.take_log(), rest, "{next:?}");
+    assert!(fixture.has_stopped(&aggregate), "{next:?}");
+    assert_eq!(*lost.lock().expect("lost"), ["unhandled"], "{next:?}");
+  }
+}
+
+/// A resume keeps an aggregate alive that has failed and can handle nothing. A `PoisonPill` ends it.
+#[test]
+fn should_stop_a_failed_aggregate_that_a_supervisor_around_the_effector_resumed() {
+  for (kind, answer) in [(Kind::PersistThenFail, Answer::Accept), (Kind::Persist, Answer::Fail)] {
+    for pill_first in [false, true] {
+      let fixture = Fixture::new("StopAfterFailure");
+      let (aggregate, _) = fixture.spawn_child(plain, resuming);
+      let stop = || {
+        aggregate.clone().unsafe_upcast::<PoisonPill>().tell(PoisonPill);
+        run_until_idle(&fixture.kit);
+      };
+      fixture.answer(Answer::Accept);
+      fixture.send(&aggregate, kind, 1);
+      if pill_first {
+        stop();
+      }
+      fixture.answer(answer);
+      assert!(!fixture.has_stopped(&aggregate), "{kind:?}");
+      stop();
+      assert!(fixture.has_stopped(&aggregate), "{kind:?}, {pill_first}");
+    }
+  }
 }
