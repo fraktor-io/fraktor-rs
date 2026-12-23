@@ -133,7 +133,7 @@ fn a_setter_does_not_wait_for_one_that_is_still_making_its_value() {
         making.send(()).expect("the test waits");
         finish.recv().expect("the test goes on")
       }));
-      set.map(|kept| *kept)
+      set.copied()
     })
   };
   begun.recv_timeout(dilated(PATIENCE)).expect("the slow setter begins to make its value");
