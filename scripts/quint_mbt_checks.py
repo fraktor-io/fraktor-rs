@@ -89,6 +89,8 @@ UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
             "-p",
             "fraktor-remote-kernel",
             "--test",
+            "remote_compression_advertise_mbt_test",
+            "--test",
             "remote_compression_drop_mbt_test",
             "--test",
             "remote_compression_wire_mbt_test",

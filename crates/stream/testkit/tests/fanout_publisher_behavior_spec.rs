@@ -281,6 +281,23 @@ fn shut_down_normally_when_last_subscriber_cancels_or_fails_downstream() {
 }
 
 #[test]
+fn subscription_timeout_counts_from_the_latest_time_the_materializer_was_given() {
+  let attrs = StreamAttributes::defaults()
+    .with_subscription_timeout_mode(SubscriptionTimeoutMode::Cancel)
+    .with_subscription_timeout_millis(100);
+  let mat = StreamMaterializer::new(attrs);
+  mat.advance_subscription_timeouts(500);
+  mat.advance_subscription_timeouts(10);
+  let derived = mat.with_attributes(Attributes::none());
+  let bridge = derived.create_fanout_publisher::<i32>(&Attributes::none()).unwrap();
+
+  mat.advance_subscription_timeouts(599);
+  assert!(!bridge.is_stage_failed(), "the publisher was created at 500, so it waits until 600");
+  mat.advance_subscription_timeouts(600);
+  assert!(bridge.is_stage_failed());
+}
+
+#[test]
 fn fail_with_subscription_timeout_exception_on_subscriber_timeout() {
   let attrs = StreamAttributes::defaults()
     .with_subscription_timeout_mode(SubscriptionTimeoutMode::Cancel)

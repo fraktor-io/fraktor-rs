@@ -42,6 +42,7 @@ struct RetainedEntry {
 struct RegistryState {
   next_id: u64,
   shutdown: bool,
+  elapsed_millis: u64,
   entries: BTreeMap<u64, RetainedEntry>,
 }
 
@@ -59,7 +60,9 @@ impl RetainedRegistry {
   /// Creates an empty retention registry.
   #[must_use]
   pub(crate) fn new() -> Self {
-    Self { state: LockCell::new(RegistryState { next_id: 1, shutdown: false, entries: BTreeMap::new() }) }
+    Self {
+      state: LockCell::new(RegistryState { next_id: 1, shutdown: false, elapsed_millis: 0, entries: BTreeMap::new() }),
+    }
   }
 
   /// Atomically retains `resource` with optional hooks if the registry is not shut down.
@@ -158,13 +161,22 @@ impl RetainedRegistry {
     drop(resources);
   }
 
-  /// Evaluates all registered subscription timeout hooks at `elapsed_millis` outside the lock.
+  /// Moves the time of the subscription timeouts to `elapsed_millis`, unless it is later already,
+  /// and evaluates all registered timeout hooks at `elapsed_millis` outside the lock.
   pub(crate) fn advance_timeouts(&self, elapsed_millis: u64) {
-    let hooks: Vec<TimeoutFn> =
-      self.state.with(|st| st.entries.values().filter_map(|e| e.on_timeout.clone()).collect());
+    let hooks: Vec<TimeoutFn> = self.state.with(|st| {
+      st.elapsed_millis = st.elapsed_millis.max(elapsed_millis);
+      st.entries.values().filter_map(|e| e.on_timeout.clone()).collect()
+    });
     for hook in hooks {
       hook(elapsed_millis);
     }
+  }
+
+  /// Returns the latest time that [`advance_timeouts`](Self::advance_timeouts) was given.
+  #[must_use]
+  pub(crate) fn elapsed_millis(&self) -> u64 {
+    self.state.with(|st| st.elapsed_millis)
   }
 
   /// Returns the number of currently retained active boundaries.

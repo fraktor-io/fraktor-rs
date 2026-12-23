@@ -5007,6 +5007,7 @@ pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::offer(&mut sel
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::poll_frame(&mut self) -> Result<Option<InboundFrame<'_>>, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::admit_user(&self, origin_uid: u64) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_manifests(&mut self, manifests: Vec<String>) -> Option<CompressionMessage>	remote-compression-wire
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_used_manifests(&mut self) -> Option<CompressionMessage>	remote-compression-advertise
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::cancel(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::complete_handshake(&mut self) -> Option<HandshakeReply>	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::finish_callback(&mut self)	remote-handshake-runtime
