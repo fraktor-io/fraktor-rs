@@ -454,7 +454,7 @@ fn replay(init: &str) -> Walks {
   let config = Config {
     test_name: init.to_owned(),
     gen_config: RunConfig {
-      spec: SPEC.to_owned(),
+      spec: String::from(SPEC),
       main: None,
       init: Some(init.to_owned()),
       step: Some("replayStep".to_owned()),
