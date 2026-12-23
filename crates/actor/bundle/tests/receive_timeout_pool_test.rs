@@ -41,9 +41,12 @@ use fraktor_actor_kernel::kernel::actor::receive_timeout::{ReceiveTimeout, Recei
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::dispatch::{
+  DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
+};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const TIMEOUT: Duration = Duration::from_millis(100);
@@ -265,4 +268,33 @@ fn a_stopped_actor_gets_no_receive_timeout() {
   stopped.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the actor stops by itself");
   assert!(stays_quiet(&received));
   assert!(dead_received.try_recv().is_err());
+}
+
+/// The scheduler's thread looks at the deadlines, so it must not run an actor
+/// that runs on whatever thread sends to it.
+#[test]
+fn an_actor_of_a_calling_thread_dispatcher_does_not_run_on_the_schedulers_thread() {
+  let threads = NonZeroUsize::new(2).expect("two threads");
+  let calling = DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let dispatchers = Dispatchers::with_defaults().with_config_if_absent(calling).with_executor(
+    DEFAULT_DISPATCHER_ID,
+    Arc::new(ForkJoinExecutorFactory::new(threads)),
+    Throughput::new(5),
+  );
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("ReceiveTimeoutPoolCalling", Arc::new(ChannelBoundary::new()), setup);
+  let (looked_at, _never) = told(&mut system);
+  let (timeouts, received) = channel();
+  let props = Props::new(move || Told { timeouts: timeouts.clone(), stopped: channel().0 });
+  let actor = system.actor_of(props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID));
+  system.run_until_idle();
+  set(&system, &actor, TIMEOUT);
+  // Books a look that comes after the deadline of the other actor, and then
+  // leaves nothing for it to send.
+  set(&system, &looked_at, TIMEOUT * 2);
+  looked_at.tell(SetTimeout(ReceiveTimeoutSetting::Undefined), system.dead_letters());
+
+  assert!(stays_quiet(&received), "nobody drives the system");
+  system.run_until_idle();
+  assert_eq!(wait(&received).0, TIMEOUT);
 }

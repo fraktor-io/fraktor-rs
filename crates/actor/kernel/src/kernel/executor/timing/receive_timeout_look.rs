@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! Looks at the receive timeouts of actors that run on threads when a deadline
 //! comes, though no actor runs (#36).
@@ -92,13 +106,14 @@ impl SharedTables {
     let token = task.token;
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(task) as Box<dyn SchedulerTask>);
     let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(SchedulerThread) as Box<dyn TaskExecutor>);
-    // Only a scheduler that has shut down refuses the delay of a deadline it
-    // accepted, and no timeout comes after that.
-    if let Ok(booked) = self.scheduler.schedule_once(delay, task, inline) {
-      let stale = self.inner.with(|state| state.receive_timeout_booking.keep(token, booked));
-      if let Some(stale) = stale {
-        stale.cancel();
-      }
+    let unused = match self.scheduler.schedule_once(delay, task, inline) {
+      | Ok(booked) => self.inner.with(|state| state.receive_timeout_booking.keep(token, booked)),
+      // Only a scheduler that has shut down refuses the delay of a deadline it
+      // accepted. No look is booked then.
+      | Err(_) => self.inner.with(|state| state.receive_timeout_booking.come(token)).flatten(),
+    };
+    if let Some(unused) = unused {
+      unused.cancel();
     }
   }
 

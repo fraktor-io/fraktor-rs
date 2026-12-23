@@ -1,0 +1,607 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays `crates/actor/bundle/specs/receive_timeout_booking.qnt` on a real
+//! system whose actors run on threads and which nobody drives (#36).
+//!
+//! The two actors run on dispatchers of their own. Their executors hold every
+//! task until the replay runs it on the thread of the actor, so a message that
+//! arrives stays in the mailbox and can be counted. The scheduler moves on its
+//! own thread, which sleeps until the replay lets it take a turn, and the clock
+//! stands until the model advances it.
+//!
+//! Booking a look wakes the scheduler's thread, after the task is on its queue
+//! and before the executor keeps the task. The wake signal belongs to the
+//! platform, so the replay holds the booking thread there without a hook in the
+//! production code. The replay cannot hold a thread between the executor's lock
+//! and the queue; `quint verify` covers those orders.
+//!
+//! The states are compared where the model is settled: the messages sent to
+//! each actor, and the threads held in a booking.
+
+use std::boxed::Box;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::string::String;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
+use std::vec::Vec;
+use std::{format, io, mem};
+
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, ThreadFactory, WakeSignal, WakeSignalFactory,
+};
+use quint_connect::runner::run_test;
+use quint_connect::{Config, Driver, Result, State, Step};
+use serde::Deserialize;
+
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput};
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::{Envelope, Message};
+use crate::kernel::sync::Arc;
+use crate::kernel::tests::{
+  assert_rejects_run_mutants, dilated, named_mbt_config, pick_i64, run_mbt_with_step, ChannelBoundary, RunMutant,
+};
+
+const SPEC: &str = "../../crates/actor/bundle/specs/receive_timeout_booking.qnt";
+const SEED: &str = "0x24";
+/// The scheduler ticks every 10 ms, and the model counts half ticks.
+const HALF_TICK: u64 = 5;
+const TICK: u64 = 2 * HALF_TICK;
+const SCHEDULER: usize = 2;
+/// The thread of the actor whose run sends what is due for the others.
+const BYSTANDER: usize = 3;
+const DISPATCHERS: [&str; 4] = ["first", "second", "", "bystander"];
+/// A real time that no step of a working replay needs.
+const GIVE_UP: Duration = Duration::from_secs(30);
+
+type Task = Box<dyn FnOnce() + Send>;
+
+std::thread_local! {
+  /// Which thread of the model this one is.
+  static THREAD: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+#[derive(Default)]
+struct StageState {
+  /// The replay is over: nothing is held any more.
+  open: bool,
+  /// The signal the scheduler's thread sleeps on, once it has slept.
+  scheduler_signal: Option<u64>,
+  asleep: bool,
+  /// The scheduler's thread may take one turn.
+  turn: bool,
+  /// The threads that stop when they book a look.
+  held_back: BTreeSet<usize>,
+  /// The threads held in a booking.
+  booking: BTreeSet<usize>,
+  running: BTreeSet<usize>,
+  now: u64,
+  /// The tasks each dispatcher was given.
+  tasks: BTreeMap<usize, Vec<Task>>,
+}
+
+/// Decides which thread of the system runs.
+#[derive(Default)]
+struct Stage {
+  state: Mutex<StageState>,
+  changed: Condvar,
+  signals: AtomicU64,
+}
+
+impl Stage {
+  fn with<R>(&self, change: impl FnOnce(&mut StageState) -> R) -> R {
+    let result = change(&mut self.state.lock().expect("lock the stage"));
+    self.changed.notify_all();
+    result
+  }
+
+  fn wait_until(&self, what: &str, holds: impl Fn(&StageState) -> bool) {
+    let state = self.state.lock().expect("lock the stage");
+    let (state, waited) =
+      self.changed.wait_timeout_while(state, dilated(GIVE_UP), |state| !holds(state)).expect("wait on the stage");
+    drop(state);
+    assert!(!waited.timed_out(), "waited too long until {what}");
+  }
+
+  /// Lets the scheduler's thread run until it sleeps again or books a look.
+  fn scheduler_turn(&self) {
+    self.with(|state| (state.turn, state.asleep) = (true, false));
+    self.wait_until("the scheduler's thread sleeps", |state| state.asleep || state.booking.contains(&SCHEDULER));
+  }
+
+  /// Lets a free scheduler's thread take in what was scheduled.
+  fn take_in(&self) {
+    if self.with(|state| !state.booking.contains(&SCHEDULER)) {
+      self.scheduler_turn();
+    }
+  }
+
+  /// Runs the tasks of `thread`'s dispatcher on that thread until none is left
+  /// or, with `holds`, it books a look.
+  fn run(self: &std::sync::Arc<Self>, thread: usize, holds: bool) {
+    self.with(|state| {
+      state.running.insert(thread);
+      if holds {
+        state.held_back.insert(thread);
+      }
+    });
+    let stage = std::sync::Arc::clone(self);
+    thread::spawn(move || {
+      THREAD.set(Some(thread));
+      loop {
+        let tasks = stage.with(|state| mem::take(state.tasks.entry(thread).or_default()));
+        if tasks.is_empty() {
+          break;
+        }
+        tasks.into_iter().for_each(|task| task());
+      }
+      stage.with(|state| {
+        state.held_back.remove(&thread);
+        state.running.remove(&thread)
+      });
+    });
+    self.wait_for(thread);
+  }
+
+  fn wait_for(&self, thread: usize) {
+    self.wait_until("the run ends", |state| !state.running.contains(&thread) || state.booking.contains(&thread));
+  }
+}
+
+struct StageSignal {
+  id: u64,
+  stage: std::sync::Arc<Stage>,
+}
+
+impl WakeSignal for StageSignal {
+  /// Holds the thread that books a look until the replay releases it.
+  fn notify(&self) {
+    let Some(thread) = THREAD.get() else {
+      return;
+    };
+    let held = self.stage.with(|state| {
+      let holds = !state.open && state.scheduler_signal == Some(self.id) && state.held_back.contains(&thread);
+      if holds {
+        state.booking.insert(thread);
+      }
+      holds
+    });
+    if held {
+      self.stage.wait_until("the replay releases the booking", |state| state.open || !state.booking.contains(&thread));
+    }
+  }
+
+  fn wait(&self, max: Duration) -> bool {
+    let sleeps = THREAD.get() == Some(SCHEDULER)
+      && self.stage.with(|state| {
+        state.scheduler_signal = Some(self.id);
+        state.asleep = !state.open;
+        state.asleep
+      });
+    if !sleeps {
+      thread::sleep(max.min(dilated(Duration::from_millis(1))));
+      return true;
+    }
+    self.stage.wait_until("the scheduler's thread may run", |state| state.open || state.turn);
+    self.stage.with(|state| state.turn = false);
+    true
+  }
+}
+
+struct StageSignals(std::sync::Arc<Stage>);
+
+impl WakeSignalFactory for StageSignals {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    let id = self.0.signals.fetch_add(1, Ordering::SeqCst);
+    Box::new(StageSignal { id, stage: std::sync::Arc::clone(&self.0) })
+  }
+}
+
+/// Starts the scheduler's thread, which is held back in every booking.
+struct SchedulerThread(std::sync::Arc<Stage>);
+
+impl ThreadFactory for SchedulerThread {
+  fn spawn(&self, body: Task) {
+    self.0.with(|state| state.held_back.insert(SCHEDULER));
+    thread::spawn(move || {
+      THREAD.set(Some(SCHEDULER));
+      body();
+    });
+  }
+}
+
+struct StageBoundary {
+  mailbox: ChannelBoundary,
+  stage: std::sync::Arc<Stage>,
+}
+
+impl ShardBoundary for StageBoundary {
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(Duration::from_millis(self.stage.with(|state| state.now)))
+  }
+
+  fn thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>> {
+    Some(Arc::new(SchedulerThread(std::sync::Arc::clone(&self.stage))))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.mailbox.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.mailbox.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.mailbox.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.mailbox.has_pending()
+  }
+
+  fn close(&self) {
+    self.mailbox.close();
+  }
+}
+
+/// Gives the tasks of a dispatcher to the thread `thread`.
+#[derive(Clone)]
+struct StageExecutor {
+  thread: usize,
+  stage: std::sync::Arc<Stage>,
+}
+
+impl DispatcherExecutor for StageExecutor {
+  fn execute(&self, task: Task) -> core::result::Result<(), RejectedExecution> {
+    self.stage.with(|state| state.tasks.entry(self.thread).or_default().push(task));
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for StageExecutor {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+struct SetTimeout(ReceiveTimeoutSetting);
+struct StopNow;
+struct Nothing;
+
+/// Counts its receive timeouts and turns the timeout off when one arrives.
+struct Waiting {
+  thread: usize,
+  handled: Arc<AtomicU64>,
+}
+
+impl Actor for Waiting {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> core::result::Result<(), ActorError> {
+    assert_eq!(THREAD.get(), Some(self.thread), "an actor runs only on its dispatcher");
+    if let Some(SetTimeout(setting)) = message.downcast_ref::<SetTimeout>() {
+      context.set_receive_timeout(*setting);
+    } else if message.is::<ReceiveTimeout>() {
+      self.handled.fetch_add(1, Ordering::SeqCst);
+      context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
+    } else if message.is::<StopNow>() {
+      let own = context.self_ref().clone();
+      context.stop(&own);
+    }
+    Ok(())
+  }
+}
+
+struct World {
+  system: ActorSystem,
+  stage: std::sync::Arc<Stage>,
+  actors: [(ActorRef, Arc<AtomicU64>); 2],
+  bystander: ActorRef,
+}
+
+impl World {
+  fn new() -> Self {
+    let stage = std::sync::Arc::new(Stage::default());
+    let mut dispatchers = Dispatchers::with_defaults();
+    for thread in [0, 1, BYSTANDER] {
+      let executor = StageExecutor { thread, stage: std::sync::Arc::clone(&stage) };
+      dispatchers = dispatchers.with_executor(DISPATCHERS[thread], Arc::new(executor), Throughput::new(5));
+    }
+    let signals = DispatcherPrerequisites::new(Arc::new(StageSignals(std::sync::Arc::clone(&stage))));
+    let setup = ActorSystemSetup::empty().with_setup(signals).with_setup(dispatchers);
+    let boundary = StageBoundary { mailbox: ChannelBoundary::new(), stage: std::sync::Arc::clone(&stage) };
+    let mut system = ActorSystem::with_setup("ReceiveTimeoutBooking", Arc::new(boundary), setup);
+    let mut start = |thread: usize| {
+      let handled = Arc::new(AtomicU64::new(0));
+      let count = Arc::clone(&handled);
+      let props = Props::new(move || Waiting { thread, handled: Arc::clone(&count) });
+      (system.actor_of(props.with_dispatcher(DISPATCHERS[thread])), handled)
+    };
+    let (actors, (bystander, _)) = ([start(0), start(1)], start(BYSTANDER));
+    system.run_until_idle();
+    for thread in [0, 1, BYSTANDER] {
+      stage.run(thread, false);
+    }
+    // Nobody drives the system from here on.
+    stage.wait_until("the scheduler's thread sleeps", |state| state.asleep);
+    Self { system, stage, actors, bystander }
+  }
+
+  /// Sends `message` to an actor and runs it.
+  fn run(&self, actor: usize, message: Message, holds: bool) {
+    self.actors[actor].0.tell(message, self.system.dead_letters());
+    self.stage.run(actor, holds);
+    self.stage.take_in();
+  }
+
+  fn step(&self, step: &Step) -> Result {
+    let actor = || pick_i64(step, "actor").map(|actor| actor as usize);
+    match step.action_taken.as_str() {
+      | "SetTimeout" => {
+        let delay = Duration::from_millis(pick_i64(step, "delay")? as u64 * TICK);
+        self.run(actor()?, Message::new(SetTimeout(ReceiveTimeoutSetting::Finite(delay))), true);
+      },
+      | "TurnOff" => self.run(actor()?, Message::new(SetTimeout(ReceiveTimeoutSetting::Undefined)), false),
+      | "StopActor" => self.run(actor()?, Message::new(StopNow), false),
+      | "OtherRun" => {
+        self.bystander.tell(Nothing, self.system.dead_letters());
+        self.stage.run(BYSTANDER, false);
+      },
+      | "Keep" => {
+        let thread = pick_i64(step, "thread")? as usize;
+        self.stage.with(|state| {
+          state.asleep = false;
+          state.booking.remove(&thread)
+        });
+        if thread == SCHEDULER {
+          self.stage.wait_until("the scheduler's thread sleeps", |state| state.asleep);
+        } else {
+          self.stage.with(|state| state.asleep = !state.booking.contains(&SCHEDULER));
+          self.stage.wait_for(thread);
+        }
+        self.stage.take_in();
+      },
+      | "Advance" => {
+        let by = pick_i64(step, "by")? as u64;
+        self.stage.with(|state| state.now += by * HALF_TICK);
+        self.stage.take_in();
+      },
+      // The scheduler's thread made these with the step before them.
+      | "Place" | "TaskComes" | "Look" | "Rest" => {},
+      | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
+    }
+    Ok(())
+  }
+
+  fn observe(&self) -> Observed {
+    let sent = |(actor, handled): &(ActorRef, Arc<AtomicU64>)| {
+      let queued = actor.mailbox_endpoint().map_or(0, |mailbox| mailbox.number_of_messages());
+      handled.load(Ordering::SeqCst) as i64 + queued as i64
+    };
+    let booking = self.stage.with(|state| state.booking.iter().map(|&thread| thread as i64).collect());
+    Observed { settled: true, sent: self.actors.iter().map(sent).collect(), booking }
+  }
+}
+
+impl Drop for World {
+  fn drop(&mut self) {
+    self.stage.with(|state| {
+      state.open = true;
+      state.booking.clear();
+    });
+    self.stage.wait_until("the runs end", |state| state.running.is_empty());
+  }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum Phase {
+  Idle,
+  Looking,
+  Noted(serde::de::IgnoredAny),
+  Placed(serde::de::IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct Placed {
+  due: i64,
+}
+
+#[derive(Deserialize)]
+struct Model {
+  now: i64,
+  sent: BTreeMap<i64, i64>,
+  wheel: Vec<Placed>,
+  phase: BTreeMap<i64, Phase>,
+}
+
+/// What the replay compares.
+#[derive(Debug, Deserialize)]
+#[serde(from = "Model")]
+struct Observed {
+  /// Whether the model is where the real system comes to rest.
+  settled: bool,
+  sent: Vec<i64>,
+  /// The threads between the task they scheduled and the executor's lock.
+  booking: BTreeSet<i64>,
+}
+
+impl From<Model> for Observed {
+  fn from(model: Model) -> Self {
+    let scheduler = &model.phase[&(SCHEDULER as i64)];
+    let task_comes = matches!(scheduler, Phase::Idle) && model.wheel.iter().any(|task| task.due <= model.now);
+    let in_flight = model.phase.values().any(|phase| matches!(phase, Phase::Noted(_) | Phase::Looking));
+    let placed = model.phase.iter().filter(|(_, phase)| matches!(phase, Phase::Placed(_)));
+    Self {
+      settled: !task_comes && !in_flight,
+      sent: model.sent.into_values().collect(),
+      booking: placed.map(|(&thread, _)| thread).collect(),
+    }
+  }
+}
+
+impl PartialEq for Observed {
+  fn eq(&self, other: &Self) -> bool {
+    !self.settled || !other.settled || (&self.sent, &self.booking) == (&other.sent, &other.booking)
+  }
+}
+
+#[derive(Default)]
+struct BookingDriver(Option<World>);
+
+impl State<BookingDriver> for Observed {
+  fn from_driver(driver: &BookingDriver) -> Result<Self> {
+    Ok(driver.0.as_ref().ok_or_else(|| io::Error::other("the walk starts with `Init`"))?.observe())
+  }
+}
+
+impl Driver for BookingDriver {
+  type State = Observed;
+
+  fn config() -> Config {
+    Config { state: &["s"], nondet: &["last"] }
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    if step.action_taken == "Init" {
+      self.0 = None;
+      self.0 = Some(World::new());
+      return Ok(());
+    }
+    self.0.as_ref().ok_or_else(|| io::Error::other("the walk starts with `Init`"))?.step(step)
+  }
+}
+
+const RUNS: [&str; 9] = [
+  "idleActorTest",
+  "earlierDeadlineTest",
+  "laterDeadlineTest",
+  "earlierDeadlineWhileBookingAgainTest",
+  "replacedTaskComesTest",
+  "stoppedActorTest",
+  "earlyLookTest",
+  "adjacentDeadlinesTest",
+  "otherRunTest",
+];
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn receive_timeout_booking_matches_quint_spec() {
+  for run in RUNS {
+    run_test(BookingDriver::default(), named_mbt_config(SPEC, run, SEED))
+      .unwrap_or_else(|error| panic!("{run}: {error:#}"));
+  }
+  run_mbt_with_step("replayStep", SPEC, "replayStep", SEED, 100, 60, BookingDriver::default());
+}
+
+fn held(observed: &Observed, thread: usize) -> bool {
+  observed.booking.contains(&(thread as i64))
+}
+
+const MUTANTS: &[RunMutant<'_, Observed>] = &[
+  // A deadline books no look, as before #36.
+  RunMutant {
+    name: "no-booking",
+    from: "      s' = note(moved, actor, deadline),",
+    to: "      s' = moved,",
+    run: "idleActorTest",
+    at: "SetTimeout",
+    differs: |model, rust| !held(model, 0) && held(rust, 0),
+  },
+  // Any booked look is taken to cover an earlier deadline.
+  RunMutant {
+    name: "later-look-covers",
+    from: "st.at != NONE and st.at <= deadline",
+    to: "st.at != NONE",
+    run: "earlierDeadlineTest",
+    at: "SetTimeout",
+    differs: |model, rust| !held(model, 0) && held(rust, 0),
+  },
+  // A look does not book the next one.
+  RunMutant {
+    name: "no-next-look",
+    from: "else note(s, SCHEDULER, first)",
+    to: "else { ...s, phase: s.phase.set(SCHEDULER, Idle) }",
+    run: "laterDeadlineTest",
+    at: "Look",
+    differs: |model, rust| !held(model, SCHEDULER) && held(rust, SCHEDULER),
+  },
+  // A thread that comes back late cancels the earlier look booked meanwhile.
+  RunMutant {
+    name: "late-task-wins",
+    from: "wheel: s.wheel.filter(t => t.token != token) }",
+    to: "wheel: s.wheel.filter(t => t.token != s.token) }",
+    run: "earlierDeadlineWhileBookingAgainTest",
+    at: "Advance",
+    differs: |model, rust| model.sent == [1, 0] && rust.sent == [2, 0],
+  },
+  // A task that was replaced makes a look of its own.
+  RunMutant {
+    name: "replaced-task-looks",
+    from: "due.exists(t => t.token == s.token)",
+    to: "due.exists(t => t.token <= s.token)",
+    run: "replacedTaskComesTest",
+    at: "Look",
+    differs: |model, rust| model.sent == [1, 1] && rust.sent == [0, 1],
+  },
+  // The deadline of a stopped actor stays in the index.
+  RunMutant {
+    name: "sends-to-a-stopped-actor",
+    from: "val left = NONE",
+    to: "val left = s.deadline.get(actor)",
+    run: "stoppedActorTest",
+    at: "Look",
+    differs: |model, rust| model.sent == [1, 0] && rust.sent == [0, 0],
+  },
+  // A look sends deadlines that have not come.
+  RunMutant {
+    name: "early-look-sends",
+    from: "val reading = s.now",
+    to: "val reading = s.now + 100",
+    run: "earlyLookTest",
+    at: "Look",
+    differs: |model, rust| model.sent == [0, 1] && rust.sent == [0, 0],
+  },
+  // A look between two boundaries reaches the very next one.
+  RunMutant {
+    name: "next-look-on-time",
+    from: "maxInt(at, boundary(now) + TICK)",
+    to: "at",
+    run: "adjacentDeadlinesTest",
+    at: "Look",
+    differs: |model, rust| model.sent == [1, 1] && rust.sent == [1, 0],
+  },
+];
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn receive_timeout_booking_rejects_each_mutant() {
+  assert_rejects_run_mutants(SPEC, SEED, MUTANTS, BookingDriver::default);
+}

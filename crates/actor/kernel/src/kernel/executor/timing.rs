@@ -22,6 +22,8 @@ mod not_influence_registry;
 mod not_influence_snapshot;
 mod receive_timeout;
 mod receive_timeout_booking;
+#[cfg(test)]
+mod receive_timeout_booking_mbt_test;
 mod receive_timeout_look;
 mod reply_address;
 #[cfg(feature = "blocking-api")]
