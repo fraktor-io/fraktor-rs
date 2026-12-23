@@ -11,6 +11,11 @@
 // - dungeon/FaultHandling.scala:215-233 (handleInvokeFailure forwards Failed(self, t, uid)).
 // - dungeon/FaultHandling.scala:278-302 (finishRecreate wraps failure in PostRestartException).
 //
+// - typed/internal/adapter/ActorAdapter.scala:158-159 (the adapter throws the
+//   exception below an UnstashException again).
+// - typed/internal/Supervision.scala:148-151 (a supervisor of another class does
+//   not catch an exception, which goes on as it was thrown).
+//
 // Rust port model:
 // - A hook invocation can succeed (`Ok(())`), fail with a typed `ActorError`
 //   (`Err(ActorError)`), or panic (caught when `hasCatcher`).
@@ -20,9 +25,15 @@
 // - Under `noCatcher` (`no_std`), `Err(ActorError)` MUST still enter supervision
 //   and preserve its concrete `TypeId` (`ErrorCause::Shared`).
 //
+// - A typed actor catches every panic, and returns one that it did not handle as
+//   an `Err` that holds the payload. With a catcher it goes on as the panic it
+//   was, so the catcher describes a payload of a listed type. Without a catcher
+//   it stays an error, whose text nobody knows.
+//
 // Negative controls (broken modes):
 // - "noCatcherDropsActorError" : drops `Err(ActorError)` when `hasCatcher == false`.
 // - "actorErrorLosesTypeId"    : erases concrete error type when bridging to `FailureCause`.
+// - "returnedPanicStaysAnError" : takes a returned panic for an error also with a catcher.
 module actor_error_supervision {
   var mode: str
   var hasCatcher: bool
@@ -64,6 +75,8 @@ module actor_error_supervision {
   action initNoCatcherDropsActorError = initWith("noCatcherDropsActorError")
 
   action initActorErrorLosesTypeId = initWith("actorErrorLosesTypeId")
+
+  action initReturnedPanicStaysAnError = initWith("returnedPanicStaysAnError")
 
   action toggleCatcher = all {
     mode' = mode,
@@ -151,6 +164,26 @@ module actor_error_supervision {
       supervisionEntries' = supervisionEntries + 1,
     }
 
+  // The hook returns a panic that it caught. The system lists the type of the
+  // payload "listedPanic" with its text.
+  action failByReturnedPanic(tag: str, hasDeathPact: bool): bool =
+    val goesOn = hasCatcher and mode != "returnedPanicStaysAnError"
+    val res = resolveOutcome(goesOn, not(goesOn), hasDeathPact)
+    all {
+      tag == "listedPanic" or tag == "unlistedPanic",
+      mode' = mode,
+      hasCatcher' = hasCatcher,
+      lastAction' = "failByReturnedPanic",
+      lastRaisedTag' = tag,
+      lastDeathPact' = hasDeathPact,
+      lastResolution' = res,
+      lastCauseType' = tag,
+      lastMessagePresent' = (goesOn and tag == "listedPanic"),
+      errorFailureCount' = errorFailureCount,
+      panicFailureCount' = panicFailureCount + 1,
+      supervisionEntries' = supervisionEntries + 1,
+    }
+
   action succeedStep = {
     nondet dp = Set(false, true).oneOf()
     succeed(dp)
@@ -173,12 +206,19 @@ module actor_error_supervision {
     failByPanicOverError(tag, dp)
   }
 
+  action failByReturnedPanicStep = {
+    nondet tag = Set("listedPanic", "unlistedPanic").oneOf()
+    nondet dp = Set(false, true).oneOf()
+    failByReturnedPanic(tag, dp)
+  }
+
   action step = any {
     toggleCatcher,
     succeedStep,
     failByErrorStep,
     failByPanicStep,
     failByPanicOverErrorStep,
+    failByReturnedPanicStep,
   }
 
   // Every failure (Err(ActorError) or caught panic) converges into supervision,
@@ -200,6 +240,12 @@ module actor_error_supervision {
       if (lastDeathPact) lastResolution == "deathPact"
       else lastResolution == "panic",
     },
+    (lastAction == "failByReturnedPanic") implies all {
+      lastCauseType == lastRaisedTag,
+      lastMessagePresent == (hasCatcher and lastRaisedTag == "listedPanic"),
+      if (lastDeathPact) lastResolution == "deathPact"
+      else lastResolution == (if (hasCatcher) "panic" else "actorError"),
+    },
   }
 
   val invariant: bool = errorAndPanicConvergeIdentically
@@ -215,6 +261,24 @@ module actor_error_supervision {
       .then(failByError("domainB", false))
       .then(failByError("domainA", true))
       .expect(invariant and supervisionEntries == 5 and errorFailureCount == 3 and panicFailureCount == 2)
+
+  run aReturnedPanicGoesOnAsAPanicTest =
+    init
+      .then(failByReturnedPanic("listedPanic", false))
+      .expect(invariant and lastResolution == "panic" and lastMessagePresent)
+      .then(failByReturnedPanic("unlistedPanic", false))
+      .expect(invariant and lastResolution == "panic" and not(lastMessagePresent))
+
+  run aReturnedPanicWithoutACatcherIsAnErrorTest =
+    init
+      .then(toggleCatcher)
+      .then(failByReturnedPanic("listedPanic", false))
+      .expect(invariant and lastResolution == "actorError" and not(lastMessagePresent))
+
+  run returnedPanicStaysAnErrorViolatesTest =
+    initReturnedPanicStaysAnError
+      .then(failByReturnedPanic("listedPanic", false))
+      .expect(not(invariant))
 
   run noCatcherDropsActorErrorViolatesTest =
     initNoCatcherDropsActorError
