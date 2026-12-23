@@ -1,174 +1,214 @@
 // spec-kind: interface
-// A system created with a guardian of its own (#734), from Pekko v2.0.0:
-// `ActorSystemImpl` takes `guardianProps` (`ActorSystem.scala:827-834`) and
-// `LocalActorRefProvider.guardian` makes `/user` an actor of those props,
-// below the root guardian (`ActorRefProvider.scala:565-591`).
+// A system whose `/user` is a guardian that the user has written (#734), and
+// how it ends.
 //
-// The guardian runs with one child, and `/system` holds one actor of its own
-// (`systemActorOf`, `ActorSystem.scala:941-942`). A top-level actor created
-// from outside is refused (`ActorSystem.scala:944-967`), whatever else holds.
-// The guardian ends by stopping itself, by a PoisonPill, by a failure (the
-// root guardian stops a failed child, `ActorRefProvider.scala:525-529`), or
-// by `terminate`. `/system` watches `/user` and starts the end of the system
-// once it has terminated (`ActorRefProvider.scala:346-357`, `:620-627`), so
-// every end stops the child, then the guardian, then the actor of `/system`,
-// and the system ends without a failure of the root guardian.
+// Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/actor:
+// - `ActorSystemImpl` takes `guardianProps` (`ActorSystem.scala:827-834`), and
+//   `/user` is an actor of these props, a child of `/`
+//   (`ActorRefProvider.scala:565-591`). A top-level actor from outside is
+//   refused, whatever else holds (`ActorSystem.scala:944-967`).
+// - `/system` watches `/user`, and `/` watches `/system`. Each stops after the
+//   one that it watches (`ActorRefProvider.scala:327`, `:346-377`, `:620-627`).
+// - An actor that stops asks each of its children to stop and waits for them
+//   (`dungeon/FaultHandling.scala:180-212`).
+// - `/` stops a `/user` that fails (`ActorRefProvider.scala:525-529`), and then
+//   the system does not end with a failure.
+//
+// Not modelled: an end that begins at `/system` or `/`, and a guardian that is
+// busy with a message meanwhile (both come with #2686), the events of a failure,
+// the dead letters, and the hooks of `/system`.
 module custom_guardian {
-  var guardian: str
-  var child: str
-  var service: str
-  var ended: bool
-  var outcome: str
-  // The post stops, in order.
-  var log: List[str]
-  // The top-level creations from outside that were refused.
-  var refused: int
-  // The top-level creations from outside that were accepted.
-  var accepted: int
-  // The messages the guardian took.
-  var told: int
+  // What happens at a step, for the replay (`mbt::actionTaken` as a sum type).
+  type Input =
+    // The system starts. The guardian may have a child, and `/system` an actor.
+    | Start({ child: bool, service: bool })
+    // Somebody outside asks for a top-level actor.
+    | CreateOutside
+    // The guardian takes a message and returns from it at once.
+    | TellGuardian
+    // Somebody ends the system in this way.
+    | End({ way: str })
+    | Idle
 
-  action init = all {
-    guardian' = "running",
-    child' = "running",
-    service' = "running",
-    ended' = false,
-    outcome' = "",
-    log' = [],
-    refused' = 0,
-    accepted' = 0,
-    told' = 0,
+  type State = {
+    // "running" or "stopped".
+    guardian: str,
+    // Each child of the guardian: "running" or "stopped".
+    children: str -> str,
+    // The actor of `/system`: "none", "running" or "stopped".
+    service: str,
+    ended: bool,
+    // How `whenTerminated` completes: "", "ok" or "failed".
+    outcome: str,
+    // The post stops in their order.
+    stops: List[str],
+    // The top-level creations from outside.
+    refused: int,
+    accepted: int,
+    // The messages the guardian took.
+    told: int,
   }
 
-  action unchangedLife = all {
-    guardian' = guardian, child' = child, service' = service, ended' = ended, outcome' = outcome, log' = log,
+  var now: State
+  var input: Input
+
+  // The guardian stops itself, takes a `PoisonPill` or fails, or somebody asks
+  // the system to terminate.
+  pure val USER_WAYS = Set("stopGuardian", "poisonGuardian", "failGuardian", "terminate")
+
+  pure def stopped(actor: str): str = if (actor == "running") "stopped" else actor
+
+  // The post stops of a system that has ended.
+  pure def order(children: bool, service: bool): List[str] = {
+    val ofUser = if (children) ["children", "guardian"] else ["guardian"]
+    if (service) ofUser.append("service") else ofUser
   }
 
-  // The end every request leads to: the guardian stops after its child, and
-  // `/system` follows once `/user` has terminated.
-  action endSystem = all {
-    guardian' = "stopped",
-    child' = "stopped",
-    service' = "stopped",
-    ended' = true,
-    outcome' = "ok",
-    log' = ["child", "guardian", "service"],
+  // The guardian stops after its children, and the system ends.
+  pure def guardianStops(s: State): State = {
+    ...s,
+    guardian: "stopped",
+    children: s.children.keys().mapBy(name => "stopped"),
+    service: stopped(s.service),
+    ended: true,
+    outcome: "ok",
+    stops: order(s.children.keys() != Set(), s.service != "none"),
+  }
+
+  action take(taken: Input, state: State): bool = all { input' = taken, now' = state }
+
+  action start(child: bool, service: bool): bool =
+    take(Start({ child: child, service: service }), {
+      guardian: "running",
+      children: if (child) Map("child" -> "running") else Map(),
+      service: if (service) "running" else "none",
+      ended: false,
+      outcome: "",
+      stops: [],
+      refused: 0,
+      accepted: 0,
+      told: 0,
+    })
+
+  action init = {
+    nondet child = Bool.oneOf()
+    nondet service = Bool.oneOf()
+    start(child, service)
   }
 
   action createOutside = all {
-    not(ended),
-    refused < 2,
-    refused' = refused + 1,
-    accepted' = accepted,
-    told' = told,
-    unchangedLife,
+    not(now.ended),
+    now.refused < 2,
+    take(CreateOutside, { ...now, refused: now.refused + 1 }),
   }
 
   action tellGuardian = all {
-    not(ended),
-    told < 2,
-    told' = told + 1,
-    refused' = refused, accepted' = accepted,
-    unchangedLife,
+    now.guardian == "running",
+    now.told < 2,
+    take(TellGuardian, { ...now, told: now.told + 1 }),
   }
 
-  action stopGuardian = all { not(ended), endSystem, refused' = refused, accepted' = accepted, told' = told }
-
-  action poisonGuardian = all { not(ended), endSystem, refused' = refused, accepted' = accepted, told' = told }
-
-  action failGuardian = all { not(ended), endSystem, refused' = refused, accepted' = accepted, told' = told }
-
-  action terminate = all { not(ended), endSystem, refused' = refused, accepted' = accepted, told' = told }
+  action end(way: str): bool = all {
+    not(now.ended),
+    take(End({ way: way }), guardianStops(now)),
+  }
 
   // An ended system stays as it is.
-  action idle = all { ended, refused' = refused, accepted' = accepted, told' = told, unchangedLife }
+  action idle = all { now.ended, take(Idle, now) }
 
-  action step = any { createOutside, tellGuardian, stopGuardian, poisonGuardian, failGuardian, terminate, idle }
+  action step = any {
+    createOutside,
+    tellGuardian,
+    { nondet way = oneOf(USER_WAYS) end(way) },
+    idle,
+  }
 
-  val neverAccepted = accepted == 0
-  val endsInOrder = ended implies log == ["child", "guardian", "service"]
-  val endsWithTheGuardian = (guardian == "stopped") == ended
-  val rootNeverFails = outcome != "failed"
-  val invariant = neverAccepted and endsInOrder and endsWithTheGuardian and rootNeverFails
+  val neverAccepted = now.accepted == 0
+  val endsWithTheGuardian = (now.guardian == "stopped") == now.ended
+  val endsInOrder =
+    now.ended implies now.stops == order(now.children.keys() != Set(), now.service != "none")
+  val rootNeverFails = now.outcome != "failed"
+  val invariant = and {
+    neverAccepted,
+    endsWithTheGuardian,
+    endsInOrder,
+    rootNeverFails,
+  }
 
   run guardianStopsItselfTest =
-    init
+    start(true, true)
       .then(createOutside)
       .then(tellGuardian)
-      .then(stopGuardian)
-      .expect(ended and outcome == "ok" and refused == 1 and told == 1 and log == ["child", "guardian", "service"])
+      .then(end("stopGuardian"))
+      .expect(now.ended and now.outcome == "ok" and now.refused == 1 and now.told == 1)
+      .expect(now.stops == ["children", "guardian", "service"])
 
   run guardianTakesAPoisonPillTest =
-    init
-      .then(poisonGuardian)
-      .expect(ended and log == ["child", "guardian", "service"])
+    start(true, true)
+      .then(end("poisonGuardian"))
+      .expect(now.ended and now.outcome == "ok" and now.stops == ["children", "guardian", "service"])
 
   run guardianFailsTest =
-    init
+    start(true, true)
       .then(tellGuardian)
-      .then(failGuardian)
-      .expect(ended and outcome == "ok" and log == ["child", "guardian", "service"])
+      .then(end("failGuardian"))
+      .expect(now.ended and now.outcome == "ok" and now.stops == ["children", "guardian", "service"])
 
   run terminateStopsTheGuardianTest =
-    init
+    start(true, true)
       .then(createOutside)
       .then(createOutside)
-      .then(terminate)
-      .expect(ended and refused == 2 and log == ["child", "guardian", "service"])
+      .then(end("terminate"))
+      .expect(now.ended and now.refused == 2 and now.stops == ["children", "guardian", "service"])
 
-  // --- Negative controls (broken actions outside `step` must violate `invariant`) ---
+  // --- Broken steps, for the negative controls. `step` takes none of them. ---
 
-  action createOutsideBugAccepts = all {
-    not(ended),
-    refused' = refused,
-    accepted' = accepted + 1,
-    told' = told,
-    unchangedLife,
-  }
+  // The end begins in this way and leaves a state that is wrong.
+  action endWrongly(way: str, wrong: State): bool = take(End({ way: way }), wrong)
 
-  action endSystemBroken(nextOutcome: str, nextLog: List[str]): bool = all {
-    not(ended),
-    guardian' = "stopped",
-    child' = "stopped",
-    service' = "stopped",
-    ended' = true,
-    outcome' = nextOutcome,
-    log' = nextLog,
-    refused' = refused,
-    accepted' = accepted,
-    told' = told,
-  }
+  // An outside creation is accepted, as without a guardian of the user.
+  action acceptsOutsideCreation = take(CreateOutside, { ...now, accepted: now.accepted + 1 })
 
-  action stopGuardianBugKeepsSystemRunning = all {
-    not(ended),
-    guardian' = "stopped",
-    child' = "stopped",
-    service' = service,
-    ended' = ended,
-    outcome' = outcome,
-    log' = ["child", "guardian"],
-    refused' = refused,
-    accepted' = accepted,
-    told' = told,
+  // The guardian stops, and `/system` does not follow it.
+  action keepsSystemRunning(way: str): bool = endWrongly(way, {
+    ...guardianStops(now),
+    service: "running",
+    ended: false,
+    outcome: "",
+    stops: ["children", "guardian"],
+  })
+
+  action reversesTheOrder(way: str): bool =
+    endWrongly(way, { ...guardianStops(now), stops: ["service", "guardian", "children"] })
+
+  action failsTheRoot(way: str): bool = endWrongly(way, { ...guardianStops(now), outcome: "failed" })
+
+  // One broken step, of a system that has everything to stop.
+  action initComplete = start(true, true)
+  action brokenStep = any {
+    acceptsOutsideCreation,
+    { nondet way = oneOf(USER_WAYS) keepsSystemRunning(way) },
+    { nondet way = oneOf(USER_WAYS) reversesTheOrder(way) },
+    { nondet way = oneOf(USER_WAYS) failsTheRoot(way) },
   }
 
   run bugAcceptsOutsideCreationTest =
-    init
-      .then(createOutsideBugAccepts)
-      .expect(accepted == 1 and not(neverAccepted) and not(invariant))
-
-  run bugReversedEndOrderTest =
-    init
-      .then(endSystemBroken("ok", ["service", "guardian", "child"]))
-      .expect(ended and not(endsInOrder) and not(invariant))
+    initComplete
+      .then(acceptsOutsideCreation)
+      .expect(not(neverAccepted) and not(invariant))
 
   run bugGuardianEndKeepsSystemRunningTest =
-    init
-      .then(stopGuardianBugKeepsSystemRunning)
-      .expect(not(ended) and not(endsWithTheGuardian) and not(invariant))
+    initComplete
+      .then({ nondet way = oneOf(USER_WAYS) keepsSystemRunning(way) })
+      .expect(not(endsWithTheGuardian) and not(invariant))
+
+  run bugReversedEndOrderTest =
+    initComplete
+      .then({ nondet way = oneOf(USER_WAYS) reversesTheOrder(way) })
+      .expect(not(endsInOrder) and not(invariant))
 
   run bugRootGuardianFailsTest =
-    init
-      .then(endSystemBroken("failed", ["child", "guardian", "service"]))
-      .expect(ended and not(rootNeverFails) and not(invariant))
+    initComplete
+      .then({ nondet way = oneOf(USER_WAYS) failsTheRoot(way) })
+      .expect(not(rootNeverFails) and not(invariant))
 }
