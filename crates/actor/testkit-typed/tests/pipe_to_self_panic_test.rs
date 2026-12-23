@@ -22,17 +22,20 @@
 //! Rust future that panics gives that function a failure too, whichever poll
 //! panics.
 
-use std::sync::{
-  atomic::{AtomicUsize, Ordering},
-  Arc,
+use std::{
+  panic::panic_any,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
 };
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
-  context::ActorContext,
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
+  context::{ActorContext, PipedFailure},
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
 
 use crate::support::Promise;
 
@@ -99,4 +102,29 @@ fn a_piped_future_that_panics_at_its_first_poll_gives_the_function_a_failure() {
   other.complete(Ok("fine"));
   seen.expect_message("other: Ok(\"fine\")".to_owned());
   seen.expect_no_message();
+}
+
+// As `case Failure(ex) => throw ex` in Pekko: the supervision of the actor
+// sees the type the future panicked with.
+#[test]
+fn a_function_that_raises_the_panic_of_its_future_fails_the_actor_with_it() {
+  let kit = ActorTestKit::new("pipe-panic-raised");
+  let seen = kit.create_test_probe::<String>();
+  let report = seen.actor_ref().clone();
+  let behavior = Behaviors::setup(move |_ctx| {
+    report.tell("start".to_owned());
+    Behaviors::receive(|ctx: &mut dyn ActorContext<String>, _message| {
+      let panics = async { panic_any(TestException::new("the future panics")) };
+      ctx.pipe_to_self(panics, |result: Result<String, PipedFailure<()>>| match result {
+        | Err(PipedFailure::Panicked(panic)) => panic_any(panic),
+        | other => format!("{other:?}"),
+      });
+      Behaviors::same()
+    })
+  });
+  let actor = kit.spawn(behavior.on_failure::<TestException>(SupervisorStrategy::restart()));
+  seen.expect_message("start".to_owned());
+
+  actor.tell("pipe".to_owned());
+  seen.expect_message("start".to_owned());
 }

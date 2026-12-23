@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
-  context::ActorContext,
+  context::{ActorContext, PipedFailure},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 use quint_connect::{
@@ -95,7 +95,10 @@ impl SharedObserved {
             }
             Ok::<i64, ()>(number)
           };
-          ctx.pipe_to_self(future, move |_result| Command::Result(number));
+          ctx.pipe_to_self(future, move |result| match result {
+            | Err(PipedFailure::Panicked(_)) => Command::Result(-number),
+            | _ => Command::Result(number),
+          });
           Behaviors::same()
         },
         | Command::Result(number) => {
@@ -235,9 +238,13 @@ fn pipe_to_self_panic_rejects_each_mutant() {
   let ways = |ways: &[(&str, &str)]| -> BTreeSet<Divergence> {
     ways.iter().map(|(action, field)| ((*action).to_owned(), vec![(*field).to_owned()])).collect()
   };
-  // Only the actor hears of the panic: it restarts, or has stopped.
-  let silent = [("panicOldest", "starts"), ("panicNewest", "starts"), ("panicOldest", "dead"), ("panicNewest", "dead")];
+  // Only the actor hears of the panic: it handles it, or has stopped.
+  let silent =
+    [("panicOldest", "handled"), ("panicNewest", "handled"), ("panicOldest", "dead"), ("panicNewest", "dead")];
   assert_eq!(replay("initSilentLaterPanic").divergences, ways(&silent), "`initSilentLaterPanic`");
+  // The actor starts once and handles the panic; the mutant restarts it.
+  let unwinds = BTreeSet::from([("pipePanicking".to_owned(), vec!["handled".to_owned(), "starts".to_owned()])]);
+  assert_eq!(replay("initFirstPanicFailsTheActor").divergences, unwinds, "`initFirstPanicFailsTheActor`");
   // Only the actor hears of the other future: its result, or its panic.
   let gives_up = [("completeOldest", "handled"), ("completeNewest", "handled")];
   let gives_up = [&gives_up[..], &[("completeOldest", "dead"), ("completeNewest", "dead")], &silent].concat();

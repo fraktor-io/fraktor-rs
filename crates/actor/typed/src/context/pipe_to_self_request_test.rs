@@ -30,10 +30,9 @@ use core::{
 };
 
 use spin::Mutex;
-use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use super::PipeToSelfRequest;
-use crate::context::{PipedAdaptation, PipedRun};
+use crate::context::{PipedAdaptation, PipedFailure, PipedRun};
 
 /// Stays pending with its waker kept outside, and holds `_held` until it is
 /// dropped.
@@ -120,32 +119,71 @@ fn a_kept_pipe_hands_no_handle_back() {
   assert!(piped(request, &delivered, &runs, true, false).is_none());
 }
 
-#[test]
-fn a_deferred_pipe_that_panics_at_its_first_poll_hands_the_panic_to_its_actor() {
-  // The code that finishes the system's poller polls a pipe nobody keeps, and
-  // the poller polls a kept one: neither is the actor that piped the future.
-  for keeps in [false, true] {
-    let adapted: Arc<Mutex<Vec<PipedAdaptation<u32>>>> = Arc::default();
-    let runs: Arc<Mutex<Vec<PipedRun>>> = Arc::default();
-    let (delivering, scheduling) = (Arc::clone(&adapted), Arc::clone(&runs));
-    let request =
-      PipeToSelfRequest::new(poll_fn(|_| -> Poll<Result<u32, ()>> { panic!("the future panics") }), |result| {
-        result.unwrap_or_default()
-      });
-
-    let unkept =
-      request.defer(move |run| scheduling.lock().push(run), move |adapt| delivering.lock().push(adapt), |_| keeps);
-    assert_eq!(unkept.is_none(), keeps);
-    let run = runs.lock().pop();
-    assert_eq!(run.is_some(), keeps);
-    if let Some(run) = run {
-      run.run();
-    }
-
-    let adapt = adapted.lock().pop().expect("the panic was not delivered");
-    let raised = catch_unwind(AssertUnwindSafe(adapt)).expect_err("the adaptation did not raise the panic");
-    assert_eq!(raised.downcast_ref::<&str>(), Some(&"the future panics"), "keeps: {keeps}");
+/// What a function got from a future that panicked: the text of the panic.
+fn panic_text(result: Result<u32, PipedFailure<()>>) -> String {
+  match result {
+    | Err(PipedFailure::Panicked(panic)) => panic.to_string(),
+    | other => panic!("the function got {other:?}, not a panic"),
   }
+}
+
+/// The text the function of `future` gives once every poll of it ran.
+fn piped_panic(
+  future: impl Future<Output = Result<u32, ()>> + Send + 'static,
+  keeps: bool,
+  deferred: bool,
+) -> Option<String> {
+  let adapted: Arc<Mutex<Vec<PipedAdaptation<String>>>> = Arc::default();
+  let runs: Arc<Mutex<Vec<PipedRun>>> = Arc::default();
+  let (delivering, scheduling) = (Arc::clone(&adapted), Arc::clone(&runs));
+  let schedule = move |run| scheduling.lock().push(run);
+  let deliver = move |adapt| delivering.lock().push(adapt);
+  let request = PipeToSelfRequest::new(future, panic_text);
+  let unkept =
+    if deferred { request.defer(schedule, deliver, |_| keeps) } else { request.pipe(schedule, deliver, |_| keeps) };
+  assert_eq!(unkept.is_none(), keeps);
+  let run = runs.lock().pop();
+  if let Some(run) = run {
+    run.run();
+  }
+  let adapt = adapted.lock().pop();
+  adapt.map(|adapt| adapt())
+}
+
+#[test]
+fn a_future_that_panics_at_any_first_poll_gives_its_function_the_panic() {
+  for (keeps, deferred) in [(false, false), (false, true), (true, false), (true, true)] {
+    let future = poll_fn(|_| -> Poll<Result<u32, ()>> { panic!("the future panics") });
+    let text = piped_panic(future, keeps, deferred);
+    assert_eq!(text.as_deref(), Some("the future panics"), "keeps: {keeps}, deferred: {deferred}");
+  }
+}
+
+/// Panics with a text when it is dropped and, if `panics`, when it is
+/// polled.
+struct PanicsWhenDropped {
+  panics: bool,
+}
+
+impl Future for PanicsWhenDropped {
+  type Output = Result<u32, ()>;
+
+  fn poll(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Self::Output> {
+    assert!(!self.panics, "the poll panics");
+    Poll::Ready(Ok(7))
+  }
+}
+
+impl Drop for PanicsWhenDropped {
+  fn drop(&mut self) {
+    panic!("the drop panics");
+  }
+}
+
+#[test]
+fn a_future_whose_drop_panics_gives_its_function_the_first_panic() {
+  assert_eq!(piped_panic(PanicsWhenDropped { panics: false }, true, false).as_deref(), Some("the drop panics"));
+  assert_eq!(piped_panic(PanicsWhenDropped { panics: true }, true, false).as_deref(), Some("the poll panics"));
 }
 
 /// Ready at once, counting its polls, and holding `_held` until it is

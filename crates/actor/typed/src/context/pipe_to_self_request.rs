@@ -17,11 +17,19 @@
 //! The future of an `ActorContext::pipe_to_self` call, erased.
 
 use alloc::boxed::Box;
-use core::{future::Future, pin::Pin};
+use core::{
+  future::{poll_fn, Future},
+  mem::forget,
+  pin::{pin, Pin},
+  task::Poll,
+};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::{execution_host, PanicPayload};
 
 use crate::{
-  context::{PipeHandle, PipedRun},
-  internal::context::{PipePoller, PipedDelivery},
+  context::{PipeHandle, PipedFailure, PipedRun},
+  internal::context::PipePoller,
 };
 
 #[cfg(test)]
@@ -44,16 +52,55 @@ pub struct PipeToSelfRequest<T: 'static> {
 }
 
 impl<T: 'static> PipeToSelfRequest<T> {
-  /// Erases `future`, whose result `map_result` adapts.
+  /// Erases `future`, whose result `map_result` adapts. A panic of `future`
+  /// is a result too: `map_result` gets [`PipedFailure::Panicked`].
   pub fn new<V: Send + 'static, E: Send + 'static>(
     future: impl Future<Output = Result<V, E>> + Send + 'static,
-    map_result: impl FnOnce(Result<V, E>) -> T + Send + 'static,
+    map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static,
   ) -> Self {
     let adapted = async move {
-      let result = future.await;
+      let result = Self::outcome(future).await;
       Box::new(move || map_result(result)) as PipedAdaptation<T>
     };
     Self { adapted: Box::pin(adapted) }
+  }
+
+  /// The result of `future`, whose panic is a failure, as a body that throws
+  /// is for Pekko's `Future`.
+  ///
+  /// The future is dropped here, where its panic is caught: one that unwound
+  /// into the poller would take the result with it.
+  async fn outcome<V, E>(future: impl Future<Output = Result<V, E>>) -> Result<V, PipedFailure<E>> {
+    let mut slot = pin!(Some(future));
+    poll_fn(move |context| {
+      let mut polled = Poll::Pending;
+      let caught = execution_host().catch(&mut || {
+        if let Some(future) = slot.as_mut().as_pin_mut() {
+          polled = future.poll(context);
+        }
+        if polled.is_ready() {
+          slot.set(None);
+        }
+      });
+      let Err(payload) = caught else {
+        return polled.map_err(PipedFailure::Failed);
+      };
+      if let Err(second) = execution_host().catch(&mut || slot.set(None)) {
+        Self::discard(second);
+      }
+      Poll::Ready(Err(PipedFailure::Panicked(ActorError::from_panic_payload(payload))))
+    })
+    .await
+  }
+
+  /// Drops the payload of a panic that nothing gets. A drop of it that panics
+  /// does not unwind, and its own payload is leaked, as its drop may panic
+  /// as well.
+  fn discard(payload: PanicPayload) {
+    let mut payload = Some(payload);
+    if let Err(dropped) = execution_host().catch(&mut || drop(payload.take())) {
+      forget(dropped);
+    }
   }
 
   /// Transforms the adapted message type from `T` to `U`.
@@ -78,11 +125,6 @@ impl<T: 'static> PipeToSelfRequest<T> {
   /// Mirrors `future.onComplete(..)(ExecutionContext.parasitic)`, except
   /// that a wake never polls the future on the waker's stack: `schedule`
   /// must run the run on a later turn.
-  ///
-  /// A future that panics at a later poll does not unwind into the code that
-  /// runs the run: `deliver` gets an adaptation that raises the panic, so the
-  /// actor fails as it does when its function panics. A panic of the poll made
-  /// here unwinds into the caller, which is that actor.
   pub fn pipe(
     self,
     schedule: impl Fn(PipedRun) + Send + Sync + 'static,
@@ -90,7 +132,7 @@ impl<T: 'static> PipeToSelfRequest<T> {
     keep: impl FnOnce(&PipeHandle) -> bool,
   ) -> Option<PipeHandle> {
     let adapted = self.adapted;
-    let poller = PipePoller::new(Box::pin(PipedDelivery::polled_by_the_actor(adapted, deliver)), Box::new(schedule));
+    let poller = PipePoller::new(Box::pin(async move { deliver(adapted.await) }), Box::new(schedule));
     let handle = PipeHandle::new(&poller);
     let kept = keep(&handle);
     poller.run();
@@ -104,8 +146,7 @@ impl<T: 'static> PipeToSelfRequest<T> {
   /// Pipes as [`Self::pipe`] does, except that a kept future is not polled
   /// on the current stack: its first poll is handed to `schedule`. A future
   /// `keep` declines is polled once here, as `pipe` polls it, and its handle
-  /// is returned for the caller to release. The caller may be another actor,
-  /// so `deliver` gets the panic of any poll.
+  /// is returned for the caller to release.
   pub(crate) fn defer(
     self,
     schedule: impl Fn(PipedRun) + Send + Sync + 'static,
@@ -113,7 +154,7 @@ impl<T: 'static> PipeToSelfRequest<T> {
     keep: impl FnOnce(&PipeHandle) -> bool,
   ) -> Option<PipeHandle> {
     let adapted = self.adapted;
-    let poller = PipePoller::new(Box::pin(PipedDelivery::polled_elsewhere(adapted, deliver)), Box::new(schedule));
+    let poller = PipePoller::new(Box::pin(async move { deliver(adapted.await) }), Box::new(schedule));
     let handle = PipeHandle::new(&poller);
     if keep(&handle) {
       poller.hand_over();

@@ -1911,6 +1911,7 @@ pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdo
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
+pub enum fraktor_actor_typed::context::PipedFailure<E>	typed-pipe-to-self
 pub enum fraktor_actor_typed::eventstream::AllDeadLetters	data-value
 pub enum fraktor_actor_typed::internal::supervision::SupervisorSignal	gap-typed-runtime
 pub enum fraktor_actor_typed::logging::LogLevel	gap-actor-event
@@ -4039,7 +4040,7 @@ pub fn fraktor_actor_typed::context::ActorContext::message_adapter_erased(&mut s
 pub fn fraktor_actor_typed::context::ActorContext::now_monotonic(&self) -> Duration	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::on_unhandled(&mut self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
-pub fn fraktor_actor_typed::context::ActorContext::pipe_to_self<V: Send + 'static, E: Send + 'static>(&mut self, future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, E>) -> T + Send + 'static)	typed-pipe-to-self
+pub fn fraktor_actor_typed::context::ActorContext::pipe_to_self<V: Send + 'static, E: Send + 'static>(&mut self, future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::ActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<T>)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::ActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
 pub fn fraktor_actor_typed::context::ActorContext::restart_stash_capacity(&self) -> usize	gap-typed-runtime
@@ -4088,7 +4089,7 @@ pub fn fraktor_actor_typed::context::ChildBehavior::start(&self, context: &mut d
 pub fn fraktor_actor_typed::context::PipeHandle::is_held(&self) -> bool	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeHandle::release(&self)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeToSelfRequest::map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U>	typed-pipe-to-self
-pub fn fraktor_actor_typed::context::PipeToSelfRequest::new<V: Send + 'static, E: Send + 'static>(future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, E>) -> T + Send + 'static) -> Self	typed-pipe-to-self
+pub fn fraktor_actor_typed::context::PipeToSelfRequest::new<V: Send + 'static, E: Send + 'static>(future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static) -> Self	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipeToSelfRequest::pipe(self, schedule: impl Fn(PipedRun) + Send + Sync + 'static, deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static, keep: impl FnOnce(&PipeHandle) -> bool) -> Option<PipeHandle>	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::PipedRun::run(mut self)	typed-pipe-to-self
 pub fn fraktor_actor_typed::context::ScheduleOncePayload::deliver(self: Box<Self>)	gap-typed-runtime
@@ -7448,6 +7449,8 @@ pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::PreRestart	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
 pub fraktor_actor_typed::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
+pub fraktor_actor_typed::context::PipedFailure::Failed(E)	typed-pipe-to-self
+pub fraktor_actor_typed::context::PipedFailure::Panicked(ActorError)	typed-pipe-to-self
 pub fraktor_actor_typed::delivery::Delivery::confirm_to: ActorRef<Confirmed>	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::message: T	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::producer_id: String	typed-delivery

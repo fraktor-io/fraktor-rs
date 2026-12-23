@@ -1,9 +1,9 @@
 {
   "issue": 2459,
-  "behavior": "A future piped with pipe_to_self that panics at a later poll fails the actor that piped it (Pekko v2.0.0 ActorContextImpl.scala:281-283).",
+  "behavior": "The function of pipe_to_self gets the panic of its future as a failure, whichever poll panics, and the actor does not fail (Pekko v2.0.0 ActorContextImpl.scala:281-283).",
   "spec": "crates/actor/typed/specs/pipe_to_self_panic.qnt",
   "module": "pipe_to_self_panic",
-  "run": "laterPanicFailsTheActorTest",
+  "run": "laterPanicIsAFailureTest",
   "replay": "typed-pipe-to-self-panic",
   "evidence": {
     "operation": "Pipe futures into a supervised actor, and let their sources complete them or make them panic at the first or a later poll.",
@@ -12,7 +12,7 @@
       "reach": "The positive replay asserts that the walks take every action. Its first run is pending.",
       "quint": "The negative controls of the spec show that invariant rejects each mutant. A CI record is pending.",
       "rust": "The negative replay names every divergence of each mutant. The run of the quint job (shard 1) is pending.",
-      "before_fix": "The run of the tests on main before the fix is queued locally. There is no CI record."
+      "before_fix": "On main at 3a75c2129 the actor heard nothing of a panic of a later poll: a local run of the tests of the first version of this change, which waited for the actor to fail, timed out there. There is no CI record."
     }
   }
 }
