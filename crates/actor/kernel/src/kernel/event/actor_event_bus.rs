@@ -24,11 +24,12 @@ use alloc::string::ToString;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::logging::Debug;
-use crate::kernel::event::actor_event_bus_mappings::{Mappings, SharedMappings, Unregisters};
+use crate::kernel::event::actor_event_bus_mappings::{Mappings, SharedMappings};
 use crate::kernel::event::EventStream;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
+use fraktor_actor_kernel_domain::event::NotificationSequence;
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
@@ -74,6 +75,13 @@ const DEBUG_LOG_CLASS: i32 = 0;
 /// to the event stream, so it cannot extend their lifetimes after the bus is
 /// dropped. Both handles must upgrade before subscriptions or debug events
 /// change. The callback never touches the executor.
+///
+/// An actor leaves the bus step by step, as in Pekko: first as a classifier,
+/// and then one classifier after the other. A `publish` in between still
+/// reaches it through those that are left. A watch begins after the debug
+/// event of a registration and ends after that of a removal, as
+/// `context.watch` and `context.unwatch` do. So a listener that panics at such
+/// an event stops what comes after it, and undoes nothing that came before.
 pub struct ActorEventBus<E: Clone + Send + Sync + 'static> {
   system: WeakActorSystem,
   event_stream: EventStream,
@@ -130,10 +138,9 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
       // The callback finds the subscriber once it is watched. One that stopped
       // before that is found stopped now.
       let watches = self.mappings.change(&mut self.seen, |seen| seen.watch(&subscriber)).is_some();
-      if watches && self.system.is_actor_terminated(&subscriber) {
-        if let Some(unregisters) = self.mappings.change(&mut self.seen, |seen| seen.terminate(&subscriber)) {
-          self.debug_events().terminated(&subscriber, unregisters);
-        }
+      if watches && self.system.is_actor_terminated(&subscriber) && self.unwatch(&subscriber) {
+        self.debug_events().terminated(&subscriber);
+        self.unsubscribe_all(&subscriber);
       }
     }
     true
@@ -144,14 +151,14 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   /// Mirrors `ManagedActorClassification.unsubscribe`: a pair the table holds
   /// answers `true` and one it does not hold answers `false`. Each removed pair
   /// sends Unregister even if other pairs remain (`EventBus.scala:366-383`,
-  /// `:427-430`). Processing the message ends the watch and, with debugging
-  /// enabled, reports `unregistered watch`. A sequence gap leaves the watch
+  /// `:427-430`). Processing the message reports `unregistered watch`, with
+  /// debugging enabled, and then ends the watch. A sequence gap leaves the watch
   /// unchanged (`ActorClassificationUnsubscriber.scala:55-64`).
   pub fn unsubscribe(&mut self, subscriber: &ActorRef, from: &ActorRef) -> bool {
-    let Some(unregisters) = self.mappings.change(&mut self.seen, |seen| seen.dissociate_pair(from, subscriber)) else {
+    let Some(sequence) = self.mappings.change(&mut self.seen, |seen| seen.dissociate_pair(from, subscriber)) else {
       return false;
     };
-    self.debug_events().unregistered(subscriber, unregisters);
+    self.unregister(subscriber, sequence);
     true
   }
 
@@ -161,10 +168,11 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   /// Even an empty classifier consumes a sequence number without notifying the
   /// unsubscriber. It then stashes this call's unregister notifications and all
   /// later watch changes. Otherwise each removed pair produces one unregister
-  /// notification, and unrelated subscriptions keep their watches.
+  /// notification, and unrelated subscriptions keep their watches. The
+  /// notifications are processed after the last removal.
   pub fn unsubscribe_all(&mut self, subscriber: &ActorRef) {
-    if let Some(unregisters) = self.mappings.change(&mut self.seen, |seen| Some(seen.dissociate(subscriber))) {
-      self.debug_events().unregistered(subscriber, unregisters);
+    for sequence in self.mappings.dissociate(&mut self.seen, subscriber) {
+      self.unregister(subscriber, sequence);
     }
   }
 
@@ -190,6 +198,19 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
     &self.name
   }
 
+  /// Processes one `Unregister`, unless a sequence gap stashes it.
+  fn unregister(&mut self, subscriber: &ActorRef, sequence: NotificationSequence) {
+    self.debug_events().unregistered(subscriber, sequence);
+    if sequence.processes_notifications() {
+      self.unwatch(subscriber);
+    }
+  }
+
+  /// Ends the watch of `subscriber`, and answers whether there was one.
+  fn unwatch(&mut self, subscriber: &ActorRef) -> bool {
+    self.mappings.change(&mut self.seen, |seen| seen.unwatch(subscriber)).is_some()
+  }
+
   fn debug_events(&self) -> DebugEvents<'_, impl Fn(Debug) + '_> {
     DebugEvents { publish: |event| self.event_stream.publish(event), name: &self.name, enabled: self.debug }
   }
@@ -203,6 +224,9 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
 /// meanwhile. `subscribe` handles a subscriber that had already stopped in the
 /// same way. Whichever of the two comes first ends the watch, so the other
 /// finds nothing to do and the end is reported once.
+///
+/// The removals that follow end no watch. The bus may have subscribed the
+/// actor again meanwhile and watch it for that. It then finds the end itself.
 fn termination_callback(
   mappings: &Arc<SharedMappings>,
   event_stream: &EventStream,
@@ -219,9 +243,14 @@ fn termination_callback(
     let Some(event_stream) = event_stream.upgrade() else {
       return;
     };
-    if let Some(unregisters) = mappings.change(&mut mappings.get(), |seen| seen.terminate(target)) {
-      DebugEvents { publish: |event| event_stream.publish(event), name: &name, enabled: debug }
-        .terminated(target, unregisters);
+    let mut seen = mappings.get();
+    if mappings.change(&mut seen, |seen| seen.unwatch(target)).is_none() {
+      return;
+    }
+    let debug_events = DebugEvents { publish: |event| event_stream.publish(event), name: &name, enabled: debug };
+    debug_events.terminated(target);
+    for sequence in mappings.dissociate(&mut seen, target) {
+      debug_events.unregistered(target, sequence);
     }
   }
 }
@@ -240,22 +269,16 @@ impl<F: Fn(Debug)> DebugEvents<'_, F> {
     }
   }
 
-  fn terminated(&self, subscriber: &ActorRef, unregisters: Unregisters) {
+  fn terminated(&self, subscriber: &ActorRef) {
     if self.enabled {
-      let path = subscriber.path();
-      self.publish(&format!("actor {path} has terminated, unsubscribing it from {}", self.name));
-      self.unregistered(subscriber, unregisters);
+      self.publish(&format!("actor {} has terminated, unsubscribing it from {}", subscriber.path(), self.name));
     }
   }
 
-  /// Reports each `Unregister` that the unsubscriber processes.
-  fn unregistered(&self, subscriber: &ActorRef, (sequence, pairs): Unregisters) {
-    if pairs == 0 || !sequence.emits_unregister_debug(self.enabled) {
-      return;
-    }
-    let unregistered = format!("unregistered watch of {} in {}", subscriber.path(), self.name);
-    for _ in 0..pairs {
-      self.publish(&unregistered);
+  /// Reports an `Unregister` that the unsubscriber processes.
+  fn unregistered(&self, subscriber: &ActorRef, sequence: NotificationSequence) {
+    if sequence.emits_unregister_debug(self.enabled) {
+      self.publish(&format!("unregistered watch of {} in {}", subscriber.path(), self.name));
     }
   }
 

@@ -52,10 +52,6 @@ pub(super) struct Mappings {
   watched: Arc<Vec<ActorRef>>,
 }
 
-/// The `Unregister` messages of one operation: the state of the sequence they
-/// meet, and how many the operation sends.
-pub(super) type Unregisters = (NotificationSequence, usize);
-
 impl Mappings {
   fn empty() -> Self {
     Self {
@@ -110,59 +106,76 @@ impl Mappings {
     Some((next, ()))
   }
 
-  /// Removes the pair, or answers `None` when it is not there.
-  pub(super) fn dissociate_pair(&self, classifier: &ActorRef, subscriber: &ActorRef) -> Option<(Self, Unregisters)> {
+  /// Ends the watch of `subscriber`, or answers `None` when there is none.
+  ///
+  /// Stands for `context.unwatch`, which follows the log line of a removal
+  /// (`event/ActorClassificationUnsubscriber.scala:55-61`). The watch of an
+  /// actor that has ended goes before the unsubscriber receives `Terminated`
+  /// and logs that (`actor/dungeon/DeathWatch.scala:100-114`).
+  pub(super) fn unwatch(&self, subscriber: &ActorRef) -> Option<(Self, ())> {
+    if !self.watches(subscriber) {
+      return None;
+    }
+    let mut next = self.clone();
+    Arc::make_mut(&mut next.watched).retain(|watched| watched != subscriber);
+    Some((next, ()))
+  }
+
+  /// Removes the pair, and answers the state of the sequence that its
+  /// `Unregister` meets, or `None` when the pair is not there.
+  ///
+  /// This ends no watch. [`Mappings::unwatch`] does so once the removal is
+  /// logged.
+  pub(super) fn dissociate_pair(
+    &self,
+    classifier: &ActorRef,
+    subscriber: &ActorRef,
+  ) -> Option<(Self, NotificationSequence)> {
     let held = self.subscribers_of(classifier);
     let at = held.binary_search_by(|existing| existing.compare_to(subscriber)).ok()?;
     let mut subscribers = held.to_vec();
     subscribers.remove(at);
     let mut next = self.clone();
     next.put(classifier, subscribers);
-    let unregisters = next.unregister(subscriber, 1);
-    Some((next, unregisters))
+    let sequence = next.sequence;
+    Some((next, sequence))
   }
 
-  /// Removes `actor` as a classifier and as a subscriber of every other one.
+  /// Removes `actor` as a classifier with its whole set, or answers `None` when
+  /// it is none.
   ///
-  /// Mirrors `dissociate(actor)` (`event/EventBus.scala:332-364`):
-  /// `dissociateAsMonitored` comes first and drops the whole set of `actor`,
-  /// then `dissociateAsMonitor` drops `actor` from the sets that are left.
-  /// The subscribers of `actor` stay watched, because the original sends no
+  /// Mirrors `dissociateAsMonitored` (`event/EventBus.scala:333-341`). The
+  /// subscribers of `actor` stay watched, because the original sends no
   /// `Unregister` for them. Dropping a classifier, even an empty one, takes a
-  /// sequence number without a message, so the unsubscriber stashes the
-  /// `Unregister` messages that follow, and every later message.
-  pub(super) fn dissociate(&self, actor: &ActorRef) -> (Self, Unregisters) {
-    let mut next = self.clone();
-    let backing = Arc::make_mut(&mut next.backing);
-    backing.retain(|(to, _)| to != actor);
-    let mut pairs = 0;
-    for (_, subscribers) in backing.iter_mut() {
-      if let Ok(at) = subscribers.binary_search_by(|existing| existing.compare_to(actor)) {
-        Arc::make_mut(subscribers).remove(at);
-        pairs += 1;
-      }
+  /// sequence number without a message, so the unsubscriber stashes every later
+  /// message.
+  pub(super) fn dissociate_classifier(&self, actor: &ActorRef) -> Option<(Self, ())> {
+    let is_key = self.classifier_keys.contains(&actor.key());
+    let at = self.backing.iter().position(|(to, _)| to == actor);
+    if !is_key && at.is_none() {
+      return None;
     }
-    backing.retain(|(_, subscribers)| !subscribers.is_empty());
-    next.sequence = next.sequence.after_dissociation(next.classifier_keys.contains(&actor.key()));
+    let mut next = self.clone();
+    if let Some(at) = at {
+      Arc::make_mut(&mut next.backing).remove(at);
+    }
+    next.sequence = next.sequence.after_dissociation(is_key);
     if !next.sequence.processes_notifications() {
       next.classifier_keys = Arc::new(BTreeSet::new());
     }
-    let unregisters = next.unregister(actor, pairs);
-    (next, unregisters)
+    Some((next, ()))
   }
 
-  /// Removes `actor`, which has ended, as [`Mappings::dissociate`] does, or
-  /// answers `None` when the unsubscriber does not watch it.
-  ///
-  /// The end is told once, so the watch goes even when the sequence stashes
-  /// the `Unregister` messages (`event/ActorClassificationUnsubscriber.scala:66-72`).
-  pub(super) fn terminate(&self, actor: &ActorRef) -> Option<(Self, Unregisters)> {
-    if !self.watches(actor) {
-      return None;
-    }
-    let (mut next, unregisters) = self.dissociate(actor);
-    next.unwatch(actor);
-    Some((next, unregisters))
+  /// Returns the classifiers of `subscriber`, in the order of
+  /// [`ActorRef::compare_to`]. Pekko goes through its map, whose order depends
+  /// on its size and history.
+  fn classifiers_of(&self, subscriber: &ActorRef) -> Vec<ActorRef> {
+    let has_subscriber =
+      |subscribers: &[ActorRef]| subscribers.binary_search_by(|existing| existing.compare_to(subscriber)).is_ok();
+    let mut classifiers: Vec<_> =
+      self.backing.iter().filter(|(_, held)| has_subscriber(held)).map(|(to, _)| to.clone()).collect();
+    classifiers.sort_by(ActorRef::compare_to);
+    classifiers
   }
 
   fn put(&mut self, classifier: &ActorRef, subscribers: Vec<ActorRef>) {
@@ -173,19 +186,6 @@ impl Mappings {
       },
       | Some(index) => backing[index].1 = Arc::new(subscribers),
       | None => backing.push((classifier.clone(), Arc::new(subscribers))),
-    }
-  }
-
-  fn unregister(&mut self, subscriber: &ActorRef, pairs: usize) -> Unregisters {
-    if pairs > 0 && self.sequence.processes_notifications() {
-      self.unwatch(subscriber);
-    }
-    (self.sequence, pairs)
-  }
-
-  fn unwatch(&mut self, subscriber: &ActorRef) {
-    if self.watches(subscriber) {
-      Arc::make_mut(&mut self.watched).retain(|watched| watched != subscriber);
     }
   }
 }
@@ -246,6 +246,23 @@ impl SharedMappings {
         return Some(outcome);
       }
     }
+  }
+
+  /// Removes `actor` as a classifier and as a subscriber of every other one, and
+  /// answers for each removed pair what [`Mappings::dissociate_pair`] answers.
+  ///
+  /// Follows `dissociate(actor)` (`event/EventBus.scala:332-364`): one swap
+  /// takes `actor` out as a classifier, when it is one. The state after that
+  /// names the classifiers that `actor` has to leave, and each of them takes a
+  /// swap of its own. So other threads see the states in between, and a pair
+  /// that one of them takes out first takes no swap here.
+  pub(super) fn dissociate(&self, seen: &mut Arc<Mappings>, actor: &ActorRef) -> Vec<NotificationSequence> {
+    self.change(seen, |state| state.dissociate_classifier(actor));
+    let classifiers = seen.classifiers_of(actor);
+    classifiers
+      .iter()
+      .filter_map(|classifier| self.change(seen, |state| state.dissociate_pair(classifier, actor)))
+      .collect()
   }
 
   /// Puts `next` in the place of `seen`, as `mappings.compareAndSet` does, and

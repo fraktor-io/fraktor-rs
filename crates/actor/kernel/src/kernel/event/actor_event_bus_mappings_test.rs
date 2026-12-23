@@ -91,18 +91,49 @@ fn a_change_that_changes_nothing_leaves_the_state_in_its_place() {
 
   assert!(mappings.change(&mut seen, |state| state.associate(&classifier, &subscriber)).is_none());
   assert!(mappings.change(&mut seen, |state| state.watch(&subscriber)).is_none());
+  assert!(mappings.change(&mut seen, |state| state.unwatch(&classifier)).is_none());
   assert!(mappings.change(&mut seen, |state| state.dissociate_pair(&subscriber, &subscriber)).is_none());
-  assert!(mappings.change(&mut seen, |state| state.terminate(&classifier)).is_none());
+  assert!(mappings.change(&mut seen, |state| state.dissociate_classifier(&subscriber)).is_none());
 
   assert!(Arc::ptr_eq(&before, &mappings.get()));
+}
+
+fn counted_mappings() -> (SharedMappings, Arc<AtomicUsize>) {
+  let taken = Arc::new(AtomicUsize::new(0));
+  let lock = CountingLock(SpinLockFactory.new_lock(), Arc::clone(&taken));
+  (SharedMappings::new(Box::new(lock)), taken)
+}
+
+// EventBus.scala:332-383: one swap when the actor is a classifier, and one for
+// each classifier that it leaves as a subscriber.
+#[test]
+fn an_actor_leaves_in_one_swap_for_each_part_that_there_is_to_remove() {
+  let mut system = new_system();
+  let [a, b, c] = ["a", "b", "c"].map(|name| system.function_ref(name, |_, _| {}));
+  let leaves = |actor: &ActorRef, pairs: &[(&ActorRef, &ActorRef)]| {
+    let (mappings, taken) = counted_mappings();
+    let mut seen = mappings.get();
+    for (classifier, subscriber) in pairs {
+      assert!(mappings.change(&mut seen, |state| state.associate(classifier, subscriber)).is_some());
+    }
+    let before = taken.load(Ordering::SeqCst);
+    let removed = mappings.dissociate(&mut seen, actor).len();
+    let swaps = taken.load(Ordering::SeqCst) - before;
+    assert!(seen.classifiers_of(actor).is_empty() && seen.subscribers_of(actor).is_empty());
+    (swaps, removed)
+  };
+
+  assert_eq!(leaves(&a, &[(&b, &c)]), (0, 0), "a stranger");
+  assert_eq!(leaves(&a, &[(&a, &b), (&a, &c)]), (1, 0), "a classifier of two subscribers");
+  assert_eq!(leaves(&a, &[(&b, &a), (&b, &c), (&c, &a)]), (2, 2), "a subscriber of two classifiers");
+  assert_eq!(leaves(&a, &[(&a, &b), (&b, &a), (&c, &a)]), (3, 2), "a classifier that has two classifiers");
 }
 
 #[test]
 fn a_state_that_is_still_current_is_not_read_again() {
   let mut system = new_system();
   let [classifier, subscriber] = ["classifier", "subscriber"].map(|name| system.function_ref(name, |_, _| {}));
-  let taken = Arc::new(AtomicUsize::new(0));
-  let mappings = SharedMappings::new(Box::new(CountingLock(SpinLockFactory.new_lock(), Arc::clone(&taken))));
+  let (mappings, taken) = counted_mappings();
   let mut seen = mappings.get();
   let taken_by = |work: &mut dyn FnMut()| {
     let before = taken.load(Ordering::SeqCst);
