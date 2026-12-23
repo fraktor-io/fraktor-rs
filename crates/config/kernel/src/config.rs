@@ -18,7 +18,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::parse_hocon_object,
-  value::{parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin},
+  value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin},
 };
 
 /// Parsed configuration tree exposing typed path-based reads (HOCON analogue: `Config`).
@@ -109,75 +109,92 @@ impl Config {
 
   /// Reads `path` as a string, converting numbers and booleans per `HOCON.md`.
   pub fn get_string(&self, path: &str) -> Result<String, ConfigError> {
-    match self.lookup_non_null(path)? {
-      | ConfigValue::String(s, _) => Ok(s.clone()),
-      | ConfigValue::Int(n, _) => Ok(n.to_string()),
-      | ConfigValue::Double(d, _) => Ok(d.to_string()),
-      | ConfigValue::Bool(b, _) => Ok(if *b { "true" } else { "false" }.to_string()),
-      | other => Err(wrong_type(path, "string", other.type_name())),
-    }
+    to_string(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a boolean, accepting `true`/`yes`/`on` and `false`/`no`/`off` strings.
   pub fn get_bool(&self, path: &str) -> Result<bool, ConfigError> {
-    match self.lookup_non_null(path)? {
-      | ConfigValue::Bool(b, _) => Ok(*b),
-      | ConfigValue::String(s, _) => {
-        BoolWord::parse(s.as_bytes()).as_bool().ok_or_else(|| wrong_type(path, "boolean", "string"))
-      },
-      | other => Err(wrong_type(path, "boolean", other.type_name())),
-    }
+    to_bool(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a signed 32-bit integer with range checking.
   pub fn get_int(&self, path: &str) -> Result<i32, ConfigError> {
-    match self.lookup_non_null(path)? {
-      | ConfigValue::Int(n, _) => i32::try_from(*n).map_err(|_| bad_value(path, "integer value out of 32-bit range")),
-      | ConfigValue::Double(d, _) => f64_to_i32(path, d.get()),
-      | ConfigValue::String(s, _) => {
-        parse_str_int_in_range(path, s, i64::from(i32::MIN), i64::from(i32::MAX), "integer value out of 32-bit range")
-          .map(|v| v as i32)
-      },
-      | other => Err(wrong_type(path, "number", other.type_name())),
-    }
+    to_int(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a signed 64-bit integer with range checking.
   pub fn get_long(&self, path: &str) -> Result<i64, ConfigError> {
-    match self.lookup_non_null(path)? {
-      | ConfigValue::Int(n, _) => Ok(*n),
-      | ConfigValue::Double(d, _) => f64_to_i64(path, d.get()),
-      | ConfigValue::String(s, _) => {
-        parse_str_int_in_range(path, s, i64::MIN, i64::MAX, "number out of 64-bit integer range")
-      },
-      | other => Err(wrong_type(path, "number", other.type_name())),
-    }
+    to_long(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as an IEEE 754 `f64`.
   pub fn get_double(&self, path: &str) -> Result<f64, ConfigError> {
-    match self.lookup_non_null(path)? {
-      | ConfigValue::Double(d, _) => Ok(d.get()),
-      | ConfigValue::Int(n, _) => Ok(*n as f64),
-      | ConfigValue::String(s, _) => parse_str_f64(path, s),
-      | other => Err(wrong_type(path, "number", other.type_name())),
-    }
+    to_double(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a nested sub-[`Config`].
   pub fn get_config(&self, path: &str) -> Result<Self, ConfigError> {
-    match self.lookup_non_null(path)? {
-      | ConfigValue::Object(obj) => Ok(Self::from_object(obj.clone())),
-      | other => Err(wrong_type(path, "object", other.type_name())),
-    }
+    self.get_object(path).map(Self::from_object)
   }
 
   /// Reads `path` as a nested [`ConfigObject`].
   pub fn get_object(&self, path: &str) -> Result<ConfigObject, ConfigError> {
-    match self.lookup_non_null(path)? {
-      | ConfigValue::Object(obj) => Ok(obj.clone()),
-      | other => Err(wrong_type(path, "object", other.type_name())),
+    to_object(path, self.lookup_non_null(path)?)
+  }
+
+  /// Reads `path` as a list.
+  ///
+  /// An object with keys that are non-negative integers converts to the values of those keys in
+  /// numeric order. Its other keys are ignored, and gaps between the numbers are closed.
+  pub fn get_list(&self, path: &str) -> Result<Vec<ConfigValue>, ConfigError> {
+    self.read_list(path, |_, value| Ok(value.clone()))
+  }
+
+  /// Reads `path` as a list of strings, converting each element as [`Self::get_string`] does.
+  pub fn get_string_list(&self, path: &str) -> Result<Vec<String>, ConfigError> {
+    self.read_list(path, to_string)
+  }
+
+  /// Reads `path` as a list of booleans, converting each element as [`Self::get_bool`] does.
+  pub fn get_bool_list(&self, path: &str) -> Result<Vec<bool>, ConfigError> {
+    self.read_list(path, to_bool)
+  }
+
+  /// Reads `path` as a list of 32-bit integers, converting each element as [`Self::get_int`] does.
+  pub fn get_int_list(&self, path: &str) -> Result<Vec<i32>, ConfigError> {
+    self.read_list(path, to_int)
+  }
+
+  /// Reads `path` as a list of 64-bit integers, converting each element as [`Self::get_long`] does.
+  pub fn get_long_list(&self, path: &str) -> Result<Vec<i64>, ConfigError> {
+    self.read_list(path, to_long)
+  }
+
+  /// Reads `path` as a list of `f64`, converting each element as [`Self::get_double`] does.
+  pub fn get_double_list(&self, path: &str) -> Result<Vec<f64>, ConfigError> {
+    self.read_list(path, to_double)
+  }
+
+  /// Reads `path` as a list of objects.
+  pub fn get_object_list(&self, path: &str) -> Result<Vec<ConfigObject>, ConfigError> {
+    self.read_list(path, to_object)
+  }
+
+  fn read_list<T>(
+    &self,
+    path: &str,
+    convert: impl Fn(&str, &ConfigValue) -> Result<T, ConfigError>,
+  ) -> Result<Vec<T>, ConfigError> {
+    let value = self.lookup_non_null(path)?;
+    let items: Vec<&ConfigValue> = match value {
+      | ConfigValue::List(items, _) => items.iter().collect(),
+      | ConfigValue::Object(object) => indexed_values(object.entries()),
+      | _ => Vec::new(),
+    };
+    if items.is_empty() && !matches!(value, ConfigValue::List(..)) {
+      return Err(wrong_type(path, "list", value.type_name()));
     }
+    items.into_iter().map(|item| convert(path, item)).collect()
   }
 
   fn has_path_inner(&self, path: &str, allow_null: bool) -> Result<bool, ConfigError> {
@@ -215,6 +232,65 @@ impl Config {
 impl Display for Config {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
     Display::fmt(&self.root, f)
+  }
+}
+
+fn to_string(path: &str, value: &ConfigValue) -> Result<String, ConfigError> {
+  match value {
+    | ConfigValue::String(s, _) => Ok(s.clone()),
+    | ConfigValue::Int(n, _) => Ok(n.to_string()),
+    | ConfigValue::Double(d, _) => Ok(d.to_string()),
+    | ConfigValue::Bool(b, _) => Ok(if *b { "true" } else { "false" }.to_string()),
+    | other => Err(wrong_type(path, "string", other.type_name())),
+  }
+}
+
+fn to_bool(path: &str, value: &ConfigValue) -> Result<bool, ConfigError> {
+  match value {
+    | ConfigValue::Bool(b, _) => Ok(*b),
+    | ConfigValue::String(s, _) => {
+      BoolWord::parse(s.as_bytes()).as_bool().ok_or_else(|| wrong_type(path, "boolean", "string"))
+    },
+    | other => Err(wrong_type(path, "boolean", other.type_name())),
+  }
+}
+
+fn to_int(path: &str, value: &ConfigValue) -> Result<i32, ConfigError> {
+  match value {
+    | ConfigValue::Int(n, _) => i32::try_from(*n).map_err(|_| bad_value(path, "integer value out of 32-bit range")),
+    | ConfigValue::Double(d, _) => f64_to_i32(path, d.get()),
+    | ConfigValue::String(s, _) => {
+      parse_str_int_in_range(path, s, i64::from(i32::MIN), i64::from(i32::MAX), "integer value out of 32-bit range")
+        .map(|v| v as i32)
+    },
+    | other => Err(wrong_type(path, "number", other.type_name())),
+  }
+}
+
+fn to_long(path: &str, value: &ConfigValue) -> Result<i64, ConfigError> {
+  match value {
+    | ConfigValue::Int(n, _) => Ok(*n),
+    | ConfigValue::Double(d, _) => f64_to_i64(path, d.get()),
+    | ConfigValue::String(s, _) => {
+      parse_str_int_in_range(path, s, i64::MIN, i64::MAX, "number out of 64-bit integer range")
+    },
+    | other => Err(wrong_type(path, "number", other.type_name())),
+  }
+}
+
+fn to_double(path: &str, value: &ConfigValue) -> Result<f64, ConfigError> {
+  match value {
+    | ConfigValue::Double(d, _) => Ok(d.get()),
+    | ConfigValue::Int(n, _) => Ok(*n as f64),
+    | ConfigValue::String(s, _) => parse_str_f64(path, s),
+    | other => Err(wrong_type(path, "number", other.type_name())),
+  }
+}
+
+fn to_object(path: &str, value: &ConfigValue) -> Result<ConfigObject, ConfigError> {
+  match value {
+    | ConfigValue::Object(obj) => Ok(obj.clone()),
+    | other => Err(wrong_type(path, "object", other.type_name())),
   }
 }
 
