@@ -29,7 +29,7 @@ mod tests;
 ///
 /// Stands for the `java.lang.Runnable` that Pekko hands to an `ExecutorService`
 /// (`Dispatcher.scala:103-118` and `:146-171`). One `Runnable` of Pekko can run
-/// any number of times, and a mailbox is one that does (`Mailbox.scala:56-78`).
+/// any number of times, and a mailbox is one that does (`Mailbox.scala:62-78`).
 /// A value of this type is one run: [`run`](Self::run) takes it, and it cannot
 /// be copied.
 ///

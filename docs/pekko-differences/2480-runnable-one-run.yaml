@@ -1,0 +1,37 @@
+category: >-
+  Environment difference (Rust has no garbage collector. Kept with its reason and end condition under the
+  owner's rule of 2026-12-23 for a constraint that leaves one solution)
+topic: Who holds a task between a dispatcher and its executor
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:103-118,146-171`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:62-78`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:55-64,208-218`,
+  `actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:316-321`
+current_behavior: >-
+  The author of a `DispatcherExecutor` sees three differences from an `ExecutorService` under Pekko.
+  (1) A task is one run, and it moves into the executor. In Pekko a mailbox is itself the `Runnable`.
+  The same object is handed over for every run of its actor, and the dispatcher keeps a reference to it.
+  In fraktor `execute` takes a `Runnable` by value, and `Runnable::run` uses it up.
+  (2) A refusal gives the task back. The exception of a pool in Pekko holds no task, and the dispatcher
+  hands over its own reference once more. In fraktor `RejectedExecution` carries the task, and the
+  dispatcher takes it out for the second attempt.
+  (3) A task that an executor drops without running releases what it holds in that drop. Pekko leaves
+  such a task to the garbage collector.
+  The reason is that a Rust value has one owner, and no garbage collector releases it. An executor keeps
+  a task after `execute` has returned, so it cannot borrow the task. If the caller kept a reference as
+  well, the two would have to count it. That is one clone for each hand-over, and condition 1 of the
+  ownership model leaves no room for it (docs/design/issue-234-multithread-executor.md, section 11.11.7).
+  So the task moves. The caller then has nothing else to hand over again, and the last owner has to
+  release the task.
+  Rust does not force one effect of (3). A dispatcher counts a task of its execution context as an
+  inhabitant. In Pekko only a run or a refusal takes the task off that count, so a task that an executor
+  discards keeps an idle dispatcher from shutting its executor down. In fraktor the drop takes the task
+  off the count too (`LazyDispatcherExecutor::execute`). The two pools of `fraktor-actor-adaptor-std` run
+  every task they take, so only another executor shows this.
+issue: '#2480'
+resolution_plan: >-
+  Kept. The reason ends when Rust can share a value between the caller and the executor without a
+  reference count. That every run of a mailbox is a ticket of its own is a separate difference, which
+  #2480 removes (docs/pekko-differences/2480-executor-ticket.yaml). The three differences here remain
+  after that.
+status: —

@@ -7,7 +7,7 @@
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/dispatch:
 // - `Dispatcher.scala:103-118` and `:146-171` hand a `Runnable` to the
 //   `ExecutorService`. When it is refused, they hand the same one over once more.
-// - `Mailbox.scala:56-78`: the mailbox is such a `Runnable`. One object is handed
+// - `Mailbox.scala:62-78`: the mailbox is such a `Runnable`. One object is handed
 //   over for every run of the actor.
 // - `ForkJoinExecutorConfigurator.scala:61-70` wraps it for every hand-over.
 // - `ThreadPoolBuilder.scala:316-321`: a pool that is shut down refuses.
@@ -20,12 +20,21 @@
 // - A task that nobody runs is dropped, and what it holds is released then.
 //   Pekko leaves it to the garbage collector.
 //
-// An actor and the user of a dispatcher see none of the three, so
-// docs/pekko-differences has no entry for them.
+// docs/pekko-differences/2480-runnable-one-run.yaml records the three with the
+// reason. For now every run of a mailbox is also a ticket of its own. That is
+// another difference: docs/pekko-differences/2480-executor-ticket.yaml.
+//
+// Pekko has no counterpart for:
+// - `takeApart`, `putTogether` and the place `Apart`. A reference of the JVM
+//   cannot be taken apart.
+// - `offer`, which gives the task back when the queue is full. Pekko's pool runs
+//   such a task on the calling thread (`ThreadPoolBuilder.scala:316-321`), and the
+//   dispatcher does not learn that the queue was full.
+// - `left`. It is a note of the model, not a state of the code.
 //
 // Not here: the order in which a pool runs its tasks (`std_thread_pool.qnt`,
-// `std_fork_join_executor.qnt`), and a full queue, from which `offer` gives the
-// task back. No executor of the workspace has a bounded queue yet.
+// `std_fork_join_executor.qnt`), and a full queue. No executor of the workspace has
+// a bounded queue yet, so `offer` is the same step as `execute`.
 //
 // | spec | Rust |
 // |---|---|

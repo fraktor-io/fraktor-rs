@@ -26,7 +26,7 @@ mod tests;
 /// The executor a dispatcher hands the runs of its mailboxes to.
 ///
 /// Plays the part of the `ExecutorService` behind Pekko's `Dispatcher`
-/// (`Dispatcher.scala:146-172`): the kernel decides when a mailbox runs, and
+/// (`Dispatcher.scala:146-171`): the kernel decides when a mailbox runs, and
 /// the adaptor decides on which thread. Unlike the kernel's `TaskExecutor`
 /// (Pekko's `ExecutionContext`), it may refuse a task, as
 /// `RejectedExecutionException` does, and hands the task back so that the
@@ -99,6 +99,6 @@ pub trait DispatcherExecutor: Send + Sync {
   ///
   /// Mirrors `ExecutorService.shutdown`. An executor on threads that belong to
   /// somebody else may ignore the call and go on, as Pekko's does on an
-  /// `ExecutionContext` it was given (`AbstractDispatcher.scala:598-625`).
+  /// `ExecutionContext` it was given (`AbstractDispatcher.scala:597-626`).
   fn shutdown(&self);
 }
