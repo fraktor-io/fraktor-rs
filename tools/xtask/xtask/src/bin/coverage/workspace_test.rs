@@ -76,6 +76,19 @@ fn verify_workspace_results_accepts_complete_per_launch_records() {
 }
 
 #[test]
+fn verify_workspace_results_sums_the_passed_tests_of_every_binary() {
+  let root = temp_dir("sum");
+  let binaries = ["bin-one", "bin-two", "bin-three"].map(|name| root.join(name));
+
+  for (binary, passed) in binaries.iter().zip(["2", "3", "1"]) {
+    write_launch(&root, &format!("launch-{passed}"), binary, Some(passed), true);
+  }
+
+  assert_eq!(verify_workspace_results(true, &root, &BTreeSet::from(binaries)).expect("every binary completed"), 6);
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn verify_workspace_results_rejects_incomplete_or_mismatched_launches() {
   let root = temp_dir("reject");
   let one = root.join("bin-one");
@@ -108,6 +121,17 @@ fn verify_workspace_results_rejects_incomplete_or_mismatched_launches() {
   write_launch(&duplicate, "l1", &one, Some("123"), true);
   write_launch(&duplicate, "l2", &one, Some("123"), true);
   assert!(verify_workspace_results(true, &duplicate, &expected).is_err());
+
+  // Launch of a binary that the build did not produce.
+  let unknown = root.join("unknown");
+  fs::create_dir(&unknown).unwrap();
+  write_launch(&unknown, "l1", &one, Some("123"), true);
+  write_launch(&unknown, "l2", &two, Some("5"), true);
+  write_launch(&unknown, "l3", &root.join("bin-unknown"), Some("1"), true);
+  assert!(verify_workspace_results(true, &unknown, &expected)
+    .unwrap_err()
+    .to_string()
+    .contains("incomplete workspace test results"));
 
   // Zero total passed across workspace.
   let zero_total = root.join("zero-total");
@@ -182,6 +206,45 @@ fn plan_still_requires_every_measured_test_target() {
   let error = plan(&events, &workspace_metadata(&["demo", "other"])).unwrap_err();
 
   assert!(error.to_string().contains(r#"missing Cargo target "other""#), "{error}");
+  fs::remove_dir_all(root).unwrap();
+}
+
+fn metadata_with_target(target: Value) -> Value {
+  let mut metadata = workspace_metadata(&["demo"]);
+  metadata["packages"][0]["targets"].as_array_mut().unwrap().push(target);
+  metadata
+}
+
+#[test]
+fn plan_excludes_targets_that_cargo_does_not_test() {
+  let root = temp_dir("plan-excluded");
+  let demo = root.join("demo-bin");
+  fs::write(&demo, "").unwrap();
+  let events = build_events(&[("demo", &demo)]);
+
+  for target in [
+    serde_json::json!({"kind": ["test"], "name": "optional", "test": true, "required-features": ["tracing"]}),
+    serde_json::json!({"kind": ["bin"], "name": "disabled", "test": false}),
+  ] {
+    let expected = plan(&events, &metadata_with_target(target.clone())).unwrap_or_else(|e| panic!("{target}: {e}"));
+    assert_eq!(expected, BTreeSet::from([demo.canonicalize().unwrap()]), "{target}");
+  }
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn plan_requires_a_target_whose_required_feature_is_enabled() {
+  let root = temp_dir("plan-feature");
+  let demo = root.join("demo-bin");
+  fs::write(&demo, "").unwrap();
+  let disabled = build_events(&[("demo", &demo)]);
+  let enabled = disabled.replace(r#""features":[]"#, r#""features":["tracing"]"#);
+  assert_ne!(enabled, disabled);
+  let logger = serde_json::json!({"kind": ["test"], "name": "logger", "test": true, "required-features": ["tracing"]});
+
+  let error = plan(&enabled, &metadata_with_target(logger)).unwrap_err();
+
+  assert!(error.to_string().contains(r#"missing Cargo target "logger""#), "{error}");
   fs::remove_dir_all(root).unwrap();
 }
 

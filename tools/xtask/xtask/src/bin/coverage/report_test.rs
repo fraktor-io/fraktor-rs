@@ -1,10 +1,41 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::process::Stdio;
+
 use serde_json::json;
 
 use super::*;
 
 fn lcov_record(path: &Path) -> String {
   format!("SF:{}\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nend_of_record\n", path.display())
+}
+
+fn is_excluded(path: &str) -> bool {
+  let mut grep =
+    Command::new("grep").args(["-qE", EXCLUDE]).stdin(Stdio::piped()).spawn().expect("grep must be installed");
+  writeln!(grep.stdin.take().unwrap(), "{path}").unwrap();
+  match grep.wait().unwrap().code() {
+    | Some(0) => true,
+    | Some(1) => false,
+    | code => panic!("grep failed on {path}: {code:?}"),
+  }
+}
+
+#[test]
+fn exclude_matches_test_and_generated_sources_only() {
+  for path in [
+    "/workspace/crates/a/src/lib_test.rs",
+    "/workspace/crates/a/src/tests.rs",
+    "/workspace/crates/a/src/generated/lib.rs",
+    "/workspace/crates/a/src/wire.generated.rs",
+    "/workspace/crates/a/tests/lib.rs",
+    "/workspace/crates/a/benches/lib.rs",
+    "/workspace/crates/a/build.rs",
+  ] {
+    assert!(is_excluded(path), "{path}");
+  }
+  for path in ["/workspace/crates/a/src/lib.rs", "/workspace/crates/a/src/latest.rs"] {
+    assert!(!is_excluded(path), "{path}");
+  }
 }
 
 fn sample_roots(root: &Path) -> Vec<PathBuf> {

@@ -106,6 +106,7 @@ mod replay {
       | "llvm-cov" => {
         assert!(args.iter().any(|a| a == "--num-threads=1"));
         assert!(!args.iter().any(|a| a == "--dump"));
+        assert!(args.iter().any(|a| a.starts_with("--ignore-filename-regex=/(tests|")));
         let first = last.ends_with("one");
         let scenario = if first { &fault[..] } else { "clean" };
         if scenario == "abort" {
