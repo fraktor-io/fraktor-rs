@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays the deletions that retention asks for after a snapshot was saved (#2429).
+
+use std::collections::BTreeSet;
+
+use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
+use fraktor_persistence_kernel::lifecycle::{PersistenceCommand, PersistenceConfig, PersistentActor};
+use fraktor_persistence_port::{journal::JournalError, snapshot::SnapshotError};
+use quint_connect::{Config, Driver, Result, State, Step};
+use serde::{Deserialize, Serialize};
+
+use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
+
+const SPEC: &str = "specs/persistence_retention.qnt";
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+struct Request {
+  kind: String,
+  bound: u64,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Stored {
+  events_deleted_to: u64,
+  snapshots: BTreeSet<u64>,
+  requests: Vec<Request>,
+}
+
+/// The actor with a store that answers one deletion at a time.
+#[derive(Default)]
+struct Retention {
+  actor: Option<PersistentActor<String>>,
+  only_one: bool,
+  events_deleted_to: u64,
+  snapshots: BTreeSet<u64>,
+  requests: Vec<PersistenceCommand>,
+}
+
+impl Retention {
+  fn configure(&mut self, criteria: RetentionCriteria, only_one: bool) {
+    let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+    config.retention = criteria;
+    let mut actor = PersistentActor::new(config);
+    actor.start();
+    self.actor = Some(actor);
+    self.only_one = only_one;
+  }
+
+  fn actor(&mut self) -> &mut PersistentActor<String> {
+    self.actor.as_mut().expect("a configured actor")
+  }
+
+  fn save(&mut self, seq: u64, ok: bool) {
+    let only_one = self.only_one;
+    let saved = if ok { Ok(()) } else { Err(SnapshotError::IoFailure("disk full".into())) };
+    if ok && only_one {
+      self.snapshots.clear();
+    }
+    self.snapshots.extend(ok.then_some(seq));
+    let session = self.actor().session_id();
+    let (_, commands) = self.actor().on_snapshot_saved(session, seq, saved, only_one);
+    self.requests.extend(commands);
+  }
+
+  fn answer_oldest(&mut self, ok: bool) {
+    match self.requests.remove(0) {
+      | PersistenceCommand::DeleteMessages { session_id, to_sequence_nr, .. } => {
+        let only_one = self.only_one;
+        let deleted = if ok { Ok(()) } else { Err(JournalError::IoFailure("disk full".into())) };
+        if ok {
+          self.events_deleted_to = self.events_deleted_to.max(to_sequence_nr);
+        }
+        let next = self.actor().on_messages_deleted(session_id, to_sequence_nr, &deleted, only_one);
+        self.requests.extend(next);
+      },
+      | PersistenceCommand::DeleteSnapshots { selection, .. } if ok => {
+        self.snapshots.retain(|seq| !(selection.min_sequence_nr..=selection.max_sequence_nr).contains(seq));
+      },
+      | _ => {},
+    }
+  }
+}
+
+impl Driver for Retention {
+  type State = Stored;
+
+  fn config() -> Config {
+    Config { state: &[], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    match step.action_taken.as_str() {
+      | "Init" => *self = Self::default(),
+      | "Configure" => {
+        let criteria =
+          RetentionCriteria::snapshot_every(pick(step, "every"), pick(step, "keep"), pick(step, "deleteEvents"));
+        self.configure(criteria.expect("valid criteria"), pick(step, "onlyOne"));
+      },
+      | "Save" => self.save(pick(step, "seq"), pick(step, "ok")),
+      | "Delete" => self.answer_oldest(pick(step, "ok")),
+      | other => panic!("unknown stimulus {other}"),
+    }
+    Ok(())
+  }
+}
+
+impl State<Retention> for Stored {
+  fn from_driver(driver: &Retention) -> Result<Self> {
+    let requests = driver.requests.iter().map(|request| match request {
+      | PersistenceCommand::DeleteMessages { to_sequence_nr, .. } => {
+        Request { kind: "events".into(), bound: *to_sequence_nr }
+      },
+      | PersistenceCommand::DeleteSnapshots { selection, .. } => {
+        Request { kind: "snapshots".into(), bound: selection.max_sequence_nr }
+      },
+      | other => panic!("not a deletion: {other:?}"),
+    });
+    Ok(Self {
+      events_deleted_to: driver.events_deleted_to,
+      snapshots: driver.snapshots.clone(),
+      requests: requests.collect(),
+    })
+  }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn retention_replays_all_runs() {
+  let runs = [
+    ("deleteEventsTest", 9),
+    ("snapshotsWaitForEventsTest", 5),
+    ("eventDeletionFailsTest", 8),
+    ("snapshotDeletionFailsTest", 9),
+    ("snapshotNotSavedTest", 7),
+    ("savesOvertakeDeletionTest", 9),
+    ("keepEventsTest", 5),
+    ("onlyOneSnapshotTest", 6),
+    ("onlyOneKeepsEventsTest", 4),
+  ];
+  replay_mbt(SPEC, &runs, Retention::default);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn retention_rejects_broken_traces() {
+  let mutants = [
+    Mutant {
+      name: "BugDeleteBaseSnapshot",
+      run: "deleteEventsTest",
+      edits: &[("request(\"snapshots\", bound - 1)", "request(\"snapshots\", bound)")],
+      violates: ("remainingEventsReplay", "delete"),
+      diverges: r#"deleteEventsTest step 4 Delete.requests: expected [{"bound":2,"kind":"snapshots"}], got [{"bound":1,"kind":"snapshots"}]"#,
+    },
+    Mutant {
+      name: "BugDeleteSnapshotsWithEvents",
+      run: "deleteEventsTest",
+      edits: &[(
+        "if (c.deleteEvents) request(\"events\", if (c.onlyOne) seq else deleteUpper(c, seq))",
+        "if (c.deleteEvents) (if (c.onlyOne) [] else request(\"snapshots\", deleteUpper(c, seq))).concat(request(\"events\", if (c.onlyOne) seq else deleteUpper(c, seq)))",
+      )],
+      violates: ("remainingEventsReplay", "delete"),
+      diverges: r#"deleteEventsTest step 3 Save.requests: expected [{"bound":2,"kind":"snapshots"},{"bound":2,"kind":"events"}], got [{"bound":2,"kind":"events"}]"#,
+    },
+    Mutant {
+      name: "BugDeleteSnapshotsAfterFailure",
+      run: "eventDeletionFailsTest",
+      edits: &[("if (ok and events) afterEventsDeleted", "if (events) afterEventsDeleted")],
+      violates: ("remainingEventsReplay", "delete"),
+      diverges: r#"eventDeletionFailsTest step 7 Delete.requests: expected [{"bound":3,"kind":"snapshots"}], got []"#,
+    },
+    Mutant {
+      name: "BugDeleteOnlySnapshot",
+      run: "onlyOneSnapshotTest",
+      edits: &[("if (c.onlyOne) [] else request(\"snapshots\", bound - 1)", "request(\"snapshots\", bound - 1)")],
+      violates: ("onlyOneKeepsItsSnapshot", "delete"),
+      diverges: r#"onlyOneSnapshotTest step 3 Delete.requests: expected [{"bound":1,"kind":"snapshots"}], got []"#,
+    },
+    Mutant {
+      name: "BugKeepOneFewer",
+      run: "keepEventsTest",
+      edits: &[("max(0, seq - c.keep * c.every)", "max(0, seq - (c.keep - 1) * c.every)")],
+      violates: ("recentSnapshotsStay", "delete"),
+      diverges: r#"keepEventsTest step 2 Save.requests: expected [{"bound":2,"kind":"snapshots"}], got []"#,
+    },
+    Mutant {
+      name: "BugForgetOldSnapshots",
+      run: "snapshotsWaitForEventsTest",
+      edits: &[("if (c.onlyOne) [] else request(\"snapshots\", bound - 1)", "[]")],
+      violates: ("oldSnapshotsGo", "delete"),
+      diverges: r#"snapshotsWaitForEventsTest step 4 Delete.requests: expected [], got [{"bound":1,"kind":"snapshots"}]"#,
+    },
+  ];
+  assert_rejects_mutants(SPEC, &mutants, Retention::default);
+}

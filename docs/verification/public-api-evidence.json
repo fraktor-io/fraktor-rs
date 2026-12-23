@@ -1858,9 +1858,20 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_when_spec",
       "tools/lean/product/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
       "tools/lean/product/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_save_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_events_spec"
     ],
-    "scope": "Decide automatic snapshots and the event deletion bound of snapshot-count retention, never beyond the saved snapshot, in the persistence domain value object and Lean 4."
+    "scope": "Decide automatic snapshots, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
+  },
+  "persistence-retention-deletions": {
+    "mbt": [
+      "persistence-retention"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/persistence_retention.qnt#invariant"
+    ],
+    "scope": "PersistentActor deletes old events after a snapshot was saved, and old snapshots only after that deletion succeeded, so that every remaining event keeps the snapshot it is replayed on."
   },
   "persistence-sequence-nr": {
     "lean": [

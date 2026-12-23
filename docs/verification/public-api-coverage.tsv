@@ -606,6 +606,8 @@ pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::dele
 pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::events_to_delete(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
 pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_every(number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool) -> Option<Self>	persistence-retention
 pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_when(self, sequence_nr: u64) -> bool	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_events(self, events_deleted_to: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
+pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_save(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
 pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
 pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
@@ -4650,9 +4652,10 @@ pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::new(config: Persi
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_backoff_elapsed(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_command(&mut self, command: M) -> PersistenceOutcome<M>	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_highest_sequence_nr(&mut self, session_id: u64, result: Result<u64, JournalError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_messages_deleted(&self, session_id: u64, to_sequence_nr: u64, result: &Result<(), JournalError>, only_one_snapshot: bool) -> Option<PersistenceCommand>	persistence-retention-deletions
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_replay_page(&mut self, session_id: u64, batch_id: u64, result: ReplayResult) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshot_loaded(&mut self, session_id: u64, result: Result<Option<SnapshotRecord>, SnapshotError>) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
-pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshot_saved(&mut self, session_id: u64, sequence_nr: u64, result: Result<(), SnapshotError>, only_one_snapshot: bool) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
+pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_snapshot_saved(&mut self, session_id: u64, sequence_nr: u64, result: Result<(), SnapshotError>, only_one_snapshot: bool) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-retention-deletions
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_timeout(&mut self, session_id: u64, batch_id: u64) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::on_write_result(&mut self, session_id: u64, batch_id: u64, result: WriteResult) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>)	persistence-recovery-and-journal
 pub fn fraktor_persistence_kernel::lifecycle::PersistentActor::persist(&mut self, mut events: Vec<JournalRecord>) -> Result<PersistenceCommand, JournalError>	persistence-recovery-and-journal

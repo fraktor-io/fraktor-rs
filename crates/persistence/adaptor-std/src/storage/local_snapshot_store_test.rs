@@ -261,3 +261,28 @@ fn failed_save_dir_sync_blocks_load_and_noop_delete_until_sync_succeeds() {
     Some(s2)
   );
 }
+
+/// Loads after the `damaged` newest of the snapshots 1 to `saved` were damaged.
+fn load_with_damaged(saved: u64, damaged: u64) -> Result<Option<u64>, SnapshotError> {
+  let dir = TempDir::new("damaged");
+  let drv = driver();
+  let mut store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  for seq in 1..=saved {
+    drv.drive(store.save_snapshot(snapshot("orders", seq, seq))).expect("driver").expect("save snapshot");
+  }
+  for seq in saved - damaged + 1..=saved {
+    fs::write(store.core.snapshot_path("orders", seq, seq), b"damaged").expect("damage a snapshot");
+  }
+  let loaded = drv.drive(store.load_snapshot("orders", SnapshotSelection::latest())).expect("driver");
+  loaded.map(|record| record.map(|snapshot| snapshot.sequence_nr))
+}
+
+#[test]
+fn load_tries_the_three_newest_snapshots() {
+  assert_eq!(load_with_damaged(5, 0), Ok(Some(5)));
+  assert_eq!(load_with_damaged(5, 1), Ok(Some(4)));
+  assert_eq!(load_with_damaged(5, 2), Ok(Some(3)));
+  let failed = Err(SnapshotError::IoFailure("invalid frame magic".into()));
+  assert_eq!(load_with_damaged(5, 3), failed);
+  assert_eq!(load_with_damaged(2, 2), failed);
+}

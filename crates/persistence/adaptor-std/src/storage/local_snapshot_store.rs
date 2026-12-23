@@ -42,12 +42,19 @@ mod tests;
 
 const SNAPSHOT_MAGIC: [u8; 4] = *b"SN01";
 
+/// Snapshots that a load tries, the newest first, before it fails (`max-load-attempts` in Pekko's
+/// `reference.conf:290`).
+const MAX_LOAD_ATTEMPTS: usize = 3;
+
 struct LocalSnapshotCore {
   root_lock: RootLock,
   pending_dir_sync: AtomicBool,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
+///
+/// A load that finds the newest matching snapshot damaged tries the next older ones, up to three
+/// snapshots in all, and fails only when none of them can be read (`LocalSnapshotStore.scala:53-127`).
 pub struct LocalSnapshotStore {
   core: Arc<LocalSnapshotCore>,
   executor: Arc<IoExecutor>,
@@ -117,13 +124,24 @@ impl LocalSnapshotCore {
     let mut candidates: Vec<_> =
       self.matching_files(pid)?.into_iter().filter(|(s, t, _)| criteria.matches(*s, *t)).collect();
     candidates.sort_by_key(|entry| Reverse((entry.0, entry.1)));
+    let mut failures = 0;
+    let mut last_failure = None;
     for (_, _, path) in candidates {
-      let record = decode_snapshot(&fs::read(&path).map_err(io_err)?).map_err(io_err)?;
-      if record.persistence_id == pid {
-        return Ok(Some(record));
+      match fs::read(&path).and_then(|bytes| decode_snapshot(&bytes)) {
+        | Ok(record) if record.persistence_id == pid => return Ok(Some(record)),
+        | Ok(_) => {},
+        // Deleted since the files were listed.
+        | Err(error) if error.kind() == io::ErrorKind::NotFound => return self.exec_load(pid, criteria),
+        | Err(error) => {
+          failures += 1;
+          last_failure = Some(error);
+        },
+      }
+      if failures == MAX_LOAD_ATTEMPTS {
+        break;
       }
     }
-    Ok(None)
+    last_failure.map_or(Ok(None), |error| Err(io_err(error)))
   }
 
   fn has_pending_dir_sync(&self) -> bool {

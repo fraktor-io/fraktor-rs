@@ -465,6 +465,50 @@ def event_sourcing.retention_criteria.RetentionCriteria.events_to_delete
         ok (some i)
     else ok none
 
+/-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshots_to_delete_after_save]:
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 104:2-116:3
+    Visibility: public -/
+def
+  event_sourcing.retention_criteria.RetentionCriteria.snapshots_to_delete_after_save
+  (self : event_sourcing.retention_criteria.RetentionCriteria)
+  (snapshot_sequence_nr : Std.U64) (only_one_snapshot : Bool) :
+  Result (Option Std.U64)
+  := do
+  match self with
+  | event_sourcing.retention_criteria.RetentionCriteria.Disabled => ok none
+  | event_sourcing.retention_criteria.RetentionCriteria.SnapshotEvery _ _ b =>
+    if b
+    then ok none
+    else
+      let upper ←
+        event_sourcing.retention_criteria.RetentionCriteria.delete_upper_sequence_nr
+          self snapshot_sequence_nr
+      if only_one_snapshot
+      then ok none
+      else if upper = 0#u64
+           then ok none
+           else ok (some upper)
+
+/-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshots_to_delete_after_events]:
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 125:2-136:3
+    Visibility: public -/
+def
+  event_sourcing.retention_criteria.RetentionCriteria.snapshots_to_delete_after_events
+  (self : event_sourcing.retention_criteria.RetentionCriteria)
+  (events_deleted_to : Std.U64) (only_one_snapshot : Bool) :
+  Result (Option Std.U64)
+  := do
+  match self with
+  | event_sourcing.retention_criteria.RetentionCriteria.Disabled => ok none
+  | event_sourcing.retention_criteria.RetentionCriteria.SnapshotEvery _ _ _ =>
+    if only_one_snapshot
+    then ok none
+    else
+      if events_deleted_to <= 1#u64
+      then ok none
+      else let i ← events_deleted_to - 1#u64
+           ok (some i)
+
 /-- [fraktor_persistence_domain::event_sourcing::sequence_nr::{fraktor_persistence_domain::event_sourcing::sequence_nr::SequenceNr}::ZERO]
     Source: 'crates/persistence/domain/src/event_sourcing/sequence_nr.rs', lines 30:2-30:41
     Visibility: public -/
