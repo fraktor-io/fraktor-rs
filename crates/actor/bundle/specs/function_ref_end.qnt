@@ -7,20 +7,27 @@
 //
 // Pekko v2.0.0:
 //
-// - Only one caller tells the end of a `FunctionRef`, the one that takes
-//   `_watchedBy` (`ActorRef.scala:899-927`, called by `stop` at 958-964).
+// - One section of `FunctionRef.stop` takes everybody who watches the
+//   reference. So only one caller tells the end, and it tells each of them once
+//   (`ActorRef.scala:899-927`, 958-964).
+// - Whoever comes before that section is told with the others, and whoever comes
+//   after it is told at once (966-999). Whoever goes before it is off the list
+//   (1001-1026). An actor drops the notice of what it no longer watches
+//   (`dungeon/DeathWatch.scala:100-116`).
 // - An actor that stops marks its children and asks them to stop
 //   (`dungeon/FaultHandling.scala:180-212`), and ends once the last of them has
-//   gone (`dungeon/Children.scala:246-262`,
-//   `dungeon/FaultHandling.scala:328-352`).
+//   gone (`dungeon/Children.scala:246-263`,
+//   `dungeon/FaultHandling.scala:327-351`).
 //
-// Changed on purpose:
+// A difference that is to go (#2508,
+// `docs/pekko-differences/2508-function-ref-children.yaml`):
 //
-// - Pekko has nothing below a `FunctionRef` (`ActorRef.scala:841-862`), so its
-//   `stop` tells the end at once. The kernel can put an actor below one
-//   (`WeakActorSystem::spawn_child`), and a second reference that it owns
-//   (`SharedTables::add_function_ref`). Such a reference waits for them, as an
-//   actor waits for its children. The wait has no original in Pekko.
+// - Pekko has nothing below a `FunctionRef`, a `MinimalActorRef`
+//   (`ActorRef.scala:841-862`). Only an `ActorCell` takes children and function
+//   references (`dungeon/Children.scala:59-95`). The kernel can put an actor
+//   below a reference (`WeakActorSystem::spawn_child`), and a second reference
+//   that it owns (`SharedTables::add_function_ref`). As long as it can, such a
+//   reference waits for them, as an actor waits for its children.
 // - An actor does all of this in its own turns, one after the other. A
 //   function reference has no mailbox and so no turns. The thread that stops it
 //   and the threads that end what is below it work at the same time, and meet
@@ -30,45 +37,55 @@
 //   off the list tells its end, so nobody else does.
 //
 // The model follows one reference. A reference that it owns is one of its
-// parts. How that one ends is this model again, one level down.
+// parts. How that one ends is this model again, one level down. The end of the
+// system while the reference waits is left to the unit tests.
 module function_ref_end {
-  // Taken out of the live references, put on the list, children asked, taken
-  // off the list.
-  type Phase = Live | Closed | Recorded | Asked | Ended
+  // On the list of the live references, stopped and on the list of those that
+  // wait, what is below it asked to stop, off the list.
+  type Phase = Live | Closed | Asked | Ended
 
-  // `close_function_ref`, `stop_function_ref`, `stop_children_and_wait`,
-  // `take_ended_function_ref`, the section that takes away what has ended
-  // (`child_ended_under` for an actor, `finish_function_ref` for a reference),
-  // and `notify_non_cell_watchers`.
-  type Section = Close | Record | Ask | Look | Leave | Tell | Over
+  // `close_function_ref`, the two sections of `stop_function_ref` after it, the
+  // section that takes away what has ended (`child_ended_under` for an actor,
+  // `finish_function_ref` for a reference), `tell_non_cell_watchers`,
+  // `non_cell_add_watcher` and `non_cell_rem_watcher`.
+  type Section = Close | Ask | Look | Leave | Tell | Watch | Unwatch | Over
 
   var phase: Phase
   // What is below the reference and has not ended: the actor `a`, the
   // reference `inner`.
   var left: Set[str]
-  // An actor has been below it, so there is a table of children to mark.
-  var parent: bool
-  // The notices of its end that a watcher got.
-  var told: int
-  // The next section of each thread. `stop` and `again` stop the reference, `a`
-  // and `inner` end the part of that name.
+  // Whom the reference has on its list, and who waits for its notice.
+  var watchedBy: Set[str]
+  var watching: Set[str]
+  // Whom the thread that took the reference off the list has to tell.
+  var notices: Set[str]
+  // The notices that each of them got.
+  var told: str -> int
+  // The next section of each thread. `stop` stops the reference, `a` and
+  // `inner` end the part of that name. `visitor` stops the reference too, or
+  // lets `late` watch it, or takes back the watch of `first`.
   var places: str -> Section
   // The system has terminated.
   var down: bool
 
-  action initWith(parts: Set[str]): bool = all {
+  action initWith(parts: Set[str], visit: Section): bool = all {
     phase' = Live,
     left' = parts,
-    parent' = parts.contains("a"),
-    told' = 0,
-    places' = Set("stop", "again", "a", "inner").mapBy(thread =>
-      if (thread == "stop" or thread == "again") Close else if (parts.contains(thread)) Leave else Over),
+    watchedBy' = Set("first"),
+    watching' = Set("first"),
+    notices' = Set(),
+    told' = Set("first", "late").mapBy(_ => 0),
+    places' = Set("stop", "visitor", "a", "inner").mapBy(thread =>
+      if (thread == "stop") Close
+      else if (thread == "visitor") visit
+      else if (parts.contains(thread)) Leave else Over),
     down' = false,
   }
 
   action init = {
     nondet parts = Set(Set(), Set("a"), Set("inner"), Set("a", "inner")).oneOf()
-    initWith(parts)
+    nondet visit = Set(Close, Watch, Unwatch).oneOf()
+    initWith(parts, visit)
   }
 
   action goOnWith(thread: str): bool = {
@@ -78,24 +95,37 @@ module function_ref_end {
     val ends = looks and phase == Asked and rest == Set()
     val now = match section {
       | Close => if (phase == Live) Closed else phase
-      | Record => if (parent) Recorded else Asked
       | Ask => Asked
       | _ => if (ends) Ended else phase
     }
+    val isOpen = phase != Ended
+    val listed = match section {
+      | Watch => if (isOpen) watchedBy.union(Set("late")) else watchedBy
+      | Unwatch => if (isOpen) watchedBy.exclude(Set("first")) else watchedBy
+      | _ => watchedBy
+    }
+    val gets = match section {
+      | Tell => notices.intersect(watching)
+      | Watch => if (isOpen) Set() else Set("late")
+      | _ => Set()
+    }
     // Tells the replay whether the section changes anything that others can see.
-    nondet seen = Set(now != phase or section == Leave or section == Tell).oneOf()
+    nondet seen = Set(now != phase or section == Leave or gets != Set() or listed != watchedBy).oneOf()
     all {
       section != Over,
       phase' = now,
       left' = rest,
-      parent' = parent,
-      told' = if (section == Tell) told + 1 else told,
+      watchedBy' = if (ends) Set() else listed,
+      watching' = match section {
+        | Watch => watching.union(Set("late")).exclude(gets)
+        | Unwatch => watching.exclude(Set("first"))
+        | _ => watching.exclude(gets)
+      },
+      notices' = if (ends) watchedBy else notices,
+      told' = told.keys().mapBy(who => told.get(who) + if (gets.contains(who)) 1 else 0),
       places' = places.set(thread, match section {
-        | Close => if (phase == Live) Record else Over
-        // `stop_children_and_wait` changes nothing where no actor has been.
-        | Record => if (parent) Ask else Look
+        | Close => if (phase == Live) Ask else Over
         | Ask => Look
-        | Tell => Over
         | _ => if (ends) Tell else Over
       }),
       down' = down,
@@ -114,7 +144,9 @@ module function_ref_end {
     over,
     phase' = phase,
     left' = left,
-    parent' = parent,
+    watchedBy' = watchedBy,
+    watching' = watching,
+    notices' = notices,
     told' = told,
     places' = places,
     down' = (phase == Ended),
@@ -124,33 +156,45 @@ module function_ref_end {
 
   val endsAfterItsParts = phase == Ended implies left == Set()
 
-  val toldOnce = and {
-    told <= 1,
-    told == 1 implies phase == Ended,
-  }
+  val toldOnce = told.keys().forall(who => and {
+    told.get(who) <= 1,
+    told.get(who) == 1 implies phase == Ended,
+  })
 
-  val endsAtLast = over implies told == 1
+  // Nobody who waits is missing from the list, and nobody who has gone is on it.
+  val listIsRight = phase != Ended implies watchedBy == watching
 
-  val invariant = and { endsAfterItsParts, toldOnce, endsAtLast }
+  val endsAtLast = over implies phase == Ended and watching == Set()
+
+  val invariant = and { endsAfterItsParts, toldOnce, listIsRight, endsAtLast }
 
   // The last actor leaves right after the stop has asked it.
-  run lastActorLeavesInsideTheStopTest = initWith(Set("a"))
-    .then(3.reps(_ => goOnWith("stop")))
+  run lastActorLeavesInsideTheStopTest = initWith(Set("a"), Close)
+    .then(2.reps(_ => goOnWith("stop")))
     .expect(places.get("stop") == Look)
     .then(2.reps(_ => goOnWith("a")))
-    .expect(told == 1)
+    .expect(told.get("first") == 1)
     .then(goOnWith("stop"))
-    .then(goOnWith("again"))
+    .then(goOnWith("visitor"))
     .expect(over and invariant)
     .then(shutDown)
     .expect(down)
 
   // The first part leaves inside the stop, and the second one after it.
-  run secondPartLeavesAfterTheStopTest = initWith(Set("a", "inner"))
-    .then(2.reps(_ => goOnWith("stop")))
+  run secondPartLeavesAfterTheStopTest = initWith(Set("a", "inner"), Close)
+    .then(goOnWith("stop"))
     .then(goOnWith("a"))
     .then(2.reps(_ => goOnWith("stop")))
     .expect(places.get("stop") == Over and phase == Asked)
     .then(2.reps(_ => goOnWith("inner")))
-    .expect(told == 1)
+    .expect(told.get("first") == 1)
+
+  // `late` comes when the reference is closed and nobody has been asked.
+  run watcherComesInsideTheStopTest = initWith(Set("a"), Watch)
+    .then(goOnWith("stop"))
+    .then(goOnWith("visitor"))
+    .expect(told.get("late") == 0)
+    .then(2.reps(_ => goOnWith("stop")))
+    .then(2.reps(_ => goOnWith("a")))
+    .expect(told == Map("first" -> 1, "late" -> 1))
 }

@@ -13,14 +13,17 @@
 //! How a function reference ends that has something below it (#2370), and the
 //! replay of `specs/function_ref_end.qnt` on a real [`Executor`].
 //!
-//! Every thread of the model is a real thread. It waits before each section of
-//! the lock of the executor's tables, so whatever the others do in between
-//! happens on the real code. The threads are:
+//! A thread of the model that stops something is a real thread. It waits before
+//! each section of the lock of the executor's tables, so whatever the others do
+//! in between happens on the real code. The threads are:
 //!
-//! - `stop`, `again`: `ActorSystem::stop` of the reference `outer`.
+//! - `stop`, and `visitor` when it stops too: `ActorSystem::stop` of the
+//!   reference `outer`.
 //! - `a`: the actor is stopped, and its dispatcher runs it.
 //! - `inner`: the reference is stopped, and so is the actor `b` below it, which
 //!   its dispatcher runs. So `inner` never ends inside the stop of `outer`.
+//! - `visitor` otherwise: the actor `late` watches `outer`, or the actor `first`
+//!   takes its watch back.
 //!
 //! `goOn` lets a thread go on until `outer` looks different. A section of the
 //! model that changes nothing (not `seen`) is the last one of its thread, so
@@ -29,10 +32,10 @@
 //! place of the stop cover the places between those sections. `shutDown` lets
 //! every thread come to its end, and then ends the system.
 //!
-//! The phase is read from the tables: the live references, the waiting list, and
-//! the mark in the table of the children. A reference that has left the waiting
-//! list has ended, also while nobody has been told yet. `told` counts the
-//! `Terminated` that a real watcher got.
+//! The phase is read from the tables: the live references, the waiting list and
+//! its mark. A reference that has left the waiting list has ended, also while
+//! nobody has been told yet. `watchedBy` is the list of those it is to tell, and
+//! `told` counts the `Terminated` that the real watchers got.
 
 use alloc::{borrow::ToOwned, format, string::String};
 use core::cell::Cell;
@@ -41,13 +44,13 @@ use std::io;
 use quint_connect::{Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;
 
-use super::pooled_ticket_test::{executor_with, HeldPool};
+use super::pooled_ticket_test::{executor_with, pooled_executor, HeldPool};
 use super::*;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::dispatch::{Dispatchers, Throughput};
+use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::tests::{
-  assert_rejects_mutants, pick_bool, pick_value, run_mbt, SectionLocks, Sections, Steps, TraceMutant,
+  assert_rejects_mutants, pick_bool, pick_value, run_mbt, SectionLocks, Sections, StdLockFactory, Steps, TraceMutant,
 };
 
 const SPEC: &str = "../../crates/actor/bundle/specs/function_ref_end.qnt";
@@ -69,38 +72,94 @@ fn above(name: &str) -> &'static str {
 enum Phase {
   Live,
   Closed,
-  Recorded,
   Asked,
   Ended,
 }
 
+/// What the thread `visitor` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+enum Visit {
+  Close,
+  Watch,
+  Unwatch,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ModelState {
   phase: Phase,
   left: BTreeSet<String>,
-  told: i64,
+  watched_by: BTreeSet<String>,
+  told: BTreeMap<String, i64>,
   down: bool,
 }
 
-/// Counts the `Terminated` of each reference it watches.
-struct Watcher {
-  references: BTreeMap<String, ActorRef>,
-  told: Arc<Mutex<Vec<ActorRef>>>,
+/// What a test tells a [`Watcher`] to do.
+enum Order {
+  Watch(ActorRef),
+  Unwatch(ActorRef),
 }
 
-impl Actor for Watcher {
-  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    for reference in self.references.values() {
-      context.watch(reference);
+/// Writes down whose `Terminated` it got.
+struct Observer(Arc<Mutex<Vec<ActorRef>>>);
+
+impl Actor for Observer {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(ended) = message.downcast_ref::<Terminated>() {
+      self.0.lock().unwrap().push(ended.target().clone());
+    }
+    match message.downcast_ref::<Order>() {
+      | Some(Order::Watch(target)) => drop(context.watch(target)),
+      | Some(Order::Unwatch(target)) => drop(context.unwatch(target)),
+      | None => {},
     }
     Ok(())
   }
+}
 
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(ended) = message.downcast_ref::<Terminated>() {
-      self.told.lock().unwrap().push(ended.target().clone());
-    }
-    Ok(())
+/// An actor of `executor`, on `pool`, that watches when a test says so.
+struct Watcher {
+  /// Keeps the system of the actor, which nobody else holds if it is `elsewhere`.
+  _executor: Arc<Executor>,
+  pool: HeldPool,
+  actor: ActorRef,
+  told: Arc<Mutex<Vec<ActorRef>>>,
+}
+
+impl Watcher {
+  fn new(executor: Arc<Executor>, pool: HeldPool) -> Self {
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&told);
+    let actor = executor.try_spawn_user(Props::new(move || Observer(Arc::clone(&log))), None).unwrap();
+    while pool.run_next() {}
+    Self { _executor: executor, pool, actor, told }
+  }
+
+  /// A watcher in a system of its own.
+  fn elsewhere() -> Self {
+    let pool = HeldPool::default();
+    let boundary = Arc::new(ChannelBoundary::new());
+    Self::new(pooled_executor("Elsewhere", &boundary, &pool, Arc::new(StdLockFactory)), pool)
+  }
+
+  fn obey(&self, order: Order) {
+    self.actor.tell(order, self.actor.no_sender());
+    while self.pool.run_next() {}
+  }
+
+  fn watch(&self, target: &ActorRef) {
+    self.obey(Order::Watch(target.clone()));
+  }
+
+  fn unwatch(&self, target: &ActorRef) {
+    self.obey(Order::Unwatch(target.clone()));
+  }
+
+  /// Returns how often the watcher was told the end of `target`.
+  fn told(&self, target: &ActorRef) -> usize {
+    while self.pool.run_next() {}
+    self.told.lock().unwrap().iter().filter(|&ended| ended == target).count()
   }
 }
 
@@ -118,14 +177,13 @@ struct Family {
   executor: Arc<Executor>,
   /// The sections of the lock of the executor's tables.
   tables: Arc<Sections>,
-  /// Runs the watcher.
-  pool: HeldPool,
   references: BTreeMap<String, ActorRef>,
   /// The actors, each with a pool that runs nobody else.
   actors: BTreeMap<String, (ActorRef, HeldPool)>,
   /// Runs the actor that `start_late` starts.
   late_pool: HeldPool,
-  told: Arc<Mutex<Vec<ActorRef>>>,
+  /// Watches every reference from the start.
+  watcher: Watcher,
 }
 
 impl Family {
@@ -154,13 +212,12 @@ impl Family {
       actors.insert(name.to_owned(), (actor, pool));
     }
 
-    let told = Arc::new(Mutex::new(Vec::new()));
-    let (watched, log) = (references.clone(), Arc::clone(&told));
-    let watcher = move || Watcher { references: watched.clone(), told: Arc::clone(&log) };
-    executor.try_spawn_user(Props::new(watcher), None).unwrap();
-    while pool.run_next() {}
+    let watcher = Watcher::new(Arc::clone(&executor), pool);
+    for reference in references.values() {
+      watcher.watch(reference);
+    }
     let tables = locks.taken_by(|| executor.inner.with(|_| ()));
-    Self { executor, tables, pool, references, actors, late_pool: late.1, told }
+    Self { executor, tables, references, actors, late_pool: late.1, watcher }
   }
 
   /// The end of `name`: a reference is stopped, an actor is stopped and runs.
@@ -183,15 +240,29 @@ impl Family {
   }
 
   fn told(&self, reference: &str) -> usize {
-    while self.pool.run_next() {}
-    self.told.lock().unwrap().iter().filter(|&ended| ended == &self.references[reference]).count()
+    self.watcher.told(&self.references[reference])
   }
 
-  /// Reads `outer` from the tables. `was_listed` says whether it has been on the
-  /// waiting list before.
-  fn look(&self, was_listed: bool) -> ModelState {
-    let told = i64::try_from(self.told("outer")).unwrap();
+  /// Returns whether `outer` is to tell `watcher` its end.
+  fn is_to_tell(&self, watcher: &Watcher) -> bool {
     let outer = &self.references["outer"];
+    let listed = |(held, told): &(ActorRef, ActorRef)| held == outer && told == &watcher.actor;
+    self.executor.inner.with(|s| s.non_cell_watched_by.iter().any(listed))
+  }
+
+  /// Runs every actor that has been asked to do something.
+  fn run_actors(&self) {
+    while self.actors.values().any(|(_, pool)| pool.run_next()) {}
+  }
+
+  /// Reads `outer` from the tables, and what `late` and the watcher from the
+  /// start got.
+  fn look(&self, late: &Watcher) -> ModelState {
+    let outer = &self.references["outer"];
+    let watchers = [("first", &self.watcher), ("late", late)];
+    let told = watchers.map(|(name, watcher)| (name.to_owned(), i64::try_from(watcher.told(outer)).unwrap()));
+    let listed = watchers.iter().filter(|(_, watcher)| self.is_to_tell(watcher));
+    let watched_by = listed.map(|&(name, _)| name.to_owned()).collect();
     self.executor.inner.with(|s| {
       let children = s.parent_entry(outer);
       let actors = self.actors.iter().filter(|(_, (actor, _))| children.is_some_and(|entry| entry.holds(actor)));
@@ -199,37 +270,31 @@ impl Family {
         s.function_parents.iter().any(|(reference_held, owner)| reference_held == *held && owner == outer)
       });
       let left = actors.map(|(part, _)| part).chain(owned.map(|(part, _)| part)).cloned().collect();
-      let phase = if s.function_refs.contains(outer) {
-        Phase::Live
-      } else if !s.waiting_function_refs.contains(outer) {
-        if was_listed {
-          Phase::Ended
-        } else {
-          Phase::Closed
-        }
-      } else if children.is_none_or(ParentEntry::is_terminating) {
-        Phase::Asked
-      } else {
-        Phase::Recorded
+      let waiting = s.waiting_function_refs.iter().find(|waiting| &waiting.reference == outer);
+      let phase = match waiting.map(|waiting| waiting.has_asked) {
+        | Some(true) => Phase::Asked,
+        | Some(false) => Phase::Closed,
+        | None if s.function_refs.contains(outer) => Phase::Live,
+        | None => Phase::Ended,
       };
-      ModelState { phase, left, told, down: self.executor.is_terminated() }
+      ModelState { phase, left, watched_by, told: BTreeMap::from(told), down: self.executor.is_terminated() }
     })
   }
 
   fn shut_down(&self) -> bool {
     Executor::lend(&self.executor, |executor| executor.begin_termination());
-    while self.pool.run_next() {}
+    while self.watcher.pool.run_next() {}
     self.executor.is_terminated()
   }
 
   /// Runs the actors that have been asked to stop, and looks at every end.
   fn assert_ended_once(&self, when: &str) {
-    while self.actors.values().any(|(_, pool)| pool.run_next()) {}
+    self.run_actors();
     for (name, reference) in &self.references {
       assert!(self.executor.is_actor_terminated(reference), "{name} has not ended: {when}");
       assert_eq!(self.told(name), 1, "how often the watcher of {name} was told: {when}");
     }
-    assert_eq!(self.told.lock().unwrap().last(), Some(&self.references["outer"]), "what is told last: {when}");
+    assert_eq!(self.watcher.told.lock().unwrap().last(), Some(&self.references["outer"]), "what is told last: {when}");
     assert!(self.shut_down(), "the system has not ended: {when}");
   }
 }
@@ -299,7 +364,7 @@ fn a_reference_waits_for_a_child_wherever_in_its_stop_it_is_started() {
       let (family, started) = (Family::new(parts.iter().copied()), Arc::default());
       let is_inside = run_inside(&family, family.end("outer"), family.start_late(&started), place);
       let when = format!("a child is started before section {place} of the stop, beside {parts:?}");
-      while family.actors.values().any(|(_, pool)| pool.run_next()) {}
+      family.run_actors();
       if let Some(child) = started.lock().unwrap().take() {
         taken.set(taken.get() + 1);
         assert!(!family.executor.is_actor_terminated(&family.references["outer"]), "the child is left: {when}");
@@ -345,30 +410,88 @@ fn a_reference_ends_when_its_actor_runs_inside_the_stop() {
   }
 }
 
+/// Whoever watches the reference is told once, after its last part has ended,
+/// wherever in the stop they come. Whoever goes in there is told nothing.
+#[test]
+fn a_reference_tells_who_comes_inside_its_stop_and_not_who_goes() {
+  for is_elsewhere in [false, true] {
+    at_every_place(|place| {
+      let family = Family::new(["a"]);
+      let outer = &family.references["outer"];
+      let watcher = || {
+        if is_elsewhere {
+          Watcher::elsewhere()
+        } else {
+          Watcher::new(Arc::clone(&family.executor), family.watcher.pool.clone())
+        }
+      };
+      let (comes, goes) = (watcher(), watcher());
+      goes.watch(outer);
+      let visit = || {
+        comes.watch(outer);
+        goes.unwatch(outer);
+      };
+      let is_inside = run_inside(&family, family.end("outer"), visit, place);
+      let when = format!("they come and go before section {place} of the stop, elsewhere {is_elsewhere}");
+      assert_eq!(comes.told(outer), 0, "a part is left: {when}");
+      assert!(family.is_to_tell(&comes), "who comes is on the list: {when}");
+      assert!(!family.is_to_tell(&goes), "who goes is off the list: {when}");
+      family.assert_ended_once(&when);
+      assert_eq!((comes.told(outer), goes.told(outer)), (1, 0), "who comes and who goes: {when}");
+      is_inside
+    });
+  }
+}
+
+/// The system does not end over a reference that waits: whoever watches it from
+/// another system is told all the same.
+#[test]
+fn a_reference_tells_its_end_wherever_in_its_stop_the_system_is_asked_to_end() {
+  for parts in [&[][..], &["a"], &["inner"], &["inner", "b"]] {
+    at_every_place(|place| {
+      let (family, watcher) = (Family::new(parts.iter().copied()), Watcher::elsewhere());
+      let outer = &family.references["outer"];
+      watcher.watch(outer);
+      let end_system = || {
+        family.shut_down();
+        family.run_actors();
+        family.shut_down();
+      };
+      let is_inside = run_inside(&family, family.end("outer"), end_system, place);
+      let when = format!("the system is asked to end before section {place} of the stop, above {parts:?}");
+      assert_eq!(watcher.told(outer), 1, "how often the watcher in another system was told: {when}");
+      assert!(family.shut_down(), "the system has not ended: {when}");
+      is_inside
+    });
+  }
+}
+
 struct Replay {
   family: Family,
+  late: Watcher,
+  visit: Visit,
   threads: BTreeMap<String, Steps>,
   seen: ModelState,
 }
 
 impl Replay {
-  fn new(parts: &BTreeSet<String>) -> Self {
+  fn new(parts: &BTreeSet<String>, visit: Visit) -> Self {
     let below_inner = parts.contains("inner").then_some("b");
     let family = Family::new(parts.iter().map(String::as_str).chain(below_inner));
-    let seen = family.look(false);
-    Self { family, threads: BTreeMap::new(), seen }
+    let late = Watcher::new(Arc::clone(&family.executor), family.watcher.pool.clone());
+    let seen = family.look(&late);
+    Self { family, late, visit, threads: BTreeMap::new(), seen }
   }
 
   /// Looks at `outer` again, and returns whether it is different now.
   fn sees_a_change(&mut self) -> bool {
-    let was_listed = !matches!(self.seen.phase, Phase::Live | Phase::Closed);
-    let seen = self.family.look(was_listed);
+    let seen = self.family.look(&self.late);
     mem::replace(&mut self.seen, seen) != self.seen
   }
 
   fn thread(&mut self, name: &str) -> &mut Steps {
     let parts: &[&str] = match name {
-      | "stop" | "again" => &["outer"],
+      | "stop" | "visitor" => &["outer"],
       | "inner" => &["inner", "b"],
       | actor => &[actor],
     };
@@ -380,7 +503,12 @@ impl Replay {
   }
 
   fn go_on(&mut self, thread: &str, seen: bool) {
-    while self.thread(thread).next() && !(seen && self.sees_a_change()) {}
+    let outer = &self.family.references["outer"];
+    match (thread, self.visit) {
+      | ("visitor", Visit::Watch) => self.late.watch(outer),
+      | ("visitor", Visit::Unwatch) => self.family.watcher.unwatch(outer),
+      | _ => while self.thread(thread).next() && !(seen && self.sees_a_change()) {},
+    }
     self.sees_a_change();
   }
 
@@ -404,7 +532,7 @@ impl Driver for Replay {
 
   fn step(&mut self, step: &Step) -> ReplayResult {
     match step.action_taken.as_str() {
-      | "init" => *self = Self::new(&pick_value(step, "parts")?),
+      | "init" => *self = Self::new(&pick_value(step, "parts")?, pick_value(step, "visit")?),
       | "goOn" => self.go_on(&pick_value::<String>(step, "thread")?, pick_bool(step, "seen")?),
       | "shutDown" if self.seen.down => {},
       | "shutDown" => self.shut_down(),
@@ -414,10 +542,15 @@ impl Driver for Replay {
   }
 }
 
+/// What a replay is before its first step.
+fn nobody() -> Replay {
+  Replay::new(&BTreeSet::new(), Visit::Close)
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn function_ref_end_matches_quint_spec() {
-  run_mbt("function_ref_end_matches_quint_spec", SPEC, None, SEED, SAMPLES, STEPS, Replay::new(&BTreeSet::new()));
+  run_mbt("function_ref_end_matches_quint_spec", SPEC, None, SEED, SAMPLES, STEPS, nobody());
 }
 
 type Mutant = TraceMutant<'static, ModelState>;
@@ -448,9 +581,7 @@ fn function_ref_end_rejects_each_mutant() {
         name: "ends-before-the-stop-has-asked",
         from: "looks and phase == Asked",
         to: "looks and phase != Ended",
-        differs: |model, rust| {
-          model.phase == Phase::Ended && matches!(rust.phase, Phase::Live | Phase::Closed | Phase::Recorded)
-        },
+        differs: |model, rust| model.phase == Phase::Ended && matches!(rust.phase, Phase::Live | Phase::Closed),
       },
       Mutant {
         name: "ends-with-a-part-left",
@@ -459,12 +590,27 @@ fn function_ref_end_rejects_each_mutant() {
         differs: |model, rust| model.phase == Phase::Ended && !model.left.is_empty() && rust.phase == Phase::Asked,
       },
       Mutant {
-        name: "everyone-who-looks-tells-the-end",
-        from: "| _ => if (ends) Tell else Over",
-        to: "| _ => if (now == Ended) Tell else Over",
-        differs: |model, rust| model.told > rust.told,
+        name: "stays-on-the-list-when-it-ends",
+        from: "| _ => if (ends) Ended else phase",
+        to: "| _ => phase",
+        differs: is_left_behind,
+      },
+      Mutant {
+        name: "is-on-no-list-until-it-has-asked",
+        from: "val isOpen = phase != Ended",
+        to: "val isOpen = phase != Ended and phase != Closed",
+        differs: |model, rust| {
+          model.phase == Phase::Closed
+            && (model.told["late"] > rust.told["late"] || model.watched_by.len() > rust.watched_by.len())
+        },
+      },
+      Mutant {
+        name: "keeps-who-takes-the-watch-back",
+        from: "| Unwatch => if (isOpen) watchedBy.exclude(Set(\"first\")) else watchedBy",
+        to: "| Unwatch => watchedBy",
+        differs: |model, rust| model.watched_by.contains("first") && rust.watched_by.is_empty(),
       },
     ],
-    || Replay::new(&BTreeSet::new()),
+    nobody,
   );
 }
