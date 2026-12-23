@@ -8,7 +8,7 @@
 //
 // Pekko v2.0.0 sources (remote/src/main/scala/org/apache/pekko/remote/artery):
 // - ArteryTransport.scala:981-992            -> the order of the stages of the control stream
-// - Handshake.scala:282-289,312-328          -> `receiveHandshake`, the known origin in `receiveNotice`
+// - Handshake.scala:282-302,318-335          -> `receiveHandshake`, the known origin in `receiveNotice`
 // - InboundQuarantineCheck.scala:43-76       -> the quarantined origin in `receiveNotice`
 // - ArteryTransport.scala:591-599            -> the target in `receiveNotice`
 // - ArteryTransport.scala:211-221            -> `quarantinePeer`
@@ -16,7 +16,8 @@
 // Deliberate differences from Pekko:
 // - Only the current UID of the peer is a known origin. Pekko also knows the UIDs that the peer had
 //   before. See docs/pekko-differences/446-earlier-incarnation-notices.yaml.
-// - What Pekko reports about a message that it does not pass on is not part of this model.
+// - A notice of an unknown origin is ignored. Pekko publishes it as `Dropped`. See
+//   docs/pekko-differences/446-dropped-notice.yaml.
 // - `mutant`, `outcome`, `origin`, and `forThisSystem` exist only to observe the walk.
 //
 // Actions and the production code they replay on:

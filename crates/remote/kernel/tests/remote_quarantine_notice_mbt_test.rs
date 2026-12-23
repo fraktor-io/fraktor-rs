@@ -23,13 +23,14 @@ use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   connection::{InboundConnection, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
+  envelope::EnvelopeError,
   handshake::{
     ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
     HandshakeTransportSettings, OutboundItem,
   },
   quarantine::{Quarantined, ThisActorSystemQuarantinedEvent},
 };
-use fraktor_remote_kernel_domain::framing::{StreamId, TcpMagic};
+use fraktor_remote_kernel_domain::framing::{FrameLength, StreamId, TcpMagic};
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use quint_connect::{
@@ -112,6 +113,12 @@ impl System {
   }
 
   fn receive(&mut self, bytes: &[u8]) {
+    assert_eq!(self.receive_reporting(bytes), Vec::new(), "every frame decodes");
+  }
+
+  /// Receives `bytes` and returns why frames were dropped.
+  fn receive_reporting(&mut self, bytes: &[u8]) -> Vec<EnvelopeError> {
+    let mut errors = Vec::new();
     self
       .control
       .receive(
@@ -119,9 +126,10 @@ impl System {
         &mut self.association,
         OwnControlLane,
         |_, ()| panic!("no user message was sent"),
-        |error| panic!("every frame decodes: {error:?}"),
+        |error| errors.push(error),
       )
       .expect("well-formed framing");
+    errors
   }
 
   fn handshake(&mut self, uid: u64) {
@@ -143,7 +151,7 @@ fn event_of(origin: u64) -> ThisActorSystemQuarantinedEvent {
 }
 
 /// The observer sees what passes the stages before it (`ArteryTransport.scala:591-599,981-992`,
-/// `Handshake.scala:312-328`, `InboundQuarantineCheck.scala:43-76`).
+/// `Handshake.scala:318-335`, `InboundQuarantineCheck.scala:43-76`).
 #[test]
 fn the_observer_comes_after_the_origin_checks() {
   let new = System::new;
@@ -172,6 +180,38 @@ fn the_observer_comes_after_the_origin_checks() {
     let expected = if seen { vec![event_of(origin)] } else { Vec::new() };
     assert_eq!(system.notice(origin, this_system()), expected, "{case}");
     assert_eq!(system.control.take_quarantined_events(), Vec::new(), "{case}: an event is taken once");
+  }
+}
+
+/// Decoding comes first, so a payload that does not decode is reported whatever its origin.
+#[test]
+fn a_notice_is_decoded_before_its_origin_is_checked() {
+  let mut frame =
+    ControlCodec::encode_quarantined(&Quarantined::new(peer(PEER), this_system()), PEER).expect("an encodable notice");
+  frame.pop();
+  let length = u32::try_from(frame.len() - FrameLength::WIDTH).expect("a short frame");
+  frame[..FrameLength::WIDTH].copy_from_slice(&FrameLength::encode_header(length));
+
+  let mut system = System::new();
+  for case in ["new", "known"] {
+    let errors = system.receive_reporting(&frame);
+    assert_eq!(errors, [EnvelopeError::InvalidControlPayload], "{case}");
+    assert_eq!(system.control.take_quarantined_events(), Vec::new(), "{case}");
+    system.handshake(PEER);
+  }
+}
+
+/// The origin is the UID of the envelope (`Handshake.scala:330-335`). The event names the sender that
+/// the message holds (`ArteryTransport.scala:591-599`).
+#[test]
+fn the_origin_is_the_uid_of_the_envelope() {
+  let mut system = System::new();
+  system.handshake(PEER);
+  for (envelope, message, seen) in [(PEER, OTHER_UID, true), (OTHER_UID, PEER, false)] {
+    let notice = Quarantined::new(peer(message), this_system());
+    system.receive(&ControlCodec::encode_quarantined(&notice, envelope).expect("an encodable notice"));
+    let expected = if seen { vec![event_of(message)] } else { Vec::new() };
+    assert_eq!(system.control.take_quarantined_events(), expected, "envelope {envelope}, message {message}");
   }
 }
 
