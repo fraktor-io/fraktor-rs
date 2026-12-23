@@ -1,6 +1,6 @@
 {
   "spec": "crates/stream/kernel/specs/hub.qnt",
-  "main": "hub",
+  "main": "hub_verify",
   "invariant": "invariant",
   "max_steps": 6,
   "timeout_sec": 48,

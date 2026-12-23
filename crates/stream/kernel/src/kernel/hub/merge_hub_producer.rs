@@ -22,6 +22,8 @@ use crate::kernel::{
 };
 
 /// Producer handle of a `MergeHub` (the materialized `Sink` of `MergeHub.source`).
+///
+/// Dropping the handle detaches the producer like [`finish`](Self::finish).
 pub struct MergeHubProducer<T> {
   state: Arc<LockCell<MergeHubState<T>>>,
   id: usize,
@@ -53,5 +55,12 @@ impl<T> MergeHubProducer<T> {
   /// Detaches the producer after its upstream finished (`Deregister`).
   pub fn finish(&self) {
     self.state.with(|state| state.finish(self.id));
+  }
+}
+
+impl<T> Drop for MergeHubProducer<T> {
+  // Hub.scala:401-404: `postStop` sends `Deregister` however the operator ends.
+  fn drop(&mut self) {
+    self.finish();
   }
 }

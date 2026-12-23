@@ -120,3 +120,21 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1332-1337
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+- id: EARS-SHB-016
+  parent: SRS-SHB-000
+  pattern: event_driven
+  text: 生産者か消費者がどのような終わり方で消えたとき、ハブはその登録を外し、残りの生産者と消費者を待たせないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:401-404
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1552-1555
+- id: EARS-SHB-017
+  parent: SRS-SHB-000
+  pattern: event_driven
+  text: ハブがどのような終わり方で消えたとき、ハブは登録済みと登録待ちのすべての生産者と消費者を終わらせなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:813-852
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
