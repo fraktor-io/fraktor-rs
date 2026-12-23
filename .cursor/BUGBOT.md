@@ -12,7 +12,7 @@ Write all reviews in English. The authoritative repository rules live in `AGENTS
 
 Criteria: `docs/guides/porting-and-design.md` §9 and `docs/guides/coding-rules.md`.
 
-- Flag as an "origin-check candidate" any sign that GPL, LGPL, or AGPL code (including OpenJDK under GPLv2 + Classpath Exception) was copied, or that Java source code was translated line-by-line preserving line order, variable names, or branch structure. Do not state infringement as a certainty; ask the author to cite Apache Pekko v2.0.0 (`file:line`) or public API documentation as the origin.
+- Flag as an "origin-check candidate" any sign that GPL, LGPL, or AGPL code (including OpenJDK under GPLv2 + Classpath Exception) was copied, or that Java source code was translated line-by-line preserving line order, variable names, or branch structure. Do not state infringement as a certainty; ask the author to cite Apache Pekko v2.0.0 (`file:line`), a reference that an exception in `docs/guides/porting-and-design.md` §9 permits for that crate, or public API documentation as the origin.
 - Watch for these four indicators:
   1. JDK class names, method names, or internal field names absent from Apache Pekko v2.0.0 used directly as Rust type, function, or field names.
   2. Comments that read like translations of non-Pekko JDK implementation comments.
