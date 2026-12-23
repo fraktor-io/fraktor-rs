@@ -471,11 +471,15 @@ impl ActorCell {
   ///
   /// The strategy the behaviour applies to its own children is read from
   /// `Actor::supervisor_strategy` and registered with the executor before
-  /// `pre_start`, so a child that `pre_start` starts is placed under it.
-  pub(crate) fn create(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.ensure_parent_entry();
+  /// `pre_start`, so a child that `pre_start` starts is placed under it. A
+  /// parent table entry made for this start (`entry_is_new`) already has the
+  /// default strategy.
+  pub(crate) fn create(&mut self, context: &mut ActorContext<'_>, entry_is_new: bool) -> Result<(), ActorError> {
     let mut behavior = self.props.create_actor(context);
-    context.register_parent_strategy(behavior.supervisor_strategy());
+    let strategy = behavior.supervisor_strategy();
+    if !(entry_is_new && strategy.is_default()) {
+      context.register_parent_strategy(strategy);
+    }
     behavior.pre_start(context)?;
     self.behavior = Some(behavior);
     #[cfg(feature = "test-support")]

@@ -365,6 +365,11 @@ impl ParentEntry {
     self.children.get_mut(child)
   }
 
+  /// Returns whether the parent waits for its children, for any reason.
+  pub(super) fn is_waiting(&self) -> bool {
+    self.waiting.is_some()
+  }
+
   /// Returns whether the parent stops (Pekko's `isTerminating`).
   pub(super) fn is_terminating(&self) -> bool {
     matches!(self.waiting, Some(WaitReason::Termination))
@@ -1557,7 +1562,7 @@ impl SharedTables {
 
   /// Returns whether `target` waits for its children, for any reason.
   fn is_waiting(&self, target: &ActorRef) -> bool {
-    self.inner.with(|s| s.parent_entry(target).is_some_and(|entry| entry.waiting.is_some()))
+    self.inner.with(|s| s.parent_entry(target).is_some_and(ParentEntry::is_waiting))
   }
 
   /// Sends `message` to the mailbox of `target`. A closed mailbox hands
@@ -3703,15 +3708,18 @@ impl SharedTables {
 
   /// Handles `Create` (Pekko's `ActorCell.create`).
   fn handle_create(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
-    let self_ref = cell.self_ref();
-    if cell.is_created() || cell.has_failed_start() || self.is_waiting(&self_ref) {
+    if cell.is_created() || cell.has_failed_start() {
       return;
     }
-    self.create_now(cell, mailbox);
+    if let Some(entry_is_new) = self.open_parent_entry(cell.self_ref()) {
+      self.create_now(cell, mailbox, entry_is_new);
+    }
   }
 
   /// Builds the instance of `cell` and runs its `pre_start` under the catcher.
-  fn create_now(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
+  /// `entry_is_new` says that the parent table entry of the actor was made for
+  /// this start, so it still has the default strategy.
+  fn create_now(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, entry_is_new: bool) {
     let self_ref = cell.self_ref();
     let catcher = self.failure_catcher();
     let mut stack = cell.take_stack();
@@ -3726,7 +3734,7 @@ impl SharedTables {
       let mut context = ActorContext::new(&self_ref, dead_letters, self, &mut stack, &mut local);
       run_actor_hook(catcher, false, || match creation_failure.take() {
         | Some(payload) => execution_host::resume_panic(payload),
-        | None => cell.create(&mut context),
+        | None => cell.create(&mut context, entry_is_new),
       })
     };
     cell.restore_local_state(local);
@@ -7340,7 +7348,8 @@ impl SharedTables {
     cell.take_start_failure();
     mailbox.resume();
     cell.set_perpetrator(None);
-    self.create_now(cell, mailbox);
+    self.ensure_parent_entry(self_ref);
+    self.create_now(cell, mailbox, false);
   }
 
   /// Runs the first half of a restart of `cell` in its own run (Pekko's `faultRecreate`).

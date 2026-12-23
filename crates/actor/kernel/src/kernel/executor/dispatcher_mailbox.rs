@@ -560,6 +560,9 @@ impl SharedTables {
   /// broken. Only when the empty key is undefined does the name fall
   /// back to the default id, which is the port's treatment of "no
   /// dispatcher". An omitted name uses the default id directly.
+  ///
+  /// The empty key cannot have a mailbox kind alone: setting the kind defines
+  /// the key, and an alias removes both.
   pub(super) fn lookup_dispatcher_in<'a>(state: &'a ExecutorState, id: Option<&'a str>) -> DispatcherLookup<'a> {
     let default = || match Self::resolve_dispatcher_id_in(state, DEFAULT_DISPATCHER_ID) {
       | DispatcherLookup::Configured(dispatcher) => {
@@ -651,13 +654,12 @@ impl SharedTables {
   /// Verifies the configuration of a creation at `path`, in Pekko's
   /// order: the dispatcher, then the mailbox, then a router left to be
   /// taken from a deployment that names none. Returns the mailbox of the
-  /// actor, or of the routees of a pool. The paths of a group are no actors
-  /// of its own and have none.
+  /// actor at `path`: the plain actor, or the head of a router.
   pub(super) fn verify_configuration(
     &self,
     props: &Props,
     path: &ActorPath,
-  ) -> Result<Option<MailboxPlan>, ConfigurationException> {
+  ) -> Result<MailboxPlan, ConfigurationException> {
     self.inner.with(|s| Self::verify_configuration_in(s, props, path))
   }
 
@@ -665,60 +667,76 @@ impl SharedTables {
     s: &ExecutorState,
     props: &Props,
     path: &ActorPath,
-  ) -> Result<Option<MailboxPlan>, ConfigurationException> {
-    let routee = props.dispatcher();
-    let routee_name = routee.unwrap_or(DEFAULT_DISPATCHER_ID);
-    let mailbox = props.mailbox();
-    let mailbox_name = Self::effective_mailbox(mailbox);
+  ) -> Result<MailboxPlan, ConfigurationException> {
+    if let Some(group) = props.group_router() {
+      // The paths of a group are no actors of its own.
+      return Self::verify_router_head(s, group.router_dispatcher.as_deref(), props, path);
+    }
+    let dispatcher = props.dispatcher();
+    let name = dispatcher.unwrap_or(DEFAULT_DISPATCHER_ID);
+    let mailbox_name = Self::effective_mailbox(props.mailbox());
     let head = props
       .router()
       .map(|router| router.router_dispatcher.as_deref())
-      .or_else(|| props.group_router().map(|group| group.router_dispatcher.as_deref()))
       .or_else(|| props.router_from_config().map(|from_config| from_config.router_dispatcher.as_deref()))
       .or_else(|| props.custom_router().map(|_| None));
-    let found = match props.group_router() {
-      | Some(_) => None,
-      | None => match Self::lookup_dispatcher_in(s, routee) {
-        | DispatcherLookup::Undefined => {
-          let target = if head.is_some() { "routees of" } else { "path" };
-          return Err(ConfigurationException::new(format!(
-            "Dispatcher [{routee_name}] not configured for {target} {path}"
-          )));
-        },
-        | DispatcherLookup::Broken(error) => {
-          return Err(Self::configuration_problem(path, routee_name, mailbox_name, error.to_string()));
-        },
-        | found => Some(found),
+    let found = match Self::lookup_dispatcher_in(s, dispatcher) {
+      | DispatcherLookup::Undefined => {
+        let target = if head.is_some() { "routees of" } else { "path" };
+        return Err(ConfigurationException::new(format!("Dispatcher [{name}] not configured for {target} {path}")));
+      },
+      | DispatcherLookup::Broken(error) => {
+        return Err(Self::configuration_problem(path, name, mailbox_name, error.to_string()));
+      },
+      | found => found,
+    };
+    let head_plan = match head {
+      | Some(head) => Some(Self::verify_router_head(s, head, props, path)?),
+      | None => {
+        Self::verify_mailbox(s, props, path)?;
+        None
       },
     };
-    if let Some(head) = head {
-      Self::verify_router_dispatcher(s, head, routee, mailbox_name, path)?;
-    }
-    if !Self::has_mailbox_in(s, mailbox) {
-      let mailbox = mailbox.unwrap_or_default();
-      return Err(Self::configuration_problem(
-        path,
-        Self::effective_dispatcher(routee),
-        mailbox,
-        format!("Mailbox Type [{mailbox}] not configured"),
-      ));
-    }
-    let refused = |dispatcher: Option<&str>, error: String| {
+    let plan = Self::plan_mailbox_in(s, &found, props.mailbox(), props.mailbox_requirement()).map_err(|error| {
       Self::configuration_problem(path, Self::effective_dispatcher(dispatcher), mailbox_name, error)
-    };
-    if let Some(head) = head {
-      let head = Some(head.unwrap_or(DEFAULT_DISPATCHER_ID));
-      Self::plan_mailbox_in(s, &Self::lookup_dispatcher_in(s, head), mailbox, None)
-        .map_err(|error| refused(head, error))?;
-    }
-    let plan = found
-      .map(|found| Self::plan_mailbox_in(s, &found, mailbox, props.mailbox_requirement()))
-      .transpose()
-      .map_err(|error| refused(routee, error))?;
+    })?;
     if props.router_from_config().is_some() {
-      return Err(Self::missing_router_configuration(path, head.flatten(), routee, mailbox_name));
+      return Err(Self::missing_router_configuration(path, head.flatten(), dispatcher, mailbox_name));
     }
-    Ok(plan)
+    // The mailbox of the routees is chosen here only to refuse a wrong one
+    // before the router starts (`ActorRefProvider.scala:749-752`).
+    Ok(head_plan.unwrap_or(plan))
+  }
+
+  /// Verifies the head of the router at `path`, and returns its mailbox: the
+  /// one `props` name, on the dispatcher `head` of the router
+  /// (`ActorRefProvider.scala:735-747`).
+  fn verify_router_head(
+    s: &ExecutorState,
+    head: Option<&str>,
+    props: &Props,
+    path: &ActorPath,
+  ) -> Result<MailboxPlan, ConfigurationException> {
+    let mailbox_name = Self::effective_mailbox(props.mailbox());
+    Self::verify_router_dispatcher(s, head, props.dispatcher(), mailbox_name, path)?;
+    Self::verify_mailbox(s, props, path)?;
+    let head = Some(head.unwrap_or(DEFAULT_DISPATCHER_ID));
+    Self::plan_mailbox_in(s, &Self::lookup_dispatcher_in(s, head), props.mailbox(), None)
+      .map_err(|error| Self::configuration_problem(path, Self::effective_dispatcher(head), mailbox_name, error))
+  }
+
+  /// Refuses a creation at `path` from `props` that name an undefined mailbox.
+  fn verify_mailbox(s: &ExecutorState, props: &Props, path: &ActorPath) -> Result<(), ConfigurationException> {
+    if Self::has_mailbox_in(s, props.mailbox()) {
+      return Ok(());
+    }
+    let mailbox = props.mailbox().unwrap_or_default();
+    Err(Self::configuration_problem(
+      path,
+      Self::effective_dispatcher(props.dispatcher()),
+      mailbox,
+      format!("Mailbox Type [{mailbox}] not configured"),
+    ))
   }
 
   /// Lazily creates and caches a shared executor for a configured dispatcher

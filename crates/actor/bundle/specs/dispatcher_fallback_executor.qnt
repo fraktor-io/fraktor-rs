@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 // Lazy fallback executor allocation and own-settings precedence for config-only
-// dispatchers and deployment `pool-dispatcher` sections (#1753, #1754, #88;
-// crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs,
-// `SharedTables::resolve_dispatcher_id_in`, `build_mailbox`,
-// `ensure_fallback_pool`, `effective_executor_settings`,
-// `fallback_throughput`).
+// dispatchers and deployment `pool-dispatcher` sections (#1753, #1754, #88).
+// The code is in crates/actor/kernel/src/kernel/executor/:
+// `resolve_dispatcher_id_in`, `fallback_settings` and `ensure_fallback_pool` in
+// dispatcher_mailbox.rs, `site_in` and `build_mailbox` in
+// dispatcher_mailbox/plan.rs.
 //
 // In Pekko v2.0.0 (`Dispatchers.scala:157, 182-183, 218-232`), any configured
 // dispatcher without an explicit `executor` merges its own config ahead of
@@ -14,7 +14,7 @@
 // deployment section with `pool_dispatcher_given = true` or `pool_dispatcher`
 // settings also configures `pekko.actor.deployment.<path>.pool-dispatcher`.
 //
-// Changed on purpose: the slots have no original in Pekko. There every
+// Deliberate differences: the slots have no original in Pekko. There every
 // dispatcher keeps its own executor service and makes it on first use
 // (`LazyExecutorServiceDelegate`, `Dispatcher.scala:52-63`). Here one pool
 // holds the executors of all dispatchers of a system by number, and a mailbox
