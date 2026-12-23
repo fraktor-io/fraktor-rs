@@ -4845,6 +4845,8 @@
       "tools/lean/product/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
       "tools/lean/product/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#half_window_renews_demand",
+      "tools/lean/product/TypedDelivery/Proofs.lean#confirmation_raises_limit_by_half",
+      "tools/lean/product/TypedDelivery/Proofs.lean#window_of_one_keeps_limit",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
       "tools/lean/product/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",

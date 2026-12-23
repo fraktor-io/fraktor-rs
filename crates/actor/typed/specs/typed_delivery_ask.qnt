@@ -22,7 +22,8 @@
 // - A failed producer controller only stops. Supervision is not modeled, nor two producers that
 //   answer the same RequestNext (L686-694). `reliable_delivery_producer_test.rs` covers both.
 // - `restarted` has no counterpart in Pekko. It limits a trace to one replacement.
-// - A four-message window.
+// - A window of five messages. It is odd, so half of it is rounded down (L575-576). The other two
+//   delivery models use a window of four.
 module typed_delivery_ask {
   var sent: int
   // Sequence held by the destination; 0 when none.
@@ -44,6 +45,9 @@ module typed_delivery_ask {
   // The producer controller failed, because a message arrived without demand.
   var failed: bool
 
+  pure val WINDOW = 5
+  // What the consumer requests more, and what is left when it does.
+  pure val HALF = WINDOW / 2
   pure def max(a: int, b: int): int = if (a > b) a else b
   // ProducerControllerImpl L499-512: a Request asks the producer again only when it raises the
   // limit past the next sequence.
@@ -60,7 +64,7 @@ module typed_delivery_ask {
   action sendWith(ack: bool): bool = all {
     requested > 0,
     val seq = sent + 1
-    val w = if (seq == 1) 4 else window
+    val w = if (seq == 1) WINDOW else window
     val end = max(limit, w)
     val room = seq < limit
     val renewed = not(room) and renews(0, seq, limit, end)
@@ -81,8 +85,8 @@ module typed_delivery_ask {
   action confirm = all {
     delivered > 0,
     val n = delivered
-    val extend = window - n == 2
-    val w = if (extend) window + 2 else window
+    val extend = window - n == HALF
+    val w = if (extend) window + HALF else window
     val end = if (failed) limit else max(limit, w)
     val acked = asked.contains(n)
     val adv = if (not(failed) and (n == first or extend or acked)) max(advertised, n) else advertised
@@ -101,7 +105,7 @@ module typed_delivery_ask {
   // unconfirmed messages again from the first one, which opens its window.
   action restart = all {
     not(failed), not(restarted), sent > advertised,
-    val w = advertised + 4
+    val w = advertised + WINDOW
     val end = max(limit, w)
     val renewed = renews(requested, sent, limit, end)
     all {
@@ -125,7 +129,7 @@ module typed_delivery_ask {
 
   val windowBounds = and {
     delivered <= sent, delivered == 0 or delivered > advertised,
-    sent <= limit, failed or window <= limit, limit <= advertised + 4,
+    sent <= limit, failed or window <= limit, limit <= advertised + WINDOW,
     requested == 0 or (requested == sent + 1 and sent < limit),
     sent + 1 < limit implies requested > 0,
     acknowledged <= advertised,
@@ -148,27 +152,30 @@ module typed_delivery_ask {
     any { send, ask, confirm, restart },
   }
 
-  // Sequence 1 is replied to through the Request after the first confirmation, 2 is not
-  // asked, and 3 is confirmed without a Request, so it is replied to through Ack.
-  run askTest = init.then(ask).then(send).then(ask)
-    .expect(asked == Set(1, 3) and replied == Set())
+  // Sequence 1 is replied to through the Request after the first confirmation, 2 is confirmed
+  // without a Request, so it is replied to through Ack, and 3 is not asked. The Request after 3
+  // raises the limit by 2, so two more messages follow and then none.
+  run askTest = init.then(ask).then(ask).then(send)
+    .expect(asked == Set(1, 2) and replied == Set())
     .then(confirm).expect(advertised == 1 and replied == Set(1))
-    .then(confirm).expect(advertised == 2 and window == 6 and replied == Set(1))
-    .then(confirm).expect(advertised == 3 and replied == Set(1, 3) and delivered == 0)
+    .then(confirm).expect(advertised == 2 and window == 5 and replied == Set(1, 2))
+    .then(confirm).expect(advertised == 3 and window == 7 and replied == Set(1, 2) and delivered == 0)
+    .then(send).then(send).then(send).expect(requested == 7).then(send).expect(requested == 0)
 
-  // The replacement confirms 2 and 3 through Requests and 4 through Ack, because the
-  // resent message 4 still carries the ack flag.
-  run restartAckTest = init.then(ask).then(ask).then(ask).then(ask)
-    .expect(sent == 4 and requested == 0 and delivered == 1)
+  // The replacement confirms 2 and 4 through Requests, and 3 and 5 through Ack, because the
+  // resent messages still carry the ack flag.
+  run restartAckTest = init.then(ask).then(ask).then(ask).then(ask).then(ask)
+    .expect(sent == 5 and requested == 0 and delivered == 1)
     .then(confirm).expect(advertised == 1 and replied == Set(1))
-    .then(restart).expect(first == 2 and delivered == 2 and window == 5 and requested == 0 and acknowledged == 0)
+    .then(restart).expect(first == 2 and delivered == 2 and window == 6 and requested == 0 and acknowledged == 0)
     .then(confirm).expect(advertised == 2 and replied == Set(1, 2))
-    .then(confirm).expect(advertised == 3 and window == 7 and requested == 5 and acknowledged == 3)
-    .then(confirm).expect(advertised == 4 and replied == Set(1, 2, 3, 4) and delivered == 0)
+    .then(confirm).expect(advertised == 3 and window == 6 and requested == 0)
+    .then(confirm).expect(advertised == 4 and window == 8 and requested == 6 and acknowledged == 4)
+    .then(confirm).expect(advertised == 5 and replied == Set(1, 2, 3, 4, 5) and delivered == 0)
 
-  // Four messages use up the demand, so another one fails the producer controller. The consumer
+  // Five messages use up the demand, so another one fails the producer controller. The consumer
   // still receives what was sent, and no confirmation is replied to.
-  run overrunTest = init.then(ask).then(ask).then(ask).then(ask).expect(requested == 0)
-    .then(overrun).expect(failed and delivered == 1 and sent == 4)
+  run overrunTest = init.then(ask).then(ask).then(ask).then(ask).then(ask).expect(requested == 0)
+    .then(overrun).expect(failed and delivered == 1 and sent == 5)
     .then(confirm).then(confirm).expect(delivered == 3 and requested == 0 and replied == Set())
 }

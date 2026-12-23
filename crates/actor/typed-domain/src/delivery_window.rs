@@ -42,15 +42,15 @@ impl DeliveryWindow {
     Self { confirmed: 0, through: first.saturating_sub(1).saturating_add(size as u64), first }
   }
 
-  /// Advertises the first confirmation, then extends demand by half a window
-  /// whenever that many slots remain.
+  /// Advertises the first confirmation, then extends demand by half a window,
+  /// rounded down, whenever that many slots remain.
   #[must_use]
   pub const fn confirm(self, seq: u64, size: u32) -> Self {
     let half = (size / 2) as u64;
     if seq == self.first && seq <= self.through {
       Self { confirmed: seq, through: self.through, first: self.first }
     } else if seq <= self.through && self.through - seq == half {
-      Self { confirmed: seq, through: self.through.saturating_add(size as u64 - half), first: self.first }
+      Self { confirmed: seq, through: self.through.saturating_add(half), first: self.first }
     } else {
       self
     }
