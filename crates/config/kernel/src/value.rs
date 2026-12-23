@@ -8,6 +8,7 @@ mod config_value;
 mod finite_f64;
 mod origin;
 
+pub(crate) use config_object::indexed_values;
 pub use config_object::ConfigObject;
 pub use config_path::ConfigPath;
 pub(crate) use config_path::{parse_lookup_segments, render_path_segments};

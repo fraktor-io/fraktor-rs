@@ -31,12 +31,19 @@ inductive concat.concat_decision.ConcatDecision where
 | Reject : concat.concat_decision.ConcatDecision
 
 /-- [fraktor_config_domain::concat::concat_kind::ConcatKind]
-    Source: 'crates/config/domain/src/concat/concat_kind.rs', lines 7:0-14:1
+    Source: 'crates/config/domain/src/concat/concat_kind.rs', lines 7:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive concat.concat_kind.ConcatKind where
 | Simple : concat.concat_kind.ConcatKind
 | List : concat.concat_kind.ConcatKind
 | Object : concat.concat_kind.ConcatKind
+| IndexedObject : concat.concat_kind.ConcatKind
+
+/-- [fraktor_config_domain::concat::index_key::IndexKey]
+    Source: 'crates/config/domain/src/concat/index_key.rs', lines 8:0-10:1
+    Visibility: public -/
+structure concat.index_key.IndexKey where
+  value : Std.U64
 
 end fraktor_config_domain

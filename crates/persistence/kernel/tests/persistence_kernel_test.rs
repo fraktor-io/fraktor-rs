@@ -325,10 +325,10 @@ fn write_coordinator_serializes_per_id_and_preserves_order_across_ids() {
   let res = coord.complete(Ok(vec![Err(JournalError::Rejected("bad".into())), Ok(())]));
   assert_eq!(res[0].0, "a");
   assert_eq!(res[0].1, 1);
-  assert!(res[0].2.as_ref().unwrap_err().is_rejected());
+  assert_eq!(res[0].2, Ok(vec![Err(JournalError::Rejected("bad".into()))]));
   assert_eq!(res[1].0, "b");
   assert_eq!(res[1].1, 3);
-  assert!(res[1].2.is_ok());
+  assert_eq!(res[1].2, Ok(vec![Ok(())]));
 
   let wave2 = coord.take_ready_batches(10);
   assert_eq!(wave2.len(), 1);
@@ -600,6 +600,83 @@ fn write_backoff_elapsed_restarts_and_increments_attempts_until_exhausted() {
   assert_eq!(cmds3, vec![PersistenceCommand::StopActor]);
   assert_eq!(actor.phase(), EffectorPhase::Stopped);
   assert!(actor.on_backoff_elapsed().0.is_empty());
+}
+
+#[test]
+fn an_error_of_a_single_batch_rejects_it_and_uses_its_numbers() {
+  let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  drop(actor.start());
+  drop(actor.on_snapshot_loaded(1, Ok(None)));
+  drop(actor.on_highest_sequence_nr(1, Ok(0)));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+  let causes = [
+    JournalError::Rejected("refused".into()),
+    JournalError::Serialization("unknown type".into()),
+    JournalError::IoFailure("event too large".into()),
+    JournalError::Unavailable("tag index down".into()),
+    JournalError::InvalidSequence { expected_min: 1, actual: 0 },
+  ];
+  for (reason, first) in causes.into_iter().zip([1, 3, 5, 7, 9]) {
+    let persisted = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap();
+    let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = persisted else {
+      panic!("expected WriteBatch, got {persisted:?}");
+    };
+    let (outcomes, commands) = actor.on_write_result(session_id, batch_id, Ok(vec![Err(reason.clone())]));
+    assert_eq!(outcomes, vec![PersistenceOutcome::PersistRejected { sequence_nr: first, reason }]);
+    assert!(commands.is_empty());
+    assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, first + 1));
+  }
+}
+
+#[test]
+fn write_coordinator_keeps_a_failure_of_the_call_apart_from_a_rejection() {
+  let down = JournalError::Unavailable("down".into());
+  let stored = Ok(vec![Ok(())]);
+  let cases = [(Ok(Vec::new()), Some(stored)), (Err(down.clone()), Some(Err(down))), (Ok(vec![Ok(()); 3]), None)];
+  for (answer, expected) in cases {
+    let mut coord = WriteCoordinator::new();
+    for (batch_id, id) in [(1, "a"), (2, "b")] {
+      coord.enqueue(batch_id, JournalWriteBatch::new(id.into(), vec![rec(id, 1, "w", false)]).unwrap());
+    }
+    assert_eq!(coord.take_ready_batches(10).len(), 2);
+    for (_, _, result) in coord.complete(answer) {
+      match &expected {
+        | Some(expected) => assert_eq!(&result, expected),
+        | None => assert!(matches!(result, Err(JournalError::Unavailable(_))), "{result:?}"),
+      }
+    }
+  }
+}
+
+/// Starts an actor on an empty journal, writes one event, and answers the write.
+fn answer_one_write(decisions: Vec<Result<(), JournalError>>) -> (Vec<PersistenceOutcome<String>>, EffectorPhase, u64) {
+  let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  drop(actor.start());
+  drop(actor.on_snapshot_loaded(1, Ok(None)));
+  drop(actor.on_highest_sequence_nr(1, Ok(0)));
+  let command = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap();
+  let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = command else {
+    panic!("expected WriteBatch, got {command:?}");
+  };
+  let (outcomes, _) = actor.on_write_result(session_id, batch_id, Ok(decisions));
+  (outcomes, actor.phase(), actor.last_sequence_nr())
+}
+
+#[test]
+fn an_empty_answer_of_the_journal_stores_the_events() {
+  let (outcomes, phase, last) = answer_one_write(Vec::new());
+  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::Persisted { sequence_nr: 1, .. }]), "{outcomes:?}");
+  assert_eq!((phase, last), (EffectorPhase::Ready, 1));
+}
+
+#[test]
+fn a_wrong_number_of_decisions_fails_the_write() {
+  let (outcomes, phase, _) = answer_one_write(vec![Ok(()), Ok(())]);
+  assert!(
+    matches!(outcomes.as_slice(), [PersistenceOutcome::PersistFailed { uncertain_commit: true, .. }]),
+    "{outcomes:?}"
+  );
+  assert_ne!(phase, EffectorPhase::Ready);
 }
 
 #[test]

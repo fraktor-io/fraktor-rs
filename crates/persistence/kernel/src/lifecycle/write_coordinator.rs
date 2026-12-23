@@ -19,11 +19,14 @@
 use alloc::{
   collections::{BTreeMap, BTreeSet, VecDeque},
   string::String,
+  vec,
   vec::Vec,
 };
 use core::mem;
 
-use fraktor_persistence_port::journal::{JournalError, JournalWriteBatch, WriteResult};
+use fraktor_persistence_port::journal::{JournalWriteBatch, WriteResult};
+
+use super::write_decisions::decisions_per_batch;
 
 struct QueuedWrite {
   batch_id: u64,
@@ -95,26 +98,23 @@ impl WriteCoordinator {
     out
   }
 
-  /// Maps a [`WriteResult`] back to `(persistence_id, batch_id, Result<(), JournalError>)`
-  /// in the exact order batches were dispatched, releasing per-ID serialization locks.
+  /// Maps a [`WriteResult`] back to `(persistence_id, batch_id, WriteResult)` in the exact order
+  /// batches were dispatched, releasing per-ID serialization locks.
+  ///
+  /// Each result answers a write of that one batch, so a failure of the whole call stays apart from
+  /// a rejection of the batch. Pass it to [`crate::lifecycle::PersistentActor::on_write_result`].
   #[must_use]
-  pub fn complete(&mut self, result: WriteResult) -> Vec<(String, u64, Result<(), JournalError>)> {
+  pub fn complete(&mut self, result: WriteResult) -> Vec<(String, u64, WriteResult)> {
     let dispatched = mem::take(&mut self.dispatched);
     for (pid, _) in &dispatched {
       self.in_flight_ids.remove(pid);
     }
-    match result {
-      | Ok(decisions) => {
-        let mut iter = decisions.into_iter();
-        dispatched
-          .into_iter()
-          .map(|(pid, batch_id)| {
-            let outcome =
-              iter.next().unwrap_or_else(|| Err(JournalError::Unavailable("missing journal write decision".into())));
-            (pid, batch_id, outcome)
-          })
-          .collect()
-      },
+    match result.and_then(|decisions| decisions_per_batch(decisions, dispatched.len())) {
+      | Ok(decisions) => dispatched
+        .into_iter()
+        .zip(decisions)
+        .map(|((pid, batch_id), decision)| (pid, batch_id, Ok(vec![decision])))
+        .collect(),
       | Err(err) => dispatched.into_iter().map(|(pid, batch_id)| (pid, batch_id, Err(err.clone()))).collect(),
     }
   }

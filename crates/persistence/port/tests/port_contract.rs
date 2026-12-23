@@ -299,7 +299,7 @@ fn registry_selects_journals_and_preserves_partial_failures() {
   let batch = JournalWriteBatch::new(String::from("p-1"), Vec::new()).expect("valid empty batch");
   assert!(batch.is_empty() && batch.persistence_id() == "p-1" && batch.lowest_sequence_nr().is_none());
   let result = immediate(journal.write_messages_erased(vec![batch])).unwrap();
-  assert!(result[0].as_ref().unwrap_err().is_rejected());
+  assert!(matches!(result[0], Err(JournalError::Rejected(_))));
   let read = ReplayRead {
     persistence_id: "p-1",
     session_id: 3,
@@ -409,9 +409,8 @@ fn selection_and_errors_match_specifications() {
   )
   .expect("ok");
   assert_eq!((unsorted.lowest_sequence_nr(), unsorted.highest_sequence_nr()), (Some(2), Some(5)));
-  assert!(JournalWriteBatch::new(String::from("p-1"), vec![sample_record("p-2", 1)])
-    .expect_err("mismatch")
-    .is_rejected());
+  let mismatch = JournalWriteBatch::new(String::from("p-1"), vec![sample_record("p-2", 1)]);
+  assert!(matches!(mismatch, Err(JournalError::Rejected(_))));
 }
 
 #[test]
@@ -495,7 +494,6 @@ fn error_displays_and_offset_debug_cover_all_variants() {
   assert!(JournalError::IoFailure("disk".into()).to_string().contains("disk"));
   assert!(JournalError::Serialization("bad".into()).to_string().contains("bad"));
   assert!(JournalError::Unavailable("down".into()).to_string().contains("down"));
-  assert!(!JournalError::Unavailable("down".into()).is_rejected());
 
   assert!(SnapshotError::Rejected("quota".into()).to_string().contains("quota"));
   assert!(SnapshotError::IoFailure("disk".into()).to_string().contains("disk"));

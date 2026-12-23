@@ -51,9 +51,15 @@ pub trait JournalPort: Send + Sync + 'static {
   where
     Self: 'a;
 
-  /// Persists atomic batches. On success return one decision per input batch in order,
-  /// including any individual [rejections](JournalError::Rejected). An outer error
-  /// reports a store-level failure.
+  /// Persists atomic batches. On success return one decision per input batch in order, or an empty
+  /// `Vec` when every batch is stored (`AsyncWriteJournal.scala:264-277, 462-482`):
+  ///
+  /// - `Err` for a batch, with an error of any kind, rejects it. Return it only when none of the
+  ///   events of the batch is stored, for example because one of them cannot be serialized. The
+  ///   persistent actor continues.
+  /// - When it is uncertain whether events are stored, fail the whole call with the outer error.
+  /// - Report connection problems of the store with the outer error, never as a rejection.
+  /// - Any other number of decisions fails the write.
   ///
   /// Only the owner can start a write.
   ///
