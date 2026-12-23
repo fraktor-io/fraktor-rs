@@ -17,6 +17,7 @@ pub mod derive;
 pub mod evidence;
 pub mod evidence_policy;
 pub mod graph;
+pub mod light_check;
 pub mod script_report;
 pub mod script_source;
 pub mod selection;

@@ -535,7 +535,7 @@ source_cases:
 gaps:
 - id: GAP-RQU-001
   issue: '#1'
-  reason: 'HarmlessQuarantineSpec, state-machine quarantine lifecycle, and 1:1 real-path MBT replays with negative controls were implemented in Stage 2a (#265). Multi-node transport integration, ActorRefResolveCache reuse, and resource-owning send-queue/timer cleanup (EARS-RQU-009) remain tracked under #179.'
+  reason: 'The quarantine state machine and its MBT replays with negative controls (#265) run against QuarantineAssociation, which no production code constructs. HarmlessQuarantineSpec and ActorRefResolveCacheQuarantineSpec are therefore not counted as ported, nor is OutboundIdleShutdownSpec, which runs against OutboundIdleAssociation. Quarantine on the real outbound path, multi-node transport integration, ActorRefResolveCache reuse, and closing the send queue and timers of a removed association (EARS-RQU-009) remain open; the outbound path is tracked under #453.'
   ears_ids:
   - EARS-RQU-002
   - EARS-RQU-003

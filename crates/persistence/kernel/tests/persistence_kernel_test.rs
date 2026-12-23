@@ -108,6 +108,153 @@ fn replay_filter_fail_clears_buffer_and_cancels_at_marker() {
   assert!(filter.flush().is_empty());
 }
 
+type FilterRow = (u64, &'static str);
+
+/// Pushes `rows` and flushes; returns the emitted rows, the warnings, and the first error.
+fn run_filter(
+  mode: ReplayFilterMode,
+  window: usize,
+  max_old_writers: usize,
+  rows: &[FilterRow],
+) -> (Vec<(u64, String)>, u64, Option<JournalError>) {
+  let mut filter = ReplayFilter::new(mode, window, max_old_writers);
+  let (mut emitted, mut error) = (Vec::new(), None);
+  for (seq, writer) in rows {
+    match filter.push(rec("p1", *seq, writer, false)) {
+      | Ok(released) => emitted.extend(released),
+      | Err(err) => error = error.or(Some(err)),
+    }
+  }
+  emitted.extend(filter.flush());
+  assert_eq!(filter.is_failed(), error.is_some(), "{mode:?} {rows:?}");
+  (emitted.into_iter().map(|r| (r.sequence_nr, r.writer_uuid)).collect(), filter.warnings(), error)
+}
+
+fn owned(rows: &[FilterRow]) -> Vec<(u64, String)> {
+  rows.iter().map(|(seq, writer)| (*seq, (*writer).into())).collect()
+}
+
+#[test]
+fn replay_filter_handles_a_sequence_number_that_goes_back_within_one_writer() {
+  let rows = [(1, "A"), (2, "A"), (3, "A"), (2, "A"), (4, "A")];
+  assert_eq!(
+    run_filter(ReplayFilterMode::RepairByDiscardOld, 100, 10, &rows),
+    (owned(&[(1, "A"), (2, "A"), (3, "A"), (4, "A")]), 1, None)
+  );
+  assert_eq!(run_filter(ReplayFilterMode::Warn, 100, 10, &rows), (owned(&rows), 1, None));
+  assert_eq!(
+    run_filter(ReplayFilterMode::Fail, 100, 10, &rows),
+    (Vec::new(), 0, Some(JournalError::InvalidSequence { expected_min: 3, actual: 2 }))
+  );
+  assert_eq!(run_filter(ReplayFilterMode::Off, 100, 10, &rows), (owned(&rows), 0, None));
+}
+
+#[test]
+fn replay_filter_keeps_every_event_of_a_correct_history() {
+  let histories: [&[FilterRow]; 5] = [
+    // One writer, with a gap left by deleted events.
+    &[(1, "A"), (2, "A"), (5, "A"), (6, "A")],
+    // Pekko accepts an equal number from the same writer.
+    &[(1, "A"), (2, "A"), (2, "A"), (3, "A")],
+    // Every restart brings a new writer, more of them than the filter remembers.
+    &[(1, "D"), (2, "D"), (3, "C"), (4, "B"), (5, "B"), (6, "A")],
+    // Events stored before the journal recorded writers.
+    &[(13, ""), (14, ""), (15, "A"), (16, "B")],
+    // A restart after the events of the earlier writers were deleted.
+    &[(9, "B"), (10, "C")],
+  ];
+  for mode in [ReplayFilterMode::RepairByDiscardOld, ReplayFilterMode::Warn, ReplayFilterMode::Fail] {
+    for window in [1, 2, 100] {
+      for rows in histories {
+        assert_eq!(run_filter(mode, window, 2, rows), (owned(rows), 0, None), "{mode:?} {window} {rows:?}");
+      }
+    }
+  }
+}
+
+#[test]
+fn replay_filter_matches_pekko_for_overlapping_writers() {
+  type Case = (ReplayFilterMode, usize, usize, &'static [FilterRow], &'static [FilterRow], u64);
+  let repair = ReplayFilterMode::RepairByDiscardOld;
+  let cases: [Case; 6] = [
+    // Several old writers.
+    (
+      repair,
+      100,
+      10,
+      &[(13, "A"), (14, "B"), (15, "C"), (14, "A"), (15, "A"), (15, "B"), (16, "C")],
+      &[(13, "A"), (14, "B"), (15, "C"), (16, "C")],
+      3,
+    ),
+    // One warning for each buffered event that the new writer replaces.
+    (repair, 100, 10, &[(1, "A"), (2, "A"), (3, "A"), (2, "B"), (3, "B")], &[(1, "A"), (2, "B"), (3, "B")], 2),
+    // The new writer continues from its own number, and the replaced writer is old.
+    (
+      ReplayFilterMode::Warn,
+      100,
+      10,
+      &[(1, "A"), (2, "A"), (3, "A"), (2, "B"), (3, "B"), (4, "A")],
+      &[(1, "A"), (2, "A"), (3, "A"), (2, "B"), (3, "B"), (4, "A")],
+      3,
+    ),
+    // An event that left the window is out of reach.
+    (repair, 2, 10, &[(1, "A"), (2, "A"), (1, "B")], &[(1, "A"), (1, "B")], 1),
+    // The writer seen first is forgotten first: `D` counts as new again, `C` does not.
+    (repair, 100, 2, &[(1, "D"), (2, "C"), (3, "B"), (4, "A"), (5, "C")], &[(1, "D"), (2, "C"), (3, "B"), (4, "A")], 1),
+    (
+      repair,
+      100,
+      2,
+      &[(1, "D"), (2, "C"), (3, "B"), (4, "A"), (5, "D")],
+      &[(1, "D"), (2, "C"), (3, "B"), (4, "A"), (5, "D")],
+      0,
+    ),
+  ];
+  for (mode, window, max_old, rows, emitted, warnings) in cases {
+    assert_eq!(run_filter(mode, window, max_old, rows), (owned(emitted), warnings, None), "{mode:?} {rows:?}");
+  }
+}
+
+/// Recovers one page of events from one writer and returns the applied numbers and the warnings.
+fn recover_page(page: &[u64]) -> (Vec<u64>, u64) {
+  let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w9".into()));
+  drop(actor.start());
+  drop(actor.on_snapshot_loaded(1, Ok(None)));
+  let (_, cmds) = actor.on_highest_sequence_nr(1, Ok(3));
+  let [PersistenceCommand::ReplayPage { session_id, batch_id, .. }] = cmds.as_slice() else {
+    panic!("expected ReplayPage, got {cmds:?}");
+  };
+  let records = page.iter().map(|seq| rec("p1", *seq, "A", false)).collect();
+  let (mut outcomes, _) = actor.on_replay_page(*session_id, *batch_id, Ok(records));
+  drop(actor.ack_replay_batch(*session_id, *batch_id));
+  outcomes.extend(actor.on_replay_page(*session_id, *batch_id, Ok(Vec::new())).0);
+  assert_eq!((actor.phase(), actor.last_sequence_nr()), (EffectorPhase::Ready, 3), "{page:?}");
+  let applied = outcomes
+    .iter()
+    .filter_map(|outcome| match outcome {
+      | PersistenceOutcome::RecoveredEvent(record) => Some(record.sequence_nr),
+      | _ => None,
+    })
+    .collect();
+  (applied, actor.replay_warnings())
+}
+
+/// Checks every page of four events with the numbers 1 to 3, in any order.
+#[test]
+fn recovery_discards_every_sequence_number_that_goes_back_and_counts_it() {
+  for code in 0..81_u64 {
+    let page = [27, 9, 3, 1].map(|place| code / place % 3 + 1);
+    let mut kept: Vec<u64> = Vec::new();
+    for seq in page {
+      if kept.last().is_none_or(|last| *last <= seq) {
+        kept.push(seq);
+      }
+    }
+    let discarded = (page.len() - kept.len()) as u64;
+    assert_eq!(recover_page(&page), (kept, discarded), "{page:?}");
+  }
+}
+
 #[test]
 fn replay_pager_charges_raw_rows_continues_at_upper_and_rejects_stale() {
   let mut pager = ReplayPager::new("p1".into(), 1, 7, 1, 15, 3, 2);
@@ -186,6 +333,16 @@ fn write_coordinator_serializes_per_id_and_preserves_order_across_ids() {
   let wave2 = coord.take_ready_batches(10);
   assert_eq!(wave2.len(), 1);
   assert_eq!(wave2[0].persistence_id(), "a");
+}
+
+#[test]
+fn default_stash_holds_4096_commands() {
+  let mut actor: PersistentActor<u64> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  actor.start();
+  for command in 1..=4096 {
+    assert_eq!(actor.on_command(command), PersistenceOutcome::CommandStashed, "command {command}");
+  }
+  assert_eq!(actor.on_command(4097), PersistenceOutcome::StashOverflow(4097));
 }
 
 #[test]
@@ -367,7 +524,7 @@ fn custom_recovery_forwards_full_snapshot_selection_bounds() {
 fn replay_filter_failure_preserves_previously_released_events() {
   let mut config = PersistenceConfig::new("p1".into(), "w1".into());
   config.replay_filter_mode = ReplayFilterMode::Fail;
-  config.replay_window_size = 1;
+  config.replay_window_size = 2;
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
   let _ = actor.start();
   let _ = actor.on_snapshot_loaded(1, Ok(None));

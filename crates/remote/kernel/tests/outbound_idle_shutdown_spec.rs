@@ -196,7 +196,7 @@ fn receive_quarantined_over_wire(
     receiver.clone(),
     sender.address().clone(),
     HandshakeTransportSettings::DEFAULT.lane(StreamId::Control),
-    AssociationState::new(),
+    AssociationState::with_peer(sender.uid()),
     ControlConnection::new(WireBuffer::default(), NoopSerializer, TcpMagic::DEFAULT, receiver.uid()),
     NoopTimers,
     ZeroClock,
