@@ -320,8 +320,7 @@ module hub {
 
   // Hub.scala:346-362 — postStop sends Cancel to queued Register events and
   // closes every registered producer; buffered elements are discarded.
-  action mergeConsumerCancel: bool = all {
-    lastAction' = Taken({ name: "mergeConsumerCancel" }),
+  action mergeHubEnds: bool = all {
     not(mStopped),
     mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
     mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
@@ -329,14 +328,15 @@ module hub {
     mQueue' = [], keepDemand, keepBroadcast, keepPartition,
   }
 
+  action mergeConsumerCancel: bool = all {
+    lastAction' = Taken({ name: "mergeConsumerCancel" }),
+    mergeHubEnds,
+  }
+
   // Hub.scala:346-362 — `postStop` of the hub runs however the hub ends.
   action mergeHubVanish: bool = all {
     lastAction' = Taken({ name: "mergeHubVanish" }),
-    not(mStopped),
-    mp0' = cancelIfLive(mp0), mp1' = cancelIfLive(mp1), mBuf' = 0, mDelivered' = mDelivered,
-    mDraining' = mDraining, mStopped' = true, mCompleted' = mCompleted,
-    mAtDrain0' = mAtDrain0, mAtDrain1' = mAtDrain1,
-    mQueue' = [], keepDemand, keepBroadcast, keepPartition,
+    mergeHubEnds,
   }
 
   // The hub has nothing to give and waits for a producer.
@@ -511,24 +511,26 @@ module hub {
     keepMerge, keepPartition,
   }
 
+  action broadcastEnd(kind: int): bool = all {
+    bClosed == 0, not(bLockHeld), not(bInCallback),
+    broadcastClose(kind),
+  }
+
   action broadcastUpstreamFail: bool = all {
     lastAction' = Taken({ name: "broadcastUpstreamFail" }),
-    bClosed == 0, not(bLockHeld), not(bInCallback),
-    broadcastClose(2),
+    broadcastEnd(2),
   }
 
   action broadcastHubStop: bool = all {
     lastAction' = Taken({ name: "broadcastHubStop" }),
-    bClosed == 0, not(bLockHeld), not(bInCallback),
-    broadcastClose(1),
+    broadcastEnd(1),
   }
 
   // Hub.scala:813-852 — `postStop` of the hub runs however the hub ends, also before the consumers have
   // read everything that was published.
   action broadcastHubVanish: bool = all {
     lastAction' = Taken({ name: "broadcastHubVanish" }),
-    bClosed == 0, not(bLockHeld), not(bInCallback),
-    broadcastClose(1),
+    broadcastEnd(1),
   }
 
   // ===== PartitionHub =====
@@ -692,14 +694,18 @@ module hub {
 
   // Hub.scala:1422-1430 — unregister removes the consumer's queue; with upstream
   // closed and no consumer left the hub completes.
-  action partitionUnregister0: bool = all {
-    lastAction' = Taken({ name: "partitionUnregister0" }),
+  action partitionConsumerEnds0: bool = all {
     pc0 == 1 or pc0 == 2,
     pc0' = 4, pc1' = pc1, pq0' = 0, pq1' = pq1,
     pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
     pOutstanding' = pOutstanding - pq0,
     pClosed' = if (pClosed == 1 and pc1 != 2) 3 else pClosed, partitionLeaves(pc0 == 1, false),
     keepMerge, keepBroadcast,
+  }
+
+  action partitionUnregister0: bool = all {
+    lastAction' = Taken({ name: "partitionUnregister0" }),
+    partitionConsumerEnds0,
   }
 
   action partitionUnregister1: bool = all {
@@ -715,12 +721,7 @@ module hub {
   // Hub.scala:1552-1555 — `postStop` of a consumer runs however the consumer ends.
   action partitionConsumerVanish0: bool = all {
     lastAction' = Taken({ name: "partitionConsumerVanish0" }),
-    pc0 == 1 or pc0 == 2,
-    pc0' = 4, pc1' = pc1, pq0' = 0, pq1' = pq1,
-    pPend' = pPend, keepWaiting, pDropped' = pDropped, pStrayed' = pStrayed,
-    pOutstanding' = pOutstanding - pq0,
-    pClosed' = if (pClosed == 1 and pc1 != 2) 3 else pClosed, partitionLeaves(pc0 == 1, false),
-    keepMerge, keepBroadcast,
+    partitionConsumerEnds0,
   }
 
   // Hub.scala:1446-1475 — `postStop` of the hub runs however the hub ends, also before the consumers
@@ -768,6 +769,36 @@ module hub {
     pClosed == 0,
     partitionStop(2, 5),
     keepMerge, keepBroadcast,
+  }
+
+  // The actions below differ from each other in one value only. For Apalache, hub_verify takes each group as
+  // one transition.
+  action broadcastFailOrStop: bool = {
+    nondet kind = Set(1, 2).oneOf()
+    all {
+      lastAction' = Taken({ name: if (kind == 1) "broadcastHubStop" else "broadcastUpstreamFail" }),
+      broadcastEnd(kind),
+    }
+  }
+
+  action partitionPublishWaiting: bool = {
+    nondet choice = Set(0, 1, 2).oneOf()
+    all {
+      lastAction' = Taken({ name:
+        if (choice == 0) "partitionPublishWaitingFor0"
+        else if (choice == 1) "partitionPublishWaitingFor1"
+        else "partitionPublishWaitingForDrop" }),
+      partitionWait(if (choice == 0) 1 else 0, if (choice == 1) 1 else 0, if (choice == 2) 1 else 0),
+    }
+  }
+
+  action partitionPublishToEither: bool = {
+    nondet choice = Set(0, 1).oneOf()
+    all {
+      lastAction' = Taken({ name: if (choice == 0) "partitionPublishTo0" else "partitionPublishTo1" }),
+      (if (choice == 0) pc0 else pc1) == 2,
+      partitionRoute(1 - choice, choice),
+    }
   }
 
   action idle: bool = all {
@@ -1690,4 +1721,87 @@ module hub {
       .then(bugLeaverIsNotCounted)
       .then(partitionOfferRefused)
       .expect(not(partitionCountsEveryRegistration) and not(invariant))
+}
+
+// What Quint Verify checks: the invariant of `hub` in every state that `hub::step` reaches, with fewer
+// transitions (`quint run` and the replay use `hub::step` itself).
+//   - One hub moves in each execution. An action of one hub neither reads nor writes the state of another
+//     one, and no part of the invariant but `vanishedPeersAreForgotten`, a conjunction with one part for each
+//     hub, reads more than one hub. So whatever breaks the invariant within n steps of `hub::step` also breaks
+//     it within n steps of one hub alone.
+//   - Actions that differ in one value are one transition with a free value.
+//   - Left out are the actions that change nothing but `lastAction` (mergeProducerPushRefused0,
+//     mergeConsumerWaits, partitionOfferRefused, idle) and those whose body another action shares
+//     (mergeHubVanish with mergeConsumerCancel, broadcastHubVanish with broadcastHubStop,
+//     partitionConsumerVanish0 with partitionUnregister0).
+// A new action of `hub::step` belongs here too, unless one of these reasons covers it.
+module hub_verify {
+  import hub as h
+
+  // The hub that moves: "merge", "broadcast" or "partition".
+  var moving: str
+
+  action init: bool = {
+    nondet chosen = Set("merge", "broadcast", "partition").oneOf()
+    all { moving' = chosen, h::init }
+  }
+
+  action mergeStep: bool = any {
+    h::mergeProducerStart0,
+    h::mergeProducerStart1,
+    h::mergeProcessRegister,
+    h::mergeProducerPush0,
+    h::mergeProducerPush1,
+    h::mergeConsumerPull,
+    h::mergeProducerFinish,
+    h::mergeStartDraining,
+    h::mergeDrainComplete,
+    h::mergeConsumerCancel,
+    h::mergeProducerVanish0,
+  }
+
+  action broadcastStep: bool = any {
+    h::broadcastRegister0,
+    h::broadcastRegister1,
+    h::broadcastReleaseLock,
+    h::broadcastInitialize,
+    h::broadcastExitCallback,
+    h::broadcastPublish,
+    h::broadcastConsume0,
+    h::broadcastConsume1,
+    h::broadcastConsumerCancel0,
+    h::broadcastConsumerCancel1,
+    h::broadcastUpstreamFinish,
+    h::broadcastConsumerReachesEnd,
+    h::broadcastConsumerVanish0,
+    h::broadcastFailOrStop,
+  }
+
+  action partitionStep: bool = any {
+    h::partitionRegister0,
+    h::partitionRegister1,
+    h::partitionProcessRegistrations,
+    h::partitionPublishWaiting,
+    h::partitionPublishToEither,
+    h::partitionPublishDrop,
+    h::partitionPublishUnknown,
+    h::partitionConsume,
+    h::partitionUnregister0,
+    h::partitionUnregister1,
+    h::partitionUpstreamFinish,
+    h::partitionConsumerCompletes,
+    h::partitionUpstreamFail,
+    h::partitionHubVanish,
+  }
+
+  action step: bool = all {
+    moving' = moving,
+    any {
+      all { moving == "merge", mergeStep },
+      all { moving == "broadcast", broadcastStep },
+      all { moving == "partition", partitionStep },
+    },
+  }
+
+  val invariant = h::invariant
 }
