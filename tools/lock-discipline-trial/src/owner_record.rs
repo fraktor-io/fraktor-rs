@@ -12,9 +12,10 @@ use crate::context::NO_CONTEXT;
 /// releases the lock, so a context that reads its own name here holds the
 /// lock further out on its call stack. Another context may read a stale
 /// name or `NO_CONTEXT`, never its own. This is the argument of
-/// `GatedExecutor::is_held_by` (#688) and of the #1282 `ReentrantMonitor`;
-/// the record is the part the two policies share: a detector panics on a
-/// match, a reentrant monitor counts a depth.
+/// `GatedExecutor::is_held_by` (#688) and of the `ReentrantMonitor` of #1282,
+/// which a `ReentrantCell` has replaced (#2535); the record is the part the two
+/// policies share: a detector panics on a match, a reentrant monitor counts a
+/// depth.
 pub struct OwnerRecord {
   owner: AtomicUsize,
 }

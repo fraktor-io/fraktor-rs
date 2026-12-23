@@ -1,8 +1,8 @@
 // spec-kind: impl
-// The owner record of the kernel's locks (#1294): `LockCell`
-// (crates/actor/kernel/src/kernel/sync/lock_cell.rs) and
-// `ReentrantMonitor` (kernel/sync/reentrant_monitor.rs) share one
-// `OwnerRecord` (kernel/sync/owner_record.rs).
+// The owner record of the kernel's locks (#1294): the cell is a `LockCell`
+// (crates/actor/kernel/src/kernel/sync/lock_cell.rs) with its `OwnerRecord`
+// (kernel/sync/owner_record.rs), and the monitor is a `ReentrantCell`
+// (kernel/sync/reentrant_cell.rs), whose record is `Holder.context`.
 //
 // Two execution contexts each run a stack of sections. A section of the
 // cell is not reentrant: the context holding it that takes it again gets a

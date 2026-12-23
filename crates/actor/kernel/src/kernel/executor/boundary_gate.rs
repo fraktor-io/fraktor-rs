@@ -16,6 +16,8 @@
 
 //! The library's own check before it posts to a system's shard boundary.
 
+use alloc::boxed::Box;
+use fraktor_actor_port::sync::RawLock;
 use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -77,6 +79,12 @@ impl BoundaryGate {
   /// Returns the tables of the system behind the gate, while it exists.
   pub(crate) fn system_tables(&self) -> Option<Arc<SharedTables>> {
     self.owner.as_ref()?.get()?.upgrade()
+  }
+
+  /// Makes a lock with the factory of the system behind the gate, while the
+  /// system exists.
+  pub(crate) fn new_lock(&self) -> Option<Box<dyn RawLock>> {
+    self.system_tables().map(|tables| tables.locks.new_lock())
   }
 
   /// The gate, knowing the contexts whose blocking waits may drive its

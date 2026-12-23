@@ -4506,6 +4506,17 @@
     ],
     "scope": "Pure supervision policy decisions, directive budget/logging classification, and Executor::choose_decision strategy selection precedence extracted via Aeneas and proved in Lean 4 (#56)."
   },
+  "switch-lock-factory": {
+    "mbt": [
+      "switch"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/switch.qnt#acquire",
+      "crates/actor/bundle/specs/switch.qnt#flipAndAct",
+      "crates/actor/bundle/specs/switch.qnt#invariant"
+    ],
+    "scope": "A switch on a lock of the given factory starts on or off as asked, lets its holder enter again, changes its state only for the holder, and reverts the change of a failed action."
+  },
   "tail-chopping-routing": {
     "mbt": [
       "tail-chopping-router"

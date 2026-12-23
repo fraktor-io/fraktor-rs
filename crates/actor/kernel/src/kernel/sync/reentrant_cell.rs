@@ -17,151 +17,368 @@
 //! A cell whose lock the holder can take again, and whose value the holder
 //! borrows for one call at a time.
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, vec::Vec};
 use core::{
   cell::UnsafeCell,
   hint,
   marker::PhantomData,
-  ops::{Deref, DerefMut},
+  mem::{self, ManuallyDrop},
+  ops::{ControlFlow, Deref, DerefMut},
+  time::Duration,
 };
 
-use fraktor_actor_port::sync::RawLock;
+use fraktor_actor_port::{execution_host, sync::RawLock, ExecutionHost, WakeSignal};
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{LockCell, OwnerRecord};
+use super::{Arc, LockCell, OwnerRecord};
 
 #[cfg(test)]
 #[path = "reentrant_cell_test.rs"]
 mod tests;
 
+/// The longest one sleep of a waiting context, which looks at the lock and
+/// sleeps again after it. A signal on a clock with a range, such as `Instant`,
+/// cannot take a sleep as long as any limit.
+const LONGEST_SLEEP: Duration = Duration::from_secs(1);
+
+/// The signal that one waiting context sleeps on.
+type LeaveSignal = Arc<dyn WakeSignal>;
+
 /// A value behind a lock that the execution context holding it can take
 /// again, as Java's `ReentrantLock` (#1767).
 ///
-/// The [`LockCell`] inside holds only who holds the lock and how many times;
-/// it moves those numbers and runs nothing else (invariant I16). The value
-/// lives outside it, and the holder reaches it through
+/// Pekko takes such a lock, or the monitor of an object, where it calls code
+/// that may come back to it: in `BoundedBlockingQueue`
+/// (`util/BoundedBlockingQueue.scala:46`), in `LoggingBus`
+/// (`event/Logging.scala:51`) and in `Switch` (`util/LockUtil.scala:24-133`).
+///
+/// The [`LockCell`] inside holds only who holds the lock, how many times,
+/// and who waits; it moves those and runs nothing else (invariant I16). The
+/// value lives outside it, and the holder reaches it through
 /// [`Entered::borrow`], one borrow at a time: a borrow taken while another
 /// lives panics, because the two would alias. The holder calls other code
 /// (a drain target, a condition) between borrows, and that code may enter
 /// again and borrow.
 ///
-/// A context the host does not name cannot be told from another, so it
-/// cannot enter again: it waits for itself.
+/// A context that finds the lock held by another one sleeps on a signal of
+/// the execution host (`ExecutionHost::new_wait_signal`) and stands in line.
+/// It looks at the lock and joins the line in one section, so that no holder
+/// leaves between the two without seeing it. Whoever frees the lock raises
+/// the first in line. That one stays there until it takes the lock or gives
+/// up, and a context that comes along may take the free lock before it, as
+/// with Pekko's `new ReentrantLock(false)`.
 ///
-/// This module is the only place that reaches the value without the
-/// compiler's borrow check; every `unsafe` block says why it holds.
-use core::mem;
+/// A context without a name (`ExecutionHost::context_id` is `None`) counts as
+/// another one than the holder, whoever that is. It cannot enter again: it
+/// waits as every other context does, for itself if it holds the lock.
 pub(crate) struct ReentrantCell<T> {
+  host: &'static dyn ExecutionHost,
   holder: LockCell<Holder>,
+  name: &'static str,
   borrowed: AtomicBool,
   value: UnsafeCell<T>,
 }
 
-/// Who holds the lock (`Some(context)`; `Some(None)` for a context the host
-/// does not name) and how many times.
+/// Who holds the lock (`Some(context)`; `Some(None)` for a context without a
+/// name), how many times, and the signals of those that wait, first come
+/// first.
 struct Holder {
   context: Option<Option<usize>>,
   depth: usize,
+  waiting: Vec<LeaveSignal>,
+}
+
+impl Holder {
+  /// Takes the lock `levels` times for `context` when it is free or held by
+  /// that same context, and returns whether it did. A context without a name
+  /// (`None`) is never the same as the holder.
+  fn let_in(&mut self, levels: usize, context: Option<usize>) -> bool {
+    match self.context {
+      | None => {
+        self.context = Some(context);
+        self.depth = levels;
+        true
+      },
+      | Some(Some(held)) if context == Some(held) => {
+        self.depth += levels;
+        true
+      },
+      | Some(_) => false,
+    }
+  }
+
+  /// The signal to raise: the first in line, once the lock is free.
+  fn next(&self) -> Option<LeaveSignal> {
+    if self.context.is_some() {
+      return None;
+    }
+    self.waiting.first().cloned()
+  }
+
+  /// Takes `signal` out of the line, for the caller to drop outside the lock.
+  fn step_out(&mut self, signal: &LeaveSignal) -> Option<LeaveSignal> {
+    let at = self.waiting.iter().position(|waiting| Arc::ptr_eq(waiting, signal))?;
+    Some(self.waiting.remove(at))
+  }
+}
+
+/// Raises `next`, outside the lock that named it.
+fn raise(next: Option<LeaveSignal>) {
+  if let Some(signal) = next {
+    signal.notify();
+  }
 }
 
 // SAFETY: the value moves with the cell, so the cell may move to another
 // thread when the value may.
 unsafe impl<T: Send> Send for ReentrantCell<T> {}
 
-// SAFETY: a shared cell reaches the value only in `Entered::borrow`. An
-// `Entered` exists only for the context that holds the lock (`enter` and
-// `Suspended::take_back` record it in `holder` before they hand one out), so
-// no two threads borrow at once, and the `borrowed` flag lets one borrow live
-// at a time inside the holding context. The value is thus reached by one
-// thread at a time and handed between threads through the lock, which needs
-// `T: Send` and not `T: Sync`, as for a mutex.
+// SAFETY: a shared cell reaches the value only in `Entered::borrow`, where the
+// `borrowed` flag lets one borrow live at a time, whatever names the contexts
+// have. A borrow takes the flag with `Acquire` after the last one cleared it
+// with `Release`, so the value is handed from one thread to the next, which
+// needs `T: Send` and not `T: Sync`, as for a mutex.
 unsafe impl<T: Send> Sync for ReentrantCell<T> {}
 
 impl<T> ReentrantCell<T> {
-  /// Puts `value` behind `lock`, under `name`, which a re-entry panic of the
-  /// inner cell shows.
+  /// Puts `value` behind `lock`, under `name`, which the panics of the cell
+  /// show.
   pub(crate) fn new(lock: Box<dyn RawLock>, name: &'static str, value: T) -> Self {
+    Self::on_host(execution_host(), lock, name, value)
+  }
+
+  /// A cell as [`new`](Self::new) makes, whose callers `host` names and puts
+  /// to sleep.
+  fn on_host(host: &'static dyn ExecutionHost, lock: Box<dyn RawLock>, name: &'static str, value: T) -> Self {
     Self {
-      holder: LockCell::new(lock, name, Holder { context: None, depth: 0 }),
+      host,
+      holder: LockCell::new(lock, name, Holder { context: None, depth: 0, waiting: Vec::new() }),
+      name,
       borrowed: AtomicBool::new(false),
       value: UnsafeCell::new(value),
     }
   }
 
   /// Takes the lock once more: at once when the caller's context holds it,
-  /// else when the lock is free.
+  /// else when the lock is free. A caller that its host cannot block spins
+  /// until then.
   pub(crate) fn enter(&self) -> Entered<'_, T> {
-    self.take(1);
-    Entered { cell: self, on_this_thread: PhantomData }
+    let context = self.caller();
+    self.take(1, context);
+    self.entered(context)
   }
 
-  /// Takes the lock `levels` times for the caller's context, waiting while
-  /// another context holds it.
-  fn take(&self, levels: usize) {
-    let context = OwnerRecord::caller();
+  /// Takes the lock once more as [`enter`](Self::enter) does, but waits no
+  /// longer than `limit`, and returns `None` when another context holds the
+  /// lock until then. Returns `None` at once when the host has no clock to
+  /// end the wait with or cannot block the caller.
+  #[cfg_attr(
+    not(test),
+    expect(
+      dead_code,
+      reason = "#2439 ports `UnstartedCell`, whose `sendMessage` takes its lock so (`RepointableActorRef.scala:268`)"
+    )
+  )]
+  pub(crate) fn enter_within(&self, limit: Duration) -> Option<Entered<'_, T>> {
+    let context = self.caller();
+    if !self.try_take(1, context) {
+      // A limit that the clock cannot reach is none.
+      let deadline = self.host.wait_time()?.checked_add(limit);
+      if !self.wait_in_line(self.host.new_wait_signal()?, 1, context, deadline) {
+        return None;
+      }
+    }
+    Some(self.entered(context))
+  }
+
+  /// Takes the lock once more for `context`, the name that the caller's
+  /// boundary gives it, waiting while another context holds the lock.
+  ///
+  /// # Panics
+  ///
+  /// Panics when another context holds the lock and the execution host cannot
+  /// block the caller (`ExecutionHost::new_wait_signal` is `None`): the only
+  /// wait left would spin, and a waiter that preempts the holder would never
+  /// let it leave.
+  pub(crate) fn enter_as(&self, context: Option<usize>) -> Entered<'_, T> {
+    let context = OwnerRecord::named(context);
+    if let Some(entered) = self.try_enter_as(context) {
+      return entered;
+    }
+    let signal = self.host.new_wait_signal().unwrap_or_else(|| {
+      panic!(
+        "{} is held by another execution context (a caller without a name counts as one), and the execution host \
+         cannot block a caller: waiting would spin, and a waiter that preempts the holder would never let it leave",
+        self.name
+      )
+    });
+    self.wait_until_let_in(signal, 1, context);
+    self.entered(context)
+  }
+
+  /// Takes the lock once more for `context` when it is free or `context`
+  /// holds it, and returns `None` when another context holds it. `None` and
+  /// `usize::MAX` name no context, so they take only a free lock.
+  pub(crate) fn try_enter_as(&self, context: Option<usize>) -> Option<Entered<'_, T>> {
+    let context = OwnerRecord::named(context);
+    self.try_take(1, context).then(|| self.entered(context))
+  }
+
+  /// Returns whether some context holds the lock.
+  pub(crate) fn is_held(&self) -> bool {
+    self.holder.with(|holder| holder.context.is_some())
+  }
+
+  /// The name that the host gives the caller's context, if any.
+  fn caller(&self) -> Option<usize> {
+    OwnerRecord::named(self.host.context_id())
+  }
+
+  /// One level that `context` has just taken.
+  fn entered(&self, context: Option<usize>) -> Entered<'_, T> {
+    Entered { cell: self, context, on_this_thread: PhantomData }
+  }
+
+  /// Takes the lock `levels` times for `context`, waiting while another
+  /// context holds it.
+  fn take(&self, levels: usize, context: Option<usize>) {
+    if self.try_take(levels, context) {
+      return;
+    }
+    if let Some(signal) = self.host.new_wait_signal() {
+      self.wait_until_let_in(signal, levels, context);
+      return;
+    }
     while !self.try_take(levels, context) {
       hint::spin_loop();
     }
   }
 
-  /// Takes the lock `levels` times for `context` when it is free or held by
-  /// that same context, and returns whether it did. A context the host does
-  /// not name (`None`) is never the same as the holder.
+  /// Takes the lock `levels` times for `context` if it lets that context in
+  /// now, and returns whether it did.
   fn try_take(&self, levels: usize, context: Option<usize>) -> bool {
-    self.holder.with(|holder| match holder.context {
-      | None => {
-        *holder = Holder { context: Some(context), depth: levels };
-        true
-      },
-      | Some(Some(held)) if context == Some(held) => {
-        holder.depth += levels;
-        true
-      },
-      | Some(_) => false,
-    })
+    self.holder.with(|holder| holder.let_in(levels, context))
   }
 
-  /// Gives back one level of the lock, and frees it at the last.
+  /// Waits in line as [`wait_in_line`](Self::wait_in_line) does, for as long
+  /// as it takes.
+  fn wait_until_let_in(&self, signal: Box<dyn WakeSignal>, levels: usize, context: Option<usize>) {
+    let entered = self.wait_in_line(signal, levels, context, None);
+    assert!(entered, "a wait without a limit ends with the lock");
+  }
+
+  /// Sleeps on `signal` until the lock lets `context` in `levels` times, or
+  /// until `deadline` if there is one, and returns whether the lock is taken.
+  fn wait_in_line(
+    &self,
+    signal: Box<dyn WakeSignal>,
+    levels: usize,
+    context: Option<usize>,
+    deadline: Option<Duration>,
+  ) -> bool {
+    let mut place = Place { cell: self, signal: Arc::from(signal), in_line: false };
+    loop {
+      match place.look(levels, context, self.time_left(deadline)) {
+        | ControlFlow::Break(entered) => return entered,
+        | ControlFlow::Continue(left) => place.signal.wait(left),
+      };
+    }
+  }
+
+  /// How long a wait until `deadline`, a reading of the host's wait clock,
+  /// may sleep now, and `None` once its time is over. A wait without a
+  /// deadline has time left for ever.
+  fn time_left(&self, deadline: Option<Duration>) -> Option<Duration> {
+    let Some(deadline) = deadline else {
+      return Some(LONGEST_SLEEP);
+    };
+    let left = deadline.saturating_sub(self.host.wait_time()?);
+    (!left.is_zero()).then(|| left.min(LONGEST_SLEEP))
+  }
+
+  /// Gives back one level of `context`, and frees the lock at the last.
   ///
   /// # Panics
   ///
-  /// Panics when the caller's context does not hold the lock: a level
-  /// suspended or given back already is given back again, which would take
-  /// a level from another holder.
-  fn leave(&self) {
-    let context = OwnerRecord::caller();
-    let held = self.holder.with(|holder| {
-      let mine = match holder.context {
-        | Some(Some(owner)) => context == Some(owner),
-        | Some(None) => context.is_none(),
-        | None => false,
-      };
-      let held = mine && holder.depth > 0;
-      if held {
-        holder.depth -= 1;
-        if holder.depth == 0 {
-          holder.context = None;
-        }
+  /// Panics when `context` does not hold the lock: a level suspended or
+  /// given back already is given back again, which would take a level from
+  /// another holder.
+  fn leave(&self, context: Option<usize>) {
+    let left = self.holder.with(|holder| {
+      if holder.context != Some(context) {
+        return None;
       }
-      held
+      holder.depth -= 1;
+      if holder.depth == 0 {
+        holder.context = None;
+      }
+      Some(holder.next())
     });
-    assert!(held, "a level of a re-entrant cell given back by a context that does not hold it");
+    raise(left.expect("a level of a re-entrant cell given back by a context that does not hold it"));
   }
 
-  /// Frees the lock at every level and returns how many there were.
-  fn leave_all(&self) -> usize {
+  /// Frees the lock at every level, and returns how many there were and whom
+  /// to raise.
+  fn leave_all(&self) -> (usize, Option<LeaveSignal>) {
     self.holder.with(|holder| {
-      let levels = holder.depth;
-      *holder = Holder { context: None, depth: 0 };
-      levels
+      let levels = mem::take(&mut holder.depth);
+      holder.context = None;
+      (levels, holder.next())
     })
   }
 }
 
-/// One level of the lock that the caller's context holds; dropping it gives
-/// the level back.
+/// The place of one waiting context, which its signal holds in the line.
+struct Place<'a, T> {
+  cell: &'a ReentrantCell<T>,
+  signal: LeaveSignal,
+  in_line: bool,
+}
+
+impl<T> Place<'_, T> {
+  /// Takes the lock if it lets `context` in now, gives up if there is no time
+  /// `left`, and stands in line otherwise. Breaks with whether the lock is
+  /// taken, and continues with how long to sleep.
+  ///
+  /// It gives up only while another context holds the lock, and that one
+  /// raises the next in line when it leaves. So a raise that comes together
+  /// with the end of the time is not lost.
+  fn look(&mut self, levels: usize, context: Option<usize>, left: Option<Duration>) -> ControlFlow<bool, Duration> {
+    let (outcome, stepped_out) = self.cell.holder.with(|holder| {
+      let entered = holder.let_in(levels, context);
+      match left {
+        | Some(left) if !entered => {
+          if !self.in_line {
+            holder.waiting.push(Arc::clone(&self.signal));
+          }
+          (ControlFlow::Continue(left), None)
+        },
+        | _ => (ControlFlow::Break(entered), holder.step_out(&self.signal)),
+      }
+    });
+    self.in_line = outcome.is_continue();
+    drop(stepped_out);
+    outcome
+  }
+}
+
+impl<T> Drop for Place<'_, T> {
+  /// Leaves the line when the wait unwinds, and passes on the raise that it
+  /// may have got.
+  fn drop(&mut self) {
+    if self.in_line {
+      let (stepped_out, next) = self.cell.holder.with(|holder| (holder.step_out(&self.signal), holder.next()));
+      drop(stepped_out);
+      raise(next);
+    }
+  }
+}
+
+/// One level of the lock that a context holds; dropping it gives the level
+/// back.
 pub(crate) struct Entered<'a, T> {
   cell: &'a ReentrantCell<T>,
+  context: Option<usize>,
   // A level belongs to the context that took it: the guard stays on its
   // thread.
   on_this_thread: PhantomData<*const ()>,
@@ -176,10 +393,8 @@ impl<'a, T> Entered<'a, T> {
   /// inside a borrow (the value's own methods) entered the cell again.
   pub(crate) fn borrow(&self) -> Borrowed<'_, T> {
     assert!(!self.cell.borrowed.swap(true, Ordering::Acquire), "re-entrant use from inside a borrow of the same cell");
-    // SAFETY: this context holds the lock (an `Entered` exists), so no other
-    // thread reaches the value, and the flag just set says no other borrow
-    // lives in this context. The borrow ends, and the flag drops, before the
-    // `Entered` it borrows from can drop or be suspended.
+    // SAFETY: the flag just set says that no other borrow of the value lives,
+    // and keeps the next one out until this one drops.
     let value = unsafe { &mut *self.cell.value.get() };
     Borrowed { flag: &self.cell.borrowed, value }
   }
@@ -187,15 +402,17 @@ impl<'a, T> Entered<'a, T> {
   /// Frees the lock at every level, as Java's `Condition.await` does before
   /// it waits, until [`Suspended::resume`] takes it back.
   pub(crate) fn suspend(self) -> Suspended<'a, T> {
-    let cell = self.cell;
-    mem::forget(self);
-    Suspended { cell, levels: cell.leave_all(), on_this_thread: PhantomData }
+    let level = ManuallyDrop::new(self);
+    let (levels, next) = level.cell.leave_all();
+    let suspended = Suspended { cell: level.cell, context: level.context, levels, on_this_thread: PhantomData };
+    raise(next);
+    suspended
   }
 }
 
 impl<T> Drop for Entered<'_, T> {
   fn drop(&mut self) {
-    self.cell.leave();
+    self.cell.leave(self.context);
   }
 }
 
@@ -205,6 +422,7 @@ impl<T> Drop for Entered<'_, T> {
 /// back only what they hold.
 pub(crate) struct Suspended<'a, T> {
   cell: &'a ReentrantCell<T>,
+  context: Option<usize>,
   levels: usize,
   on_this_thread: PhantomData<*const ()>,
 }
@@ -212,11 +430,10 @@ pub(crate) struct Suspended<'a, T> {
 impl<'a, T> Suspended<'a, T> {
   /// Takes the lock back at every level it had.
   pub(crate) fn resume(self) -> Entered<'a, T> {
-    let cell = self.cell;
-    let levels = self.levels;
-    mem::forget(self);
-    cell.take(levels);
-    Entered { cell, on_this_thread: PhantomData }
+    // `self` still drops when the wait for the lock unwinds.
+    self.cell.take(self.levels, self.context);
+    let resumed = ManuallyDrop::new(self);
+    resumed.cell.entered(resumed.context)
   }
 }
 
@@ -224,7 +441,7 @@ impl<T> Drop for Suspended<'_, T> {
   fn drop(&mut self) {
     // The suspended level itself has no `Entered` left to give it back.
     if self.levels > 1 {
-      self.cell.take(self.levels - 1);
+      self.cell.take(self.levels - 1, self.context);
     }
   }
 }
