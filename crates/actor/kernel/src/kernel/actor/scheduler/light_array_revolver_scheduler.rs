@@ -842,6 +842,9 @@ impl LightArrayRevolverScheduler {
 
   /// Installs the system clock and preserves its wheel and fixed-rate time bases.
   /// Returns the old clock so the caller can release it outside its lock.
+  ///
+  /// `previous_now` must be a time of the clock that is installed now. The
+  /// caller checks that under the lock that all clock switches take (#2301).
   pub(crate) fn replace_clock(
     &self,
     clock: Arc<dyn Clock>,
