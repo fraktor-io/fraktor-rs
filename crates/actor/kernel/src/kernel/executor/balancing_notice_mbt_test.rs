@@ -211,7 +211,7 @@ impl NoticeDriver {
     });
   }
 
-  fn note(&self, reached: &AtomicUsize, yes: bool) {
+  fn note(reached: &AtomicUsize, yes: bool) {
     reached.fetch_add(usize::from(yes), Ordering::Relaxed);
   }
 }
@@ -266,11 +266,11 @@ impl Driver for NoticeDriver {
           executor.run_until_idle();
           watched
         });
-        self.note(&reached.counted, self.notice_waits && !self.shared);
+        Self::note(&reached.counted, self.notice_waits && !self.shared);
       },
       | "watcherTakes" => {
         self.takes(&self.watcher);
-        self.note(&reached.received_from_team, self.notice_waits && self.shared);
+        Self::note(&reached.received_from_team, self.notice_waits && self.shared);
         self.notice_waits = false;
       },
       | "watcherStashes" => {
@@ -286,8 +286,8 @@ impl Driver for NoticeDriver {
       },
       | "otherTakes" => {
         self.takes(&self.other);
-        self.note(&reached.lost, self.notice_waits);
-        self.note(&reached.lost_after_stash, self.notice_waits && self.was_stashed);
+        Self::note(&reached.lost, self.notice_waits);
+        Self::note(&reached.lost_after_stash, self.notice_waits && self.was_stashed);
         self.notice_waits = false;
       },
       | "rests" => {},

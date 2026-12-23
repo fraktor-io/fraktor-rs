@@ -107,7 +107,7 @@ impl Bench {
       Vec::new(),
       None,
       Some(Arc::new(Threads { full: Arc::clone(&full) })),
-      Box::new(|| {}),
+      Box::new(|_| {}),
     );
     executor.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
     Self { executor, team: Arc::new(BalancingTeam::new(queue, attempt_teamwork, &SpinLockFactory)), full }
@@ -256,9 +256,11 @@ fn a_mailbox_that_closed_before_it_joined_is_no_member() {
   assert_eq!(bench.member_count(), 0);
 }
 
+type IntruderHook = Box<dyn FnOnce() + Send>;
+
 /// Runs what a test has armed once, before the next section of the lock.
 #[derive(Clone, Default)]
-struct Intruder(Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>);
+struct Intruder(Arc<Mutex<Option<IntruderHook>>>);
 
 struct IntrudedLock {
   lock: Box<dyn RawLock>,

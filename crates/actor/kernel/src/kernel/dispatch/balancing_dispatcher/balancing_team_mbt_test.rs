@@ -294,7 +294,7 @@ impl TeamDriver {
       Vec::new(),
       None,
       Some(Arc::new(counted)),
-      Box::new(|| panic!("the executor refuses nothing")),
+      Box::new(|_| panic!("the executor refuses nothing")),
     );
     executor.install_pool(pool, Box::new(|_, _| Box::new(|| {})));
     let team =
