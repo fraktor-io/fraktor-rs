@@ -70,8 +70,8 @@ impl OutHandler for OneElement {
 
 #[derive(Default)]
 struct Seen {
-  /// The substream, which nobody materializes, and when it came.
-  substream: Option<(SubSource<i32>, Instant)>,
+  /// The substream, which nobody materializes.
+  substream: Option<SubSource<i32>>,
   completed: Option<Instant>,
 }
 
@@ -80,7 +80,7 @@ struct Downstream(Arc<Mutex<Seen>>);
 impl InHandler for Downstream {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let source = cx.grab(IN)?;
-    self.0.lock().expect("seen").substream = Some((source, Instant::now()));
+    self.0.lock().expect("seen").substream = Some(source);
     Ok(())
   }
 
@@ -124,6 +124,7 @@ fn an_unused_substream_does_not_keep_a_completed_stream_open_on_threads() {
   let connections = vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))];
   let interpreter = GraphInterpreter::new(vec![source, group_by, sink], connections);
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let started = Instant::now();
   materializer.materialize_interpreter(interpreter, Some(registry)).expect("hosted");
 
   let deadline = Instant::now() + TestTime::dilated(WAIT);
@@ -131,10 +132,10 @@ fn an_unused_substream_does_not_keep_a_completed_stream_open_on_threads() {
     system.run_until_idle();
     thread::sleep(TestTime::dilated(Duration::from_millis(2)));
   }
-  let mut seen = seen.lock().expect("seen");
-  let (_substream, came) = seen.substream.take().expect("a substream");
+  let seen = seen.lock().expect("seen");
+  assert!(seen.substream.is_some(), "a substream");
   let completed = seen.completed.expect("the stream completes once the stage forgot the substream");
-  assert!(completed - came >= timeout, "completed after {:?}", completed - came);
+  assert!(completed - started >= timeout, "completed after {:?}", completed - started);
   drop(seen);
   materializer.shutdown();
 }

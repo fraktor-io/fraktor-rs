@@ -111,7 +111,7 @@ fn substream_groupby_split_rejects_broken_traces() {
     Mutant {
       name: "BugHandleHasNoTimer",
       run: "doublePullTest",
-      edits: &[("if (g.opMode == 0) withTimers(g, timerCancelled(g, i).timers.append(i)) else g", "g")],
+      edits: &[("if (g.opMode == 0) timerAppended(timerCancelled(g, i), i) else g", "g")],
       violates: ("onlyAnUnusedHandleHasATimer", "openSubstream"),
       diverges: "doublePullTest step 1 OpenSubstream.booked: expected 0, got 1",
     },

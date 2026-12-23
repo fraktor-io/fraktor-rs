@@ -184,10 +184,8 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     }
     let Some((key, elem)) = self.next_elem.take() else { return pull_in(cx, IN) };
     // Pekko dereferences the missing substream here, and the exception fails the stage.
-    let owner = self
-      .active
-      .get(&key)
-      .ok_or_else(|| StreamError::from_message("IllegalStateException: the substream of the held element timed out"))?;
+    let owner =
+      self.active.get(&key).ok_or_else(|| StreamError::from_message("the substream of the held element timed out"))?;
     if owner.is_available() {
       return owner.push(elem);
     }

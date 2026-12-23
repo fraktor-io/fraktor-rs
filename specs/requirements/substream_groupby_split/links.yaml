@@ -10,6 +10,7 @@ quint:
   - step
   - goesTo
   - configure
+  - anySoundStage
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f

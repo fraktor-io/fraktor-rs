@@ -18,8 +18,7 @@
 use super::{substream_outlet::EventChannel, SubstreamControl, SubstreamEvent};
 use crate::kernel::{error::StreamError, stage::callback::AsyncCallback};
 
-/// Consumer handle for a substream emitted by [`GroupByStage`](super::GroupByStage) or
-/// [`SplitStage`](super::SplitStage).
+/// Consumer handle for a substream emitted by [`SplitStage`](super::SplitStage).
 pub struct SubstreamHandle<T> {
   id: u64,
   channel: EventChannel<T>,
