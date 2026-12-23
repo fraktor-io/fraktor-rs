@@ -144,7 +144,7 @@ impl Replayed for Harness {
       | "beginReply" => assert!(self.delivery.begin_reply().is_some()),
       | "completeReply" | "futureReply" | "skipAckThree" => assert!(self.delivery.complete_reply().is_some()),
       | "resendTick" | "skipRetryDeadline" => self.resend_tick(),
-      | "resend" | "resendInAck" | "reentrantResend" => self.resend(),
+      | "resend" | "resendInAck" | "dropTaken" | "reentrantResend" => self.resend(),
       | "idleTransport" => {
         assert!(self.delivery.idle_transport());
         self.wire.clear();
@@ -304,6 +304,7 @@ fn remote_system_message_rejects_each_mutant() {
     ("mutantFutureReplyStep", "futureReply", &ended),
     ("mutantSkipAckThreeStep", "skipAckThree", &replied),
     ("mutantResendInAckStep", "resendInAck", &[&cleared[..], &["wire"]].concat()),
+    ("mutantDropTakenStep", "dropTaken", &["wire"]),
     ("mutantKeepOnStopStep", "keepOnStop", &ended),
     ("mutantSkipOfferDeadlineStep", "skipOfferDeadline", &ended),
     ("mutantSkipRetryDeadlineStep", "skipRetryDeadline", &ended),

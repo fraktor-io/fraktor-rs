@@ -543,3 +543,25 @@ fn a_clear_for_the_earlier_incarnation_applies_after_the_stage_moved_on() {
     assert_eq!(delivery.dead_letters(), &["m1", "m2"], "UID {first} was followed by {second}");
   }
 }
+
+/// `tryResend` takes the envelope from the queue before it clears the state, and still pushes it
+/// (`SystemMessageDelivery.scala:215-236,302-309`).
+#[test]
+fn a_resend_that_notices_a_new_incarnation_sends_the_message_it_took() {
+  let mut delivery = SystemMessageDelivery::new(ADDRESS_B_UID, MAX_BUFFER_SIZE, REPLY_CAPACITY, GIVE_UP_TICKS);
+  assert!(matches!(delivery.offer("m1".to_owned()), OfferOutcome::Sent(_)));
+  assert!(matches!(delivery.offer("m2".to_owned()), OfferOutcome::Sent(_)));
+  assert!(delivery.resend_tick());
+  assert!(delivery.new_incarnation(ADDRESS_B_UID + 1));
+
+  let resent = delivery.resend().expect("the message taken from the queue");
+  assert_eq!((resent.seq_no(), resent.payload().as_str()), (SeqNo::new(1), "m1"));
+  assert_eq!(delivery.dead_letters(), &["m1", "m2"]);
+  assert!(delivery.unacknowledged().is_empty());
+  assert!(delivery.resend().is_none(), "the rest of the queue is gone");
+
+  let OfferOutcome::Sent(next) = delivery.offer("m3".to_owned()) else {
+    panic!("the new incarnation accepts messages");
+  };
+  assert_eq!(next.seq_no(), SeqNo::new(1), "numbering starts over");
+}

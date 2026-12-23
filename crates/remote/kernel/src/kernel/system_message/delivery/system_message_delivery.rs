@@ -295,19 +295,20 @@ impl<T> SystemMessageDelivery<T> {
     true
   }
 
-  /// Emits the next envelope from the active resend queue, or clears queues if the peer incarnation changed.
+  /// Emits the next envelope from the active resend queue. If the peer incarnation changed, the queues
+  /// are cleared first; the envelope taken from the queue is still sent, with its old sequence number,
+  /// although it went to the dead letters too (`tryResend`, `SystemMessageDelivery.scala:215-236`).
   ///
-  /// Returns `None` while stopped, idle, inside a reply callback, empty, or when an incarnation change
-  /// was detected and cleared the old queues.
+  /// Returns `None` while stopped, idle, inside a reply callback, or empty.
   pub fn resend(&mut self) -> Option<SystemMessageEnvelope<T>> {
-    if !self.phase.is_running() || self.idle || self.in_callback() || self.resend_queue.is_empty() {
+    if !self.phase.is_running() || self.idle || self.in_callback() {
       return None;
     }
+    let envelope = self.resend_queue.pop_front()?;
     if self.incarnation != self.peer_incarnation {
       self.clear_queues();
-      return None;
     }
-    self.resend_queue.pop_front()
+    Some(envelope)
   }
 
   /// Marks the control transport as idle without discarding unacknowledged messages.

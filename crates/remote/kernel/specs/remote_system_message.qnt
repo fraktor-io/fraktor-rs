@@ -16,9 +16,6 @@
 // `loseCopy` and `reentrantResend` are events of the environment and have no counterpart in the code.
 //
 // Deliberate differences from Pekko:
-// - `resend` only clears the queues when it notices a new incarnation. Pekko clears them and still sends
-//   the message it took from the queue, with a number of the earlier incarnation. See
-//   docs/pekko-differences/441-resend-after-new-incarnation.yaml.
 // - Pekko puts the clear notices in the control queue behind other messages, twice if it is asked
 //   twice. `clearNotices` holds each number once, and the caller handles it when it chooses.
 // - Pekko runs a reply in an asynchronous callback of the stage. `beginReply` and `completeReply` are its
@@ -241,7 +238,9 @@ module remote_system_message {
 
   action resendTick = resendTickWith(true)
 
-  action resendWith(allowReentry: bool): bool = {
+  // A resend that notices a new incarnation clears the queues, but still sends the message it took
+  // from them, with a number of the earlier incarnation.
+  action resendWith(allowReentry: bool, sendsTaken: bool): bool = {
     val d = delivery
     val changed = d.incarnation != d.peerIncarnation
     all {
@@ -249,11 +248,11 @@ module remote_system_message {
       allowReentry or not(inCallback(d)),
       delivery' = if (changed) clearQueues(d)
         else { ...d, retryHead: if (d.retryHead == d.highest) 0 else d.retryHead + 1 },
-      wire' = if (changed) wire else wire.union(Set(d.retryHead)), lastClear' = lastClear,
+      wire' = if (changed and not(sendsTaken)) wire else wire.union(Set(d.retryHead)), lastClear' = lastClear,
     }
   }
 
-  action resend = resendWith(false)
+  action resend = resendWith(false, true)
 
   action reentrantResend = all {
     inCallback(delivery) and delivery.retryHead != 0,
@@ -416,7 +415,8 @@ module remote_system_message {
   action staleReply = deferReplyWith({ kind: Ack, uid: 3 - delivery.peer, seq: 1 }, false)
   action futureReply = completeReplyWith(TrustFuture)
   action skipAckThree = completeReplyWith(SkipAckThree)
-  action resendInAck = resendWith(true)
+  action resendInAck = resendWith(true, true)
+  action dropTaken = all { delivery.incarnation != delivery.peerIncarnation, resendWith(false, false) }
   action keepOnStop = stopWith(false)
   action skipOfferDeadline = offerWith(true, true, false)
   action skipRetryDeadline = resendTickWith(false)
@@ -433,6 +433,7 @@ module remote_system_message {
   action mutantFutureReplyStep = any { step, futureReply }
   action mutantSkipAckThreeStep = any { step, skipAckThree }
   action mutantResendInAckStep = any { step, resendInAck }
+  action mutantDropTakenStep = any { step, dropTaken }
   action mutantKeepOnStopStep = any { step, keepOnStop }
   action mutantSkipOfferDeadlineStep = any { step, skipOfferDeadline }
   action mutantSkipRetryDeadlineStep = any { step, skipRetryDeadline }
@@ -502,6 +503,14 @@ module remote_system_message {
       .expect(delivery.incarnation == 2 and delivery.pending == Set(1, 2) and delivery.deadLetters == 2)
       .then(applyReply).expect(delivery.pending == Set(2) and delivery.waitingReplies.length() == 1)
       .then(applyReply).expect(delivery.pending == Set() and delivery.acked == 2)
+
+  // The restarted peer takes the old number 1 for the first message of the new incarnation.
+  run resendAfterNewIncarnationTest =
+    offerTwo.then(resendTick).then(newIncarnation).expect(wire == Set())
+      .then(resend).expect(wire == Set(1) and delivery.deadLetters == 2 and delivery.incarnation == 2)
+      .expect(delivery.pending == Set() and delivery.highest == 0 and delivery.retryHead == 0)
+      .then(receive(1, 1)).expect(delivery.firstSender == 1)
+      .then(offer).then(receive(1, 1)).expect(delivery.firstSender == 1 and delivery.pending == Set(1))
 
   run noOpAckLeavesStageDrainingTest =
     start.then(offer).then(receive(1, 1)).then(acceptReply)
@@ -591,7 +600,7 @@ module remote_system_message {
 
   run bugRetryInsideAckCallbackTest =
     offerTwo.then(resendTick).then(receive(1, 1)).then(acceptReply).then(beginReply)
-      .then(resendWith(true)).expect(not(retryWaitsForCallback))
+      .then(resendWith(true, true)).expect(not(retryWaitsForCallback))
 
   run bugClearByUidTest = initWith(2).then(offer).then(newIncarnation).then(requestClear(1))
     .then(clearDeliveryWith(2, true)).expect(not(clearsOnlyNoticedIncarnation))
