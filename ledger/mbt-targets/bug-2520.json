@@ -1,0 +1,8 @@
+{
+  "issue": 2520,
+  "behavior": "A function reference that watches an actor or another function reference, in its own system or in another one, hears of the end of its target wherever in the watch the end comes, and hears of it once. Once its unwatch or its stop has reached the target, it hears of nothing",
+  "spec": "crates/actor/bundle/specs/function_ref_watch.qnt",
+  "module": "function_ref_watch",
+  "run": "targetEndsInsideTheWatchTest",
+  "replay": "function-ref-watch"
+}
