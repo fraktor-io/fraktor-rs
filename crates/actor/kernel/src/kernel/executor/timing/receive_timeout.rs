@@ -26,7 +26,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
 use core::{any::TypeId, time::Duration};
 
-use fraktor_actor_port::supervision::RunOutcome;
+use fraktor_actor_port::{execution_host, supervision::RunOutcome};
 
 use super::clock_generation::ClockGeneration;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -148,8 +148,8 @@ impl SharedTables {
   /// `ActorCell.invoke` (`ActorCell.scala:568-585`), so an exception there
   /// loses the message and does not fail the actor. It leaves `Mailbox.run`,
   /// whose `finally` schedules the mailbox again (`Mailbox.scala:262-272`), and
-  /// the uncaught exception handler logs it (`ActorSystem.scala:875-880`). The
-  /// kernel does not know the name of the thread and names the actor instead.
+  /// the uncaught exception handler logs it with the name of the thread
+  /// (`ActorSystem.scala:875-880`), which is empty on a host without one.
   /// Without a failure catcher the panic unwinds as any actor's does.
   ///
   /// # Errors
@@ -170,7 +170,8 @@ impl SharedTables {
     match catcher.run(&mut || asked = Some(message.receive_timeout_type_id())) {
       | RunOutcome::Completed => Ok(asked),
       | RunOutcome::Failed { message, cause_type, payload } => {
-        let text = format!("Uncaught error from the run of [{}]", cell.self_ref().path());
+        let text =
+          format!("Uncaught error from thread [{}]", execution_host().current_thread_name().unwrap_or_default());
         let source = format!("ActorSystem({})", self.root.root().address().system());
         let error =
           Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(&text));

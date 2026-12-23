@@ -144,9 +144,9 @@ fn receive_between(timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>)
 fn an_envelope_that_panics_for_the_receive_timeout_is_lost_and_its_actor_goes_on() {
   let (record, errors) = receive_between(ReceiveTimeoutSetting::Finite(Duration::from_secs(3600)));
   assert_eq!(record, ["started", "before", "after"]);
-  let [error] = errors.as_slice() else { panic!("one error is logged, got {errors:?}") };
-  assert!(error.starts_with("ActorSystem(EnvelopePanicTest): Uncaught error from the run of [fraktor://"), "{error}");
-  assert!(error.ends_with("]: no receive timeout type"), "{error}");
+  let thread = std::thread::current().name().unwrap_or_default().to_owned();
+  let error = format!("ActorSystem(EnvelopePanicTest): Uncaught error from thread [{thread}]: no receive timeout type");
+  assert_eq!(errors, [error]);
 }
 
 #[test]
@@ -172,7 +172,7 @@ fn a_control_aware_mailbox_takes_messages_after_an_envelope_panicked_in_it() {
     system.run_until_idle();
     actor.tell("before", actor.no_sender());
     // Pekko swallows and logs an exception of a send (`Dispatch.scala:138-150`).
-    // Here it can reach the sender, which this test leaves open.
+    // Here it can reach the sender (#2568), which this test leaves open.
     let _sent = catch_unwind(AssertUnwindSafe(|| {
       actor.tell(Message::from_envelope(Nameless), actor.no_sender());
     }));
