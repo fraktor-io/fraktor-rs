@@ -20,7 +20,10 @@ use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::mem;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{behavior::Behavior, context::ActorContext};
+use fraktor_actor_typed::{
+  behavior::{Behavior, Signal},
+  context::ActorContext,
+};
 use fraktor_persistence_domain::effector::{CommandDecision, EffectorEvent, EffectorPhase};
 use spin::Mutex;
 
@@ -82,6 +85,11 @@ impl<E, M: 'static> EffectorCell<E, M> {
     let input = state.waiting.pop_front()?;
     state.stashed -= u64::from(!matches!(input, Input::Signal(_)));
     Some(input)
+  }
+
+  /// Returns whether a waiting `PoisonPill` will stop the aggregate.
+  pub(crate) fn awaits_poison_pill(&self) -> bool {
+    self.state.lock().waiting.iter().any(|input| matches!(input, Input::Signal(Signal::PoisonPill)))
   }
 
   /// Takes every waiting input of an aggregate that ends.

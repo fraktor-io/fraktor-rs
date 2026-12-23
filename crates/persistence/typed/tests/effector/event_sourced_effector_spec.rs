@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, SupervisorStrategy},
+  adapter::typed::TypedActorRefOps,
+  behavior::{poison_pill::PoisonPill, Behavior, Behaviors, SupervisorStrategy},
 };
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed::{EffectorError, EventSourcedEffector};
@@ -151,8 +152,44 @@ fn should_recover_again_when_a_failure_restarts_the_aggregate() {
     fixture.send(&aggregate, Kind::Read, 4);
     let expected = ["handled 1", "fired 1", "handled 2", "recovered 1", "handled 4"];
     assert_eq!(fixture.take_log(), expected, "{answer:?}");
-    assert_eq!(*lost.lock().expect("lost"), ["dead letter"], "{answer:?}");
+    assert!(lost.lock().expect("lost").is_empty(), "{answer:?}");
   }
+}
+
+#[test]
+fn should_report_only_the_oldest_waiting_command_when_the_aggregate_stops() {
+  for (waiting, reported) in [(0, 0), (1, 1), (2, 1)] {
+    let fixture = Fixture::new("StopWhileWaiting");
+    let lost = lost_commands(&fixture.kit);
+    let aggregate = fixture.spawn();
+    fixture.answer(Answer::Accept);
+    fixture.send(&aggregate, Kind::Persist, 1);
+    fixture.send(&aggregate, Kind::Stop, 2);
+    for id in 0..waiting {
+      fixture.send(&aggregate, Kind::Read, 3 + id);
+    }
+    fixture.answer(Answer::Accept);
+    assert_eq!(fixture.take_log(), ["handled 1", "fired 1", "handled 2"], "{waiting}");
+    assert_eq!(*lost.lock().expect("lost"), vec!["dead letter"; reported], "{waiting}");
+  }
+}
+
+#[test]
+fn should_handle_the_waiting_commands_before_a_poison_pill_and_none_after_it() {
+  let fixture = Fixture::new("PoisonPill");
+  let lost = lost_commands(&fixture.kit);
+  let aggregate = fixture.spawn();
+  fixture.answer(Answer::Accept);
+  fixture.send(&aggregate, Kind::Persist, 1);
+  fixture.send(&aggregate, Kind::Read, 2);
+  aggregate.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
+  run_until_idle(&fixture.kit);
+  fixture.send(&aggregate, Kind::Read, 3);
+  assert_eq!(fixture.take_log(), ["handled 1"]);
+  fixture.answer(Answer::Accept);
+  assert_eq!(fixture.take_log(), ["fired 1", "handled 2"]);
+  assert!(fixture.kit.system().classic().is_actor_terminated(&aggregate.to_classic().expect("a classic reference")));
+  assert!(lost.lock().expect("lost").is_empty());
 }
 
 #[test]

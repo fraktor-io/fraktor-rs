@@ -6,14 +6,16 @@
 // - `StashManagement.scala:43-90`: a full stash drops the newest command, and waiting commands are
 //   handled in the order of arrival, each before the next one.
 // - `Running.scala:841-866`: a rejected or failed write fails the actor without its side effects.
+// - `EventSourcedBehaviorImpl.scala:237-242`: an actor that stops clears the waiting commands without
+//   a report.
+// - `StashManagement.scala:77-90` and `StashBufferImpl.scala:232-248`: after a handler or a side
+//   effect stopped the actor, the one command that is unstashed next goes to dead letters.
 //
 // Deliberate differences from Pekko:
 // - Pekko has no effector. There, one `EventSourcedBehavior` handles commands and owns the journal
 //   calls. Here the aggregate is an ordinary typed actor, and a hidden child actor owns the journal
 //   calls, so a continuation runs in the aggregate after the store actor's reply.
 // - `Crash` has no counterpart: a journal call that panics ends the write as a failure.
-// - Commands that wait when the aggregate stops go to dead letters. Pekko clears them without a
-//   report (`EventSourcedBehaviorImpl.scala:237-242`).
 //
 // One action is one stimulus, and the aggregate then runs until it is idle. A `Persist` command
 // stores one event. The continuation of a `Chain` command stores a second one.
@@ -22,9 +24,9 @@ module persistence_typed_effector {
   type Entry = { what: str, id: int }
   type Action = Init | Recover | FailRecovery | Send({ kind: str }) | Store | Reject | Fail | Crash
 
-  pure val STASH_CAPACITY = 2
+  pure val STASH_CAPACITY = 3
   pure val MAX_COMMANDS = 5
-  pure val KINDS = Set("Read", "Persist", "Chain")
+  pure val KINDS = Set("Read", "Persist", "Chain", "Stop")
 
   type Aggregate = {
     phase: str,
@@ -33,11 +35,16 @@ module persistence_typed_effector {
     writing: Command,
     log: List[Entry],
     journal: List[int],
+    // Commands published as dead letters, and waiting commands that ended without a report.
+    deadLetters: int,
+    cleared: int,
   }
 
   var lastAction: Action
   var aggregate: Aggregate
   var sent: int
+  // Commands sent after the aggregate ended.
+  var late: int
   // What a user observes: handled commands and fired continuations in order, stored events, commands
   // published as dropped or as dead letters, and whether the aggregate stopped.
   var log: List[Entry]
@@ -49,14 +56,17 @@ module persistence_typed_effector {
   pure def handle(a: Aggregate, c: Command): Aggregate = {
     ...a,
     log: a.log.append({ what: "handled", id: c.id }),
-    phase: if (c.kind == "Read") "Ready" else "Persisting",
+    phase: if (c.kind == "Read") "Ready" else if (c.kind == "Stop") "Stopped" else "Persisting",
     writing: c,
   }
 
-  // The waiting commands are handled in order until one of them starts a write.
+  // The waiting commands are handled in order until one of them starts a write or stops the aggregate.
   pure def drain(a: Aggregate): Aggregate =
     a.waiting.foldl({ ...a, waiting: [] }, (acc, c) =>
-      if (acc.phase == "Ready") handle(acc, c) else { ...acc, waiting: acc.waiting.append(c) })
+      if (acc.phase == "Ready") handle(acc, c)
+      else if (acc.phase != "Stopped") { ...acc, waiting: acc.waiting.append(c) }
+      else if (acc.deadLetters == a.deadLetters) { ...acc, deadLetters: acc.deadLetters + 1 }
+      else { ...acc, cleared: acc.cleared + 1 })
 
   pure def stored(a: Aggregate): Aggregate = {
     val fired = {
@@ -68,26 +78,37 @@ module persistence_typed_effector {
     else drain({ ...fired, phase: "Ready" })
   }
 
-  pure def stopAfterFailure(a: Aggregate): Aggregate = { ...a, phase: "Stopped", waiting: [] }
+  pure def stopAfterFailure(a: Aggregate): Aggregate = {
+    ...a,
+    phase: "Failed",
+    waiting: [],
+    cleared: a.cleared + a.waiting.length(),
+  }
+
+  pure def ended(a: Aggregate): bool = a.phase == "Stopped" or a.phase == "Failed"
 
   action become(a: Aggregate): bool = all {
     aggregate' = a,
     log' = a.log,
     journal' = a.journal,
-    stopped' = a.phase == "Stopped",
+    deadLetters' = a.deadLetters,
+    stopped' = ended(a),
   }
 
   action init = all {
     lastAction' = Init,
-    become({ phase: "Recovering", waiting: [], writing: { id: 0, kind: "Read" }, log: [], journal: [] }),
-    sent' = 0, dropped' = 0, deadLetters' = 0,
+    become({
+      phase: "Recovering", waiting: [], writing: { id: 0, kind: "Read" },
+      log: [], journal: [], deadLetters: 0, cleared: 0,
+    }),
+    sent' = 0, dropped' = 0, late' = 0,
   }
 
   action recover = all {
     aggregate.phase == "Recovering",
     lastAction' = Recover,
     become(drain({ ...aggregate, phase: "Ready" })),
-    sent' = sent, dropped' = dropped, deadLetters' = deadLetters,
+    sent' = sent, dropped' = dropped, late' = late,
   }
 
   action send(kind: str): bool = {
@@ -100,11 +121,12 @@ module persistence_typed_effector {
       become(
         if (aggregate.phase == "Ready") handle(aggregate, c)
         else if (waits and fits) { ...aggregate, waiting: aggregate.waiting.append(c) }
+        else if (ended(aggregate)) { ...aggregate, deadLetters: aggregate.deadLetters + 1 }
         else aggregate
       ),
       sent' = sent + 1,
       dropped' = dropped + (if (waits and not(fits)) 1 else 0),
-      deadLetters' = deadLetters + (if (aggregate.phase == "Stopped") 1 else 0),
+      late' = late + (if (ended(aggregate)) 1 else 0),
     }
   }
 
@@ -112,7 +134,7 @@ module persistence_typed_effector {
     aggregate.phase == "Persisting",
     lastAction' = Store,
     become(stored(aggregate)),
-    sent' = sent, dropped' = dropped, deadLetters' = deadLetters,
+    sent' = sent, dropped' = dropped, late' = late,
   }
 
   // The write or recovery in flight ends without a result: its continuation never fires.
@@ -120,8 +142,7 @@ module persistence_typed_effector {
     aggregate.phase == phase,
     lastAction' = act,
     become(stopAfterFailure(aggregate)),
-    sent' = sent, dropped' = dropped,
-    deadLetters' = deadLetters + aggregate.waiting.length(),
+    sent' = sent, dropped' = dropped, late' = late,
   }
 
   action failRecovery = end("Recovering", FailRecovery)
@@ -162,9 +183,18 @@ module persistence_typed_effector {
   // An aggregate that can handle commands has none waiting.
   val readyLeavesNothingWaiting = aggregate.phase == "Ready" implies aggregate.waiting == []
 
-  // Each command is handled, waits, or is reported.
-  val nothingIsLost =
-    sent == idsOf(log, "handled").length() + aggregate.waiting.length() + dropped + deadLetters
+  // Each command is handled, waits, is reported, or was waiting when the aggregate ended.
+  val eachCommandHasOneFate = sent ==
+    idsOf(log, "handled").length() + aggregate.waiting.length() + dropped + deadLetters + aggregate.cleared
+
+  // Commands are cleared only by an end, and a failure reports none of them.
+  val failureReportsNothing = not(aggregate.phase == "Stopped") implies deadLetters == late
+
+  // A stop reports one waiting command before it clears the others.
+  val stopReportsOne = aggregate.phase == "Stopped" implies {
+    val reported = deadLetters - late
+    reported <= 1 and (aggregate.cleared > 0 implies reported == 1)
+  }
 
   val stashIsBounded = aggregate.waiting.length() <= STASH_CAPACITY
 
@@ -173,7 +203,9 @@ module persistence_typed_effector {
     handledInOrder,
     writesAreNotInterleaved,
     readyLeavesNothingWaiting,
-    nothingIsLost,
+    eachCommandHasOneFate,
+    failureReportsNothing,
+    stopReportsOne,
     stashIsBounded,
   }
 
@@ -194,19 +226,29 @@ module persistence_typed_effector {
     .then(store).expect(log.length() == 2 and aggregate.phase == "Persisting")
     .then(store).expect(invariant and log.length() == 4 and journal == [1, 1])
 
-  run overflowTest = init.then(send("Read")).then(send("Read")).then(send("Read")).expect(dropped == 1)
-    .then(recover).then(send("Read")).expect(invariant and idsOf(log, "handled") == [1, 2, 4])
+  run overflowTest = init.then(send("Read")).then(send("Read")).then(send("Read"))
+    .then(send("Read")).expect(dropped == 1)
+    .then(recover).then(send("Read")).expect(invariant and idsOf(log, "handled") == [1, 2, 3, 5])
 
   run rejectTest = init.then(recover).then(send("Persist")).then(send("Read"))
-    .then(reject).expect(stopped and journal == [] and deadLetters == 1)
-    .then(send("Read")).expect(invariant and deadLetters == 2)
+    .then(reject).expect(stopped and journal == [] and deadLetters == 0)
+    .then(send("Read")).expect(invariant and deadLetters == 1)
 
   run failTest = init.then(recover).then(send("Chain")).then(store)
     .then(failWrite).expect(invariant and stopped and journal == [1])
 
   run crashTest = init.then(recover).then(send("Persist")).then(send("Read"))
-    .then(crash).expect(invariant and stopped and deadLetters == 1)
+    .then(crash).expect(invariant and stopped and deadLetters == 0)
 
   run failRecoveryTest = init.then(send("Read"))
-    .then(failRecovery).expect(invariant and stopped and log == [] and deadLetters == 1)
+    .then(failRecovery).expect(invariant and stopped and log == [] and deadLetters == 0)
+
+  // The oldest command that waits behind the stop is reported, and the other one is cleared.
+  run stopWhileWaitingTest = init.then(recover).then(send("Persist")).then(send("Stop")).then(send("Read"))
+    .then(send("Read"))
+    .then(store).expect(stopped and log.length() == 3 and deadLetters == 1 and aggregate.cleared == 1)
+    .then(send("Read")).expect(invariant and deadLetters == 2)
+
+  run stopDuringRecoveryTest = init.then(send("Stop")).then(send("Read"))
+    .then(recover).expect(invariant and stopped and log.length() == 1 and deadLetters == 1)
 }

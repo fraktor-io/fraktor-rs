@@ -253,7 +253,7 @@ impl JournalPort for HeldJournal {
   }
 }
 
-/// The aggregate's configuration over `journal`, with room for two waiting commands.
+/// The aggregate's configuration over `journal`, with room for three waiting commands.
 pub(crate) fn config(journal: &HeldJournal) -> EventSourcedEffectorConfig<State, Event> {
   let journal = journal.clone();
   let plugins = move || {
@@ -268,7 +268,7 @@ pub(crate) fn config(journal: &HeldJournal) -> EventSourcedEffectorConfig<State,
     state
   };
   EventSourcedEffectorConfig::new("orders", || State(Vec::new(), PhantomData), apply, IdAdapter, plugins)
-    .with_stash_capacity(2)
+    .with_stash_capacity(3)
 }
 
 /// Returns the behavior that recovers from `journal`, logs each recovered id, and handles commands.

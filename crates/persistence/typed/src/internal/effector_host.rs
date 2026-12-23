@@ -58,6 +58,14 @@ where
   }
 
   fn admit(&self, ctx: &mut dyn ActorContext<M>, input: Input<M>) -> Result<Behavior<M>, ActorError> {
+    if self.cell.awaits_poison_pill() {
+      match input {
+        | Input::Command(command) => ctx.on_unhandled(command),
+        | Input::Erased(_) => ctx.on_unhandled_empty(),
+        | Input::Signal(_) => {},
+      }
+      return Ok(Behaviors::same());
+    }
     let (decision, input) = self.cell.admit(input);
     match (decision, input, self.cell.current()) {
       | (CommandDecision::Handle, Some(input), Some(current)) => {
@@ -107,7 +115,7 @@ where
       };
       next = Self::interpret(ctx, next, input)?.start(ctx)?;
     }
-    self.discard_waiting(ctx);
+    self.report_oldest_waiting(ctx);
     Ok(next)
   }
 
@@ -137,9 +145,13 @@ where
     Err(error.into())
   }
 
-  fn discard_waiting(&self, ctx: &mut dyn ActorContext<M>) {
-    for input in self.cell.take_waiting() {
-      Self::discard(ctx, input);
+  /// Pekko unstashes one command after each handled one. The behavior that stopped cannot take it,
+  /// so it becomes a dead letter (`StashManagement.scala:77-90`, `StashBufferImpl.scala:232-248`),
+  /// and the other commands are cleared (`EventSourcedBehaviorImpl.scala:237-242`).
+  fn report_oldest_waiting(&self, ctx: &mut dyn ActorContext<M>) {
+    let waiting = self.cell.take_waiting();
+    if let Some(oldest) = waiting.into_iter().find(|input| !matches!(input, Input::Signal(_))) {
+      Self::discard(ctx, oldest);
     }
   }
 
@@ -164,7 +176,7 @@ where
   /// Hands `signal` to the aggregate's behavior now, whatever the phase is.
   fn end(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     ctx.unwatch(self.effector.store());
-    self.discard_waiting(ctx);
+    drop(self.cell.take_waiting());
     match self.cell.current() {
       | Some(current) => current.interpret_signal(ctx, signal).map(|_| Behaviors::same()),
       | None => Ok(Behaviors::same()),

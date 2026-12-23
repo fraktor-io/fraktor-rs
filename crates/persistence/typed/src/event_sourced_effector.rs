@@ -65,6 +65,10 @@ use crate::{
 /// [`Dropped`](fraktor_actor_typed::eventstream::Dropped), as Pekko's default
 /// `StashOverflowStrategy.Drop` does (`StashManagement.scala:59-70`).
 ///
+/// Commands that still wait when the aggregate stops or restarts are discarded without a report, as
+/// in Pekko. Only when a handler or a callback returns `stopped` does the oldest of them go to dead
+/// letters.
+///
 /// A failed recovery, a failed or rejected write, and a crash of the child fail the aggregate with
 /// [`EffectorError`]. Supervise the aggregate with a restart to recover it; a resume cannot, and the
 /// aggregate then discards every later command.

@@ -65,6 +65,7 @@ impl Effector {
       | "Read" => Kind::Read,
       | "Persist" => Kind::Persist,
       | "Chain" => Kind::Chain,
+      | "Stop" => Kind::Stop,
       | other => panic!("unknown command {other}"),
     };
     self.sent += 1;
@@ -115,11 +116,13 @@ fn effector_replays_all_runs() {
     ("waitDuringRecoveryTest", 6),
     ("waitDuringWriteTest", 7),
     ("chainTest", 6),
-    ("overflowTest", 6),
+    ("overflowTest", 7),
     ("rejectTest", 6),
     ("failTest", 5),
     ("crashTest", 5),
     ("failRecoveryTest", 3),
+    ("stopWhileWaitingTest", 8),
+    ("stopDuringRecoveryTest", 4),
   ];
   replay_mbt(SPEC, &runs, Effector::start);
 }
@@ -142,8 +145,8 @@ fn effector_rejects_broken_traces() {
       name: "BugFireAfterFailure",
       run: "rejectTest",
       edits: &[(
-        "{ ...a, phase: \"Stopped\", waiting: [] }",
-        "{ ...a, phase: \"Stopped\", waiting: [], log: a.log.append({ what: \"fired\", id: a.writing.id }) }",
+        "phase: \"Failed\",",
+        "phase: \"Failed\", log: a.log.append({ what: \"fired\", id: a.writing.id }),",
       )],
       violates: ("firesOncePerEvent", "failRecovery"),
       diverges: "rejectTest step 4 Reject.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"}]",
@@ -165,15 +168,15 @@ fn effector_rejects_broken_traces() {
         "{ ...aggregate, waiting: aggregate.waiting.append(c) }",
         "{ ...aggregate, waiting: [c].concat(aggregate.waiting) }",
       )],
-      violates: ("handledInOrder", "store"),
-      diverges: "overflowTest step 4 Recover.log: expected [{\"id\":2,\"what\":\"handled\"},{\"id\":1,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":2,\"what\":\"handled\"}]",
+      violates: ("handledInOrder", "recover"),
+      diverges: "overflowTest step 5 Recover.log: expected [{\"id\":3,\"what\":\"handled\"},{\"id\":2,\"what\":\"handled\"},{\"id\":1,\"what\":\"handled\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":2,\"what\":\"handled\"},{\"id\":3,\"what\":\"handled\"}]",
     },
     Mutant {
       name: "BugDropSilently",
       run: "overflowTest",
       edits: &[("if (waits and not(fits)) 1 else 0", "0")],
-      violates: ("nothingIsLost", "send"),
-      diverges: "overflowTest step 3 Send.dropped: expected 0, got 1",
+      violates: ("eachCommandHasOneFate", "send"),
+      diverges: "overflowTest step 4 Send.dropped: expected 0, got 1",
     },
     Mutant {
       name: "BugForgetWaiting",
@@ -181,6 +184,33 @@ fn effector_rejects_broken_traces() {
       edits: &[("else drain({ ...fired, phase: \"Ready\" })", "else { ...fired, phase: \"Ready\" }")],
       violates: ("readyLeavesNothingWaiting", "store"),
       diverges: "chainTest step 5 Store.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":1,\"what\":\"fired\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":1,\"what\":\"fired\"},{\"id\":1,\"what\":\"fired\"},{\"id\":2,\"what\":\"handled\"}]",
+    },
+    Mutant {
+      name: "BugReportWaitingAfterFailure",
+      run: "rejectTest",
+      edits: &[(
+        "cleared: a.cleared + a.waiting.length(),",
+        "deadLetters: a.deadLetters + a.waiting.length(),",
+      )],
+      violates: ("failureReportsNothing", "failRecovery"),
+      diverges: "rejectTest step 4 Reject.deadLetters: expected 1, got 0",
+    },
+    Mutant {
+      name: "BugReportAllWaitingAfterStop",
+      run: "stopWhileWaitingTest",
+      edits: &[("else { ...acc, cleared: acc.cleared + 1 })", "else { ...acc, deadLetters: acc.deadLetters + 1 })")],
+      violates: ("stopReportsOne", "recover"),
+      diverges: "stopWhileWaitingTest step 6 Store.deadLetters: expected 2, got 1",
+    },
+    Mutant {
+      name: "BugClearOldestAfterStop",
+      run: "stopDuringRecoveryTest",
+      edits: &[(
+        "{ ...acc, deadLetters: acc.deadLetters + 1 }",
+        "{ ...acc, cleared: acc.cleared + 1 }",
+      )],
+      violates: ("stopReportsOne", "recover"),
+      diverges: "stopDuringRecoveryTest step 3 Recover.deadLetters: expected 0, got 1",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Effector::start);
