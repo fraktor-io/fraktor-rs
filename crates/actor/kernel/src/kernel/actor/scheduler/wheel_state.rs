@@ -32,6 +32,7 @@ mod tests;
 /// Mirrors the wheel array, `tick`, `totalTick`, `checkQueue`, `executeBucket`,
 /// and `clearAll` mechanics of Pekko's `LightArrayRevolverScheduler`.
 use core::mem;
+use core::time::Duration;
 pub(crate) struct WheelState {
   start_nanos: Option<i64>,
   tick_nanos: i64,
@@ -101,23 +102,47 @@ impl WheelState {
     pending: impl Iterator<Item = Arc<TaskHolder>>,
     now_nanos: i64,
   ) -> Vec<Arc<TaskHolder>> {
-    let start = self.ensure_started(now_nanos);
+    let elapsed = self.elapsed(now_nanos);
     let mut immediate = Vec::new();
-    let elapsed = now_nanos.wrapping_sub(start);
-
     for holder in pending {
       let (from, ticks) = holder.due().map_or((elapsed, holder.ticks()), |due| (due.nanos(), 0));
       if ticks == 0 && from <= elapsed {
         immediate.push(holder);
       } else {
-        let slot = WheelSlot::for_task(from, self.tick_nanos, ticks, self.tick, self.wheel_mask);
-        holder.set_ticks(slot.offset());
-        self.wheel[slot.bucket()].push_back(holder);
-        self.held += 1;
+        self.place(holder, from, ticks);
       }
     }
-
     immediate
+  }
+
+  /// Files `holder`, whose delay starts at `now_nanos`, although the wheel may
+  /// be behind that time, and returns whether it did.
+  ///
+  /// The other tasks wait until the wheel has caught up: a repeat that is due
+  /// before the next tick, a task with a due time of its own, which no call
+  /// counts from, and a task whose ticks the wheel cannot count from where it is
+  /// ([`WheelSlot::reaches`]).
+  pub(crate) fn file(&mut self, holder: &Arc<TaskHolder>, now_nanos: i64) -> bool {
+    self.skip_empty_ticks(now_nanos);
+    let (elapsed, ticks) = (self.elapsed(now_nanos), holder.ticks());
+    let files = ticks > 0 && WheelSlot::reaches(self.ticks_behind(now_nanos), ticks);
+    if files {
+      self.place(Arc::clone(holder), elapsed, ticks);
+    }
+    files
+  }
+
+  /// Puts `holder` where the wheel comes `ticks` ticks after `from`, a time
+  /// counted from the start of the wheel.
+  fn place(&mut self, holder: Arc<TaskHolder>, from: i64, ticks: i32) {
+    let slot = WheelSlot::for_task(from, self.tick_nanos, ticks, self.tick, self.wheel_mask);
+    holder.set_ticks(slot.offset());
+    self.wheel[slot.bucket()].push_back(holder);
+    self.held += 1;
+  }
+
+  fn elapsed(&mut self, now_nanos: i64) -> i64 {
+    now_nanos.wrapping_sub(self.ensure_started(now_nanos))
   }
 
   /// Processes the current bucket, deferring tasks with remaining rounds
@@ -216,6 +241,28 @@ impl WheelState {
     } else {
       0
     }
+  }
+
+  /// Returns the last moment before the next tick, when `now` has reached that
+  /// tick and there is one.
+  pub(crate) fn moment_before_due_tick(&mut self, now: Duration) -> Option<Duration> {
+    let sleep_nanos = self.sleep_time_nanos(now.as_nanos() as i64);
+    if sleep_nanos > 0 {
+      return None;
+    }
+    now.checked_sub(Duration::from_nanos(sleep_nanos.unsigned_abs() + 1))
+  }
+
+  /// Returns whether stepping up to `now_nanos` would run a task.
+  pub(crate) fn has_due_task(&mut self, now_nanos: i64) -> bool {
+    let behind = self.ticks_behind(now_nanos);
+    let turn = self.wheel.len() as u64;
+    (0..behind.min(turn)).any(|ahead| {
+      let bucket = WheelSlot::bucket_of(self.tick.wrapping_add(ahead as i32), self.wheel_mask);
+      // The wheel passes the bucket once for each whole turn in the count.
+      let is_due = |holder: &Arc<TaskHolder>| holder.ticks() as u64 / turn * turn + ahead < behind;
+      self.wheel[bucket].iter().any(|holder| !holder.is_cancelled() && is_due(holder))
+    })
   }
 
   /// Returns whether a task waits in a bucket, in constant time.

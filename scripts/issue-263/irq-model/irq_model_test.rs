@@ -121,3 +121,32 @@ fn wide_count_wraps_around_as_an_atomic_does() {
   assert_eq!(value.fetch_add(2, Ordering::Relaxed), u64::MAX);
   assert_eq!(value.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn wide_update_loses_no_step_of_contexts_that_update_at_once() {
+  let shared = CriticalU64::new(checks::CARRY_START);
+  checks::concurrent(|| {
+    shared.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1)).expect("below the limit")
+  });
+}
+
+#[test]
+fn wide_update_that_an_irq_overtakes_starts_over() {
+  let value = CriticalU64::new(1);
+  let mut seen = Vec::new();
+  let before = value.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |found| {
+    seen.push(found);
+    if seen.len() == 1 {
+      count(&value);
+    }
+    Some(found * 10)
+  });
+  assert_eq!((before, seen, value.load(Ordering::Relaxed)), (Ok(2), vec![1, 2], 20));
+}
+
+#[test]
+fn wide_update_may_leave_the_value() {
+  let value = CriticalU64::new(7);
+  assert_eq!(value.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |_| None), Err(7));
+  assert_eq!(value.load(Ordering::Relaxed), 7);
+}

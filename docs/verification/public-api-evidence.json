@@ -617,6 +617,12 @@
     ],
     "scope": "StdProcessExit::exit terminates a child process with the requested exit status code across representative codes (#549)."
   },
+  "critical-u64": {
+    "pbt": [
+      "crates/actor/kernel/src/kernel/sync/critical_u64_test.rs#every_call_answers_as_a_64_bit_atomic"
+    ],
+    "scope": "CriticalU64, which SharedU64 names on targets without 64-bit atomics, answers every load, fetch_add and fetch_update of random sequences as the 64-bit atomic that SharedU64 names elsewhere, the wrap around at the width included. scripts/issue-263/irq-model compiles and runs the test, natively and on armv5te."
+  },
   "data-value": {
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
@@ -1745,11 +1751,17 @@
     "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart/runtime-stop tests."
   },
   "persistence-bundle": {
+    "mbt": [
+      "persistence-bundle-stop"
+    ],
     "pbt": [
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state",
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_end"
     ],
-    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins."
+    "quint": [
+      "crates/persistence/bundle/specs/persistence_bundle_stop.qnt#invariant"
+    ],
+    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins, and what both return when an actor stops."
   },
   "persistence-delivery-window": {
     "lean": [
@@ -2998,9 +3010,10 @@
       "tools/lean/product/WheelFiling/Proofs.lean#waits_at_most_the_delay_and_a_tick",
       "tools/lean/product/WheelFiling/Proofs.lean#bucket_is_where_the_wheel_arrives",
       "tools/lean/product/WheelFiling/Proofs.lean#files_exactly_the_noted_tasks",
+      "tools/lean/product/WheelFiling/Proofs.lean#reaches_while_the_offset_fits",
       "tools/lean/product/WheelFiling/Proofs.lean#sleeps_at_most_a_tick"
     ],
-    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276): which queued tasks the step files, the wheel slot of each, and how long the step sleeps. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for the old order, a task filed behind the wheel and a sleep longer than a tick."
+    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276): which queued tasks the step files, the wheel slot of each, and how long the step sleeps. On a system that is driven by hand a scheduling call files its task in the same way, also into a wheel that is behind the clock. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for the old order, a task filed behind the wheel, a sleep longer than a tick, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
   },
   "scheduler-setup-injection": {
     "mbt": [
@@ -3993,7 +4006,17 @@
       "tools/lean/product/StreamHub/Proofs.lean#on_read_is_accounted",
       "tools/lean/product/StreamHub/Proofs.lean#on_read_returns_demand_in_batches",
       "tools/lean/product/StreamHub/Proofs.lean#unread_never_exceeds_the_buffer",
-      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read"
+      "tools/lean/product/StreamHub/Proofs.lean#demand_is_left_once_all_is_read",
+      "tools/lean/product/StreamHub/Proofs.lean#partition_hub_needs_a_buffer",
+      "tools/lean/product/StreamHub/Proofs.lean#new_intake_has_not_started",
+      "tools/lean/product/StreamHub/Proofs.lean#start_counts_every_registration",
+      "tools/lean/product/StreamHub/Proofs.lean#waiting_elements_go_out_after_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_is_taken_only_when_it_can_be_published",
+      "tools/lean/product/StreamHub/Proofs.lean#nothing_is_taken_before_the_start",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_waits_only_without_consumers",
+      "tools/lean/product/StreamHub/Proofs.lean#partition_buffer_stays_bounded",
+      "tools/lean/product/StreamHub/Proofs.lean#an_element_goes_only_to_the_chosen_attached_consumer",
+      "tools/lean/product/StreamHub/Proofs.lean#only_an_id_that_was_not_offered_is_unknown"
     ],
     "mbt": [
       "stream-hub"
@@ -4001,7 +4024,7 @@
     "quint": [
       "crates/stream/kernel/specs/hub.qnt#invariant"
     ],
-    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub pending, routing, unregistration, completion and failure."
+    "scope": "MergeHub admission, demand of each producer, draining and cancellation; BroadcastHub registration, slowest-consumer buffering, completion and failure; PartitionHub start after a number of consumers, waiting elements, routing, unknown consumers, unregistration, completion and failure."
   },
   "stream-io-byte-cursor": {
     "mbt": [

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `hand-over-order`: the lock-free hand-over of a waiting run stays sequentially consistent.
+//! `hand-over-order`: the lock-free hand-overs of a waiting run and of the end stay sequentially consistent.
 //! The reasons are in `notes/hand-over-order.md`.
 use std::path::Path;
 
@@ -13,8 +13,8 @@ use crate::{ast, check_context::CheckContext, position::Position, rule::Rule, si
 /// The crate root whose check reports a guarded file that is gone.
 const CRATE_ROOT: &str = "crates/actor/kernel/src/lib.rs";
 
-/// The files that hold the two sides of the hand-over.
-const GUARDED: [Guarded; 3] = [
+/// The files that hold the two sides of a hand-over.
+const GUARDED: [Guarded; 4] = [
   Guarded { path: "crates/actor/kernel/src/kernel/dispatch/mailbox/waiting_run.rs", functions: None },
   Guarded {
     path: "crates/actor/kernel/src/kernel/dispatch/mailbox/status.rs",
@@ -23,6 +23,10 @@ const GUARDED: [Guarded; 3] = [
   Guarded {
     path: "crates/actor/kernel/src/kernel/executor/settle_attention.rs",
     functions: Some(&["raise_end", "is_end_raised"]),
+  },
+  Guarded {
+    path: "crates/actor/kernel/src/kernel/dispatch/mailbox/reservation_tracker.rs",
+    functions: Some(&["release", "live"]),
   },
 ];
 
@@ -41,7 +45,7 @@ impl Rule for HandOverOrder {
   }
 
   fn help(&self) -> &'static str {
-    "Use `Ordering::SeqCst` for every atomic access of the hand-over: a sender leaves its run and then reads the closed flag and the end, while a close and the end write first and then take the run. A guarded file or function that moves takes its entry in `GUARDED` (tools/syn-check/src/rules/hand_over_order.rs) with it."
+    "Use `Ordering::SeqCst` for every atomic access of the hand-over: a sender leaves its run and then reads the closed flag and the end, while a close and the end write first and then take the run. Whoever has done its work leaves the count of live work and then reads the end, while whoever asks for the end writes first and then reads the count. A guarded file or function that moves takes its entry in `GUARDED` (tools/syn-check/src/rules/hand_over_order.rs) with it."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {

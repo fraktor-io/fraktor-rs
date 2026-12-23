@@ -241,7 +241,7 @@ impl ActorContext<'_> {
 
 - 検査は `try_spawn_child_from_weak` と同じ順で、同じ実行器の関数の中で行う：名前、システムと親が子を受け付けるか、名前の空き（`/user` の下なら最上位の名前の表も）、設定の検証（`verify_configuration`）。`ActorContext` の側も `ActorContext::actor_of` へ委ねず、この関数を直接呼ぶ。こうして、同じ `TestActorRef` の生成が入口によって検査を変えることを防ぐ（#278 の欠陥を作らない。#247 の未検証の経路に入らない）。
 - `supervisor` が `None` なら、親は `/user` の guardian である（原典の `TestActorRef(props, name)` は `system.guardian` を supervisor にする。`TestActorRef.scala:175-176`）。アクターの処理の中から呼んでも同じであり、親は作ったアクターにならない（I9）。
-- `supervisor` を渡した場合の3つの分かれ方は、`Option` だけでは区別できない（`Some(guardian)` と `None`、`Some(開始していないアクター)`、`Some(戦略を登録していない function ref)`）。実行器が親の参照の種類で分ける：`/user` の guardian と `None` は同じ扱い、開始していないアクターは panic、戦略を登録していない function ref は既定の戦略（§3.4 の4分岐）。testkit はどれも同じ引数（`&ActorRef`）で渡すので、`TestActorRef` の口に新しい型は足さない。
+- `supervisor` を渡した場合の3つの分かれ方は、`Option` だけでは区別できない（`Some(guardian)` と `None`、`Some(開始していないアクター)`、`Some(戦略を登録していない function ref)`）。実行器が親の参照の種類で分ける：`/user` の guardian と `None` は同じ扱い、開始していないアクターは panic、戦略を登録していない function ref は既定の戦略（§3.4 の4分岐。#2508 からは断る）。testkit はどれも同じ引数（`&ActorRef`）で渡すので、`TestActorRef` の口に新しい型は足さない。
 - 監督戦略の選び方は §3.4 に書く。
 - 失敗の扱い：名前と設定の拒否は `Err`。親がアクターでまだ開始していない場合は、原典の `IllegalStateException("cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply")` に当たり、何も変えずにこの文言で panic する（原典でも名前や設定の誤りとは別の例外であり、`ActorCreationError` に新しい列挙子は足さない）。
 - 生成名：名前が `None` なら既存の生成名の仕組み（`$` と通し番号）に乗る。原典の `randomName`（`$` と base64）の書式そのものは写さない。生成名の書式は原典の利用者が頼れる約束ではないためである。
@@ -449,6 +449,7 @@ impl EventFilter {
    - 親が開始していないアクター：§3.1 のとおり panic する。
    - 親が親の戦略を登録した function ref（testkit の test actor）：その戦略を引き継ぐ。test actor は stopping strategy を登録しているので（§3.3）、ケース14の子は止まる。
    - 親が戦略を登録していない function ref：既定の戦略を子が持つ。原典では「unknown type of supervisor」というエラーのログを出して続ける場面であり、移植はログを出さない（§5）。
+   - 上の 2 つの function ref の行は、#2508 の前のコードの話である。testkit の test actor は #1213 からアクターであり、#2508 からは、アクターでない supervisor をどれも `Err` で断る（§5）。
 4. **開始の確認**：テストのスレッドからの8つの口は、生成の後で `ActorHandle::has_started()` か停止になるまで `WeakActorSystem::run_one` を回し、止まっていたら「the actor at <path> failed to start」で panic する。原典では CallingThreadDispatcher のため、構築の失敗がその場で例外になる。#181 の `TestFsmRef::start` と同じ契約である。`in_context` は待たない（アクターの処理の中では実行器を回せない）。入れ子の開始は、外側のアクターの処理が終わった後の子のメールボックスの `Create` で走り、失敗は監督が扱う。`ActorContext::actor_of` と同じであり、違いは §5 に記録する。
 5. **名前**：名前の検証と一意性は kernel の生成の口に委ね、testkit 側で独自の検証は足さない。
 
@@ -509,7 +510,7 @@ kernel の `receive_directly` の中身：
 | I7 | 停止：アクターが最後に止まると、ハンドルの停止の印が、どの watcher が `Terminated` を受けるよりも先に立つ。止まった後の読み取りは次の3つの列のどれかで `"underlying actor is terminated"` になり、配送中のプローブを待ち続けない：(a) 止まった後に読み始めた（プローブを送らない）、(b) 送った直後に止まっているのを見た（待たない）、(c) 待ちの間に止まった（止まった時点で待ちを終える）。止まったアクターのプローブは dead letters として発行されない。`is_terminated` は停止の後で真になる |
 | I8 | 名前の拒否：使用中の名前、空の名前、不正な名前での生成は `Err`（名前を受けない口では panic）になり、既存のアクターには影響しない。止まったアクターが持っていた名前は、既存の生成の経路の意味論どおりに再利用できる |
 | I9 | 入れ子の生成：`TestActorRef::in_context` で作った子の親は、supervisor を省けば `/user`、指定すればその supervisor である。`ActorContext::actor_of` で作った子の親は作ったアクターである。どれも作った側と別の参照（`id` と `generation` のどちらかが違い、`ActorRef` の `PartialEq` で等しくない）を持つ。親は次の2とおりで観測する：省いた場合は `child_ref.path().parent()` が `/user` の guardian のパスと等しく、`resolve_actor_ref` で解決した参照が guardian と等しい（**`in_context` の外側のアクターは、`context.self_ref().path().parent()` が `/user/…` の直下でなければならない。ケース1の外側は `TestActorRef::from_props` で `/user` の直下に作るので、外側の親が `/user` であることから子の親も `/user` である**）；指定した場合は §1 の注9 と同じく、子の `pre_start` で記録した `context.self_ref().path().parent()` で観測する |
-| I10 | 監督：supervisor を指定して作った子の失敗は、supervisor の戦略が決める。アクターの supervisor なら失敗した時点のその `supervisor_strategy()`、test actor なら stopping strategy、戦略を登録していない function ref なら既定の戦略である。supervisor を省いた子（guardian の下）は、原典の user guardian と同じく guardian の戦略に従う。観測は「ケース5の `boss` の `OneForOneStrategy` で子が再起動する（`preRestart` と `postRestart` が呼ばれる。`TestActorRefSpec.scala:204-221`）」と「ケース14の子が止まる」で行う（§1 の注8、§3.4） |
+| I10 | 監督：supervisor を指定して作った子の失敗は、supervisor の戦略が決める。アクターの supervisor なら失敗した時点のその `supervisor_strategy()`、test actor なら stopping strategy である。アクターでない supervisor は断る（#2508、§5）。supervisor を省いた子（guardian の下）は、原典の user guardian と同じく guardian の戦略に従う。観測は「ケース5の `boss` の `OneForOneStrategy` で子が再起動する（`preRestart` と `postRestart` が呼ばれる。`TestActorRefSpec.scala:204-221`）」と「ケース14の子が止まる」で行う（§1 の注8、§3.4） |
 | I11 | 直接の受信：`receive` は振る舞いを1回だけ、メールボックスのキューを触らずに呼ぶ。振る舞いの失敗は呼び出し側へ panic として届き、監督へは渡らない。dispatcher が `CallingThread` の種類なら、その呼び出しが積んだ対象自身のシステムメッセージは返る前に処理されている（自分を止めたアクターは、返った時点で `is_terminated` が真） |
 | I12 | ハンドル無しのアクターの不変：ハンドルを付けない通常の生成の振る舞いは、既存のテストが見る範囲で変わらない。feature `test-support` が切れているときは、testkit 向けの面は存在しない |
 
@@ -553,7 +554,7 @@ I7 の3列（(a) 止まった後に読み始めた、(b) 送った直後に止�
 | 空文字のアクター名、使用中の名前、ワイルドカードを含む名前、非常に長い名前 | 名前の検証と一意性は kernel の生成の口の仕事である | その経路に委ねる。`Err`（名前を受けない口は panic） |
 | 止まった supervisor | 親が子を受け付けない | `try_spawn_test_actor` が `Err`（`terminating`）を返す。名前を受けない口は panic |
 | 開始していないアクターの supervisor | 原典は `IllegalStateException`（"cannot attach a TestActor to an unstarted top-level actor ..."） | 同じ文言で panic する（§3.1） |
-| 戦略を登録していない function ref の supervisor | 原典はエラーのログを出して続ける | 既定の戦略で作り、ログは出さない。原典でも「this is not going to end well」と警告する場面であり、利用者が頼る振る舞いではない |
+| アクターでない supervisor（function ref、dead letters、ask の返信先） | 原典はエラーのログを出して続ける（`TestActorRef.scala:49-53`） | `Err` を返す。名前を受けない口は panic する。ログは出さない（#2508）。原典どおりに戻す課題は [#2623](https://github.com/fraktor-io/fraktor-rs/issues/2623) |
 | `FraktorSpec` を使わないシステムでの生成 | CallingThread の名前が未定義 | `ActorCreationError::Configuration`。原典で testkit の `reference.conf` が無いときと同じ |
 | Props に未定義の dispatcher 名 | 設定の検証で拒否 | `Err`（I2）。#247 の未検証の経路は通らない |
 | factory が panic する、または `pre_start` で失敗するアクター | 開始が失敗する | テストのスレッドの口は開始を待ち、止まっていたら panic する（§3.4）。`in_context` は待たず、失敗は監督が扱う（原典では構築の失敗がその場で例外になる。下の行） |

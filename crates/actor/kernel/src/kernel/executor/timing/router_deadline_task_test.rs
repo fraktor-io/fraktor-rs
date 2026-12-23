@@ -123,9 +123,9 @@ fn a_deadline_set_before_the_scheduler_has_a_thread_comes_once_it_runs() {
   });
   tables.arm_scatter_gather_timeout(within, expire).expect("the deadline is set");
 
-  tables.scheduler.fire_due_tasks();
+  tables.scheduler.fire_due_tasks(&|| {});
   assert_eq!(expired.load(Ordering::SeqCst), 0, "the deadline has not come");
   *boundary.now.lock().expect("lock the time") += within + Duration::from_secs(1);
-  tables.scheduler.fire_due_tasks();
+  tables.scheduler.fire_due_tasks(&|| {});
   assert_eq!(expired.load(Ordering::SeqCst), 1);
 }

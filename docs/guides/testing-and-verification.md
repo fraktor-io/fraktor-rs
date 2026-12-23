@@ -28,9 +28,11 @@ The guaranteed range for `FRAKTOR_TEST_TIME_FACTOR` is `1.0` to `3.0` (default `
 
 ### Manually Driving the Scheduler in Tests
 
-`LightArrayRevolverScheduler` measures positive delays for one-shot tasks starting from the tick at which the task is ingested into the timer wheel. When testing delivery on a real system, install a controllable `fraktor_actor_port::Clock` via `ActorSystem::set_clock` and register the task on `ActorSystem::scheduler()`. Immediately call `run_one` or `run_until_idle` so the timer wheel ingests the task, advance the clock past the deadline, and drive the system again.
+When testing delivery on a real system, install a controllable `fraktor_actor_port::Clock` via `ActorSystem::set_clock` and register the task on `ActorSystem::scheduler()`. Advance the clock past the deadline, and drive the system with `run_one` or `run_until_idle`. No thread moves the timer wheel of such a system, so the delay starts at the scheduling call, whenever the system is driven next.
 
-For example, in a system with a 10 ms tick, register a 50 ms delayed delivery via `schedule_once_message` at 0 ms and drive once while still at 0 ms. Advancing the clock to 70 ms and calling `run_until_idle` then delivers the message. If the first drive after registration happens at 70 ms, the task is only ingested at 70 ms and requires another drive after its deadline. See `ControlledClock` and `World` in [system_scheduler_drive_mbt_test.rs](../../crates/actor/bundle/tests/system_scheduler_drive_mbt_test.rs).
+For example, in a system with a 10 ms tick, register a 50 ms delayed delivery via `schedule_once_message` at 0 ms. Advancing the clock to 60 ms and calling `run_until_idle` delivers the message. The wheel rounds a deadline up to a tick, so advance the clock by a tick more than the delay. See `ControlledClock` and `World` in [hand_driven_timing_test.rs](../../crates/actor/bundle/tests/hand_driven_timing_test.rs).
+
+As in Pekko, a scheduling call only queues its task when a thread moves the wheel, and when the `LightArrayRevolverScheduler` belongs to no system. The delay then starts at the step that takes the task out of the queue.
 
 To test callbacks in isolation, construct a standalone scheduler via `ManualScheduler::new()` from the testkit. Registering a callback with `schedule_once` measures its delay from that scheduler's current clock time, and calling `time_passes` advances its clock and executes due callbacks inline.
 

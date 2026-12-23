@@ -1,0 +1,8 @@
+{
+  "issue": 2470,
+  "behavior": "An element that waited for a consumer goes to the consumer that the partitioner chooses, or is dropped when it says so.",
+  "spec": "crates/stream/kernel/specs/hub.qnt",
+  "module": "hub",
+  "run": "partitionWaitingElementsAreRoutedTest",
+  "replay": "stream-hub"
+}

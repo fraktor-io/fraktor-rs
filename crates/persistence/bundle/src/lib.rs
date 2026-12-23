@@ -31,14 +31,22 @@
 )]
 
 #[cfg(feature = "std")]
+mod bundle_error;
+#[cfg(feature = "std")]
 mod persist_batch_outcome;
+#[cfg(feature = "std")]
+mod restart_outcome;
 #[cfg(feature = "std")]
 mod std_persistence_bundle;
 #[cfg(feature = "tokio")]
 mod tokio_persistence_bundle;
 
 #[cfg(feature = "std")]
+pub use bundle_error::BundleError;
+#[cfg(feature = "std")]
 pub use persist_batch_outcome::PersistBatchOutcome;
+#[cfg(feature = "std")]
+pub use restart_outcome::RestartOutcome;
 #[cfg(feature = "std")]
 pub use std_persistence_bundle::StdPersistenceBundle;
 #[cfg(feature = "tokio")]

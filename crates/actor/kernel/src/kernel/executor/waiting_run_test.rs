@@ -314,9 +314,9 @@ impl Clock for WatchedClock {
   }
 }
 
-/// A decision about the end finds a message by its run, in the mailbox or in a
-/// run frame. So a ticket enters its frame before it takes the run. It looks
-/// for due timers in between, which lets the test look there.
+/// A ticket enters its frame before it takes the run, so one that finds the
+/// system closed leaves the run to the close. It looks for due timers in
+/// between, which lets the test look there.
 #[test]
 fn a_ticket_takes_its_run_inside_its_run_frame() {
   let bench = Bench::new("FrameFirst");
@@ -387,7 +387,7 @@ impl HandOver {
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory).with_attention(Arc::clone(&attention)));
     let pool = DispatcherPool::new(vec![executor], None, rejected);
     manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
-    let reservations = Arc::new(ReservationTracker::new());
+    let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory));
     let mailbox = Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),
       RunLimits::new(Throughput::new(5)),
@@ -493,7 +493,7 @@ fn a_close_and_a_sender_leave_no_run_behind() {
     let system = HandOver::new(true);
     system.race(HandOver::close);
     assert!(!system.mailbox.has_waiting_run(), "no run waits in the closed mailbox");
-    assert_eq!((system.listed(), system.reservations.active_count()), (0, 0));
+    assert_eq!((system.listed(), system.reservations.live()), (0, 0));
   }
 }
 
@@ -505,7 +505,7 @@ fn the_end_finds_the_run_of_a_sender_that_did_not_see_it() {
     let system = HandOver::new(true);
     system.race(HandOver::end);
     assert!(!system.mailbox.has_waiting_run(), "no run waits where the end does not look");
-    assert_eq!((system.listed(), system.reservations.active_count()), (1, 1));
+    assert_eq!((system.listed(), system.reservations.live()), (1, 1));
   }
 }
 
@@ -537,6 +537,6 @@ fn a_refused_run_is_taken_back_or_keeps_a_ticket() {
     let scheduled = system.mailbox.status_for_replay().is_scheduled();
     assert!(!system.mailbox.has_waiting_run());
     assert_eq!((system.listed(), system.parked()), if scheduled { (1, 1) } else { (0, 0) });
-    assert_eq!(system.reservations.active_count(), usize::from(scheduled));
+    assert_eq!(system.reservations.live(), usize::from(scheduled));
   }
 }

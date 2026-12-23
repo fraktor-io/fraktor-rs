@@ -19,10 +19,11 @@
 // stops the failed child at once, as `AllForOneStrategy.processFailure` does,
 // and must not read the clock: the custom boundary contract lets a boundary
 // without a clock start actors whose windowed strategy still stops on a zero
-// limit. The boundary below panics if its clock is read once the system has
-// started, so a granted restart that consults the clock would fail the test
-// instead of stopping. The system's own start reads the clock once, for its
-// uptime, and gets no time.
+// limit. The boundary below panics if its clock is read between the start and
+// the end of the system, so a granted restart that consults the clock would
+// fail the test instead of stopping. The system's own start reads the clock
+// once, for its uptime, and gets no time. So does its end, which puts the
+// deadline of each shutdown phase on the scheduler.
 
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -158,5 +159,6 @@ fn a_zero_limit_finite_window_stops_without_reading_the_clock() {
 
   assert_eq!(clock_reads.load(Ordering::SeqCst), 0, "a zero restart limit must not read the monotonic clock");
   assert!(system.is_actor_terminated(&employee), "the employee stops when the restart limit is zero");
+  armed.store(false, Ordering::SeqCst);
   system.terminate();
 }

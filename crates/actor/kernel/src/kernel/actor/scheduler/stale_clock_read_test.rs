@@ -263,7 +263,7 @@ fn a_budgeted_turn_with_a_stale_clock_read_leaves_a_later_task_in_the_queue() {
   // The turn reads the clock to skip idle ticks, to plan its ticks, and then
   // to take the queue in.
   let paused =
-    PausedStep::start(&fixture.clock, &fixture.scheduler, 2, LightArrayRevolverScheduler::fire_due_tasks_in_turn);
+    PausedStep::start(&fixture.clock, &fixture.scheduler, 2, |scheduler| scheduler.fire_due_tasks_in_turn(&|| {}));
   fixture.clock.advance(TICK * 5);
   let fired = fixture.schedule(DELAY);
   paused.finish();

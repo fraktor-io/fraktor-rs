@@ -18,7 +18,7 @@
   "axioms_file": "product/WheelFiling/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
-    "start_from": "crate::actor::wheel_slot::WheelSlot::for_task,crate::actor::wheel_slot::WheelSlot::bucket_of,crate::actor::tasks_to_file::tasks_to_file,crate::actor::sleep_before_tick::sleep_before_tick,crate::actor::idle_ticks::idle_ticks",
+    "start_from": "crate::actor::wheel_slot::WheelSlot::for_task,crate::actor::wheel_slot::WheelSlot::bucket_of,crate::actor::wheel_slot::WheelSlot::reaches,crate::actor::tasks_to_file::tasks_to_file,crate::actor::sleep_before_tick::sleep_before_tick,crate::actor::idle_ticks::idle_ticks",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

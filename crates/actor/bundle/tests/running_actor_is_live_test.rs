@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{Co
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, SupervisorStrategy};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::dispatch::{
   message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
@@ -293,15 +293,8 @@ fn references_without_a_mailbox_keep_their_answers() {
   let mut other = ActorSystem::new("AnotherSystemAsked", Arc::new(ChannelBoundary::new()));
   let elsewhere = other.actor_of(Props::new(|| Quiet));
   let function = system.function_ref("function", |_: Option<&ActorRef>, _: Message| {});
-  let child = system.downgrade().spawn_child(
-    &function,
-    Props::new(|| Quiet),
-    Some("child"),
-    SupervisorStrategy::default_strategy(),
-  );
   let nobody = system.resolve_actor_ref(&function.path().with_child("nobody"));
   let guardian = system.resolve_actor_ref(&function.path().parent());
-  system.run_until_idle();
 
   assert!(system.is_actor_terminated(&nobody));
   assert!(!system.is_actor_terminated(&function));
@@ -309,9 +302,7 @@ fn references_without_a_mailbox_keep_their_answers() {
   assert!(!elsewhere.is_terminated() && !guardian.is_terminated());
   assert!(system.is_actor_terminated(&elsewhere) && system.is_actor_terminated(&guardian));
 
+  // Nothing can be below it, so it waits for nobody (#2508).
   system.stop(&function);
-  assert!(!system.is_actor_terminated(&function), "the function reference waits for {child}");
-
-  system.run_until_idle();
   assert!(system.is_actor_terminated(&function));
 }

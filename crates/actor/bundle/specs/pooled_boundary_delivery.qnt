@@ -37,18 +37,17 @@
 //
 // The system closes in two steps: `closeRoutes` lets no run start from then on,
 // and `closeList` closes the list later. The caller takes an envelope and
-// enters its run in one section of the executor's lock (#2322,
-// `reserved_end_waits.qnt`), so the routes do not close while it holds one it
-// can run. Between the two steps it still finds the list open and takes an
-// envelope that it can no longer run. A pool thread enters its run before it
-// looks at the list, so it takes nothing then.
+// enters its run in two steps, and the routes may close between them. It also
+// finds the list still open between the two steps of the close. Either way it
+// has an envelope that it can no longer run. A pool thread enters its run
+// before it looks at the list, so it takes nothing then.
 // The rows are (spec | code in crates/actor/kernel/src/kernel):
 // - check, submit     | `BoundaryGate::post`, `SharedTables::deliver_on_pool`,
 //                     | `ManualExecutor::submit_envelope`
 // - takeTicket        | `SharedTables::run_ticket`: `ManualExecutor::pop_for`,
 //                     | or `park_ticket` when nothing can run
 // - finish            | `SharedTables::run_ticket_task`, `Turn::finish`
-// - takeForEnd        | `SharedTables::take_task` in
+// - takeForEnd        | `ManualExecutor::pop_any` in
 //                     | `SharedTables::run_end_until_idle`
 // - runForEnd         | `SharedTables::run_task`
 // - closeRoutes       | `SharedTables::close_routes`
@@ -56,7 +55,7 @@
 //
 // The three Rust-specific transitions:
 // - in-flight: a send between `check` and `submit` while the system closes, or
-//   an envelope that the caller takes between `closeRoutes` and `closeList`.
+//   an envelope that the caller has taken and not yet run when the routes close.
 // - an unrun `Drop`: a delivery that unwinds gives its turn back from `Turn`'s
 //   `Drop` as `finish` does, so `finish` stands for both ways out.
 // - re-entry: a delivery that sends to a recipient without a mailbox only
@@ -72,8 +71,8 @@
 //   nothing to run meanwhile.
 // - `dropAtClose`: the close drops what the list holds.
 // - `dropRefused`: a send that the closed list refuses is dropped.
-// - `dropTaken`: the caller that finishes the end takes an envelope after the
-//   routes have closed and drops it.
+// - `dropTaken`: the caller that finishes the end drops the envelope that it
+//   has taken when the routes have closed before its run.
 
 module pooled_boundary_delivery {
   // unsent, checked, boundary, list, delivering, taken, delivered, dead or
@@ -222,8 +221,7 @@ module pooled_boundary_delivery {
   // The caller that finishes the end looks for an envelope. It takes the first
   // one that can run, and with it the turn of its recipient, or nothing when
   // the list holds only envelopes of busy recipients. The envelope's ticket
-  // stays at the executor. It enters its run in the same step, unless the
-  // routes have closed.
+  // stays at the executor.
   action takeForEnd: bool = all {
     not(listClosed),
     forEnd == 0,
@@ -243,8 +241,8 @@ module pooled_boundary_delivery {
     lastAction' = "takeForEnd",
   }
 
-  // That caller runs what it took. What it took after the routes had closed
-  // goes to dead letters: they do not close while it can run an envelope.
+  // That caller runs what it took, or sends it to dead letters when the routes
+  // have closed.
   action runForEnd: bool = all {
     forEnd != 0,
     val rehand = not(closed) and firstFree(mode, queue, holding, 0) != 0 and mode != "dropParked"
@@ -262,11 +260,10 @@ module pooled_boundary_delivery {
     lastAction' = "runForEnd",
   }
 
-  // The routes close once no delivery runs, neither on a pool thread nor in
-  // the caller that finishes the end. The tickets left do nothing.
+  // The routes close once no delivery runs. The caller that finishes the end may
+  // have an envelope that it has not begun to run. The tickets left do nothing.
   action closeRoutes: bool = all {
     not(closed),
-    forEnd == 0,
     threads.forall(t => holding.get(t) == 0),
     mode' = mode,
     at' = at,
@@ -351,7 +348,7 @@ module pooled_boundary_delivery {
   }
 
   // `/system` takes what one sender sent it in the order of the sends. What the
-  // caller takes after the routes have closed is on its way to dead letters.
+  // caller has taken when the routes are closed is on its way to dead letters.
   val inOrder =
     (at.get(2).in(Set("delivering", "delivered")) or (at.get(2) == "taken" and not(closed)))
       implies at.get(1) == "delivered"
@@ -398,9 +395,9 @@ module pooled_boundary_delivery {
       .then(submit(1)).expect(at.get(1) == "list" and tickets == 0 and invariant)
       .then(closeList).expect(at.get(1) == "dead" and invariant)
 
-  // The caller that finishes the end holds the turn as a pool thread does. The
-  // routes do not close while it can run what it took, and what it takes after
-  // they closed goes to dead letters, also when the list closes meanwhile.
+  // The caller that finishes the end holds the turn as a pool thread does. What
+  // it takes after the routes have closed goes to dead letters, also when the
+  // list closes meanwhile.
   run fixedCallerAtTheEndMeetsTheCloseTest =
     init
       .then(check(1)).then(submit(1)).then(check(2)).then(submit(2))
@@ -410,10 +407,12 @@ module pooled_boundary_delivery {
       .then(closeRoutes).then(takeForEnd).then(closeList).expect(at.get(2) == "taken" and invariant)
       .then(runForEnd).expect(at.get(2) == "dead" and invariant)
 
-  run fixedRoutesWaitForTheCallerAtTheEndTest =
+  // The routes close between the two steps of that caller.
+  run fixedRoutesCloseBeforeTheCallerRunsTest =
     init
       .then(check(1)).then(submit(1)).then(takeForEnd)
-      .then(closeRoutes).fail()
+      .then(closeRoutes).expect(at.get(1) == "taken" and invariant)
+      .then(runForEnd).expect(at.get(1) == "dead" and invariant)
 
   // The caller that finishes the end leaves the envelopes of a busy recipient
   // in the list, and takes one of another recipient.

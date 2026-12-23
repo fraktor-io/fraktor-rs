@@ -66,11 +66,6 @@ impl HeldPool {
     let task = self.tasks.lock().unwrap().pop_front();
     task.map(Runnable::run).is_some()
   }
-
-  /// The thread that hands the next ticket over runs it itself.
-  pub(super) fn run_next_at_once(&self) {
-    self.next.lock().unwrap().push_back(Handling::RunAtOnce);
-  }
 }
 
 impl DispatcherExecutor for HeldPool {
@@ -207,7 +202,7 @@ fn a_supervise_and_a_message_for_the_system_guardian_run_one_at_a_time() {
   run(delivery);
 
   let supervise = ManualExecutor::pop_for(&executor.manual, slot).expect("the `Supervise` can run");
-  assert!(matches!(supervise.0, ManualTask::SystemGuardianSupervise(_)));
+  assert!(matches!(&*supervise.0, ManualTask::SystemGuardianSupervise(_)));
   guardian.tell("second", guardian.no_sender());
   assert!(nothing_runs(), "the message waits for the `Supervise`");
   run(supervise);

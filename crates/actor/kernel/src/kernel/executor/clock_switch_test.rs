@@ -27,13 +27,13 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::thread_local;
 
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ThreadFactory};
 use portable_atomic::{AtomicU32, Ordering};
 use spin::Mutex;
 
 use super::{death_watch_executor, ActorKey, Executor};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler};
+use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::message::Message;
@@ -133,14 +133,18 @@ pub(super) struct ClockSwitchWorld {
 impl ClockSwitchWorld {
   /// A system whose installed clock shows the shared time plus `offset`.
   pub(super) fn new(offset: u32) -> Self {
-    let world = Self {
+    let world = Self::without_clock();
+    world.executor.set_clock(world.clock(offset));
+    world
+  }
+
+  fn without_clock() -> Self {
+    Self {
       executor: death_watch_executor(),
       elapsed: Arc::new(AtomicU32::new(0)),
       armed: None,
       fired: Arc::new(Mutex::new(BTreeMap::new())),
-    };
-    world.executor.set_clock(world.clock(offset));
-    world
+    }
   }
 
   fn clock(&self, offset: u32) -> Arc<dyn Clock> {
@@ -166,12 +170,17 @@ impl ClockSwitchWorld {
     let key = target.key();
     executor.schedule_fsm_state_timer(key, 1, delay, 1).expect("reserve the state timer");
     executor.arm_scatter_gather_timeout(delay, Box::new(self.recorder("gather"))).expect("reserve the gather timeout");
-    executor
+    self.schedule(delay);
+    self.armed = Some(key);
+    self.drive();
+  }
+
+  fn schedule(&self, delay: Duration) {
+    self
+      .executor
       .revolver_scheduler()
       .schedule_once(delay, Arc::new(FnSchedulerTask::new(self.recorder("wheel"))), Arc::new(InlineTaskExecutor::new()))
       .expect("schedule a task");
-    self.armed = Some(key);
-    self.drive();
   }
 
   /// Starts to install a clock that shows the shared time plus `offset` and
@@ -201,8 +210,8 @@ impl ClockSwitchWorld {
 
   /// Fires every reservation that is due by the installed clock.
   pub(super) fn drive(&self) {
+    self.executor.fire_due_tasks();
     self.executor.fire_due_timers();
-    self.executor.revolver_scheduler().fire_due_tasks();
     let Some(key) = self.armed else {
       return;
     };
@@ -248,5 +257,29 @@ fn overlapping_clock_switches_keep_the_delay_that_is_left() {
 
     world.advance(200);
     assert_eq!(world.fired(), KINDS.map(|kind| (kind, 50)).into(), "for the offsets ({first}, {a}, {b})");
+  }
+}
+
+/// A thread that has not come to its first look at the wheel.
+struct NotRunYet;
+
+impl ThreadFactory for NotRunYet {
+  fn spawn(&self, _body: Box<dyn FnOnce() + Send>) {}
+}
+
+/// A clock ends the thread that moves the wheel by the platform's clock. The
+/// delay of a task that waits for the thread starts when the switch ends. It
+/// starts neither at the time the switch read earlier nor at the next drive.
+#[test]
+fn a_task_that_waits_for_the_thread_is_filed_when_a_clock_ends_the_thread() {
+  for offset in [0, 1_000] {
+    let world = ClockSwitchWorld::without_clock();
+    LightArrayRevolverScheduler::start_background(&world.executor.revolver_scheduler(), &NotRunYet, None);
+    let switch = world.start_switch(offset);
+    world.elapsed.fetch_add(5, Ordering::SeqCst);
+    world.schedule(TICK * 50);
+    switch.finish();
+    world.advance(100);
+    assert_eq!(world.fired(), [("wheel", 55)].into(), "for a clock {offset} ticks ahead");
   }
 }

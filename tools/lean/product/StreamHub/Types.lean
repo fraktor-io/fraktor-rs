@@ -20,6 +20,32 @@ set_option maxRecDepth 2048
 
 namespace fraktor_stream_kernel_domain
 
+/-- [fraktor_stream_kernel_domain::hub::partition_admission::PartitionAdmission]
+    Source: 'crates/stream/kernel-domain/src/hub/partition_admission.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hub.partition_admission.PartitionAdmission where
+| Refuse : hub.partition_admission.PartitionAdmission
+| Wait : hub.partition_admission.PartitionAdmission
+| Route : hub.partition_admission.PartitionAdmission
+
+/-- [fraktor_stream_kernel_domain::hub::partition_intake::PartitionIntake]
+    Source: 'crates/stream/kernel-domain/src/hub/partition_intake.rs', lines 23:0-27:1
+    Visibility: public -/
+structure hub.partition_intake.PartitionIntake where
+  start_after : Std.Usize
+  buffer_size : Std.Usize
+  initialized : Bool
+
+/-- [fraktor_stream_kernel_domain::hub::partition_route::PartitionRoute]
+    Source: 'crates/stream/kernel-domain/src/hub/partition_route.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hub.partition_route.PartitionRoute where
+| Discard : hub.partition_route.PartitionRoute
+| Deliver : Std.Usize → hub.partition_route.PartitionRoute
+| Unknown : Std.Usize → hub.partition_route.PartitionRoute
+
 /-- [fraktor_stream_kernel_domain::hub::producer_demand::ProducerDemand]
     Source: 'crates/stream/kernel-domain/src/hub/producer_demand.rs', lines 21:0-25:1
     Visibility: public -/

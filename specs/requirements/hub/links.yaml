@@ -163,20 +163,31 @@ scenarios:
   SCN-SHB-007:
     quint_runs:
     - partitionRoutingTest
+    - partitionWaitingElementsAreRoutedTest
+    - partitionWaitsAgainWithoutConsumersTest
     quint_invariants:
     - partitionBufferBounded
     - partitionRoutesOnlyToActive
     - partitionElementsAccounted
+    - partitionFollowsPartitioner
+    - partitionWaitsOnlyWithoutConsumers
     quint_actions:
-    - partitionPublishPending
     - partitionRegister0
     - partitionRegister1
-    - partitionPublishTo0
+    - partitionProcessRegistrations
     - partitionPublishTo1
-    - partitionPublishDrop
+    - partitionPublishTo0
+    - partitionOfferRefused
     - partitionConsume
+    - partitionPublishDrop
+    - partitionPublishWaitingFor1
+    - partitionPublishWaitingForDrop
+    - partitionUnregister0
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/partition_hub_spec.rs::elements_that_waited_for_a_consumer_go_through_the_partitioner
+    - crates/stream/kernel/tests/partition_hub_spec.rs::drop_elements_with_negative_index
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1359
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
@@ -188,15 +199,17 @@ scenarios:
     quint_actions:
     - partitionRegister0
     - partitionRegister1
+    - partitionProcessRegistrations
     - partitionPublishTo0
     - partitionPublishTo1
     - partitionUnregister0
-    - partitionUnregister1
     - partitionConsume
+    - partitionUnregister1
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1430
   SCN-SHB-009:
     quint_runs:
     - partitionCloseNotifiesConsumersTest
@@ -205,11 +218,14 @@ scenarios:
     - partitionElementsAccounted
     quint_actions:
     - partitionRegister0
-    - partitionRegister1
+    - partitionProcessRegistrations
     - partitionPublishTo0
     - partitionUpstreamFail
+    - partitionRegister1
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/partition_hub_spec.rs::properly_signal_error_to_consumers
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
   SCN-SHB-010:
@@ -221,16 +237,85 @@ scenarios:
     - partitionClosedNotifiesConsumers
     quint_actions:
     - partitionRegister0
-    - partitionRegister1
+    - partitionProcessRegistrations
     - partitionPublishTo0
     - partitionUpstreamFinish
     - partitionConsume
     - partitionConsumerCompletes
+    - partitionRegister1
+    - partitionPublishWaitingFor0
     mbt_replays: [mbt-replays/stream-hub.json]
-    rust_tests: [crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
+  SCN-SHB-013:
+    quint_runs:
+    - partitionUnknownConsumerStopsTest
+    - partitionWaitingForUnknownStopsTest
+    quint_invariants:
+    - partitionClosedNotifiesConsumers
+    - partitionFollowsPartitioner
+    quint_actions:
+    - partitionRegister0
+    - partitionRegister1
+    - partitionProcessRegistrations
+    - partitionPublishTo1
+    - partitionPublishUnknown
+    - partitionOfferRefused
+    - partitionPublishWaitingFor0
+    - partitionPublishWaitingFor1
+    mbt_replays: [mbt-replays/stream-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/partition_hub_spec.rs::an_unknown_consumer_id_stops_the_hub_and_completes_its_consumers
+    - crates/stream/kernel/tests/partition_hub_spec.rs::a_waiting_element_for_an_unknown_consumer_stops_the_hub
+    - crates/stream/kernel/tests/partition_hub_spec.rs::a_panic_of_the_partitioner_stops_the_hub
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1212-1236
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1446-1475
+  SCN-SHB-014:
+    quint_runs:
+    - partitionStartsAfterTwoConsumersTest
+    quint_invariants:
+    - partitionStartsWithEnoughConsumers
+    quint_actions:
+    - partitionOfferRefused
+    - partitionRegister0
+    - partitionProcessRegistrations
+    - partitionRegister1
+    - partitionPublishTo1
+    - partitionUnregister1
+    - partitionPublishTo0
+    mbt_replays: [mbt-replays/stream-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/partition_hub_spec.rs::work_in_the_happy_case_with_two_streams
+    - crates/stream/kernel/tests/partition_hub_spec.rs::the_number_of_consumers_counts_only_at_the_start
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1332-1337
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+  SCN-SHB-017:
+    quint_runs:
+    - partitionCountsConsumerThatLeftTest
+    - partitionWaitingElementGoesWithItsConsumerTest
+    quint_invariants:
+    - partitionCountsEveryRegistration
+    quint_actions:
+    - partitionRegister0
+    - partitionRegister1
+    - partitionUnregister0
+    - partitionProcessRegistrations
+    - partitionPublishTo1
+    mbt_replays: [mbt-replays/stream-hub.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/hub_mbt_test.rs::hub_replays_the_runs
+    - crates/stream/kernel/tests/partition_hub_spec.rs::a_consumer_that_left_before_it_was_attached_counts_at_the_start
+    - crates/stream/kernel/tests/partition_hub_spec.rs::a_consumer_that_left_before_it_was_attached_takes_its_waiting_elements
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1430
 negative_control_runs:
   bugAdmitWhileDrainingTest:
     ears_ids:
@@ -321,6 +406,30 @@ negative_control_runs:
     - EARS-SHB-011
     breaks:
     - partitionElementsAccounted
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugWaitingSkipsPartitionerTest:
+    ears_ids:
+    - EARS-SHB-009
+    breaks:
+    - partitionFollowsPartitioner
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugUnknownConsumerDropsTest:
+    ears_ids:
+    - EARS-SHB-014
+    breaks:
+    - partitionFollowsPartitioner
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugStartsTooEarlyTest:
+    ears_ids:
+    - EARS-SHB-015
+    breaks:
+    - partitionStartsWithEnoughConsumers
+    mbt_replays: [mbt-replays/stream-hub-mutants.json]
+  bugLeaverIsNotCountedTest:
+    ears_ids:
+    - EARS-SHB-015
+    breaks:
+    - partitionCountsEveryRegistration
     mbt_replays: [mbt-replays/stream-hub-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
@@ -581,12 +690,14 @@ source_cases:
   case: work in the happy case with two streams
   scenarios:
   - SCN-SHB-007
+  - SCN-SHB-014
   gaps:
   - GAP-SHB-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   case: be able to use as round-robin router
   scenarios:
   - SCN-SHB-007
+  - SCN-SHB-014
   gaps:
   - GAP-SHB-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala

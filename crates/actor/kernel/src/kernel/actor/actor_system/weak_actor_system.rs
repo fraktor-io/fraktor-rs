@@ -172,24 +172,29 @@ impl WeakActorSystem {
     self.executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
   }
 
-  /// Starts a child of `parent`.
+  /// Starts a child of `parent`, an actor or a guardian of this system.
   ///
-  /// Mirrors `ActorContext.actorOf` reached through a non-owning handle. A
+  /// Mirrors `ActorContext.actorOf` reached through a non-owning handle.
+  /// Nothing else has children, as in Pekko, so a function reference, an ask
+  /// reply address and the dead letters are refused as `parent`. A
   /// named request goes through the same registry as
   /// [`ActorSystem::actor_of`](crate::kernel::actor::actor_system::ActorSystem) and a
   /// name a live child uses is refused with
   /// [`InvalidActorNameException`](crate::kernel::actor::error::InvalidActorNameException).
-  /// The handle cannot return an error to its caller, so a refused name ends the
-  /// call with the message Pekko throws from `attachChild`.
   ///
   /// For an actor parent, `strategy` follows the precedence documented on
   /// [`ActorContext::actor_of_with_strategy`](crate::kernel::actor::ActorContext::actor_of_with_strategy).
-  /// Under a function reference, the supplied strategy alone decides.
   /// When `parent` is the user guardian, the top-level parent's order
   /// applies with the guardian's configured strategy as the parent strategy.
   /// Below the system guardian, that order applies with the default strategy.
   /// Ordinary top-level creation through the actor system supplies no child
   /// strategy, so the user guardian alone decides that actor's failure.
+  ///
+  /// # Panics
+  ///
+  /// Panics with the text of the refusal that
+  /// [`try_spawn_child`](Self::try_spawn_child) returns. The handle cannot
+  /// return an error to its caller, and Pekko's `attachChild` throws.
   pub fn spawn_child(
     &self,
     parent: &ActorRef,
@@ -209,11 +214,12 @@ impl WeakActorSystem {
   /// The supplied strategy has the same precedence as in [`spawn_child`](Self::spawn_child).
   ///
   /// The checks are the ones a top-level creation runs: the name, that
-  /// the system and the parent still take children, that the name is
-  /// free, and the configuration of the recipe. A caller that can report
-  /// a refusal, such as a test handle that starts a child under a
-  /// supervisor it was given, uses this entry; [`spawn_child`](Self::spawn_child)
-  /// is this call with the refusal thrown, as Pekko throws it.
+  /// `parent` is an actor or a guardian, that the system and the parent
+  /// still take children, that the name is free, and the configuration of
+  /// the recipe. A caller that can report a refusal, such as a test handle
+  /// that starts a child under a supervisor it was given, uses this entry;
+  /// [`spawn_child`](Self::spawn_child) is this call with the refusal thrown,
+  /// as Pekko throws it.
   ///
   /// This entry and [`ActorContext::actor_of`](crate::kernel::actor::ActorContext::actor_of)
   /// run the same configuration verification, so the same recipe is
@@ -221,7 +227,7 @@ impl WeakActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`] when the name, the parent's state,
+  /// Returns [`ActorCreationError`] when the name, the parent or its state,
   /// or the configuration is refused.
   pub fn try_spawn_child(
     &self,
@@ -860,12 +866,12 @@ impl WeakActorSystem {
   /// system's permit, so the messages that work sends are among those the call
   /// delivers (#938).
   pub fn run_until_idle(&self) {
-    self.fire_due_scheduler_tasks();
     // The upgraded executor is held for the whole call: a drain can
     // leave an unsubscriber debug event waiting, and its publication
     // can outlive the strong system handle, which the publisher is
     // allowed to drop from a subscriber's handler.
     let executor = self.upgrade();
+    executor.fire_due_tasks();
     let drain = |executor: &Executor| {
       executor.run_until_idle();
       executor.take_unsubscriber_debug()
@@ -929,19 +935,18 @@ impl WeakActorSystem {
   /// it steps at most that many wheel ticks; the next call goes on from
   /// there (#1710).
   pub fn run_one(&self) -> bool {
-    if let Some(scheduler) = self.scheduler.upgrade() {
-      scheduler.fire_due_tasks_in_turn();
-    }
     // The upgraded executor is held for the whole call, as in
     // `run_until_idle`: the publication of a held debug event can
     // outlive the strong system handle.
     let executor = self.upgrade();
+    executor.fire_due_tasks_in_turn();
     executor.drain_internal_tasks();
     Self::drive_one(&executor)
   }
 
   /// Like [`Self::run_one`], without firing due scheduler tasks on the
-  /// caller's thread.
+  /// caller's thread. On a system without pools, a receive timeout that is
+  /// due waits as long as such a task does.
   #[cfg(feature = "test-support")]
   pub fn try_run_one(&self) -> Option<bool> {
     let executor = self.upgrade();
@@ -992,20 +997,13 @@ impl WeakActorSystem {
   }
 
   /// Waits at most `max` for work for the system: a mailbox with a message
-  /// to handle, a message at the boundary, or a message that one of the
-  /// system's function references handled. Returns whether work came,
-  /// without delivering anything; call `run_one` or `run_until_idle` to
-  /// deliver it.
+  /// to handle, a message at the boundary, a message that one of the
+  /// system's function references handled, or, when no thread runs the
+  /// system's scheduler, a scheduled task whose time has come. Returns
+  /// whether work came, without delivering a message or running the task;
+  /// call `run_one` or `run_until_idle` to do so.
   pub fn await_envelope(&self, max: Duration) -> bool {
     Executor::lend(&self.upgrade(), |executor| executor.await_envelope(max))
-  }
-
-  /// Runs the work of the system's scheduler whose time has come, when the
-  /// scheduler is still there.
-  fn fire_due_scheduler_tasks(&self) {
-    if let Some(scheduler) = self.scheduler.upgrade() {
-      scheduler.fire_due_tasks();
-    }
   }
 }
 

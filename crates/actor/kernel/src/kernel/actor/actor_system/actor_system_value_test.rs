@@ -826,69 +826,6 @@ fn stopping_a_watched_function_ref_tells_its_watcher_and_stops_its_handler() {
   assert_eq!(handled.load(Ordering::SeqCst), 0, "a stopped function reference still ran its handler");
 }
 
-#[test]
-fn stopping_a_function_ref_stops_its_child_first_and_tells_both_watchers() {
-  let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
-  let child_seen = Arc::new(Mutex::new(Vec::<Terminated>::new()));
-  let target_seen = Arc::new(Mutex::new(Vec::<Terminated>::new()));
-  let mut system = system("PekkoCustomSpec");
-
-  let target = system.function_ref("target", |_sender: Option<&ActorRef>, _message: Message| {});
-  let child = system.downgrade().spawn_child(
-    &target,
-    Props::new({
-      let order = Arc::clone(&order);
-      move || OrderedSink { order: Arc::clone(&order), label: "child delivered", stopped: "child stopped" }
-    }),
-    Some("child"),
-    supervision::SupervisorStrategy::default_strategy(),
-  );
-
-  let child_watcher = system.actor_of(Props::new({
-    let order = Arc::clone(&order);
-    let child_seen = Arc::clone(&child_seen);
-    move || TerminatedSink { order: Arc::clone(&order), seen: Arc::clone(&child_seen), label: "child terminated" }
-  }));
-  let target_watcher = system.actor_of(Props::new({
-    let order = Arc::clone(&order);
-    let target_seen = Arc::clone(&target_seen);
-    move || TerminatedSink { order: Arc::clone(&order), seen: Arc::clone(&target_seen), label: "target terminated" }
-  }));
-
-  system.watch(&child_watcher, &child);
-  system.watch(&target_watcher, &target);
-  let finished = Arc::clone(&order);
-  let stopping = target.clone();
-  system.downgrade().on_termination(move |actor: &ActorRef| {
-    if actor == &stopping {
-      finished.lock().unwrap().push("target stopped");
-    }
-  });
-
-  system.stop(&target);
-  system.run_until_idle();
-
-  // As for a parent actor: the function reference is reported stopped only
-  // after its child has stopped, and the two watchers' notices are not
-  // ordered against each other.
-  let order = order.lock().unwrap();
-  let child_stopped = order.iter().position(|label| *label == "child stopped").expect("the child ran post_stop");
-  let target_stopped = order.iter().position(|label| *label == "target stopped").expect("the target stopped");
-  let target_terminated =
-    order.iter().position(|label| *label == "target terminated").expect("the target watcher was told");
-  assert!(child_stopped < target_stopped, "a function reference finished stopping before its child: {order:?}");
-  assert!(child_stopped < target_terminated, "a function reference stopped before its child: {order:?}");
-  assert_eq!(order.iter().filter(|label| **label == "child terminated").count(), 1, "{order:?}");
-  assert_eq!(order.len(), 4, "{order:?}");
-  drop(order);
-  let child_notices = child_seen.lock().unwrap();
-  assert_eq!(child_notices.len(), 1, "the child watcher was not told that the child stopped");
-  assert!(child_notices[0].existence_confirmed());
-  let target_notices = target_seen.lock().unwrap();
-  assert_eq!(target_notices.len(), 1, "the watcher of the function reference was not told");
-  assert!(target_notices[0].existence_confirmed());
-}
-
 impl Actor for OrderedSink {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     self.order.lock().unwrap().push(self.label);
@@ -3095,7 +3032,7 @@ impl ActorSystem {
   /// Runs the scheduler's work whose time has come, as `run_until_idle` does
   /// before it drains the executor.
   pub(crate) fn fire_due_scheduler_tasks_for_test(&self) {
-    self.scheduler.fire_due_tasks();
+    self.executor.fire_due_tasks();
   }
 }
 

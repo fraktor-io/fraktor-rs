@@ -49,7 +49,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::scheduler::TickOutcome;
+use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
 use fraktor_actor_port::Clock;
 
 use core::any::Any;
@@ -165,17 +165,50 @@ impl Lcg {
   }
 }
 
-/// Moves the wheel until it asks to sleep, and returns how long, as the
-/// original's `expectWait` reads the timer thread's next wait.
-fn drain_until_sleep(system: &ActorSystem) -> Duration {
-  for _ in 0..10_000 {
-    match system.advance_scheduler_tick() {
-      | TickOutcome::Advanced => {},
-      | TickOutcome::Sleep(wait) => return wait,
-      | TickOutcome::Stopped => panic!("the scheduler stopped"),
-    }
+/// A wheel outside any system, whose timer thread is the test, as the
+/// original's `withScheduler` makes one (SchedulerSpec.scala:804-860). It is
+/// handed over at the thread's first wait.
+struct TimerThread {
+  wheel: LightArrayRevolverScheduler,
+  clock: Arc<ManualClock>,
+}
+
+impl TimerThread {
+  fn start() -> Self {
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    let settings = SchedulerSettings::new(TICK).with_ticks_per_wheel(32);
+    let wheel = LightArrayRevolverScheduler::new(settings, Arc::clone(&clock) as Arc<dyn Clock>);
+    let thread = Self { wheel, clock };
+    assert_eq!(thread.next_wait(), TICK);
+    thread
   }
-  panic!("the scheduler never asked to sleep")
+
+  /// Runs the thread until it waits again, and returns for how long, as the
+  /// original's `expectWait` does.
+  fn next_wait(&self) -> Duration {
+    for _ in 0..10_000 {
+      match self.wheel.next_tick() {
+        | TickOutcome::Advanced => {},
+        | TickOutcome::Sleep(wait) => return wait,
+        | TickOutcome::Stopped => panic!("the scheduler stopped"),
+      }
+    }
+    panic!("the scheduler never asked to sleep")
+  }
+
+  /// Ends the thread's wait after `slept`, and returns its next wait.
+  fn wake_up(&self, slept: Duration) -> Duration {
+    self.clock.advance(slept);
+    self.next_wait()
+  }
+
+  fn schedule_once(&self, delay: Duration, receiver: &ActorRef, message: Message) {
+    let executor = Arc::new(InlineTaskExecutor::new());
+    self
+      .wheel
+      .schedule_once_message(delay, receiver.clone(), message, receiver.no_sender(), executor)
+      .expect("schedule a message");
+  }
 }
 
 fn drain_ticks_at_current_time(system: &ActorSystem) {
@@ -1728,72 +1761,41 @@ fn lars_schedule_once_survives_vicious_enqueueing() {
 
 #[test]
 fn lars_executes_multiple_jobs_at_once_when_expiring_multiple_buckets() {
-  let (mut system, clock) = default_system_with_clock();
+  let (mut system, _clock) = default_system_with_clock();
   let (actor, received) = spawn_recorder(&mut system);
-  let exec = system.default_task_executor();
-  let start = TICK / 2;
+  let thread = TimerThread::start();
 
   for i in 0..4u32 {
-    system
-      .scheduler()
-      .schedule_once_message(
-        start + TICK * i,
-        actor.clone(),
-        Message::new("hello"),
-        system.dead_letters(),
-        Arc::clone(&exec),
-      )
-      .expect("schedule");
+    thread.schedule_once(TICK / 2 + TICK * i, &actor, Message::new("hello"));
   }
-
-  // Ingest at t=0, no messages yet (expectNoMessage(step)).
-  assert!(matches!(system.advance_scheduler_tick(), TickOutcome::Advanced));
-  assert!(matches!(system.advance_scheduler_tick(), TickOutcome::Sleep(_)));
+  // expectNoMessage(step)
   system.run_until_idle();
   assert!(received.lock().unwrap().is_empty());
 
   // wakeUp(step); expectWait(step)
-  clock.advance(TICK);
-  assert_eq!(drain_until_sleep(&system), TICK);
-
+  assert_eq!(thread.wake_up(TICK), TICK);
   // wakeUp(step * 4 + step / 2); expectWait(step / 2): the four expired
   // buckets are delivered at once.
-  clock.advance(TICK * 4 + TICK / 2);
-  assert_eq!(drain_until_sleep(&system), TICK / 2);
+  assert_eq!(thread.wake_up(TICK * 4 + TICK / 2), TICK / 2);
   system.run_until_idle();
-  assert_eq!(received.lock().unwrap().len(), 4);
+  assert_eq!(received.lock().unwrap().as_slice(), ["hello"; 4]);
 }
 
 #[test]
 fn lars_properly_defers_jobs_even_when_timer_thread_oversleeps() {
-  let (mut system, clock) = default_system_with_clock();
+  let (mut system, _clock) = default_system_with_clock();
   let (actor, received) = spawn_recorder(&mut system);
-  let exec = system.default_task_executor();
+  let thread = TimerThread::start();
 
-  // Initial tick 0 -> 1.
-  assert_eq!(system.advance_scheduler_tick(), TickOutcome::Advanced);
-  assert!(matches!(system.advance_scheduler_tick(), TickOutcome::Sleep(_)));
-
-  system
-    .scheduler()
-    .schedule_once_message(TICK * 3, actor, Message::new("hello"), system.dead_letters(), exec)
-    .expect("schedule");
-
-  // Oversleep by 5 ticks before ingesting.
-  clock.advance(TICK * 5);
-  drain_ticks_at_current_time(&system);
+  thread.schedule_once(TICK * 3, &actor, Message::new("hello"));
+  // The thread takes the job in only when it has slept five ticks. The three
+  // ticks of the job start there.
+  assert_eq!(thread.wake_up(TICK * 5), TICK);
+  assert_eq!(thread.wake_up(TICK * 2), TICK);
   system.run_until_idle();
   assert!(received.lock().unwrap().is_empty());
 
-  // 2 more ticks: still not due.
-  clock.advance(TICK * 2);
-  drain_ticks_at_current_time(&system);
-  system.run_until_idle();
-  assert!(received.lock().unwrap().is_empty());
-
-  // 1 more tick: now due!
-  clock.advance(TICK);
-  drain_ticks_at_current_time(&system);
+  assert_eq!(thread.wake_up(TICK), TICK);
   system.run_until_idle();
   assert_eq!(received.lock().unwrap().as_slice(), ["hello"]);
 }

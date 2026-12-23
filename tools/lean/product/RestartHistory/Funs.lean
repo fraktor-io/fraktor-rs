@@ -2109,15 +2109,26 @@ def actor.wheel_slot.WheelSlot.for_task
   let i7 ← actor.wheel_slot.WheelSlot.bucket_of i6 wheel_mask
   ok { offset, bucket := i7 }
 
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::reaches]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 77:2-79:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.reaches
+  (behind : Std.U64) (delay_ticks : Std.I32) : Result Bool := do
+  let i ← lift (IScalar.cast .I64 core.num.I32.MAX)
+  let i1 ← lift (IScalar.cast .I64 delay_ticks)
+  let i2 ← i - i1
+  let i3 ← lift (IScalar.hcast .U64 i2)
+  ok (behind <= i3)
+
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::offset]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 73:2-75:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 84:2-86:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.impl.offset
   (self : actor.wheel_slot.WheelSlot) : Result Std.I32 := do
   ok self.offset
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::bucket]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 79:2-81:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 90:2-92:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.impl.bucket
   (self : actor.wheel_slot.WheelSlot) : Result Std.Usize := do

@@ -11,7 +11,10 @@
 // This file has been modified from the Apache Pekko original.
 
 //! A reserved end waits for a task that a caller's drive has taken from the
-//! run list (#2322).
+//! run list (#2322), and for the next run that a thread has in hand when it
+//! runs an actor of the calling-thread dispatcher (#2532). A fatal shutdown
+//! waits for neither, because the thread that drives it can be the one that
+//! holds the run back.
 //!
 //! Two threads drive a system without an executor. Its locks come from a
 //! factory of this file, which stops a thread at the first moment when it holds
@@ -20,14 +23,18 @@
 
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::dispatch::DispatcherPrerequisites;
+use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
+use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
 use crate::kernel::tests::{CondvarSignal, StdLockFactory, UnwindCatcher};
+use alloc::rc::Rc;
 use core::cell::{Cell, RefCell};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::RawLock;
 use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::channel;
 
 /// Where a thread stops once: at the first moment when it holds no lock of the
@@ -111,6 +118,69 @@ impl WakeSignalFactory for CondvarSignals {
   }
 }
 
+/// The dispatcher that runs an actor on the thread that sends to it, and the
+/// mailbox with a [`QueueThatTells`].
+const CALLING_THREAD: &str = "calling-thread";
+const TELLS_WHEN_EMPTY: &str = "tells-when-empty";
+
+thread_local! {
+  /// What this thread does once its run of an actor finds a [`QueueThatTells`]
+  /// empty.
+  static WHEN_EMPTY: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
+/// Lets the calling thread run `step` once its run of an actor
+/// [`on the calling thread`](on_the_calling_thread) has looked for a message
+/// for the last time, before the run gives the mailbox back.
+pub(super) fn after_the_last_look(step: impl FnOnce() + 'static) {
+  WHEN_EMPTY.set(Some(Box::new(step)));
+}
+
+struct QueuesThatTell;
+
+impl MessageQueueFactory for QueuesThatTell {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::new(QueueThatTells(UnboundedQueue::new(locks)))
+  }
+}
+
+struct QueueThatTells(UnboundedQueue);
+
+impl MessageQueue for QueueThatTells {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.0.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    let envelope = self.0.dequeue();
+    if let Some(step) = envelope.is_none().then(|| WHEN_EMPTY.take()).flatten() {
+      step();
+    }
+    envelope
+  }
+
+  fn has_messages(&self) -> bool {
+    self.0.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.0.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.0.drain()
+  }
+
+  fn closes_on_drain(&self) -> bool {
+    self.0.closes_on_drain()
+  }
+}
+
+/// `props` for an actor that runs on the thread that sends to it.
+pub(super) fn on_the_calling_thread(props: Props) -> Props {
+  props.with_dispatcher(CALLING_THREAD).with_mailbox(TELLS_WHEN_EMPTY)
+}
+
 struct Counter(Arc<AtomicUsize>);
 
 impl Actor for Counter {
@@ -123,10 +193,21 @@ impl Actor for Counter {
 /// A system without an executor, so its callers drive it by hand. Its locks
 /// stop a thread at its [`StopPoint`].
 pub(super) fn hand_driven_executor(name: &str) -> Arc<Executor> {
+  hand_driven_executor_on(name, Arc::new(ChannelBoundary::new()))
+}
+
+/// Such a system behind `boundary`.
+pub(super) fn hand_driven_executor_on(name: &str, boundary: Arc<dyn ShardBoundary>) -> Arc<Executor> {
   let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(Arc::new(WatchedLocks));
-  let setup = ActorSystemSetup::empty().with_setup(prerequisites);
+  let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
+  let mut settings = DispatchSettings::new();
+  settings
+    .set_mailbox_kind(TELLS_WHEN_EMPTY, MailboxKind::Custom(Arc::new(QueuesThatTell), MailboxSemantics::Unbounded));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(prerequisites)
+    .with_setup(Dispatchers::new(vec![calling_thread]))
+    .with_setup(settings);
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
-  let boundary = Arc::new(ChannelBoundary::new()) as Arc<dyn ShardBoundary>;
   let catcher: Arc<dyn FailureCatcher> = Arc::new(UnwindCatcher);
   let scheduler = SystemScheduler::new(&setup, &boundary, Some(Arc::clone(&catcher)));
   Arc::new_cyclic(|own| {
@@ -137,6 +218,12 @@ pub(super) fn hand_driven_executor(name: &str) -> Arc<Executor> {
 
 pub(super) fn end_has_started(executor: &Executor) -> bool {
   executor.is_terminated() || executor.inner.with(|s| s.lifecycle.end().is_some())
+}
+
+/// Returns whether the calling thread is in a run frame.
+pub(super) fn in_a_run_frame(executor: &Executor) -> bool {
+  let context = executor.effective_context_key();
+  executor.inner.with(|s| s.run_frames.iter().any(|(frame, _)| *frame == context))
 }
 
 /// A system that its callers drive by hand, and what its actors received.
@@ -152,8 +239,18 @@ impl Bench {
 
   /// Starts an actor below `/user` that counts its messages.
   fn actor(&self) -> ActorRef {
+    self.start(|props| props)
+  }
+
+  /// Starts such an actor that runs on the thread that sends to it.
+  fn actor_on_the_calling_thread(&self) -> ActorRef {
+    self.start(on_the_calling_thread)
+  }
+
+  fn start(&self, placed: fn(Props) -> Props) -> ActorRef {
     let received = Arc::clone(&self.received);
-    let actor = self.executor.try_spawn_user(Props::new(move || Counter(Arc::clone(&received))), None).unwrap();
+    let props = Props::new(move || Counter(Arc::clone(&received)));
+    let actor = self.executor.try_spawn_user(placed(props), None).unwrap();
     self.executor.run_until_idle();
     actor
   }
@@ -215,6 +312,142 @@ fn a_reserved_end_waits_for_a_task_that_run_one_has_taken() {
   the_end_waits_for_the_task_taken_by("RunOne", |executor| assert!(executor.run_one(), "the thread runs the message"));
 }
 
+/// Notes each message, and whether the end of the system had started then.
+struct Notes {
+  executor: Weak<Executor>,
+  handled: Arc<spin::Mutex<Vec<(&'static str, bool)>>>,
+}
+
+impl Actor for Notes {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let text = message.downcast_ref::<&'static str>().expect("the test sends text");
+    let started = end_has_started(&self.executor.upgrade().expect("the thread runs its system"));
+    self.handled.lock().push((text, started));
+    Ok(())
+  }
+}
+
+/// One thread runs an actor of the calling-thread dispatcher. Its run has
+/// looked for a message for the last time when another thread sends one and then
+/// stops `/user`. The first thread takes the next run by itself, and is in no
+/// run frame between the two (#2532).
+#[test]
+fn a_reserved_end_waits_for_the_next_run_that_a_calling_thread_has_in_hand() {
+  let executor = hand_driven_executor("CallingThreadRun");
+  let handled = Arc::new(spin::Mutex::new(Vec::new()));
+  let (system, notes) = (Arc::downgrade(&executor), Arc::clone(&handled));
+  let props = Props::new(move || Notes { executor: system.clone(), handled: Arc::clone(&notes) });
+  let actor = executor.try_spawn_system_actor(on_the_calling_thread(props), "notes").unwrap();
+  executor.run_until_idle();
+
+  let (other_system, other_actor) = (Arc::clone(&executor), actor.clone());
+  after_the_last_look(move || {
+    let other_thread = thread::spawn(move || {
+      other_actor.tell("late", other_actor.no_sender());
+      Executor::lend(&other_system, |executor| executor.stop(&executor.user_guardian().clone()));
+      assert!(!end_has_started(&other_system), "the first thread runs the actor");
+    });
+    other_thread.join().expect("the other thread sends its message and stops `/user`");
+  });
+  actor.tell("first", actor.no_sender());
+
+  assert_eq!(*handled.lock(), [("first", false), ("late", false)], "both messages come before the end");
+  Executor::lend(&executor, |executor| executor.run_until_idle());
+  assert!(executor.is_terminated(), "the end follows the last run");
+}
+
+/// Sends to `actor`, which is [`on the calling thread`](on_the_calling_thread),
+/// and lets its mailbox fail when the actor has handled the message. The failure
+/// comes back to this thread, and asks for a fatal shutdown.
+pub(super) fn fail_a_delivery(actor: &ActorRef) {
+  after_the_last_look(|| panic::resume_unwind(Box::new("the mailbox fails on purpose")));
+  let sent = panic::catch_unwind(AssertUnwindSafe(|| actor.tell("message", actor.no_sender())));
+  assert!(sent.is_err(), "the failure of the mailbox reaches the sender");
+}
+
+/// Lets another thread [fail a delivery](fail_a_delivery) to `actor`.
+fn fail_a_delivery_on_another_thread(actor: &ActorRef) {
+  let actor = actor.clone();
+  thread::spawn(move || fail_a_delivery(&actor)).join().expect("the other thread sends its message");
+}
+
+/// Lets the calling thread give up the fatal shutdown that it drives, once the
+/// drive has taken far more lock sections than it needs. Returns whether the
+/// thread has given up.
+fn give_up_an_endless_drive() -> Rc<Cell<bool>> {
+  let (limit, given_up) = (SECTIONS.get() + 10_000, Rc::new(Cell::new(false)));
+  let note = Rc::clone(&given_up);
+  StopPoint::arm(
+    move || SECTIONS.get() > limit,
+    move || {
+      note.set(true);
+      panic!("the drive of the fatal shutdown does not end");
+    },
+  );
+  given_up
+}
+
+/// A delivery fails on another thread while this one runs an actor of the
+/// calling-thread dispatcher, so this thread drives the fatal shutdown when it
+/// has left its frame. It has the next run of the actor in hand then, and only
+/// this run can stop the actor.
+#[test]
+fn a_fatal_shutdown_does_not_wait_for_the_next_run_that_its_driver_has_in_hand() {
+  let bench = Bench::new("FatalNextRun");
+  let (own, failing) = (bench.actor_on_the_calling_thread(), bench.actor_on_the_calling_thread());
+
+  let given_up = Rc::new(RefCell::new(None));
+  let (executor, late, note) = (Arc::clone(&bench.executor), own.clone(), Rc::clone(&given_up));
+  after_the_last_look(move || {
+    late.tell("late", late.no_sender());
+    fail_a_delivery_on_another_thread(&failing);
+    assert!(!end_has_started(&executor), "the shutdown waits for the run of this thread");
+    note.replace(Some(give_up_an_endless_drive()));
+  });
+  own.tell("first", own.no_sender());
+  StopPoint::disarm();
+
+  let given_up = given_up.take().expect("the run looks for the last time");
+  assert!(!given_up.get(), "the driver waits for the run it has in hand itself");
+  assert_eq!(bench.received(), 2, "the actor stops before it gets the late message");
+  assert!(bench.executor.is_terminated(), "the end follows the last run");
+}
+
+/// The thread that drives the fatal shutdown has left the last run of its
+/// actor, and still holds the lock of the actor's mailbox. Another thread has
+/// sent to the actor, and waits for that lock with the run it has won.
+#[test]
+fn a_fatal_shutdown_does_not_wait_for_a_run_that_waits_for_its_driver() {
+  let bench = Bench::new("FatalLockedMailbox");
+  let (own, failing) = (bench.actor_on_the_calling_thread(), bench.actor_on_the_calling_thread());
+
+  let waiting = Rc::new(RefCell::new(None));
+  let (frames, executor, late, note) =
+    (Arc::clone(&bench.executor), Arc::clone(&bench.executor), own.clone(), Rc::clone(&waiting));
+  after_the_last_look(move || {
+    fail_a_delivery_on_another_thread(&failing);
+    StopPoint::arm(
+      move || !in_a_run_frame(&frames),
+      move || {
+        assert_eq!(executor.reservations.live(), 0, "the run of this thread is over");
+        let sender = thread::spawn(move || late.tell("late", late.no_sender()));
+        while executor.reservations.live() == 0 {
+          thread::yield_now();
+        }
+        note.replace(Some((sender, give_up_an_endless_drive())));
+      },
+    );
+  });
+  own.tell("first", own.no_sender());
+  StopPoint::disarm();
+
+  let (sender, given_up) = waiting.take().expect("the thread leaves the frame of its run");
+  sender.join().expect("the other thread sends its message");
+  assert!(!given_up.get(), "the driver waits for a run that waits for the driver");
+  assert_eq!(bench.received(), 2, "the actor stops before it gets the late message");
+  assert!(bench.executor.is_terminated(), "the end follows the last run");
+}
+
 /// The lock sections of one drive that runs one task for each of `actors`.
 fn sections_of_a_drive_with(actors: usize) -> usize {
   let bench = Bench::new("DriveSections");
@@ -232,8 +465,7 @@ fn sections_of_a_drive_with(actors: usize) -> usize {
 }
 
 /// One driving thread pays nothing for the other one that is not there: a task
-/// took 8 lock sections before the drive entered its run frame in the section
-/// that takes it.
+/// took 8 lock sections before the end waited for one that a drive has taken.
 #[test]
 fn a_task_of_a_single_driver_takes_no_more_lock_sections_than_before() {
   let per_task = sections_of_a_drive_with(2) - sections_of_a_drive_with(1);

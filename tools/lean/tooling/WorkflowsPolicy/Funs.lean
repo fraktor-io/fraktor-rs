@@ -1028,7 +1028,7 @@ def mbt_gate.runs_both_modes
     else ok false
 
 /-- [workflows_domain::publisher_queue::publisher_queue_fault]:
-    Source: 'workflows-domain/src/publisher_queue.rs', lines 66:0-80:1
+    Source: 'workflows-domain/src/publisher_queue.rs', lines 76:0-90:1
     Visibility: public -/
 def publisher_queue.publisher_queue_fault
   (q : publisher_queue.PublisherQueue) :

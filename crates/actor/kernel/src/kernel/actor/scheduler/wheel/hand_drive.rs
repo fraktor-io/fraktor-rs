@@ -22,12 +22,52 @@
 
 use core::time::Duration;
 
+use portable_atomic::Ordering;
+
 use super::TickDriver;
-use crate::kernel::actor::scheduler::wheel_state::WheelState;
+use crate::kernel::actor::scheduler::light_array_revolver_scheduler::SchedulerInner;
 use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
 use fraktor_actor_port::scheduler::TickOutcome;
 
+impl SchedulerInner {
+  /// Returns whether the wheel of a system moves only when the system is
+  /// driven: on a platform without threads, and once an installed clock has
+  /// ended the thread that goes by the platform's clock.
+  ///
+  /// The answer is yes as well while a system starts, before its scheduler has
+  /// a thread, and for a wheel that a thread outside the system steps.
+  pub(in super::super) fn moved_by_hand(&self) -> bool {
+    self.in_system.load(Ordering::Acquire) && !self.drives_itself()
+  }
+
+  /// Files the queue into a wheel that is moved by hand, as Pekko's thread
+  /// does before each sleep (`checkQueue`,
+  /// `LightArrayRevolverScheduler.scala:285-305`).
+  ///
+  /// The next drive may be hours away on the system's clock. So each
+  /// scheduling call files the queue itself, and a delay starts at the call, as
+  /// in the scheduler of Pekko's test kit, which is driven by hand as well
+  /// (`ExplicitlyTriggeredScheduler.scala:114`).
+  pub(in super::super) fn file_queue(&self) {
+    self.on_wheel_now(|inner, wheel, scheduled, now_nanos| {
+      inner.queue.with(|queue| queue.file_up_to(scheduled, wheel, now_nanos));
+    });
+  }
+}
+
 impl LightArrayRevolverScheduler {
+  /// Files the tasks that wait for the scheduler's thread, after an installed
+  /// clock has ended that thread.
+  ///
+  /// This reads the clock again. A task may have been scheduled since the times
+  /// of the switch were read, and its delay would start in the past.
+  pub(crate) fn take_over_from_thread(&self) {
+    let waiting = !self.inner.queue.with(|queue| queue.is_empty());
+    if waiting && self.inner.moved_by_hand() {
+      self.inner.file_queue();
+    }
+  }
+
   /// Runs every task whose time has come by the scheduler's clock, as the
   /// driver of a system does on each step (#938): advances the wheel until it
   /// has caught up with the clock, then ingests what was scheduled since.
@@ -37,9 +77,10 @@ impl LightArrayRevolverScheduler {
   /// passes over the ticks in which no task is due in one step
   /// (`WheelState::skip_idle_ticks`), and looks for them again after each turn
   /// of ticks it steps through. So a drive after a quiet hour does not step
-  /// through each tick of the hour.
-  pub(crate) fn fire_due_tasks(&self) {
-    while self.skip_idle_ticks() && self.step_ticks(self.inner.ticks_per_wheel) {}
+  /// through each tick of the hour. `before_tick` runs before each tick it
+  /// steps through.
+  pub(crate) fn fire_due_tasks(&self, before_tick: &dyn Fn()) {
+    while self.skip_idle_ticks() && self.step_ticks(self.inner.ticks_per_wheel, before_tick) {}
   }
 
   /// Runs the due tasks of one drive turn of the system, stepping at most
@@ -53,13 +94,13 @@ impl LightArrayRevolverScheduler {
   /// so it never steps past the budget even when the clock moves during it.
   /// [`is_catching_up`](Self::is_catching_up) then tells the driver whether to
   /// run another turn.
-  pub(crate) fn fire_due_tasks_in_turn(&self) {
+  pub(crate) fn fire_due_tasks_in_turn(&self, before_tick: &dyn Fn()) {
     let Some(budget) = self.inner.catch_up_tick_budget else {
-      return self.fire_due_tasks();
+      return self.fire_due_tasks(before_tick);
     };
     if self.skip_idle_ticks() {
-      let turn = budget.turn(self.inner.on_wheel_now(WheelState::ticks_behind));
-      if self.step_ticks(turn.ticks()) && !turn.more_remains() {
+      let turn = budget.turn(self.ticks_behind());
+      if self.step_ticks(turn.ticks(), before_tick) && !turn.more_remains() {
         self.inner.take_in_queue(TickDriver::Manual);
       }
     }
@@ -72,15 +113,38 @@ impl LightArrayRevolverScheduler {
     if scheduled {
       // An executor may go with its cancelled task, so this drops them outside
       // the lock of the wheel.
-      drop(self.inner.on_wheel_now(WheelState::skip_idle_ticks));
+      drop(self.inner.on_wheel_now(|_, wheel, _, now_nanos| wheel.skip_idle_ticks(now_nanos)));
     }
     scheduled
   }
 
   /// Steps `ticks` ticks and returns `true`, unless it comes up to the clock
   /// or nothing is scheduled any more.
-  fn step_ticks(&self, ticks: u64) -> bool {
-    (0..ticks).all(|_| self.inner.has_scheduled() && self.next_tick() == TickOutcome::Advanced)
+  fn step_ticks(&self, ticks: u64, before_tick: &dyn Fn()) -> bool {
+    (0..ticks).all(|_| {
+      self.inner.has_scheduled() && {
+        before_tick();
+        self.next_tick() == TickOutcome::Advanced
+      }
+    })
+  }
+
+  /// Returns the last moment before the wheel's next tick
+  /// (`WheelState::moment_before_due_tick`).
+  pub(crate) fn moment_before_due_tick(&self, now: Duration) -> Option<Duration> {
+    self.inner.wheel.with(|wheel| wheel.moment_before_due_tick(now))
+  }
+
+  /// Returns whether a task has come due that waits for the next drive of the
+  /// system. The thread of a wheel that has one runs its tasks without a drive.
+  pub(crate) fn needs_drive(&self) -> bool {
+    self.inner.moved_by_hand()
+      && !self.is_closed()
+      && self.inner.has_scheduled()
+      && self.inner.on_wheel_now(|inner, wheel, _, now_nanos| {
+        let repeats_at_once = wheel.ticks_behind(now_nanos) > 0 && !inner.queue.with(|queue| queue.is_empty());
+        repeats_at_once || wheel.has_due_task(now_nanos)
+      })
   }
 
   /// Returns whether a budgeted turn left due work behind: the scheduler has
@@ -91,13 +155,18 @@ impl LightArrayRevolverScheduler {
     self.inner.catch_up_tick_budget.is_some()
       && !self.is_closed()
       && self.inner.has_scheduled()
-      && self.inner.on_wheel_now(WheelState::ticks_behind) > 0
+      && self.ticks_behind() > 0
+  }
+
+  fn ticks_behind(&self) -> u64 {
+    self.inner.on_wheel_now(|_, wheel, _, now_nanos| wheel.ticks_behind(now_nanos))
   }
 
   pub(crate) fn time_until_next_tick(&self) -> Option<Duration> {
     if self.is_closed() || !self.inner.has_scheduled() {
       return None;
     }
-    Some(self.inner.sleep_at_most_a_tick(self.inner.on_wheel_now(WheelState::sleep_time_nanos)))
+    let sleep_nanos = self.inner.on_wheel_now(|_, wheel, _, now_nanos| wheel.sleep_time_nanos(now_nanos));
+    Some(self.inner.sleep_at_most_a_tick(sleep_nanos))
   }
 }

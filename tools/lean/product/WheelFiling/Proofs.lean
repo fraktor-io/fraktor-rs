@@ -1,7 +1,7 @@
 import WheelFiling.Funs
 
 /-! Proofs of the decisions of a scheduler step on a time read before the wheel lock (#2276):
-`WheelSlot::for_task`, `tasks_to_file` and `sleep_before_tick`
+`WheelSlot::for_task`, `WheelSlot::reaches`, `tasks_to_file` and `sleep_before_tick`
 (`crates/actor/kernel-domain/src/actor/`), extracted by Aeneas into `WheelFiling.Funs`, against
 the rules of `crates/actor/bundle/specs/scheduler_clock_read.qnt`:
 
@@ -22,9 +22,10 @@ wraps around, which is `Int.bmod W (2 ^ 32)`. Times are nanoseconds since the st
 
 Informal argument: the due time is computed in 128 bits, so it cannot overflow, and is rounded up
 to a tick (`due_tick_covers`, `due_tick_tight`). The wrapped difference of the due tick and the
-wheel's tick is their true difference while that fits in an `i32`; a filing step has
-`elapsed < W * tick`, so the difference is at most the delay and only a pause of 2 ^ 31 ticks could
-break it. Clamping the difference at zero never moves a task before the wheel, and moves it only
+wheel's tick is their true difference while that fits in an `i32`. A wheel that is `B` ticks behind
+has `elapsed < (W + B) * tick`, so the difference is at most the delay and `B`. `reaches` keeps that
+in an `i32` (`reaches_while_the_offset_fits`), and only a pause of 2 ^ 31 ticks could break it on the
+other side. Clamping the difference at zero never moves a task before the wheel, and moves it only
 later, so it is never early. Where the clamp acts the task is in the bucket stepped next; elsewhere
 only the rounding is added.
 -/
@@ -74,8 +75,8 @@ theorem due_tick_tight (e t d : Int) (ht : 0 < t) :
     rw [Int.neg_tdiv] at hneg
     scalar_tac
 
-/- Informal: a step files only while the wheel is ahead of the time it read. A task is then due at
-most its delay after the wheel's tick. -/
+/- Informal: a task filed at a time that the wheel is ahead of is due at most its delay after the
+wheel's tick. -/
 theorem due_tick_within_delay (e t d W : Int) (ht : 0 < t) (hW : 0 ≤ W) (hd : 0 ≤ d)
     (hahead : e < W * t) :
     dueTick e t d - W ≤ d := by
@@ -142,25 +143,45 @@ theorem never_behind_the_wheel (e t : Std.I64) (d w : Std.I32) (m : Std.Usize)
   rw [h]
   exact Int.le_max_left ..
 
-/-- What a filing step knows: the true tick `W` behind the wrapped counter `w`, a time `e` that
-the wheel is ahead of, and a pause of at most 2 ^ 31 ticks. -/
-structure Filing (e t : Std.I64) (d w : Std.I32) (W : Int) : Prop where
+/- Informal: the longest delay and the ticks behind have to fit in an `i32` together. Their
+difference in 64 bits is exact and not negative. -/
+theorem reaches_while_the_offset_fits (behind : Std.U64) (d : Std.I32) :
+    actor.wheel_slot.WheelSlot.reaches behind d ⦃ r =>
+      r = true ↔ (behind.val : Int) + d.val < 2 ^ 31 ⦄ := by
+  have cmax : (IScalar.cast .I64 core.num.I32.MAX).val = 2 ^ 31 - 1 := by decide
+  have cd : (IScalar.cast .I64 d).val = d.val := by simp [IScalar.cast_val_eq]
+  unfold actor.wheel_slot.WheelSlot.reaches
+  simp only [lift, bind_ok]
+  step as ⟨left, hleft⟩
+  rw [cmax, cd] at hleft
+  have hcast : (IScalar.hcast .U64 left).val = left.val.toNat := by
+    rw [IScalar.hcast_val_eq, Int.emod_eq_of_lt (by scalar_tac) (by scalar_tac)]
+  simp only [decide_eq_true_eq, UScalar.le_equiv, hcast]
+  scalar_tac
+
+/-- What filing knows: the true tick `W` behind the wrapped counter `w`, a time `e` that the wheel
+is at most `B` ticks behind, a delay that `reaches` allows, and a pause of at most 2 ^ 31 ticks. The
+step of a driver files once the wheel has caught up, with `B = 0`. -/
+structure Filing (e t : Std.I64) (d w : Std.I32) (W B : Int) : Prop where
   tick_pos : 0 < t.val
   delay_pos : 0 < d.val
   tick_nonneg : 0 ≤ W
+  behind_nonneg : 0 ≤ B
   counter : w.val = Int.bmod W (2 ^ 32)
-  ahead : e.val < W * t.val
+  ahead : e.val < (W + B) * t.val
+  reaches : B + d.val < 2 ^ 31
   pause : -2 ^ 31 ≤ dueTick e t d - W
 
 /- Informal: under `Filing` the wrapped difference is the true one. -/
-theorem for_task_offset {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize)
-    (h : Filing e t d w W) :
+theorem for_task_offset {e t : Std.I64} {d w : Std.I32} {W B : Int} (m : Std.Usize)
+    (h : Filing e t d w W B) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
       s.offset.val = max 0 (dueTick e t d - W) ⦄ := by
   apply WP.spec_mono (for_task_spec e t d w m h.tick_pos)
   rintro s ⟨hs, -⟩
-  have hle := due_tick_within_delay e t d W h.tick_pos h.tick_nonneg
-    (Int.le_of_lt h.delay_pos) h.ahead
+  have hle := due_tick_within_delay e t d (W + B) h.tick_pos
+    (Int.add_nonneg h.tick_nonneg h.behind_nonneg) (Int.le_of_lt h.delay_pos) h.ahead
+  have hreach := h.reaches
   rw [hs, h.counter, wrapped_difference _ _ h.pause (by scalar_tac)]
 
 /- Informal: a task with a due time of its own (`WheelDue`) is filed with that time in place of the
@@ -179,8 +200,8 @@ theorem due_time_keeps_its_tick {e t : Std.I64} {d w : Std.I32} {W : Int} (m : S
 
 /- Informal: the wheel steps the task at tick `W + offset`, which is the due tick or later, so not
 before the time read plus the delay. -/
-theorem never_early {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize)
-    (h : Filing e t d w W) :
+theorem never_early {e t : Std.I64} {d w : Std.I32} {W B : Int} (m : Std.Usize)
+    (h : Filing e t d w W B) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
       e.val + d.val * t.val ≤ (W + s.offset.val) * t.val ⦄ := by
   apply WP.spec_mono (for_task_offset m h)
@@ -191,8 +212,8 @@ theorem never_early {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize)
 
 /- Informal: either the clamp acted, and the wheel steps the task next, or only the rounding is
 added. It never waits for another turn of the wheel. -/
-theorem no_extra_turn {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize)
-    (h : Filing e t d w W) :
+theorem no_extra_turn {e t : Std.I64} {d w : Std.I32} {W B : Int} (m : Std.Usize)
+    (h : Filing e t d w W B) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
       s.offset.val = 0 ∨
       (W + s.offset.val) * t.val < e.val + d.val * t.val + t.val ⦄ := by
@@ -211,8 +232,8 @@ theorem no_extra_turn {e t : Std.I64} {d w : Std.I32} {W : Int} (m : Std.Usize)
 /- Informal: `now` is the time when the task is filed, and the wheel is at most one tick ahead of
 it. The step that runs the task is then due less than its delay and one tick, the rounding, after
 `now`. -/
-theorem waits_at_most_the_delay_and_a_tick {e t : Std.I64} {d w : Std.I32} {W now : Int}
-    (m : Std.Usize) (h : Filing e t d w W) (hread : e.val ≤ now)
+theorem waits_at_most_the_delay_and_a_tick {e t : Std.I64} {d w : Std.I32} {W B now : Int}
+    (m : Std.Usize) (h : Filing e t d w W B) (hread : e.val ≤ now)
     (hcaught : W * t.val ≤ now + t.val) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
       (W + s.offset.val) * t.val < now + d.val * t.val + t.val ⦄ := by

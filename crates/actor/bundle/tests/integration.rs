@@ -196,6 +196,7 @@ mod g0f_review_f_terminated_subscription;
 mod g0f_review_g_dropped_bus;
 mod glob_property_test;
 mod glob_spec;
+mod hand_driven_timing_test;
 mod hot_swap_spec;
 mod id_generator_spec;
 mod identify_auto_receive_test;

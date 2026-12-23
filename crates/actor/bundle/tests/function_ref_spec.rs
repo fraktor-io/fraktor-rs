@@ -46,7 +46,8 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit::TestKit;
 
 // Original: `GetForwarder(replyTo)`.
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, SupervisorStrategy};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync;
 use std::sync::Mutex;
 #[derive(Clone, Debug)]
@@ -338,4 +339,43 @@ fn removed_function_ref_subscribed_to_dead_letters_does_not_loop() {
   assert_eq!(dead.message().downcast_ref::<&'static str>().copied(), Some("hello"));
   assert!(dead.recipient() == &kit.system().dead_letters());
   kit.expect_no_message(TestTimeFactor::from_env().dilated(Duration::from_millis(500)));
+}
+
+/// Only an actor has children (`dungeon/Children.scala:59-66`), and a function
+/// reference has no cell (`ActorRef.scala:858-862`).
+#[test]
+fn function_ref_takes_no_child() {
+  let mut kit = kit();
+  let s = toplevel(&mut kit);
+  let f = get_forwarder(&mut kit, &s).as_actor_ref();
+  let refusal = format!("{} is not an actor, so it cannot have children", f.path());
+  let weak = kit.system().downgrade();
+  let child = || Props::new(|| -> Super { panic!("nothing is started") });
+
+  let refused = weak.try_spawn_child(&f, child(), Some("child"), SupervisorStrategy::default_strategy());
+  assert_eq!(refused.unwrap_err().to_string(), refusal);
+  let thrown = catch_unwind(AssertUnwindSafe(|| {
+    weak.spawn_child(&f, child(), Some("child"), SupervisorStrategy::default_strategy())
+  }));
+  assert_eq!(thrown.unwrap_err().downcast_ref::<String>(), Some(&refusal));
+
+  let test_actor = kit.test_actor();
+  f.tell("still there", test_actor.clone());
+  expect_forwarded_text(&mut kit, "still there", &test_actor);
+}
+
+/// A function reference that has ended answers a `Watch` itself, and says that it
+/// existed (`ActorRef.scala:995-998`).
+#[test]
+fn stopped_function_ref_confirms_its_existence_to_a_late_watcher() {
+  let mut kit = kit();
+  let s = toplevel(&mut kit);
+  let f = get_forwarder(&mut kit, &s);
+  s.tell(DropForwarder(f.clone()), kit.test_actor());
+  for watch in ["while it may live", "after its end"] {
+    kit.watch(&f.as_actor_ref());
+    let notice: Terminated = kit.expect_msg_terminated(Duration::from_secs(3));
+    assert_eq!(notice.target(), &f.as_actor_ref());
+    assert!(notice.existence_confirmed(), "a watch {watch}");
+  }
 }

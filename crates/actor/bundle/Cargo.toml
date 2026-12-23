@@ -385,10 +385,6 @@ name = "supervisor_strategy_mbt_test"
 path = "tests/supervisor_strategy_mbt_test.rs"
 
 [[test]]
-name = "system_scheduler_drive_mbt_test"
-path = "tests/system_scheduler_drive_mbt_test.rs"
-
-[[test]]
 name = "system_termination_mbt_test"
 path = "tests/system_termination_mbt_test.rs"
 
