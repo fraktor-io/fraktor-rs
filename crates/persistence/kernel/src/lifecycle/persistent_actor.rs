@@ -48,19 +48,6 @@ struct InFlightWrite {
   records: Vec<JournalRecord>,
 }
 
-/// How far the retention process that a due snapshot started has come. Only one runs at a time
-/// (`Running.scala:816-830`, `BehaviorSetup.scala:201-303`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RetentionProgress {
-  Idle,
-  /// Waiting for a snapshot at `sequence_nr`, or at a later event.
-  SnapshotDue {
-    sequence_nr: u64,
-  },
-  /// Waiting for the deletion of events or snapshots.
-  Deleting,
-}
-
 /// Sans-IO event-sourced actor coordinating recovery, stashing, writes, and retention.
 pub struct PersistentActor<M> {
   config: PersistenceConfig,
@@ -77,7 +64,11 @@ pub struct PersistentActor<M> {
   in_flight_write: Option<InFlightWrite>,
   write_retries: u32,
   awaiting_backoff: bool,
-  retention_progress: RetentionProgress,
+  /// Sequence number of the snapshot that retention waits for. A later one answers, too.
+  snapshot_due: Option<u64>,
+  /// Skips a period that ends before the retention of an earlier one did
+  /// (`retentionInProgress`, `BehaviorSetup.scala:201-303`).
+  retention_in_progress: bool,
 }
 
 impl<M> PersistentActor<M> {
@@ -100,7 +91,8 @@ impl<M> PersistentActor<M> {
       in_flight_write: None,
       write_retries: 0,
       awaiting_backoff: false,
-      retention_progress: RetentionProgress::Idle,
+      snapshot_due: None,
+      retention_in_progress: false,
     }
   }
 
@@ -152,7 +144,7 @@ impl<M> PersistentActor<M> {
   /// next period covers the skipped one (`Running.scala:816-830`).
   #[must_use]
   pub const fn snapshot_recommended(&self) -> bool {
-    matches!(self.retention_progress, RetentionProgress::SnapshotDue { .. })
+    self.snapshot_due.is_some()
   }
 
   /// Starts recovery, emitting initial storage commands.
@@ -423,7 +415,8 @@ impl<M> PersistentActor<M> {
     self.active_recovery_batch_id = None;
     self.filter = ReplayFilter::new(self.config.replay_filter_mode, self.config.replay_window_size, 10);
     self.in_flight_write = None;
-    self.retention_progress = RetentionProgress::Idle;
+    self.snapshot_due = None;
+    self.retention_in_progress = false;
     self.start()
   }
 
@@ -446,12 +439,12 @@ impl<M> PersistentActor<M> {
     if session_id == 0 || session_id > self.session_id {
       return (Vec::new(), Vec::new());
     }
-    let asked =
-      matches!(self.retention_progress, RetentionProgress::SnapshotDue { sequence_nr: due } if sequence_nr >= due);
+    let asked = self.snapshot_due.is_some_and(|due| sequence_nr >= due);
     if asked {
-      self.retention_progress = RetentionProgress::Idle;
+      self.snapshot_due = None;
     }
     if let Err(err) = result {
+      self.retention_in_progress &= !asked;
       return (vec![PersistenceOutcome::SnapshotSaveFailed(err)], Vec::new());
     }
     let saved = vec![PersistenceOutcome::SnapshotSaved { sequence_nr }];
@@ -470,9 +463,8 @@ impl<M> PersistentActor<M> {
       }
     });
     let deletions: Vec<_> = snapshots.into_iter().chain(events).collect();
-    if !deletions.is_empty() {
-      self.retention_progress = RetentionProgress::Deleting;
-    }
+    // An answer from before a restart may have ended the wait already (`BehaviorSetup.scala:235-249`).
+    self.retention_in_progress &= !deletions.is_empty();
     (saved, deletions)
   }
 
@@ -482,7 +474,7 @@ impl<M> PersistentActor<M> {
   ///
   /// A failed deletion keeps every snapshot, because the events that were to go still need them. A
   /// result that arrives during recovery is ignored (`ReplayingSnapshot.scala:157-162`,
-  /// `ReplayingEvents.scala:226-227`).
+  /// `ReplayingEvents.scala:215-216, 253-257`).
   #[must_use]
   pub fn on_messages_deleted(
     &mut self,
@@ -500,7 +492,7 @@ impl<M> PersistentActor<M> {
       .then(|| self.config.retention.snapshots_to_delete_after_events(to_sequence_nr, only_one_snapshot))
       .flatten();
     if upper.is_none() {
-      self.finish_deletions();
+      self.retention_in_progress = false;
     }
     upper.map(|upper| self.delete_snapshots(upper))
   }
@@ -510,13 +502,7 @@ impl<M> PersistentActor<M> {
   /// Retention asks for no further snapshot until then (`Running.scala:1085-1093`).
   pub fn on_snapshots_deleted(&mut self, session_id: u64) {
     if session_id != 0 && session_id <= self.session_id {
-      self.finish_deletions();
-    }
-  }
-
-  fn finish_deletions(&mut self) {
-    if self.retention_progress == RetentionProgress::Deleting {
-      self.retention_progress = RetentionProgress::Idle;
+      self.retention_in_progress = false;
     }
   }
 
@@ -656,15 +642,16 @@ impl<M> PersistentActor<M> {
       | Ok(()) => {
         self.write_retries = 0;
         let mut outcomes = Vec::with_capacity(in_flight.records.len());
-        let mut snapshot_due = false;
+        let mut ends_period = false;
         for record in in_flight.records {
           let seq = record.sequence_nr;
           self.last_sequence_nr = SequenceNr::new(seq);
-          snapshot_due |= self.config.retention.snapshot_when(seq);
+          ends_period |= self.config.retention.snapshot_when(seq);
           outcomes.push(PersistenceOutcome::Persisted { sequence_nr: seq, record });
         }
-        if snapshot_due && self.retention_progress == RetentionProgress::Idle {
-          self.retention_progress = RetentionProgress::SnapshotDue { sequence_nr: self.last_sequence_nr() };
+        if ends_period && self.snapshot_due.is_none() && !self.retention_in_progress {
+          self.snapshot_due = Some(self.last_sequence_nr());
+          self.retention_in_progress = true;
         }
         let cmds = self.complete_persist_phase();
         (outcomes, cmds)

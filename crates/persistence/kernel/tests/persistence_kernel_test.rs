@@ -847,6 +847,30 @@ fn a_restart_ends_retention() {
   assert!(actor.snapshot_recommended());
 }
 
+/// The answer to a deletion from before a restart comes while the next snapshot is saved.
+#[test]
+fn a_late_answer_during_a_save_does_not_skip_the_next_period() {
+  let mut actor = retaining_actor(true);
+  let before_restart = actor.session_id();
+  persist_events(&mut actor, 4);
+  assert_eq!(deletions_after_save(&mut actor, 4), [("events", 2)]);
+  let Ok(PersistenceCommand::WriteBatch { session_id, batch_id, .. }) = actor.persist(vec![rec("p1", 0, "w1", false)])
+  else {
+    panic!("expected WriteBatch");
+  };
+  actor.on_timeout(session_id, batch_id);
+  actor.on_backoff_elapsed();
+  actor.on_highest_sequence_nr(actor.session_id(), Ok(4));
+
+  persist_events(&mut actor, 2);
+  let failed = Err(JournalError::IoFailure("disk full".into()));
+  assert_eq!(actor.on_messages_deleted(before_restart, 2, &failed, false), None);
+  assert!(actor.snapshot_recommended(), "the snapshot at 6 is still due");
+  assert_eq!(deletions_after_save(&mut actor, 6), [("events", 4)]);
+  persist_events(&mut actor, 2);
+  assert!(actor.snapshot_recommended());
+}
+
 #[test]
 fn failed_snapshot_save_ends_retention_until_the_next_period() {
   let mut actor = retaining_actor(true);

@@ -31,7 +31,7 @@
 //     1048-1066  deleted events delete the snapshots below the last deleted event
 //     1067-1069  a failed deletion of events deletes no snapshot, and ends retention
 //     1085-1093  the answer to a deletion of snapshots ends retention
-//   ReplayingSnapshot.scala 157-162, ReplayingEvents.scala 226-227
+//   ReplayingSnapshot.scala 157-162, ReplayingEvents.scala 215-216, 253-257
 //                an answer to a deletion is ignored during recovery
 //   ExternalInteractions.scala
 //     internalDeleteEvents, internalDeleteSnapshots: nothing to delete at or below zero
@@ -46,7 +46,8 @@
 //   - A failed deletion changes nothing in the store.
 //   - Saves end in the order of their sequence numbers.
 //   - Temporary, #947 decides it: events are persisted while a snapshot is saved. Pekko stashes the
-//     commands (Running.scala:900-917). So a snapshot at a later event may answer retention, too.
+//     commands (Running.scala:900-917). So a snapshot at a later event may answer retention, too, and a
+//     period that ends before the save asks for no second snapshot.
 //   - Temporary, #2491 fixes it: nothing deletes the snapshot of a failed save. In Pekko, the store
 //     does (SnapshotStore.scala:80-84).
 //   - Temporary, #2495 fixes it: a long recovery asks for no snapshot (ReplayingEvents.scala:324-329).
@@ -76,8 +77,10 @@ module persistence_retention {
   var newestAsked: int
   // A deletion failed, or its answer came during recovery, so that older snapshots may stay.
   var deletionCutShort: bool
-  // Retention waits for the answer to a deletion.
-  var deleting: bool
+  // Retention skips a period that ends now (`retentionInProgress`).
+  var inProgress: bool
+  // Retention asked for a snapshot although it was in progress.
+  var overlapped: bool
   var restarted: bool
   // Retention asked for a deletion during recovery.
   var askedInRecovery: bool
@@ -104,6 +107,7 @@ module persistence_retention {
     if (c.onlyOne) [] else request("snapshots", bound - 1)
 
   action init = all {
+    overlapped' = false,
     lastAction' = Init,
     config' = { every: 0, keep: 0, deleteEvents: false, onlyOne: false },
     lastSeq' = 0,
@@ -111,7 +115,7 @@ module persistence_retention {
     saved' = Set(),
     newestAsked' = 0,
     deletionCutShort' = false,
-    deleting' = false,
+    inProgress' = false,
     restarted' = false,
     askedInRecovery' = false,
     recovering' = false,
@@ -130,7 +134,8 @@ module persistence_retention {
     saved' = saved,
     newestAsked' = newestAsked,
     deletionCutShort' = deletionCutShort,
-    deleting' = deleting,
+    inProgress' = inProgress,
+    overlapped' = overlapped,
     restarted' = restarted,
     askedInRecovery' = askedInRecovery,
     recovering' = recovering,
@@ -144,7 +149,8 @@ module persistence_retention {
   // when one of them ends a period.
   action persist(seq: int): bool = {
     val endsPeriod = seq / config.every > lastSeq / config.every
-    val nextDue = if (endsPeriod and due == 0 and not(deleting)) seq else due
+    val asks = endsPeriod and due == 0 and not(inProgress)
+    val nextDue = if (asks) seq else due
     all {
       config.every > 0,
       not(recovering),
@@ -156,7 +162,8 @@ module persistence_retention {
       saved' = saved,
       newestAsked' = newestAsked,
       deletionCutShort' = deletionCutShort,
-      deleting' = deleting,
+      inProgress' = (inProgress or asks),
+      overlapped' = (overlapped or (asks and inProgress)),
       restarted' = restarted,
       askedInRecovery' = askedInRecovery,
       recovering' = recovering,
@@ -184,7 +191,8 @@ module persistence_retention {
       saved' = if (ok) saved.union(Set(seq)) else saved,
       newestAsked' = if (ok and asked) seq else newestAsked,
       deletionCutShort' = deletionCutShort,
-      deleting' = if (ok and asked) afterSave(config, seq) != [] else deleting,
+      inProgress' = if (asked) (inProgress and ok and afterSave(config, seq) != []) else inProgress,
+      overlapped' = overlapped,
       restarted' = restarted,
       askedInRecovery' = askedInRecovery,
       recovering' = recovering,
@@ -209,7 +217,8 @@ module persistence_retention {
       saved' = saved,
       newestAsked' = newestAsked,
       deletionCutShort' = (deletionCutShort or not(ok) or recovering),
-      deleting' = (deleting and following != []),
+      inProgress' = (inProgress and following != []),
+      overlapped' = overlapped,
       restarted' = restarted,
       askedInRecovery' = (askedInRecovery or (recovering and following != [])),
       recovering' = recovering,
@@ -227,8 +236,9 @@ module persistence_retention {
     lastAction' = Restart,
     recovering' = true,
     due' = 0,
-    deleting' = false,
+    inProgress' = false,
     recommended' = false,
+    overlapped' = overlapped,
     restarted' = true,
     config' = config,
     lastSeq' = lastSeq,
@@ -246,7 +256,8 @@ module persistence_retention {
     lastAction' = Recovered,
     recovering' = false,
     due' = due,
-    deleting' = deleting,
+    inProgress' = inProgress,
+    overlapped' = overlapped,
     recommended' = recommended,
     restarted' = restarted,
     config' = config,
@@ -320,12 +331,22 @@ module persistence_retention {
 
   // Retention asks for a snapshot only when the deletions for the one before are done, or when a
   // restart has ended the wait for them.
-  val oneRetentionAtATime = restarted or requests.length() + (if (recommended) 1 else 0) <= 1
+  val oneRetentionAtATime = and {
+    not(overlapped),
+    restarted or requests.length() + (if (recommended) 1 else 0) <= 1,
+  }
+
+  // An answer that nothing follows ends retention, also one from before a restart that arrives while
+  // a snapshot is saved.
+  val lastAnswerEndsRetention = match lastAction {
+    | Delete(d) => inProgress implies requests != []
+    | _ => true
+  }
 
   val recoveryAsksForNothing = not(askedInRecovery) and (recovering implies not(recommended))
 
   // The next period after a restart asks for a snapshot again.
-  val restartEndsRetention = lastAction == Restart implies (due == 0 and not(deleting))
+  val restartEndsRetention = lastAction == Restart implies (due == 0 and not(inProgress))
 
   // A save that answers retention ends the wait for a snapshot, also when it failed.
   val anySaveAnswersRetention = match lastAction {
@@ -344,6 +365,7 @@ module persistence_retention {
     anySaveAnswersRetention,
     recoveryAsksForNothing,
     restartEndsRetention,
+    lastAnswerEndsRetention,
   }
 
   // --- runs ---
@@ -503,5 +525,17 @@ module persistence_retention {
     .then(delete(true)).then(save(6, true))
     .expect(invariant and requests == [{ kind: "snapshots", bound: 1 }, { kind: "events", bound: 4 }])
     .then(delete(true)).then(persist(8))
+    .expect(invariant and recommended and requests == [{ kind: "events", bound: 4 }])
+
+  // The failed deletion was asked for before the restart. It ends the retention that waits for the
+  // snapshot at 6, so that the period at 8 is not skipped.
+  run lateFailureDuringSaveTest = init
+    .then(configure(2, 1, true, false))
+    .then(persist(2)).then(save(2, true))
+    .then(persist(4)).then(save(4, true))
+    .then(restart).then(recovered).then(persist(6))
+    .then(delete(false))
+    .expect(invariant and recommended and requests == [])
+    .then(save(6, true)).then(persist(8))
     .expect(invariant and recommended and requests == [{ kind: "events", bound: 4 }])
 }

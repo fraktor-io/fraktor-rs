@@ -219,6 +219,7 @@ fn retention_replays_all_runs() {
     ("recoveryIgnoresDeletionTest", 13),
     ("restartForgetsDueSnapshotTest", 7),
     ("lateAnswerTest", 13),
+    ("lateFailureDuringSaveTest", 12),
   ];
   replay_mbt(SPEC, &runs, Retention::default);
 }
@@ -282,7 +283,7 @@ fn retention_rejects_broken_traces() {
     Mutant {
       name: "BugOverlappingRetention",
       run: "deletionsSkipPeriodTest",
-      edits: &[("endsPeriod and due == 0 and not(deleting)", "endsPeriod and due == 0")],
+      edits: &[("endsPeriod and due == 0 and not(inProgress)", "endsPeriod and due == 0")],
       violates: ("oneRetentionAtATime", "persist"),
       diverges: "deletionsSkipPeriodTest step 6 Persist.recommended: expected true, got false",
     },
@@ -296,9 +297,16 @@ fn retention_rejects_broken_traces() {
     Mutant {
       name: "BugRestartKeepsWaiting",
       run: "lateAnswerTest",
-      edits: &[("due' = 0,\n    deleting' = false,\n    recommended'", "due' = 0,\n    deleting' = deleting,\n    recommended'")],
+      edits: &[("due' = 0,\n    inProgress' = false,\n    recommended'", "due' = 0,\n    inProgress' = inProgress,\n    recommended'")],
       violates: ("restartEndsRetention", "restart"),
       diverges: "lateAnswerTest step 8 Persist.recommended: expected false, got true",
+    },
+    Mutant {
+      name: "BugLateAnswerIgnored",
+      run: "lateFailureDuringSaveTest",
+      edits: &[("(inProgress and following != [])", "(inProgress and (following != [] or due > 0))")],
+      violates: ("lastAnswerEndsRetention", "delete"),
+      diverges: "lateFailureDuringSaveTest step 11 Persist.recommended: expected false, got true",
     },
     Mutant {
       name: "BugForgetOldSnapshots",
