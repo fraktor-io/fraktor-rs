@@ -26,7 +26,8 @@
 //   from the previous destination confirms the message then in flight (L556-605), and one with
 //   nothing in flight is unhandled (L716-719). `reliable_delivery_consumer_test.rs` covers both.
 // - `staleSeq` and `staleThrough` have no counterpart in Pekko. They hold the Request that a
-//   replaced consumer sends later, which in Pekko is a message not sent yet.
+//   replaced consumer sends later, which in Pekko is a message not sent yet. Only the consumer
+//   replaced last is followed.
 // - A four-message window.
 module typed_delivery {
   var sent: int

@@ -7,7 +7,7 @@
 //
 // This file is part of the Apache Pekko project, which was derived from Akka.
 //
-// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
@@ -161,8 +161,8 @@ fn sends_ack_when_stopped() {
   receive(&second, 4).confirm_to.tell(Confirmed);
 }
 
-// ConsumerControllerImpl.scala L737-741: the acknowledgement also counts when the
-// destination stops the controller, and it answers a producer that asked.
+// ConsumerControllerImpl.scala L711-714 and L737-741: the acknowledgement is also sent when
+// the controller stops because its destination stopped.
 #[test]
 fn a_stopping_consumer_reports_its_last_confirmation() {
   let mut pair = Pair::register("ReliableDeliveryLastConfirmation");
@@ -178,6 +178,28 @@ fn a_stopping_consumer_reports_its_last_confirmation() {
   second.expect_no_message();
   pair.send(3);
   receive(&second, 3).confirm_to.tell(Confirmed);
+}
+
+// ConsumerControllerImpl.scala L388: the confirmations of the previous producer do not count for
+// the next one, which would otherwise drop messages that nobody confirmed.
+#[test]
+fn a_stopping_consumer_acknowledges_only_messages_of_the_current_producer() {
+  let mut pair = Pair::register("ReliableDeliveryAckAfterProducerChange");
+  let first = pair.start();
+  for seq_nr in 1..=2 {
+    pair.send(seq_nr);
+    receive(&first, seq_nr).confirm_to.tell(Confirmed);
+  }
+  pair.producer = pair.kit.spawn(ProducerController::create("p"));
+  pair.requests = pair.kit.create_test_probe();
+  pair.producer.tell(ProducerController::start(pair.requests.actor_ref().clone()));
+  pair.consumer.tell(ConsumerController::register_to_producer_controller(pair.producer.clone()));
+  pair.send(1);
+  receive(&first, 1);
+
+  pair.kit.stop(&pair.consumer);
+  let second = pair.replace();
+  receive(&second, 1).confirm_to.tell(Confirmed);
 }
 
 // ConsumerController.scala L117 and ConsumerControllerImpl.scala L556-605: `Confirmed` carries

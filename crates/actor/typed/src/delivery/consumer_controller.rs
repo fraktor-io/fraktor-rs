@@ -55,7 +55,8 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   ///
   /// Confirm each message once. [`Confirmed`] carries no sequence number, so a
   /// second one for the same message, or a late one from the previous
-  /// consumer, confirms the message in flight at that time.
+  /// consumer, confirms the message in flight at that time. The producer then
+  /// does not send that message again, also when this controller stops.
   #[must_use]
   pub const fn start(consumer: ActorRef<Delivery<T>>) -> Self {
     Self(ConsumerCommand::Start(consumer))
