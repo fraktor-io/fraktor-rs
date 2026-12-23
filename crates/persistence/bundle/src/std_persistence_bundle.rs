@@ -24,7 +24,7 @@ use fraktor_persistence_adaptor_std::{
 };
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
-  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, RestartError},
+  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
   resolve_journal, resolve_snapshot_store,
 };
 use fraktor_persistence_port::{
@@ -33,7 +33,7 @@ use fraktor_persistence_port::{
   PersistencePluginId, PersistencePluginRegistry,
 };
 
-use crate::{BundleError, PersistBatchOutcome};
+use crate::{BundleError, PersistBatchOutcome, RestartOutcome};
 
 /// Entry point wiring `fraktor-persistence-adaptor-std` with `fraktor-persistence-kernel`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -110,14 +110,14 @@ impl StdPersistenceBundle {
   /// # Errors
   ///
   /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends a wait for the storage. The
-  /// inner [`RestartError`] says that `actor` cannot restart.
+  /// inner [`RestartOutcome`] says that `actor` cannot restart.
   pub fn restart_actor<M, R: PersistencePluginRegistry + ?Sized>(
     driver: &SyncDriver,
     registry: &R,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
-  ) -> Result<Result<Vec<PersistenceOutcome<M>>, RestartError>, BundleError<M, DriverError>> {
+  ) -> Result<RestartOutcome<M>, BundleError<M, DriverError>> {
     let (outcomes, initial_cmds) = match actor.restart(writer) {
       | Ok(started) => started,
       | Err(err) => return Ok(Err(err)),
