@@ -82,12 +82,14 @@ impl ControlSender for Discard {
   }
 }
 
-fn peer_address() -> UniqueAddress {
-  UniqueAddress::new(Address::with_host_port("pekko", "peer", "localhost", 2552), PEER)
+fn peer_address(uid: u64) -> UniqueAddress {
+  UniqueAddress::new(Address::with_host_port("pekko", "peer", "localhost", 2552), uid)
 }
 
 /// A system that receives from one peer.
 struct Receiver {
+  /// UID of the peer that sends.
+  peer: u64,
   association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
   control: InboundConnection<ManifestEcho>,
   ordinary: InboundConnection<ManifestEcho>,
@@ -101,9 +103,10 @@ impl Receiver {
     let local = Address::with_host_port("pekko", "local", "localhost", 2551);
     let connection = || InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
     let mut receiver = Self {
+      peer: PEER,
       association: ArteryAssociation::new(
         UniqueAddress::new(local, LOCAL_UID),
-        peer_address().address().clone(),
+        peer_address(PEER).address().clone(),
         HandshakeTransportSettings::DEFAULT.lane(StreamId::Ordinary),
         AssociationState::new(),
         Discard,
@@ -138,20 +141,27 @@ impl Receiver {
   }
 
   fn handshake(&mut self, stream: StreamId) {
-    let request = HandshakeReq::new(peer_address(), self.association.local().address().clone());
-    let frame = ControlCodec::encode(&HandshakeMessage::Request(request), PEER).expect("an encodable request");
+    let request = HandshakeReq::new(peer_address(self.peer), self.association.local().address().clone());
+    let frame = ControlCodec::encode(&HandshakeMessage::Request(request), self.peer).expect("an encodable request");
     self.receive(stream, &frame);
-    assert_eq!(self.association.state().peer_uid(), Some(PEER));
+    assert_eq!(self.association.state().peer_uid(), Some(self.peer));
+  }
+
+  /// The peer restarts: another UID at the same address.
+  fn replace_peer(&mut self) {
+    self.peer += 1;
+    self.handshake(StreamId::Control);
   }
 
   fn user(&mut self, stream: StreamId, manifest: &str) {
-    let frame = ControlCodec::frame(99, manifest, PEER, &[]).expect("an encodable frame");
+    let frame = ControlCodec::frame(99, manifest, self.peer, &[]).expect("an encodable frame");
     self.receive(stream, &frame);
   }
 
   fn acknowledge(&mut self) {
-    let ack = CompressionMessage::Ack { kind: TableKind::Manifest, from: peer_address(), version: self.next_version() };
-    let frame = ControlCodec::encode_compression(&ack, PEER).expect("an encodable acknowledgement");
+    let from = peer_address(self.peer);
+    let ack = CompressionMessage::Ack { kind: TableKind::Manifest, from, version: self.next_version() };
+    let frame = ControlCodec::encode_compression(&ack, self.peer).expect("an encodable acknowledgement");
     self.receive(StreamId::Control, &frame);
   }
 
@@ -163,7 +173,7 @@ impl Receiver {
   fn tick(&mut self) -> Option<CompressionTable<String>> {
     match self.association.advertise_used_manifests()? {
       | CompressionMessage::Advertisement { kind: TableKind::Manifest, from, table } => {
-        assert_eq!((from.uid(), table.origin_uid()), (LOCAL_UID, PEER));
+        assert_eq!((from.uid(), table.origin_uid()), (LOCAL_UID, self.peer));
         Some(table)
       },
       | other => panic!("a tick offers a manifest table, got {other:?}"),
@@ -199,7 +209,8 @@ fn a_table_too_large_for_a_frame_does_not_block_the_next_one() {
     receiver.user(StreamId::Ordinary, &format!("{id:01024}"));
   }
   let table = receiver.tick().expect("a used peer is offered a table");
-  let ad = CompressionMessage::Advertisement { kind: TableKind::Manifest, from: peer_address(), table: table.clone() };
+  let ad =
+    CompressionMessage::Advertisement { kind: TableKind::Manifest, from: peer_address(PEER), table: table.clone() };
   let frame = ControlCodec::encode_compression(&ad, LOCAL_UID).expect("an encodable table");
   assert!(frame.len() > FrameLimits::DEFAULT.limit_for(StreamId::Control) as usize, "the connection drops it");
 
@@ -232,7 +243,17 @@ fn a_handshake_request_on_the_ordinary_stream_is_counted_once_the_peer_is_known(
 }
 
 #[test]
-fn a_quarantined_peer_is_offered_nothing_and_its_counts_are_dropped() {
+fn a_new_incarnation_of_the_peer_is_offered_only_what_it_sent() {
+  let mut receiver = Receiver::new();
+  receiver.user(StreamId::Ordinary, "a");
+  receiver.replace_peer();
+  assert_eq!(receiver.tick(), None, "the new incarnation sent nothing yet");
+  receiver.user(StreamId::Ordinary, "b");
+  assert_eq!(entries(&receiver.tick().expect("a table")), BTreeSet::from(["b".to_owned()]));
+}
+
+#[test]
+fn a_quarantined_peer_is_offered_nothing() {
   let mut receiver = Receiver::new();
   receiver.user(StreamId::Ordinary, "before");
   assert!(receiver.tick().is_some());
@@ -246,6 +267,7 @@ fn a_quarantined_peer_is_offered_nothing_and_its_counts_are_dropped() {
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Observed {
+  peer: u64,
   lane_running: bool,
   active_version: u8,
   advertising: bool,
@@ -287,6 +309,7 @@ impl AdvertiseDriver {
       assert_eq!(entries(table), offered, "the peer is sent the table that is on offer");
     }
     Observed {
+      peer: self.receiver.association.state().peer_uid().expect("a peer"),
       lane_running: self.receiver.association.phase().is_running(),
       active_version: versions.active().value(),
       advertising: versions.is_advertising(),
@@ -345,6 +368,7 @@ impl Driver for AdvertiseDriver {
       | "tick" => self.sent = self.receiver.tick(),
       | "stopLane" => self.receiver.association.cancel(),
       | "startLane" => self.receiver.association.restart_lane(),
+      | "replacePeer" => self.receiver.replace_peer(),
       | other => panic!("the driver does not know the action `{other}`"),
     }
     Ok(())
@@ -377,7 +401,7 @@ fn remote_compression_advertise_matches_quint_spec() {
   if let Err(error) = outcome {
     panic!("`{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
   }
-  let expected = ["init", "receiveAck", "receiveFrame", "startLane", "stopLane", "tick"];
+  let expected = ["init", "receiveAck", "receiveFrame", "replacePeer", "startLane", "stopLane", "tick"];
   assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
 }
 
@@ -393,6 +417,7 @@ fn remote_compression_advertise_rejects_each_mutant() {
     ("initRefreshesTableOnResend", &["offered"]),
     ("initCountsEmptyManifest", &["offered"]),
     ("initOffersWithoutLane", offer),
+    ("initKeepsCountsOfEarlierPeer", offer),
   ] {
     let (outcome, log) = replay(mutant);
     assert!(outcome.is_err(), "`{mutant}` agrees with the implementation");

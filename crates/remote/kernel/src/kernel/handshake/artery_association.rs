@@ -330,7 +330,7 @@ where
   }
 
   /// Offers the peer a table of `manifests`, which it may use for the messages it sends here
-  /// (`runNextTableAdvertisement`, `InboundCompressions.scala:499-560`). The caller sends the returned
+  /// (`runNextTableAdvertisement`, `InboundCompressions.scala:523-575`). The caller sends the returned
   /// message on the control stream. `None` without a live peer or while another table is offered.
   ///
   /// The peer refuses a table above [`CompressionLimits::DEFAULT_MAX_ENTRIES`], so only the first
@@ -344,10 +344,10 @@ where
   }
 
   /// The timer [`TimerKey::AdvertisementResend`] fired, which the owner of the streams schedules
-  /// every `manifests.advertisement-interval` (`Codecs.scala:362-365`). Returns the table to send on
+  /// every `manifests.advertisement-interval` (`Codecs.scala:407-418`). Returns the table to send on
   /// the control stream: the one on offer again, up to three times, or a new one of the manifests
   /// that the peer used most. An idle peer, and a lane that does not run, get no new table
-  /// (`InboundCompressions.scala:499-560`).
+  /// (`InboundCompressions.scala:523-575`).
   #[must_use]
   pub fn advertise_used_manifests(&mut self) -> Option<CompressionMessage> {
     let lane_running = self.phase.is_running();
