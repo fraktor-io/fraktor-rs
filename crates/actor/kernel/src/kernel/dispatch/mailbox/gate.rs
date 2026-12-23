@@ -16,16 +16,14 @@
 
 //! What a mailbox keeps under its gate.
 
-use alloc::collections::VecDeque;
-
 use portable_atomic::{AtomicBool, Ordering};
 
-use crate::kernel::dispatch::{mailbox::CellSlot, SystemMessage};
+use crate::kernel::dispatch::mailbox::{CellSlot, SystemQueue};
 
 /// The state guarded by the mailbox's single gate lock: queued system messages
 /// and the actor cell slot.
 pub(crate) struct MailboxGate<C> {
-  pub(crate) system: VecDeque<SystemMessage>,
+  pub(crate) system: SystemQueue,
   pub(crate) cell: CellSlot<C>,
   pub(crate) startup_enqueues: Option<u64>,
 }

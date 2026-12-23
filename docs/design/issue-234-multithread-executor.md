@@ -1608,10 +1608,10 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
   clones (into map and `ActorRef`) happen outside the send/receive window
 - Rust (per-message counts): `scripts/condition_one_coverage.py` runs kernel tests (`kernel/tests/ownership.rs`) built with
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
-  out). Counts (a) `path` clone in `ActorRef::clone`, (b) `Endpoint::clone` (split by `Mailbox`, `Boundary` variants,
-  `Routed`), (c) `MailboxRun` clone on scheduling, and (d) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
-  (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the table
-  above, capturing temporary clones too
+  out). Counts (a) `path` clone in `ActorRef::clone` (1 `Arc` clone, since an `ActorPath` is 1 shared pointer), (b)
+  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`), (c) `MailboxRun` clone on scheduling, and (d)
+  back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions (`LockCell::with`) are reported for visibility only,
+  not gated. Run in CI job `condition-one-coverage` against the table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
   envelopes carry no recipient, an active run holds 1 mailbox ref, and no clones leak
 - Quint: `crates/actor/bundle/specs/condition_one_clones.qnt` models per-path steps (lose scheduling, win scheduling,

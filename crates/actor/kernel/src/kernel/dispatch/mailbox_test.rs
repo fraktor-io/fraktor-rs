@@ -31,6 +31,7 @@ use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::RunOutcome;
+use crate::kernel::dispatch::mailbox::SystemQueue;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::RunLimits;
@@ -442,8 +443,6 @@ fn closing_a_mailbox_with_its_own_queue_hands_back_what_it_held() {
 #[test]
 fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   const BURST_SIZE: usize = 8_192;
-  // The warmed singleton fixture uses four slots. Leave room for one small growth step.
-  const MAX_RETAINED_CAPACITY: usize = 8;
 
   #[derive(Debug)]
   struct PenultimatePanic;
@@ -490,8 +489,8 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   }
   mailbox.system_enqueue(SystemMessage::Create).expect("open");
   Mailbox::system_send(&mailbox, SystemMessage::Resume { cause: None }).expect("open");
-  let burst_capacity = mailbox.gate.with(|gate| gate.system.capacity());
-  assert!(burst_capacity >= BURST_SIZE);
+  let burst_capacity = mailbox.gate.with(|gate| gate.system.rest.capacity());
+  assert!(burst_capacity >= BURST_SIZE - 1);
 
   let mut seen = (0, 0);
   let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
@@ -505,7 +504,7 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(!mailbox.is_closed());
   assert!(mailbox.has_cell());
   assert!(mailbox.status_has_system_flag());
-  assert_eq!(mailbox.gate.with(|gate| (gate.system.len(), gate.system.capacity())), (1, burst_capacity));
+  assert_eq!(mailbox.gate.with(|gate| (gate.system.len(), gate.system.rest.capacity())), (1, burst_capacity));
 
   let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
     panic!("the tail should be rescheduled")
@@ -518,10 +517,10 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(executor.is_empty());
   assert!(Mailbox::try_schedule(&mailbox).is_none());
 
-  let retained_capacity = mailbox.gate.with(|gate| gate.system.capacity());
-  assert!(
-    retained_capacity <= MAX_RETAINED_CAPACITY,
-    "empty system queue retained {retained_capacity} slots after draining the tail of the {burst_capacity}-slot batch"
+  let retained_capacity = mailbox.gate.with(|gate| gate.system.rest.capacity());
+  assert_eq!(
+    retained_capacity, 0,
+    "empty system queue retained slots after draining the tail of the {burst_capacity}-slot batch"
   );
 }
 
@@ -861,6 +860,16 @@ mod routed_startup_mbt_test {
 
 // The ways the tests make and read a mailbox. A mailbox of an actor is made
 // with `Mailbox::for_actor`, which names its dispatcher.
+impl SystemQueue {
+  fn iter(&self) -> impl Iterator<Item = &SystemMessage> {
+    self.first.iter().chain(&self.rest)
+  }
+
+  fn len(&self) -> usize {
+    self.iter().count()
+  }
+}
+
 impl<C: MailboxCell> Mailbox<C> {
   /// Reads the actor in its slot, or returns `None` when it is out or closed.
   /// `read` runs inside the gate's lock.

@@ -31,10 +31,10 @@ mod run_outcome;
 mod run_report;
 mod sender_admissions;
 mod status;
-mod system_batch;
 mod system_batch_guard;
+mod system_queue;
 
-use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
 
 use portable_atomic::{fence, AtomicBool, Ordering};
@@ -74,8 +74,8 @@ pub(crate) use run_outcome::RunOutcome;
 pub(crate) use run_report::RunReport;
 pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
-pub(crate) use system_batch::SystemBatch;
 use system_batch_guard::SystemBatchGuard;
+pub(crate) use system_queue::SystemQueue;
 
 #[cfg(test)]
 #[path = "mailbox_test.rs"]
@@ -198,7 +198,7 @@ impl<C: MailboxCell> Mailbox<C> {
       gate: LockCell::new(
         locks.new_lock(),
         "Mailbox::gate",
-        MailboxGate { system: VecDeque::new(), cell: slot, startup_enqueues: None },
+        MailboxGate { system: SystemQueue::default(), cell: slot, startup_enqueues: None },
       ),
       admissions: SenderAdmissions::new(),
       system_queued: AtomicBool::new(false),
@@ -860,27 +860,17 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Moves the waiting system messages into one drain, inside the gate:
   /// the flag comes down as the messages move, so a message that arrives
   /// after the move raises the flag again and waits in the queue for the
-  /// next drain. A single waiting message is taken with `pop_front`, so
-  /// the queue keeps its capacity for the next message, while the queue
-  /// holds at most eight slots: the warmed queue holds four, and one
-  /// small growth step doubles it to eight. A single message in a larger
-  /// queue moves with the queue as one batch instead, so the large
-  /// buffer is released outside the gate once the drain has handled it.
-  /// Two or more waiting messages move with the queue as one batch. A
-  /// closed mailbox hands nothing over.
-  fn take_system_batch(&self) -> SystemBatch {
-    const MAX_REUSED_CAPACITY: usize = 8;
+  /// next drain. The whole queue moves, so what it allocated for a burst is
+  /// released outside the gate once the drain has handled it. A closed
+  /// mailbox hands nothing over.
+  fn take_system_batch(&self) -> SystemQueue {
     let status = &self.status;
     self.gate.with(|gate| {
       if status.is_closed() {
-        SystemBatch::Empty
+        SystemQueue::default()
       } else {
         status.clear_system_flag();
-        let batch = match gate.system.len() {
-          | 0 => SystemBatch::Empty,
-          | 1 if gate.system.capacity() <= MAX_REUSED_CAPACITY => SystemBatch::Single(gate.system.pop_front()),
-          | _ => SystemBatch::Batch(mem::take(&mut gate.system)),
-        };
+        let batch = mem::take(&mut gate.system);
         gate.mirror_system_queue(&self.system_queued);
         batch
       }
@@ -892,7 +882,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// and raises the flag while anything waits. A mailbox that closed in
   /// the meantime takes nothing back: the tail is dropped outside the
   /// gate instead.
-  fn restore_system_batch(&self, tail: VecDeque<SystemMessage>) {
+  fn restore_system_batch(&self, tail: SystemQueue) {
     if tail.is_empty() {
       return;
     }
@@ -901,10 +891,8 @@ impl<C: MailboxCell> Mailbox<C> {
       if status.is_closed() {
         Some(tail)
       } else {
-        let mut restored = tail;
-        let mut queued = mem::take(&mut gate.system);
-        restored.append(&mut queued);
-        gate.system = restored;
+        let queued = mem::replace(&mut gate.system, tail);
+        gate.system.append(queued);
         gate.mirror_system_queue(&self.system_queued);
         status.raise_system_flag();
         None
@@ -938,9 +926,9 @@ impl<C: MailboxCell> Mailbox<C> {
       while let Some(message) = guard.batch.pop_front() {
         cell.system_invoke(env, self, message);
         if self.status.is_closed() {
-          let tail = guard.batch.take_tail();
+          let mut tail = mem::take(&mut guard.batch);
           drop(guard);
-          for message in tail {
+          while let Some(message) = tail.pop_front() {
             cell.route_closed_system_message(env, self, message);
           }
           return;

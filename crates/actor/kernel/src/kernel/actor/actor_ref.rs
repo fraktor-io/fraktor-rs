@@ -27,7 +27,6 @@ mod weak_actor_ref;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::executor::ExecutorId;
-use crate::kernel::sync::Arc;
 pub(crate) use actor_ref_impl::next_actor_id;
 pub(crate) use actor_ref_impl::next_actor_ref;
 pub(crate) use actor_ref_impl::next_actor_uid;
@@ -60,7 +59,7 @@ pub struct ActorRef {
   id: u64,
   generation: u32,
   uid: ActorUid,
-  path: Arc<ActorPath>,
+  path: ActorPath,
   endpoint: Endpoint,
   owner_executor: Option<ExecutorId>,
   detached: bool,

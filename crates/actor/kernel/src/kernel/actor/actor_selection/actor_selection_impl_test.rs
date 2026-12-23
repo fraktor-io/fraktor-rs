@@ -554,7 +554,7 @@ fn from_path_works_from_guardian_and_upgraded_weak_ref() {
 fn from_path_with_empty_path_delivers_directly_to_isolated_anchor() {
   let boundary = Arc::new(ChannelBoundary::new());
   let path = ActorPath::from_string("fraktor://Isolated/user/a").expect("valid path");
-  let anchor = ActorRef::new(1, 0, Arc::new(path), Arc::clone(&boundary) as Arc<dyn ShardBoundary>);
+  let anchor = ActorRef::new(1, 0, path, Arc::clone(&boundary) as Arc<dyn ShardBoundary>);
 
   ActorSelection::from_path(anchor.clone(), "").tell("direct", anchor.clone());
 
@@ -848,13 +848,13 @@ fn parent_of_a_stopped_child_does_not_return_a_later_parent_incarnation_with_an_
   let boundary: Arc<dyn executor::ShardBoundary> =
     Arc::from(Box::new(NoOpBoundary) as Box<dyn executor::ShardBoundary>);
 
-  let p1 = ActorRef::new(100, 1, Arc::new(p_path.clone()), Arc::clone(&boundary));
+  let p1 = ActorRef::new(100, 1, p_path.clone(), Arc::clone(&boundary));
   tree.try_insert_cell(p1.clone()).expect("p1 reserves /user/p");
 
   // p2 draws its identifier (101) on another thread before p1 creates c (102).
-  let p2 = ActorRef::new(101, 2, Arc::new(p_path), Arc::clone(&boundary));
+  let p2 = ActorRef::new(101, 2, p_path, Arc::clone(&boundary));
   let route: SystemRoute = Arc::new(|_, _| {});
-  let c = ActorRef::new(102, 3, Arc::new(c_path), boundary).with_system_route(route).with_parent(&p1);
+  let c = ActorRef::new(102, 3, c_path, boundary).with_system_route(route).with_parent(&p1);
   tree.try_insert_cell(c.clone()).expect("c reserves /user/p/c");
   assert_eq!(tree.parent_of(&c), Some(p1.clone()), "c names p1 while p1 is recorded");
 
