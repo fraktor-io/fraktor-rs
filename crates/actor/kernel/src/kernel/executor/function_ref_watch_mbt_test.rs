@@ -39,7 +39,7 @@ use super::pooled_ticket_test::{pooled_executor, HeldPool};
 use super::*;
 use crate::kernel::actor::FunctionRef;
 use crate::kernel::tests::{
-  assert_rejects_mutants, at_every_place, pick_bool, pick_value, run_mbt, step_by_step, SectionLocks, Steps,
+  assert_rejects_mutants_at, at_every_place, pick_bool, pick_value, run_mbt, step_by_step, SectionLocks, Steps,
   TraceMutant,
 };
 
@@ -422,53 +422,92 @@ fn function_ref_watch_matches_quint_spec() {
 
 type Mutant = TraceMutant<'static, ModelState>;
 
+/// How the model lets an actor handle its queue, and a target end.
+const RUN: &str = "messages.foldl(target, (state, message) => state.handle(message))";
+
+/// Each mutant breaks one rule at one place, so every trace that shows it differs
+/// first after the same action.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn function_ref_watch_rejects_each_mutant() {
-  assert_rejects_mutants(
+  assert_rejects_mutants_at(
     "function_ref_watch_matches_quint_spec",
     SPEC,
     None,
     (SEED, SAMPLES, STEPS),
     &[
-      Mutant {
-        name: "a-live-actor-gets-no-watch",
-        from: "queue' = if (waits) queue.append(message) else queue",
-        to: "queue' = if (waits and message != AddWatcher) queue.append(message) else queue",
-        differs: |model, rust| model.notices < rust.notices,
-      },
-      Mutant {
-        name: "the-end-drops-what-waits",
-        from: "| AddWatcher => if (state.ended) state.with(\"owes\", state.owes + 1)",
-        to: "| AddWatcher => if (state.ended) state",
-        differs: |model, rust| model.notices < rust.notices,
-      },
-      Mutant {
-        name: "an-ended-target-does-not-answer",
-        from: "if (target.ended and message == AddWatcher) 1 else 0",
-        to: "0",
-        differs: |model, rust| model.notices < rust.notices,
-      },
-      Mutant {
-        name: "the-target-ignores-an-unwatch",
-        from: "| RemWatcher => if (state.ended) state else state.with(\"listed\", false)",
-        to: "| RemWatcher => state",
-        differs: |model, rust| {
-          (model.target.listed && !rust.target.listed) || (model.target.ended && model.notices > rust.notices)
+      (
+        Mutant {
+          name: "a-live-actor-gets-no-watch",
+          from: "queue' = if (waits) queue.append(message) else queue",
+          to: "queue' = if (waits and message != AddWatcher) queue.append(message) else queue",
+          differs: |model, rust| model.notices < rust.notices,
         },
-      },
-      Mutant {
-        name: "the-end-tells-whoever-has-noted-the-target",
-        from: "messages.foldl(target,",
-        to: "messages.foldl(target.with(\"listed\", watching),",
-        differs: |model, rust| model.target.ended && model.notices != rust.notices,
-      },
-      Mutant {
-        name: "a-reference-that-has-stopped-is-told",
-        from: "notices' = notices + (if (isLive) target.owes else 0)",
-        to: "notices' = notices + target.owes",
-        differs: |model, rust| model.notices > rust.notices,
-      },
+        "rest",
+      ),
+      (
+        Mutant {
+          name: "the-end-drops-what-waits",
+          from: "| AddWatcher => if (state.ended) state.with(\"owes\", state.owes + 1)",
+          to: "| AddWatcher => if (state.ended) state",
+          differs: |model, rust| model.notices < rust.notices,
+        },
+        "rest",
+      ),
+      (
+        Mutant {
+          name: "an-ended-target-does-not-answer",
+          from: "if (target.ended and message == AddWatcher) 1 else 0",
+          to: "0",
+          differs: |model, rust| model.notices < rust.notices,
+        },
+        "send",
+      ),
+      (
+        Mutant {
+          name: "a-reference-ignores-an-unwatch",
+          from: "target' = if (waits or target.ended) target",
+          to: "target' = if (waits or target.ended or message == RemWatcher) target",
+          differs: |model, rust| model.target.listed && !rust.target.listed,
+        },
+        "send",
+      ),
+      (
+        Mutant {
+          name: "a-live-actor-ignores-an-unwatch",
+          from: RUN,
+          to: "messages.foldl(target, (state, message) => if (message == RemWatcher and not(isAsked)) state else state.handle(message))",
+          differs: |model, rust| model.target.listed && !rust.target.listed,
+        },
+        "runTarget",
+      ),
+      (
+        Mutant {
+          name: "an-ending-actor-ignores-an-unwatch",
+          from: RUN,
+          to: "messages.foldl(target, (state, message) => if (message == RemWatcher and isAsked) state else state.handle(message))",
+          differs: |model, rust| model.notices > rust.notices,
+        },
+        "tell",
+      ),
+      (
+        Mutant {
+          name: "the-end-tells-whoever-has-noted-the-target",
+          from: "messages.foldl(target,",
+          to: "messages.foldl(target.with(\"listed\", target.listed or watching),",
+          differs: |model, rust| model.notices > rust.notices,
+        },
+        "tell",
+      ),
+      (
+        Mutant {
+          name: "a-reference-that-has-stopped-is-told",
+          from: "notices' = notices + (if (isLive) target.owes else 0)",
+          to: "notices' = notices + target.owes",
+          differs: |model, rust| model.notices > rust.notices,
+        },
+        "tell",
+      ),
     ],
     nobody,
   );

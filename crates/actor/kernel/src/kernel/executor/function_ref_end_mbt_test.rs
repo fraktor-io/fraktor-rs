@@ -50,7 +50,7 @@ use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::tests::{
-  assert_rejects_mutants, at_every_place, pick_bool, pick_value, run_mbt, step_by_step, SectionLocks, Steps,
+  assert_rejects_mutants_at, at_every_place, pick_bool, pick_value, run_mbt, step_by_step, SectionLocks, Steps,
   TraceMutant,
 };
 
@@ -582,7 +582,9 @@ fn is_left_behind(model: &ModelState, rust: &ModelState) -> bool {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn function_ref_end_rejects_each_mutant() {
-  assert_rejects_mutants(
+  // `shutDown` only starts the end of the system, so each of them shows after a
+  // `goOn`.
+  assert_rejects_mutants_at(
     "function_ref_end_matches_quint_spec",
     SPEC,
     None,
@@ -640,7 +642,8 @@ fn function_ref_end_rejects_each_mutant() {
         to: "| EndSystem => phase != Ended or",
         differs: |model, rust| model.down && !rust.down,
       },
-    ],
+    ]
+    .map(|mutant| (mutant, "goOn")),
     nobody,
   );
 }
