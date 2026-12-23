@@ -18,7 +18,6 @@ current_behavior: >-
   existenceConfirmed.
 issue: '#2410'
 resolution_plan: >-
-  Test it on a multi-thread system as described in #2410. If the difference can
-  be observed, send the Watch system message as Pekko does. If not, add the
-  direct write to a Quint model and record here why it is kept.
+  Test it on a multi-thread system as described in #2410, then remove the direct
+  write and send the Watch system message as Pekko does.
 status: open
