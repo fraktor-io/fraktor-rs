@@ -330,7 +330,7 @@ impl SharedTables {
         state.check(reschedule, deadline);
       }
       s.sync_receive_timeout_index(key);
-      Ok(self.request_look_for(s, key))
+      Ok(self.request_look_for(s, key, now))
     })?;
     if let Some(request) = request {
       self.book_look(request);

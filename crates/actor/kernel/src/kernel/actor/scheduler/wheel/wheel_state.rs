@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Revolving hashed-wheel state machine for [`LightArrayRevolverScheduler`](super::LightArrayRevolverScheduler).
+//! Revolving hashed-wheel state machine for [`LightArrayRevolverScheduler`](crate::kernel::actor::scheduler::LightArrayRevolverScheduler).
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use super::{Cancellable, TaskHolder};
+use crate::kernel::actor::scheduler::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::WheelSlot;
 
@@ -106,7 +106,7 @@ impl WheelState {
     let elapsed = now_nanos.wrapping_sub(start);
 
     for holder in pending {
-      let (from, ticks) = holder.due_nanos().map_or((elapsed, holder.ticks()), |due| (due, 0));
+      let (from, ticks) = holder.due().map_or((elapsed, holder.ticks()), |due| (due.nanos(), 0));
       if ticks == 0 && from <= elapsed {
         immediate.push(holder);
       } else {

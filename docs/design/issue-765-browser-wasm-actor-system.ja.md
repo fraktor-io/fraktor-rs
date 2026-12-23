@@ -48,7 +48,7 @@
 - **`test-support` なしでのスケジューラ進行**:
   - `ActorSystem::advance_scheduler_tick(&self) -> TickOutcome` は `#[cfg(feature = "test-support")]` でゲートされている（`crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410`）。
   - 一方で本番 API の `ActorSystem::run_one()`（`actor_system_value.rs:524-528`）および `ActorSystem::run_until_idle()`（`actor_system_value.rs:513-516`）は、`test-support` なしで `self.scheduler.fire_due_tasks()`（`light_array_revolver_scheduler.rs:783-789`）を呼ぶ。
-  - 正の遅延を持つタスクの起算点は `ingest_queue` がホイールへ投入したティックになる（`light_array_revolver_scheduler.rs:617-621`、`crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs:89-114`）。投入は `fire_due_tasks()` / `next_tick()` の中で行われる。
+  - 正の遅延を持つタスクの起算点は `ingest_queue` がホイールへ投入したティックになる（`light_array_revolver_scheduler.rs:617-621`、`crates/actor/kernel/src/kernel/actor/scheduler/wheel/wheel_state.rs:89-114`）。投入は `fire_due_tasks()` / `next_tick()` の中で行われる。
 - **次タイマーまでの待機時間取得はクレート内限定**:
   - `ActorSystem::next_async_wait(&self) -> Option<Duration>`（`actor_system_value.rs:547-552`）は `Executor::time_until_next_timer()`（`executor_value.rs:2562-2565`）と `LightArrayRevolverScheduler::time_until_next_tick()`（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:791-805`）の最小値を返す。
   - しかし可視性が `pub(super)`（`async_drive.rs:84, 113` の `ActorSystem::drive_async` 専用）のため、外部の Wasm ホストは固定周期ポーリングなしで次回の `setTimeout` 遅延を取得できない。

@@ -547,7 +547,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:35` | `Scheduler` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/task_executor.rs:25` | `TaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/task_holder.rs:41` | `TaskHolder` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs:33` | `WheelState` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/actor/kernel/src/kernel/actor/scheduler/wheel/wheel_state.rs:33` | `WheelState` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 
 ### 8.12 `kernel/actor/setup`（3 ファイル）
 

@@ -35,7 +35,7 @@ mod system_scheduler;
 mod task_executor;
 mod task_holder;
 mod weak_scheduler;
-mod wheel_state;
+pub(crate) mod wheel;
 
 pub use already_cancelled::AlreadyCancelled;
 pub use atomic_cancellable::AtomicCancellable;

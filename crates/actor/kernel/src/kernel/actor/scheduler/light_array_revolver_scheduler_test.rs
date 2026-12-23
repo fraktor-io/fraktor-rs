@@ -230,6 +230,31 @@ fn a_standalone_scheduler_follows_a_replaced_clock() {
   assert_eq!(ran.load(Ordering::SeqCst), 1, "the installed clock drives the scheduler");
 }
 
+#[test]
+fn a_due_time_is_refused_where_a_delay_is_and_does_not_come_at_once() {
+  let tick = Duration::from_millis(10);
+  let clock = Arc::new(ManualClock::new(0));
+  let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(tick), Arc::clone(&clock) as Arc<dyn Clock>);
+  drain_until_sleep(&scheduler);
+  clock.advance(Duration::from_millis(3));
+  let now = clock.monotonic();
+  let longest = tick * i32::MAX as u32;
+
+  assert!(matches!(scheduler.due_time(now, now + longest + tick * 2), Err(ScheduleError::DelayTooLong(_))));
+  let far = scheduler.due_time(now, tick + longest).expect("the longest delay from the next boundary");
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    count.fetch_add(1, Ordering::SeqCst);
+  }));
+  drop(scheduler.schedule_at(far, task, Arc::new(InlineTaskExecutor::new())).expect("the scheduler runs"));
+  for _ in 0..3 {
+    drain_until_sleep(&scheduler);
+    clock.advance(tick);
+  }
+  assert_eq!(ran.load(Ordering::SeqCst), 0);
+}
+
 /// Where a clock is replaced on the way of a task that has a due time.
 #[derive(Clone, Copy, Debug)]
 enum Switch {
@@ -251,7 +276,7 @@ fn a_due_time_keeps_its_tick_when_the_clock_is_replaced() {
         LightArrayRevolverScheduler::new(SchedulerSettings::new(ms(10)), Arc::clone(&clock) as Arc<dyn Clock>);
       drain_until_sleep(&scheduler);
       clock.advance(ms(3));
-      let due = scheduler.wheel_elapsed_nanos(clock.monotonic() + ms(47));
+      let due = scheduler.due_time(clock.monotonic(), clock.monotonic() + ms(47)).expect("a near time");
       let mut switch = || {
         for &millis in installed {
           let next = Arc::new(ManualClock::new(ms(millis).as_nanos() as u64));

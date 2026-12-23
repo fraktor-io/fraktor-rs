@@ -547,7 +547,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:35` | `Scheduler` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/task_executor.rs:25` | `TaskExecutor` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/task_holder.rs:41` | `TaskHolder` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs:33` | `WheelState` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/actor/kernel/src/kernel/actor/scheduler/wheel/wheel_state.rs:33` | `WheelState` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 
 ### 8.12 `kernel/actor/setup` (3 files)
 
