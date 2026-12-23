@@ -950,15 +950,13 @@ pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedRe
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedReply::peer_at_receipt(&self) -> u64	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedReply::reply(&self) -> SystemMessageReply	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::ack_age(&self) -> u32	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::callback(&self) -> DeliveryCallback	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::control_queue(&self) -> &VecDeque<QueuedControl<T>>	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::decision(&self) -> DeliveryDecision	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::has_demand(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::in_callback(&self) -> bool	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::incarnation(&self) -> u32	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::is_idle(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new(peer: u64, capacity: u64, queue_capacity: usize, give_up_age: u32) -> Self	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new(peer: Option<u64>, capacity: u64, queue_capacity: usize, give_up_age: u32) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer(&self) -> Option<u64>	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::phase(&self) -> DeliveryPhase	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::quarantine_on_stop(&self) -> bool	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::unacknowledged(&self) -> &VecDeque<SystemMessageEnvelope<T>>	remote-system-message-runtime
@@ -2023,7 +2021,6 @@ pub enum fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent	remote-d
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	death-watch-heartbeat
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
-pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryCallback	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::QueuedControl<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::SendRefusal	remote-system-message-runtime
@@ -5118,12 +5115,11 @@ pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::int
 pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::last_received(&self, origin_uid: u64) -> SeqNo	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::reset(&mut self)	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::begin_reply(&mut self) -> Option<AdmittedReply>	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::complete_reply(&mut self) -> Option<DeliveryDecision>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::apply_reply(&mut self) -> Option<DeliveryDecision>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::complete_handshake(&mut self, peer: u64) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::dead_letters(&self) -> &[T]	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::defer_reply(&mut self, reply: SystemMessageReply) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::idle_transport(&mut self) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new_incarnation(&mut self, next_peer: u64) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer_quarantined(&self) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::request_clear(&mut self, uid: u64) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resend(&mut self) -> Option<SystemMessageEnvelope<T>>	remote-system-message-runtime
@@ -8101,8 +8097,6 @@ pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Flushing	re
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Running	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::ShuttingDownTransport	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Terminated	remote-idle-shutdown
-pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryCallback::Applying { admitted: AdmittedReply, retry_head: Option<SeqNo> }	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryCallback::None	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::AppliedReply { before: SeqNo, highest: SeqNo, seq: SeqNo }	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::Expired	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::None	remote-system-message-runtime

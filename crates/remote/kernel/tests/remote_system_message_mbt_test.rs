@@ -27,9 +27,7 @@ use std::collections::BTreeSet;
 
 use fraktor_remote_kernel::kernel::system_message::{
   acker::SystemMessageAcker,
-  delivery::{
-    AdmittedReply, DeliveryCallback, DeliveryDecision, QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome,
-  },
+  delivery::{AdmittedReply, DeliveryDecision, QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome},
   SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
@@ -84,40 +82,38 @@ struct Harness {
 }
 
 impl Harness {
+  /// As in the model, the UID 0 stands for a peer before the handshake.
   fn new(peer: u64) -> Self {
     Self {
-      delivery: SystemMessageDelivery::new(peer, 2, 2, 2),
+      delivery: SystemMessageDelivery::new((peer != 0).then_some(peer), 2, 2, 2),
       acker: SystemMessageAcker::new(),
       wire: BTreeSet::new(),
       next_payload: 1,
     }
   }
 
-  /// The state of `initForAckThree`: message 1 is acknowledged, 2 and 3 are not, and the reply to 3 is
-  /// being applied.
+  /// The state of `initForAckThree`: message 1 is acknowledged, 2 and 3 are not, and the reply to 3
+  /// waits.
   fn with_ack_three() -> Self {
     let mut harness = Self::new(1);
     harness.send_and_take(2);
     harness.receive(1, 1);
     harness.accept_reply();
-    harness.delivery.begin_reply();
-    harness.delivery.complete_reply();
+    harness.apply_reply();
     harness.send_and_take(1);
     harness.receive(1, 2);
     harness.receive(1, 3);
     harness.accept_reply();
-    harness.delivery.begin_reply();
     harness
   }
 
-  /// The state of `initForRetry`: a resend is running, and the reply to message 1 is being applied.
+  /// The state of `initForRetry`: a resend is running, and the reply to message 1 waits.
   fn with_retry() -> Self {
     let mut harness = Self::new(1);
     harness.send_and_take(2);
     harness.resend_tick();
     harness.receive(1, 1);
     harness.accept_reply();
-    harness.delivery.begin_reply();
     harness
   }
 
@@ -159,10 +155,18 @@ impl Harness {
     assert_eq!(self.delivery.control_queue().len(), before + usize::from(queued));
   }
 
+  fn peer(&self) -> u64 {
+    self.delivery.peer().unwrap_or(0)
+  }
+
+  fn apply_reply(&mut self) {
+    assert!(self.delivery.apply_reply().is_some());
+  }
+
   fn accept_reply(&mut self) {
     let receipt = self.acker.last_receipt().expect("receipt exists");
     assert_eq!(receipt.origin_uid(), 1);
-    let reply = SystemMessageReply::new(receipt.reply_kind(), self.delivery.peer(), receipt.reply_seq());
+    let reply = SystemMessageReply::new(receipt.reply_kind(), self.peer(), receipt.reply_seq());
     assert!(self.delivery.defer_reply(reply));
   }
 
@@ -195,7 +199,7 @@ impl Replayed for Harness {
       | "init" => *self = Self::new(picks.get("firstUid")),
       | "initForAckThree" => *self = Self::with_ack_three(),
       | "initForRetry" => *self = Self::with_retry(),
-      | "send" | "sendToQuarantined" => self.send(),
+      | "send" | "sendToQuarantined" | "fullQueueKeepsPeer" | "quarantineUnknown" => self.send(),
       | "takeMessage" | "takeClear" | "pullInput" | "forgetInFlight" | "overflow" | "skipOfferDeadline"
       | "clearByUid" | "clearJumps" | "takeInResend" => self.take_next(),
       | "loseCopy" => assert!(self.wire.remove(&picks.get("seq")), "the wire holds the copy"),
@@ -203,21 +207,20 @@ impl Replayed for Harness {
       | "duplicate" | "sharedSequence" => self.receive(2, 1),
       | "acceptReply" => self.accept_reply(),
       | "limitReplies" => {
-        let reply = SystemMessageReply::new(ReplyKind::Ack, self.delivery.peer(), SeqNo::FIRST);
+        let reply = SystemMessageReply::new(ReplyKind::Ack, self.peer(), SeqNo::FIRST);
         assert!(self.delivery.defer_reply(reply));
       },
       | "untrustedReply" => {
         let reply = picked_reply(picks);
-        assert_eq!(self.delivery.defer_reply(reply), reply.uid() == self.delivery.peer());
+        assert_eq!(self.delivery.defer_reply(reply), reply.uid() == self.peer());
       },
       | "staleReply" => {
-        let reply = SystemMessageReply::new(ReplyKind::Ack, 3 - self.delivery.peer(), SeqNo::FIRST);
+        let reply = SystemMessageReply::new(ReplyKind::Ack, 3 - self.peer(), SeqNo::FIRST);
         assert!(!self.delivery.defer_reply(reply));
       },
-      | "beginReply" => assert!(self.delivery.begin_reply().is_some()),
-      | "completeReply" | "futureReply" | "skipAckThree" => assert!(self.delivery.complete_reply().is_some()),
-      | "resendTick" | "skipRetryDeadline" => self.resend_tick(),
-      | "resend" | "resendInAck" | "dropTaken" | "reentrantResend" => self.resend(),
+      | "applyReply" | "futureReply" | "skipAckThree" | "resendOnNack" => self.apply_reply(),
+      | "resendTick" | "skipRetryDeadline" | "loseTick" => self.resend_tick(),
+      | "resend" | "dropTaken" => self.resend(),
       | "idleTransport" => {
         assert!(self.delivery.idle_transport());
         self.wire.clear();
@@ -228,9 +231,10 @@ impl Replayed for Harness {
       | "stopStage" | "keepOnStop" => self.stop(),
       | "restart" | "restartForgetsQuarantine" => assert!(self.delivery.restart()),
       | "requestClear" => self.request_clear(picks.get("uid")),
-      | "forgetRepeatedClear" => self.request_clear(3 - self.delivery.peer()),
+      | "forgetRepeatedClear" => self.request_clear(3 - self.peer()),
+      | "completeHandshake" => assert!(self.delivery.complete_handshake(picks.get("uid"))),
       | "newIncarnation" | "forgetQuarantine" => {
-        assert!(self.delivery.new_incarnation(3 - self.delivery.peer()));
+        assert!(self.delivery.complete_handshake(3 - self.peer()));
         self.acker.reset();
         self.wire.clear();
       },
@@ -243,13 +247,6 @@ impl Replayed for Harness {
       | DeliveryPhase::Open => unit("Open"),
       | DeliveryPhase::Draining => unit("Draining"),
       | DeliveryPhase::Stopped => unit("Stopped"),
-    };
-    let callback = match self.delivery.callback() {
-      | DeliveryCallback::None => unit("NoCallback"),
-      | DeliveryCallback::Applying { admitted, retry_head } => json!({
-        "tag": "Applying",
-        "value": { "admitted": admitted_reply_json(admitted), "retryHead": retry_head.map_or(0, SeqNo::raw) }
-      }),
     };
     let decision = match self.delivery.decision() {
       | DeliveryDecision::None => unit("NoDecision"),
@@ -279,7 +276,6 @@ impl Replayed for Harness {
       "delivery": {
         "ackAge": self.delivery.ack_age(),
         "acked": self.delivery.window().acked().raw(),
-        "callback": callback,
         "deadLetters": self.delivery.dead_letters().len(),
         "decision": decision,
         "demand": self.delivery.has_demand(),
@@ -288,7 +284,7 @@ impl Replayed for Harness {
         "idle": self.delivery.is_idle(),
         "incarnation": self.delivery.incarnation(),
         "otherSender": self.acker.last_received(2).raw(),
-        "peer": self.delivery.peer(),
+        "peer": self.peer(),
         "peerQuarantined": self.delivery.peer_quarantined(),
         "pending": set_value(pending),
         "phase": phase,
@@ -323,8 +319,8 @@ fn config(init: &str, step: &str, samples: usize) -> Config<RunConfig> {
 fn remote_system_message_matches_quint_spec() {
   let expected = [
     "acceptReply",
-    "beginReply",
-    "completeReply",
+    "applyReply",
+    "completeHandshake",
     "idleTransport",
     "init",
     "initForAckThree",
@@ -333,7 +329,6 @@ fn remote_system_message_matches_quint_spec() {
     "newIncarnation",
     "pullInput",
     "receive",
-    "reentrantResend",
     "requestClear",
     "resend",
     "resendTick",
@@ -373,7 +368,7 @@ fn remote_system_message_rejects_each_mutant() {
   let ended = [
     &cleared[..],
     &["delivery.phase", "delivery.quarantineOnStop", "wire"],
-    &["delivery.callback", "delivery.demand", "delivery.queue", "delivery.waitingReplies"],
+    &["delivery.demand", "delivery.queue", "delivery.waitingReplies"],
   ]
   .concat();
   let replied = ["delivery.acked", "delivery.pending", "delivery.phase", "delivery.retryHead"];
@@ -387,7 +382,10 @@ fn remote_system_message_rejects_each_mutant() {
     ("init", "mutantStaleReplyStep", "staleReply", &["delivery.waitingReplies"]),
     ("initForAckThree", "mutantFutureReplyStep", "futureReply", &ended),
     ("initForAckThree", "mutantSkipAckThreeStep", "skipAckThree", &replied),
-    ("initForRetry", "mutantResendInAckStep", "resendInAck", &[&cleared[..], &["wire"]].concat()),
+    ("init", "mutantResendOnNackStep", "resendOnNack", &["delivery.retryHead"]),
+    ("init", "mutantLoseTickStep", "loseTick", &["delivery.retryHead"]),
+    ("init", "mutantFullQueueKeepsPeerStep", "fullQueueKeepsPeer", &["delivery.peerQuarantined"]),
+    ("init", "mutantQuarantineUnknownStep", "quarantineUnknown", &["delivery.peerQuarantined"]),
     ("initForRetry", "mutantForgetQuarantineStep", "forgetQuarantine", &["delivery.peerQuarantined"]),
     ("initForRetry", "mutantDropTakenStep", "dropTaken", &["wire"]),
     ("init", "mutantKeepOnStopStep", "keepOnStop", &ended),
@@ -420,11 +418,11 @@ fn offer(delivery: &mut SystemMessageDelivery<u64>, payload: u64) -> Option<Take
 
 #[test]
 fn stopped_stage_does_not_reopen_on_new_incarnation() {
-  let mut delivery = SystemMessageDelivery::new(1, 2, 2, 2);
+  let mut delivery = SystemMessageDelivery::new(Some(1), 2, 2, 2);
   assert!(matches!(offer(&mut delivery, 10), Some(TakeOutcome::Sent(_))));
   assert!(delivery.stop());
   assert!(delivery.quarantine_on_stop());
-  assert!(delivery.new_incarnation(2));
+  assert!(delivery.complete_handshake(2));
   assert_eq!(delivery.phase(), DeliveryPhase::Stopped);
   assert_eq!(delivery.send(20), Err((SendRefusal::Ended, 20)));
 }
@@ -433,7 +431,7 @@ fn stopped_stage_does_not_reopen_on_new_incarnation() {
 /// (`Association.scala:965-1000`).
 #[test]
 fn a_restarted_stage_still_knows_the_quarantined_peer() {
-  let mut delivery = SystemMessageDelivery::new(1, 2, 2, 2);
+  let mut delivery = SystemMessageDelivery::new(Some(1), 2, 2, 2);
   assert!(!delivery.restart(), "the stage still runs");
   assert!(matches!(offer(&mut delivery, 10), Some(TakeOutcome::Sent(_))));
   assert!(delivery.stop());
@@ -441,18 +439,18 @@ fn a_restarted_stage_still_knows_the_quarantined_peer() {
   assert!(delivery.restart());
   assert_eq!(delivery.send(20), Err((SendRefusal::Quarantined, 20)));
 
-  assert!(delivery.new_incarnation(2));
+  assert!(delivery.complete_handshake(2));
   let Some(TakeOutcome::Sent(env)) = offer(&mut delivery, 30) else { panic!("the new peer gets messages") };
   assert_eq!(env.seq_no(), SeqNo::FIRST);
 }
 
 #[test]
 fn a_quarantined_uid_that_comes_back_is_still_quarantined() {
-  let mut delivery = SystemMessageDelivery::<u64>::new(100, 2, 2, 2);
+  let mut delivery = SystemMessageDelivery::<u64>::new(Some(100), 2, 2, 2);
   assert!(delivery.request_clear(100));
-  assert!(delivery.new_incarnation(500));
+  assert!(delivery.complete_handshake(500));
   assert!(!delivery.peer_quarantined());
-  assert!(delivery.new_incarnation(100));
+  assert!(delivery.complete_handshake(100));
   assert!(delivery.peer_quarantined());
   assert!(!delivery.request_clear(100), "the UID is quarantined already");
 }
@@ -460,11 +458,11 @@ fn a_quarantined_uid_that_comes_back_is_still_quarantined() {
 /// `Association.scala:595-606` sends the notice every time, also for a UID it does not know.
 #[test]
 fn a_notice_for_another_uid_is_queued_every_time() {
-  let mut delivery = SystemMessageDelivery::new(100, 2, 2, 2);
+  let mut delivery = SystemMessageDelivery::new(Some(100), 2, 2, 2);
   for payload in [10, 20] {
     assert!(matches!(offer(&mut delivery, payload), Some(TakeOutcome::Sent(_))));
   }
-  assert!(delivery.new_incarnation(500));
+  assert!(delivery.complete_handshake(500));
   assert!(delivery.request_clear(100));
   assert!(delivery.request_clear(499));
   assert_eq!(delivery.control_queue(), &[QueuedControl::Clear(1), QueuedControl::Clear(1)]);

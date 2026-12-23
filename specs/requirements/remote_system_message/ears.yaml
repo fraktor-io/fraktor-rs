@@ -50,14 +50,13 @@ requirements:
   - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala:290-331
 - id: EARS-RSM-006
   parent: SRS-RSM-002
-  pattern: state_driven
-  text: ACK コールバックによる未確認キュー処理の間、送信側は再入した再送を保留し、処理の完了後に再送バッチの順に送らなければならない。
+  pattern: event_driven
+  text: 待っている ACK または NACK を適用するとき、送信側は適用を1回の処理で終え、その中で再送を始めも進めもせず、適用の前後に来た再送 tick と上流の終了を処理しなければならない。
   status: reverse-draft
   sources:
-  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-156
   - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
   - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:201-235
-  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:318-325
 - id: EARS-RSM-007
   parent: SRS-RSM-003
   pattern: unwanted
@@ -136,7 +135,8 @@ requirements:
   text: 制御キューに項目があり、先に始まった再送が終わったとき、送信ステージはシステムメッセージと ClearSystemMessageDelivery をキューに入った順に1件ずつ処理しなければならない。
   status: reverse-draft
   sources:
-  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:395-470
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:392-412
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:449-452
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-594
   - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-293
   - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:319-326
@@ -157,3 +157,22 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-606
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1000
+- id: EARS-RSM-017
+  parent: SRS-RSM-003
+  pattern: unwanted
+  text: もし制御キューが上限に達した状態で次のシステムメッセージが送られた場合、送信側はその1件を受け付けずに呼び出し側へ返し、UID が確定した相手を検疫しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:392-412
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-594
+- id: EARS-RSM-018
+  parent: SRS-RSM-003
+  pattern: state_driven
+  text: 相手の UID が未確定の間、送信側はシステムメッセージを制御キューに残し、制御キューがあふれても検疫を頼まれても、相手を検疫せずに保たなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:134-165
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:392-396
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-552
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:607-620

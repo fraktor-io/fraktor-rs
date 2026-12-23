@@ -21,9 +21,6 @@
 // Actions and the production code they replay on:
 // - `change` -> `RemoteDeathWatch::watch`, `RemoteDeathWatch::unwatch`
 // - `reap`   -> `RemoteDeathWatch::reap_unreachable`, with the failure detector of A unavailable
-//
-// Commands during a publication belong to remote_watcher.qnt: `reap_unreachable` ends the
-// publication before it returns.
 module remote_subscriptions {
   // Watches: "a1" is the first actor on A, "a2" the second one on A, and "b1" the first one on B.
   pure val WATCHES = Set("a1", "a2", "b1")

@@ -16,7 +16,7 @@
 
 //! Entry of the control queue in front of `SystemMessageDelivery`.
 
-/// What waits in the control queue of an association (`Association.scala:395-470`).
+/// What waits in the control queue of an association (`Association.scala:392-476`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum QueuedControl<T> {
   /// A system message without a sequence number.

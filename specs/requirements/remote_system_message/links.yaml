@@ -29,8 +29,7 @@ scenarios:
     - takeMessage
     - receive
     - acceptReply
-    - beginReply
-    - completeReply
+    - applyReply
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
@@ -74,8 +73,7 @@ scenarios:
     - loseCopy
     - receive
     - acceptReply
-    - beginReply
-    - completeReply
+    - applyReply
     - resendTick
     - resend
     - upstreamFinished
@@ -103,8 +101,7 @@ scenarios:
     quint_actions:
     - newIncarnation
     - untrustedReply
-    - beginReply
-    - completeReply
+    - applyReply
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
@@ -118,20 +115,20 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala:290-331
   SCN-RSM-005:
     quint_runs:
-    - retryWaitsDuringAckCallbackTest
+    - repliesAndTheResendTest
     quint_invariants:
-    - retryWaitsForCallback
+    - repliesLeaveTheResendAlone
     - receiptIsInOrder
     quint_actions:
     - resendTick
-    - beginReply
-    - reentrantResend
-    - completeReply
+    - applyReply
+    - upstreamFinished
     - resend
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
     - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::signals_between_two_replies_are_handled
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
@@ -219,8 +216,7 @@ scenarios:
     - takeMessage
     - resendTick
     - resend
-    - beginReply
-    - completeReply
+    - applyReply
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
@@ -285,8 +281,7 @@ scenarios:
     - resendTick
     - newIncarnation
     - resend
-    - beginReply
-    - completeReply
+    - applyReply
     mbt_replays:
     - mbt-replays/remote-system-message.json
     rust_tests:
@@ -301,7 +296,6 @@ scenarios:
     - entriesWaitBehindTheResendTest
     quint_invariants:
     - handlesNoticesInQueueOrder
-    - retryWaitsForCallback
     quint_actions:
     - send
     - requestClear
@@ -373,6 +367,30 @@ scenarios:
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:215-236
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-309
+  SCN-RSM-017:
+    quint_runs:
+    - unknownPeerIsNotQuarantinedTest
+    quint_invariants:
+    - fullQueueQuarantinesThePeer
+    - quarantinesOnlyAfterTheHandshake
+    quint_actions:
+    - requestClear
+    - send
+    - completeHandshake
+    - takeMessage
+    mbt_replays:
+    - mbt-replays/remote-system-message.json
+    rust_tests:
+    - crates/remote/kernel/tests/remote_system_message_mbt_test.rs::remote_system_message_matches_quint_spec
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::a_full_control_queue_quarantines_the_peer
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::the_buffer_and_the_control_queue_are_limited_separately
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::a_full_control_queue_before_the_handshake_refuses_only_one_message
+    - crates/remote/kernel/tests/system_message_delivery_spec.rs::a_quarantine_before_the_handshake_is_ignored
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:392-412
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-620
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:134-165
 negative_control_runs:
   bugForgetSentBeforeAckTest:
     ears_ids:
@@ -441,11 +459,11 @@ negative_control_runs:
     - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:195-213
-  bugRetryInsideAckCallbackTest:
+  bugResendOnNackTest:
     ears_ids:
     - EARS-RSM-006
     breaks:
-    - retryWaitsForCallback
+    - repliesLeaveTheResendAlone
     mbt_replays:
     - mbt-replays/remote-system-message-mutants.json
     pekko_sources:
@@ -522,6 +540,25 @@ negative_control_runs:
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-606
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1000
+  bugFullQueueKeepsPeerTest:
+    ears_ids:
+    - EARS-RSM-017
+    breaks:
+    - fullQueueQuarantinesThePeer
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:392-396
+  bugQuarantineUnknownPeerTest:
+    ears_ids:
+    - EARS-RSM-018
+    breaks:
+    - quarantinesOnlyAfterTheHandshake
+    mbt_replays:
+    - mbt-replays/remote-system-message-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-552
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:607-620
 source_cases:
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala
   case: send Ack for expected message

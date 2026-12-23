@@ -2721,7 +2721,7 @@
       "crates/remote/kernel/specs/remote_system_message.qnt#receiptIsInOrder",
       "crates/remote/kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
       "crates/remote/kernel/specs/remote_system_message.qnt#checksUidAtReceipt",
-      "crates/remote/kernel/specs/remote_system_message.qnt#retryWaitsForCallback",
+      "crates/remote/kernel/specs/remote_system_message.qnt#repliesLeaveTheResendAlone",
       "crates/remote/kernel/specs/remote_system_message.qnt#stoppedStageClean",
       "crates/remote/kernel/specs/remote_system_message.qnt#expiredEventEndsDelivery",
       "crates/remote/kernel/specs/remote_system_message.qnt#clearsOnlyNoticedIncarnation",

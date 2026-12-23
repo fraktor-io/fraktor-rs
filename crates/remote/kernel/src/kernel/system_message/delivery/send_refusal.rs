@@ -16,13 +16,13 @@
 
 //! Reason why the control queue did not take a system message.
 
-/// Why [`super::SystemMessageDelivery::send`] did not queue a message (`Association.scala:389-470`).
+/// Why [`super::SystemMessageDelivery::send`] did not queue a message (`Association.scala:392-476`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SendRefusal {
   /// The peer is quarantined. Pekko drops the message with a debug log only.
   Quarantined,
-  /// The control queue is full, and the peer is quarantined because of it. The caller publishes the
-  /// message as `Dropped` and sends it to the dead letters.
+  /// The control queue is full. The peer is quarantined because of it if its UID is known. The caller
+  /// publishes the message as `Dropped` and sends it to the dead letters.
   QueueFull,
   /// The control stream of this stage has ended. The caller starts a new one with
   /// [`super::SystemMessageDelivery::restart`] once the stage has stopped, and sends the message again.
